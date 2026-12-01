@@ -219,9 +219,11 @@ impl Vm {
             }
             entries.push(entry);
         }
-        Ok(self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-            Self::empty_object(self.array_proto),
-            entries,
-        )))
+        Ok(
+            self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
+                Self::empty_object(self.array_proto),
+                entries,
+            )),
+        )
     }
 }

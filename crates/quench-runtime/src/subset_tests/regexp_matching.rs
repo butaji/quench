@@ -7,7 +7,9 @@ use super::*;
 #[test]
 fn regexp_split_observes_exec_replaced_by_its_limit() {
     assert_eq!(
-        output("const r = /a/[Symbol.split]('abba', { valueOf() { RegExp.prototype.exec = () => null; return 100; } }); print(r.length);"),
+        output(
+            "const r = /a/[Symbol.split]('abba', { valueOf() { RegExp.prototype.exec = () => null; return 100; } }); print(r.length);"
+        ),
         ["1"]
     );
 }
@@ -46,7 +48,10 @@ out.push(run(/b/y, "abc"), run(/c/y, "abc"));
 print(out.join(" "));
 })();
 "#;
-    assert_eq!(output(source), ["200 200 200 200 0 0 200 200 200 200 200 200 200  200 0"]);
+    assert_eq!(
+        output(source),
+        ["200 200 200 200 0 0 200 200 200 200 200 200 200  200 0"]
+    );
 }
 
 #[test]
@@ -89,7 +94,12 @@ for (let round = 0; round < 300; round++) {
 print(rounds[0] === rounds[299] ? rounds[0] : "unsteady");
 })();
 "#;
-    assert_eq!(output(source), ["-0f0 -0f0 2abc5t5 -0f0 6def9t9 -0f0 -0f0 0a1t1 1b2t2 -0f0 -0f0 4b5t5 -0f0 0a1t1 -0f0 2a3t3 3b4t4 -0f0 -0f0 -0f0 33t3 -0f0 1q2t2 22t2 0ét2t2 -0f0 2ét4t4 0a1t1 1😀x4t4 -0f0 -0f0 1é2t2 2b3t3 -0f0 00t0 11t1 22t2 -0f0 -0f0 1a2t2 -0f0 -0f0 2foo5t5 -0f0 1b2t2 0 12t2 112t2 -0f0 324t4 "]);
+    assert_eq!(
+        output(source),
+        [
+            "-0f0 -0f0 2abc5t5 -0f0 6def9t9 -0f0 -0f0 0a1t1 1b2t2 -0f0 -0f0 4b5t5 -0f0 0a1t1 -0f0 2a3t3 3b4t4 -0f0 -0f0 -0f0 33t3 -0f0 1q2t2 22t2 0ét2t2 -0f0 2ét4t4 0a1t1 1😀x4t4 -0f0 -0f0 1é2t2 2b3t3 -0f0 00t0 11t1 22t2 -0f0 -0f0 1a2t2 -0f0 -0f0 2foo5t5 -0f0 1b2t2 0 12t2 112t2 -0f0 324t4 "
+        ]
+    );
 }
 
 #[test]

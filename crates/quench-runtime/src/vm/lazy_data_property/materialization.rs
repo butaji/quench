@@ -50,7 +50,9 @@ impl Vm {
         holder: Value,
     ) -> Result<(), JsError> {
         let completes = |vm: &Self, group: Value| {
-            vm.heap.environment_slot(group, GroupSlot::CompletesKeys as usize) == Some(Value::TRUE)
+            vm.heap
+                .environment_slot(group, GroupSlot::CompletesKeys as usize)
+                == Some(Value::TRUE)
                 && vm.lazy_group_state(group) == GroupState::Pending
         };
         let groups = self
@@ -69,15 +71,25 @@ impl Vm {
     /// once, where every start of its image would otherwise build the value on the name's
     /// first read: the saved realm holds the data property instead. A group whose building
     /// reads a dynamic input is the host's to refuse, as any other host operation is.
-    pub(crate) fn materialize_named_lazy_globals(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
+    pub(crate) fn materialize_named_lazy_globals(
+        &mut self,
+        p: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let globals = self.realm.globals;
         for atom in self.residual_name_loads() {
             let key = PropertyKey::string(atom);
             // A group whose initializer the host keeps from a run saved at rest stays pending.
             while let Some(group) = self.lazy_data_group(globals, key) {
-                let initializer = self.heap.environment_slot(group, GroupSlot::Initializer as usize).unwrap_or(Value::UNDEFINED);
-                let settles = self.heap.function(initializer)
-                    .filter(|function| matches!(function.kind, FunctionKind::Native(Native::HostFunction)))
+                let initializer = self
+                    .heap
+                    .environment_slot(group, GroupSlot::Initializer as usize)
+                    .unwrap_or(Value::UNDEFINED);
+                let settles = self
+                    .heap
+                    .function(initializer)
+                    .filter(|function| {
+                        matches!(function.kind, FunctionKind::Native(Native::HostFunction))
+                    })
                     .and_then(|function| self.host_operation_index(function.env))
                     .is_none_or(|index| self.host.settles_at_rest(index as usize));
                 if self.lazy_group_state(group) != GroupState::Pending || !settles {
@@ -109,7 +121,11 @@ impl Vm {
         Ok(())
     }
 
-    pub(super) fn materialize_lazy_group(&mut self, p: &ResidualProgram, group: Value) -> Result<(), JsError> {
+    pub(super) fn materialize_lazy_group(
+        &mut self,
+        p: &ResidualProgram,
+        group: Value,
+    ) -> Result<(), JsError> {
         let slot = |vm: &Self, slot: GroupSlot| {
             vm.heap
                 .environment_slot(group, slot as usize)
@@ -133,7 +149,10 @@ impl Vm {
                     (!listeners.is_undefined()).then_some((key, listeners))
                 })
                 .collect::<Vec<_>>();
-            let roots = watched.iter().map(|(_, listeners)| *listeners).collect::<Vec<_>>();
+            let roots = watched
+                .iter()
+                .map(|(_, listeners)| *listeners)
+                .collect::<Vec<_>>();
             vm.with_call_roots(roots, |vm| {
                 vm.enter_startup_intrinsics(p)?;
                 let initialized = (|| {
@@ -167,9 +186,15 @@ impl Vm {
                 let left = vm.leave_startup_intrinsics(p);
                 initialized.and(left)?;
                 for (key, listeners) in watched {
-                    let PropertyKey::String(atom) = key else { continue };
+                    let PropertyKey::String(atom) = key else {
+                        continue;
+                    };
                     let value = vm.get_property(p, holder, atom)?;
-                    let entries = vm.heap.array_elements(listeners).map(|elements| elements.to_vec()).unwrap_or_default();
+                    let entries = vm
+                        .heap
+                        .array_elements(listeners)
+                        .map(|elements| elements.to_vec())
+                        .unwrap_or_default();
                     for &[listener, argument] in entries.as_chunks::<LISTENER_PAIR_LEN>().0 {
                         vm.with_call_roots([value], |vm| {
                             vm.call_value(p, listener, Value::UNDEFINED, &[argument, value])
@@ -198,20 +223,42 @@ impl Vm {
                 if self.lazy_group_state(group) != GroupState::Pending {
                     continue;
                 }
-                let Some(initializer) = self.heap.environment_slot(group, GroupSlot::Initializer as usize) else { continue };
+                let Some(initializer) = self
+                    .heap
+                    .environment_slot(group, GroupSlot::Initializer as usize)
+                else {
+                    continue;
+                };
                 match held.iter_mut().find(|(known, ..)| *known == Some(group)) {
                     Some((_, names, _)) => names.push(name),
                     None => held.push((Some(group), vec![name], vec![initializer])),
                 }
-            } else if let Some(attributes) = self.property_attributes(globals, key).filter(|attributes| attributes.accessor) {
-                held.push((None, vec![name], attributes.getter.into_iter().chain(attributes.setter).collect()));
+            } else if let Some(attributes) = self
+                .property_attributes(globals, key)
+                .filter(|attributes| attributes.accessor)
+            {
+                held.push((
+                    None,
+                    vec![name],
+                    attributes
+                        .getter
+                        .into_iter()
+                        .chain(attributes.setter)
+                        .collect(),
+                ));
             }
         }
         // A group any of whose names a loaded program reads stays held whole.
-        held.retain(|(group, ..)| group.is_none_or(|group| {
-            named.iter().all(|&atom| self.lazy_data_group(globals, PropertyKey::string(atom)) != Some(group))
-        }));
-        held.into_iter().map(|(_, names, functions)| (names, functions)).collect()
+        held.retain(|(group, ..)| {
+            group.is_none_or(|group| {
+                named.iter().all(|&atom| {
+                    self.lazy_data_group(globals, PropertyKey::string(atom)) != Some(group)
+                })
+            })
+        });
+        held.into_iter()
+            .map(|(_, names, functions)| (names, functions))
+            .collect()
     }
 
     /// The names the loaded programs' code reads, ascending.
@@ -219,9 +266,15 @@ impl Vm {
         let mut atoms = Vec::new();
         for program in self.programs.residuals() {
             for index in 0..program.function_count() {
-                let Some(function) = program.function_get(index) else { continue };
-                atoms.extend(function.instructions().filter(|instruction| instruction.op().loads_name())
-                    .map(|instruction| instruction.atom_index()));
+                let Some(function) = program.function_get(index) else {
+                    continue;
+                };
+                atoms.extend(
+                    function
+                        .instructions()
+                        .filter(|instruction| instruction.op().loads_name())
+                        .map(|instruction| instruction.atom_index()),
+                );
             }
         }
         atoms.sort_unstable();

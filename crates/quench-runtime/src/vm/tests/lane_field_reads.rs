@@ -28,7 +28,10 @@ fn lane_polymorphic_field_hints_keep_lookup_semantics() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "lane-polymorphic-hints.js").unwrap();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["2400 17300 s,7,3 s1,8,4 2,6,2"]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["2400 17300 s,7,3 s1,8,4 2,6,2"]
+    );
 }
 
 #[test]
@@ -211,12 +214,18 @@ fn monomorphic_field_sites_follow_prototypes_integrity_and_globals() {
       print(out.join("|"));
     "#;
     for (source, expected) in [
-        (prototype, "1500|7|2100|11|7|13|7|17|19|2|undefined|object k|6900|23"),
+        (
+            prototype,
+            "1500|7|2100|11|7|13|7|17|19|2|undefined|object k|6900|23",
+        ),
         (
             stores,
             "46050|299|299|1073741824|4|-1073741825|2.5|4|str|true|4||299|299|299|TypeError|299|got|41|42|41|||41,proto 0,proto 43",
         ),
-        (globals, "5100|8|9|9|false|8|true|absent|ReferenceError|6000|900|12|12|14|15|true"),
+        (
+            globals,
+            "5100|8|9|9|false|8|true|absent|ReferenceError|6000|900|12|12|14|15|true",
+        ),
     ] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -229,7 +238,11 @@ fn monomorphic_field_sites_follow_prototypes_integrity_and_globals() {
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_own_field_reads_fall_back_exactly() {
-    assert_lane_matches_interpreter(LANE_OWN_FIELD_READS_FALL_BACK_EXACTLY_SOURCE, "js-jit-general-own-field.js", &[]);
+    assert_lane_matches_interpreter(
+        LANE_OWN_FIELD_READS_FALL_BACK_EXACTLY_SOURCE,
+        "js-jit-general-own-field.js",
+        &[],
+    );
 }
 
 #[cfg(not(quench_profiled))]
@@ -312,7 +325,10 @@ fn lane_field_reads_speculate_on_slot_representations_like_the_interpreter() {
     })();"#;
     let program = Engine::specialize(source, "lane-field-representations.js").unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);

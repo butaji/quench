@@ -6,14 +6,30 @@ use crate::staged::protocol_values::ValueStep;
 impl Vm {
     /// The by-name, environment, string and iteration-cleanup `step` of its operand values (`first` is the first operand register's
     /// value, `second` the second's): the value it defines, if any.
-    pub(super) fn value_step(&mut self, p: &ResidualProgram, site: super::call_out::CallSite, step: ValueStep, first: Option<Value>, second: Option<Value>)
-        -> Result<Option<Value>, JsError> {
+    pub(super) fn value_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: super::call_out::CallSite,
+        step: ValueStep,
+        first: Option<Value>,
+        second: Option<Value>,
+    ) -> Result<Option<Value>, JsError> {
         let operand = second.unwrap_or(Value::UNDEFINED);
         match step {
-            ValueStep::ResolveName { atom, strict } => self.at_binding_site(site.owner, site.resume, |vm| vm.resolve_name(p, atom, strict)).map(Some),
-            ValueStep::DeleteName { atom } => self.at_binding_site(site.owner, site.resume, |vm| vm.delete_name(p, atom)).map(Some),
-            ValueStep::IteratorCleanupPush { .. } | ValueStep::IteratorCleanupPop => self.iterator_cleanup_step(step).map(|()| None),
-            ValueStep::LoadResolvedName { atom, strict } => self.load_resolved_name(p, operand, atom, strict).map(Some),
+            ValueStep::ResolveName { atom, strict } => self
+                .at_binding_site(site.owner, site.resume, |vm| {
+                    vm.resolve_name(p, atom, strict)
+                })
+                .map(Some),
+            ValueStep::DeleteName { atom } => self
+                .at_binding_site(site.owner, site.resume, |vm| vm.delete_name(p, atom))
+                .map(Some),
+            ValueStep::IteratorCleanupPush { .. } | ValueStep::IteratorCleanupPop => {
+                self.iterator_cleanup_step(step).map(|()| None)
+            }
+            ValueStep::LoadResolvedName { atom, strict } => {
+                self.load_resolved_name(p, operand, atom, strict).map(Some)
+            }
             ValueStep::StoreResolvedName { atom, strict } => {
                 let value = first.unwrap_or(Value::UNDEFINED);
                 self.store_resolved_name(p, operand, atom, value, strict)?;
@@ -31,9 +47,13 @@ impl Vm {
             }
             ValueStep::StringCaseIndex { start, count } => {
                 let f = self.own_frame();
-                let cases = self.programs.constants(self.frames[f].program)
+                let cases = self
+                    .programs
+                    .constants(self.frames[f].program)
                     .get(start..start + usize::from(count))
-                    .ok_or_else(|| JsError::validation("switch cases are outside program".into()))?;
+                    .ok_or_else(|| {
+                        JsError::validation("switch cases are outside program".into())
+                    })?;
                 let index = self.string_case_index(operand, cases);
                 Ok(Some(Value::integer(index as i32)))
             }
@@ -43,7 +63,9 @@ impl Vm {
     /// The running frame's environment clone `plan`, as the `CloneEnv` step makes it.
     fn clone_env_step(&mut self, p: &ResidualProgram, plan: usize) -> Result<(), JsError> {
         let f = self.own_frame();
-        let clones = &p.function(self.frames[f].function as usize).environment_clones;
+        let clones = &p
+            .function(self.frames[f].function as usize)
+            .environment_clones;
         let plan = &clones[plan];
         self.clone_frame_environment(f, &plan.fresh, clones.resets(plan))
     }
@@ -53,7 +75,9 @@ impl Vm {
     fn iterator_cleanup_step(&mut self, step: ValueStep) -> Result<(), JsError> {
         let f = self.own_frame();
         match step {
-            ValueStep::IteratorCleanupPush { iterator, done } => self.frames[f].active_iterators.push(ActiveIterator { iterator, done }),
+            ValueStep::IteratorCleanupPush { iterator, done } => self.frames[f]
+                .active_iterators
+                .push(ActiveIterator { iterator, done }),
             ValueStep::IteratorCleanupPop => {
                 self.frames[f]
                     .active_iterators

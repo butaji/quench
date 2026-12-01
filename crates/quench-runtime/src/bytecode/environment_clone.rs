@@ -27,7 +27,12 @@ struct ClonePlans {
 
 impl EnvironmentClones {
     pub fn new(owned: Vec<u16>, plans: Vec<EnvironmentClone>) -> Self {
-        Self((!plans.is_empty()).then(|| Box::new(ClonePlans { owned: owned.into(), plans: plans.into() })))
+        Self((!plans.is_empty()).then(|| {
+            Box::new(ClonePlans {
+                owned: owned.into(),
+                plans: plans.into(),
+            })
+        }))
     }
 
     /// The sorted slots some loop plan owns, which a plan resets unless it makes them fresh or
@@ -38,7 +43,8 @@ impl EnvironmentClones {
 
     /// Whether some plan makes `slot` fresh or may reset it.
     pub(crate) fn mentions(&self, slot: u16) -> bool {
-        self.owned().binary_search(&slot).is_ok() || self.iter().any(|plan| plan.fresh.contains(&slot))
+        self.owned().binary_search(&slot).is_ok()
+            || self.iter().any(|plan| plan.fresh.contains(&slot))
     }
 
     /// Every slot the plans at `indices` make fresh or reset: an owned slot is reset by a plan
@@ -62,7 +68,13 @@ impl EnvironmentClones {
                 }
             }
         }
-        named.extend(owned.iter().zip(spared).filter(|(_, spared)| *spared < plans).map(|(slot, _)| *slot));
+        named.extend(
+            owned
+                .iter()
+                .zip(spared)
+                .filter(|(_, spared)| *spared < plans)
+                .map(|(slot, _)| *slot),
+        );
         named
     }
 
@@ -70,14 +82,16 @@ impl EnvironmentClones {
     /// owned slots it does not make fresh.
     pub(super) fn valid(&self, locals: u16) -> bool {
         let ascending_locals = |slots: &[u16]| {
-            slots.iter().all(|slot| *slot < locals) && slots.is_sorted_by(|left, right| left < right)
+            slots.iter().all(|slot| *slot < locals)
+                && slots.is_sorted_by(|left, right| left < right)
         };
         ascending_locals(self.owned())
             && self.iter().all(|plan| {
                 ascending_locals(&plan.fresh)
                     && ascending_locals(&plan.kept)
                     && plan.kept.iter().all(|slot| {
-                        plan.fresh.binary_search(slot).is_err() && self.owned().binary_search(slot).is_ok()
+                        plan.fresh.binary_search(slot).is_err()
+                            && self.owned().binary_search(slot).is_ok()
                     })
             })
     }
@@ -98,14 +112,21 @@ impl EnvironmentClones {
     pub(super) fn read(input: &mut super::binary::BinaryReader<'_>) -> Result<Self, String> {
         let owned = input.list(|input| input.u16())?;
         let plans = input.list(|input| {
-            Ok(EnvironmentClone { fresh: input.list(|input| input.u16())?, kept: input.list(|input| input.u16())? })
+            Ok(EnvironmentClone {
+                fresh: input.list(|input| input.u16())?,
+                kept: input.list(|input| input.u16())?,
+            })
         })?;
         Ok(Self::new(owned, plans))
     }
 
     /// The slots `plan`, one of these plans, resets.
     pub fn resets<'a>(&'a self, plan: &'a EnvironmentClone) -> Resets<'a> {
-        Resets { owned: self.owned(), fresh: &plan.fresh, kept: &plan.kept }
+        Resets {
+            owned: self.owned(),
+            fresh: &plan.fresh,
+            kept: &plan.kept,
+        }
     }
 }
 
@@ -125,7 +146,9 @@ impl std::ops::Deref for EnvironmentClones {
 
 impl std::ops::DerefMut for EnvironmentClones {
     fn deref_mut(&mut self) -> &mut [EnvironmentClone] {
-        self.0.as_deref_mut().map_or(&mut [], |clones| &mut clones.plans)
+        self.0
+            .as_deref_mut()
+            .map_or(&mut [], |clones| &mut clones.plans)
     }
 }
 
@@ -140,7 +163,11 @@ pub struct Resets<'a> {
 impl<'a> Resets<'a> {
     /// Exactly the sorted `slots`.
     pub(crate) fn listed(slots: &'a [u16]) -> Self {
-        Self { owned: slots, fresh: &[], kept: &[] }
+        Self {
+            owned: slots,
+            fresh: &[],
+            kept: &[],
+        }
     }
 
     pub(crate) fn contains(self, slot: u16) -> bool {
@@ -149,7 +176,10 @@ impl<'a> Resets<'a> {
 
     /// Ascending.
     pub(crate) fn iter(self) -> impl Iterator<Item = u16> + Clone + 'a {
-        self.owned.iter().copied().filter(move |slot| !self.spared(*slot))
+        self.owned
+            .iter()
+            .copied()
+            .filter(move |slot| !self.spared(*slot))
     }
 
     /// Whether the plan makes `slot` fresh or keeps it.

@@ -15,7 +15,14 @@ pub(crate) struct Span {
     pub double: bool,
 }
 
-const NO_SPAN: Span = Span { base: Value::UNDEFINED, values: std::ptr::null_mut(), readable: 0, writable: 0, typed: None, double: false };
+const NO_SPAN: Span = Span {
+    base: Value::UNDEFINED,
+    values: std::ptr::null_mut(),
+    readable: 0,
+    writable: 0,
+    typed: None,
+    double: false,
+};
 
 /// A run's state: the entry facts and the recurrences' current values.
 pub(crate) struct State {

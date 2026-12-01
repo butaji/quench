@@ -51,8 +51,13 @@ impl Vm {
         function: u32,
         pc: usize,
     ) -> (Option<crate::compile::liveness::RegisterSet>, u64) {
-        let masks = self.programs.residual(program).and_then(|program| program.register_root_masks(function));
-        let live = masks.filter(|masks| !masks.is_windowed()).and_then(|masks| masks.get(pc));
+        let masks = self
+            .programs
+            .residual(program)
+            .and_then(|program| program.register_root_masks(function));
+        let live = masks
+            .filter(|masks| !masks.is_windowed())
+            .and_then(|masks| masks.get(pc));
         (live, self.heap.collection_epoch())
     }
 
@@ -74,7 +79,10 @@ impl Vm {
         // Init observers run before the async frame exists. Keep its incoming
         // closure environment, receiver and arguments alive across that callback.
         let promise = self.with_call_roots(
-            [env, this].into_iter().chain(args.iter().copied()).chain(context.callee()),
+            [env, this]
+                .into_iter()
+                .chain(args.iter().copied())
+                .chain(context.callee()),
             |vm| vm.promise_object(),
         )?;
         self.with_call_roots([promise], |vm| {
@@ -98,9 +106,20 @@ impl Vm {
     /// async activation's stop settles (`Vm::settle_stop`): a return resolves it, an await
     /// suspends the frame its outcome carries into a continuation resumed when the awaited value
     /// settles.
-    fn settle_async_call(&mut self, p: &ResidualProgram, promise: Value, outcome: super::FrameOutcome) -> Result<(), JsError> {
-        let resume = AwaitResume { state: None, promise, role: AwaitRole::AsyncFunction, rejected: false };
-        self.settle_stop(p, StopOwner::Async(resume), None, Ok(outcome)).map(drop)
+    fn settle_async_call(
+        &mut self,
+        p: &ResidualProgram,
+        promise: Value,
+        outcome: super::FrameOutcome,
+    ) -> Result<(), JsError> {
+        let resume = AwaitResume {
+            state: None,
+            promise,
+            role: AwaitRole::AsyncFunction,
+            rejected: false,
+        };
+        self.settle_stop(p, StopOwner::Async(resume), None, Ok(outcome))
+            .map(drop)
     }
 
     /// Starts the body of an async root, a module with a top-level `await`, as a job over its
@@ -120,9 +139,12 @@ impl Vm {
             Ok(frame) => frame,
             Err(error) => return self.reject_settled_call(p, promise, error),
         };
-        let continuation = Continuation::suspend(frame, Completion::Await(Value::UNDEFINED), None, promise);
+        let continuation =
+            Continuation::suspend(frame, Completion::Await(Value::UNDEFINED), None, promise);
         let kind = AwaitKind::function(continuation);
-        let state = self.heap.alloc_await_state(AwaitState::arm(kind, self.realm.globals, promise));
+        let state = self
+            .heap
+            .alloc_await_state(AwaitState::arm(kind, self.realm.globals, promise));
         // A due collection runs first, where none of the body is on the stack (`resume_await`).
         self.with_call_roots([state], |vm| {
             vm.maybe_collect(p);
@@ -145,7 +167,10 @@ impl Vm {
         context: CallContext,
     ) -> Result<Value, JsError> {
         let promise = self.with_call_roots(
-            [env, this].into_iter().chain(args.iter().copied()).chain(context.callee()),
+            [env, this]
+                .into_iter()
+                .chain(args.iter().copied())
+                .chain(context.callee()),
             |vm| vm.promise_object(),
         )?;
         self.with_call_roots([promise], |vm| {
@@ -153,7 +178,8 @@ impl Vm {
                 Ok(frame) => frame,
                 Err(error) => return vm.reject_settled_call(p, promise, error).map(|()| promise),
             };
-            let continuation = Continuation::suspend(frame, Completion::Await(Value::UNDEFINED), None, promise);
+            let continuation =
+                Continuation::suspend(frame, Completion::Await(Value::UNDEFINED), None, promise);
             let kind = AwaitKind::function(continuation);
             let state = vm.armed_await_state(kind, promise);
             vm.with_call_roots([state], |vm| vm.start_await_job(p, state))?;
@@ -179,7 +205,9 @@ impl Vm {
     /// Without lifecycle hooks, which settling calls exclude, making it runs no guest code.
     pub fn settling_root(&mut self, root: Option<crate::heap::RootId>) -> crate::heap::RootId {
         root.unwrap_or_else(|| {
-            let promise = self.promise_object().expect("a promise without lifecycle hooks runs no guest code");
+            let promise = self
+                .promise_object()
+                .expect("a promise without lifecycle hooks runs no guest code");
             self.heap.root(promise)
         })
     }
@@ -195,14 +223,19 @@ impl Vm {
     pub fn settling_promise(&mut self, root: Option<crate::heap::RootId>) -> Value {
         match root {
             Some(root) => self.release_settled_call_root(root),
-            None => self.promise_object().expect("a promise without lifecycle hooks runs no guest code"),
+            None => self
+                .promise_object()
+                .expect("a promise without lifecycle hooks runs no guest code"),
         }
     }
 
     /// The promise an async call pushed in place settles (`PendingGeneralCall::completion`),
     /// unrooted now that the call completes.
     pub(super) fn release_settled_call_root(&mut self, root: crate::heap::RootId) -> Value {
-        let promise = self.heap.root_value(root).expect("a settling call roots its promise");
+        let promise = self
+            .heap
+            .root_value(root)
+            .expect("a settling call roots its promise");
         self.heap.release_root(root);
         promise
     }
@@ -234,11 +267,26 @@ impl Vm {
         // The window is read after the promise, whose observers may run guest code.
         let arguments: *const [Value] = self.register_window(f, i.call_window());
         // SAFETY: see `push_general_user_frame`; the window outlives callee setup.
-        let pushed = self.push_in_loop_call(p, f, pc, target, callee, this, unsafe { &*arguments }, destination);
+        let pushed = self.push_in_loop_call(
+            p,
+            f,
+            pc,
+            target,
+            callee,
+            this,
+            unsafe { &*arguments },
+            destination,
+        );
         Some(match pushed {
-            Some(Ok(StepResult::PushFrame { destination, call_guard, .. })) => {
-                Ok(StepResult::PushFrame { destination, call_guard, completion: CallCompletion::Promise(root) })
-            }
+            Some(Ok(StepResult::PushFrame {
+                destination,
+                call_guard,
+                ..
+            })) => Ok(StepResult::PushFrame {
+                destination,
+                call_guard,
+                completion: CallCompletion::Promise(root),
+            }),
             Some(Err(error)) => {
                 let promise = self.release_settled_call_root(root);
                 self.reject_settled_call(p, promise, error).map(|()| {
@@ -297,7 +345,9 @@ impl Vm {
         if !self.host.observes_promise_lifecycle() {
             return self.attach_promise_reaction(p, source, state, state, Value::UNDEFINED);
         }
-        self.with_call_roots([state, source], |vm| vm.attach_await_reactions(p, state, promise, generator, source))
+        self.with_call_roots([state, source], |vm| {
+            vm.attach_await_reactions(p, state, promise, generator, source)
+        })
     }
 
     /// An await state armed with `kind` in the current realm, settling `promise`: the spare
@@ -310,11 +360,15 @@ impl Vm {
         if !spare.is_undefined()
             && let Some(state) = self.heap.await_state_mut(spare)
         {
-            debug_assert!(matches!(state, AwaitState::Spent), "only a spent await state is kept spare");
+            debug_assert!(
+                matches!(state, AwaitState::Spent),
+                "only a spent await state is kept spare"
+            );
             *state = AwaitState::arm(kind, realm, promise);
             return spare;
         }
-        self.heap.alloc_await_state(AwaitState::arm(kind, realm, promise))
+        self.heap
+            .alloc_await_state(AwaitState::arm(kind, realm, promise))
     }
 
     /// Keeps `state`, the await state of an async generator's `yield` whose fulfilled reaction
@@ -330,7 +384,10 @@ impl Vm {
     pub(super) fn keep_spare_await_state(&mut self, state: Value) {
         if self.spare_await_state.is_undefined()
             && !self.host.observes_promise_lifecycle()
-            && self.heap.await_state(state).is_some_and(|state| matches!(state, AwaitState::Spent))
+            && self
+                .heap
+                .await_state(state)
+                .is_some_and(|state| matches!(state, AwaitState::Spent))
         {
             self.spare_await_state = state;
         }
@@ -358,8 +415,14 @@ impl Vm {
             return self.enqueue_async_resume(p, kind, resume.promise, source);
         };
         let realm = self.realm.globals;
-        let state = self.heap.await_state_mut(spent).expect("a running await reaction keeps its state");
-        debug_assert!(matches!(state, AwaitState::Spent), "an await state re-arms only once spent");
+        let state = self
+            .heap
+            .await_state_mut(spent)
+            .expect("a running await reaction keeps its state");
+        debug_assert!(
+            matches!(state, AwaitState::Spent),
+            "an await state re-arms only once spent"
+        );
         *state = AwaitState::arm(kind, realm, resume.promise);
         self.attach_await(p, spent, resume.promise, resume.role.generator(), source)
     }
@@ -373,15 +436,17 @@ impl Vm {
         source: Value,
     ) -> Result<(), JsError> {
         let observes = self.host.observes_promise_lifecycle();
-        let source = if observes
-            && !self.is_promise(source)
-            && !self.is_object_like(source)
-        {
-            self.with_call_roots([source, promise, generator.unwrap_or(Value::UNDEFINED)], |vm| {
-                let awaited = vm.fresh_derived_promise(promise)?;
-                vm.with_call_roots([awaited], |vm| vm.promise_resolve_value(p, awaited, source))?;
-                Ok(awaited)
-            })?
+        let source = if observes && !self.is_promise(source) && !self.is_object_like(source) {
+            self.with_call_roots(
+                [source, promise, generator.unwrap_or(Value::UNDEFINED)],
+                |vm| {
+                    let awaited = vm.fresh_derived_promise(promise)?;
+                    vm.with_call_roots([awaited], |vm| {
+                        vm.promise_resolve_value(p, awaited, source)
+                    })?;
+                    Ok(awaited)
+                },
+            )?
         } else {
             source
         };

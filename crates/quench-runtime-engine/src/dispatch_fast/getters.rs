@@ -1,13 +1,15 @@
 //! Reads that meet an accessor: answered without an activation where the getter's call runs
 //! no guest code. The answers and activations are `AccessorCall`'s (`accessor_protocol.rs`).
+use super::lane_frame::LaneControl;
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
+use quench_runtime::staged::call_getter::{
+    GetterAnswer, GetterCall, GetterKind, step_getter_call_of, step_getter_invoke_of,
+};
+use quench_runtime::staged::{Concrete, Step};
 use quench_runtime::vm::AccessorForward;
 use quench_runtime::vm::accessor_cache::GetterEntryRead;
-use quench_runtime::staged::call_getter::{step_getter_call_of, step_getter_invoke_of, GetterAnswer, GetterCall, GetterKind};
-use quench_runtime::staged::{Concrete, Step};
-use super::lane_frame::LaneControl;
 
 /// The lane's primitives of a getter's answer without its call (`call_getter::step_getter_answer_of`),
 /// memoized at the field cache site `memo` names.
@@ -33,7 +35,10 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
     #[inline(always)]
     fn kind(&mut self, _: &mut Concrete, getter: Value) -> GetterKind {
         match unsafe { vm(self.cx) }.function_record(getter) {
-            Some(FunctionRecord { kind: FunctionKind::Native(_), .. }) => GetterKind::Native,
+            Some(FunctionRecord {
+                kind: FunctionKind::Native(_),
+                ..
+            }) => GetterKind::Native,
             _ => GetterKind::Script,
         }
     }
@@ -50,7 +55,12 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
 
     /// Where a read answers the call (`CallEntry::answered_by_read`).
     #[inline(always)]
-    fn read_answer(&mut self, _: &mut Concrete, target: &ScriptCallTarget, base: Value) -> Option<Value> {
+    fn read_answer(
+        &mut self,
+        _: &mut Concrete,
+        target: &ScriptCallTarget,
+        base: Value,
+    ) -> Option<Value> {
         let cx = self.cx;
         if target.entry == CallEntry::Reads {
             // A getter only the general path has called has not run its read in the lane yet: it
@@ -58,7 +68,12 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
             // SAFETY: as `call_read_in_lane`; the context's program outlives the lane run.
             let (entry, code) = unsafe { ((*target.view).records(), &*(*cx).code) };
             if unsafe { (*entry).handler } == row_returning_field_first::<NOT_LEAF> as *const () {
-                requicken(entry, returning_field_first_kind::<NOT_LEAF>(unsafe { vm(cx) }, code, unsafe { &*entry }));
+                requicken(
+                    entry,
+                    returning_field_first_kind::<NOT_LEAF>(unsafe { vm(cx) }, code, unsafe {
+                        &*entry
+                    }),
+                );
             }
         // SAFETY: a cached target of the running program.
         } else if let Some(value) = unsafe { constant_body_value(target) } {
@@ -115,7 +130,11 @@ fn memoize_getter(vm: &mut Vm, site: u16, getter: Value, base: Value) {
 ///
 /// # Safety
 /// `target` is a cached target of the running program.
-unsafe fn getter_forward(vm: &Vm, target: &ScriptCallTarget, object: Value) -> Option<AccessorForward> {
+unsafe fn getter_forward(
+    vm: &Vm,
+    target: &ScriptCallTarget,
+    object: Value,
+) -> Option<AccessorForward> {
     if let Some(value) = unsafe { constant_body_value(target) } {
         return (!value.is_heap()).then_some(AccessorForward::Constant(value));
     }
@@ -126,13 +145,23 @@ unsafe fn getter_forward(vm: &Vm, target: &ScriptCallTarget, object: Value) -> O
         CallEntry::ReadsThis => Some(AccessorForward::Receiver),
         // SAFETY: a `Reads` target of the running program holds its returning record first.
         CallEntry::Reads => match unsafe { LeafRead::of(target) }? {
-            LeafRead::Field { base, kind: RETURNING_FIELD_OWN | RETURNING_FIELD_HOLDER, cache } if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
+            LeafRead::Field {
+                base,
+                kind: RETURNING_FIELD_OWN | RETURNING_FIELD_HOLDER,
+                cache,
+            } if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
                 Some(AccessorForward::Field(vm.field_cache_entry(cache)))
             }
-            LeafRead::Private { base, site, environment, .. } if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
+            LeafRead::Private {
+                base,
+                site,
+                environment,
+                ..
+            } if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
                 let answer = vm.site_private_field_entry(site, environment)?;
                 let receiver = vm.heap_reads().object_record(object)?;
-                (answer.receiver == receiver.exact_shape()).then_some(AccessorForward::Field(answer))
+                (answer.receiver == receiver.exact_shape())
+                    .then_some(AccessorForward::Field(answer))
             }
             _ => None,
         },
@@ -154,8 +183,16 @@ unsafe fn constant_body_value(target: &ScriptCallTarget) -> Option<Value> {
     // SAFETY: the program store keeps a derived view alive with its program; its first
     // record is the body's first instruction.
     let first = unsafe { &*(*target.view).records() };
-    let constant = first.handler == return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, NOT_LEAF)) as Handler as *const ()
-        || first.handler == return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, PLAIN_LEAF)) as Handler as *const ();
+    let constant = first.handler
+        == return_row!(
+            quench_runtime::bytecode::RETURN_ROW,
+            returning_code(CONSTANT_KIND, NOT_LEAF)
+        ) as Handler as *const ()
+        || first.handler
+            == return_row!(
+                quench_runtime::bytecode::RETURN_ROW,
+                returning_code(CONSTANT_KIND, PLAIN_LEAF)
+            ) as Handler as *const ();
     constant.then(|| first.constant())
 }
 
@@ -189,7 +226,13 @@ impl<'a> GetterCall<Concrete> for LaneGetter<'a> {
     }
 
     #[inline(always)]
-    fn call(&mut self, _: &mut Concrete, getter: Value, base: Value, target: Option<ScriptCallTarget>) -> Self::Out {
+    fn call(
+        &mut self,
+        _: &mut Concrete,
+        getter: Value,
+        base: Value,
+        target: Option<ScriptCallTarget>,
+    ) -> Self::Out {
         activate_getter_in_lane(self.answer.cx, self.r, self.ip, getter, base, target)
     }
 }
@@ -208,19 +251,48 @@ pub(crate) fn lane_read_getter(
     base: Value,
 ) -> Result<(Registers, Ip), Ip> {
     let writes = i.a & quench_runtime::bytecode::RETURN_REGISTER == 0;
-    let mut call = LaneGetter { answer: LaneGetterAnswer { cx, memo: GetterMemo::Read(i) }, r, ip, i };
-    step_getter_call_of(&mut Concrete::new(std::ptr::null()), &mut call, getter, base, writes)
+    let mut call = LaneGetter {
+        answer: LaneGetterAnswer {
+            cx,
+            memo: GetterMemo::Read(i),
+        },
+        r,
+        ip,
+        i,
+    };
+    step_getter_call_of(
+        &mut Concrete::new(std::ptr::null()),
+        &mut call,
+        getter,
+        base,
+        writes,
+    )
 }
 
 /// `LaneGetter::call_native`: the native getter called as a lane `Call` of it with no arguments;
 /// out of line, so script getters keep their code.
 #[cold]
 #[inline(never)]
-fn call_native_getter(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, getter: Value, base: Value) -> Result<(Registers, Ip), Ip> {
-    let Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) = unsafe { vm(cx) }.function_record(getter) else {
+fn call_native_getter(
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &LaneInstruction,
+    getter: Value,
+    base: Value,
+) -> Result<(Registers, Ip), Ip> {
+    let Some(FunctionRecord {
+        kind: FunctionKind::Native(native),
+        ..
+    }) = unsafe { vm(cx) }.function_record(getter)
+    else {
         unreachable!("`kind` named the getter native");
     };
-    match native_complete_in_lane(cx, ip, i, call_native_in_lane(cx, ip, *native, getter, base, &[])) {
+    match native_complete_in_lane(
+        cx,
+        ip,
+        i,
+        call_native_in_lane(cx, ip, *native, getter, base, &[]),
+    ) {
         Resumed::At(r, next, _) => Ok((r, next)),
         Resumed::Exit(next) => Err(next),
     }
@@ -244,12 +316,19 @@ pub(crate) enum GetterStep {
 /// does), or the getter, which a lane allowed script calls reads or calls as
 /// `getter_activation_in_lane` would. A nested read, and any base no entry proves, is `Miss`.
 #[inline(always)]
-pub(crate) fn lane_getter_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> GetterStep {
+pub(crate) fn lane_getter_step(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+) -> GetterStep {
     if i.b == quench_runtime::bytecode::FieldBase::NESTED {
         return GetterStep::Miss;
     }
     // SAFETY: the running lane's context and registers.
-    let Some(base) = (unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) }) else {
+    let Some(base) =
+        (unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) })
+    else {
         return GetterStep::Miss;
     };
     let vm = unsafe { vm(cx) };
@@ -257,7 +336,9 @@ pub(crate) fn lane_getter_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &L
     match vm.getter_entry_read(base, vm.field_cache_index(i.c)) {
         GetterEntryRead::Answer(value, _) if reads => GetterStep::Answer(value),
         // `getter_activation_in_lane` declines a lane without script calls before any lookup.
-        GetterEntryRead::Answer(_, getter) | GetterEntryRead::Call(getter) if unsafe { (*cx).script_calls } => {
+        GetterEntryRead::Answer(_, getter) | GetterEntryRead::Call(getter)
+            if unsafe { (*cx).script_calls } =>
+        {
             GetterStep::Read(lane_read_getter(cx, r, ip, i, getter, base))
         }
         _ => GetterStep::Miss,
@@ -268,13 +349,27 @@ pub(crate) fn lane_getter_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &L
 /// the read's frame (`lane_frame::getter_frame`): `target` the read resolved, `base` bound as any call's
 /// receiver. `None`, which changes nothing, for a call that is not plain: the kept activation takes it.
 #[inline(always)]
-pub(crate) fn invoke_getter(cx: *mut LaneContext, r: Registers, ip: Ip, target: &ScriptCallTarget, base: Value) -> Option<(Registers, Ip)> {
+pub(crate) fn invoke_getter(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    base: Value,
+) -> Option<(Registers, Ip)> {
     let function = u16::try_from(target.function).ok()?;
     let mut frame = super::lane_frame::getter_frame(cx, r, ip, target, base, getter_activation);
     // SAFETY: `ip` is the read record of the running view.
     let result = unsafe { (*ip).a };
-    match step_getter_invoke_of(&mut Concrete::new(std::ptr::null()), &mut frame, (), function, result) {
-        Step::Control(LaneControl::Resumed(Resumed::At(registers, next, _))) => Some((registers, next)),
+    match step_getter_invoke_of(
+        &mut Concrete::new(std::ptr::null()),
+        &mut frame,
+        (),
+        function,
+        result,
+    ) {
+        Step::Control(LaneControl::Resumed(Resumed::At(registers, next, _))) => {
+            Some((registers, next))
+        }
         _ => None,
     }
 }
@@ -285,11 +380,19 @@ pub(crate) fn invoke_getter(cx: *mut LaneContext, r: Registers, ip: Ip, target: 
 /// # Safety
 /// As `plain_call_activation`, `record` the read record at `ip`.
 #[inline(always)]
-unsafe fn getter_activation(context: *mut (), r: Registers, ip: Ip, _record: *const LaneInstruction, target: *const ScriptCallTarget,
-    depth: usize, this: Value) -> Resumed {
+unsafe fn getter_activation(
+    context: *mut (),
+    r: Registers,
+    ip: Ip,
+    _record: *const LaneInstruction,
+    target: *const ScriptCallTarget,
+    depth: usize,
+    this: Value,
+) -> Resumed {
     let cx = context.cast::<LaneContext>();
     let (vm, target) = unsafe { (vm(cx), &*target) };
-    vm.programs.record_js_jit_lane_entry(target.program(), target.function);
+    vm.programs
+        .record_js_jit_lane_entry(target.program(), target.function);
     if leaf_binds_this(target.entry.leaf_form())
         && let Some((registers, base)) = unsafe { leaf_getter(cx, r, ip, target, this) }
     {
@@ -298,7 +401,18 @@ unsafe fn getter_activation(context: *mut (), r: Registers, ip: Ip, _record: *co
     // No values: every parameter `undefined` (a dangling, aligned pointer, never read for a count of 0).
     let none: &[Value] = &[];
     let callee_registers = fill_window_in_lane(vm, target, none.as_ptr(), 0);
-    let (registers, base) = enter_plain_window(cx, vm, r, ip, target, callee_registers, depth, 0, this, false);
+    let (registers, base) = enter_plain_window(
+        cx,
+        vm,
+        r,
+        ip,
+        target,
+        callee_registers,
+        depth,
+        0,
+        this,
+        false,
+    );
     Resumed::At(registers, base, Carried::script(cx))
 }
 
@@ -312,21 +426,45 @@ unsafe fn getter_activation(context: *mut (), r: Registers, ip: Ip, _record: *co
 /// `cx` is the running lane's context, with no leaf running; `target` passed the frame's plain
 /// admission (running program, no `with` scope, room by `plain_room`); `this` is its binding.
 #[inline(always)]
-unsafe fn leaf_getter(cx: *mut LaneContext, r: Registers, ip: Ip, target: &ScriptCallTarget, this: Value) -> Option<(Registers, Ip)> {
+unsafe fn leaf_getter(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    this: Value,
+) -> Option<(Registers, Ip)> {
     let vm = unsafe { vm(cx) };
-    debug_assert!(unsafe { (*cx).leaf.call }.is_null(), "a getter's read materializes a running leaf first");
+    debug_assert!(
+        unsafe { (*cx).leaf.call }.is_null(),
+        "a getter's read materializes a running leaf first"
+    );
     let form = target.entry.leaf_form();
     // SAFETY: as `Vm::script_call_entry`; read in place before anything touches the cache, and
     // nothing in the leaf resolves a target or collects.
     let entry = unsafe { &*vm.script_call_entry(target.callee)? };
-    if entry.entry != target.entry || entry.function != target.function || !std::ptr::eq(entry.view, target.view) {
+    if entry.entry != target.entry
+        || entry.function != target.function
+        || !std::ptr::eq(entry.view, target.view)
+    {
         return None;
     }
     // SAFETY: as `lane_run_leaf`'s window: `plain_room` proved the admitted room, which the
     // stack's length covers only once the leaf is materialized; no collection runs before.
     unsafe {
         let window = Registers(vm.lane_stack.values.top());
-        Some(lane_enter_leaf(cx, AdmittedWindow::of(entry, std::ptr::null(), 0), window, ip, r, entry, form, 0, this, None, false))
+        Some(lane_enter_leaf(
+            cx,
+            AdmittedWindow::of(entry, std::ptr::null(), 0),
+            window,
+            ip,
+            r,
+            entry,
+            form,
+            0,
+            this,
+            None,
+            false,
+        ))
     }
 }
 

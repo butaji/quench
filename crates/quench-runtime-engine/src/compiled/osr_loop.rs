@@ -31,35 +31,38 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{
-    FieldBase, FieldLayout, FieldLookup, FieldSite, Function, ImmediateLayout, ImmediateRole, InstructionField, Op, Operand,
-    OperandKind, Register, WideInstruction,
+    FieldBase, FieldLayout, FieldLookup, FieldSite, Function, ImmediateLayout, ImmediateRole,
+    InstructionField, Op, Operand, OperandKind, Register, WideInstruction,
 };
 use quench_runtime::compile::liveness::RegisterSet;
-use quench_runtime::value::Value;
 use quench_runtime::staged::{DecodeContext, Operation};
+use quench_runtime::value::Value;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberUnary};
 
-use super::typed_ir::Type;
-use quench_runtime::typed_ir::Representation;
 use super::NativeFieldLoad;
+use super::typed_ir::Type;
 use oxc_ast::ast::UnaryOperator;
+use quench_runtime::typed_ir::Representation;
 
-use crate::compiled::tier_policy::{MAX_REGION_INSTRUCTIONS, MAX_REGION_REGISTERS, MAX_REGION_ARRAYS, MAX_REGION_CAPTURES, MAX_REGION_FIELDS, MAX_REGION_FIELD_STORES};
+use crate::compiled::tier_policy::{
+    MAX_REGION_ARRAYS, MAX_REGION_CAPTURES, MAX_REGION_FIELD_STORES, MAX_REGION_FIELDS,
+    MAX_REGION_INSTRUCTIONS, MAX_REGION_REGISTERS,
+};
 
-#[path = "osr_loop/inlining.rs"]
-pub(crate) mod inlining;
 #[path = "osr_loop/function.rs"]
 pub(crate) mod function;
-#[path = "osr_loop/iteration.rs"]
-pub(crate) mod iteration;
-#[path = "osr_loop/receivers.rs"]
-pub(crate) mod receivers;
-#[path = "osr_loop/lifetime.rs"]
-pub(crate) mod lifetime;
-#[path = "osr_loop/stores.rs"]
-mod stores;
 #[path = "osr_loop/inline_calls.rs"]
 mod inline_calls;
+#[path = "osr_loop/inlining.rs"]
+pub(crate) mod inlining;
+#[path = "osr_loop/iteration.rs"]
+pub(crate) mod iteration;
+#[path = "osr_loop/lifetime.rs"]
+pub(crate) mod lifetime;
+#[path = "osr_loop/receivers.rs"]
+pub(crate) mod receivers;
+#[path = "osr_loop/stores.rs"]
+mod stores;
 pub(crate) use inline_calls::inline_region;
 #[path = "osr_loop/helpers.rs"]
 mod helpers;
@@ -87,8 +90,8 @@ mod admission_rows;
 pub(crate) use admission_rows::*;
 #[path = "osr_loop/webs_flow.rs"]
 mod webs_flow;
-pub(crate) use webs_flow::*;
 use stores::{admit_binding_store, admit_stored, admitted_store, stores_binding};
+pub(crate) use webs_flow::*;
 
 pub(crate) use quench_runtime::vm::engine_types::ArrayUse;
 
@@ -98,15 +101,22 @@ pub(crate) use quench_runtime::vm::engine_types::LoopRegion;
 impl LoopRegion {
     /// The function's full decoded code, which a loop unit keeps so its PCs stay the
     /// function's; only `header..=backedge` lowers.
-    pub(crate) fn instructions(&self) -> &[WideInstruction] { &self.instructions }
+    pub(crate) fn instructions(&self) -> &[WideInstruction] {
+        &self.instructions
+    }
     /// The Number constant the region reads at pool index `index`.
-    pub(crate) fn number_constant(&self, index: usize) -> Option<f64> { self.constants.get(&index).copied() }
+    pub(crate) fn number_constant(&self, index: usize) -> Option<f64> {
+        self.constants.get(&index).copied()
+    }
     /// The registers the region treats as Numbers.
-    pub(crate) fn number_registers(&self) -> &[Register] { &self.numbers }
+    pub(crate) fn number_registers(&self) -> &[Register] {
+        &self.numbers
+    }
     /// The cached field reads, by offset from the header: the lane specializer's field
     /// sites, mapped from the observation's descriptors.
-    pub(crate) fn field_reads(&self) -> &std::collections::BTreeMap<u32, usize> { &self.field_reads }
-
+    pub(crate) fn field_reads(&self) -> &std::collections::BTreeMap<u32, usize> {
+        &self.field_reads
+    }
 
     /// Whether native code reads the heap itself, through the entry's heap views
     /// (`LoopEntry::push_native_heap`): a dynamic field read or a dynamic array.
@@ -114,21 +124,32 @@ impl LoopRegion {
         !self.dynamic_field_reads.is_empty() || !self.dynamic_arrays.is_empty()
     }
 
-
-
     pub(crate) fn is_dynamic_field(&self, index: usize) -> bool {
-        self.dynamic_field_reads.values().any(|field| *field == index)
+        self.dynamic_field_reads
+            .values()
+            .any(|field| *field == index)
     }
 
     /// Whether field `index` is a dynamic read through a register the loop defines or that is
     /// dead at the header: at entry that register holds no value of the loop's (it may name a
     /// dead record), so the entry seeds the field's placeholder without reading through it.
     pub(crate) fn seeds_without_receiver(&self, index: usize) -> bool {
-        let Some(FieldUse { receiver: FieldReceiver::Register(register), .. }) = self.fields.get(index) else { return false };
+        let Some(FieldUse {
+            receiver: FieldReceiver::Register(register),
+            ..
+        }) = self.fields.get(index)
+        else {
+            return false;
+        };
         self.is_dynamic_field(index)
             && (!self.is_live(self.header, *register)
-                || self.instructions.get(self.header as usize..=self.backedge as usize)
-                    .is_some_and(|code| code.iter().any(|instruction| instruction.defined_register() == Some(*register))))
+                || self
+                    .instructions
+                    .get(self.header as usize..=self.backedge as usize)
+                    .is_some_and(|code| {
+                        code.iter()
+                            .any(|instruction| instruction.defined_register() == Some(*register))
+                    }))
     }
 
     pub(crate) fn writes_fields(&self) -> bool {
@@ -137,8 +158,11 @@ impl LoopRegion {
 
     /// The write contract checked by typed verification and admitted before pointer exposure.
     pub(crate) fn field_store_type(&self, store: &FieldStore) -> Type {
-        if self.fields.iter().any(|field| store.matches(field)) { Type::NUMBER }
-        else { Type::ANY }
+        if self.fields.iter().any(|field| store.matches(field)) {
+            Type::NUMBER
+        } else {
+            Type::ANY
+        }
     }
 }
 
@@ -166,7 +190,10 @@ impl MethodCalls {
 #[quench_macros::ext(RegionAnalysisFailureOps1)]
 impl RegionAnalysisFailure {
     fn at(reason: RegionRejection, header: u32, offset: usize) -> Self {
-        Self { reason, pc: header.saturating_add(u32::try_from(offset).unwrap_or(u32::MAX)) }
+        Self {
+            reason,
+            pc: header.saturating_add(u32::try_from(offset).unwrap_or(u32::MAX)),
+        }
     }
 }
 
@@ -179,7 +206,12 @@ impl FieldPath {
     /// Whether the two paths read one value in a region, which writes no field: the same
     /// root and names, whichever caches answer them.
     fn reads_as(&self, other: &FieldPath) -> bool {
-        self.root == other.root && self.steps.iter().map(|step| step.0).eq(other.steps.iter().map(|step| step.0))
+        self.root == other.root
+            && self
+                .steps
+                .iter()
+                .map(|step| step.0)
+                .eq(other.steps.iter().map(|step| step.0))
     }
 }
 
@@ -187,14 +219,21 @@ impl FieldPath {
 /// site's (`this.state.pos` reads `state`, then `pos`). A region store of the name must see such a
 /// read too, or the read keeps its entry snapshot past the store (Babylon's `skipLineComment` read
 /// `this.state.pos` stale after `++this.state.pos` in u-jit and ran past the line's end).
-fn reads_name(instruction: WideInstruction, sites: &[FieldSite], atom: quench_runtime::bytecode::Atom) -> bool {
-    quench_runtime::staged::reads_named_field(instruction.op()) && match instruction.field_lookup() {
-        Some(FieldLookup::Atom { atom: read, .. }) => read == atom,
-        Some(FieldLookup::Site(index)) => sites.get(index).is_none_or(|site| {
-            site.first.0 == atom || site.second.is_some_and(|(read, _)| read == atom) || site.sink.is_some_and(|(read, _)| read == atom)
-        }),
-        None => false,
-    }
+fn reads_name(
+    instruction: WideInstruction,
+    sites: &[FieldSite],
+    atom: quench_runtime::bytecode::Atom,
+) -> bool {
+    quench_runtime::staged::reads_named_field(instruction.op())
+        && match instruction.field_lookup() {
+            Some(FieldLookup::Atom { atom: read, .. }) => read == atom,
+            Some(FieldLookup::Site(index)) => sites.get(index).is_none_or(|site| {
+                site.first.0 == atom
+                    || site.second.is_some_and(|(read, _)| read == atom)
+                    || site.sink.is_some_and(|(read, _)| read == atom)
+            }),
+            None => false,
+        }
 }
 
 /// The base a `GetField` reads its first field from, its own or its nested site's.
@@ -212,16 +251,28 @@ fn field_path(
     sites: &[FieldSite],
     held: &std::collections::BTreeMap<Register, FieldPath>,
 ) -> Option<FieldPath> {
-    (quench_runtime::staged::reads_named_field(instruction.op()) && instruction.result_flags() == 0).then_some(())?;
+    (quench_runtime::staged::reads_named_field(instruction.op())
+        && instruction.result_flags() == 0)
+        .then_some(())?;
     let from = |base: FieldBase| -> Option<FieldPath> {
         if base == FieldBase::THIS {
-            return Some(FieldPath { root: FieldReceiver::This, steps: Vec::new() });
+            return Some(FieldPath {
+                root: FieldReceiver::This,
+                steps: Vec::new(),
+            });
         }
         let register = base.register_index()?;
-        Some(held.get(&register).cloned().unwrap_or(FieldPath { root: FieldReceiver::Register(register), steps: Vec::new() }))
+        Some(held.get(&register).cloned().unwrap_or(FieldPath {
+            root: FieldReceiver::Register(register),
+            steps: Vec::new(),
+        }))
     };
     match instruction.field_lookup()? {
-        FieldLookup::Atom { atom, base, cache_site } => {
+        FieldLookup::Atom {
+            atom,
+            base,
+            cache_site,
+        } => {
             let mut path = from(base)?;
             path.steps.push((atom, cache_site));
             Some(path)
@@ -245,13 +296,17 @@ fn intern_field(fields: &mut Vec<FieldUse>, path: &FieldPath, tagged: bool) -> u
     let mut index = usize::MAX;
     for (step, (atom, cache_site)) in path.steps.iter().copied().enumerate() {
         let tagged = tagged || step + 1 < path.steps.len();
-        index = match fields
-            .iter()
-            .position(|field| field.receiver == receiver && field.atom == atom && field.tagged == tagged)
-        {
+        index = match fields.iter().position(|field| {
+            field.receiver == receiver && field.atom == atom && field.tagged == tagged
+        }) {
             Some(index) => index,
             None => {
-                fields.push(FieldUse { receiver, atom, cache_site, tagged });
+                fields.push(FieldUse {
+                    receiver,
+                    atom,
+                    cache_site,
+                    tagged,
+                });
                 fields.len() - 1
             }
         };
@@ -272,7 +327,9 @@ fn held_registers(
     header_live: Option<RegisterSet>,
     objects: &std::collections::BTreeSet<Register>,
 ) -> std::collections::BTreeMap<Register, FieldPath> {
-    let Some(header_live) = header_live else { return std::collections::BTreeMap::new() };
+    let Some(header_live) = header_live else {
+        return std::collections::BTreeMap::new();
+    };
     // A register holding a capture's value roots the paths read through it, with no steps.
     let held = receivers::captured(instructions, header_live);
     let pending = field_candidates(instructions, objects, header_live);
@@ -294,7 +351,8 @@ fn field_candidates(
         .filter(|register| {
             !quench_runtime::compile::liveness::register_in(header_live, usize::from(*register))
                 && definitions_of(instructions, *register).next().is_some()
-                && definitions_of(instructions, *register).all(|instruction| quench_runtime::staged::reads_named_field(instruction.op()))
+                && definitions_of(instructions, *register)
+                    .all(|instruction| quench_runtime::staged::reads_named_field(instruction.op()))
         })
         .collect()
 }
@@ -310,7 +368,10 @@ fn settle(
         let decided: Vec<(Register, Option<FieldPath>)> = pending
             .iter()
             .copied()
-            .filter_map(|register| decide_path(instructions, sites, &held, &pending, register).map(|path| (register, path)))
+            .filter_map(|register| {
+                decide_path(instructions, sites, &held, &pending, register)
+                    .map(|path| (register, path))
+            })
             .collect();
         if decided.is_empty() {
             return held;
@@ -325,8 +386,14 @@ fn settle(
 }
 
 /// The instructions that define `register` as a Number.
-fn definitions_of(instructions: &[WideInstruction], register: Register) -> impl Iterator<Item = WideInstruction> + '_ {
-    instructions.iter().copied().filter(move |instruction| number_definition(*instruction) == Some(register))
+fn definitions_of(
+    instructions: &[WideInstruction],
+    register: Register,
+) -> impl Iterator<Item = WideInstruction> + '_ {
+    instructions
+        .iter()
+        .copied()
+        .filter(move |instruction| number_definition(*instruction) == Some(register))
 }
 
 /// The path a pending register's definitions all read, as `held_registers` decides it: `None` where the register is not
@@ -353,7 +420,11 @@ fn decide_path(
         return None;
     }
     let first = paths[0].clone();
-    let one = first.as_ref().filter(|first| paths.iter().all(|path| path.as_ref().is_some_and(|path| path.reads_as(first))));
+    let one = first.as_ref().filter(|first| {
+        paths
+            .iter()
+            .all(|path| path.as_ref().is_some_and(|path| path.reads_as(first)))
+    });
     Some(one.cloned())
 }
 
@@ -399,15 +470,25 @@ impl LoopRegion {
             return true;
         };
         // An inlining region's liveness is by its own PCs, from the header.
-        let index = if self.inlining.is_some() { (pc - self.header) as usize } else { pc as usize };
+        let index = if self.inlining.is_some() {
+            (pc - self.header) as usize
+        } else {
+            pc as usize
+        };
         live.is_live(index, register)
     }
 
     /// The byte offset in the entry record of the element pointer, length and capacity of the array
     /// `register` holds throughout the region, when the entry pushes one for it.
     pub(crate) fn array_entry_offset(&self, register: Register) -> Option<u64> {
-        let k = self.arrays.iter().position(|array| array.register == register)?;
-        Some(((field_word(self, self.fields.len()) + k * ARRAY_WORDS) * std::mem::size_of::<u64>()) as u64)
+        let k = self
+            .arrays
+            .iter()
+            .position(|array| array.register == register)?;
+        Some(
+            ((field_word(self, self.fields.len()) + k * ARRAY_WORDS) * std::mem::size_of::<u64>())
+                as u64,
+        )
     }
 
     /// The field whose value `register` holds at every read, when it is one the region
@@ -422,6 +503,11 @@ impl Inlining {
     /// The registers past the caller's that the inlined frames occupy: the scratch window a leave
     /// inside one writes and reads (`LoopEntry::scratch_address`, `LoopEntry::scratch_value`).
     pub(crate) fn window(&self) -> usize {
-        super::frames_window(self.frames.iter().map(|frame| (frame.base, frame.registers)), self.caller_registers)
+        super::frames_window(
+            self.frames
+                .iter()
+                .map(|frame| (frame.base, frame.registers)),
+            self.caller_registers,
+        )
     }
 }

@@ -77,7 +77,9 @@ fn run() -> Result<(), String> {
     for count in &STORE_BODY_ENTRIES {
         let count = count.load(Ordering::Relaxed);
         if count == 0 || count > COLD_AND_FALLBACK_STORE_ENTRIES {
-            return Err(format!("captured stores did not elide warmed callee entries: {count}"));
+            return Err(format!(
+                "captured stores did not elide warmed callee entries: {count}"
+            ));
         }
     }
     println!("native JS and TS images passed");

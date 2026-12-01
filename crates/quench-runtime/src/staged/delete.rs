@@ -8,8 +8,13 @@ use super::*;
 
 /// `delete base[key]` into `destination`: the frame's deletion, else the VM's.
 #[inline(always)]
-pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, destination: Register,
-    [base, key]: [Register; 2], strict: bool) -> Step<S::Word, F::Control> {
+pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    [base, key]: [Register; 2],
+    strict: bool,
+) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
     let (base_word, key_word) = (frame.tagged(stage, base), frame.tagged(stage, key));
     match frame.delete_property(stage, base_word, key_word, strict, miss) {
@@ -17,6 +22,11 @@ pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &m
             frame.write(stage, destination, deleted, fact);
             Step::Value(deleted)
         }
-        None => calling(stage, frame, CallOut::Delete { base, key, strict }, Some(destination)),
+        None => calling(
+            stage,
+            frame,
+            CallOut::Delete { base, key, strict },
+            Some(destination),
+        ),
     }
 }

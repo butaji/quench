@@ -4,14 +4,18 @@ use super::*;
 
 impl JsString {
     pub(super) fn shared(inner: JsStringInner) -> Self {
-        Self { repr: Repr::Shared(Rc::new(inner)) }
+        Self {
+            repr: Repr::Shared(Rc::new(inner)),
+        }
     }
 
     /// The string of ASCII `bytes`, written straight into its canonical storage.
     pub(crate) fn from_ascii_bytes(bytes: &[u8]) -> Self {
         debug_assert!(bytes.is_ascii());
         // SAFETY: ASCII bytes are UTF-8.
-        Self::from_flat(FlatUnits::ascii(unsafe { std::str::from_utf8_unchecked(bytes) }))
+        Self::from_flat(FlatUnits::ascii(unsafe {
+            std::str::from_utf8_unchecked(bytes)
+        }))
     }
 
     /// The host text of decoded text whose units are not made yet (`JsString::decoded`): a
@@ -68,10 +72,17 @@ impl JsString {
     /// that keeps only positions in the units (a search's match ranges) or text it copies out
     /// reads a rope the program keeps (V8-v7 RegExp's input variants) with no allocation.
     pub(crate) fn with_ascii_rope_bytes<R>(&self, read: impl FnOnce(&[u8]) -> R) -> Option<R> {
-        let Repr::Shared(inner) = &self.repr else { return None };
-        if !inner.ascii || inner.flat.get().is_some() { return None; }
+        let Repr::Shared(inner) = &self.repr else {
+            return None;
+        };
+        if !inner.ascii || inner.flat.get().is_some() {
+            return None;
+        }
         // Read again and again (a loop of `exec` over one subject), a rope is made flat once, not gathered per read.
-        if inner.rope_reads.get() >= ROPE_GATHER_READS { Self::flatten_shared(inner); return None; }
+        if inner.rope_reads.get() >= ROPE_GATHER_READS {
+            Self::flatten_shared(inner);
+            return None;
+        }
         inner.rope_reads.set(inner.rope_reads.get() + 1);
         thread_local! {
             static ROPE_BYTES: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
@@ -80,7 +91,11 @@ impl JsString {
         let mut bytes = ROPE_BYTES.with(std::cell::Cell::take);
         bytes.clear();
         bytes.reserve(inner.length as usize);
-        inner.for_each_run(|run| if let Units::Ascii(run) = run { bytes.extend_from_slice(run) });
+        inner.for_each_run(|run| {
+            if let Units::Ascii(run) = run {
+                bytes.extend_from_slice(run)
+            }
+        });
         debug_assert_eq!(bytes.len(), inner.length as usize);
         let result = read(&bytes);
         // A buffer past this size is not kept for the next read.
@@ -114,15 +129,18 @@ impl JsString {
             return text;
         }
         match (self.flat(), &self.repr) {
-            (wide @ (FlatUnits::Wide(_) | FlatUnits::WideSlice(_) | FlatUnits::WidePrefix(..)), Repr::Shared(inner)) => {
-                inner.cached_host().map_or_else(
-                    || {
-                        let Units::Wide(units) = wide.view() else { unreachable!("wide units") };
-                        utf16_lossy(units)
-                    },
-                    str::to_owned,
-                )
-            }
+            (
+                wide @ (FlatUnits::Wide(_) | FlatUnits::WideSlice(_) | FlatUnits::WidePrefix(..)),
+                Repr::Shared(inner),
+            ) => inner.cached_host().map_or_else(
+                || {
+                    let Units::Wide(units) = wide.view() else {
+                        unreachable!("wide units")
+                    };
+                    utf16_lossy(units)
+                },
+                str::to_owned,
+            ),
             _ => self.host_string().to_owned(),
         }
     }
@@ -137,9 +155,15 @@ impl JsString {
             FlatUnits::Ascii(text) => text,
             FlatUnits::AsciiSlice(slice) => &slice.text[slice.range.clone()],
             // SAFETY: an ASCII buffer holds only ASCII bytes, which are UTF-8.
-            FlatUnits::AsciiPrefix(buffer, length) => unsafe { std::str::from_utf8_unchecked(buffer.prefix(*length)) },
+            FlatUnits::AsciiPrefix(buffer, length) => unsafe {
+                std::str::from_utf8_unchecked(buffer.prefix(*length))
+            },
             FlatUnits::Parts(_) => parts::not_written_out(),
-            wide @ (FlatUnits::Wide(_) | FlatUnits::WideSlice(_) | FlatUnits::WidePrefix(..) | FlatUnits::Latin1(_) | FlatUnits::Latin1Prefix(..)) => match &self.repr {
+            wide @ (FlatUnits::Wide(_)
+            | FlatUnits::WideSlice(_)
+            | FlatUnits::WidePrefix(..)
+            | FlatUnits::Latin1(_)
+            | FlatUnits::Latin1Prefix(..)) => match &self.repr {
                 Repr::Shared(inner) => inner.host(|| match wide.view() {
                     Units::Wide(units) => Rc::<str>::from(utf16_lossy(units)),
                     Units::Latin1(bytes) => Rc::<str>::from(latin1_text(bytes)),

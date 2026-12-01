@@ -17,7 +17,10 @@ pub(super) struct FreeSlotBitmap {
 impl FreeSlotBitmap {
     pub(super) fn insert(&mut self, offset: usize) {
         debug_assert!(offset < SLOTS_PER_SLAB);
-        self.insert_word(offset / FREE_SLOT_WORD_BITS, 1_u64 << (offset % FREE_SLOT_WORD_BITS));
+        self.insert_word(
+            offset / FREE_SLOT_WORD_BITS,
+            1_u64 << (offset % FREE_SLOT_WORD_BITS),
+        );
     }
 
     /// Lists the slots `mask` names in the slab's word `word_index` as free.
@@ -81,7 +84,12 @@ impl FreeSlotBitmap {
     }
 
     pub(super) fn merge(&mut self, other: &Self) {
-        for (word_index, &bits) in other.words.iter().enumerate().filter(|(_, bits)| **bits != 0) {
+        for (word_index, &bits) in other
+            .words
+            .iter()
+            .enumerate()
+            .filter(|(_, bits)| **bits != 0)
+        {
             self.insert_word(word_index, bits);
         }
     }
@@ -144,7 +152,10 @@ mod reservation {
 
         /// Makes the next slab readable and writable.
         pub(super) fn extend(&mut self) {
-            assert!(self.accessible < self.reserved, "legacy slots exhausted: a heap holds 2^25 legacy slots");
+            assert!(
+                self.accessible < self.reserved,
+                "legacy slots exhausted: a heap holds 2^25 legacy slots"
+            );
             let bytes = SLOTS_PER_SLAB * size_of::<Slot>();
             // SAFETY: the slab lies inside the reservation, after every accessible slot.
             let result = unsafe {
@@ -235,7 +246,8 @@ impl SlotArena {
         }
     }
 
-    #[inline(always)] pub(super) unsafe fn get_unchecked(&self, index: usize) -> &Slot {
+    #[inline(always)]
+    pub(super) unsafe fn get_unchecked(&self, index: usize) -> &Slot {
         debug_assert!(index < self.len);
         // SAFETY: the caller proves the index is below `len`.
         unsafe { &*self.base().add(index) }
@@ -306,7 +318,8 @@ impl SlotArena {
         self.base = std::ptr::NonNull::dangling().as_ptr();
     }
 
-    #[inline(always)] pub(super) const fn len(&self) -> usize {
+    #[inline(always)]
+    pub(super) const fn len(&self) -> usize {
         self.len
     }
 
@@ -382,7 +395,8 @@ impl SlotArena {
         }
     }
 
-    #[inline(always)] pub(super) unsafe fn get_unchecked(&self, index: usize) -> &Slot {
+    #[inline(always)]
+    pub(super) unsafe fn get_unchecked(&self, index: usize) -> &Slot {
         debug_assert!(index < self.len);
         // SAFETY: the caller proves the flat index is live; every slab has the
         // fixed size used by this decomposition.
@@ -461,7 +475,8 @@ impl SlotArena {
         self.len = 0;
     }
 
-    #[inline(always)] pub(super) const fn len(&self) -> usize {
+    #[inline(always)]
+    pub(super) const fn len(&self) -> usize {
         self.len
     }
 

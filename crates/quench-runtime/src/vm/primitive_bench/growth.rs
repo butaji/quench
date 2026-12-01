@@ -9,18 +9,31 @@ static ALLOCATOR: quench_alloc::QuenchAlloc = quench_alloc::QuenchAlloc::new();
 fn allocator_route() -> bool {
     static QUENCH: OnceLock<bool> = OnceLock::new();
     *QUENCH.get_or_init(|| {
-        let enabled = crate::vm::switches::growth_allocator().expect("set QUENCH_GROWTH_ALLOCATOR to system or quench");
-        if enabled { quench_alloc::QuenchAlloc::enable(); }
+        let enabled = crate::vm::switches::growth_allocator()
+            .expect("set QUENCH_GROWTH_ALLOCATOR to system or quench");
+        if enabled {
+            quench_alloc::QuenchAlloc::enable();
+        }
         let probe = ArrayElements::from_slice(&[Value::NULL]);
         assert_eq!(quench_alloc::owns(probe.as_ptr().cast()), enabled);
-        eprintln!("growth allocator: {}", if enabled { "quench" } else { "system forwarding" });
+        eprintln!(
+            "growth allocator: {}",
+            if enabled {
+                "quench"
+            } else {
+                "system forwarding"
+            }
+        );
         enabled
     })
 }
 
 fn append<const PUSH: bool>(unique: &mut crate::heap::UniqueElements, value: Value) {
-    if PUSH { unique.push(value); }
-    else { unique.extend_from_slice(std::slice::from_ref(&value)); }
+    if PUSH {
+        unique.push(value);
+    } else {
+        unique.extend_from_slice(std::slice::from_ref(&value));
+    }
 }
 
 fn build<const PUSH: bool>(values: &[Value]) -> ArrayElements {
@@ -34,9 +47,15 @@ fn build<const PUSH: bool>(values: &[Value]) -> ArrayElements {
 
 fn grow<const PUSH: bool>(b: &mut Bencher, length: usize) {
     allocator_route();
-    let values: Vec<_> = (0..length).map(|i| {
-        if i % 2 == 0 { Value::integer(i as i32) } else { Value::NULL }
-    }).collect();
+    let values: Vec<_> = (0..length)
+        .map(|i| {
+            if i % 2 == 0 {
+                Value::integer(i as i32)
+            } else {
+                Value::NULL
+            }
+        })
+        .collect();
     let validate = || {
         let elements = build::<PUSH>(&values);
         assert_eq!(elements.as_slice(), values);
@@ -81,9 +100,16 @@ fn primitive_array_growth_transitions() {
             if elements.capacity() != before.1 {
                 let bytes = elements.allocated_bytes();
                 let owned = quench_alloc::owns(elements.as_ptr().cast());
-                assert_eq!(owned, enabled && quench_alloc::granule_class_of(bytes).is_some());
-                eprintln!("push={PUSH} len={} capacity={} bytes={bytes} quench_owned={owned} moved={}",
-                    elements.len(), elements.capacity(), elements.as_ptr() != before.0);
+                assert_eq!(
+                    owned,
+                    enabled && quench_alloc::granule_class_of(bytes).is_some()
+                );
+                eprintln!(
+                    "push={PUSH} len={} capacity={} bytes={bytes} quench_owned={owned} moved={}",
+                    elements.len(),
+                    elements.capacity(),
+                    elements.as_ptr() != before.0
+                );
             }
         }
         assert!(elements.holds_only_int32());

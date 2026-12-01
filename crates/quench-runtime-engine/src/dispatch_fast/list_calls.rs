@@ -37,14 +37,33 @@ pub(crate) fn apply_activation_in_lane(
                 FunctionKind::Native(_) => "native",
             }),
             vm.heap_reads().array(list).is_some(),
-            vm.heap_reads().array(list).is_some_and(|array| array.is_arguments_object()),
+            vm.heap_reads()
+                .array(list)
+                .is_some_and(|array| array.is_arguments_object()),
             vm.heap.sparse_length(list).is_some(),
-            vm.heap_reads().array(list).is_some_and(|array| array.elements().as_slice().iter().any(|value| value.is_deleted())),
+            vm.heap_reads().array(list).is_some_and(|array| array
+                .elements()
+                .as_slice()
+                .iter()
+                .any(|value| value.is_deleted())),
             vm.lane_stack.activation_count(),
         ));
     }
     let absent = native == Native::FunctionApply && (list.is_undefined() || list.is_null());
-    list_activation_in_lane(cx, r, ip, i, callee, receiver, list, if absent { None } else { Some(unsafe { vm(cx) }.dense_list_length(list)?) })
+    list_activation_in_lane(
+        cx,
+        r,
+        ip,
+        i,
+        callee,
+        receiver,
+        list,
+        if absent {
+            None
+        } else {
+            Some(unsafe { vm(cx) }.dense_list_length(list)?)
+        },
+    )
 }
 
 /// `callee`'s activation with `receiver` and the elements of `list`, a dense array without
@@ -70,10 +89,25 @@ pub(crate) fn list_activation_in_lane(
     // out first, as a frame call's are.
     if matches!(
         vm.function_record(callee),
-        Some(FunctionRecord { kind: FunctionKind::Native(Native::FunctionBoundCall | Native::FunctionCall), .. })
+        Some(FunctionRecord {
+            kind: FunctionKind::Native(Native::FunctionBoundCall | Native::FunctionCall),
+            ..
+        })
     ) {
-        let elements: smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]> = vm.heap_reads().array_elements(list).map_or_else(smallvec::SmallVec::new, |elements| elements.range(0..length).collect());
-        let Some(super::function::Forwarded { callee: target, receiver, args, kind, .. }) = vm.forwarded_call(callee, receiver, elements) else {
+        let elements: smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]> = vm
+            .heap_reads()
+            .array_elements(list)
+            .map_or_else(smallvec::SmallVec::new, |elements| {
+                elements.range(0..length).collect()
+            });
+        let Some(super::function::Forwarded {
+            callee: target,
+            receiver,
+            args,
+            kind,
+            ..
+        }) = vm.forwarded_call(callee, receiver, elements)
+        else {
             #[cfg(feature = "profile-lane-exits")]
             super::lane_exits::record_detail("applied forwarding declined".into());
             return None;
@@ -85,7 +119,16 @@ pub(crate) fn list_activation_in_lane(
             return None;
         }
         let Some(activated) = passed_target_in_lane(cx, target, args.len()) else {
-            return Some(Err(passed_frame_call_in_lane(cx, r, ip, i, target, receiver, FrameCallArguments::List(args)).into_loop()));
+            return Some(Err(passed_frame_call_in_lane(
+                cx,
+                r,
+                ip,
+                i,
+                target,
+                receiver,
+                FrameCallArguments::List(args),
+            )
+            .into_loop()));
         };
         let Some(this) = call_this_in_lane(vm, &activated, receiver) else {
             #[cfg(feature = "profile-lane-exits")]
@@ -96,20 +139,42 @@ pub(crate) fn list_activation_in_lane(
     }
     // The site's memo slot links the callee's target (`forwarded_target_in_lane`).
     let mut resolved = None;
-    let Some(target) = forwarded_target_in_lane(cx, ip, callee, length, &mut resolved).copied() else {
+    let Some(target) = forwarded_target_in_lane(cx, ip, callee, length, &mut resolved).copied()
+    else {
         // A user function that needs a frame takes it in place (`passed_frame_call_in_lane`), with
         // the elements copied out first: making the caller's
         // activations frames moves no heap array, but the callee may change the list.
-        let elements: smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]> =
-            vm.heap_reads().array_elements(list).map_or_else(smallvec::SmallVec::new, |elements| elements.range(0..length).collect());
-        return Some(Err(passed_frame_call_in_lane(cx, r, ip, i, callee, receiver, FrameCallArguments::List(&elements)).into_loop()));
+        let elements: smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]> = vm
+            .heap_reads()
+            .array_elements(list)
+            .map_or_else(smallvec::SmallVec::new, |elements| {
+                elements.range(0..length).collect()
+            });
+        return Some(Err(passed_frame_call_in_lane(
+            cx,
+            r,
+            ip,
+            i,
+            callee,
+            receiver,
+            FrameCallArguments::List(&elements),
+        )
+        .into_loop()));
     };
     let Some(this) = call_this_in_lane(vm, &target, receiver) else {
         return Some(Err(exit(ip)));
     };
     // Read after the resolution above, which runs no guest code but may allocate.
-    let held = if listed.is_some() { vm.heap_reads().array_elements(list)?.values_cow() } else { std::borrow::Cow::Borrowed(&[][..]) };
-    let elements: &[Value] = if listed.is_some() { &held[..length] } else { &[] };
+    let held = if listed.is_some() {
+        vm.heap_reads().array_elements(list)?.values_cow()
+    } else {
+        std::borrow::Cow::Borrowed(&[][..])
+    };
+    let elements: &[Value] = if listed.is_some() {
+        &held[..length]
+    } else {
+        &[]
+    };
     Some(activate_passed_in_lane(cx, r, ip, &target, elements, this))
 }
 
@@ -132,7 +197,11 @@ pub(crate) fn spread_native_call_in_lane(
     if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 && !returning_call_admitted(cx) {
         return Some(Resumed::Exit(exit(ip)));
     }
-    let args = vm.heap_reads().array_elements(list)?.iter().collect::<smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>>();
+    let args = vm
+        .heap_reads()
+        .array_elements(list)?
+        .iter()
+        .collect::<smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]>>();
     let value = native_value_in_lane(cx, ip, i, native, callee, receiver, &args);
     Some(native_complete_in_lane(cx, ip, i, value))
 }
@@ -143,7 +212,15 @@ fn spread_native_in_lane(vm: &Vm, callee: Value) -> Option<Native> {
     let FunctionKind::Native(native) = vm.function_record(callee)?.kind else {
         return None;
     };
-    (!matches!(native, Native::FunctionCall | Native::FunctionBoundCall | Native::FunctionApply | Native::ReflectApply | Native::Eval)).then_some(native)
+    (!matches!(
+        native,
+        Native::FunctionCall
+            | Native::FunctionBoundCall
+            | Native::FunctionApply
+            | Native::ReflectApply
+            | Native::Eval
+    ))
+    .then_some(native)
 }
 
 /// `spread_native_call_in_lane` of a spread of a Set that iterates intact
@@ -170,7 +247,8 @@ pub(crate) fn spread_set_native_call_in_lane(
     if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 && !returning_call_admitted(cx) {
         return Some(Resumed::Exit(exit(ip)));
     }
-    let args: smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]> = vm.heap_reads().set_entries(list)?.iter().collect();
+    let args: smallvec::SmallVec<[Value; FRAME_CALL_INLINE_ARGUMENTS]> =
+        vm.heap_reads().set_entries(list)?.iter().collect();
     let value = native_value_in_lane(cx, ip, i, native, callee, receiver, &args);
     Some(native_complete_in_lane(cx, ip, i, value))
 }

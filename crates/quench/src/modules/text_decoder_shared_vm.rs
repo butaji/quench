@@ -2,7 +2,6 @@
 
 use quench_runtime::{NativeContext, RootId, RootedError};
 
-
 pub(crate) const GLOBAL_NAMES: &[&str] = &["TextDecoder"];
 
 /// Installs `TextDecoder` and `TextEncoder` as lazy data properties, built on first use.
@@ -10,14 +9,10 @@ pub(crate) fn install_global(context: &mut NativeContext<'_>) -> Result<(), Root
     let initializer =
         context.host_function(crate::host::shared_vm::operation!("textDecoderInitialize"))?;
     let global = context.global_root()?;
-    context.define_lazy_data_properties_rooted(
-        global,
-        GLOBAL_NAMES,
-        false,
-        initializer,
-    )?;
+    context.define_lazy_data_properties_rooted(global, GLOBAL_NAMES, false, initializer)?;
     context.release_root(initializer);
-    let initializer = context.host_function(crate::host::shared_vm::operation!("textEncoderInitialize"))?;
+    let initializer =
+        context.host_function(crate::host::shared_vm::operation!("textEncoderInitialize"))?;
     context.define_lazy_data_properties_rooted(global, &["TextEncoder"], false, initializer)?;
     context.release_root(initializer);
     Ok(())
@@ -28,10 +23,31 @@ pub(crate) fn initialize(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let decoder = context.host_constructor_named(crate::host::shared_vm::operation!("textDecoderConstructor"), "TextDecoder")?;
+    let decoder = context.host_constructor_named(
+        crate::host::shared_vm::operation!("textDecoderConstructor"),
+        "TextDecoder",
+    )?;
     let decoder_prototype = context.get_named_property_rooted(decoder, "prototype")?;
-    method(context, decoder_prototype, "decode", crate::host::shared_vm::operation!("textDecoderDecodeMethod"))?;
-    for (name, getter) in [("encoding", crate::host::shared_vm::operation!("textDecoderEncodingGet")), ("fatal", crate::host::shared_vm::operation!("textDecoderFatalGet")), ("ignoreBOM", crate::host::shared_vm::operation!("textDecoderIgnoreBomGet"))] {
+    method(
+        context,
+        decoder_prototype,
+        "decode",
+        crate::host::shared_vm::operation!("textDecoderDecodeMethod"),
+    )?;
+    for (name, getter) in [
+        (
+            "encoding",
+            crate::host::shared_vm::operation!("textDecoderEncodingGet"),
+        ),
+        (
+            "fatal",
+            crate::host::shared_vm::operation!("textDecoderFatalGet"),
+        ),
+        (
+            "ignoreBOM",
+            crate::host::shared_vm::operation!("textDecoderIgnoreBomGet"),
+        ),
+    ] {
         accessor(context, decoder_prototype, name, getter)?;
     }
     to_string_tag(context, decoder_prototype, "TextDecoder")?;
@@ -54,7 +70,12 @@ fn reset_stream(context: &mut NativeContext<'_>, state: RootId) -> Result<(), Ro
     context.assign_named_property_rooted(state, BOM_SEEN, no)
 }
 
-fn accessor(context: &mut NativeContext<'_>, prototype: RootId, name: &str, operation: quench_runtime::HostFunctionId) -> Result<(), RootedError> {
+fn accessor(
+    context: &mut NativeContext<'_>,
+    prototype: RootId,
+    name: &str,
+    operation: quench_runtime::HostFunctionId,
+) -> Result<(), RootedError> {
     let getter = context.host_function_named(operation, &format!("get {name}"))?;
     let descriptor = context.null_object_rooted()?;
     context.assign_named_property_rooted(descriptor, "get", getter)?;
@@ -66,14 +87,23 @@ fn accessor(context: &mut NativeContext<'_>, prototype: RootId, name: &str, oper
     Ok(())
 }
 
-fn method(context: &mut NativeContext<'_>, prototype: RootId, name: &str, operation: quench_runtime::HostFunctionId) -> Result<(), RootedError> {
+fn method(
+    context: &mut NativeContext<'_>,
+    prototype: RootId,
+    name: &str,
+    operation: quench_runtime::HostFunctionId,
+) -> Result<(), RootedError> {
     let function = context.host_function_named(operation, name)?;
     let key = context.string_rooted(name);
     context.define_data_property_rooted(prototype, key, function, true, true, true)?;
     Ok(())
 }
 
-fn to_string_tag(context: &mut NativeContext<'_>, prototype: RootId, tag: &str) -> Result<(), RootedError> {
+fn to_string_tag(
+    context: &mut NativeContext<'_>,
+    prototype: RootId,
+    tag: &str,
+) -> Result<(), RootedError> {
     let global = context.global_root()?;
     let symbol = context.get_named_property_rooted(global, "Symbol")?;
     let key = context.get_named_property_rooted(symbol, "toStringTag")?;
@@ -91,7 +121,11 @@ fn argument(context: &mut NativeContext<'_>, args: &[RootId], index: usize) -> R
 
 fn illegal_invocation(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
     let error = context.type_error_rooted("Illegal invocation")?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::INVALID_THIS)?;
+    super::node_errors_shared_vm::decorate_type_error(
+        context,
+        error,
+        crate::modules::codes::INVALID_THIS,
+    )?;
     Ok(context.throw(error))
 }
 
@@ -104,13 +138,21 @@ fn decoder_state(context: &mut NativeContext<'_>, receiver: RootId) -> Result<Ro
 }
 
 /// `new TextDecoder([label[, options]])`.
-pub(crate) fn decoder_constructor(context: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn decoder_constructor(
+    context: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if context.new_target_rooted().is_none() {
-        let error = context.type_error_rooted("Class constructor TextDecoder cannot be invoked without 'new'")?;
+        let error = context
+            .type_error_rooted("Class constructor TextDecoder cannot be invoked without 'new'")?;
         return Err(context.throw(error));
     }
     let label = argument(context, args, 0);
-    let label = if context.rooted_value(label).is_some_and(|value| value.is_undefined()) {
+    let label = if context
+        .rooted_value(label)
+        .is_some_and(|value| value.is_undefined())
+    {
         context.string_rooted("utf-8")
     } else {
         let text = context.to_string_code_units(label)?;
@@ -122,11 +164,19 @@ pub(crate) fn decoder_constructor(context: &mut NativeContext<'_>, this: RootId,
     let (fatal, ignore_bom) = if context.is_object_rooted(options)? {
         let fatal = context.get_named_property_rooted(options, "fatal")?;
         let ignore = context.get_named_property_rooted(options, "ignoreBOM")?;
-        (context.truthy_rooted(fatal)?, context.truthy_rooted(ignore)?)
-    } else if context.rooted_value(options).is_some_and(|value| value.is_undefined() || value.is_null()) {
+        (
+            context.truthy_rooted(fatal)?,
+            context.truthy_rooted(ignore)?,
+        )
+    } else if context
+        .rooted_value(options)
+        .is_some_and(|value| value.is_undefined() || value.is_null())
+    {
         (false, false)
     } else {
-        return Err(super::util_shared_vm::argument_type_error(context, options, "options", "object")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            context, options, "options", "object",
+        )?);
     };
     let fatal = context.boolean(fatal);
     let ignore_bom = context.boolean(ignore_bom);
@@ -136,40 +186,70 @@ pub(crate) fn decoder_constructor(context: &mut NativeContext<'_>, this: RootId,
     Ok(missing)
 }
 
-fn state_field(context: &mut NativeContext<'_>, this: RootId, index: &str) -> Result<RootId, RootedError> {
+fn state_field(
+    context: &mut NativeContext<'_>,
+    this: RootId,
+    index: &str,
+) -> Result<RootId, RootedError> {
     let state = decoder_state(context, this)?;
     context.get_named_property_rooted(state, index)
 }
 
-pub(crate) fn decoder_encoding(context: &mut NativeContext<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn decoder_encoding(
+    context: &mut NativeContext<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     state_field(context, this, "0")
 }
 
-pub(crate) fn decoder_fatal(context: &mut NativeContext<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn decoder_fatal(
+    context: &mut NativeContext<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     state_field(context, this, "1")
 }
 
-pub(crate) fn decoder_ignore_bom(context: &mut NativeContext<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn decoder_ignore_bom(
+    context: &mut NativeContext<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     state_field(context, this, "2")
 }
 
 /// `textDecoder.decode([input[, options]])`.
-pub(crate) fn decoder_decode(context: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn decoder_decode(
+    context: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = decoder_state(context, this)?;
     let input = argument(context, args, 0);
-    let input = if context.rooted_value(input).is_some_and(|value| value.is_undefined()) {
+    let input = if context
+        .rooted_value(input)
+        .is_some_and(|value| value.is_undefined())
+    {
         context.uint8_array_from_rooted(Vec::new())?
-    } else if context.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)?
+    } else if context
+        .has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::ArrayBufferView)?
         || context.has_builtin_brand_rooted(input, quench_runtime::BuiltinBrand::AnyArrayBuffer)?
     {
-        let bytes = context.with_buffer_bytes_rooted(input, <[u8]>::to_vec).unwrap_or_default();
+        let bytes = context
+            .with_buffer_bytes_rooted(input, <[u8]>::to_vec)
+            .unwrap_or_default();
         context.uint8_array_from_rooted(bytes)?
     } else {
         // Node's decoder binding names its argument "list" and reports no received value.
         let error = context.type_error_rooted(
             "The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.",
         )?;
-        super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::INVALID_ARG_TYPE)?;
+        super::node_errors_shared_vm::decorate_type_error(
+            context,
+            error,
+            crate::modules::codes::INVALID_ARG_TYPE,
+        )?;
         return Err(context.throw(error));
     };
     let options = argument(context, args, 1);
@@ -188,16 +268,26 @@ pub(crate) fn decoder_decode(context: &mut NativeContext<'_>, this: RootId, args
     let pending = context.get_named_property_rooted(state, PENDING)?;
     let mut bytes = context.view_bytes_rooted(pending).unwrap_or_default();
     bytes.extend(context.view_bytes_rooted(input).unwrap_or_default());
-    let complete = if stream { bytes.len() - crate::modules::text_decoder_codec::incomplete_tail(&encoding, &bytes) } else { bytes.len() };
+    let complete = if stream {
+        bytes.len() - crate::modules::text_decoder_codec::incomplete_tail(&encoding, &bytes)
+    } else {
+        bytes.len()
+    };
     let tail = bytes.split_off(complete);
     let bom_seen = context.get_named_property_rooted(state, BOM_SEEN)?;
     let bom_seen = context.truthy_rooted(bom_seen)?;
-    let Ok(text) = crate::modules::text_decoder_codec::decode_bytes(&encoding, &bytes, fatal) else {
+    let Ok(text) = crate::modules::text_decoder_codec::decode_bytes(&encoding, &bytes, fatal)
+    else {
         reset_stream(context, state)?;
         return Err(invalid_encoded_data(context, &encoding)?);
     };
-    let strips_bom = !ignore_bom && !bom_seen && matches!(encoding.as_str(), "utf-8" | "utf-16le" | "utf-16be");
-    let text = if strips_bom { text.strip_prefix('\u{feff}').unwrap_or(&text) } else { &text };
+    let strips_bom =
+        !ignore_bom && !bom_seen && matches!(encoding.as_str(), "utf-8" | "utf-16le" | "utf-16be");
+    let text = if strips_bom {
+        text.strip_prefix('\u{feff}').unwrap_or(&text)
+    } else {
+        &text
+    };
     let result = context.string_rooted(text);
     if stream {
         let tail = context.uint8_array_from_rooted(tail)?;
@@ -211,15 +301,27 @@ pub(crate) fn decoder_decode(context: &mut NativeContext<'_>, this: RootId, args
 }
 
 /// `ERR_ENCODING_INVALID_ENCODED_DATA` for `encoding`.
-fn invalid_encoded_data(context: &mut NativeContext<'_>, encoding: &str) -> Result<RootedError, RootedError> {
+fn invalid_encoded_data(
+    context: &mut NativeContext<'_>,
+    encoding: &str,
+) -> Result<RootedError, RootedError> {
     // Node shares the ISO-8859-8 decoder with its logical-order alias,
     // including that decoder's canonical name in fatal diagnostics.
-    let failure_encoding = if encoding == "iso-8859-8-i" { "iso-8859-8" } else { encoding };
-    let error = context.type_error_rooted(&format!("The encoded data was not valid for encoding {failure_encoding}"))?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::ENCODING_INVALID_ENCODED_DATA)?;
+    let failure_encoding = if encoding == "iso-8859-8-i" {
+        "iso-8859-8"
+    } else {
+        encoding
+    };
+    let error = context.type_error_rooted(&format!(
+        "The encoded data was not valid for encoding {failure_encoding}"
+    ))?;
+    super::node_errors_shared_vm::decorate_type_error(
+        context,
+        error,
+        crate::modules::codes::ENCODING_INVALID_ENCODED_DATA,
+    )?;
     Ok(context.throw(error))
 }
-
 
 pub(crate) fn canonical_encoding(
     context: &mut NativeContext<'_>,
@@ -273,7 +375,8 @@ pub(crate) fn decode(
         .and_then(|root| context.rooted_value(*root))
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
-    let Ok(text) = crate::modules::text_decoder_codec::decode_bytes(&encoding, &bytes, fatal) else {
+    let Ok(text) = crate::modules::text_decoder_codec::decode_bytes(&encoding, &bytes, fatal)
+    else {
         return Err(invalid_encoded_data(context, &encoding)?);
     };
     let ignore_bom = args

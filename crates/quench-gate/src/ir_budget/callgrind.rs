@@ -17,9 +17,14 @@ pub(super) struct Dump {
 /// type argument and callgrind's recursion suffix dropped; code without a symbol (JIT output) is
 /// one row.
 fn short_name(full: &str) -> String {
-    if full.starts_with("0x") { return "(jit code)".to_owned() }
+    if full.starts_with("0x") {
+        return "(jit code)".to_owned();
+    }
     let full = full.split('\'').next().unwrap_or(full);
-    let full = full.replace("::<", "<").replace("<quench::host::node_host::NodeHost, ", "<").replace("<quench::host::node_host::NodeHost>", "");
+    let full = full
+        .replace("::<", "<")
+        .replace("<quench::host::node_host::NodeHost, ", "<")
+        .replace("<quench::host::node_host::NodeHost>", "");
     // The path's segments at angle depth 0: the item is the last, its impl type (`<Vm>::f`) or its
     // function (`f::{{closure}}`) the one before.
     let (mut segments, mut depth, mut start) = (Vec::new(), 0usize, 0usize);
@@ -56,16 +61,24 @@ fn short_name(full: &str) -> String {
 /// after its first use, across the dumps of one run, so the dumps are read in order.
 pub(super) fn dumps(directory: &Path) -> Result<Vec<Dump>, String> {
     let mut numbered = Vec::new();
-    for entry in fs::read_dir(directory).map_err(|error| format!("{}: {error}", directory.display()))? {
+    for entry in
+        fs::read_dir(directory).map_err(|error| format!("{}: {error}", directory.display()))?
+    {
         let path = entry.map_err(|error| error.to_string())?.path();
-        let Some(index) = path.extension().and_then(|extension| extension.to_str()?.parse::<u64>().ok()) else { continue };
+        let Some(index) = path
+            .extension()
+            .and_then(|extension| extension.to_str()?.parse::<u64>().ok())
+        else {
+            continue;
+        };
         numbered.push((index, path));
     }
     numbered.sort_unstable();
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     let mut result = Vec::new();
     for (_, path) in numbered {
-        let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let text =
+            fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         result.push(parse_dump(&text, &mut names));
     }
     Ok(result)
@@ -78,7 +91,9 @@ fn resolve_name(rest: &str, names: &mut BTreeMap<String, String>) -> Option<Stri
         Some((id, name)) => (id.to_owned(), name.trim()),
         None => (rest.to_owned(), rest),
     };
-    if !name.is_empty() { names.insert(id.clone(), short_name(name)); }
+    if !name.is_empty() {
+        names.insert(id.clone(), short_name(name));
+    }
     names.get(&id).cloned()
 }
 
@@ -93,19 +108,42 @@ fn parse_dump(text: &str, names: &mut BTreeMap<String, String>) -> Dump {
         if let Some(rest) = line.strip_prefix("fn=") {
             current = resolve_name(rest, names);
         } else if let Some(rest) = line.strip_prefix("cfn=") {
-            callee_handler = resolve_name(rest, names).is_some_and(|name| name.starts_with("lane_"));
+            callee_handler =
+                resolve_name(rest, names).is_some_and(|name| name.starts_with("lane_"));
         } else if let Some(rest) = line.strip_prefix("calls=") {
             after_call = true;
             if callee_handler {
-                dump.entries += rest.split_whitespace().next().and_then(|count| count.parse::<u64>().ok()).unwrap_or(0);
+                dump.entries += rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|count| count.parse::<u64>().ok())
+                    .unwrap_or(0);
             }
-        } else if let Some(total) = line.strip_prefix("summary: ").or_else(|| line.strip_prefix("totals: ")) {
-            dump.total = total.split_whitespace().next().and_then(|total| total.parse().ok()).unwrap_or(0);
-        } else if line.starts_with(|first: char| first.is_ascii_digit() || matches!(first, '+' | '-' | '*')) {
+        } else if let Some(total) = line
+            .strip_prefix("summary: ")
+            .or_else(|| line.strip_prefix("totals: "))
+        {
+            dump.total = total
+                .split_whitespace()
+                .next()
+                .and_then(|total| total.parse().ok())
+                .unwrap_or(0);
+        } else if line
+            .starts_with(|first: char| first.is_ascii_digit() || matches!(first, '+' | '-' | '*'))
+        {
             // A cost line: position(s), then the instruction count. The line after `calls=`
             // is the call's inclusive cost, not this function's own.
-            if std::mem::take(&mut after_call) { continue }
-            let (Some(function), Some(count)) = (&current, line.split_whitespace().last().and_then(|count| count.parse::<u64>().ok())) else { continue };
+            if std::mem::take(&mut after_call) {
+                continue;
+            }
+            let (Some(function), Some(count)) = (
+                &current,
+                line.split_whitespace()
+                    .last()
+                    .and_then(|count| count.parse::<u64>().ok()),
+            ) else {
+                continue;
+            };
             *dump.functions.entry(function.clone()).or_default() += count;
         }
     }
@@ -116,9 +154,18 @@ fn parse_dump(text: &str, names: &mut BTreeMap<String, String>) -> Dump {
 pub(super) type Split = Vec<(String, f64)>;
 
 pub(super) fn split(shorter: &Dump, longer: &Dump) -> Split {
-    let mut shares: Split = longer.functions.iter().map(|(name, count)| {
-        (name.clone(), (*count as f64 - shorter.functions.get(name).copied().unwrap_or(0) as f64) / ITERATIONS as f64)
-    }).filter(|(_, share)| share.abs() >= SHARE_FLOOR).collect();
+    let mut shares: Split = longer
+        .functions
+        .iter()
+        .map(|(name, count)| {
+            (
+                name.clone(),
+                (*count as f64 - shorter.functions.get(name).copied().unwrap_or(0) as f64)
+                    / ITERATIONS as f64,
+            )
+        })
+        .filter(|(_, share)| share.abs() >= SHARE_FLOOR)
+        .collect();
     shares.sort_by(|a, b| b.1.total_cmp(&a.1));
     shares
 }

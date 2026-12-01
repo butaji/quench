@@ -16,12 +16,18 @@ impl<T> Default for RealmTable<T> {
 impl<T> RealmTable<T> {
     #[inline(always)]
     pub(crate) fn get(&self, realm: &Value) -> Option<&T> {
-        self.0.iter().find(|(key, _)| key == realm).map(|(_, value)| value)
+        self.0
+            .iter()
+            .find(|(key, _)| key == realm)
+            .map(|(_, value)| value)
     }
 
     #[inline(always)]
     pub(crate) fn get_mut(&mut self, realm: &Value) -> Option<&mut T> {
-        self.0.iter_mut().find(|(key, _)| key == realm).map(|(_, value)| value)
+        self.0
+            .iter_mut()
+            .find(|(key, _)| key == realm)
+            .map(|(_, value)| value)
     }
 
     /// Sets `realm`'s entry, returning the one it replaces.

@@ -4,7 +4,12 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
     /// The body at defined `index` after `rounds` rounds. A `budget` lets a body found
     /// longer than it stop at its first round (its form is then incomplete past the
     /// length that exceeds it).
-    pub(super) fn form(&self, rounds: usize, index: usize, budget: Option<usize>) -> Result<Form, Diagnostic> {
+    pub(super) fn form(
+        &self,
+        rounds: usize,
+        index: usize,
+        budget: Option<usize>,
+    ) -> Result<Form, Diagnostic> {
         let params = self
             .signatures
             .defined_signature(index)

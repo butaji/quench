@@ -6,25 +6,27 @@ use super::{form_data, headers, type_error};
 use crate::modules::blob_shared_vm;
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::js::{Context, Outcome, arg, get, is_nullish, put};
-use crate::modules::webstreams_shared_vm::{
-    self as web, byte, deferred, readable, record, slots,
-};
+use crate::modules::webstreams_shared_vm::{self as web, byte, deferred, readable, record, slots};
 use quench_runtime::{RootId, RootedError, ValueType};
 
-members!(Member, "fetchBody", [
-    SourcePull,
-    SourceClose,
-    Ignore,
-    ReadChunk,
-    ReadClose,
-    ReadError,
-]);
+members!(
+    Member,
+    "fetchBody",
+    [
+        SourcePull,
+        SourceClose,
+        Ignore,
+        ReadChunk,
+        ReadClose,
+        ReadError,
+    ]
+);
 
 /// A body's fields: its stream, the bytes it was made of when known (to send again on a
 /// redirect), and their length.
 pub(crate) mod field {
-    pub(crate) use crate::modules::keys::STREAM;
     pub(crate) use crate::modules::keys::SOURCE;
+    pub(crate) use crate::modules::keys::STREAM;
     pub(crate) use quench_runtime::property_names::LENGTH;
 }
 use field::*;
@@ -32,9 +34,9 @@ use field::*;
 /// A read in progress: the target promise, what it makes, the chunks so far and the
 /// reader.
 mod read {
-    pub(crate) use crate::modules::keys::PROMISE;
-    pub(crate) use crate::modules::keys::KIND;
     pub(crate) use crate::modules::keys::CHUNKS;
+    pub(crate) use crate::modules::keys::KIND;
+    pub(crate) use crate::modules::keys::PROMISE;
     pub(crate) use crate::modules::keys::READER;
     pub(super) const MIME: &str = "mime";
 }
@@ -51,7 +53,14 @@ pub(crate) enum Consume {
 }
 
 impl Consume {
-    const ALL: [Self; 6] = [Self::ArrayBuffer, Self::Blob, Self::Bytes, Self::FormData, Self::Json, Self::Text];
+    const ALL: [Self; 6] = [
+        Self::ArrayBuffer,
+        Self::Blob,
+        Self::Bytes,
+        Self::FormData,
+        Self::Json,
+        Self::Text,
+    ];
 }
 
 const TEXT_PLAIN: &str = "text/plain;charset=UTF-8";
@@ -77,21 +86,32 @@ pub(crate) fn from_stream(c: &mut Context<'_>, stream: RootId) -> Outcome {
 }
 
 /// `extractBody(object)`: the body and the content type it implies.
-pub(crate) fn extract(c: &mut Context<'_>, object: RootId) -> Result<(RootId, Option<String>), RootedError> {
+pub(crate) fn extract(
+    c: &mut Context<'_>,
+    object: RootId,
+) -> Result<(RootId, Option<String>), RootedError> {
     if matches!(c.value_type_rooted(object), Some(ValueType::String)) {
         let text = super::usv_string(c, object)?;
-        return Ok((from_bytes(c, text.into_bytes())?, Some(TEXT_PLAIN.to_owned())));
+        return Ok((
+            from_bytes(c, text.into_bytes())?,
+            Some(TEXT_PLAIN.to_owned()),
+        ));
     }
     if crate::modules::url_whatwg_shared_vm::is_search_params(c, object)? {
         let text = crate::modules::url_whatwg_shared_vm::params_to_string(c, object, &[])?;
         let text = c.to_string(text)?;
-        return Ok((from_bytes(c, text.into_bytes())?, Some(FORM_URLENCODED.to_owned())));
+        return Ok((
+            from_bytes(c, text.into_bytes())?,
+            Some(FORM_URLENCODED.to_owned()),
+        ));
     }
     if c.has_builtin_brand_rooted(object, quench_runtime::BuiltinBrand::AnyArrayBuffer)?
         || c.has_builtin_brand_rooted(object, quench_runtime::BuiltinBrand::ArrayBufferView)?
     {
         let bytes = match web::view_parts(c, object)? {
-            Some(parts) => c.with_buffer_bytes_rooted(parts.buffer, |bytes| bytes[parts.offset..parts.offset + parts.length].to_vec()),
+            Some(parts) => c.with_buffer_bytes_rooted(parts.buffer, |bytes| {
+                bytes[parts.offset..parts.offset + parts.length].to_vec()
+            }),
             None => c.with_buffer_bytes_rooted(object, <[u8]>::to_vec),
         }
         .unwrap_or_default();
@@ -117,7 +137,10 @@ pub(crate) fn extract(c: &mut Context<'_>, object: RootId) -> Result<(RootId, Op
         return Ok((from_stream(c, stream)?, None));
     }
     let text = super::usv_string(c, object)?;
-    Ok((from_bytes(c, text.into_bytes())?, Some(TEXT_PLAIN.to_owned())))
+    Ok((
+        from_bytes(c, text.into_bytes())?,
+        Some(TEXT_PLAIN.to_owned()),
+    ))
 }
 
 /// Whether `object` has an async iterator, which undici reads as a body stream.
@@ -199,7 +222,12 @@ pub(crate) fn pipe_through_identity(c: &mut Context<'_>, body: RootId) -> Outcom
 
 /// The body mixin's consumers: a promise of the body read as `kind`. `headers` are the
 /// Request's or Response's, whose content type a Blob or FormData follows.
-pub(crate) fn consume(c: &mut Context<'_>, body: RootId, headers_state: RootId, kind: Consume) -> Outcome {
+pub(crate) fn consume(
+    c: &mut Context<'_>,
+    body: RootId,
+    headers_state: RootId,
+    kind: Consume,
+) -> Outcome {
     let promise = deferred(c)?;
     if unusable(c, body)? {
         let error = c.type_error_rooted(BODY_UNUSABLE)?;
@@ -210,7 +238,11 @@ pub(crate) fn consume(c: &mut Context<'_>, body: RootId, headers_state: RootId, 
     let mime = c.string_rooted(&mime);
     let kind_value = c.number(kind as usize as f64);
     let chunks = c.array_rooted(&[])?;
-    let state = record(c, &[read::PROMISE, read::KIND, read::CHUNKS, read::MIME], &[promise, kind_value, chunks, mime])?;
+    let state = record(
+        c,
+        &[read::PROMISE, read::KIND, read::CHUNKS, read::MIME],
+        &[promise, kind_value, chunks, mime],
+    )?;
     if is_nullish(c, body) {
         finish(c, state)?;
         return Ok(promise);
@@ -265,7 +297,12 @@ fn package(c: &mut Context<'_>, bytes: Vec<u8>, kind: Consume, mime: &str) -> Ou
         Consume::Text => Ok(c.string_rooted(&decode_utf8(&bytes))),
         Consume::Json => c.parse_json_rooted(&decode_utf8(&bytes)),
         Consume::FormData => {
-            let essence = mime.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+            let essence = mime
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
             if essence == "multipart/form-data" {
                 let parsed = match form_data::header_parameter(mime, "boundary") {
                     Some(boundary) => form_data::parse_multipart(c, &bytes, &boundary)?,
@@ -279,7 +316,10 @@ fn package(c: &mut Context<'_>, bytes: Vec<u8>, kind: Consume, mime: &str) -> Ou
             if essence == "application/x-www-form-urlencoded" {
                 return form_data::parse_urlencoded(c, &bytes);
             }
-            Err(type_error(c, "Content-Type was not one of \"multipart/form-data\" or \"application/x-www-form-urlencoded\"."))
+            Err(type_error(
+                c,
+                "Content-Type was not one of \"multipart/form-data\" or \"application/x-www-form-urlencoded\".",
+            ))
         }
     }
 }
@@ -288,7 +328,10 @@ fn package(c: &mut Context<'_>, bytes: Vec<u8>, kind: Consume, mime: &str) -> Ou
 /// valid MIME type.
 fn blob_type(mime: &str) -> String {
     let essence = mime.split(';').next().unwrap_or_default().trim();
-    if essence.split_once('/').is_some_and(|(kind, sub)| !kind.is_empty() && !sub.is_empty()) {
+    if essence
+        .split_once('/')
+        .is_some_and(|(kind, sub)| !kind.is_empty() && !sub.is_empty())
+    {
         mime.to_ascii_lowercase()
     } else {
         String::new()

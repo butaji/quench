@@ -1,39 +1,40 @@
 use super::activation::{
-    AsyncGeneratorOperation, AsyncGeneratorRequest, Completion, Continuation, GeneratorRecord, JobResume,
+    AsyncGeneratorOperation, AsyncGeneratorRequest, Completion, Continuation, GeneratorRecord,
+    JobResume,
 };
-use super::promise_async::StopOwner;
-use crate::heap::AwaitKind;
 use super::promise::{PromiseState, ThenCapability};
+use super::promise_async::StopOwner;
 use super::*;
+use crate::heap::AwaitKind;
 
-mod resumption_steps;
-mod return_completion;
-mod async_return;
-mod yield_star_delegation;
-mod async_request_queue;
-mod async_delegation;
-mod job_windows;
-mod window_steps;
 #[cfg(test)]
 mod arguments_tests;
 #[cfg(test)]
 mod async_await_tests;
+mod async_delegation;
+mod async_request_queue;
+mod async_return;
 #[cfg(test)]
 mod eval_tests;
 #[cfg(test)]
 mod hidden_name_tests;
 #[cfg(test)]
+mod iteration_environment_tests;
+#[cfg(test)]
 mod job_shape_tests;
+mod job_windows;
 #[cfg(test)]
 mod native_step_tests;
+mod resumption_steps;
+mod return_completion;
 #[cfg(test)]
 mod root_tests;
 #[cfg(test)]
-mod iteration_environment_tests;
-#[cfg(test)]
 mod window_raise_tests;
+mod window_steps;
 #[cfg(test)]
 mod with_scope_tests;
+mod yield_star_delegation;
 
 /// How a generator's resumption stopped (`Vm::resume_generator_step`).
 pub(super) enum GeneratorStep {
@@ -54,8 +55,10 @@ pub struct GeneratorResume {
 }
 
 /// The reaction natives a `yield*` delegation hands the awaited result's `then`.
-const ASYNC_GENERATOR_DELEGATE_REACTIONS: [Native; 2] =
-    [Native::AsyncGeneratorDelegateFulfilled, Native::AsyncGeneratorDelegateRejected];
+const ASYNC_GENERATOR_DELEGATE_REACTIONS: [Native; 2] = [
+    Native::AsyncGeneratorDelegateFulfilled,
+    Native::AsyncGeneratorDelegateRejected,
+];
 
 impl GeneratorResume {
     /// The resume of a step whose result is the reused iteration object or a fresh one.
@@ -68,9 +71,14 @@ impl GeneratorResume {
 /// suspends the frame back into its generator at its resume register (or a `yield*` passing its
 /// delegate's result on), or a return.
 pub enum MaterializedStop {
-    Yielded { destination: crate::bytecode::Register, delegated_result: Option<Value> },
+    Yielded {
+        destination: crate::bytecode::Register,
+        delegated_result: Option<Value>,
+    },
     /// An async generator's frame awaiting in place (`Completion::AsyncRequest`).
-    Awaited { destination: crate::bytecode::Register },
+    Awaited {
+        destination: crate::bytecode::Register,
+    },
     Returned,
 }
 

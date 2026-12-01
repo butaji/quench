@@ -422,7 +422,10 @@ fn countdown_induction_preserves_words_checkpoints_and_labels() {
     flags.set("opt_level", "speed").unwrap();
     flags.set("enable_verifier", "true").unwrap();
     flags.set("machine_code_cfg_info", "true").unwrap();
-    let isa = cranelift_native::builder().unwrap().finish(cranelift_codegen::settings::Flags::new(flags)).unwrap();
+    let isa = cranelift_native::builder()
+        .unwrap()
+        .finish(cranelift_codegen::settings::Flags::new(flags))
+        .unwrap();
     let mut executions = 0;
     let mut optimized = 0;
     for ty in [types::I8, types::I16, types::I32, types::I64] {
@@ -450,14 +453,18 @@ fn countdown_induction_preserves_words_checkpoints_and_labels() {
         }
     }
     assert!(executions >= (1_usize << u8::BITS) * (1_usize << u8::BITS) * 4);
-    assert!(optimized >= 3 * 4, "each width must optimize both directions from zero and increasing from signed minimum");
+    assert!(
+        optimized >= 3 * 4,
+        "each width must optimize both directions from zero and increasing from signed minimum"
+    );
 }
 
 #[test]
 fn scalar_core_binds_poll_pointer_before_loop_but_keeps_atomic_reads() {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let signature = native_entry_signature(isa.pointer_type(), isa.default_call_conv());
-    let mut native = ir::Function::with_name_signature(UserFuncName::testcase("bound_poll"), signature);
+    let mut native =
+        ir::Function::with_name_signature(UserFuncName::testcase("bound_poll"), signature);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut native, &mut context);
     let entry = builder.create_block();
@@ -467,7 +474,9 @@ fn scalar_core_binds_poll_pointer_before_loop_but_keeps_atomic_reads() {
     let activation = builder.block_params(entry)[0];
     // The old address establishes fault-poll availability, not executable identity.
     let interrupt = quench_runtime::ExecutionInterrupt::default();
-    let Some(address) = poll_address(&interrupt) else { return };
+    let Some(address) = poll_address(&interrupt) else {
+        return;
+    };
     let mut core = RegionCore::new(builder, activation, Some(address));
     core.ins().jump(header, &[]);
     core.switch_to_block(header);
@@ -479,11 +488,24 @@ fn scalar_core_binds_poll_pointer_before_loop_but_keeps_atomic_reads() {
     cranelift_codegen::verify_function(&native, &*isa).unwrap();
     let owners: Vec<_> = native.layout.block_insts(entry).filter(|&inst| matches!(native.dfg.insts[inst], ir::InstructionData::Load { arg, offset, .. }
             if arg == activation && i32::from(offset) == std::mem::offset_of!(CallContext, head.poll_start) as i32)).map(|inst| native.dfg.inst_results(inst)[0]).collect();
-    assert_eq!(owners.len(), 1, "bind the activation's pointer once before the loop");
-    let polls: Vec<_> = native.layout.block_insts(header).filter(|&inst|
-        native.dfg.insts[inst].opcode() == ir::Opcode::AtomicLoad).collect();
-    assert_eq!(polls.len(), 2, "poll reads must remain separate observable operations");
-    for inst in polls { assert_eq!(native.dfg.inst_args(inst), &[owners[0]]); }
+    assert_eq!(
+        owners.len(),
+        1,
+        "bind the activation's pointer once before the loop"
+    );
+    let polls: Vec<_> = native
+        .layout
+        .block_insts(header)
+        .filter(|&inst| native.dfg.insts[inst].opcode() == ir::Opcode::AtomicLoad)
+        .collect();
+    assert_eq!(
+        polls.len(),
+        2,
+        "poll reads must remain separate observable operations"
+    );
+    for inst in polls {
+        assert_eq!(native.dfg.inst_args(inst), &[owners[0]]);
+    }
 }
 
 #[path = "loop_induction/sparse_analysis.rs"]

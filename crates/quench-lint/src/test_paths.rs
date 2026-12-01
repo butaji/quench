@@ -36,7 +36,10 @@ pub fn declare(files: &[PathBuf]) {
         .iter()
         .filter_map(|path| Some((path, fs::read_to_string(path).ok()?)))
         .flat_map(|(path, source)| {
-            gated_modules(&source).into_iter().flat_map(|name| module_files(path, name)).collect::<Vec<PathBuf>>()
+            gated_modules(&source)
+                .into_iter()
+                .flat_map(|name| module_files(path, name))
+                .collect::<Vec<PathBuf>>()
         })
         .collect();
     let _ = DECLARED.set(declared);
@@ -45,7 +48,10 @@ pub fn declare(files: &[PathBuf]) {
 /// Whether a function's `file::path` subject lives in tests or benchmarks.
 pub fn in_test_path(subject: &str) -> bool {
     let file = Path::new(subject.split("::").next().unwrap_or(subject));
-    named_as_test(file) || DECLARED.get().is_some_and(|declared| declared_below(declared, file))
+    named_as_test(file)
+        || DECLARED
+            .get()
+            .is_some_and(|declared| declared_below(declared, file))
 }
 
 /// Whether a file's own path says it holds only tests or benchmarks.
@@ -53,7 +59,12 @@ pub fn named_as_test(file: &Path) -> bool {
     file.components()
         .filter_map(|part| part.as_os_str().to_str())
         .map(|part| part.strip_suffix(RUST_SUFFIX).unwrap_or(part))
-        .any(|part| part == TESTS || part == BENCHMARK || part.ends_with(TESTS_SUFFIX) || TEST_CRATES.contains(&part))
+        .any(|part| {
+            part == TESTS
+                || part == BENCHMARK
+                || part.ends_with(TESTS_SUFFIX)
+                || TEST_CRATES.contains(&part)
+        })
 }
 
 /// Whether `file` is a declared test module or lies below one.
@@ -72,7 +83,11 @@ fn gated_modules(source: &str) -> Vec<&str> {
     for line in source.lines().map(str::trim) {
         let gate = TEST_GATES.iter().any(|gate| line.starts_with(*gate));
         gated |= gate;
-        let item = if gate { line.split_once(']').map_or("", |(_, rest)| rest.trim()) } else { line };
+        let item = if gate {
+            line.split_once(']').map_or("", |(_, rest)| rest.trim())
+        } else {
+            line
+        };
         if !gated || item.is_empty() || item.starts_with(COMMENT) || item.starts_with(ATTRIBUTE) {
             continue;
         }
@@ -85,18 +100,36 @@ fn gated_modules(source: &str) -> Vec<&str> {
 /// The name of the out-of-line module `item` declares (`mod name;`, with any visibility).
 fn module_name(item: &str) -> Option<&str> {
     let item = item.trim_start_matches("pub").trim_start();
-    let item = item.strip_prefix('(').and_then(|rest| rest.split_once(')')).map_or(item, |(_, rest)| rest.trim_start());
+    let item = item
+        .strip_prefix('(')
+        .and_then(|rest| rest.split_once(')'))
+        .map_or(item, |(_, rest)| rest.trim_start());
     let (name, _) = item.strip_prefix("mod ")?.split_once(';')?;
     let name = name.trim();
-    name.chars().all(|letter| letter.is_alphanumeric() || letter == '_').then_some(name)
+    name.chars()
+        .all(|letter| letter.is_alphanumeric() || letter == '_')
+        .then_some(name)
 }
 
 /// The files module `name` of `declaring` may be: `name.rs` or `name/mod.rs` beside it or in its
 /// directory.
 fn module_files(declaring: &Path, name: &str) -> [PathBuf; 2] {
-    let root = declaring.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| MODULE_ROOTS.contains(&stem));
-    let directory = if root { declaring.parent().map(Path::to_path_buf).unwrap_or_default() } else { declaring.with_extension("") };
-    [directory.join(format!("{name}{RUST_SUFFIX}")), directory.join(name).join(MODULE_FILE)]
+    let root = declaring
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| MODULE_ROOTS.contains(&stem));
+    let directory = if root {
+        declaring
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default()
+    } else {
+        declaring.with_extension("")
+    };
+    [
+        directory.join(format!("{name}{RUST_SUFFIX}")),
+        directory.join(name).join(MODULE_FILE),
+    ]
 }
 
 #[cfg(test)]
@@ -105,10 +138,20 @@ mod tests {
 
     #[test]
     fn a_path_is_a_test_path_by_a_test_directory_or_file_name_not_a_substring() {
-        for test in ["crates/a/src/tests/x.rs", "crates/a/src/x_tests.rs", "crates/a/src/subset_tests/p.rs", "crates/quench-test262/src/m.rs", "a/tests.rs::f"] {
+        for test in [
+            "crates/a/src/tests/x.rs",
+            "crates/a/src/x_tests.rs",
+            "crates/a/src/subset_tests/p.rs",
+            "crates/quench-test262/src/m.rs",
+            "a/tests.rs::f",
+        ] {
             assert!(in_test_path(test), "{test}");
         }
-        for production in ["crates/quench/src/modules/test_runner/run.rs::drive", "crates/a/src/latest.rs", "crates/a/src/test_host.rs"] {
+        for production in [
+            "crates/quench/src/modules/test_runner/run.rs::drive",
+            "crates/a/src/latest.rs",
+            "crates/a/src/test_host.rs",
+        ] {
             assert!(!in_test_path(production), "{production}");
         }
     }
@@ -121,13 +164,26 @@ mod tests {
 
     #[test]
     fn a_declared_module_and_what_lies_below_it_are_test_files() {
-        let declared: BTreeSet<PathBuf> = module_files(Path::new("crates/a/src/lib.rs"), "test_host")
-            .into_iter()
-            .chain(module_files(Path::new("crates/a/src/staged.rs"), "words"))
-            .collect();
-        assert!(declared_below(&declared, Path::new("crates/a/src/test_host.rs")));
-        assert!(declared_below(&declared, Path::new("crates/a/src/test_host/inner.rs")));
-        assert!(declared_below(&declared, Path::new("crates/a/src/staged/words.rs")));
-        assert!(!declared_below(&declared, Path::new("crates/a/src/staged.rs")));
+        let declared: BTreeSet<PathBuf> =
+            module_files(Path::new("crates/a/src/lib.rs"), "test_host")
+                .into_iter()
+                .chain(module_files(Path::new("crates/a/src/staged.rs"), "words"))
+                .collect();
+        assert!(declared_below(
+            &declared,
+            Path::new("crates/a/src/test_host.rs")
+        ));
+        assert!(declared_below(
+            &declared,
+            Path::new("crates/a/src/test_host/inner.rs")
+        ));
+        assert!(declared_below(
+            &declared,
+            Path::new("crates/a/src/staged/words.rs")
+        ));
+        assert!(!declared_below(
+            &declared,
+            Path::new("crates/a/src/staged.rs")
+        ));
     }
 }

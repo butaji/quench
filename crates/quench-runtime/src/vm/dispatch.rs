@@ -24,17 +24,17 @@
 //   call-outs (`staged_value_step`), `Decoder::Flow` (`LoadConst`, over the active program's constants), and any
 //   other opcode: a Wasm step (`step_wasm`).
 
-use super::*;
 use super::dispatch_frame::{InterpreterFrame, RowRun};
+use super::*;
 
 mod call_forms;
 mod increment;
 pub(super) use increment::number_increment;
 
+mod apply_argument_lists;
 mod field_access;
 mod inline_calls;
 mod loop_pushes;
-mod apply_argument_lists;
 mod row_execution;
 
 /// What `step_unlisted` runs an opcode as. `runner_of` decides it once per opcode, in the priority order the
@@ -141,7 +141,12 @@ impl Vm {
     /// record's immediate and element count); `None` for a range outside the program's
     /// constants.
     #[inline]
-    pub fn const_array_value(&mut self, program: ProgramId, start: usize, count: usize) -> Option<Value> {
+    pub fn const_array_value(
+        &mut self,
+        program: ProgramId,
+        start: usize,
+        count: usize,
+    ) -> Option<Value> {
         let elements = self.programs.const_array(program, start, count)?;
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         Some(self.heap.alloc_fresh_array(prototype, elements))

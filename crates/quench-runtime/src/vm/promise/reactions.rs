@@ -56,11 +56,14 @@ impl Vm {
             return None;
         }
         if self.is_promise(value) {
-            return self.promise_constructor_is_intrinsic(value, receiver).then_some(value);
+            return self
+                .promise_constructor_is_intrinsic(value, receiver)
+                .then_some(value);
         }
         let then = self.plain_resolution_then(value)?;
         let promise = self.promise_object_with_parent(None).ok()?;
-        self.resolve_fresh_promise_plainly(p, promise, value, then).then_some(promise)
+        self.resolve_fresh_promise_plainly(p, promise, value, then)
+            .then_some(promise)
     }
 
     /// The `then` `promise_resolve_value` would read from a resolution `value`, where the read
@@ -100,21 +103,37 @@ impl Vm {
     #[inline(never)]
     fn remember_resolution_then(&mut self, value: Value, then: Value) {
         let key = PropertyKey::string(self.runtime_atoms.then);
-        let Some(record) = self.heap.promise(value) else { return };
-        let (layout, shape, prototype) = (record.object.layout_id(), record.object.shape(), record.object.proto());
+        let Some(record) = self.heap.promise(value) else {
+            return;
+        };
+        let (layout, shape, prototype) = (
+            record.object.layout_id(),
+            record.object.shape(),
+            record.object.proto(),
+        );
         // The read found `then` on the prototype itself: the receiver has none of its own.
-        if record.object.has_side_descriptors() || !self.is_function(then) || self.property_shape_slot(shape, key).is_some() {
+        if record.object.has_side_descriptors()
+            || !self.is_function(then)
+            || self.property_shape_slot(shape, key).is_some()
+        {
             return;
         }
         self.heap.mark_prototype(prototype);
-        let Some(holder) = self.heap.object(prototype) else { return };
-        if holder.has_side_descriptors() || holder.watched_subject().is_none() || self.property_shape_slot(holder.shape(), key).is_none() {
+        let Some(holder) = self.heap.object(prototype) else {
+            return;
+        };
+        if holder.has_side_descriptors()
+            || holder.watched_subject().is_none()
+            || self.property_shape_slot(holder.shape(), key).is_none()
+        {
             return;
         }
         if crate::heap::watch_prototype_values(holder.exact_shape()).is_none() {
             return;
         }
-        let Some(cell) = self.chain_cell(prototype, 1) else { return };
+        let Some(cell) = self.chain_cell(prototype, 1) else {
+            return;
+        };
         self.promise_then_memo.set(Some(PromiseThenMemo {
             layout,
             intrinsic_epoch: crate::heap::intrinsic_epoch(),
@@ -139,16 +158,19 @@ impl Vm {
         debug_assert!(!self.host.observes_promise_lifecycle());
         if self.is_function(then) {
             let execution_context = self.host.capture_job_context(None);
-            self.realm.jobs.push_back(super::PendingJob::Thenable(ThenableJob {
-                realm: self.realm.globals,
-                then,
-                thenable: value,
-                promise,
-                execution_context: execution_context.into(),
-            }));
+            self.realm
+                .jobs
+                .push_back(super::PendingJob::Thenable(ThenableJob {
+                    realm: self.realm.globals,
+                    then,
+                    thenable: value,
+                    promise,
+                    execution_context: execution_context.into(),
+                }));
             return true;
         }
-        self.promise_settle(p, promise, PromiseState::Fulfilled, value).is_ok()
+        self.promise_settle(p, promise, PromiseState::Fulfilled, value)
+            .is_ok()
     }
 
     fn finally_handler_function(

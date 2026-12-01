@@ -65,7 +65,10 @@ pub(crate) fn date_parts_utc(milliseconds: f64) -> Option<DateParts> {
 /// The local fields of `milliseconds`: its UTC time moved by the local offset in seconds that
 /// `local_offset_seconds` answers for the timestamp (the host's zone rules, read by the caller).
 #[cfg(not(stencil_build))]
-pub(crate) fn date_parts_local(milliseconds: f64, local_offset_seconds: impl FnOnce(i64) -> i32) -> Option<DateParts> {
+pub(crate) fn date_parts_local(
+    milliseconds: f64,
+    local_offset_seconds: impl FnOnce(i64) -> i32,
+) -> Option<DateParts> {
     if !milliseconds.is_finite() || milliseconds.abs() > DATE_TIME_CLIP_LIMIT_MS {
         return None;
     }
@@ -87,7 +90,10 @@ pub(crate) fn date_parts_of(whole: i64) -> Option<DateParts> {
         month: date.month - 1,
         day: date.day,
         weekday: (days + DATE_EPOCH_WEEKDAY_SUNDAY_INDEX).rem_euclid(DATE_DAYS_PER_WEEK) as u32,
-        hour: (time / (DATE_MILLISECONDS_PER_SECOND * DATE_SECONDS_PER_MINUTE_I64 * DATE_MINUTES_PER_HOUR_I64)) as u32,
+        hour: (time
+            / (DATE_MILLISECONDS_PER_SECOND
+                * DATE_SECONDS_PER_MINUTE_I64
+                * DATE_MINUTES_PER_HOUR_I64)) as u32,
         minute: ((time / (DATE_MILLISECONDS_PER_SECOND * DATE_SECONDS_PER_MINUTE_I64))
             % DATE_MINUTES_PER_HOUR_I64) as u32,
         second: ((time / DATE_MILLISECONDS_PER_SECOND) % DATE_SECONDS_PER_MINUTE_I64) as u32,
@@ -104,10 +110,20 @@ pub(crate) fn days_from_civil(year: f64, month: f64, day: f64) -> f64 {
     let days_per_cycle = DATE_DAYS_PER_CYCLE as f64;
     let era = (year / years_per_cycle).floor();
     let year_of_era = year - era * years_per_cycle;
-    let month = month + if month > JAN_FEB_LAST_MONTH { -MARCH_BASED_SHIFT } else { MARCH_BASED_WRAP };
-    let day_of_year =
-        ((DATE_MONTHS_PER_CYCLE_SEGMENT as f64 * month + DAY_OF_YEAR_OFFSET) / DAY_OF_YEAR_SCALE).floor() + day - 1.0;
-    era * days_per_cycle + year_of_era * DATE_DAYS_PER_YEAR as f64 + (year_of_era / LEAP_CYCLE_YEARS).floor()
+    let month = month
+        + if month > JAN_FEB_LAST_MONTH {
+            -MARCH_BASED_SHIFT
+        } else {
+            MARCH_BASED_WRAP
+        };
+    let day_of_year = ((DATE_MONTHS_PER_CYCLE_SEGMENT as f64 * month + DAY_OF_YEAR_OFFSET)
+        / DAY_OF_YEAR_SCALE)
+        .floor()
+        + day
+        - 1.0;
+    era * days_per_cycle
+        + year_of_era * DATE_DAYS_PER_YEAR as f64
+        + (year_of_era / LEAP_CYCLE_YEARS).floor()
         - (year_of_era / CENTURY_YEARS).floor()
         + day_of_year
         - DATE_EPOCH_DAY_OFFSET as f64

@@ -2,18 +2,24 @@
 //! an f64 stored as the kind's element, as the typed array element get and set do.
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::tier_surface::TypedArrayKind;
-use quench_runtime::staged::typed_elements::{
-    element_number, store_double_element, store_number_element, NATIVE_LITTLE_ENDIAN,
-};
 use quench_runtime::Value;
+use quench_runtime::staged::typed_elements::{
+    NATIVE_LITTLE_ENDIAN, element_number, store_double_element, store_number_element,
+};
+use quench_runtime::tier_surface::TypedArrayKind;
 
 /// Decodes `out.len()` elements of `kind` from element `first`, stepping by `step`.
 ///
 /// # Safety
 /// Every element read lies inside the typed array whose first element is at `elements`.
 #[inline(always)]
-pub(crate) unsafe fn load(kind: TypedArrayKind, elements: *const u8, first: i64, step: i64, out: &mut [f64]) {
+pub(crate) unsafe fn load(
+    kind: TypedArrayKind,
+    elements: *const u8,
+    first: i64,
+    step: i64,
+    out: &mut [f64],
+) {
     // Each arm loads with its kind as a constant, so the staged element load (`element_number`)
     // folds to that kind's one conversion, as the typed array element get makes it.
     macro_rules! load {
@@ -22,7 +28,10 @@ pub(crate) unsafe fn load(kind: TypedArrayKind, elements: *const u8, first: i64,
             for (k, o) in out.iter_mut().enumerate() {
                 // SAFETY: the caller's contract, for the element at `first + step * k`.
                 let field = unsafe {
-                    std::slice::from_raw_parts(elements.offset(((first + step * k as i64) as isize) * width as isize), width)
+                    std::slice::from_raw_parts(
+                        elements.offset(((first + step * k as i64) as isize) * width as isize),
+                        width,
+                    )
                 };
                 *o = element_number($kind, field, NATIVE_LITTLE_ENDIAN);
             }

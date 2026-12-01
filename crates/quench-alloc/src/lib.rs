@@ -30,17 +30,22 @@
 mod dump;
 mod fixed_space;
 mod fixed_thread;
-pub use fixed_thread::{run_fixed as run_on_fixed_stack, STACK_BASE as FIXED_STACK_BASE};
-pub use dump::{align_dump_phase, begin_dump, end_dump, freed_granules, owns_dump, DUMP_BASE};
+pub use dump::{DUMP_BASE, align_dump_phase, begin_dump, end_dump, freed_granules, owns_dump};
+pub use fixed_thread::{STACK_BASE as FIXED_STACK_BASE, run_fixed as run_on_fixed_stack};
 mod large;
 mod scratch;
-pub use fixed_space::{fixed_layout_held, fixed_space_next, fixed_space_range, map_anonymous, resume_fixed_space};
-pub use scratch::{adopt as adopt_scratch_thread, leave as leave_scratch_thread, release as release_scratch, release_phase as release_scratch_phase};
+pub use fixed_space::{
+    fixed_layout_held, fixed_space_next, fixed_space_range, map_anonymous, resume_fixed_space,
+};
+pub use scratch::{
+    adopt as adopt_scratch_thread, leave as leave_scratch_thread, release as release_scratch,
+    release_phase as release_scratch_phase,
+};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, UnsafeCell};
 use std::ptr;
-use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 mod filing;
 use filing::PageState;
@@ -350,7 +355,11 @@ fn take_chunk() -> Option<usize> {
     let chunk = base + offset;
     // SAFETY: a chunk of the reservation no heap has taken; pages fault in on first touch.
     let protected = unsafe {
-        libc::mprotect(chunk as *mut libc::c_void, CHUNK_BYTES, libc::PROT_READ | libc::PROT_WRITE)
+        libc::mprotect(
+            chunk as *mut libc::c_void,
+            CHUNK_BYTES,
+            libc::PROT_READ | libc::PROT_WRITE,
+        )
     };
     (protected == 0).then_some(chunk)
 }
@@ -488,7 +497,8 @@ impl Heap {
     }
 
     /// Frees a block of one of this heap's pages, on its owner's thread.
-    #[inline(always)] unsafe fn free(&mut self, page: *mut Page, block: *mut u8) {
+    #[inline(always)]
+    unsafe fn free(&mut self, page: *mut Page, block: *mut u8) {
         // SAFETY: the block came from `allocate` for the page's class, and the page is ours.
         unsafe {
             let free = block.cast::<FreeBlock>();
@@ -558,7 +568,10 @@ impl Heap {
     /// back to back: the second interval took almost nothing, and the cycle's own pages would
     /// leave with the burst's. Adjacent pages leave in one call.
     unsafe fn release_empty(&mut self, now: Instant) {
-        if self.released_at.is_some_and(|last| now.duration_since(last) < PURGE_DELAY) {
+        if self
+            .released_at
+            .is_some_and(|last| now.duration_since(last) < PURGE_DELAY)
+        {
             return;
         }
         self.released_at = Some(now);
@@ -601,19 +614,29 @@ impl Heap {
         }
         // SAFETY: the entries from `first_returned` were written above.
         let returned = unsafe {
-            std::slice::from_raw_parts_mut(self.decommitted.add(first_returned), self.decommitted_len - first_returned)
+            std::slice::from_raw_parts_mut(
+                self.decommitted.add(first_returned),
+                self.decommitted_len - first_returned,
+            )
         };
         returned.sort_unstable();
         // An empty pool's page has no block in use, so the kernel may take its contents; it
         // comes back zeroed, and `init_page` writes its header before any block is used.
         for run in returned.chunk_by(|page, next| page + PAGE_BYTES == *next) {
             // SAFETY: a run of whole, adjacent empty pages of this heap.
-            unsafe { libc::madvise(run[0] as *mut libc::c_void, run.len() * PAGE_BYTES, libc::MADV_DONTNEED) };
+            unsafe {
+                libc::madvise(
+                    run[0] as *mut libc::c_void,
+                    run.len() * PAGE_BYTES,
+                    libc::MADV_DONTNEED,
+                )
+            };
         }
     }
 }
 
-#[inline(always)] fn page_of(block: *mut u8) -> *mut Page {
+#[inline(always)]
+fn page_of(block: *mut u8) -> *mut Page {
     (block as usize & !(PAGE_BYTES - 1)) as *mut Page
 }
 

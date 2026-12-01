@@ -11,21 +11,26 @@ mod harness_cache;
 pub mod ratchet;
 pub mod reporting;
 mod runner_support;
-pub use runner_support::{cached_harness as harness_sources, negative as classify_test_outcome, outcome as execution_outcome, required_timeout_ms, script_source, select_files, worker_jobs, WORK_BATCH};
+pub use runner_support::{
+    WORK_BATCH, cached_harness as harness_sources, negative as classify_test_outcome,
+    outcome as execution_outcome, required_timeout_ms, script_source, select_files, worker_jobs,
+};
 pub mod runtime_host;
 mod stages;
 pub mod waivers;
 pub use harness_cache::HarnessCache;
-pub use runtime_host::{Test262RuntimeHost, LinkedCasePrograms};
+pub use runtime_host::{LinkedCasePrograms, Test262RuntimeHost};
 #[cfg(feature = "native-sdk")]
 quench_runtime::export_native_js_operations!(Test262RuntimeHost, native_sdk_semantics);
 pub use runtime_host::NativeCasePrograms;
 
 /// Whether the linked host omits source compilation and dynamic execution.
-pub const NATIVE_SUPPORT_IS_EXECUTION_ONLY: bool = quench_runtime::NativeImageSupport::Static.is_available();
+pub const NATIVE_SUPPORT_IS_EXECUTION_ONLY: bool =
+    quench_runtime::NativeImageSupport::Static.is_available();
 /// A hybrid native image requires the shared interpreter and JIT.
-pub const NATIVE_SUPPORT_HAS_JIT: bool = quench_runtime::NativeImageSupport::DynamicSource.is_available();
-pub use stages::{list_stages, resolve_stages, ConformanceStage, ResolvedStage};
+pub const NATIVE_SUPPORT_HAS_JIT: bool =
+    quench_runtime::NativeImageSupport::DynamicSource.is_available();
+pub use stages::{ConformanceStage, ResolvedStage, list_stages, resolve_stages};
 
 use quench_runtime::{ExecutionMode, JitMode};
 
@@ -33,9 +38,9 @@ use quench_runtime::{ExecutionMode, JitMode};
 pub const NO_JIT_FLAG: &str = "--no-jit";
 pub const AOT_FLAG: &str = "--aot";
 pub const DYNAMIC_SOURCE_FLAG: &str = "--dynamic-source";
-pub const NATIVE_COMPILE_REPORT_FILENAME:&str = "compile-report.json";
-pub const NATIVE_COMPILE_REPORT_SCHEMA:u32 = 1;
-pub const EXPECTED_COMPILER_NEGATIVE:&str = "expected-compiler-negative";
+pub const NATIVE_COMPILE_REPORT_FILENAME: &str = "compile-report.json";
+pub const NATIVE_COMPILE_REPORT_SCHEMA: u32 = 1;
+pub const EXPECTED_COMPILER_NEGATIVE: &str = "expected-compiler-negative";
 
 /// Dynamic source support is orthogonal to ahead-of-time object publication.
 pub fn take_dynamic_source<T: PartialEq<str>>(args: &mut Vec<T>) -> bool {
@@ -50,10 +55,17 @@ pub fn take_dynamic_source<T: PartialEq<str>>(args: &mut Vec<T>) -> bool {
 pub fn take_execution_mode<T: PartialEq<str>>(args: &mut Vec<T>) -> ExecutionMode {
     let native = args.iter().any(|arg| arg == AOT_FLAG);
     args.retain(|arg| arg != AOT_FLAG);
-    let jit = JitMode::FLAGGED.iter().find(|(_, flag)| args.iter().any(|arg| arg == *flag)).map_or_else(JitMode::default, |(mode, _)| *mode);
+    let jit = JitMode::FLAGGED
+        .iter()
+        .find(|(_, flag)| args.iter().any(|arg| arg == *flag))
+        .map_or_else(JitMode::default, |(mode, _)| *mode);
     args.retain(|arg| !JitMode::FLAGGED.iter().any(|(_, flag)| arg == *flag));
     jit.set_process_mode();
-    if native { ExecutionMode::NativeOnly } else { jit.execution_mode() }
+    if native {
+        ExecutionMode::NativeOnly
+    } else {
+        jit.execution_mode()
+    }
 }
 
 /// The name reports and logs give `mode`: `no-jit`, the tier alone that runs (`b-jit`, `u-jit`, `q-jit`) or `jit`, or `aot`.
@@ -78,7 +90,9 @@ pub trait Test262Host: Send {
     /// Configure per-test host policy before dispatch.
     fn configure(&mut self, _metadata: &TestMetadata) {}
 
-    fn native_compilation(&self) -> Option<&NativeCompilation> { None }
+    fn native_compilation(&self) -> Option<&NativeCompilation> {
+        None
+    }
 
     /// Execute a complete script source.
     fn run_script(&mut self, source: &str) -> Result<(), String>;
@@ -138,13 +152,25 @@ pub struct NativeCompiledUnit {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TestVariant { Sloppy, Strict, Module, Raw }
+pub enum TestVariant {
+    Sloppy,
+    Strict,
+    Module,
+    Raw,
+}
 
 impl TestVariant {
     pub const ALL: [Self; 4] = [Self::Sloppy, Self::Strict, Self::Module, Self::Raw];
-    pub fn from_name(name: &str) -> Option<Self> { Self::ALL.into_iter().find(|variant| variant.name() == name) }
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|variant| variant.name() == name)
+    }
     pub fn name(self) -> &'static str {
-        match self { Self::Sloppy => "sloppy", Self::Strict => "strict", Self::Module => "module", Self::Raw => "raw" }
+        match self {
+            Self::Sloppy => "sloppy",
+            Self::Strict => "strict",
+            Self::Module => "module",
+            Self::Raw => "raw",
+        }
     }
 }
 
@@ -189,11 +215,17 @@ enum MetadataList {
 
 impl TestMetadata {
     pub fn variants(&self) -> Vec<TestVariant> {
-        if self.is_module { vec![TestVariant::Module] }
-        else if self.is_raw { vec![TestVariant::Raw] }
-        else if self.only_strict { vec![TestVariant::Strict] }
-        else if self.no_strict { vec![TestVariant::Sloppy] }
-        else { vec![TestVariant::Sloppy, TestVariant::Strict] }
+        if self.is_module {
+            vec![TestVariant::Module]
+        } else if self.is_raw {
+            vec![TestVariant::Raw]
+        } else if self.only_strict {
+            vec![TestVariant::Strict]
+        } else if self.no_strict {
+            vec![TestVariant::Sloppy]
+        } else {
+            vec![TestVariant::Sloppy, TestVariant::Strict]
+        }
     }
     /// Parse the small YAML subset used for dispatch decisions.
     pub fn parse(source: &str) -> Result<Self, String> {
@@ -372,15 +404,30 @@ fn collect_js_files(directory: &Path, files: &mut Vec<std::path::PathBuf>) -> Re
 /// Project variant outcomes to the file outcome. Identical failures retain
 /// their exact reason for pinned Node-waiver matching; records retain labels.
 pub fn aggregate_variants(outcomes: &[VariantOutcome]) -> TestOutcome {
-    if outcomes.is_empty() { return TestOutcome::Fail { reason: "test variant inventory is empty".into() }; }
-    let failures: Vec<_> = outcomes.iter().filter_map(|record| match &record.outcome {
-        TestOutcome::Pass => None,
-        TestOutcome::Fail { reason } => Some((record.variant, reason)),
-    }).collect();
-    let Some((_, first)) = failures.first() else { return TestOutcome::Pass; };
+    if outcomes.is_empty() {
+        return TestOutcome::Fail {
+            reason: "test variant inventory is empty".into(),
+        };
+    }
+    let failures: Vec<_> = outcomes
+        .iter()
+        .filter_map(|record| match &record.outcome {
+            TestOutcome::Pass => None,
+            TestOutcome::Fail { reason } => Some((record.variant, reason)),
+        })
+        .collect();
+    let Some((_, first)) = failures.first() else {
+        return TestOutcome::Pass;
+    };
     let reason = if failures.iter().all(|(_, reason)| reason == first) {
         (*first).clone()
-    } else { failures.iter().map(|(variant, reason)| format!("{}: {reason}", variant.name())).collect::<Vec<_>>().join("\n") };
+    } else {
+        failures
+            .iter()
+            .map(|(variant, reason)| format!("{}: {reason}", variant.name()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
     TestOutcome::Fail { reason }
 }
 
@@ -391,26 +438,55 @@ pub struct Test262Runner<H: Test262Host> {
 
 impl<H: Test262Host> Test262Runner<H> {
     /// Account for every variant; a failure never suppresses the remaining variant.
-    pub fn run_file_variants_with_cache(&mut self, path: &Path, cache: &mut HarnessCache) -> Result<Vec<VariantOutcome>, String> {
+    pub fn run_file_variants_with_cache(
+        &mut self,
+        path: &Path,
+        cache: &mut HarnessCache,
+    ) -> Result<Vec<VariantOutcome>, String> {
         self.run_file_selected_variants(path, cache, None)
     }
 
     /// Select only a variant declared by the original test metadata.
-    pub fn run_file_variant_with_cache(&mut self, path: &Path, cache: &mut HarnessCache, variant: TestVariant) -> Result<VariantOutcome, String> {
-        self.run_file_selected_variants(path, cache, Some(variant))?.pop().ok_or_else(|| "selected variant produced no outcome".into())
+    pub fn run_file_variant_with_cache(
+        &mut self,
+        path: &Path,
+        cache: &mut HarnessCache,
+        variant: TestVariant,
+    ) -> Result<VariantOutcome, String> {
+        self.run_file_selected_variants(path, cache, Some(variant))?
+            .pop()
+            .ok_or_else(|| "selected variant produced no outcome".into())
     }
 
-    fn run_file_selected_variants(&mut self, path: &Path, cache: &mut HarnessCache, selected: Option<TestVariant>) -> Result<Vec<VariantOutcome>, String> {
-        let source = std::fs::read_to_string(path).map_err(|error| format!("test262 read failed: {error}"))?;
+    fn run_file_selected_variants(
+        &mut self,
+        path: &Path,
+        cache: &mut HarnessCache,
+        selected: Option<TestVariant>,
+    ) -> Result<Vec<VariantOutcome>, String> {
+        let source = std::fs::read_to_string(path)
+            .map_err(|error| format!("test262 read failed: {error}"))?;
         let mut metadata = TestMetadata::parse(&source)?;
         let variants = metadata.variants();
-        if selected.is_some_and(|variant|!variants.contains(&variant)) { return Err("variant is not declared by test metadata".into()); }
+        if selected.is_some_and(|variant| !variants.contains(&variant)) {
+            return Err("variant is not declared by test metadata".into());
+        }
         let harness = runner_support::cached_harness(&metadata, cache)?;
         let mut outcomes = Vec::new();
-        for variant in variants.into_iter().filter(|variant| selected.is_none_or(|selected| selected == *variant)) {
+        for variant in variants
+            .into_iter()
+            .filter(|variant| selected.is_none_or(|selected| selected == *variant))
+        {
             metadata.only_strict = variant == TestVariant::Strict;
-            let outcome = runner_support::negative(self.dispatch_test_at(&harness, &source, &metadata, Some(path)), &metadata);
-            outcomes.push(VariantOutcome { variant, outcome, compilation: self.host.native_compilation().cloned() });
+            let outcome = runner_support::negative(
+                self.dispatch_test_at(&harness, &source, &metadata, Some(path)),
+                &metadata,
+            );
+            outcomes.push(VariantOutcome {
+                variant,
+                outcome,
+                compilation: self.host.native_compilation().cloned(),
+            });
         }
         Ok(outcomes)
     }
@@ -701,10 +777,26 @@ mod tests {
 
     #[test]
     fn variant_aggregation_preserves_waiver_reasons_and_rejects_missing_records() {
-        use super::{aggregate_variants, TestOutcome, TestVariant, VariantOutcome};
-        let failed = |variant, reason: &str| VariantOutcome { variant, outcome: TestOutcome::Fail { reason: reason.into() }, compilation: None };
-        assert_eq!(aggregate_variants(&[failed(TestVariant::Sloppy, "known failure"), failed(TestVariant::Strict, "known failure")]), TestOutcome::Fail { reason: "known failure".into() });
-        assert!(matches!(aggregate_variants(&[failed(TestVariant::Sloppy, "known"), failed(TestVariant::Strict, "different")]), TestOutcome::Fail { reason } if reason.contains("sloppy: known") && reason.contains("strict: different")));
+        use super::{TestOutcome, TestVariant, VariantOutcome, aggregate_variants};
+        let failed = |variant, reason: &str| VariantOutcome {
+            variant,
+            outcome: TestOutcome::Fail {
+                reason: reason.into(),
+            },
+            compilation: None,
+        };
+        assert_eq!(
+            aggregate_variants(&[
+                failed(TestVariant::Sloppy, "known failure"),
+                failed(TestVariant::Strict, "known failure")
+            ]),
+            TestOutcome::Fail {
+                reason: "known failure".into()
+            }
+        );
+        assert!(
+            matches!(aggregate_variants(&[failed(TestVariant::Sloppy, "known"), failed(TestVariant::Strict, "different")]), TestOutcome::Fail { reason } if reason.contains("sloppy: known") && reason.contains("strict: different"))
+        );
         assert!(matches!(aggregate_variants(&[]), TestOutcome::Fail { .. }));
     }
 
@@ -712,8 +804,11 @@ mod tests {
     fn metadata_selects_required_execution_variants() {
         use super::TestVariant::*;
         for (flags, expected) in [
-            ("", vec![Sloppy, Strict]), ("onlyStrict", vec![Strict]),
-            ("noStrict", vec![Sloppy]), ("module", vec![Module]), ("raw", vec![Raw]),
+            ("", vec![Sloppy, Strict]),
+            ("onlyStrict", vec![Strict]),
+            ("noStrict", vec![Sloppy]),
+            ("module", vec![Module]),
+            ("raw", vec![Raw]),
         ] {
             let source = format!("/*---\nflags: [{flags}]\n---*/");
             assert_eq!(TestMetadata::parse(&source).unwrap().variants(), expected);

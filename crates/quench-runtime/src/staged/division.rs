@@ -23,8 +23,14 @@ pub(crate) type OperandTimes = SmallVec<[OperandTime; MAX_OPERANDS]>;
 
 /// Which operands of `times` a specializer under `division` may fold.
 #[cfg_attr(not(test), allow(dead_code))] // the stencil build and Emit's row decisions ask this
-pub(crate) fn folded(times: &[OperandTime], division: Division) -> impl Iterator<Item = &'static str> + '_ {
-    times.iter().filter(move |(_, time)| division.folds(*time)).map(|(name, _)| *name)
+pub(crate) fn folded(
+    times: &[OperandTime],
+    division: Division,
+) -> impl Iterator<Item = &'static str> + '_ {
+    times
+        .iter()
+        .filter(move |(_, time)| division.folds(*time))
+        .map(|(name, _)| *name)
 }
 
 /// The time of the field a heap read takes from its proof: the shape's layout and the
@@ -68,21 +74,51 @@ const SITE: BindingTime = BindingTime::Site;
 fn number(operation: &NumberOperation) -> OperandTimes {
     use NumberOperation::*;
     match operation {
-        Arithmetic { left, right, .. } => SmallVec::from_slice(&[("destination", REGISTER),
-            ("left", operand(*left)), ("right", operand(*right)), ("operation", BYTECODE),
-            ("domain", BYTECODE), ("overflow", BYTECODE)]),
-        Relation { left, right, .. } => SmallVec::from_slice(&[("left", operand(*left)),
-            ("right", operand(*right)), ("relation", BYTECODE), ("domain", BYTECODE)]),
-        Remainder { left, right, .. } => SmallVec::from_slice(&[("destination", REGISTER),
-            ("left", operand(*left)), ("right", operand(*right)), ("domain", BYTECODE)]),
-        IntCase { source, .. } => SmallVec::from_slice(&[("destination", REGISTER), ("source", operand(*source)),
-            ("minimum", BYTECODE), ("maximum", BYTECODE), ("count", BYTECODE)]),
-        IncDec { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("source", REGISTER),
-            ("decrement", BYTECODE), ("overflow", BYTECODE)]),
-        Unary { source, .. } => SmallVec::from_slice(&[("destination", REGISTER),
-            ("source", operand(*source)), ("operation", BYTECODE), ("domain", BYTECODE)]),
-        BitwiseNot { source, .. } => SmallVec::from_slice(&[("destination", REGISTER), ("source", operand(*source))]),
-        ToNumeric { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("source", REGISTER)]),
+        Arithmetic { left, right, .. } => SmallVec::from_slice(&[
+            ("destination", REGISTER),
+            ("left", operand(*left)),
+            ("right", operand(*right)),
+            ("operation", BYTECODE),
+            ("domain", BYTECODE),
+            ("overflow", BYTECODE),
+        ]),
+        Relation { left, right, .. } => SmallVec::from_slice(&[
+            ("left", operand(*left)),
+            ("right", operand(*right)),
+            ("relation", BYTECODE),
+            ("domain", BYTECODE),
+        ]),
+        Remainder { left, right, .. } => SmallVec::from_slice(&[
+            ("destination", REGISTER),
+            ("left", operand(*left)),
+            ("right", operand(*right)),
+            ("domain", BYTECODE),
+        ]),
+        IntCase { source, .. } => SmallVec::from_slice(&[
+            ("destination", REGISTER),
+            ("source", operand(*source)),
+            ("minimum", BYTECODE),
+            ("maximum", BYTECODE),
+            ("count", BYTECODE),
+        ]),
+        IncDec { .. } => SmallVec::from_slice(&[
+            ("destination", REGISTER),
+            ("source", REGISTER),
+            ("decrement", BYTECODE),
+            ("overflow", BYTECODE),
+        ]),
+        Unary { source, .. } => SmallVec::from_slice(&[
+            ("destination", REGISTER),
+            ("source", operand(*source)),
+            ("operation", BYTECODE),
+            ("domain", BYTECODE),
+        ]),
+        BitwiseNot { source, .. } => {
+            SmallVec::from_slice(&[("destination", REGISTER), ("source", operand(*source))])
+        }
+        ToNumeric { .. } => {
+            SmallVec::from_slice(&[("destination", REGISTER), ("source", REGISTER)])
+        }
         _ => number_rest(operation),
     }
 }
@@ -91,13 +127,35 @@ fn number(operation: &NumberOperation) -> OperandTimes {
 fn number_rest(operation: &NumberOperation) -> OperandTimes {
     use NumberOperation::*;
     match operation {
-        RelationValue { left, right, .. } => SmallVec::from_slice(&[("destination", REGISTER),
-            ("left", operand(*left)), ("right", operand(*right)), ("relation", BYTECODE), ("domain", BYTECODE)]),
-        Bitwise { left, right, .. } => SmallVec::from_slice(&[("destination", REGISTER),
-            ("left", operand(*left)), ("right", operand(*right)), ("operation", BYTECODE)]),
-        Math { source, .. } => SmallVec::from_slice(&[("destination", REGISTER), ("source", operand(*source)), ("operation", BYTECODE)]),
-        Extreme { left, right, .. } => SmallVec::from_slice(&[("destination", REGISTER), ("left", operand(*left)), ("right", operand(*right)), ("maximum", BYTECODE)]),
-        Imul { left, right, .. } => SmallVec::from_slice(&[("destination", REGISTER), ("left", operand(*left)), ("right", operand(*right))]),
+        RelationValue { left, right, .. } => SmallVec::from_slice(&[
+            ("destination", REGISTER),
+            ("left", operand(*left)),
+            ("right", operand(*right)),
+            ("relation", BYTECODE),
+            ("domain", BYTECODE),
+        ]),
+        Bitwise { left, right, .. } => SmallVec::from_slice(&[
+            ("destination", REGISTER),
+            ("left", operand(*left)),
+            ("right", operand(*right)),
+            ("operation", BYTECODE),
+        ]),
+        Math { source, .. } => SmallVec::from_slice(&[
+            ("destination", REGISTER),
+            ("source", operand(*source)),
+            ("operation", BYTECODE),
+        ]),
+        Extreme { left, right, .. } => SmallVec::from_slice(&[
+            ("destination", REGISTER),
+            ("left", operand(*left)),
+            ("right", operand(*right)),
+            ("maximum", BYTECODE),
+        ]),
+        Imul { left, right, .. } => SmallVec::from_slice(&[
+            ("destination", REGISTER),
+            ("left", operand(*left)),
+            ("right", operand(*right)),
+        ]),
         _ => unreachable!("`number` takes the other Number operations"),
     }
 }
@@ -108,15 +166,33 @@ impl<W, P> Operation<W, P> {
     /// cache sites are feedback, a proof's facts are Stable, and a stage word is Dynamic.
     pub(crate) fn operand_times(&self) -> OperandTimes {
         match self {
-            Self::Move { .. } | Self::LogicalNot { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("source", REGISTER)]),
-            Self::LoadConst { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("constant", BYTECODE)]),
-            Self::Unary { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("source", REGISTER), ("operator", BYTECODE)]),
-            Self::LoadLocalPlain { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("slot", REGISTER)]),
-            Self::StoreLocalPlain { .. } => SmallVec::from_slice(&[("source", REGISTER), ("slot", REGISTER),
-                ("result", REGISTER)]),
-            Self::LoadLocalChecked { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("slot", REGISTER)]),
-            Self::StoreLocalChecked { .. } => SmallVec::from_slice(&[("source", REGISTER), ("slot", REGISTER),
-                ("result", REGISTER)]),
+            Self::Move { .. } | Self::LogicalNot { .. } => {
+                SmallVec::from_slice(&[("destination", REGISTER), ("source", REGISTER)])
+            }
+            Self::LoadConst { .. } => {
+                SmallVec::from_slice(&[("destination", REGISTER), ("constant", BYTECODE)])
+            }
+            Self::Unary { .. } => SmallVec::from_slice(&[
+                ("destination", REGISTER),
+                ("source", REGISTER),
+                ("operator", BYTECODE),
+            ]),
+            Self::LoadLocalPlain { .. } => {
+                SmallVec::from_slice(&[("destination", REGISTER), ("slot", REGISTER)])
+            }
+            Self::StoreLocalPlain { .. } => SmallVec::from_slice(&[
+                ("source", REGISTER),
+                ("slot", REGISTER),
+                ("result", REGISTER),
+            ]),
+            Self::LoadLocalChecked { .. } => {
+                SmallVec::from_slice(&[("destination", REGISTER), ("slot", REGISTER)])
+            }
+            Self::StoreLocalChecked { .. } => SmallVec::from_slice(&[
+                ("source", REGISTER),
+                ("slot", REGISTER),
+                ("result", REGISTER),
+            ]),
             Self::InitializeLocal { .. } => SmallVec::from_slice(&[("slot", REGISTER)]),
             Self::Number(operation) => number(operation),
             _ => self.control_operand_times(),
@@ -127,11 +203,20 @@ impl<W, P> Operation<W, P> {
     fn control_operand_times(&self) -> OperandTimes {
         match self {
             Self::Jump => SmallVec::from_slice(&[("target", BYTECODE)]),
-            Self::JumpIf { .. } => SmallVec::from_slice(&[("register", REGISTER), ("taken", BYTECODE),
-                ("target", BYTECODE)]),
-            Self::LoadThis { .. } | Self::LoadCallee { .. } => SmallVec::from_slice(&[("destination", REGISTER)]),
-            Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } => SmallVec::from_slice(&[("register", REGISTER)]),
-            Self::IteratorCleanupPush { .. } => SmallVec::from_slice(&[("iterator", REGISTER), ("done", REGISTER)]),
+            Self::JumpIf { .. } => SmallVec::from_slice(&[
+                ("register", REGISTER),
+                ("taken", BYTECODE),
+                ("target", BYTECODE),
+            ]),
+            Self::LoadThis { .. } | Self::LoadCallee { .. } => {
+                SmallVec::from_slice(&[("destination", REGISTER)])
+            }
+            Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } => {
+                SmallVec::from_slice(&[("register", REGISTER)])
+            }
+            Self::IteratorCleanupPush { .. } => {
+                SmallVec::from_slice(&[("iterator", REGISTER), ("done", REGISTER)])
+            }
             Self::IteratorCleanupPop | Self::Nop => SmallVec::from_slice(&[]),
             _ => self.value_operand_times(),
         }
@@ -140,13 +225,29 @@ impl<W, P> Operation<W, P> {
     /// The string, typeof and name operations' operands (`control_operand_times`'s rest).
     fn value_operand_times(&self) -> OperandTimes {
         match self {
-            Self::StringCaseIndex { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("source", REGISTER),
-                ("start", BYTECODE), ("count", BYTECODE)]),
-            Self::Suspend { .. } => SmallVec::from_slice(&[("kind", BYTECODE), ("destination", REGISTER), ("value", REGISTER)]),
-            Self::TypeofIndex { .. } | Self::TypeofString { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("source", REGISTER)]),
-            Self::SetFunctionName { .. } => SmallVec::from_slice(&[("function", REGISTER), ("name", BYTECODE), ("site", SITE)]),
-            Self::TypeofTest { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("source", REGISTER),
-                ("index", BYTECODE), ("negated", BYTECODE)]),
+            Self::StringCaseIndex { .. } => SmallVec::from_slice(&[
+                ("destination", REGISTER),
+                ("source", REGISTER),
+                ("start", BYTECODE),
+                ("count", BYTECODE),
+            ]),
+            Self::Suspend { .. } => SmallVec::from_slice(&[
+                ("kind", BYTECODE),
+                ("destination", REGISTER),
+                ("value", REGISTER),
+            ]),
+            Self::TypeofIndex { .. } | Self::TypeofString { .. } => {
+                SmallVec::from_slice(&[("destination", REGISTER), ("source", REGISTER)])
+            }
+            Self::SetFunctionName { .. } => {
+                SmallVec::from_slice(&[("function", REGISTER), ("name", BYTECODE), ("site", SITE)])
+            }
+            Self::TypeofTest { .. } => SmallVec::from_slice(&[
+                ("destination", REGISTER),
+                ("source", REGISTER),
+                ("index", BYTECODE),
+                ("negated", BYTECODE),
+            ]),
             _ => self.heap_operand_times(),
         }
     }
@@ -155,21 +256,53 @@ impl<W, P> Operation<W, P> {
     fn heap_operand_times(&self) -> OperandTimes {
         match self {
             Self::GetField { .. } => SmallVec::from_slice(&[("base", REGISTER), ("lookup", SITE)]),
-            Self::SetField { .. } => SmallVec::from_slice(&[("value", REGISTER), ("base", REGISTER),
-                ("atom", BYTECODE), ("site", SITE)]),
-            Self::StoreField { .. } => SmallVec::from_slice(&[("base", REGISTER), ("value", VALUE),
-                ("fact", FIELD_LAYOUT), ("atom", BYTECODE), ("site", SITE)]),
-            Self::FieldGetHost { .. } => SmallVec::from_slice(&[("object", VALUE), ("atom", BYTECODE), ("site", SITE)]),
-            Self::FieldAdd { .. } => SmallVec::from_slice(&[("object", VALUE), ("atom", BYTECODE), ("site", SITE),
-                ("value", VALUE)]),
-            Self::GlobalLexicalLoad { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("declaration", BYTECODE),
-                ("site", SITE)]),
-            Self::GlobalLexicalStore { .. } => SmallVec::from_slice(&[("source", REGISTER), ("declaration", BYTECODE),
-                ("site", SITE), ("initialize", BYTECODE)]),
-            Self::LoadName { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("atom", BYTECODE),
-                ("site", SITE), ("receiver", REGISTER), ("proof", PROOF)]),
-            Self::FieldStoreMiss { .. } => SmallVec::from_slice(&[("object", VALUE), ("atom", BYTECODE),
-                ("site", SITE), ("value", VALUE), ("proof", PROOF)]),
+            Self::SetField { .. } => SmallVec::from_slice(&[
+                ("value", REGISTER),
+                ("base", REGISTER),
+                ("atom", BYTECODE),
+                ("site", SITE),
+            ]),
+            Self::StoreField { .. } => SmallVec::from_slice(&[
+                ("base", REGISTER),
+                ("value", VALUE),
+                ("fact", FIELD_LAYOUT),
+                ("atom", BYTECODE),
+                ("site", SITE),
+            ]),
+            Self::FieldGetHost { .. } => {
+                SmallVec::from_slice(&[("object", VALUE), ("atom", BYTECODE), ("site", SITE)])
+            }
+            Self::FieldAdd { .. } => SmallVec::from_slice(&[
+                ("object", VALUE),
+                ("atom", BYTECODE),
+                ("site", SITE),
+                ("value", VALUE),
+            ]),
+            Self::GlobalLexicalLoad { .. } => SmallVec::from_slice(&[
+                ("destination", REGISTER),
+                ("declaration", BYTECODE),
+                ("site", SITE),
+            ]),
+            Self::GlobalLexicalStore { .. } => SmallVec::from_slice(&[
+                ("source", REGISTER),
+                ("declaration", BYTECODE),
+                ("site", SITE),
+                ("initialize", BYTECODE),
+            ]),
+            Self::LoadName { .. } => SmallVec::from_slice(&[
+                ("destination", REGISTER),
+                ("atom", BYTECODE),
+                ("site", SITE),
+                ("receiver", REGISTER),
+                ("proof", PROOF),
+            ]),
+            Self::FieldStoreMiss { .. } => SmallVec::from_slice(&[
+                ("object", VALUE),
+                ("atom", BYTECODE),
+                ("site", SITE),
+                ("value", VALUE),
+                ("proof", PROOF),
+            ]),
             _ => self.keyed_operand_times(),
         }
     }
@@ -177,14 +310,28 @@ impl<W, P> Operation<W, P> {
     /// The keyed operations' operands (`heap_operand_times`): a delete and the element accesses.
     fn keyed_operand_times(&self) -> OperandTimes {
         match self {
-            Self::Delete { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("base", REGISTER), ("key", REGISTER),
-                ("strict", BYTECODE)]),
+            Self::Delete { .. } => SmallVec::from_slice(&[
+                ("destination", REGISTER),
+                ("base", REGISTER),
+                ("key", REGISTER),
+                ("strict", BYTECODE),
+            ]),
             Self::IndexGetHost { .. } => SmallVec::from_slice(&[("base", VALUE), ("key", VALUE)]),
-            Self::ElementRead { .. } => SmallVec::from_slice(&[("base", REGISTER), ("key", REGISTER)]),
-            Self::ElementWrite { .. } => SmallVec::from_slice(&[("value", REGISTER), ("base", REGISTER), ("key", REGISTER)]),
-            Self::IndexWrite { .. } => SmallVec::from_slice(&[("index", VALUE), ("value", VALUE), ("proof", PROOF)]),
-            Self::IndexSetHelper { .. } => SmallVec::from_slice(&[("base", VALUE), ("key", VALUE),
-                ("value", VALUE), ("proof", PROOF)]),
+            Self::ElementRead { .. } => {
+                SmallVec::from_slice(&[("base", REGISTER), ("key", REGISTER)])
+            }
+            Self::ElementWrite { .. } => {
+                SmallVec::from_slice(&[("value", REGISTER), ("base", REGISTER), ("key", REGISTER)])
+            }
+            Self::IndexWrite { .. } => {
+                SmallVec::from_slice(&[("index", VALUE), ("value", VALUE), ("proof", PROOF)])
+            }
+            Self::IndexSetHelper { .. } => SmallVec::from_slice(&[
+                ("base", VALUE),
+                ("key", VALUE),
+                ("value", VALUE),
+                ("proof", PROOF),
+            ]),
             _ => self.make_operand_times(),
         }
     }
@@ -192,10 +339,17 @@ impl<W, P> Operation<W, P> {
     /// The allocation and safepoint operations' operands (`keyed_operand_times`).
     fn make_operand_times(&self) -> OperandTimes {
         match self {
-            Self::Allocate { .. } => SmallVec::from_slice(&[("destination", REGISTER), ("allocation", BYTECODE),
-                ("proof", PROOF)]),
+            Self::Allocate { .. } => SmallVec::from_slice(&[
+                ("destination", REGISTER),
+                ("allocation", BYTECODE),
+                ("proof", PROOF),
+            ]),
             Self::Safepoint { .. } => SmallVec::from_slice(&[("proof", PROOF)]),
-            Self::DefineElement { .. } => SmallVec::from_slice(&[("array", REGISTER), ("index", BYTECODE), ("value", REGISTER)]),
+            Self::DefineElement { .. } => SmallVec::from_slice(&[
+                ("array", REGISTER),
+                ("index", BYTECODE),
+                ("value", REGISTER),
+            ]),
             Self::CloneEnv { .. } => SmallVec::from_slice(&[("plan", BYTECODE)]),
             _ => unreachable!("`operand_times` answers every other operation"),
         }

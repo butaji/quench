@@ -75,8 +75,7 @@ fn compiled_wasm_loop_backedge_polls_execution_interrupt() {
     let worker = std::thread::Builder::new()
         .stack_size(crate::WORKER_STACK_SIZE)
         .spawn(move || {
-            let mut vm =
-                Vm::new_with_execution_interrupt(StartHost(entered_tx), worker_interrupt);
+            let mut vm = Vm::new_with_execution_interrupt(StartHost(entered_tx), worker_interrupt);
             vm.programs.compile_wasm_modules_at_first_entry();
             vm.set_execution_mode(crate::ExecutionMode::Compiled);
             let signature = crate::WasmSignature {
@@ -177,15 +176,21 @@ fn lane_safepoint_resumes_a_list_reversal_with_its_carried_register() {
         Operator::LocalSet { local_index: 3 },
         Operator::LocalGet { local_index: 3 },
         Operator::LocalSet { local_index: 1 },
-        Operator::Loop { blockty: wasmparser::BlockType::Empty },
+        Operator::Loop {
+            blockty: wasmparser::BlockType::Empty,
+        },
         Operator::LocalGet { local_index: 1 },
         Operator::LocalSet { local_index: 3 },
         Operator::LocalGet { local_index: 3 },
-        Operator::I32Load { memarg: WALK_MEMARG },
+        Operator::I32Load {
+            memarg: WALK_MEMARG,
+        },
         Operator::LocalSet { local_index: 1 },
         Operator::LocalGet { local_index: 3 },
         Operator::LocalGet { local_index: 2 },
-        Operator::I32Store { memarg: WALK_MEMARG },
+        Operator::I32Store {
+            memarg: WALK_MEMARG,
+        },
         Operator::LocalGet { local_index: 3 },
         Operator::LocalSet { local_index: 2 },
         Operator::LocalGet { local_index: 1 },

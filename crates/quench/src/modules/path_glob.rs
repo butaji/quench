@@ -15,7 +15,10 @@ enum Token {
     /// `?`: `[^/]`.
     One,
     /// `[...]`, its members as written; a leading `!` or `^` negates, as in minimatch.
-    Class { negated: bool, members: Vec<char> },
+    Class {
+        negated: bool,
+        members: Vec<char>,
+    },
 }
 
 pub(crate) struct Glob(Vec<Token>);
@@ -47,7 +50,10 @@ impl Glob {
                         let end = index + 1 + end;
                         let negated = matches!(chars.get(index + 1), Some('!' | '^'));
                         let start = index + 1 + usize::from(negated);
-                        tokens.push(Token::Class { negated, members: chars[start..end].to_vec() });
+                        tokens.push(Token::Class {
+                            negated,
+                            members: chars[start..end].to_vec(),
+                        });
                         index = end;
                     }
                     None => tokens.push(Token::Literal('[')),
@@ -96,17 +102,28 @@ impl Glob {
 
     /// Whether `text` matches the whole pattern; `None` for a class a RegExp rejects.
     pub(crate) fn matches(&self, text: &str) -> Option<bool> {
-        let classes = self.0.iter().map(|token| match token {
-            Token::Class { members, .. } => Members::new(members).map(Some),
-            _ => Some(None),
-        }).collect::<Option<Vec<_>>>()?;
+        let classes = self
+            .0
+            .iter()
+            .map(|token| match token {
+                Token::Class { members, .. } => Members::new(members).map(Some),
+                _ => Some(None),
+            })
+            .collect::<Option<Vec<_>>>()?;
         let text: Vec<char> = text.chars().collect();
         // `failed[token][position]`: a state already known not to match the rest.
         let mut failed = vec![false; (self.0.len() + 1) * (text.len() + 1)];
         Some(self.match_from(&classes, &text, 0, 0, &mut failed))
     }
 
-    fn match_from(&self, classes: &[Option<Members>], text: &[char], token: usize, at: usize, failed: &mut [bool]) -> bool {
+    fn match_from(
+        &self,
+        classes: &[Option<Members>],
+        text: &[char],
+        token: usize,
+        at: usize,
+        failed: &mut [bool],
+    ) -> bool {
         let state = token * (text.len() + 1) + at;
         if failed[state] {
             return false;
@@ -117,24 +134,43 @@ impl Glob {
         let wild = next.filter(|_| !hidden(at));
         let matched = match self.0.get(token) {
             None => at == text.len(),
-            Some(Token::Literal(ch)) => next == Some(*ch) && self.match_from(classes, text, token + 1, at + 1, failed),
-            Some(Token::One) => wild.is_some_and(|ch| ch != '/') && self.match_from(classes, text, token + 1, at + 1, failed),
+            Some(Token::Literal(ch)) => {
+                next == Some(*ch) && self.match_from(classes, text, token + 1, at + 1, failed)
+            }
+            Some(Token::One) => {
+                wild.is_some_and(|ch| ch != '/')
+                    && self.match_from(classes, text, token + 1, at + 1, failed)
+            }
             Some(Token::Class { negated, .. }) => {
-                let member = wild.zip(classes[token].as_ref()).is_some_and(|(ch, members)| members.contains(ch) != *negated);
+                let member = wild
+                    .zip(classes[token].as_ref())
+                    .is_some_and(|(ch, members)| members.contains(ch) != *negated);
                 member && self.match_from(classes, text, token + 1, at + 1, failed)
             }
             Some(Token::Run) => {
-                let run = (at..text.len()).position(|index| text[index] == '/' || hidden(index)).unwrap_or(text.len() - at);
-                (0..=run).rev().any(|length| self.match_from(classes, text, token + 1, at + length, failed))
+                let run = (at..text.len())
+                    .position(|index| text[index] == '/' || hidden(index))
+                    .unwrap_or(text.len() - at);
+                (0..=run)
+                    .rev()
+                    .any(|length| self.match_from(classes, text, token + 1, at + length, failed))
             }
             Some(Token::Any) => {
-                let run = (at..text.len()).position(|index| text[index] == '\n' || hidden(index)).unwrap_or(text.len() - at);
-                (0..=run).rev().any(|length| self.match_from(classes, text, token + 1, at + length, failed))
+                let run = (at..text.len())
+                    .position(|index| text[index] == '\n' || hidden(index))
+                    .unwrap_or(text.len() - at);
+                (0..=run)
+                    .rev()
+                    .any(|length| self.match_from(classes, text, token + 1, at + length, failed))
             }
             Some(Token::Segments) => {
-                let segment = text[at..].iter().position(|ch| *ch == '/').filter(|length| *length > 0 && !hidden(at));
-                segment.is_some_and(|length| self.match_from(classes, text, token, at + length + 1, failed))
-                    || self.match_from(classes, text, token + 1, at, failed)
+                let segment = text[at..]
+                    .iter()
+                    .position(|ch| *ch == '/')
+                    .filter(|length| *length > 0 && !hidden(at));
+                segment.is_some_and(|length| {
+                    self.match_from(classes, text, token, at + length + 1, failed)
+                }) || self.match_from(classes, text, token + 1, at, failed)
             }
         };
         if !matched {
@@ -148,7 +184,9 @@ impl Members {
     /// The members of `[members]`, or `None` where a RegExp class rejects them: an empty
     /// class, a nested class, a set operation, or a range running backwards.
     fn new(members: &[char]) -> Option<Self> {
-        let operation = members.windows(2).any(|pair| pair[0] == pair[1] && matches!(pair[0], '&' | '-' | '~'));
+        let operation = members
+            .windows(2)
+            .any(|pair| pair[0] == pair[1] && matches!(pair[0], '&' | '-' | '~'));
         if members.is_empty() || members.contains(&'[') || operation {
             return None;
         }
@@ -172,6 +210,8 @@ impl Members {
     }
 
     fn contains(&self, ch: char) -> bool {
-        self.0.iter().any(|(low, high)| (*low..=*high).contains(&ch))
+        self.0
+            .iter()
+            .any(|(low, high)| (*low..=*high).contains(&ch))
     }
 }

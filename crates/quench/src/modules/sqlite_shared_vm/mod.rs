@@ -5,9 +5,9 @@ pub(crate) mod database;
 pub(crate) mod statement;
 pub(crate) mod values;
 
-use crate::modules::host_members::{accessors, function, Members};
-use crate::modules::node_errors_shared_vm::{throw_coded_error, throw_coded_type_error};
+use crate::modules::host_members::{Members, accessors, function};
 use crate::modules::js::{Context, Outcome, get, node_state, put};
+use crate::modules::node_errors_shared_vm::{throw_coded_error, throw_coded_type_error};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::sync::Arc;
 use turso_core::{Connection, LimboError};
@@ -34,12 +34,16 @@ pub(crate) struct State {
 impl State {
     /// Whether no handle has been made, so a startup snapshot holds none of the engine's state.
     pub(crate) fn snapshot_quiescent(&self) -> bool {
-        self.databases.is_empty() && self.statements.is_empty() && self.keys.iter().all(Option::is_none)
+        self.databases.is_empty()
+            && self.statements.is_empty()
+            && self.keys.iter().all(Option::is_none)
     }
 
     /// The open connection of database `database`, if it is open.
     pub(crate) fn connection(&self, database: usize) -> Option<&Arc<Connection>> {
-        self.databases.get(database).and_then(|handle| handle.connection.as_ref())
+        self.databases
+            .get(database)
+            .and_then(|handle| handle.connection.as_ref())
     }
 }
 
@@ -79,7 +83,11 @@ fn constants(c: &mut Context<'_>) -> Outcome {
 }
 
 /// Stores each named value as an own enumerable property of `object`.
-pub(crate) fn put_pair<const N: usize>(c: &mut Context<'_>, object: RootId, pairs: [(&str, RootId); N]) -> Result<(), RootedError> {
+pub(crate) fn put_pair<const N: usize>(
+    c: &mut Context<'_>,
+    object: RootId,
+    pairs: [(&str, RootId); N],
+) -> Result<(), RootedError> {
     for (name, value) in pairs {
         put(c, object, name, value)?;
     }
@@ -102,38 +110,65 @@ pub(crate) fn define_methods<M: Members>(
 }
 
 /// Declares the prototype getters of one class.
-pub(crate) fn define_accessors<M: Members>(c: &mut Context<'_>, target: RootId, getters: &[(&str, M)]) -> Result<(), RootedError> {
-    let getters: Vec<(&str, M, Option<M>)> = getters.iter().map(|&(name, member)| (name, member, None)).collect();
+pub(crate) fn define_accessors<M: Members>(
+    c: &mut Context<'_>,
+    target: RootId,
+    getters: &[(&str, M)],
+) -> Result<(), RootedError> {
+    let getters: Vec<(&str, M, Option<M>)> = getters
+        .iter()
+        .map(|&(name, member)| (name, member, None))
+        .collect();
     accessors(c, target, &getters)
 }
 
 /// The hidden private symbol that keys `kind`'s index, created once per process.
 fn key(c: &mut Context<'_>, kind: Kind) -> Result<RootId, RootedError> {
     let slot = kind as usize;
-    if let Some(key) = node_state(c).borrow().sqlite.get::<State>().and_then(|state| state.keys[slot]) {
+    if let Some(key) = node_state(c)
+        .borrow()
+        .sqlite
+        .get::<State>()
+        .and_then(|state| state.keys[slot])
+    {
         return Ok(key);
     }
     let symbol = c.private_symbol_rooted(Some("sqlite"));
     let key = c.retain(symbol)?;
-    node_state(c).borrow_mut().sqlite.get_or_default::<State>().keys[slot] = Some(key);
+    node_state(c)
+        .borrow_mut()
+        .sqlite
+        .get_or_default::<State>()
+        .keys[slot] = Some(key);
     Ok(key)
 }
 
 /// Records `index` on `object` as the `kind` state it names.
-pub(crate) fn tag(c: &mut Context<'_>, object: RootId, kind: Kind, index: usize) -> Result<(), RootedError> {
+pub(crate) fn tag(
+    c: &mut Context<'_>,
+    object: RootId,
+    kind: Kind,
+    index: usize,
+) -> Result<(), RootedError> {
     let key = key(c, kind)?;
     let value = c.number(index as f64);
     c.set_property_rooted(object, key, value, object).map(drop)
 }
 
 /// The index `this` names as a `kind`, or `None` when `this` is not one.
-pub(crate) fn tagged(c: &mut Context<'_>, this: RootId, kind: Kind) -> Result<Option<usize>, RootedError> {
+pub(crate) fn tagged(
+    c: &mut Context<'_>,
+    this: RootId,
+    kind: Kind,
+) -> Result<Option<usize>, RootedError> {
     if !c.is_object_rooted(this)? {
         return Ok(None);
     }
     let key = key(c, kind)?;
     let value = c.get_property_rooted(this, key)?;
-    Ok(c.rooted_value(value).and_then(|value| value.as_number()).map(|index| index as usize))
+    Ok(c.rooted_value(value)
+        .and_then(|value| value.as_number())
+        .map(|index| index as usize))
 }
 
 /// `Symbol.iterator`, the key an iterator's identity method is installed under.
@@ -151,7 +186,12 @@ pub(crate) fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T
 }
 
 /// A new object whose prototype is `prototype`, tagged as `kind` number `index`.
-pub(crate) fn instance(c: &mut Context<'_>, prototype: RootId, kind: Kind, index: usize) -> Outcome {
+pub(crate) fn instance(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    kind: Kind,
+    index: usize,
+) -> Outcome {
     let object = c.object_rooted()?;
     c.set_prototype_rooted(object, prototype)?;
     tag(c, object, kind, index)?;
@@ -191,21 +231,36 @@ pub(crate) fn throw(c: &mut Context<'_>, failure: Failure) -> RootedError {
 /// `ERR_INVALID_THIS` for a method called on something that is not a `class` instance.
 pub(crate) fn invalid_this(c: &mut Context<'_>, class: &'static str) -> RootedError {
     let message = format!("Value of \"this\" must be of type {class}");
-    throw(c, Failure::Type(crate::modules::codes::INVALID_THIS, message))
+    throw(
+        c,
+        Failure::Type(crate::modules::codes::INVALID_THIS, message),
+    )
 }
 
 /// The string `value` holds, or `ERR_INVALID_ARG_TYPE` naming `name`.
-pub(crate) fn string_argument(c: &mut Context<'_>, value: RootId, name: &str) -> Result<String, RootedError> {
+pub(crate) fn string_argument(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<String, RootedError> {
     match c.string_text(value)? {
         Some(text) => Ok(text),
-        None => Err(crate::modules::util_shared_vm::argument_type_error(c, value, name, "string")?),
+        None => Err(crate::modules::util_shared_vm::argument_type_error(
+            c, value, name, "string",
+        )?),
     }
 }
 
 /// The boolean `value` holds, or `ERR_INVALID_ARG_TYPE` naming `name`.
-pub(crate) fn boolean_argument(c: &mut Context<'_>, value: RootId, name: &str) -> Result<bool, RootedError> {
+pub(crate) fn boolean_argument(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<bool, RootedError> {
     if c.value_type_rooted(value) != Some(ValueType::Boolean) {
-        return Err(crate::modules::util_shared_vm::argument_type_error(c, value, name, "boolean")?);
+        return Err(crate::modules::util_shared_vm::argument_type_error(
+            c, value, name, "boolean",
+        )?);
     }
     c.truthy_rooted(value)
 }
@@ -216,7 +271,10 @@ pub(crate) fn require_new(c: &mut Context<'_>, name: &str) -> Result<RootId, Roo
         Some(target) => Ok(target),
         None => {
             let message = format!("Class constructor {name} cannot be invoked without 'new'");
-            Err(throw(c, Failure::Type(crate::modules::codes::CONSTRUCT_CALL_REQUIRED, message)))
+            Err(throw(
+                c,
+                Failure::Type(crate::modules::codes::CONSTRUCT_CALL_REQUIRED, message),
+            ))
         }
     }
 }

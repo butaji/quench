@@ -5,7 +5,8 @@ use super::*;
 #[test]
 fn typed_bitwise_branches_preserve_coercion_and_prefix_effects() {
     for operator in ["&", "|", "^", "<<", ">>", ">>>"] {
-        let source = format!(r#"
+        let source = format!(
+            r#"
             function step(state, value, shift) {{
                 state.writes = (state.writes + 1) | 0;
                 if (value {operator} shift) state.hits = (state.hits + 1) | 0;
@@ -36,9 +37,13 @@ fn typed_bitwise_branches_preserve_coercion_and_prefix_effects() {
             print(writes + ':' + coercions);
             try {{ throws(7n); }} catch (error) {{ print(error instanceof TypeError); }}
             print(writes);
-        "#);
+        "#
+        );
         let run = assert_tier_agrees(&source, Tier::Full, Expect::ENGAGED);
-        assert_eq!(&run.outcome.printed[run.outcome.printed.len() - 5..], ["24000", "true", "4001:1", "true", "4002"]);
+        assert_eq!(
+            &run.outcome.printed[run.outcome.printed.len() - 5..],
+            ["24000", "true", "4001:1", "true", "4002"]
+        );
     }
 }
 
@@ -54,7 +59,10 @@ fn numeric_restart_keeps_original_arguments_and_parent_effects() {
     })();"#;
     let program = Engine::specialize(source, "osr-numeric-restart.js").unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.set_execution_mode(mode);
         #[cfg(not(quench_profiled))]
@@ -63,10 +71,16 @@ fn numeric_restart_keeps_original_arguments_and_parent_effects() {
         let global = vm.realm.globals;
         let answer = vm.intern_atom("answer");
         let calls = vm.intern_atom("calls");
-        answers.push((vm.own_property(global, answer).unwrap(), vm.own_property(global, calls).unwrap()));
+        answers.push((
+            vm.own_property(global, answer).unwrap(),
+            vm.own_property(global, calls).unwrap(),
+        ));
     }
     assert_eq!(answers[0], answers[1]);
-    assert_eq!(answers[1], (Value::integer(8_002_000 - 3001), Value::integer(4000)));
+    assert_eq!(
+        answers[1],
+        (Value::integer(8_002_000 - 3001), Value::integer(4000))
+    );
 }
 
 #[test]
@@ -93,11 +107,16 @@ fn a_deletion_keeps_a_shared_shape_until_vacated_slots_outnumber_properties() {
     let global = vm.realm.globals;
     let shape_of = |vm: &mut Vm, name: &str| {
         let atom = vm.intern_atom(name);
-        let object = vm.own_property(global, atom).expect("global binding exists");
+        let object = vm
+            .own_property(global, atom)
+            .expect("global binding exists");
         vm.object_data(object).expect("object value").shape()
     };
-    let (first, second, emptied) =
-        (shape_of(&mut vm, "first"), shape_of(&mut vm, "second"), shape_of(&mut vm, "emptied"));
+    let (first, second, emptied) = (
+        shape_of(&mut vm, "first"),
+        shape_of(&mut vm, "second"),
+        shape_of(&mut vm, "emptied"),
+    );
     // One vacated slot beside two properties: both objects share the deletion's shape.
     assert!(!vm.shape_is_dictionary(first));
     assert_eq!(first, second);
@@ -123,7 +142,15 @@ if(Function('anonymous=17','return anonymous')()!==17)throw Error('parameter sha
 let threw=false;try{Function('"use strict";return anonymous')()}catch(error){threw=error instanceof ReferenceError}
 if(!threw)throw Error('strict synthetic self binding');
 "#;
-    for program in [Engine::compile(crate::ExecutionRequest { source, name: "dynamic-function-source.js", kind: crate::SourceKind::Script }).unwrap(), Engine::specialize(source, "dynamic-function-source.js").unwrap()] {
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "dynamic-function-source.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(source, "dynamic-function-source.js").unwrap(),
+    ] {
         Vm::new(TestHost::default()).execute(&program).unwrap();
     }
 }
@@ -172,6 +199,18 @@ print(JSON.stringify(out));
 "##;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "json_parse_values_follow_layouts_strings_numbers_and_depth.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r##"["ab=1 abc=2 ab=3 a=4 abc|ab=5|6","a\"b=1 a\"b=2 a\\b=3 a=5 a=6 a=7","x|y=1|2 x|z=1|3 x|y=1|4 y|x=1|2 x=0","a|b=1|2 a|b=3|2 a|b=1|2 b|a|c=3|2|4","=1 |a=2|3 é=4 é|k=5|6","1|2|b|a=4|2|1|3 1|2|b|a=4|2|1|3","p|q=1|2 p=3 q|p=4|5","id,tags id,tags tags,id","__proto__,a:true:undefined __proto__:true:undefined","same|same|other|||https://example.org/a/very/long/repeated/string|https://example.org/a/very/long/repeated/string|x\ny|x\ny",true,true,"[[1,2,3],[1,2],{\"a\":1,\"b\":2},{}]","d83d,de00,d800,78,dc00,e9,2f,8,c,a,d,9",55296,"ü€😀","0,-0,1,-0.0015,Infinity,-Infinity,9007199254740992,1234567890123.4568,5e-324,0.1,1e+22,1e+23,2147483648,-2147483649",99999,20000]"##]);
+    vm.execute(
+        &Engine::specialize(
+            source,
+            "json_parse_values_follow_layouts_strings_numbers_and_depth.js",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r##"["ab=1 abc=2 ab=3 a=4 abc|ab=5|6","a\"b=1 a\"b=2 a\\b=3 a=5 a=6 a=7","x|y=1|2 x|z=1|3 x|y=1|4 y|x=1|2 x=0","a|b=1|2 a|b=3|2 a|b=1|2 b|a|c=3|2|4","=1 |a=2|3 é=4 é|k=5|6","1|2|b|a=4|2|1|3 1|2|b|a=4|2|1|3","p|q=1|2 p=3 q|p=4|5","id,tags id,tags tags,id","__proto__,a:true:undefined __proto__:true:undefined","same|same|other|||https://example.org/a/very/long/repeated/string|https://example.org/a/very/long/repeated/string|x\ny|x\ny",true,true,"[[1,2,3],[1,2],{\"a\":1,\"b\":2},{}]","d83d,de00,d800,78,dc00,e9,2f,8,c,a,d,9",55296,"ü€😀","0,-0,1,-0.0015,Infinity,-Infinity,9007199254740992,1234567890123.4568,5e-324,0.1,1e+22,1e+23,2147483648,-2147483649",99999,20000]"##
+        ]
+    );
 }

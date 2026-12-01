@@ -60,15 +60,15 @@ pub(super) fn native_length(kind: Native) -> Option<f64> {
     NATIVE_LENGTHS[kind as usize]
 }
 
+mod capability;
+mod constructor_read;
+mod native_calls;
 #[path = "native_lengths.rs"]
 mod native_lengths;
-mod constructor_read;
-mod resolution;
-mod then;
-mod capability;
-mod native_calls;
 mod reactions;
+mod resolution;
 mod species;
+mod then;
 pub(super) use then::ThenCapability;
 
 pub(super) const fn native_length_definition(kind: Native) -> Option<f64> {
@@ -221,14 +221,19 @@ impl PromiseRuntime {
             callback.handler,
             callback.constructor
         ]);
-        edges!(self.finally_continuation_callbacks, |callback| [callback.original]);
+        edges!(self.finally_continuation_callbacks, |callback| [
+            callback.original
+        ]);
         edges!(self.aggregates, |record| {
             [record.output, record.resolve, record.reject]
                 .into_iter()
                 .chain(record.values.iter().copied())
                 .chain(record.keys.iter().flatten().copied())
         });
-        edges!(self.reaction_capabilities, |capability| [capability.0, capability.1]);
+        edges!(self.reaction_capabilities, |capability| [
+            capability.0,
+            capability.1
+        ]);
     }
 }
 
@@ -236,7 +241,10 @@ impl PromiseRuntime {
     /// A snapshot (`crate::snapshot`) is taken between jobs, with no module loading and no
     /// combinator or reaction in flight, so only the rejection numbering, the settled module
     /// records and the module sources carry over.
-    pub(super) fn write_snapshot(&self, writer: &mut crate::snapshot::Writer) -> crate::snapshot::SnapshotResult<()> {
+    pub(super) fn write_snapshot(
+        &self,
+        writer: &mut crate::snapshot::Writer,
+    ) -> crate::snapshot::SnapshotResult<()> {
         let Self {
             rejection_notifications,
             last_rejection_id,
@@ -255,12 +263,27 @@ impl PromiseRuntime {
             async_module_settled,
         } = self;
         let pending = [
-            ("a rejection notification", rejection_notifications.is_empty()),
-            ("a finally callback", finally_handler_callbacks.is_empty() && finally_continuation_callbacks.is_empty()),
-            ("a promise combinator", aggregates.is_empty() && aggregate_jobs.is_empty()),
+            (
+                "a rejection notification",
+                rejection_notifications.is_empty(),
+            ),
+            (
+                "a finally callback",
+                finally_handler_callbacks.is_empty() && finally_continuation_callbacks.is_empty(),
+            ),
+            (
+                "a promise combinator",
+                aggregates.is_empty() && aggregate_jobs.is_empty(),
+            ),
             ("a reaction capability", reaction_capabilities.is_empty()),
-            ("a module being replaced", module_replacements.is_empty() && async_module_order.is_empty()),
-            ("a module load", dynamic_import_jobs.is_empty() && waiting_static_modules.is_empty()),
+            (
+                "a module being replaced",
+                module_replacements.is_empty() && async_module_order.is_empty(),
+            ),
+            (
+                "a module load",
+                dynamic_import_jobs.is_empty() && waiting_static_modules.is_empty(),
+            ),
             ("a settled async module", !async_module_settled),
             ("a native activation", active_native.is_empty()),
         ];
@@ -272,7 +295,9 @@ impl PromiseRuntime {
         crate::snapshot::Snap::snap(module_sources, writer)
     }
 
-    pub(super) fn read_snapshot(reader: &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<Self> {
+    pub(super) fn read_snapshot(
+        reader: &mut crate::snapshot::Reader<'_>,
+    ) -> crate::snapshot::SnapshotResult<Self> {
         Ok(Self {
             last_rejection_id: reader.u64()?,
             modules: crate::snapshot::Snap::unsnap(reader)?,

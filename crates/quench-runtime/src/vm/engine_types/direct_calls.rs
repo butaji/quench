@@ -28,7 +28,11 @@ pub struct FramelessCallEntry {
 /// forwards its receiver as the callee (`Function.prototype.call`, `Vm::forwarded_call`):
 /// the call guards the native's identity too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CalleeBinding { Identity(Value), Function, Forwarded { through: Value, callee: Value } }
+pub enum CalleeBinding {
+    Identity(Value),
+    Function,
+    Forwarded { through: Value, callee: Value },
+}
 
 /// A callee a lane body calls by its compiled entry (`lane_region`'s direct call): the
 /// target the lane would activate, fixed by the callee's identity, which the call guards,
@@ -86,12 +90,20 @@ pub struct BoundClosure {
 
 impl BoundClosure {
     pub fn new(callee: u64, captures: u64) -> Self {
-        Self { callee: std::cell::Cell::new(callee), captures: std::cell::Cell::new(captures), read: std::cell::Cell::new(false) }
+        Self {
+            callee: std::cell::Cell::new(callee),
+            captures: std::cell::Cell::new(captures),
+            read: std::cell::Cell::new(false),
+        }
     }
 
     /// Unbinds the closure if `live` says it died (`Value::DELETED` names no closure).
     pub fn unbind_dead(&self, live: &impl Fn(Value) -> bool) {
-        if self.callee.get() != Value::DELETED.to_bits() && !live(Value::from_bits(self.callee.get())) { self.callee.set(Value::DELETED.to_bits()); }
+        if self.callee.get() != Value::DELETED.to_bits()
+            && !live(Value::from_bits(self.callee.get()))
+        {
+            self.callee.set(Value::DELETED.to_bits());
+        }
     }
 }
 
@@ -290,7 +302,6 @@ pub enum CallEntry {
 }
 
 impl CallCode {
-
     /// Releases the capacity its vectors hold past their length (`LaneDependencies::trim`).
     #[inline]
     pub fn trim(&mut self) {
@@ -301,29 +312,60 @@ impl CallCode {
     /// Whether the code names a callee `live` says died.
     #[inline]
     pub fn names_dead(&self, live: impl Fn(Value) -> bool) -> bool {
-        if names_dead_callee(&self.inlined, &[], &live) || self.direct.iter().any(|callee| callee.method.as_ref().is_some_and(|method| !method.is_published())) {
+        if names_dead_callee(&self.inlined, &[], &live)
+            || self.direct.iter().any(|callee| {
+                callee
+                    .method
+                    .as_ref()
+                    .is_some_and(|method| !method.is_published())
+            })
+        {
             return true;
         }
         // A dead callee a record's guard compares at each call only unbinds that record: its row misses from then on
         // (`Value::DELETED` names no closure) and the helper rebinds it to the next closure it calls
         // (`dispatch_fast::rebind_region_call`). One an entry check holds by a constant retires the code.
-        let unbind = |word: u64| for record in self.records.iter().filter(|record| record.callee == word) {
-            // SAFETY: the records are read in place by the code on this thread, which no collection runs inside.
-            unsafe { (*std::ptr::from_ref(&**record).cast_mut()).callee = Value::DELETED.to_bits() };
+        let unbind = |word: u64| {
+            for record in self.records.iter().filter(|record| record.callee == word) {
+                // SAFETY: the records are read in place by the code on this thread, which no collection runs inside.
+                unsafe {
+                    (*std::ptr::from_ref(&**record).cast_mut()).callee = Value::DELETED.to_bits()
+                };
+            }
         };
         // A planned callee whose site has no record is named by constants (a Cranelift region's guard and capture
         // words), as is one an entry check holds: its death retires the code.
         // One whose code reads its closure from its bound words (`BoundClosure::read`) was unbound instead (`unbind_dead`).
-        let constant = self.direct.iter().filter(|callee| !live(callee.callee)).any(|callee| {
-            let word = callee.callee.to_bits();
-            if self.held.contains(&word) { return true; }
-            if callee.bound.read.get() { return false; }
-            if !self.records.iter().any(|record| record.call == callee.call as u64) { return true; }
-            unbind(word);
-            false
-        });
-        if constant { return true; }
-        self.rebound.borrow().iter().filter(|callee| !live(callee.callee)).for_each(|callee| unbind(callee.callee.to_bits()));
+        let constant = self
+            .direct
+            .iter()
+            .filter(|callee| !live(callee.callee))
+            .any(|callee| {
+                let word = callee.callee.to_bits();
+                if self.held.contains(&word) {
+                    return true;
+                }
+                if callee.bound.read.get() {
+                    return false;
+                }
+                if !self
+                    .records
+                    .iter()
+                    .any(|record| record.call == callee.call as u64)
+                {
+                    return true;
+                }
+                unbind(word);
+                false
+            });
+        if constant {
+            return true;
+        }
+        self.rebound
+            .borrow()
+            .iter()
+            .filter(|callee| !live(callee.callee))
+            .for_each(|callee| unbind(callee.callee.to_bits()));
         false
     }
 }
@@ -343,7 +385,6 @@ pub enum ParameterHome {
 }
 
 impl ParameterHome {
-
     /// The home of parameter `slot` of `function` in the window whose entries start at `entries`.
     ///
     /// # Safety
@@ -375,14 +416,15 @@ impl ParameterHome {
 }
 
 impl ParameterHome {
-
     /// The parameter's binding as it stands, `DELETED` for one not initialized.
     #[inline]
     pub fn read(self, heap: crate::vm::tier_queries::HeapReads<'_>) -> Value {
         match self {
             // SAFETY: a local of a live window.
             Self::Local(binding) => unsafe { *binding },
-            Self::Environment(environment, slot) => heap.environment_slot(environment, slot).unwrap_or(Value::DELETED),
+            Self::Environment(environment, slot) => heap
+                .environment_slot(environment, slot)
+                .unwrap_or(Value::DELETED),
         }
     }
 }

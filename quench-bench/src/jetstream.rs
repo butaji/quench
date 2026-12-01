@@ -334,7 +334,11 @@ mod tests {
         let stdout = "crypto First-Score 1.5 pts\ncrypto Worst-Score 2.0 pts\ncrypto Average-Score 3.0 pts\ncrypto Score 2.1 pts\n";
         assert_eq!(
             sub_scores(&fixture_path("crypto"), stdout),
-            Some(SubScores { first: 1.5, worst: 2.0, average: 3.0 })
+            Some(SubScores {
+                first: 1.5,
+                worst: 2.0,
+                average: 3.0
+            })
         );
     }
 

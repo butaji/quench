@@ -3,8 +3,8 @@ use super::*;
 mod locale;
 mod normalize;
 
-pub(crate) use normalize::IntlDatetimeNormalizeVm;
 use locale::{hour_cycle_for, locale_unicode_value, remove_locale_unicode_key};
+pub(crate) use normalize::IntlDatetimeNormalizeVm;
 
 /// The largest fractional second digit count `fractionalSecondDigits` accepts.
 const DATE_TIME_MAX_FRACTIONAL_DIGITS: f64 = 3.0;
@@ -176,7 +176,11 @@ impl Vm {
     }
 
     /// Rejects a `timeZone` option on a zoned Temporal value, which carries its own zone.
-    fn reject_zoned_time_zone(&mut self, p: &ResidualProgram, options: Value) -> Result<(), JsError> {
+    fn reject_zoned_time_zone(
+        &mut self,
+        p: &ResidualProgram,
+        options: Value,
+    ) -> Result<(), JsError> {
         let time_zone_atom = self.intern_atom("timeZone");
         if !self
             .get_property(p, options, time_zone_atom)?
@@ -207,7 +211,8 @@ impl Vm {
                 self.set_date_defaults(resolved, flags)?;
                 self.set_time_defaults(resolved, flags)?;
             }
-            DateTimeDefaults::Temporal(components) | DateTimeDefaults::TemporalZonedDateTime(components)
+            DateTimeDefaults::Temporal(components)
+            | DateTimeDefaults::TemporalZonedDateTime(components)
                 if date_unset && time_unset =>
             {
                 let zone_name = temporal_zoned && !flags.any;
@@ -218,12 +223,20 @@ impl Vm {
         Ok(())
     }
 
-    fn set_date_defaults(&mut self, resolved: Value, flags: &mut OptionFlags) -> Result<(), JsError> {
+    fn set_date_defaults(
+        &mut self,
+        resolved: Value,
+        flags: &mut OptionFlags,
+    ) -> Result<(), JsError> {
         flags.has_date = true;
         self.set_default_date_components(resolved)
     }
 
-    fn set_time_defaults(&mut self, resolved: Value, flags: &mut OptionFlags) -> Result<(), JsError> {
+    fn set_time_defaults(
+        &mut self,
+        resolved: Value,
+        flags: &mut OptionFlags,
+    ) -> Result<(), JsError> {
         flags.has_time = true;
         self.set_default_time_components(resolved)
     }

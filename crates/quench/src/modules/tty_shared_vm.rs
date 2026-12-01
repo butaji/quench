@@ -2,14 +2,14 @@
 //! duplex streams over a terminal descriptor, with their window size, color depth and
 //! cursor helpers.
 
-use crate::modules::js::node_state;
 use super::stream_shared_vm::{inherit, put_bool};
-use crate::modules::js::{arg, call_method, captures, get, is_undefined, put, Context, Outcome};
+use crate::modules::js::node_state;
+use crate::modules::js::{Context, Outcome, arg, call_method, captures, get, is_undefined, put};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 
 const MODULE_CACHE: &str = "\0builtin:tty";
 
-use super::color_depth::{color_depth, Environment};
+use super::color_depth::{Environment, color_depth};
 
 /// The colors `hasColors()` asks about by default.
 const DEFAULT_COLOR_COUNT: f64 = 16.0;
@@ -36,7 +36,9 @@ impl Environment for ObjectEnvironment<'_, '_> {
 
     fn has(&self, name: &str) -> bool {
         let mut context = self.context.borrow_mut();
-        context.has_own_property_rooted(self.object, name).unwrap_or(false)
+        context
+            .has_own_property_rooted(self.object, name)
+            .unwrap_or(false)
     }
 }
 
@@ -51,7 +53,10 @@ fn environment_object(c: &mut Context<'_>, given: RootId) -> Outcome {
 
 fn depth_of(c: &mut Context<'_>, env: RootId) -> Result<f64, RootedError> {
     let env = environment_object(c, env)?;
-    let environment = ObjectEnvironment { context: std::cell::RefCell::new(c), object: env };
+    let environment = ObjectEnvironment {
+        context: std::cell::RefCell::new(c),
+        object: env,
+    };
     Ok(color_depth(&environment))
 }
 
@@ -94,12 +99,20 @@ pub(crate) fn isatty(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]
 /// The descriptor a stream is made over: `fd >> 0 === fd && fd >= 0`, and a terminal.
 fn terminal_descriptor(c: &mut Context<'_>, value: RootId) -> Result<i32, RootedError> {
     let number = c.rooted_value(value).and_then(|value| value.as_number());
-    let Some(fd) = number.filter(|fd| fd.fract() == 0.0 && (0.0..=f64::from(i32::MAX)).contains(fd)) else {
+    let Some(fd) =
+        number.filter(|fd| fd.fract() == 0.0 && (0.0..=f64::from(i32::MAX)).contains(fd))
+    else {
         let shown = c.to_string(value)?;
-        let built = c.range_error_rooted(&format!("\"fd\" must be a positive integer: {shown}")).and_then(|error| {
-            super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::INVALID_FD)?;
-            Ok(error)
-        });
+        let built = c
+            .range_error_rooted(&format!("\"fd\" must be a positive integer: {shown}"))
+            .and_then(|error| {
+                super::node_errors_shared_vm::decorate_range_error(
+                    c,
+                    error,
+                    crate::modules::codes::INVALID_FD,
+                )?;
+                Ok(error)
+            });
         return Err(thrown(c, built));
     };
     let fd = fd as i32;
@@ -125,8 +138,14 @@ fn init_failed(c: &mut Context<'_>) -> RootedError {
             .find(|(errno, ..)| *errno == -libc::EINVAL)
             .ok_or_else(|| RootedError::host("EINVAL missing from the uv error table"))?;
         const SYSCALL: &str = "uv_tty_init";
-        let error = c.error_rooted(&format!("TTY initialization failed: {SYSCALL} returned {code} ({description})"))?;
-        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::TTY_INIT_FAILED)?;
+        let error = c.error_rooted(&format!(
+            "TTY initialization failed: {SYSCALL} returned {code} ({description})"
+        ))?;
+        super::node_errors_shared_vm::decorate_error(
+            c,
+            error,
+            crate::modules::codes::TTY_INIT_FAILED,
+        )?;
         let name = c.string_rooted("SystemError");
         let key = c.string_rooted("name");
         c.define_data_property_rooted(error, key, name, true, false, true)?;
@@ -167,7 +186,11 @@ fn duplex(c: &mut Context<'_>) -> Outcome {
 }
 
 /// `Duplex.call(this, { readableHighWaterMark: 0, ...options })`.
-fn initialize_duplex(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(), RootedError> {
+fn initialize_duplex(
+    c: &mut Context<'_>,
+    this: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
     let defaults = c.object_rooted()?;
     super::stream_shared_vm::put_number(c, defaults, "readableHighWaterMark", 0.0)?;
     let global = c.global_root()?;
@@ -226,14 +249,17 @@ pub(crate) fn write_stream(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
 /// The terminal settings a stream had before it entered raw mode.
 #[cfg(unix)]
 fn saved_terminals() -> &'static std::sync::Mutex<std::collections::HashMap<i32, libc::termios>> {
-    static SAVED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<i32, libc::termios>>> =
-        std::sync::OnceLock::new();
+    static SAVED: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<i32, libc::termios>>,
+    > = std::sync::OnceLock::new();
     SAVED.get_or_init(Default::default)
 }
 
 /// Enter or leave raw mode on `fd`, as `uv_tty_set_mode` does; the OS error on failure.
 fn set_raw(fd: i32, raw: bool) -> Result<(), std::io::Error> {
-    let mut saved = saved_terminals().lock().unwrap_or_else(|error| error.into_inner());
+    let mut saved = saved_terminals()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     if raw {
         // SAFETY: tcgetattr writes one termios for an open descriptor.
         let mut current: libc::termios = unsafe { std::mem::zeroed() };
@@ -289,11 +315,19 @@ const READ_POLL_INTERVAL_MS: f64 = 10.0;
 /// `ReadStream.prototype._read()`: push what the terminal has; poll again until it has some.
 pub(crate) fn read(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let fd = descriptor(c, this)?;
-    let mut ready = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+    let mut ready = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
     // SAFETY: poll reads and writes the one pollfd it is given.
     let count = unsafe { libc::poll(&mut ready, 1, 0) };
     if count <= 0 {
-        let retry = c.host_function_named_with_data(crate::host::shared_vm::operation!("ttyReadRetry"), "", this)?;
+        let retry = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("ttyReadRetry"),
+            "",
+            this,
+        )?;
         let global = c.global_root()?;
         let delay = c.number(READ_POLL_INTERVAL_MS);
         call_method(c, global, "setTimeout", &[retry, delay])?;
@@ -309,7 +343,11 @@ pub(crate) fn read(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
         return Ok(c.undefined());
     }
     bytes.truncate(length as usize);
-    let chunk = if bytes.is_empty() { c.null() } else { super::buffer_shared_vm::from_vec(c, bytes)? };
+    let chunk = if bytes.is_empty() {
+        c.null()
+    } else {
+        super::buffer_shared_vm::from_vec(c, bytes)?
+    };
     call_method(c, this, "push", &[chunk])?;
     Ok(c.undefined())
 }
@@ -333,7 +371,8 @@ pub(crate) fn write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
     let mut failure = None;
     while written < bytes.len() {
         // SAFETY: write reads the remaining bytes of the buffer.
-        let count = unsafe { libc::write(fd, bytes[written..].as_ptr().cast(), bytes.len() - written) };
+        let count =
+            unsafe { libc::write(fd, bytes[written..].as_ptr().cast(), bytes.len() - written) };
         if count < 0 {
             let error = std::io::Error::last_os_error();
             if error.kind() == std::io::ErrorKind::Interrupted {
@@ -369,7 +408,9 @@ pub(crate) fn refresh_size(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
     let (columns, rows) = (f64::from(columns), f64::from(rows));
     let old_columns = get(c, this, "columns")?;
     let old_rows = get(c, this, "rows")?;
-    let same = |c: &Context<'_>, value: RootId, now: f64| c.rooted_value(value).and_then(|value| value.as_number()) == Some(now);
+    let same = |c: &Context<'_>, value: RootId, now: f64| {
+        c.rooted_value(value).and_then(|value| value.as_number()) == Some(now)
+    };
     if !same(c, old_columns, columns) || !same(c, old_rows, rows) {
         super::stream_shared_vm::put_number(c, this, "columns", columns)?;
         super::stream_shared_vm::put_number(c, this, "rows", rows)?;
@@ -400,7 +441,13 @@ pub(crate) fn cursor_helper(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
 /// The cursor helpers, each `readline`'s function of that name.
 const CURSOR_HELPERS: [&str; 4] = ["cursorTo", "moveCursor", "clearLine", "clearScreenDown"];
 
-fn method(c: &mut Context<'_>, target: RootId, name: &str, operation: quench_runtime::HostFunctionId, data: Option<RootId>) -> Result<(), RootedError> {
+fn method(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    operation: quench_runtime::HostFunctionId,
+    data: Option<RootId>,
+) -> Result<(), RootedError> {
     let function = match data {
         Some(data) => c.host_function_named_with_data(operation, "", data)?,
         None => c.host_function_named(operation, "")?,
@@ -410,7 +457,12 @@ fn method(c: &mut Context<'_>, target: RootId, name: &str, operation: quench_run
     Ok(())
 }
 
-fn class(c: &mut Context<'_>, name: &str, operation: quench_runtime::HostFunctionId, parent: RootId) -> Outcome {
+fn class(
+    c: &mut Context<'_>,
+    name: &str,
+    operation: quench_runtime::HostFunctionId,
+    parent: RootId,
+) -> Outcome {
     let data = c.array_rooted(&[])?;
     let constructor = c.host_constructor_named_with_data(operation, name, data)?;
     put(c, data, "0", constructor)?;
@@ -424,10 +476,26 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
         return Ok(module);
     }
     let parent = duplex(c)?;
-    let read_class = class(c, "ReadStream", crate::host::shared_vm::operation!("ttyReadStream"), parent)?;
-    let write_class = class(c, "WriteStream", crate::host::shared_vm::operation!("ttyWriteStream"), parent)?;
+    let read_class = class(
+        c,
+        "ReadStream",
+        crate::host::shared_vm::operation!("ttyReadStream"),
+        parent,
+    )?;
+    let write_class = class(
+        c,
+        "WriteStream",
+        crate::host::shared_vm::operation!("ttyWriteStream"),
+        parent,
+    )?;
     let read_prototype = get(c, read_class, "prototype")?;
-    method(c, read_prototype, "setRawMode", crate::host::shared_vm::operation!("ttySetRawMode"), None)?;
+    method(
+        c,
+        read_prototype,
+        "setRawMode",
+        crate::host::shared_vm::operation!("ttySetRawMode"),
+        None,
+    )?;
     let key = c.string_rooted("_read");
     let reader = c.host_function_named(crate::host::shared_vm::operation!("ttyRead"), "_read")?;
     c.define_data_property_rooted(read_prototype, key, reader, true, false, true)?;
@@ -435,24 +503,62 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let yes = c.boolean(true);
     let key = c.string_rooted("isTTY");
     c.define_data_property_rooted(write_prototype, key, yes, true, true, true)?;
-    method(c, write_prototype, "getColorDepth", crate::host::shared_vm::operation!("ttyGetColorDepth"), None)?;
-    method(c, write_prototype, "hasColors", crate::host::shared_vm::operation!("ttyHasColors"), None)?;
-    method(c, write_prototype, "_refreshSize", crate::host::shared_vm::operation!("ttyRefreshSize"), None)?;
+    method(
+        c,
+        write_prototype,
+        "getColorDepth",
+        crate::host::shared_vm::operation!("ttyGetColorDepth"),
+        None,
+    )?;
+    method(
+        c,
+        write_prototype,
+        "hasColors",
+        crate::host::shared_vm::operation!("ttyHasColors"),
+        None,
+    )?;
+    method(
+        c,
+        write_prototype,
+        "_refreshSize",
+        crate::host::shared_vm::operation!("ttyRefreshSize"),
+        None,
+    )?;
     for name in CURSOR_HELPERS {
         let data = c.string_rooted(name);
-        method(c, write_prototype, name, crate::host::shared_vm::operation!("ttyCursorHelper"), Some(data))?;
+        method(
+            c,
+            write_prototype,
+            name,
+            crate::host::shared_vm::operation!("ttyCursorHelper"),
+            Some(data),
+        )?;
     }
-    method(c, write_prototype, "getWindowSize", crate::host::shared_vm::operation!("ttyGetWindowSize"), None)?;
+    method(
+        c,
+        write_prototype,
+        "getWindowSize",
+        crate::host::shared_vm::operation!("ttyGetWindowSize"),
+        None,
+    )?;
     let key = c.string_rooted("_write");
     let writer = c.host_function_named(crate::host::shared_vm::operation!("ttyWrite"), "_write")?;
     c.define_data_property_rooted(write_prototype, key, writer, true, false, true)?;
     let module = c.object_rooted()?;
-    let isatty = c.host_function_named(crate::host::shared_vm::operation!("ttyIsatty"), "isatty")?;
-    for (name, value) in [("isatty", isatty), ("ReadStream", read_class), ("WriteStream", write_class)] {
+    let isatty =
+        c.host_function_named(crate::host::shared_vm::operation!("ttyIsatty"), "isatty")?;
+    for (name, value) in [
+        ("isatty", isatty),
+        ("ReadStream", read_class),
+        ("WriteStream", write_class),
+    ] {
         let key = c.string_rooted(name);
         c.define_data_property_rooted(module, key, value, true, true, true)?;
     }
     let retained = c.retain(module)?;
-    shared.borrow_mut().builtin_cache.insert(MODULE_CACHE.to_owned(), retained);
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(MODULE_CACHE.to_owned(), retained);
     Ok(module)
 }

@@ -1,8 +1,8 @@
 //! Protocol misses of constructions (`protocol_family::CONSTRUCT`).
 
+use super::super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::super::*;
 
 /// Parameter codes of the construction records (the construction family).
 /// `new C(...)` of a frameless target, the first record the construction runs (`script_construct_miss`).

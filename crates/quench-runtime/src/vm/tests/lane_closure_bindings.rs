@@ -66,9 +66,15 @@ fn capture_update_calls_keep_closure_semantics() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "capture_update_calls_keep_closure_semantics.js").unwrap();
+    let program =
+        Engine::specialize(source, "capture_update_calls_keep_closure_semantics.js").unwrap();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["125250|501|502|77000|-2147483255|-237400|2147482453|503|504|196350|45150|541500|3300|136350|121|3|0|42|6|ReferenceError 301|ReferenceError 301|TypeError 1|300|301"]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            "125250|501|502|77000|-2147483255|-237400|2147482453|503|504|196350|45150|541500|3300|136350|121|3|0|42|6|ReferenceError 301|ReferenceError 301|TypeError 1|300|301"
+        ]
+    );
 }
 
 #[test]
@@ -89,7 +95,8 @@ fn lane_closures_share_and_update_their_promoted_environment() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-closures.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-closures.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
         ["2,3,12,f,function,012,0,true,2,6,15,f,function,012,0,true,2,9,18,f,function,012,0,true"]
@@ -122,10 +129,13 @@ fn lane_arrows_take_this_from_their_environment() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-arrows.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-arrows.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["o,1o,o,2o|ReferenceError|p|p|object|undefined|5|3|object|object|246|o,1o,o,2o|ReferenceError|p|p|object|undefined|5|3|object|object|246|o,1o,o,2o|ReferenceError|p|p|object|undefined|5|3|object|object|246"]
+        [
+            "o,1o,o,2o|ReferenceError|p|p|object|undefined|5|3|object|object|246|o,1o,o,2o|ReferenceError|p|p|object|undefined|5|3|object|object|246|o,1o,o,2o|ReferenceError|p|p|object|undefined|5|3|object|object|246"
+        ]
     );
 }
 
@@ -147,7 +157,8 @@ fn lane_closures_of_one_function_keep_their_own_lexical_this() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-closure-this.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-closure-this.js").unwrap())
+        .unwrap();
     assert_eq!(output.borrow().as_slice(), ["ab,o0,ab,o1,ab,o2,ab,o3"]);
 }
 
@@ -341,5 +352,8 @@ fn lane_leaf_calls_share_captures_and_store_their_own_receiver() {
       };
       print(new Holder().run(3000));
     "#;
-    assert_eq!(leaf_call_output(source, "leaf-captures.js").0, ["8001501,2499,3000,2999,holder"]);
+    assert_eq!(
+        leaf_call_output(source, "leaf-captures.js").0,
+        ["8001501,2499,3000,2999,holder"]
+    );
 }

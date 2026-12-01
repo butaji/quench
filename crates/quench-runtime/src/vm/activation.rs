@@ -157,19 +157,26 @@ pub struct TrapCheck {
 }
 
 impl CallCompletion {
+    #[inline(always)]
+    pub(super) fn is_settling(&self) -> bool {
+        matches!(self, Self::Promise(_))
+    }
 
     #[inline(always)]
-    pub(super) fn is_settling(&self) -> bool { matches!(self, Self::Promise(_)) }
+    pub(super) fn is_generator(&self) -> bool {
+        matches!(self, Self::Generator(_))
+    }
 
     #[inline(always)]
-    pub(super) fn is_generator(&self) -> bool { matches!(self, Self::Generator(_)) }
-
-    #[inline(always)]
-    pub(super) fn is_async_request(&self) -> bool { matches!(self, Self::AsyncRequest(_)) }
+    pub(super) fn is_async_request(&self) -> bool {
+        matches!(self, Self::AsyncRequest(_))
+    }
 
     #[inline(always)]
     pub(super) fn take_async_request(&mut self) -> Option<crate::heap::RootId> {
-        let Self::AsyncRequest(root) = *self else { return None; };
+        let Self::AsyncRequest(root) = *self else {
+            return None;
+        };
         *self = Self::Value;
         Some(root)
     }
@@ -177,18 +184,29 @@ impl CallCompletion {
     /// Whether the call's value is made on the general path from what the callee returns:
     /// an async callee's promise settles there, an array step's iteration finishes there.
     #[inline(always)]
-    pub fn completes_on_general_path(&self) -> bool { matches!(self, Self::Promise(_) | Self::ArrayStep(_) | Self::Trapped(_) | Self::ToWasm(_)) }
+    pub fn completes_on_general_path(&self) -> bool {
+        matches!(
+            self,
+            Self::Promise(_) | Self::ArrayStep(_) | Self::Trapped(_) | Self::ToWasm(_)
+        )
+    }
 
     #[inline(always)]
     pub(super) fn take_array_step(&mut self) -> Option<Box<super::array_indexed::ArrayStepCall>> {
-        if !matches!(self, Self::ArrayStep(_)) { return None; }
-        let Self::ArrayStep(step) = std::mem::replace(self, Self::Value) else { unreachable!() };
+        if !matches!(self, Self::ArrayStep(_)) {
+            return None;
+        }
+        let Self::ArrayStep(step) = std::mem::replace(self, Self::Value) else {
+            unreachable!()
+        };
         Some(step)
     }
 
     #[inline(always)]
     pub(super) fn take_promise(&mut self) -> Option<crate::heap::RootId> {
-        let Self::Promise(root) = self else { return None; };
+        let Self::Promise(root) = self else {
+            return None;
+        };
         let root = *root;
         *self = Self::Value;
         Some(root)
@@ -196,8 +214,12 @@ impl CallCompletion {
 
     #[inline(always)]
     pub fn take_generator(&mut self) -> Option<super::generator::GeneratorResume> {
-        if !self.is_generator() { return None; }
-        let Self::Generator(resume) = std::mem::replace(self, Self::Value) else { unreachable!() };
+        if !self.is_generator() {
+            return None;
+        }
+        let Self::Generator(resume) = std::mem::replace(self, Self::Value) else {
+            unreachable!()
+        };
         Some(resume)
     }
 }
@@ -292,7 +314,12 @@ impl Continuation {
         resume_register: Option<u16>,
         promise: Value,
     ) -> Self {
-        Self { frame: FrameRecord::capture(frame), completion, resume_register, promise }
+        Self {
+            frame: FrameRecord::capture(frame),
+            completion,
+            resume_register,
+            promise,
+        }
     }
 
     /// A lane resumes the frame as an activation over its register file, which stays in this
@@ -315,9 +342,9 @@ impl Continuation {
         self.frame.extend_roots(out);
         out.extend(match self.completion {
             Completion::GeneratorStart => None,
-            Completion::Return(value)
-            | Completion::Yield(value)
-            | Completion::Await(value) => Some(value),
+            Completion::Return(value) | Completion::Yield(value) | Completion::Await(value) => {
+                Some(value)
+            }
         });
         out.push(self.promise);
     }
@@ -360,9 +387,12 @@ mod tests {
             + std::mem::size_of::<Option<crate::heap::RootId>>()
             + std::mem::size_of::<Option<super::super::generator::GeneratorResume>>();
         assert!(std::mem::size_of::<CallCompletion>() < old_fields);
-        eprintln!("call completion: {} bytes; previous independent fields: {old_fields}; step: {}; pending: {}",
-            std::mem::size_of::<CallCompletion>(), std::mem::size_of::<super::super::StepResult>(),
-            std::mem::size_of::<super::super::dispatch_frame::PendingGeneralCall>());
+        eprintln!(
+            "call completion: {} bytes; previous independent fields: {old_fields}; step: {}; pending: {}",
+            std::mem::size_of::<CallCompletion>(),
+            std::mem::size_of::<super::super::StepResult>(),
+            std::mem::size_of::<super::super::dispatch_frame::PendingGeneralCall>()
+        );
         let this = Value::number(17.0);
         let mut constructor = CallCompletion::Constructor(this);
         assert!(constructor.take_generator().is_none());
@@ -396,8 +426,12 @@ mod tests {
         frame.with_objects = vec![Value::heap(11)];
         frame.with_base = 3;
         frame.fixed_this = true;
-        let continuation =
-            Continuation::suspend(frame, Completion::Await(Value::heap(6)), Some(1), Value::heap(7));
+        let continuation = Continuation::suspend(
+            frame,
+            Completion::Await(Value::heap(6)),
+            Some(1),
+            Value::heap(7),
+        );
         assert_eq!(
             continuation.roots(),
             [
@@ -429,19 +463,40 @@ mod tests {
         use crate::compile::liveness::RegisterSet;
         let suspended = |epoch| {
             let mut frame = Box::new(super::super::Frame::empty(ProgramId::MAIN, 0));
-            frame.registers = crate::vm::register_file::RegisterFile::from_registers(&[Value::heap(1), Value::heap(2), Value::heap(3)]);
-            let mut continuation = Continuation::suspend(frame, Completion::Await(Value::UNDEFINED), None, Value::UNDEFINED);
-            continuation.frame.suspend_registers((Some(RegisterSet::from(0b101u64)), epoch));
+            frame.registers = crate::vm::register_file::RegisterFile::from_registers(&[
+                Value::heap(1),
+                Value::heap(2),
+                Value::heap(3),
+            ]);
+            let mut continuation = Continuation::suspend(
+                frame,
+                Completion::Await(Value::UNDEFINED),
+                None,
+                Value::UNDEFINED,
+            );
+            continuation
+                .frame
+                .suspend_registers((Some(RegisterSet::from(0b101u64)), epoch));
             continuation
         };
         let mut quiet = suspended(4);
         let roots = quiet.roots();
-        assert!(roots.contains(&Value::heap(1)) && roots.contains(&Value::heap(3)) && !roots.contains(&Value::heap(2)));
+        assert!(
+            roots.contains(&Value::heap(1))
+                && roots.contains(&Value::heap(3))
+                && !roots.contains(&Value::heap(2))
+        );
         quiet.frame.settle_registers(4);
-        assert_eq!(&quiet.frame.registers[..], [Value::heap(1), Value::heap(2), Value::heap(3)]);
+        assert_eq!(
+            &quiet.frame.registers[..],
+            [Value::heap(1), Value::heap(2), Value::heap(3)]
+        );
         assert!(quiet.frame.live_registers().is_none());
         let mut collected = suspended(4);
         collected.frame.settle_registers(5);
-        assert_eq!(&collected.frame.registers[..], [Value::heap(1), Value::UNDEFINED, Value::heap(3)]);
+        assert_eq!(
+            &collected.frame.registers[..],
+            [Value::heap(1), Value::UNDEFINED, Value::heap(3)]
+        );
     }
 }

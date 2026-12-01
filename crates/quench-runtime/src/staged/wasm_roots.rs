@@ -20,7 +20,13 @@ pub trait WasmRoots: WasmStage {
     /// The number of roots the buffer holds.
     fn root_capacity(&mut self, roots: Self::Roots) -> Self::Word;
     /// Stores `value` as root `depth + index`, which the rule has checked is within the capacity.
-    fn store_root(&mut self, roots: Self::Roots, depth: Self::Word, index: usize, value: Self::Word);
+    fn store_root(
+        &mut self,
+        roots: Self::Roots,
+        depth: Self::Word,
+        index: usize,
+        value: Self::Word,
+    );
     /// Makes `depth` the number of live roots.
     fn set_root_depth(&mut self, roots: Self::Roots, depth: Self::Word);
 }

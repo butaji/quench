@@ -7,8 +7,14 @@ use quench_runtime::staged::machine::Lane;
 impl Emit<'_, '_> {
     /// The I8 gate the staged `test` answers over the dispatch payload's store-watch word: 1 where it continues,
     /// 0 where it leaves (at a cold block); 0 for a stage with no payload.
-    pub(super) fn gate_word(&mut self, test: impl FnOnce(&mut Self, ir::Value, usize, ir::Block) -> Option<()>) -> ir::Value {
-        let Some(payload) = self.gate else { let zero = self.raw_const(Lane::I64, 0); return self.ult(zero, zero) };
+    pub(super) fn gate_word(
+        &mut self,
+        test: impl FnOnce(&mut Self, ir::Value, usize, ir::Block) -> Option<()>,
+    ) -> ir::Value {
+        let Some(payload) = self.gate else {
+            let zero = self.raw_const(Lane::I64, 0);
+            return self.ult(zero, zero);
+        };
         let (logged, join) = (self.builder.create_block(), self.builder.create_block());
         self.builder.set_cold_block(logged);
         let open = self.builder.append_block_param(join, types::I8);

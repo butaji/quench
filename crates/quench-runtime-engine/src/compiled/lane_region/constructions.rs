@@ -1,9 +1,9 @@
 //! Constructions in a lane region: `new callee(...)` by the callee's construct plan.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::*;
 use crate::compiled::regions;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 
 impl Lowering<'_, '_> {
     /// Whether a construction of function `function` runs as its stores alone: the static facts of
@@ -15,7 +15,8 @@ impl Lowering<'_, '_> {
     /// no host, so it is named at the one host type.
     pub(crate) fn initializes_on_construction(&self, function: u32) -> bool {
         let function = self.inputs.program.function(function as usize);
-        !function.rest && quench_runtime::vm::Vm::inline_constructible(function)
+        !function.rest
+            && quench_runtime::vm::Vm::inline_constructible(function)
             && function.only_initializes_this_fields(&self.inputs.program.constants)
     }
 
@@ -25,13 +26,29 @@ impl Lowering<'_, '_> {
     /// the property arena (`allocated`). A construction in the caller's window is the call row
     /// (`call_rows`); one a previous body left at runs as a call does
     /// (`dispatch_fast::body_construct_helper`): the callee's plan, else its activation.
-    pub(crate) fn construct(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
-        let quench_runtime::bytecode::ConstructArguments::Registers(window) = instruction.construct_arguments() else { return None };
-        let completes = match (instruction.returns_from_frame(), self.inputs.unit.origins.get(pc).copied()) {
+    pub(crate) fn construct(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        instruction: WideInstruction,
+    ) -> Option<bool> {
+        let quench_runtime::bytecode::ConstructArguments::Registers(window) =
+            instruction.construct_arguments()
+        else {
+            return None;
+        };
+        let completes = match (
+            instruction.returns_from_frame(),
+            self.inputs.unit.origins.get(pc).copied(),
+        ) {
             (false, _) if instruction.result_flags() == 0 => None,
             // A static region returns its source PC alone, so the frame's return stays its own.
-            (true, Some(super::super::lane_unit::Origin::Caller(record))) if self.analysis.completion.status_and_pc()
-                && instruction.result_flags() == quench_runtime::bytecode::RETURN_REGISTER => Some(record),
+            (true, Some(super::super::lane_unit::Origin::Caller(record)))
+                if self.analysis.completion.status_and_pc()
+                    && instruction.result_flags() == quench_runtime::bytecode::RETURN_REGISTER =>
+            {
+                Some(record)
+            }
             _ => return None,
         };
         let exit = self.guard_exit_for(state, pc as u32, ExitFact::Callee);
@@ -55,9 +72,15 @@ impl Lowering<'_, '_> {
     /// body's register memory holds the caller's registers alone (`Lowering::call`), written
     /// back there; an inlined frame's window, or a static region's, whose registers its exits
     /// write, passes from the native stack.
-    fn construct_arguments(&mut self, state: &mut State, window: quench_runtime::bytecode::RegisterWindow) -> ir::Value {
+    fn construct_arguments(
+        &mut self,
+        state: &mut State,
+        window: quench_runtime::bytecode::RegisterWindow,
+    ) -> ir::Value {
         let registers = window.base..window.base + window.count;
-        if self.analysis.completion.status_and_pc() && registers.end <= self.inputs.unit.caller_registers {
+        if self.analysis.completion.status_and_pc()
+            && registers.end <= self.inputs.unit.caller_registers
+        {
             let base = self.values.registers_base;
             for register in registers {
                 let bits = self.tagged(state, register);
@@ -65,8 +88,11 @@ impl Lowering<'_, '_> {
             }
             return self.raw_binary_imm(Binary::Add, base, i64::from(register_offset(window.base)));
         }
-        let slot = self.builder.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot,
-            u32::from(window.count.max(1)) * size_of::<Value>() as u32, align_of::<Value>().trailing_zeros() as u8));
+        let slot = self.builder.create_sized_stack_slot(ir::StackSlotData::new(
+            ir::StackSlotKind::ExplicitSlot,
+            u32::from(window.count.max(1)) * size_of::<Value>() as u32,
+            align_of::<Value>().trailing_zeros() as u8,
+        ));
         for (index, register) in registers.enumerate() {
             let bits = self.tagged(state, register);
             self.slot_store(slot, Lane::I64, bits, (index * size_of::<Value>()) as i32);

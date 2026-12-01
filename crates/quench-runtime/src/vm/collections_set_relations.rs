@@ -19,11 +19,15 @@ struct SetResultIndex {
     removed: Vec<bool>,
 }
 
-
 impl SetResultIndex {
     /// The result list without the removed values, in insertion order.
     fn kept(&self, values: Vec<Value>) -> Vec<Value> {
-        values.into_iter().zip(&self.removed).filter(|(_, removed)| !**removed).map(|(value, _)| value).collect()
+        values
+            .into_iter()
+            .zip(&self.removed)
+            .filter(|(_, removed)| !**removed)
+            .map(|(value, _)| value)
+            .collect()
     }
 }
 
@@ -40,7 +44,10 @@ enum SetRelationResult {
 impl SetRecord {
     fn size(&self, vm: &Vm) -> f64 {
         match self {
-            Self::Native { set, .. } => vm.heap.set_entries(*set).map_or(0.0, |entries| entries.len() as f64),
+            Self::Native { set, .. } => vm
+                .heap
+                .set_entries(*set)
+                .map_or(0.0, |entries| entries.len() as f64),
             Self::Like { size, .. } => *size,
         }
     }
@@ -75,26 +82,25 @@ impl Vm {
         let receiver_root = self.heap.root(receiver);
         let outcome = (|| {
             self.require_brand(p, receiver, Brand::Set, "Set method")?;
-            let other = self.get_set_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+            let other =
+                self.get_set_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
             let mut values = Vec::new();
             let mut value_roots = Vec::new();
-            let result = self.apply_set_relation(
-                p,
-                native,
-                receiver,
-                &other,
-                &mut values,
-                &mut value_roots,
-            );
+            let result =
+                self.apply_set_relation(p, native, receiver, &other, &mut values, &mut value_roots);
             other.release(self);
             let result = match result {
                 Ok(SetRelationResult::Boolean(value)) => {
                     Ok(if value { Value::TRUE } else { Value::FALSE })
                 }
                 Ok(SetRelationResult::Set) => {
-                    let entries = values.into_iter().map(|value| (value, self.same_value_zero_hash(value)));
+                    let entries = values
+                        .into_iter()
+                        .map(|value| (value, self.same_value_zero_hash(value)));
                     let entries = crate::heap::CollectionEntries::from_hashed(entries).into();
-                    let set = self.heap.alloc_set(Self::empty_object(self.set_proto), entries);
+                    let set = self
+                        .heap
+                        .alloc_set(Self::empty_object(self.set_proto), entries);
                     Ok(set)
                 }
                 Err(error) => Err(error),
@@ -119,7 +125,9 @@ impl Vm {
     {
         let values = match self.set_snapshot(set) {
             Some(values) => values,
-            None => return Err(self.type_error(p, "Set method called on incompatible receiver".into())),
+            None => {
+                return Err(self.type_error(p, "Set method called on incompatible receiver".into()));
+            }
         };
         for value in values {
             if !visit(self, value)? {
@@ -171,11 +179,18 @@ impl Vm {
                 keys_root,
                 ..
             } => {
-                let receiver = self.heap.root_value(*receiver_root).unwrap_or(Value::UNDEFINED);
+                let receiver = self
+                    .heap
+                    .root_value(*receiver_root)
+                    .unwrap_or(Value::UNDEFINED);
                 let keys = self.heap.root_value(*keys_root).unwrap_or(Value::UNDEFINED);
                 let iterator = match self.call_value(p, keys, receiver, &[]) {
                     Ok(iterator) if self.is_object_like(iterator) => iterator,
-                    Ok(_) => return Err(self.type_error(p, "Set-like keys did not return an object".into())),
+                    Ok(_) => {
+                        return Err(
+                            self.type_error(p, "Set-like keys did not return an object".into())
+                        );
+                    }
                     Err(error) => return Err(error),
                 };
                 let iterator_root = self.heap.root(iterator);
@@ -184,7 +199,9 @@ impl Vm {
                     Ok(method) if self.is_function(method) => method,
                     Ok(_) => {
                         self.heap.release_root(iterator_root);
-                        return Err(self.type_error(p, "iterator next method is not callable".into()));
+                        return Err(
+                            self.type_error(p, "iterator next method is not callable".into())
+                        );
                     }
                     Err(error) => {
                         self.heap.release_root(iterator_root);
@@ -281,7 +298,10 @@ impl Vm {
         };
         let hash = self.same_value_zero_hash(value);
         let slots = index.slots.entry(hash).or_default();
-        if slots.iter().any(|&slot| self.same_value_zero(values[slot as usize], value)) {
+        if slots
+            .iter()
+            .any(|&slot| self.same_value_zero(values[slot as usize], value))
+        {
             return;
         }
         slots.push(values.len() as u32);
@@ -295,7 +315,9 @@ impl Vm {
     fn remove_set_result(&self, values: &[Value], index: &mut SetResultIndex, value: Value) {
         let hash = self.same_value_zero_hash(value);
         if let Some(slots) = index.slots.get_mut(&hash)
-            && let Some(at) = slots.iter().position(|&slot| self.same_value_zero(values[slot as usize], value))
+            && let Some(at) = slots
+                .iter()
+                .position(|&slot| self.same_value_zero(values[slot as usize], value))
         {
             index.removed[slots.swap_remove(at) as usize] = true;
         }
@@ -313,7 +335,9 @@ impl Vm {
         let mut index = SetResultIndex::default();
         let own_size = match self.heap.set_entries(own) {
             Some(entries) => entries.len() as f64,
-            None => return Err(self.type_error(p, "Set method called on incompatible receiver".into())),
+            None => {
+                return Err(self.type_error(p, "Set method called on incompatible receiver".into()));
+            }
         };
         match native {
             Native::SetDifference if own_size <= other.size(self) => {
@@ -328,10 +352,15 @@ impl Vm {
                 for value in self.set_snapshot(own).unwrap_or_default() {
                     self.push_set_result(values, roots, &mut index, value);
                 }
-                self.fold_set_record(p, other, |_| Ok(()), |vm, (), value| {
-                    vm.remove_set_result(values, &mut index, value);
-                    Ok(SetRecordStep::Continue(()))
-                })?;
+                self.fold_set_record(
+                    p,
+                    other,
+                    |_| Ok(()),
+                    |vm, (), value| {
+                        vm.remove_set_result(values, &mut index, value);
+                        Ok(SetRecordStep::Continue(()))
+                    },
+                )?;
             }
             Native::SetIntersection if own_size <= other.size(self) => {
                 self.for_each_live_set(p, own, |vm, value| {
@@ -342,12 +371,17 @@ impl Vm {
                 })?;
             }
             Native::SetIntersection => {
-                self.fold_set_record(p, other, |_| Ok(()), |vm, (), value| {
-                    if vm.set_entry_index(own, value).is_some() {
-                        vm.push_set_result(values, roots, &mut index, value);
-                    }
-                    Ok(SetRecordStep::Continue(()))
-                })?;
+                self.fold_set_record(
+                    p,
+                    other,
+                    |_| Ok(()),
+                    |vm, (), value| {
+                        if vm.set_entry_index(own, value).is_some() {
+                            vm.push_set_result(values, roots, &mut index, value);
+                        }
+                        Ok(SetRecordStep::Continue(()))
+                    },
+                )?;
             }
             Native::SetSymmetricDifference | Native::SetUnion => {
                 let (result, result_roots, result_index) = self.fold_set_record(
@@ -358,7 +392,12 @@ impl Vm {
                         let mut result_roots = Vec::new();
                         let mut result_index = SetResultIndex::default();
                         for value in vm.set_snapshot(own).unwrap_or_default() {
-                            vm.push_set_result(&mut result, &mut result_roots, &mut result_index, value);
+                            vm.push_set_result(
+                                &mut result,
+                                &mut result_roots,
+                                &mut result_index,
+                                value,
+                            );
                         }
                         Ok((result, result_roots, result_index))
                     },
@@ -367,9 +406,18 @@ impl Vm {
                         if native == Native::SetSymmetricDifference && in_own {
                             vm.remove_set_result(&result, &mut result_index, value);
                         } else if !in_own {
-                            vm.push_set_result(&mut result, &mut result_roots, &mut result_index, value);
+                            vm.push_set_result(
+                                &mut result,
+                                &mut result_roots,
+                                &mut result_index,
+                                value,
+                            );
                         }
-                        Ok(SetRecordStep::Continue((result, result_roots, result_index)))
+                        Ok(SetRecordStep::Continue((
+                            result,
+                            result_roots,
+                            result_index,
+                        )))
                     },
                 )?;
                 values.extend(result_index.kept(result));
@@ -387,13 +435,18 @@ impl Vm {
                 return Ok(SetRelationResult::Boolean(disjoint));
             }
             Native::SetIsDisjointFrom => {
-                let found = self.fold_set_record(p, other, |_| Ok(false), |vm, _, value| {
-                    Ok(if vm.set_entry_index(own, value).is_some() {
-                        SetRecordStep::Stop(true)
-                    } else {
-                        SetRecordStep::Continue(false)
-                    })
-                })?;
+                let found = self.fold_set_record(
+                    p,
+                    other,
+                    |_| Ok(false),
+                    |vm, _, value| {
+                        Ok(if vm.set_entry_index(own, value).is_some() {
+                            SetRecordStep::Stop(true)
+                        } else {
+                            SetRecordStep::Continue(false)
+                        })
+                    },
+                )?;
                 return Ok(SetRelationResult::Boolean(!found));
             }
             Native::SetIsSubsetOf => {
@@ -414,13 +467,18 @@ impl Vm {
                 if own_size < other.size(self) {
                     return Ok(SetRelationResult::Boolean(false));
                 }
-                let missing = self.fold_set_record(p, other, |_| Ok(false), |vm, _, value| {
-                    Ok(if vm.set_entry_index(own, value).is_some() {
-                        SetRecordStep::Continue(false)
-                    } else {
-                        SetRecordStep::Stop(true)
-                    })
-                })?;
+                let missing = self.fold_set_record(
+                    p,
+                    other,
+                    |_| Ok(false),
+                    |vm, _, value| {
+                        Ok(if vm.set_entry_index(own, value).is_some() {
+                            SetRecordStep::Continue(false)
+                        } else {
+                            SetRecordStep::Stop(true)
+                        })
+                    },
+                )?;
                 return Ok(SetRelationResult::Boolean(!missing));
             }
             _ => return Err(JsError("invalid Set relation native".into())),

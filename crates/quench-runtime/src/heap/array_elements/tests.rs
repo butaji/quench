@@ -2,7 +2,13 @@ use super::*;
 
 #[test]
 fn array_counter_unknown_is_sticky() {
-    for (added, removed) in [(0, 0), (1, 0), (0, 1), (1, 1), (OTHERS_UNKNOWN - 1, OTHERS_UNKNOWN - 1)] {
+    for (added, removed) in [
+        (0, 0),
+        (1, 0),
+        (0, 1),
+        (1, 1),
+        (OTHERS_UNKNOWN - 1, OTHERS_UNKNOWN - 1),
+    ] {
         assert_eq!(recounted(OTHERS_UNKNOWN, added, removed), OTHERS_UNKNOWN);
     }
 }
@@ -15,7 +21,8 @@ fn array_counter_exact_updates_do_not_saturate_intermediate_sums() {
         (OTHERS_UNKNOWN - 2, 3, 2),
         (OTHERS_UNKNOWN - 1, OTHERS_UNKNOWN - 1, OTHERS_UNKNOWN - 1),
     ] {
-        let expected = u32::try_from(u64::from(before) - u64::from(removed) + u64::from(added)).unwrap();
+        let expected =
+            u32::try_from(u64::from(before) - u64::from(removed) + u64::from(added)).unwrap();
         assert_eq!(recounted(before, added, removed), expected);
     }
 }
@@ -39,7 +46,9 @@ fn array_counter_unknown_survives_unique_mutations() {
     let mutations: [(&str, fn(&mut UniqueElements)); 4] = [
         ("set", |elements| elements.set(0, Value::integer(3))),
         ("fill", |elements| elements.fill(0..2, Value::integer(0))),
-        ("copy", |elements| elements.copy_from(0, &[Value::integer(0), Value::number(2.5)])),
+        ("copy", |elements| {
+            elements.copy_from(0, &[Value::integer(0), Value::number(2.5)])
+        }),
         ("truncate", |elements| elements.truncate(0)),
     ];
     for (name, mutate) in mutations {
@@ -67,8 +76,7 @@ fn native_layout_matches_header_and_dense_backing() {
         0
     );
     assert!(
-        NATIVE_HEADER_LENGTH_OFFSET + std::mem::size_of::<u32>()
-            <= NATIVE_HEADER_VALUES_OFFSET
+        NATIVE_HEADER_LENGTH_OFFSET + std::mem::size_of::<u32>() <= NATIVE_HEADER_VALUES_OFFSET
     );
 
     let empty = ArrayElements::new();
@@ -138,13 +146,22 @@ fn every_write_keeps_the_others_count_exact() {
     assert!(ints().holds_only_int32());
     assert!(!ArrayElements::from(vec![Value::integer(1), Value::number(0.5)]).holds_only_int32());
     assert!(ArrayElements::from_fn(3, |_| Value::integer(0)).holds_only_int32());
-    assert!(!ArrayElements::from_fn(3, |slot| if slot == 2 { Value::NULL } else { Value::integer(0) }).holds_only_int32());
+    assert!(
+        !ArrayElements::from_fn(3, |slot| if slot == 2 {
+            Value::NULL
+        } else {
+            Value::integer(0)
+        })
+        .holds_only_int32()
+    );
     let demotions: [(&str, fn(&mut UniqueElements)); 6] = [
         ("set", |elements| elements.set(0, Value::DELETED)),
         ("push", |elements| elements.push(Value::number(0.5))),
         ("resize", |elements| elements.resize(4, Value::UNDEFINED)),
         ("fill", |elements| elements.fill(0..1, Value::TRUE)),
-        ("copy_from", |elements| elements.copy_from(1, &[Value::NULL])),
+        ("copy_from", |elements| {
+            elements.copy_from(1, &[Value::NULL])
+        }),
         ("splice", |elements| elements.splice(0..1, &[Value::FALSE])),
     ];
     for (write, demote) in demotions {
@@ -157,20 +174,33 @@ fn every_write_keeps_the_others_count_exact() {
         grown.make_mut().push(Value::integer(value));
     }
     grown.make_mut().set(5, Value::integer(-5));
-    assert!(grown.holds_only_int32(), "int32 writes and growth keep the kind");
+    assert!(
+        grown.holds_only_int32(),
+        "int32 writes and growth keep the kind"
+    );
     let mut shared = ArrayElements::from(vec![Value::integer(1), Value::NULL]);
     let mut copy = shared.clone();
     copy.make_mut().set(1, Value::integer(2));
-    assert_eq!((shared.holds_only_int32(), copy.holds_only_int32()), (false, true), "a detached copy counts its own writes");
+    assert_eq!(
+        (shared.holds_only_int32(), copy.holds_only_int32()),
+        (false, true),
+        "a detached copy counts its own writes"
+    );
     shared.make_mut().truncate(1);
-    assert!(shared.holds_only_int32(), "removing the last other value restores Int32");
+    assert!(
+        shared.holds_only_int32(),
+        "removing the last other value restores Int32"
+    );
     let mut holey = ints();
     holey.make_mut().resize(4, Value::DELETED);
     assert!(!holey.holds_only_int32());
     for index in [3, 2] {
         holey.make_mut().set(index, Value::integer(0));
     }
-    assert!(holey.holds_only_int32(), "filling every hole with int32s restores Int32");
+    assert!(
+        holey.holds_only_int32(),
+        "filling every hole with int32s restores Int32"
+    );
     holey.make_mut().set(0, Value::number(0.5));
     holey.make_mut().pop();
     assert!(!holey.holds_only_int32());
@@ -186,10 +216,20 @@ fn front_removals_move_the_header_and_growth_reclaims_the_dropped_room() {
     for expected in 0..40 {
         assert_eq!(queue.make_mut().remove(0), Value::integer(expected));
     }
-    assert_eq!((queue.len(), queue.capacity(), queue.allocated_bytes()), (24, 24, bytes));
+    assert_eq!(
+        (queue.len(), queue.capacity(), queue.allocated_bytes()),
+        (24, 24, bytes)
+    );
     queue.make_mut().push(Value::NULL);
-    assert_eq!((queue.len(), queue.capacity(), queue.allocated_bytes()), (25, 64, bytes), "a mostly dropped backing compacts in place");
-    assert_eq!((queue[0], queue[23], queue[24]), (Value::integer(40), Value::integer(63), Value::NULL));
+    assert_eq!(
+        (queue.len(), queue.capacity(), queue.allocated_bytes()),
+        (25, 64, bytes),
+        "a mostly dropped backing compacts in place"
+    );
+    assert_eq!(
+        (queue[0], queue[23], queue[24]),
+        (Value::integer(40), Value::integer(63), Value::NULL)
+    );
     assert!(!queue.holds_only_int32());
 }
 
@@ -200,9 +240,13 @@ fn front_insertions_take_front_room_and_regrow_with_more() {
         deque.make_mut().splice(0..0, &[Value::integer(-value)]);
     }
     deque.make_mut().remove(0);
-    deque.make_mut().splice(0..0, &[Value::NULL, Value::integer(-40)]);
+    deque
+        .make_mut()
+        .splice(0..0, &[Value::NULL, Value::integer(-40)]);
     deque.make_mut().push(Value::integer(32));
-    let expected: Vec<Value> = std::iter::once(Value::NULL).chain((-40..=32).map(Value::integer)).collect();
+    let expected: Vec<Value> = std::iter::once(Value::NULL)
+        .chain((-40..=32).map(Value::integer))
+        .collect();
     assert_eq!((&*deque, deque.holds_only_int32()), (&expected[..], false));
     drop(deque);
 }
@@ -216,7 +260,10 @@ fn young_runs_admit_reads_and_copy_out_on_write_clone_or_survival() {
     let young = || unsafe { ArrayElements::young(at, 3, |index| values[index]) };
     let mut written = young();
     assert!(written.is_young() && !written.holds_only_int32());
-    assert_eq!((&*written, written.owner_count(), written.capacity()), (&values[..], 0, 3));
+    assert_eq!(
+        (&*written, written.owner_count(), written.capacity()),
+        (&values[..], 0, 3)
+    );
     assert!(written.unique_values().is_none() && !written.replace_in_place(0, Value::integer(9)));
     written.make_mut().set(1, Value::integer(2));
     assert!(!written.is_young() && written.holds_only_int32());
@@ -228,11 +275,18 @@ fn young_runs_admit_reads_and_copy_out_on_write_clone_or_survival() {
     assert_ne!(copy.as_ptr(), original.as_ptr());
     let mut survivor = young();
     survivor.leave_nursery();
-    assert_eq!((survivor.is_young(), survivor.owner_count(), &*survivor), (false, 1, &values[..]));
+    assert_eq!(
+        (survivor.is_young(), survivor.owner_count(), &*survivor),
+        (false, 1, &values[..])
+    );
     survivor.leave_nursery();
     assert_eq!(survivor.owner_count(), 1, "an allocation stays where it is");
     drop((original, young()));
-    assert_eq!(run[HEADER_VALUES], Value::integer(1), "dropping a young run frees nothing");
+    assert_eq!(
+        run[HEADER_VALUES],
+        Value::integer(1),
+        "dropping a young run frees nothing"
+    );
 }
 
 #[test]
@@ -246,7 +300,10 @@ fn shared_backings_copy_on_write_and_empty_arrays_allocate_nothing() {
     second.make_mut().push(Value::integer(3));
     assert_ne!(first.as_ptr(), second.as_ptr());
     assert_eq!(&*first, &[Value::integer(1), Value::integer(2)]);
-    assert_eq!(&*second, &[Value::integer(1), Value::integer(2), Value::integer(3)]);
+    assert_eq!(
+        &*second,
+        &[Value::integer(1), Value::integer(2), Value::integer(3)]
+    );
     first.make_mut().set(0, Value::integer(9));
     assert_eq!(first[0], Value::integer(9));
 
@@ -256,7 +313,15 @@ fn shared_backings_copy_on_write_and_empty_arrays_allocate_nothing() {
     assert_eq!(unique.remove(0), Value::integer(0));
     unique.splice(1..3, &[Value::TRUE]);
     unique.truncate(4);
-    assert_eq!(&*grown, &[Value::integer(1), Value::TRUE, Value::integer(4), Value::integer(5)]);
+    assert_eq!(
+        &*grown,
+        &[
+            Value::integer(1),
+            Value::TRUE,
+            Value::integer(4),
+            Value::integer(5)
+        ]
+    );
     let unique = grown.make_mut();
     assert_eq!(unique.pop(), Some(Value::integer(5)));
     unique.resize(6, Value::NULL);
@@ -299,15 +364,26 @@ fn a_number_pushed_to_an_empty_backing_makes_it_double() {
 #[test]
 fn an_int32_backing_turns_double_on_its_first_other_number() {
     with_doubles(|| {
-        let mut elements = ArrayElements::from_slice(&[Value::integer(1), Value::integer(-2), Value::integer(3)]);
+        let mut elements =
+            ArrayElements::from_slice(&[Value::integer(1), Value::integer(-2), Value::integer(3)]);
         assert!(elements.replace_in_place(1, Value::number(2.5)));
         assert!(elements.is_double());
-        assert_eq!(elements.to_vec(), vec![Value::integer(1), Value::number(2.5), Value::integer(3)]);
+        assert_eq!(
+            elements.to_vec(),
+            vec![Value::integer(1), Value::number(2.5), Value::integer(3)]
+        );
         // Numbers keep it double: NaN reads canonical, -0 keeps its sign.
         assert!(elements.replace_in_place(0, Value::number(f64::NAN)));
         assert!(elements.replace_in_place(2, Value::number(-0.0)));
         assert!(elements.get(0).unwrap().as_number().unwrap().is_nan());
-        assert!(elements.get(2).unwrap().as_number().unwrap().is_sign_negative());
+        assert!(
+            elements
+                .get(2)
+                .unwrap()
+                .as_number()
+                .unwrap()
+                .is_sign_negative()
+        );
         // Another value leaves the write to `make_mut`, which makes it generic.
         assert!(!elements.replace_in_place(1, Value::NULL));
         elements.make_mut().set(1, Value::NULL);
@@ -323,14 +399,20 @@ fn a_shared_double_backing_copies_generic_and_a_hole_reads_as_deleted() {
         let mut elements = ArrayElements::from_slice(&[Value::integer(1), Value::integer(2)]);
         assert!(elements.replace_in_place(0, Value::number(0.5)));
         let mut copy = elements.clone();
-        assert!(!copy.replace_in_place(1, Value::number(4.5)), "a shared backing is written by a copy");
+        assert!(
+            !copy.replace_in_place(1, Value::number(4.5)),
+            "a shared backing is written by a copy"
+        );
         copy.make_mut().set(1, Value::number(4.5));
         assert!(!copy.is_double() && elements.is_double());
         assert_eq!(elements.get(1), Some(Value::integer(2)));
         assert_eq!(copy.get(1), Some(Value::number(4.5)));
         // SAFETY: a test writes a hole word into the double backing it owns alone.
         unsafe {
-            elements.double_words().add(1).write(Value::DELETED.to_bits());
+            elements
+                .double_words()
+                .add(1)
+                .write(Value::DELETED.to_bits());
             (*elements.header.as_ptr()).others = 1;
         }
         assert_eq!(elements.get(1), Some(Value::DELETED));

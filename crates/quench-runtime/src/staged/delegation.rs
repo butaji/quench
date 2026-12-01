@@ -13,7 +13,7 @@
 //!
 //! The steps branch on what the delegate does, which only a stage that knows its words follows:
 //! another stage leaves the row before any effect, at its exact PC.
-use super::suspend::{settle, SuspendEffect, Suspending};
+use super::suspend::{SuspendEffect, Suspending, settle};
 use super::{CallFrame, Register, Stage, Step};
 use crate::Value;
 
@@ -58,7 +58,11 @@ enum Outcome<W, C> {
 /// One step of `yield*` (`Delegation`): the delegate's completion as the instruction's value, the
 /// suspension the frame makes, or its in-place step; unresolved where a call-out left or raised.
 #[inline(always)]
-pub(super) fn delegate<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, delegation: Delegation) -> Step<S::Word, F::Control> {
+pub(super) fn delegate<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    delegation: Delegation,
+) -> Step<S::Word, F::Control> {
     match delegation_step(stage, frame, delegation) {
         Some(Outcome::Completed(value)) => Step::Value(value),
         Some(Outcome::Suspends(suspended)) => settle(stage, frame, Some(suspended)),
@@ -70,8 +74,11 @@ pub(super) fn delegate<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, 
 /// The delegation's steps in order (`delegate`). A result waiting in `state` is read before the
 /// register is cleared, so a frame that cannot read it declines with nothing changed.
 #[inline(always)]
-fn delegation_step<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, delegation: Delegation)
-    -> Option<Outcome<S::Word, F::Control>> {
+fn delegation_step<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    delegation: Delegation,
+) -> Option<Outcome<S::Word, F::Control>> {
     let asynchronous = frame.asynchronous()?;
     let iterator = delegate_iterator(stage, frame, delegation, asynchronous)?;
     let method = next_method(stage, frame, delegation, iterator)?;
@@ -92,29 +99,54 @@ fn undefined<S: Stage>(stage: &mut S, word: S::Word) -> S::Cond {
 /// The delegate's iterator: the one `iterator` holds, else GetIterator of the source, written
 /// to `iterator`.
 #[inline(always)]
-fn delegate_iterator<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, delegation: Delegation, asynchronous: bool)
-    -> Option<S::Word> {
+fn delegate_iterator<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    delegation: Delegation,
+    asynchronous: bool,
+) -> Option<S::Word> {
     let held = frame.tagged(stage, delegation.iterator);
     let missing = undefined(stage, held);
-    stage.choose_leaving(missing, #[inline(always)] |stage| {
-        let source = frame.tagged(stage, delegation.source);
-        let (iterator, fact) = frame.delegation(stage, DelegationStep::Iterator { source, asynchronous })?;
-        frame.write(stage, delegation.iterator, iterator, fact);
-        Some(iterator)
-    }, |_| Some(held))
+    stage.choose_leaving(
+        missing,
+        #[inline(always)]
+        |stage| {
+            let source = frame.tagged(stage, delegation.source);
+            let (iterator, fact) = frame.delegation(
+                stage,
+                DelegationStep::Iterator {
+                    source,
+                    asynchronous,
+                },
+            )?;
+            frame.write(stage, delegation.iterator, iterator, fact);
+            Some(iterator)
+        },
+        |_| Some(held),
+    )
 }
 
 /// The delegate's `next` method: the one `next` caches, else the iterator's, written to `next`.
 #[inline(always)]
-fn next_method<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, delegation: Delegation, iterator: S::Word)
-    -> Option<S::Word> {
+fn next_method<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    delegation: Delegation,
+    iterator: S::Word,
+) -> Option<S::Word> {
     let held = frame.tagged(stage, delegation.next);
     let missing = undefined(stage, held);
-    stage.choose_leaving(missing, #[inline(always)] |stage| {
-        let (method, fact) = frame.delegation(stage, DelegationStep::NextMethod { iterator })?;
-        frame.write(stage, delegation.next, method, fact);
-        Some(method)
-    }, |_| Some(held))
+    stage.choose_leaving(
+        missing,
+        #[inline(always)]
+        |stage| {
+            let (method, fact) =
+                frame.delegation(stage, DelegationStep::NextMethod { iterator })?;
+            frame.write(stage, delegation.next, method, fact);
+            Some(method)
+        },
+        |_| Some(held),
+    )
 }
 
 /// A step with no result waiting: in a sync generator the frame's own step of the delegate in
@@ -122,11 +154,21 @@ fn next_method<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, delegati
 /// else the call of `next` with the resumed value, whose result is read at once; an async
 /// generator awaits that result first, resuming at this instruction with it in `state`.
 #[inline(always)]
-fn fresh_step<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, delegation: Delegation,
-    (iterator, method): (S::Word, S::Word), asynchronous: bool) -> Option<Outcome<S::Word, F::Control>> {
+fn fresh_step<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    delegation: Delegation,
+    (iterator, method): (S::Word, S::Word),
+    asynchronous: bool,
+) -> Option<Outcome<S::Word, F::Control>> {
     let input = frame.tagged(stage, delegation.destination);
-    let step = DelegationStep::Next { iterator, method, input };
-    if !asynchronous && let Some(control) = frame.delegation_in_place(stage, step, delegation.state) {
+    let step = DelegationStep::Next {
+        iterator,
+        method,
+        input,
+    };
+    if !asynchronous && let Some(control) = frame.delegation_in_place(stage, step, delegation.state)
+    {
         return Some(Outcome::Transfers(control));
     }
     let (result, _) = frame.delegation(stage, step)?;
@@ -134,7 +176,13 @@ fn fresh_step<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, delegatio
         return finish(stage, frame, delegation, result, false);
     }
     let value = frame.promise_resolve(stage, result)?;
-    let awaited = Suspending { effect: SuspendEffect::Await, value, destination: delegation.state, delegated: None, again: true };
+    let awaited = Suspending {
+        effect: SuspendEffect::Await,
+        value,
+        destination: delegation.state,
+        delegated: None,
+        again: true,
+    };
     Some(Outcome::Suspends(awaited))
 }
 
@@ -144,8 +192,13 @@ fn fresh_step<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, delegatio
 /// cleared only after both, so a frame declines a read before any effect: the compiler resets
 /// `state` before each `yield*` begins, so a read that throws leaves nothing a later step sees.
 #[inline(always)]
-pub fn finish<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, delegation: Delegation, result: S::Word, asynchronous: bool)
-    -> Option<Outcome<S::Word, F::Control>> {
+pub fn finish<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    delegation: Delegation,
+    result: S::Word,
+    asynchronous: bool,
+) -> Option<Outcome<S::Word, F::Control>> {
     let (done, _) = frame.delegation(stage, DelegationStep::Done { result })?;
     let (truthy, _) = frame.delegation(stage, DelegationStep::Truthy { value: done })?;
     let finished = stage.eq_imm(truthy, Value::TRUE.to_bits());
@@ -161,7 +214,13 @@ pub fn finish<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, delegatio
         stage.constant(Value::UNDEFINED.to_bits())
     };
     clear(stage, frame, delegation.state);
-    let yielded = Suspending { effect: SuspendEffect::Yield, value, destination: delegation.destination, delegated: Some(result), again: true };
+    let yielded = Suspending {
+        effect: SuspendEffect::Yield,
+        value,
+        destination: delegation.destination,
+        delegated: Some(result),
+        again: true,
+    };
     Some(Outcome::Suspends(yielded))
 }
 

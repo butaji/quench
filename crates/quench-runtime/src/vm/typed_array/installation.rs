@@ -3,7 +3,10 @@
 use super::*;
 
 impl Vm {
-    pub(in crate::vm) fn install_typed_array(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_typed_array(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let uint8_array = self.native_value(Native::Uint8Array);
         let typed_array = self.native_value(Native::TypedArray);
         self.link_typed_array_prototypes(program, typed_array)?;
@@ -21,16 +24,31 @@ impl Vm {
             "BYTES_PER_ELEMENT",
             Value::number(1.0),
         )?;
-        self.install_native_rows(program, self.typed_array_proto, super::super::native_rows::Holder::TypedArrayPrototype)?;
-        self.install_native_rows(program, self.typed_array_protos[TypedArrayKind::Uint8 as usize], super::super::native_rows::Holder::Uint8ArrayPrototype)?;
+        self.install_native_rows(
+            program,
+            self.typed_array_proto,
+            super::super::native_rows::Holder::TypedArrayPrototype,
+        )?;
+        self.install_native_rows(
+            program,
+            self.typed_array_protos[TypedArrayKind::Uint8 as usize],
+            super::super::native_rows::Holder::Uint8ArrayPrototype,
+        )?;
         self.install_typed_array_getters(program)?;
         self.global(program, "Uint8Array", uint8_array)?;
-        self.install_native_rows(program, uint8_array, super::super::native_rows::Holder::Uint8ArrayConstructor)?;
+        self.install_native_rows(
+            program,
+            uint8_array,
+            super::super::native_rows::Holder::Uint8ArrayConstructor,
+        )?;
         self.realm.intrinsics.builtin_prototypes.insert(
             (self.realm.globals, Native::Uint8Array),
             self.typed_array_protos[TypedArrayKind::Uint8 as usize],
         );
-        for &crate::heap::TypedArrayRow { kind, native, name, .. } in &crate::heap::TYPED_ARRAYS {
+        for &crate::heap::TypedArrayRow {
+            kind, native, name, ..
+        } in &crate::heap::TYPED_ARRAYS
+        {
             if kind != TypedArrayKind::Uint8 {
                 self.install_typed_array_kind(program, kind, native, name)?;
             }
@@ -39,7 +57,11 @@ impl Vm {
     }
 
     /// Creates the `%TypedArray%.prototype` and the Uint8Array prototype, chained as the spec has them.
-    fn link_typed_array_prototypes(&mut self, program: &ResidualProgram, typed_array: Value) -> Result<(), JsError> {
+    fn link_typed_array_prototypes(
+        &mut self,
+        program: &ResidualProgram,
+        typed_array: Value,
+    ) -> Result<(), JsError> {
         self.typed_array_protos[TypedArrayKind::Uint8 as usize] = self.object();
         self.typed_array_proto = self.object();
         let (typed_array_proto, function_proto) = (self.typed_array_proto, self.function_proto);
@@ -85,7 +107,12 @@ impl Vm {
         self.object_data_mut(uint8_array)
             .expect("Uint8Array constructor")
             .set_proto(typed_array);
-        self.set_named(program, uint8_array, "prototype", self.typed_array_protos[TypedArrayKind::Uint8 as usize])?;
+        self.set_named(
+            program,
+            uint8_array,
+            "prototype",
+            self.typed_array_protos[TypedArrayKind::Uint8 as usize],
+        )?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
             uint8_array,
@@ -99,7 +126,11 @@ impl Vm {
                 setter: None,
             },
         );
-        self.set_builtin_value_named(self.typed_array_protos[TypedArrayKind::Uint8 as usize], "constructor", uint8_array)?;
+        self.set_builtin_value_named(
+            self.typed_array_protos[TypedArrayKind::Uint8 as usize],
+            "constructor",
+            uint8_array,
+        )?;
         self.set_builtin_function_name(uint8_array, "Uint8Array")?;
         Ok(())
     }

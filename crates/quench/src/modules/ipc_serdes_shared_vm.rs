@@ -3,11 +3,11 @@
 //! buffer views are host objects tagged by type (Node Buffers keep their class) and other
 //! host objects travel as shallow copies.
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-use crate::modules::js::{functions, Context};
+use crate::modules::js::{Context, functions};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{
-    DeserializerDelegate, HostObjectRead, RootId, RootedError, SerializerDelegate,
-    SharedWireInput, ValueDeserializer, ValueSerializer, WireInput, WireOutput,
+    DeserializerDelegate, HostObjectRead, RootId, RootedError, SerializerDelegate, SharedWireInput,
+    ValueDeserializer, ValueSerializer, WireInput, WireOutput,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,13 +18,17 @@ pub(crate) const FRAME_HEADER_BYTES: usize = 4;
 const ARRAY_BUFFER_VIEW_TAG: u32 = 0;
 const NOT_ARRAY_BUFFER_VIEW_TAG: u32 = 1;
 
-
 use super::serdes_shared_vm::throw_error as plain_error;
 
 struct IpcSerializer;
 
 impl SerializerDelegate for IpcSerializer {
-    fn write_host_object(&mut self, c: &mut Context<'_>, output: &WireOutput, object: RootId) -> Result<Option<RootId>, RootedError> {
+    fn write_host_object(
+        &mut self,
+        c: &mut Context<'_>,
+        output: &WireOutput,
+        object: RootId,
+    ) -> Result<Option<RootId>, RootedError> {
         if super::serdes_shared_vm::view_bytes(c, object)?.is_none() {
             // A shallow copy of the object's own enumerable string-keyed properties.
             quench_runtime::write_uint32(output, NOT_ARRAY_BUFFER_VIEW_TAG);
@@ -37,13 +41,25 @@ impl SerializerDelegate for IpcSerializer {
         }
         quench_runtime::write_uint32(output, ARRAY_BUFFER_VIEW_TAG);
         if !super::serdes_shared_vm::write_view(c, output, object)? {
-            return Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::INVALID_STATE, "Unserializable host object"));
+            return Err(throw_plain_coded(
+                c,
+                Plain::Error,
+                crate::modules::codes::INVALID_STATE,
+                "Unserializable host object",
+            ));
         }
         Ok(None)
     }
 
-    fn shared_array_buffer_id(&mut self, c: &mut Context<'_>, buffer: RootId) -> Result<u32, RootedError> {
-        let message = format!("{} could not be cloned.", c.clone_description_rooted(buffer));
+    fn shared_array_buffer_id(
+        &mut self,
+        c: &mut Context<'_>,
+        buffer: RootId,
+    ) -> Result<u32, RootedError> {
+        let message = format!(
+            "{} could not be cloned.",
+            c.clone_description_rooted(buffer)
+        );
         Err(plain_error(c, &message))
     }
 
@@ -59,17 +75,33 @@ struct IpcDeserializer {
 }
 
 impl DeserializerDelegate for IpcDeserializer {
-    fn read_host_object(&mut self, c: &mut Context<'_>, input: &SharedWireInput) -> Result<HostObjectRead<RootId>, RootedError> {
+    fn read_host_object(
+        &mut self,
+        c: &mut Context<'_>,
+        input: &SharedWireInput,
+    ) -> Result<HostObjectRead<RootId>, RootedError> {
         let tag = input.borrow_mut().read_uint32();
         match tag {
             Some(NOT_ARRAY_BUFFER_VIEW_TAG) => return Ok(HostObjectRead::NextValue),
             Some(ARRAY_BUFFER_VIEW_TAG) => {}
-            Some(_) => return Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::INVALID_STATE, "Invalid host object tag")),
+            Some(_) => {
+                return Err(throw_plain_coded(
+                    c,
+                    Plain::Error,
+                    crate::modules::codes::INVALID_STATE,
+                    "Invalid host object tag",
+                ));
+            }
             None => return Err(plain_error(c, "Unable to deserialize cloned data.")),
         }
         match super::serdes_shared_vm::read_view(c, input, self.buffer, self.frame_offset)? {
             Some(view) => Ok(HostObjectRead::Object(view)),
-            None => Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::INVALID_STATE, "Invalid host object type index")),
+            None => Err(throw_plain_coded(
+                c,
+                Plain::Error,
+                crate::modules::codes::INVALID_STATE,
+                "Invalid host object type index",
+            )),
         }
     }
 
@@ -84,22 +116,40 @@ impl DeserializerDelegate for IpcDeserializer {
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:ipc_serdes", |c| {
         let module = c.object_rooted()?;
-        functions(c, module, &[
-            ("serialize", crate::host::shared_vm::marked_operation!("ipcSerdesSerialize")),
-            ("deserialize", crate::host::shared_vm::marked_operation!("ipcSerdesDeserialize")),
-        ])?;
+        functions(
+            c,
+            module,
+            &[
+                (
+                    "serialize",
+                    crate::host::shared_vm::marked_operation!("ipcSerdesSerialize"),
+                ),
+                (
+                    "deserialize",
+                    crate::host::shared_vm::marked_operation!("ipcSerdesDeserialize"),
+                ),
+            ],
+        )?;
         Ok(module)
     })
 }
 
-pub(crate) fn serialize_native(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn serialize_native(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let message = args.first().copied().unwrap_or(undefined);
     let bytes = serialize(c, message)?;
     super::buffer_shared_vm::from_vec(c, bytes)
 }
 
-pub(crate) fn deserialize_native(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn deserialize_native(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let view = args.first().copied().unwrap_or_else(|| c.undefined());
     deserialize(c, view)
 }
@@ -128,7 +178,10 @@ pub(crate) fn deserialize(c: &mut Context<'_>, view: RootId) -> Result<RootId, R
     let bytes = c.view_bytes_rooted(view).unwrap_or_default();
     let input: SharedWireInput = Rc::new(RefCell::new(WireInput::new(bytes)));
     let mut deserializer = ValueDeserializer::new(input);
-    let mut delegate = IpcDeserializer { buffer: storage.buffer, frame_offset: storage.byte_offset };
+    let mut delegate = IpcDeserializer {
+        buffer: storage.buffer,
+        frame_offset: storage.byte_offset,
+    };
     let result = c
         .deserializer_read_header(&mut deserializer)
         .and_then(|()| c.deserializer_read_value(&mut deserializer, &mut delegate));

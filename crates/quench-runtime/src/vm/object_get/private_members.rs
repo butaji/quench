@@ -6,7 +6,12 @@ impl Vm {
     /// The value of private field `atom` of `target` under the running frame's home for the
     /// name. A target without the field, or whose element is a method or accessor, answers
     /// `None`, leaving the access to the general path, which throws or calls it.
-    pub fn private_field_value(&mut self, p: &ResidualProgram, target: Value, atom: Atom) -> Option<Value> {
+    pub fn private_field_value(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        atom: Atom,
+    ) -> Option<Value> {
         let home = self.private_name_home(p, atom)?;
         self.private_field(target, PrivateBrand { home, name: atom })
     }
@@ -24,10 +29,20 @@ impl Vm {
         function: u32,
         atom: Atom,
     ) -> Option<PrivateBrand> {
-        let body = p.function_get(function as usize).filter(|body| body.binding_sites.is_empty())?;
-        let key = PrivateHomeKey { environment, program: self.active_program, function, name: atom };
+        let body = p
+            .function_get(function as usize)
+            .filter(|body| body.binding_sites.is_empty())?;
+        let key = PrivateHomeKey {
+            environment,
+            program: self.active_program,
+            function,
+            name: atom,
+        };
         if let Some(home) = self.private_homes.get(&key) {
-            return Some(PrivateBrand { home: *home, name: atom });
+            return Some(PrivateBrand {
+                home: *home,
+                name: atom,
+            });
         }
         let binding = body
             .name_bindings
@@ -37,7 +52,10 @@ impl Vm {
             return None;
         };
         let (slots, root) = self.environment_capture_slots(environment, false, depth)?;
-        Some(PrivateBrand { home: self.owned_capture(slots, root, slot)?, name: atom })
+        Some(PrivateBrand {
+            home: self.owned_capture(slots, root, slot)?,
+            name: atom,
+        })
     }
 
     /// The private method or accessor that `object`, which carries `brand`, reads at lane site
@@ -72,7 +90,8 @@ impl Vm {
                 return None;
             }
         };
-        self.private_site_homes.record_element(site, brand.home, element);
+        self.private_site_homes
+            .record_element(site, brand.home, element);
         Some(element)
     }
 
@@ -92,8 +111,16 @@ impl Vm {
     /// The store of private field `atom` of `target` under the running frame's home for the
     /// name: `false` for a target without the field, or whose element is a method or
     /// accessor, which the general path throws for or calls.
-    pub(in crate::vm) fn set_private_field_value(&mut self, p: &ResidualProgram, target: Value, atom: Atom, value: Value) -> bool {
-        let Some(home) = self.private_name_home(p, atom) else { return false; };
+    pub(in crate::vm) fn set_private_field_value(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        atom: Atom,
+        value: Value,
+    ) -> bool {
+        let Some(home) = self.private_name_home(p, atom) else {
+            return false;
+        };
         self.set_private_field(target, PrivateBrand { home, name: atom }, value)
     }
 
@@ -103,34 +130,72 @@ impl Vm {
         object.is_extensible() || !self.host.nonextensible_applies_to_private()
     }
 
-    pub fn initialize_private_field(&mut self, p: &ResidualProgram, target: Value, home: Value, atom: Atom, value: Value) -> Result<(), JsError> {
-        let Some(addable) = self.object_data(target).map(|object| self.private_element_addable(object)) else {
+    pub fn initialize_private_field(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        home: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Result<(), JsError> {
+        let Some(addable) = self
+            .object_data(target)
+            .map(|object| self.private_element_addable(object))
+        else {
             return Err(self.type_error(p, "Cannot add private field to a non-object".into()));
         };
         if !addable {
-            return Err(self.type_error(p, "Cannot add private field to a non-extensible object".into()));
+            return Err(self.type_error(
+                p,
+                "Cannot add private field to a non-extensible object".into(),
+            ));
         }
         if self.add_private_field(target, PrivateBrand { home, name: atom }, value) {
             return Ok(());
         }
-        let name = crate::bytecode::private_identity_label(self.atom_name(atom)).unwrap_or_else(|| self.atom_name(atom)).to_owned();
-        Err(self.type_error(p, format!("Cannot initialize #{name} twice on the same object")))
+        let name = crate::bytecode::private_identity_label(self.atom_name(atom))
+            .unwrap_or_else(|| self.atom_name(atom))
+            .to_owned();
+        Err(self.type_error(
+            p,
+            format!("Cannot initialize #{name} twice on the same object"),
+        ))
     }
 
     /// `MarkPrivateName`: brands `object` with private method name `atom` of the class home
     /// `home` (PrivateMethodOrAccessorAdd), which raises for a non-extensible object or one
     /// already branded; the class itself, as its own home, takes its static methods' brand.
-    pub fn mark_private_name(&mut self, p: &ResidualProgram, object: Value, home: Value, atom: Atom) -> Result<(), JsError> {
+    pub fn mark_private_name(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        home: Value,
+        atom: Atom,
+    ) -> Result<(), JsError> {
         let brand = PrivateBrand { home, name: atom };
         if object != home {
-            let Some((addable, branded)) = self.object_data(object).map(|data| (self.private_element_addable(data), self.has_private_name(object, brand))) else {
-                return Err(self.type_error(p, "Cannot add private method to a non-extensible object".into()));
+            let Some((addable, branded)) = self.object_data(object).map(|data| {
+                (
+                    self.private_element_addable(data),
+                    self.has_private_name(object, brand),
+                )
+            }) else {
+                return Err(self.type_error(
+                    p,
+                    "Cannot add private method to a non-extensible object".into(),
+                ));
             };
             if !addable {
-                return Err(self.type_error(p, "Cannot add private method to a non-extensible object".into()));
+                return Err(self.type_error(
+                    p,
+                    "Cannot add private method to a non-extensible object".into(),
+                ));
             }
             if branded {
-                return Err(self.type_error(p, "Cannot add private method to an object that already has it".into()));
+                return Err(self.type_error(
+                    p,
+                    "Cannot add private method to an object that already has it".into(),
+                ));
             }
         }
         self.add_private_name(object, brand);
@@ -165,7 +230,11 @@ impl Vm {
     }
 
     /// V8/Node's TypeError for reading private member `atom` from an object without its brand.
-    pub(super) fn undeclared_private_read_error(&mut self, p: &ResidualProgram, atom: Atom) -> JsError {
+    pub(super) fn undeclared_private_read_error(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+    ) -> JsError {
         let name = self.atom_name(atom);
         let member = if name.starts_with('#') {
             name.to_owned()
@@ -198,14 +267,19 @@ impl Vm {
         atom: Atom,
     ) -> Option<Value> {
         let home = self.private_name_home(p, atom)?;
-        self.has_private_name(target, PrivateBrand { home, name: atom }).then_some(home)
+        self.has_private_name(target, PrivateBrand { home, name: atom })
+            .then_some(home)
     }
 
     /// The home object that declares private name `atom` for the running frame: the nearest
     /// eval-introduced private binding, otherwise the first visible class home declaring the
     /// name. It depends on the frame's function and environment chain, never on the target,
     /// so a found home is memoized while that environment lives.
-    pub(in crate::vm) fn private_name_home(&mut self, p: &ResidualProgram, atom: Atom) -> Option<Value> {
+    pub(in crate::vm) fn private_name_home(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+    ) -> Option<Value> {
         let frame_index = self.frames.len().checked_sub(1)?;
         let owner = VarOwner::Frame(frame_index);
         let start = self.captured_parent_environment(self.owner_view(owner));
@@ -318,10 +392,15 @@ impl Vm {
         homes: Vec<(Atom, Value)>,
         atom: Atom,
     ) -> Option<Value> {
-        let home = homes
-            .into_iter()
-            .map(|(_, home)| home)
-            .find(|home| self.has_private_name(*home, PrivateBrand { home: *home, name: atom }))?;
+        let home = homes.into_iter().map(|(_, home)| home).find(|home| {
+            self.has_private_name(
+                *home,
+                PrivateBrand {
+                    home: *home,
+                    name: atom,
+                },
+            )
+        })?;
         // Eval-introduced private bindings live only in environments made for that eval, so
         // a cached chain never gains a nearer one.
         self.private_homes.insert(key, home);
@@ -367,7 +446,10 @@ impl Vm {
             .function_get(function as usize)
             .into_iter()
             .flat_map(|metadata| metadata.local_atoms.iter().copied())
-            .filter(|atom| self.atom_name(*atom).starts_with(crate::bytecode::HOME_BINDING_PREFIX))
+            .filter(|atom| {
+                self.atom_name(*atom)
+                    .starts_with(crate::bytecode::HOME_BINDING_PREFIX)
+            })
             .collect::<Vec<_>>();
         for atom in home_atoms.iter().chain(&visible_homes) {
             if homes.iter().any(|(candidate, _)| candidate == atom) {

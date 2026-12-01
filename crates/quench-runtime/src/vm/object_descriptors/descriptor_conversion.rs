@@ -6,10 +6,20 @@ impl Vm {
     /// ToPropertyDescriptor's fields' keys, in the order it reads them.
     pub(super) fn descriptor_field_atoms(&self) -> [Atom; DESCRIPTOR_FIELDS] {
         let atoms = self.runtime_atoms;
-        [atoms.enumerable, atoms.configurable, atoms.value, atoms.writable, atoms.get, atoms.set]
+        [
+            atoms.enumerable,
+            atoms.configurable,
+            atoms.value,
+            atoms.writable,
+            atoms.get,
+            atoms.set,
+        ]
     }
 
-    #[expect(clippy::wrong_self_convention, reason = "named for the spec abstract operation, which may run guest code")]
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "named for the spec abstract operation, which may run guest code"
+    )]
     pub(in crate::vm) fn to_property_descriptor(
         &mut self,
         p: &ResidualProgram,
@@ -26,14 +36,20 @@ impl Vm {
         // object literal, nearly always) is read without rooting: nothing allocates.
         let mut plain = [None; DESCRIPTOR_FIELDS];
         if keys.iter().zip(&mut plain).all(|(&key, field)| {
-            self.plain_property_lookup(descriptor, PropertyKey::string(key)).map(|found| *field = found).is_some()
+            self.plain_property_lookup(descriptor, PropertyKey::string(key))
+                .map(|found| *field = found)
+                .is_some()
         }) {
             return self.descriptor_record(p, plain);
         }
         let descriptor_root = self.heap.root(descriptor);
         let mut field_roots = [None; DESCRIPTOR_FIELDS];
         let result = self.read_rooted_descriptor_fields(p, descriptor_root, keys, &mut field_roots);
-        for root in [Some(descriptor_root)].into_iter().chain(field_roots).flatten() {
+        for root in [Some(descriptor_root)]
+            .into_iter()
+            .chain(field_roots)
+            .flatten()
+        {
             self.heap.release_root(root);
         }
         result
@@ -63,21 +79,32 @@ impl Vm {
 
     /// The fields of `descriptor` read through its shape's `DescriptorLayout`, or `None` when
     /// it is not an ordinary object whose prototype ends the chain, or its shapes have none.
-    pub(super) fn laid_out_descriptor_fields(&mut self, descriptor: Value) -> Option<[Option<Value>; DESCRIPTOR_FIELDS]> {
+    pub(super) fn laid_out_descriptor_fields(
+        &mut self,
+        descriptor: Value,
+    ) -> Option<[Option<Value>; DESCRIPTOR_FIELDS]> {
         let plain = |object: &Object| {
             !object.is_module_namespace()
                 && object.deferred_module().is_none()
                 && !object.has_side_descriptors()
         };
-        let data = self.heap.ordinary_object(descriptor).filter(|data| plain(data))?;
+        let data = self
+            .heap
+            .ordinary_object(descriptor)
+            .filter(|data| plain(data))?;
         let shape = data.shape();
-        let prototype = self.heap.ordinary_object(data.proto()).filter(|data| plain(data))?;
+        let prototype = self
+            .heap
+            .ordinary_object(data.proto())
+            .filter(|data| plain(data))?;
         if !prototype.proto().is_null() {
             return None;
         }
         let prototype_shape = prototype.shape();
         let layout = match self.descriptor_layout {
-            Some(layout) if layout.shape == shape && layout.prototype_shape == prototype_shape => layout,
+            Some(layout) if layout.shape == shape && layout.prototype_shape == prototype_shape => {
+                layout
+            }
             _ => {
                 let layout = self.descriptor_layout_of(descriptor, shape, prototype_shape)?;
                 self.descriptor_layout = Some(layout);
@@ -96,7 +123,12 @@ impl Vm {
 
     /// The `DescriptorLayout` of `descriptor`'s shape: `None` when a shape is a dictionary,
     /// a field is an own accessor, or the prototype names a field.
-    pub(super) fn descriptor_layout_of(&self, descriptor: Value, shape: u32, prototype_shape: u32) -> Option<DescriptorLayout> {
+    pub(super) fn descriptor_layout_of(
+        &self,
+        descriptor: Value,
+        shape: u32,
+        prototype_shape: u32,
+    ) -> Option<DescriptorLayout> {
         if self.shape_is_dictionary(shape) || self.shape_is_dictionary(prototype_shape) {
             return None;
         }
@@ -106,7 +138,9 @@ impl Vm {
             let key = PropertyKey::string(atom);
             match self.property_shape_slot(shape, key) {
                 Some(own) => {
-                    if self.shape_may_have_accessors(shape) && self.slot_attributes(data, own)?.accessor {
+                    if self.shape_may_have_accessors(shape)
+                        && self.slot_attributes(data, own)?.accessor
+                    {
                         return None;
                     }
                     *slot = Some(u32::try_from(own).ok()?);
@@ -115,11 +149,19 @@ impl Vm {
                 None => {}
             }
         }
-        Some(DescriptorLayout { shape, prototype_shape, slots })
+        Some(DescriptorLayout {
+            shape,
+            prototype_shape,
+            slots,
+        })
     }
 
     /// An accessor field that is absent, undefined or callable.
-    pub(super) fn checked_accessor(&mut self, p: &ResidualProgram, field: Option<Value>) -> Result<(), JsError> {
+    pub(super) fn checked_accessor(
+        &mut self,
+        p: &ResidualProgram,
+        field: Option<Value>,
+    ) -> Result<(), JsError> {
         match field {
             Some(accessor) if !accessor.is_undefined() && !self.is_function(accessor) => {
                 Err(self.type_error(p, "Accessor descriptor must be callable".into()))
@@ -143,13 +185,18 @@ impl Vm {
         })
     }
 
-    #[expect(clippy::wrong_self_convention, reason = "named for the spec abstract operation (FromPropertyDescriptor), which allocates on the VM heap")]
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "named for the spec abstract operation (FromPropertyDescriptor), which allocates on the VM heap"
+    )]
     pub(in crate::vm) fn from_property_descriptor(
         &mut self,
         record: PropertyDescriptorRecord,
     ) -> Result<Value, JsError> {
-        let record =
-            super::super::property_definition::RootedPropertyDescriptor::new(&mut self.heap, record);
+        let record = super::super::property_definition::RootedPropertyDescriptor::new(
+            &mut self.heap,
+            record,
+        );
         let prototype = self
             .realm
             .intrinsics
@@ -201,7 +248,8 @@ impl Vm {
         value: Value,
         attributes: PropertyAttributes,
     ) -> Result<Value, JsError> {
-        let [enumerable, configurable] = [attributes.enumerable, attributes.configurable].map(Self::integrity_bool);
+        let [enumerable, configurable] =
+            [attributes.enumerable, attributes.configurable].map(Self::integrity_bool);
         let atoms = self.runtime_atoms;
         let (keys, values) = if attributes.accessor {
             (
@@ -215,8 +263,18 @@ impl Vm {
             )
         } else {
             (
-                [atoms.value, atoms.writable, atoms.enumerable, atoms.configurable],
-                [value, Self::integrity_bool(attributes.writable), enumerable, configurable],
+                [
+                    atoms.value,
+                    atoms.writable,
+                    atoms.enumerable,
+                    atoms.configurable,
+                ],
+                [
+                    value,
+                    Self::integrity_bool(attributes.writable),
+                    enumerable,
+                    configurable,
+                ],
             )
         };
         let shape = match self.descriptor_shapes[usize::from(attributes.accessor)] {
@@ -228,7 +286,9 @@ impl Vm {
             }
         };
         let prototype = self.realm_object_prototype(self.realm.globals);
-        Ok(self.heap.alloc_object_with_properties(prototype, shape, &values))
+        Ok(self
+            .heap
+            .alloc_object_with_properties(prototype, shape, &values))
     }
 
     pub(in crate::vm) fn descriptor_flag(&mut self, descriptor: Value, atom: Atom) -> bool {

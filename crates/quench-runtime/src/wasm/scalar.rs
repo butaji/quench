@@ -468,7 +468,9 @@ impl WasmSignatures {
         let (declaration, shape) = self.resolve(name, ty)?;
         self.find(declaration, &shape)
             .map(|index| index as u32)
-            .ok_or_else(|| crate::Diagnostic::unsupported(name, "Wasm signature missing from a finished pool"))
+            .ok_or_else(|| {
+                crate::Diagnostic::unsupported(name, "Wasm signature missing from a finished pool")
+            })
     }
 
     fn resolve(
@@ -491,12 +493,18 @@ impl WasmSignatures {
                 }
                 (None, shape)
             }
-            WasmCallableType::Declared(index) => (Some(index), self.declared_signature(name, index)?),
+            WasmCallableType::Declared(index) => {
+                (Some(index), self.declared_signature(name, index)?)
+            }
         })
     }
 
     /// The signature of the declared function `index`, its value types converted for a callable.
-    fn declared_signature(&self, name: &str, index: u32) -> Result<WasmSignature, crate::Diagnostic> {
+    fn declared_signature(
+        &self,
+        name: &str,
+        index: u32,
+    ) -> Result<WasmSignature, crate::Diagnostic> {
         let function = self.declarations.function(name, index as usize)?;
         let convert = |ty| {
             self.declarations.callable_value_type(ty).ok_or_else(|| {

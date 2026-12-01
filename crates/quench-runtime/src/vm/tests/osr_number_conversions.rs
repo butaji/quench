@@ -26,9 +26,16 @@ fn shared_osr_remainder_preserves_number_edges_and_coercion() {
       print(calls);
     "#;
     let program = Engine::specialize(source, "osr-remainder-number-edges.js").unwrap();
-    let function_id = program.functions.iter().position(|function| {
-        function.header().name.is_some_and(|name| &program.atoms[name as usize] == "remainderLoop")
-    }).unwrap();
+    let function_id = program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "remainderLoop")
+        })
+        .unwrap();
     for compiled in [false, true] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -37,14 +44,28 @@ fn shared_osr_remainder_preserves_number_edges_and_coercion() {
             vm.programs.enable_js_jit_diagnostics();
         }
         vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), [
-            "-0,-0,0,NaN,NaN,NaN,NaN,2,-2,NaN,NaN,-0,0.09999999999999998,1.5", "1", "64",
-        ]);
+        assert_eq!(
+            output.borrow().as_slice(),
+            [
+                "-0,-0,0,NaN,NaN,NaN,NaN,2,-2,NaN,NaN,-0,0.09999999999999998,1.5",
+                "1",
+                "64",
+            ]
+        );
         if compiled {
-            let views = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap();
-            let diagnostics = views.get(function_id).and_then(super::super::program_store::derived_lane_view)
-                .unwrap().osr_diagnostics();
-            assert!(diagnostics.native_region_runs > 0, "remainder must run natively: {diagnostics:?}");
+            let views = vm
+                .programs
+                .views_in_lane(super::super::program_store::ProgramId::MAIN)
+                .unwrap();
+            let diagnostics = views
+                .get(function_id)
+                .and_then(super::super::program_store::derived_lane_view)
+                .unwrap()
+                .osr_diagnostics();
+            assert!(
+                diagnostics.native_region_runs > 0,
+                "remainder must run natively: {diagnostics:?}"
+            );
         }
     }
 }
@@ -78,9 +99,16 @@ fn shared_osr_number_comparison_results_are_booleans() {
       print(same);
     "#;
     let program = Engine::specialize(source, "osr-number-comparison-results.js").unwrap();
-    let function_id = program.functions.iter().position(|function| {
-        function.header().name.is_some_and(|name| &program.atoms[name as usize] == "compareLoop")
-    }).unwrap();
+    let function_id = program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "compareLoop")
+        })
+        .unwrap();
     for compiled in [false, true] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -89,14 +117,33 @@ fn shared_osr_number_comparison_results_are_booleans() {
             vm.programs.enable_js_jit_diagnostics();
         }
         vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), [
-            "[true,2000]", "[true,2000]", "[false,0]", "[false,0]", "[true,2000]", "2000", "1", "true",
-        ]);
+        assert_eq!(
+            output.borrow().as_slice(),
+            [
+                "[true,2000]",
+                "[true,2000]",
+                "[false,0]",
+                "[false,0]",
+                "[true,2000]",
+                "2000",
+                "1",
+                "true",
+            ]
+        );
         if compiled {
-            let views = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap();
-            let diagnostics = views.get(function_id).and_then(super::super::program_store::derived_lane_view)
-                .unwrap().osr_diagnostics();
-            assert!(diagnostics.native_region_runs > 0, "comparison results must run natively: {diagnostics:?}");
+            let views = vm
+                .programs
+                .views_in_lane(super::super::program_store::ProgramId::MAIN)
+                .unwrap();
+            let diagnostics = views
+                .get(function_id)
+                .and_then(super::super::program_store::derived_lane_view)
+                .unwrap()
+                .osr_diagnostics();
+            assert!(
+                diagnostics.native_region_runs > 0,
+                "comparison results must run natively: {diagnostics:?}"
+            );
         }
     }
 }
@@ -123,16 +170,26 @@ print(t + " " + big + " " + (big > 2147483647));
 "#;
     let program = Engine::specialize(source, "osr-bounded-entries.js").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(crate::ExecutionMode::Compiled);
         compiled.execute(&program).unwrap();
-        assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice(), "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            interpreted_output.borrow().as_slice(),
+            "{policy:?}"
+        );
     }
-    assert!(interpreted_output.borrow()[0].ends_with(" true"), "{:?}", interpreted_output.borrow());
+    assert!(
+        interpreted_output.borrow()[0].ends_with(" true"),
+        "{:?}",
+        interpreted_output.borrow()
+    );
 }
 
 #[test]
@@ -152,9 +209,20 @@ fn shared_osr_widens_an_int32_field_that_holds_a_double() {
       print(t);
     "#;
     let program = Engine::specialize(source, "osr-field-widening.js").unwrap();
-    let function_id = program.functions.iter().position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "sum")).unwrap();
+    let function_id = program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "sum")
+        })
+        .unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
     assert_eq!(interpreted_output.borrow().as_slice(), ["87325000"]);
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
@@ -164,7 +232,11 @@ fn shared_osr_widens_an_int32_field_that_holds_a_double() {
         compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
 
-        assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice(), "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            interpreted_output.borrow().as_slice(),
+            "{policy:?}"
+        );
         if !super::super::compiled::loop_tier_compiles(policy) {
             continue;
         }
@@ -172,10 +244,17 @@ fn shared_osr_widens_an_int32_field_that_holds_a_double() {
             .programs
             .views_in_lane(super::super::program_store::ProgramId::MAIN)
             .expect("main program lane views");
-        let osr = views.get(function_id).and_then(super::super::program_store::derived_lane_view).expect("hot sum loop lane view").osr_diagnostics();
+        let osr = views
+            .get(function_id)
+            .and_then(super::super::program_store::derived_lane_view)
+            .expect("hot sum loop lane view")
+            .osr_diagnostics();
         // The lane path reads the field dynamically, so a double needs no entry widening;
         // the verified lowering instead recompiled with the field held as an f64.
-        assert!(osr.native_region_runs > 0, "the double field left native code under {policy:?}: {osr:?}");
+        assert!(
+            osr.native_region_runs > 0,
+            "the double field left native code under {policy:?}: {osr:?}"
+        );
         assert_eq!(osr.exits, 0, "{policy:?}: {osr:?}");
     }
 }
@@ -200,9 +279,16 @@ for (var j = 0; j < 100; j++) result = shiftedZero(a, 400);
 print(result);
 "#;
     let program = Engine::specialize(source, "osr-wrapping-shift-zero.js").unwrap();
-    let function_id = program.functions.iter().position(|function| {
-        function.header().name.is_some_and(|name| &program.atoms[name as usize] == "shiftedZero")
-    }).unwrap();
+    let function_id = program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "shiftedZero")
+        })
+        .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -212,9 +298,17 @@ print(result);
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["200"], "{policy:?}");
         if super::super::compiled::loop_tier_compiles(policy) {
-            let views = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap();
-            let diagnostics = super::super::program_store::derived_lane_view(&views[function_id]).unwrap().osr_diagnostics();
-            assert!(diagnostics.native_region_runs > 0, "{policy:?}: {diagnostics:?}");
+            let views = vm
+                .programs
+                .views_in_lane(super::super::program_store::ProgramId::MAIN)
+                .unwrap();
+            let diagnostics = super::super::program_store::derived_lane_view(&views[function_id])
+                .unwrap()
+                .osr_diagnostics();
+            assert!(
+                diagnostics.native_region_runs > 0,
+                "{policy:?}: {diagnostics:?}"
+            );
         }
     }
 }
@@ -243,14 +337,20 @@ print(out);
 "#;
     let program = Engine::specialize(source, "osr-truncated-sums.js").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(crate::ExecutionMode::Compiled);
         compiled.execute(&program).unwrap();
-        assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice(), "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            interpreted_output.borrow().as_slice(),
+            "{policy:?}"
+        );
     }
 }
 
@@ -278,14 +378,20 @@ print(out.slice(45, 52).join(" "));
 "#;
     let program = Engine::specialize(source, "osr-index-sum.js").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(crate::ExecutionMode::Compiled);
         compiled.execute(&program).unwrap();
-        assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice(), "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            interpreted_output.borrow().as_slice(),
+            "{policy:?}"
+        );
     }
 }
 
@@ -385,7 +491,8 @@ fn shared_osr_float_unary_uses_shared_number_denotation() {
         .unwrap();
     let osr = main_osr(&vm, function_id);
     assert_eq!(
-        osr.admitted_sites, 1,
+        osr.admitted_sites,
+        1,
         "OSR analysis rejected the unary loop ({} rejection sites)",
         osr.analysis_rejections.len()
     );

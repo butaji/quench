@@ -33,8 +33,8 @@
 use super::wasm_frame::{vector_read, vector_write};
 use super::{StencilMemory, StencilSimd, read, trap, write};
 use crate::staged::wasm_memory_vector::{load_vector, store_vector};
-use crate::staged::wasm_simd_rules::{selector_of, simd_scalar};
 use crate::staged::wasm_simd_lanes::{SimdOperator, shuffle as shuffle_bytes};
+use crate::staged::wasm_simd_rules::{selector_of, simd_scalar};
 use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, hole64};
 
 /// The bits of operator `OP` on the operands: the operator's own body (`SimdOperator::bits`). A tag
@@ -73,7 +73,8 @@ pub(crate) unsafe fn unary<const OP: u32>(s: S) -> Out {
 pub(crate) unsafe fn shuffle(s: S) -> Out {
     unsafe {
         let (left, right) = (vector_read::<HOLE_A>(&s), vector_read::<HOLE_B>(&s));
-        let indices = u128::from(hole64::<HOLE_FOURTH>()) | (u128::from(hole64::<LAST_HOLE>()) << u64::BITS);
+        let indices =
+            u128::from(hole64::<HOLE_FOURTH>()) | (u128::from(hole64::<LAST_HOLE>()) << u64::BITS);
         vector_write::<0>(&s, shuffle_bytes(left, right, indices));
     }
     Out::Next(s)
@@ -83,7 +84,10 @@ pub(crate) unsafe fn shuffle(s: S) -> Out {
 #[inline(always)]
 pub(crate) unsafe fn constant(s: S) -> Out {
     unsafe {
-        vector_write::<0>(&s, u128::from(hole64::<HOLE_A>()) | (u128::from(hole64::<HOLE_B>()) << u64::BITS));
+        vector_write::<0>(
+            &s,
+            u128::from(hole64::<HOLE_A>()) | (u128::from(hole64::<HOLE_B>()) << u64::BITS),
+        );
     }
     Out::Next(s)
 }
@@ -135,7 +139,13 @@ pub(crate) unsafe fn extract<const OP: u32>(s: S) -> Out {
 /// `D = A` with lane `HOLE_FOURTH` replaced by B's low bits, the lane width the operator `OP` names.
 #[inline(always)]
 pub(crate) unsafe fn replace<const OP: u32>(s: S) -> Out {
-    let (value, scalar, index) = unsafe { (vector_read::<HOLE_A>(&s), read::<HOLE_B>(&s), hole64::<HOLE_FOURTH>() as u8) };
+    let (value, scalar, index) = unsafe {
+        (
+            vector_read::<HOLE_A>(&s),
+            read::<HOLE_B>(&s),
+            hole64::<HOLE_FOURTH>() as u8,
+        )
+    };
     let result = operate::<OP>(value, u128::from(scalar), index);
     unsafe { vector_write::<0>(&s, result) };
     Out::Next(s)

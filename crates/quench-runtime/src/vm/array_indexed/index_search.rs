@@ -76,13 +76,19 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let first = match resume {
             Some(index) => index,
-            None => match self.search_dense(object, range.clone(), reverse, search, Match::Strict) {
-                Search::Found(index) => return Ok(Value::number(index as f64)),
-                Search::Missing => return Ok(Value::number(NOT_FOUND)),
-                Search::Resume(index) => index,
-            },
+            None => {
+                match self.search_dense(object, range.clone(), reverse, search, Match::Strict) {
+                    Search::Found(index) => return Ok(Value::number(index as f64)),
+                    Search::Missing => return Ok(Value::number(NOT_FOUND)),
+                    Search::Resume(index) => index,
+                }
+            }
         };
-        let remaining = if reverse { first + 1 - range.start } else { range.end - first };
+        let remaining = if reverse {
+            first + 1 - range.start
+        } else {
+            range.end - first
+        };
         for step in 0..remaining {
             let index = if reverse { first - step } else { first + step };
             let key = Value::number(index as f64);

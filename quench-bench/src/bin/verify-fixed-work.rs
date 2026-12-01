@@ -1,5 +1,5 @@
 //! Replay frozen instruction-guard inputs; a process exit alone is not completion.
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, VecDeque},
     env, fs,

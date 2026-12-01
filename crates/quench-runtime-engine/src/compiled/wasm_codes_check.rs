@@ -7,11 +7,13 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_bjit::wasm as codes;
 use quench_runtime::wasm::conversion::ScalarConversionOperator;
 use quench_runtime::wasm::float::{F64BinaryOperator, F64UnaryOperator};
-use quench_runtime::wasm::integer::{I32BinaryOperator, I32UnaryOperator, I64BinaryOperator, I64UnaryOperator};
+use quench_runtime::wasm::integer::{
+    I32BinaryOperator, I32UnaryOperator, I64BinaryOperator, I64UnaryOperator,
+};
 use quench_runtime::wasm::memory::WASM_PAGE_BITS;
-use quench_bjit::wasm as codes;
 
 // The integer families: the i32 operators are the first `SHARED_*` tags of the i64 families, which
 // add the wide operators after them.
@@ -32,4 +34,7 @@ const _: () = assert!(ScalarConversionOperator::ALL.len() == codes::CONVERT_COUN
 const _: () = assert!(WASM_PAGE_BITS == codes::WASM_PAGE_BITS);
 
 // The SIMD operators: the list the b-jit's codes derive from has one tag per runtime operator.
-const _: () = assert!(codes::SIMD_OPERATOR_COUNT as usize == quench_runtime::staged::wasm_simd_lanes::SimdOperator::ALL.len());
+const _: () = assert!(
+    codes::SIMD_OPERATOR_COUNT as usize
+        == quench_runtime::staged::wasm_simd_lanes::SimdOperator::ALL.len()
+);

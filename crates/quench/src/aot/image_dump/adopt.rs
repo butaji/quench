@@ -7,8 +7,15 @@ use super::*;
 /// `adopt` finds them by.
 pub(crate) fn append(path: &std::path::Path, dumps: &[Dump]) -> Result<(), String> {
     use std::io::Write;
-    let mut file = std::fs::OpenOptions::new().append(true).open(path).map_err(|error| error.to_string())?;
-    let mut at = file.metadata().map_err(|error| error.to_string())?.len().next_multiple_of(PAGE as u64);
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .map_err(|error| error.to_string())?;
+    let mut at = file
+        .metadata()
+        .map_err(|error| error.to_string())?
+        .len()
+        .next_multiple_of(PAGE as u64);
     file.set_len(at).map_err(|error| error.to_string())?;
     let mut trailer = Vec::new();
     put(&mut trailer, dumps.len() as u64);
@@ -28,7 +35,9 @@ pub(crate) fn append(path: &std::path::Path, dumps: &[Dump]) -> Result<(), Strin
 
 /// Whether this start may map a dump: it runs under the configuration the dump was made in.
 pub(crate) fn adoptable() -> bool {
-    ["QUENCH_DEV", "QUENCH_TRACE", "NODE_OPTIONS", DUMP_VARIABLE].iter().all(|name| std::env::var_os(name).is_none())
+    ["QUENCH_DEV", "QUENCH_TRACE", "NODE_OPTIONS", DUMP_VARIABLE]
+        .iter()
+        .all(|name| std::env::var_os(name).is_none())
 }
 
 /// The runtime and entry of saved run `wait`, mapped from the dump this image carries; none
@@ -40,7 +49,9 @@ pub(crate) fn adopt(wait: usize) -> Option<*mut u8> {
 /// `adopt` from the dumps `path` ends with (`append`), which this binary made.
 pub(crate) fn adopt_from(path: &std::path::Path, wait: usize) -> Option<*mut u8> {
     // The dump's thread-local words, and every word naming them, are the fixed worker's.
-    if !adoptable() || !(quench_alloc::FIXED_STACK_BASE as u64..ARENA_BASE).contains(&thread_pointer()) {
+    if !adoptable()
+        || !(quench_alloc::FIXED_STACK_BASE as u64..ARENA_BASE).contains(&thread_pointer())
+    {
         return None;
     }
     let image = File::open(path).ok()?;
@@ -62,13 +73,17 @@ pub(crate) fn adopt_from(path: &std::path::Path, wait: usize) -> Option<*mut u8>
 fn dump_offset(image: &File, wait: usize) -> Option<u64> {
     let length = image.metadata().ok()?.len();
     let mut tail = [0u8; TRAILER_FOOTER_BYTES];
-    image.read_exact_at(&mut tail, length.checked_sub(TRAILER_FOOTER_BYTES as u64)?).ok()?;
+    image
+        .read_exact_at(&mut tail, length.checked_sub(TRAILER_FOOTER_BYTES as u64)?)
+        .ok()?;
     if tail[WORD_BYTES..] != TRAILER_MAGIC {
         return None;
     }
     let trailer_length = u64::from_le_bytes(tail[..WORD_BYTES].try_into().ok()?);
     let mut trailer = vec![0u8; trailer_length.checked_sub(TRAILER_FOOTER_BYTES as u64)? as usize];
-    image.read_exact_at(&mut trailer, length.checked_sub(trailer_length)?).ok()?;
+    image
+        .read_exact_at(&mut trailer, length.checked_sub(trailer_length)?)
+        .ok()?;
     let mut at = 0;
     let count = take(&trailer, &mut at).ok()?;
     if wait as u64 >= count {
@@ -85,7 +100,14 @@ fn read_header(image: &File, offset: u64, header_length: usize) -> Option<Vec<u8
     use std::os::fd::AsRawFd;
     let mut first = Vec::<u8>::with_capacity(header_length);
     // SAFETY: `pread` writes at most `header_length` bytes into the spare capacity.
-    let read = unsafe { libc::pread(image.as_raw_fd(), first.as_mut_ptr().cast(), header_length, offset as libc::off_t) };
+    let read = unsafe {
+        libc::pread(
+            image.as_raw_fd(),
+            first.as_mut_ptr().cast(),
+            header_length,
+            offset as libc::off_t,
+        )
+    };
     if read != header_length as isize {
         return None;
     }
@@ -109,10 +131,22 @@ fn map_dump(image: &File, header: &Header, first: &[u8]) -> Option<()> {
         }
         for &(address, length, place, from_file) in &header.runs {
             let copied = if from_file {
-                libc::mmap(address as *mut libc::c_void, length, libc::PROT_READ | libc::PROT_WRITE,
-                    libc::MAP_PRIVATE | libc::MAP_FIXED, fd, place as libc::off_t) as u64 == address
+                libc::mmap(
+                    address as *mut libc::c_void,
+                    length,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_FIXED,
+                    fd,
+                    place as libc::off_t,
+                ) as u64
+                    == address
             } else {
-                image.read_exact_at(std::slice::from_raw_parts_mut(address as *mut u8, length), place as u64).is_ok()
+                image
+                    .read_exact_at(
+                        std::slice::from_raw_parts_mut(address as *mut u8, length),
+                        place as u64,
+                    )
+                    .is_ok()
             };
             if !copied {
                 unmap_all(&mapped);
@@ -120,14 +154,26 @@ fn map_dump(image: &File, header: &Header, first: &[u8]) -> Option<()> {
             }
         }
         for &(start, length, protection) in &header.regions {
-            libc::mprotect(start as *mut libc::c_void, length as usize, protection as libc::c_int);
+            libc::mprotect(
+                start as *mut libc::c_void,
+                length as usize,
+                protection as libc::c_int,
+            );
         }
         for (address, range) in &header.statics {
-            std::ptr::copy_nonoverlapping(first[range.clone()].as_ptr(), *address as *mut u8, range.len());
+            std::ptr::copy_nonoverlapping(
+                first[range.clone()].as_ptr(),
+                *address as *mut u8,
+                range.len(),
+            );
         }
         let tp = thread_pointer();
         for (below, range) in &header.tls {
-            std::ptr::copy_nonoverlapping(first[range.clone()].as_ptr(), (tp - below) as *mut u8, range.len());
+            std::ptr::copy_nonoverlapping(
+                first[range.clone()].as_ptr(),
+                (tp - below) as *mut u8,
+                range.len(),
+            );
         }
     }
     Some(())
@@ -140,8 +186,14 @@ fn map_regions(header: &Header, mapped: &mut Vec<(u64, u64)>) -> bool {
     for &(start, length, _) in &header.regions {
         // SAFETY: an anonymous mapping at the dump's address, which `MAP_FIXED_NOREPLACE` never replaces.
         let at = unsafe {
-            libc::mmap(start as *mut libc::c_void, length as usize, libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0)
+            libc::mmap(
+                start as *mut libc::c_void,
+                length as usize,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | MAP_FIXED_NOREPLACE,
+                -1,
+                0,
+            )
         };
         if at as u64 != start {
             if at != libc::MAP_FAILED {

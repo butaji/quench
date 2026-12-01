@@ -7,31 +7,60 @@ impl Vm {
     /// program's positions start at the wrapper origin and it retains the body itself (static
     /// embedded text, or text the host derived from it), not a wrapped copy.
     pub(super) fn prepare_embedding_library_body(
-        &mut self, prefix: &str, body: crate::bytecode::SourceText, suffix: &str, name: &str,
+        &mut self,
+        prefix: &str,
+        body: crate::bytecode::SourceText,
+        suffix: &str,
+        name: &str,
     ) -> Result<crate::PreparedScript, JsError> {
         let wrapped = [prefix, &body, suffix].concat();
         let origin = crate::api::wrapper_origin(prefix)
             .ok_or_else(|| JsError("host wrapper origin exceeds compiler positions".into()))?;
         let base = u32::try_from(prefix.len())
             .map_err(|_| JsError("host wrapper prefix exceeds compiler positions".into()))?;
-        self.prepare_embedding_specialized_script_retaining(&wrapped, name, Some(origin), Some((body, base)), true, false, None)
+        self.prepare_embedding_specialized_script_retaining(
+            &wrapped,
+            name,
+            Some(origin),
+            Some((body, base)),
+            true,
+            false,
+            None,
+        )
     }
 
     /// `prepare_embedding_library_body` through the host's compile cache
     /// (`Host::kept_compiled_program`): a kept program that decodes for this VM is used as is;
     /// otherwise the body compiles and its compact form is offered to the host.
     pub(crate) fn prepare_embedding_library_body_kept(
-        &mut self, prefix: &str, body: crate::bytecode::SourceText, suffix: &str, name: &str,
+        &mut self,
+        prefix: &str,
+        body: crate::bytecode::SourceText,
+        suffix: &str,
+        name: &str,
     ) -> Result<crate::PreparedScript, JsError> {
         let parts = [self.specialization_part(), prefix, &*body, suffix];
         #[cfg(feature = "native-execution")]
-        if let Some(native) = self.resolve_native_program(name, &parts).map_err(|error| JsError::validation(error.to_string()))? {
+        if let Some(native) = self
+            .resolve_native_program(name, &parts)
+            .map_err(|error| JsError::validation(error.to_string()))?
+        {
             return self.prepare_native_script(native);
         }
         if let Some(bytes) = self.host.kept_compiled_program(name, &parts)
-            && let Ok(program) = self.decode_cached_program(bytes, body.clone(), prefix.len(), name, self.specialized)
+            && let Ok(program) = self.decode_cached_program(
+                bytes,
+                body.clone(),
+                prefix.len(),
+                name,
+                self.specialized,
+            )
         {
-            return Ok(crate::PreparedScript { program: Rc::new(program), #[cfg(feature = "native-execution")] native: None });
+            return Ok(crate::PreparedScript {
+                program: Rc::new(program),
+                #[cfg(feature = "native-execution")]
+                native: None,
+            });
         }
         let prepared = self.prepare_embedding_library_body(prefix, body.clone(), suffix, name)?;
         if let Some(bytes) = self.encode_cached_program(&prepared.program) {
@@ -47,7 +76,11 @@ impl Vm {
     /// a module under each specialization replaced each other's entry, and each compiled it
     /// again (typescript.js, 9 MB of source, about 3 s per process).
     pub fn specialization_part(&self) -> &'static str {
-        if self.specialized { "specialized" } else { "unspecialized" }
+        if self.specialized {
+            "specialized"
+        } else {
+            "unspecialized"
+        }
     }
 
     /// What a compilation keeps of the records its load releases: their compile-cache
@@ -61,7 +94,10 @@ impl Vm {
         }
     }
 
-    pub(in crate::vm) fn encode_cached_program(&self, program: &crate::ResidualProgram) -> Option<Vec<u8>> {
+    pub(in crate::vm) fn encode_cached_program(
+        &self,
+        program: &crate::ResidualProgram,
+    ) -> Option<Vec<u8>> {
         // The compilation is over either way (`CompilePhase::Encoding`); a host that keeps no
         // programs is offered none, so nothing is encoded (async-fs, cold: 43 encodings,
         // 2.4% of its instructions).
@@ -73,7 +109,10 @@ impl Vm {
     }
 
     /// `program`'s compact form, when every atom it names is found again by its text.
-    pub(super) fn encode_compact_program(&self, program: &crate::ResidualProgram) -> Option<Vec<u8>> {
+    pub(super) fn encode_compact_program(
+        &self,
+        program: &crate::ResidualProgram,
+    ) -> Option<Vec<u8>> {
         let (bytes, atoms) = program.encode_compact();
         atoms
             .iter()
@@ -89,7 +128,11 @@ impl Vm {
     /// source, which must be what it compiled from `name` after a `base`-byte prefix, with
     /// `specialized` as its specialization.
     pub(in crate::vm) fn decode_cached_program(
-        &mut self, bytes: crate::KeptBytes, text: crate::bytecode::SourceText, base: usize, name: &str,
+        &mut self,
+        bytes: crate::KeptBytes,
+        text: crate::bytecode::SourceText,
+        base: usize,
+        name: &str,
         specialized: bool,
     ) -> Result<crate::ResidualProgram, String> {
         let read = bytes.clone();
@@ -103,12 +146,17 @@ impl Vm {
         // before its first release had kept every decoded body resident (undici npm scenario:
         // 4.2 MB of compile-cache pages at its 30 MB peak).
         (self.host_statics.kept_bytes_read)((*read).as_ref());
-        let source_matches = program.source.as_ref().is_some_and(|source| source.base as usize == base);
+        let source_matches = program
+            .source
+            .as_ref()
+            .is_some_and(|source| source.base as usize == base);
         if program.source_name != name || !source_matches || program.specialized != specialized {
             return Err("cached program does not match its body".into());
         }
-        program.atoms =
-            crate::bytecode::AtomTable::shared(self.atom_sequence.clone(), self.atom_sequence.len());
+        program.atoms = crate::bytecode::AtomTable::shared(
+            self.atom_sequence.clone(),
+            self.atom_sequence.len(),
+        );
         // The bytes are this build's compiler output (the host keys them by build, and their
         // checksum held), which runs unvalidated when compiled in place; the decoder checked
         // their structure and every atom is now one of this VM's.
@@ -119,19 +167,34 @@ impl Vm {
     /// The script `source` as the host's compile cache keeps it under `goal`, decoded for this
     /// VM with its origin, when the cache holds it.
     pub(super) fn kept_script(
-        &mut self, source: &str, name: &str, goal: &str, origin: Option<(u32, u32)>,
+        &mut self,
+        source: &str,
+        name: &str,
+        goal: &str,
+        origin: Option<(u32, u32)>,
     ) -> Option<crate::PreparedScript> {
-        let entry = self.host.kept_compiled_program(name, &[self.specialization_part(), goal, source])?;
+        let entry = self
+            .host
+            .kept_compiled_program(name, &[self.specialization_part(), goal, source])?;
         self.decode_kept_script(entry, source, name, origin)
     }
 
     /// The script `source` decoded for this VM from `entry`, its kept form (`append_kept_source`),
     /// with its origin.
     pub(super) fn decode_kept_script(
-        &mut self, entry: crate::KeptBytes, source: &str, name: &str, origin: Option<(u32, u32)>,
+        &mut self,
+        entry: crate::KeptBytes,
+        source: &str,
+        name: &str,
+        origin: Option<(u32, u32)>,
     ) -> Option<crate::PreparedScript> {
-        let (bytes, text) = crate::bytecode::split_kept_source(entry, source.len())
-            .unwrap_or_else(|entry| (entry, crate::bytecode::SourceText::Shared(std::sync::Arc::from(source))));
+        let (bytes, text) =
+            crate::bytecode::split_kept_source(entry, source.len()).unwrap_or_else(|entry| {
+                (
+                    entry,
+                    crate::bytecode::SourceText::Shared(std::sync::Arc::from(source)),
+                )
+            });
         // Checking the kept text's checksum read every page of it, and the run reads it again
         // only for a function's source text or a lazily compiled body: Air kept four sources'
         // pages (1.5 MB of compile-cache pages) resident at its peak.
@@ -139,18 +202,29 @@ impl Vm {
             (self.host_statics.kept_bytes_read)(kept.as_bytes());
         }
         let specialized = self.specialized;
-        let mut kept = self.decode_cached_program(bytes, text, 0, name, specialized).ok()?;
+        let mut kept = self
+            .decode_cached_program(bytes, text, 0, name, specialized)
+            .ok()?;
         if let (Some(source), Some((line_offset, column_offset))) = (&mut kept.source, origin) {
             source.line_offset = line_offset;
             source.column_offset = column_offset;
         }
-        Some(crate::PreparedScript { program: Rc::new(kept), #[cfg(feature = "native-execution")] native: None })
+        Some(crate::PreparedScript {
+            program: Rc::new(kept),
+            #[cfg(feature = "native-execution")]
+            native: None,
+        })
     }
 
     pub(crate) fn prepare_embedding_specialized_script(
-        &mut self, source: &str, name: &str, origin: Option<(u32, u32)>,
+        &mut self,
+        source: &str,
+        name: &str,
+        origin: Option<(u32, u32)>,
     ) -> Result<crate::PreparedScript, JsError> {
-        self.prepare_embedding_specialized_script_retaining(source, name, origin, None, false, false, None)
+        self.prepare_embedding_specialized_script_retaining(
+            source, name, origin, None, false, false, None,
+        )
     }
 
     /// `retained` names static text the program keeps in place of its compiled source, and
@@ -161,7 +235,10 @@ impl Vm {
     /// `CompileFailureKind`: `Syntax` when the first diagnostic is a syntax error, else
     /// `Unsupported`. A stack exhaustion is not tagged.
     pub(in crate::vm) fn prepare_embedding_specialized_script_retaining(
-        &mut self, source: &str, name: &str, origin: Option<(u32, u32)>,
+        &mut self,
+        source: &str,
+        name: &str,
+        origin: Option<(u32, u32)>,
         retained: Option<(crate::bytecode::SourceText, u32)>,
         keep_records: bool,
         typescript: bool,
@@ -171,12 +248,19 @@ impl Vm {
         // A script compiled from its own text (a package's module, an application's entry) goes
         // through the host's compile cache, keyed by its name, its text and what else shapes
         // its program: its origin and whether its functions keep their records.
-        let options = crate::compile::HostScriptOptions { origin, keep_records, typescript };
+        let options = crate::compile::HostScriptOptions {
+            origin,
+            keep_records,
+            typescript,
+        };
         let cache_key = retained.is_none().then(|| options.cache_goal());
         #[cfg(feature = "native-execution")]
         if let Some(goal) = &cache_key {
             let parts = [self.specialization_part(), goal, source];
-            if let Some(native) = self.resolve_native_program(name, &parts).map_err(|error| JsError::validation(error.to_string()))? {
+            if let Some(native) = self
+                .resolve_native_program(name, &parts)
+                .map_err(|error| JsError::validation(error.to_string()))?
+            {
                 return self.prepare_native_script(native);
             }
         }
@@ -194,28 +278,34 @@ impl Vm {
         let scratch = cache_key.is_some().then(ScratchPhase::begin);
         // A program keeping only static text cannot compile its functions again from it. One
         // that runs from its kept form encodes each record its load releases.
-        let released = if cache_key.is_some() { crate::compile::ReleasedRecords::Encoded } else { crate::compile::ReleasedRecords::Dropped };
-        let compiled = crate::Engine::specialize_host_script_provided(source, name, &*self, options, released, true, provided);
-        let mut residual = compiled
-            .map_err(|diagnostics| {
-                if diagnostics
-                    .iter()
-                    .any(crate::compile::Diagnostic::is_stack_exhausted)
-                {
-                    return self.stack_exhaustion_error();
-                }
-                let message = diagnostics
-                    .first()
-                    .map_or_else(|| "invalid host script".to_owned(), |diagnostic| diagnostic.syntax_message().to_owned());
-                // The message above comes from the first diagnostic, so its kind classifies the failure.
-                let kind = match diagnostics.first() {
-                    Some(diagnostic) if diagnostic.is_syntax_error() => CompileFailureKind::Syntax,
-                    _ => CompileFailureKind::Unsupported,
-                };
-                self.syntax_error_result(&program, &message)
-                    .expect_err("specialized host-script syntax errors must throw")
-                    .with_compile_failure(kind)
-            })?;
+        let released = if cache_key.is_some() {
+            crate::compile::ReleasedRecords::Encoded
+        } else {
+            crate::compile::ReleasedRecords::Dropped
+        };
+        let compiled = crate::Engine::specialize_host_script_provided(
+            source, name, &*self, options, released, true, provided,
+        );
+        let mut residual = compiled.map_err(|diagnostics| {
+            if diagnostics
+                .iter()
+                .any(crate::compile::Diagnostic::is_stack_exhausted)
+            {
+                return self.stack_exhaustion_error();
+            }
+            let message = diagnostics.first().map_or_else(
+                || "invalid host script".to_owned(),
+                |diagnostic| diagnostic.syntax_message().to_owned(),
+            );
+            // The message above comes from the first diagnostic, so its kind classifies the failure.
+            let kind = match diagnostics.first() {
+                Some(diagnostic) if diagnostic.is_syntax_error() => CompileFailureKind::Syntax,
+                _ => CompileFailureKind::Unsupported,
+            };
+            self.syntax_error_result(&program, &message)
+                .expect_err("specialized host-script syntax errors must throw")
+                .with_compile_failure(kind)
+        })?;
         if let (Some(source), Some((line_offset, column_offset))) = (&mut residual.source, origin) {
             source.line_offset = line_offset;
             source.column_offset = column_offset;
@@ -235,7 +325,8 @@ impl Vm {
             crate::bytecode::append_kept_source(&mut bytes, source);
             let mode = self.specialization_part();
             if self.host.keeps_compiled_programs() {
-                self.host.keep_compiled_program(name, &[mode, goal, source], &bytes);
+                self.host
+                    .keep_compiled_program(name, &[mode, goal, source], &bytes);
             }
             // The program then runs from its kept form, as every later run of the text does,
             // whether or not the host could keep it: one execution path for an entry, never one
@@ -246,8 +337,9 @@ impl Vm {
             // RSS of a cold entry, static x86_64, 5 pairs, 2026-10-24: NavierStokes 4708 ->
             // 4172 KiB, RayTrace 3332 -> 3016, Crypto 3480 -> 3292, RegExp 6228 -> 6028; a
             // whole cold typescript-eslint run's CPU unchanged).
-            let kept = self.kept_script(source, name, goal, origin)
-                .or_else(|| self.decode_kept_script(Rc::new(bytes) as crate::KeptBytes, source, name, origin));
+            let kept = self.kept_script(source, name, goal, origin).or_else(|| {
+                self.decode_kept_script(Rc::new(bytes) as crate::KeptBytes, source, name, origin)
+            });
             if let Some(kept) = kept {
                 drop(residual);
                 drop(scratch);
@@ -263,32 +355,51 @@ impl Vm {
             residual.release_replayable_records();
         }
         drop(scratch);
-        Ok(crate::PreparedScript { program: Rc::new(residual), #[cfg(feature = "native-execution")] native: None })
+        Ok(crate::PreparedScript {
+            program: Rc::new(residual),
+            #[cfg(feature = "native-execution")]
+            native: None,
+        })
     }
 
-    pub(in crate::vm) fn store_prepared_script(&mut self, prepared: &crate::PreparedScript) -> Result<Option<ProgramId>, JsError> {
-        let Some(id) = self.store_dynamic_program_shared(prepared.program.clone()) else { return Ok(None); };
+    pub(in crate::vm) fn store_prepared_script(
+        &mut self,
+        prepared: &crate::PreparedScript,
+    ) -> Result<Option<ProgramId>, JsError> {
+        let Some(id) = self.store_dynamic_program_shared(prepared.program.clone()) else {
+            return Ok(None);
+        };
         #[cfg(feature = "native-execution")]
         if let Some(code) = &prepared.native {
-            self.attach_native_js(id, code).map_err(JsError::validation)?;
+            self.attach_native_js(id, code)
+                .map_err(JsError::validation)?;
         }
         Ok(Some(id))
     }
 
     pub(crate) fn compile_embedding_host_script(
-        &mut self, source: &str, name: &str, origin: (u32, u32),
+        &mut self,
+        source: &str,
+        name: &str,
+        origin: (u32, u32),
     ) -> Result<crate::CompiledScript, JsError> {
         let prepared = self.prepare_embedding_specialized_script(source, name, Some(origin))?;
         self.register_embedding_compiled_script(prepared)
     }
 
     /// Makes the compiled Script of `prepared` the state its handle names.
-    pub(super) fn register_embedding_compiled_script(&mut self, prepared: crate::PreparedScript) -> Result<crate::CompiledScript, JsError> {
+    pub(super) fn register_embedding_compiled_script(
+        &mut self,
+        prepared: crate::PreparedScript,
+    ) -> Result<crate::CompiledScript, JsError> {
         let context = self.embedding_program()?;
         let Some(source) = self.store_prepared_script(&prepared)? else {
             return Err(self.type_error(&context, "dynamic program store is full".into()));
         };
-        let state = Rc::new(crate::api::CompiledScriptState { program: prepared.program, source });
+        let state = Rc::new(crate::api::CompiledScriptState {
+            program: prepared.program,
+            source,
+        });
         self.programs.register_owned_script(&state);
         Ok(crate::CompiledScript { state })
     }

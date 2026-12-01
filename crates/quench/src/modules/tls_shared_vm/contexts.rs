@@ -18,8 +18,8 @@ pub(crate) struct Announcements {
 
 pub(crate) type SharedAnnouncements = std::sync::Mutex<Announcements>;
 
-pub(crate) fn announcements_index(
-) -> Result<&'static openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack> {
+pub(crate) fn announcements_index()
+-> Result<&'static openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack> {
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -30,14 +30,21 @@ pub(crate) fn announcements_index(
 }
 
 /// `ssl`'s announcements, for a callback to record into or the event loop to drain.
-pub(crate) fn with_announcements<T>(ssl: &openssl::ssl::SslRef, use_them: impl FnOnce(&mut Announcements) -> T) -> Option<T> {
+pub(crate) fn with_announcements<T>(
+    ssl: &openssl::ssl::SslRef,
+    use_them: impl FnOnce(&mut Announcements) -> T,
+) -> Option<T> {
     let index = announcements_index().ok()?;
     let shared = ssl.ex_data(*index)?;
-    Some(use_them(&mut shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner)))
+    Some(use_them(
+        &mut shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    ))
 }
 
-pub(crate) fn alpn_protocols_index(
-) -> Result<&'static openssl::ex_data::Index<Ssl, AlpnProtocols>, openssl::error::ErrorStack> {
+pub(crate) fn alpn_protocols_index()
+-> Result<&'static openssl::ex_data::Index<Ssl, AlpnProtocols>, openssl::error::ErrorStack> {
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, AlpnProtocols>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -47,8 +54,8 @@ pub(crate) fn alpn_protocols_index(
         .map_err(Clone::clone)
 }
 
-pub(crate) fn server_names_index(
-) -> Result<&'static openssl::ex_data::Index<Ssl, ServerNames>, openssl::error::ErrorStack> {
+pub(crate) fn server_names_index()
+-> Result<&'static openssl::ex_data::Index<Ssl, ServerNames>, openssl::error::ErrorStack> {
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, ServerNames>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -58,8 +65,8 @@ pub(crate) fn server_names_index(
         .map_err(Clone::clone)
 }
 
-pub(crate) fn peer_servername_index(
-) -> Result<&'static openssl::ex_data::Index<Ssl, String>, openssl::error::ErrorStack> {
+pub(crate) fn peer_servername_index()
+-> Result<&'static openssl::ex_data::Index<Ssl, String>, openssl::error::ErrorStack> {
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, String>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -459,15 +466,34 @@ fn protocol_version(
 }
 
 impl State {
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-        let Self { api, ciphers, transport_errors, sessions, entries, default_ca_certificates } = self;
-        require_quiescent(transport_errors.is_empty() && sessions.entries.is_empty() && entries.is_empty(), "a TLS context")?;
-        require_quiescent(default_ca_certificates.is_none(), "replaced default CA certificates")?;
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        let Self {
+            api,
+            ciphers,
+            transport_errors,
+            sessions,
+            entries,
+            default_ca_certificates,
+        } = self;
+        require_quiescent(
+            transport_errors.is_empty() && sessions.entries.is_empty() && entries.is_empty(),
+            "a TLS context",
+        )?;
+        require_quiescent(
+            default_ca_certificates.is_none(),
+            "replaced default CA certificates",
+        )?;
         api.write(writer)?;
         ciphers.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::HostSnap;
         self.api = HostSnap::read(reader)?;
         self.ciphers = HostSnap::read(reader)?;

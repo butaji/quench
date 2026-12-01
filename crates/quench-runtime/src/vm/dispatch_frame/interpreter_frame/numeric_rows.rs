@@ -4,20 +4,32 @@ use crate::staged::{Frame as _, NumericFrame};
 impl NumericFrame<Concrete> for InterpreterFrame<'_> {
     /// An int32 operand's word, from its register's tagged word.
     #[inline(always)]
-    fn int_operand(&mut self, stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<crate::staged::Int32<u64>> {
+    fn int_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<crate::staged::Int32<u64>> {
         let word = self.operand_word(stage, operand)?;
         crate::staged::Int32::checked(Value::from_bits(word))
     }
 
     #[inline(always)]
-    fn number_operand(&mut self, stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<crate::staged::Float64<u64>> {
+    fn number_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<crate::staged::Float64<u64>> {
         let word = self.operand_word(stage, operand)?;
         crate::staged::Float64::checked(Value::from_bits(word))
     }
 
     #[inline(always)]
     fn prove_number(&mut self, stage: &mut Concrete, register: Register, _miss: ()) -> Option<()> {
-        Value::from_bits(self.read(stage, register)).as_number().map(|_| ())
+        Value::from_bits(self.read(stage, register))
+            .as_number()
+            .map(|_| ())
     }
 
     #[inline(always)]
@@ -29,30 +41,48 @@ impl NumericFrame<Concrete> for InterpreterFrame<'_> {
     fn miss(&self) {}
 
     #[inline(always)]
-    fn int_fact(&self) -> InterpreterFact { InterpreterFact::Value }
+    fn int_fact(&self) -> InterpreterFact {
+        InterpreterFact::Value
+    }
 
     /// The interpreter's registers hold tagged words, so a Number is defined as its boxed word.
     #[inline(always)]
-    fn tagged_number_fact(&self) -> Option<InterpreterFact> { Some(InterpreterFact::Value) }
+    fn tagged_number_fact(&self) -> Option<InterpreterFact> {
+        Some(InterpreterFact::Value)
+    }
 
     #[inline(always)]
-    fn number_fact(&self) -> InterpreterFact { InterpreterFact::Double }
+    fn number_fact(&self) -> InterpreterFact {
+        InterpreterFact::Double
+    }
 
     /// The interpreter takes the VM's general operator in place: a Number row its words leave is the VM's.
     #[inline(always)]
-    fn general_operators(&self) -> bool { true }
+    fn general_operators(&self) -> bool {
+        true
+    }
 
     /// The interpreter takes the VM's named and keyed stores in place, where a store row's plan leaves them.
     #[inline(always)]
-    fn general_stores(&self) -> bool { true }
+    fn general_stores(&self) -> bool {
+        true
+    }
 
     /// The interpreter takes the VM's named and indexed reads in place, where a read row's plan leaves them.
     #[inline(always)]
-    fn general_loads(&self) -> bool { true }
+    fn general_loads(&self) -> bool {
+        true
+    }
 
     /// The local `local` takes `word` as `fact` boxes it: an int32 word as its value, a binary64 word as a Number.
     #[inline(always)]
-    fn store_numeric_local(&mut self, _stage: &mut Concrete, local: Register, word: u64, fact: InterpreterFact) -> bool {
+    fn store_numeric_local(
+        &mut self,
+        _stage: &mut Concrete,
+        local: Register,
+        word: u64,
+        fact: InterpreterFact,
+    ) -> bool {
         if usize::from(local) >= self.locals_len {
             return false;
         }

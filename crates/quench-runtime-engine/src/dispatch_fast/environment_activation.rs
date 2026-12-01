@@ -54,7 +54,11 @@ pub(super) fn activate_environment_in_lane(
     if vm.with_scope_entered {
         return Err(exit(ip));
     }
-    let (passed, argc) = if extra { (&passed[..usize::from(target.params)], target.params) } else { (passed, argc) };
+    let (passed, argc) = if extra {
+        (&passed[..usize::from(target.params)], target.params)
+    } else {
+        (passed, argc)
+    };
     // A rest body keeps every value passed, the room sized for its parameters and the rest.
     let extra = usize::from(argc.saturating_sub(target.params));
     let needed = usize::from(target.room) + extra;
@@ -88,7 +92,8 @@ pub(super) fn activate_environment_in_lane(
             && environment_row::ENTRY_SLOTS == WINDOW_SLOTS
             && environment_row::ENTRY_CAPTURED == WINDOW_CAPTURED
             && environment_row::ENTRY_STORAGE == WINDOW_STORAGE
-            && environment_row::STORAGE_WORDS as usize == quench_runtime::tier_surface::IN_PLACE_SLOTS_WORDS
+            && environment_row::STORAGE_WORDS as usize
+                == quench_runtime::tier_surface::IN_PLACE_SLOTS_WORDS
             && environment_row::ENTRY_WORDS == WINDOW_LOCALS
     );
     let shape = environment_row::EnvironmentShape {
@@ -99,8 +104,16 @@ pub(super) fn activate_environment_in_lane(
     };
     let held = shape.held();
     debug_assert!(fill_room::<SCRIPT_FILL_BLOCK>(held) <= usize::from(target.room));
-    let rest = if let Some(gathered) = gathered { Some((target.params - 1, gathered.to_bits())) } else { None };
-    let self_binding = if let Some(slot) = self_binding { Some((slot, target.callee.to_bits())) } else { None };
+    let rest = if let Some(gathered) = gathered {
+        Some((target.params - 1, gathered.to_bits()))
+    } else {
+        None
+    };
+    let self_binding = if let Some(slot) = self_binding {
+        Some((slot, target.callee.to_bits()))
+    } else {
+        None
+    };
     note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
     let stack: &mut LaneStack = &mut vm.lane_stack;
     // SAFETY: capacity holds the window (`ScriptCallTarget::room`); each slot is written
@@ -125,11 +138,17 @@ pub(super) fn activate_environment_in_lane(
                 capture: target.capture.expose_provenance() as u64,
             },
         );
-        stack.values.set_top(registers.add(held + usize::from(argc) + lane_values::CONTEXT));
+        stack
+            .values
+            .set_top(registers.add(held + usize::from(argc) + lane_values::CONTEXT));
         Registers(registers)
     };
     let activation = Activation::of_parts(
-        target.function, ip, unsafe { (*cx).base }, r, unsafe { (*cx).program },
+        target.function,
+        ip,
+        unsafe { (*cx).base },
+        r,
+        unsafe { (*cx).program },
         ActivationKind::Script(ScriptActivation {
             callee: target.callee,
             argc,
@@ -152,6 +171,7 @@ pub(super) fn activate_environment_in_lane(
     if cross {
         enter_program_in_lane(cx, target.program());
     }
-    vm.programs.record_js_jit_lane_entry(target.program(), target.function);
+    vm.programs
+        .record_js_jit_lane_entry(target.program(), target.function);
     Ok((callee_registers, base))
 }

@@ -1,68 +1,83 @@
+pub mod builtin_table;
+pub mod engine_types;
+pub mod fact_edge;
+pub mod jit_backend;
+pub mod lazy_table;
 #[cfg(feature = "native-execution")]
 pub mod native_operands;
-pub mod jit_backend;
 pub mod tier_policy;
 pub mod tier_queries;
-pub mod engine_types; pub mod fact_edge;
-pub mod lazy_table;
-pub mod builtin_table;
 use builtin_table::{BuiltinFamilies, BuiltinTable};
 pub mod engine_calls;
 pub(crate) use engine_calls::EngineVm;
 pub mod engine_calls2;
-pub(crate) use engine_calls2::*;
 #[cfg(feature = "native-execution")]
-pub use engine_calls::{define_lane_helper_symbols, native_js_lane_helpers, native_js_operation_entry, native_js_operation_entry_for};
+pub use engine_calls::{
+    define_lane_helper_symbols, native_js_lane_helpers, native_js_operation_entry,
+    native_js_operation_entry_for,
+};
+pub(crate) use engine_calls2::*;
 pub mod intl_core;
+pub mod lane_completion;
 pub mod layer_hooks;
 pub mod realm_table;
 pub mod register_file;
-pub mod lane_completion; pub(crate) use lane_completion::LaneCompletion;
-pub mod shape_lookup; mod string_wrapper; pub mod accessor_cache; mod holder_hints; use holder_hints::PrototypeHints;
+pub(crate) use lane_completion::LaneCompletion;
+pub mod accessor_cache;
+mod holder_hints;
+pub mod shape_lookup;
+mod string_wrapper;
+use holder_hints::PrototypeHints;
 #[cfg(feature = "native-execution")]
 pub use native_operands::NativeJsOperands;
-pub mod specializer;
 pub mod specialize;
+pub mod specializer;
 #[cfg(unix)]
 pub use engine_types::NativeFaultHandler;
 #[cfg(feature = "profile-native-ops")]
 pub mod native_op_profile;
 pub use jit_backend::{IsaBaseline, NativeTarget};
-pub mod tier_machine; pub mod tier_events;
 pub mod shape_stability;
-pub mod switches;
 pub mod shape_transitions;
 pub mod snapshot;
 pub mod startup_intrinsics;
+pub mod switches;
+pub mod tier_events;
+pub mod tier_machine;
 pub mod wasm;
-pub use engine_types::{AheadImages, ExecutionMode};
-pub(crate) use engine_types::InstanceRecord;
 pub use date::local_timezone_changed;
+pub(crate) use engine_types::InstanceRecord;
+pub use engine_types::{AheadImages, ExecutionMode};
 pub mod wasm_exception;
 pub mod wasm_gc;
 pub mod wasm_global;
 pub mod wasm_host;
 pub mod wasm_js;
 pub(crate) use wasm_exception::{js_tag_cell, js_tag_type};
-pub mod wasm_indirect;
-pub mod wasm_table;
 mod vm_constants;
 mod vm_reports;
 mod vm_setup;
-use vm_constants::{DICTIONARY_TRIGGER_DELETION_PATTERN, DICTIONARY_TRIGGER_PROTOTYPE_USE, DICTIONARY_TRIGGER_MODULE_NAMESPACE, CLOSURE_SHAPE_SLOTS, DESCRIPTOR_SHAPE_SLOTS, ARGUMENTS_LIST_ARGUMENT, RECEIVER_ARGUMENT, SET_RECEIVER_ARGUMENT, SUPER_STRICT_ARGUMENT, VALUE_ARGUMENT, NEW_TARGET_ARGUMENT, END_ARGUMENT, MAP_THIS_ARGUMENT, THIS_ARG_ARGUMENT, ITEMS_START_ARGUMENT, SPLICE_WINDOW_ARGUMENTS, UNREGISTER_TOKEN_ARGUMENT, BYTE_LENGTH_ARGUMENT, LOCALE_COMPARE_OPTIONS_ARGUMENT};
+pub mod wasm_indirect;
+pub mod wasm_table;
 use crate::Value;
-use crate::bytecode::{Atom, AtomTable, Constant, DispatchClass, FieldBase, Instr, LEXICAL_THIS_BINDING,
-    NEW_TARGET_BINDING, Op, Operand, Register, ResidualProgram, WideInstruction};
-use crate::staged::add_plan::{AddSite, Transition, concrete_add_property, concrete_add_property_held, concrete_set_function_name};
+use crate::bytecode::{
+    Atom, AtomTable, Constant, DispatchClass, FieldBase, Instr, LEXICAL_THIS_BINDING,
+    NEW_TARGET_BINDING, Op, Operand, Register, ResidualProgram, WideInstruction,
+};
 #[cfg(feature = "profile-memory")]
 use crate::heap::CellKind;
 use crate::heap::{
-    CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CollectionStorage, FunctionKind, FunctionRecord, GcTraceKind, IteratorRecord, Heap, IteratorConsumer,
-    IteratorHelper, IteratorKind, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
+    CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CollectionStorage, FunctionKind,
+    FunctionRecord, GcTraceKind, Heap, IteratorConsumer, IteratorHelper, IteratorKind,
+    IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
     WeakHandle,
 };
 use crate::host::{CapabilityId, Host, HostContext};
 use crate::profile::{CallSource, Profile, TerminalCall};
+use crate::staged::add_plan::{
+    AddSite, Transition, concrete_add_property, concrete_add_property_held,
+    concrete_set_function_name,
+};
 use crate::value::number_to_u32;
 pub use activation::{CallCompletion, CallContext, ConstructionTarget};
 use atomics::Test262AgentState;
@@ -70,6 +85,14 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::OnceCell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
+use vm_constants::{
+    ARGUMENTS_LIST_ARGUMENT, BYTE_LENGTH_ARGUMENT, CLOSURE_SHAPE_SLOTS, DESCRIPTOR_SHAPE_SLOTS,
+    DICTIONARY_TRIGGER_DELETION_PATTERN, DICTIONARY_TRIGGER_MODULE_NAMESPACE,
+    DICTIONARY_TRIGGER_PROTOTYPE_USE, END_ARGUMENT, ITEMS_START_ARGUMENT,
+    LOCALE_COMPARE_OPTIONS_ARGUMENT, MAP_THIS_ARGUMENT, NEW_TARGET_ARGUMENT, RECEIVER_ARGUMENT,
+    SET_RECEIVER_ARGUMENT, SPLICE_WINDOW_ARGUMENTS, SUPER_STRICT_ARGUMENT, THIS_ARG_ARGUMENT,
+    UNREGISTER_TOKEN_ARGUMENT, VALUE_ARGUMENT,
+};
 
 /// A fresh seed for `Math.random`'s xorshift state, from the process's random hash keys (which
 /// the standard library draws from the OS): each VM, like each Node process, has its own
@@ -81,8 +104,8 @@ fn fresh_random_seed() -> u64 {
     }
     std::collections::hash_map::RandomState::new().hash_one(std::time::SystemTime::now()) | 1
 }
-pub(super) use crate::units::MAX_SAFE_INTEGER;
 pub(crate) use crate::bytecode::MAX_ARRAY_LENGTH;
+pub(super) use crate::units::MAX_SAFE_INTEGER;
 pub const ROOT_FUNCTION_ID: u32 = 0;
 /// The values a call roots besides its arguments: the callee and the receiver.
 const CALL_ROOTS_BESIDE_ARGUMENTS: usize = 2;
@@ -120,8 +143,11 @@ pub struct RuntimeAtoms {
     pub iterator_return: Atom,
     /// A property descriptor object's other keys (`value` above), which
     /// `Object.getOwnPropertyDescriptor` writes on every call.
-    pub writable: Atom, enumerable: Atom, configurable: Atom,
-    pub get: Atom, pub set: Atom,
+    pub writable: Atom,
+    enumerable: Atom,
+    configurable: Atom,
+    pub get: Atom,
+    pub set: Atom,
     /// The internal keys a bound function's environment holds its parts under
     /// (`Vm::bound_function_parts`).
     pub bound_target: Atom,
@@ -134,38 +160,37 @@ pub mod activation;
 pub mod agent;
 pub mod atom_set;
 pub mod pending_job;
-use pending_job::PendingJob;
 use atom_set::{AtomSet, IndexAtoms};
+use pending_job::PendingJob;
 pub mod arguments;
 pub mod array;
 pub mod array_buffer;
 pub mod array_builtins;
 pub mod array_copy;
 pub mod array_dense;
-pub mod inplace;
 pub mod array_flatten;
+pub mod array_fresh;
 pub mod array_group;
 pub mod array_indexed;
-pub mod array_view;
 pub mod array_modern;
-pub mod array_fresh;
+pub mod array_view;
 pub mod atom_keys;
 pub mod atomics;
 pub mod bigint;
 pub mod boolean;
 pub mod builtins;
-pub mod native_rows;
 pub mod call_arguments;
 pub mod call_printer;
+pub mod inplace;
+pub mod native_rows;
 pub(crate) use call_printer::freeze_call_sites;
 pub mod call_out;
 pub mod call_out_calls;
-pub mod call_out_literals;
 pub mod call_out_classes;
-pub mod call_out_values;
+pub mod call_out_literals;
 pub mod call_out_owned;
+pub mod call_out_values;
 pub mod call_out_wasm;
-pub mod suspension;
 pub mod coercion;
 pub mod collection_intake;
 pub mod collections;
@@ -173,107 +198,131 @@ pub mod construction;
 pub mod data_view;
 pub mod date;
 pub mod dispatch;
-pub mod lane_values; pub mod lane_activations;
+pub mod lane_activations;
+pub mod lane_values;
+pub mod suspension;
 pub(crate) use engine_types::{copy_arguments, fill_window as fill_registers};
-pub mod dispatch_frame; mod tier0_promotion;
+pub mod dispatch_frame;
 pub mod dispatch_wasm;
 pub mod dynamic_strings;
+pub mod embedding;
+mod embedding_values;
 #[cfg(feature = "profile-lane-exits")]
 pub mod lane_exits;
-pub mod embedding; mod embedding_values; pub use embedding_values::Detach;
-pub mod provenance;
-pub mod preshaped_receiver;
-pub mod inspection;
+mod tier0_promotion;
+pub use embedding_values::Detach;
 pub mod caller_view;
-pub mod environment; pub mod name_scope;
-pub mod owner_step; pub mod var_owner;
-pub mod root_bindings;
-pub mod handler_entry;
-pub mod equality; pub mod error; mod eval;
+pub mod environment;
+pub mod equality;
+pub mod error;
+mod eval;
 pub mod field_cache;
 pub mod field_stubs;
-pub mod in_presence;
-pub mod instanceof_walk;
-pub mod site_table;
 pub mod finalization;
-pub mod first_call_append; mod first_call_chunk;
+pub mod first_call_append;
+mod first_call_chunk;
 pub mod function;
 pub mod function_cache;
 pub mod gc;
 pub mod generator;
 pub mod global_facts;
 pub mod group_by;
+pub mod handler_entry;
 pub mod host_function;
+pub mod in_presence;
 pub mod index;
+pub mod inspection;
+pub mod instanceof_walk;
 pub mod iterator_list;
 pub mod lazy_data_property;
 pub mod local_time;
+pub mod name_scope;
+pub mod owner_step;
+pub mod preshaped_receiver;
 pub mod property_definition;
+pub mod provenance;
+pub mod root_bindings;
+pub mod site_table;
+pub mod var_owner;
 use group_by::GroupByKind;
 use property_definition::PropertyDefinitionKind;
+mod byte_census;
+pub mod cache_epochs;
+#[cfg(test)]
+mod call_out_tests;
+#[cfg(test)]
+mod catch_tests;
+pub mod enumerable_key_memo;
+#[cfg(test)]
+mod float_slot_tests;
 pub mod intact_fuses;
 pub mod iterator_proofs;
 pub mod iterators;
 pub mod json;
+#[cfg(test)]
+mod lane_entry_tests;
+#[cfg(test)]
+mod lane_loop_tests;
+#[cfg(test)]
+mod lane_native_callback_tests;
 pub mod method_cache;
-pub mod plain_equality;
 pub mod module;
+pub mod name_atom_memo;
+#[cfg(test)]
+mod native_frame_tests;
 pub mod number;
 pub mod number_parse;
-pub mod object_template;
 pub mod object;
-pub mod shape_memo;
-pub mod cache_epochs;
-pub mod symbol_write_proof;
-pub mod symbol_load_proof;
-pub mod private_site_home;
-pub mod private_slots;
-pub mod enumerable_key_memo;
-pub mod name_atom_memo;
-mod byte_census;
-pub mod object_assignment;
 pub mod object_array;
+pub mod object_assignment;
 pub mod object_builtins;
 pub mod object_descriptors;
 pub mod object_get;
 pub mod object_integrity;
 pub mod object_keys;
+pub mod object_shape_adopt;
 pub mod object_static;
 pub mod object_symbols;
-pub mod object_shape_adopt;
-#[cfg(test)] mod lane_loop_tests;
-#[cfg(test)] mod float_slot_tests;
-#[cfg(test)] mod lane_native_callback_tests;
-#[cfg(test)] mod lane_entry_tests;
-#[cfg(test)] mod call_out_tests;
-#[cfg(test)] mod object_tests; #[cfg(test)] mod shape_attribute_tests;
-#[cfg(test)] mod native_frame_tests;
-#[cfg(test)] mod catch_tests; #[cfg(test)] mod shape_stability_tests;
+pub mod object_template;
+#[cfg(test)]
+mod object_tests;
+pub mod plain_equality;
+pub mod private_site_home;
+pub mod private_slots;
 pub mod property_key;
+#[cfg(test)]
+mod shape_attribute_tests;
+pub mod shape_memo;
+#[cfg(test)]
+mod shape_stability_tests;
+pub mod symbol_load_proof;
+pub mod symbol_write_proof;
 use call_arguments::CallArguments;
-use object::AtomClass;
 pub(crate) use json::json_literal_length;
+use object::AtomClass;
 pub(crate) use object_static::array_index;
 pub use program_store::ProgramId;
-pub(crate) use regexp::RegExpFlags;
 use program_store::{ModuleImport, ProgramStore};
 use promise::PromiseRuntime;
 pub use property_key::PropertyKey;
+pub(crate) use regexp::RegExpFlags;
 use root_bindings::RootBinding;
 use var_owner::{EvalCaller, VarOwner};
+pub mod host_frames;
+mod module_graph;
 pub mod operations;
 #[cfg(all(test, feature = "bench-primitives"))]
 pub mod primitive_bench;
 pub mod primitives;
 pub mod program_store;
 pub mod promise;
-mod module_graph;
-pub mod host_frames;
 pub mod promise_aggregate;
 pub mod promise_async;
 pub mod promise_jobs;
 pub mod promise_state;
-pub mod proxy; use proxy::ProxyTrap;
+pub mod proxy;
+use proxy::ProxyTrap;
+pub mod owned_clone_native;
 pub mod reflect;
 pub mod regexp;
 pub mod shadow_realm;
@@ -281,9 +330,8 @@ pub mod sort;
 pub mod string;
 pub mod string_cache;
 pub mod string_extra;
-pub mod value_serializer;
-pub mod owned_clone_native;
 pub mod symbol;
+pub mod value_serializer;
 pub mod well_known_symbols;
 pub use well_known_symbols::{WellKnownSymbol, WellKnownSymbols};
 pub mod type_predicates;
@@ -296,14 +344,22 @@ pub mod vm_init;
 pub mod wtf16;
 pub use error::{CompileFailureKind, JsError};
 pub use value_serializer::{
-    write_double, write_raw_bytes, write_uint32, write_uint64, HostObjectRead, SerializedValue, SharedWireInput, ValueDeserializer,
-    ValueSerializer, WireInput, WireOutput, WIRE_FORMAT_VERSION,
+    HostObjectRead, SerializedValue, SharedWireInput, ValueDeserializer, ValueSerializer,
+    WIRE_FORMAT_VERSION, WireInput, WireOutput, write_double, write_raw_bytes, write_uint32,
+    write_uint64,
 };
 pub(crate) use value_serializer::{ReadHooks, WriteHooks};
 use wtf16::JsString;
-#[cfg(test)] mod tests; #[cfg(test)] mod lane_semantics_tests;
-#[cfg(test)] mod closure_retention_tests;
-#[cfg(test)] mod storage_tests; #[cfg(test)] mod name_scope_tests;
+#[cfg(test)]
+mod closure_retention_tests;
+#[cfg(test)]
+mod lane_semantics_tests;
+#[cfg(test)]
+mod name_scope_tests;
+#[cfg(test)]
+mod storage_tests;
+#[cfg(test)]
+mod tests;
 
 /// A native's callback prepared for a loop of calls (`Vm::with_prepared_callback`): the
 /// callee and receiver every call passes, and how its calls run (`CallbackProof`).
@@ -324,7 +380,10 @@ enum CallbackProof {
     Second,
     /// The lane proof, and the call roots from `roots` on that keep the callee, the receiver
     /// and, in the `PREPARED_ARGUMENT_ROOTS` after them, each call's arguments.
-    Lane { roots: usize, lane: engine_types::PreparedLaneCallback },
+    Lane {
+        roots: usize,
+        lane: engine_types::PreparedLaneCallback,
+    },
     General,
 }
 
@@ -388,7 +447,13 @@ pub(super) struct CaptureCache {
 }
 
 impl CaptureCache {
-    const EMPTY: Self = Self { env: Value::NULL, captured: false, epoch: 0, slots: std::ptr::null(), root: None };
+    const EMPTY: Self = Self {
+        env: Value::NULL,
+        captured: false,
+        epoch: 0,
+        slots: std::ptr::null(),
+        root: None,
+    };
 }
 
 impl Default for CaptureCache {
@@ -420,12 +485,19 @@ pub(super) struct CaptureWalk {
 }
 
 impl CaptureWalk {
-    const EMPTY: Self = Self { depth: 0, cache: CaptureCache::EMPTY };
+    const EMPTY: Self = Self {
+        depth: 0,
+        cache: CaptureCache::EMPTY,
+    };
 }
 
 impl Frame {
     fn source_instruction_pc(&self) -> usize {
-        if self.pc_is_resume { self.pc.saturating_sub(1) } else { self.pc }
+        if self.pc_is_resume {
+            self.pc.saturating_sub(1)
+        } else {
+            self.pc
+        }
     }
 
     #[quench_macros::test_visible]
@@ -516,7 +588,11 @@ impl Frame {
     fn reserve_suspension_window(&mut self, function: &crate::bytecode::Function) {
         if function.is_generator || function.is_async {
             self.registers.clear();
-            self.registers.reserve(usize::from(function.registers) + usize::from(engine_types::WINDOW_LOCALS) + usize::from(function.locals));
+            self.registers.reserve(
+                usize::from(function.registers)
+                    + usize::from(engine_types::WINDOW_LOCALS)
+                    + usize::from(function.locals),
+            );
         }
     }
 
@@ -695,8 +771,14 @@ impl Realm {
     /// this or any inactive realm.
     fn shadows_global_name(&self, atom: Atom) -> bool {
         self.global_lexical_declarations.contains(&atom)
-            || self.parked.as_ref().is_some_and(|parked| parked.state.declarations.contains(&atom))
-            || self.global_lexical_states.values().any(|state| state.declarations.contains(&atom))
+            || self
+                .parked
+                .as_ref()
+                .is_some_and(|parked| parked.state.declarations.contains(&atom))
+            || self
+                .global_lexical_states
+                .values()
+                .any(|state| state.declarations.contains(&atom))
     }
 }
 
@@ -780,8 +862,14 @@ const TYPEOF_NAMES: usize = crate::bytecode::TYPEOF_NAMES.len();
 /// Map, Set and RegExp follow too: their in-place paths and fuses test a receiver's prototype
 /// against these fields, so a benchmark run in a fresh context realm missed every one.
 const REALM_FOLLOWING_PROTOTYPES: [Native; 8] = [
-    Native::Object, Native::Function, Native::Array, Native::String, Native::Promise,
-    Native::Map, Native::Set, Native::RegExp,
+    Native::Object,
+    Native::Function,
+    Native::Array,
+    Native::String,
+    Native::Promise,
+    Native::Map,
+    Native::Set,
+    Native::RegExp,
 ];
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct FieldCache {
@@ -798,7 +886,12 @@ impl FieldCache {
     /// The entry of an own data field at `slot` of receivers of exact shape `receiver`.
     #[inline(always)]
     pub const fn own(receiver: u32, slot: u16) -> Self {
-        Self { receiver, holder: NO_FIELD_HOLDER, slot, holder_id: field_cache_layout::NO_HOLDER_LAYOUT }
+        Self {
+            receiver,
+            holder: NO_FIELD_HOLDER,
+            slot,
+            holder_id: field_cache_layout::NO_HOLDER_LAYOUT,
+        }
     }
 }
 /// The internal keys of a bound function's environment object.
@@ -868,7 +961,10 @@ pub enum AccessorForward {
     Receiver,
     /// `this.f = v` of the setter's first parameter, then `return`: the store entry of `f`
     /// (an own data field of the receiver's exact shape) and its name.
-    Store { cache: FieldCache, atom: crate::bytecode::Atom },
+    Store {
+        cache: FieldCache,
+        atom: crate::bytecode::Atom,
+    },
 }
 /// A cache site without an accessor entry (`Vm::accessor_field_indices`).
 const NO_ACCESSOR_FIELD: u32 = object::MRU_CHAIN_END;
@@ -914,12 +1010,22 @@ impl site_table::SiteEntry for FieldCache {
     type Stored = FieldCacheWords;
     #[inline(always)]
     fn store(self) -> FieldCacheWords {
-        FieldCacheWords::encode(self.receiver, self.holder, u32::from(self.slot), self.holder_id)
+        FieldCacheWords::encode(
+            self.receiver,
+            self.holder,
+            u32::from(self.slot),
+            self.holder_id,
+        )
     }
     #[inline(always)]
     fn load(stored: FieldCacheWords) -> Self {
         let (receiver, holder, slot, holder_id) = stored.decode();
-        Self { receiver, holder, slot: slot as u16, holder_id }
+        Self {
+            receiver,
+            holder,
+            slot: slot as u16,
+            holder_id,
+        }
     }
 }
 // SAFETY: four `u32` words, with no padding, and every bit pattern valid.
@@ -965,7 +1071,10 @@ struct AddPrototypeGuard {
     shapes: [u32; FIELD_ADD_CACHE_MAX_PROTO_DEPTH],
 }
 impl AddPrototypeGuard {
-    const EMPTY: Self = Self { depth: 0, shapes: [NO_FIELD_RECEIVER; FIELD_ADD_CACHE_MAX_PROTO_DEPTH] };
+    const EMPTY: Self = Self {
+        depth: 0,
+        shapes: [NO_FIELD_RECEIVER; FIELD_ADD_CACHE_MAX_PROTO_DEPTH],
+    };
     fn shapes(&self) -> &[u32] {
         &self.shapes[..usize::from(self.depth)]
     }
@@ -985,7 +1094,12 @@ impl FieldAddCache {
     /// The shape transition the entry caches, as the staged add row takes it.
     #[inline(always)]
     fn transition(&self) -> Transition {
-        Transition { before: self.source_shape, after: self.target_shape, slot: self.slot, layouts: self.layouts }
+        Transition {
+            before: self.source_shape,
+            after: self.target_shape,
+            slot: self.slot,
+            layouts: self.layouts,
+        }
     }
     /// Whether the chain proof (`proved`, `proved_prototype`) holds for a receiver whose
     /// prototype `link` names: then the chain needs no walk.
@@ -1024,7 +1138,8 @@ impl FieldAddCacheSet {
     }
     #[inline(always)]
     fn find(&self, source_shape: u32, atom: Atom) -> Option<&FieldAddCache> {
-        let matches = |cache: &&FieldAddCache| cache.source_shape == source_shape && cache.atom == atom;
+        let matches =
+            |cache: &&FieldAddCache| cache.source_shape == source_shape && cache.atom == atom;
         if self.len > 0 && matches(&&self.first) {
             return Some(&self.first);
         }
@@ -1053,13 +1168,20 @@ impl FieldAddCacheSet {
             .map(|(index, _)| index)
     }
     fn entry(&self, index: usize) -> &FieldAddCache {
-        if index == 0 { &self.first } else { &self.rest()[index - 1] }
+        if index == 0 {
+            &self.first
+        } else {
+            &self.rest()[index - 1]
+        }
     }
     fn entry_mut(&mut self, index: usize) -> &mut FieldAddCache {
         if index == 0 {
             &mut self.first
         } else {
-            &mut self.rest.as_deref_mut().expect("a later entry lives in the box")[index - 1]
+            &mut self
+                .rest
+                .as_deref_mut()
+                .expect("a later entry lives in the box")[index - 1]
         }
     }
     /// Replaces the entry for the same source shape, atom and prototype chain shapes, else
@@ -1070,16 +1192,13 @@ impl FieldAddCacheSet {
         for (slot, entry) in entries.iter_mut().zip(self.entries()) {
             *slot = *entry;
         }
-        let kept = match entries[..len]
-            .iter()
-            .position(|entry| {
-                // Interned chains are equal exactly when their offsets and lengths are.
-                entry.source_shape == cache.source_shape
-                    && entry.atom == cache.atom
-                    && entry.prototype_depth == cache.prototype_depth
-                    && entry.chain == cache.chain
-            })
-        {
+        let kept = match entries[..len].iter().position(|entry| {
+            // Interned chains are equal exactly when their offsets and lengths are.
+            entry.source_shape == cache.source_shape
+                && entry.atom == cache.atom
+                && entry.prototype_depth == cache.prototype_depth
+                && entry.chain == cache.chain
+        }) {
             Some(index) => {
                 entries.copy_within(index + 1..len, index);
                 len - 1
@@ -1094,7 +1213,9 @@ impl FieldAddCacheSet {
         let len = kept + 1;
         self.first = entries[0];
         if len > 1 {
-            let rest = self.rest.get_or_insert_with(|| Box::new([FieldAddCache::EMPTY; FIELD_ADD_CACHE_WAYS - 1]));
+            let rest = self
+                .rest
+                .get_or_insert_with(|| Box::new([FieldAddCache::EMPTY; FIELD_ADD_CACHE_WAYS - 1]));
             rest[..len - 1].copy_from_slice(&entries[1..len]);
         }
         self.len = len as u8;
@@ -1253,18 +1374,29 @@ struct ConstructTarget {
 const CONSTRUCT_BASE: u8 = 1;
 /// A derived constructor body (`Vm::inline_derived_constructible`).
 const CONSTRUCT_DERIVED: u8 = 2;
-const EMPTY_CONSTRUCT_TARGET: ConstructTarget =
-    ConstructTarget { callee: Value::UNDEFINED, program: ProgramId::MAIN, function: 0, env: Value::UNDEFINED, admits: 0 };
+const EMPTY_CONSTRUCT_TARGET: ConstructTarget = ConstructTarget {
+    callee: Value::UNDEFINED,
+    program: ProgramId::MAIN,
+    function: 0,
+    env: Value::UNDEFINED,
+    admits: 0,
+};
 /// A table of empty targets, which no binding matches: its function is the root, never a callee.
-pub static NO_CALL_TARGETS: [InLoopCallTarget; CALL_TARGET_CACHE_SIZE] = [EMPTY_CALL_TARGET; CALL_TARGET_CACHE_SIZE];
+pub static NO_CALL_TARGETS: [InLoopCallTarget; CALL_TARGET_CACHE_SIZE] =
+    [EMPTY_CALL_TARGET; CALL_TARGET_CACHE_SIZE];
 /// The code units below which a unit is ASCII.
 #[derive(Clone, Copy)]
 enum ShapeTransition {
     Root,
-    FunctionName { name: Atom },
+    FunctionName {
+        name: Atom,
+    },
     FunctionNameReconfigured,
     FunctionLengthReconfigured,
-    Constructed { constructor: Value, new_target_is_base: bool },
+    Constructed {
+        constructor: Value,
+        new_target_is_base: bool,
+    },
     Add {
         key: property_key::PropertyKey,
         slot: u32,
@@ -1445,19 +1577,33 @@ impl ShapeAttributes {
 
     /// Whether `Vm::shape_accessors` holds this property's functions.
     fn table_accessors(self) -> bool {
-        !matches!(self.accessors, NO_SHAPE_ACCESSORS | SLOT_GETTER | SLOT_ACCESSOR_PAIR)
+        !matches!(
+            self.accessors,
+            NO_SHAPE_ACCESSORS | SLOT_GETTER | SLOT_ACCESSOR_PAIR
+        )
     }
 
     /// The accessor functions; `slot` gives those the property's slot holds
     /// (`slot_accessors`, `Vm::slot_held_accessors`).
-    fn functions(self, accessors: &[ShapeAccessors], slot: impl FnOnce() -> ShapeAccessors) -> ShapeAccessors {
+    fn functions(
+        self,
+        accessors: &[ShapeAccessors],
+        slot: impl FnOnce() -> ShapeAccessors,
+    ) -> ShapeAccessors {
         if self.slot_accessors() {
             return slot();
         }
-        accessors.get(self.accessors as usize).copied().unwrap_or((None, None))
+        accessors
+            .get(self.accessors as usize)
+            .copied()
+            .unwrap_or((None, None))
     }
 
-    fn attributes(self, accessors: &[ShapeAccessors], slot: impl FnOnce() -> ShapeAccessors) -> PropertyAttributes {
+    fn attributes(
+        self,
+        accessors: &[ShapeAccessors],
+        slot: impl FnOnce() -> ShapeAccessors,
+    ) -> PropertyAttributes {
         let (getter, setter) = self.functions(accessors, slot);
         PropertyAttributes {
             writable: self.writable,
@@ -1474,7 +1620,14 @@ impl ShapeTransition {
         match self {
             Self::Add { key, .. } => key.gc_value().is_some(),
             Self::Descriptor { attributes, .. } => attributes.table_accessors(),
-            Self::Root | Self::FunctionName { .. } | Self::FunctionNameReconfigured | Self::FunctionLengthReconfigured | Self::Constructed { .. } | Self::Delete { .. } | Self::Vacant | Self::Dictionary { .. } => false,
+            Self::Root
+            | Self::FunctionName { .. }
+            | Self::FunctionNameReconfigured
+            | Self::FunctionLengthReconfigured
+            | Self::Constructed { .. }
+            | Self::Delete { .. }
+            | Self::Vacant
+            | Self::Dictionary { .. } => false,
         }
     }
 
@@ -1482,12 +1635,18 @@ impl ShapeTransition {
         match self {
             Self::FunctionName { name } => Some(ShapeTransitionKey::FunctionName(name)),
             Self::FunctionNameReconfigured => Some(ShapeTransitionKey::FunctionNameReconfigured),
-            Self::FunctionLengthReconfigured => Some(ShapeTransitionKey::FunctionLengthReconfigured),
-            Self::Constructed { constructor, new_target_is_base } => Some(ShapeTransitionKey::Constructed(constructor, new_target_is_base)),
+            Self::FunctionLengthReconfigured => {
+                Some(ShapeTransitionKey::FunctionLengthReconfigured)
+            }
+            Self::Constructed {
+                constructor,
+                new_target_is_base,
+            } => Some(ShapeTransitionKey::Constructed(
+                constructor,
+                new_target_is_base,
+            )),
             Self::Add {
-                key,
-                attributes,
-                ..
+                key, attributes, ..
             } => Some(ShapeTransitionKey::Add(key, attributes)),
             // The transition table outlives individual properties. Never put
             // accessor values in a key, where they would become strong roots.
@@ -1563,7 +1722,12 @@ impl ShapeLookupIndex {
                 Self::key_hash(entries[position as usize].0)
             });
         }
-        Self { entries, positions, attributes, edits: 0 }
+        Self {
+            entries,
+            positions,
+            attributes,
+            edits: 0,
+        }
     }
     /// The index of a child shape, from its parent's index and the transition between
     /// them, as `derive_shape_lookup_index` would build it.
@@ -1606,7 +1770,8 @@ impl ShapeLookupIndex {
             self.attributes.insert(slot, attributes);
         }
     }
-    #[inline(always)] fn slot(&self, key: property_key::PropertyKey) -> Option<u32> {
+    #[inline(always)]
+    fn slot(&self, key: property_key::PropertyKey) -> Option<u32> {
         self.positions
             .find(Self::key_hash(key), |&position| {
                 self.entries[position as usize].0 == key
@@ -1662,9 +1827,7 @@ impl ShapeFacts {
 
     fn extended_by(self, transition: ShapeTransition) -> Self {
         let introduced = |fact: bool, bit: u16| if fact { bit } else { 0 };
-        let descriptor = |test: fn(ShapeAttributes) -> bool| {
-            matches!(transition, ShapeTransition::Descriptor { attributes, .. } if test(attributes))
-        };
+        let descriptor = |test: fn(ShapeAttributes) -> bool| matches!(transition, ShapeTransition::Descriptor { attributes, .. } if test(attributes));
         Self(
             self.0
                 | introduced(transition.introduces_gc_roots(), Self::MAY_HAVE_GC_ROOTS)
@@ -1674,16 +1837,39 @@ impl ShapeFacts {
                     Self::NON_DEFAULT_ATTRIBUTES,
                 )
                 | introduced(descriptor(ShapeAttributes::slot_getter), Self::SLOT_GETTERS)
-                | introduced(descriptor(|attributes| attributes.accessor), Self::ACCESSORS)
                 | introduced(
-                    descriptor(|attributes| attributes.table_accessors() || attributes.slot_accessor_pair()),
+                    descriptor(|attributes| attributes.accessor),
+                    Self::ACCESSORS,
+                )
+                | introduced(
+                    descriptor(|attributes| {
+                        attributes.table_accessors() || attributes.slot_accessor_pair()
+                    }),
                     Self::ACCESSOR_PAIRS,
                 )
-                | introduced(matches!(transition, ShapeTransition::Delete { .. } | ShapeTransition::Vacant), Self::DELETIONS)
-                | introduced(matches!(transition, ShapeTransition::FunctionName { .. }), Self::FUNCTION_NAMED)
-                | introduced(matches!(transition, ShapeTransition::FunctionNameReconfigured), Self::NAME_RECONFIGURED)
-                | introduced(matches!(transition, ShapeTransition::FunctionLengthReconfigured), Self::LENGTH_RECONFIGURED)
-                | introduced(matches!(transition, ShapeTransition::Add { key, .. } if !matches!(key, property_key::PropertyKey::String(_))), Self::HAS_SYMBOL_KEY),
+                | introduced(
+                    matches!(
+                        transition,
+                        ShapeTransition::Delete { .. } | ShapeTransition::Vacant
+                    ),
+                    Self::DELETIONS,
+                )
+                | introduced(
+                    matches!(transition, ShapeTransition::FunctionName { .. }),
+                    Self::FUNCTION_NAMED,
+                )
+                | introduced(
+                    matches!(transition, ShapeTransition::FunctionNameReconfigured),
+                    Self::NAME_RECONFIGURED,
+                )
+                | introduced(
+                    matches!(transition, ShapeTransition::FunctionLengthReconfigured),
+                    Self::LENGTH_RECONFIGURED,
+                )
+                | introduced(
+                    matches!(transition, ShapeTransition::Add { key, .. } if !matches!(key, property_key::PropertyKey::String(_))),
+                    Self::HAS_SYMBOL_KEY,
+                ),
         )
     }
 
@@ -1734,24 +1920,54 @@ impl ShapeFacts {
     }
 
     #[inline(always)]
-    fn is_dictionary(self) -> bool { self.0 & Self::DICTIONARY_MASK != 0 }
+    fn is_dictionary(self) -> bool {
+        self.0 & Self::DICTIONARY_MASK != 0
+    }
 
-    fn accessor_pairs(self) -> bool { self.0 & Self::ACCESSOR_PAIRS != 0 }
-    fn accessors(self) -> bool { self.0 & Self::ACCESSORS != 0 }
-    fn default_attributes(self) -> bool { self.0 & Self::NON_DEFAULT_ATTRIBUTES == 0 }
-    fn deletions(self) -> bool { self.0 & Self::DELETIONS != 0 }
-    fn may_have_gc_roots(self) -> bool { self.0 & Self::MAY_HAVE_GC_ROOTS != 0 }
-    fn slot_getters(self) -> bool { self.0 & Self::SLOT_GETTERS != 0 }
-    fn function_named(self) -> bool { self.0 & Self::FUNCTION_NAMED != 0 }
-    fn name_reconfigured(self) -> bool { self.0 & Self::NAME_RECONFIGURED != 0 }
-    fn length_reconfigured(self) -> bool { self.0 & Self::LENGTH_RECONFIGURED != 0 }
-    fn has_symbol_key(self) -> bool { self.0 & Self::HAS_SYMBOL_KEY != 0 }
+    fn accessor_pairs(self) -> bool {
+        self.0 & Self::ACCESSOR_PAIRS != 0
+    }
+    fn accessors(self) -> bool {
+        self.0 & Self::ACCESSORS != 0
+    }
+    fn default_attributes(self) -> bool {
+        self.0 & Self::NON_DEFAULT_ATTRIBUTES == 0
+    }
+    fn deletions(self) -> bool {
+        self.0 & Self::DELETIONS != 0
+    }
+    fn may_have_gc_roots(self) -> bool {
+        self.0 & Self::MAY_HAVE_GC_ROOTS != 0
+    }
+    fn slot_getters(self) -> bool {
+        self.0 & Self::SLOT_GETTERS != 0
+    }
+    fn function_named(self) -> bool {
+        self.0 & Self::FUNCTION_NAMED != 0
+    }
+    fn name_reconfigured(self) -> bool {
+        self.0 & Self::NAME_RECONFIGURED != 0
+    }
+    fn length_reconfigured(self) -> bool {
+        self.0 & Self::LENGTH_RECONFIGURED != 0
+    }
+    fn has_symbol_key(self) -> bool {
+        self.0 & Self::HAS_SYMBOL_KEY != 0
+    }
 }
 /// Each shape's storage length and its parent's id and length, in table order (a parent
 /// precedes its children): the table as the heap registers slot owners from it.
 fn shape_layouts(shapes: &[Shape]) -> Vec<(usize, Option<(u32, usize)>)> {
-    shapes.iter()
-        .map(|shape| (shape.storage_len(), shape.parent().map(|parent| (parent, shapes[parent as usize].storage_len()))))
+    shapes
+        .iter()
+        .map(|shape| {
+            (
+                shape.storage_len(),
+                shape
+                    .parent()
+                    .map(|parent| (parent, shapes[parent as usize].storage_len())),
+            )
+        })
         .collect()
 }
 
@@ -1819,7 +2035,8 @@ impl Shape {
         table
     }
 
-    #[inline(always)] fn parent(&self) -> Option<u32> {
+    #[inline(always)]
+    fn parent(&self) -> Option<u32> {
         (self.parent != NO_PARENT_SHAPE).then_some(self.parent)
     }
 
@@ -1857,7 +2074,8 @@ impl Shape {
             slot if slot < u32::from(ShapeMemo::PROTOTYPE_NONE) => slot as u16,
             _ => return,
         };
-        self.memo.set((self.memo.get() & !ShapeMemo::PROTOTYPE_MASK) | bits);
+        self.memo
+            .set((self.memo.get() & !ShapeMemo::PROTOTYPE_MASK) | bits);
     }
 
     /// The memo of whether this shape's keys include an array-index name, once derived.
@@ -1871,8 +2089,13 @@ impl Shape {
     }
 
     fn set_index_keys(&self, found: bool) {
-        let bits: u16 = (if found { ShapeMemo::INDEX_KEYS_FOUND } else { ShapeMemo::INDEX_KEYS_NOT_FOUND }) << ShapeMemo::INDEX_KEYS_SHIFT;
-        self.memo.set((self.memo.get() & !ShapeMemo::INDEX_KEYS_MASK) | bits);
+        let bits: u16 = (if found {
+            ShapeMemo::INDEX_KEYS_FOUND
+        } else {
+            ShapeMemo::INDEX_KEYS_NOT_FOUND
+        }) << ShapeMemo::INDEX_KEYS_SHIFT;
+        self.memo
+            .set((self.memo.get() & !ShapeMemo::INDEX_KEYS_MASK) | bits);
     }
 
     /// Lookups that walked at least `SHAPE_INDEX_WALK_DISTANCE` transitions from this shape
@@ -1884,7 +2107,10 @@ impl Shape {
 
     fn set_long_walks(&self, walks: u8) {
         let walks = u16::from(walks.min(ShapeMemo::LONG_WALKS_MAX));
-        self.memo.set((self.memo.get() & !(ShapeMemo::LONG_WALKS_MASK << ShapeMemo::LONG_WALKS_SHIFT)) | (walks << ShapeMemo::LONG_WALKS_SHIFT));
+        self.memo.set(
+            (self.memo.get() & !(ShapeMemo::LONG_WALKS_MASK << ShapeMemo::LONG_WALKS_SHIFT))
+                | (walks << ShapeMemo::LONG_WALKS_SHIFT),
+        );
     }
 
     fn child(
@@ -1922,7 +2148,9 @@ pub(crate) fn push_child(shapes: &mut Vec<Shape>, child: Shape) {
         if children == 0 {
             entry.last_child.set(id);
         }
-        entry.facts = entry.facts.with_children((children + 1).min(ShapeFacts::CHILDREN_MANY));
+        entry.facts = entry
+            .facts
+            .with_children((children + 1).min(ShapeFacts::CHILDREN_MANY));
     }
     shapes.push(child);
 }
@@ -1978,11 +2206,15 @@ impl FrameOutcome {
     pub fn into_value(self) -> Result<Value, JsError> {
         match self {
             Self::Complete(value) | Self::ConstructComplete { value, .. } => Ok(value),
-            Self::ParameterInitializationComplete => {
-                Err(JsError("parameter initialization escaped a generator activation".into()))
+            Self::ParameterInitializationComplete => Err(JsError(
+                "parameter initialization escaped a generator activation".into(),
+            )),
+            Self::Suspend(Suspended::Await { .. }, _) => {
+                Err(JsError("await requires async continuation".into()))
             }
-            Self::Suspend(Suspended::Await { .. }, _) => Err(JsError("await requires async continuation".into())),
-            Self::Suspend(Suspended::Yield { .. }, _) => Err(JsError("yield requires generator continuation".into())),
+            Self::Suspend(Suspended::Yield { .. }, _) => {
+                Err(JsError("yield requires generator continuation".into()))
+            }
         }
     }
 }
@@ -2188,7 +2420,10 @@ pub struct Vm {
     pub lane_tiers_run: Option<bool>,
     pub native_execution_rejections: u64,
     /// Numeric function bodies whose compile runs on the code generator's thread (`Vm::js_tier_compile`).
-    pub js_tier_pending: FxHashMap<(ProgramId, u32), jit_backend::OffThread<Option<crate::vm::engine_types::NumericImage>>>,
+    pub js_tier_pending: FxHashMap<
+        (ProgramId, u32),
+        jit_backend::OffThread<Option<crate::vm::engine_types::NumericImage>>,
+    >,
     #[cfg(feature = "native-execution")]
     pub native_program_resolver: Option<Box<engine_types::NativeProgramResolver>>,
     pub execution_interrupt: crate::ExecutionInterrupt,
@@ -2216,7 +2451,7 @@ pub struct Vm {
     /// What lane reads of names past an eval's scope rely on (`name_scope`).
     pub scope_names: name_scope::DynamicScopeNames,
     test262_agent: Test262AgentState,
-    shared_async_waiters:Vec<atomics::SharedAsyncWaiter>,
+    shared_async_waiters: Vec<atomics::SharedAsyncWaiter>,
     pub programs: ProgramStore,
     program_cache_layouts: Vec<ProgramCacheLayout>,
     /// The cache-site ranges of reclaimed programs, by their site counts, which the next
@@ -2432,11 +2667,16 @@ pub struct Vm {
     /// cell of the chain its proof read (`Vm::chain_cell`): the proof marks every link of the
     /// chain a prototype, so a change to one, or its death, retires it. Direct-mapped by the
     /// holder's cell.
-    instanceof_inheriting_holders: [Option<(Value, crate::heap::ChainCell)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
+    instanceof_inheriting_holders:
+        [Option<(Value, crate::heap::ChainCell)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
     /// Per constructor, direct-mapped by its cell, the link of its `prototype` object while
     /// a watch on its values and layout holds, and the cell of the chain it inherits
     /// `@@hasInstance` through (`Vm::proved_instanceof`).
-    instanceof_proofs: [(Value, crate::heap::ProtoLink, Option<(crate::heap::PrototypeValueWatch, crate::heap::ChainCell)>); INSTANCEOF_CONSTRUCTOR_LAYOUTS],
+    instanceof_proofs: [(
+        Value,
+        crate::heap::ProtoLink,
+        Option<(crate::heap::PrototypeValueWatch, crate::heap::ChainCell)>,
+    ); INSTANCEOF_CONSTRUCTOR_LAYOUTS],
     /// The shapes an ordinary closure's own properties step through, without and with a
     /// `prototype` (`construction::ClosureShapes`); derived from shapes, so field-cache
     /// invalidation clears it.
@@ -2451,7 +2691,8 @@ pub struct Vm {
     /// The parts of a recorded closure that depend on its function and realm alone
     /// (`construction::ClosureTemplate`); derived from shapes, so field-cache invalidation
     /// clears it.
-    closure_templates: lazy_table::LazyEntries<Option<construction::ClosureTemplate>, CLOSURE_TEMPLATES>,
+    closure_templates:
+        lazy_table::LazyEntries<Option<construction::ClosureTemplate>, CLOSURE_TEMPLATES>,
     /// The header of an iterator result `{ value, done }` (`Vm::iterator_result`) and the
     /// prototype it was derived for; derived from shapes, so field-cache invalidation clears it.
     iterator_result_header: Option<(Value, crate::heap::InlineObjectHeader)>,
@@ -2504,10 +2745,16 @@ pub struct Vm {
     constructed_shapes: [provenance::ConstructedShape; provenance::CONSTRUCTED_SHAPE_ENTRIES],
     /// `Vm::preshape_receiver` answers: the constant or declared layout a construction
     /// allocates its receiver in; cleared by every collection and with the heap.
-    preshaped_receivers: lazy_table::LazyEntries<preshaped_receiver::PreshapedReceiver, {preshaped_receiver::PRESHAPED_RECEIVER_ENTRIES}>,
+    preshaped_receivers: lazy_table::LazyEntries<
+        preshaped_receiver::PreshapedReceiver,
+        { preshaped_receiver::PRESHAPED_RECEIVER_ENTRIES },
+    >,
     /// What constructions' receivers reach, per `new.target` (`Vm::preshape_receiver`'s slack
     /// tracking); kept across collections, which restart its sampling.
-    learned_receivers: lazy_table::LazyEntries<preshaped_receiver::LearnedReceiver, {preshaped_receiver::LEARNED_RECEIVER_ENTRIES}>,
+    learned_receivers: lazy_table::LazyEntries<
+        preshaped_receiver::LearnedReceiver,
+        { preshaped_receiver::LEARNED_RECEIVER_ENTRIES },
+    >,
     /// The host's object templates (`object_template`), indexed by their ids.
     object_templates: Vec<object_template::ObjectTemplate>,
     method_caches: method_cache::MethodCacheTable,
@@ -2563,10 +2810,15 @@ impl Vm {
         self.method_cache_atoms.name(atom);
     }
 
-
-    pub(crate) fn execution_interrupt_handle(&self)->crate::ExecutionInterrupt { self.execution_interrupt.clone() }
-    pub fn check_execution_interrupt(&self)->Result<(),JsError> {
-        if self.execution_interrupt.is_termination_requested() { Err(JsError::execution_terminated()) } else { Ok(()) }
+    pub(crate) fn execution_interrupt_handle(&self) -> crate::ExecutionInterrupt {
+        self.execution_interrupt.clone()
+    }
+    pub fn check_execution_interrupt(&self) -> Result<(), JsError> {
+        if self.execution_interrupt.is_termination_requested() {
+            Err(JsError::execution_terminated())
+        } else {
+            Ok(())
+        }
     }
 
     /// Retire weak callee bindings and frameless admissions at their lifetime-changing edge.
@@ -2594,7 +2846,9 @@ impl Vm {
         // A native of the realm being left is not the next realm's own.
         self.realm_native_proofs.forget();
         // SAFETY: native lane bodies invoke no guest callbacks/realm switches.
-        unsafe { self.programs.retire_native_calls_across_realms(); }
+        unsafe {
+            self.programs.retire_native_calls_across_realms();
+        }
         let leaving = ParkedRealm {
             global: previous,
             state: GlobalLexicalState {
@@ -2604,14 +2858,17 @@ impl Vm {
                     &mut self.realm.immutable_global_lexical_bindings,
                 ),
             },
-            prototypes: REALM_FOLLOWING_PROTOTYPES.map(|native| *self.realm_prototype_field(native)),
+            prototypes: REALM_FOLLOWING_PROTOTYPES
+                .map(|native| *self.realm_prototype_field(native)),
             promise_constructor: self.promise_constructor,
         };
         let parked = match self.realm.parked.replace(leaving) {
             Some(parked) if parked.global == global => Some(parked),
             parked => {
                 if let Some(parked) = parked {
-                    self.realm.global_lexical_states.insert(parked.global, parked.state);
+                    self.realm
+                        .global_lexical_states
+                        .insert(parked.global, parked.state);
                 }
                 None
             }
@@ -2621,7 +2878,10 @@ impl Vm {
             Some(parked) => self.unpark_realm_fields(global, parked),
             None => {
                 self.follow_realm_fields(global);
-                self.realm.global_lexical_states.remove(&global).unwrap_or_default()
+                self.realm
+                    .global_lexical_states
+                    .remove(&global)
+                    .unwrap_or_default()
             }
         };
         self.realm.global_lexical_declarations = state.declarations;
@@ -2635,21 +2895,26 @@ impl Vm {
     /// Natives are shared by every realm and allocate from these fields, so the fields follow
     /// the active realm: a native called from a realm builds that realm's objects.
     fn unpark_realm_fields(&mut self, global: Value, parked: ParkedRealm) -> GlobalLexicalState {
-        for (native, prototype) in REALM_FOLLOWING_PROTOTYPES.into_iter().zip(parked.prototypes) {
-            debug_assert!(self
-                .realm
-                .intrinsics
-                .builtin_prototypes
-                .get(&(global, native))
-                .is_none_or(|intrinsic| *intrinsic == prototype));
+        for (native, prototype) in REALM_FOLLOWING_PROTOTYPES
+            .into_iter()
+            .zip(parked.prototypes)
+        {
+            debug_assert!(
+                self.realm
+                    .intrinsics
+                    .builtin_prototypes
+                    .get(&(global, native))
+                    .is_none_or(|intrinsic| *intrinsic == prototype)
+            );
             *self.realm_prototype_field(native) = prototype;
         }
-        debug_assert!(self
-            .realm
-            .intrinsics
-            .promise_constructors
-            .get(&global)
-            .is_none_or(|intrinsic| *intrinsic == parked.promise_constructor));
+        debug_assert!(
+            self.realm
+                .intrinsics
+                .promise_constructors
+                .get(&global)
+                .is_none_or(|intrinsic| *intrinsic == parked.promise_constructor)
+        );
         self.promise_constructor = parked.promise_constructor;
         parked.state
     }
@@ -2659,14 +2924,24 @@ impl Vm {
     /// absent entry read before; the other fields keep what they held.
     fn follow_realm_fields(&mut self, global: Value) {
         for native in REALM_FOLLOWING_PROTOTYPES {
-            if let Some(&prototype) = self.realm.intrinsics.builtin_prototypes.get(&(global, native)) {
+            if let Some(&prototype) = self
+                .realm
+                .intrinsics
+                .builtin_prototypes
+                .get(&(global, native))
+            {
                 *self.realm_prototype_field(native) = prototype;
             } else if native == Native::Promise {
                 self.promise_proto = Value::NULL;
             }
         }
-        self.promise_constructor =
-            self.realm.intrinsics.promise_constructors.get(&global).copied().unwrap_or(Value::NULL);
+        self.promise_constructor = self
+            .realm
+            .intrinsics
+            .promise_constructors
+            .get(&global)
+            .copied()
+            .unwrap_or(Value::NULL);
     }
 
     /// Records `global`'s intrinsic `%Promise%` and `%Promise.prototype%`, which the
@@ -2677,9 +2952,16 @@ impl Vm {
         if global == self.realm.globals {
             self.promise_constructor = constructor;
             self.promise_proto = prototype;
-        } else if let Some(parked) = self.realm.parked.as_mut().filter(|parked| parked.global == global) {
+        } else if let Some(parked) = self
+            .realm
+            .parked
+            .as_mut()
+            .filter(|parked| parked.global == global)
+        {
             parked.promise_constructor = constructor;
-            let index = REALM_FOLLOWING_PROTOTYPES.iter().position(|&native| native == Native::Promise);
+            let index = REALM_FOLLOWING_PROTOTYPES
+                .iter()
+                .position(|&native| native == Native::Promise);
             parked.prototypes[index.expect("Promise follows the active realm")] = prototype;
         }
     }
@@ -2778,7 +3060,10 @@ impl Vm {
     #[quench_macros::test_visible]
     /// Installs the realm and the host as `execute_deferred_jobs` does, without running the
     /// program: the state a startup snapshot is taken from (`write_snapshot`).
-    pub(crate) fn initialize_for_snapshot(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(crate) fn initialize_for_snapshot(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         if program.functions.is_empty() {
             return Err(JsError::validation("program has no entry function".into()));
         }
@@ -2802,7 +3087,11 @@ impl Vm {
 
     /// Runs the main program of an installed realm: its module graph, its declarations and
     /// its body, then optionally its jobs.
-    pub fn run_main(&mut self, program: &ResidualProgram, drain_jobs: bool) -> Result<Value, JsError> {
+    pub fn run_main(
+        &mut self,
+        program: &ResidualProgram,
+        drain_jobs: bool,
+    ) -> Result<Value, JsError> {
         if program.is_module() {
             self.instantiate_main_module(program)?;
             self.evaluate_program_module_requests(program)?;
@@ -2831,8 +3120,6 @@ impl Vm {
     pub(crate) fn finish_deferred_execution(&mut self, program: &ResidualProgram) {
         self.report_execution(program);
     }
-
-
 
     /// The host as its own type (the VM holds it erased).
     #[allow(dead_code)]
@@ -2866,13 +3153,15 @@ impl Vm {
         }
     }
 
-
     pub(super) fn store_module_program(&mut self, program: ResidualProgram) -> Option<ProgramId> {
         let program = self.intern_program_atoms(program);
         self.store_module_program_shared(Rc::new(program))
     }
 
-    pub fn store_module_program_shared(&mut self, program: Rc<ResidualProgram>) -> Option<ProgramId> {
+    pub fn store_module_program_shared(
+        &mut self,
+        program: Rc<ResidualProgram>,
+    ) -> Option<ProgramId> {
         let id = self.programs.insert_module_shared(program)?;
         let residual = self.programs.get(id)?;
         self.append_program_cache_layout(id, &residual);
@@ -2886,8 +3175,11 @@ impl Vm {
 
     fn store_dynamic_program_shared(&mut self, program: Rc<ResidualProgram>) -> Option<ProgramId> {
         crate::vm::engine_types::AheadImages::record(&program);
-        let footprint = crate::compile::program_profile::ProgramFootprint::of(&program).total(); self.heap.charge_reclaimable_program(footprint);
-        let id = self.programs.insert_reclaimable_shared(program, footprint)?;
+        let footprint = crate::compile::program_profile::ProgramFootprint::of(&program).total();
+        self.heap.charge_reclaimable_program(footprint);
+        let id = self
+            .programs
+            .insert_reclaimable_shared(program, footprint)?;
         let residual = self.programs.get(id)?;
         self.append_program_cache_layout(id, &residual);
         self.materialize_program_constants(id, &residual);
@@ -2901,7 +3193,11 @@ impl Vm {
 
     /// Lays out the cache tables of program `id`, with `sites` of each kind, after those of
     /// the programs before it.
-    pub(super) fn append_cache_layout(&mut self, id: ProgramId, sites: crate::bytecode::CacheSiteCounts) {
+    pub(super) fn append_cache_layout(
+        &mut self,
+        id: ProgramId,
+        sites: crate::bytecode::CacheSiteCounts,
+    ) {
         debug_assert_eq!(id.raw() as usize, self.program_cache_layouts.len());
         self.programs.bump_context_epoch();
         if let Some(layout) = self.free_cache_layouts.get_mut(&sites).and_then(Vec::pop) {
@@ -2911,7 +3207,10 @@ impl Vm {
         }
         self.program_cache_layouts.push(ProgramCacheLayout {
             sites,
-            shared_uncached_field: ProgramCacheLayout::shared_uncached_field(self.field_caches.len(), sites.fields),
+            shared_uncached_field: ProgramCacheLayout::shared_uncached_field(
+                self.field_caches.len(),
+                sites.fields,
+            ),
             field_base: self.field_caches.len(),
             method_base: self.method_caches.len(),
             object_base: self.object_shapes.len(),
@@ -2941,18 +3240,25 @@ impl Vm {
         self.megamorphic_field_indices.empty_range(fields.clone());
         self.inherited_field_indices.empty_range(fields.clone());
         self.accessor_field_indices.empty_range(fields);
-        self.method_caches.empty_sites(layout.method_base..layout.method_base + layout.sites.methods);
-        self.object_shapes.empty_range(layout.object_base..layout.object_base + layout.sites.objects);
+        self.method_caches
+            .empty_sites(layout.method_base..layout.method_base + layout.sites.methods);
+        self.object_shapes
+            .empty_range(layout.object_base..layout.object_base + layout.sites.objects);
     }
 
     /// Files the cache-site ranges of reclaimed `programs` for programs with the same site
     /// counts to take over (`free_cache_layouts`).
     pub(super) fn free_cache_layouts_of(&mut self, programs: impl IntoIterator<Item = ProgramId>) {
         for program in programs {
-            let Some(&layout) = self.program_cache_layouts.get(program.raw() as usize) else { continue };
+            let Some(&layout) = self.program_cache_layouts.get(program.raw() as usize) else {
+                continue;
+            };
             if layout.sites != crate::bytecode::CacheSiteCounts::default() {
                 self.empty_cache_ranges(layout);
-                self.free_cache_layouts.entry(layout.sites).or_default().push(layout);
+                self.free_cache_layouts
+                    .entry(layout.sites)
+                    .or_default()
+                    .push(layout);
             }
         }
     }
@@ -2986,15 +3292,33 @@ impl Vm {
         let (code, views, constants) = match self.programs.residual(program) {
             Some(code) => (
                 std::ptr::from_ref(code),
-                self.programs.made_lane_views(program).map_or(std::ptr::slice_from_raw_parts(std::ptr::null(), 0), std::ptr::from_ref),
+                self.programs.made_lane_views(program).map_or(
+                    std::ptr::slice_from_raw_parts(std::ptr::null(), 0),
+                    std::ptr::from_ref,
+                ),
                 std::ptr::from_ref(self.programs.constants(program)),
             ),
-            None => (std::ptr::null(), std::ptr::slice_from_raw_parts(std::ptr::null(), 0), &[][..] as *const [Value]),
+            None => (
+                std::ptr::null(),
+                std::ptr::slice_from_raw_parts(std::ptr::null(), 0),
+                &[][..] as *const [Value],
+            ),
         };
-        let layout = self.program_cache_layouts.get(index).copied().unwrap_or_default();
+        let layout = self
+            .program_cache_layouts
+            .get(index)
+            .copied()
+            .unwrap_or_default();
         let field_entries = self.field_caches.entries_from(layout.field_base);
         let context = &mut self.program_contexts[index];
-        **context = ProgramContext { epoch, code, views, constants, layout, field_entries };
+        **context = ProgramContext {
+            epoch,
+            code,
+            views,
+            constants,
+            layout,
+            field_entries,
+        };
         &**context
     }
 
@@ -3082,7 +3406,10 @@ impl Vm {
         // constants change, and an installed constant buffer stays put until the store is
         // reset, which reactivates the main program.
         let constants = unsafe { (*self.active_context).constants };
-        debug_assert!(std::ptr::eq(constants, self.programs.constants(self.active_program)));
+        debug_assert!(std::ptr::eq(
+            constants,
+            self.programs.constants(self.active_program)
+        ));
         unsafe { (&*constants).get(index).copied() }
     }
 
@@ -3111,7 +3438,13 @@ impl Vm {
         // SAFETY: a context stays in its box while the VM lives.
         let layout = unsafe { (*self.active_context).layout };
         // Before any program the default context is active, with the default layout.
-        debug_assert_eq!(layout, self.program_cache_layouts.get(self.active_program.raw() as usize).copied().unwrap_or_default());
+        debug_assert_eq!(
+            layout,
+            self.program_cache_layouts
+                .get(self.active_program.raw() as usize)
+                .copied()
+                .unwrap_or_default()
+        );
         layout
     }
     #[inline(always)]
@@ -3171,7 +3504,8 @@ impl Vm {
         // The roots are pushed as a slice: a chained iterator's extend cost a callback from an
         // array method about 60 instructions (`Array.prototype.map`, 1,000-element arrays).
         let start = self.active_call_roots.len();
-        self.active_call_roots.reserve(args.len() + CALL_ROOTS_BESIDE_ARGUMENTS);
+        self.active_call_roots
+            .reserve(args.len() + CALL_ROOTS_BESIDE_ARGUMENTS);
         self.active_call_roots.push(callee);
         self.active_call_roots.push(this);
         self.active_call_roots.extend_from_slice(args);
@@ -3190,7 +3524,11 @@ impl Vm {
         this: Value,
         body: impl FnOnce(&mut Self, &mut PreparedCallback) -> R,
     ) -> R {
-        let mut prepared = PreparedCallback { callee, this, proof: CallbackProof::First };
+        let mut prepared = PreparedCallback {
+            callee,
+            this,
+            proof: CallbackProof::First,
+        };
         let result = body(self, &mut prepared);
         if let CallbackProof::Lane { roots, lane } = prepared.proof {
             self.finish_lane_callback(lane);
@@ -3217,7 +3555,8 @@ impl Vm {
                 if args.len() <= PREPARED_ARGUMENT_ROOTS
                     && self.prepared_roots.len() == arguments + PREPARED_ARGUMENT_ROOTS
                 {
-                    let slots = &mut self.prepared_roots[arguments..arguments + PREPARED_ARGUMENT_ROOTS];
+                    let slots =
+                        &mut self.prepared_roots[arguments..arguments + PREPARED_ARGUMENT_ROOTS];
                     for (index, slot) in slots.iter_mut().enumerate() {
                         *slot = args.get(index).copied().unwrap_or(Value::UNDEFINED);
                     }
@@ -3237,8 +3576,10 @@ impl Vm {
                 prepared.proof = match lane {
                     Some(lane) => {
                         let roots = self.prepared_roots.len();
-                        self.prepared_roots.extend_from_slice(&[prepared.callee, prepared.this]);
-                        self.prepared_roots.extend_from_slice(&[Value::UNDEFINED; PREPARED_ARGUMENT_ROOTS]);
+                        self.prepared_roots
+                            .extend_from_slice(&[prepared.callee, prepared.this]);
+                        self.prepared_roots
+                            .extend_from_slice(&[Value::UNDEFINED; PREPARED_ARGUMENT_ROOTS]);
                         CallbackProof::Lane { roots, lane }
                     }
                     None => CallbackProof::General,
@@ -3253,10 +3594,17 @@ impl Vm {
         // it would, as `call_value_with_target_inner` runs one, without its target resolution
         // first; the arguments stay rooted as `call_value` roots them.
         if self.lane_native.is_some()
-            && matches!(self.heap.function(prepared.callee), Some(FunctionRecord { kind: FunctionKind::User(..), .. }))
+            && matches!(
+                self.heap.function(prepared.callee),
+                Some(FunctionRecord {
+                    kind: FunctionKind::User(..),
+                    ..
+                })
+            )
         {
             let start = self.active_call_roots.len();
-            self.active_call_roots.extend_from_slice(&[prepared.callee, prepared.this]);
+            self.active_call_roots
+                .extend_from_slice(&[prepared.callee, prepared.this]);
             self.active_call_roots.extend_from_slice(args);
             let result = self.native_callback_in_lane(prepared.callee, prepared.this, args);
             self.active_call_roots.truncate(start);
@@ -3304,8 +3652,13 @@ impl Vm {
         // Guest code observes the frame stack; a native that runs beside activations does not.
         // A script callee of such a native runs as an activation above them where it can.
         if self.lane_deferred.is_some() && !self.callee_runs_beside_activations(callee) {
-            if matches!(self.heap.function(callee), Some(FunctionRecord { kind: FunctionKind::User(..), .. }))
-                && let Some(result) = self.deferred_callback_in_lane(callee, this, args)
+            if matches!(
+                self.heap.function(callee),
+                Some(FunctionRecord {
+                    kind: FunctionKind::User(..),
+                    ..
+                })
+            ) && let Some(result) = self.deferred_callback_in_lane(callee, this, args)
             {
                 return result;
             }
@@ -3343,7 +3696,8 @@ impl Vm {
                 let numeric = program
                     .function_get(id as usize)
                     .is_some_and(|function| function.dispatch == DispatchClass::Numeric);
-                self.profile.call_target(1 + usize::from(numeric), args.len());
+                self.profile
+                    .call_target(1 + usize::from(numeric), args.len());
                 let active_program = self.replace_active_program(program_id);
                 let realm = self
                     .heap
@@ -3353,7 +3707,9 @@ impl Vm {
                 let result = if program
                     .function_get(id as usize)
                     .is_some_and(|function| function.is_class_constructor)
-                    && !self.construct_target.is_some_and(|target| target.callee == callee)
+                    && !self
+                        .construct_target
+                        .is_some_and(|target| target.callee == callee)
                 {
                     Err(self.type_error(p, "class constructor cannot be called without new".into()))
                 } else {
@@ -3398,8 +3754,12 @@ impl Vm {
     ) -> Result<(Value, Value), JsError> {
         let (program_id, id, env, realm) = match self.heap.function(callee) {
             Some(record) => match record.kind {
-                FunctionKind::User(program_id, id) => (program_id, id, record.env, self.record_realm(record)),
-                FunctionKind::Native(_) => return Err(self.type_error(p, "constructor is not a user function".into())),
+                FunctionKind::User(program_id, id) => {
+                    (program_id, id, record.env, self.record_realm(record))
+                }
+                FunctionKind::Native(_) => {
+                    return Err(self.type_error(p, "constructor is not a user function".into()));
+                }
             },
             None => return Err(self.type_error(p, "constructor is not a user function".into())),
         };

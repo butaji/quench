@@ -19,12 +19,18 @@ struct Truncated;
 
 impl NumberEncoding for Roundtrip {
     #[inline(always)]
-    fn number(number: f64) -> Value { Value::number(number) }
+    fn number(number: f64) -> Value {
+        Value::number(number)
+    }
 }
 
 #[inline(always)]
 fn canonical_double(number: f64) -> Value {
-    Value(if number.is_nan() { CANONICAL_NAN } else { number.to_bits() })
+    Value(if number.is_nan() {
+        CANONICAL_NAN
+    } else {
+        number.to_bits()
+    })
 }
 
 impl NumberEncoding for Ieee {
@@ -34,7 +40,9 @@ impl NumberEncoding for Ieee {
         let exponent = ((bits >> BINARY64.fraction_bits) & BINARY64.exponent_mask())
             .wrapping_sub(BINARY64.bias() as u64);
         const INT32_MAGNITUDE_EXPONENTS: u64 = (i32::BITS - 1) as u64;
-        if exponent < INT32_MAGNITUDE_EXPONENTS && bits & (BINARY64.fraction_mask() >> exponent) == 0 {
+        if exponent < INT32_MAGNITUDE_EXPONENTS
+            && bits & (BINARY64.fraction_mask() >> exponent) == 0
+        {
             return Value::integer(truncate_to_i32(number));
         }
         if bits == 0.0_f64.to_bits() {
@@ -91,12 +99,18 @@ fn throughput<E: NumberEncoding, const OUTLINED: bool>(b: &mut Bencher, inputs: 
 fn chain<E: NumberEncoding, const OUTLINED: bool>(b: &mut Bencher, fractional: bool) {
     // Integral sums remain in i32 range. The fractional affine recurrence remains
     // bounded below magnitude one. Both carry the encoded value across each step.
-    let numbers = if fractional { Inputs::UnitFractions } else { Inputs::Integers }.numbers();
+    let numbers = if fractional {
+        Inputs::UnitFractions
+    } else {
+        Inputs::Integers
+    }
+    .numbers();
     let factor = if fractional { 0.5 } else { 1.0 };
     let run = || {
         let mut state = Value::integer(0);
         for number in numbers {
-            let next = black_box(state).as_number().unwrap() * black_box(factor) + black_box(number);
+            let next =
+                black_box(state).as_number().unwrap() * black_box(factor) + black_box(number);
             state = black_box(encode::<E, OUTLINED>(next));
         }
         state
@@ -112,12 +126,30 @@ fn chain<E: NumberEncoding, const OUTLINED: bool>(b: &mut Bencher, fractional: b
 
 macro_rules! encoders {
     ($kernel:ident, $input:expr; $round:ident, $round_call:ident, $ieee:ident, $ieee_call:ident, $trunc:ident, $trunc_call:ident) => {
-        #[bench] fn $round(b: &mut Bencher) { $kernel::<Roundtrip, false>(b, $input); }
-        #[bench] fn $round_call(b: &mut Bencher) { $kernel::<Roundtrip, true>(b, $input); }
-        #[bench] fn $ieee(b: &mut Bencher) { $kernel::<Ieee, false>(b, $input); }
-        #[bench] fn $ieee_call(b: &mut Bencher) { $kernel::<Ieee, true>(b, $input); }
-        #[bench] fn $trunc(b: &mut Bencher) { $kernel::<Truncated, false>(b, $input); }
-        #[bench] fn $trunc_call(b: &mut Bencher) { $kernel::<Truncated, true>(b, $input); }
+        #[bench]
+        fn $round(b: &mut Bencher) {
+            $kernel::<Roundtrip, false>(b, $input);
+        }
+        #[bench]
+        fn $round_call(b: &mut Bencher) {
+            $kernel::<Roundtrip, true>(b, $input);
+        }
+        #[bench]
+        fn $ieee(b: &mut Bencher) {
+            $kernel::<Ieee, false>(b, $input);
+        }
+        #[bench]
+        fn $ieee_call(b: &mut Bencher) {
+            $kernel::<Ieee, true>(b, $input);
+        }
+        #[bench]
+        fn $trunc(b: &mut Bencher) {
+            $kernel::<Truncated, false>(b, $input);
+        }
+        #[bench]
+        fn $trunc_call(b: &mut Bencher) {
+            $kernel::<Truncated, true>(b, $input);
+        }
     };
 }
 
@@ -136,7 +168,12 @@ fn primitive_encoding_algorithms_preserve_all_exponents_and_mantissa_boundaries(
     fn check(number: f64) {
         let expected = Value::number(number);
         assert_eq!(Ieee::number(number), expected, "{:016x}", number.to_bits());
-        assert_eq!(Truncated::number(number), expected, "{:016x}", number.to_bits());
+        assert_eq!(
+            Truncated::number(number),
+            expected,
+            "{:016x}",
+            number.to_bits()
+        );
         assert_eq!(outlined::<Ieee>(number), expected);
         assert_eq!(outlined::<Truncated>(number), expected);
         assert_eq!(outlined::<Roundtrip>(number), expected);
@@ -146,7 +183,8 @@ fn primitive_encoding_algorithms_preserve_all_exponents_and_mantissa_boundaries(
             for bit in 0..BINARY64.fraction_bits {
                 let power = 1_u64 << bit;
                 for fraction in [0, power - 1, power, power + 1] {
-                    let number = f64::from_bits(sign | (exponent << BINARY64.fraction_bits) | fraction);
+                    let number =
+                        f64::from_bits(sign | (exponent << BINARY64.fraction_bits) | fraction);
                     check(number);
                 }
             }

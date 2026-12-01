@@ -221,15 +221,25 @@ impl Suite {
             Self::V8V7 => {
                 let source = materialize(file);
                 let arguments = vec![source.clone().into_os_string()];
-                Materialized { temporaries: vec![source], arguments, quickjs_arguments: None }
+                Materialized {
+                    temporaries: vec![source],
+                    arguments,
+                    quickjs_arguments: None,
+                }
             }
             Self::JetStream3 => {
                 let prelude = write_temporary("jetstream3-prelude.js", jetstream::prelude());
-                let quickjs_prelude =
-                    write_temporary("jetstream3-quickjs-prelude.js", jetstream::quickjs_prelude());
+                let quickjs_prelude = write_temporary(
+                    "jetstream3-quickjs-prelude.js",
+                    jetstream::quickjs_prelude(),
+                );
                 let arguments = jetstream::arguments(file, &prelude);
                 let quickjs_arguments = Some(jetstream::arguments(file, &quickjs_prelude));
-                Materialized { temporaries: vec![prelude, quickjs_prelude], arguments, quickjs_arguments }
+                Materialized {
+                    temporaries: vec![prelude, quickjs_prelude],
+                    arguments,
+                    quickjs_arguments,
+                }
             }
         }
     }
@@ -1346,7 +1356,12 @@ fn bun_engine(options: &Options) -> EngineSpec {
 
 fn quickjs_engine(options: &Options) -> EngineSpec {
     // `--std` exposes the `std` and `os` modules the JetStream prelude reads files through.
-    let mut qjs = spec("quickjs", &options.qjs, vec!["--std".into()], BTreeMap::new());
+    let mut qjs = spec(
+        "quickjs",
+        &options.qjs,
+        vec!["--std".into()],
+        BTreeMap::new(),
+    );
     qjs.version = version(&qjs.executable, &["--version"], &qjs.env);
     qjs.jit_proof_command = vec![qjs.executable.display().to_string(), "--version".into()];
     qjs.jit_proof =
@@ -1367,10 +1382,16 @@ fn quench_engine(options: &Options) -> EngineSpec {
         environment.insert("QUENCH_TRACE".into(), "wasm-jit,js-jit".into());
     }
     let experiments: Vec<String> = [
-        options.jit_wasm_selective.then(|| SELECTIVE_HANDOFF_CONFIG.on_value.into()),
+        options
+            .jit_wasm_selective
+            .then(|| SELECTIVE_HANDOFF_CONFIG.on_value.into()),
         options.jit_wasm_root_only.then(|| "wasm-root-only".into()),
-        options.jit_wasm_root_first.then(|| "wasm-root-first".into()),
-        options.jit_wasm_root.map(|root| format!("wasm-root={root}")),
+        options
+            .jit_wasm_root_first
+            .then(|| "wasm-root-first".into()),
+        options
+            .jit_wasm_root
+            .map(|root| format!("wasm-root={root}")),
     ]
     .into_iter()
     .flatten()
@@ -2101,7 +2122,9 @@ fn run_fixture(
         engines.retain(|engine| !unsupported_engines.contains_key(engine.name));
         for round in &mut results {
             let round: &mut RoundRecord = round;
-            round.samples.retain(|name, _| !unsupported_engines.contains_key(name));
+            round
+                .samples
+                .retain(|name, _| !unsupported_engines.contains_key(name));
         }
         results.push(RoundRecord {
             round,
@@ -2167,7 +2190,8 @@ const UNSUPPORTED_STDERR_TAIL: usize = 240;
 
 fn unsupported_failure(sample: &Sample) -> String {
     let stderr = sample.stderr.trim_end();
-    let tail_start = stderr.floor_char_boundary(stderr.len().saturating_sub(UNSUPPORTED_STDERR_TAIL));
+    let tail_start =
+        stderr.floor_char_boundary(stderr.len().saturating_sub(UNSUPPORTED_STDERR_TAIL));
     format!(
         "the engine exited with status {} without a score{}: {}",
         sample.status,

@@ -2,11 +2,11 @@
 //! (`staged::wasm_call::indirect_target`) on the VM's tables, and the signature a table element
 //! carries beside its reference for that rule.
 
-use super::*;
-use crate::staged::wasm_call::indirect_target;
 use super::wasm_table::table_index_type;
-use crate::staged::wasm_machine::ConcreteTable;
+use super::*;
 use crate::heap::{TableTarget, WasmTableElements};
+use crate::staged::wasm_call::indirect_target;
+use crate::staged::wasm_machine::ConcreteTable;
 use crate::vm::engine_types::InstanceContext;
 
 impl Vm {
@@ -56,7 +56,13 @@ impl Vm {
         let Some(Cell::WasmTable { elements, .. }) = self.heap.get(table) else {
             return Err(JsError::validation("invalid Wasm table binding".into()));
         };
-        self.wasm_indirect_element(self.programs.wasm_signatures(caller), elements, index, expected_index).map(|(value, _)| value)
+        self.wasm_indirect_element(
+            self.programs.wasm_signatures(caller),
+            elements,
+            index,
+            expected_index,
+        )
+        .map(|(value, _)| value)
     }
 
     /// `wasm_indirect_target` of the index operand a register holds, in the table's index
@@ -68,7 +74,8 @@ impl Vm {
         operand: Value,
         expected_index: u32,
     ) -> Result<Value, JsError> {
-        self.wasm_indirect_row_of_operand(caller, table, operand, expected_index).map(|(value, _)| value)
+        self.wasm_indirect_row_of_operand(caller, table, operand, expected_index)
+            .map(|(value, _)| value)
     }
 
     /// `wasm_indirect_target_of_operand` with the matched row of the element (`TableTarget`): the
@@ -80,7 +87,12 @@ impl Vm {
         operand: Value,
         expected_index: u32,
     ) -> Result<(Value, TableTarget), JsError> {
-        self.wasm_indirect_row_with(self.programs.wasm_signatures(caller), table, operand, expected_index)
+        self.wasm_indirect_row_with(
+            self.programs.wasm_signatures(caller),
+            table,
+            operand,
+            expected_index,
+        )
     }
 
     /// `wasm_indirect_row_of_operand` over the caller's signature pool, `pool` (None where the
@@ -92,7 +104,10 @@ impl Vm {
         operand: Value,
         expected_index: u32,
     ) -> Result<(Value, TableTarget), JsError> {
-        let Some(Cell::WasmTable { elements, table64, .. }) = self.heap.get(table) else {
+        let Some(Cell::WasmTable {
+            elements, table64, ..
+        }) = self.heap.get(table)
+        else {
             return Err(JsError::validation("invalid Wasm table binding".into()));
         };
         let index = self.wasm_index_operand(operand, table_index_type(*table64))?;
@@ -118,7 +133,9 @@ impl Vm {
         let mut related = |reference: Value| {
             self.wasm_callable_matches(reference, pool, expected_index, false)
                 .unwrap_or_else(|| {
-                    failure = Some(JsError::validation("invalid Wasm function signature".into()));
+                    failure = Some(JsError::validation(
+                        "invalid Wasm function signature".into(),
+                    ));
                     true
                 })
         };

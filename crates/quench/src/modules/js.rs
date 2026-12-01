@@ -75,13 +75,20 @@ pub(crate) fn set(c: &mut Context<'_>, object: RootId, name: &str, value: RootId
 /// `CreateDataProperty(object, name, value)`: writable, enumerable and configurable.
 #[inline]
 pub(crate) fn define(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Done {
-    c.define_named_data_property_rooted(object, name, value, true, true, true).map(drop)
+    c.define_named_data_property_rooted(object, name, value, true, true, true)
+        .map(drop)
 }
 
 /// A method as a class body defines it: writable, non-enumerable and configurable.
 #[inline]
-pub(crate) fn define_method(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Done {
-    c.define_named_data_property_rooted(object, name, value, true, false, true).map(drop)
+pub(crate) fn define_method(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+    value: RootId,
+) -> Done {
+    c.define_named_data_property_rooted(object, name, value, true, false, true)
+        .map(drop)
 }
 
 /// `target.emit(event, ...args)`, through the target's own `emit`.
@@ -94,13 +101,19 @@ pub(crate) fn emit(c: &mut Context<'_>, target: RootId, event: &str, args: &[Roo
 }
 
 /// `object[name](...args)`.
-pub(crate) fn call_method(c: &mut Context<'_>, object: RootId, name: &str, args: &[RootId]) -> Outcome {
+pub(crate) fn call_method(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+    args: &[RootId],
+) -> Outcome {
     let method = get(c, object, name)?;
     c.call_rooted(method, object, args)
 }
 
 pub(crate) fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
+    c.rooted_value(value)
+        .is_some_and(|value| value.is_undefined())
 }
 
 pub(crate) fn is_null(c: &Context<'_>, value: RootId) -> bool {
@@ -109,7 +122,8 @@ pub(crate) fn is_null(c: &Context<'_>, value: RootId) -> bool {
 
 /// `value === undefined || value === null`.
 pub(crate) fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_null() || value.is_undefined())
+    c.rooted_value(value)
+        .is_some_and(|value| value.is_null() || value.is_undefined())
 }
 
 pub(crate) fn is_string(c: &Context<'_>, value: RootId) -> bool {
@@ -118,7 +132,12 @@ pub(crate) fn is_string(c: &Context<'_>, value: RootId) -> bool {
 
 /// A host closure: `operation` called with `captures` as its environment, an array the
 /// closure may also update (`set_capture`).
-pub(crate) fn closure(c: &mut Context<'_>, operation: HostFunctionId, name: &str, captures: &[RootId]) -> Outcome {
+pub(crate) fn closure(
+    c: &mut Context<'_>,
+    operation: HostFunctionId,
+    name: &str,
+    captures: &[RootId],
+) -> Outcome {
     let environment = c.array_rooted(captures)?;
     c.host_function_named_with_data(operation, name, environment)
 }
@@ -128,7 +147,9 @@ pub(crate) fn captures<const N: usize>(c: &mut Context<'_>) -> Result<[RootId; N
     let environment = c.host_function_data()?;
     let values = c.array_like_values_rooted(environment)?;
     let missing = c.undefined();
-    Ok(std::array::from_fn(|index| values.get(index).copied().unwrap_or(missing)))
+    Ok(std::array::from_fn(|index| {
+        values.get(index).copied().unwrap_or(missing)
+    }))
 }
 
 /// Replaces the running closure's capture `index`.
@@ -138,7 +159,11 @@ pub(crate) fn set_capture(c: &mut Context<'_>, index: usize, value: RootId) -> D
 }
 
 /// Each `(name, operation)` as a method a class body defines (`define_method`).
-pub(crate) fn methods<O: Copy + Into<HostFunctionId>>(c: &mut Context<'_>, target: RootId, table: &[(&str, O)]) -> Done {
+pub(crate) fn methods<O: Copy + Into<HostFunctionId>>(
+    c: &mut Context<'_>,
+    target: RootId,
+    table: &[(&str, O)],
+) -> Done {
     for &(name, operation) in table {
         let function = c.host_function_named(operation.into(), name)?;
         define_method(c, target, name, function)?;
@@ -148,7 +173,11 @@ pub(crate) fn methods<O: Copy + Into<HostFunctionId>>(c: &mut Context<'_>, targe
 
 /// Each `(name, operation)` as an enumerable data property (`define`), as a binding object
 /// or module namespace exposes its functions.
-pub(crate) fn functions<O: Copy + Into<HostFunctionId>>(c: &mut Context<'_>, target: RootId, table: &[(&str, O)]) -> Done {
+pub(crate) fn functions<O: Copy + Into<HostFunctionId>>(
+    c: &mut Context<'_>,
+    target: RootId,
+    table: &[(&str, O)],
+) -> Done {
     for &(name, operation) in table {
         let function = c.host_function_named(operation.into(), name)?;
         define(c, target, name, function)?;

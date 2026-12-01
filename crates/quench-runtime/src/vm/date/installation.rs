@@ -38,7 +38,11 @@ impl Vm {
             },
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.install_realm_native_rows(prototype, super::super::native_rows::Holder::DatePrototype, global)?;
+        self.install_realm_native_rows(
+            prototype,
+            super::super::native_rows::Holder::DatePrototype,
+            global,
+        )?;
         for (alias, original) in DATE_PROTOTYPE_ALIASES {
             let original = self.intern_atom(original);
             let method = self
@@ -46,7 +50,11 @@ impl Vm {
                 .expect("Date method aliases have installed targets");
             self.set_builtin_value_named(prototype, alias, method)?;
         }
-        self.install_realm_native_rows(constructor, super::super::native_rows::Holder::DateConstructor, global)?;
+        self.install_realm_native_rows(
+            constructor,
+            super::super::native_rows::Holder::DateConstructor,
+            global,
+        )?;
         if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) {
             let method = self.native_with_realm(Native::DateToPrimitive, global, global);
             self.set_builtin_function_name(method, "[Symbol.toPrimitive]")?;

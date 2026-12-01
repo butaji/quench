@@ -6,17 +6,17 @@
 //! `Vm::wasm_table_op`, the operation the interpreter's arms run through `Vm::wasm_table_step`,
 //! so the two tiers share the rule (`staged::wasm_table_ops`).
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::wasm_instance_stage::value_kind;
 use super::{Analysis, AnalysisState, CallContext, Emitter, Kind, Slot, Vm, finish_callout};
+use crate::compiled::wasm_stitch::{REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::{MachineAccess, MachineStage};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_table_ops::TableOp;
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
-use cranelift_codegen::ir::{self, MemFlagsData};
-use crate::compiled::wasm_stitch::{REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
 /// The mask of a table request's operand, once shifted down.
 const REQUEST_OPERAND_MASK: u64 = 0xffff;
 /// The mask of a table request's tag, its low byte.
@@ -55,7 +55,9 @@ pub(crate) unsafe extern "C" fn table_op_callout(
     let first = (request >> REQUEST_IMM_SHIFT) & REQUEST_OPERAND_MASK;
     let second = (request >> REQUEST_SECOND_SHIFT) & REQUEST_OPERAND_MASK;
     let result: Result<u64, super::JsError> = match TableOp::from_tag(request & TABLE_TAG_MASK) {
-        None => Err(super::JsError::validation("invalid Wasm table operation".into())),
+        None => Err(super::JsError::validation(
+            "invalid Wasm table operation".into(),
+        )),
         Some(TableOp::SegmentDrop) => {
             vm.wasm_segment_drop(environment, first as usize);
             Ok(0)
@@ -63,9 +65,10 @@ pub(crate) unsafe extern "C" fn table_op_callout(
         Some(op) => {
             let tables = match op {
                 TableOp::MemoryInit => [memory, bound(vm, environment, first)],
-                TableOp::Copy | TableOp::Init => {
-                    [bound(vm, environment, first), bound(vm, environment, second)]
-                }
+                TableOp::Copy | TableOp::Init => [
+                    bound(vm, environment, first),
+                    bound(vm, environment, second),
+                ],
                 _ => [bound(vm, environment, first), super::Value::UNDEFINED],
             };
             vm.wasm_table_op(op, tables, [a, b, c], value)
@@ -104,7 +107,9 @@ impl Vm {
                 self.wasm_table_fill(table, first, value, 1)?;
                 0
             }
-            TableOp::Grow => self.wasm_table_grow(table, value, first)?.unwrap_or(u64::MAX),
+            TableOp::Grow => self
+                .wasm_table_grow(table, value, first)?
+                .unwrap_or(u64::MAX),
             TableOp::Fill => {
                 self.wasm_table_fill(table, first, value, second)?;
                 0
@@ -144,7 +149,9 @@ impl Vm {
         i: WideInstruction,
     ) -> Result<(), super::JsError> {
         let Some(op) = TableOp::of(i.op()) else {
-            return Err(super::JsError::validation("invalid Wasm table operation".into()));
+            return Err(super::JsError::validation(
+                "invalid Wasm table operation".into(),
+            ));
         };
         if op == TableOp::SegmentDrop {
             let environment = self.frames[f].env;
@@ -160,9 +167,15 @@ impl Vm {
         };
         // `memory.init` writes the memory in register `a` from the segment its binding names
         // (`b`): the operation takes them as (memory, segment), as the callout passes them.
-        let (first, source) = if op == TableOp::MemoryInit { (self.read(f, i.a()), first) } else { (first, source) };
+        let (first, source) = if op == TableOp::MemoryInit {
+            (self.read(f, i.a()), first)
+        } else {
+            (first, source)
+        };
         let [w0, w1, w2] = op.words(i).map(|word| word.map(|word| self.read(f, word)));
-        let value = op.value(i).map_or(super::Value::UNDEFINED, |value| self.read(f, value));
+        let value = op
+            .value(i)
+            .map_or(super::Value::UNDEFINED, |value| self.read(f, value));
         let words = self.table_op_words(op, first, source, [w0, w1, w2])?;
         let word = self.wasm_table_op(op, [first, source], words, value)?;
         self.write_table_result(f, i, op, first, word)
@@ -170,7 +183,13 @@ impl Vm {
 
     /// The operands `wasm_table_op` takes after the first and source values: indexes and lengths,
     /// each converted by the table or memory or index type it names.
-    fn table_op_words(&mut self, op: TableOp, first: super::Value, source: super::Value, [w0, w1, w2]: [Option<super::Value>; 3]) -> Result<[u64; 3], super::JsError> {
+    fn table_op_words(
+        &mut self,
+        op: TableOp,
+        first: super::Value,
+        source: super::Value,
+        [w0, w1, w2]: [Option<super::Value>; 3],
+    ) -> Result<[u64; 3], super::JsError> {
         Ok(match op {
             TableOp::Size | TableOp::SegmentDrop => [0, 0, 0],
             TableOp::Get | TableOp::Set => {
@@ -187,14 +206,18 @@ impl Vm {
             TableOp::Copy => self.table_copy_words(first, source, [w0, w1, w2])?,
             TableOp::Init => {
                 let output = self.wasm_table_index(first, w0.unwrap_or(first))?;
-                let input = self.wasm_index_operand(w1.unwrap_or(first), quench_runtime::WasmType::I32)?;
-                let length = self.wasm_index_operand(w2.unwrap_or(first), quench_runtime::WasmType::I32)?;
+                let input =
+                    self.wasm_index_operand(w1.unwrap_or(first), quench_runtime::WasmType::I32)?;
+                let length =
+                    self.wasm_index_operand(w2.unwrap_or(first), quench_runtime::WasmType::I32)?;
                 [output, input, length]
             }
             TableOp::MemoryInit => {
                 let output = self.wasm_memory_index(first, w0.unwrap_or(first))?;
-                let input = self.wasm_index_operand(w1.unwrap_or(first), quench_runtime::WasmType::I32)?;
-                let length = self.wasm_index_operand(w2.unwrap_or(first), quench_runtime::WasmType::I32)?;
+                let input =
+                    self.wasm_index_operand(w1.unwrap_or(first), quench_runtime::WasmType::I32)?;
+                let length =
+                    self.wasm_index_operand(w2.unwrap_or(first), quench_runtime::WasmType::I32)?;
                 [output, input, length]
             }
         })
@@ -202,14 +225,21 @@ impl Vm {
 
     /// The operands of a table copy: the destination and source indexes, and the length, which
     /// is an i64 only where both tables index by i64.
-    fn table_copy_words(&mut self, first: super::Value, source: super::Value, [w0, w1, w2]: [Option<super::Value>; 3]) -> Result<[u64; 3], super::JsError> {
+    fn table_copy_words(
+        &mut self,
+        first: super::Value,
+        source: super::Value,
+        [w0, w1, w2]: [Option<super::Value>; 3],
+    ) -> Result<[u64; 3], super::JsError> {
         let destination = self.wasm_table_index(first, w0.unwrap_or(first))?;
         let source_index = self.wasm_table_index(source, w1.unwrap_or(first))?;
         let length_type = match (
             self.wasm_table_index_type(first)?,
             self.wasm_table_index_type(source)?,
         ) {
-            (quench_runtime::WasmType::I64, quench_runtime::WasmType::I64) => quench_runtime::WasmType::I64,
+            (quench_runtime::WasmType::I64, quench_runtime::WasmType::I64) => {
+                quench_runtime::WasmType::I64
+            }
             _ => quench_runtime::WasmType::I32,
         };
         let length = self.wasm_index_operand(w2.unwrap_or(first), length_type)?;
@@ -218,7 +248,14 @@ impl Vm {
 
     /// Writes the result of table operation `op` on instruction `i` of frame `f`: the element a get
     /// reads, or the size a size or grow reports.
-    fn write_table_result(&mut self, f: usize, i: WideInstruction, op: TableOp, first: super::Value, word: u64) -> Result<(), super::JsError> {
+    fn write_table_result(
+        &mut self,
+        f: usize,
+        i: WideInstruction,
+        op: TableOp,
+        first: super::Value,
+        word: u64,
+    ) -> Result<(), super::JsError> {
         match op {
             TableOp::Get => self.write(f, i.result_register(), super::Value::from_bits(word)),
             TableOp::Size => {
@@ -226,7 +263,8 @@ impl Vm {
                 self.write(f, i.result_register(), size);
             }
             TableOp::Grow => {
-                let size = self.encode_wasm_table_size(first, (word != u64::MAX).then_some(word))?;
+                let size =
+                    self.encode_wasm_table_size(first, (word != u64::MAX).then_some(word))?;
                 self.write(f, i.result_register(), size);
             }
             _ => {}
@@ -300,18 +338,24 @@ impl Analysis<'_> {
             TableOp::Copy => {
                 table(state, first)?;
                 table(state, second)?;
-                words.into_iter().try_for_each(|register| word(state, register))
+                words
+                    .into_iter()
+                    .try_for_each(|register| word(state, register))
             }
             TableOp::Init => {
                 table(state, first)?;
                 binding(state, second)?;
-                words.into_iter().try_for_each(|register| word(state, register))
+                words
+                    .into_iter()
+                    .try_for_each(|register| word(state, register))
             }
             TableOp::MemoryInit => {
                 (state.get(instruction.a(), registers) == Some(Slot::Memory)).then_some(())?;
                 memory_slot?;
                 binding(state, first)?;
-                words.into_iter().try_for_each(|register| word(state, register))
+                words
+                    .into_iter()
+                    .try_for_each(|register| word(state, register))
             }
             TableOp::SegmentDrop => Some(()),
         }
@@ -355,11 +399,15 @@ impl Emitter<'_, '_> {
             None => self.constant(Width::I64, 0),
         };
         let context = self.body.core.context;
-        let slot = self.body.core.builder.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            WORD,
-            WORD.trailing_zeros() as u8,
-        ));
+        let slot = self
+            .body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                WORD,
+                WORD.trailing_zeros() as u8,
+            ));
         let out = self.slot_address(slot, 0);
         let request = self.constant(Width::I64, request as i64);
         let target = crate::compiled::slow_paths::EngineSlowPath::TableOp;

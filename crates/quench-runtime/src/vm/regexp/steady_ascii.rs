@@ -1,9 +1,9 @@
 //! The steady RegExp call of a flat ASCII subject (`Vm::steady_ascii_direct`): the C-shaped
 //! minimum around the matcher, decided in one look at the regexp, its realm's RegExp record
 //! and the subject, with `lastIndex` stored only where the store changes it.
-use super::*;
 use super::ascii::ascii_search;
 use super::steady::{ExecStart, exec_finish, exec_start_int};
+use super::*;
 use crate::code_dependencies::IntactFuse;
 
 impl Vm {
@@ -15,7 +15,13 @@ impl Vm {
     /// than the decision. `None` leaves the call to `regexp_steady_state`, which decides every
     /// other case and fills the `lastIndex` layout cache.
     #[inline(always)]
-    pub(super) fn steady_ascii_direct(&mut self, receiver: Value, subject: Value, exec: bool, result_used: bool) -> Option<Result<Value, JsError>> {
+    pub(super) fn steady_ascii_direct(
+        &mut self,
+        receiver: Value,
+        subject: Value,
+        exec: bool,
+        result_used: bool,
+    ) -> Option<Result<Value, JsError>> {
         let captures = result_used && exec;
         let (found, store) = match self.steady_ascii_plan(receiver, subject, !exec, captures)? {
             Planned::Ready(found, store) => (found, store),
@@ -24,7 +30,15 @@ impl Vm {
         Some(match found {
             AsciiFound::Failed => self.steady_ascii_failed(receiver, (exec, store)),
             AsciiFound::Held(end) => self.steady_ascii_held(receiver, end, (exec, store)),
-            AsciiFound::Matched(regex, input, matched) => self.steady_ascii_match(receiver, subject, input, regex, matched, (exec, store), captures),
+            AsciiFound::Matched(regex, input, matched) => self.steady_ascii_match(
+                receiver,
+                subject,
+                input,
+                regex,
+                matched,
+                (exec, store),
+                captures,
+            ),
         })
     }
 
@@ -33,13 +47,25 @@ impl Vm {
     /// made without asking again. Out of line: a loop takes it once.
     #[cold]
     #[inline(never)]
-    fn steady_ascii_plan_proven(&mut self, receiver: Value, subject: Value, captures: bool) -> Option<(AsciiFound, IndexStore)> {
+    fn steady_ascii_plan_proven(
+        &mut self,
+        receiver: Value,
+        subject: Value,
+        captures: bool,
+    ) -> Option<(AsciiFound, IndexStore)> {
         // The fuse is proved for the prototype of the realm the search runs in, which
         // `steady_exec_holds` asks: proved for the VM's own `regexp_proto` alone, a search in
         // another realm (a benchmark's fresh global) never found its fuse and came here at
         // every call.
-        let prototype = self.realm.intrinsics.regexp_intrinsics.get(&self.realm.globals)?.prototype;
-        if !self.fuse_intact_at(IntactFuse::RegExpExec, prototype) || !self.regexp_exec_is_builtin(receiver) {
+        let prototype = self
+            .realm
+            .intrinsics
+            .regexp_intrinsics
+            .get(&self.realm.globals)?
+            .prototype;
+        if !self.fuse_intact_at(IntactFuse::RegExpExec, prototype)
+            || !self.regexp_exec_is_builtin(receiver)
+        {
             return None;
         }
         match self.steady_ascii_plan(receiver, subject, false, captures)? {
@@ -56,11 +82,21 @@ impl Vm {
     /// the regexp's record, and the search over the subject's bytes. `None` leaves the call
     /// to `regexp_steady_state`.
     #[inline(always)]
-    fn steady_ascii_plan(&self, receiver: Value, subject: Value, check_exec: bool, captures: bool) -> Option<Planned> {
+    fn steady_ascii_plan(
+        &self,
+        receiver: Value,
+        subject: Value,
+        check_exec: bool,
+        captures: bool,
+    ) -> Option<Planned> {
         let Some(Cell::RegExp { object, meta }) = self.heap.get(receiver) else {
             return None;
         };
-        let intrinsics = self.realm.intrinsics.regexp_intrinsics.get(&self.realm.globals)?;
+        let intrinsics = self
+            .realm
+            .intrinsics
+            .regexp_intrinsics
+            .get(&self.realm.globals)?;
         let shape = object.shape();
         if check_exec && !self.steady_exec_holds(intrinsics, object.proto(), shape) {
             return Some(Planned::Unproven);
@@ -74,8 +110,17 @@ impl Vm {
         let Some(crate::vm::wtf16::Units::Ascii(bytes)) = input.existing_units() else {
             return None;
         };
-        let search = AsciiSearch { meta: &**meta, regex, input, bytes, exec };
-        Some(Planned::Ready(steady_ascii_find(intrinsics, search, captures)?, store))
+        let search = AsciiSearch {
+            meta: &**meta,
+            regex,
+            input,
+            bytes,
+            exec,
+        };
+        Some(Planned::Ready(
+            steady_ascii_find(intrinsics, search, captures)?,
+            store,
+        ))
     }
 
     /// Whether a RegExp of prototype `proto` and `shape` finds this realm's builtin `exec`,
@@ -84,11 +129,21 @@ impl Vm {
     /// in a data slot, `RegExpExecProof`), and the exec fuse holds for that prototype, so the
     /// slot still holds the intrinsic. A `false` is no answer: the full proof decides.
     #[inline(always)]
-    pub(super) fn steady_exec_holds(&self, intrinsics: &RegExpIntrinsics, proto: Value, shape: u32) -> bool {
+    pub(super) fn steady_exec_holds(
+        &self,
+        intrinsics: &RegExpIntrinsics,
+        proto: Value,
+        shape: u32,
+    ) -> bool {
         let proven = intrinsics.exec_proof.find(shape).is_some();
         proven
             && proto == intrinsics.prototype
-            && self.heap.dependencies().fuses().intact(IntactFuse::RegExpExec, intrinsics.prototype) == Some(true)
+            && self
+                .heap
+                .dependencies()
+                .fuses()
+                .intact(IntactFuse::RegExpExec, intrinsics.prototype)
+                == Some(true)
     }
 
     /// The `lastIndex` of a steady search of the RegExp `object` of `shape` and `flags`: its own
@@ -98,22 +153,44 @@ impl Vm {
     /// (`method_caches_may_name`); any other only reads it. `None` leaves the call to
     /// `regexp_steady_state`, which fills the layout cache.
     #[inline(always)]
-    fn steady_index_store(&self, object: &crate::heap::Object, shape: u32, flags: RegExpFlags) -> Option<(IndexStore, ExecStart)> {
-        let slot = self.regexp_last_index_layouts.iter().find(|(cached, _)| *cached == shape)?.1 as usize;
-        let last_index = if slot < crate::value_vec::INLINE_PROPERTY_COUNT { object.inline_property(slot) } else { None }?;
+    fn steady_index_store(
+        &self,
+        object: &crate::heap::Object,
+        shape: u32,
+        flags: RegExpFlags,
+    ) -> Option<(IndexStore, ExecStart)> {
+        let slot = self
+            .regexp_last_index_layouts
+            .iter()
+            .find(|(cached, _)| *cached == shape)?
+            .1 as usize;
+        let last_index = if slot < crate::value_vec::INLINE_PROPERTY_COUNT {
+            object.inline_property(slot)
+        } else {
+            None
+        }?;
         let index = last_index.as_int()?;
         let exec = exec_start_int(flags, index);
         if exec.stateful && self.method_caches_may_name(self.runtime_atoms.last_index) {
             return None;
         }
-        let store = IndexStore { slot, stateful: exec.stateful, held: usize::try_from(index).ok() };
+        let store = IndexStore {
+            slot,
+            stateful: exec.stateful,
+            held: usize::try_from(index).ok(),
+        };
         Some((store, exec))
     }
 
     /// A steady match ending at `end` that the legacy statics already hold: `true` (`undefined`
     /// for an exec whose result is unused), a stateful regexp's `lastIndex` stored.
     #[inline(always)]
-    fn steady_ascii_held(&mut self, receiver: Value, end: usize, (exec, store): (bool, IndexStore)) -> Result<Value, JsError> {
+    fn steady_ascii_held(
+        &mut self,
+        receiver: Value,
+        end: usize,
+        (exec, store): (bool, IndexStore),
+    ) -> Result<Value, JsError> {
         self.steady_store_index(receiver, store, exec_finish(store.stateful, Some(end)));
         Ok(if exec { Value::UNDEFINED } else { Value::TRUE })
     }
@@ -121,7 +198,11 @@ impl Vm {
     /// A steady search that failed: `null` (`false` for `test`), a stateful regexp's
     /// `lastIndex` reset through its slot.
     #[inline(always)]
-    pub(super) fn steady_ascii_failed(&mut self, receiver: Value, (exec, store): (bool, IndexStore)) -> Result<Value, JsError> {
+    pub(super) fn steady_ascii_failed(
+        &mut self,
+        receiver: Value,
+        (exec, store): (bool, IndexStore),
+    ) -> Result<Value, JsError> {
         self.steady_store_index(receiver, store, exec_finish(store.stateful, None));
         Ok(if exec { Value::NULL } else { Value::FALSE })
     }
@@ -130,8 +211,14 @@ impl Vm {
     /// `receiver`'s `lastIndex` slot where `store` says the store changes it.
     #[inline(always)]
     fn steady_store_index(&mut self, receiver: Value, store: IndexStore, stored: Option<usize>) {
-        if let Some(value) = stored && store.changes(value) {
-            self.heap.primitive_cell_property_set(receiver, store.slot, Value::number(value as f64));
+        if let Some(value) = stored
+            && store.changes(value)
+        {
+            self.heap.primitive_cell_property_set(
+                receiver,
+                store.slot,
+                Value::number(value as f64),
+            );
         }
     }
 
@@ -148,9 +235,15 @@ impl Vm {
         (exec, store): (bool, IndexStore),
         captures: bool,
     ) -> Result<Value, JsError> {
-        self.steady_store_index(receiver, store, exec_finish(store.stateful, Some(matched.range.end)));
+        self.steady_store_index(
+            receiver,
+            store,
+            exec_finish(store.stateful, Some(matched.range.end)),
+        );
         if captures {
-            return self.with_call_roots([receiver, subject], |vm| vm.regexp_exec_result(receiver, subject, input, matched));
+            return self.with_call_roots([receiver, subject], |vm| {
+                vm.regexp_exec_result(receiver, subject, input, matched)
+            });
         }
         // Nothing reads the result: only the legacy statics remain, found again from the
         // match's start if read.
@@ -191,13 +284,30 @@ enum AsciiFound {
 /// match, which then needs no record: only where nothing reads the captures. Only a match to
 /// record clones the program and the subject. `None` where the pattern has no matcher over bytes.
 #[inline(always)]
-fn steady_ascii_find(intrinsics: &RegExpIntrinsics, search: AsciiSearch<'_>, captures: bool) -> Option<AsciiFound> {
-    let AsciiSearch { meta, regex, input, bytes, exec } = search;
-    Some(match ascii_search(regex, bytes, exec.start, exec.sticky, captures)? {
-        None => AsciiFound::Failed,
-        Some(found) if !captures && intrinsics.legacy_pending_holds(meta, bytes, regex, found.range.start) => AsciiFound::Held(found.range.end),
-        Some(found) => AsciiFound::Matched(Rc::clone(regex), input.clone(), found),
-    })
+fn steady_ascii_find(
+    intrinsics: &RegExpIntrinsics,
+    search: AsciiSearch<'_>,
+    captures: bool,
+) -> Option<AsciiFound> {
+    let AsciiSearch {
+        meta,
+        regex,
+        input,
+        bytes,
+        exec,
+    } = search;
+    Some(
+        match ascii_search(regex, bytes, exec.start, exec.sticky, captures)? {
+            None => AsciiFound::Failed,
+            Some(found)
+                if !captures
+                    && intrinsics.legacy_pending_holds(meta, bytes, regex, found.range.start) =>
+            {
+                AsciiFound::Held(found.range.end)
+            }
+            Some(found) => AsciiFound::Matched(Rc::clone(regex), input.clone(), found),
+        },
+    )
 }
 
 /// Where a steady call stores its RegExp's `lastIndex`, and whether: a global or sticky

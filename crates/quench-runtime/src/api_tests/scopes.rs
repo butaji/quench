@@ -249,8 +249,7 @@ var x="outer",saved;function* f(){with({x:"inner"}){saved=()=>x;try{yield x;yiel
 var x="outer";async function asyncRun(){with({x:"inner"}){await 0;$262.gc();print(x);await 0;print(eval("x"));}}asyncRun();$262.gc();print(x);
             "#,
         &[
-            "inner", "inner", "inner", "inner", "done", "inner", "outer", "outer", "inner",
-            "inner",
+            "inner", "inner", "inner", "inner", "done", "inner", "outer", "outer", "inner", "inner",
         ],
     );
 }
@@ -308,8 +307,7 @@ print(Function('var let=2; let.foo=3; let( );') instanceof Function);
         Engine::specialize_unspecialized,
     ] {
         let program = compile(source, "let-label.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-let-label-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("quench-let-label-{}", std::process::id()));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -350,8 +348,7 @@ Object.setPrototypeOf(globalThis,old);try{qq_plain;print(false);}catch(e){print(
         Engine::specialize_unspecialized,
     ] {
         let program = compile(source, "global-proxy.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-global-proxy-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("quench-global-proxy-{}", std::process::id()));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path).unwrap();
         std::fs::remove_file(path).unwrap();

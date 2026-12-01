@@ -62,7 +62,11 @@ impl Vm {
 
     /// One step of an async generator's delegation to `receiver` (the iterator's `atom` method, or its
     /// `return` on a missing `throw`): the promise the delegation's reactions settle.
-    fn async_delegate_operation(&mut self, p: &ResidualProgram, step: DelegateStep) -> Result<Value, JsError> {
+    fn async_delegate_operation(
+        &mut self,
+        p: &ResidualProgram,
+        step: DelegateStep,
+    ) -> Result<Value, JsError> {
         let DelegateStep {
             generator,
             iterator,
@@ -94,21 +98,33 @@ impl Vm {
             (result, false)
         };
         let promise = self.promise_for_value(p, result)?;
-        let env = self.alloc_delegate_state(generator, destination, throwing, adapter, async_from_sync);
-        self.then_with_natives(p, promise, ASYNC_GENERATOR_DELEGATE_REACTIONS, env, ThenCapability::Species)
+        let env =
+            self.alloc_delegate_state(generator, destination, throwing, adapter, async_from_sync);
+        self.then_with_natives(
+            p,
+            promise,
+            ASYNC_GENERATOR_DELEGATE_REACTIONS,
+            env,
+            ThenCapability::Species,
+        )
     }
 
     /// A delegation whose iterator has no method of the operation's name: a `return` completes the
     /// generator with the argument, and a missing `throw` closes the iterator and throws.
-    fn delegate_without_method(&mut self, p: &ResidualProgram, generator: Value, receiver: Value, argument: Value, throwing: bool) -> Result<Value, JsError> {
+    fn delegate_without_method(
+        &mut self,
+        p: &ResidualProgram,
+        generator: Value,
+        receiver: Value,
+        argument: Value,
+        throwing: bool,
+    ) -> Result<Value, JsError> {
         if throwing {
             let return_atom = self.intern_atom("return");
             let return_method = self.get_property(p, receiver, return_atom)?;
             if !return_method.is_undefined() && !return_method.is_null() {
                 if !self.is_function(return_method) {
-                    return Err(
-                        self.type_error(p, "iterator return method is not callable".into())
-                    );
+                    return Err(self.type_error(p, "iterator return method is not callable".into()));
                 }
                 let _ = self.call_value(p, return_method, receiver, &[])?;
             }
@@ -124,7 +140,12 @@ impl Vm {
 
     /// A delegated value of an async-from-sync iterator (`adapter` set): the settled value of its
     /// promise, or the rejection it carries. Any other value passes unchanged.
-    fn async_from_sync_settled_value(&mut self, p: &ResidualProgram, adapter: Value, value: Value) -> Result<Value, JsError> {
+    fn async_from_sync_settled_value(
+        &mut self,
+        p: &ResidualProgram,
+        adapter: Value,
+        value: Value,
+    ) -> Result<Value, JsError> {
         if self.truthy(adapter) {
             let resolved = self.promise_for_value(p, value)?;
             let state = self
@@ -148,7 +169,14 @@ impl Vm {
 
     /// A delegation whose iterator reported done with `value`: a throwing delegation resumes the
     /// generator with it, any other completes the generator's `return` with it.
-    fn finish_async_delegate(&mut self, p: &ResidualProgram, generator: Value, destination: Value, throwing: Value, value: Value) -> Result<Value, JsError> {
+    fn finish_async_delegate(
+        &mut self,
+        p: &ResidualProgram,
+        generator: Value,
+        destination: Value,
+        throwing: Value,
+        value: Value,
+    ) -> Result<Value, JsError> {
         if self.truthy(throwing) {
             if let Some(record) = self.generator_record_mut(generator)
                 && let Some(continuation) = record.continuation_mut()
@@ -173,7 +201,14 @@ impl Vm {
 
     /// The state array a delegation's reactions read: the generator, the destination, the throwing and
     /// adapter flags, and whether the iterator is async-from-sync.
-    fn alloc_delegate_state(&mut self, generator: Value, destination: u16, throwing: bool, adapter: bool, async_from_sync: bool) -> Value {
+    fn alloc_delegate_state(
+        &mut self,
+        generator: Value,
+        destination: u16,
+        throwing: bool,
+        adapter: bool,
+        async_from_sync: bool,
+    ) -> Value {
         self.heap.alloc_array(crate::heap::ArrayObject::new(
             Self::empty_object(self.array_proto),
             vec![
@@ -192,7 +227,13 @@ impl Vm {
 
     /// A failed delegation step: an async-from-sync delegate's failure settles the request's promise
     /// rejected, any other rejects through the generator.
-    fn fail_async_delegate(&mut self, p: &ResidualProgram, generator: Value, error: JsError, async_from_sync: bool) -> Result<Value, JsError> {
+    fn fail_async_delegate(
+        &mut self,
+        p: &ResidualProgram,
+        generator: Value,
+        error: JsError,
+        async_from_sync: bool,
+    ) -> Result<Value, JsError> {
         if async_from_sync {
             if let Some(record) = self.generator_record_mut(generator) {
                 record.complete();
@@ -221,8 +262,7 @@ impl Vm {
             return Err(JsError("async delegate reaction state is invalid".into()));
         };
         let held_values = elements.as_slice();
-        let [generator, destination, throwing, adapter, _async_from_sync] = &*held_values
-        else {
+        let [generator, destination, throwing, adapter, _async_from_sync] = &*held_values else {
             return Err(JsError("async delegate reaction state is malformed".into()));
         };
         let (generator, destination, throwing, adapter) =
@@ -263,9 +303,10 @@ impl Vm {
         };
         let generator = elements
             .first()
-            
             .ok_or_else(|| JsError("async delegate rejection state is malformed".into()))?;
-        let async_from_sync = elements.get(ASYNC_FROM_SYNC_SLOT).is_some_and(|value| self.truthy(value));
+        let async_from_sync = elements
+            .get(ASYNC_FROM_SYNC_SLOT)
+            .is_some_and(|value| self.truthy(value));
         let error = JsError::thrown(reason, "delegated async iterator rejected".into());
         if async_from_sync {
             self.fail_async_generator_delegate(generator, error)

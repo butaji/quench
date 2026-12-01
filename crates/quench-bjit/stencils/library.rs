@@ -5,9 +5,9 @@
 
 #[path = "codes.rs"]
 mod codes;
-pub use codes::*;
 /// The heap rows' names (`row_names.rs`), mounted beside the library by the lib and the build script.
 pub use super::row_names::*;
+pub use codes::*;
 
 use std::collections::BTreeSet;
 
@@ -45,7 +45,11 @@ fn speculates(kind: u8, places: [u8; 3], spec: bool) -> bool {
 pub fn canonical((kind, dst, a, b, spec): Code) -> Code {
     // The operands a kind ignores are fixed first, so the float test sees only the ones it reads.
     let (dst, a, b) = read_operands(kind, dst, a, b);
-    let (a, b) = if commutes(kind) && a > b { (b, a) } else { (a, b) };
+    let (a, b) = if commutes(kind) && a > b {
+        (b, a)
+    } else {
+        (a, b)
+    };
     (kind, dst, a, b, speculates(kind, [dst, a, b], spec))
 }
 
@@ -75,9 +79,16 @@ impl Places {
     fn all() -> Places {
         Places {
             ints_dst: [MEM, MEMINT].into_iter().chain(int_pins()).collect(),
-            ints_src: [MEM, MEMINT, CONST, IMM].into_iter().chain(int_pins()).collect(),
+            ints_src: [MEM, MEMINT, CONST, IMM]
+                .into_iter()
+                .chain(int_pins())
+                .collect(),
             floats_dst: double_pins().chain([MEM]).collect(),
-            floats_src: [MEM, CONST, MEMINT].into_iter().chain(int_pins()).chain(double_pins()).collect(),
+            floats_src: [MEM, CONST, MEMINT]
+                .into_iter()
+                .chain(int_pins())
+                .chain(double_pins())
+                .collect(),
             floats_pins: double_pins().collect(),
         }
     }
@@ -117,18 +128,36 @@ fn products(places: &Places, rows: &mut BTreeSet<Code>) {
     let compare: Vec<u8> = (LT..=NE).collect();
     let copy: Vec<u8> = (MOVE..=COPY).collect();
     for kinds in [&arith, &bitwise, &compare, &copy, &vec![REM], &vec![IMUL]] {
-        product(rows, kinds, &places.ints_dst, &places.ints_src, &[true, false]);
+        product(
+            rows,
+            kinds,
+            &places.ints_dst,
+            &places.ints_src,
+            &[true, false],
+        );
     }
     let double_arith: Vec<u8> = (ADD..=DIV).collect();
     for kinds in [&double_arith, &compare, &copy, &vec![MIN, MAX]] {
-        product(rows, kinds, &places.floats_dst, &places.floats_src, &[false]);
+        product(
+            rows,
+            kinds,
+            &places.floats_dst,
+            &places.floats_src,
+            &[false],
+        );
     }
 }
 
 /// The int32 `+` and `-` the planner proved exact (`ADD_NO_OVERFLOW`, `SUB_NO_OVERFLOW`): int operands and an int
 /// destination only, always speculating, as no overflow leaves them.
 fn exact_arithmetic(places: &Places, rows: &mut BTreeSet<Code>) {
-    product(rows, &[ADD_NO_OVERFLOW, SUB_NO_OVERFLOW], &places.ints_dst, &places.ints_src, &[true]);
+    product(
+        rows,
+        &[ADD_NO_OVERFLOW, SUB_NO_OVERFLOW],
+        &places.ints_dst,
+        &places.ints_src,
+        &[true],
+    );
 }
 
 /// Jumps, entry tagging, guards and spills (of a pinned double to a canonical word, of a pinned
@@ -154,14 +183,34 @@ fn control(places: &Places, rows: &mut BTreeSet<Code>) {
 /// The truthiness jumps over every operand a truthiness is read from, the logical negation into
 /// a frame slot, and the Number negation over every destination.
 fn truthiness(places: &Places, rows: &mut BTreeSet<Code>) {
-    let tested: Vec<u8> = [MEM, MEMINT].into_iter().chain(int_pins()).chain(double_pins()).collect();
+    let tested: Vec<u8> = [MEM, MEMINT]
+        .into_iter()
+        .chain(int_pins())
+        .chain(double_pins())
+        .collect();
     for &a in &tested {
         rows.extend([JUMP_TRUE, JUMP_FALSE].map(|kind| canonical((kind, MEM, a, MEM, true))));
         rows.insert(canonical((NOT, MEM, a, MEM, true)));
     }
-    let dsts: Vec<u8> = places.ints_dst.iter().chain(&places.floats_dst).copied().collect();
-    let srcs: Vec<u8> = places.ints_src.iter().copied().chain(double_pins()).collect();
-    product(rows, &[NEG, SQRT, FLOOR, CEIL, TRUNC, ABS, ROUND, FROUND, SIGN], &dsts, &srcs, &[true]);
+    let dsts: Vec<u8> = places
+        .ints_dst
+        .iter()
+        .chain(&places.floats_dst)
+        .copied()
+        .collect();
+    let srcs: Vec<u8> = places
+        .ints_src
+        .iter()
+        .copied()
+        .chain(double_pins())
+        .collect();
+    product(
+        rows,
+        &[NEG, SQRT, FLOOR, CEIL, TRUNC, ABS, ROUND, FROUND, SIGN],
+        &dsts,
+        &srcs,
+        &[true],
+    );
     // `Math.clz32` writes an int32 (0..=32) to an int destination, from an int32 or a Number.
     for &dst in &places.ints_dst {
         rows.extend(srcs.iter().map(|&a| canonical((CLZ32, dst, a, MEM, true))));
@@ -171,11 +220,23 @@ fn truthiness(places: &Places, rows: &mut BTreeSet<Code>) {
 /// The jumps a staged compare names with no Number relation: `if (a & b)` over the int32 and Number operands a
 /// bitwise row reads, and the nullish and identity tests over every operand a truthiness is read from.
 fn tests(places: &Places, rows: &mut BTreeSet<Code>) {
-    let bit_operands: Vec<u8> = places.ints_src.iter().copied().chain(double_pins()).collect();
+    let bit_operands: Vec<u8> = places
+        .ints_src
+        .iter()
+        .copied()
+        .chain(double_pins())
+        .collect();
     product(rows, &[BIT_TEST], &[MEM], &bit_operands, &[true]);
-    let tested: Vec<u8> = [MEM, MEMINT].into_iter().chain(int_pins()).chain(double_pins()).collect();
+    let tested: Vec<u8> = [MEM, MEMINT]
+        .into_iter()
+        .chain(int_pins())
+        .chain(double_pins())
+        .collect();
     for &a in &tested {
-        rows.extend([NULLISH_EQ, NULLISH_NE, BOOL_TRUE, BOOL_FALSE].map(|kind| canonical((kind, MEM, a, MEM, true))));
+        rows.extend(
+            [NULLISH_EQ, NULLISH_NE, BOOL_TRUE, BOOL_FALSE]
+                .map(|kind| canonical((kind, MEM, a, MEM, true))),
+        );
     }
 }
 
@@ -211,9 +272,19 @@ impl Slot {
     fn set(self, places: &Places) -> Vec<u8> {
         match self {
             Slot::Unread => vec![MEM],
-            Slot::Dst => places.ints_dst.iter().copied().chain(double_pins()).collect(),
+            Slot::Dst => places
+                .ints_dst
+                .iter()
+                .copied()
+                .chain(double_pins())
+                .collect(),
             Slot::Float => places.floats_dst.clone(),
-            Slot::Src => places.ints_src.iter().copied().chain(double_pins()).collect(),
+            Slot::Src => places
+                .ints_src
+                .iter()
+                .copied()
+                .chain(double_pins())
+                .collect(),
         }
     }
 }
@@ -229,8 +300,17 @@ fn has_row(heap: u8) -> bool {
 
 /// The uses of a heap code's row (`row_catalog.rs`): a code no catalog row names reads nothing.
 fn heap_uses(heap: u8) -> Uses {
-    let unread = Uses { entry: Entry::Never, dst: Slot::Unread, a: Slot::Unread, b: Slot::Unread };
-    HEAP_TABLES.iter().flat_map(|table| table.iter()).find(|(first, count, _)| (*first..*first + *count).contains(&heap)).map_or(unread, |(_, _, row)| *row)
+    let unread = Uses {
+        entry: Entry::Never,
+        dst: Slot::Unread,
+        a: Slot::Unread,
+        b: Slot::Unread,
+    };
+    HEAP_TABLES
+        .iter()
+        .flat_map(|table| table.iter())
+        .find(|(first, count, _)| (*first..*first + *count).contains(&heap))
+        .map_or(unread, |(_, _, row)| *row)
 }
 
 /// The heap row whose stencil computes `code`: the places a row ignores are fixed.
@@ -241,8 +321,20 @@ pub fn heap_canonical((heap, entry, dst, a, b): HeapCode) -> HeapCode {
         Entry::Kept => entry,
         Entry::Always => true,
     };
-    let read = |slot: Slot, place: u8| if matches!(slot, Slot::Unread) { MEM } else { place };
-    (heap, entry, read(row.dst, dst), read(row.a, a), read(row.b, b))
+    let read = |slot: Slot, place: u8| {
+        if matches!(slot, Slot::Unread) {
+            MEM
+        } else {
+            place
+        }
+    };
+    (
+        heap,
+        entry,
+        read(row.dst, dst),
+        read(row.a, a),
+        read(row.b, b),
+    )
 }
 
 /// The name of a heap row's stencil symbol.
@@ -253,7 +345,11 @@ pub fn heap_name((heap, entry, dst, a, b): HeapCode) -> String {
 /// The code of every heap row the catalog lists (`row_catalog.rs`), including the typed kinds the library builds no row for.
 #[allow(dead_code)] // Read by the runtime catalog test (`base_rows.rs`), not the build.
 pub fn heap_row_codes() -> Vec<u8> {
-    HEAP_TABLES.iter().flat_map(|table| table.iter()).flat_map(|&(first, count, _)| first..first + count).collect()
+    HEAP_TABLES
+        .iter()
+        .flat_map(|table| table.iter())
+        .flat_map(|&(first, count, _)| first..first + count)
+        .collect()
 }
 
 /// Every heap row the library holds, canonical, once: each group's rows over both entry flags and every
@@ -263,7 +359,8 @@ pub fn heap_library() -> Vec<HeapCode> {
     let mut rows = BTreeSet::new();
     for table in HEAP_TABLES {
         for &(first, count, row) in table.iter() {
-            let (dst_set, a_set, b_set) = (row.dst.set(&places), row.a.set(&places), row.b.set(&places));
+            let (dst_set, a_set, b_set) =
+                (row.dst.set(&places), row.a.set(&places), row.b.set(&places));
             for heap in (first..first + count).filter(|&heap| has_row(heap)) {
                 for entry in [false, true] {
                     for &dst in &dst_set {

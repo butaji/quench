@@ -25,7 +25,10 @@ fn compiled_wasm_memory_copy_moves_overlapping_ranges_and_traps_out_of_bounds() 
                     Operator::LocalGet { local_index: 0 },
                     Operator::LocalGet { local_index: 1 },
                     Operator::LocalGet { local_index: 2 },
-                    Operator::MemoryCopy { dst_mem: 0, src_mem: 0 },
+                    Operator::MemoryCopy {
+                        dst_mem: 0,
+                        src_mem: 0,
+                    },
                     Operator::I32Const { value: 0 },
                     Operator::I32Load { memarg },
                     Operator::End,
@@ -68,19 +71,38 @@ fn compiled_wasm_memory_copy_moves_overlapping_ranges_and_traps_out_of_bounds() 
     vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     let instance = vm.instantiate_wasm_module(&module).unwrap();
-    let i32s = |values: &[i32]| values.iter().map(|value| crate::WasmValue::I32(*value)).collect::<Vec<_>>();
+    let i32s = |values: &[i32]| {
+        values
+            .iter()
+            .map(|value| crate::WasmValue::I32(*value))
+            .collect::<Vec<_>>()
+    };
     let copy = |vm: &mut Vm, args: &[i32]| vm.invoke_wasm(&instance, 0, &i32s(args));
-    vm.invoke_wasm(&instance, 1, &i32s(&[0, 0x0403_0201])).unwrap();
+    vm.invoke_wasm(&instance, 1, &i32s(&[0, 0x0403_0201]))
+        .unwrap();
     // Forward overlap: bytes 0..3 move up by one.
-    assert_eq!(copy(&mut vm, &[1, 0, 3]).unwrap(), Some(crate::WasmValue::I32(0x0302_0101)));
+    assert_eq!(
+        copy(&mut vm, &[1, 0, 3]).unwrap(),
+        Some(crate::WasmValue::I32(0x0302_0101))
+    );
     // Backward overlap: bytes 1..4 move down by one.
-    assert_eq!(copy(&mut vm, &[0, 1, 3]).unwrap(), Some(crate::WasmValue::I32(0x0303_0201)));
+    assert_eq!(
+        copy(&mut vm, &[0, 1, 3]).unwrap(),
+        Some(crate::WasmValue::I32(0x0303_0201))
+    );
     // A range past the end traps before any byte moves, from either side.
     for args in [[PAGE - 2, 0, 4], [0, PAGE - 2, 4]] {
         let error = copy(&mut vm, &args).unwrap_err();
-        assert_eq!(error.wasm_trap(), Some(crate::WasmTrap::OutOfBoundsMemory), "{args:?}");
+        assert_eq!(
+            error.wasm_trap(),
+            Some(crate::WasmTrap::OutOfBoundsMemory),
+            "{args:?}"
+        );
     }
-    assert_eq!(copy(&mut vm, &[0, 0, 0]).unwrap(), Some(crate::WasmValue::I32(0x0303_0201)));
+    assert_eq!(
+        copy(&mut vm, &[0, 0, 0]).unwrap(),
+        Some(crate::WasmValue::I32(0x0303_0201))
+    );
     // An empty copy at the end is in bounds; one byte further is not.
     assert!(copy(&mut vm, &[PAGE, PAGE, 0]).is_ok());
     assert!(copy(&mut vm, &[PAGE + 1, 0, 0]).is_err());
@@ -93,7 +115,11 @@ fn compiled_wasm_memory_copy_moves_overlapping_ranges_and_traps_out_of_bounds() 
         .compiled(program)
         .flatten()
         .expect("memory.copy compiled");
-    assert!(compiled.native_entries(0).is_some_and(|entries| entries > 0));
+    assert!(
+        compiled
+            .native_entries(0)
+            .is_some_and(|entries| entries > 0)
+    );
 }
 
 #[test]

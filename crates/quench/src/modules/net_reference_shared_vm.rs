@@ -112,8 +112,13 @@ fn create_handle(
         match object {
             Some(object) => {
                 let reusable = crate::host::shared_vm::static_operation("tlsReusableHandle");
-                crate::host::shared_vm::call_linked(context, reusable, &[object])?
-                    .filter(|&handle| !context.rooted_value(handle).is_some_and(|value| value.is_undefined()))
+                crate::host::shared_vm::call_linked(context, reusable, &[object])?.filter(
+                    |&handle| {
+                        !context
+                            .rooted_value(handle)
+                            .is_some_and(|value| value.is_undefined())
+                    },
+                )
             }
             None => None,
         }
@@ -148,16 +153,10 @@ fn create_handle(
     }
     register_identity(context, handle, id)?;
     let tcp_listener = matches!(kind, EndpointKind::Listener)
-        && super::net_shared_vm::listener_is_tcp(
-            &node_state(context).borrow().tcp,
-            id,
-        );
+        && super::net_shared_vm::listener_is_tcp(&node_state(context).borrow().tcp, id);
     if tcp_listener
         || (matches!(kind, EndpointKind::Socket)
-            && super::net_shared_vm::socket_is_tcp(
-                &node_state(context).borrow().tcp,
-                id,
-            ))
+            && super::net_shared_vm::socket_is_tcp(&node_state(context).borrow().tcp, id))
     {
         let prototype = super::tcp_binding::prototype(context)?;
         context.set_prototype_rooted(handle, prototype)?;
@@ -168,8 +167,10 @@ fn create_handle(
     // methods resolve the stable handle identity and route to the same
     // transport reference state for native and public net.Socket endpoints.
     let data = context.array_rooted(&[id_root, handle, is_socket])?;
-    let method = context
-        .host_function_with_data(crate::host::shared_vm::operation!("netListenerHasRef"), data)?;
+    let method = context.host_function_with_data(
+        crate::host::shared_vm::operation!("netListenerHasRef"),
+        data,
+    )?;
     let key = context.string_rooted("name");
     let name = context.string_rooted("hasRef");
     context.define_data_property_rooted(method, key, name, false, false, true)?;
@@ -178,15 +179,32 @@ fn create_handle(
         && super::net_shared_vm::socket_is_tcp(&node_state(context).borrow().tcp, id)
     {
         for (name, operation) in [
-            ("setNoDelay", crate::host::shared_vm::operation!("netHandleSetNoDelay")),
-            ("setKeepAlive", crate::host::shared_vm::operation!("netHandleSetKeepAlive")),
-            ("setTypeOfService", crate::host::shared_vm::operation!("netHandleSetTypeOfService")),
-            ("getTypeOfService", crate::host::shared_vm::operation!("netHandleGetTypeOfService")),
-            ("getsockname", crate::host::shared_vm::operation!("netHandleGetSockName")),
-            ("getpeername", crate::host::shared_vm::operation!("netHandleGetPeerName")),
+            (
+                "setNoDelay",
+                crate::host::shared_vm::operation!("netHandleSetNoDelay"),
+            ),
+            (
+                "setKeepAlive",
+                crate::host::shared_vm::operation!("netHandleSetKeepAlive"),
+            ),
+            (
+                "setTypeOfService",
+                crate::host::shared_vm::operation!("netHandleSetTypeOfService"),
+            ),
+            (
+                "getTypeOfService",
+                crate::host::shared_vm::operation!("netHandleGetTypeOfService"),
+            ),
+            (
+                "getsockname",
+                crate::host::shared_vm::operation!("netHandleGetSockName"),
+            ),
+            (
+                "getpeername",
+                crate::host::shared_vm::operation!("netHandleGetPeerName"),
+            ),
         ] {
-            let method = context
-                .host_function_with_data(operation, data)?;
+            let method = context.host_function_with_data(operation, data)?;
             let key = context.string_rooted("name");
             let name_root = context.string_rooted(name);
             context.define_data_property_rooted(method, key, name_root, false, false, true)?;
@@ -196,12 +214,20 @@ fn create_handle(
 
     if matches!(kind, EndpointKind::Socket) {
         for (name, operation) in [
-            ("readStart", crate::host::shared_vm::operation!("netHandleReadStart")),
-            ("readStop", crate::host::shared_vm::operation!("netHandleReadStop")),
-            ("hasPendingRead", crate::host::shared_vm::operation!("netHandleHasPendingRead")),
+            (
+                "readStart",
+                crate::host::shared_vm::operation!("netHandleReadStart"),
+            ),
+            (
+                "readStop",
+                crate::host::shared_vm::operation!("netHandleReadStop"),
+            ),
+            (
+                "hasPendingRead",
+                crate::host::shared_vm::operation!("netHandleHasPendingRead"),
+            ),
         ] {
-            let method = context
-                .host_function_with_data(operation, data)?;
+            let method = context.host_function_with_data(operation, data)?;
             let key = context.string_rooted("name");
             let name_root = context.string_rooted(name);
             context.define_data_property_rooted(method, key, name_root, false, false, true)?;
@@ -420,9 +446,7 @@ pub(crate) fn get_type_of_service(
     Ok(context.number(f64::from(value)))
 }
 
-pub(crate) fn owner_symbol(
-    context: &mut NativeContext<'_>,
-) -> Result<RootId, RootedError> {
+pub(crate) fn owner_symbol(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
     let existing = shared.borrow().net_handle_owner_symbol;
     if let Some(symbol) = existing {
@@ -458,10 +482,7 @@ pub(crate) fn optional_handle_id(
     context: &mut NativeContext<'_>,
     handle: RootId,
 ) -> Result<Option<u64>, RootedError> {
-    let entries = node_state(context)
-        .borrow()
-        .net_handle_identities
-        .clone();
+    let entries = node_state(context).borrow().net_handle_identities.clone();
     for (identity, id) in entries {
         if let Some(original) = context.resolve_host_weak_root(identity) {
             if context.strict_equal_rooted(original, handle)? {
@@ -544,9 +565,7 @@ pub(crate) fn close(
     Ok(context.undefined())
 }
 
-pub(crate) fn onclose_symbol(
-    context: &mut NativeContext<'_>,
-) -> Result<RootId, RootedError> {
+pub(crate) fn onclose_symbol(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
     if let Some(symbol) = shared.borrow().net_handle_onclose_symbol {
         return Ok(symbol);
@@ -613,10 +632,7 @@ pub(crate) fn close_complete(
         Ok(context.undefined())
     })();
     super::stream_binding::release_reader(context, id);
-    let socket = node_state(context)
-        .borrow_mut()
-        .net_sockets
-        .remove(&id);
+    let socket = node_state(context).borrow_mut().net_sockets.remove(&id);
     if let Some(socket) = socket {
         context.release_root(socket.root);
     }
@@ -657,10 +673,7 @@ pub(crate) fn has_pending_read(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let pending = tcp_option_owner(context, receiver)?.is_some_and(|id| {
-        super::net_shared_vm::socket_has_pending_read(
-            &node_state(context).borrow().tcp,
-            id,
-        )
+        super::net_shared_vm::socket_has_pending_read(&node_state(context).borrow().tcp, id)
     });
     Ok(context.boolean(pending))
 }

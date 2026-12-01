@@ -244,7 +244,10 @@ impl Lowering<'_> {
         index: u32,
     ) -> Result<Vec<crate::staged::wasm_exception::PayloadType>, Diagnostic> {
         let tag = &self.tags[index as usize];
-        let ty = self.signatures.declarations.function(self.name, tag.ty as usize)?;
+        let ty = self
+            .signatures
+            .declarations
+            .function(self.name, tag.ty as usize)?;
         ty.params()
             .iter()
             .map(|param| {
@@ -368,7 +371,11 @@ impl Lowering<'_> {
 
     /// The decode-time validator checks that `delegate` closes a try body and its label.
     fn legacy_delegate(&mut self, depth: u32) -> Result<(), Diagnostic> {
-        let current = self.controls.len().checked_sub(1).expect("validated: delegate in a try");
+        let current = self
+            .controls
+            .len()
+            .checked_sub(1)
+            .expect("validated: delegate in a try");
         let destination = current
             .checked_sub(depth as usize + 1)
             .expect("validated: delegate label");
@@ -545,9 +552,17 @@ impl Lowering<'_> {
         } else {
             None
         };
-        let types = tag.map(|tag| self.tag_payload_types(tag)).transpose()?.unwrap_or_default();
+        let types = tag
+            .map(|tag| self.tag_payload_types(tag))
+            .transpose()?
+            .unwrap_or_default();
         for (offset, ty) in (0..params).zip(types) {
-            self.emit_emission(wasm_emit::exception_payload(base + offset, exception, offset, ty))?;
+            self.emit_emission(wasm_emit::exception_payload(
+                base + offset,
+                exception,
+                offset,
+                ty,
+            ))?;
         }
         if reference {
             self.emit_emission(wasm_emit::move_register(base + params, exception))?;
@@ -854,7 +869,9 @@ impl Lowering<'_> {
                 let comparison = if when {
                     comparison
                 } else {
-                    comparison.negated_comparison().expect("fusable comparison has a negation")
+                    comparison
+                        .negated_comparison()
+                        .expect("fusable comparison has a negation")
                 };
                 self.emit_emission(wasm_emit::compare_and_jump(comparison, left, right))?;
             }
@@ -862,7 +879,9 @@ impl Lowering<'_> {
                 let comparison = if when {
                     comparison
                 } else {
-                    comparison.negated_comparison().expect("fusable comparison has a negation")
+                    comparison
+                        .negated_comparison()
+                        .expect("fusable comparison has a negation")
                 };
                 self.emit_emission(wasm_emit::compare_immediate_and_jump(
                     comparison,
@@ -880,9 +899,7 @@ impl Lowering<'_> {
             Condition::Value(value) => {
                 if when && let Some((step, source, addend)) = self.take_counter_step(value) {
                     self.emit_emission(wasm_emit::add_immediate_jump_if_nonzero(
-                        value,
-                        source,
-                        addend,
+                        value, source, addend,
                     ))?;
                     return Ok(step);
                 }

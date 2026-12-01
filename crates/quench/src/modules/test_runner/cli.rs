@@ -36,7 +36,10 @@ const FILE_FAILURE: &str = "test failed";
 use quench_runtime::units::MILLISECONDS_PER_SECOND;
 
 pub(crate) fn stream_line(report: &TestReport) -> String {
-    format!("{REPORT_PREFIX}{}\n", serde_json::to_string(report).unwrap_or_default())
+    format!(
+        "{REPORT_PREFIX}{}\n",
+        serde_json::to_string(report).unwrap_or_default()
+    )
 }
 
 /// What a child process sent: a completed top-level test, or its own output.
@@ -62,9 +65,12 @@ fn child_arguments(exec_argv: &[String]) -> Vec<String> {
         if std::mem::take(&mut skip_value) {
             continue;
         }
-        let name = argument.split_once('=').map_or(argument.as_str(), |(name, _)| name);
+        let name = argument
+            .split_once('=')
+            .map_or(argument.as_str(), |(name, _)| name);
         if COORDINATOR_OPTIONS.contains(&name) {
-            skip_value = !argument.contains('=') && crate::modules::cli_options::takes_string_value(argument);
+            skip_value = !argument.contains('=')
+                && crate::modules::cli_options::takes_string_value(argument);
             continue;
         }
         arguments.push(argument.clone());
@@ -73,7 +79,11 @@ fn child_arguments(exec_argv: &[String]) -> Vec<String> {
 }
 
 /// Run `node --test [patterns]`.
-pub(crate) fn run(patterns: &[String], exec_argv: &[String], reporter_option: Option<&str>) -> ExitCode {
+pub(crate) fn run(
+    patterns: &[String],
+    exec_argv: &[String],
+    reporter_option: Option<&str>,
+) -> ExitCode {
     let files = match resolve_patterns(patterns) {
         Ok(files) => files,
         Err(missing) => {
@@ -108,7 +118,10 @@ pub(crate) fn run(patterns: &[String], exec_argv: &[String], reporter_option: Op
             let _ = stdout.flush();
         });
     }
-    let summary = reporter.summary(&[], started.elapsed().as_secs_f64() * MILLISECONDS_PER_SECOND);
+    let summary = reporter.summary(
+        &[],
+        started.elapsed().as_secs_f64() * MILLISECONDS_PER_SECOND,
+    );
     let _ = stdout.write_all(summary.as_bytes());
     let _ = stdout.flush();
     if reporter.counters().success() {
@@ -132,14 +145,21 @@ pub(crate) fn run_files(files: &[String]) -> Vec<FileRun> {
                     reports.push(*report);
                 }
             });
-            FileRun { file: file.clone(), reports }
+            FileRun {
+                file: file.clone(),
+                reports,
+            }
         })
         .collect()
 }
 
 /// `run()`'s files resolved against the working directory; missing ones are dropped.
 pub(crate) fn resolve_files(files: &[String]) -> Vec<String> {
-    files.iter().filter_map(|file| resolve_patterns(std::slice::from_ref(file)).ok()).flatten().collect()
+    files
+        .iter()
+        .filter_map(|file| resolve_patterns(std::slice::from_ref(file)).ok())
+        .flatten()
+        .collect()
 }
 
 fn executable() -> PathBuf {
@@ -184,7 +204,8 @@ fn execute(file: &str, arguments: &[String], mut deliver: impl FnMut(Event)) {
                 .and_then(|json| serde_json::from_str::<TestReport>(json.trim_end()).ok());
             match report {
                 Some(report) => {
-                    failed |= !report.passed && !matches!(report.directive, Some(Directive::Todo(_)));
+                    failed |=
+                        !report.passed && !matches!(report.directive, Some(Directive::Todo(_)));
                     deliver(Event::Report(Box::new(report)));
                 }
                 None => deliver(Event::Output(text)),
@@ -192,31 +213,58 @@ fn execute(file: &str, arguments: &[String], mut deliver: impl FnMut(Event)) {
         }
     }
     let status = child.wait();
-    if let Some(text) = stderr.and_then(|thread| thread.join().ok()).filter(|text| !text.is_empty()) {
+    if let Some(text) = stderr
+        .and_then(|thread| thread.join().ok())
+        .filter(|text| !text.is_empty())
+    {
         deliver(Event::Output(text));
     }
     let (code, signal) = match &status {
-        Ok(status) => (status.code(), crate::modules::child_process_shared_vm::signal_name(status).map(str::to_owned)),
+        Ok(status) => (
+            status.code(),
+            crate::modules::child_process_shared_vm::signal_name(status).map(str::to_owned),
+        ),
         Err(_) => (None, None),
     };
     if failed || (code == Some(0) && signal.is_none()) {
         return;
     }
-    deliver(Event::Report(Box::new(file_failure(file, code, signal, started))));
+    deliver(Event::Report(Box::new(file_failure(
+        file, code, signal, started,
+    ))));
 }
 
 fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "\\'"))
 }
 
-fn file_failure(file: &str, code: Option<i32>, signal: Option<String>, started: Instant) -> TestReport {
+fn file_failure(
+    file: &str,
+    code: Option<i32>,
+    signal: Option<String>,
+    started: Instant,
+) -> TestReport {
     let name = relative(file);
     let fields = vec![
-        ("failureType".to_owned(), Yaml::Scalar(quoted("testCodeFailure"))),
-        ("exitCode".to_owned(), code.map_or(Yaml::Null, |code| Yaml::Scalar(code.to_string()))),
-        ("signal".to_owned(), signal.as_deref().map_or(Yaml::Null, |signal| Yaml::Scalar(quoted(signal)))),
+        (
+            "failureType".to_owned(),
+            Yaml::Scalar(quoted("testCodeFailure")),
+        ),
+        (
+            "exitCode".to_owned(),
+            code.map_or(Yaml::Null, |code| Yaml::Scalar(code.to_string())),
+        ),
+        (
+            "signal".to_owned(),
+            signal
+                .as_deref()
+                .map_or(Yaml::Null, |signal| Yaml::Scalar(quoted(signal))),
+        ),
         ("error".to_owned(), Yaml::Scalar(quoted(FILE_FAILURE))),
-        ("code".to_owned(), Yaml::Scalar(quoted(crate::modules::codes::TEST_FAILURE))),
+        (
+            "code".to_owned(),
+            Yaml::Scalar(quoted(crate::modules::codes::TEST_FAILURE)),
+        ),
     ];
     TestReport {
         name,
@@ -227,7 +275,11 @@ fn file_failure(file: &str, code: Option<i32>, signal: Option<String>, started: 
         passed: false,
         cancelled: false,
         duration_ms: started.elapsed().as_secs_f64() * MILLISECONDS_PER_SECOND,
-        location: Some(Location { file: file.to_owned(), line: 1, column: 1 }),
+        location: Some(Location {
+            file: file.to_owned(),
+            line: 1,
+            column: 1,
+        }),
         failure: Some(Failure {
             failure_type: "testCodeFailure".to_owned(),
             message: String::new(),
@@ -242,7 +294,10 @@ fn file_failure(file: &str, code: Option<i32>, signal: Option<String>, started: 
 
 fn relative(file: &str) -> String {
     let base = cwd();
-    Path::new(file).strip_prefix(&base).map(|path| path.to_string_lossy().into_owned()).unwrap_or_else(|_| file.to_owned())
+    Path::new(file)
+        .strip_prefix(&base)
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| file.to_owned())
 }
 
 /// Node's `createTestFileList`: explicit paths as given, globs matched under the working
@@ -250,8 +305,15 @@ fn relative(file: &str) -> String {
 fn resolve_patterns(patterns: &[String]) -> Result<Vec<String>, String> {
     let base = cwd();
     let mut files = Vec::new();
-    let default_patterns = DEFAULT_PATTERNS.iter().map(|pattern| (*pattern).to_owned()).collect::<Vec<_>>();
-    let patterns = if patterns.is_empty() { &default_patterns } else { patterns };
+    let default_patterns = DEFAULT_PATTERNS
+        .iter()
+        .map(|pattern| (*pattern).to_owned())
+        .collect::<Vec<_>>();
+    let patterns = if patterns.is_empty() {
+        &default_patterns
+    } else {
+        patterns
+    };
     for pattern in patterns {
         if !pattern.contains(GLOB_CHARACTERS) {
             let path = base.join(pattern);
@@ -263,7 +325,10 @@ fn resolve_patterns(patterns: &[String]) -> Result<Vec<String>, String> {
         }
         let pattern = pattern.strip_prefix("./").unwrap_or(pattern);
         for expanded in expand_braces(pattern) {
-            let segments = expanded.split('/').filter(|segment| !segment.is_empty()).collect::<Vec<_>>();
+            let segments = expanded
+                .split('/')
+                .filter(|segment| !segment.is_empty())
+                .collect::<Vec<_>>();
             walk(&base, &segments, &mut files);
         }
     }
@@ -281,7 +346,13 @@ fn expand_braces(pattern: &str) -> Vec<String> {
     };
     pattern[open + 1..close]
         .split(',')
-        .flat_map(|choice| expand_braces(&format!("{}{choice}{}", &pattern[..open], &pattern[close + 1..])))
+        .flat_map(|choice| {
+            expand_braces(&format!(
+                "{}{choice}{}",
+                &pattern[..open],
+                &pattern[close + 1..]
+            ))
+        })
         .collect()
 }
 
@@ -328,7 +399,9 @@ fn walk(directory: &Path, segments: &[&str], files: &mut Vec<String>) {
 fn matches(pattern: &[u8], name: &[u8]) -> bool {
     match (pattern.split_first(), name.split_first()) {
         (None, None) => true,
-        (Some((b'*', rest)), _) => matches(rest, name) || (!name.is_empty() && matches(pattern, &name[1..])),
+        (Some((b'*', rest)), _) => {
+            matches(rest, name) || (!name.is_empty() && matches(pattern, &name[1..]))
+        }
         (Some((b'?', rest)), Some((_, name))) => matches(rest, name),
         (Some((expected, rest)), Some((actual, name))) => expected == actual && matches(rest, name),
         _ => false,

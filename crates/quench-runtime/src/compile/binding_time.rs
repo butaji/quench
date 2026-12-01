@@ -30,14 +30,16 @@ fn folded(value: &Expression<'_>, depth: u32, names: Names<'_>) -> Option<Consta
         Expression::Identifier(value) => names(value.name.as_str()),
         Expression::NumericLiteral(value) => Some(Constant::Number(value.value)),
         Expression::StringLiteral(value) => Some(super::string::constant(value)),
-        Expression::BigIntLiteral(value) => {
-            Some(Constant::BigInt(Box::new(crate::bigint::decimal_literal(&value.value))))
-        }
+        Expression::BigIntLiteral(value) => Some(Constant::BigInt(Box::new(
+            crate::bigint::decimal_literal(&value.value),
+        ))),
         Expression::BooleanLiteral(value) => Some(Constant::Boolean(value.value)),
         Expression::NullLiteral(_) => Some(Constant::Null),
         // A template without substitutions is its one cooked text, as a string literal is.
         Expression::TemplateLiteral(value) if value.expressions.is_empty() => {
-            let [text] = value.quasis.as_slice() else { return None };
+            let [text] = value.quasis.as_slice() else {
+                return None;
+            };
             text.value.cooked.as_ref()?;
             Some(super::string::template_constant(&text.value))
         }
@@ -123,7 +125,11 @@ fn immediates(operator: BinaryOperator, left: &Constant, right: &Constant) -> Op
         BinaryOperator::Equality => equal(loose_equal(left, right), false),
         BinaryOperator::Inequality => equal(loose_equal(left, right), true),
         BinaryOperator::In | BinaryOperator::Instanceof => None,
-        _ => crate::vm::operations::static_number_binary(operator as u32, immediate_number(left)?, immediate_number(right)?),
+        _ => crate::vm::operations::static_number_binary(
+            operator as u32,
+            immediate_number(left)?,
+            immediate_number(right)?,
+        ),
     }
 }
 
@@ -141,7 +147,14 @@ fn immediate_number(value: &Constant) -> Option<f64> {
 
 /// Whether `value` is a kind whose equality needs no conversion table beyond `immediates`.
 fn simple(value: &Constant) -> bool {
-    matches!(value, Constant::Number(_) | Constant::String(_) | Constant::Boolean(_) | Constant::Null | Constant::Undefined)
+    matches!(
+        value,
+        Constant::Number(_)
+            | Constant::String(_)
+            | Constant::Boolean(_)
+            | Constant::Null
+            | Constant::Undefined
+    )
 }
 
 /// IsStrictlyEqual of two simple constants: equal kinds compare their values, others differ.
@@ -161,7 +174,9 @@ fn loose_equal(left: &Constant, right: &Constant) -> Option<bool> {
     let nullish = |value: &Constant| matches!(value, Constant::Null | Constant::Undefined);
     match (nullish(left), nullish(right)) {
         (true, true) => Some(true),
-        (false, false) if !matches!(left, Constant::String(_)) && !matches!(right, Constant::String(_)) => {
+        (false, false)
+            if !matches!(left, Constant::String(_)) && !matches!(right, Constant::String(_)) =>
+        {
             Some(immediate_number(left)? == immediate_number(right)?)
         }
         (false, false) => None,
@@ -172,8 +187,12 @@ fn loose_equal(left: &Constant, right: &Constant) -> Option<bool> {
 fn strings(operator: BinaryOperator, left: &str, right: &str) -> Option<Constant> {
     Some(match operator {
         BinaryOperator::Addition => Constant::String([left, right].concat().into()),
-        BinaryOperator::Equality | BinaryOperator::StrictEquality => Constant::Boolean(left == right),
-        BinaryOperator::Inequality | BinaryOperator::StrictInequality => Constant::Boolean(left != right),
+        BinaryOperator::Equality | BinaryOperator::StrictEquality => {
+            Constant::Boolean(left == right)
+        }
+        BinaryOperator::Inequality | BinaryOperator::StrictInequality => {
+            Constant::Boolean(left != right)
+        }
         _ => return None,
     })
 }
@@ -203,8 +222,12 @@ mod tests {
 
     fn fold(source: &str) -> Option<Constant> {
         let allocator = oxc_allocator::Allocator::default();
-        let parsed = oxc_parser::Parser::new(&allocator, source, oxc_span::SourceType::script()).parse();
-        let oxc_ast::ast::Statement::ExpressionStatement(statement) = &parsed.program.body[0] else { panic!("{source}") };
+        let parsed =
+            oxc_parser::Parser::new(&allocator, source, oxc_span::SourceType::script()).parse();
+        let oxc_ast::ast::Statement::ExpressionStatement(statement) = &parsed.program.body[0]
+        else {
+            panic!("{source}")
+        };
         expression(&statement.expression)
     }
 
@@ -212,19 +235,34 @@ mod tests {
     fn binary_operators_fold_over_static_primitives() {
         assert!(matches!(fold("1 + 2"), Some(Constant::Number(value)) if value == 3.0));
         assert!(matches!(fold("true + 1"), Some(Constant::Number(value)) if value == 2.0));
-        assert!(matches!(fold("undefined == null"), None), "`undefined` is a name, not a literal");
-        assert!(matches!(fold("null == void 0"), Some(Constant::Boolean(true))));
-        assert!(matches!(fold("null === void 0"), Some(Constant::Boolean(false))));
+        assert!(
+            matches!(fold("undefined == null"), None),
+            "`undefined` is a name, not a literal"
+        );
+        assert!(matches!(
+            fold("null == void 0"),
+            Some(Constant::Boolean(true))
+        ));
+        assert!(matches!(
+            fold("null === void 0"),
+            Some(Constant::Boolean(false))
+        ));
         assert!(matches!(fold("1 === 'a'"), Some(Constant::Boolean(false))));
         assert!(matches!(fold("true == 1"), Some(Constant::Boolean(true))));
         assert!(matches!(fold("null == 0"), Some(Constant::Boolean(false))));
         assert!(matches!(fold("null < 1"), Some(Constant::Boolean(true))));
-        assert!(matches!(fold("void 0 < 1"), Some(Constant::Boolean(false))), "NaN compares false");
+        assert!(
+            matches!(fold("void 0 < 1"), Some(Constant::Boolean(false))),
+            "NaN compares false"
+        );
     }
 
     #[test]
     fn coercing_operators_are_left_to_run_time() {
-        assert!(fold("1 == '1'").is_none(), "a string operand converts at run time");
+        assert!(
+            fold("1 == '1'").is_none(),
+            "a string operand converts at run time"
+        );
         assert!(fold("1 in 2").is_none());
         assert!(fold("1 instanceof 2").is_none());
         assert!(fold("'a' - 1").is_none());

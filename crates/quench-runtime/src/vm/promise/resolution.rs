@@ -32,7 +32,11 @@ impl Vm {
 
     /// The `then` a resolution with `value` reads: `undefined` for a non-object, else the
     /// plain-data read where it observes nothing (`plain_resolution_then`), else [[Get]].
-    fn read_resolution_then(&mut self, p: &ResidualProgram, value: Value) -> Result<Value, JsError> {
+    fn read_resolution_then(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<Value, JsError> {
         match self.plain_resolution_then(value) {
             Some(then) => Ok(then),
             None => {
@@ -54,10 +58,18 @@ impl Vm {
         if !self.is_function(then) {
             return self.promise_settle(p, promise, PromiseState::Fulfilled, value);
         }
-        let parent = self.promise_record(promise).and_then(|record| record.host_context().get());
+        let parent = self
+            .promise_record(promise)
+            .and_then(|record| record.host_context().get());
         let execution_context = self.host.capture_job_context(parent).into();
         let realm = self.realm.globals;
-        let job = ThenableJob { realm, then, thenable: value, promise, execution_context };
+        let job = ThenableJob {
+            realm,
+            then,
+            thenable: value,
+            promise,
+            execution_context,
+        };
         self.realm.jobs.push_back(PendingJob::Thenable(job));
         Ok(())
     }
@@ -67,7 +79,11 @@ impl Vm {
     /// whose layout the species proof answers (`promise_species_proved`) reads its
     /// `constructor` as this realm's `%Promise%`, which the proof was recorded for, so it is
     /// returned as is before the look-up the unproved read needs.
-    pub fn intrinsic_promise_resolve(&mut self, p: &ResidualProgram, value: Value) -> Option<Value> {
+    pub fn intrinsic_promise_resolve(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Option<Value> {
         if self.host.observes_promise_lifecycle() {
             return None;
         }
@@ -76,10 +92,14 @@ impl Vm {
                 return Some(value);
             }
             let receiver = self.intrinsic_promise_constructor();
-            return self.promise_constructor_is_intrinsic(value, receiver).then_some(value);
+            return self
+                .promise_constructor_is_intrinsic(value, receiver)
+                .then_some(value);
         }
         let then = self.plain_resolution_then(value)?;
         let promise = self.promise_object_with_parent(None).ok()?;
-        self.resolve_promise_with_then(p, promise, value, then).is_ok().then_some(promise)
+        self.resolve_promise_with_then(p, promise, value, then)
+            .is_ok()
+            .then_some(promise)
     }
 }

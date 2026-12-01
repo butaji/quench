@@ -3,7 +3,7 @@
 //! constructor and later stores write, in the order of their first store, each a word of the
 //! kind joined over every store to it. A function that hands no object to its caller owns the
 //! objects it allocates, which die when it returns (`mark_regions`).
-use super::kinds::{operand, register, Call, Context, FunctionKinds, Val};
+use super::kinds::{Call, Context, FunctionKinds, Val, operand, register};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::{ConstructArguments, Op, WideInstruction};
 
@@ -33,13 +33,20 @@ pub(super) struct Facts {
 
 impl Facts {
     pub(super) fn new(functions: usize) -> Self {
-        Self { parents: vec![None; functions], env: vec![Vec::new(); functions], classes: vec![Vec::new(); functions],
-            methods: vec![Vec::new(); functions], arrays: Vec::new() }
+        Self {
+            parents: vec![None; functions],
+            env: vec![Vec::new(); functions],
+            classes: vec![Vec::new(); functions],
+            methods: vec![Vec::new(); functions],
+            arrays: Vec::new(),
+        }
     }
 
     /// Joins `value` into environment local `slot` of `function`.
     pub(super) fn store_env(&mut self, function: u32, slot: usize, value: &Val) {
-        let Some(locals) = self.env.get_mut(function as usize) else { return };
+        let Some(locals) = self.env.get_mut(function as usize) else {
+            return;
+        };
         if locals.len() <= slot {
             locals.resize(slot + 1, Val::Unset);
         }
@@ -48,7 +55,9 @@ impl Facts {
 
     /// Joins `value` into field `atom` of `class`, which gains the field at its end.
     pub(super) fn store_field(&mut self, class: u32, atom: u32, value: &Val) {
-        let Some(fields) = self.classes.get_mut(class as usize) else { return };
+        let Some(fields) = self.classes.get_mut(class as usize) else {
+            return;
+        };
         match fields.iter_mut().find(|(field, _)| *field == atom) {
             Some((_, kind)) => *kind = kind.join(value),
             None => fields.push((atom, value.clone())),
@@ -57,7 +66,9 @@ impl Facts {
 
     /// Joins `value` into method `atom` of `class`'s prototype.
     fn store_method(&mut self, class: u32, atom: u32, value: &Val) {
-        let Some(methods) = self.methods.get_mut(class as usize) else { return };
+        let Some(methods) = self.methods.get_mut(class as usize) else {
+            return;
+        };
         match methods.iter_mut().find(|(method, _)| *method == atom) {
             Some((_, kind)) => *kind = kind.join(value),
             None => methods.push((atom, value.clone())),
@@ -66,7 +77,11 @@ impl Facts {
 
     /// The closure method `atom` of `class` is, where its prototype holds one.
     pub(super) fn method(&self, class: u32, atom: u32) -> Option<&Val> {
-        self.methods.get(class as usize)?.iter().find(|(method, _)| *method == atom).map(|(_, kind)| kind)
+        self.methods
+            .get(class as usize)?
+            .iter()
+            .find(|(method, _)| *method == atom)
+            .map(|(_, kind)| kind)
     }
 
     /// The kind of element `index` of the array literal built at `site`.
@@ -76,7 +91,12 @@ impl Facts {
 
     /// The index and kind of field `atom` of `class`.
     pub(super) fn field(&self, class: u32, atom: u32) -> Option<(usize, &Val)> {
-        self.classes.get(class as usize)?.iter().enumerate().find(|(_, (field, _))| *field == atom).map(|(at, (_, kind))| (at, kind))
+        self.classes
+            .get(class as usize)?
+            .iter()
+            .enumerate()
+            .find(|(_, (field, _))| *field == atom)
+            .map(|(at, (_, kind))| (at, kind))
     }
 
     /// The bytes of an object of `class`.
@@ -88,12 +108,26 @@ impl Facts {
 /// The value of a capture: what the environment of the function `depth` frames out holds in
 /// `slot`, which must be a value the build knows whole.
 pub(super) fn capture(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, String> {
-    let mut frame = cx.facts.parents.get(cx.function as usize).copied().flatten();
+    let mut frame = cx
+        .facts
+        .parents
+        .get(cx.function as usize)
+        .copied()
+        .flatten();
     for _ in 0..instruction.capture_depth() {
-        frame = frame.and_then(|function| cx.facts.parents.get(function as usize).copied().flatten());
+        frame =
+            frame.and_then(|function| cx.facts.parents.get(function as usize).copied().flatten());
     }
-    let Some(frame) = frame else { return Ok(Val::Unset) };
-    let value = cx.facts.env.get(frame as usize).and_then(|locals| locals.get(usize::from(instruction.capture_slot()))).cloned().unwrap_or(Val::Unset);
+    let Some(frame) = frame else {
+        return Ok(Val::Unset);
+    };
+    let value = cx
+        .facts
+        .env
+        .get(frame as usize)
+        .and_then(|locals| locals.get(usize::from(instruction.capture_slot())))
+        .cloned()
+        .unwrap_or(Val::Unset);
     match value {
         Val::Closure(_) | Val::Text(_) | Val::Unset => Ok(value),
         other => Err(format!("a capture of {other:?}")),
@@ -102,20 +136,31 @@ pub(super) fn capture(cx: &Context<'_>, instruction: WideInstruction) -> Result<
 
 /// The object a construction of a known closure builds; the construction calls the closure
 /// with the object as its `this`.
-pub(super) fn construct(_cx: &Context<'_>, state: &[Val], instruction: WideInstruction, calls: &mut Vec<Call>) -> Result<Val, String> {
+pub(super) fn construct(
+    _cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+    calls: &mut Vec<Call>,
+) -> Result<Val, String> {
     let Val::Closure(class) = register(state, instruction.register_b())? else {
         return Err("a construction of no known function".into());
     };
     let ConstructArguments::Registers(window) = instruction.construct_arguments() else {
         return Err("a construction with spread arguments".into());
     };
-    let arguments = (0..window.count).map(|at| register(state, window.base + at)).collect::<Result<Vec<_>, _>>()?;
+    let arguments = (0..window.count)
+        .map(|at| register(state, window.base + at))
+        .collect::<Result<Vec<_>, _>>()?;
     calls.push((class, arguments, Val::Object(class)));
     Ok(Val::Object(class))
 }
 
 /// The object a field store writes: `this` or a register, which must be an object.
-fn store_target(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
+fn store_target(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+) -> Result<Val, String> {
     if instruction.op() == Op::SetThisField {
         return Ok(cx.this.clone());
     }
@@ -123,13 +168,22 @@ fn store_target(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -
 }
 
 /// Joins a field store's value into its class's field.
-pub(super) fn store_field(cx: &Context<'_>, state: &[Val], instruction: WideInstruction, facts: &mut Facts) -> Result<(), String> {
+pub(super) fn store_field(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+    facts: &mut Facts,
+) -> Result<(), String> {
     let value = register(state, instruction.register_a())?;
     match store_target(cx, state, instruction)? {
         _ if matches!(value, Val::Method(_)) => return Err("a store of a union's method".into()),
         Val::Object(class) => facts.store_field(class, instruction.atom_index(), &value),
-        Val::Union(classes) => super::union::store_field(facts, &classes, instruction.atom_index(), &value),
-        Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => facts.store_method(class, instruction.atom_index(), &value),
+        Val::Union(classes) => {
+            super::union::store_field(facts, &classes, instruction.atom_index(), &value)
+        }
+        Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => {
+            facts.store_method(class, instruction.atom_index(), &value)
+        }
         Val::Unset | Val::Null => {}
         other => return Err(format!("a field store to {other:?}")),
     }
@@ -142,14 +196,18 @@ pub(super) fn store_field(cx: &Context<'_>, state: &[Val], instruction: WideInst
 pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val, String> {
     match base {
         // A method the class's prototype holds, which no field of the object shadows: the closure, Static.
-        Val::Object(class) | Val::Ref(class) if cx.facts.method(*class, atom).is_some() => match cx.facts.field(*class, atom) {
-            None => Ok(cx.facts.method(*class, atom).cloned().unwrap_or(Val::Unset)),
-            Some(_) => Err("a field that shadows a method".into()),
-        },
+        Val::Object(class) | Val::Ref(class) if cx.facts.method(*class, atom).is_some() => {
+            match cx.facts.field(*class, atom) {
+                None => Ok(cx.facts.method(*class, atom).cloned().unwrap_or(Val::Unset)),
+                Some(_) => Err("a field that shadows a method".into()),
+            }
+        }
         // A null object faults on its first page (fields lie under `NULL_FAULT_BYTES`): the
         // hardware checks it at the edge, so the read emits no test.
-        Val::Object(class) | Val::Ref(class) if cx.facts.size(*class) <= NULL_FAULT_BYTES =>
-            Ok(cx.facts.field(*class, atom).map_or(Val::Unset, |(_, kind)| kind.clone())),
+        Val::Object(class) | Val::Ref(class) if cx.facts.size(*class) <= NULL_FAULT_BYTES => Ok(cx
+            .facts
+            .field(*class, atom)
+            .map_or(Val::Unset, |(_, kind)| kind.clone())),
         Val::Union(classes) => super::union::load_field(cx.facts, classes, atom),
         Val::Null | Val::Unset => Ok(Val::Unset),
         other => Err(format!("a field of {other:?}, which may be null")),
@@ -157,24 +215,49 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
 }
 
 /// Joins a `DefineArrayElement`'s value into its array literal's element.
-pub(super) fn define_element(state: &[Val], instruction: WideInstruction, facts: &mut Facts) -> Result<(), String> {
+pub(super) fn define_element(
+    state: &[Val],
+    instruction: WideInstruction,
+    facts: &mut Facts,
+) -> Result<(), String> {
     let value = register(state, instruction.register_a())?;
-    if matches!(value, Val::Method(_)) { return Err("an element of a union's method".into()); }
-    let Val::Array(function, pc) = register(state, instruction.register_b())? else { return Err("an element of no array literal".into()) };
-    let index = instruction.imm() as usize;
-    let elements = match facts.arrays.iter_mut().find(|(site, _)| *site == (function, pc)) {
-        Some((_, elements)) => elements,
-        None => { facts.arrays.push(((function, pc), Vec::new())); &mut facts.arrays.last_mut().ok_or("no array")?.1 }
+    if matches!(value, Val::Method(_)) {
+        return Err("an element of a union's method".into());
+    }
+    let Val::Array(function, pc) = register(state, instruction.register_b())? else {
+        return Err("an element of no array literal".into());
     };
-    if elements.len() <= index { elements.resize(index + 1, Val::Unset); }
+    let index = instruction.imm() as usize;
+    let elements = match facts
+        .arrays
+        .iter_mut()
+        .find(|(site, _)| *site == (function, pc))
+    {
+        Some((_, elements)) => elements,
+        None => {
+            facts.arrays.push(((function, pc), Vec::new()));
+            &mut facts.arrays.last_mut().ok_or("no array")?.1
+        }
+    };
+    if elements.len() <= index {
+        elements.resize(index + 1, Val::Unset);
+    }
     elements[index] = elements[index].join(&value);
     Ok(())
 }
 
 /// The equalities a comparison of pointers keeps: an object's identity, or null.
 pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, String> {
-    let equality = [B::StrictEquality, B::StrictInequality, B::Equality, B::Inequality].iter().any(|op| *op as u32 == operator);
-    (equality && left.is_pointer() && right.is_pointer()).then_some(super::kinds::RANK_POINTER)
+    let equality = [
+        B::StrictEquality,
+        B::StrictInequality,
+        B::Equality,
+        B::Inequality,
+    ]
+    .iter()
+    .any(|op| *op as u32 == operator);
+    (equality && left.is_pointer() && right.is_pointer())
+        .then_some(super::kinds::RANK_POINTER)
         .ok_or_else(|| format!("comparison operator {operator} of {left:?} and {right:?}"))
 }
 
@@ -183,7 +266,12 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
 /// object on the branch where it is not null, and to null on the other; `None` where the test
 /// already decides that the branch is never taken (a null on its not-null branch, an object on
 /// its null branch).
-pub(super) fn narrowed(cx: &Context<'_>, state: &[Val], instruction: WideInstruction, taken: bool) -> Option<Vec<Val>> {
+pub(super) fn narrowed(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+    taken: bool,
+) -> Option<Vec<Val>> {
     let mut state = state.to_vec();
     if instruction.op() != Op::JumpBinaryFalse {
         return Some(state);
@@ -196,7 +284,10 @@ pub(super) fn narrowed(cx: &Context<'_>, state: &[Val], instruction: WideInstruc
     }
     let not_null = (unequal && !taken) || (equal && taken);
     let sides = [instruction.operand_b(), instruction.operand_c()];
-    let kinds: Vec<Val> = sides.iter().map(|side| operand(cx, &state, *side).unwrap_or(Val::Top)).collect();
+    let kinds: Vec<Val> = sides
+        .iter()
+        .map(|side| operand(cx, &state, *side).unwrap_or(Val::Top))
+        .collect();
     for (at, side) in sides.iter().enumerate() {
         if kinds[1 - at] != Val::Null {
             continue;
@@ -205,7 +296,11 @@ pub(super) fn narrowed(cx: &Context<'_>, state: &[Val], instruction: WideInstruc
             (Val::Null, true) | (Val::Object(_), false) => return None,
             (Val::Ref(class), _) => {
                 let register = usize::from(side.register_index()?);
-                state[register] = if not_null { Val::Object(*class) } else { Val::Null };
+                state[register] = if not_null {
+                    Val::Object(*class)
+                } else {
+                    Val::Null
+                };
             }
             _ => {}
         }
@@ -216,11 +311,21 @@ pub(super) fn narrowed(cx: &Context<'_>, state: &[Val], instruction: WideInstruc
 /// Marks each function that owns the objects it and its callees allocate: one that constructs,
 /// whose parameters, `this` and return carry no object, so nothing it allocates is reachable
 /// once it returns.
-pub(super) fn mark_regions(bodies: &super::bodies::Bodies, functions: &mut [Option<FunctionKinds>]) {
+pub(super) fn mark_regions(
+    bodies: &super::bodies::Bodies,
+    functions: &mut [Option<FunctionKinds>],
+) {
     for (index, kinds) in functions.iter_mut().enumerate() {
         let Some(kinds) = kinds else { continue };
-        let constructs = bodies.code(index as u32).iter().any(|instruction| instruction.op() == Op::Construct);
-        let carries = kinds.params.iter().chain([&kinds.this, &kinds.returns]).any(Val::is_pointer);
+        let constructs = bodies
+            .code(index as u32)
+            .iter()
+            .any(|instruction| instruction.op() == Op::Construct);
+        let carries = kinds
+            .params
+            .iter()
+            .chain([&kinds.this, &kinds.returns])
+            .any(Val::is_pointer);
         kinds.region = constructs && !carries;
     }
 }

@@ -49,7 +49,9 @@ impl Vm {
             })
             .collect::<Vec<_>>();
         if data.is_module_namespace() {
-            entries.sort_by(|(left, _), (right, _)| self.atom_value(*left).order(&self.atom_value(*right)));
+            entries.sort_by(|(left, _), (right, _)| {
+                self.atom_value(*left).order(&self.atom_value(*right))
+            });
             return entries;
         }
         // Shape entries are already in insertion order; only integer indices reorder. Each

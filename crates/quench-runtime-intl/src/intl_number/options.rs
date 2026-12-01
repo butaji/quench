@@ -21,12 +21,21 @@ const NON_STANDARD_CURRENCY_MAX_FRACTION: usize = 3;
 const ENUM_OPTION_VALUES: &[(&str, &[&str])] = &[
     ("localeMatcher", &["lookup", "best fit"]),
     ("style", &["decimal", "percent", "currency", "unit"]),
-    ("currencyDisplay", &["code", "symbol", "narrowSymbol", "name"]),
+    (
+        "currencyDisplay",
+        &["code", "symbol", "narrowSymbol", "name"],
+    ),
     ("currencySign", &["standard", "accounting"]),
-    ("notation", &["standard", "scientific", "engineering", "compact"]),
+    (
+        "notation",
+        &["standard", "scientific", "engineering", "compact"],
+    ),
     ("compactDisplay", &["short", "long"]),
     ("unitDisplay", &["long", "short", "narrow"]),
-    ("signDisplay", &["auto", "never", "always", "exceptZero", "negative"]),
+    (
+        "signDisplay",
+        &["auto", "never", "always", "exceptZero", "negative"],
+    ),
     (
         "roundingMode",
         &[
@@ -41,7 +50,10 @@ const ENUM_OPTION_VALUES: &[(&str, &[&str])] = &[
             "halfEven",
         ],
     ),
-    ("roundingPriority", &["auto", "morePrecision", "lessPrecision"]),
+    (
+        "roundingPriority",
+        &["auto", "morePrecision", "lessPrecision"],
+    ),
     ("trailingZeroDisplay", &["auto", "stripIfInteger"]),
 ];
 
@@ -94,11 +106,17 @@ impl Vm {
         draft: &mut NumberOptionsDraft,
     ) -> Result<(), JsError> {
         match key {
-            "localeMatcher" | "style" | "currencyDisplay" | "currencySign" | "notation"
-            | "compactDisplay" | "unitDisplay" | "signDisplay" | "roundingMode"
-            | "roundingPriority" | "trailingZeroDisplay" => {
-                self.read_enum_option(p, key, value, draft)
-            }
+            "localeMatcher"
+            | "style"
+            | "currencyDisplay"
+            | "currencySign"
+            | "notation"
+            | "compactDisplay"
+            | "unitDisplay"
+            | "signDisplay"
+            | "roundingMode"
+            | "roundingPriority"
+            | "trailingZeroDisplay" => self.read_enum_option(p, key, value, draft),
             "currency" | "numberingSystem" | "unit" => self.read_code_option(p, key, value, draft),
             "useGrouping" => self.read_grouping_option(p, value, draft),
             _ => self.read_digit_option(p, key, value, draft),

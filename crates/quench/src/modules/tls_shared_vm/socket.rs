@@ -1,8 +1,8 @@
 //! TLS session operations share the existing physical net socket owner.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
+use crate::modules::js::{call_method, get, node_state, set};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
 use foreign_types::ForeignTypeRef;
 use openssl::ssl::{Ssl, SslContextRef, SslSession, SslVerifyMode};
-use crate::modules::js::{call_method, get, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 unsafe extern "C" {
@@ -13,10 +13,7 @@ unsafe extern "C" {
     );
 }
 
-pub(crate) fn owner(
-    context: &mut NativeContext<'_>,
-    socket: RootId,
-) -> Result<u64, RootedError> {
+pub(crate) fn owner(context: &mut NativeContext<'_>, socket: RootId) -> Result<u64, RootedError> {
     if let Some(id) = physical_owner(context, socket)? {
         return Ok(id);
     }
@@ -94,7 +91,8 @@ fn create_session(
     }
     .map_err(|error| super::super::crypto_error_shared_vm::decorated(context, error))?;
     let mut ssl = ssl;
-    let announcements = super::contexts::announcements_index().map_err(|error| super::parser_error(context, error))?;
+    let announcements = super::contexts::announcements_index()
+        .map_err(|error| super::parser_error(context, error))?;
     ssl.set_ex_data(*announcements, Default::default());
     if let Some(protocols) = encode_alpn_protocols(context, options)? {
         if server {
@@ -108,9 +106,7 @@ fn create_session(
     }
     if !server {
         let session = get(context, options, "session")?;
-        if let Some(bytes) = context
-            .view_bytes_rooted(session)
-        {
+        if let Some(bytes) = context.view_bytes_rooted(session) {
             let session = SslSession::from_der(&bytes)
                 .map_err(|error| super::super::crypto_error_shared_vm::decorated(context, error))?;
             // The cached session is owned by the TLS Agent and may be shared
@@ -459,10 +455,7 @@ pub(crate) fn info(
     }
 }
 
-fn session_buffer(
-    context: &mut NativeContext<'_>,
-    bytes: &[u8],
-) -> Result<RootId, RootedError> {
+fn session_buffer(context: &mut NativeContext<'_>, bytes: &[u8]) -> Result<RootId, RootedError> {
     let typed_array = context.uint8_array_rooted(bytes)?;
     let global = context.global_root()?;
     let key = context.string_rooted("Buffer");
@@ -654,10 +647,8 @@ pub(crate) fn construct(
         // generic Duplex. Such objects have no physical TCP owner yet, so
         // there is no native session to upgrade at construction time.
         if let Some(id) = physical_owner(context, socket)? {
-            let connected = super::super::net_shared_vm::is_connected(
-                &node_state(context).borrow().tcp,
-                id,
-            );
+            let connected =
+                super::super::net_shared_vm::is_connected(&node_state(context).borrow().tcp, id);
             if connected {
                 let undefined = context.undefined();
                 upgrade(context, undefined, &[socket])?;
@@ -770,7 +761,12 @@ pub(crate) fn connect(
         } else {
             false
         };
-        set(context, options, if is_path { "path" } else { "port" }, first)?;
+        set(
+            context,
+            options,
+            if is_path { "path" } else { "port" },
+            first,
+        )?;
     }
     let second = args.get(1).copied().unwrap_or(undefined);
     // Node's `normalizeConnectArgs()` interprets a second string as the host
@@ -832,9 +828,14 @@ pub(crate) fn connect(
     // it rejects values below one and NaN, but applies no upper bound.
     if number < 1.0 || number.is_nan() {
         let received = super::super::util_shared_vm::range_error_received(context, min_dh_size)?;
-        return Err(throw_plain_coded(context, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, &format!(
-            "The value of \"options.minDHSize\" is out of range. It must be >= 1. Received {received}"
-        )));
+        return Err(throw_plain_coded(
+            context,
+            Plain::RangeError,
+            crate::modules::codes::OUT_OF_RANGE,
+            &format!(
+                "The value of \"options.minDHSize\" is out of range. It must be >= 1. Received {received}"
+            ),
+        ));
     }
     let servername = get(context, options, "servername")?;
     if context.truthy_rooted(servername)? {
@@ -907,10 +908,7 @@ pub(crate) fn start(
     let undefined = context.undefined();
     upgrade(context, undefined, &[socket])?;
     if let Some(id) = physical_owner(context, socket)? {
-        super::super::net_shared_vm::start_tls(
-            &mut node_state(context).borrow_mut().tcp,
-            id,
-        );
+        super::super::net_shared_vm::start_tls(&mut node_state(context).borrow_mut().tcp, id);
     }
     Ok(context.undefined())
 }
@@ -926,10 +924,7 @@ pub(crate) fn start_for_write_operation(
     Ok(undefined)
 }
 
-fn start_for_write(
-    context: &mut NativeContext<'_>,
-    socket: RootId,
-) -> Result<(), RootedError> {
+fn start_for_write(context: &mut NativeContext<'_>, socket: RootId) -> Result<(), RootedError> {
     let Some(index) = super::sessions::find_owner(context, socket)? else {
         return Ok(());
     };
@@ -1020,7 +1015,10 @@ pub(super) fn verify_error(
 }
 /// `enableKeylogCallback()`: record the session's key log lines from now on, whether the
 /// SSL still waits for its connection or the transport already runs it.
-pub(crate) fn enable_keylog(context: &mut NativeContext<'_>, socket: RootId) -> Result<(), RootedError> {
+pub(crate) fn enable_keylog(
+    context: &mut NativeContext<'_>,
+    socket: RootId,
+) -> Result<(), RootedError> {
     let enable = |ssl: &openssl::ssl::SslRef| {
         super::contexts::with_announcements(ssl, |announcements| {
             announcements.keylog.get_or_insert_with(Vec::new);
@@ -1041,9 +1039,16 @@ pub(crate) fn enable_keylog(context: &mut NativeContext<'_>, socket: RootId) -> 
 }
 
 /// The positive `handshakeTimeout` a socket's TLS options arm, in milliseconds.
-fn handshake_timeout(context: &mut NativeContext<'_>, options: RootId) -> Result<Option<RootId>, RootedError> {
+fn handshake_timeout(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+) -> Result<Option<RootId>, RootedError> {
     let timeout = get(context, options, "handshakeTimeout")?;
-    Ok(context.rooted_value(timeout).and_then(|value| value.as_number()).filter(|ms| *ms > 0.0).map(|_| timeout))
+    Ok(context
+        .rooted_value(timeout)
+        .and_then(|value| value.as_number())
+        .filter(|ms| *ms > 0.0)
+        .map(|_| timeout))
 }
 
 pub(crate) fn secure(

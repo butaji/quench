@@ -17,7 +17,10 @@ impl AtomSet {
     pub(super) fn contains(&self, atom: &Atom) -> bool {
         let index = *atom as usize;
         !self.words.is_empty()
-            && self.words.get(index / Self::WORD_BITS).is_some_and(|word| word >> (index % Self::WORD_BITS) & 1 != 0)
+            && self
+                .words
+                .get(index / Self::WORD_BITS)
+                .is_some_and(|word| word >> (index % Self::WORD_BITS) & 1 != 0)
     }
 
     /// Adds `atom`; whether it was absent.
@@ -39,7 +42,9 @@ impl AtomSet {
 
     pub(super) fn iter(&self) -> impl Iterator<Item = Atom> + '_ {
         self.words.iter().enumerate().flat_map(|(word, &bits)| {
-            (0..Self::WORD_BITS).filter(move |bit| bits >> bit & 1 != 0).map(move |bit| (word * Self::WORD_BITS + bit) as Atom)
+            (0..Self::WORD_BITS)
+                .filter(move |bit| bits >> bit & 1 != 0)
+                .map(move |bit| (word * Self::WORD_BITS + bit) as Atom)
         })
     }
 }
@@ -83,7 +88,11 @@ impl IndexAtoms {
     #[inline(always)]
     pub(super) fn get(&self, index: u32) -> Option<Atom> {
         if index < Self::DENSE {
-            return self.dense.get(index as usize).copied().filter(|&atom| atom != Self::NONE);
+            return self
+                .dense
+                .get(index as usize)
+                .copied()
+                .filter(|&atom| atom != Self::NONE);
         }
         self.sparse.get(&index).copied()
     }

@@ -2,7 +2,7 @@
 //! TAP reporter writes (unwrapping the user's error for code and hook failures) and the
 //! inspection its spec reporter prints.
 use super::report::{Failure, Yaml};
-use super::{get, Context};
+use super::{Context, get};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 const TEST_FAILURE_CODE: &str = crate::modules::codes::TEST_FAILURE;
@@ -37,7 +37,10 @@ impl FailureType {
 
     /// Node's `kUnwrapErrors`: the failures whose report shows the user's error.
     fn unwraps(self) -> bool {
-        matches!(self, Self::TestCode | Self::Hook | Self::UncaughtException | Self::UnhandledRejection)
+        matches!(
+            self,
+            Self::TestCode | Self::Hook | Self::UncaughtException | Self::UnhandledRejection
+        )
     }
 }
 
@@ -53,8 +56,16 @@ pub(super) struct Inspection {
     pub(super) colored: bool,
 }
 
-pub(super) fn capture(c: &mut Context<'_>, kind: FailureType, cause: Cause, inspection: Inspection) -> Result<Failure, RootedError> {
-    let mut fields = vec![("failureType".to_owned(), Yaml::Scalar(inspect(c, &Value::Text(kind.tag()), false)?))];
+pub(super) fn capture(
+    c: &mut Context<'_>,
+    kind: FailureType,
+    cause: Cause,
+    inspection: Inspection,
+) -> Result<Failure, RootedError> {
+    let mut fields = vec![(
+        "failureType".to_owned(),
+        Yaml::Scalar(inspect(c, &Value::Text(kind.tag()), false)?),
+    )];
     let (thrown, wrapper_message) = match &cause {
         Cause::Thrown(value) => (Some(*value), wrapper_message(c, *value)?),
         Cause::Message(message) => (None, message.clone()),
@@ -64,7 +75,10 @@ pub(super) fn capture(c: &mut Context<'_>, kind: FailureType, cause: Cause, insp
         match unwrapped {
             Some(value) if c.is_object_rooted(value)? => {
                 let property = get(c, value, name)?;
-                Ok((!c.rooted_value(property).is_some_and(|value| value.is_null() || value.is_undefined())).then_some(property))
+                Ok((!c
+                    .rooted_value(property)
+                    .is_some_and(|value| value.is_null() || value.is_undefined()))
+                .then_some(property))
             }
             _ => Ok(None),
         }
@@ -77,7 +91,9 @@ pub(super) fn capture(c: &mut Context<'_>, kind: FailureType, cause: Cause, insp
     fields.extend(error.map(|error| ("error".to_owned(), error)));
     let code = property(c, "code")?;
     match code {
-        Some(code) if c.truthy_rooted(code)? => fields.extend(yaml(c, code, &mut Vec::new())?.map(|code| ("code".to_owned(), code))),
+        Some(code) if c.truthy_rooted(code)? => {
+            fields.extend(yaml(c, code, &mut Vec::new())?.map(|code| ("code".to_owned(), code)))
+        }
         Some(_) => {}
         None => fields.push(("code".to_owned(), text_yaml(c, TEST_FAILURE_CODE)?)),
     }
@@ -90,11 +106,15 @@ pub(super) fn capture(c: &mut Context<'_>, kind: FailureType, cause: Cause, insp
         let mut seen = vec![value];
         for name in ["expected", "actual"] {
             let member = get(c, value, name)?;
-            fields.extend(yaml(c, member, &mut seen.clone())?.map(|member| (name.to_owned(), member)));
+            fields.extend(
+                yaml(c, member, &mut seen.clone())?.map(|member| (name.to_owned(), member)),
+            );
         }
         let operator = get(c, value, "operator")?;
         if c.truthy_rooted(operator)? {
-            fields.extend(yaml(c, operator, &mut seen)?.map(|operator| ("operator".to_owned(), operator)));
+            fields.extend(
+                yaml(c, operator, &mut seen)?.map(|operator| ("operator".to_owned(), operator)),
+            );
         }
     }
     if let Some(stack) = property(c, "stack")? {
@@ -116,14 +136,31 @@ pub(super) fn capture(c: &mut Context<'_>, kind: FailureType, cause: Cause, insp
         None => c.string_rooted(&wrapper_message),
     };
     let inspected = inspect(c, &Value::Root(shown), false)?;
-    let inspected_colored = if inspection.colored { Some(inspect(c, &Value::Root(shown), true)?) } else { None };
-    Ok(Failure { failure_type: kind.tag().to_owned(), message: wrapper_message, fields, inspected, inspected_colored })
+    let inspected_colored = if inspection.colored {
+        Some(inspect(c, &Value::Root(shown), true)?)
+    } else {
+        None
+    };
+    Ok(Failure {
+        failure_type: kind.tag().to_owned(),
+        message: wrapper_message,
+        fields,
+        inspected,
+        inspected_colored,
+    })
 }
 
 /// `ERR_TEST_FAILURE`'s message: the error's message, or the value, inspected unless a string.
 fn wrapper_message(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
-    let message = if c.is_object_rooted(value)? { get(c, value, "message")? } else { c.undefined() };
-    let message = if c.rooted_value(message).is_some_and(|message| message.is_null() || message.is_undefined()) {
+    let message = if c.is_object_rooted(value)? {
+        get(c, value, "message")?
+    } else {
+        c.undefined()
+    };
+    let message = if c
+        .rooted_value(message)
+        .is_some_and(|message| message.is_null() || message.is_undefined())
+    {
         value
     } else {
         message
@@ -174,11 +211,17 @@ fn text_yaml(c: &mut Context<'_>, text: &str) -> Result<Yaml, RootedError> {
 }
 
 fn split_lines(text: &str) -> Vec<String> {
-    text.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line).to_owned()).collect()
+    text.split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line).to_owned())
+        .collect()
 }
 
 /// Node's TAP `jsToYaml` of one value; `None` for undefined, which it omits.
-fn yaml(c: &mut Context<'_>, value: RootId, seen: &mut Vec<RootId>) -> Result<Option<Yaml>, RootedError> {
+fn yaml(
+    c: &mut Context<'_>,
+    value: RootId,
+    seen: &mut Vec<RootId>,
+) -> Result<Option<Yaml>, RootedError> {
     let Some(raw) = c.rooted_value(value) else {
         return Ok(None);
     };

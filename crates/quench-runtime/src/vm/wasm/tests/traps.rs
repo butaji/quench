@@ -38,9 +38,7 @@ fn compiled_wasm_unreachable_raises_the_interpreter_trap() {
                 ),
             ]
             .into_iter()
-            .map(|(params, locals, result, ops)| {
-                (params, locals, result, ops.into_iter().map(Ok))
-            }),
+            .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
         )
         .unwrap();
         let function = module.select_function(0).unwrap();
@@ -65,15 +63,24 @@ fn compiled_wasm_unreachable_raises_the_interpreter_trap() {
             .flatten()
             .expect("default Wasm compilation installed");
         assert_eq!(compiled.native_entries(0), None);
-        assert!(matches!(vm.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Counting(n)) if n == 1));
+        assert!(
+            matches!(vm.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Counting(n)) if n == 1)
+        );
 
-        for _ in 0..(crate::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries as usize - 2) {
+        for _ in 0..(crate::vm::tier_policy::TierRows::PROCESS
+            .table()
+            .wasm
+            .promotion_entries as usize
+            - 2)
+        {
             assert_eq!(
                 vm.execute_wasm_i32(&function, &[]).unwrap_err().wasm_trap(),
                 Some(crate::WasmTrap::Unreachable)
             );
         }
-        assert!(matches!(vm.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Counting(n)) if n == crate::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries - 1));
+        assert!(
+            matches!(vm.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Counting(n)) if n == crate::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries - 1)
+        );
         assert!(vm.programs.wasm_tier(program, 0).is_none());
         assert_eq!(
             vm.execute_wasm_i32(&function, &[]).unwrap_err().wasm_trap(),
@@ -84,7 +91,13 @@ fn compiled_wasm_unreachable_raises_the_interpreter_trap() {
             .wasm_tier(program, 0)
             .expect("hot Wasm root is tiered after the entry threshold");
         assert_eq!(tier.native_entries(0), Some(1));
-        assert!(matches!(vm.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Attempted | super::super::super::program_store::WasmTierState::Compiled(_))));
+        assert!(matches!(
+            vm.programs.wasm_tier_state(program, 0),
+            Some(
+                super::super::super::program_store::WasmTierState::Attempted
+                    | super::super::super::program_store::WasmTierState::Compiled(_)
+            )
+        ));
 
         let mut root_vm = Vm::new(crate::SystemHost);
 
@@ -160,7 +173,12 @@ fn compiled_wasm_unreachable_lowers_to_a_native_trap() {
     // A small function's `unreachable` lowers to a native trap: the eager artifact holds
     // it, so no tier promotion follows.
     assert_eq!(compiled.native_entries(0), Some(1));
-    for _ in 0..usize::from(crate::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries) {
+    for _ in 0..usize::from(
+        crate::vm::tier_policy::TierRows::PROCESS
+            .table()
+            .wasm
+            .promotion_entries,
+    ) {
         assert_eq!(
             vm.execute_wasm_i32(&function, &[]).unwrap_err().wasm_trap(),
             Some(crate::WasmTrap::Unreachable)
@@ -168,7 +186,14 @@ fn compiled_wasm_unreachable_lowers_to_a_native_trap() {
     }
     assert_eq!(
         compiled.native_entries(0),
-        Some(1 + u64::from(crate::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries))
+        Some(
+            1 + u64::from(
+                crate::vm::tier_policy::TierRows::PROCESS
+                    .table()
+                    .wasm
+                    .promotion_entries
+            )
+        )
     );
     assert!(vm.programs.wasm_tier(program, 0).is_none());
 

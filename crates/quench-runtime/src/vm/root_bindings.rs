@@ -35,6 +35,7 @@ impl Vm {
         if let Some(atom) = self.global_object_var_atom(caller, slot) {
             return Some(RootBinding::GlobalVar(atom));
         }
-        self.module_import_value(program, function, slot).map(RootBinding::Import)
+        self.module_import_value(program, function, slot)
+            .map(RootBinding::Import)
     }
 }

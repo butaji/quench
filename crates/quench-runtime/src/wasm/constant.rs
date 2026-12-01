@@ -108,8 +108,8 @@ impl WasmConstantExpression {
                 ConstantOperator::Value(value) => value,
                 ConstantOperator::Null(heap) => {
                     // The validator checks the null heap type.
-                    let reference = wasmparser::RefType::new(true, heap)
-                        .expect("validated: null heap type");
+                    let reference =
+                        wasmparser::RefType::new(true, heap).expect("validated: null heap type");
                     let ty = wasmparser::ValType::Ref(reference);
                     let ty = match declarations {
                         Some(owner) => owner.callable_value_type(ty),
@@ -167,7 +167,11 @@ impl WasmConstantExpression {
                         .struct_fields(index)
                         .ok_or_else(|| error("invalid Wasm struct initializer declaration"))?;
                     let descriptor = if mode.described() {
-                        Some(stack.pop().expect("validated: descriptor initializer operand"))
+                        Some(
+                            stack
+                                .pop()
+                                .expect("validated: descriptor initializer operand"),
+                        )
                     } else {
                         None
                     };
@@ -194,7 +198,9 @@ impl WasmConstantExpression {
                     dependency(WasmInitializerEffect::Function(index))?
                 }
                 ConstantOperator::ExternalConversion(conversion) => {
-                    let value = stack.pop().expect("validated: conversion initializer operand");
+                    let value = stack
+                        .pop()
+                        .expect("validated: conversion initializer operand");
                     dependency(WasmInitializerEffect::ExternalConversion { conversion, value })?
                 }
                 ConstantOperator::I31 => {

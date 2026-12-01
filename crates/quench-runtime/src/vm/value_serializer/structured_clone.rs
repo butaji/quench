@@ -39,11 +39,16 @@ fn boxed_class_name(brand: crate::BuiltinBrand) -> &'static str {
 }
 
 impl Vm {
-    pub(crate) fn embedding_structured_clone(&mut self, source: RootId, options: Option<RootId>) -> Result<Value, JsError> {
+    pub(crate) fn embedding_structured_clone(
+        &mut self,
+        source: RootId,
+        options: Option<RootId>,
+    ) -> Result<Value, JsError> {
         let program = self.embedding_program()?;
         let mut roots = Vec::new();
         let transfers = self.structured_clone_transfers(&program, options, &mut roots);
-        let serialized = transfers.and_then(|transfers| self.embedding_serialize(source, &transfers, &[]));
+        let serialized =
+            transfers.and_then(|transfers| self.embedding_serialize(source, &transfers, &[]));
         for root in roots {
             self.heap.release_root(root);
         }
@@ -58,39 +63,55 @@ impl Vm {
             value = target;
         }
         if let Some(description) = self.heap.symbol_data(value) {
-            let description = description.as_deref().map(|text| shorten(text.to_string(), DESCRIPTION_END, DESCRIPTION_END));
+            let description = description
+                .as_deref()
+                .map(|text| shorten(text.to_string(), DESCRIPTION_END, DESCRIPTION_END));
             return format!("Symbol({})", description.unwrap_or_default());
         }
         if self.is_function(value) {
             return self.function_description(value);
         }
         let to_string = self.data_property(value, "toString");
-        if self.object_data(value).is_some_and(Object::has_error_data) || native_function_is(self, to_string, Native::ErrorToString) {
+        if self.object_data(value).is_some_and(Object::has_error_data)
+            || native_function_is(self, to_string, Native::ErrorToString)
+        {
             return self.error_description(value);
         }
         if native_function_is(self, to_string, Native::ObjectPrototypeToString) {
-            let constructor = self.data_property(value, "constructor").filter(|constructor| self.is_function(*constructor));
+            let constructor = self
+                .data_property(value, "constructor")
+                .filter(|constructor| self.is_function(*constructor));
             let name = constructor.and_then(|constructor| {
-                self.original_debug_name(constructor).or_else(|| self.debug_function_name(constructor))
+                self.original_debug_name(constructor)
+                    .or_else(|| self.debug_function_name(constructor))
             });
             if let Some(name) = name
-                && !name.units().is_empty() {
-                    return format!("#<{name}>");
-                }
+                && !name.units().is_empty()
+            {
+                return format!("#<{name}>");
+            }
         }
         let tag = self
             .well_known_symbols
             .get(WellKnownSymbol::ToStringTag)
             .and_then(|symbol| self.diagnostic_data_property(value, PropertyKey::symbol(symbol)))
             .and_then(|tag| self.heap.string(tag).map(ToString::to_string));
-        format!("[object {}]", tag.unwrap_or_else(|| self.class_name(value).to_owned()))
+        format!(
+            "[object {}]",
+            tag.unwrap_or_else(|| self.class_name(value).to_owned())
+        )
     }
 
     /// A function's source text, or V8's native-code stub when no source is kept.
     fn function_description(&mut self, value: Value) -> String {
-        let source = self.function_source_value(value).and_then(|source| self.heap.string(source).map(ToString::to_string));
+        let source = self
+            .function_source_value(value)
+            .and_then(|source| self.heap.string(source).map(ToString::to_string));
         let source = source.unwrap_or_else(|| {
-            let name = self.debug_function_name(value).map(|name| name.to_string()).unwrap_or_default();
+            let name = self
+                .debug_function_name(value)
+                .map(|name| name.to_string())
+                .unwrap_or_default();
             format!("function {name}() {{ [native code] }}")
         });
         shorten(source, SOURCE_HEAD, SOURCE_TAIL)
@@ -98,7 +119,10 @@ impl Vm {
 
     /// An error's `name: message` form, with an empty side dropped.
     fn error_description(&mut self, value: Value) -> String {
-        let text = |vm: &mut Self, name: &str| vm.data_property(value, name).and_then(|value| vm.heap.string(value).map(ToString::to_string));
+        let text = |vm: &mut Self, name: &str| {
+            vm.data_property(value, name)
+                .and_then(|value| vm.heap.string(value).map(ToString::to_string))
+        };
         let name = text(self, "name").unwrap_or_else(|| "Error".to_owned());
         let message = text(self, "message").unwrap_or_default();
         match (name.is_empty(), message.is_empty()) {
@@ -118,7 +142,10 @@ impl Vm {
     /// `JSReceiver::class_name`: the receiver's built-in kind. Typed arrays on resizable
     /// buffers have no per-type name.
     pub(super) fn class_name(&self, value: Value) -> &'static str {
-        if self.object_data(value).is_some_and(Object::is_arguments_object) {
+        if self
+            .object_data(value)
+            .is_some_and(Object::is_arguments_object)
+        {
             return "Arguments";
         }
         if let Some((brand, _)) = self.boxed_primitive_data(value) {
@@ -146,7 +173,9 @@ impl Vm {
         }
         match self.heap.get(value) {
             // A typed array on a resizable buffer has no per-type name.
-            Some(Cell::TypedArray { buffer, .. }) if self.array_buffer_resizable(*buffer) => "Object",
+            Some(Cell::TypedArray { buffer, .. }) if self.array_buffer_resizable(*buffer) => {
+                "Object"
+            }
             Some(cell) if let Some(name) = cell.class_name() => name,
             _ if self.is_function(value) => "Function",
             _ => "Object",
@@ -155,7 +184,11 @@ impl Vm {
 
     /// The structured-clone DataCloneError: an Error named DataCloneError that hosts
     /// present as their DOMException.
-    pub(in crate::vm) fn data_clone_error(&mut self, program: &ResidualProgram, message: &str) -> JsError {
+    pub(in crate::vm) fn data_clone_error(
+        &mut self,
+        program: &ResidualProgram,
+        message: &str,
+    ) -> JsError {
         let message_value = self.heap.alloc_string(message.into());
         let error = self
             .construct_error_native(program, Native::Error, &[message_value])

@@ -61,7 +61,9 @@ fn truncate_to_i64(value: f64) -> i64 {
 fn truncate_to_i64(value: f64) -> i64 {
     let out: i64;
     // SAFETY: one scalar conversion, no memory or flags touched.
-    unsafe { core::arch::asm!("fcvtzs {out:x}, {input:d}", out = out(reg) out, input = in(vreg) value) };
+    unsafe {
+        core::arch::asm!("fcvtzs {out:x}, {input:d}", out = out(reg) out, input = in(vreg) value)
+    };
     out
 }
 
@@ -124,6 +126,14 @@ fn number_to_u32_wide(value: f64) -> u32 {
     // At or above 2^63 the value is an integer: its significand times a power of two of
     // at least 2^11, whose low 32 bits are the significand's shifted, or none past 2^32.
     let (significand, exponent) = binary64_parts(value);
-    let low = if exponent.unsigned_abs() >= u32::BITS { 0 } else { (significand << exponent) as u32 };
-    if value.is_sign_negative() { low.wrapping_neg() } else { low }
+    let low = if exponent.unsigned_abs() >= u32::BITS {
+        0
+    } else {
+        (significand << exponent) as u32
+    };
+    if value.is_sign_negative() {
+        low.wrapping_neg()
+    } else {
+        low
+    }
 }

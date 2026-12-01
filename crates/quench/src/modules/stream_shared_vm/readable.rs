@@ -4,11 +4,12 @@ use super::destroy::{self, error_or_destroy};
 use super::errors::{self, StreamError};
 use super::state::{self, bits, change, readable::*};
 use super::{
-    define_methods, emit, get_slot, intrinsic, listener_count, next_tick, number, on, once, put_bool, put_number,
-    remove_listener, tick, Class, Key, Slot, Tick,
+    Class, Key, Slot, Tick, define_methods, emit, get_slot, intrinsic, listener_count, next_tick,
+    number, on, once, put_bool, put_number, remove_listener, tick,
 };
 use crate::modules::js::{
-    arg, call_method, captures, closure, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome,
+    Context, Outcome, arg, call_method, captures, closure, get, is_null, is_nullish, is_string,
+    is_undefined, put,
 };
 use crate::{modules::buffer_shared_vm::view_bytes, modules::js::node_state};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
@@ -26,7 +27,11 @@ pub(crate) fn state_of(c: &mut Context<'_>, stream: RootId) -> Outcome {
 }
 
 /// `this._events ??= { ...events: undefined }`.
-pub(crate) fn shape_events(c: &mut Context<'_>, stream: RootId, events: &[&str]) -> Result<(), RootedError> {
+pub(crate) fn shape_events(
+    c: &mut Context<'_>,
+    stream: RootId,
+    events: &[&str],
+) -> Result<(), RootedError> {
     let current = get(c, stream, "_events")?;
     if !is_nullish(c, current) {
         return Ok(());
@@ -40,7 +45,12 @@ pub(crate) fn shape_events(c: &mut Context<'_>, stream: RootId, events: &[&str])
 }
 
 /// Assigns each function-valued option to the stream member it implements.
-pub(crate) fn adopt_options(c: &mut Context<'_>, stream: RootId, options: RootId, members: &[(&str, &str)]) -> Result<(), RootedError> {
+pub(crate) fn adopt_options(
+    c: &mut Context<'_>,
+    stream: RootId,
+    options: RootId,
+    members: &[(&str, &str)],
+) -> Result<(), RootedError> {
     for &(option, member) in members {
         let value = get(c, options, option)?;
         if c.is_callable_rooted(value)? {
@@ -52,7 +62,11 @@ pub(crate) fn adopt_options(c: &mut Context<'_>, stream: RootId, options: RootId
 
 /// Whether the constructor was reached without `new` on a receiver that is no instance of
 /// `class`: Node then constructs one.
-pub(crate) fn needs_new(c: &mut Context<'_>, this: RootId, class: Class) -> Result<Option<RootId>, RootedError> {
+pub(crate) fn needs_new(
+    c: &mut Context<'_>,
+    this: RootId,
+    class: Class,
+) -> Result<Option<RootId>, RootedError> {
     if c.new_target_rooted().is_some() {
         return Ok(None);
     }
@@ -73,7 +87,16 @@ pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
     let state = state::create(c, Class::ReadableState, options, this, false)?;
     put(c, this, "_readableState", state)?;
     if c.truthy_rooted(options)? {
-        adopt_options(c, this, options, &[("read", "_read"), ("destroy", "_destroy"), ("construct", "_construct")])?;
+        adopt_options(
+            c,
+            this,
+            options,
+            &[
+                ("read", "_read"),
+                ("destroy", "_destroy"),
+                ("construct", "_construct"),
+            ],
+        )?;
         let signal = get(c, options, "signal")?;
         if c.truthy_rooted(signal)? {
             super::utils::add_abort_signal(c, signal, this)?;
@@ -172,7 +195,11 @@ fn reencode(c: &mut Context<'_>, string: RootId, from: RootId, to: RootId) -> Ou
 }
 
 fn default_encoding(c: &mut Context<'_>, encoding: RootId, state: RootId) -> Outcome {
-    if c.truthy_rooted(encoding)? { Ok(encoding) } else { get(c, state, "defaultEncoding") }
+    if c.truthy_rooted(encoding)? {
+        Ok(encoding)
+    } else {
+        get(c, state, "defaultEncoding")
+    }
 }
 
 fn invalid_chunk(c: &mut Context<'_>, stream: RootId, chunk: RootId) -> Result<bool, RootedError> {
@@ -188,7 +215,14 @@ fn end_chunk(c: &mut Context<'_>, stream: RootId, state: RootId) -> Result<bool,
 }
 
 /// The byte-mode `push`/`unshift` (`readableAddChunk{Push,Unshift}ByteMode`).
-fn add_bytes(c: &mut Context<'_>, stream: RootId, state: RootId, chunk: RootId, encoding: RootId, front: bool) -> Result<bool, RootedError> {
+fn add_bytes(
+    c: &mut Context<'_>,
+    stream: RootId,
+    state: RootId,
+    chunk: RootId,
+    encoding: RootId,
+    front: bool,
+) -> Result<bool, RootedError> {
     if is_null(c, chunk) {
         return end_chunk(c, stream, state);
     }
@@ -248,7 +282,14 @@ fn add_bytes(c: &mut Context<'_>, stream: RootId, state: RootId, chunk: RootId, 
 }
 
 /// The object-mode `push`/`unshift`.
-fn add_object(c: &mut Context<'_>, stream: RootId, state: RootId, chunk: RootId, encoding: RootId, front: bool) -> Result<bool, RootedError> {
+fn add_object(
+    c: &mut Context<'_>,
+    stream: RootId,
+    state: RootId,
+    chunk: RootId,
+    encoding: RootId,
+    front: bool,
+) -> Result<bool, RootedError> {
     if is_null(c, chunk) {
         return end_chunk(c, stream, state);
     }
@@ -275,7 +316,12 @@ fn add_object(c: &mut Context<'_>, stream: RootId, state: RootId, chunk: RootId,
 }
 
 /// `readableAddChunkUnshiftValue`.
-fn add_front(c: &mut Context<'_>, stream: RootId, state: RootId, chunk: RootId) -> Result<bool, RootedError> {
+fn add_front(
+    c: &mut Context<'_>,
+    stream: RootId,
+    state: RootId,
+    chunk: RootId,
+) -> Result<bool, RootedError> {
     let field = bits(c, state)?;
     if field & END_EMITTED != 0 {
         let error = errors::create(c, StreamError::UnshiftAfterEndEvent)?;
@@ -310,9 +356,16 @@ fn clear_await_drain(c: &mut Context<'_>, state: RootId) -> Result<(), RootedErr
 }
 
 /// `addChunk(stream, state, chunk, addToFront)`.
-fn add_chunk(c: &mut Context<'_>, stream: RootId, state: RootId, chunk: RootId, front: bool) -> Result<(), RootedError> {
+fn add_chunk(
+    c: &mut Context<'_>,
+    stream: RootId,
+    state: RootId,
+    chunk: RootId,
+    front: bool,
+) -> Result<(), RootedError> {
     let field = bits(c, state)?;
-    let direct = field & (FLOWING | SYNC | DATA_LISTENING) == FLOWING | DATA_LISTENING && number(c, state, "length")? == 0.0;
+    let direct = field & (FLOWING | SYNC | DATA_LISTENING) == FLOWING | DATA_LISTENING
+        && number(c, state, "length")? == 0.0;
     if direct {
         clear_await_drain(c, state)?;
         change(c, state, DATA_EMITTED, 0)?;
@@ -377,8 +430,14 @@ fn new_high_water_mark(c: &mut Context<'_>, n: f64) -> Result<f64, RootedError> 
     if n > MAX_HIGH_WATER_MARK {
         let value = c.number(n);
         let received = super::super::util_shared_vm::range_error_received(c, value)?;
-        let error = c.range_error_rooted(&format!("The value of \"size\" is out of range. It must be <= 1GiB. Received {received}"))?;
-        super::super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
+        let error = c.range_error_rooted(&format!(
+            "The value of \"size\" is out of range. It must be <= 1GiB. Received {received}"
+        ))?;
+        super::super::node_errors_shared_vm::decorate_range_error(
+            c,
+            error,
+            crate::modules::codes::OUT_OF_RANGE,
+        )?;
         return Err(c.throw(error));
     }
     Ok(f64::from((n as u32).next_power_of_two()))
@@ -430,7 +489,10 @@ pub(crate) fn read(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     let n = if is_undefined(c, requested) {
         f64::NAN
     } else {
-        match c.rooted_value(requested).and_then(|value| value.as_number()) {
+        match c
+            .rooted_value(requested)
+            .and_then(|value| value.as_number())
+        {
             Some(number) if number.is_finite() && number.fract() == 0.0 => number,
             _ => {
                 let text = c.to_string(requested)?;
@@ -458,7 +520,11 @@ pub(crate) fn read_count(c: &mut Context<'_>, stream: RootId, n: f64) -> Outcome
     let mark = number(c, state, "highWaterMark")?;
     if n == 0.0
         && field & NEED_READABLE != 0
-        && ((if mark != 0.0 { length >= mark } else { length > 0.0 }) || field & ENDED != 0)
+        && ((if mark != 0.0 {
+            length >= mark
+        } else {
+            length > 0.0
+        }) || field & ENDED != 0)
     {
         if length == 0.0 && field & ENDED != 0 {
             end_readable(c, stream)?;
@@ -478,11 +544,18 @@ pub(crate) fn read_count(c: &mut Context<'_>, stream: RootId, n: f64) -> Outcome
     let length = number(c, state, "length")?;
     let mark = number(c, state, "highWaterMark")?;
     let mut do_read = field & NEED_READABLE != 0 || length == 0.0 || length - n < mark;
-    if field & (READING | ENDED | state::DESTROYED | state::ERRORED | state::CONSTRUCTED) != state::CONSTRUCTED {
+    if field & (READING | ENDED | state::DESTROYED | state::ERRORED | state::CONSTRUCTED)
+        != state::CONSTRUCTED
+    {
         do_read = false;
     }
     if do_read {
-        change(c, state, READING | SYNC | if length == 0.0 { NEED_READABLE } else { 0 }, 0)?;
+        change(
+            c,
+            state,
+            READING | SYNC | if length == 0.0 { NEED_READABLE } else { 0 },
+            0,
+        )?;
         let size = c.number(mark);
         let result = call_method(c, stream, "_read", &[size]);
         if let Err(thrown) = super::attempt(result)? {
@@ -493,7 +566,11 @@ pub(crate) fn read_count(c: &mut Context<'_>, stream: RootId, n: f64) -> Outcome
             n = how_much_to_read(c, original, state)?;
         }
     }
-    let chunk = if n > 0.0 { from_list(c, n, state)? } else { c.null() };
+    let chunk = if n > 0.0 {
+        from_list(c, n, state)?
+    } else {
+        c.null()
+    };
     if is_null(c, chunk) {
         if number(c, state, "length")? <= number(c, state, "highWaterMark")? {
             change(c, state, NEED_READABLE, 0)?;
@@ -525,7 +602,12 @@ fn buffer_entry(c: &mut Context<'_>, buffer: RootId, index: f64) -> Outcome {
     get(c, buffer, &(index as u64).to_string())
 }
 
-fn set_buffer_entry(c: &mut Context<'_>, buffer: RootId, index: f64, value: RootId) -> Result<(), RootedError> {
+fn set_buffer_entry(
+    c: &mut Context<'_>,
+    buffer: RootId,
+    index: f64,
+    value: RootId,
+) -> Result<(), RootedError> {
     put(c, buffer, &(index as u64).to_string(), value)
 }
 
@@ -704,19 +786,27 @@ pub(crate) fn emit_readable_tick(c: &mut Context<'_>, _: RootId, args: &[RootId]
 fn emit_readable_now(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedError> {
     let state = state_of(c, stream)?;
     let field = bits(c, state)?;
-    if field & (state::DESTROYED | state::ERRORED) == 0 && (number(c, state, "length")? != 0.0 || field & ENDED != 0) {
+    if field & (state::DESTROYED | state::ERRORED) == 0
+        && (number(c, state, "length")? != 0.0 || field & ENDED != 0)
+    {
         emit(c, stream, "readable", &[])?;
         change(c, state, 0, EMITTED_READABLE)?;
     }
     let field = bits(c, state)?;
-    if field & (FLOWING | ENDED) == 0 && number(c, state, "length")? <= number(c, state, "highWaterMark")? {
+    if field & (FLOWING | ENDED) == 0
+        && number(c, state, "length")? <= number(c, state, "highWaterMark")?
+    {
         change(c, state, NEED_READABLE, 0)?;
     }
     flow(c, stream)
 }
 
 /// `maybeReadMore(stream, state)`: top the buffer up on the next tick.
-pub(crate) fn maybe_read_more(c: &mut Context<'_>, stream: RootId, state: RootId) -> Result<(), RootedError> {
+pub(crate) fn maybe_read_more(
+    c: &mut Context<'_>,
+    stream: RootId,
+    state: RootId,
+) -> Result<(), RootedError> {
     if bits(c, state)? & (READING_MORE | READING | state::CONSTRUCTED) == state::CONSTRUCTED {
         change(c, state, READING_MORE, 0)?;
         tick(c, Tick::MaybeReadMore, &[stream, state])?;
@@ -730,7 +820,8 @@ pub(crate) fn maybe_read_more_tick(c: &mut Context<'_>, _: RootId, args: &[RootI
         let mark = c.root_scope_mark();
         let field = bits(c, state)?;
         let length = number(c, state, "length")?;
-        let wanted = length < number(c, state, "highWaterMark")? || (field & FLOWING != 0 && length == 0.0);
+        let wanted =
+            length < number(c, state, "highWaterMark")? || (field & FLOWING != 0 && length == 0.0);
         if field & (READING | ENDED) != 0 || !wanted {
             break;
         }
@@ -746,18 +837,45 @@ pub(crate) fn maybe_read_more_tick(c: &mut Context<'_>, _: RootId, args: &[RootI
 }
 
 pub(crate) fn default_read(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    Err(errors::throw(c, StreamError::MethodNotImplemented("_read()")))
+    Err(errors::throw(
+        c,
+        StreamError::MethodNotImplemented("_read()"),
+    ))
 }
 
 const PIPE_LISTENERS: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
-    ("onunpipe", crate::host::shared_vm::marked_operation!("streamPipeOnUnpipe")),
-    ("onend", crate::host::shared_vm::marked_operation!("streamPipeOnEnd")),
-    ("cleanup", crate::host::shared_vm::marked_operation!("streamPipeCleanup")),
-    ("ondata", crate::host::shared_vm::marked_operation!("streamPipeOnData")),
-    ("onerror", crate::host::shared_vm::marked_operation!("streamPipeOnError")),
-    ("onclose", crate::host::shared_vm::marked_operation!("streamPipeOnClose")),
-    ("onfinish", crate::host::shared_vm::marked_operation!("streamPipeOnFinish")),
-    ("unpipe", crate::host::shared_vm::marked_operation!("streamPipeUnpipe")),
+    (
+        "onunpipe",
+        crate::host::shared_vm::marked_operation!("streamPipeOnUnpipe"),
+    ),
+    (
+        "onend",
+        crate::host::shared_vm::marked_operation!("streamPipeOnEnd"),
+    ),
+    (
+        "cleanup",
+        crate::host::shared_vm::marked_operation!("streamPipeCleanup"),
+    ),
+    (
+        "ondata",
+        crate::host::shared_vm::marked_operation!("streamPipeOnData"),
+    ),
+    (
+        "onerror",
+        crate::host::shared_vm::marked_operation!("streamPipeOnError"),
+    ),
+    (
+        "onclose",
+        crate::host::shared_vm::marked_operation!("streamPipeOnClose"),
+    ),
+    (
+        "onfinish",
+        crate::host::shared_vm::marked_operation!("streamPipeOnFinish"),
+    ),
+    (
+        "unpipe",
+        crate::host::shared_vm::marked_operation!("streamPipeUnpipe"),
+    ),
 ];
 
 pub(crate) fn pipe(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -767,7 +885,11 @@ pub(crate) fn pipe(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     if number(c, pipes, "length")? == 1.0 && !state::has(c, state, MULTI_AWAIT_DRAIN)? {
         change(c, state, MULTI_AWAIT_DRAIN, 0)?;
         let writer = get(c, state, "awaitDrainWriters")?;
-        let initial = if c.truthy_rooted(writer)? { c.array_rooted(&[writer])? } else { c.array_rooted(&[])? };
+        let initial = if c.truthy_rooted(writer)? {
+            c.array_rooted(&[writer])?
+        } else {
+            c.array_rooted(&[])?
+        };
         let set = new_set(c, initial)?;
         put(c, state, "awaitDrainWriters", set)?;
     }
@@ -820,7 +942,9 @@ pub(crate) fn pipe(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
 /// `dest === process.stdout || dest === process.stderr`.
 fn is_standard_output(c: &mut Context<'_>, dest: RootId) -> Result<bool, RootedError> {
     let process = node_state(c).borrow().process_module;
-    let Some(process) = process else { return Ok(false) };
+    let Some(process) = process else {
+        return Ok(false);
+    };
     for name in ["stdout", "stderr"] {
         let output = get(c, process, name)?;
         if c.strict_equal_rooted(dest, output)? {
@@ -926,7 +1050,12 @@ fn pipe_pause(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
     }
     let drain = get(c, record, "ondrain")?;
     if !c.truthy_rooted(drain)? {
-        let drain = closure(c, crate::host::shared_vm::operation!("streamPipeOnDrain"), "pipeOnDrainFunctionResult", &[src, dest])?;
+        let drain = closure(
+            c,
+            crate::host::shared_vm::operation!("streamPipeOnDrain"),
+            "pipeOnDrainFunctionResult",
+            &[src, dest],
+        )?;
         put(c, record, "ondrain", drain)?;
         on(c, dest, "drain", drain)?;
     }
@@ -954,7 +1083,11 @@ pub(crate) fn pipe_on_error(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
     remove_listener(c, dest, "error", listener)?;
     if listener_count(c, dest, "error")? == 0.0 {
         let writable_state = get(c, dest, "_writableState")?;
-        let half = if c.truthy_rooted(writable_state)? { writable_state } else { get(c, dest, "_readableState")? };
+        let half = if c.truthy_rooted(writable_state)? {
+            writable_state
+        } else {
+            get(c, dest, "_readableState")?
+        };
         let emitted = if c.truthy_rooted(half)? {
             let emitted = get(c, half, "errorEmitted")?;
             Some(c.truthy_rooted(emitted)?)
@@ -1077,8 +1210,15 @@ pub(crate) fn on_listener(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
         if bits(c, state)? & (HAS_FLOWING | FLOWING) != HAS_FLOWING {
             call_method(c, this, "resume", &[])?;
         }
-    } else if event_is(c, event, "readable")? && bits(c, state)? & (END_EMITTED | READABLE_LISTENING) == 0 {
-        let field = change(c, state, READABLE_LISTENING | NEED_READABLE | HAS_FLOWING, FLOWING | EMITTED_READABLE)?;
+    } else if event_is(c, event, "readable")?
+        && bits(c, state)? & (END_EMITTED | READABLE_LISTENING) == 0
+    {
+        let field = change(
+            c,
+            state,
+            READABLE_LISTENING | NEED_READABLE | HAS_FLOWING,
+            FLOWING | EMITTED_READABLE,
+        )?;
         if number(c, state, "length")? != 0.0 {
             emit_readable(c, this)?;
         } else if field & READING == 0 {
@@ -1088,7 +1228,11 @@ pub(crate) fn on_listener(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
     Ok(result)
 }
 
-pub(crate) fn remove_listener_method(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn remove_listener_method(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     let (event, listener) = (arg(c, args, 0), arg(c, args, 1));
     let state = state_of(c, this)?;
     let remove = emitter_member(c, "removeListener")?;
@@ -1111,7 +1255,11 @@ pub(crate) fn remove_all_listeners(c: &mut Context<'_>, this: RootId, args: &[Ro
     Ok(result)
 }
 
-pub(crate) fn update_readable_listening_tick(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn update_readable_listening_tick(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Outcome {
     let stream = arg(c, args, 0);
     let state = state_of(c, stream)?;
     if listener_count(c, stream, "readable")? > 0.0 {
@@ -1211,7 +1359,9 @@ fn end_readable(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedError> 
 pub(crate) fn end_readable_tick(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let (state, stream) = (arg(c, args, 0), arg(c, args, 1));
     let field = bits(c, state)?;
-    if field & (state::ERRORED | state::CLOSE_EMITTED | END_EMITTED) != 0 || number(c, state, "length")? != 0.0 {
+    if field & (state::ERRORED | state::CLOSE_EMITTED | END_EMITTED) != 0
+        || number(c, state, "length")? != 0.0
+    {
         return Ok(c.undefined());
     }
     change(c, state, END_EMITTED, 0)?;
@@ -1227,7 +1377,8 @@ pub(crate) fn end_readable_tick(c: &mut Context<'_>, _: RootId, args: &[RootId])
             let auto = get(c, writable_state, "autoDestroy")?;
             let finished = get(c, writable_state, "finished")?;
             let writable = get(c, writable_state, "writable")?;
-            c.truthy_rooted(auto)? && (c.truthy_rooted(finished)? || c.strict_equal_rooted(writable, no)?)
+            c.truthy_rooted(auto)?
+                && (c.truthy_rooted(finished)? || c.strict_equal_rooted(writable, no)?)
         } else {
             true
         };
@@ -1258,16 +1409,33 @@ pub(crate) fn wrap(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     put(c, record, "source", source)?;
     put(c, record, "paused", paused)?;
     for (event, operation) in [
-        ("data", crate::host::shared_vm::operation!("streamWrapOnData")),
+        (
+            "data",
+            crate::host::shared_vm::operation!("streamWrapOnData"),
+        ),
         ("end", crate::host::shared_vm::operation!("streamWrapOnEnd")),
-        ("error", crate::host::shared_vm::operation!("streamWrapOnError")),
-        ("close", crate::host::shared_vm::operation!("streamWrapOnClose")),
-        ("destroy", crate::host::shared_vm::operation!("streamWrapOnClose")),
+        (
+            "error",
+            crate::host::shared_vm::operation!("streamWrapOnError"),
+        ),
+        (
+            "close",
+            crate::host::shared_vm::operation!("streamWrapOnClose"),
+        ),
+        (
+            "destroy",
+            crate::host::shared_vm::operation!("streamWrapOnClose"),
+        ),
     ] {
         let listener = closure(c, operation, "", &[record])?;
         on(c, source, event, listener)?;
     }
-    let read = closure(c, crate::host::shared_vm::operation!("streamWrapRead"), "", &[record])?;
+    let read = closure(
+        c,
+        crate::host::shared_vm::operation!("streamWrapRead"),
+        "",
+        &[record],
+    )?;
     put(c, this, "_read", read)?;
     let global = c.global_root()?;
     let object = get(c, global, "Object")?;
@@ -1356,7 +1524,12 @@ pub(crate) fn wrap_static(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
         let object = get(c, global, "Object")?;
         call_method(c, object, "assign", &[settings, options])?;
     }
-    let destroy = closure(c, crate::host::shared_vm::operation!("streamWrapDestroy"), "destroy", &[source])?;
+    let destroy = closure(
+        c,
+        crate::host::shared_vm::operation!("streamWrapDestroy"),
+        "destroy",
+        &[source],
+    )?;
     put(c, settings, "destroy", destroy)?;
     let readable = intrinsic(c, |i| i.class(Class::Readable))?;
     let wrapper = c.construct_rooted(readable, readable, &[settings])?;
@@ -1399,14 +1572,21 @@ pub(crate) fn async_dispose(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> 
     let mut error = c.undefined();
     if !c.truthy_rooted(destroyed)? {
         let ended = get(c, this, "readableEnded")?;
-        error = if c.truthy_rooted(ended)? { c.null() } else { errors::abort_error(c, None)? };
+        error = if c.truthy_rooted(ended)? {
+            c.null()
+        } else {
+            errors::abort_error(c, None)?
+        };
         call_method(c, this, "destroy", &[error])?;
     }
     super::eos::settle_when_finished(c, this, error, super::eos::Tolerated::Same)
 }
 
 pub(crate) fn build(c: &mut Context<'_>, stream: RootId, state_class: RootId) -> Outcome {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("streamReadable"), "Readable")?;
+    let constructor = c.host_constructor_named(
+        crate::host::shared_vm::operation!("streamReadable"),
+        "Readable",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     let stream_prototype = get(c, stream, "prototype")?;
     c.set_prototype_rooted(prototype, stream_prototype)?;
@@ -1417,33 +1597,101 @@ pub(crate) fn build(c: &mut Context<'_>, stream: RootId, state_class: RootId) ->
         c,
         constructor,
         &[
-            (Key::Name("_fromList"), crate::host::shared_vm::marked_operation!("streamReadableFromList"), "fromList"),
-            (Key::Name("from"), crate::host::shared_vm::marked_operation!("streamReadableFrom"), ""),
-            (Key::Name("wrap"), crate::host::shared_vm::marked_operation!("streamReadableWrapStatic"), ""),
+            (
+                Key::Name("_fromList"),
+                crate::host::shared_vm::marked_operation!("streamReadableFromList"),
+                "fromList",
+            ),
+            (
+                Key::Name("from"),
+                crate::host::shared_vm::marked_operation!("streamReadableFrom"),
+                "",
+            ),
+            (
+                Key::Name("wrap"),
+                crate::host::shared_vm::marked_operation!("streamReadableWrapStatic"),
+                "",
+            ),
         ],
     )?;
     define_methods(
         c,
         prototype,
         &[
-            (Key::Name("destroy"), crate::host::shared_vm::marked_operation!("streamDestroy"), "destroy"),
-            (Key::Name("_undestroy"), crate::host::shared_vm::marked_operation!("streamUndestroy"), "undestroy"),
-            (Key::Name("_destroy"), crate::host::shared_vm::marked_operation!("streamDefaultDestroy"), ""),
-            (Key::Name("push"), crate::host::shared_vm::marked_operation!("streamReadablePush"), ""),
-            (Key::Name("unshift"), crate::host::shared_vm::marked_operation!("streamReadableUnshift"), ""),
-            (Key::Name("isPaused"), crate::host::shared_vm::marked_operation!("streamReadableIsPaused"), ""),
-            (Key::Name("setEncoding"), crate::host::shared_vm::marked_operation!("streamReadableSetEncoding"), ""),
-            (Key::Name("read"), crate::host::shared_vm::marked_operation!("streamReadableRead"), ""),
-            (Key::Name("_read"), crate::host::shared_vm::marked_operation!("streamReadableDefaultRead"), ""),
-            (Key::Name("pipe"), crate::host::shared_vm::marked_operation!("streamReadablePipe"), ""),
-            (Key::Name("unpipe"), crate::host::shared_vm::marked_operation!("streamReadableUnpipe"), ""),
-            (Key::Name("on"), crate::host::shared_vm::marked_operation!("streamReadableOn"), ""),
+            (
+                Key::Name("destroy"),
+                crate::host::shared_vm::marked_operation!("streamDestroy"),
+                "destroy",
+            ),
+            (
+                Key::Name("_undestroy"),
+                crate::host::shared_vm::marked_operation!("streamUndestroy"),
+                "undestroy",
+            ),
+            (
+                Key::Name("_destroy"),
+                crate::host::shared_vm::marked_operation!("streamDefaultDestroy"),
+                "",
+            ),
+            (
+                Key::Name("push"),
+                crate::host::shared_vm::marked_operation!("streamReadablePush"),
+                "",
+            ),
+            (
+                Key::Name("unshift"),
+                crate::host::shared_vm::marked_operation!("streamReadableUnshift"),
+                "",
+            ),
+            (
+                Key::Name("isPaused"),
+                crate::host::shared_vm::marked_operation!("streamReadableIsPaused"),
+                "",
+            ),
+            (
+                Key::Name("setEncoding"),
+                crate::host::shared_vm::marked_operation!("streamReadableSetEncoding"),
+                "",
+            ),
+            (
+                Key::Name("read"),
+                crate::host::shared_vm::marked_operation!("streamReadableRead"),
+                "",
+            ),
+            (
+                Key::Name("_read"),
+                crate::host::shared_vm::marked_operation!("streamReadableDefaultRead"),
+                "",
+            ),
+            (
+                Key::Name("pipe"),
+                crate::host::shared_vm::marked_operation!("streamReadablePipe"),
+                "",
+            ),
+            (
+                Key::Name("unpipe"),
+                crate::host::shared_vm::marked_operation!("streamReadableUnpipe"),
+                "",
+            ),
+            (
+                Key::Name("on"),
+                crate::host::shared_vm::marked_operation!("streamReadableOn"),
+                "",
+            ),
         ],
     )?;
     let on = get(c, prototype, "on")?;
     let key = c.string_rooted("addListener");
     c.define_data_property_rooted(prototype, key, on, true, true, true)?;
-    define_methods(c, prototype, &[(Key::Name("removeListener"), crate::host::shared_vm::marked_operation!("streamReadableRemoveListener"), "")])?;
+    define_methods(
+        c,
+        prototype,
+        &[(
+            Key::Name("removeListener"),
+            crate::host::shared_vm::marked_operation!("streamReadableRemoveListener"),
+            "",
+        )],
+    )?;
     let remove = get(c, prototype, "removeListener")?;
     let key = c.string_rooted("off");
     c.define_data_property_rooted(prototype, key, remove, true, true, true)?;
@@ -1451,11 +1699,31 @@ pub(crate) fn build(c: &mut Context<'_>, stream: RootId, state_class: RootId) ->
         c,
         prototype,
         &[
-            (Key::Name("removeAllListeners"), crate::host::shared_vm::marked_operation!("streamReadableRemoveAllListeners"), ""),
-            (Key::Name("resume"), crate::host::shared_vm::marked_operation!("streamReadableResume"), ""),
-            (Key::Name("pause"), crate::host::shared_vm::marked_operation!("streamReadablePause"), ""),
-            (Key::Name("wrap"), crate::host::shared_vm::marked_operation!("streamReadableWrap"), ""),
-            (Key::Name("iterator"), crate::host::shared_vm::marked_operation!("streamReadableIterator"), ""),
+            (
+                Key::Name("removeAllListeners"),
+                crate::host::shared_vm::marked_operation!("streamReadableRemoveAllListeners"),
+                "",
+            ),
+            (
+                Key::Name("resume"),
+                crate::host::shared_vm::marked_operation!("streamReadableResume"),
+                "",
+            ),
+            (
+                Key::Name("pause"),
+                crate::host::shared_vm::marked_operation!("streamReadablePause"),
+                "",
+            ),
+            (
+                Key::Name("wrap"),
+                crate::host::shared_vm::marked_operation!("streamReadableWrap"),
+                "",
+            ),
+            (
+                Key::Name("iterator"),
+                crate::host::shared_vm::marked_operation!("streamReadableIterator"),
+                "",
+            ),
         ],
     )?;
     super::utils::define_stream_accessors(c, prototype, super::utils::READABLE_ACCESSORS)?;
@@ -1463,9 +1731,21 @@ pub(crate) fn build(c: &mut Context<'_>, stream: RootId, state_class: RootId) ->
         c,
         prototype,
         &[
-            (Key::Symbol(Slot::Rejection), crate::host::shared_vm::marked_operation!("streamCaptureRejection"), ""),
-            (Key::Symbol(Slot::AsyncDispose), crate::host::shared_vm::marked_operation!("streamReadableAsyncDispose"), ""),
-            (Key::Symbol(Slot::AsyncIterator), crate::host::shared_vm::marked_operation!("streamReadableAsyncIterator"), ""),
+            (
+                Key::Symbol(Slot::Rejection),
+                crate::host::shared_vm::marked_operation!("streamCaptureRejection"),
+                "",
+            ),
+            (
+                Key::Symbol(Slot::AsyncDispose),
+                crate::host::shared_vm::marked_operation!("streamReadableAsyncDispose"),
+                "",
+            ),
+            (
+                Key::Symbol(Slot::AsyncIterator),
+                crate::host::shared_vm::marked_operation!("streamReadableAsyncIterator"),
+                "",
+            ),
         ],
     )?;
     Ok(constructor)

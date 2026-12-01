@@ -17,9 +17,14 @@ pub(crate) trait AtomPrefix {
     /// Whether the host runs specialized programs, which a program extending it follows.
     fn specialized(&self) -> bool;
     /// Optional producer-owned obligations; ordinary execution prefixes retain none.
-    fn native_source_requests(&self) -> Option<&std::cell::RefCell<std::collections::BTreeSet<super::NativeSourceKey>>> { None }
-    fn native_global_script_calls(&self) -> &[(String, String)] { &[] }
-
+    fn native_source_requests(
+        &self,
+    ) -> Option<&std::cell::RefCell<std::collections::BTreeSet<super::NativeSourceKey>>> {
+        None
+    }
+    fn native_global_script_calls(&self) -> &[(String, String)] {
+        &[]
+    }
 }
 
 /// A standalone program numbers its atoms from zero.
@@ -93,7 +98,11 @@ impl<'a> CompilerAtoms<'a> {
     }
 
     pub(super) fn len(&self) -> usize {
-        debug_assert_eq!(self.prefix_len, self.prefix.len(), "atom prefix grew during compilation");
+        debug_assert_eq!(
+            self.prefix_len,
+            self.prefix.len(),
+            "atom prefix grew during compilation"
+        );
         self.prefix_len + self.added.len()
     }
 

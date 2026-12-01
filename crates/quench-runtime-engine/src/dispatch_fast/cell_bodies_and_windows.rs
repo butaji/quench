@@ -19,7 +19,12 @@ pub(super) fn push_activation_in_lane<const GENERAL: bool, const SETTLES: bool>(
     constructs: bool,
 ) -> (Registers, Ip) {
     // SAFETY: `ip` is a record of the running view, whose window of `r` holds its values.
-    let (passed, argc) = unsafe { (r.0.add(usize::from(arguments)).cast_const(), ImmediateLayout::argument_count((*ip).imm())) };
+    let (passed, argc) = unsafe {
+        (
+            r.0.add(usize::from(arguments)).cast_const(),
+            ImmediateLayout::argument_count((*ip).imm()),
+        )
+    };
     push_passed_in_lane::<GENERAL, SETTLES>(cx, r, ip, target, passed, argc, this, constructs)
 }
 
@@ -40,10 +45,26 @@ pub(super) fn push_passed_in_lane<const GENERAL: bool, const SETTLES: bool>(
 ) -> (Registers, Ip) {
     // Only `script_call_settles_miss` activates a settling target, and it says so statically,
     // so the other call forms decide the completion without reading the target's entry.
-    debug_assert_eq!(SETTLES, target.settles(), "a settling target activates through its own call form");
+    debug_assert_eq!(
+        SETTLES,
+        target.settles(),
+        "a settling target activates through its own call form"
+    );
     let vm = unsafe { vm(cx) };
     let callee_registers = fill_window_in_lane(vm, target, passed, argc);
-    enter_window_of_in_lane::<GENERAL, SETTLES, true>(cx, vm, r, ip, target, callee_registers, argc, this, constructs, None, None)
+    enter_window_of_in_lane::<GENERAL, SETTLES, true>(
+        cx,
+        vm,
+        r,
+        ip,
+        target,
+        callee_registers,
+        argc,
+        this,
+        constructs,
+        None,
+        None,
+    )
 }
 
 /// A plain call of `target`, of the running program, passed the `argc` values at `passed` (at
@@ -79,24 +100,64 @@ pub(super) fn enter_cell_body_in_lane(
     }
     begin_cell_leaf_in_lane(cx, ip, r, target, argc, this, window);
     let run = crate::compiled::BodyRun {
-        method, direct_calls: direct_calls_in_lane(cx), program: unsafe { (*cx).program }, residual: unsafe { &*(*cx).code },
-        registers: window.0, receiver: entry_receiver_in_lane(cx, own.binds_this()), captures: capture_reads(target.capture), lane_context: cx.cast(),
-        pending: CALLEE_ACTIVATION_PENDING, bases_stand: false };
-    Some(cell_body_ended_in_lane(cx, window, own, target.function, method, vm.run_lane_body(&run)))
+        method,
+        direct_calls: direct_calls_in_lane(cx),
+        program: unsafe { (*cx).program },
+        residual: unsafe { &*(*cx).code },
+        registers: window.0,
+        receiver: entry_receiver_in_lane(cx, own.binds_this()),
+        captures: capture_reads(target.capture),
+        lane_context: cx.cast(),
+        pending: CALLEE_ACTIVATION_PENDING,
+        bases_stand: false,
+    };
+    Some(cell_body_ended_in_lane(
+        cx,
+        window,
+        own,
+        target.function,
+        method,
+        vm.run_lane_body(&run),
+    ))
 }
 
 /// Makes the call of `target` the context's running leaf (`CONTEXT_LEAF`), which holds what its
 /// activation would (`materialize_leaf_in_lane`): the callee's receiver, environment, captures,
 /// registers and records are the context's, the caller's are the leaf's; the entry is counted.
 #[inline(always)]
-pub(super) fn begin_cell_leaf_in_lane(cx: *mut LaneContext, ip: Ip, r: Registers, target: &ScriptCallTarget, argc: u16, this: Value, window: Registers) {
-    unsafe { vm(cx) }.programs.record_js_jit_lane_entry(target.program(), target.function);
-    unsafe { vm(cx) }.programs.tier_events().record(Event::CellCrossed);
+pub(super) fn begin_cell_leaf_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    r: Registers,
+    target: &ScriptCallTarget,
+    argc: u16,
+    this: Value,
+    window: Registers,
+) {
+    unsafe { vm(cx) }
+        .programs
+        .record_js_jit_lane_entry(target.program(), target.function);
+    unsafe { vm(cx) }
+        .programs
+        .tier_events()
+        .record(Event::CellCrossed);
     // SAFETY: the running lane's context, and the callee's view outlives its program.
     // The staged leaf row (`call_leaf::enter_leaf`) writes the record, the receiver and the
     // environment, all the callee's in `CONTEXT_LEAF`.
     unsafe {
-        lane_enter_leaf(cx, leaf_calls::FilledWindow, window, ip, r, target, CONTEXT_LEAF, argc, this, None, false);
+        lane_enter_leaf(
+            cx,
+            leaf_calls::FilledWindow,
+            window,
+            ip,
+            r,
+            target,
+            CONTEXT_LEAF,
+            argc,
+            this,
+            None,
+            false,
+        );
     }
 }
 
@@ -123,7 +184,8 @@ pub(super) fn cell_body_ended_in_lane(
         }
         record_end_in_lane(cx, own, method, exit);
         note_body_end_in_lane(cx, own, exit, |_| {});
-        let (registers, next) = complete_leaf_in_lane(cx, value, CONTEXT_LEAF).expect("the leaf runs until it completes or materializes");
+        let (registers, next) = complete_leaf_in_lane(cx, value, CONTEXT_LEAF)
+            .expect("the leaf runs until it completes or materializes");
         return Resumed::At(registers, next, Carried::script(cx));
     }
     materialize_running_leaf_in_lane(cx);
@@ -133,7 +195,12 @@ pub(super) fn cell_body_ended_in_lane(
 /// The window of `target`'s plain activation at the lane stack's top, holding the `argc`
 /// values at `passed` as its parameters, which the stack's values cover from here on.
 #[inline(always)]
-pub(super) fn fill_window_in_lane(vm: &mut Vm, target: &ScriptCallTarget, passed: *const Value, argc: u16) -> Registers {
+pub(super) fn fill_window_in_lane(
+    vm: &mut Vm,
+    target: &ScriptCallTarget,
+    passed: *const Value,
+    argc: u16,
+) -> Registers {
     let count = usize::from(target.registers);
     let stack: &mut LaneStack = &mut vm.lane_stack;
     // SAFETY: capacity holds the window's admitted room (`ScriptCallTarget::room`); the
@@ -145,7 +212,9 @@ pub(super) fn fill_window_in_lane(vm: &mut Vm, target: &ScriptCallTarget, passed
         let registers = stack.values.top();
         fill_admitted_window(registers, usize::from(target.fill), count);
         copy_arguments(registers, passed, argc);
-        stack.values.set_top(registers.add(count + lane_values::CONTEXT));
+        stack
+            .values
+            .set_top(registers.add(count + lane_values::CONTEXT));
         Registers(registers)
     }
 }
@@ -162,17 +231,35 @@ pub(super) fn enter_window_in_lane<const GENERAL: bool, const SETTLES: bool>(
     target: &ScriptCallTarget,
     callee_registers: Registers,
     argc: u16,
-    this: Value, constructs: bool, skipped: Option<SkippedForwarder>,
+    this: Value,
+    constructs: bool,
+    skipped: Option<SkippedForwarder>,
     kept: Option<u16>,
 ) -> (Registers, Ip) {
-    enter_window_of_in_lane::<GENERAL, SETTLES, true>(cx, unsafe { vm(cx) }, r, ip, target, callee_registers, argc, this, constructs, skipped, kept)
+    enter_window_of_in_lane::<GENERAL, SETTLES, true>(
+        cx,
+        unsafe { vm(cx) },
+        r,
+        ip,
+        target,
+        callee_registers,
+        argc,
+        this,
+        constructs,
+        skipped,
+        kept,
+    )
 }
 
 /// `enter_window_in_lane` with the VM its caller already holds, so the push reads the lane
 /// stack through it rather than through the context again after the window's writes.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-pub(super) fn enter_window_of_in_lane<const GENERAL: bool, const SETTLES: bool, const COUNTED: bool>(
+pub(super) fn enter_window_of_in_lane<
+    const GENERAL: bool,
+    const SETTLES: bool,
+    const COUNTED: bool,
+>(
     cx: *mut LaneContext,
     vm: &mut Vm,
     r: Registers,
@@ -180,7 +267,9 @@ pub(super) fn enter_window_of_in_lane<const GENERAL: bool, const SETTLES: bool, 
     target: &ScriptCallTarget,
     callee_registers: Registers,
     argc: u16,
-    this: Value, constructs: bool, skipped: Option<SkippedForwarder>,
+    this: Value,
+    constructs: bool,
+    skipped: Option<SkippedForwarder>,
     // The register of the first value a keeping activation kept past its registers
     // (`ScriptActivation::kept`), which marks it forwarding; `None` for any other.
     kept: Option<u16>,
@@ -194,11 +283,19 @@ pub(super) fn enter_window_of_in_lane<const GENERAL: bool, const SETTLES: bool, 
     // The keeping row's record words (`staged::call_keeping::KeepingRecord`).
     let record = quench_runtime::staged::call_keeping::KeepingRecord::of_kept(argc, kept);
     let activation = Activation::of_parts(
-        target.function, ip, unsafe { (*cx).base }, r, unsafe { (*cx).program },
+        target.function,
+        ip,
+        unsafe { (*cx).base },
+        r,
+        unsafe { (*cx).program },
         ActivationKind::Script(ScriptActivation {
             callee: target.callee,
             argc: record.argc,
-            completion: if skipped.is_some() { Completion::Forwarder } else { Completion::of(constructs, cross, SETTLES) },
+            completion: if skipped.is_some() {
+                Completion::Forwarder
+            } else {
+                Completion::of(constructs, cross, SETTLES)
+            },
             forwards: record.forwards,
             kept: record.kept,
             environment: false,
@@ -207,7 +304,9 @@ pub(super) fn enter_window_of_in_lane<const GENERAL: bool, const SETTLES: bool, 
     );
     // SAFETY: the capacity check above leaves room for the activation.
     unsafe { stack.push_activation(activation, callee_registers.0) };
-    if let Some(skipped) = skipped { stack.attach_payload(SidePayload::Forwarder(skipped)); }
+    if let Some(skipped) = skipped {
+        stack.attach_payload(SidePayload::Forwarder(skipped));
+    }
     // SAFETY: the program store keeps a derived view alive with its program.
     let base = unsafe { (*target.view).records() };
     unsafe {
@@ -221,9 +320,16 @@ pub(super) fn enter_window_of_in_lane<const GENERAL: bool, const SETTLES: bool, 
     }
     // A proved plain call (`PLAIN_LINK`) skips this per-call count (`COUNTED`); under the tier's
     // diagnostics `enter_plain_window` counts it instead.
-    if COUNTED { vm.programs.record_js_jit_lane_entry(target.program(), target.function); }
+    if COUNTED {
+        vm.programs
+            .record_js_jit_lane_entry(target.program(), target.function);
+    }
     // A construction runs its body from the first record; the tier enters plain calls.
-    let start = if constructs { base } else { unsafe { (*target.view).start() } };
+    let start = if constructs {
+        base
+    } else {
+        unsafe { (*target.view).start() }
+    };
     (callee_registers, start)
 }
 
@@ -256,22 +362,34 @@ pub(super) fn enter_plain_window(
     this: Value,
     checked: bool,
 ) -> (Registers, Ip) {
-    use quench_runtime::staged::protocol::{push_plain_at, PlainHeader};
+    use quench_runtime::staged::protocol::{PlainHeader, push_plain_at};
     let stack: &mut LaneStack = &mut vm.lane_stack;
     // SAFETY: the running lane's context.
     let (caller_base, program) = unsafe { ((*cx).base, (*cx).program) };
     debug_assert!(depth == stack.plain.depth.get());
     debug_assert!(stack.plain_program_holds(program));
-    debug_assert!(callee_registers.0.addr() & HEAP_WINDOW == 0, "a lane stack window");
+    debug_assert!(
+        callee_registers.0.addr() & HEAP_WINDOW == 0,
+        "a lane stack window"
+    );
     // The record `enter_window_of_in_lane` builds here keeps `argc` (`KeepingRecord::of_kept`
     // without kept values) and completes `Completion::of(false, false, false)`, `Plain`.
     let header = PlainHeader::new(
-        ip.expose_provenance() as u64, r.0.expose_provenance() as u64, caller_base.expose_provenance() as u64,
-        target.function, argc, 0, target.callee.to_bits(),
+        ip.expose_provenance() as u64,
+        r.0.expose_provenance() as u64,
+        caller_base.expose_provenance() as u64,
+        target.function,
+        argc,
+        0,
+        target.callee.to_bits(),
     );
     push_plain_at(
         &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-        stack.plain_frames_word() as u64, callee_registers.0.expose_provenance() as u64, header, u64::from(program.raw()), depth as u64,
+        stack.plain_frames_word() as u64,
+        callee_registers.0.expose_provenance() as u64,
+        header,
+        u64::from(program.raw()),
+        depth as u64,
     );
     // SAFETY: the program store keeps a derived view alive with its program.
     let base = unsafe { (*target.view).records() };
@@ -280,21 +398,33 @@ pub(super) fn enter_plain_window(
         (*cx).base = base;
     }
     // A call row's hand-off checked `this` where it bound it (`checked`, `call_hand_over`).
-    if !checked { note_lane_this(vm, this, || unsafe { (*target.view).this_rows }); }
+    if !checked {
+        note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
+    }
     quench_runtime::staged::call_keeping::enter_context(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()), callee_registers.0.expose_provenance() as u64,
-        this.to_bits(), target.env.to_bits(), target.capture.expose_provenance() as u64,
+        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        callee_registers.0.expose_provenance() as u64,
+        this.to_bits(),
+        target.env.to_bits(),
+        target.capture.expose_provenance() as u64,
     );
     // A proved call skips the tier entry count (`enter_window_of_in_lane`'s `COUNTED`) unless the
     // tier's diagnostics count entries: then this cold branch does, so they observe the same path.
-    if vm.programs.js_jit_diagnostics_enabled() { count_proved_entry_in_lane(vm, target); }
+    if vm.programs.js_jit_diagnostics_enabled() {
+        count_proved_entry_in_lane(vm, target);
+    }
     (callee_registers, unsafe { (*target.view).start() })
 }
 
 /// The frameless target of another program's function `callee` a native calls from the
 /// lane (`Vm::native_callback_in_lane`), as a trap's (`AccessorCall::trap_target`).
-pub(super) fn cross_callback_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<(ScriptCallTarget, bool)> {
-    AccessorCall::of(cx).trap_target(callee).filter(|&(_, crosses)| crosses)
+pub(super) fn cross_callback_target_in_lane(
+    cx: *mut LaneContext,
+    callee: Value,
+) -> Option<(ScriptCallTarget, bool)> {
+    AccessorCall::of(cx)
+        .trap_target(callee)
+        .filter(|&(_, crosses)| crosses)
 }
 
 /// The activation of a native's call of `target` with `args` from the lane's running
@@ -312,7 +442,11 @@ pub(super) fn push_callback_in_lane(
     this: Value,
     crosses: bool,
 ) -> Option<Ip> {
-    debug_assert_eq!(crosses, crosses_in_lane::<true>(cx, target), "a native's lane callee crosses where its program is another");
+    debug_assert_eq!(
+        crosses,
+        crosses_in_lane::<true>(cx, target),
+        "a native's lane callee crosses where its program is another"
+    );
     if !crosses {
         // SAFETY: the running lane's context, which nothing else accesses.
         let shape = PreparedShape::of(unsafe { &*cx }, call, target, args.len());
@@ -322,7 +456,10 @@ pub(super) fn push_callback_in_lane(
             return Some(start);
         }
     }
-    let (r, arguments) = (unsafe { (*cx).registers }, ActivationArguments::Kept(args.as_ptr(), args.len()));
+    let (r, arguments) = (
+        unsafe { (*cx).registers },
+        ActivationArguments::Kept(args.as_ptr(), args.len()),
+    );
     let (_, start) = if crosses {
         activate_keeping_in_lane::<true>(cx, r, call, target, arguments, this, false, None).ok()?
     } else {

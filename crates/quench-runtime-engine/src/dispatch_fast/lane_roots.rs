@@ -3,12 +3,12 @@
 //! owner keeps (`Vm::run_lane_job`). A job's lane resumes the activation over its record's register file
 //! with no VM frame beneath it; its `await` suspends it back into the record (`await_in_lane`), its
 //! return ends the run, and any other exit makes it a frame the general loop finishes.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 mod job_window;
+use super::generator_windows::{cached_window_plan, open_window_locals, store_window_plan};
 use job_window::JobWindow;
-use super::generator_windows::{open_window_locals, cached_window_plan, store_window_plan};
 use quench_runtime::vm::activation::{FrameRecord, JobResume, JobRoot};
 use quench_runtime::vm::dispatch_frame::{ExecutingProgram, LaneExit};
 
@@ -75,7 +75,13 @@ pub(crate) struct LaneStart<'a> {
 
 /// The lane start of `job`'s run over `window`, whose root is the job: its function's dispatch class
 /// decides whether the lane constructs script callees.
-fn job_start<'a>(code: &'a ResidualProgram, job: JobRoot, window: &JobWindow, (pending, executing): (*mut Vec<PendingGeneralCall>, *mut ExecutingProgram), floor: *const std::sync::atomic::AtomicUsize) -> LaneStart<'a> {
+fn job_start<'a>(
+    code: &'a ResidualProgram,
+    job: JobRoot,
+    window: &JobWindow,
+    (pending, executing): (*mut Vec<PendingGeneralCall>, *mut ExecutingProgram),
+    floor: *const std::sync::atomic::AtomicUsize,
+) -> LaneStart<'a> {
     LaneStart {
         code,
         program: window.entry.program,
@@ -89,7 +95,9 @@ fn job_start<'a>(code: &'a ResidualProgram, job: JobRoot, window: &JobWindow, (p
         script_calls: true,
         script_constructs: code
             .function_get(window.entry.function as usize)
-            .is_some_and(|function| function.dispatch == quench_runtime::bytecode::DispatchClass::General),
+            .is_some_and(|function| {
+                function.dispatch == quench_runtime::bytecode::DispatchClass::General
+            }),
         floor,
     }
 }
@@ -98,8 +106,6 @@ pub(crate) use quench_runtime::vm::engine_types::JobEnd;
 
 pub(crate) use quench_runtime::vm::engine_types::ParkedLane;
 
-
-
 #[quench_macros::ext(DispatchFastLaneRootsVm)]
 impl Vm {
     /// The receiver and environment of the innermost activation of the live lane, which its
@@ -107,7 +113,10 @@ impl Vm {
     /// native whose callbacks it runs (`lane_native`). Both `undefined` where no native
     /// does, a direct eval's record then holding them (`lane_eval`).
     pub(crate) fn innermost_lane_state(&self) -> [Value; INNERMOST_STATE_LEN] {
-        let cx = self.lane_deferred.map(|call| call.cx).or(self.lane_native.map(|call| call.cx));
+        let cx = self
+            .lane_deferred
+            .map(|call| call.cx)
+            .or(self.lane_native.map(|call| call.cx));
         // SAFETY: a native call's lane runs, so its context lives.
         cx.map_or([Value::UNDEFINED; INNERMOST_STATE_LEN], |cx| unsafe {
             let cx = cx.cast::<LaneContext>();
@@ -124,34 +133,62 @@ impl Vm {
     /// call targets name the objects of the generation it left, which a collection retires
     /// (`enter_generation`). A job run (`run_job`) and the code of a direct eval (`lane_eval`)
     /// start nested runs.
-    pub(crate) fn nested_lane_run<T>(&mut self, innermost: [Value; 2], run: impl FnOnce(&mut Self) -> T) -> T {
+    pub(crate) fn nested_lane_run<T>(
+        &mut self,
+        innermost: [Value; 2],
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         // The stacks swap boxes, as a stack is large to move.
         let mut stack = self.spare_lane_stacks.pop().unwrap_or_default();
         // Its cached targets admit calls of the program that runs (`LaneStack::enter_program`).
         stack.enter_program(self.active_program);
         std::mem::swap(&mut self.lane_stack, &mut stack);
         self.lane_roots.push(ParkedLane { stack, innermost });
-        let (deferred, native, window) = (self.lane_deferred.take(), self.lane_native.take(), self.running_window.take());
+        let (deferred, native, window) = (
+            self.lane_deferred.take(),
+            self.lane_native.take(),
+            self.running_window.take(),
+        );
         let result = run(self);
         (self.lane_deferred, self.lane_native, self.running_window) = (deferred, native, window);
-        let mut stack = self.lane_roots.pop().expect("the lane stack this run parked").stack;
+        let mut stack = self
+            .lane_roots
+            .pop()
+            .expect("the lane stack this run parked")
+            .stack;
         std::mem::swap(&mut self.lane_stack, &mut stack);
         if !stack.has_frames() {
             self.spare_lane_stacks.push(stack);
         }
-        self.lane_stack.enter_generation((self.cache_epochs.gc, self.realm.globals));
+        self.lane_stack
+            .enter_generation((self.cache_epochs.gc, self.realm.globals));
         result
     }
 
     /// The context of a lane run that starts as `start` says; its other state starts empty.
     #[inline(always)]
     pub(crate) fn context_for_start(&mut self, start: LaneStart<'_>) -> LaneContext {
-        let LaneStart { code, program, root, registers, base, this, pending, executing, inline_calls, script_calls, script_constructs, floor } = start;
+        let LaneStart {
+            code,
+            program,
+            root,
+            registers,
+            base,
+            this,
+            pending,
+            executing,
+            inline_calls,
+            script_calls,
+            script_constructs,
+            floor,
+        } = start;
         // The root's receiver is its window's context word (`Registers::this`); its environment
         // and captures are the window's to write where it has its own (a frame's run has none).
         // A run's start is where the lane resumes an activation it did not bind: its `this` is checked here (`note_lane_this`).
         crate::dispatch_fast::note_lane_this(self, this, || match root {
-            LaneRoot::Frame(frame) => self.programs.views_in_lane(program)
+            LaneRoot::Frame(frame) => self
+                .programs
+                .views_in_lane(program)
                 .and_then(|views| views.get(self.frames[frame].function as usize))
                 .and_then(quench_runtime::vm::program_store::derived_lane_view)
                 .is_none_or(|view| view.this_rows),
@@ -164,7 +201,14 @@ impl Vm {
         let (views, constants) = self.programs.lane_tables(program);
         let (views, constants) = (std::ptr::from_ref(views), std::ptr::from_ref(constants));
         LaneContext {
-            binding: LaneBinding { object_base: self.heap_reads().object_record_base().unwrap_or(std::ptr::null()), resume: resume_lane_binding, retire: retire_lane_binding },
+            binding: LaneBinding {
+                object_base: self
+                    .heap_reads()
+                    .object_record_base()
+                    .unwrap_or(std::ptr::null()),
+                resume: resume_lane_binding,
+                retire: retire_lane_binding,
+            },
             vm: self,
             code,
             program,
@@ -186,10 +230,18 @@ impl Vm {
             indirect: IndirectSlot::NONE,
             instance_address: (Value::DELETED.to_bits(), ProgramId::default(), 0),
             signatures: (ProgramId::default(), None),
-            backedges_left: self.credits_backedges_in_lane(code, program).then_some(self.programs.tiers().wasm.backedges_per_entry),
+            backedges_left: self
+                .credits_backedges_in_lane(code, program)
+                .then_some(self.programs.tiers().wasm.backedges_per_entry),
             floor,
             // SAFETY: the VM holds its interrupt state for the whole run.
-            fuel: if unsafe { &*floor }.load(std::sync::atomic::Ordering::Relaxed) == COLLECTION_DUE_FLOOR { 0 } else { LANE_FUEL_BATCH },
+            fuel: if unsafe { &*floor }.load(std::sync::atomic::Ordering::Relaxed)
+                == COLLECTION_DUE_FLOOR
+            {
+                0
+            } else {
+                LANE_FUEL_BATCH
+            },
             memory: MemoryView::NONE,
             resolved: (Value::UNDEFINED, MemoryView::NONE),
             resumed_acc: Slot::of(Value::UNDEFINED),
@@ -219,9 +271,11 @@ impl Vm {
         start: impl FnOnce(*mut LaneContext) -> Ip,
     ) -> Ip {
         self.lane_stack.refresh_activation_limit();
-        self.lane_stack.enter_generation((self.cache_epochs.gc, self.realm.globals));
+        self.lane_stack
+            .enter_generation((self.cache_epochs.gc, self.realm.globals));
         // The tier's diagnostics, which no proved call runs under (`Admission::DIAGNOSED`).
-        self.lane_stack.set_diagnosed(self.programs.js_jit_diagnostics_enabled());
+        self.lane_stack
+            .set_diagnosed(self.programs.js_jit_diagnostics_enabled());
         let epoch = self.cache_epochs.gc;
         let cx: *mut LaneContext = context;
         // The lane's admission mirrors the run's `script_calls` (`LaneStack::set_script_calls`);
@@ -233,7 +287,11 @@ impl Vm {
         let outer_fuel = LANE_FUEL.with(|current| current.replace(unsafe { &raw mut (*cx).fuel }));
         let _proofs = quench_runtime::tier_surface::LaneProofScope::enter();
         let (first, left) = exited(start(cx));
-        let ip = if left || !cfg!(feature = "jit") { first } else { dispatch_in_lane(cx, first) };
+        let ip = if left || !cfg!(feature = "jit") {
+            first
+        } else {
+            dispatch_in_lane(cx, first)
+        };
         #[cfg(feature = "profile-lane-exits")]
         self.record_lane_exit(cx, ip);
         self.materialize_lane_exit(cx);
@@ -242,7 +300,13 @@ impl Vm {
         // resumes now: it drops what it resolved before (`retire_lane_binding`).
         if !outer.is_null() && self.cache_epochs.gc != epoch {
             // SAFETY: every active context has the repr(C) prefix, whose callback owns its Host.
-            unsafe { (outer.cast::<LaneBinding>().as_ref().unwrap_unchecked().retire)(outer) };
+            unsafe {
+                (outer
+                    .cast::<LaneBinding>()
+                    .as_ref()
+                    .unwrap_unchecked()
+                    .retire)(outer)
+            };
         }
         self.leave_lane(outer, entered);
         self.lane_stack.set_script_calls(outer_script_calls);
@@ -265,7 +329,9 @@ impl Vm {
         super::lane_exits::record_detail_args(format_args!(
             "exit in activation {:?} {} {:?} {} @{:?} pc={pc}",
             instruction,
-            self.programs.source_name(unsafe { (*cx).program }).unwrap_or_default(),
+            self.programs
+                .source_name(unsafe { (*cx).program })
+                .unwrap_or_default(),
             instruction
                 .filter(|instruction| quench_runtime::staged::reads_named_field(instruction.op()))
                 .and_then(|instruction| code.atoms.get(instruction.imm() as usize)),
@@ -292,7 +358,13 @@ impl Vm {
     /// The activation at `depth` of a lane run with `root` becomes a frame whose call is in
     /// frame `caller`, which resumes at `pc` after it. A job's bottom activation has no caller
     /// frame.
-    pub(crate) fn resume_caller_frame(&mut self, root: LaneRoot, depth: usize, caller: usize, pc: usize) {
+    pub(crate) fn resume_caller_frame(
+        &mut self,
+        root: LaneRoot,
+        depth: usize,
+        caller: usize,
+        pc: usize,
+    ) {
         if depth > 0 || root.frame().is_some() {
             self.frames[caller].pc = pc;
             self.frames[caller].pc_is_resume = true;
@@ -323,7 +395,13 @@ impl Vm {
     /// handler of its function catches or which ends it in its owner (`JobEnd::Threw`). `code`
     /// is the program of its function, the active one, and the realm is the one that resumed
     /// it, starting over an empty lane stack (`Vm::nested_lane_run`). `resume` back, changing nothing, where the lane does not admit it (`admit_job`).
-    pub(crate) fn run_lane_job(&mut self, code: &ResidualProgram, job: JobRoot, frame: *const FrameRecord, resume: JobResume) -> Result<JobEnd, JobResume> {
+    pub(crate) fn run_lane_job(
+        &mut self,
+        code: &ResidualProgram,
+        job: JobRoot,
+        frame: *const FrameRecord,
+        resume: JobResume,
+    ) -> Result<JobEnd, JobResume> {
         let Some(window) = self.admit_job(code, job, frame, resume.sent()) else {
             return Err(resume);
         };
@@ -353,11 +431,27 @@ impl Vm {
     /// The lane run of `job`'s activation over `window`, which `admit_job` admitted, entered
     /// with `resume`, its general calls pending on `pending`, which it leaves empty. How the
     /// run ended (`job_end`).
-    fn drive_job_window(&mut self, code: &ResidualProgram, job: JobRoot, window: JobWindow, resume: JobResume, pending: &mut Vec<PendingGeneralCall>) -> JobEnd {
-        let mut executing = ExecutingProgram { id: window.entry.program, retained: None };
+    fn drive_job_window(
+        &mut self,
+        code: &ResidualProgram,
+        job: JobRoot,
+        window: JobWindow,
+        resume: JobResume,
+        pending: &mut Vec<PendingGeneralCall>,
+    ) -> JobEnd {
+        let mut executing = ExecutingProgram {
+            id: window.entry.program,
+            retained: None,
+        };
         let caller_registers = self.active_registers;
         let entered = self.enter_lane_floor(code, window.entry.program);
-        let start = job_start(code, job, &window, (std::ptr::from_mut(pending), &raw mut executing), entered.cell);
+        let start = job_start(
+            code,
+            job,
+            &window,
+            (std::ptr::from_mut(pending), &raw mut executing),
+            entered.cell,
+        );
         let mut context = self.context_for_start(start);
         let ip = self.drive_lane(&mut context, entered, |cx| match resume {
             JobResume::Sends(_) => window.enter(cx),
@@ -373,9 +467,17 @@ impl Vm {
     /// owner has started it: the function lays out as a window (`window_layout`) and has a
     /// view, and the stack has room. `frame` is the suspended frame of `job`'s owner
     /// (`Vm::job_frame`), looked up by the caller. `None` changes nothing.
-    fn admit_job(&mut self, code: &ResidualProgram, job: JobRoot, frame: *const FrameRecord, sent: Value) -> Option<JobWindow> {
+    fn admit_job(
+        &mut self,
+        code: &ResidualProgram,
+        job: JobRoot,
+        frame: *const FrameRecord,
+        sent: Value,
+    ) -> Option<JobWindow> {
         // `code` is the active program's (`run_lane_job`).
-        if !self.admits_in_lane(self.active_program, code) || code.kind == quench_runtime::bytecode::ProgramKind::Wasm {
+        if !self.admits_in_lane(self.active_program, code)
+            || code.kind == quench_runtime::bytecode::ProgramKind::Wasm
+        {
             return None;
         }
         // SAFETY: the owner holds the frame boxed, which nothing moves or drops before the resume
@@ -383,7 +485,13 @@ impl Vm {
         let frame = unsafe { &*frame };
         let (program, function, this, pc) = (frame.program, frame.function, frame.this(), frame.pc);
         let cached = cached_window_plan(self, code, frame)?;
-        let (view, parent, locals, capture, environment) = (cached.0.view, cached.0.parent, cached.0.locals(), cached.0.capture, cached.0.environment);
+        let (view, parent, locals, capture, environment) = (
+            cached.0.view,
+            cached.0.parent,
+            cached.0.locals(),
+            cached.0.capture,
+            cached.0.environment,
+        );
         let this = self.window_this(code.function(function as usize), this, parent)?;
         let stack = quench_runtime::stack::StackGuard::enter().ok()?;
         self.check_execution_interrupt().ok()?;
@@ -394,12 +502,36 @@ impl Vm {
         }
         // SAFETY: the owner keeps the frame, and so its registers, until the run ends.
         let record = unsafe { &mut *frame };
-        let (receiver, registers, size) = (record.this().to_bits(), record.registers.as_mut_ptr(), record.registers.len());
+        let (receiver, registers, size) = (
+            record.this().to_bits(),
+            record.registers.as_mut_ptr(),
+            record.registers.len(),
+        );
         // SAFETY: the program store keeps a derived view alive with its program.
         let base = unsafe { (*view).records() };
-        let entry = PreparedEntry { view, env: parent, capture, this, registers: size, passed: 0, argc: 0, keeps: false, size, program, function };
+        let entry = PreparedEntry {
+            view,
+            env: parent,
+            capture,
+            this,
+            registers: size,
+            passed: 0,
+            argc: 0,
+            keeps: false,
+            size,
+            program,
+            function,
+        };
         let activation = job_activation(&entry, base, registers, job, receiver, environment, frame);
-        Some(JobWindow { frame, registers, base, pc, entry, activation, _stack: stack })
+        Some(JobWindow {
+            frame,
+            registers,
+            base,
+            pc,
+            entry,
+            activation,
+            _stack: stack,
+        })
     }
 
     /// How the lane run of `job`'s activation ended, which left the lane at the record `ip`: it
@@ -436,7 +568,12 @@ impl Vm {
         let frame = context.frame();
         self.frames[frame].pc = pc;
         let raised = self.lane_completion.take_raised();
-        JobEnd::Frames(self.run_frames_after_lane_exit(code, frame, pending, LaneExit { executing, raised }))
+        JobEnd::Frames(self.run_frames_after_lane_exit(
+            code,
+            frame,
+            pending,
+            LaneExit { executing, raised },
+        ))
     }
 }
 

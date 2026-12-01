@@ -42,7 +42,16 @@ fn promoted_locals_preserve_order_and_survive_collection() {
     vm.execute(&program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["42", "3", "3", "602", "20,2,3,4:1", "0,1,1,2:2", "8", "object:1"]
+        [
+            "42",
+            "3",
+            "3",
+            "602",
+            "20,2,3,4:1",
+            "0,1,1,2:2",
+            "8",
+            "object:1"
+        ]
     );
 
     // Every binding here stays in a register, including those written inside expressions.
@@ -133,7 +142,11 @@ fn young_runs_of_survivors_keep_their_values_across_collections() {
            result = wrong || (finalized > 0 ? 'ok' : 'none finalized');\n\
          })();";
     for policy in crate::MemoryPolicy::ALL {
-        assert_eq!(global_text_under(policy, source, "result"), "ok", "{policy:?}");
+        assert_eq!(
+            global_text_under(policy, source, "result"),
+            "ok",
+            "{policy:?}"
+        );
     }
 }
 
@@ -267,7 +280,10 @@ fn fused_field_reads_of_promoted_locals_see_undefined_before_assignment() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "fused-read-before-assignment.js").unwrap();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["TypeError,TypeError,TypeError"]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["TypeError,TypeError,TypeError"]
+    );
 }
 
 #[test]
@@ -292,13 +308,22 @@ fn lane_bodies_keep_the_callees_they_inline_across_collections() {
       globalThis.answer = sum;
     })();"#;
     let program = Engine::specialize(source, "lane-callee-roots.js").unwrap();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
-        if let Err(error) = vm.execute(&program) { panic!("{mode:?}: {error:?}"); }
+        if let Err(error) = vm.execute(&program) {
+            panic!("{mode:?}: {error:?}");
+        }
         let atom = vm.intern_atom("answer");
-        assert_eq!(vm.own_property(vm.realm.globals, atom).and_then(Value::as_number), Some((0..40).map(|round| f64::from(200 * round + 300)).sum()));
+        assert_eq!(
+            vm.own_property(vm.realm.globals, atom)
+                .and_then(Value::as_number),
+            Some((0..40).map(|round| f64::from(200 * round + 300)).sum())
+        );
     }
 }
 
@@ -373,7 +398,11 @@ fn young_array_elements_keep_array_semantics_across_collections() {
     // collections run one for the dead registered arrays.
     let expected = "ok 6|false|306|[1,2]|false|2|102|false|3|[1,null,3]|6|310|1,2,3|1,a,b,c,4|2,3|5|[1,2,3,4,[5]]|[0,7,8,9,\"a\",\"b\"]|1,1.5,3|1,1.5,x|6|3|true|true|1|1|50";
     for policy in crate::MemoryPolicy::ALL {
-        assert_eq!(global_text_under(policy, source, "result"), expected, "{policy:?}");
+        assert_eq!(
+            global_text_under(policy, source, "result"),
+            expected,
+            "{policy:?}"
+        );
     }
 }
 
@@ -381,7 +410,8 @@ fn young_array_elements_keep_array_semantics_across_collections() {
 /// unrelated, watched prototype and retires at a change on its chain.
 #[test]
 fn a_proof_survives_an_unrelated_prototype_change() {
-    let program = Engine::specialize(r#"
+    let program = Engine::specialize(
+        r#"
         class Other {}
         globalThis.other = new Other();
         globalThis.pair = [1, 2];
@@ -389,7 +419,10 @@ fn a_proof_survives_an_unrelated_prototype_change() {
         globalThis.patchIterator = () => {
             Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())).marker = 1;
         };
-    "#, "prototype-validity-proofs.js").unwrap();
+    "#,
+        "prototype-validity-proofs.js",
+    )
+    .unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let global = |vm: &mut Vm, name: &str| {
@@ -398,17 +431,33 @@ fn a_proof_survives_an_unrelated_prototype_change() {
     };
     let call = |vm: &mut Vm, name: &str| {
         let function = global(vm, name);
-        vm.call_value(&program, function, Value::UNDEFINED, &[]).unwrap();
+        vm.call_value(&program, function, Value::UNDEFINED, &[])
+            .unwrap();
     };
     let pair = global(&mut vm, "pair");
     let key = super::super::property_key::PropertyKey::string(vm.runtime_atoms.iterator_return);
     let proto = vm.array_iterator_proto;
-    assert!(vm.array_pattern_fits(pair, 1), "an intact pair fits a one-element pattern");
-    assert!(vm.iterator_absence_proved(proto, key), "the fit proves the array iterator lacks `return`");
+    assert!(
+        vm.array_pattern_fits(pair, 1),
+        "an intact pair fits a one-element pattern"
+    );
+    assert!(
+        vm.iterator_absence_proved(proto, key),
+        "the fit proves the array iterator lacks `return`"
+    );
     call(&mut vm, "growOther");
-    assert!(vm.iterator_absence_proved(proto, key), "a change off the chain keeps the proof");
+    assert!(
+        vm.iterator_absence_proved(proto, key),
+        "a change off the chain keeps the proof"
+    );
     call(&mut vm, "patchIterator");
-    assert!(!vm.iterator_absence_proved(proto, key), "a change to %IteratorPrototype% retires it");
-    assert!(vm.array_pattern_fits(pair, 1), "and the next fit proves it again");
+    assert!(
+        !vm.iterator_absence_proved(proto, key),
+        "a change to %IteratorPrototype% retires it"
+    );
+    assert!(
+        vm.array_pattern_fits(pair, 1),
+        "and the next fit proves it again"
+    );
     assert!(vm.iterator_absence_proved(proto, key));
 }

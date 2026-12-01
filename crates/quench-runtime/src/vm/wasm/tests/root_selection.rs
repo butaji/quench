@@ -180,7 +180,13 @@ fn compiled_wasm_root_first_promotes_a_hot_fallback_callee() {
     assert!(!root_artifact.has_function(1));
     assert!(!root_artifact.has_function(2));
     assert_eq!(root_artifact.native_entries(0), Some(1));
-    assert!(matches!(root_first_vm.programs.wasm_tier_state(program, 1), Some(super::super::super::program_store::WasmTierState::Attempted | super::super::super::program_store::WasmTierState::Compiled(_))));
+    assert!(matches!(
+        root_first_vm.programs.wasm_tier_state(program, 1),
+        Some(
+            super::super::super::program_store::WasmTierState::Attempted
+                | super::super::super::program_store::WasmTierState::Compiled(_)
+        )
+    ));
     let tier = root_first_vm
         .programs
         .wasm_tier(program, 1)

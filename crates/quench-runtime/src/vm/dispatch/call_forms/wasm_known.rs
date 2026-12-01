@@ -6,22 +6,34 @@ use super::*;
 impl Vm {
     /// A Wasm known call that does not return from its frame: its native entry where its tiers offer one, else
     /// the frame pushed for the loop.
-    pub(super) fn call_known_wasm_frame(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize)
-        -> Result<StepResult, JsError> {
+    pub(super) fn call_known_wasm_frame(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+    ) -> Result<StepResult, JsError> {
         self.profile.call_source(CallSource::Known);
         // The native entry the lane makes first, by the same rule (`wasm_activation::enter_native`).
-        let mut call = GeneralWasmCall { vm: self, f, i, offered: None, raised: None };
-        if let crate::staged::wasm_activation::NativeEntry::Ran(resumed) = crate::staged::wasm_activation::enter_native(&mut call, u32::from(i.known_function_index())) {
+        let mut call = GeneralWasmCall {
+            vm: self,
+            f,
+            i,
+            offered: None,
+            raised: None,
+        };
+        if let crate::staged::wasm_activation::NativeEntry::Ran(resumed) =
+            crate::staged::wasm_activation::enter_native(
+                &mut call,
+                u32::from(i.known_function_index()),
+            )
+        {
             return resumed;
         }
         self.frames[f].pc = pc;
         self.frames[f].pc_is_resume = true;
-        let call_guard = self.push_wasm_frame(
-            p,
-            f,
-            u32::from(i.known_function_index()),
-            i.call_window(),
-        )?;
+        let call_guard =
+            self.push_wasm_frame(p, f, u32::from(i.known_function_index()), i.call_window())?;
         Ok(StepResult::PushFrame {
             destination: i.result_register(),
             call_guard,
@@ -55,14 +67,23 @@ impl crate::staged::wasm_activation::WasmNativeEntry for GeneralWasmCall<'_> {
     #[inline(always)]
     fn offer(&mut self, function: u32) -> crate::staged::wasm_activation::EntryOffer<()> {
         use crate::staged::wasm_activation::EntryOffer;
-        self.vm.offer_compiled(self.f, function).map_or(EntryOffer::Interpret, EntryOffer::Held).keep(&mut self.offered)
+        self.vm
+            .offer_compiled(self.f, function)
+            .map_or(EntryOffer::Interpret, EntryOffer::Held)
+            .keep(&mut self.offered)
     }
 
     #[inline(always)]
     fn enter_compiled(&mut self, function: u32) -> crate::staged::wasm_activation::NativeCall {
         use crate::staged::wasm_activation::NativeCall;
-        let offered = self.offered.take().expect("a native entry runs the code its tiers offered");
-        match self.vm.run_offered(offered, self.f, function, self.i.call_window()) {
+        let offered = self
+            .offered
+            .take()
+            .expect("a native entry runs the code its tiers offered");
+        match self
+            .vm
+            .run_offered(offered, self.f, function, self.i.call_window())
+        {
             None => NativeCall::Declined,
             Some(Ok(value)) => NativeCall::Ran(value.to_bits()),
             Some(Err(error)) => {
@@ -79,7 +100,8 @@ impl crate::staged::wasm_activation::WasmNativeEntry for GeneralWasmCall<'_> {
 
     #[inline(always)]
     fn complete_call(&mut self, word: u64) -> Self::Resume {
-        self.vm.write(self.f, self.i.result_register(), Value::from_bits(word));
+        self.vm
+            .write(self.f, self.i.result_register(), Value::from_bits(word));
         Ok(StepResult::Continue)
     }
 }

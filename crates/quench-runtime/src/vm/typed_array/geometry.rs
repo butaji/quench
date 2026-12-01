@@ -22,7 +22,9 @@ impl Vm {
         }
         let layout = data.layout_id();
         let native = match self.typed_array_geometry.0[geometry_slot(atom, layout)].get() {
-            Some(proof) if proof.layout == layout && proof.atom == atom && proof.cell.holds() => proof.native,
+            Some(proof) if proof.layout == layout && proof.atom == atom && proof.cell.holds() => {
+                proof.native
+            }
             _ => {
                 let (shape, prototype) = (data.shape(), data.proto());
                 self.prove_geometry_getter(layout, shape, prototype, atom)?
@@ -47,7 +49,13 @@ impl Vm {
     /// the cell of its chain to the holder; `None` where the shape is a dictionary or holds the
     /// name, or no intrinsic native accessor answers.
     #[inline(never)]
-    pub(super) fn prove_geometry_getter(&mut self, layout: u32, shape: u32, prototype: Value, atom: Atom) -> Option<Native> {
+    pub(super) fn prove_geometry_getter(
+        &mut self,
+        layout: u32,
+        shape: u32,
+        prototype: Value,
+        atom: Atom,
+    ) -> Option<Native> {
         if self.shape_is_dictionary(shape) || self.shape_slot(shape, atom).is_some() {
             return None;
         }
@@ -55,15 +63,29 @@ impl Vm {
         let native = self.pure_native_getter(getter)?;
         // Every link up to the holder becomes a prototype first, so a later change to one
         // retires the proof's cell; marking one that was no prototype yet changes no layout.
-        if let Some(cell) = u8::try_from(depth).ok().and_then(|depth| self.chain_cell(prototype, depth)) {
-            self.typed_array_geometry.0[geometry_slot(atom, layout)].set(Some(TypedArrayGeometryProof { layout, atom, cell, native }));
+        if let Some(cell) = u8::try_from(depth)
+            .ok()
+            .and_then(|depth| self.chain_cell(prototype, depth))
+        {
+            self.typed_array_geometry.0[geometry_slot(atom, layout)].set(Some(
+                TypedArrayGeometryProof {
+                    layout,
+                    atom,
+                    cell,
+                    native,
+                },
+            ));
         }
         Some(native)
     }
 
     /// The getter of the accessor `atom` names first along the ordinary prototypes from
     /// `prototype`, where no earlier link has the name, and the number of links to it.
-    pub(super) fn typed_array_geometry_getter(&self, prototype: Value, atom: Atom) -> Option<(Value, usize)> {
+    pub(super) fn typed_array_geometry_getter(
+        &self,
+        prototype: Value,
+        atom: Atom,
+    ) -> Option<(Value, usize)> {
         let key = PropertyKey::string(atom);
         let mut link = prototype;
         for depth in 1.. {
@@ -79,7 +101,11 @@ impl Vm {
                     return None;
                 }
                 let attributes = self.slot_attributes(data, slot)?;
-                return attributes.accessor.then_some(attributes.getter).flatten().map(|getter| (getter, depth));
+                return attributes
+                    .accessor
+                    .then_some(attributes.getter)
+                    .flatten()
+                    .map(|getter| (getter, depth));
             }
             link = data.proto();
         }

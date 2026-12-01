@@ -110,10 +110,18 @@ mod platform {
     }
     static HUB: Mutex<Option<Hub>> = Mutex::new(None);
 
-    extern "C" fn receive(signal: libc::c_int, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
+    extern "C" fn receive(
+        signal: libc::c_int,
+        info: *mut libc::siginfo_t,
+        context: *mut libc::c_void,
+    ) {
         // Owned native poll/guard faults resume before ordinary Node delivery.
         // SAFETY: these are the original kernel-supplied SA_SIGINFO arguments.
-        if unsafe { <quench_runtime::NativeFaultHandler as quench_layers::engine::NativeFaultHandlerOps1>::resume(signal, info, context) } { return; }
+        if unsafe {
+            <quench_runtime::NativeFaultHandler as quench_layers::engine::NativeFaultHandlerOps1>::resume(signal, info, context)
+        } {
+            return;
+        }
         ACTIVE_HANDLERS.fetch_add(1, Ordering::AcqRel);
         // No allocation, lock, VM access, or guest callback occurs in this handler.
         unsafe {
@@ -217,7 +225,8 @@ mod platform {
                 }
                 action.sa_sigaction = receive as *const () as usize;
                 // Composed native faults retain their alternate-stack capability.
-                action.sa_flags = libc::SA_RESTART | libc::SA_SIGINFO | (previous.sa_flags & libc::SA_ONSTACK);
+                action.sa_flags =
+                    libc::SA_RESTART | libc::SA_SIGINFO | (previous.sa_flags & libc::SA_ONSTACK);
                 unsafe {
                     libc::sigemptyset(&mut action.sa_mask);
                 }

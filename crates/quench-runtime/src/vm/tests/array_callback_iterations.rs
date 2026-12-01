@@ -57,11 +57,17 @@ fn lane_array_callback_sites_keep_iteration_semantics() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "lane_array_callback_sites_keep_iteration_semantics.js").unwrap();
+    let program = Engine::specialize(
+        source,
+        "lane_array_callback_sites_keep_iteration_semantics.js",
+    )
+    .unwrap();
     vm.execute(&program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["44850|1:0:3:t,3:2:4:t|RangeError stop 2|TypeError|0,inherited,2|undefined|134699||mine|ab|6|105"]
+        [
+            "44850|1:0:3:t,3:2:4:t|RangeError stop 2|TypeError|0,inherited,2|undefined|134699||mine|ab|6|105"
+        ]
     );
 }
 
@@ -142,9 +148,18 @@ fn for_each_of_one_element_with_a_dead_result_keeps_callback_semantics() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "for_each_of_one_element_with_a_dead_result_keeps_callback_semantics.js").unwrap();
+    let program = Engine::specialize(
+        source,
+        "for_each_of_one_element_with_a_dead_result_keeps_callback_semantics.js",
+    )
+    .unwrap();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["79800|239400|0:0:1:t,1:0:1:t,2:0:1:t,true,,number,object,3:1|1,2,3|0|0|0=1,2=inherited|RangeError stop 350 thrower>each>walk|105|0|1|mine|239401|0,10,20"]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            "79800|239400|0:0:1:t,1:0:1:t,2:0:1:t,true,,number,object,3:1|1,2,3|0|0|0=1,2=inherited|RangeError stop 350 thrower>each>walk|105|0|1|mine|239401|0,10,20"
+        ]
+    );
 }
 
 #[test]
@@ -201,7 +216,15 @@ fn set_iteration_copies_only_while_the_intrinsics_iterate() {
       check(new Map(new Map([[7, 8]])).get(7), 8, 'Map from Map');
       check(new Map(Object.entries({ k: 1 })).get('k'), 1, 'Map from entries');
     "#;
-    for program in [Engine::compile(crate::ExecutionRequest { source, name: "set-iteration.js", kind: crate::SourceKind::Script }).unwrap(), Engine::specialize(source, "set-iteration.js").unwrap()] {
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "set-iteration.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(source, "set-iteration.js").unwrap(),
+    ] {
         Vm::new(TestHost::default()).execute(&program).unwrap();
     }
 }
@@ -328,25 +351,27 @@ function run(round) {
 for (var round = 0; round < 3; round++) run(round);
 var result = out.join("|");
 "#;
-    let run = move || for specialized in [false, true] {
-        let mut vm = Vm::new(TestHost::default().with_test262());
-        let program = if specialized {
-            Engine::specialize(source, "lane-array-iterations.js")
-        } else {
-            Engine::compile(crate::ExecutionRequest {
-                source,
-                name: "lane-array-iterations.js",
-                kind: crate::SourceKind::Script,
-            })
+    let run = move || {
+        for specialized in [false, true] {
+            let mut vm = Vm::new(TestHost::default().with_test262());
+            let program = if specialized {
+                Engine::specialize(source, "lane-array-iterations.js")
+            } else {
+                Engine::compile(crate::ExecutionRequest {
+                    source,
+                    name: "lane-array-iterations.js",
+                    kind: crate::SourceKind::Script,
+                })
+            }
+            .unwrap();
+            vm.execute(&program).unwrap();
+            let name = vm.intern_atom("result");
+            let value = vm.own_property(vm.realm.globals, name).unwrap();
+            assert_eq!(
+                vm.to_string(&program, value).unwrap(),
+                r#"4:0:3:t:3,5:1:3:t:3,6:2:3:t:3,number,true|0,2,4,0,2,p,4|1,2,3,g1,g2,g30|TypeError:at3:3|plain|0.3.6.9.12.15.18.21.24.27.30.33.36.39|2.4.6|2.4.6.8|2.4|true|true|true|4|2|true|2.3.4|true|true|3|6|false|3|false|10..30|true|false|6|-1|6|0||1,2,e1,e2,l7,l6,f01,f1undefined,f23|10,20,-1,20,40,-2|49|a1|a2|103|true|o1|o2|replaced|60300|2000|667|2,4,6,object,object,t1,c2,t3,get,2.3.31|7|1|1|true|true|3|false|[1,2,"s",{"k":1},[1,[1]],null,null]|4:0:3:t:3,5:1:3:t:3,6:2:3:t:3,number,true|0,2,4,0,2,p,4|1,2,3,g1,g2,g30|TypeError:at3:3|plain|0.3.6.9.12.15.18.21.24.27.30.33.36.39|2.4.6|2.4.6.8|2.4|true|true|true|4|2|true|2.3.4|true|true|3|6|false|3|false|10..30|true|false|6|-1|6|0||1,2,e1,e2,l7,l6,f01,f1undefined,f23|10,20,-1,20,40,-2|49|a1|a2|103|true|o1|o2|replaced|60300|2000|667|2,4,6,object,object,t1,c2,t3,get,2.3.31|7|2|2|true|true|3|false|[2,3,"s",{"k":2},[2,[2]],null,null]|4:0:3:t:3,5:1:3:t:3,6:2:3:t:3,number,true|0,2,4,0,2,p,4|1,2,3,g1,g2,g30|TypeError:at3:3|plain|0.3.6.9.12.15.18.21.24.27.30.33.36.39|2.4.6|2.4.6.8|2.4|true|true|true|4|2|true|2.3.4|true|true|3|6|false|3|false|10..30|true|false|6|-1|6|0||1,2,e1,e2,l7,l6,f01,f1undefined,f23|10,20,-1,20,40,-2|49|a1|a2|103|true|o1|o2|replaced|60300|2000|667|2,4,6,object,object,t1,c2,t3,get,2.3.31|7|3|3|true|true|3|false|[3,4,"s",{"k":3},[3,[3]],null,null]"#
+            );
         }
-        .unwrap();
-        vm.execute(&program).unwrap();
-        let name = vm.intern_atom("result");
-        let value = vm.own_property(vm.realm.globals, name).unwrap();
-        assert_eq!(
-            vm.to_string(&program, value).unwrap(),
-            r#"4:0:3:t:3,5:1:3:t:3,6:2:3:t:3,number,true|0,2,4,0,2,p,4|1,2,3,g1,g2,g30|TypeError:at3:3|plain|0.3.6.9.12.15.18.21.24.27.30.33.36.39|2.4.6|2.4.6.8|2.4|true|true|true|4|2|true|2.3.4|true|true|3|6|false|3|false|10..30|true|false|6|-1|6|0||1,2,e1,e2,l7,l6,f01,f1undefined,f23|10,20,-1,20,40,-2|49|a1|a2|103|true|o1|o2|replaced|60300|2000|667|2,4,6,object,object,t1,c2,t3,get,2.3.31|7|1|1|true|true|3|false|[1,2,"s",{"k":1},[1,[1]],null,null]|4:0:3:t:3,5:1:3:t:3,6:2:3:t:3,number,true|0,2,4,0,2,p,4|1,2,3,g1,g2,g30|TypeError:at3:3|plain|0.3.6.9.12.15.18.21.24.27.30.33.36.39|2.4.6|2.4.6.8|2.4|true|true|true|4|2|true|2.3.4|true|true|3|6|false|3|false|10..30|true|false|6|-1|6|0||1,2,e1,e2,l7,l6,f01,f1undefined,f23|10,20,-1,20,40,-2|49|a1|a2|103|true|o1|o2|replaced|60300|2000|667|2,4,6,object,object,t1,c2,t3,get,2.3.31|7|2|2|true|true|3|false|[2,3,"s",{"k":2},[2,[2]],null,null]|4:0:3:t:3,5:1:3:t:3,6:2:3:t:3,number,true|0,2,4,0,2,p,4|1,2,3,g1,g2,g30|TypeError:at3:3|plain|0.3.6.9.12.15.18.21.24.27.30.33.36.39|2.4.6|2.4.6.8|2.4|true|true|true|4|2|true|2.3.4|true|true|3|6|false|3|false|10..30|true|false|6|-1|6|0||1,2,e1,e2,l7,l6,f01,f1undefined,f23|10,20,-1,20,40,-2|49|a1|a2|103|true|o1|o2|replaced|60300|2000|667|2,4,6,object,object,t1,c2,t3,get,2.3.31|7|3|3|true|true|3|false|[3,4,"s",{"k":3},[3,[3]],null,null]"#
-        );
     };
     crate::test_host::on_worker_stack(run);
 }

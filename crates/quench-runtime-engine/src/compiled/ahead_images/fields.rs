@@ -13,40 +13,79 @@
 //! read of a field of one class reads it as that class (`GuardAccess::ReadInt32`,
 //! `GuardAccess::ReadReference`) under the slot's dependency, the fact proven where the slot is
 //! written: its miss leaves (`NativeFieldLoad::probes_misses`), so the value it defines keeps it.
+use super::constructions::ADDED_FIELD;
+use super::*;
+use crate::aot_image::symbols::{GuardAccess, HeapValueRecipe, ShapeRecipe};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::bytecode::FieldLookup;
-use crate::aot_image::symbols::{GuardAccess, HeapValueRecipe, ShapeRecipe};
-use super::constructions::ADDED_FIELD;
 
 /// The guessed loads of `unit`'s named field reads, by field-cache site (`lane_region::FieldSites`).
-pub(crate) fn guessed_fields(program: &ResidualProgram, unit: &lane_unit::Unit, facts: &AotFacts, symbols: &mut SymbolTable)
-    -> Vec<Option<Vec<NativeFieldLoad>>> {
+pub(crate) fn guessed_fields(
+    program: &ResidualProgram,
+    unit: &lane_unit::Unit,
+    facts: &AotFacts,
+    symbols: &mut SymbolTable,
+) -> Vec<Option<Vec<NativeFieldLoad>>> {
     let owners = field_owners(program, facts);
     let inherited = prototype_owners(facts, &owners);
-    if owners.is_empty() && inherited.is_empty() { return Vec::new(); }
-    let sites: Vec<(usize, Vec<NativeFieldLoad>)> = unit.instructions.iter().flat_map(|instruction| accessed(program, *instruction)).filter_map(|(atom, site, store)| {
+    if owners.is_empty() && inherited.is_empty() {
+        return Vec::new();
+    }
+    let sites: Vec<(usize, Vec<NativeFieldLoad>)> = unit
+        .instructions
+        .iter()
+        .flat_map(|instruction| accessed(program, *instruction))
+        .filter_map(|(atom, site, store)| {
             // A name both constructions store and prototypes hold (a task's `queue` field, the
             // scheduler's `queue` method) guesses both: a read of either receiver finds its arm.
             let (read, stored) = GuardAccess::of_field(facts.field_type(atom));
             let access = if store { stored } else { read };
-            let own = owners.get(&atom).map(|owners| owners.iter()
-                .map(|&owner| guessed_load(program, owner, access, &mut *symbols)).collect::<Option<Vec<_>>>());
-            let held = inherited.get(&atom).filter(|_| !store).map(|holders| holders.iter()
-                .map(|&(function, slot, len)| guessed_holder_load(program, (function, slot, len), atom, &mut *symbols)).collect::<Option<Vec<_>>>());
+            let own = owners.get(&atom).map(|owners| {
+                owners
+                    .iter()
+                    .map(|&owner| guessed_load(program, owner, access, &mut *symbols))
+                    .collect::<Option<Vec<_>>>()
+            });
+            let held = inherited.get(&atom).filter(|_| !store).map(|holders| {
+                holders
+                    .iter()
+                    .map(|&(function, slot, len)| {
+                        guessed_holder_load(program, (function, slot, len), atom, &mut *symbols)
+                    })
+                    .collect::<Option<Vec<_>>>()
+            });
             let loads: Vec<NativeFieldLoad> = match (own, held) {
                 (None, None) => return None,
-                (own, held) => own.unwrap_or(Some(Vec::new()))?.into_iter().chain(held.unwrap_or(Some(Vec::new()))?).collect(),
+                (own, held) => own
+                    .unwrap_or(Some(Vec::new()))?
+                    .into_iter()
+                    .chain(held.unwrap_or(Some(Vec::new()))?)
+                    .collect(),
             };
-            if loads.len() > GUESSED_SHAPES { return None; }
-            if loads.is_empty() { return None; }
+            if loads.len() > GUESSED_SHAPES {
+                return None;
+            }
+            if loads.is_empty() {
+                return None;
+            }
             Some((usize::from(site), loads))
-        }).collect();
+        })
+        .collect();
     if quench_runtime::trace::Channel::AotLanes.on() {
-        let unguessed: Vec<_> = unit.instructions.iter().flat_map(|instruction| accessed(program, *instruction))
-            .filter(|(atom, _, _)| !owners.contains_key(atom) && !inherited.contains_key(atom)).filter_map(|(atom, _, _)| program.atoms.get(atom as usize)).collect();
-        eprintln!("aot-lanes: guesses {} field reads ({} own names, {} prototype names), not {unguessed:?}", sites.len(), owners.len(), inherited.len());
+        let unguessed: Vec<_> = unit
+            .instructions
+            .iter()
+            .flat_map(|instruction| accessed(program, *instruction))
+            .filter(|(atom, _, _)| !owners.contains_key(atom) && !inherited.contains_key(atom))
+            .filter_map(|(atom, _, _)| program.atoms.get(atom as usize))
+            .collect();
+        eprintln!(
+            "aot-lanes: guesses {} field reads ({} own names, {} prototype names), not {unguessed:?}",
+            sites.len(),
+            owners.len(),
+            inherited.len()
+        );
     }
     lane_region::flat_table(sites)
 }
@@ -59,16 +98,36 @@ fn accessed(program: &ResidualProgram, instruction: WideInstruction) -> Vec<(u32
     use quench_runtime::staged::Operation;
     if Operation::<u64, ()>::is_field_read(instruction) {
         return match instruction.field_lookup() {
-            Some(FieldLookup::Atom { atom, cache_site, .. }) => vec![(atom, cache_site, false)],
-            Some(FieldLookup::Site(index)) => program.field_sites.get(index).map(|site| {
-                let reads = [Some(site.first), site.second].into_iter().flatten().map(|(atom, cache)| (atom, cache, false));
-                let sink = site.sink.filter(|_| instruction.writes_current_this()).map(|(atom, cache)| (atom, cache, true));
-                reads.chain(sink).collect()
-            }).unwrap_or_default(),
+            Some(FieldLookup::Atom {
+                atom, cache_site, ..
+            }) => vec![(atom, cache_site, false)],
+            Some(FieldLookup::Site(index)) => program
+                .field_sites
+                .get(index)
+                .map(|site| {
+                    let reads = [Some(site.first), site.second]
+                        .into_iter()
+                        .flatten()
+                        .map(|(atom, cache)| (atom, cache, false));
+                    let sink = site
+                        .sink
+                        .filter(|_| instruction.writes_current_this())
+                        .map(|(atom, cache)| (atom, cache, true));
+                    reads.chain(sink).collect()
+                })
+                .unwrap_or_default(),
             None => Vec::new(),
         };
     }
-    if Operation::<u64, ()>::is_field_store(instruction) { vec![(instruction.atom_index(), instruction.cache_site_index(), true)] } else { Vec::new() }
+    if Operation::<u64, ()>::is_field_store(instruction) {
+        vec![(
+            instruction.atom_index(),
+            instruction.cache_site_index(),
+            true,
+        )]
+    } else {
+        Vec::new()
+    }
 }
 
 /// The most constructed functions a read guesses its receiver is made by: a family of shapes behind
@@ -94,27 +153,44 @@ fn field_owners(program: &ResidualProgram, facts: &AotFacts) -> BTreeMap<u32, Ve
 /// (`AotFacts::prototype_fields`), each with the slot the name takes in the prototype after its
 /// `constructor` and the prototype's field count; a name more than `GUESSED_SHAPES` prototypes and
 /// constructions take together is guessed by none.
-fn prototype_owners(facts: &AotFacts, owners: &BTreeMap<u32, Vec<(u32, u16)>>) -> BTreeMap<u32, Vec<(u32, u16, usize)>> {
+fn prototype_owners(
+    facts: &AotFacts,
+    owners: &BTreeMap<u32, Vec<(u32, u16)>>,
+) -> BTreeMap<u32, Vec<(u32, u16, usize)>> {
     let mut holders: BTreeMap<u32, Vec<(u32, u16, usize)>> = BTreeMap::new();
     for function in facts.constructed_functions() {
         let fields = facts.prototype_fields(function);
         for (index, &atom) in fields.iter().enumerate() {
-            let Ok(slot) = u16::try_from(index + 1) else { break };
-            holders.entry(atom).or_default().push((function, slot, fields.len() + 1));
+            let Ok(slot) = u16::try_from(index + 1) else {
+                break;
+            };
+            holders
+                .entry(atom)
+                .or_default()
+                .push((function, slot, fields.len() + 1));
         }
     }
-    holders.retain(|atom, holders| holders.len() + owners.get(atom).map_or(0, Vec::len) <= GUESSED_SHAPES);
+    holders.retain(|atom, holders| {
+        holders.len() + owners.get(atom).map_or(0, Vec::len) <= GUESSED_SHAPES
+    });
     holders
 }
 
 /// The names of the fields `function`'s body stores into `this`, each once, in the order its
 /// stores first name them: the shape a construction that runs every store makes.
 fn this_fields(program: &ResidualProgram, function: u32) -> Vec<u32> {
-    let Some(body) = program.function_get(function as usize) else { return Vec::new() };
+    let Some(body) = program.function_get(function as usize) else {
+        return Vec::new();
+    };
     let mut fields: Vec<u32> = Vec::new();
-    for instruction in body.instructions().filter(|instruction| instruction.stores_to_this()) {
+    for instruction in body
+        .instructions()
+        .filter(|instruction| instruction.stores_to_this())
+    {
         let atom = instruction.imm();
-        if !fields.contains(&atom) { fields.push(atom); }
+        if !fields.contains(&atom) {
+            fields.push(atom);
+        }
     }
     fields
 }
@@ -124,31 +200,90 @@ fn this_fields(program: &ResidualProgram, function: u32) -> Vec<u32> {
 /// shape (`GuardAccess::Inherited`), the holder's the prototype's shape where its slot holds the
 /// name (`GuardAccess::Holder`), both by symbol; the slot is read live, so a method stored again
 /// reads its new value, and a prototype given another layout misses its guard and asks the caches.
-fn guessed_holder_load(program: &ResidualProgram, (function, slot, len): (u32, u16, usize), atom: u32, symbols: &mut SymbolTable) -> Option<NativeFieldLoad> {
+fn guessed_holder_load(
+    program: &ResidualProgram,
+    (function, slot, len): (u32, u16, usize),
+    atom: u32,
+    symbols: &mut SymbolTable,
+) -> Option<NativeFieldLoad> {
     let fields = this_fields(program, function);
-    let Symbol::HeapValue(prototype) = symbols.heap_value(HeapValueRecipe::PrototypeOf(function)) else { return None };
-    let Symbol::HeapValue(constructor) = symbols.heap_value(HeapValueRecipe::ClosureOf(function)) else { return None };
-    let receiver = ShapeRecipe { prototype: Some(prototype), constructor: Some(constructor), fields: fields.iter().map(|atom| (*atom, ADDED_FIELD)).collect() };
-    let holder = ShapeRecipe { prototype: Some(prototype), constructor: None, fields: Box::new([(atom, 0)]) };
+    let Symbol::HeapValue(prototype) = symbols.heap_value(HeapValueRecipe::PrototypeOf(function))
+    else {
+        return None;
+    };
+    let Symbol::HeapValue(constructor) = symbols.heap_value(HeapValueRecipe::ClosureOf(function))
+    else {
+        return None;
+    };
+    let receiver = ShapeRecipe {
+        prototype: Some(prototype),
+        constructor: Some(constructor),
+        fields: fields.iter().map(|atom| (*atom, ADDED_FIELD)).collect(),
+    };
+    let holder = ShapeRecipe {
+        prototype: Some(prototype),
+        constructor: None,
+        fields: Box::new([(atom, 0)]),
+    };
     let symbolic = quench_runtime::staged::ic::SYMBOLIC_SHAPE;
-    let receiver = symbols.guard_shape(receiver, 0, GuardAccess::Inherited).filter(|key| *key < symbolic)?;
-    let holder = symbols.guard_shape(holder, slot, GuardAccess::Holder).filter(|key| *key < symbolic)?;
+    let receiver = symbols
+        .guard_shape(receiver, 0, GuardAccess::Inherited)
+        .filter(|key| *key < symbolic)?;
+    let holder = symbols
+        .guard_shape(holder, slot, GuardAccess::Holder)
+        .filter(|key| *key < symbolic)?;
     Some(NativeFieldLoad {
-        shape: symbolic | receiver, holder: Some(symbolic | holder), slot, storage_len: len, storage: None,
-        ty: quench_runtime::typed_ir::Type::ANY, inherited: None, function_shape: false, raw_double: false, formed: None, holder_id: None,
+        shape: symbolic | receiver,
+        holder: Some(symbolic | holder),
+        slot,
+        storage_len: len,
+        storage: None,
+        ty: quench_runtime::typed_ir::Type::ANY,
+        inherited: None,
+        function_shape: false,
+        raw_double: false,
+        formed: None,
+        holder_id: None,
     })
 }
 
 /// The load of `slot` of the shape a construction of `function` makes, its guard named by symbol:
 /// a read's of any value, a store's of the class of values `access` stores (`GuardAccess::stored`).
-fn guessed_load(program: &ResidualProgram, (function, slot): (u32, u16), access: GuardAccess, symbols: &mut SymbolTable) -> Option<NativeFieldLoad> {
+fn guessed_load(
+    program: &ResidualProgram,
+    (function, slot): (u32, u16),
+    access: GuardAccess,
+    symbols: &mut SymbolTable,
+) -> Option<NativeFieldLoad> {
     let fields = this_fields(program, function);
-    let Symbol::HeapValue(prototype) = symbols.heap_value(HeapValueRecipe::PrototypeOf(function)) else { return None };
-    let Symbol::HeapValue(constructor) = symbols.heap_value(HeapValueRecipe::ClosureOf(function)) else { return None };
-    let recipe = ShapeRecipe { prototype: Some(prototype), constructor: Some(constructor), fields: fields.iter().map(|atom| (*atom, ADDED_FIELD)).collect() };
+    let Symbol::HeapValue(prototype) = symbols.heap_value(HeapValueRecipe::PrototypeOf(function))
+    else {
+        return None;
+    };
+    let Symbol::HeapValue(constructor) = symbols.heap_value(HeapValueRecipe::ClosureOf(function))
+    else {
+        return None;
+    };
+    let recipe = ShapeRecipe {
+        prototype: Some(prototype),
+        constructor: Some(constructor),
+        fields: fields.iter().map(|atom| (*atom, ADDED_FIELD)).collect(),
+    };
     let key = symbols.guard_shape(recipe, slot, access)?;
     (key < quench_runtime::staged::ic::SYMBOLIC_SHAPE).then_some(NativeFieldLoad {
-        shape: quench_runtime::staged::ic::SYMBOLIC_SHAPE | key, holder: None, slot, storage_len: fields.len(), storage: None,
-        ty: access.stored().or(access.read()).unwrap_or(quench_runtime::typed_ir::Type::ANY), inherited: None, function_shape: false, raw_double: false, formed: None, holder_id: None,
+        shape: quench_runtime::staged::ic::SYMBOLIC_SHAPE | key,
+        holder: None,
+        slot,
+        storage_len: fields.len(),
+        storage: None,
+        ty: access
+            .stored()
+            .or(access.read())
+            .unwrap_or(quench_runtime::typed_ir::Type::ANY),
+        inherited: None,
+        function_shape: false,
+        raw_double: false,
+        formed: None,
+        holder_id: None,
     })
 }

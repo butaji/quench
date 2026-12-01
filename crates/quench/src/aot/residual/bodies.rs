@@ -7,8 +7,11 @@
 //! specialized to its call site). Bounded by `UNFOLD_BYTECODES` and to leaves, so it terminates.
 use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold::{self, Body, Site};
+use quench_runtime::bytecode::{
+    ControlFlowLayout, ImmediateLayout, ImmediateRole, Op, Register, ResidualProgram, Traits,
+    WideInstruction,
+};
 use quench_runtime::compile::aot_facts::truncated;
-use quench_runtime::bytecode::{ControlFlowLayout, ImmediateLayout, ImmediateRole, Op, Register, ResidualProgram, Traits, WideInstruction};
 
 /// The longest callee unfolded, in bytecodes: the accessors and predicates whose call costs more
 /// than their work (`tier_policy::Stitch::max_instructions`' bound for the b-jit stitcher).
@@ -26,11 +29,16 @@ impl Bodies {
     /// The program's own instructions.
     pub(super) fn of(program: &ResidualProgram) -> Self {
         let functions = 0..program.function_count();
-        let code: Vec<Vec<WideInstruction>> = functions.clone().map(|index| program.function(index).instructions().collect()).collect();
+        let code: Vec<Vec<WideInstruction>> = functions
+            .clone()
+            .map(|index| program.function(index).instructions().collect())
+            .collect();
         Self {
             truncated: code.iter().map(|code| truncated(code)).collect(),
             code,
-            registers: functions.map(|index| program.function(index).registers).collect(),
+            registers: functions
+                .map(|index| program.function(index).registers)
+                .collect(),
         }
     }
 
@@ -40,7 +48,10 @@ impl Bodies {
 
     /// Whether every use of the integer value the instruction at `pc` of `function` defines applies ToInt32.
     pub(super) fn truncated(&self, function: u32, pc: usize) -> bool {
-        self.truncated[function as usize].get(pc).copied().unwrap_or(false)
+        self.truncated[function as usize]
+            .get(pc)
+            .copied()
+            .unwrap_or(false)
     }
 
     pub(super) fn registers(&self, function: u32) -> usize {
@@ -64,43 +75,75 @@ impl Bodies {
 }
 
 /// `function`'s instructions with its unfoldable calls unfolded, and its registers with their windows; `None` where none unfolds.
-fn splice(program: &ResidualProgram, analysis: &Analysis, function: u32) -> Option<(Vec<WideInstruction>, u16)> {
+fn splice(
+    program: &ResidualProgram,
+    analysis: &Analysis,
+    function: u32,
+) -> Option<(Vec<WideInstruction>, u16)> {
     let kinds = analysis.functions.get(function as usize)?.as_ref()?;
     let code = analysis.bodies.code(function);
-    if code.iter().any(|instruction| instruction.op().control_flow_layout() == ControlFlowLayout::BranchTable) {
+    if code
+        .iter()
+        .any(|instruction| instruction.op().control_flow_layout() == ControlFlowLayout::BranchTable)
+    {
         return None;
     }
     let mut top = analysis.bodies.registers(function) as u16;
     let mut unfolded: Vec<Option<Vec<WideInstruction>>> = vec![None; code.len()];
     for (pc, instruction) in code.iter().enumerate() {
-        let Some(state) = kinds.states.get(pc).and_then(Option::as_ref) else { continue };
+        let Some(state) = kinds.states.get(pc).and_then(Option::as_ref) else {
+            continue;
+        };
         if let Some((callee, site)) = call_site(analysis, function, state, *instruction, top) {
             let homes = unfold::parameter_homes(program.function(callee as usize));
             let callee_code = analysis.bodies.code(callee);
-            let body = Body { code: callee_code, registers: analysis.bodies.registers(callee) as u16, homes: &homes };
+            let body = Body {
+                code: callee_code,
+                registers: analysis.bodies.registers(callee) as u16,
+                homes: &homes,
+            };
             if let Ok(done) = unfold::unfold(body, site) {
                 top += done.registers;
                 unfolded[pc] = Some(done.code);
             }
         }
     }
-    unfolded.iter().any(Option::is_some).then(|| (relocate(code, &unfolded), top))
+    unfolded
+        .iter()
+        .any(Option::is_some)
+        .then(|| (relocate(code, &unfolded), top))
 }
 
 /// The callee and site of a call at which a small leaf closure unfolds.
-fn call_site(analysis: &Analysis, function: u32, state: &[Val], instruction: WideInstruction, base: Register) -> Option<(u32, Site)> {
-    if instruction.op() != Op::Call || instruction.result_flags() != 0 || ImmediateLayout::direct_eval(instruction.imm()) {
+fn call_site(
+    analysis: &Analysis,
+    function: u32,
+    state: &[Val],
+    instruction: WideInstruction,
+    base: Register,
+) -> Option<(u32, Site)> {
+    if instruction.op() != Op::Call
+        || instruction.result_flags() != 0
+        || ImmediateLayout::direct_eval(instruction.imm())
+    {
         return None;
     }
-    let Val::Closure(callee) = state.get(usize::from(instruction.register_b()))? else { return None };
+    let Val::Closure(callee) = state.get(usize::from(instruction.register_b()))? else {
+        return None;
+    };
     let receiver = state.get(usize::from(instruction.register_c()))?;
-    leaf(analysis, function, *callee, receiver).then(|| (*callee, Site {
-        result: instruction.result_register(),
-        this: instruction.register_c(),
-        window: ImmediateLayout::call_window_base(instruction.imm()),
-        argc: ImmediateLayout::argument_count(instruction.imm()),
-        base,
-    }))
+    leaf(analysis, function, *callee, receiver).then(|| {
+        (
+            *callee,
+            Site {
+                result: instruction.result_register(),
+                this: instruction.register_c(),
+                window: ImmediateLayout::call_window_base(instruction.imm()),
+                argc: ImmediateLayout::argument_count(instruction.imm()),
+                base,
+            },
+        )
+    })
 }
 
 /// Whether `callee` unfolds into `function` with `receiver` its `this`: a leaf (it calls, constructs, allocates and
@@ -109,18 +152,27 @@ fn call_site(analysis: &Analysis, function: u32, state: &[Val], instruction: Wid
 /// a primitive or `undefined` receiver otherwise; an arrow's is lexical).
 fn leaf(analysis: &Analysis, function: u32, callee: u32, receiver: &Val) -> bool {
     let code = analysis.bodies.code(callee);
-    let op_unfolds = |op: Op| matches!(op, Op::LoadThis | Op::SetFieldStrict | Op::SetThisFieldStrict)
-        || op.traits().has(Traits::INLINABLE) && !matches!(op, Op::Call | Op::LoadCapture);
+    let op_unfolds = |op: Op| {
+        matches!(
+            op,
+            Op::LoadThis | Op::SetFieldStrict | Op::SetThisFieldStrict
+        ) || op.traits().has(Traits::INLINABLE) && !matches!(op, Op::Call | Op::LoadCapture)
+    };
     let reads_this = code.iter().any(|instruction| matches!(instruction.op(), Op::LoadThis | Op::SetThisField | Op::SetThisFieldStrict)
         || instruction.field_lookup().is_some_and(|lookup| matches!(lookup, quench_runtime::bytecode::FieldLookup::Atom { base, .. } if base == quench_runtime::bytecode::FieldBase::THIS)));
-    callee != analysis.entry && callee != function && code.len() <= UNFOLD_BYTECODES
+    callee != analysis.entry
+        && callee != function
+        && code.len() <= UNFOLD_BYTECODES
         && code.iter().all(|instruction| op_unfolds(instruction.op()))
         && (!reads_this || receiver.is_pointer())
 }
 
 /// `code` with each instruction `unfolded` names replaced by its unfolding, every jump target moved to where its
 /// instruction now starts (an unfolding's local targets by where it starts).
-fn relocate(code: &[WideInstruction], unfolded: &[Option<Vec<WideInstruction>>]) -> Vec<WideInstruction> {
+fn relocate(
+    code: &[WideInstruction],
+    unfolded: &[Option<Vec<WideInstruction>>],
+) -> Vec<WideInstruction> {
     let mut starts = Vec::with_capacity(code.len() + 1);
     let mut at = 0u32;
     for at_pc in unfolded {
@@ -128,14 +180,26 @@ fn relocate(code: &[WideInstruction], unfolded: &[Option<Vec<WideInstruction>>])
         at += at_pc.as_ref().map_or(1, |done| done.len() as u32);
     }
     starts.push(at);
-    let retarget = |instruction: WideInstruction, target: &dyn Fn(u32) -> u32| match instruction.op().immediate_role() {
-        ImmediateRole::JumpTarget => WideInstruction::new(instruction.op(), instruction.a(), instruction.b(), instruction.c(), target(instruction.imm())),
+    let retarget = |instruction: WideInstruction, target: &dyn Fn(u32) -> u32| match instruction
+        .op()
+        .immediate_role()
+    {
+        ImmediateRole::JumpTarget => WideInstruction::new(
+            instruction.op(),
+            instruction.a(),
+            instruction.b(),
+            instruction.c(),
+            target(instruction.imm()),
+        ),
         _ => instruction,
     };
     let mut out = Vec::with_capacity(at as usize);
     for (pc, instruction) in code.iter().enumerate() {
         match &unfolded[pc] {
-            Some(done) => out.extend(done.iter().map(|inner| retarget(*inner, &|local| starts[pc] + local))),
+            Some(done) => out.extend(
+                done.iter()
+                    .map(|inner| retarget(*inner, &|local| starts[pc] + local)),
+            ),
             None => out.push(retarget(*instruction, &|target| starts[target as usize])),
         }
     }

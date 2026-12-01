@@ -14,7 +14,19 @@ pub(super) fn parse_program<'a>(
     source: &'a str,
     source_type: SourceType,
 ) -> ParserReturn<'a> {
-    parse_program_with(allocator, source, source_type, None, None, None, false, false, Recognize::No, None, None)
+    parse_program_with(
+        allocator,
+        source,
+        source_type,
+        None,
+        None,
+        None,
+        false,
+        false,
+        Recognize::No,
+        None,
+        None,
+    )
 }
 
 /// Which lazily parsed bodies are recognized without their trees (`ParseOptions::lazy_recognize`).
@@ -44,7 +56,11 @@ pub(super) fn parse_program_with<'a>(
     declared: Option<&mut crate::bytecode::DeclaredTypes>,
 ) -> ParserReturn<'a> {
     let flat = recognize == Recognize::Flat;
-    let (recognize, skim_only) = lazy_parse_flags(recognize, lazy_body_check.is_some(), lazy_body_skim.is_some());
+    let (recognize, skim_only) = lazy_parse_flags(
+        recognize,
+        lazy_body_check.is_some(),
+        lazy_body_skim.is_some(),
+    );
     let mut parsed = Parser::new(allocator, source, source_type)
         .with_options(ParseOptions {
             allow_call_assignment_targets: true,
@@ -56,7 +72,8 @@ pub(super) fn parse_program_with<'a>(
             lazy_body_skim,
             inherited_strict,
             lazy_recognize: recognize,
-            lazy_recognize_verify: recognize && crate::trace::Dev::Recognize.value() == Some("verify"),
+            lazy_recognize_verify: recognize
+                && crate::trace::Dev::Recognize.value() == Some("verify"),
             lazy_recognize_flat: flat,
             lazy_body_skip,
             ..ParseOptions::default()
@@ -73,18 +90,27 @@ pub(super) fn parse_program_with<'a>(
 /// arrows and class methods: their bodies compile on first call, and a body the skim declines is
 /// parsed whole. A parse that checks its bodies keeps both whole.
 fn lazy_parse_flags(recognize: Recognize, checks: bool, skims: bool) -> (bool, bool) {
-    (recognize != Recognize::No && checks && crate::trace::Dev::Recognize.value() != Some("off"), skims && !checks)
+    (
+        recognize != Recognize::No && checks && crate::trace::Dev::Recognize.value() != Some("off"),
+        skims && !checks,
+    )
 }
 
 /// Every compile parse of typed text admits it here, so a body compiled later (lazily,
 /// streamed, replayed) is the tree its load admitted. JavaScript whose JSDoc declares types is
 /// admitted the same way, once its JSDoc became the TypeScript annotations it spells
 /// (`typescript::annotate_jsdoc`): one type-to-fact source.
-fn admit_typed<'a>(allocator: &'a Allocator, program: &mut Program<'a>, source_type: SourceType,
-    declared: Option<&mut crate::bytecode::DeclaredTypes>) {
+fn admit_typed<'a>(
+    allocator: &'a Allocator,
+    program: &mut Program<'a>,
+    source_type: SourceType,
+    declared: Option<&mut crate::bytecode::DeclaredTypes>,
+) {
     let mut discarded = crate::bytecode::DeclaredTypes::default();
     let declared = declared.unwrap_or(&mut discarded);
-    if source_type.is_typescript() || super::typescript::annotate_jsdoc(allocator, program, declared) {
+    if source_type.is_typescript()
+        || super::typescript::annotate_jsdoc(allocator, program, declared)
+    {
         super::typescript::admit(allocator, program, declared);
     }
 }
@@ -107,10 +133,20 @@ pub(super) fn call_target<'s, 'a>(
 /// `invalid_target` of a parse, which only a call assignment target can fail
 /// (`ParserReturn::has_call_assignment_targets`).
 pub(super) fn invalid_parsed_target(parsed: &ParserReturn<'_>) -> Option<Span> {
-    parsed.has_call_assignment_targets.then(|| invalid_target(&parsed.program)).flatten()
+    parsed
+        .has_call_assignment_targets
+        .then(|| invalid_target(&parsed.program))
+        .flatten()
 }
 
 /// The first call assignment target Annex B rejects in `program`.
 pub(super) fn invalid_target(program: &Program<'_>) -> Option<Span> {
-    walk(program, Passes { targets: true, ..Passes::default() }).invalid_target
+    walk(
+        program,
+        Passes {
+            targets: true,
+            ..Passes::default()
+        },
+    )
+    .invalid_target
 }

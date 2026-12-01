@@ -9,8 +9,14 @@ pub use crate::vm::Detach;
 impl NativeContext<'_> {
     /// A BigInt's sign (true when negative) and magnitude as little-endian 64-bit words;
     /// `None` when `value` is not a BigInt.
-    pub fn bigint_words_rooted(&mut self, value: RootId) -> Result<Option<(bool, Vec<u64>)>, RootedError> {
-        let value = self.vm.embedding_value(value).map_err(|error| self.error(error))?;
+    pub fn bigint_words_rooted(
+        &mut self,
+        value: RootId,
+    ) -> Result<Option<(bool, Vec<u64>)>, RootedError> {
+        let value = self
+            .vm
+            .embedding_value(value)
+            .map_err(|error| self.error(error))?;
         Ok(self.vm.bigint_words_embedding(value))
     }
 
@@ -32,19 +38,28 @@ impl NativeContext<'_> {
 
     /// A Date's time value; `None` when `value` is not a Date.
     pub fn date_value_rooted(&mut self, value: RootId) -> Result<Option<f64>, RootedError> {
-        let value = self.vm.embedding_value(value).map_err(|error| self.error(error))?;
+        let value = self
+            .vm
+            .embedding_value(value)
+            .map_err(|error| self.error(error))?;
         Ok(self.vm.date_value_embedding(value))
     }
 
     /// DetachArrayBuffer(`value`) with an undefined key.
     pub fn detach_array_buffer_rooted(&mut self, value: RootId) -> Result<Detach, RootedError> {
-        let value = self.vm.embedding_value(value).map_err(|error| self.error(error))?;
+        let value = self
+            .vm
+            .embedding_value(value)
+            .map_err(|error| self.error(error))?;
         Ok(self.vm.detach_array_buffer_embedding(value))
     }
 
     /// Whether `value` is a detached ArrayBuffer.
     pub fn array_buffer_detached_rooted(&mut self, value: RootId) -> Result<bool, RootedError> {
-        let value = self.vm.embedding_value(value).map_err(|error| self.error(error))?;
+        let value = self
+            .vm
+            .embedding_value(value)
+            .map_err(|error| self.error(error))?;
         Ok(self.vm.array_buffer_detached_embedding(value))
     }
 }

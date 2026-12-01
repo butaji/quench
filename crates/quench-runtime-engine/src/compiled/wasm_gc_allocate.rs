@@ -14,19 +14,22 @@
 // change (TOD-1202). Nothing here is a new allow: the lint did not exist when they landed.
 #![allow(dangerous_implicit_autorefs)]
 
+use super::wasm_instance_stage::value_kind;
+use super::{
+    Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, ProgramId, Slot, Value, Vm,
+    finish_callout, refresh_wasm_gc_records,
+};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::wasm_instance_stage::value_kind;
-use super::{Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, ProgramId, Slot, Value, Vm, finish_callout, refresh_wasm_gc_records};
+use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, Op, WideInstruction};
+use quench_runtime::staged::frame::WASM_HEADER_WORDS;
 use quench_runtime::staged::machine::{MachineAccess, MachineStage};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_gc::{ArrayConstruction, GcStep};
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::gc::ArraySegmentInput;
 use quench_runtime::wasm::i31::I31Operator;
-use cranelift_codegen::ir::{self, MemFlagsData};
-use quench_runtime::staged::frame::WASM_HEADER_WORDS;
 
 /// The bytes of one word of an operand block or a result.
 const WORD: usize = size_of::<u64>();
@@ -53,11 +56,26 @@ const ENTRY_VALUE_SHIFT: u32 = 16;
 pub(crate) fn allocating_reads(instruction: WideInstruction) -> Option<Vec<u16>> {
     let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
     Some(match GcStep::of(instruction.op())? {
-        GcStep::ArrayNew { construction: ArrayConstruction::Repeated } => vec![b, c],
-        GcStep::ArrayNew { construction: ArrayConstruction::Default } | GcStep::GetDescriptor | GcStep::I31 | GcStep::ExternConversion => vec![b],
-        GcStep::Test { descriptor: true, .. } => vec![b, c],
-        GcStep::StructNew { default: true, descriptor: false } => Vec::new(),
-        GcStep::ArrayNew { construction: ArrayConstruction::Fixed } | GcStep::StructNew { .. } => {
+        GcStep::ArrayNew {
+            construction: ArrayConstruction::Repeated,
+        } => vec![b, c],
+        GcStep::ArrayNew {
+            construction: ArrayConstruction::Default,
+        }
+        | GcStep::GetDescriptor
+        | GcStep::I31
+        | GcStep::ExternConversion => vec![b],
+        GcStep::Test {
+            descriptor: true, ..
+        } => vec![b, c],
+        GcStep::StructNew {
+            default: true,
+            descriptor: false,
+        } => Vec::new(),
+        GcStep::ArrayNew {
+            construction: ArrayConstruction::Fixed,
+        }
+        | GcStep::StructNew { .. } => {
             let window = instruction.register_window();
             (window.base..window.base + window.count).collect()
         }
@@ -79,9 +97,16 @@ pub(crate) fn allocating_reads(instruction: WideInstruction) -> Option<Vec<u16>>
 /// `i31.get_u` an i32 (`I31Operator::apply`).
 pub(crate) fn allocating_result(instruction: WideInstruction) -> Option<Kind> {
     match GcStep::of(instruction.op()) {
-        Some(GcStep::ArrayFill | GcStep::ArrayCopy | GcStep::ArraySegment { init: true, .. }) => None,
-        Some(GcStep::Test { cast: false, descriptor: true }) => Some(Kind::I32),
-        Some(GcStep::I31) if I31Operator::from_tag(instruction.imm()) != Some(I31Operator::New) => Some(Kind::I32),
+        Some(GcStep::ArrayFill | GcStep::ArrayCopy | GcStep::ArraySegment { init: true, .. }) => {
+            None
+        }
+        Some(GcStep::Test {
+            cast: false,
+            descriptor: true,
+        }) => Some(Kind::I32),
+        Some(GcStep::I31) if I31Operator::from_tag(instruction.imm()) != Some(I31Operator::New) => {
+            Some(Kind::I32)
+        }
         _ => Some(Kind::Reference),
     }
 }
@@ -89,15 +114,28 @@ pub(crate) fn allocating_result(instruction: WideInstruction) -> Option<Kind> {
 /// The instruction as one word (its opcode and registers, which fit in 16 bits each) and its
 /// immediate, which the callout unpacks.
 pub(crate) fn pack(instruction: WideInstruction) -> i64 {
-    let fields = [instruction.op() as u64, u64::from(instruction.a()), u64::from(instruction.b()), u64::from(instruction.c())];
-    fields.iter().enumerate().fold(0, |packed, (index, field)| packed | (field << (index as u32 * FIELD_BITS))) as i64
+    let fields = [
+        instruction.op() as u64,
+        u64::from(instruction.a()),
+        u64::from(instruction.b()),
+        u64::from(instruction.c()),
+    ];
+    fields.iter().enumerate().fold(0, |packed, (index, field)| {
+        packed | (field << (index as u32 * FIELD_BITS))
+    }) as i64
 }
 
 /// The instruction `pack` and the immediate name.
 pub(crate) fn unpack(packed: u64, imm: u64) -> WideInstruction {
     let field = |index: u32| ((packed >> (index * FIELD_BITS)) & u64::from(u16::MAX)) as u16;
     let op = Op::from_index(usize::from(field(0))).expect("packed opcode");
-    WideInstruction::new(op, field(1), field(OPERAND_B_FIELD), field(OPERAND_C_FIELD), imm as u32)
+    WideInstruction::new(
+        op,
+        field(1),
+        field(OPERAND_B_FIELD),
+        field(OPERAND_C_FIELD),
+        imm as u32,
+    )
 }
 
 /// The Value of an operand the emitted code spilled: an i32 from its low word, an i64 boxed
@@ -131,7 +169,11 @@ pub(super) unsafe extern "C" fn gc_allocate(
     let vm = unsafe { &mut *(*context).head.vm.cast::<Vm>() };
     let values: Vec<(u16, Value)> = (0..count)
         .map(|index| unsafe {
-            let (register, kind, bits) = (*operands.add(index), *operands.add(count + index), *operands.add(BITS_SECTION * count + index));
+            let (register, kind, bits) = (
+                *operands.add(index),
+                *operands.add(count + index),
+                *operands.add(BITS_SECTION * count + index),
+            );
             (register as u16, operand_value(vm, kind, bits))
         })
         .collect();
@@ -160,7 +202,10 @@ pub(crate) fn allocating_bits(
     operands: &[(u16, Value)],
 ) -> Result<u64, JsError> {
     let read = |_: &Vm, register: u16| {
-        operands.iter().find(|(index, _)| *index == register).map_or(Value::UNDEFINED, |(_, value)| *value)
+        operands
+            .iter()
+            .find(|(index, _)| *index == register)
+            .map_or(Value::UNDEFINED, |(_, value)| *value)
     };
     let result = vm.wasm_gc_value_step(program, env, instruction, read)?;
     Ok(match (result, allocating_result(instruction)) {
@@ -212,13 +257,21 @@ pub(crate) unsafe extern "C" fn allocate_frame(
 ///
 /// # Safety
 /// `descriptor` holds `count` words, and `frame` is the stitched frame whose registers they name.
-unsafe fn descriptor_operands(vm: &mut Vm, frame: *const u64, descriptor: *const u64, count: usize) -> Vec<(u16, Value)> {
+unsafe fn descriptor_operands(
+    vm: &mut Vm,
+    frame: *const u64,
+    descriptor: *const u64,
+    count: usize,
+) -> Vec<(u16, Value)> {
     (0..count)
         .map(|index| unsafe {
             let entry = *descriptor.add(index);
             let register = entry as u16;
             let bits = *frame.add(WASM_HEADER_WORDS + usize::from(register));
-            (register, operand_value(vm, entry >> ENTRY_VALUE_SHIFT, bits))
+            (
+                register,
+                operand_value(vm, entry >> ENTRY_VALUE_SHIFT, bits),
+            )
         })
         .collect()
 }
@@ -258,7 +311,11 @@ impl Emitter<'_, '_> {
             };
             let register_word = self.constant(Width::I64, i64::from(*register));
             let kind_word = self.constant(Width::I64, *kind as i64);
-            for (word, value) in [(index, register_word), (operand_count + index, kind_word), (BITS_SECTION * operand_count + index, bits)] {
+            for (word, value) in [
+                (index, register_word),
+                (operand_count + index, kind_word),
+                (BITS_SECTION * operand_count + index, bits),
+            ] {
                 let address = self.slot_address(slot, (word * WORD) as i32);
                 self.store_word(MemFlagsData::trusted(), value, address, 0);
             }
@@ -271,11 +328,15 @@ impl Emitter<'_, '_> {
         let plan = self.plan;
         let reads = &plan.gc_reads[pc];
         let operand_count = reads.len();
-        let slot = self.body.core.builder.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            ((OPERAND_SECTIONS * operand_count + 1) * WORD) as u32,
-            WORD.trailing_zeros() as u8,
-        ));
+        let slot = self
+            .body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                ((OPERAND_SECTIONS * operand_count + 1) * WORD) as u32,
+                WORD.trailing_zeros() as u8,
+            ));
         self.spill_operands(slot, reads);
         let context = self.body.core.context;
         let packed = self.constant(Width::I64, pack(instruction));

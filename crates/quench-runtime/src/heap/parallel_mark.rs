@@ -23,10 +23,11 @@ mod rare;
 
 use super::records::{ParallelRecordMarks, RecordId};
 use super::{
-    ArrayObject, AwaitState, Cell, CellKind, EnvironmentTrace, FunctionRecord, GcTraceKind, Heap,
-    CollectionRecord, IteratorRecord, MarkBits, Object, ParallelObjectRootTrace, PromiseCell, SlotArena, SparseElements,
-    PARALLEL_MARK_MAX_THREADS, PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, mark_bits,
-    mark_word_if_new, weak, PushedProtos, EnvironmentRecord, SmallParts, SymbolData, WasmGcRecord,
+    ArrayObject, AwaitState, Cell, CellKind, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
+    FunctionRecord, GcTraceKind, Heap, IteratorRecord, MarkBits, Object, PARALLEL_MARK_MAX_THREADS,
+    PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
+    PromiseCell, PushedProtos, SlotArena, SmallParts, SparseElements, SymbolData, WasmGcRecord,
+    mark_bits, mark_word_if_new, weak,
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
@@ -192,7 +193,8 @@ impl<'heap> ParallelMarkView<'heap> {
     }
 
     /// Pushes the elements a sparse `array` keeps beside its dense part.
-    #[inline] fn sparse_elements(&self, array: Value, work: &mut Vec<Value>) {
+    #[inline]
+    fn sparse_elements(&self, array: Value, work: &mut Vec<Value>) {
         if let Some(elements) = self.sparse_arrays.and_then(|arrays| arrays.get(&array)) {
             work.extend(elements.values.values().copied());
         }
@@ -211,7 +213,13 @@ impl<'heap> ParallelMarkView<'heap> {
     /// Whether the array `array` of `value` is not a plain leaf a parallel mark takes inline: one
     /// with extras, values, non-int32 elements or prototype use, which its roots add to, or which
     /// an ephemeron awaits (`mark_leaf_array_if_new`).
-    fn array_leaf_excluded(&self, value: Value, array: &ArrayObject, roots: &ParallelObjectRootTrace<'_>, trace_kind: GcTraceKind) -> bool {
+    fn array_leaf_excluded(
+        &self,
+        value: Value,
+        array: &ArrayObject,
+        roots: &ParallelObjectRootTrace<'_>,
+        trace_kind: GcTraceKind,
+    ) -> bool {
         array.has_extras()
             || !array.properties().holds_no_values()
             || !array.elements().holds_only_int32()
@@ -266,7 +274,11 @@ impl<'heap> ParallelMarkView<'heap> {
         last_proto: &mut PushedProtos,
     ) {
         let deferred_roots = &mut batch.object_roots;
-        let mut object_roots = |kind: GcTraceKind, owner: Value, shape: u32, prototype: bool, roots: &mut Vec<Value>| {
+        let mut object_roots = |kind: GcTraceKind,
+                                owner: Value,
+                                shape: u32,
+                                prototype: bool,
+                                roots: &mut Vec<Value>| {
             match parallel_object_roots {
                 Some(trace) => trace.append(kind, owner, shape, prototype, roots),
                 None => deferred_roots.push((owner, shape, prototype)),
@@ -289,10 +301,22 @@ impl<'heap> ParallelMarkView<'heap> {
                     object,
                     properties,
                     |child, work, last_proto| match child.heap_reference() {
-                        Some(HeapReference::StringRecord(string)) => super::string_parts::mark_leaf_string_if_new(&strings, &small_strings, string, work),
-                        Some(HeapReference::ArrayRecord(array)) => {
-                            self.mark_leaf_array_if_new(child, array, parallel_object_roots, trace_kind, last_proto, work)
+                        Some(HeapReference::StringRecord(string)) => {
+                            super::string_parts::mark_leaf_string_if_new(
+                                &strings,
+                                &small_strings,
+                                string,
+                                work,
+                            )
                         }
+                        Some(HeapReference::ArrayRecord(array)) => self.mark_leaf_array_if_new(
+                            child,
+                            array,
+                            parallel_object_roots,
+                            trace_kind,
+                            last_proto,
+                            work,
+                        ),
                         _ => false,
                     },
                     work,
@@ -330,7 +354,15 @@ impl<'heap> ParallelMarkView<'heap> {
                 }
                 // SAFETY: this view just marked the occupied record.
                 let function = unsafe { self.functions.get(id) };
-                Heap::function_children(value, function, properties, work, &mut object_roots, trace_kind, last_proto);
+                Heap::function_children(
+                    value,
+                    function,
+                    properties,
+                    work,
+                    &mut object_roots,
+                    trace_kind,
+                    last_proto,
+                );
                 if self.reads_closures {
                     batch.closures.push(id);
                 } else {
@@ -345,7 +377,12 @@ impl<'heap> ParallelMarkView<'heap> {
                     if !self.small_strings.mark_if_new(local) {
                         return;
                     }
-                    super::small_strings::trace_small_if_new(&self.small_strings, &self.strings, local, work);
+                    super::small_strings::trace_small_if_new(
+                        &self.small_strings,
+                        &self.strings,
+                        local,
+                        work,
+                    );
                 } else {
                     if !self.strings.mark_if_new(id) {
                         return;
@@ -355,7 +392,15 @@ impl<'heap> ParallelMarkView<'heap> {
                 CellKind::String
             }
             _ => {
-                self.mark_rare_value(value, reference, work, batch, parallel_object_roots, trace_kind, last_proto);
+                self.mark_rare_value(
+                    value,
+                    reference,
+                    work,
+                    batch,
+                    parallel_object_roots,
+                    trace_kind,
+                    last_proto,
+                );
                 return;
             }
         };
@@ -396,12 +441,21 @@ impl<'scope> ParallelRound<'scope> {
             {
                 batch.work_items += 1;
             }
-            self.view.mark_value(value, &mut work, &mut batch, self.object_roots, self.trace_kind, &mut last_proto);
+            self.view.mark_value(
+                value,
+                &mut work,
+                &mut batch,
+                self.object_roots,
+                self.trace_kind,
+                &mut last_proto,
+            );
             #[cfg(feature = "profile-aggregate")]
             {
                 batch.max_worklist = batch.max_worklist.max(work.len());
             }
-            if work.len() > PARALLEL_MARK_SPLIT_THRESHOLD && self.waiting.load(Ordering::Relaxed) < self.workers {
+            if work.len() > PARALLEL_MARK_SPLIT_THRESHOLD
+                && self.waiting.load(Ordering::Relaxed) < self.workers
+            {
                 self.waiting.fetch_add(1, Ordering::Relaxed);
                 let spawned = work.split_off(work.len() / 2);
                 scope.spawn(move |scope| {
@@ -450,12 +504,23 @@ impl Heap {
                 workers: parallel.pool.current_num_threads(),
             };
             // The collector marks the round's first stack itself, then waits for the workers.
-            parallel.pool.in_place_scope(|scope| round.visit(scope, initial_work));
-            batches.into_inner().expect("parallel GC mark output mutex poisoned")
+            parallel
+                .pool
+                .in_place_scope(|scope| round.visit(scope, initial_work));
+            batches
+                .into_inner()
+                .expect("parallel GC mark output mutex poisoned")
         };
         for batch in batches {
             left_to_collector.extend_from_slice(&batch.environments);
-            self.finish_parallel_batch(batch, work, object_roots, ephemerons, trace_kind, environments);
+            self.finish_parallel_batch(
+                batch,
+                work,
+                object_roots,
+                ephemerons,
+                trace_kind,
+                environments,
+            );
         }
     }
 
@@ -473,7 +538,8 @@ impl Heap {
         #[cfg(feature = "profile-aggregate")]
         {
             self.gc_profile.work_items += batch.work_items;
-            self.gc_profile.max_worklist = self.gc_profile.max_worklist.max(batch.max_worklist as u64);
+            self.gc_profile.max_worklist =
+                self.gc_profile.max_worklist.max(batch.max_worklist as u64);
             for (kind, count) in batch.marked_kinds.iter().copied().enumerate() {
                 self.gc_profile.marked += count;
                 self.gc_profile.marked_kinds[kind] += count;

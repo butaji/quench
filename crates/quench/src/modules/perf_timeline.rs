@@ -7,11 +7,12 @@
 //! while a buffer holds it.
 use super::event_target_shared_vm::missing_args;
 use super::perf_hooks::{
-    api, api_member, attach_slot, class, coded_error, define_getter, define_inspect, define_methods,
-    define_tag, illegal_constructor, inspect_as, milestone_ms, number_of, plain_object, receiver_slot,
-    slot, to_text, type_error_arg, validate_function, validate_number, validate_object, Getter, Method,
+    Getter, Method, api, api_member, attach_slot, class, coded_error, define_getter,
+    define_inspect, define_methods, define_tag, illegal_constructor, inspect_as, milestone_ms,
+    number_of, plain_object, receiver_slot, slot, to_text, type_error_arg, validate_function,
+    validate_number, validate_object,
 };
-use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use quench_runtime::{RootId, RootedError, Runtime};
 use std::collections::HashMap;
 
@@ -86,7 +87,9 @@ impl Buffer {
     }
 
     fn of(entry_type: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|buffer| buffer.entry_type() == entry_type)
+        Self::ALL
+            .into_iter()
+            .find(|buffer| buffer.entry_type() == entry_type)
     }
 
     fn entries(self, timeline: &mut Timeline) -> &mut Vec<RootId> {
@@ -104,13 +107,25 @@ impl Buffer {
 }
 
 /// `PerformanceObserver.supportedEntryTypes`.
-const SUPPORTED_ENTRY_TYPES: [&str; 9] = ["dns", "function", "gc", "http", "http2", "mark", "measure", "net", "resource"];
+const SUPPORTED_ENTRY_TYPES: [&str; 9] = [
+    "dns", "function", "gc", "http", "http2", "mark", "measure", "net", "resource",
+];
 use super::perf_hooks::NODE_TIMING_MILESTONES as READ_ONLY_MARKS;
 
 /// An entry's fields, in a record; a resource entry adds its timing.
 const ENTRY_FIELDS: [&str; 5] = ["name", "entryType", "startTime", "duration", "detail"];
-const RESOURCE_FIELDS: [&str; 10] =
-    ["name", "entryType", "startTime", "duration", "detail", "timingInfo", "initiatorType", "cacheMode", "deliveryType", "responseStatus"];
+const RESOURCE_FIELDS: [&str; 10] = [
+    "name",
+    "entryType",
+    "startTime",
+    "duration",
+    "detail",
+    "timingInfo",
+    "initiatorType",
+    "cacheMode",
+    "deliveryType",
+    "responseStatus",
+];
 /// The fields each entry class's `toJSON` reports.
 const ENTRY_JSON: [&str; 4] = ["name", "entryType", "startTime", "duration"];
 const DETAILED_JSON: [&str; 5] = ["name", "entryType", "startTime", "duration", "detail"];
@@ -121,20 +136,54 @@ const OBSERVER_FIELDS: [&str; 2] = ["callback", "kind"];
 const OBSERVE_SINGLE: f64 = 0.0;
 const OBSERVE_MULTIPLE: f64 = 1.0;
 
-const ENTRY_GETTERS: [Getter; 4] =
-    [("name", crate::host::shared_vm::marked_operation!("perfEntryName")), ("entryType", crate::host::shared_vm::marked_operation!("perfEntryType")), ("startTime", crate::host::shared_vm::marked_operation!("perfEntryStartTime")), ("duration", crate::host::shared_vm::marked_operation!("perfEntryDuration"))];
+const ENTRY_GETTERS: [Getter; 4] = [
+    (
+        "name",
+        crate::host::shared_vm::marked_operation!("perfEntryName"),
+    ),
+    (
+        "entryType",
+        crate::host::shared_vm::marked_operation!("perfEntryType"),
+    ),
+    (
+        "startTime",
+        crate::host::shared_vm::marked_operation!("perfEntryStartTime"),
+    ),
+    (
+        "duration",
+        crate::host::shared_vm::marked_operation!("perfEntryDuration"),
+    ),
+];
 /// `PerformanceResourceTiming.prototype`'s timing getters: (name, path in its timing info).
 const RESOURCE_TIMING: [(&str, &[&str]); 15] = [
     ("workerStart", &["finalServiceWorkerStartTime"]),
     ("redirectStart", &["redirectStartTime"]),
     ("redirectEnd", &["redirectEndTime"]),
     ("fetchStart", &["postRedirectStartTime"]),
-    ("domainLookupStart", &["finalConnectionTimingInfo", "domainLookupStartTime"]),
-    ("domainLookupEnd", &["finalConnectionTimingInfo", "domainLookupEndTime"]),
-    ("connectStart", &["finalConnectionTimingInfo", "connectionStartTime"]),
-    ("connectEnd", &["finalConnectionTimingInfo", "connectionEndTime"]),
-    ("secureConnectionStart", &["finalConnectionTimingInfo", "secureConnectionStartTime"]),
-    ("nextHopProtocol", &["finalConnectionTimingInfo", "ALPNNegotiatedProtocol"]),
+    (
+        "domainLookupStart",
+        &["finalConnectionTimingInfo", "domainLookupStartTime"],
+    ),
+    (
+        "domainLookupEnd",
+        &["finalConnectionTimingInfo", "domainLookupEndTime"],
+    ),
+    (
+        "connectStart",
+        &["finalConnectionTimingInfo", "connectionStartTime"],
+    ),
+    (
+        "connectEnd",
+        &["finalConnectionTimingInfo", "connectionEndTime"],
+    ),
+    (
+        "secureConnectionStart",
+        &["finalConnectionTimingInfo", "secureConnectionStartTime"],
+    ),
+    (
+        "nextHopProtocol",
+        &["finalConnectionTimingInfo", "ALPNNegotiatedProtocol"],
+    ),
     ("requestStart", &["finalNetworkRequestStartTime"]),
     ("responseStart", &["finalNetworkResponseStartTime"]),
     ("responseEnd", &["endTime"]),
@@ -143,22 +192,68 @@ const RESOURCE_TIMING: [(&str, &[&str]); 15] = [
 ];
 /// `PerformanceResourceTiming.prototype.toJSON`'s fields.
 const RESOURCE_JSON: [&str; 23] = [
-    "name", "entryType", "startTime", "duration", "initiatorType", "nextHopProtocol", "workerStart", "redirectStart",
-    "redirectEnd", "fetchStart", "domainLookupStart", "domainLookupEnd", "connectStart", "connectEnd",
-    "secureConnectionStart", "requestStart", "responseStart", "responseEnd", "transferSize", "encodedBodySize",
-    "decodedBodySize", "deliveryType", "responseStatus",
+    "name",
+    "entryType",
+    "startTime",
+    "duration",
+    "initiatorType",
+    "nextHopProtocol",
+    "workerStart",
+    "redirectStart",
+    "redirectEnd",
+    "fetchStart",
+    "domainLookupStart",
+    "domainLookupEnd",
+    "connectStart",
+    "connectEnd",
+    "secureConnectionStart",
+    "requestStart",
+    "responseStart",
+    "responseEnd",
+    "transferSize",
+    "encodedBodySize",
+    "decodedBodySize",
+    "deliveryType",
+    "responseStatus",
 ];
 /// `transferSize`: the header overhead Node adds to the encoded body, by cache mode.
 const TRANSFER_OVERHEAD: f64 = 300.0;
 const CACHE_LOCAL: &str = "local";
 const CACHE_VALIDATED: &str = "validated";
 
-const OBSERVER_METHODS: [Method; 3] =
-    [("observe", crate::host::shared_vm::marked_operation!("perfObserverObserve"), 0.0), ("disconnect", crate::host::shared_vm::marked_operation!("perfObserverDisconnect"), 0.0), ("takeRecords", crate::host::shared_vm::marked_operation!("perfObserverTakeRecords"), 0.0)];
+const OBSERVER_METHODS: [Method; 3] = [
+    (
+        "observe",
+        crate::host::shared_vm::marked_operation!("perfObserverObserve"),
+        0.0,
+    ),
+    (
+        "disconnect",
+        crate::host::shared_vm::marked_operation!("perfObserverDisconnect"),
+        0.0,
+    ),
+    (
+        "takeRecords",
+        crate::host::shared_vm::marked_operation!("perfObserverTakeRecords"),
+        0.0,
+    ),
+];
 const LIST_METHODS: [Method; 3] = [
-    ("getEntries", crate::host::shared_vm::marked_operation!("perfListGetEntries"), 0.0),
-    ("getEntriesByType", crate::host::shared_vm::marked_operation!("perfListGetEntriesByType"), 1.0),
-    ("getEntriesByName", crate::host::shared_vm::marked_operation!("perfListGetEntriesByName"), 1.0),
+    (
+        "getEntries",
+        crate::host::shared_vm::marked_operation!("perfListGetEntries"),
+        0.0,
+    ),
+    (
+        "getEntriesByType",
+        crate::host::shared_vm::marked_operation!("perfListGetEntriesByType"),
+        1.0,
+    ),
+    (
+        "getEntriesByName",
+        crate::host::shared_vm::marked_operation!("perfListGetEntriesByName"),
+        1.0,
+    ),
 ];
 
 fn timeline<T>(c: &mut Context<'_>, f: impl FnOnce(&mut Timeline) -> T) -> T {
@@ -169,30 +264,58 @@ fn timeline<T>(c: &mut Context<'_>, f: impl FnOnce(&mut Timeline) -> T) -> T {
 
 /// The entry classes, in the module's export order.
 pub(super) fn build(c: &mut Context<'_>) -> Result<Vec<(&'static str, RootId)>, RootedError> {
-    let entry = class(c, "PerformanceEntry", crate::host::shared_vm::marked_operation!("perfEntryConstructor"), 0.0, None)?;
+    let entry = class(
+        c,
+        "PerformanceEntry",
+        crate::host::shared_vm::marked_operation!("perfEntryConstructor"),
+        0.0,
+        None,
+    )?;
     let entry_prototype = get(c, entry, "prototype")?;
     for (name, op) in ENTRY_GETTERS {
         let undefined = c.undefined();
         define_getter(c, entry_prototype, name, op, undefined, true)?;
     }
     json_method(c, entry_prototype, &ENTRY_JSON, true)?;
-    define_inspect(c, entry_prototype, crate::host::shared_vm::marked_operation!("perfEntryInspect"))?;
+    define_inspect(
+        c,
+        entry_prototype,
+        crate::host::shared_vm::marked_operation!("perfEntryInspect"),
+    )?;
     share(c, api::ENTRY_PROTOTYPE, entry_prototype)?;
 
-    let node_entry = class(c, "PerformanceNodeEntry", crate::host::shared_vm::marked_operation!("perfEntryConstructor"), 0.0, Some(entry))?;
+    let node_entry = class(
+        c,
+        "PerformanceNodeEntry",
+        crate::host::shared_vm::marked_operation!("perfEntryConstructor"),
+        0.0,
+        Some(entry),
+    )?;
     let node_entry_prototype = get(c, node_entry, "prototype")?;
     detail_getter(c, node_entry_prototype, "NodePerformanceEntry")?;
     json_method(c, node_entry_prototype, &DETAILED_JSON, false)?;
     share(c, api::NODE_ENTRY_PROTOTYPE, node_entry_prototype)?;
 
-    let mark = class(c, "PerformanceMark", crate::host::shared_vm::marked_operation!("perfMarkConstructor"), 1.0, Some(entry))?;
+    let mark = class(
+        c,
+        "PerformanceMark",
+        crate::host::shared_vm::marked_operation!("perfMarkConstructor"),
+        1.0,
+        Some(entry),
+    )?;
     let mark_prototype = get(c, mark, "prototype")?;
     detail_getter(c, mark_prototype, "PerformanceMark")?;
     json_method(c, mark_prototype, &DETAILED_JSON, false)?;
     define_tag(c, mark_prototype, "PerformanceMark")?;
     share(c, api::MARK_PROTOTYPE, mark_prototype)?;
 
-    let measure = class(c, "PerformanceMeasure", crate::host::shared_vm::marked_operation!("perfEntryConstructor"), 0.0, Some(entry))?;
+    let measure = class(
+        c,
+        "PerformanceMeasure",
+        crate::host::shared_vm::marked_operation!("perfEntryConstructor"),
+        0.0,
+        Some(entry),
+    )?;
     let measure_prototype = get(c, measure, "prototype")?;
     detail_getter(c, measure_prototype, "PerformanceMeasure")?;
     json_method(c, measure_prototype, &DETAILED_JSON, false)?;
@@ -201,24 +324,51 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<Vec<(&'static str, RootId)>, 
 
     let resource = resource_class(c, entry)?;
 
-    let observer = class(c, "PerformanceObserver", crate::host::shared_vm::marked_operation!("perfObserverConstructor"), 1.0, None)?;
+    let observer = class(
+        c,
+        "PerformanceObserver",
+        crate::host::shared_vm::marked_operation!("perfObserverConstructor"),
+        1.0,
+        None,
+    )?;
     let observer_prototype = get(c, observer, "prototype")?;
     define_methods(c, observer_prototype, &OBSERVER_METHODS, true)?;
     define_tag(c, observer_prototype, "PerformanceObserver")?;
-    define_inspect(c, observer_prototype, crate::host::shared_vm::marked_operation!("perfObserverInspect"))?;
+    define_inspect(
+        c,
+        observer_prototype,
+        crate::host::shared_vm::marked_operation!("perfObserverInspect"),
+    )?;
     let types = SUPPORTED_ENTRY_TYPES.map(|name| c.string_rooted(name));
     let types = c.array_rooted(&types)?;
     let freeze = api_member(c, api::OBJECT_FREEZE)?;
     let undefined = c.undefined();
     c.call_rooted(freeze, undefined, &[types])?;
     share(c, api::SUPPORTED_ENTRY_TYPES, types)?;
-    define_getter(c, observer, "supportedEntryTypes", crate::host::shared_vm::marked_operation!("perfObserverSupportedTypes"), undefined, false)?;
+    define_getter(
+        c,
+        observer,
+        "supportedEntryTypes",
+        crate::host::shared_vm::marked_operation!("perfObserverSupportedTypes"),
+        undefined,
+        false,
+    )?;
 
-    let list = class(c, "PerformanceObserverEntryList", crate::host::shared_vm::marked_operation!("perfEntryConstructor"), 0.0, None)?;
+    let list = class(
+        c,
+        "PerformanceObserverEntryList",
+        crate::host::shared_vm::marked_operation!("perfEntryConstructor"),
+        0.0,
+        None,
+    )?;
     let list_prototype = get(c, list, "prototype")?;
     define_methods(c, list_prototype, &LIST_METHODS, true)?;
     define_tag(c, list_prototype, "PerformanceObserverEntryList")?;
-    define_inspect(c, list_prototype, crate::host::shared_vm::marked_operation!("perfListInspect"))?;
+    define_inspect(
+        c,
+        list_prototype,
+        crate::host::shared_vm::marked_operation!("perfListInspect"),
+    )?;
     share(c, api::LIST_PROTOTYPE, list_prototype)?;
 
     Ok(vec![
@@ -237,10 +387,22 @@ fn share(c: &mut Context<'_>, name: &str, value: RootId) -> Result<(), RootedErr
     put(c, shared, name, value)
 }
 
-fn json_method(c: &mut Context<'_>, prototype: RootId, fields: &[&str], enumerable: bool) -> Result<(), RootedError> {
-    let names = fields.iter().map(|name| c.string_rooted(name)).collect::<Vec<_>>();
+fn json_method(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    fields: &[&str],
+    enumerable: bool,
+) -> Result<(), RootedError> {
+    let names = fields
+        .iter()
+        .map(|name| c.string_rooted(name))
+        .collect::<Vec<_>>();
     let names = c.array_rooted(&names)?;
-    let function = c.host_function_named_with_data(crate::host::shared_vm::operation!("perfEntryToJson"), "toJSON", names)?;
+    let function = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("perfEntryToJson"),
+        "toJSON",
+        names,
+    )?;
     let zero = c.number(0.0);
     c.define_named_data_property_rooted(function, "length", zero, false, false, true)?;
     c.define_named_data_property_rooted(prototype, "toJSON", function, true, enumerable, true)?;
@@ -249,29 +411,95 @@ fn json_method(c: &mut Context<'_>, prototype: RootId, fields: &[&str], enumerab
 
 fn detail_getter(c: &mut Context<'_>, prototype: RootId, class: &str) -> Result<(), RootedError> {
     let class = c.string_rooted(class);
-    define_getter(c, prototype, "detail", crate::host::shared_vm::marked_operation!("perfEntryDetail"), class, true)
+    define_getter(
+        c,
+        prototype,
+        "detail",
+        crate::host::shared_vm::marked_operation!("perfEntryDetail"),
+        class,
+        true,
+    )
 }
 
 fn resource_class(c: &mut Context<'_>, entry: RootId) -> Outcome {
-    let resource = class(c, "PerformanceResourceTiming", crate::host::shared_vm::marked_operation!("perfEntryConstructor"), 0.0, Some(entry))?;
+    let resource = class(
+        c,
+        "PerformanceResourceTiming",
+        crate::host::shared_vm::marked_operation!("perfEntryConstructor"),
+        0.0,
+        Some(entry),
+    )?;
     let prototype = get(c, resource, "prototype")?;
     let undefined = c.undefined();
-    for (name, op) in [("name", crate::host::shared_vm::marked_operation!("perfResourceName")), ("startTime", crate::host::shared_vm::marked_operation!("perfResourceStartTime")), ("duration", crate::host::shared_vm::marked_operation!("perfResourceDuration"))] {
+    for (name, op) in [
+        (
+            "name",
+            crate::host::shared_vm::marked_operation!("perfResourceName"),
+        ),
+        (
+            "startTime",
+            crate::host::shared_vm::marked_operation!("perfResourceStartTime"),
+        ),
+        (
+            "duration",
+            crate::host::shared_vm::marked_operation!("perfResourceDuration"),
+        ),
+    ] {
         define_getter(c, prototype, name, op, undefined, false)?;
     }
     let initiator = c.string_rooted("initiatorType");
-    define_getter(c, prototype, "initiatorType", crate::host::shared_vm::marked_operation!("perfResourceField"), initiator, true)?;
+    define_getter(
+        c,
+        prototype,
+        "initiatorType",
+        crate::host::shared_vm::marked_operation!("perfResourceField"),
+        initiator,
+        true,
+    )?;
     for (name, path) in RESOURCE_TIMING {
-        let path = path.iter().map(|step| c.string_rooted(step)).collect::<Vec<_>>();
+        let path = path
+            .iter()
+            .map(|step| c.string_rooted(step))
+            .collect::<Vec<_>>();
         let path = c.array_rooted(&path)?;
-        define_getter(c, prototype, name, crate::host::shared_vm::marked_operation!("perfResourceTiming"), path, true)?;
+        define_getter(
+            c,
+            prototype,
+            name,
+            crate::host::shared_vm::marked_operation!("perfResourceTiming"),
+            path,
+            true,
+        )?;
     }
-    define_getter(c, prototype, "transferSize", crate::host::shared_vm::marked_operation!("perfResourceTransferSize"), undefined, true)?;
+    define_getter(
+        c,
+        prototype,
+        "transferSize",
+        crate::host::shared_vm::marked_operation!("perfResourceTransferSize"),
+        undefined,
+        true,
+    )?;
     for name in ["deliveryType", "responseStatus"] {
         let field = c.string_rooted(name);
-        define_getter(c, prototype, name, crate::host::shared_vm::marked_operation!("perfResourceField"), field, true)?;
+        define_getter(
+            c,
+            prototype,
+            name,
+            crate::host::shared_vm::marked_operation!("perfResourceField"),
+            field,
+            true,
+        )?;
     }
-    define_methods(c, prototype, &[("toJSON", crate::host::shared_vm::marked_operation!("perfResourceToJson"), 0.0)], true)?;
+    define_methods(
+        c,
+        prototype,
+        &[(
+            "toJSON",
+            crate::host::shared_vm::marked_operation!("perfResourceToJson"),
+            0.0,
+        )],
+        true,
+    )?;
     define_tag(c, prototype, "PerformanceResourceTiming")?;
     share(c, api::RESOURCE_PROTOTYPE, prototype)?;
     Ok(resource)
@@ -283,7 +511,12 @@ pub(crate) fn entry_constructor(c: &mut Context<'_>, _: RootId, _: &[RootId]) ->
 }
 
 /// An entry of the class whose prototype `prototype` names, with `fields`.
-fn create_entry(c: &mut Context<'_>, prototype: &str, names: &'static [&'static str], fields: &[RootId]) -> Outcome {
+fn create_entry(
+    c: &mut Context<'_>,
+    prototype: &str,
+    names: &'static [&'static str],
+    fields: &[RootId],
+) -> Outcome {
     let entry = c.object_rooted()?;
     let prototype = api_member(c, prototype)?;
     c.set_prototype_rooted(entry, prototype)?;
@@ -293,11 +526,23 @@ fn create_entry(c: &mut Context<'_>, prototype: &str, names: &'static [&'static 
 }
 
 /// `createPerformanceNodeEntry(name, type, start, duration, detail)`.
-pub(crate) fn node_entry(c: &mut Context<'_>, name: RootId, entry_type: &str, start: f64, duration: f64, detail: RootId) -> Outcome {
+pub(crate) fn node_entry(
+    c: &mut Context<'_>,
+    name: RootId,
+    entry_type: &str,
+    start: f64,
+    duration: f64,
+    detail: RootId,
+) -> Outcome {
     let entry_type = c.string_rooted(entry_type);
     let start = c.number(start);
     let duration = c.number(duration);
-    create_entry(c, api::NODE_ENTRY_PROTOTYPE, &ENTRY_FIELDS, &[name, entry_type, start, duration, detail])
+    create_entry(
+        c,
+        api::NODE_ENTRY_PROTOTYPE,
+        &ENTRY_FIELDS,
+        &[name, entry_type, start, duration, detail],
+    )
 }
 
 fn entry_record(c: &mut Context<'_>, receiver: RootId, class: &str) -> Outcome {
@@ -350,7 +595,9 @@ pub(crate) fn entry_inspect(c: &mut Context<'_>, receiver: RootId, args: &[RootI
     let constructor = get(c, receiver, "constructor")?;
     let name = get(c, constructor, "name")?;
     let label = c.to_string(name)?;
-    inspect_as(c, receiver, args, &label, |c| call_method(c, receiver, "toJSON", &[]))
+    inspect_as(c, receiver, args, &label, |c| {
+        call_method(c, receiver, "toJSON", &[])
+    })
 }
 
 fn resource_record(c: &mut Context<'_>, receiver: RootId) -> Outcome {
@@ -401,7 +648,11 @@ pub(crate) fn resource_timing(c: &mut Context<'_>, receiver: RootId, _: &[RootId
     Ok(value)
 }
 
-pub(crate) fn resource_transfer_size(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Outcome {
+pub(crate) fn resource_transfer_size(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Outcome {
     let record = resource_record(c, receiver)?;
     let mode = get(c, record, "cacheMode")?;
     match c.string_text(mode)?.as_deref() {
@@ -428,12 +679,28 @@ pub(crate) fn resource_to_json(c: &mut Context<'_>, receiver: RootId, _: &[RootI
 /// `markResourceTiming(timingInfo, requestedUrl, initiatorType, global, cacheMode,
 /// bodyInfo, responseStatus, deliveryType = '')`: a resource entry, enqueued and buffered.
 pub(super) fn mark_resource_timing(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
-    let [timing, url, initiator, _global, cache_mode, _body, status, delivery] = std::array::from_fn(|index| arg(c, args, index));
-    let delivery = if is_undefined(c, delivery) { c.string_rooted("") } else { delivery };
+    let [
+        timing,
+        url,
+        initiator,
+        _global,
+        cache_mode,
+        _body,
+        status,
+        delivery,
+    ] = std::array::from_fn(|index| arg(c, args, index));
+    let delivery = if is_undefined(c, delivery) {
+        c.string_rooted("")
+    } else {
+        delivery
+    };
     let entry_type = c.string_rooted("resource");
     let start = get(c, timing, "startTime")?;
     let undefined = c.undefined();
-    let fields = [url, entry_type, start, undefined, undefined, timing, initiator, cache_mode, delivery, status];
+    let fields = [
+        url, entry_type, start, undefined, undefined, timing, initiator, cache_mode, delivery,
+        status,
+    ];
     let entry = create_entry(c, api::RESOURCE_PROTOTYPE, &RESOURCE_FIELDS, &fields)?;
     enqueue(c, entry)?;
     buffer_resource(c, entry)?;
@@ -451,7 +718,8 @@ fn buffer_resource(c: &mut Context<'_>, entry: RootId) -> Result<(), RootedError
         !std::mem::replace(&mut timeline.overflow_pending, true)
     });
     if schedule {
-        let callback = c.host_function(crate::host::shared_vm::operation!("perfResourceBufferFull"))?;
+        let callback =
+            c.host_function(crate::host::shared_vm::operation!("perfResourceBufferFull"))?;
         let undefined = c.undefined();
         super::timers_shared_vm::set_immediate(c, undefined, &[callback])?;
     }
@@ -472,10 +740,17 @@ pub(crate) fn resource_buffer_full(c: &mut Context<'_>, _: RootId, _: &[RootId])
         let event = c.construct_rooted(event, event, &[kind])?;
         call_method(c, performance, "dispatchEvent", &[event])?;
         let dropped = timeline(c, |timeline| {
-            let room = timeline.resource_limit.saturating_sub(timeline.resources.len()).min(timeline.overflow.len());
+            let room = timeline
+                .resource_limit
+                .saturating_sub(timeline.resources.len())
+                .min(timeline.overflow.len());
             let admitted = timeline.overflow.drain(..room).collect::<Vec<_>>();
             timeline.resources.extend(admitted);
-            if room == 0 { std::mem::take(&mut timeline.overflow) } else { Vec::new() }
+            if room == 0 {
+                std::mem::take(&mut timeline.overflow)
+            } else {
+                Vec::new()
+            }
         });
         for root in dropped {
             c.release_root(root);
@@ -518,7 +793,12 @@ fn invalid_timestamp(c: &mut Context<'_>, value: RootId) -> RootedError {
         Ok(text) => text,
         Err(error) => return error,
     };
-    coded_error(c, false, crate::modules::codes::PERFORMANCE_INVALID_TIMESTAMP, &format!("{text} is not a valid timestamp"))
+    coded_error(
+        c,
+        false,
+        crate::modules::codes::PERFORMANCE_INVALID_TIMESTAMP,
+        &format!("{text} is not a valid timestamp"),
+    )
 }
 
 fn invalid_name(c: &mut Context<'_>, name: &str) -> RootedError {
@@ -549,7 +829,11 @@ pub(crate) fn mark_constructor(c: &mut Context<'_>, receiver: RootId, args: &[Ro
     Ok(c.undefined())
 }
 
-fn mark_fields(c: &mut Context<'_>, name: RootId, options: RootId) -> Result<[RootId; 5], RootedError> {
+fn mark_fields(
+    c: &mut Context<'_>,
+    name: RootId,
+    options: RootId,
+) -> Result<[RootId; 5], RootedError> {
     let name = to_text(c, name)?;
     if READ_ONLY_MARKS.contains(&name.as_str()) {
         return Err(invalid_name(c, &name));
@@ -558,14 +842,26 @@ fn mark_fields(c: &mut Context<'_>, name: RootId, options: RootId) -> Result<[Ro
     if present {
         validate_object(c, options, "options")?;
     }
-    let start = if present { get(c, options, "startTime")? } else { c.undefined() };
-    let start = if is_nullish(c, start) { super::perf_hooks::now(c, start, &[])? } else { start };
+    let start = if present {
+        get(c, options, "startTime")?
+    } else {
+        c.undefined()
+    };
+    let start = if is_nullish(c, start) {
+        super::perf_hooks::now(c, start, &[])?
+    } else {
+        start
+    };
     let time = validate_number(c, start, "startTime")?;
     if time < 0.0 {
         return Err(invalid_timestamp(c, start));
     }
     timeline(c, |timeline| timeline.mark_times.insert(name.clone(), time));
-    let detail = if present { get(c, options, "detail")? } else { c.undefined() };
+    let detail = if present {
+        get(c, options, "detail")?
+    } else {
+        c.undefined()
+    };
     let detail = cloned_detail(c, detail)?;
     let name = c.string_rooted(&name);
     let entry_type = c.string_rooted("mark");
@@ -575,7 +871,11 @@ fn mark_fields(c: &mut Context<'_>, name: RootId, options: RootId) -> Result<[Ro
 
 /// `performance.mark(name, options)`: a mark, enqueued and buffered.
 pub(super) fn mark(c: &mut Context<'_>, name: RootId, options: RootId) -> Outcome {
-    let options = if is_undefined(c, options) { c.object_rooted()? } else { options };
+    let options = if is_undefined(c, options) {
+        c.object_rooted()?
+    } else {
+        options
+    };
     let fields = mark_fields(c, name, options)?;
     let entry = create_entry(c, api::MARK_PROTOTYPE, &ENTRY_FIELDS, &fields)?;
     enqueue(c, entry)?;
@@ -584,12 +884,21 @@ pub(super) fn mark(c: &mut Context<'_>, name: RootId, options: RootId) -> Outcom
 }
 
 fn invalid_measure(c: &mut Context<'_>, message: &str) -> RootedError {
-    coded_error(c, false, crate::modules::codes::PERFORMANCE_MEASURE_INVALID_OPTIONS, message)
+    coded_error(
+        c,
+        false,
+        crate::modules::codes::PERFORMANCE_MEASURE_INVALID_OPTIONS,
+        message,
+    )
 }
 
 /// `calculateStartDuration(startOrMeasureOptions, endMark)`: the measure's start and
 /// duration from marks, timestamps and options.
-fn start_duration(c: &mut Context<'_>, start_or_options: RootId, end_mark: RootId) -> Result<(f64, f64), RootedError> {
+fn start_duration(
+    c: &mut Context<'_>,
+    start_or_options: RootId,
+    end_mark: RootId,
+) -> Result<(f64, f64), RootedError> {
     let undefined = c.undefined();
     let is_options = c.is_object_rooted(start_or_options)? && !is_nullish(c, start_or_options);
     let (mut start, mut end, mut duration) = (undefined, undefined, undefined);
@@ -605,7 +914,10 @@ fn start_duration(c: &mut Context<'_>, start_or_options: RootId, end_mark: RootI
             return Err(invalid_measure(c, "endMark must not be specified"));
         }
         if !is_undefined(c, start) && !is_undefined(c, end) && !is_undefined(c, duration) {
-            return Err(invalid_measure(c, "Must not have options.start, options.end, and options.duration specified"));
+            return Err(invalid_measure(
+                c,
+                "Must not have options.start, options.end, and options.duration specified",
+            ));
         }
     }
     let end_time = if !is_undefined(c, end_mark) {
@@ -633,31 +945,57 @@ fn start_duration(c: &mut Context<'_>, start_or_options: RootId, end_mark: RootI
 
 /// `performance.measure(name, startOrMeasureOptions, endMark)`: a measure, enqueued and
 /// buffered.
-pub(super) fn measure(c: &mut Context<'_>, name: RootId, start_or_options: RootId, end_mark: RootId) -> Outcome {
+pub(super) fn measure(
+    c: &mut Context<'_>,
+    name: RootId,
+    start_or_options: RootId,
+    end_mark: RootId,
+) -> Outcome {
     if c.string_text(name)?.is_none() {
         return Err(type_error_arg(c, name, "name", "string"));
     }
-    let start_or_options = if is_undefined(c, start_or_options) { c.object_rooted()? } else { start_or_options };
+    let start_or_options = if is_undefined(c, start_or_options) {
+        c.object_rooted()?
+    } else {
+        start_or_options
+    };
     let (start, duration) = start_duration(c, start_or_options, end_mark)?;
-    let detail = if is_nullish(c, start_or_options) { c.undefined() } else { get(c, start_or_options, "detail")? };
+    let detail = if is_nullish(c, start_or_options) {
+        c.undefined()
+    } else {
+        get(c, start_or_options, "detail")?
+    };
     let detail = cloned_detail(c, detail)?;
     let entry_type = c.string_rooted("measure");
     let start = c.number(start);
     let duration = c.number(duration);
-    let entry = create_entry(c, api::MEASURE_PROTOTYPE, &ENTRY_FIELDS, &[name, entry_type, start, duration, detail])?;
+    let entry = create_entry(
+        c,
+        api::MEASURE_PROTOTYPE,
+        &ENTRY_FIELDS,
+        &[name, entry_type, start, duration, detail],
+    )?;
     enqueue(c, entry)?;
     buffer_user_timing(c, entry, Buffer::Measure)?;
     Ok(entry)
 }
 
 /// `bufferUserTiming`: the entry kept, with one warning per type past `BUFFER_WARN_SIZE`.
-fn buffer_user_timing(c: &mut Context<'_>, entry: RootId, buffer: Buffer) -> Result<(), RootedError> {
+fn buffer_user_timing(
+    c: &mut Context<'_>,
+    entry: RootId,
+    buffer: Buffer,
+) -> Result<(), RootedError> {
     let retained = c.retain(entry)?;
     let count = timeline(c, |timeline| {
         let entries = buffer.entries(timeline);
         entries.push(retained);
         let count = entries.len();
-        let warn = count > BUFFER_WARN_SIZE && !timeline.warned.iter().any(|kind| kind == buffer.entry_type());
+        let warn = count > BUFFER_WARN_SIZE
+            && !timeline
+                .warned
+                .iter()
+                .any(|kind| kind == buffer.entry_type());
         if warn {
             timeline.warned.push(buffer.entry_type().to_owned());
         }
@@ -685,7 +1023,10 @@ fn buffer_user_timing(c: &mut Context<'_>, entry: RootId, buffer: Buffer) -> Res
 }
 
 /// `clearMarkTimings(name)`: one mark name, or all.
-pub(super) fn clear_mark_timings(c: &mut Context<'_>, name: Option<&str>) -> Result<(), RootedError> {
+pub(super) fn clear_mark_timings(
+    c: &mut Context<'_>,
+    name: Option<&str>,
+) -> Result<(), RootedError> {
     match name {
         Some(name) if READ_ONLY_MARKS.contains(&name) => Err(invalid_name(c, name)),
         Some(name) => {
@@ -699,7 +1040,11 @@ pub(super) fn clear_mark_timings(c: &mut Context<'_>, name: Option<&str>) -> Res
     }
 }
 
-fn record_text(c: &mut Context<'_>, entry: RootId, field: &str) -> Result<Option<String>, RootedError> {
+fn record_text(
+    c: &mut Context<'_>,
+    entry: RootId,
+    field: &str,
+) -> Result<Option<String>, RootedError> {
     let Some(record) = slot(c, entry, api::ENTRY_SLOT)? else {
         return Ok(None);
     };
@@ -734,20 +1079,37 @@ fn start_of(c: &mut Context<'_>, entry: RootId) -> f64 {
     let Ok(Some(record)) = slot(c, entry, api::ENTRY_SLOT) else {
         return f64::NAN;
     };
-    get(c, record, "startTime").ok().and_then(|start| number_of(c, start)).unwrap_or(f64::NAN)
+    get(c, record, "startTime")
+        .ok()
+        .and_then(|start| number_of(c, start))
+        .unwrap_or(f64::NAN)
 }
 
 /// `entries` in start order, ties in their given order.
 fn sorted(c: &mut Context<'_>, entries: Vec<RootId>) -> Outcome {
-    let mut keyed = entries.into_iter().map(|entry| (start_of(c, entry), entry)).collect::<Vec<_>>();
-    keyed.sort_by(|left, right| left.0.partial_cmp(&right.0).unwrap_or(std::cmp::Ordering::Equal));
-    let entries = keyed.into_iter().map(|(_, entry)| entry).collect::<Vec<_>>();
+    let mut keyed = entries
+        .into_iter()
+        .map(|entry| (start_of(c, entry), entry))
+        .collect::<Vec<_>>();
+    keyed.sort_by(|left, right| {
+        left.0
+            .partial_cmp(&right.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let entries = keyed
+        .into_iter()
+        .map(|(_, entry)| entry)
+        .collect::<Vec<_>>();
     c.array_rooted(&entries)
 }
 
 /// `filterBufferMapByNameAndType(name, type)`: the buffered entries of `type` (every buffer
 /// when none) named `name`, in start order.
-pub(crate) fn buffered_entries(c: &mut Context<'_>, name: Option<&str>, kind: Option<&str>) -> Outcome {
+pub(crate) fn buffered_entries(
+    c: &mut Context<'_>,
+    name: Option<&str>,
+    kind: Option<&str>,
+) -> Outcome {
     let buffers = match kind {
         None => Buffer::ALL.to_vec(),
         Some(kind) => match Buffer::of(kind) {
@@ -755,11 +1117,20 @@ pub(crate) fn buffered_entries(c: &mut Context<'_>, name: Option<&str>, kind: Op
             None => return c.array_rooted(&[]),
         },
     };
-    let retained = timeline(c, |timeline| buffers.iter().flat_map(|buffer| buffer.entries(timeline).clone()).collect::<Vec<_>>());
+    let retained = timeline(c, |timeline| {
+        buffers
+            .iter()
+            .flat_map(|buffer| buffer.entries(timeline).clone())
+            .collect::<Vec<_>>()
+    });
     let mut entries = Vec::new();
     for root in retained {
-        let Some(entry) = c.scope_root(root) else { continue };
-        if name.is_none_or(|name| record_text(c, entry, "name").ok().flatten().as_deref() == Some(name)) {
+        let Some(entry) = c.scope_root(root) else {
+            continue;
+        };
+        if name.is_none_or(|name| {
+            record_text(c, entry, "name").ok().flatten().as_deref() == Some(name)
+        }) {
             entries.push(entry);
         }
     }
@@ -773,7 +1144,9 @@ pub(crate) fn enqueue(c: &mut Context<'_>, entry: RootId) -> Result<(), RootedEr
         return Err(type_error_arg(c, entry, "entry", "PerformanceEntry"));
     };
     let observing = timeline(c, |timeline| {
-        (0..timeline.observers.len()).filter(|&index| timeline.observers[index].types.contains(&kind)).collect::<Vec<_>>()
+        (0..timeline.observers.len())
+            .filter(|&index| timeline.observers[index].types.contains(&kind))
+            .collect::<Vec<_>>()
     });
     for index in observing {
         deliver_at(c, index, entry)?;
@@ -794,7 +1167,8 @@ fn deliver_at(c: &mut Context<'_>, index: usize, entry: RootId) -> Result<(), Ro
         !std::mem::replace(&mut timeline.dispatch_queued, true)
     });
     if schedule {
-        let dispatch = c.host_function(crate::host::shared_vm::operation!("perfObserversDispatch"))?;
+        let dispatch =
+            c.host_function(crate::host::shared_vm::operation!("perfObserversDispatch"))?;
         let undefined = c.undefined();
         super::timers_shared_vm::set_immediate(c, undefined, &[dispatch])?;
     }
@@ -821,7 +1195,10 @@ pub(crate) fn dispatch_observers(c: &mut Context<'_>, _: RootId, _: &[RootId]) -
         timeline.dispatch_queued = false;
         std::mem::take(&mut timeline.pending)
     });
-    let observers = pending.into_iter().filter_map(|root| c.scope_root(root)).collect::<Vec<_>>();
+    let observers = pending
+        .into_iter()
+        .filter_map(|root| c.scope_root(root))
+        .collect::<Vec<_>>();
     for observer in observers {
         let records = take_records(c, observer)?;
         let list = entry_list(c, records)?;
@@ -844,7 +1221,11 @@ fn entry_list(c: &mut Context<'_>, records: RootId) -> Outcome {
 }
 
 /// `new PerformanceObserver(callback)`.
-pub(crate) fn observer_constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn observer_constructor(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     super::event_target_shared_vm::require_new(c, "PerformanceObserver")?;
     let callback = arg(c, args, 0);
     validate_function(c, callback, "callback")?;
@@ -860,14 +1241,23 @@ pub(crate) fn observer_supported_types(c: &mut Context<'_>, _: RootId, _: &[Root
 
 fn connected_types(c: &mut Context<'_>, object: RootId) -> Option<Vec<String>> {
     let index = connected_index(c, object)?;
-    Some(timeline(c, |timeline| timeline.observers[index].types.clone()))
+    Some(timeline(c, |timeline| {
+        timeline.observers[index].types.clone()
+    }))
 }
 
 /// The index of `object` among the connected observers.
 fn connected_index(c: &mut Context<'_>, object: RootId) -> Option<usize> {
-    let roots = timeline(c, |timeline| timeline.observers.iter().map(|observer| observer.object).collect::<Vec<_>>());
+    let roots = timeline(c, |timeline| {
+        timeline
+            .observers
+            .iter()
+            .map(|observer| observer.object)
+            .collect::<Vec<_>>()
+    });
     roots.into_iter().position(|root| {
-        c.scope_root(root).is_some_and(|scoped| c.strict_equal_rooted(scoped, object).unwrap_or(false))
+        c.scope_root(root)
+            .is_some_and(|scoped| c.strict_equal_rooted(scoped, object).unwrap_or(false))
     })
 }
 
@@ -884,7 +1274,11 @@ fn count_types(c: &mut Context<'_>, types: &[String], delta: f64) -> Result<(), 
 pub(crate) fn observer_observe(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
     let state = receiver_slot(c, receiver, api::OBSERVER_SLOT, "PerformanceObserver")?;
     let options = arg(c, args, 0);
-    let options = if is_undefined(c, options) { c.object_rooted()? } else { options };
+    let options = if is_undefined(c, options) {
+        c.object_rooted()?
+    } else {
+        options
+    };
     validate_object(c, options, "options")?;
     let entry_types = get(c, options, "entryTypes")?;
     let single_type = get(c, options, "type")?;
@@ -893,49 +1287,73 @@ pub(crate) fn observer_observe(c: &mut Context<'_>, receiver: RootId, args: &[Ro
         return Err(missing_args(c, &["options.entryTypes", "options.type"]));
     }
     if !is_nullish(c, entry_types) && !is_nullish(c, single_type) {
-        return Err(match super::util_shared_vm::argument_value_error(
-            c,
-            entry_types,
-            "options.entryTypes",
-            "options.entryTypes can not set with options.type together",
-        ) {
-            Ok(error) | Err(error) => error,
-        });
+        return Err(
+            match super::util_shared_vm::argument_value_error(
+                c,
+                entry_types,
+                "options.entryTypes",
+                "options.entryTypes can not set with options.type together",
+            ) {
+                Ok(error) | Err(error) => error,
+            },
+        );
     }
     let kind = get(c, state, "kind")?;
     let kind = match number_of(c, kind) {
         None => {
-            let kind = if !is_undefined(c, single_type) { OBSERVE_SINGLE } else { OBSERVE_MULTIPLE };
+            let kind = if !is_undefined(c, single_type) {
+                OBSERVE_SINGLE
+            } else {
+                OBSERVE_MULTIPLE
+            };
             let kind_root = c.number(kind);
             put(c, state, "kind", kind_root)?;
             kind
         }
         Some(OBSERVE_SINGLE) if !is_undefined(c, entry_types) => {
-            return Err(modification_error(c, "PerformanceObserver can not change to multiple observations"));
+            return Err(modification_error(
+                c,
+                "PerformanceObserver can not change to multiple observations",
+            ));
         }
         Some(OBSERVE_MULTIPLE) if !is_undefined(c, single_type) => {
-            return Err(modification_error(c, "PerformanceObserver can not change to single observation"));
+            return Err(modification_error(
+                c,
+                "PerformanceObserver can not change to single observation",
+            ));
         }
         Some(kind) => kind,
     };
     let mut types = connected_types(c, receiver).unwrap_or_default();
     if kind == OBSERVE_MULTIPLE {
         if !c.is_array_rooted(entry_types)? {
-            return Err(match super::util_shared_vm::argument_type_error_with_expected(c, entry_types, "options.entryTypes", "string[]") {
-                Ok(error) | Err(error) => error,
-            });
+            return Err(
+                match super::util_shared_vm::argument_type_error_with_expected(
+                    c,
+                    entry_types,
+                    "options.entryTypes",
+                    "string[]",
+                ) {
+                    Ok(error) | Err(error) => error,
+                },
+            );
         }
         count_types(c, &types, -1.0)?;
         types.clear();
         for value in c.array_like_values_rooted(entry_types)? {
-            let Some(kind) = c.string_text(value)? else { continue };
+            let Some(kind) = c.string_text(value)? else {
+                continue;
+            };
             if SUPPORTED_ENTRY_TYPES.contains(&kind.as_str()) && !types.contains(&kind) {
                 count_types(c, std::slice::from_ref(&kind), 1.0)?;
                 types.push(kind);
             }
         }
     } else {
-        let Some(kind) = c.string_text(single_type)?.filter(|kind| SUPPORTED_ENTRY_TYPES.contains(&kind.as_str())) else {
+        let Some(kind) = c
+            .string_text(single_type)?
+            .filter(|kind| SUPPORTED_ENTRY_TYPES.contains(&kind.as_str()))
+        else {
             return Ok(c.undefined());
         };
         if !types.contains(&kind) {
@@ -973,7 +1391,13 @@ fn connect(c: &mut Context<'_>, object: RootId, types: Vec<String>) -> Result<()
         Some(index) => timeline(c, |timeline| timeline.observers[index].types = types),
         None => {
             let object = c.retain(object)?;
-            timeline(c, |timeline| timeline.observers.push(Observer { object, types, buffer: Vec::new() }));
+            timeline(c, |timeline| {
+                timeline.observers.push(Observer {
+                    object,
+                    types,
+                    buffer: Vec::new(),
+                })
+            });
         }
     }
     Ok(())
@@ -992,7 +1416,9 @@ fn disconnect(c: &mut Context<'_>, object: RootId) -> Result<(), RootedError> {
     if let Some(index) = connected_index(c, object) {
         let observer = timeline(c, |timeline| timeline.observers.remove(index));
         count_types(c, &observer.types, -1.0)?;
-        timeline(c, |timeline| timeline.pending.retain(|&root| root != observer.object));
+        timeline(c, |timeline| {
+            timeline.pending.retain(|&root| root != observer.object)
+        });
         for root in observer.buffer.into_iter().chain([observer.object]) {
             c.release_root(root);
         }
@@ -1013,7 +1439,9 @@ fn take_records(c: &mut Context<'_>, object: RootId) -> Outcome {
     let Some(index) = connected_index(c, object) else {
         return c.array_rooted(&[]);
     };
-    let retained = timeline(c, |timeline| std::mem::take(&mut timeline.observers[index].buffer));
+    let retained = timeline(c, |timeline| {
+        std::mem::take(&mut timeline.observers[index].buffer)
+    });
     let entries = retained
         .into_iter()
         .filter_map(|root| {
@@ -1025,7 +1453,11 @@ fn take_records(c: &mut Context<'_>, object: RootId) -> Outcome {
     c.array_rooted(&entries)
 }
 
-pub(crate) fn observer_take_records(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Outcome {
+pub(crate) fn observer_take_records(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Outcome {
     take_records(c, receiver)
 }
 
@@ -1036,16 +1468,34 @@ pub(crate) fn observer_inspect(c: &mut Context<'_>, receiver: RootId, args: &[Ro
         let (types, buffer, pending) = match index {
             Some(index) => timeline(c, |timeline| {
                 let observer = &timeline.observers[index];
-                (observer.types.clone(), observer.buffer.clone(), timeline.pending.contains(&observer.object))
+                (
+                    observer.types.clone(),
+                    observer.buffer.clone(),
+                    timeline.pending.contains(&observer.object),
+                )
             }),
             None => (Vec::new(), Vec::new(), false),
         };
         let pending = c.boolean(pending);
-        let types = types.iter().map(|kind| c.string_rooted(kind)).collect::<Vec<_>>();
+        let types = types
+            .iter()
+            .map(|kind| c.string_rooted(kind))
+            .collect::<Vec<_>>();
         let types = c.array_rooted(&types)?;
-        let buffer = buffer.into_iter().filter_map(|root| c.scope_root(root)).collect::<Vec<_>>();
+        let buffer = buffer
+            .into_iter()
+            .filter_map(|root| c.scope_root(root))
+            .collect::<Vec<_>>();
         let buffer = c.array_rooted(&buffer)?;
-        plain_object(c, &[("connected", connected), ("pending", pending), ("entryTypes", types), ("buffer", buffer)])
+        plain_object(
+            c,
+            &[
+                ("connected", connected),
+                ("pending", pending),
+                ("entryTypes", types),
+                ("buffer", buffer),
+            ],
+        )
     })
 }
 
@@ -1059,7 +1509,12 @@ pub(crate) fn list_get_entries(c: &mut Context<'_>, receiver: RootId, _: &[RootI
     c.array_rooted(&entries)
 }
 
-fn filtered(c: &mut Context<'_>, entries: Vec<RootId>, name: Option<&str>, kind: Option<&str>) -> Outcome {
+fn filtered(
+    c: &mut Context<'_>,
+    entries: Vec<RootId>,
+    name: Option<&str>,
+    kind: Option<&str>,
+) -> Outcome {
     let mut kept = Vec::new();
     for entry in entries {
         let name_matches = match name {
@@ -1083,7 +1538,11 @@ fn filtered(c: &mut Context<'_>, entries: Vec<RootId>, name: Option<&str>, kind:
     c.array_rooted(&kept)
 }
 
-pub(crate) fn list_get_entries_by_type(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn list_get_entries_by_type(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     let entries = list_entries(c, receiver)?;
     let Some(&kind) = args.first() else {
         return Err(missing_args(c, &["type"]));
@@ -1092,14 +1551,22 @@ pub(crate) fn list_get_entries_by_type(c: &mut Context<'_>, receiver: RootId, ar
     filtered(c, entries, None, Some(&kind))
 }
 
-pub(crate) fn list_get_entries_by_name(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn list_get_entries_by_name(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     let entries = list_entries(c, receiver)?;
     let Some(&name) = args.first() else {
         return Err(missing_args(c, &["name"]));
     };
     let name = to_text(c, name)?;
     let kind = arg(c, args, 1);
-    let kind = if is_nullish(c, kind) { None } else { c.string_text(kind)? };
+    let kind = if is_nullish(c, kind) {
+        None
+    } else {
+        c.string_text(kind)?
+    };
     filtered(c, entries, Some(&name), kind.as_deref())
 }
 
@@ -1112,14 +1579,33 @@ pub(crate) fn list_inspect(c: &mut Context<'_>, receiver: RootId, args: &[RootId
 
 /// Releases the timeline's roots with the heap that held them.
 pub(crate) fn release(runtime: &mut Runtime<crate::host::NodeHost>, timeline: Timeline) {
-    let Timeline { marks, measures, resources, overflow, observers, .. } = timeline;
-    let observed = observers.into_iter().flat_map(|observer| observer.buffer.into_iter().chain([observer.object]));
-    for root in marks.into_iter().chain(measures).chain(resources).chain(overflow).chain(observed) {
+    let Timeline {
+        marks,
+        measures,
+        resources,
+        overflow,
+        observers,
+        ..
+    } = timeline;
+    let observed = observers
+        .into_iter()
+        .flat_map(|observer| observer.buffer.into_iter().chain([observer.object]));
+    for root in marks
+        .into_iter()
+        .chain(measures)
+        .chain(resources)
+        .chain(overflow)
+        .chain(observed)
+    {
         runtime.release_root(root);
     }
 }
 
-crate::host::startup_snapshot::host_snap_struct!(Observer { object, types, buffer });
+crate::host::startup_snapshot::host_snap_struct!(Observer {
+    object,
+    types,
+    buffer
+});
 crate::host::startup_snapshot::host_snap_struct!(Timeline {
     marks,
     measures,

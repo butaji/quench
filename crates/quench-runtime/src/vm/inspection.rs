@@ -13,12 +13,18 @@ pub const LANE_PLAN: &str = "lanes";
 impl Vm {
     /// Prints every loaded program's finished bytecode when `QUENCH_TRACE=bytecode` is set.
     pub(super) fn report_bytecode(&self) {
-        if !crate::trace::Channel::Bytecode.on() || crate::trace::Channel::Bytecode.value() == Some(LANE_PLAN) {
+        if !crate::trace::Channel::Bytecode.on()
+            || crate::trace::Channel::Bytecode.value() == Some(LANE_PLAN)
+        {
             return;
         }
         for index in 0..self.programs.len() {
             if let Some(residual) = self.programs.get(ProgramId::from_raw(index as u32)) {
-                eprintln!("program {index} {:?}\n{}", residual.source_name, residual.disassemble());
+                eprintln!(
+                    "program {index} {:?}\n{}",
+                    residual.source_name,
+                    residual.disassemble()
+                );
             }
         }
     }
@@ -33,9 +39,10 @@ impl Vm {
             }));
         }
         if let Some(name) = self.constructed_name(value)
-            && constructor_name_is_specific(&name) {
-                return Some(name);
-            }
+            && constructor_name_is_specific(&name)
+        {
+            return Some(name);
+        }
         let tag = self.well_known_symbols.get(WellKnownSymbol::ToStringTag);
         let constructor = self.lookup_atom("constructor");
         let mut current = value;
@@ -46,18 +53,20 @@ impl Vm {
             if let Some(tag) = tag
                 && let DiagnosticProperty::Data(tag) =
                     self.diagnostic_own_property(current, PropertyKey::symbol(tag))
-                    && let Some(name) = self.heap.string(tag) {
-                        return Some(name.clone());
-                    }
+                && let Some(name) = self.heap.string(tag)
+            {
+                return Some(name.clone());
+            }
             if current != value
                 && let Some(key) = constructor
-                    && let DiagnosticProperty::Data(constructor) =
-                        self.diagnostic_own_property(current, PropertyKey::string(key))
-                        && matches!(self.heap.function(constructor), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
-                            && let Some(name) = self.original_debug_name(constructor)
-                                && constructor_name_is_specific(&name) {
-                                    return Some(name);
-                                }
+                && let DiagnosticProperty::Data(constructor) =
+                    self.diagnostic_own_property(current, PropertyKey::string(key))
+                && matches!(self.heap.function(constructor), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
+                && let Some(name) = self.original_debug_name(constructor)
+                && constructor_name_is_specific(&name)
+            {
+                return Some(name);
+            }
             current = data.proto();
         }
         Some(JsString::from_str(self.intrinsic_class_name(value, object)))

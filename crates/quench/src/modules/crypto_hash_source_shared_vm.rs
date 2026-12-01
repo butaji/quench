@@ -1,9 +1,9 @@
 //! Public Hash/Hmac policy over the canonical native digest binding.
 use super::crypto_hash_input_shared_vm as input;
-use super::keys::HANDLE;
 use super::host_members::leading;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context};
+use super::keys::HANDLE;
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, arg, call_method, get, is_nullish, is_undefined, put};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 const STATE: &str = "state";
@@ -18,7 +18,11 @@ const HASH_FINALIZED: &str = crate::modules::codes::CRYPTO_HASH_FINALIZED;
 const HASH_UPDATE_FAILED: &str = crate::modules::codes::CRYPTO_HASH_UPDATE_FAILED;
 const SHAKE_WARNED: &str = "shakeWarned";
 /// The policy data's private keys of an instance, with their symbols' descriptions.
-const INSTANCE_KEYS: [(&str, &str); 3] = [(HANDLE, "kHandle"), (STATE, "kState"), (FINALIZED, "kFinalized")];
+const INSTANCE_KEYS: [(&str, &str); 3] = [
+    (HANDLE, "kHandle"),
+    (STATE, "kState"),
+    (FINALIZED, "kFinalized"),
+];
 
 /// Where a prototype's method comes from: its own operation, or Hash's prototype.
 #[derive(Clone, Copy)]
@@ -43,11 +47,26 @@ const CLASSES: [Class; 2] = [
         operation: marked_operation!("cryptoPublicHash"),
         deprecation: ("crypto.Hash constructor is deprecated.", "DEP0179"),
         methods: &[
-            ("copy", Method::Own(marked_operation!("cryptoPublicHashCopy"))),
-            ("_transform", Method::Own(marked_operation!("cryptoPublicHashTransform"))),
-            ("_flush", Method::Own(marked_operation!("cryptoPublicHashFlush"))),
-            ("update", Method::Own(marked_operation!("cryptoPublicHashUpdate"))),
-            ("digest", Method::Own(marked_operation!("cryptoPublicHashDigest"))),
+            (
+                "copy",
+                Method::Own(marked_operation!("cryptoPublicHashCopy")),
+            ),
+            (
+                "_transform",
+                Method::Own(marked_operation!("cryptoPublicHashTransform")),
+            ),
+            (
+                "_flush",
+                Method::Own(marked_operation!("cryptoPublicHashFlush")),
+            ),
+            (
+                "update",
+                Method::Own(marked_operation!("cryptoPublicHashUpdate")),
+            ),
+            (
+                "digest",
+                Method::Own(marked_operation!("cryptoPublicHashDigest")),
+            ),
         ],
     },
     Class {
@@ -56,24 +75,45 @@ const CLASSES: [Class; 2] = [
         deprecation: ("crypto.Hmac constructor is deprecated.", "DEP0181"),
         methods: &[
             ("update", Method::FromHash),
-            ("digest", Method::Own(marked_operation!("cryptoPublicHmacDigest"))),
-            ("_flush", Method::Own(marked_operation!("cryptoPublicHmacFlush"))),
+            (
+                "digest",
+                Method::Own(marked_operation!("cryptoPublicHmacDigest")),
+            ),
+            (
+                "_flush",
+                Method::Own(marked_operation!("cryptoPublicHmacFlush")),
+            ),
             ("_transform", Method::FromHash),
         ],
     },
 ];
-const FACTORIES: [(&str, MarkedOperation); 2] = [("createHash", marked_operation!("cryptoPublicCreateHash")), ("createHmac", marked_operation!("cryptoPublicCreateHmac"))];
+const FACTORIES: [(&str, MarkedOperation); 2] = [
+    ("createHash", marked_operation!("cryptoPublicCreateHash")),
+    ("createHmac", marked_operation!("cryptoPublicCreateHmac")),
+];
 
-fn crypto_error(c: &mut Context<'_>, code: &'static str, message: &str) -> Result<RootedError, RootedError> {
+fn crypto_error(
+    c: &mut Context<'_>,
+    code: &'static str,
+    message: &str,
+) -> Result<RootedError, RootedError> {
     let error = c.error_rooted(message)?;
     super::node_errors_shared_vm::decorate_error(c, error, code)?;
     Ok(c.throw(error))
 }
-fn native_handle(c: &mut Context<'_>, data: RootId, receiver: RootId) -> Result<RootId, RootedError> {
+fn native_handle(
+    c: &mut Context<'_>,
+    data: RootId,
+    receiver: RootId,
+) -> Result<RootId, RootedError> {
     let key = get(c, data, HANDLE)?;
     c.get_property_rooted(receiver, key)
 }
-fn state(c: &mut Context<'_>, data: RootId, receiver: RootId) -> Result<(RootId, RootId), RootedError> {
+fn state(
+    c: &mut Context<'_>,
+    data: RootId,
+    receiver: RootId,
+) -> Result<(RootId, RootId), RootedError> {
     let key = get(c, data, STATE)?;
     let state = c.get_property_rooted(receiver, key)?;
     let finalized = get(c, data, FINALIZED)?;
@@ -114,8 +154,14 @@ fn initialize_instance(
     c.call_rooted(lazy, receiver, &[options])?;
     Ok(receiver)
 }
-fn warn_implicit_length(c: &mut Context<'_>, data: RootId, algorithm: RootId) -> Result<(), RootedError> {
-    let name = c.string_text(algorithm)?.expect("a new hash validated its algorithm");
+fn warn_implicit_length(
+    c: &mut Context<'_>,
+    data: RootId,
+    algorithm: RootId,
+) -> Result<(), RootedError> {
+    let name = c
+        .string_text(algorithm)?
+        .expect("a new hash validated its algorithm");
     let name = name.to_lowercase().replacen('-', "", 1);
     if !matches!(name.as_str(), "shake128" | "shake256") {
         return Ok(());
@@ -126,16 +172,26 @@ fn warn_implicit_length(c: &mut Context<'_>, data: RootId, algorithm: RootId) ->
     }
     let yes = c.boolean(true);
     put(c, data, SHAKE_WARNED, yes)?;
-    let message = c.string_rooted("Creating SHAKE128/256 digests without an explicit options.outputLength is deprecated.");
+    let message = c.string_rooted(
+        "Creating SHAKE128/256 digests without an explicit options.outputLength is deprecated.",
+    );
     let code = c.string_rooted("DEP0198");
     let undefined = c.undefined();
     super::util_module_shared_vm::emit_deprecation(c, message, code, undefined)
 }
 
 /// Builds this policy with the module's canonical LazyTransform constructor.
-pub(crate) fn install(c: &mut Context<'_>, public: RootId, lazy: RootId) -> Result<(RootId, RootId), RootedError> {
+pub(crate) fn install(
+    c: &mut Context<'_>,
+    public: RootId,
+    lazy: RootId,
+) -> Result<(RootId, RootId), RootedError> {
     let data = policy_data(c, public, lazy)?;
-    let one_shot = c.host_function_named_with_data(crate::host::shared_vm::operation!("cryptoPublicOneShot"), "hash", data)?;
+    let one_shot = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("cryptoPublicOneShot"),
+        "hash",
+        data,
+    )?;
     put(c, public, "hash", one_shot)?;
     let parent = (lazy, get(c, lazy, "prototype")?);
     let [hash, hmac] = &CLASSES;
@@ -155,7 +211,11 @@ pub(crate) fn install(c: &mut Context<'_>, public: RootId, lazy: RootId) -> Resu
 fn policy_data(c: &mut Context<'_>, public: RootId, lazy: RootId) -> Result<RootId, RootedError> {
     let data = c.null_object_rooted()?;
     let native = super::crypto_hash_shared_vm::binding(c, public, &[])?;
-    for (name, export) in [(ONE_SHOT_DIGEST, ONE_SHOT_DIGEST), (NATIVE_HASH, HASH), (NATIVE_HMAC, HMAC)] {
+    for (name, export) in [
+        (ONE_SHOT_DIGEST, ONE_SHOT_DIGEST),
+        (NATIVE_HASH, HASH),
+        (NATIVE_HMAC, HMAC),
+    ] {
         let value = get(c, native, export)?;
         put(c, data, name, value)?;
     }
@@ -207,18 +267,34 @@ fn install_methods(
     Ok(())
 }
 
-fn construct_class(c: &mut Context<'_>, name: &str, args: &[RootId]) -> Result<RootId, RootedError> {
+fn construct_class(
+    c: &mut Context<'_>,
+    name: &str,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let constructor = get(c, data, name)?;
     c.construct_rooted(constructor, constructor, args)
 }
-pub(crate) fn create_hash(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn create_hash(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     construct_class(c, HASH, args)
 }
-pub(crate) fn create_hmac(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn create_hmac(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     construct_class(c, HMAC, args)
 }
-pub(crate) fn hash(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hash(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if c.new_target_rooted().is_none() {
         return create_hash(c, this, args);
     }
@@ -242,7 +318,11 @@ pub(crate) fn hash(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result
     let implicit_length = (!copying && is_undefined(c, length)).then_some(algorithm);
     initialize_instance(c, data, this, handle, options, implicit_length)
 }
-pub(crate) fn hmac(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hmac(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let constructor = get(c, data, HMAC)?;
     if !c.instance_of_rooted(this, constructor)? {
@@ -250,7 +330,11 @@ pub(crate) fn hmac(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result
     }
     let ([algorithm, key, options], _) = leading(c, args);
     input::validate_string(c, algorithm, "hmac")?;
-    let encoding = if c.truthy_rooted(options)? { get(c, options, "encoding")? } else { c.undefined() };
+    let encoding = if c.truthy_rooted(options)? {
+        get(c, options, "encoding")?
+    } else {
+        c.undefined()
+    };
     if !is_nullish(c, encoding) {
         input::validate_string(c, encoding, "options.encoding")?;
     }
@@ -272,7 +356,11 @@ fn hmac_key(c: &mut Context<'_>, key: RootId, encoding: RootId) -> Result<RootId
     let material = super::crypto_node::keys::prepare_secret_key(c, key, encoding)?;
     super::buffer_shared_vm::from_bytes(c, &material)
 }
-pub(crate) fn copy(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn copy(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     ensure_active(c, data, this)?;
     let handle = native_handle(c, data, this)?;
@@ -280,7 +368,11 @@ pub(crate) fn copy(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result
     let constructor = get(c, data, HASH)?;
     c.construct_rooted(constructor, constructor, &[handle, options])
 }
-pub(crate) fn update(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn update(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     ensure_active(c, data, this)?;
     let ([input, encoding], _) = leading(c, args);
@@ -296,7 +388,11 @@ pub(crate) fn update(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Resu
     }
     Ok(this)
 }
-fn digest<const IS_HMAC: bool>(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+fn digest<const IS_HMAC: bool>(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let (state, finalized) = state(c, data, this)?;
     let done = c.get_property_rooted(state, finalized)?;
@@ -322,13 +418,25 @@ fn digest<const IS_HMAC: bool>(c: &mut Context<'_>, this: RootId, args: &[RootId
     finalize(c, state, finalized)?;
     Ok(result)
 }
-pub(crate) fn hash_digest(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hash_digest(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     digest::<false>(c, this, args)
 }
-pub(crate) fn hmac_digest(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hmac_digest(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     digest::<true>(c, this, args)
 }
-pub(crate) fn transform(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn transform(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let handle = native_handle(c, data, this)?;
     let ([chunk, encoding, callback], _) = leading(c, args);
@@ -339,9 +447,17 @@ pub(crate) fn transform(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
         return Ok(c.undefined());
     }
     let error = crypto_error(c, HASH_UPDATE_FAILED, "Hash update failed")?;
-    c.call_rooted(callback, undefined, &[error.exception.expect("coded error has an exception")])
+    c.call_rooted(
+        callback,
+        undefined,
+        &[error.exception.expect("coded error has an exception")],
+    )
 }
-fn flush<const IS_HMAC: bool>(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+fn flush<const IS_HMAC: bool>(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let handle = native_handle(c, data, this)?;
     let bytes = call_method(c, handle, "digest", &[])?;
@@ -355,15 +471,27 @@ fn flush<const IS_HMAC: bool>(c: &mut Context<'_>, this: RootId, args: &[RootId]
     c.call_rooted(callback, undefined, &[])?;
     Ok(c.undefined())
 }
-pub(crate) fn hash_flush(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hash_flush(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     flush::<false>(c, this, args)
 }
-pub(crate) fn hmac_flush(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hmac_flush(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     flush::<true>(c, this, args)
 }
 
 /// `crypto.hash`: validation and normalization precede the shared native one-shot digest.
-pub(crate) fn one_shot(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn one_shot(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let ([algorithm, data_input, options], _) = leading(c, args);
     input::validate_string(c, algorithm, "algorithm")?;
@@ -379,6 +507,16 @@ pub(crate) fn one_shot(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resul
     let [function_name, customization] = options.parameters;
     // The native one-shot digest's positional protocol (`crypto_hash_shared_vm::one_shot`):
     // no cached algorithm id or alias cache, and no input encoding for a validated input.
-    let native_args = [algorithm, missing, missing, data_input, encoding, missing, length, function_name, customization];
+    let native_args = [
+        algorithm,
+        missing,
+        missing,
+        data_input,
+        encoding,
+        missing,
+        length,
+        function_name,
+        customization,
+    ];
     c.call_rooted(native, missing, &native_args)
 }

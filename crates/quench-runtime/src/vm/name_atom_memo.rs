@@ -44,14 +44,19 @@ pub(super) struct NameAtomMemo {
     query_counts: std::cell::Cell<[u64; QueryOutcome::COUNT]>,
 }
 
-
 impl NameAtomMemo {
     /// Diagnostic-only duplicate probe: leaves the ordinary query and its text guard
     /// untouched. Counts span this VM's lifetime, including memo clears/restoration.
     #[cfg(feature = "profile-memory")]
     pub(super) fn profile_query(&self, name: &str, confirm: impl FnOnce(Atom) -> bool) {
         let outcome = match self.candidate(name) {
-            Some(atom) => if confirm(atom) { QueryOutcome::Hit } else { QueryOutcome::TextMismatch },
+            Some(atom) => {
+                if confirm(atom) {
+                    QueryOutcome::Hit
+                } else {
+                    QueryOutcome::TextMismatch
+                }
+            }
             None if self.entries.get(Self::index(name)).is_some() => QueryOutcome::Collision,
             None => QueryOutcome::Empty,
         };
@@ -63,13 +68,18 @@ impl NameAtomMemo {
     #[cfg(feature = "profile-memory")]
     pub(super) fn report_queries(&self) {
         if crate::trace::Channel::NameAtoms.on() {
-            eprintln!("{{\"kind\":\"quench-name-atom-counts\",\"scope\":\"vm_lifetime\",\"names\":{:?},\"counts\":{:?}}}", QueryOutcome::NAMES, self.query_counts.get());
+            eprintln!(
+                "{{\"kind\":\"quench-name-atom-counts\",\"scope\":\"vm_lifetime\",\"names\":{:?},\"counts\":{:?}}}",
+                QueryOutcome::NAMES,
+                self.query_counts.get()
+            );
         }
     }
 
     fn index(name: &str) -> usize {
         let address = name.as_ptr() as usize;
-        (address ^ (address >> NAME_ATOM_MEMO_ENTRIES.trailing_zeros())) & (NAME_ATOM_MEMO_ENTRIES - 1)
+        (address ^ (address >> NAME_ATOM_MEMO_ENTRIES.trailing_zeros()))
+            & (NAME_ATOM_MEMO_ENTRIES - 1)
     }
 
     /// The atom last recorded for text at `name`'s address and length, to be confirmed.
@@ -80,7 +90,14 @@ impl NameAtomMemo {
     }
 
     pub(super) fn record(&self, name: &str, atom: Atom) {
-        self.entries.set(Self::index(name), Entry { address: name.as_ptr() as usize, len: name.len(), atom });
+        self.entries.set(
+            Self::index(name),
+            Entry {
+                address: name.as_ptr() as usize,
+                len: name.len(),
+                atom,
+            },
+        );
     }
 
     pub(super) fn clear(&self) {
@@ -112,10 +129,14 @@ fn query_census_tracks_real_fallbacks_without_changing_atoms() {
         .map(|index| format!("query-census-{index}"))
         .collect();
     let mut slots = [None; NAME_ATOM_MEMO_ENTRIES];
-    let pair = names.iter().enumerate().find_map(|(index, name)| {
-        let slot = NameAtomMemo::index(name);
-        slots[slot].replace(index).map(|previous| [previous, index])
-    }).unwrap();
+    let pair = names
+        .iter()
+        .enumerate()
+        .find_map(|(index, name)| {
+            let slot = NameAtomMemo::index(name);
+            slots[slot].replace(index).map(|previous| [previous, index])
+        })
+        .unwrap();
     vm.name_atom_memo.clear();
     let first = vm.intern_atom(&names[pair[0]]);
     let second = vm.intern_atom(&names[pair[1]]);

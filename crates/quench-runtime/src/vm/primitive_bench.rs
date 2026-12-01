@@ -17,13 +17,13 @@ use std::hint::black_box;
 use test::Bencher;
 
 use crate::number_inputs::{BATCH_VALUES, INPUT_SEED, Inputs};
-mod fields;
-mod field_reads;
 mod captures;
-mod strings;
-mod updates;
+mod field_reads;
+mod fields;
 #[cfg(feature = "bench-alloc-routes")]
 mod growth;
+mod strings;
+mod updates;
 const PAIR_INITIAL: f64 = 17.5;
 const PAIR_FACTOR: f64 = 0.5;
 
@@ -36,25 +36,37 @@ fn call_boundary<const NATIVE: bool, const BODY: bool, const SPECIALIZED: bool>(
     let program = compile(
         "function identity(x) { return x; } var nativeAbs = Math.abs;",
         "primitive-call.js",
-    ).unwrap();
+    )
+    .unwrap();
     let mut vm = super::Vm::new(crate::test_host::TestHost::default());
     vm.set_execution_mode(crate::ExecutionMode::Interpreted);
     vm.execute(&program).unwrap();
-    let name = vm.lookup_atom(if NATIVE { "nativeAbs" } else { "identity" }).unwrap();
+    let name = vm
+        .lookup_atom(if NATIVE { "nativeAbs" } else { "identity" })
+        .unwrap();
     let callee = vm.own_property(vm.realm.globals, name).unwrap();
-    let inputs: [Value; BATCH_VALUES] = std::array::from_fn(|index| {
-        Value::integer(-(index as i32) - 1)
-    });
+    let inputs: [Value; BATCH_VALUES] =
+        std::array::from_fn(|index| Value::integer(-(index as i32) - 1));
     let call = |vm: &mut super::Vm, input| {
         if BODY {
-            vm.call_native(&program, black_box(crate::heap::Native::MathAbs), Value::UNDEFINED, &[input])
+            vm.call_native(
+                &program,
+                black_box(crate::heap::Native::MathAbs),
+                Value::UNDEFINED,
+                &[input],
+            )
         } else {
             vm.call_value(&program, black_box(callee), Value::UNDEFINED, &[input])
-        }.unwrap()
+        }
+        .unwrap()
     };
     let validate = |vm: &mut super::Vm| {
         for (index, input) in inputs.iter().copied().enumerate() {
-            let expected = if NATIVE { Value::integer(index as i32 + 1) } else { input };
+            let expected = if NATIVE {
+                Value::integer(index as i32 + 1)
+            } else {
+                input
+            };
             assert_eq!(call(vm, input), expected);
         }
         assert!(vm.active_call_roots.is_empty());
@@ -73,13 +85,21 @@ fn call_boundary<const NATIVE: bool, const BODY: bool, const SPECIALIZED: bool>(
 // The native body includes its rooting policy and interrupt check. It omits
 // callee lookup, realm/native activation and stack guarding of the full call.
 #[bench]
-fn primitive_call_native_abs_batch(b: &mut Bencher) { call_boundary::<true, false, false>(b); }
+fn primitive_call_native_abs_batch(b: &mut Bencher) {
+    call_boundary::<true, false, false>(b);
+}
 #[bench]
-fn primitive_call_native_abs_body_batch(b: &mut Bencher) { call_boundary::<true, true, false>(b); }
+fn primitive_call_native_abs_body_batch(b: &mut Bencher) {
+    call_boundary::<true, true, false>(b);
+}
 #[bench]
-fn primitive_call_user_identity_general_batch(b: &mut Bencher) { call_boundary::<false, false, false>(b); }
+fn primitive_call_user_identity_general_batch(b: &mut Bencher) {
+    call_boundary::<false, false, false>(b);
+}
 #[bench]
-fn primitive_call_user_identity_specialized_batch(b: &mut Bencher) { call_boundary::<false, false, true>(b); }
+fn primitive_call_user_identity_specialized_batch(b: &mut Bencher) {
+    call_boundary::<false, false, true>(b);
+}
 
 fn native_arity<const DERIVED: bool>(b: &mut Bencher) {
     use crate::heap::Native;
@@ -100,20 +120,29 @@ fn native_arity<const DERIVED: bool>(b: &mut Bencher) {
 
 // Each iteration visits every Native once, including kinds with no own length.
 #[bench]
-fn primitive_native_arity_derived_all(b: &mut Bencher) { native_arity::<true>(b); }
+fn primitive_native_arity_derived_all(b: &mut Bencher) {
+    native_arity::<true>(b);
+}
 
 #[bench]
-fn primitive_native_arity_definition_all(b: &mut Bencher) { native_arity::<false>(b); }
+fn primitive_native_arity_definition_all(b: &mut Bencher) {
+    native_arity::<false>(b);
+}
 
 fn capture_read<const REMEMBERED: bool>(b: &mut Bencher, depth: u16) {
     let mut vm = super::Vm::new(crate::test_host::TestHost::default());
     let expected = Value::integer(42);
     let mut env = Value::NULL;
     for _ in 0..=depth {
-        env = vm.heap.alloc_environment(
-            env, 1, vec![expected].into(),
-            crate::heap::EnvironmentScopeRef::of_program(0),
-        ).0;
+        env = vm
+            .heap
+            .alloc_environment(
+                env,
+                1,
+                vec![expected].into(),
+                crate::heap::EnvironmentScopeRef::of_program(0),
+            )
+            .0;
     }
     vm.walked_capture_slots(env, false, depth).unwrap();
     let read = |vm: &super::Vm, env, depth| {
@@ -137,17 +166,27 @@ fn capture_read<const REMEMBERED: bool>(b: &mut Bencher, depth: u16) {
 }
 
 #[bench]
-fn primitive_capture_walk_depth_one_batch(b: &mut Bencher) { capture_read::<false>(b, 1); }
+fn primitive_capture_walk_depth_one_batch(b: &mut Bencher) {
+    capture_read::<false>(b, 1);
+}
 #[bench]
-fn primitive_capture_walk_depth_four_batch(b: &mut Bencher) { capture_read::<false>(b, 4); }
+fn primitive_capture_walk_depth_four_batch(b: &mut Bencher) {
+    capture_read::<false>(b, 4);
+}
 #[bench]
-fn primitive_capture_remembered_depth_one_batch(b: &mut Bencher) { capture_read::<true>(b, 1); }
+fn primitive_capture_remembered_depth_one_batch(b: &mut Bencher) {
+    capture_read::<true>(b, 1);
+}
 #[bench]
-fn primitive_capture_remembered_depth_four_batch(b: &mut Bencher) { capture_read::<true>(b, 4); }
+fn primitive_capture_remembered_depth_four_batch(b: &mut Bencher) {
+    capture_read::<true>(b, 4);
+}
 
 fn property_store(b: &mut Bencher, tracking: bool, initial: Value) {
     let mut arena = crate::value_vec::ValueArena::default();
-    if tracking { arena.track(); }
+    if tracking {
+        arena.track();
+    }
     const SHAPE: u32 = 1;
     arena.register_derived_shape(SHAPE, BATCH_VALUES, None);
     let values = [initial; BATCH_VALUES];
@@ -487,7 +526,10 @@ fn primitive_array_backing_read_batch(b: &mut Bencher) {
 }
 
 fn record_array(heap: &mut Heap) -> Value {
-    heap.alloc_array(ArrayObject::new(Object::new(Value::NULL), Inputs::Fractions.values()))
+    heap.alloc_array(ArrayObject::new(
+        Object::new(Value::NULL),
+        Inputs::Fractions.values(),
+    ))
 }
 
 #[bench]
@@ -566,7 +608,10 @@ enum ArrayStoreKinds {
 /// Every element encodes its successor, so the dependent cases traverse the same cycle
 /// regardless of kind. Alternating passes change every element's kind in both directions;
 /// stable passes use the same traversal, payloads and proof checks without kind changes.
-fn array_proved_store_pattern<const DEPENDENT: bool, const INTEGER_INDEX: bool>(b: &mut Bencher, kinds: ArrayStoreKinds) {
+fn array_proved_store_pattern<const DEPENDENT: bool, const INTEGER_INDEX: bool>(
+    b: &mut Bencher,
+    kinds: ArrayStoreKinds,
+) {
     assert!(!INTEGER_INDEX || matches!(kinds, ArrayStoreKinds::Integers));
     let successors = std::array::from_fn::<_, BATCH_VALUES, _>(|index| (index + 1) % BATCH_VALUES);
     let integers = successors.map(|index| Value::integer(index as i32));
@@ -599,7 +644,10 @@ fn array_proved_store_pattern<const DEPENDENT: bool, const INTEGER_INDEX: bool>(
                     };
                 }
                 assert!(black_box(&mut *proofs).replace(
-                    0, black_box(array), black_box(index), black_box(values[index]),
+                    0,
+                    black_box(array),
+                    black_box(index),
+                    black_box(values[index]),
                 ));
             }
         }
@@ -607,7 +655,10 @@ fn array_proved_store_pattern<const DEPENDENT: bool, const INTEGER_INDEX: bool>(
     assert_eq!(cursor, 0);
     let record = heap.record_array(array).unwrap();
     assert_eq!(&**record.elements(), &writes[1]);
-    assert_eq!(record.elements().holds_only_int32(), matches!(kinds, ArrayStoreKinds::Integers));
+    assert_eq!(
+        record.elements().holds_only_int32(),
+        matches!(kinds, ArrayStoreKinds::Integers)
+    );
 }
 
 macro_rules! array_store_patterns {

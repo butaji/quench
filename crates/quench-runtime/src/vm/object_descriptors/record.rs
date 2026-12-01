@@ -111,9 +111,20 @@ impl PropertyDescriptorRecord {
         self.value.is_some() || self.writable.is_some()
     }
 
-    pub(in crate::vm) fn fold_attributes(self, current: PropertyAttributes, is_new: bool) -> PropertyAttributes {
+    pub(in crate::vm) fn fold_attributes(
+        self,
+        current: PropertyAttributes,
+        is_new: bool,
+    ) -> PropertyAttributes {
         let mut next = if is_new {
-            PropertyAttributes { writable: false, enumerable: false, configurable: false, accessor: false, getter: None, setter: None }
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: false,
+                accessor: false,
+                getter: None,
+                setter: None,
+            }
         } else {
             current
         };
@@ -135,8 +146,15 @@ impl PropertyDescriptorRecord {
 
     /// A getter or setter `field` folded over the current property's `held` one: `undefined`
     /// clears it, and an absent field keeps a current accessor's.
-    fn folded_accessor(field: Option<Value>, current: PropertyAttributes, held: Option<Value>) -> Option<Value> {
-        field.map(|value| (!value.is_undefined()).then_some(value)).or_else(|| current.accessor.then_some(held)).flatten()
+    fn folded_accessor(
+        field: Option<Value>,
+        current: PropertyAttributes,
+        held: Option<Value>,
+    ) -> Option<Value> {
+        field
+            .map(|value| (!value.is_undefined()).then_some(value))
+            .or_else(|| current.accessor.then_some(held))
+            .flatten()
     }
 
     pub(in crate::vm) fn non_configurable_conflict(

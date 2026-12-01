@@ -69,17 +69,26 @@ fn compiled_wasm_simd_matches_the_interpreter_bit_for_bit() {
         Operator::I32Load { memarg: word(0) },
         Operator::End,
     ];
-    let body = |params: usize, result: bool, operators: Vec<Operator<'static>>| crate::WasmFunctionBody {
-        ty: crate::WasmCallableType::Embedded(crate::WasmSignature {
-            params: vec![crate::WasmType::I32; params],
-            results: if result { vec![crate::WasmType::I32] } else { vec![] },
-        }),
-        locals: vec![],
-        operators: operators.into_iter().map(Ok),
-    };
+    let body =
+        |params: usize, result: bool, operators: Vec<Operator<'static>>| crate::WasmFunctionBody {
+            ty: crate::WasmCallableType::Embedded(crate::WasmSignature {
+                params: vec![crate::WasmType::I32; params],
+                results: if result {
+                    vec![crate::WasmType::I32]
+                } else {
+                    vec![]
+                },
+            }),
+            locals: vec![],
+            operators: operators.into_iter().map(Ok),
+        };
     let module = crate::Engine::lower_wasm_module_with_state(
         "compiled-simd",
-        [body(3, false, simd), body(2, false, store), body(1, true, load)],
+        [
+            body(3, false, simd),
+            body(2, false, store),
+            body(1, true, load),
+        ],
         &crate::WasmTypes::default(),
         &[],
         &[crate::WasmMemory {
@@ -105,7 +114,10 @@ fn compiled_wasm_simd_matches_the_interpreter_bit_for_bit() {
             vm.invoke_wasm(
                 &instance,
                 1,
-                &[crate::WasmValue::I32(SOURCE + index * 4), crate::WasmValue::I32(value)],
+                &[
+                    crate::WasmValue::I32(SOURCE + index * 4),
+                    crate::WasmValue::I32(value),
+                ],
             )
             .unwrap();
         }
@@ -120,7 +132,10 @@ fn compiled_wasm_simd_matches_the_interpreter_bit_for_bit() {
         )
         .unwrap();
         let words = (0..5)
-            .map(|index| vm.invoke_wasm(&instance, 2, &[crate::WasmValue::I32(TARGET + index * 4)]).unwrap())
+            .map(|index| {
+                vm.invoke_wasm(&instance, 2, &[crate::WasmValue::I32(TARGET + index * 4)])
+                    .unwrap()
+            })
             .collect::<Vec<_>>();
         let native = vm
             .programs
@@ -134,7 +149,10 @@ fn compiled_wasm_simd_matches_the_interpreter_bit_for_bit() {
         let (interpreted, _) = run(crate::ExecutionMode::Interpreted, shift);
         let (compiled, native) = run(crate::ExecutionMode::Compiled, shift);
         assert_eq!(compiled, interpreted, "shift {shift}");
-        assert!(native.is_some_and(|entries| entries > 0), "the SIMD function ran natively");
+        assert!(
+            native.is_some_and(|entries| entries > 0),
+            "the SIMD function ran natively"
+        );
     }
     // A vector access past the end traps in compiled code too.
     let mut vm = Vm::new(crate::SystemHost);
@@ -193,17 +211,26 @@ fn compiled_wasm_vector_accesses_compile_through_the_prologue_memory_register() 
         Operator::I32Load { memarg: word },
         Operator::End,
     ];
-    let body = |params: usize, result: bool, operators: Vec<Operator<'static>>| crate::WasmFunctionBody {
-        ty: crate::WasmCallableType::Embedded(crate::WasmSignature {
-            params: vec![crate::WasmType::I32; params],
-            results: if result { vec![crate::WasmType::I32] } else { vec![] },
-        }),
-        locals: vec![],
-        operators: operators.into_iter().map(Ok),
-    };
+    let body =
+        |params: usize, result: bool, operators: Vec<Operator<'static>>| crate::WasmFunctionBody {
+            ty: crate::WasmCallableType::Embedded(crate::WasmSignature {
+                params: vec![crate::WasmType::I32; params],
+                results: if result {
+                    vec![crate::WasmType::I32]
+                } else {
+                    vec![]
+                },
+            }),
+            locals: vec![],
+            operators: operators.into_iter().map(Ok),
+        };
     let module = crate::Engine::lower_wasm_module_with_state(
         "compiled-vector-binding",
-        [body(1, false, double), body(2, false, store), body(1, true, load)],
+        [
+            body(1, false, double),
+            body(2, false, store),
+            body(1, true, load),
+        ],
         &crate::WasmTypes::default(),
         &[],
         &[crate::WasmMemory {
@@ -220,21 +247,36 @@ fn compiled_wasm_vector_accesses_compile_through_the_prologue_memory_register() 
     )
     .unwrap();
     let function = module.residual().function_get(0).expect("double");
-    assert_eq!(super::super::super::dispatch_fast::memory_register(function), Some(0));
+    assert_eq!(
+        super::super::super::dispatch_fast::memory_register(function),
+        Some(0)
+    );
     let mut vm = Vm::new(crate::SystemHost);
     vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     let instance = vm.instantiate_wasm_module(&module).unwrap();
-    let i32s = |values: &[i32]| values.iter().map(|value| crate::WasmValue::I32(*value)).collect::<Vec<_>>();
+    let i32s = |values: &[i32]| {
+        values
+            .iter()
+            .map(|value| crate::WasmValue::I32(*value))
+            .collect::<Vec<_>>()
+    };
     for (index, value) in [0x7fff_ffff, 1, -1, 3].into_iter().enumerate() {
-        vm.invoke_wasm(&instance, 1, &i32s(&[index as i32 * 4, value])).unwrap();
+        vm.invoke_wasm(&instance, 1, &i32s(&[index as i32 * 4, value]))
+            .unwrap();
     }
     vm.invoke_wasm(&instance, 0, &i32s(&[0])).unwrap();
     let words = (4..8)
         .map(|index| vm.invoke_wasm(&instance, 2, &i32s(&[index * 4])).unwrap())
         .collect::<Vec<_>>();
     // Lane 0 is 0x00000001_7fffffff, lane 1 is 0x00000003_ffffffff; each doubles.
-    assert_eq!(words, i32s(&[-2, 2, -2, 7]).into_iter().map(Some).collect::<Vec<_>>());
+    assert_eq!(
+        words,
+        i32s(&[-2, 2, -2, 7])
+            .into_iter()
+            .map(Some)
+            .collect::<Vec<_>>()
+    );
     let compiled = vm
         .programs
         .find_shared(&module.program)
@@ -245,10 +287,11 @@ fn compiled_wasm_vector_accesses_compile_through_the_prologue_memory_register() 
     vm.invoke_wasm(&instance, 0, &i32s(&[65_536 - 32])).unwrap();
     for address in [65_536 - 31, 65_536 - 16, -1] {
         assert_eq!(
-            vm.invoke_wasm(&instance, 0, &i32s(&[address])).unwrap_err().wasm_trap(),
+            vm.invoke_wasm(&instance, 0, &i32s(&[address]))
+                .unwrap_err()
+                .wasm_trap(),
             Some(crate::WasmTrap::OutOfBoundsMemory),
             "vector boundary {address}"
         );
     }
-
 }

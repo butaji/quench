@@ -148,7 +148,10 @@ row_kind_table!(kind_codes);
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub enum AccessType {
-    I32, I64, F32, F64,
+    I32,
+    I64,
+    F32,
+    F64,
 }
 
 /// The scalar accesses (`staged::wasm_memory::Access`): type, bytes, sign-extending, in the order
@@ -164,7 +167,8 @@ scalar_access_list!(access_table);
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub enum IntWidth {
-    W32, W64,
+    W32,
+    W64,
 }
 pub const W32: u8 = IntWidth::W32 as u8;
 
@@ -172,7 +176,8 @@ pub const W32: u8 = IntWidth::W32 as u8;
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub enum OperandShape {
-    Register, Immediate,
+    Register,
+    Immediate,
 }
 
 pub const IMMEDIATE: u8 = OperandShape::Immediate as u8;
@@ -192,7 +197,7 @@ pub const CALLOUT_WRAP: u32 = CalloutBit::Wrap as u32;
 #[derive(Clone, Copy)]
 #[repr(u32)]
 pub enum StorageCode {
-    Bits32, Bits64,
+    Bits32,
+    Bits64,
 }
 pub const STORAGE_BITS32: u32 = StorageCode::Bits32 as u32;
-

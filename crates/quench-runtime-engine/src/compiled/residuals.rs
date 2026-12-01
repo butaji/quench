@@ -8,10 +8,10 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::trace::Channel;
 use cranelift_codegen::{
     dominator_tree::DominatorTree, flowgraph::ControlFlowGraph, ir, loop_analysis::LoopAnalysis,
 };
+use quench_runtime::trace::Channel;
 
 /// The categories of a count, in field order.
 pub(crate) const NAMES: [&str; 5] = ["boxes", "guards", "spills", "calls", "instructions"];
@@ -148,7 +148,11 @@ fn count_memory(
                 .is_some_and(|def| function.dfg.insts[def].opcode() == ir::Opcode::StackAddr)
         })
     };
-    let address = if opcode.can_store() { args.get(1) } else { args.first() };
+    let address = if opcode.can_store() {
+        args.get(1)
+    } else {
+        args.first()
+    };
     match opcode {
         _ if (opcode.can_store() || opcode.can_load()) && on_stack(address) => residual.spills += 1,
         _ if opcode.can_store() && in_file(args.get(1)) => residual.boxes += 1,

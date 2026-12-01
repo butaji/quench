@@ -45,7 +45,10 @@ fn prototype_change_on_a_non_prototype_keeps_shape_and_caches_sound() {
         let atom = vm.intern_atom("x");
         let x = vm.own_property(vm.realm.globals, atom).unwrap();
         let shape = vm.object_data(x).unwrap().shape();
-        assert!(!vm.shape_is_dictionary(shape), "{mode}: receiver keeps a cacheable shape");
+        assert!(
+            !vm.shape_is_dictionary(shape),
+            "{mode}: receiver keeps a cacheable shape"
+        );
     }
 }
 
@@ -98,7 +101,9 @@ print(log + " " + hole + " " + a.length + " " + inherited + " " + fill([], 40)[7
 "#;
     let program = Engine::specialize(source, "index-free-chain-proof.js").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
     assert_eq!(interpreted_output.borrow().as_slice(), ["1 true 40 p 7"]);
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
@@ -106,7 +111,11 @@ print(log + " " + hole + " " + a.length + " " + inherited + " " + fill([], 40)[7
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(crate::ExecutionMode::Compiled);
         compiled.execute(&program).unwrap();
-        assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice(), "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            interpreted_output.borrow().as_slice(),
+            "{policy:?}"
+        );
     }
 }
 
@@ -140,27 +149,46 @@ fn a_prototype_change_retires_only_the_chains_that_hold_it() {
     let cells = |vm: &mut Vm| chain_cells(vm, protos);
 
     let [a, b, c] = cells(&mut vm);
-    assert_eq!(vm.chain_cell_to_end(a_proto), Some(a), "proofs about one chain share its cell");
+    assert_eq!(
+        vm.chain_cell_to_end(a_proto),
+        Some(a),
+        "proofs about one chain share its cell"
+    );
     call(&mut vm, "makeUnrelated");
-    assert!(a.holds() && b.holds() && c.holds(), "prototypes built elsewhere retire nothing");
+    assert!(
+        a.holds() && b.holds() && c.holds(),
+        "prototypes built elsewhere retire nothing"
+    );
     call(&mut vm, "addToB");
-    assert!(a.holds() && c.holds(), "a change to B.prototype keeps the chains without it");
+    assert!(
+        a.holds() && c.holds(),
+        "a change to B.prototype keeps the chains without it"
+    );
     assert!(!b.holds(), "a change to B.prototype retires its own chain");
 
     let [a, b, c] = cells(&mut vm);
     call(&mut vm, "addToC");
-    assert!(a.holds() && b.holds(), "a change below A.prototype keeps A's chain");
+    assert!(
+        a.holds() && b.holds(),
+        "a change below A.prototype keeps A's chain"
+    );
     assert!(!c.holds());
 
     let [a, b, c] = cells(&mut vm);
     call(&mut vm, "addToA");
     assert!(b.holds(), "a change to A.prototype keeps B's chain");
-    assert!(!a.holds() && !c.holds(), "a change to A.prototype retires every chain through it");
+    assert!(
+        !a.holds() && !c.holds(),
+        "a change to A.prototype retires every chain through it"
+    );
 
     for change in ["deleteFromB", "defineOnB", "relinkB", "freezeB"] {
         let [a, b, c] = cells(&mut vm);
         call(&mut vm, change);
-        assert!(a.holds() && c.holds(), "{change} keeps the chains without B.prototype");
+        assert!(
+            a.holds() && c.holds(),
+            "{change} keeps the chains without B.prototype"
+        );
         assert!(!b.holds(), "{change} retires B.prototype's chain");
     }
 }
@@ -173,12 +201,21 @@ fn prototype_writes_and_retirement_reach_only_the_chains_through_them() {
 
     let [a, b, c] = cells(&mut vm);
     call(&mut vm, "protoWriteC");
-    assert!(a.holds() && b.holds(), "relinking C.prototype keeps the chains it left and joined");
-    assert!(!c.holds(), "a `__proto__` write retires the chain of the object written");
+    assert!(
+        a.holds() && b.holds(),
+        "relinking C.prototype keeps the chains it left and joined"
+    );
+    assert!(
+        !c.holds(),
+        "a `__proto__` write retires the chain of the object written"
+    );
 
     let [a, b, c] = cells(&mut vm);
     call(&mut vm, "addToObject");
-    assert!(!a.holds() && !b.holds() && !c.holds(), "Object.prototype is on every chain");
+    assert!(
+        !a.holds() && !b.holds() && !c.holds(),
+        "Object.prototype is on every chain"
+    );
 
     let [a, ..] = cells(&mut vm);
     vm.heap.dependencies_mut().retire_cells();
@@ -188,7 +225,8 @@ fn prototype_writes_and_retirement_reach_only_the_chains_through_them() {
 /// The program of `PROTOTYPE_VALIDITY_SOURCE`, run in a fresh VM, and the prototypes of `a`, `b`
 /// and `c` it leaves there.
 fn prototype_fixture() -> (crate::ResidualProgram, Vm, [Value; 3]) {
-    let program = Engine::specialize(PROTOTYPE_VALIDITY_SOURCE, "prototype-validity-cells.js").unwrap();
+    let program =
+        Engine::specialize(PROTOTYPE_VALIDITY_SOURCE, "prototype-validity-cells.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let protos = ["a", "b", "c"].map(|name| {
@@ -207,10 +245,14 @@ fn global_value(vm: &mut Vm, name: &str) -> Value {
 /// Calls the global function `name` of `program` in `vm`.
 fn call_global(vm: &mut Vm, program: &crate::ResidualProgram, name: &str) {
     let function = global_value(vm, name);
-    vm.call_value(program, function, Value::UNDEFINED, &[]).unwrap();
+    vm.call_value(program, function, Value::UNDEFINED, &[])
+        .unwrap();
 }
 
 /// The chain cell of each of `protos`, an ordinary chain's.
 fn chain_cells(vm: &mut Vm, protos: [Value; 3]) -> [crate::heap::ChainCell; 3] {
-    protos.map(|proto| vm.chain_cell_to_end(proto).expect("an ordinary chain has a cell"))
+    protos.map(|proto| {
+        vm.chain_cell_to_end(proto)
+            .expect("an ordinary chain has a cell")
+    })
 }

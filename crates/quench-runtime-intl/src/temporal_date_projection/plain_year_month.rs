@@ -18,9 +18,16 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let year = self.plain_date_integer(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let month = self.plain_date_integer(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        let calendar =
-            self.calendar_argument(p, args.get(CALENDAR_ARG_INDEX).copied().unwrap_or(Value::UNDEFINED))?;
-        let reference_value = args.get(REFERENCE_DAY_ARG_INDEX).copied().unwrap_or(Value::UNDEFINED);
+        let calendar = self.calendar_argument(
+            p,
+            args.get(CALENDAR_ARG_INDEX)
+                .copied()
+                .unwrap_or(Value::UNDEFINED),
+        )?;
+        let reference_value = args
+            .get(REFERENCE_DAY_ARG_INDEX)
+            .copied()
+            .unwrap_or(Value::UNDEFINED);
         let reference = if reference_value.is_undefined() {
             DEFAULT_REFERENCE_ISO_DAY
         } else {
@@ -73,9 +80,16 @@ impl Vm {
             Native::TemporalPlainYearMonthEquals => {
                 self.year_month_equals(p, args, (year, month, calendar, reference_day))
             }
-            Native::TemporalPlainYearMonthAdd | Native::TemporalPlainYearMonthSubtract => {
-                self.temporal_plain_year_month_add(p, native, args, year, month, reference_day, calendar)
-            }
+            Native::TemporalPlainYearMonthAdd | Native::TemporalPlainYearMonthSubtract => self
+                .temporal_plain_year_month_add(
+                    p,
+                    native,
+                    args,
+                    year,
+                    month,
+                    reference_day,
+                    calendar,
+                ),
             Native::TemporalPlainYearMonthWith => {
                 self.year_month_with(p, args, calendar_fields, (year, month), calendar)
             }
@@ -95,7 +109,13 @@ impl Vm {
             Native::TemporalPlainYearMonthValueOf => {
                 Err(self.type_error(p, "Cannot convert PlainYearMonth to a number".into()))
             }
-            _ => self.year_month_getter(p, native, calendar_fields, (year, month, reference_day), calendar),
+            _ => self.year_month_getter(
+                p,
+                native,
+                calendar_fields,
+                (year, month, reference_day),
+                calendar,
+            ),
         }
     }
 
@@ -116,7 +136,9 @@ impl Vm {
                 calendar_fields.as_ref().map_or(year, |fields| fields.year),
             ))),
             Native::TemporalPlainYearMonthMonthGetter => Ok(Value::number(f64::from(
-                calendar_fields.as_ref().map_or(month, |fields| fields.month),
+                calendar_fields
+                    .as_ref()
+                    .map_or(month, |fields| fields.month),
             ))),
             Native::TemporalPlainYearMonthMonthCodeGetter => Ok(self.allocate_string(
                 calendar_fields
@@ -128,13 +150,13 @@ impl Vm {
             )),
             Native::TemporalPlainYearMonthEraGetter => Ok(calendar_fields
                 .and_then(|fields| fields.era)
-                .map_or(Value::UNDEFINED, |era| {
-                    self.allocate_string(era.into())
-                })),
+                .map_or(Value::UNDEFINED, |era| self.allocate_string(era.into()))),
             Native::TemporalPlainYearMonthEraYearGetter => Ok(calendar_fields
                 .and_then(|fields| fields.era_year)
                 .map_or(Value::UNDEFINED, |year| Value::number(f64::from(year)))),
-            _ => self.year_month_day_getter(p, native, calendar_fields, (year, month, reference_day)),
+            _ => {
+                self.year_month_day_getter(p, native, calendar_fields, (year, month, reference_day))
+            }
         }
     }
 
@@ -152,7 +174,10 @@ impl Vm {
             }
             Native::TemporalPlainYearMonthDaysInMonthGetter => Ok(Value::number(f64::from(
                 calendar_fields.as_ref().map_or_else(
-                    || iso_days_in_month(year, month as i32).unwrap_or(LONGEST_ISO_MONTH_DAYS) as u32,
+                    || {
+                        iso_days_in_month(year, month as i32).unwrap_or(LONGEST_ISO_MONTH_DAYS)
+                            as u32
+                    },
                     |fields| fields.days_in_month,
                 ),
             ))),
@@ -305,8 +330,12 @@ impl Vm {
         let mut duration =
             self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         self.validate_duration_fields(p, &duration)?;
-        let constrain = self.plain_date_overflow(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        if duration[DURATION_WEEK_FIELD..].iter().any(|field| *field != 0.0) {
+        let constrain =
+            self.plain_date_overflow(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
+        if duration[DURATION_WEEK_FIELD..]
+            .iter()
+            .any(|field| *field != 0.0)
+        {
             return Err(self.range_error(p, "Invalid duration".into()));
         }
         if native == Native::TemporalPlainYearMonthSubtract {
@@ -332,8 +361,6 @@ impl Vm {
             reference_iso_day: result.2,
         }))
     }
-
-
 
     fn temporal_plain_year_month_difference_native(
         &mut self,

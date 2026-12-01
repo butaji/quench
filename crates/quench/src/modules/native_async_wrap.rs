@@ -5,7 +5,7 @@ use crate::modules::js::{Context, define, functions, get, node_state};
 use quench_runtime::{RootId, RootedError, Runtime};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 const UNINITIALIZED_ASYNC_ID: i64 = -1; // AsyncWrap::kInvalidAsyncId.
-                                        // Node src/async_wrap.h NODE_ASYNC_PROVIDER_TYPES, before crypto providers.
+// Node src/async_wrap.h NODE_ASYNC_PROVIDER_TYPES, before crypto providers.
 pub(crate) const PROVIDER_TYPES: &[&str] = &[
     "NONE",
     "DIRHANDLE",
@@ -123,11 +123,24 @@ pub(crate) fn prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 "AsyncWrap",
             )?;
             let prototype = get(c, constructor, "prototype")?;
-            functions(c, prototype, &[
-                ("getAsyncId", crate::host::shared_vm::operation!("nativeAsyncWrapId")),
-                ("getProviderType", crate::host::shared_vm::operation!("nativeAsyncWrapProvider")),
-                ("asyncReset", crate::host::shared_vm::operation!("nativeAsyncWrapReset")),
-            ])?;
+            functions(
+                c,
+                prototype,
+                &[
+                    (
+                        "getAsyncId",
+                        crate::host::shared_vm::operation!("nativeAsyncWrapId"),
+                    ),
+                    (
+                        "getProviderType",
+                        crate::host::shared_vm::operation!("nativeAsyncWrapProvider"),
+                    ),
+                    (
+                        "asyncReset",
+                        crate::host::shared_vm::operation!("nativeAsyncWrapReset"),
+                    ),
+                ],
+            )?;
             define(c, owner, "constructor", constructor)?;
             define(c, owner, "prototype", prototype)?;
             Ok(owner)

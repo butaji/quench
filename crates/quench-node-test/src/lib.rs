@@ -20,4 +20,4 @@ pub mod shared_runner;
 pub mod stages;
 
 pub use outcome::NodeOutcome;
-pub use stages::{list_stages, resolve_stages, NodeStage, ResolvedStage};
+pub use stages::{NodeStage, ResolvedStage, list_stages, resolve_stages};

@@ -2,9 +2,9 @@
 //! The bytecode proves the operation; ordinary capture storage and concatenation own its
 //! effects. A miss leaves the whole call to its activation before changing the binding.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 // Positions in the recognized body. The load record retains its capture immediate when
 // quickened, so the target needs no separate copy of its capture slot.
@@ -17,7 +17,10 @@ const CHUNK_PARAMETER: u16 = 0;
 
 /// Whether `body` is `null !== chunk && (binding += chunk); return true;` over its first
 /// parameter and one capture of its own environment, as each instruction's role says.
-pub(crate) fn recognizes(body: &Function, constants: &[quench_runtime::bytecode::Constant]) -> bool {
+pub(crate) fn recognizes(
+    body: &Function,
+    constants: &[quench_runtime::bytecode::Constant],
+) -> bool {
     if body.params == 0 || !body.handlers.is_empty() {
         return false;
     }
@@ -40,13 +43,19 @@ fn spares_chunk(instruction: WideInstruction) -> bool {
 }
 
 /// `null !== chunk`, into a register other than the chunk's.
-fn tests_chunk_is_not_null(test: WideInstruction, constants: &[quench_runtime::bytecode::Constant]) -> bool {
+fn tests_chunk_is_not_null(
+    test: WideInstruction,
+    constants: &[quench_runtime::bytecode::Constant],
+) -> bool {
     quench_runtime::staged::binary(test.op())
         && spares_chunk(test)
         && test.binary_operator() == STRICT_INEQUALITY_OPERATOR
         && test.operand_b().register_index() == Some(CHUNK_PARAMETER)
         && test.operand_c().kind() == Some(quench_runtime::bytecode::OperandKind::Constant)
-        && matches!(constants.get(usize::from(test.operand_c().payload())), Some(quench_runtime::bytecode::Constant::Null))
+        && matches!(
+            constants.get(usize::from(test.operand_c().payload())),
+            Some(quench_runtime::bytecode::Constant::Null)
+        )
 }
 
 /// A false test jumps over the append to the result.
@@ -58,7 +67,9 @@ fn skips_append_unless(branch: WideInstruction, test: WideInstruction) -> bool {
 
 /// A capture of the body's own environment, into a register other than the chunk's.
 fn loads_own_capture(load: WideInstruction) -> bool {
-    quench_runtime::staged::reads_capture(load.op()) && spares_chunk(load) && load.capture_depth() == 0
+    quench_runtime::staged::reads_capture(load.op())
+        && spares_chunk(load)
+        && load.capture_depth() == 0
 }
 
 /// `binding + chunk`, in that order.
@@ -72,14 +83,23 @@ fn appends_chunk(add: WideInstruction, load: WideInstruction) -> bool {
 
 /// The sum, stored to the capture the load read.
 fn stores_back(store: WideInstruction, add: WideInstruction, load: WideInstruction) -> bool {
-    quench_runtime::staged::writes_capture(store.op()) && store.register_a() == add.result_register() && store.imm() == load.imm()
+    quench_runtime::staged::writes_capture(store.op())
+        && store.register_a() == add.result_register()
+        && store.imm() == load.imm()
 }
 
 /// `return true`, whether or not the append ran.
-fn returns_true(result: WideInstruction, done: WideInstruction, constants: &[quench_runtime::bytecode::Constant]) -> bool {
+fn returns_true(
+    result: WideInstruction,
+    done: WideInstruction,
+    constants: &[quench_runtime::bytecode::Constant],
+) -> bool {
     quench_runtime::staged::loads_constant(result.op())
         && result.result_flags() & !quench_runtime::bytecode::RETURN_REGISTER == 0
-        && matches!(constants.get(result.constant_index()), Some(quench_runtime::bytecode::Constant::Boolean(true)))
+        && matches!(
+            constants.get(result.constant_index()),
+            Some(quench_runtime::bytecode::Constant::Boolean(true))
+        )
         && quench_runtime::staged::returns(done.op())
         && done.register_a() == result.result_register()
 }
@@ -120,7 +140,12 @@ unsafe fn writable_binding(target: &ScriptCallTarget) -> Option<(*const usize, u
     let imm = unsafe { &*(*target.view).records().add(LOAD_CAPTURE_PC) }.imm();
     let slot = usize::from(ImmediateLayout::capture_slot(imm));
     // SAFETY: capture_stores admits direct writes; the shared read rejects TDZ/markers.
-    let previous = unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, u16::try_from(slot).ok()?) }?;
+    let previous = unsafe {
+        quench_runtime::tier_surface::EnvironmentSlots::read_storage(
+            slots,
+            u16::try_from(slot).ok()?,
+        )
+    }?;
     Some((slots, slot, previous))
 }
 
@@ -196,7 +221,8 @@ print(JSON.stringify(out));
     fn printed(program: &ResidualProgram, test262: bool, compiled: bool) -> (Vm, Vec<String>) {
         let output = Rc::new(RefCell::new(Vec::new()));
         let host = TestHost::writing_to(output.clone());
-        let mut vm = quench_runtime::test_support::vm(if test262 { host.with_test262() } else { host });
+        let mut vm =
+            quench_runtime::test_support::vm(if test262 { host.with_test262() } else { host });
         if compiled {
             vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
         }
@@ -212,11 +238,18 @@ print(JSON.stringify(out));
             let program = if specialized {
                 Engine::specialize(EFFECTS_SOURCE, name)
             } else {
-                Engine::compile(quench_runtime::ExecutionRequest::script(EFFECTS_SOURCE, name))
+                Engine::compile(quench_runtime::ExecutionRequest::script(
+                    EFFECTS_SOURCE,
+                    name,
+                ))
             }
             .unwrap();
             let (_, lines) = printed(&program, true, compiled);
-            assert_eq!(lines, [EFFECTS_PRINTED], "specialized={specialized} compiled={compiled}");
+            assert_eq!(
+                lines,
+                [EFFECTS_PRINTED],
+                "specialized={specialized} compiled={compiled}"
+            );
         }
     }
 
@@ -257,9 +290,15 @@ print(JSON.stringify(out));
             let (vm, lines) = printed(&program, false, compiled);
             assert_eq!(lines, ["xy".repeat(128)]);
             let target = append_target(&vm);
-            assert!(capture_stores(target.capture).is_some(), "the primitive calls must admit direct writes");
             assert!(
-                vm.lane_stack.read_memos.iter().all(|memo| memo.callee != target.callee),
+                capture_stores(target.capture).is_some(),
+                "the primitive calls must admit direct writes"
+            );
+            assert!(
+                vm.lane_stack
+                    .read_memos
+                    .iter()
+                    .all(|memo| memo.callee != target.callee),
                 "a mutating call must never populate the pure read memo"
             );
         }

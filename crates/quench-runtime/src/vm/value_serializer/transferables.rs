@@ -11,9 +11,14 @@ impl Vm {
         Ok(())
     }
 
-    pub(crate) fn embedding_is_marked_untransferable(&self, source: RootId) -> Result<bool, JsError> {
+    pub(crate) fn embedding_is_marked_untransferable(
+        &self,
+        source: RootId,
+    ) -> Result<bool, JsError> {
         let source = self.embedding_value(source)?;
-        Ok(self.object_data(source).is_some_and(Object::is_structured_transfer_forbidden))
+        Ok(self
+            .object_data(source)
+            .is_some_and(Object::is_structured_transfer_forbidden))
     }
 
     pub(crate) fn embedding_mark_uncloneable(&mut self, source: RootId) -> Result<(), JsError> {
@@ -33,12 +38,18 @@ impl Vm {
     pub(crate) fn embedding_require_transfer(&mut self, source: RootId) -> Result<(), JsError> {
         let source = self.embedding_value(source)?;
         if let Some(object) = self.heap.object_mut(source) {
-            object.set_structured_serialization(crate::heap::StructuredSerialization::TransferRequired);
+            object.set_structured_serialization(
+                crate::heap::StructuredSerialization::TransferRequired,
+            );
         }
         Ok(())
     }
 
-    pub(crate) fn embedding_structured_clone_with_transfers(&mut self, source: RootId, transfers: &[RootId]) -> Result<Value, JsError> {
+    pub(crate) fn embedding_structured_clone_with_transfers(
+        &mut self,
+        source: RootId,
+        transfers: &[RootId],
+    ) -> Result<Value, JsError> {
         let program = self.embedding_program()?;
         let serialized = self.embedding_serialize(source, transfers, &[])?;
         self.deserialize_message(&program, serialized, &[])
@@ -49,23 +60,41 @@ impl Vm {
     }
 
     pub(crate) fn is_unshared_array_buffer(&self, value: Value) -> bool {
-        matches!(self.heap.get(value), Some(Cell::ArrayBuffer { shared: false, .. }))
+        matches!(
+            self.heap.get(value),
+            Some(Cell::ArrayBuffer { shared: false, .. })
+        )
     }
 
     /// `ValueSerializer::TransferArrayBuffer`.
-    pub(crate) fn wire_transfer_array_buffer(&mut self, serializer: &mut ValueSerializer, id: u32, buffer: Value) {
+    pub(crate) fn wire_transfer_array_buffer(
+        &mut self,
+        serializer: &mut ValueSerializer,
+        id: u32,
+        buffer: Value,
+    ) {
         serializer.roots.push(self.heap.root(buffer));
         serializer.transfers.insert(buffer, id);
     }
 
     /// `ValueDeserializer::TransferArrayBuffer`.
-    pub(crate) fn wire_receive_array_buffer(&mut self, deserializer: &mut ValueDeserializer, id: u32, buffer: Value) {
+    pub(crate) fn wire_receive_array_buffer(
+        &mut self,
+        deserializer: &mut ValueDeserializer,
+        id: u32,
+        buffer: Value,
+    ) {
         let root = self.heap.root(buffer);
         deserializer.roots.push(root);
         deserializer.transfers.insert(id, root);
     }
 
-    pub(super) fn uncloneable_with<D: WriteHooks + ?Sized>(&mut self, program: &ResidualProgram, hooks: &mut D, value: Value) -> JsError {
+    pub(super) fn uncloneable_with<D: WriteHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        hooks: &mut D,
+        value: Value,
+    ) -> JsError {
         let message = format!("{} could not be cloned.", self.clone_description(value));
         hooks.data_clone_error(self, program, &message)
     }
@@ -78,7 +107,11 @@ impl Vm {
         resizable: bool,
         immutable: bool,
     ) -> Value {
-        let native = if shared { Native::SharedArrayBuffer } else { Native::ArrayBuffer };
+        let native = if shared {
+            Native::SharedArrayBuffer
+        } else {
+            Native::ArrayBuffer
+        };
         let prototype = self.intrinsic_builtin_prototype(native);
         self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(prototype)),
@@ -105,7 +138,9 @@ impl Vm {
             return Ok(Vec::new());
         }
         if !self.is_object_like(options) {
-            return Err(self.type_error(program, "structuredClone options must be an object".into()));
+            return Err(
+                self.type_error(program, "structuredClone options must be an object".into())
+            );
         }
         let transfer_atom = self.intern_atom("transfer");
         let transfer = self.get_property(program, options, transfer_atom)?;
@@ -113,7 +148,10 @@ impl Vm {
             return Ok(Vec::new());
         }
         if !self.is_object_like(transfer) {
-            return Err(self.type_error(program, "structuredClone transfer must be an iterable object".into()));
+            return Err(self.type_error(
+                program,
+                "structuredClone transfer must be an iterable object".into(),
+            ));
         }
         let transfer_root = self.heap.root(transfer);
         roots.push(transfer_root);
@@ -123,15 +161,23 @@ impl Vm {
         Ok(transfer_roots)
     }
 
-    pub(super) fn validate_transfer_roots(&mut self, program: &ResidualProgram, transfers: &[RootId]) -> Result<(), JsError> {
+    pub(super) fn validate_transfer_roots(
+        &mut self,
+        program: &ResidualProgram,
+        transfers: &[RootId],
+    ) -> Result<(), JsError> {
         let mut seen = HashSet::new();
         for root in transfers.iter().copied() {
             let value = self.heap.root_value(root).unwrap();
-            if self.object_data(value).is_some_and(Object::is_structured_transfer_forbidden)
+            if self
+                .object_data(value)
+                .is_some_and(Object::is_structured_transfer_forbidden)
                 || matches!(self.heap.get(value), Some(Cell::ArrayBuffer { detached, immutable, bytes, .. })
                     if *detached || *immutable || bytes.is_wasm_view())
             {
-                return Err(self.data_clone_error(program, "Cannot transfer object of unsupported type."));
+                return Err(
+                    self.data_clone_error(program, "Cannot transfer object of unsupported type.")
+                );
             }
             let valid = matches!(
                 self.heap.get(value),
@@ -141,7 +187,9 @@ impl Vm {
                 return Err(self.data_clone_error(program, "Found invalid value in transferList."));
             }
             if !seen.insert(value) {
-                return Err(self.data_clone_error(program, "Transfer list contains duplicate ArrayBuffer"));
+                return Err(
+                    self.data_clone_error(program, "Transfer list contains duplicate ArrayBuffer")
+                );
             }
         }
         Ok(())

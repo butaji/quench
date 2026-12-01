@@ -1,8 +1,8 @@
 //! Unit repeats, loops and the resume blocks backtracking jumps to.
-use super::{Emit, RegexpMachine, Resume, FIRST_OPERAND, SECOND_OPERAND};
+use super::{Emit, FIRST_OPERAND, RegexpMachine, Resume, SECOND_OPERAND};
+use crate::staged::machine::{Binary, Lane, Relation};
 use quench_regexp::backtrack::machine::{self as m, Resumed};
 use quench_regexp::backtrack::matcher::MatchStage;
-use crate::staged::machine::{Binary, Lane, Relation};
 use quench_regexp::backtrack::{Inst, UnitTest};
 
 impl<M: RegexpMachine> Emit<'_, M> {
@@ -37,7 +37,8 @@ impl<M: RegexpMachine> Emit<'_, M> {
         let before = self.b.raw_binary_imm(Binary::Add, index, -1);
         let unit = self.unit_at(before);
         let passes = self.passes(unit, test);
-        self.b.branch_if(passes, (head, &[before]), (exit, &[index]));
+        self.b
+            .branch_if(passes, (head, &[before]), (exit, &[index]));
         self.b.enter_open(exit);
         start
     }
@@ -72,16 +73,41 @@ impl<M: RegexpMachine> Emit<'_, M> {
         let second = self.b.raw_load(Lane::I64, flags, frame, SECOND_OPERAND);
         // A repeat's frame names the repeat; the shared row resumes after it.
         let entry = match resume {
-            Resume::Choice(pc) => Resumed::Choice { pc, position: second },
-            Resume::Greedy(pc) => Resumed::Greedy { pc: pc + 1, floor: first, position: second },
+            Resume::Choice(pc) => Resumed::Choice {
+                pc,
+                position: second,
+            },
+            Resume::Greedy(pc) => Resumed::Greedy {
+                pc: pc + 1,
+                floor: first,
+                position: second,
+            },
             Resume::Lazy(pc) => {
-                let Inst::UnitRepeat { test, .. } = self.plan.insts[pc as usize] else { unreachable!("a lazy frame names a repeat") };
-                Resumed::Lazy { pc: pc + 1, test, ceiling: first, position: second }
+                let Inst::UnitRepeat { test, .. } = self.plan.insts[pc as usize] else {
+                    unreachable!("a lazy frame names a repeat")
+                };
+                Resumed::Lazy {
+                    pc: pc + 1,
+                    test,
+                    ceiling: first,
+                    position: second,
+                }
             }
-            Resume::GreedyBack(pc) => Resumed::GreedyBack { pc: pc + 1, ceiling: first, position: second },
+            Resume::GreedyBack(pc) => Resumed::GreedyBack {
+                pc: pc + 1,
+                ceiling: first,
+                position: second,
+            },
             Resume::LazyBack(pc) => {
-                let Inst::UnitRepeatBack { test, .. } = self.plan.insts[pc as usize] else { unreachable!("a backward lazy frame names a backward repeat") };
-                Resumed::LazyBack { pc: pc + 1, test, floor: first, position: second }
+                let Inst::UnitRepeatBack { test, .. } = self.plan.insts[pc as usize] else {
+                    unreachable!("a backward lazy frame names a backward repeat")
+                };
+                Resumed::LazyBack {
+                    pc: pc + 1,
+                    test,
+                    floor: first,
+                    position: second,
+                }
             }
             Resume::LookFail(pc) => return self.look_failed(pc, first),
         };

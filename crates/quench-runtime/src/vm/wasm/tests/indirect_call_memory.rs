@@ -15,7 +15,12 @@ fn compiled_wasm_indirect_call_refreshes_guarded_memory_after_growth() {
             offset: 0,
             memory: 0,
         };
-        let vector = wasmparser::MemArg { align: 0, max_align: 4, offset: 0, memory: 0 };
+        let vector = wasmparser::MemArg {
+            align: 0,
+            max_align: 4,
+            offset: 0,
+            memory: 0,
+        };
         // The first vector bounds check reads the old length. The second must see
         // growth across the call, before any fill/helper can refresh or clobber it.
         let mut caller = vec![
@@ -26,7 +31,10 @@ fn compiled_wasm_indirect_call_refreshes_guarded_memory_after_growth() {
         if indirect {
             caller.extend([
                 Operator::I32Const { value: 0 },
-                Operator::CallIndirect { type_index: 0, table_index: 0 },
+                Operator::CallIndirect {
+                    type_index: 0,
+                    table_index: 0,
+                },
             ]);
         } else {
             // A native callee may grow via its supported indirect VM callout.
@@ -83,9 +91,14 @@ fn compiled_wasm_indirect_call_refreshes_guarded_memory_after_growth() {
                     locals: vec![],
                     operators: vec![
                         Operator::I32Const { value: 0 },
-                        Operator::CallIndirect { type_index: 0, table_index: 0 },
+                        Operator::CallIndirect {
+                            type_index: 0,
+                            table_index: 0,
+                        },
                         Operator::End,
-                    ].into_iter().map(Ok),
+                    ]
+                    .into_iter()
+                    .map(Ok),
                 },
             ],
             &crate::WasmTypes::from_functions([wasmparser::FuncType::new(

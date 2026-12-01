@@ -28,7 +28,13 @@ mod call {
 /// # Safety
 /// The arguments must be what the call reads and writes.
 #[cfg(target_arch = "x86_64")]
-unsafe fn syscall(number: usize, first: usize, second: usize, third: usize, fourth: usize) -> isize {
+unsafe fn syscall(
+    number: usize,
+    first: usize,
+    second: usize,
+    third: usize,
+    fourth: usize,
+) -> isize {
     let result: isize;
     // SAFETY: the caller's contract; `syscall` clobbers rcx and r11.
     unsafe {
@@ -38,7 +44,13 @@ unsafe fn syscall(number: usize, first: usize, second: usize, third: usize, four
     result
 }
 #[cfg(target_arch = "aarch64")]
-unsafe fn syscall(number: usize, first: usize, second: usize, third: usize, fourth: usize) -> isize {
+unsafe fn syscall(
+    number: usize,
+    first: usize,
+    second: usize,
+    third: usize,
+    fourth: usize,
+) -> isize {
     let result: isize;
     // SAFETY: the caller's contract.
     unsafe {
@@ -87,7 +99,9 @@ unsafe extern "C" fn start(stack: *const usize) -> ! {
         let arguments = *stack;
         ARGUMENT_COUNT = arguments;
         ARGUMENTS = stack.add(1).cast();
-        ENVIRONMENT = stack.add(arguments + START_STACK_ARGUMENT_FRAME_WORDS).cast();
+        ENVIRONMENT = stack
+            .add(arguments + START_STACK_ARGUMENT_FRAME_WORDS)
+            .cast();
         let status = main();
         syscall(call::EXIT_GROUP, status as usize, 0, 0, 0);
     }
@@ -113,7 +127,15 @@ const AT_FDCWD: isize = -100;
 pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
     let link = b"/proc/self/exe\0";
     // SAFETY: the kernel reads the NUL-terminated link and writes at most `buffer.len()` bytes.
-    let length = unsafe { syscall(call::READLINKAT, AT_FDCWD as usize, link.as_ptr() as usize, buffer.as_mut_ptr() as usize, buffer.len()) };
+    let length = unsafe {
+        syscall(
+            call::READLINKAT,
+            AT_FDCWD as usize,
+            link.as_ptr() as usize,
+            buffer.as_mut_ptr() as usize,
+            buffer.len(),
+        )
+    };
     usize::try_from(length).unwrap_or(0)
 }
 
@@ -158,7 +180,12 @@ const SA_RESTORER: usize = 0x0400_0000;
 
 // The return path of a handler: `rt_sigreturn` (15), which restores the interrupted context.
 #[cfg(target_arch = "x86_64")]
-core::arch::global_asm!(".globl quench_signal_return", "quench_signal_return:", "mov eax, 15", "syscall");
+core::arch::global_asm!(
+    ".globl quench_signal_return",
+    "quench_signal_return:",
+    "mov eax, 15",
+    "syscall"
+);
 #[cfg(target_arch = "x86_64")]
 unsafe extern "C" {
     fn quench_signal_return();
@@ -167,7 +194,10 @@ unsafe extern "C" {
 /// The flags and return path a handler given its `siginfo_t` is installed with.
 #[cfg(target_arch = "x86_64")]
 fn info_handler() -> (usize, usize) {
-    (SA_SIGINFO | SA_RESTORER, quench_signal_return as *const () as usize)
+    (
+        SA_SIGINFO | SA_RESTORER,
+        quench_signal_return as *const () as usize,
+    )
 }
 #[cfg(target_arch = "aarch64")]
 fn info_handler() -> (usize, usize) {
@@ -177,15 +207,41 @@ fn info_handler() -> (usize, usize) {
 /// Runs `handler` on a fault (`SIG_DFL` for the default), given the fault's `siginfo_t`.
 pub(super) fn on_fault(handler: usize) {
     let (flags, restorer) = info_handler();
-    let action = SignalAction { handler, flags, restorer, mask: 0 };
+    let action = SignalAction {
+        handler,
+        flags,
+        restorer,
+        mask: 0,
+    };
     // SAFETY: the kernel reads `action` and writes no old action.
-    unsafe { syscall(call::RT_SIGACTION, SIGSEGV, (&raw const action) as usize, 0, SIGNAL_SET_BYTES) };
+    unsafe {
+        syscall(
+            call::RT_SIGACTION,
+            SIGSEGV,
+            (&raw const action) as usize,
+            0,
+            SIGNAL_SET_BYTES,
+        )
+    };
 }
 
 pub(super) fn ignore_sigpipe() {
-    let action = SignalAction { handler: SIG_IGN, flags: 0, restorer: 0, mask: 0 };
+    let action = SignalAction {
+        handler: SIG_IGN,
+        flags: 0,
+        restorer: 0,
+        mask: 0,
+    };
     // SAFETY: the kernel reads `action` and writes no old action.
-    unsafe { syscall(call::RT_SIGACTION, SIGPIPE, (&raw const action) as usize, 0, SIGNAL_SET_BYTES) };
+    unsafe {
+        syscall(
+            call::RT_SIGACTION,
+            SIGPIPE,
+            (&raw const action) as usize,
+            0,
+            SIGNAL_SET_BYTES,
+        )
+    };
 }
 
 /// # Safety
@@ -203,7 +259,15 @@ const TERMIOS_BYTES: usize = 60;
 pub(super) fn is_terminal(fd: i32) -> bool {
     let mut settings = [0u8; TERMIOS_BYTES];
     // SAFETY: the kernel writes at most the settings' bytes.
-    unsafe { syscall(call::IOCTL, fd as usize, TCGETS, settings.as_mut_ptr() as usize, 0) == 0 }
+    unsafe {
+        syscall(
+            call::IOCTL,
+            fd as usize,
+            TCGETS,
+            settings.as_mut_ptr() as usize,
+            0,
+        ) == 0
+    }
 }
 
 /// The bytes of the variable `name`: the first `name=value` entry of the environment.

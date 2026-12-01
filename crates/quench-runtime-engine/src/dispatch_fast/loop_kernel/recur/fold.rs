@@ -37,8 +37,18 @@ fn words_fit(entry: f64, start: i64, end: i64) -> bool {
 impl Fold {
     /// `run` on int32 words with the induction in a register; `false` (nothing done) where the
     /// recurrence is no int32 at entry or the induction leaves int32 in this chunk.
-    fn run_words(&self, phis: &mut [f64], scratch: &mut [f64], len: usize, iotas: Iotas, slot: u8) -> bool {
-        let (first, step) = (iotas.firsts[usize::from(slot)], iotas.steps[usize::from(slot)]);
+    fn run_words(
+        &self,
+        phis: &mut [f64],
+        scratch: &mut [f64],
+        len: usize,
+        iotas: Iotas,
+        slot: u8,
+    ) -> bool {
+        let (first, step) = (
+            iotas.firsts[usize::from(slot)],
+            iotas.steps[usize::from(slot)],
+        );
         let start = first + step * iotas.done as i64;
         let end = start + step * (len as i64 - 1).max(0);
         if !words_fit(phis[0], start, end) {
@@ -68,7 +78,11 @@ impl Fold {
                 (_, true) => value.wrapping_add(last_x),
                 _ => last_x.wrapping_sub(value),
             };
-            let sum = if self.left { arith(self.op, f64::from(before), f64::from(last_x)) } else { arith(self.op, f64::from(last_x), f64::from(before)) };
+            let sum = if self.left {
+                arith(self.op, f64::from(before), f64::from(last_x))
+            } else {
+                arith(self.op, f64::from(last_x), f64::from(before))
+            };
             self.write_lasts(scratch, len, [sum, f64::from(value)]);
         }
         phis[0] = f64::from(value);
@@ -89,16 +103,34 @@ impl Fold {
     /// where the sum might leave the integers binary64 holds exactly, or `s` is -0 under a
     /// subtraction (`-0 - 0` is -0). Every partial sum is then an exact integer, as is the
     /// binary64 sum of an exact integer and an int32.
-    fn run_exact(&self, words_dag: &Words, phis: &mut [f64], scalars: &[f64], scratch: &mut [f64], len: usize, iotas: Iotas) -> bool {
+    fn run_exact(
+        &self,
+        words_dag: &Words,
+        phis: &mut [f64],
+        scalars: &[f64],
+        scratch: &mut [f64],
+        len: usize,
+        iotas: Iotas,
+    ) -> bool {
         const EXACT: f64 = 9007199254740992.0;
-        let Arg::Col(_) = self.operand else { return false };
+        let Arg::Col(_) = self.operand else {
+            return false;
+        };
         let entry = phis[0];
         let subtract = self.op == NumberArithmetic::Subtract;
-        if !(entry.abs() < EXACT && entry.trunc() == entry) || (subtract && entry == 0.0 && entry.is_sign_negative()) {
+        if !(entry.abs() < EXACT && entry.trunc() == entry)
+            || (subtract && entry == 0.0 && entry.is_sign_negative())
+        {
             return false;
         }
-        let Some(sum) = self.exact_sum(words_dag, entry, scalars, scratch, len, iotas) else { return false };
-        let value = if subtract { entry as i64 - sum } else { entry as i64 + sum };
+        let Some(sum) = self.exact_sum(words_dag, entry, scalars, scratch, len, iotas) else {
+            return false;
+        };
+        let value = if subtract {
+            entry as i64 - sum
+        } else {
+            entry as i64 + sum
+        };
         // `-0 + 0` is +0, as is the integer sum's binary64.
         let result = value as f64;
         if len > 0 {
@@ -112,10 +144,21 @@ impl Fold {
 
     /// The sum of a chunk's exact words (`run_exact`): in closed form for an induction root, else
     /// summed from the word DAG; `None` where the sum might leave the integers binary64 holds.
-    fn exact_sum(&self, words_dag: &Words, entry: f64, scalars: &[f64], scratch: &[f64], len: usize, iotas: Iotas) -> Option<i64> {
+    fn exact_sum(
+        &self,
+        words_dag: &Words,
+        entry: f64,
+        scalars: &[f64],
+        scratch: &[f64],
+        len: usize,
+        iotas: Iotas,
+    ) -> Option<i64> {
         const EXACT: f64 = 9007199254740992.0;
         if let Some(slot) = words_dag.root_iota() {
-            let (first, step) = (iotas.firsts[usize::from(slot)], iotas.steps[usize::from(slot)]);
+            let (first, step) = (
+                iotas.firsts[usize::from(slot)],
+                iotas.steps[usize::from(slot)],
+            );
             let start = first + step * iotas.done as i64;
             let end = start + step * (len as i64 - 1).max(0);
             let magnitude = start.unsigned_abs().max(end.unsigned_abs()) as f64;
@@ -135,11 +178,28 @@ impl Fold {
     /// `(s ± c) | 0` with `c` an int32 scalar, in closed form: the binary64 sum of two int32s is
     /// exact, so each step is the wrapping int32 sum, and `len` of them add `c * len` modulo 2^32
     /// (`c - s` alternates between two values). `false` (nothing done) where `s` is no int32.
-    fn run_constant(&self, phis: &mut [f64], scalars: &[f64], scratch: &mut [f64], len: usize) -> bool {
-        let Some((entry, x)) = self.constant_entry(phis, scalars, len) else { return false };
-        let (Some(before), Some(value)) = (self.value_after(entry, x, len - 1), self.value_after(entry, x, len)) else { return false };
+    fn run_constant(
+        &self,
+        phis: &mut [f64],
+        scalars: &[f64],
+        scratch: &mut [f64],
+        len: usize,
+    ) -> bool {
+        let Some((entry, x)) = self.constant_entry(phis, scalars, len) else {
+            return false;
+        };
+        let (Some(before), Some(value)) = (
+            self.value_after(entry, x, len - 1),
+            self.value_after(entry, x, len),
+        ) else {
+            return false;
+        };
         if self.lasts != [None, None] {
-            let sum = if self.left { arith(self.op, f64::from(before), f64::from(x)) } else { arith(self.op, f64::from(x), f64::from(before)) };
+            let sum = if self.left {
+                arith(self.op, f64::from(before), f64::from(x))
+            } else {
+                arith(self.op, f64::from(x), f64::from(before))
+            };
             self.write_lasts(scratch, len, [sum, f64::from(value)]);
         }
         phis[0] = f64::from(value);
@@ -149,7 +209,9 @@ impl Fold {
     /// The entry value and the scalar's int32 of a constant fold that runs in closed form
     /// (`run_constant`), `None` where it does not apply to this chunk.
     fn constant_entry(&self, phis: &[f64], scalars: &[f64], len: usize) -> Option<(i32, i32)> {
-        let Arg::Scalar(_) = self.operand else { return None };
+        let Arg::Scalar(_) = self.operand else {
+            return None;
+        };
         if !self.int32 || self.outs != [None, None] || len == 0 {
             return None;
         }
@@ -160,7 +222,9 @@ impl Fold {
         let x = super::super::run::exact_int32(self.scalar(scalars))?;
         // The last step's untruncated sum keeps a -0 operand's sign (`-0 + -0` is -0).
         let negative_zero = |v: f64| v == 0.0 && v.is_sign_negative();
-        if self.lasts != [None, None] && (negative_zero(phis[0]) || negative_zero(self.scalar(scalars))) {
+        if self.lasts != [None, None]
+            && (negative_zero(phis[0]) || negative_zero(self.scalar(scalars)))
+        {
             return None;
         }
         Some((entry, x))
@@ -171,7 +235,13 @@ impl Fold {
         Some(match (self.op, self.left) {
             (NumberArithmetic::Add, _) => entry.wrapping_add(x.wrapping_mul(count as i32)),
             (NumberArithmetic::Subtract, true) => entry.wrapping_sub(x.wrapping_mul(count as i32)),
-            (NumberArithmetic::Subtract, false) => if count % ALTERNATION_PERIOD == 0 { entry } else { x.wrapping_sub(entry) },
+            (NumberArithmetic::Subtract, false) => {
+                if count % ALTERNATION_PERIOD == 0 {
+                    entry
+                } else {
+                    x.wrapping_sub(entry)
+                }
+            }
             _ => return None,
         })
     }
@@ -183,10 +253,26 @@ impl Fold {
         macro_rules! fold {
             ($left:expr, $int32:expr) => {
                 match self.op {
-                    NumberArithmetic::Add => self.fold::<$left, $int32>(phis, scalars, scratch, len, |a, b| arith(NumberArithmetic::Add, a, b)),
-                    NumberArithmetic::Subtract => self.fold::<$left, $int32>(phis, scalars, scratch, len, |a, b| arith(NumberArithmetic::Subtract, a, b)),
-                    NumberArithmetic::Multiply => self.fold::<$left, $int32>(phis, scalars, scratch, len, |a, b| arith(NumberArithmetic::Multiply, a, b)),
-                    NumberArithmetic::Divide => self.fold::<$left, $int32>(phis, scalars, scratch, len, |a, b| arith(NumberArithmetic::Divide, a, b)),
+                    NumberArithmetic::Add => {
+                        self.fold::<$left, $int32>(phis, scalars, scratch, len, |a, b| {
+                            arith(NumberArithmetic::Add, a, b)
+                        })
+                    }
+                    NumberArithmetic::Subtract => {
+                        self.fold::<$left, $int32>(phis, scalars, scratch, len, |a, b| {
+                            arith(NumberArithmetic::Subtract, a, b)
+                        })
+                    }
+                    NumberArithmetic::Multiply => {
+                        self.fold::<$left, $int32>(phis, scalars, scratch, len, |a, b| {
+                            arith(NumberArithmetic::Multiply, a, b)
+                        })
+                    }
+                    NumberArithmetic::Divide => {
+                        self.fold::<$left, $int32>(phis, scalars, scratch, len, |a, b| {
+                            arith(NumberArithmetic::Divide, a, b)
+                        })
+                    }
                 }
             };
         }
@@ -209,7 +295,14 @@ impl Fold {
     ) {
         let step = |value: f64, x: f64| {
             let sum = if LEFT { f(value, x) } else { f(x, value) };
-            (sum, if INT32 { f64::from(quench_runtime::value::number_to_i32(sum)) } else { sum })
+            (
+                sum,
+                if INT32 {
+                    f64::from(quench_runtime::value::number_to_i32(sum))
+                } else {
+                    sum
+                },
+            )
         };
         let mut value = phis[0];
         // The value before the last iteration, from which the last's nodes are redone.
@@ -232,7 +325,10 @@ impl Fold {
             }
         } else {
             for k in 0..len {
-                let x = match self.operand { Arg::Col(n) => scratch[usize::from(n) * CHUNK + k], _ => self.scalar(scalars) };
+                let x = match self.operand {
+                    Arg::Col(n) => scratch[usize::from(n) * CHUNK + k],
+                    _ => self.scalar(scalars),
+                };
                 let (first, last) = step(value, x);
                 before = value;
                 value = last;
@@ -244,7 +340,10 @@ impl Fold {
             }
         }
         if len > 0 && self.lasts != [None, None] {
-            let x = match self.operand { Arg::Col(n) => scratch[usize::from(n) * CHUNK + len - 1], _ => self.scalar(scalars) };
+            let x = match self.operand {
+                Arg::Col(n) => scratch[usize::from(n) * CHUNK + len - 1],
+                _ => self.scalar(scalars),
+            };
             let (first, last) = step(before, x);
             for (out, result) in self.lasts.iter().zip([first, last]) {
                 if let Some(id) = out {

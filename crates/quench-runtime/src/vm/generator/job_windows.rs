@@ -4,10 +4,10 @@
 //! suspends the activation back in place at an `await` or `yield`, completes with it, or gives
 //! its frame up when the lane's activations become VM frames, or when the lane does not admit
 //! the run (`Vm::run_job`).
-use super::*;
 use super::super::activation::{FrameRecord, JobResume, JobRoot, SuspendKind};
-use crate::vm::engine_types::JobEnd;
+use super::*;
 use crate::heap::AwaitState;
+use crate::vm::engine_types::JobEnd;
 
 impl Vm {
     /// Resumes the activation `job` names with `resume`, which its owner keeps suspended
@@ -28,7 +28,13 @@ impl Vm {
     ///
     /// `frame` is the suspended frame the caller looked up (`job_frame`), which the job's owner
     /// keeps boxed and unmoved until the run resumes it.
-    pub(in crate::vm) fn run_job(&mut self, code: &ResidualProgram, job: JobRoot, frame: *const FrameRecord, resume: JobResume) -> JobEnd {
+    pub(in crate::vm) fn run_job(
+        &mut self,
+        code: &ResidualProgram,
+        job: JobRoot,
+        frame: *const FrameRecord,
+        resume: JobResume,
+    ) -> JobEnd {
         // Keeps the spill: a stack `nested_lane_run` parks has held records alone so far (one-frame-one-call.md, F2).
         let nested = self.lane_stack.has_frames() || self.lane_deferred.is_some();
         let admitted = if nested {
@@ -46,12 +52,18 @@ impl Vm {
     /// `run_job` of `job`'s activation, which the lane did not admit: its owner gives the frame
     /// up, which the general loop runs from the resume point, or, for a throw, from the handler
     /// the suspended `await` or `yield` selects.
-    pub(in crate::vm) fn run_job_frame(&mut self, code: &ResidualProgram, job: JobRoot, resume: JobResume) -> JobEnd {
+    pub(in crate::vm) fn run_job_frame(
+        &mut self,
+        code: &ResidualProgram,
+        job: JobRoot,
+        resume: JobResume,
+    ) -> JobEnd {
         let (sent, error) = match resume {
             JobResume::Sends(sent) => (sent, None),
             JobResume::Throws(error) => (Value::UNDEFINED, Some(error)),
         };
-        self.resume_job_window(job, sent).expect("a job's owner keeps the frame its suspension parked");
+        self.resume_job_window(job, sent)
+            .expect("a job's owner keeps the frame its suspension parked");
         self.push_job_window_frame(job, std::iter::empty(), std::iter::empty());
         let frame = self.frames.len() - 1;
         JobEnd::Frames(self.run_frame_general_until::<false>(code, frame, None, error, None))
@@ -74,8 +86,12 @@ impl Vm {
     /// box keeps until the run ends.
     pub fn resume_job_window(&mut self, job: JobRoot, sent: Value) -> Option<*mut FrameRecord> {
         let resumed = match job.kind {
-            SuspendKind::AsyncFunction => self.heap.await_state_mut(job.object)?.resume_windowed()?,
-            SuspendKind::AsyncGenerator | SuspendKind::Generator => self.generator_record_mut(job.object)?.resume_windowed()?,
+            SuspendKind::AsyncFunction => {
+                self.heap.await_state_mut(job.object)?.resume_windowed()?
+            }
+            SuspendKind::AsyncGenerator | SuspendKind::Generator => {
+                self.generator_record_mut(job.object)?.resume_windowed()?
+            }
         };
         Some(self.enter_windowed(resumed, sent))
     }
@@ -94,17 +110,38 @@ impl Vm {
     ) {
         let completion = Completion::Await(value);
         match job.kind {
-            SuspendKind::AsyncFunction => self.suspend_async_function_job(job, (pc, destination, depth), completion),
-            SuspendKind::AsyncGenerator => self.park_generator_job(job, (pc, destination, depth), completion, true),
-            SuspendKind::Generator => self.park_generator_job(job, (pc, destination, depth), Completion::Yield(value), false),
+            SuspendKind::AsyncFunction => {
+                self.suspend_async_function_job(job, (pc, destination, depth), completion)
+            }
+            SuspendKind::AsyncGenerator => {
+                self.park_generator_job(job, (pc, destination, depth), completion, true)
+            }
+            SuspendKind::Generator => self.park_generator_job(
+                job,
+                (pc, destination, depth),
+                Completion::Yield(value),
+                false,
+            ),
         }
     }
 
     /// Ends the lane run of an async generator `job`'s activation at a `yield` of `value` that
     /// resumes at `pc`, the value it is sent next going to `destination`: the frame parks in its
     /// record, which awaits the yielded value (`Vm::async_generator_yield`; `JobEnd::Yielded`).
-    pub fn suspend_async_generator_yield(&mut self, job: JobRoot, pc: usize, destination: crate::bytecode::Register, value: Value, depth: usize) {
-        self.park_generator_job(job, (pc, destination, depth), Completion::Yield(value), true);
+    pub fn suspend_async_generator_yield(
+        &mut self,
+        job: JobRoot,
+        pc: usize,
+        destination: crate::bytecode::Register,
+        value: Value,
+        depth: usize,
+    ) {
+        self.park_generator_job(
+            job,
+            (pc, destination, depth),
+            Completion::Yield(value),
+            true,
+        );
     }
 
     /// Whether the lane run of `job` ended at an async generator's `yield`
@@ -120,7 +157,12 @@ impl Vm {
 
     /// Parks the frame of a windowed async function `job`, awaiting at `pc` with its result going to
     /// `destination`, and arms its await state again.
-    fn suspend_async_function_job(&mut self, job: JobRoot, (pc, destination, depth): (usize, crate::bytecode::Register, usize), completion: Completion) {
+    fn suspend_async_function_job(
+        &mut self,
+        job: JobRoot,
+        (pc, destination, depth): (usize, crate::bytecode::Register, usize),
+        completion: Completion,
+    ) {
         let (mut continuation, realm, promise) = self
             .heap
             .await_state_mut(job.object)
@@ -136,8 +178,17 @@ impl Vm {
 
     /// Parks a windowed generator `job`'s frame in place in its record, stopped at `stop`'s pc
     /// with its result going to `stop`'s destination: suspended, or busy (`busy`) awaiting.
-    fn park_generator_job(&mut self, job: JobRoot, stop: (usize, crate::bytecode::Register, usize), completion: Completion, busy: bool) {
-        let record = std::ptr::from_mut(self.generator_record_mut(job.object).expect("a windowed generator keeps its frame in its record"));
+    fn park_generator_job(
+        &mut self,
+        job: JobRoot,
+        stop: (usize, crate::bytecode::Register, usize),
+        completion: Completion,
+        busy: bool,
+    ) {
+        let record = std::ptr::from_mut(
+            self.generator_record_mut(job.object)
+                .expect("a windowed generator keeps its frame in its record"),
+        );
         self.park_windowed_record(record, stop, completion, busy);
     }
 
@@ -146,13 +197,18 @@ impl Vm {
     pub fn finish_job_window(&mut self, job: JobRoot) {
         match job.kind {
             SuspendKind::AsyncFunction => {
-                let finished = self.heap.await_state_mut(job.object).and_then(|state| state.take_running());
+                let finished = self
+                    .heap
+                    .await_state_mut(job.object)
+                    .and_then(|state| state.take_running());
                 if let Some((continuation, ..)) = finished {
                     self.pool_finished_frame(continuation.frame);
                 }
             }
             SuspendKind::AsyncGenerator | SuspendKind::Generator => {
-                let finished = self.generator_record_mut(job.object).and_then(|record| record.complete_taking());
+                let finished = self
+                    .generator_record_mut(job.object)
+                    .and_then(|record| record.complete_taking());
                 if let Some(continuation) = finished {
                     self.pool_finished_frame(continuation.frame);
                 }
@@ -182,7 +238,9 @@ impl Vm {
                 .await_state_mut(job.object)
                 .and_then(AwaitState::take_running)
                 .map(|(continuation, ..)| continuation.frame),
-            SuspendKind::AsyncGenerator | SuspendKind::Generator => self.generator_record_mut(job.object).and_then(GeneratorRecord::take_windowed),
+            SuspendKind::AsyncGenerator | SuspendKind::Generator => self
+                .generator_record_mut(job.object)
+                .and_then(GeneratorRecord::take_windowed),
         }
         .expect("a job's activation materializes from its owner");
         self.push_resumed_frame(frame, iterators, with_objects);

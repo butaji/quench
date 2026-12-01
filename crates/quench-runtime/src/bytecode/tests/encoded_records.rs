@@ -27,40 +27,84 @@ fn compact_encoding_names_every_atom_by_its_text() {
     // below read the original's records.
     program.compile_released();
     let (bytes, order) = program.encode_compact();
-    let names: Vec<std::rc::Rc<str>> =
-        order.iter().map(|&atom| std::rc::Rc::from(&program.atoms[atom as usize])).collect();
-    let original: std::collections::HashMap<&str, u32> =
-        names.iter().map(|name| &**name).zip(order.iter().copied()).collect();
-    assert_eq!(original.len(), order.len(), "the test source names each atom once");
+    let names: Vec<std::rc::Rc<str>> = order
+        .iter()
+        .map(|&atom| std::rc::Rc::from(&program.atoms[atom as usize]))
+        .collect();
+    let original: std::collections::HashMap<&str, u32> = names
+        .iter()
+        .map(|name| &**name)
+        .zip(order.iter().copied())
+        .collect();
+    assert_eq!(
+        original.len(),
+        order.len(),
+        "the test source names each atom once"
+    );
     const SHIFT: u32 = 1 << 12;
     let mut table = vec![std::rc::Rc::<str>::from(""); (SHIFT as usize) + program.atoms.len()];
     for (name, &atom) in names.iter().zip(&order) {
         table[(atom + SHIFT) as usize] = name.clone();
     }
     let text = super::super::SourceText::Shared(std::sync::Arc::from(source));
-    let mut decoded =
-        ResidualProgram::decode_compact(std::rc::Rc::new(bytes.clone()), &mut |name| original[name] + SHIFT, text).unwrap();
+    let mut decoded = ResidualProgram::decode_compact(
+        std::rc::Rc::new(bytes.clone()),
+        &mut |name| original[name] + SHIFT,
+        text,
+    )
+    .unwrap();
     decoded.atoms = super::super::AtomTable::from_rcs(&table);
     // Every record but the root's stays encoded until its first read; validation reads all.
     assert!(decoded.functions[0].record().is_some());
-    assert!(decoded.functions[1..].iter().all(|slot| slot.record().is_none()));
+    assert!(
+        decoded.functions[1..]
+            .iter()
+            .all(|slot| slot.record().is_none())
+    );
     decoded.validate().unwrap();
     assert_eq!(decoded.encode_compact().0, bytes);
     // Ids past a narrow immediate widen the instructions naming them, as compiling does.
     const WIDE_SHIFT: u32 = 1 << 17;
     let text = super::super::SourceText::Shared(std::sync::Arc::from(source));
-    let widened = ResidualProgram::decode_compact(std::rc::Rc::new(bytes.clone()), &mut |name| original[name] + WIDE_SHIFT, text).unwrap();
+    let widened = ResidualProgram::decode_compact(
+        std::rc::Rc::new(bytes.clone()),
+        &mut |name| original[name] + WIDE_SHIFT,
+        text,
+    )
+    .unwrap();
     widened.compile_released();
-    let narrow: usize = decoded.functions.iter().map(|function| function.wide.len()).sum();
-    let wide: usize = widened.functions.iter().map(|function| function.wide.len()).sum();
-    assert!(wide > narrow, "atom ids past a narrow immediate are widened");
+    let narrow: usize = decoded
+        .functions
+        .iter()
+        .map(|function| function.wide.len())
+        .sum();
+    let wide: usize = widened
+        .functions
+        .iter()
+        .map(|function| function.wide.len())
+        .sum();
+    assert!(
+        wide > narrow,
+        "atom ids past a narrow immediate are widened"
+    );
     let names = |program: &ResidualProgram, shift: u32| {
-        program.functions.iter().flat_map(|function| {
-            function.code.iter().map(move |instruction| {
-                let instruction = super::super::control_flow::instruction_at(function, *instruction).unwrap();
-                (instruction.op(), instruction.op().immediate_names_atom(instruction.b()).then(|| instruction.imm() - shift))
+        program
+            .functions
+            .iter()
+            .flat_map(|function| {
+                function.code.iter().map(move |instruction| {
+                    let instruction =
+                        super::super::control_flow::instruction_at(function, *instruction).unwrap();
+                    (
+                        instruction.op(),
+                        instruction
+                            .op()
+                            .immediate_names_atom(instruction.b())
+                            .then(|| instruction.imm() - shift),
+                    )
+                })
             })
-        }).collect::<Vec<_>>()
+            .collect::<Vec<_>>()
     };
     assert_eq!(names(&decoded, SHIFT), names(&widened, WIDE_SHIFT));
     // The load checks the body; each deferred record is checked as it decodes.
@@ -69,21 +113,45 @@ fn compact_encoding_names_every_atom_by_its_text() {
     let mut corrupted = bytes.clone();
     corrupted[region / 2] ^= 1;
     let text = super::super::SourceText::Shared(std::sync::Arc::from(source));
-    assert!(ResidualProgram::decode_compact(std::rc::Rc::new(corrupted), &mut |name| original[name], text).is_err());
+    assert!(
+        ResidualProgram::decode_compact(
+            std::rc::Rc::new(corrupted),
+            &mut |name| original[name],
+            text
+        )
+        .is_err()
+    );
     let mut corrupted = bytes.clone();
     corrupted[region] ^= 1;
     let text = super::super::SourceText::Shared(std::sync::Arc::from(source));
-    let lazy = ResidualProgram::decode_compact(std::rc::Rc::new(corrupted), &mut |name| original[name] + SHIFT, text)
-        .expect("a deferred record is not read at load");
+    let lazy = ResidualProgram::decode_compact(
+        std::rc::Rc::new(corrupted),
+        &mut |name| original[name] + SHIFT,
+        text,
+    )
+    .expect("a deferred record is not read at load");
     let records = lazy.encoded_records.as_deref().unwrap();
-    let first_deferred = (0..lazy.functions.len()).find(|&index| records.ranges[index].is_some_and(|record| record.start as usize == region)).unwrap();
-    assert!(super::super::binary::decode_deferred_function(records, first_deferred).unwrap().is_err());
+    let first_deferred = (0..lazy.functions.len())
+        .find(|&index| records.ranges[index].is_some_and(|record| record.start as usize == region))
+        .unwrap();
+    assert!(
+        super::super::binary::decode_deferred_function(records, first_deferred)
+            .unwrap()
+            .is_err()
+    );
     let shifted = |program: &ResidualProgram| {
-        program.functions.iter().filter_map(|function| function.name).collect::<Vec<_>>()
+        program
+            .functions
+            .iter()
+            .filter_map(|function| function.name)
+            .collect::<Vec<_>>()
     };
     assert_eq!(
         shifted(&decoded),
-        shifted(&program).iter().map(|atom| atom + SHIFT).collect::<Vec<_>>()
+        shifted(&program)
+            .iter()
+            .map(|atom| atom + SHIFT)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -99,7 +167,8 @@ fn derived_function_facts_round_trip_and_match_their_derivation() {
             .instructions()
             .enumerate()
             .filter(|(pc, instruction)| {
-                instruction.op() == Op::Call && crate::compile::liveness::call_result_dead(*instruction, *pc, masks)
+                instruction.op() == Op::Call
+                    && crate::compile::liveness::call_result_dead(*instruction, *pc, masks)
             })
             .map(|(pc, _)| pc as u32)
             .collect()
@@ -110,13 +179,24 @@ fn derived_function_facts_round_trip_and_match_their_derivation() {
     }
     assert!(claimed > 0, "the unused `g()` and `x()` results are dead");
     let decoded = residual_round_trip(&program, "dead-call-results").unwrap();
-    for (index, (original, decoded_function)) in program.functions.iter().zip(&decoded.functions).enumerate() {
-        assert_eq!(dead_calls(&program, original, index), dead_calls(&decoded, decoded_function, index));
-        assert_eq!(program.entry_fill(original), decoded.entry_fill(decoded_function));
+    for (index, (original, decoded_function)) in
+        program.functions.iter().zip(&decoded.functions).enumerate()
+    {
+        assert_eq!(
+            dead_calls(&program, original, index),
+            dead_calls(&decoded, decoded_function, index)
+        );
+        assert_eq!(
+            program.entry_fill(original),
+            decoded.entry_fill(decoded_function)
+        );
         // The decoder seeds the facts the encoder derived (`Function::derived_facts`).
         assert_eq!(
             original.derived_facts(&program, original.names_resolve_statically(&program)),
-            decoded_function.derived_facts(&decoded, decoded_function.names_resolve_statically(&decoded))
+            decoded_function.derived_facts(
+                &decoded,
+                decoded_function.names_resolve_statically(&decoded)
+            )
         );
     }
     assert_eq!(decoded.validate(), Ok(()));
@@ -136,12 +216,21 @@ fn encoding_builds_released_records_as_compiling_them_all_would() {
         let streamed = crate::Engine::specialize(source, &name).unwrap();
         let eager = crate::Engine::specialize(source, &name).unwrap();
         assert!(
-            streamed.functions.iter().any(|slot| slot.record().is_none()),
+            streamed
+                .functions
+                .iter()
+                .any(|slot| slot.record().is_none()),
             "the program releases replayable records"
         );
         eager.compile_released();
         assert_eq!(streamed.encode_compact().0, eager.encode_compact().0);
-        assert!(streamed.functions.iter().any(|slot| slot.record().is_none()), "encoding keeps them released");
+        assert!(
+            streamed
+                .functions
+                .iter()
+                .any(|slot| slot.record().is_none()),
+            "encoding keeps them released"
+        );
     }
 }
 
@@ -163,8 +252,13 @@ fn load_encoded_records_decode_as_records_compiled_again() {
     for (index, source) in sources.into_iter().enumerate() {
         let name = format!("load-encoding-{index}.js");
         let compile = |released| {
-            crate::Engine::specialize_script_with_atom_prefix(source, &name, &crate::compile::NoAtomPrefix, released)
-                .unwrap()
+            crate::Engine::specialize_script_with_atom_prefix(
+                source,
+                &name,
+                &crate::compile::NoAtomPrefix,
+                released,
+            )
+            .unwrap()
         };
         let encoded = compile(crate::compile::ReleasedRecords::Encoded);
         let dropped = compile(crate::compile::ReleasedRecords::Dropped);
@@ -174,16 +268,27 @@ fn load_encoded_records_decode_as_records_compiled_again() {
         );
         let decode = |program: &ResidualProgram| {
             let (bytes, order) = program.encode_compact();
-            let ids: std::collections::HashMap<&str, u32> =
-                order.iter().rev().map(|&atom| (&program.atoms[atom as usize], atom)).collect();
+            let ids: std::collections::HashMap<&str, u32> = order
+                .iter()
+                .rev()
+                .map(|&atom| (&program.atoms[atom as usize], atom))
+                .collect();
             let text = super::super::SourceText::Shared(std::sync::Arc::from(source));
-            let mut decoded =
-                ResidualProgram::decode_compact(std::rc::Rc::new(bytes), &mut |name| ids[name], text).unwrap();
+            let mut decoded = ResidualProgram::decode_compact(
+                std::rc::Rc::new(bytes),
+                &mut |name| ids[name],
+                text,
+            )
+            .unwrap();
             decoded.atoms = program.atoms.clone();
             decoded.validate().unwrap();
-            (decoded, order.into_iter().collect::<std::collections::BTreeSet<_>>())
+            (
+                decoded,
+                order.into_iter().collect::<std::collections::BTreeSet<_>>(),
+            )
         };
-        let ((from_load, load_atoms), (compiled_again, atoms)) = (decode(&encoded), decode(&dropped));
+        let ((from_load, load_atoms), (compiled_again, atoms)) =
+            (decode(&encoded), decode(&dropped));
         assert_eq!(load_atoms, atoms, "{name}");
         assert_eq!(from_load.functions.len(), compiled_again.functions.len());
         for function in 0..from_load.functions.len() {

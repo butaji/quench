@@ -101,11 +101,26 @@ mod tests {
     #[test]
     fn normalized_names_are_their_identity() {
         for name in [
-            "/", "/tmp/a.mjs", "a/b.js", "/tmp/./a.mjs", "/tmp/sub/../a.mjs", "/tmp//a.mjs",
-            "/tmp/a/", "./a.js", "../a.js", "", "a", "/..", "file:///tmp/a.mjs?x=/../one",
+            "/",
+            "/tmp/a.mjs",
+            "a/b.js",
+            "/tmp/./a.mjs",
+            "/tmp/sub/../a.mjs",
+            "/tmp//a.mjs",
+            "/tmp/a/",
+            "./a.js",
+            "../a.js",
+            "",
+            "a",
+            "/..",
+            "file:///tmp/a.mjs?x=/../one",
             "node:fs",
         ] {
-            assert_eq!(normalized_text(name), normalize(Path::new(name)).text(), "{name:?}");
+            assert_eq!(
+                normalized_text(name),
+                normalize(Path::new(name)).text(),
+                "{name:?}"
+            );
         }
     }
 
@@ -126,8 +141,14 @@ mod tests {
 impl crate::snapshot::Snap for ModuleIdentity {
     fn snap(&self, writer: &mut crate::snapshot::Writer) -> crate::snapshot::SnapshotResult<()> {
         match self {
-            Self::File(path) => { writer.u8(0); path.snap(writer) }
-            Self::Url(url) => { writer.u8(1); url.snap(writer) }
+            Self::File(path) => {
+                writer.u8(0);
+                path.snap(writer)
+            }
+            Self::Url(url) => {
+                writer.u8(1);
+                url.snap(writer)
+            }
         }
     }
 
@@ -136,7 +157,9 @@ impl crate::snapshot::Snap for ModuleIdentity {
         match reader.u8()? {
             0 => Ok(Self::File(Snap::unsnap(reader)?)),
             1 => Ok(Self::Url(Snap::unsnap(reader)?)),
-            _ => Err(crate::snapshot::SnapshotError("invalid snapshot module identity".into())),
+            _ => Err(crate::snapshot::SnapshotError(
+                "invalid snapshot module identity".into(),
+            )),
         }
     }
 }

@@ -13,7 +13,10 @@ impl Vm {
             return self.frames[frame].env;
         }
         let state = &mut *self.frames[frame];
-        let (mut locals, bindings) = (std::mem::take(&mut state.locals), std::mem::take(&mut state.dynamic_bindings));
+        let (mut locals, bindings) = (
+            std::mem::take(&mut state.locals),
+            std::mem::take(&mut state.dynamic_bindings),
+        );
         let (program, function, parent) = (state.program, state.function, state.env);
         let (env, _) = self.promoted_environment(parent, program, function, &mut locals, bindings);
         // A root's promoted environment is the one its written-once slots are read from (`root_environment`).
@@ -69,8 +72,13 @@ impl Vm {
         if !self.frames[frame].captured {
             return Ok(());
         }
-        let (source, program, function) = (self.frames[frame].env, self.frames[frame].program, self.frames[frame].function);
-        self.frames[frame].env = self.iteration_environment(source, program, function, fresh, reset)?;
+        let (source, program, function) = (
+            self.frames[frame].env,
+            self.frames[frame].program,
+            self.frames[frame].function,
+        );
+        self.frames[frame].env =
+            self.iteration_environment(source, program, function, fresh, reset)?;
         Ok(())
     }
 
@@ -82,15 +90,19 @@ impl Vm {
     /// activation's window's clones (`clone_environment_of`) are this one copy.
     /// The environment whose dynamic bindings a copy of `source` shares: `None` when `source` holds none
     /// and its function's names all resolve statically (so the copy keeps an unboxed scope of its own).
-    fn copy_binding_owner(&self, source: Value, program: ProgramId, function: u32) -> Result<Option<Value>, JsError> {
+    fn copy_binding_owner(
+        &self,
+        source: Value,
+        program: ProgramId,
+        function: u32,
+    ) -> Result<Option<Value>, JsError> {
         let never_binds_dynamically = self
             .heap
             .environment_bindings(source)
             .is_some_and(Vec::is_empty)
             && self.programs.residual(program).is_some_and(|p| {
-                p.function_get(function as usize).is_some_and(|function| {
-                    function.names_resolve_statically(p)
-                })
+                p.function_get(function as usize)
+                    .is_some_and(|function| function.names_resolve_statically(p))
             });
         if never_binds_dynamically {
             return Ok(None);
@@ -138,7 +150,10 @@ impl Vm {
             ),
             with_objects: scope.with_objects().into(),
         });
-        Ok(self.heap.alloc_environment(parent, function, slots, scope_ref).0)
+        Ok(self
+            .heap
+            .alloc_environment(parent, function, slots, scope_ref)
+            .0)
     }
 
     pub(in crate::vm) fn deactivate_frame(
@@ -163,12 +178,20 @@ impl Vm {
     /// stopped as `stop` says (returned where `None`), and its result is the call's value; any
     /// other frame ends its scopes and goes back to the pool, its value unchanged. True where a
     /// generator's step finished, which may have allocated.
-    pub fn retire_returned_frame(&mut self, completed: Box<Frame>, completion: &mut CallCompletion, value: Value,
-        stop: Option<super::super::generator::MaterializedStop>) -> (Value, bool) {
+    pub fn retire_returned_frame(
+        &mut self,
+        completed: Box<Frame>,
+        completion: &mut CallCompletion,
+        value: Value,
+        stop: Option<super::super::generator::MaterializedStop>,
+    ) -> (Value, bool) {
         match completion.take_generator() {
             Some(resume) => {
                 let stop = stop.unwrap_or(super::super::generator::MaterializedStop::Returned);
-                (self.finish_materialized_generator_step(completed, resume, value, stop), true)
+                (
+                    self.finish_materialized_generator_step(completed, resume, value, stop),
+                    true,
+                )
             }
             None => {
                 self.finish_frame_scopes(&completed);

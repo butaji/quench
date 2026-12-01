@@ -1,9 +1,9 @@
 //! Derivation of a lane view's string-case filters: once per view, never per operation.
 //! Candidates group by signature in source order; each group takes one bucket of an
 //! open-addressed table within the probe budget, or the original selector stays.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// Each constant's case with its signature in source order, and the lengths a query
 /// matching one of them may have.
@@ -14,14 +14,27 @@ struct Candidates {
 }
 
 /// The candidates of `values`, or `None` when one is no resolved flat string.
-fn candidates(heap: quench_runtime::vm::tier_queries::HeapReads<'_>, values: &[Value]) -> Option<Candidates> {
-    let mut candidates = Candidates { cases: Vec::with_capacity(values.len()), short_lengths: 0, max_length: 0 };
+fn candidates(
+    heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
+    values: &[Value],
+) -> Option<Candidates> {
+    let mut candidates = Candidates {
+        cases: Vec::with_capacity(values.len()),
+        short_lengths: 0,
+        max_length: 0,
+    };
     for (index, &value) in values.iter().enumerate() {
         let record = value.direct_string_index()?;
         // SAFETY: the constant run retains this resolved string identity.
         let text = unsafe { heap.string_record_by_id(record) };
         let length = text.len();
-        candidates.cases.push((signature(text, length)?, Case { index: index as u16, record }));
+        candidates.cases.push((
+            signature(text, length)?,
+            Case {
+                index: index as u16,
+                record,
+            },
+        ));
         candidates.short_lengths |= short_length_bit(length).unwrap_or(0);
         candidates.max_length = candidates.max_length.max(length);
     }
@@ -51,23 +64,40 @@ fn kept_group(group: &[(u64, Case)], cases: &mut Vec<Case>) -> Option<Bucket> {
         }
     }
     let count = cases.len() - first;
-    (count <= MAX_CASE_COMPARISONS).then(|| Bucket { key: group[0].0, first: first as u32, count: count as u16 })
+    (count <= MAX_CASE_COMPARISONS).then(|| Bucket {
+        key: group[0].0,
+        first: first as u32,
+        count: count as u16,
+    })
 }
 
 #[quench_macros::ext(StringCaseFilterOpsX3)]
 impl StringCaseFilter {
-    fn new(heap: quench_runtime::vm::tier_queries::HeapReads<'_>, values: &[Value]) -> Option<Self> {
-        let Candidates { mut cases, short_lengths, max_length } = candidates(heap, values)?;
+    fn new(
+        heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
+        values: &[Value],
+    ) -> Option<Self> {
+        let Candidates {
+            mut cases,
+            short_lengths,
+            max_length,
+        } = candidates(heap, values)?;
         // Stable, so each group keeps its source order.
         cases.sort_by_key(|&(key, _)| key);
         let same_signature = |left: &(u64, Case), right: &(u64, Case)| left.0 == right.0;
-        let capacity = (cases.chunk_by(same_signature).count() * BUCKET_CAPACITY_FACTOR).next_power_of_two();
+        let capacity =
+            (cases.chunk_by(same_signature).count() * BUCKET_CAPACITY_FACTOR).next_power_of_two();
         let mut buckets = vec![Bucket::default(); capacity].into_boxed_slice();
         let mut kept = Vec::with_capacity(cases.len());
         for group in cases.chunk_by(same_signature) {
             place(&mut buckets, kept_group(group, &mut kept)?)?;
         }
-        Some(Self { short_lengths, max_length, buckets, cases: kept.into_boxed_slice() })
+        Some(Self {
+            short_lengths,
+            max_length,
+            buckets,
+            cases: kept.into_boxed_slice(),
+        })
     }
 }
 
@@ -82,13 +112,19 @@ pub(crate) fn specialize(
     let mut filters = Vec::new();
     let mut sites = Vec::new();
     for (pc, instruction) in decoded.iter().enumerate() {
-        if !quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::StringCaseIndex) {
+        if !quench_runtime::staged::meaning::means(
+            instruction,
+            quench_runtime::staged::meaning::Meaning::StringCaseIndex,
+        ) {
             continue;
         }
         // The range `operand_in_lane` validated before installing the selector.
         let start = instruction.imm() as usize;
-        let Some(filter) = start.checked_add(usize::from(instruction.b())).and_then(|end| constants.get(start..end))
-            .and_then(|cases| StringCaseFilter::new(heap, cases)) else {
+        let Some(filter) = start
+            .checked_add(usize::from(instruction.b()))
+            .and_then(|end| constants.get(start..end))
+            .and_then(|cases| StringCaseFilter::new(heap, cases))
+        else {
             continue;
         };
         filters.push(filter);
@@ -96,8 +132,14 @@ pub(crate) fn specialize(
     }
     let filters = filters.into_boxed_slice();
     for (pc, filter) in sites.into_iter().zip(filters.iter()) {
-        records[pc].operand = LaneOperand { string_case_filter: filter };
-        records[pc].handler = generated_row!(quench_runtime::staged::STRING_CASE_INDEX_ROW, super::super::ACC_NONE, super::super::lane_frame::FLAG_CASE_FILTER) as *const ();
+        records[pc].operand = LaneOperand {
+            string_case_filter: filter,
+        };
+        records[pc].handler = generated_row!(
+            quench_runtime::staged::STRING_CASE_INDEX_ROW,
+            super::super::ACC_NONE,
+            super::super::lane_frame::FLAG_CASE_FILTER
+        ) as *const ();
     }
     filters
 }

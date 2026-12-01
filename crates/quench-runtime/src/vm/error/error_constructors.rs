@@ -15,8 +15,7 @@ impl Vm {
             let prototype = if index == 0 {
                 error_prototype
             } else {
-                self.heap
-                    .alloc_object(Self::empty_object(error_prototype))
+                self.heap.alloc_object(Self::empty_object(error_prototype))
             };
             self.install_error_class(program, native, name, prototype)?;
         }
@@ -25,14 +24,10 @@ impl Vm {
         self.install_error_stack_api(program, error_constructor)?;
         self.set_builtin_named(program, error_constructor, "isError", Native::ErrorIsError)?;
         let realm_constructor = self.native_value(Native::RealmTypeError);
-        let realm_prototype = self
-            .heap
-            .alloc_object(Self::empty_object(error_prototype));
+        let realm_prototype = self.heap.alloc_object(Self::empty_object(error_prototype));
         self.set_named(program, realm_constructor, "prototype", realm_prototype)?;
         self.set_named(program, realm_prototype, "constructor", realm_constructor)?;
-        let realm_name = self
-            .heap
-            .alloc_string(JsString::from_str("TypeError"));
+        let realm_name = self.heap.alloc_string(JsString::from_str("TypeError"));
         self.set_named(program, realm_prototype, "name", realm_name)?;
         Ok(())
     }
@@ -101,12 +96,23 @@ impl Vm {
     // V8 ErrorUtils::Construct selects SKIP_UNTIL_SEEN only for a plain
     // JSFunction newTarget. Callable proxies and bound functions are distinct
     // callable forms. Our intrinsic constructor has no JS activation to find.
-    pub(super) fn error_constructor_stack_target(&self, native: Native, new_target: Value) -> Option<Value> {
+    pub(super) fn error_constructor_stack_target(
+        &self,
+        native: Native,
+        new_target: Value,
+    ) -> Option<Value> {
         match self.heap.function(new_target) {
-            Some(record @ FunctionRecord { kind: FunctionKind::Native(target), .. })
-                if *target == native && self.record_realm(record) == self.realm.globals => None,
+            Some(
+                record @ FunctionRecord {
+                    kind: FunctionKind::Native(target),
+                    ..
+                },
+            ) if *target == native && self.record_realm(record) == self.realm.globals => None,
             Some(FunctionRecord { kind, .. })
-                if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) => Some(new_target),
+                if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) =>
+            {
+                Some(new_target)
+            }
             _ => None,
         }
     }
@@ -252,10 +258,17 @@ impl Vm {
             .map(|value| self.heap.root(value));
         let new_target = self.heap.root(new_target);
         let mut roots = AggregateRoots::default();
-        let outcome = self.build_aggregate_error(program, input, message, options, new_target, &mut roots);
-        for root in [Some(input), message, options, Some(new_target), roots.object]
-            .into_iter()
-            .flatten()
+        let outcome =
+            self.build_aggregate_error(program, input, message, options, new_target, &mut roots);
+        for root in [
+            Some(input),
+            message,
+            options,
+            Some(new_target),
+            roots.object,
+        ]
+        .into_iter()
+        .flatten()
         {
             self.heap.release_root(root);
         }

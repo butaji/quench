@@ -76,7 +76,11 @@ pub(super) fn report(phase: &str) {
     let Ok(page) = usize::try_from(page) else {
         return;
     };
-    if start.is_null() || size == 0 || !page.is_power_of_two() || !(start as usize).is_multiple_of(page) {
+    if start.is_null()
+        || size == 0
+        || !page.is_power_of_two()
+        || !(start as usize).is_multiple_of(page)
+    {
         return;
     }
     let Ok(_serial) = QUERY_MODE.lock() else {

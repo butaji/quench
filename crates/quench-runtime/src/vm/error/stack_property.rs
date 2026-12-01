@@ -1,7 +1,7 @@
 //! error objects: stack property.
 
-use super::*;
 use super::realm_global::hidden_attributes;
+use super::*;
 
 /// The roots `Error.prototype`'s stack getter keeps while it formats a stack: the error constructor
 /// and `Error.prepareStackTrace`.
@@ -48,8 +48,7 @@ impl Vm {
         if let Some(formatter) = self.stack_formatter(program)? {
             return self.call_stack_formatter(program, formatter, receiver_root, records);
         }
-        let constructor =
-            self.realm.intrinsics.error_intrinsics[&self.realm.globals].constructor;
+        let constructor = self.realm.intrinsics.error_intrinsics[&self.realm.globals].constructor;
         roots.push(self.heap.root(constructor));
         let prepare_atom = self.intern_atom("prepareStackTrace");
         let prepare = self.get_property(program, constructor, prepare_atom)?;
@@ -63,15 +62,17 @@ impl Vm {
 
     /// The stack formatter of the realm: the one it was given, else the host's, when there is one.
     fn stack_formatter(&mut self, program: &ResidualProgram) -> Result<Option<Value>, JsError> {
-        Ok(match self.realm.intrinsics.error_intrinsics[&self.realm.globals].host_formatter {
-            Some(formatter) => Some(formatter),
-            None => match self.host.error_stack_formatter() {
-                Some(root) => Some(self.heap.root_value(root).ok_or_else(|| {
-                    self.type_error(program, "Host stack formatter root expired".into())
-                })?),
-                None => None,
+        Ok(
+            match self.realm.intrinsics.error_intrinsics[&self.realm.globals].host_formatter {
+                Some(formatter) => Some(formatter),
+                None => match self.host.error_stack_formatter() {
+                    Some(root) => Some(self.heap.root_value(root).ok_or_else(|| {
+                        self.type_error(program, "Host stack formatter root expired".into())
+                    })?),
+                    None => None,
+                },
             },
-        })
+        )
     }
 
     /// Calls the stack formatter `formatter` with the realm's global, the error and its call sites.
@@ -256,9 +257,10 @@ impl Vm {
             && matches!(
                 object.stack_data(),
                 Some(StackData::Captured { .. } | StackData::Formatted(_))
-            ) {
-                object.set_stack_data(StackData::Formatted(value));
-            }
+            )
+        {
+            object.set_stack_data(StackData::Formatted(value));
+        }
         Ok(Value::UNDEFINED)
     }
 
@@ -300,7 +302,11 @@ impl Vm {
     }
 
     /// The `stack` accessor pair of the error constructor `constructor` in `global`.
-    fn install_stack_accessors(&mut self, constructor: Value, global: Value) -> Result<(Value, Value), JsError> {
+    fn install_stack_accessors(
+        &mut self,
+        constructor: Value,
+        global: Value,
+    ) -> Result<(Value, Value), JsError> {
         let (stack_getter, stack_setter) = if constructor == self.native_value(Native::Error) {
             (
                 self.native_value(Native::ErrorStackGetter),
@@ -332,9 +338,9 @@ impl Vm {
                 self.native_with_realm(Native::CallSiteConstructor, Value::NULL, global)
             };
         self.set_builtin_function_name(call_site_constructor, "CallSite")?;
-        let call_site_prototype = self.heap.alloc_object(Self::empty_object(
-            self.realm_object_prototype(global),
-        ));
+        let call_site_prototype = self
+            .heap
+            .alloc_object(Self::empty_object(self.realm_object_prototype(global)));
         self.set_named_constant(
             program,
             call_site_constructor,
@@ -347,7 +353,12 @@ impl Vm {
     }
 
     /// Installs the `CALL_SITE_METHODS` on the `CallSite` prototype `call_site_prototype`.
-    fn install_call_site_methods(&mut self, constructor: Value, global: Value, call_site_prototype: Value) -> Result<(), JsError> {
+    fn install_call_site_methods(
+        &mut self,
+        constructor: Value,
+        global: Value,
+        call_site_prototype: Value,
+    ) -> Result<(), JsError> {
         for &(name, native) in CALL_SITE_METHODS {
             let function = if constructor == self.native_value(Native::Error) {
                 self.native_value(native)

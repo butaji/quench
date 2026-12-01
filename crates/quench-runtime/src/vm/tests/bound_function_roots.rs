@@ -21,7 +21,12 @@ fn default_osr_integer_bound_admission_preserves_fractional_and_effectful_compar
         print(comparisons);
     "#;
     let run = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED);
-    assert_eq!(run.outcome.printed, ["0", "0", "1", "1", "2", "2001", "0", "2001", "2000", "2001", "2002"]);
+    assert_eq!(
+        run.outcome.printed,
+        [
+            "0", "0", "1", "1", "2", "2001", "0", "2001", "2000", "2001", "2002"
+        ]
+    );
 }
 
 #[test]
@@ -232,9 +237,12 @@ fn bound_calls_and_base_class_constructions_pushed_in_place_keep_their_semantics
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "bound-and-class-in-place.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "bound-and-class-in-place.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["T:1:0:x|T:1:2:0|u:0::|global|object|T:1:1:x|T:1:2:1|u:1::|global|object|T:1:2:x|T:1:2:2|u:2::|global|object|1,2,0,true,true|1|{\"other\":true}|TypeError|1,2,1,true,true|1|{\"other\":true}|TypeError"]
+        [
+            "T:1:0:x|T:1:2:0|u:0::|global|object|T:1:1:x|T:1:2:1|u:1::|global|object|T:1:2:x|T:1:2:2|u:2::|global|object|1,2,0,true,true|1|{\"other\":true}|TypeError|1,2,1,true,true|1|{\"other\":true}|TypeError"
+        ]
     );
 }

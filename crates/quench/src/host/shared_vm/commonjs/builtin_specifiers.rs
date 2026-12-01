@@ -6,14 +6,35 @@ use super::*;
 /// `node:` form is derived (`from_specifier`), so only `node:`-only modules carry the prefix here.
 pub(super) const BUILTIN_SPECIFIERS: &[(&str, BuiltinModule)] = &[
     // Node's legacy stream entry points export the class their internal module exports.
-    ("_stream_duplex", BuiltinModule::Internal("internal/streams/duplex")),
-    ("_stream_passthrough", BuiltinModule::Internal("internal/streams/passthrough")),
-    ("_stream_readable", BuiltinModule::Internal("internal/streams/readable")),
-    ("_stream_transform", BuiltinModule::Internal("internal/streams/transform")),
+    (
+        "_stream_duplex",
+        BuiltinModule::Internal("internal/streams/duplex"),
+    ),
+    (
+        "_stream_passthrough",
+        BuiltinModule::Internal("internal/streams/passthrough"),
+    ),
+    (
+        "_stream_readable",
+        BuiltinModule::Internal("internal/streams/readable"),
+    ),
+    (
+        "_stream_transform",
+        BuiltinModule::Internal("internal/streams/transform"),
+    ),
     ("_stream_wrap", BuiltinModule::Internal("_stream_wrap")),
-    ("_stream_writable", BuiltinModule::Internal("internal/streams/writable")),
-    ("internal/options", BuiltinModule::Internal("internal/options")),
-    ("node:internal/options", BuiltinModule::Internal("internal/options")),
+    (
+        "_stream_writable",
+        BuiltinModule::Internal("internal/streams/writable"),
+    ),
+    (
+        "internal/options",
+        BuiltinModule::Internal("internal/options"),
+    ),
+    (
+        "node:internal/options",
+        BuiltinModule::Internal("internal/options"),
+    ),
     (
         "internal/source_map/source_map_cache",
         BuiltinModule::Internal("internal/source_map/source_map_cache"),
@@ -38,19 +59,58 @@ pub(super) const BUILTIN_SPECIFIERS: &[(&str, BuiltinModule)] = &[
         "internal/worker/io",
         BuiltinModule::Internal("internal/worker/io"),
     ),
-    ("internal/worker", BuiltinModule::Internal("internal/worker")),
-    ("internal/streams/readable", BuiltinModule::Internal("internal/streams/readable")),
-    ("internal/streams/writable", BuiltinModule::Internal("internal/streams/writable")),
-    ("internal/streams/duplex", BuiltinModule::Internal("internal/streams/duplex")),
-    ("internal/streams/transform", BuiltinModule::Internal("internal/streams/transform")),
-    ("internal/streams/passthrough", BuiltinModule::Internal("internal/streams/passthrough")),
-    ("internal/streams/end-of-stream", BuiltinModule::Internal("internal/streams/end-of-stream")),
-    ("internal/streams/legacy", BuiltinModule::Internal("internal/streams/legacy")),
-    ("internal/streams/state", BuiltinModule::Internal("internal/streams/state")),
-    ("internal/streams/utils", BuiltinModule::Internal("internal/streams/utils")),
-    ("internal/streams/destroy", BuiltinModule::Internal("internal/streams/destroy")),
-    ("internal/streams/pipeline", BuiltinModule::Internal("internal/streams/pipeline")),
-    ("internal/streams/add-abort-signal", BuiltinModule::Internal("internal/streams/add-abort-signal")),
+    (
+        "internal/worker",
+        BuiltinModule::Internal("internal/worker"),
+    ),
+    (
+        "internal/streams/readable",
+        BuiltinModule::Internal("internal/streams/readable"),
+    ),
+    (
+        "internal/streams/writable",
+        BuiltinModule::Internal("internal/streams/writable"),
+    ),
+    (
+        "internal/streams/duplex",
+        BuiltinModule::Internal("internal/streams/duplex"),
+    ),
+    (
+        "internal/streams/transform",
+        BuiltinModule::Internal("internal/streams/transform"),
+    ),
+    (
+        "internal/streams/passthrough",
+        BuiltinModule::Internal("internal/streams/passthrough"),
+    ),
+    (
+        "internal/streams/end-of-stream",
+        BuiltinModule::Internal("internal/streams/end-of-stream"),
+    ),
+    (
+        "internal/streams/legacy",
+        BuiltinModule::Internal("internal/streams/legacy"),
+    ),
+    (
+        "internal/streams/state",
+        BuiltinModule::Internal("internal/streams/state"),
+    ),
+    (
+        "internal/streams/utils",
+        BuiltinModule::Internal("internal/streams/utils"),
+    ),
+    (
+        "internal/streams/destroy",
+        BuiltinModule::Internal("internal/streams/destroy"),
+    ),
+    (
+        "internal/streams/pipeline",
+        BuiltinModule::Internal("internal/streams/pipeline"),
+    ),
+    (
+        "internal/streams/add-abort-signal",
+        BuiltinModule::Internal("internal/streams/add-abort-signal"),
+    ),
     ("internal/net", BuiltinModule::Internal("internal/net")),
     ("constants", BuiltinModule::Internal("constants")),
     ("dns/promises", BuiltinModule::DnsPromises),

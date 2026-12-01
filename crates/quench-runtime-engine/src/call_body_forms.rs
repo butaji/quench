@@ -1,16 +1,18 @@
 //! The body forms a script call target's entry names (`CallEntry`), recognized once as the
 //! target resolves (`Vm::resolve_script_call_target`): reads a call answers without an
 //! activation, and leaves whose records run without frame state.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::bytecode::{FieldBase, FieldLookup, Operand, OperandKind};
 
 /// Whether `base` reads `this` or a parameter: no nested chain and no local.
 fn reads_this_or_parameter(base: FieldBase, body: &Function) -> bool {
     base.0 != FieldBase::NESTED
         && base.local_index().is_none()
-        && base.register_index().is_none_or(|register| register < body.params)
+        && base
+            .register_index()
+            .is_none_or(|register| register < body.params)
 }
 
 /// The entry a target's body takes before what its call needs (a frame, an environment,
@@ -18,10 +20,17 @@ fn reads_this_or_parameter(base: FieldBase, body: &Function) -> bool {
 /// activating it, else `CallEntry::Activates`. A class constructor's calls throw on the
 /// general path, so they take a frame; only its constructions activate frameless
 /// (`script_construct_miss`).
-pub(crate) fn body_entry(body: &Function, constants: &[quench_runtime::bytecode::Constant]) -> CallEntry {
+pub(crate) fn body_entry(
+    body: &Function,
+    constants: &[quench_runtime::bytecode::Constant],
+) -> CallEntry {
     if body.is_class_constructor {
         CallEntry::Frame
-    } else if body.code.first().is_some_and(|packed| returning_kind(body.widened(*packed)) == Some(RETURNING_FIELD)) {
+    } else if body
+        .code
+        .first()
+        .is_some_and(|packed| returning_kind(body.widened(*packed)) == Some(RETURNING_FIELD))
+    {
         CallEntry::Reads
     } else if element_read_body(body) {
         CallEntry::ReadsElement
@@ -57,8 +66,9 @@ fn forwarding_read_body(body: &Function) -> bool {
     let [field, method, call] = [field, method, call].map(|packed| body.widened(*packed));
     let window = ImmediateLayout::call_window_base(call.imm());
     let window_end = u32::from(window) + u32::from(body.params);
-    let survives_copies =
-        |register: u16| u32::from(register) < u32::from(window) || u32::from(register) >= window_end;
+    let survives_copies = |register: u16| {
+        u32::from(register) < u32::from(window) || u32::from(register) >= window_end
+    };
     reads_receiver_field(field, body, survives_copies)
         && reads_method(method, field, body, survives_copies)
         && (window == 0 || window >= body.params)
@@ -68,7 +78,11 @@ fn forwarding_read_body(body: &Function) -> bool {
 
 /// A `GetField` of `this` or a parameter, into a register past the parameters that the
 /// call's copies leave.
-fn reads_receiver_field(field: WideInstruction, body: &Function, survives_copies: impl Fn(u16) -> bool) -> bool {
+fn reads_receiver_field(
+    field: WideInstruction,
+    body: &Function,
+    survives_copies: impl Fn(u16) -> bool,
+) -> bool {
     quench_runtime::staged::reads_named_field(field.op())
         && field.result_flags() == 0
         && field.result_register() >= body.params
@@ -78,7 +92,12 @@ fn reads_receiver_field(field: WideInstruction, body: &Function, survives_copies
 
 /// A `GetField` of `field`'s value, into another register past the parameters that the
 /// call's copies leave.
-fn reads_method(method: WideInstruction, field: WideInstruction, body: &Function, survives_copies: impl Fn(u16) -> bool) -> bool {
+fn reads_method(
+    method: WideInstruction,
+    field: WideInstruction,
+    body: &Function,
+    survives_copies: impl Fn(u16) -> bool,
+) -> bool {
     quench_runtime::staged::reads_named_field(method.op())
         && method.result_flags() == 0
         && method.result_register() >= body.params
@@ -88,15 +107,29 @@ fn reads_method(method: WideInstruction, field: WideInstruction, body: &Function
 }
 
 /// Each parameter, in order, moved to its place in the call window at `window`.
-fn moves_parameters(body: &Function, moves: &[quench_runtime::bytecode::Instr], window: u16) -> bool {
-    moves.iter().zip(0..body.params).all(|(&packed, parameter)| {
-        let moved = body.widened(packed);
-        quench_runtime::staged::copies_register(moved.op()) && moved.b() == parameter && moved.a() == window + parameter
-    })
+fn moves_parameters(
+    body: &Function,
+    moves: &[quench_runtime::bytecode::Instr],
+    window: u16,
+) -> bool {
+    moves
+        .iter()
+        .zip(0..body.params)
+        .all(|(&packed, parameter)| {
+            let moved = body.widened(packed);
+            quench_runtime::staged::copies_register(moved.op())
+                && moved.b() == parameter
+                && moved.a() == window + parameter
+        })
 }
 
 /// The call of `method` on `field` with every parameter, returning its completion.
-fn calls_method(call: WideInstruction, method: WideInstruction, field: WideInstruction, body: &Function) -> bool {
+fn calls_method(
+    call: WideInstruction,
+    method: WideInstruction,
+    field: WideInstruction,
+    body: &Function,
+) -> bool {
     quench_runtime::staged::calls(call.op())
         && call.result_flags() == quench_runtime::bytecode::RETURN_REGISTER
         && call.b() == method.a()
@@ -134,7 +167,10 @@ fn leading_pair(body: &Function) -> Option<[WideInstruction; 2]> {
 /// `() => binding` compiles.
 fn capture_read_body(body: &Function) -> bool {
     leading_pair(body).is_some_and(|[load, done]| {
-        quench_runtime::staged::reads_capture(load.op()) && !load.returns_from_frame() && quench_runtime::staged::returns(done.op()) && done.a() == load.a()
+        quench_runtime::staged::reads_capture(load.op())
+            && !load.returns_from_frame()
+            && quench_runtime::staged::returns(done.op())
+            && done.a() == load.a()
     })
 }
 
@@ -144,7 +180,10 @@ fn this_read_body(body: &Function) -> bool {
     !body.is_arrow
         && !body.is_class_constructor
         && leading_pair(body).is_some_and(|[load, done]| {
-            quench_runtime::staged::loads_this(load.op()) && !load.returns_from_frame() && quench_runtime::staged::returns(done.op()) && done.a() == load.a()
+            quench_runtime::staged::loads_this(load.op())
+                && !load.returns_from_frame()
+                && quench_runtime::staged::returns(done.op())
+                && done.a() == load.a()
         })
 }
 
@@ -172,7 +211,11 @@ fn keeps_frame_state(body: &Function) -> bool {
 /// body that keeps frame state (locals, handlers, `arguments`, dynamic scope) is none.
 /// `private` says whether an atom is a private name, whose access the running function
 /// decides (`LaneFrame::cached_miss`, `lane_private_atom`).
-pub(crate) fn leaf_body(body: &Function, code: &ResidualProgram, private: impl Fn(quench_runtime::bytecode::Atom) -> bool) -> Option<LeafForm> {
+pub(crate) fn leaf_body(
+    body: &Function,
+    code: &ResidualProgram,
+    private: impl Fn(quench_runtime::bytecode::Atom) -> bool,
+) -> Option<LeafForm> {
     if keeps_frame_state(body) {
         return None;
     }
@@ -180,7 +223,9 @@ pub(crate) fn leaf_body(body: &Function, code: &ResidualProgram, private: impl F
     let (mut this, mut captures) = (false, false);
     for (pc, instruction) in body.instructions().enumerate() {
         let reads = leaf_reads(instruction, body, code, &private)?;
-        if instruction.op().immediate_role() == ImmediateRole::JumpTarget && instruction.imm() as usize <= pc {
+        if instruction.op().immediate_role() == ImmediateRole::JumpTarget
+            && instruction.imm() as usize <= pc
+        {
             return None;
         }
         this |= reads == CONTEXT_LEAF;
@@ -196,16 +241,29 @@ pub(crate) fn leaf_body(body: &Function, code: &ResidualProgram, private: impl F
 
 /// What `instruction`'s lane record reads of the context in a leaf (`leaf_body`), or `None`
 /// when no leaf runs it.
-fn leaf_reads(instruction: WideInstruction, body: &Function, code: &ResidualProgram,
-    private: &impl Fn(quench_runtime::bytecode::Atom) -> bool) -> Option<LeafForm> {
+fn leaf_reads(
+    instruction: WideInstruction,
+    body: &Function,
+    code: &ResidualProgram,
+    private: &impl Fn(quench_runtime::bytecode::Atom) -> bool,
+) -> Option<LeafForm> {
     use quench_runtime::staged::{NumberOperation, Operation};
     // The decoded records of the staged table decide their own leaf form first.
     match crate::compiled::decoded_completed(instruction) {
         // A register move, a jump, a return, an increment or a nop of registers and constants.
-        Some(Operation::Move { .. } | Operation::Jump | Operation::JumpIf { .. } | Operation::Return { .. } | Operation::Nop
-            | Operation::Number(NumberOperation::IncDec { .. }) | Operation::IncDecLocal { .. }) => return Some(PLAIN_LEAF),
+        Some(
+            Operation::Move { .. }
+            | Operation::Jump
+            | Operation::JumpIf { .. }
+            | Operation::Return { .. }
+            | Operation::Nop
+            | Operation::Number(NumberOperation::IncDec { .. })
+            | Operation::IncDecLocal { .. },
+        ) => return Some(PLAIN_LEAF),
         Some(Operation::LoadThis { .. }) => return Some(CONTEXT_LEAF),
-        Some(Operation::LoadCapture { .. } | Operation::StoreCapture { .. }) => return Some(CAPTURE_LEAF),
+        Some(Operation::LoadCapture { .. } | Operation::StoreCapture { .. }) => {
+            return Some(CAPTURE_LEAF);
+        }
         // A store past its caches (a setter, a proxy's trap, a frozen target) runs in
         // place (`lane_set_field_in_place`) or on the general path, either of which makes
         // the leaf an activation first.
@@ -223,8 +281,12 @@ fn leaf_reads(instruction: WideInstruction, body: &Function, code: &ResidualProg
 }
 
 /// The leaf form of a record the decode leaves to its opcode (`leaf_reads`).
-fn opcode_leaf(instruction: WideInstruction, body: &Function, code: &ResidualProgram,
-    private: &impl Fn(quench_runtime::bytecode::Atom) -> bool) -> Option<LeafForm> {
+fn opcode_leaf(
+    instruction: WideInstruction,
+    body: &Function,
+    code: &ResidualProgram,
+    private: &impl Fn(quench_runtime::bytecode::Atom) -> bool,
+) -> Option<LeafForm> {
     // Records the decode leaves to the opcode: the other threads' opcodes (a number operation
     // with a binary form, a unary, a name, a call) and a record the decode rejects.
     Some(match instruction.op() {
@@ -237,10 +299,14 @@ fn opcode_leaf(instruction: WideInstruction, body: &Function, code: &ResidualPro
         op if op.addresses_capture() => CAPTURE_LEAF,
         // merge: the fallback store arm is kept for stores the decode leaves to the opcode
         // (the decoded `SetField` arm above covers the rest).
-        _ if quench_runtime::staged::Operation::<u64, ()>::is_field_store(instruction) => return store_leaf(instruction, private),
+        _ if quench_runtime::staged::Operation::<u64, ()>::is_field_store(instruction) => {
+            return store_leaf(instruction, private);
+        }
         // A global name's first load finds the running function (`name_resolution`),
         // which makes the leaf an activation first; its later loads read the realm alone.
-        op if op.traits().has(Traits::NAME_LEAF) && body.names_resolve_statically(code) => PLAIN_LEAF,
+        op if op.traits().has(Traits::NAME_LEAF) && body.names_resolve_statically(code) => {
+            PLAIN_LEAF
+        }
         op if op.traits().has(Traits::FIELD_LEAF) => field_leaf(instruction, code, private)?,
         _ => return None,
     })
@@ -248,30 +314,60 @@ fn opcode_leaf(instruction: WideInstruction, body: &Function, code: &ResidualPro
 
 /// A number or string operation runs in a leaf of register and constant operands alone.
 fn binary_leaf(instruction: WideInstruction) -> Option<LeafForm> {
-    let value_operand = |encoded: u16| matches!(Operand(encoded).kind(), Some(OperandKind::Register | OperandKind::Constant));
+    let value_operand = |encoded: u16| {
+        matches!(
+            Operand(encoded).kind(),
+            Some(OperandKind::Register | OperandKind::Constant)
+        )
+    };
     (value_operand(instruction.b()) && value_operand(instruction.c())).then_some(PLAIN_LEAF)
 }
 
 /// A field store of no private name, through a register (`PLAIN_LEAF`) or `this`.
-fn store_leaf(instruction: WideInstruction, private: &impl Fn(quench_runtime::bytecode::Atom) -> bool) -> Option<LeafForm> {
+fn store_leaf(
+    instruction: WideInstruction,
+    private: &impl Fn(quench_runtime::bytecode::Atom) -> bool,
+) -> Option<LeafForm> {
     if private(instruction.imm()) {
         return None;
     }
-    Some(if instruction.field_store_register().is_some() { PLAIN_LEAF } else { CONTEXT_LEAF })
+    Some(if instruction.field_store_register().is_some() {
+        PLAIN_LEAF
+    } else {
+        CONTEXT_LEAF
+    })
 }
 
 /// A field read of no private name through a base a leaf reads; a sink stores the value
 /// to a field of `this` (`row_get_field_sink`).
-fn field_leaf(instruction: WideInstruction, code: &ResidualProgram, private: &impl Fn(quench_runtime::bytecode::Atom) -> bool) -> Option<LeafForm> {
+fn field_leaf(
+    instruction: WideInstruction,
+    code: &ResidualProgram,
+    private: &impl Fn(quench_runtime::bytecode::Atom) -> bool,
+) -> Option<LeafForm> {
     match instruction.field_lookup()? {
-        FieldLookup::Atom { atom, base, .. } => if private(atom) { None } else { field_base_leaf(base) },
+        FieldLookup::Atom { atom, base, .. } => {
+            if private(atom) {
+                None
+            } else {
+                field_base_leaf(base)
+            }
+        }
         FieldLookup::Site(index) => {
             let site = code.field_sites.get(index)?;
-            if [Some(site.first), site.second, site.sink].into_iter().flatten().any(|(atom, _)| private(atom)) {
+            if [Some(site.first), site.second, site.sink]
+                .into_iter()
+                .flatten()
+                .any(|(atom, _)| private(atom))
+            {
                 return None;
             }
             let base = field_base_leaf(site.base)?;
-            Some(if site.sink.is_some() { CONTEXT_LEAF } else { base })
+            Some(if site.sink.is_some() {
+                CONTEXT_LEAF
+            } else {
+                base
+            })
         }
     }
 }

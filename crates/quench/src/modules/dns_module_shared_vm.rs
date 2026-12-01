@@ -4,8 +4,10 @@
 //! one default channel; only how a completion is delivered differs.
 
 use crate::host::shared_vm::marked_operation;
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, define_method, get, is_nullish, is_undefined, put,
+};
 use crate::modules::util_shared_vm::{validate_boolean, validate_function};
-use crate::modules::js::{arg, call_method, define_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// Node's `IANA_DNS_PORT`: a server on it is listed without its port.
@@ -22,9 +24,24 @@ struct ChannelOption {
 
 const MAX_INT32: f64 = i32::MAX as f64;
 const CHANNEL_OPTIONS: [ChannelOption; 3] = [
-    ChannelOption { name: "timeout", default: -1.0, minimum: -1.0, maximum: MAX_INT32 },
-    ChannelOption { name: "tries", default: 4.0, minimum: 1.0, maximum: MAX_INT32 },
-    ChannelOption { name: "maxTimeout", default: 0.0, minimum: 0.0, maximum: u32::MAX as f64 },
+    ChannelOption {
+        name: "timeout",
+        default: -1.0,
+        minimum: -1.0,
+        maximum: MAX_INT32,
+    },
+    ChannelOption {
+        name: "tries",
+        default: 4.0,
+        minimum: 1.0,
+        maximum: MAX_INT32,
+    },
+    ChannelOption {
+        name: "maxTimeout",
+        default: 0.0,
+        minimum: 0.0,
+        maximum: u32::MAX as f64,
+    },
 ];
 /// The address families `lookup` accepts.
 const FAMILIES: [f64; 3] = [0.0, 4.0, 6.0];
@@ -121,7 +138,11 @@ impl Delivery {
         self == Self::Promise
     }
     fn of(promise: bool) -> Self {
-        if promise { Self::Promise } else { Self::Callback }
+        if promise {
+            Self::Promise
+        } else {
+            Self::Callback
+        }
     }
 }
 
@@ -129,7 +150,13 @@ fn number(c: &Context<'_>, value: RootId) -> Option<f64> {
     c.rooted_value(value).and_then(|value| value.as_number())
 }
 
-fn method(c: &mut Context<'_>, target: RootId, name: &str, operation: quench_runtime::HostFunctionId, data: RootId) -> Result<(), RootedError> {
+fn method(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    operation: quench_runtime::HostFunctionId,
+    data: RootId,
+) -> Result<(), RootedError> {
     let function = c.host_function_named_with_data(operation, name, data)?;
     let key = c.string_rooted(name);
     c.define_data_property_rooted(target, key, function, true, false, true)?;
@@ -152,7 +179,8 @@ struct Intrinsics {
 }
 
 fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
-    let holder = crate::host::shared_vm::commonjs::cached_native_binding(c, "\0dns:intrinsics", build)?;
+    let holder =
+        crate::host::shared_vm::commonjs::cached_native_binding(c, "\0dns:intrinsics", build)?;
     let binding = get(c, holder, "binding")?;
     Ok(Intrinsics { holder, binding })
 }
@@ -171,32 +199,52 @@ fn build(c: &mut Context<'_>) -> Outcome {
     let warned = c.boolean(false);
     put(c, holder, "warned", warned)?;
 
-    let base = c.host_constructor_named(crate::host::shared_vm::operation!("dnsResolverBase"), "ResolverBase")?;
+    let base = c.host_constructor_named(
+        crate::host::shared_vm::operation!("dnsResolverBase"),
+        "ResolverBase",
+    )?;
     let prototype = get(c, base, "prototype")?;
     let undefined = c.undefined();
     for (name, operation) in [
         ("cancel", marked_operation!("dnsResolverCancel")),
         ("getServers", marked_operation!("dnsResolverGetServers")),
         ("setServers", marked_operation!("dnsResolverSetServers")),
-        ("setLocalAddress", marked_operation!("dnsResolverSetLocalAddress")),
+        (
+            "setLocalAddress",
+            marked_operation!("dnsResolverSetLocalAddress"),
+        ),
     ] {
         method(c, prototype, name, operation.id(), undefined)?;
     }
     put(c, holder, "ResolverBase", base)?;
     for delivery in [Delivery::Callback, Delivery::Promise] {
         let promise = c.boolean(delivery.tag());
-        let resolver = c.host_constructor_named_with_data(crate::host::shared_vm::operation!("dnsResolverConstruct"), "Resolver", promise)?;
+        let resolver = c.host_constructor_named_with_data(
+            crate::host::shared_vm::operation!("dnsResolverConstruct"),
+            "Resolver",
+            promise,
+        )?;
         c.set_prototype_rooted(resolver, base)?;
         let resolver_prototype = get(c, resolver, "prototype")?;
         c.set_prototype_rooted(resolver_prototype, prototype)?;
         for (name, binding_name, _) in QUERIES {
             let binding_name_root = c.string_rooted(binding_name);
             let data = c.array_rooted(&[promise, binding_name_root])?;
-            let function = c.host_function_named_with_data(crate::host::shared_vm::operation!("dnsResolverQuery"), binding_name, data)?;
+            let function = c.host_function_named_with_data(
+                crate::host::shared_vm::operation!("dnsResolverQuery"),
+                binding_name,
+                data,
+            )?;
             let key = c.string_rooted(name);
             c.define_data_property_rooted(resolver_prototype, key, function, true, false, true)?;
         }
-        method(c, resolver_prototype, "resolve", crate::host::shared_vm::operation!("dnsResolverResolve"), promise)?;
+        method(
+            c,
+            resolver_prototype,
+            "resolve",
+            crate::host::shared_vm::operation!("dnsResolverResolve"),
+            promise,
+        )?;
         let instance = c.construct_rooted(resolver, resolver, &[])?;
         let (class_name, default_name) = match delivery {
             Delivery::Callback => ("Resolver", "defaultResolver"),
@@ -213,7 +261,12 @@ fn build(c: &mut Context<'_>) -> Outcome {
 }
 
 /// Node's `DNSException(code, syscall, hostname)`.
-fn dns_exception(c: &mut Context<'_>, code: RootId, syscall: &str, hostname: Option<RootId>) -> Outcome {
+fn dns_exception(
+    c: &mut Context<'_>,
+    code: RootId,
+    syscall: &str,
+    hostname: Option<RootId>,
+) -> Outcome {
     let (errno, code) = match number(c, code) {
         Some(errno) => {
             let name = if errno == UV_EAI_NODATA || errno == UV_EAI_NONAME {
@@ -257,11 +310,19 @@ fn channel(c: &mut Context<'_>, options: RootId) -> Outcome {
             let value = get(c, options, option.name)?;
             if !is_undefined(c, value) {
                 let maximum = c.number(option.maximum);
-                *setting = super::util_shared_vm::validate_integer(c, value, &format!("options.{}", option.name), option.minimum, maximum)?;
+                *setting = super::util_shared_vm::validate_integer(
+                    c,
+                    value,
+                    &format!("options.{}", option.name),
+                    option.minimum,
+                    maximum,
+                )?;
             }
         }
     } else if !is_undefined(c, options) {
-        return Err(super::util_shared_vm::argument_type_error(c, options, "options", "Object")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, options, "options", "Object",
+        )?);
     }
     let binding = crate::host::shared_vm::commonjs::cares_binding(c)?;
     let channel = get(c, binding, "ChannelWrap")?;
@@ -278,7 +339,8 @@ pub(crate) fn resolver_base(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
 
 pub(crate) fn resolver_construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     if c.new_target_rooted().is_none() {
-        let error = c.type_error_rooted("Class constructor Resolver cannot be invoked without 'new'")?;
+        let error =
+            c.type_error_rooted("Class constructor Resolver cannot be invoked without 'new'")?;
         return Err(c.throw(error));
     }
     resolver_base(c, this, args)
@@ -297,7 +359,11 @@ pub(crate) fn resolver_cancel(c: &mut Context<'_>, this: RootId, _: &[RootId]) -
 pub(crate) fn resolver_get_servers(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let handle = handle(c, this)?;
     let servers = call_method(c, handle, "getServers", &[])?;
-    let pairs = if c.is_object_rooted(servers)? { c.array_like_values_rooted(servers)? } else { Vec::new() };
+    let pairs = if c.is_object_rooted(servers)? {
+        c.array_like_values_rooted(servers)?
+    } else {
+        Vec::new()
+    };
     let mut listed = Vec::with_capacity(pairs.len());
     for pair in pairs {
         let address = get(c, pair, "0")?;
@@ -327,18 +393,31 @@ fn server_entry(text: &str) -> Option<(f64, String, f64)> {
             return Some(IANA_DNS_PORT);
         }
         let digits = tail.strip_prefix(':')?;
-        (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
-            .then(|| digits.parse::<f64>().ok().filter(|port| *port != 0.0).unwrap_or(IANA_DNS_PORT))
+        (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())).then(|| {
+            digits
+                .parse::<f64>()
+                .ok()
+                .filter(|port| *port != 0.0)
+                .unwrap_or(IANA_DNS_PORT)
+        })
     };
     if let Some(rest) = text.strip_prefix('[') {
         if let Some((host, tail)) = rest.split_once(']') {
             if !host.contains(['[', ']']) && ip_family(host) != 0.0 {
-                return Some((ip_family(host), host.to_owned(), port_of(tail).unwrap_or(IANA_DNS_PORT)));
+                return Some((
+                    ip_family(host),
+                    host.to_owned(),
+                    port_of(tail).unwrap_or(IANA_DNS_PORT),
+                ));
             }
         }
     }
     let (host, port) = match text.rsplit_once(':') {
-        Some((host, port)) if !host.is_empty() && !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) => {
+        Some((host, port))
+            if !host.is_empty()
+                && !port.is_empty()
+                && port.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
             (host, port.parse::<f64>().ok()?)
         }
         _ => (text, IANA_DNS_PORT),
@@ -350,7 +429,9 @@ fn server_entry(text: &str) -> Option<(f64, String, f64)> {
 pub(crate) fn resolver_set_servers(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let servers = arg(c, args, 0);
     if !c.is_array_rooted(servers)? {
-        return Err(super::util_shared_vm::argument_type_error(c, servers, "servers", "Array")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, servers, "servers", "Array",
+        )?);
     }
     let handle = handle(c, this)?;
     let original = call_method(c, handle, "getServers", &[])?;
@@ -359,7 +440,11 @@ pub(crate) fn resolver_set_servers(c: &mut Context<'_>, this: RootId, args: &[Ro
     for (index, entry) in entries.into_iter().enumerate() {
         let text = super::util_shared_vm::validate_string(c, entry, &format!("servers[{index}]"))?;
         let Some((family, address, port)) = server_entry(&text) else {
-            return Err(super::node_errors_shared_vm::throw_coded_type_error(c, crate::modules::codes::INVALID_IP_ADDRESS, &format!("Invalid IP address: {text}")));
+            return Err(super::node_errors_shared_vm::throw_coded_type_error(
+                c,
+                crate::modules::codes::INVALID_IP_ADDRESS,
+                &format!("Invalid IP address: {text}"),
+            ));
         };
         let family = c.number(family);
         let address = c.string_rooted(&address);
@@ -374,14 +459,24 @@ pub(crate) fn resolver_set_servers(c: &mut Context<'_>, this: RootId, args: &[Ro
         let reason = call_method(c, binding, "strerror", &[status])?;
         let reason = c.to_string(reason)?;
         let servers = c.to_string(servers)?;
-        let error = c.error_rooted(&format!("c-ares failed to set servers: \"{reason}\" [{servers}]"))?;
-        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::DNS_SET_SERVERS_FAILED)?;
+        let error = c.error_rooted(&format!(
+            "c-ares failed to set servers: \"{reason}\" [{servers}]"
+        ))?;
+        super::node_errors_shared_vm::decorate_error(
+            c,
+            error,
+            crate::modules::codes::DNS_SET_SERVERS_FAILED,
+        )?;
         return Err(c.throw(error));
     }
     Ok(c.undefined())
 }
 
-pub(crate) fn resolver_set_local_address(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn resolver_set_local_address(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     let (ipv4, ipv6) = (arg(c, args, 0), arg(c, args, 1));
     super::util_shared_vm::validate_string(c, ipv4, "ipv4")?;
     if !is_undefined(c, ipv6) {
@@ -393,7 +488,11 @@ pub(crate) fn resolver_set_local_address(c: &mut Context<'_>, this: RootId, args
 }
 
 /// Settle a promise-delivered request with `outcome`.
-fn settle(c: &mut Context<'_>, request: RootId, outcome: Result<RootId, RootId>) -> Result<(), RootedError> {
+fn settle(
+    c: &mut Context<'_>,
+    request: RootId,
+    outcome: Result<RootId, RootId>,
+) -> Result<(), RootedError> {
     let promise = get(c, request, "promise")?;
     match outcome {
         Ok(value) => c.resolve_promise_rooted(promise, value),
@@ -402,7 +501,11 @@ fn settle(c: &mut Context<'_>, request: RootId, outcome: Result<RootId, RootId>)
 }
 
 /// Deliver a request's outcome: through its callback, or by settling its promise.
-fn deliver(c: &mut Context<'_>, request: RootId, outcome: Result<&[RootId], RootId>) -> Result<(), RootedError> {
+fn deliver(
+    c: &mut Context<'_>,
+    request: RootId,
+    outcome: Result<&[RootId], RootId>,
+) -> Result<(), RootedError> {
     let promise = get(c, request, "promise")?;
     if !is_undefined(c, promise) {
         let outcome = match outcome {
@@ -427,7 +530,12 @@ fn deliver(c: &mut Context<'_>, request: RootId, outcome: Result<&[RootId], Root
 }
 
 /// A request wrap of `class` whose completion `delivery` decides, and its pending promise.
-fn request(c: &mut Context<'_>, class: &str, delivery: Delivery, callback: RootId) -> Result<(RootId, RootId), RootedError> {
+fn request(
+    c: &mut Context<'_>,
+    class: &str,
+    delivery: Delivery,
+    callback: RootId,
+) -> Result<(RootId, RootId), RootedError> {
     let binding = intrinsics(c)?.binding;
     let class = get(c, binding, class)?;
     let request = c.construct_rooted(class, class, &[])?;
@@ -446,7 +554,13 @@ fn request(c: &mut Context<'_>, class: &str, delivery: Delivery, callback: RootI
 }
 
 /// A request the binding refused: reported on the next tick (callback) or by rejection.
-fn refuse(c: &mut Context<'_>, delivery: Delivery, callback: RootId, promise: RootId, error: RootId) -> Outcome {
+fn refuse(
+    c: &mut Context<'_>,
+    delivery: Delivery,
+    callback: RootId,
+    promise: RootId,
+    error: RootId,
+) -> Outcome {
     match delivery {
         Delivery::Promise => {
             c.reject_promise_rooted(promise, error)?;
@@ -483,7 +597,10 @@ pub(crate) fn resolver_query(c: &mut Context<'_>, this: RootId, args: &[RootId])
     let (request, result) = request(c, "QueryReqWrap", delivery, callback)?;
     put(c, request, "bindingName", binding_name)?;
     put(c, request, "hostname", name)?;
-    let complete = c.host_function_named(crate::host::shared_vm::operation!("dnsOnResolve"), "onresolve")?;
+    let complete = c.host_function_named(
+        crate::host::shared_vm::operation!("dnsOnResolve"),
+        "onresolve",
+    )?;
     put(c, request, "oncomplete", complete)?;
     let ttl = c.boolean(ttl);
     put(c, request, "ttl", ttl)?;
@@ -535,9 +652,19 @@ pub(crate) fn resolver_resolve(c: &mut Context<'_>, this: RootId, args: &[RootId
     let rrtype = arg(c, args, 1);
     let mut callback = arg(c, args, 2);
     let record = if let Some(text) = c.string_text(rrtype)? {
-        match QUERIES.iter().find(|(_, _, record)| !record.is_empty() && *record == text) {
+        match QUERIES
+            .iter()
+            .find(|(_, _, record)| !record.is_empty() && *record == text)
+        {
             Some(entry) => entry.0,
-            None => return Err(super::util_shared_vm::argument_value_error(c, rrtype, "rrtype", "is invalid")?),
+            None => {
+                return Err(super::util_shared_vm::argument_value_error(
+                    c,
+                    rrtype,
+                    "rrtype",
+                    "is invalid",
+                )?);
+            }
         }
     } else if delivery == Delivery::Callback && c.is_callable_rooted(rrtype)? {
         callback = rrtype;
@@ -545,7 +672,9 @@ pub(crate) fn resolver_resolve(c: &mut Context<'_>, this: RootId, args: &[RootId
     } else if delivery == Delivery::Promise && is_undefined(c, rrtype) {
         "resolve4"
     } else {
-        return Err(super::util_shared_vm::argument_type_error(c, rrtype, "rrtype", "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, rrtype, "rrtype", "string",
+        )?);
     };
     let method = get(c, this, record)?;
     let arguments: Vec<RootId> = match delivery {
@@ -566,13 +695,23 @@ struct LookupOptions {
 fn one_of_family(c: &mut Context<'_>, value: RootId, name: &str) -> Result<f64, RootedError> {
     match number(c, value).filter(|family| FAMILIES.contains(family)) {
         Some(family) => Ok(family),
-        None => Err(super::util_shared_vm::argument_value_error(c, value, name, &format!("must be one of: {FAMILY_LIST}"))?),
+        None => Err(super::util_shared_vm::argument_value_error(
+            c,
+            value,
+            name,
+            &format!("must be one of: {FAMILY_LIST}"),
+        )?),
     }
 }
 
 fn lookup_options(c: &mut Context<'_>, options: RootId) -> Result<LookupOptions, RootedError> {
     let order = intrinsic(c, "order")?;
-    let mut settings = LookupOptions { family: 0.0, hints: 0.0, all: false, order: c.to_string(order)? };
+    let mut settings = LookupOptions {
+        family: 0.0,
+        hints: 0.0,
+        all: false,
+        order: c.to_string(order)?,
+    };
     if number(c, options).is_some() {
         settings.family = one_of_family(c, options, "family")?;
         return Ok(settings);
@@ -583,7 +722,12 @@ fn lookup_options(c: &mut Context<'_>, options: RootId) -> Result<LookupOptions,
     let hints = get(c, options, "hints")?;
     if !is_nullish(c, hints) {
         let Some(value) = number(c, hints) else {
-            return Err(super::util_shared_vm::argument_type_error(c, hints, "options.hints", "number")?);
+            return Err(super::util_shared_vm::argument_type_error(
+                c,
+                hints,
+                "options.hints",
+                "number",
+            )?);
         };
         settings.hints = f64::from(value as i64 as u32);
         let binding = intrinsics(c)?.binding;
@@ -594,7 +738,12 @@ fn lookup_options(c: &mut Context<'_>, options: RootId) -> Result<LookupOptions,
         }
         if settings.hints as u32 & !known != 0 {
             let shown = c.number(settings.hints);
-            return Err(super::util_shared_vm::argument_value_error(c, shown, "hints", "is invalid")?);
+            return Err(super::util_shared_vm::argument_value_error(
+                c,
+                shown,
+                "hints",
+                "is invalid",
+            )?);
         }
     }
     let family = get(c, options, "family")?;
@@ -624,7 +773,12 @@ fn lookup_options(c: &mut Context<'_>, options: RootId) -> Result<LookupOptions,
 fn validate_order(c: &mut Context<'_>, value: RootId, name: &str) -> Result<String, RootedError> {
     match c.string_text(value)? {
         Some(order) if ORDERS.iter().any(|(known, _)| *known == order) => Ok(order),
-        _ => Err(super::util_shared_vm::argument_value_error(c, value, name, &format!("must be one of: {ORDER_LIST}"))?),
+        _ => Err(super::util_shared_vm::argument_value_error(
+            c,
+            value,
+            name,
+            &format!("must be one of: {ORDER_LIST}"),
+        )?),
     }
 }
 
@@ -658,7 +812,12 @@ fn address_record(c: &mut Context<'_>, address: RootId, family: f64) -> Outcome 
 }
 
 /// An outcome known without a lookup: an empty or numeric hostname.
-fn immediate(c: &mut Context<'_>, delivery: Delivery, callback: RootId, values: &[RootId]) -> Outcome {
+fn immediate(
+    c: &mut Context<'_>,
+    delivery: Delivery,
+    callback: RootId,
+    values: &[RootId],
+) -> Outcome {
     match delivery {
         Delivery::Promise => {
             let promise = c.pending_promise_rooted()?;
@@ -685,12 +844,20 @@ fn lookup(c: &mut Context<'_>, delivery: Delivery, args: &[RootId]) -> Outcome {
     if delivery == Delivery::Callback && c.is_callable_rooted(options)? {
         callback = options;
         options = c.undefined();
-    } else if !is_undefined(c, options) && number(c, options).is_none() && !c.is_object_rooted(options)? {
+    } else if !is_undefined(c, options)
+        && number(c, options).is_none()
+        && !c.is_object_rooted(options)?
+    {
         if delivery == Delivery::Callback {
             let target = if args.len() == 2 { options } else { callback };
             validate_function(c, target, "callback")?;
         }
-        return Err(super::util_shared_vm::argument_type_error_with_expected(c, options, "options", "of type object or integer")?);
+        return Err(super::util_shared_vm::argument_type_error_with_expected(
+            c,
+            options,
+            "options",
+            "of type object or integer",
+        )?);
     } else if delivery == Delivery::Callback {
         validate_function(c, callback, "callback")?;
     }
@@ -737,13 +904,28 @@ fn lookup(c: &mut Context<'_>, delivery: Delivery, args: &[RootId]) -> Outcome {
     put(c, request, "hostname", hostname)?;
     let all = c.boolean(settings.all);
     define_method(c, request, "all", all)?;
-    let complete = c.host_function_named(crate::host::shared_vm::operation!("dnsOnLookup"), if settings.all { "onlookupall" } else { "onlookup" })?;
+    let complete = c.host_function_named(
+        crate::host::shared_vm::operation!("dnsOnLookup"),
+        if settings.all {
+            "onlookupall"
+        } else {
+            "onlookup"
+        },
+    )?;
     put(c, request, "oncomplete", complete)?;
     let binding = intrinsics(c)?.binding;
-    let order_constant = ORDERS.iter().find(|(name, _)| *name == settings.order).map_or(ORDERS[0].1, |(_, constant)| constant);
+    let order_constant = ORDERS
+        .iter()
+        .find(|(name, _)| *name == settings.order)
+        .map_or(ORDERS[0].1, |(_, constant)| constant);
     let order = get(c, binding, order_constant)?;
     let hints = c.number(settings.hints);
-    let status = call_method(c, binding, "getaddrinfo", &[request, hostname, family, hints, order])?;
+    let status = call_method(
+        c,
+        binding,
+        "getaddrinfo",
+        &[request, hostname, family, hints, order],
+    )?;
     if c.truthy_rooted(status)? {
         let error = dns_exception(c, status, "getaddrinfo", Some(hostname))?;
         return refuse(c, delivery, callback, result, error);
@@ -802,15 +984,26 @@ fn lookup_service(c: &mut Context<'_>, delivery: Delivery, args: &[RootId]) -> O
     };
     if args.len() < required {
         let message = match delivery {
-            Delivery::Callback => "The \"address\", \"port\", and \"callback\" arguments must be specified",
+            Delivery::Callback => {
+                "The \"address\", \"port\", and \"callback\" arguments must be specified"
+            }
             Delivery::Promise => "The \"address\" and \"port\" arguments must be specified",
         };
-        return Err(super::node_errors_shared_vm::throw_coded_type_error(c, crate::modules::codes::MISSING_ARGS, message));
+        return Err(super::node_errors_shared_vm::throw_coded_type_error(
+            c,
+            crate::modules::codes::MISSING_ARGS,
+            message,
+        ));
     }
     let (address, port, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     let text = super::util_shared_vm::validate_string(c, address, "address")?;
     if ip_family(&text) == 0.0 {
-        return Err(super::util_shared_vm::argument_value_error(c, address, "address", "is invalid")?);
+        return Err(super::util_shared_vm::argument_value_error(
+            c,
+            address,
+            "address",
+            "is invalid",
+        )?);
     }
     let port_number = valid_port(c, port)?;
     if delivery == Delivery::Callback {
@@ -820,7 +1013,10 @@ fn lookup_service(c: &mut Context<'_>, delivery: Delivery, args: &[RootId]) -> O
     put(c, request, "hostname", address)?;
     let port = c.number(port_number);
     put(c, request, "port", port)?;
-    let complete = c.host_function_named(crate::host::shared_vm::operation!("dnsOnLookupService"), "onlookupservice")?;
+    let complete = c.host_function_named(
+        crate::host::shared_vm::operation!("dnsOnLookupService"),
+        "onlookupservice",
+    )?;
     put(c, request, "oncomplete", complete)?;
     let binding = intrinsics(c)?.binding;
     let status = call_method(c, binding, "getnameinfo", &[request, address, port])?;
@@ -841,12 +1037,20 @@ fn valid_port(c: &mut Context<'_>, port: RootId) -> Result<f64, RootedError> {
         },
     };
     match candidate {
-        Some(value) if value.fract() == 0.0 && (0.0..=f64::from(u16::MAX)).contains(&value) => Ok(value),
+        Some(value) if value.fract() == 0.0 && (0.0..=f64::from(u16::MAX)).contains(&value) => {
+            Ok(value)
+        }
         _ => {
             let received = super::util_shared_vm::argument_type_description(c, port)?;
             let limit = u32::from(u16::MAX) + 1;
-            let error = c.range_error_rooted(&format!("Port should be >= 0 and < {limit}. Received {received}."))?;
-            super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::SOCKET_BAD_PORT)?;
+            let error = c.range_error_rooted(&format!(
+                "Port should be >= 0 and < {limit}. Received {received}."
+            ))?;
+            super::node_errors_shared_vm::decorate_range_error(
+                c,
+                error,
+                crate::modules::codes::SOCKET_BAD_PORT,
+            )?;
             Err(c.throw(error))
         }
     }
@@ -911,7 +1115,12 @@ pub(crate) fn set_default_servers(c: &mut Context<'_>, _: RootId, args: &[RootId
 /// The members `dns` and `dns/promises` share, in export order up to the error codes.
 fn surface(c: &mut Context<'_>, target: RootId, delivery: Delivery) -> Result<(), RootedError> {
     let (lookup, service, class, resolver) = match delivery {
-        Delivery::Callback => (marked_operation!("dnsLookup"), marked_operation!("dnsLookupService"), "Resolver", "defaultResolver"),
+        Delivery::Callback => (
+            marked_operation!("dnsLookup"),
+            marked_operation!("dnsLookupService"),
+            "Resolver",
+            "defaultResolver",
+        ),
         Delivery::Promise => (
             marked_operation!("dnsLookupPromise"),
             marked_operation!("dnsLookupServicePromise"),
@@ -926,8 +1135,14 @@ fn surface(c: &mut Context<'_>, target: RootId, delivery: Delivery) -> Result<()
     let class = intrinsic(c, class)?;
     put(c, target, "Resolver", class)?;
     for (name, operation) in [
-        ("getDefaultResultOrder", marked_operation!("dnsGetDefaultResultOrder")),
-        ("setDefaultResultOrder", marked_operation!("dnsSetDefaultResultOrder")),
+        (
+            "getDefaultResultOrder",
+            marked_operation!("dnsGetDefaultResultOrder"),
+        ),
+        (
+            "setDefaultResultOrder",
+            marked_operation!("dnsSetDefaultResultOrder"),
+        ),
         ("setServers", marked_operation!("dnsSetDefaultServers")),
     ] {
         let function = c.host_function_named(operation.id(), name)?;
@@ -935,7 +1150,11 @@ fn surface(c: &mut Context<'_>, target: RootId, delivery: Delivery) -> Result<()
     }
     if delivery == Delivery::Callback {
         let binding = intrinsics(c)?.binding;
-        for (name, constant) in [("ADDRCONFIG", "AI_ADDRCONFIG"), ("ALL", "AI_ALL"), ("V4MAPPED", "AI_V4MAPPED")] {
+        for (name, constant) in [
+            ("ADDRCONFIG", "AI_ADDRCONFIG"),
+            ("ALL", "AI_ALL"),
+            ("V4MAPPED", "AI_V4MAPPED"),
+        ] {
             let value = get(c, binding, constant)?;
             put(c, target, name, value)?;
         }

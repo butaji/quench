@@ -8,7 +8,10 @@ impl Vm {
     /// `exec` data property on that prototype. While no guest code runs, that resolution
     /// cannot change. A proof for the RegExp's shape while the prototype's cell holds names the
     /// slot to read (`RegExpExecProof`).
-    pub(super) fn regexp_builtin_exec_matcher(&self, regexp: Value) -> Option<Rc<quench_regexp::Regex>> {
+    pub(super) fn regexp_builtin_exec_matcher(
+        &self,
+        regexp: Value,
+    ) -> Option<Rc<quench_regexp::Regex>> {
         let Some(Cell::RegExp { meta, .. }) = self.heap.get(regexp) else {
             return None;
         };
@@ -19,7 +22,10 @@ impl Vm {
     /// `result` of a call whose searches ran a matcher, or the stack RangeError V8 raises where
     /// one of them ran out of backtracking stack (`take_backtrack_exhausted`).
     #[inline(always)]
-    pub fn regexp_search_outcome(&mut self, result: Result<Value, JsError>) -> Result<Value, JsError> {
+    pub fn regexp_search_outcome(
+        &mut self,
+        result: Result<Value, JsError>,
+    ) -> Result<Value, JsError> {
         if quench_regexp::backtrack::take_backtrack_exhausted() {
             return Err(self.stack_exhaustion_error());
         }
@@ -45,7 +51,9 @@ impl Vm {
                 // With the builtin exec, only the match and its effects are observable: the
                 // result array it would build never escapes. The proof alone decides it.
                 if vm.regexp_exec_is_builtin(receiver) {
-                    return vm.regexp_builtin_test(p, receiver, input).map(Value::boolean);
+                    return vm
+                        .regexp_builtin_test(p, receiver, input)
+                        .map(Value::boolean);
                 }
                 let input =
                     vm.string_value_from(args.first().copied().unwrap_or(Value::UNDEFINED), &input);
@@ -63,19 +71,39 @@ impl Vm {
     /// reads and writes and its match, with no captures collected, since nothing reads them
     /// here. The legacy statics are left pending from the match's start, found again only if
     /// a static is read (`record_regexp_legacy_pending`), as the steady path leaves them.
-    pub(super) fn regexp_builtin_test(&mut self, p: &ResidualProgram, this: Value, input: JsString) -> Result<bool, JsError> {
+    pub(super) fn regexp_builtin_test(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        input: JsString,
+    ) -> Result<bool, JsError> {
         let last_index = self.regexp_last_index(p, this)?;
         let last_index = self.regexp_to_number_value(p, last_index)?;
         let (regex, owner, flags) = match self.heap.get(this) {
-            Some(Cell::RegExp { meta, .. }) => (Self::regexp_matcher(meta)?, meta.legacy_constructor, meta.flags),
-            _ => return Err(self.type_error(p, "RegExp method called on incompatible receiver".into())),
+            Some(Cell::RegExp { meta, .. }) => (
+                Self::regexp_matcher(meta)?,
+                meta.legacy_constructor,
+                meta.flags,
+            ),
+            _ => {
+                return Err(
+                    self.type_error(p, "RegExp method called on incompatible receiver".into())
+                );
+            }
         };
         let exec = steady::exec_start(flags, last_index);
         let steady = self
             .regexp_last_index_slot(this)
-            .map(|slot| steady::SteadyMatch { slot, prefiltered: false, captures: false });
+            .map(|slot| steady::SteadyMatch {
+                slot,
+                prefiltered: false,
+                captures: false,
+            });
         let matched = self.regexp_search(&regex, &input, exec, steady);
-        if let Some(stored) = steady::exec_finish(exec.stateful, matched.as_ref().map(|matched| matched.range.end)) {
+        if let Some(stored) = steady::exec_finish(
+            exec.stateful,
+            matched.as_ref().map(|matched| matched.range.end),
+        ) {
             self.store_regexp_last_index(p, this, Value::number(stored as f64))?;
         }
         let Some(matched) = matched else {
@@ -111,15 +139,24 @@ impl Vm {
     ) -> Result<Option<quench_regexp::Match>, JsError> {
         let (regex, flags) = match self.heap.get(this) {
             Some(Cell::RegExp { meta, .. }) => (Self::regexp_matcher(meta)?, meta.flags),
-            _ => return Err(self.type_error(p, "RegExp method called on incompatible receiver".into())),
+            _ => {
+                return Err(
+                    self.type_error(p, "RegExp method called on incompatible receiver".into())
+                );
+            }
         };
         let exec = steady::exec_start(flags, last_index);
         let matched = self.regexp_search(&regex, input, exec, steady);
         // No match, excluded or failed, resets `lastIndex`.
-        if let Some(stored) = steady::exec_finish(exec.stateful, matched.as_ref().map(|matched| matched.range.end)) {
+        if let Some(stored) = steady::exec_finish(
+            exec.stateful,
+            matched.as_ref().map(|matched| matched.range.end),
+        ) {
             let stored = Value::number(stored as f64);
             match steady {
-                Some(steady) => self.heap.primitive_cell_property_set(this, steady.slot, stored),
+                Some(steady) => self
+                    .heap
+                    .primitive_cell_property_set(this, steady.slot, stored),
                 None => self.store_regexp_last_index(p, this, stored)?,
             }
         }
@@ -132,9 +169,18 @@ impl Vm {
     /// reads them. A Unicode-mode start inside a surrogate pair is the pair's lead
     /// (RegExpBuiltinExec's inputIndex), where a sticky match may start and a search starts.
     #[inline(always)]
-    pub(super) fn regexp_search(&mut self, regex: &quench_regexp::Regex, input: &JsString, exec: steady::ExecStart,
-        steady: Option<steady::SteadyMatch>) -> Option<quench_regexp::Match> {
-        let steady::ExecStart { stateful, sticky, start } = exec;
+    pub(super) fn regexp_search(
+        &mut self,
+        regex: &quench_regexp::Regex,
+        input: &JsString,
+        exec: steady::ExecStart,
+        steady: Option<steady::SteadyMatch>,
+    ) -> Option<quench_regexp::Match> {
+        let steady::ExecStart {
+            stateful,
+            sticky,
+            start,
+        } = exec;
         // An ASCII rope not yet flat is searched through a reused buffer and stays a rope:
         // the match is ranges, which the caller reads out by the same units.
         if let Some(Some(found)) = regexp_search_ascii_rope(regex, input, exec, steady) {
@@ -146,7 +192,9 @@ impl Vm {
         let units = input.units();
         if !steady.is_some_and(|steady| steady.prefiltered)
             && ((stateful && start > units.len())
-                || regex.excludes_search(units.len(), start, sticky, || (start < units.len()).then(|| units.at(start))))
+                || regex.excludes_search(units.len(), start, sticky, || {
+                    (start < units.len()).then(|| units.at(start))
+                }))
         {
             return None;
         }
@@ -155,9 +203,15 @@ impl Vm {
         }
         let subject = self.regexp_subject(input, regex);
         if steady.is_some_and(|steady| !steady.captures) {
-            return regex.find_range_in_subject(&subject, start, sticky).map(quench_regexp::Match::native);
+            return regex
+                .find_range_in_subject(&subject, start, sticky)
+                .map(quench_regexp::Match::native);
         }
-        let mut matches = if sticky { regex.find_sticky_in_subject(&subject, start) } else { regex.find_in_subject(&subject, start) };
+        let mut matches = if sticky {
+            regex.find_sticky_in_subject(&subject, start)
+        } else {
+            regex.find_in_subject(&subject, start)
+        };
         matches.next()
     }
 
@@ -178,7 +232,12 @@ impl Vm {
             let Some(matched) = vm.regexp_builtin_match(p, this, &input)? else {
                 return Ok(Value::NULL);
             };
-            vm.regexp_exec_result(this, args.first().copied().unwrap_or(Value::UNDEFINED), input, matched)
+            vm.regexp_exec_result(
+                this,
+                args.first().copied().unwrap_or(Value::UNDEFINED),
+                input,
+                matched,
+            )
         })
     }
 
@@ -195,7 +254,10 @@ impl Vm {
         // The receiver's cell is read once: its flags say whether the result has indices,
         // and its legacy owner records the match.
         let (has_indices, owner) = match self.heap.get(this) {
-            Some(Cell::RegExp { meta, .. }) => (meta.flags.contains(RegExpFlags::HAS_INDICES), meta.legacy_constructor),
+            Some(Cell::RegExp { meta, .. }) => (
+                meta.flags.contains(RegExpFlags::HAS_INDICES),
+                meta.legacy_constructor,
+            ),
             _ => return Err(JsError("RegExp instance unavailable after match".into())),
         };
         let named = regexp_named_capture_ranges(&matched);
@@ -227,7 +289,12 @@ impl Vm {
         input_value: Value,
     ) -> Result<(crate::heap::ArrayElements, Value), JsError> {
         match input.with_ascii_rope_bytes(|bytes| {
-            self.regexp_result_captures(matched, named, super::super::wtf16::Units::Ascii(bytes), input_value)
+            self.regexp_result_captures(
+                matched,
+                named,
+                super::super::wtf16::Units::Ascii(bytes),
+                input_value,
+            )
         }) {
             Some(captures) => captures,
             None => {
@@ -309,8 +376,13 @@ impl Vm {
                 whole
             } else {
                 match units {
-                    super::super::wtf16::Units::Ascii(bytes) => self.heap.alloc_ascii_run(&bytes[range]),
-                    super::super::wtf16::Units::Latin1(_) | super::super::wtf16::Units::Wide(_) => self.heap.alloc_string(JsString::from_unit_run(units.slice(range))),
+                    super::super::wtf16::Units::Ascii(bytes) => {
+                        self.heap.alloc_ascii_run(&bytes[range])
+                    }
+                    super::super::wtf16::Units::Latin1(_) | super::super::wtf16::Units::Wide(_) => {
+                        self.heap
+                            .alloc_string(JsString::from_unit_run(units.slice(range)))
+                    }
                 }
             }
         })
@@ -342,7 +414,12 @@ impl Vm {
 
     /// Stores `values` (`index`, `input`, `groups`) into the fresh `result` in the shape the
     /// template's anchor has.
-    fn initialize_result_from_template(&mut self, result: Value, template: RegExpResultTemplate, values: [Value; 3]) {
+    fn initialize_result_from_template(
+        &mut self,
+        result: Value,
+        template: RegExpResultTemplate,
+        values: [Value; 3],
+    ) {
         let [index, input, groups] = values;
         let shape = self
             .object_data(template.anchor)
@@ -359,7 +436,11 @@ impl Vm {
     /// Creates the `index`, `input` and `groups` properties of `result` by ordinary property
     /// creation, and records the layout they take as the realm's result template when it has
     /// the result property count.
-    fn initialize_result_by_properties(&mut self, result: Value, values: [Value; 3]) -> Result<(), JsError> {
+    fn initialize_result_by_properties(
+        &mut self,
+        result: Value,
+        values: [Value; 3],
+    ) -> Result<(), JsError> {
         let [index, input, groups] = values;
         let atoms = [
             self.intern_atom("index"),
@@ -390,10 +471,22 @@ impl Vm {
     fn record_result_template(&mut self, result: Value, shape: u32, slots: [usize; 3]) {
         let globals = self.realm.globals;
         let [index_slot, input_slot, groups_slot] = slots;
-        let proto = self.object_data(result).expect("RegExp result is an array").proto();
-        let anchor = self.heap.alloc_object_with_properties(proto, shape, &[Value::UNDEFINED; REGEXP_RESULT_PROPERTY_COUNT]);
+        let proto = self
+            .object_data(result)
+            .expect("RegExp result is an array")
+            .proto();
+        let anchor = self.heap.alloc_object_with_properties(
+            proto,
+            shape,
+            &[Value::UNDEFINED; REGEXP_RESULT_PROPERTY_COUNT],
+        );
         if let Some(intrinsics) = self.realm.intrinsics.regexp_intrinsics.get_mut(&globals) {
-            intrinsics.result_template = Some(RegExpResultTemplate { anchor, index_slot, input_slot, groups_slot });
+            intrinsics.result_template = Some(RegExpResultTemplate {
+                anchor,
+                index_slot,
+                input_slot,
+                groups_slot,
+            });
         }
     }
 
@@ -405,15 +498,12 @@ impl Vm {
         if named.is_empty() {
             return Ok(Value::UNDEFINED);
         }
-        let groups = self
-            .heap
-            .alloc_object(Self::empty_object(Value::NULL));
+        let groups = self.heap.alloc_object(Self::empty_object(Value::NULL));
         for (name, range) in named {
             let atom = self.intern_atom(name);
             let value = range.as_ref().map_or(Value::UNDEFINED, |range| {
-                self.heap.alloc_string(JsString::from_unit_run(
-                    input.slice(range.clone()),
-                ))
+                self.heap
+                    .alloc_string(JsString::from_unit_run(input.slice(range.clone())))
             });
             self.set_property(groups, atom, value)?;
         }
@@ -425,19 +515,16 @@ impl Vm {
         matched: &quench_regexp::Match,
         named: &[(String, Option<Range<usize>>)],
     ) -> Result<Value, JsError> {
-        
         let entries = std::iter::once(Some(matched.range.clone()))
             .chain(matched.captures.iter().cloned())
             .map(|range| self.regexp_index_pair(range))
             .collect::<Vec<_>>();
         let indices = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
-                entries,
-            ));
+            Self::empty_object(self.array_proto),
+            entries,
+        ));
         let groups = if !named.is_empty() {
-            let groups = self
-                .heap
-                .alloc_object(Self::empty_object(Value::NULL));
+            let groups = self.heap.alloc_object(Self::empty_object(Value::NULL));
             for (name, range) in named {
                 let atom = self.intern_atom(name);
                 let pair = self.regexp_index_pair(range.clone());
@@ -461,9 +548,9 @@ impl Vm {
             Value::number(range.end as f64),
         ];
         self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
-                pair,
-            ))
+            Self::empty_object(self.array_proto),
+            pair,
+        ))
     }
 }
 
@@ -476,13 +563,19 @@ fn regexp_search_ascii_rope(
     exec: steady::ExecStart,
     steady: Option<steady::SteadyMatch>,
 ) -> Option<Option<Option<quench_regexp::Match>>> {
-    let steady::ExecStart { stateful, sticky, start } = exec;
+    let steady::ExecStart {
+        stateful,
+        sticky,
+        start,
+    } = exec;
     let prefiltered = steady.is_some_and(|steady| steady.prefiltered);
     input.with_ascii_rope_bytes(|bytes| {
         let length = bytes.len();
         if !prefiltered
             && ((stateful && start > length)
-                || regex.excludes_search(length, start, sticky, || bytes.get(start).map(|byte| u16::from(*byte))))
+                || regex.excludes_search(length, start, sticky, || {
+                    bytes.get(start).map(|byte| u16::from(*byte))
+                }))
         {
             return Some(None);
         }

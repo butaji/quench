@@ -48,8 +48,18 @@ impl FunctionReads {
     /// The `parent` of a program's root function, which nests in none.
     pub(super) const NO_PARENT: u32 = u32::MAX;
 
-    pub(super) fn new(parent: Option<u32>, is_arrow: bool, reads: Option<Box<[(u32, u16)]>>, named_slots: Box<[u16]>) -> Self {
-        Self { parent: parent.unwrap_or(Self::NO_PARENT), is_arrow, reads, named_slots }
+    pub(super) fn new(
+        parent: Option<u32>,
+        is_arrow: bool,
+        reads: Option<Box<[(u32, u16)]>>,
+        named_slots: Box<[u16]>,
+    ) -> Self {
+        Self {
+            parent: parent.unwrap_or(Self::NO_PARENT),
+            is_arrow,
+            reads,
+            named_slots,
+        }
     }
 
     /// The function this one is nested in, if any.
@@ -99,16 +109,23 @@ impl<'a> EnvironmentDemand<'a> {
     pub(crate) fn slot_iter(&self) -> impl Iterator<Item = u16> + 'a {
         let (slots, named): (&'a [(u32, u16)], &'a [u16]) = match *self {
             Self::Whole => (&[], &[]),
-            Self::Slots { slots, named_slots, .. } => (slots, named_slots),
+            Self::Slots {
+                slots, named_slots, ..
+            } => (slots, named_slots),
         };
-        slots.iter().map(|&(_, slot)| slot).chain(named.iter().copied())
+        slots
+            .iter()
+            .map(|&(_, slot)| slot)
+            .chain(named.iter().copied())
     }
 
     /// How many slots `slot_iter` yields.
     pub(crate) fn slot_count(&self) -> usize {
         match *self {
             Self::Whole => 0,
-            Self::Slots { slots, named_slots, .. } => slots.len() + named_slots.len(),
+            Self::Slots {
+                slots, named_slots, ..
+            } => slots.len() + named_slots.len(),
         }
     }
 }
@@ -128,7 +145,10 @@ pub(crate) enum MakerReads {
 }
 
 /// Records each capture of each function on every enclosing function it passes through.
-fn record_capture_reads<'f>(functions: &[FunctionReadFacts<'f>], reads: &mut [Option<Vec<(u32, u16)>>]) {
+fn record_capture_reads<'f>(
+    functions: &[FunctionReadFacts<'f>],
+    reads: &mut [Option<Vec<(u32, u16)>>],
+) {
     for (id, function) in functions.iter().enumerate() {
         for &(distance, slot) in function.captures {
             // The capture leaves each enclosing function `levels` out at distance
@@ -167,16 +187,18 @@ impl ClosureReads {
             functions: functions
                 .iter()
                 .zip(reads)
-                .map(|(function, reads)| FunctionReads::new(
-                    function.parent,
-                    function.is_arrow,
-                    reads.map(|mut reads| {
-                        reads.sort_unstable();
-                        reads.dedup();
-                        reads.into_boxed_slice()
-                    }),
-                    function.named_slots.into(),
-                ))
+                .map(|(function, reads)| {
+                    FunctionReads::new(
+                        function.parent,
+                        function.is_arrow,
+                        reads.map(|mut reads| {
+                            reads.sort_unstable();
+                            reads.dedup();
+                            reads.into_boxed_slice()
+                        }),
+                        function.named_slots.into(),
+                    )
+                })
                 .collect(),
             environment_elision: Default::default(),
         }
@@ -188,10 +210,22 @@ impl ClosureReads {
     /// bindings it would resolve there (`arrow_chain_reads_implicit_bindings`), which the
     /// table assumes of every arrow; it walks the arrow's code, so only an arrow that reads
     /// no slot of its maker asks it.
-    pub(crate) fn maker_reads(&self, function: u32, reads_lexical: impl FnOnce() -> bool) -> MakerReads {
+    pub(crate) fn maker_reads(
+        &self,
+        function: u32,
+        reads_lexical: impl FnOnce() -> bool,
+    ) -> MakerReads {
         match self.demand(function, 1) {
-            EnvironmentDemand::Slots { slots: [], named_slots: [], lexical_this, .. } if !(lexical_this && reads_lexical()) => {
-                let reads = self.functions.get(function as usize).and_then(|closure| closure.reads.as_deref());
+            EnvironmentDemand::Slots {
+                slots: [],
+                named_slots: [],
+                lexical_this,
+                ..
+            } if !(lexical_this && reads_lexical()) => {
+                let reads = self
+                    .functions
+                    .get(function as usize)
+                    .and_then(|closure| closure.reads.as_deref());
                 match reads {
                     Some([]) => MakerReads::Nothing,
                     Some(_) => MakerReads::Outer,
@@ -216,11 +250,19 @@ impl ClosureReads {
     /// so no capture reaches an environment. No ancestor holds named slots, which a by-name
     /// lookup walking the chain would find (home objects, private names). An arrow reads no
     /// implicit binding of its enclosing non-arrow (`reads_lexical`).
-    pub(crate) fn environment_unobservable(&self, function: u32, reads_lexical: impl FnOnce() -> bool) -> bool {
+    pub(crate) fn environment_unobservable(
+        &self,
+        function: u32,
+        reads_lexical: impl FnOnce() -> bool,
+    ) -> bool {
         let Some(closure) = self.functions.get(function as usize) else {
             return false;
         };
-        if !closure.reads.as_deref().is_some_and(|reads| reads.is_empty()) {
+        if !closure
+            .reads
+            .as_deref()
+            .is_some_and(|reads| reads.is_empty())
+        {
             return false;
         }
         if closure.is_arrow && reads_lexical() {
@@ -242,7 +284,11 @@ impl ClosureReads {
     /// Whether a closure of `function` takes no environment, where `derive` answers the
     /// program's part of that (`ResidualProgram::closure_takes_no_environment`). Asked once per
     /// function: its answer is a bit read on every later closure creation.
-    pub(crate) fn takes_no_environment(&self, function: u32, derive: impl FnOnce() -> bool) -> bool {
+    pub(crate) fn takes_no_environment(
+        &self,
+        function: u32,
+        derive: impl FnOnce() -> bool,
+    ) -> bool {
         let words = self.environment_elision.get_or_init(|| {
             let bits = self.functions.len() * ELISION_BITS_PER_FUNCTION;
             vec![std::cell::Cell::new(0); bits.div_ceil(u64::BITS as usize)].into_boxed_slice()
@@ -277,9 +323,16 @@ impl ClosureReads {
         let mut lexical_this = closure.is_arrow;
         for level in 0..distance {
             if level != 0 {
-                lexical_this &= self.functions.get(owner as usize).is_some_and(|function| function.is_arrow);
+                lexical_this &= self
+                    .functions
+                    .get(owner as usize)
+                    .is_some_and(|function| function.is_arrow);
             }
-            match self.functions.get(owner as usize).and_then(FunctionReads::enclosing) {
+            match self
+                .functions
+                .get(owner as usize)
+                .and_then(FunctionReads::enclosing)
+            {
                 Some(parent) => owner = parent,
                 None => return EnvironmentDemand::Whole,
             }
@@ -331,7 +384,9 @@ impl crate::bytecode::ResidualProgram {
         if header.prototype_unobservable || header.parent.is_none() {
             return false;
         }
-        reads.environment_unobservable(id, || crate::bytecode::arrow_chain_reads_implicit_bindings(self, id))
+        reads.environment_unobservable(id, || {
+            crate::bytecode::arrow_chain_reads_implicit_bindings(self, id)
+        })
     }
 }
 
@@ -339,16 +394,29 @@ impl crate::bytecode::ResidualProgram {
 mod tests {
     use super::{ClosureReads, EnvironmentDemand, FunctionReadFacts};
 
-    fn function<'a>(parent: Option<u32>, is_arrow: bool, captures: &'a [(u32, u16)]) -> FunctionReadFacts<'a> {
-        FunctionReadFacts { parent, is_arrow, captures, named_slots: &[], dynamic: false, instance_initializer: None }
+    fn function<'a>(
+        parent: Option<u32>,
+        is_arrow: bool,
+        captures: &'a [(u32, u16)],
+    ) -> FunctionReadFacts<'a> {
+        FunctionReadFacts {
+            parent,
+            is_arrow,
+            captures,
+            named_slots: &[],
+            dynamic: false,
+            instance_initializer: None,
+        }
     }
 
     fn slots(demand: EnvironmentDemand<'_>) -> Option<(u32, Vec<u16>, bool)> {
         match demand {
             EnvironmentDemand::Whole => None,
-            EnvironmentDemand::Slots { owner, lexical_this, .. } => {
-                Some((owner, demand.slot_iter().collect(), lexical_this))
-            }
+            EnvironmentDemand::Slots {
+                owner,
+                lexical_this,
+                ..
+            } => Some((owner, demand.slot_iter().collect(), lexical_this)),
         }
     }
 

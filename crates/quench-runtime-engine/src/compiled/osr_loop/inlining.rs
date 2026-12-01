@@ -2,20 +2,21 @@
 //! region PCs every kept instruction takes, the instructions each takes there, and the
 //! guards the frames end with.
 
+use super::super::lane_unit::{InlineScope, inlinable};
+use super::{
+    CALLEE_CAPTURE, CalleeSource, FieldBase, FieldLookup, FieldPath, FieldReceiver, FieldSite,
+    FieldUse, ImmediateLayout, ImmediateRole, InlineCallee, InlineFrame, InlineGuard, LoopRegion,
+    MAX_INLINE_PARAMS, MAX_REGION_FIELDS, Origin, Register, RegisterSet, WideInstruction,
+    admitted_store, field_base, inlined_returning, inlined_set_this, intern_field, is_move_row,
+    object_reads,
+};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{
-    admitted_store, CalleeSource, field_base, inlined_returning, inlined_set_this, intern_field, is_move_row, object_reads,
-    FieldBase, FieldLookup, FieldPath, FieldReceiver, FieldSite, FieldUse, ImmediateLayout, ImmediateRole, InlineCallee,
-    InlineFrame, InlineGuard, LoopRegion, Origin, Register, RegisterSet, WideInstruction, CALLEE_CAPTURE,
-    MAX_INLINE_PARAMS, MAX_REGION_FIELDS,
-};
-use super::super::lane_unit::{inlinable, InlineScope};
 pub(crate) mod pc_map;
 pub(crate) use pc_map::PcMap;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::unfold;
-use quench_runtime::compile::liveness::{register_in, RegisterMasks};
+use quench_runtime::compile::liveness::{RegisterMasks, register_in};
 
 /// One inlined call: its frame, its callee and where leaving in its setup resumes.
 pub(crate) struct Site<'b> {
@@ -40,10 +41,14 @@ pub(crate) fn stored_names(caller: &[WideInstruction], sites: &[FieldSite]) -> B
         .filter_map(|instruction| match instruction.op() {
             _ if admitted_store(*instruction) => Some(instruction.atom_index()),
             // A fused read the bytecode stores into a `this` field (`inlined_set_this`).
-            op if quench_runtime::staged::reads_named_field(op) && instruction.writes_current_this() => match instruction.field_lookup()? {
-                FieldLookup::Site(index) => sites.get(index)?.sink.map(|(atom, _)| atom),
-                FieldLookup::Atom { .. } => None,
-            },
+            op if quench_runtime::staged::reads_named_field(op)
+                && instruction.writes_current_this() =>
+            {
+                match instruction.field_lookup()? {
+                    FieldLookup::Site(index) => sites.get(index)?.sink.map(|(atom, _)| atom),
+                    FieldLookup::Atom { .. } => None,
+                }
+            }
             _ => None,
         })
         .for_each(|atom| {
@@ -53,8 +58,17 @@ pub(crate) fn stored_names(caller: &[WideInstruction], sites: &[FieldSite]) -> B
 }
 
 /// The callee's instructions its entry reaches.
-fn body<'s>(callee: &'s InlineCallee<'_>, reached: &'s BitSet) -> impl Iterator<Item = WideInstruction> + 's {
-    callee.instructions.iter().copied().enumerate().filter(move |(pc, _)| reached.contains(*pc)).map(|(_, instruction)| instruction)
+fn body<'s>(
+    callee: &'s InlineCallee<'_>,
+    reached: &'s BitSet,
+) -> impl Iterator<Item = WideInstruction> + 's {
+    callee
+        .instructions
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(move |(pc, _)| reached.contains(*pc))
+        .map(|(_, instruction)| instruction)
 }
 
 /// The callee as the read finds it now, with the instructions its entry reaches, when the
@@ -78,14 +92,19 @@ pub(crate) fn admitted_callee<'a>(
             // The ops an inlined callee's instructions may be: those the loop admits, its `Return`,
             // and none that names its function's own state (captures, frame, calls).
             inlinable(instruction, InlineScope::Loop)
-                && (instruction.result_flags() == 0 || inlined_returning(instruction) || inlined_set_this(instruction, sites).is_some())
+                && (instruction.result_flags() == 0
+                    || inlined_returning(instruction)
+                    || inlined_set_this(instruction, sites).is_some())
         })
         .then_some(())?;
     // A captured or register-held callee's call may bind undefined to the global receiver. Keep
     // this slice receiver-independent; recovery still performs the ordinary binding below.
     if !matches!(source, CalleeSource::Path) {
         body(&callee, &reached)
-            .all(|instruction| !quench_runtime::staged::reads_named_field(instruction.op()) || field_base(instruction, sites) != Some(FieldBase::THIS))
+            .all(|instruction| {
+                !quench_runtime::staged::reads_named_field(instruction.op())
+                    || field_base(instruction, sites) != Some(FieldBase::THIS)
+            })
             .then_some(())?;
     }
     Some((callee, reached))
@@ -108,9 +127,13 @@ pub(crate) fn bound_parameters(
         if !body(callee, reached).any(|instruction| object_reads(instruction) == Some(parameter)) {
             continue;
         }
-        body(callee, reached).all(|instruction| instruction.defined_register() != Some(parameter)).then_some(())?;
+        body(callee, reached)
+            .all(|instruction| instruction.defined_register() != Some(parameter))
+            .then_some(())?;
         let argument = window + parameter;
-        let moved = run.iter().rposition(|instruction| instruction.defined_register() == Some(argument))?;
+        let moved = run
+            .iter()
+            .rposition(|instruction| instruction.defined_register() == Some(argument))?;
         (is_move_row(run[moved]) && !defines(run[moved].register_b())).then_some(())?;
         bound[usize::from(parameter)] = Some(run[moved].register_b());
         dropped.insert(first + moved as u32, ());
@@ -144,7 +167,10 @@ impl Layout {
     /// The region PC of each of the callee's instructions, advancing past its parameters'
     /// moves and its reached instructions.
     fn flatten(&mut self, site: &Site<'_>, header: u32, sites: &[FieldSite]) -> Vec<u32> {
-        self.length += site.frame.bound[..usize::from(site.callee.params)].iter().filter(|bound| bound.is_none()).count() as u32;
+        self.length += site.frame.bound[..usize::from(site.callee.params)]
+            .iter()
+            .filter(|bound| bound.is_none())
+            .count() as u32;
         let mut flat = Vec::with_capacity(site.callee.instructions.len());
         for (index, instruction) in site.callee.instructions.iter().enumerate() {
             flat.push(header + self.length);
@@ -163,7 +189,11 @@ pub(crate) fn layout(
     calls: &PcMap<Site<'_>>,
     sites: &[FieldSite],
 ) -> Layout {
-    let mut layout = Layout { caller: Vec::with_capacity(caller.len()), callee: PcMap::new(header, caller.len()), length: 0 };
+    let mut layout = Layout {
+        caller: Vec::with_capacity(caller.len()),
+        callee: PcMap::new(header, caller.len()),
+        length: 0,
+    };
     for (offset, instruction) in caller.iter().enumerate() {
         let pc = header + offset as u32;
         layout.caller.push(header + layout.length);
@@ -230,7 +260,13 @@ struct CallView<'s, 'a> {
 
 impl CallView<'_, '_> {
     fn register(&self, register: Register) -> Register {
-        match self.frame.bound.get(usize::from(register)).copied().flatten() {
+        match self
+            .frame
+            .bound
+            .get(usize::from(register))
+            .copied()
+            .flatten()
+        {
             Some(source) => source,
             None => self.frame.base + register,
         }
@@ -249,7 +285,10 @@ impl CallView<'_, '_> {
     }
 
     fn target(&self, target: u32) -> Option<u32> {
-        self.flat.get(target as usize).copied().filter(|_| self.site.reached.contains(target as usize))
+        self.flat
+            .get(target as usize)
+            .copied()
+            .filter(|_| self.site.reached.contains(target as usize))
     }
 }
 
@@ -303,10 +342,14 @@ impl<'c, 'a> Emission<'c, 'a> {
         if (plan.header..=plan.backedge).contains(&target) {
             return plan.layout.caller[(target - plan.header) as usize];
         }
-        let index = self.leaves.iter().position(|leave| *leave == target).unwrap_or_else(|| {
-            self.leaves.push(target);
-            self.leaves.len() - 1
-        });
+        let index = self
+            .leaves
+            .iter()
+            .position(|leave| *leave == target)
+            .unwrap_or_else(|| {
+                self.leaves.push(target);
+                self.leaves.len() - 1
+            });
         plan.header + plan.layout.length + index as u32
     }
 
@@ -314,7 +357,13 @@ impl<'c, 'a> Emission<'c, 'a> {
     fn plain(&mut self, instruction: WideInstruction, resumes: u32) -> Option<()> {
         let renamed = if instruction.op().immediate_role() == ImmediateRole::JumpTarget {
             let target = self.caller_target(instruction.imm());
-            WideInstruction::new(instruction.op(), instruction.a(), instruction.b(), instruction.c(), target)
+            WideInstruction::new(
+                instruction.op(),
+                instruction.a(),
+                instruction.b(),
+                instruction.c(),
+                target,
+            )
         } else {
             instruction
         };
@@ -330,7 +379,12 @@ impl<'c, 'a> Emission<'c, 'a> {
     fn call(&mut self, offset: usize, pc: u32, site: &Site<'a>) -> Option<()> {
         let plan = self.plan;
         self.bind_parameters(site)?;
-        let continuation = plan.layout.caller.get(offset + 1).copied().unwrap_or_else(|| self.caller_target(pc + 1));
+        let continuation = plan
+            .layout
+            .caller
+            .get(offset + 1)
+            .copied()
+            .unwrap_or_else(|| self.caller_target(pc + 1));
         let view = CallView {
             site,
             frame: site.frame,
@@ -352,25 +406,55 @@ impl<'c, 'a> Emission<'c, 'a> {
             if site.frame.bound[usize::from(parameter)].is_some() {
                 continue;
             }
-            let copy = crate::compiled::meaning_compiled::move_record(site.frame.base + parameter, site.window + parameter);
-            self.push(copy, Origin::Caller(site.resume), self.plan.mask(site.resume)?);
+            let copy = crate::compiled::meaning_compiled::move_record(
+                site.frame.base + parameter,
+                site.window + parameter,
+            );
+            self.push(
+                copy,
+                Origin::Caller(site.resume),
+                self.plan.mask(site.resume)?,
+            );
         }
         Some(())
     }
 
     /// A callee instruction as the region runs it (`unfold::into`): a fused read stored into a `this` field as its
     /// parts, a capture read as the entry's snapshot of it.
-    fn callee_instruction(&mut self, view: &CallView<'_, 'a>, callee_pc: usize, instruction: WideInstruction) -> Option<()> {
-        let origin = Origin::Inlined { frame: view.index, pc: callee_pc as u32 };
+    fn callee_instruction(
+        &mut self,
+        view: &CallView<'_, 'a>,
+        callee_pc: usize,
+        instruction: WideInstruction,
+    ) -> Option<()> {
+        let origin = Origin::Inlined {
+            frame: view.index,
+            pc: callee_pc as u32,
+        };
         let set = view.frame_mask(callee_pc)?;
-        let completes = quench_runtime::staged::returns(instruction.op()) || inlined_returning(instruction);
-        let parts = if completes { vec![instruction] } else { inlined_set_this(instruction, self.plan.sites).unwrap_or_else(|| vec![instruction]) };
+        let completes =
+            quench_runtime::staged::returns(instruction.op()) || inlined_returning(instruction);
+        let parts = if completes {
+            vec![instruction]
+        } else {
+            inlined_set_this(instruction, self.plan.sites).unwrap_or_else(|| vec![instruction])
+        };
         let register = |register: Register| view.register(register);
         let target = |target: u32| view.target(target);
-        let frame = unfold::Frame { register: &register, this: view.frame.receiver, result: view.site.result, continuation: view.continuation,
-            target: &target, completion: unfold::Completion::Always };
+        let frame = unfold::Frame {
+            register: &register,
+            this: view.frame.receiver,
+            result: view.site.result,
+            continuation: view.continuation,
+            target: &target,
+            completion: unfold::Completion::Always,
+        };
         for part in parts {
-            let part = if quench_runtime::staged::reads_capture(part.op()) { self.callee_capture(view.index, part)? } else { part };
+            let part = if quench_runtime::staged::reads_capture(part.op()) {
+                self.callee_capture(view.index, part)?
+            } else {
+                part
+            };
             for out in unfold::into(part, &frame)? {
                 self.push(out, origin, set);
             }
@@ -380,18 +464,34 @@ impl<'c, 'a> Emission<'c, 'a> {
 
     /// A callee's own capture reads its environment, which its identity guard fixes
     /// and no instruction of the region stores: the entry snapshots it.
-    fn callee_capture(&mut self, frame: u16, instruction: WideInstruction) -> Option<WideInstruction> {
-        (instruction.capture_depth() == 0 && instruction.capture_slot() < CALLEE_CAPTURE).then_some(())?;
+    fn callee_capture(
+        &mut self,
+        frame: u16,
+        instruction: WideInstruction,
+    ) -> Option<WideInstruction> {
+        (instruction.capture_depth() == 0 && instruction.capture_slot() < CALLEE_CAPTURE)
+            .then_some(())?;
         let capture = (usize::from(frame), instruction.capture_slot());
-        let position = self.callee_captures.iter().position(|existing| *existing == capture).unwrap_or_else(|| {
-            self.callee_captures.push(capture);
-            self.callee_captures.len() - 1
-        });
-        let slot = CALLEE_CAPTURE | u16::try_from(position).ok().filter(|position| *position < CALLEE_CAPTURE)?;
-        Some(crate::compiled::meaning_compiled::capture_load_record(instruction.a(), instruction.b(), instruction.c(), ImmediateLayout::capture_immediate(0, slot)))
+        let position = self
+            .callee_captures
+            .iter()
+            .position(|existing| *existing == capture)
+            .unwrap_or_else(|| {
+                self.callee_captures.push(capture);
+                self.callee_captures.len() - 1
+            });
+        let slot = CALLEE_CAPTURE
+            | u16::try_from(position)
+                .ok()
+                .filter(|position| *position < CALLEE_CAPTURE)?;
+        Some(crate::compiled::meaning_compiled::capture_load_record(
+            instruction.a(),
+            instruction.b(),
+            instruction.c(),
+            ImmediateLayout::capture_immediate(0, slot),
+        ))
     }
 }
-
 
 /// The guard of a callee read through `path`: its field, interned in `fields`, read through
 /// the region's held registers.
@@ -404,7 +504,10 @@ fn field_guard<'h>(
     let FieldPath { root, steps } = path;
     let path = match root {
         FieldReceiver::Register(register) => match held(register) {
-            Some(path) => FieldPath { root: path.root, steps: path.steps.iter().copied().chain(steps).collect() },
+            Some(path) => FieldPath {
+                root: path.root,
+                steps: path.steps.iter().copied().chain(steps).collect(),
+            },
             None => FieldPath { root, steps },
         },
         _ => FieldPath { root, steps },
@@ -435,7 +538,8 @@ pub(crate) fn guarded_frames<'h>(
             let written = frame.receiver >= caller_registers || defines(frame.receiver);
             (!written || held(frame.receiver).is_some()).then_some(())?;
             if let Some(path) = site.callee_path {
-                frame.guard = InlineGuard::Field(field_guard(path, held, defines, &mut region.fields)?);
+                frame.guard =
+                    InlineGuard::Field(field_guard(path, held, defines, &mut region.fields)?);
             }
         }
         frames.push(frame);

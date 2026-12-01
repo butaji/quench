@@ -32,14 +32,17 @@ impl Vm {
             Native::WasmMemoryGrow | Native::WasmMemoryBufferGetter => {
                 self.call_wasm_js_memory(p, native, this, args)
             }
-            Native::WasmTableLengthGetter | Native::WasmTableGet | Native::WasmTableSet | Native::WasmTableGrow => {
-                self.call_wasm_js_table(p, native, this, args)
-            }
-            Native::WasmGlobalValueGetter | Native::WasmGlobalValueOf | Native::WasmGlobalValueSetter => {
-                self.call_wasm_js_global(p, native, this, args)
-            }
+            Native::WasmTableLengthGetter
+            | Native::WasmTableGet
+            | Native::WasmTableSet
+            | Native::WasmTableGrow => self.call_wasm_js_table(p, native, this, args),
+            Native::WasmGlobalValueGetter
+            | Native::WasmGlobalValueOf
+            | Native::WasmGlobalValueSetter => self.call_wasm_js_global(p, native, this, args),
             Native::WasmExportedFunction => self.call_wasm_exported_function(p, args),
-            native if is_wasm_js_constructor(native) => Err(self.wasm_js_constructor_without_new(p, native)),
+            native if is_wasm_js_constructor(native) => {
+                Err(self.wasm_js_constructor_without_new(p, native))
+            }
             _ => unreachable!("not a WebAssembly native"),
         }
     }
@@ -57,7 +60,12 @@ impl Vm {
     }
 
     /// The `WebAssembly` namespace's functions and the module object's accessors and descriptors.
-    fn call_wasm_js_namespace(&mut self, p: &ResidualProgram, native: Native, args: &[Value]) -> Result<Value, JsError> {
+    fn call_wasm_js_namespace(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let arg = |index: usize| wasm_js_argument(args, index);
         match native {
             Native::WebAssemblyValidate => {
@@ -83,7 +91,11 @@ impl Vm {
     }
 
     /// The descriptors of the imports of the module `module_value`, one object per import.
-    fn wasm_module_import_descriptors(&mut self, p: &ResidualProgram, module_value: Value) -> Result<Value, JsError> {
+    fn wasm_module_import_descriptors(
+        &mut self,
+        p: &ResidualProgram,
+        module_value: Value,
+    ) -> Result<Value, JsError> {
         let module = self.wasm_module_of(p, module_value)?;
         let descriptors = module
             .import_kinds()
@@ -105,7 +117,13 @@ impl Vm {
     }
 
     /// `WebAssembly.Memory.prototype`'s `grow` and `buffer`, on the memory `this`.
-    fn call_wasm_js_memory(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn call_wasm_js_memory(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         self.wasm_memory_receiver(p, this)?;
         match native {
             Native::WasmMemoryGrow => {
@@ -118,18 +136,21 @@ impl Vm {
                     )),
                 }
             }
-            Native::WasmMemoryBufferGetter => self.wasm_memory_buffer(this).ok_or_else(|| {
-                self.type_error(
-                    p,
-                    "receiver is not a WebAssembly.Memory".into(),
-                )
-            }),
+            Native::WasmMemoryBufferGetter => self
+                .wasm_memory_buffer(this)
+                .ok_or_else(|| self.type_error(p, "receiver is not a WebAssembly.Memory".into())),
             _ => unreachable!("not a WebAssembly memory native"),
         }
     }
 
     /// `WebAssembly.Table.prototype`'s length, `get`, `set` and `grow`, on the table `this`.
-    fn call_wasm_js_table(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn call_wasm_js_table(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let length = self.wasm_table_receiver(p, this)?;
         match native {
             Native::WasmTableLengthGetter => Ok(Value::number(length as f64)),
@@ -147,7 +168,13 @@ impl Vm {
     }
 
     /// `WebAssembly.Table.prototype.set`: the element at the index's position takes the value.
-    fn wasm_js_table_set(&mut self, p: &ResidualProgram, this: Value, length: usize, args: &[Value]) -> Result<Value, JsError> {
+    fn wasm_js_table_set(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        length: usize,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let index = self.wasm_js_table_index(p, wasm_js_argument(args, 0), length)?;
         let ty = self.wasm_table_element_type(this);
         let declarations = self.wasm_table_declarations(this);
@@ -164,7 +191,13 @@ impl Vm {
 
     /// `WebAssembly.Table.prototype.grow`: the table of `length` elements grows by the delta, its new
     /// elements the value given (or the type's default); the old length is the result.
-    fn wasm_js_table_grow(&mut self, p: &ResidualProgram, this: Value, length: usize, args: &[Value]) -> Result<Value, JsError> {
+    fn wasm_js_table_grow(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        length: usize,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let delta = self.wasm_descriptor_u32(p, wasm_js_argument(args, 0), "delta")?;
         let ty = self.wasm_table_element_type(this);
         let declarations = self.wasm_table_declarations(this);
@@ -186,15 +219,22 @@ impl Vm {
                     && *grown as u64 <= DESCRIPTOR_LIMIT as u64
             });
         let Some(grown) = grown else {
-            return Err(self
-                .range_error(p, "WebAssembly.Table.grow(): failed to grow table".into()));
+            return Err(
+                self.range_error(p, "WebAssembly.Table.grow(): failed to grow table".into())
+            );
         };
         elements.resize(grown, value, target);
         Ok(Value::number(length as f64))
     }
 
     /// `WebAssembly.Global`'s `value` accessors, on the global `this`.
-    fn call_wasm_js_global(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn call_wasm_js_global(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::WasmGlobalValueGetter | Native::WasmGlobalValueOf => {
                 let (ty, _) = self.wasm_global_receiver(p, this)?;
@@ -211,7 +251,8 @@ impl Vm {
                     ));
                 }
                 let declarations = self.wasm_global_declarations(this);
-                let value = self.js_to_wasm(p, wasm_js_argument(args, 0), ty, declarations.as_ref())?;
+                let value =
+                    self.js_to_wasm(p, wasm_js_argument(args, 0), ty, declarations.as_ref())?;
                 let word = self.wasm_global_bits(ty, value);
                 if let Some(Cell::WasmGlobal { bits, .. }) = self.heap.get_mut(this) {
                     *bits = word;
@@ -244,7 +285,11 @@ impl Vm {
     }
 
     /// `new WebAssembly.Memory(descriptor)`: a memory of the descriptor's initial and maximum pages.
-    fn construct_wasm_js_memory(&mut self, p: &ResidualProgram, descriptor_value: Value) -> Result<Value, JsError> {
+    fn construct_wasm_js_memory(
+        &mut self,
+        p: &ResidualProgram,
+        descriptor_value: Value,
+    ) -> Result<Value, JsError> {
         let descriptor = self.wasm_descriptor_object(p, descriptor_value)?;
         let initial = self.wasm_descriptor_member(p, descriptor, "initial")?;
         let initial = self.wasm_descriptor_u32(p, initial, "initial")?;
@@ -263,8 +308,9 @@ impl Vm {
             || u64::from(initial) > crate::wasm::memory::memory_page_limit(&ty)
             || (shared && maximum.is_none())
         {
-            return Err(self
-                .range_error(p, "WebAssembly.Memory(): invalid memory descriptor".into()));
+            return Err(
+                self.range_error(p, "WebAssembly.Memory(): invalid memory descriptor".into())
+            );
         }
         self.alloc_wasm_memory(ty).map_err(|_| {
             self.range_error(p, "WebAssembly.Memory(): could not allocate memory".into())
@@ -273,22 +319,22 @@ impl Vm {
 
     /// `new WebAssembly.Table(descriptor, value)`: a table of the descriptor's element type, initial
     /// and maximum size, its elements the value given (or the type's default).
-    fn construct_wasm_js_table(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    fn construct_wasm_js_table(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let descriptor = self.wasm_descriptor_object(p, wasm_js_argument(args, 0))?;
         let element = self.wasm_descriptor_member(p, descriptor, "element")?;
         let element = self.to_string(p, element)?;
         let Some(element_type) = descriptor_reference_type(&element) else {
-            return Err(
-                self.type_error(p, "WebAssembly.Table(): invalid element type".into())
-            );
+            return Err(self.type_error(p, "WebAssembly.Table(): invalid element type".into()));
         };
         let initial = self.wasm_descriptor_member(p, descriptor, "initial")?;
         let initial = self.wasm_descriptor_u32(p, initial, "initial")?;
         let maximum = self.wasm_descriptor_maximum(p, descriptor)?;
         if maximum.is_some_and(|maximum| maximum < initial) {
-            return Err(
-                self.range_error(p, "WebAssembly.Table(): maximum is below initial".into())
-            );
+            return Err(self.range_error(p, "WebAssembly.Table(): maximum is below initial".into()));
         }
         let ty = reference_value_type(element_type);
         let initial_value = match args.get(1) {
@@ -309,7 +355,11 @@ impl Vm {
     }
 
     /// The `maximum` member of a memory or table descriptor, when it is given.
-    fn wasm_descriptor_maximum(&mut self, p: &ResidualProgram, descriptor: Value) -> Result<Option<u32>, JsError> {
+    fn wasm_descriptor_maximum(
+        &mut self,
+        p: &ResidualProgram,
+        descriptor: Value,
+    ) -> Result<Option<u32>, JsError> {
         let maximum = self.wasm_descriptor_member(p, descriptor, "maximum")?;
         (!maximum.is_undefined())
             .then(|| self.wasm_descriptor_u32(p, maximum, "maximum"))
@@ -321,12 +371,19 @@ impl Vm {
     /// activations become frames first), as V8 captures the stack at the throw; made where a
     /// handler takes it, its stack would name only the handler's frame. It stays a trap
     /// (`JsError::wasm_trap`), which no Wasm handler catches.
-    pub fn trap_raised_in_javascript(&mut self, p: &ResidualProgram, mut error: JsError) -> JsError {
+    pub fn trap_raised_in_javascript(
+        &mut self,
+        p: &ResidualProgram,
+        mut error: JsError,
+    ) -> JsError {
         let Some(trap) = error.wasm_trap().filter(|_| error.thrown_value().is_none()) else {
             return error;
         };
         self.materialize_deferred_lane();
-        if let Some(object) = self.wasm_js_error(p, Native::WasmRuntimeError, trap.to_string()).thrown_value() {
+        if let Some(object) = self
+            .wasm_js_error(p, Native::WasmRuntimeError, trap.to_string())
+            .thrown_value()
+        {
             error.replace_thrown_value(object);
         }
         error

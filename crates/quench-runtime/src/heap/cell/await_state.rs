@@ -1,6 +1,6 @@
 use crate::value::Value;
-use crate::vm::program_store::ProgramId;
 use crate::vm::activation::{Continuation, FrameRecord, JobRoot, SuspendKind};
+use crate::vm::program_store::ProgramId;
 
 /// What an await resumes, which fixes what it holds: an async function's activation, or an
 /// async generator, whose frame stays parked in its record (`GeneratorRecord::await_with`)
@@ -9,9 +9,13 @@ use crate::vm::activation::{Continuation, FrameRecord, JobRoot, SuspendKind};
 pub enum AwaitKind {
     AsyncFunction(Continuation),
     /// The await of an async generator's activation inside its body, which resumes the frame.
-    AsyncGeneratorAwait { generator: Value },
+    AsyncGeneratorAwait {
+        generator: Value,
+    },
     /// The await of an async generator's `yield`, which settles the request with the value.
-    AsyncGeneratorYield { generator: Value },
+    AsyncGeneratorYield {
+        generator: Value,
+    },
 }
 
 /// One `await`'s suspended activation, or the async generator it resumes. The cell is both
@@ -42,7 +46,11 @@ pub enum AwaitState {
 impl AwaitState {
     /// A state awaiting, the only way to make one pending.
     pub(crate) fn arm(kind: AwaitKind, realm: Value, promise: Value) -> Self {
-        Self::Pending { kind, realm, promise }
+        Self::Pending {
+            kind,
+            realm,
+            promise,
+        }
     }
 
     /// Spends the await whose reaction ran: a pending state lets its frame and promise go (a
@@ -57,13 +65,22 @@ impl AwaitState {
     /// (the async function's own, or the async generator request's). `None` for a state that
     /// is not pending.
     pub(crate) fn pending(&self) -> Option<(AwaitRole, Value, Value)> {
-        let Self::Pending { kind, realm, promise } = self else {
+        let Self::Pending {
+            kind,
+            realm,
+            promise,
+        } = self
+        else {
             return None;
         };
         let role = match kind {
             AwaitKind::AsyncFunction(_) => AwaitRole::AsyncFunction,
-            AwaitKind::AsyncGeneratorAwait { generator } => AwaitRole::AsyncGeneratorAwait(*generator),
-            AwaitKind::AsyncGeneratorYield { generator } => AwaitRole::AsyncGeneratorYield(*generator),
+            AwaitKind::AsyncGeneratorAwait { generator } => {
+                AwaitRole::AsyncGeneratorAwait(*generator)
+            }
+            AwaitKind::AsyncGeneratorYield { generator } => {
+                AwaitRole::AsyncGeneratorYield(*generator)
+            }
         };
         Some((role, *realm, *promise))
     }
@@ -71,7 +88,10 @@ impl AwaitState {
     /// The frame an async function's pending await suspended: what a lane job resumes.
     pub(crate) fn suspended_frame(&self) -> Option<&FrameRecord> {
         match self {
-            Self::Pending { kind: AwaitKind::AsyncFunction(continuation), .. } => Some(&continuation.frame),
+            Self::Pending {
+                kind: AwaitKind::AsyncFunction(continuation),
+                ..
+            } => Some(&continuation.frame),
             _ => None,
         }
     }
@@ -81,9 +101,17 @@ impl AwaitState {
     /// (`Continuation::begin_window`); `None`, changing nothing, for any other state.
     pub(crate) fn resume_windowed(&mut self) -> Option<(*mut FrameRecord, Option<u16>)> {
         match std::mem::replace(self, Self::Spent) {
-            Self::Pending { kind: AwaitKind::AsyncFunction(mut continuation), realm, promise } => {
+            Self::Pending {
+                kind: AwaitKind::AsyncFunction(mut continuation),
+                realm,
+                promise,
+            } => {
                 let window = continuation.begin_window();
-                *self = Self::Running { continuation, realm, promise };
+                *self = Self::Running {
+                    continuation,
+                    realm,
+                    promise,
+                };
                 Some(window)
             }
             other => {
@@ -106,7 +134,11 @@ impl AwaitState {
     /// state spent: the activation awaits again or its frame becomes a VM frame.
     pub(crate) fn take_running(&mut self) -> Option<(Continuation, Value, Value)> {
         match std::mem::replace(self, Self::Spent) {
-            Self::Running { continuation, realm, promise } => Some((continuation, realm, promise)),
+            Self::Running {
+                continuation,
+                realm,
+                promise,
+            } => Some((continuation, realm, promise)),
             other => {
                 *self = other;
                 None
@@ -118,7 +150,10 @@ impl AwaitState {
     #[cfg(test)]
     pub(crate) fn take_function_continuation(&mut self) -> Option<Continuation> {
         let continuation = match self {
-            Self::Pending { kind: AwaitKind::AsyncFunction(continuation), .. } => Some(continuation.clone()),
+            Self::Pending {
+                kind: AwaitKind::AsyncFunction(continuation),
+                ..
+            } => Some(continuation.clone()),
             _ => None,
         };
         self.spend();
@@ -128,13 +163,22 @@ impl AwaitState {
     /// Whether its suspended continuation still waits for its reaction.
     #[cfg(test)]
     pub(crate) fn holds_continuation(&self) -> bool {
-        matches!(self, Self::Pending { kind: AwaitKind::AsyncFunction(_), .. })
+        matches!(
+            self,
+            Self::Pending {
+                kind: AwaitKind::AsyncFunction(_),
+                ..
+            }
+        )
     }
 
     /// The program its suspended continuation resumes in, which stays alive with it. An async
     /// generator's frame is parked in its record, which names its own.
     pub(crate) fn program_references(&self, mut visit: impl FnMut(ProgramId)) {
-        if let Self::Pending { kind: AwaitKind::AsyncFunction(continuation), .. }
+        if let Self::Pending {
+            kind: AwaitKind::AsyncFunction(continuation),
+            ..
+        }
         | Self::Running { continuation, .. } = self
         {
             visit(continuation.program());
@@ -144,8 +188,16 @@ impl AwaitState {
     /// Its edges: the realm and promise it resumes, the generator, the suspended frame.
     pub(crate) fn extend_roots(&self, out: &mut Vec<Value>) {
         let (kind, realm, promise) = match self {
-            Self::Pending { kind, realm, promise } => (kind, realm, promise),
-            Self::Running { continuation, realm, promise } => {
+            Self::Pending {
+                kind,
+                realm,
+                promise,
+            } => (kind, realm, promise),
+            Self::Running {
+                continuation,
+                realm,
+                promise,
+            } => {
                 out.extend([*realm, *promise]);
                 continuation.extend_roots(out);
                 return;
@@ -155,7 +207,8 @@ impl AwaitState {
         out.extend([*realm, *promise]);
         match kind {
             AwaitKind::AsyncFunction(continuation) => continuation.extend_roots(out),
-            AwaitKind::AsyncGeneratorAwait { generator } | AwaitKind::AsyncGeneratorYield { generator } => {
+            AwaitKind::AsyncGeneratorAwait { generator }
+            | AwaitKind::AsyncGeneratorYield { generator } => {
                 out.push(*generator);
             }
         }
@@ -176,9 +229,15 @@ impl AwaitRole {
     /// state `state` or its generator's record keeps.
     pub(crate) fn job(self, state: Value) -> JobRoot {
         match self {
-            Self::AsyncFunction => JobRoot { object: state, kind: SuspendKind::AsyncFunction },
+            Self::AsyncFunction => JobRoot {
+                object: state,
+                kind: SuspendKind::AsyncFunction,
+            },
             Self::AsyncGeneratorAwait(generator) | Self::AsyncGeneratorYield(generator) => {
-                JobRoot { object: generator, kind: SuspendKind::AsyncGenerator }
+                JobRoot {
+                    object: generator,
+                    kind: SuspendKind::AsyncGenerator,
+                }
             }
         }
     }
@@ -187,7 +246,9 @@ impl AwaitRole {
     pub(crate) fn generator(self) -> Option<Value> {
         match self {
             Self::AsyncFunction => None,
-            Self::AsyncGeneratorAwait(generator) | Self::AsyncGeneratorYield(generator) => Some(generator),
+            Self::AsyncGeneratorAwait(generator) | Self::AsyncGeneratorYield(generator) => {
+                Some(generator)
+            }
         }
     }
 }

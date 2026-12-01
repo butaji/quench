@@ -5,9 +5,9 @@
 //! instructions), not timed: what is compiled then repeats from run to run, under callgrind and
 //! the virtual clock alike (policies follow work, not wall time).
 
+use super::tier_policy::{PER_MILLE, Priors, Tiers};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::tier_policy::{Priors, Tiers, PER_MILLE};
 
 /// What the model knows of one function at a decision point.
 pub(crate) struct Observed {
@@ -34,13 +34,24 @@ const SINGLE_CORE: usize = 1;
 
 pub(crate) fn compile_wall_permille(priors: &Priors) -> u64 {
     static SECOND_CORE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let second_core = *SECOND_CORE.get_or_init(|| std::thread::available_parallelism().is_ok_and(|cores| cores.get() > SINGLE_CORE));
-    if second_core { priors.compile_wall_permille } else { PER_MILLE }
+    let second_core = *SECOND_CORE.get_or_init(|| {
+        std::thread::available_parallelism().is_ok_and(|cores| cores.get() > SINGLE_CORE)
+    });
+    if second_core {
+        priors.compile_wall_permille
+    } else {
+        PER_MILLE
+    }
 }
 
 /// What a body of `ir` instructions costs the running program before it runs: its plan
 /// (`plan_ns`, all on the program's thread; 0 once the plan is made) and the wall share of its compile.
-pub(crate) fn outlay_ns(ir: usize, plan_ns_per_ir: u64, compile_ns_per_ir: u64, wall_permille: u64) -> u64 {
+pub(crate) fn outlay_ns(
+    ir: usize,
+    plan_ns_per_ir: u64,
+    compile_ns_per_ir: u64,
+    wall_permille: u64,
+) -> u64 {
     ir as u64 * (plan_ns_per_ir + compile_ns_per_ir * wall_permille / PER_MILLE)
 }
 
@@ -63,14 +74,25 @@ pub(crate) fn net_gain_ns(future: u64, saved: u64, outlay: u64) -> i128 {
 }
 
 /// The crossing an entry of `observed`'s u-jit body pays: none for a recursive one (`Observed::recursive`).
-fn ultra_entry_ns(priors: &Priors, observed: &Observed) -> u64 { if observed.recursive { 0 } else { priors.body_entry_ns } }
+fn ultra_entry_ns(priors: &Priors, observed: &Observed) -> u64 {
+    if observed.recursive {
+        0
+    } else {
+        priors.body_entry_ns
+    }
+}
 
 /// What one entry of `observed` takes from the interpreter in code taking `share` per mille of
 /// its time per bytecode, and the region crossings it makes: the work it leaves to native code
 /// is saved, and each crossing is paid by the entry.
 fn entry_work_ns(priors: &Priors, share: u64, observed: &Observed) -> u64 {
-    let interpreted = interpreted_ns(priors.interpreter_ns, observed.length + observed.loop_work, share);
-    let crossings = observed.region_runs * priors.region_entry_ns / u64::from(observed.entries.max(1));
+    let interpreted = interpreted_ns(
+        priors.interpreter_ns,
+        observed.length + observed.loop_work,
+        share,
+    );
+    let crossings =
+        observed.region_runs * priors.region_entry_ns / u64::from(observed.entries.max(1));
     interpreted + crossings
 }
 
@@ -86,22 +108,51 @@ fn saved_per_entry(priors: &Priors, share: u64, entry_ns: u64, observed: &Observ
 /// less the share the body still takes, and the region crossings an entry makes, less its own
 /// entry crossing; the compile costs the wall share of its time.
 #[cfg(test)]
-pub(crate) fn net_ns(priors: &Priors, share: u64, compile_ns_per_ir: u64, wall_permille: u64, observed: &Observed) -> i64 {
-    net_planned_ns(priors, share, (0, compile_ns_per_ir), wall_permille, observed)
+pub(crate) fn net_ns(
+    priors: &Priors,
+    share: u64,
+    compile_ns_per_ir: u64,
+    wall_permille: u64,
+    observed: &Observed,
+) -> i64 {
+    net_planned_ns(
+        priors,
+        share,
+        (0, compile_ns_per_ir),
+        wall_permille,
+        observed,
+    )
 }
 
 /// `net_ns` where the body's plan is still to make, at `plan_ns_per_ir`, besides its compile.
-pub(crate) fn net_planned_ns(priors: &Priors, share: u64, (plan_ns_per_ir, compile_ns_per_ir): (u64, u64), wall_permille: u64, observed: &Observed) -> i64 {
-    let saved = entry_work_ns(priors, share, observed).saturating_sub(ultra_entry_ns(priors, observed));
-    let outlay = outlay_ns(observed.ir, plan_ns_per_ir, compile_ns_per_ir, wall_permille);
-    net_gain_ns(future_count(priors, u64::from(observed.entries)), saved, outlay) as i64
+pub(crate) fn net_planned_ns(
+    priors: &Priors,
+    share: u64,
+    (plan_ns_per_ir, compile_ns_per_ir): (u64, u64),
+    wall_permille: u64,
+    observed: &Observed,
+) -> i64 {
+    let saved =
+        entry_work_ns(priors, share, observed).saturating_sub(ultra_entry_ns(priors, observed));
+    let outlay = outlay_ns(
+        observed.ir,
+        plan_ns_per_ir,
+        compile_ns_per_ir,
+        wall_permille,
+    );
+    net_gain_ns(
+        future_count(priors, u64::from(observed.entries)),
+        saved,
+        outlay,
+    ) as i64
 }
 
 /// The net gain in ns of a b-jit body of `observed`: stencil code at `base_body_share` per
 /// bytecode behind the same `body_entry_ns` entry a u-jit body pays, stitched in microseconds on the program's thread,
 /// so neither a plan nor a compile is charged (`Tiers::amortizing_instructions`' `Tier::Base`).
 pub(crate) fn base_net_ns(priors: &Priors, observed: &Observed) -> i64 {
-    let saved = entry_work_ns(priors, priors.base_body_share, observed).saturating_sub(priors.body_entry_ns);
+    let saved = entry_work_ns(priors, priors.base_body_share, observed)
+        .saturating_sub(priors.body_entry_ns);
     net_gain_ns(future_count(priors, u64::from(observed.entries)), saved, 0) as i64
 }
 
@@ -126,7 +177,13 @@ pub(crate) enum Pick {
 /// leaves the function interpreted the longer.
 pub(crate) fn pick(ultra: i64, base: Option<(i64, i64, i64)>) -> Pick {
     match base {
-        Some((net, base_saving, ultra_saving)) if base_saving >= ultra_saving => if net > 0 { Pick::Base } else { Pick::Interpreter },
+        Some((net, base_saving, ultra_saving)) if base_saving >= ultra_saving => {
+            if net > 0 {
+                Pick::Base
+            } else {
+                Pick::Interpreter
+            }
+        }
         _ if ultra > 0 => Pick::Ultra,
         _ => Pick::Interpreter,
     }
@@ -135,16 +192,48 @@ pub(crate) fn pick(ultra: i64, base: Option<(i64, i64, i64)>) -> Pick {
 /// What the model picks for `observed`, whose u-jit plan is made already unless `unplanned` (its
 /// plan is then charged too). Where `tiers` admits every eligible compile (`Tiers::admits_all`,
 /// the floor row), it picks u-jit.
-pub(crate) fn decide(tiers: &Tiers, observed: &Observed, unplanned: bool, diagnostics: bool) -> Pick {
+pub(crate) fn decide(
+    tiers: &Tiers,
+    observed: &Observed,
+    unplanned: bool,
+    diagnostics: bool,
+) -> Pick {
     let priors = &tiers.priors;
     let plan = if unplanned { priors.plan_ns_per_ir } else { 0 };
-    let net = net_planned_ns(priors, priors.body_share, (plan, priors.compile_ns_per_ir), compile_wall_permille(priors), observed);
+    let net = net_planned_ns(
+        priors,
+        priors.body_share,
+        (plan, priors.compile_ns_per_ir),
+        compile_wall_permille(priors),
+        observed,
+    );
     // In the default mode b-jit is the tier below u-jit: a function u-jit would not beat per entry takes it.
-    let base = crate::compiled::admission::tier_runs(&[crate::compiled::admission::Tier::Base]).then(|| (base_net_ns(priors, observed),
-        saved_per_entry(priors, priors.base_body_share, priors.body_entry_ns, observed),
-        saved_per_entry(priors, priors.body_share, ultra_entry_ns(priors, observed), observed)));
-    let picked = if tiers.admits_all { Pick::Ultra } else { pick(net, base) };
-    if diagnostics { shadow_log(priors, observed, net, base.map(|(net, ..)| net), picked); }
+    let base = crate::compiled::admission::tier_runs(&[crate::compiled::admission::Tier::Base])
+        .then(|| {
+            (
+                base_net_ns(priors, observed),
+                saved_per_entry(
+                    priors,
+                    priors.base_body_share,
+                    priors.body_entry_ns,
+                    observed,
+                ),
+                saved_per_entry(
+                    priors,
+                    priors.body_share,
+                    ultra_entry_ns(priors, observed),
+                    observed,
+                ),
+            )
+        });
+    let picked = if tiers.admits_all {
+        Pick::Ultra
+    } else {
+        pick(net, base)
+    };
+    if diagnostics {
+        shadow_log(priors, observed, net, base.map(|(net, ..)| net), picked);
+    }
     picked
 }
 
@@ -160,8 +249,23 @@ pub(crate) fn compiles_quick(tiers: &Tiers, observed: &Observed, unplanned: bool
 fn quick_ahead(priors: &Priors, observed: &Observed, unplanned: bool) -> bool {
     let plan = if unplanned { priors.plan_ns_per_ir } else { 0 };
     let wall = compile_wall_permille(priors);
-    let optimized = net_planned_ns(priors, priors.body_share, (plan, priors.compile_ns_per_ir), wall, observed);
-    let quick = net_planned_ns(priors, priors.quick_body_share, (plan, priors.compile_ns_per_ir * priors.quick_compile_permille / PER_MILLE), wall, observed);
+    let optimized = net_planned_ns(
+        priors,
+        priors.body_share,
+        (plan, priors.compile_ns_per_ir),
+        wall,
+        observed,
+    );
+    let quick = net_planned_ns(
+        priors,
+        priors.quick_body_share,
+        (
+            plan,
+            priors.compile_ns_per_ir * priors.quick_compile_permille / PER_MILLE,
+        ),
+        wall,
+        observed,
+    );
     quick > optimized
 }
 
@@ -188,21 +292,45 @@ pub(crate) fn promotes(tiers: &Tiers, observed: &Observed) -> bool {
 fn repays_over(priors: &Priors, share: u64, observed: &Observed) -> bool {
     let work = (observed.length + observed.loop_work) * priors.interpreter_ns;
     let gain = work * share.saturating_sub(priors.body_share) / PER_MILLE;
-    let outlay = outlay_ns(observed.ir, priors.plan_ns_per_ir, priors.compile_ns_per_ir, compile_wall_permille(priors));
-    net_gain_ns(future_count(priors, u64::from(observed.entries)), gain, outlay) > 0
+    let outlay = outlay_ns(
+        observed.ir,
+        priors.plan_ns_per_ir,
+        priors.compile_ns_per_ir,
+        compile_wall_permille(priors),
+    );
+    net_gain_ns(
+        future_count(priors, u64::from(observed.entries)),
+        gain,
+        outlay,
+    ) > 0
 }
 
 /// Whether the model admits the u-jit compile of `observed` (`decide` picks u-jit).
 #[cfg(test)]
-pub(crate) fn admits(tiers: &Tiers, observed: &Observed, unplanned: bool, diagnostics: bool) -> bool {
+pub(crate) fn admits(
+    tiers: &Tiers,
+    observed: &Observed,
+    unplanned: bool,
+    diagnostics: bool,
+) -> bool {
     decide(tiers, observed, unplanned, diagnostics) == Pick::Ultra
 }
 
 /// The decision under `QUENCH_TRACE=js-jit`.
 fn shadow_log(priors: &Priors, observed: &Observed, net: i64, base: Option<i64>, picked: Pick) {
-    let pick = match picked { Pick::Ultra => "u-jit", Pick::Base => "b-jit", Pick::Interpreter => "interp" };
-    eprintln!("QUENCH_TIER_MODEL entries={} ir={} region_runs={} compile_ns_per_ir={} net_ns={net} base_net_ns={} pick={pick}",
-        observed.entries, observed.ir, observed.region_runs, priors.compile_ns_per_ir, base.map_or(String::from("-"), |base| base.to_string()));
+    let pick = match picked {
+        Pick::Ultra => "u-jit",
+        Pick::Base => "b-jit",
+        Pick::Interpreter => "interp",
+    };
+    eprintln!(
+        "QUENCH_TIER_MODEL entries={} ir={} region_runs={} compile_ns_per_ir={} net_ns={net} base_net_ns={} pick={pick}",
+        observed.entries,
+        observed.ir,
+        observed.region_runs,
+        priors.compile_ns_per_ir,
+        base.map_or(String::from("-"), |base| base.to_string())
+    );
 }
 
 #[cfg(test)]
@@ -230,9 +358,31 @@ mod tests {
     }
     use quench_runtime::vm::tier_policy::TEST_PRIORS as PRIORS;
 
-
-    fn observed(length: u64, loop_work: u64, entries: u32, region_runs: u64, ir: usize) -> Observed { Observed { length, loop_work, entries, region_runs, ir, recursive: false } }
-    fn net(observed: &Observed) -> i64 { net_ns(&PRIORS, PRIORS.body_share, PRIORS.compile_ns_per_ir, PER_MILLE, observed) }
+    fn observed(
+        length: u64,
+        loop_work: u64,
+        entries: u32,
+        region_runs: u64,
+        ir: usize,
+    ) -> Observed {
+        Observed {
+            length,
+            loop_work,
+            entries,
+            region_runs,
+            ir,
+            recursive: false,
+        }
+    }
+    fn net(observed: &Observed) -> i64 {
+        net_ns(
+            &PRIORS,
+            PRIORS.body_share,
+            PRIORS.compile_ns_per_ir,
+            PER_MILLE,
+            observed,
+        )
+    }
 
     #[test]
     fn a_body_entered_rarely_compiles_quick_and_one_entered_often_optimized() {
@@ -267,7 +417,10 @@ mod tests {
         // A 10-bytecode driver whose loop runs natively saves 70 ns of its own work an entry,
         // under the 330 ns body crossing, unless each entry also crosses into the region often.
         let driver = |region_runs| net(&observed(10, 0, 4000, region_runs, 10));
-        assert!(driver(4000) < 0, "one 140 ns crossing an entry does not repay the body's");
+        assert!(
+            driver(4000) < 0,
+            "one 140 ns crossing an entry does not repay the body's"
+        );
         assert!(driver(4 * 4000) > 0, "four crossings an entry do");
         // The straight-line work around the region still counts: 400 bytecodes pay as without one.
         assert!(net(&observed(400, 0, 8000, 8000, 1000)) > net(&observed(400, 0, 8000, 0, 1000)));
@@ -276,7 +429,15 @@ mod tests {
     #[test]
     fn a_shared_core_charges_the_whole_compile() {
         let work = observed(400, 0, 8000, 0, 1000);
-        assert!(net_ns(&PRIORS, PRIORS.body_share, PRIORS.compile_ns_per_ir, 100, &work) > net(&work));
+        assert!(
+            net_ns(
+                &PRIORS,
+                PRIORS.body_share,
+                PRIORS.compile_ns_per_ir,
+                100,
+                &work
+            ) > net(&work)
+        );
     }
 
     #[test]
@@ -284,7 +445,23 @@ mod tests {
         // 400 bytecodes save 2470 ns an entry: 6000 entries (1500 to come, 3.7 ms) repay the
         // 3 ms compile of 1000 instructions, not the 1.5 ms plan besides it.
         let work = observed(400, 0, 6000, 0, 1000);
-        assert!(net_ns(&PRIORS, PRIORS.body_share, PRIORS.compile_ns_per_ir, PER_MILLE, &work) > 0);
-        assert!(net_planned_ns(&PRIORS, PRIORS.body_share, (PRIORS.plan_ns_per_ir, PRIORS.compile_ns_per_ir), PER_MILLE, &work) < 0);
+        assert!(
+            net_ns(
+                &PRIORS,
+                PRIORS.body_share,
+                PRIORS.compile_ns_per_ir,
+                PER_MILLE,
+                &work
+            ) > 0
+        );
+        assert!(
+            net_planned_ns(
+                &PRIORS,
+                PRIORS.body_share,
+                (PRIORS.plan_ns_per_ir, PRIORS.compile_ns_per_ir),
+                PER_MILLE,
+                &work
+            ) < 0
+        );
     }
 }

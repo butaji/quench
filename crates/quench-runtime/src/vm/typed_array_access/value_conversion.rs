@@ -20,17 +20,33 @@ impl Vm {
         length: usize,
     ) -> bool {
         let (source_width, target_width) = (source_kind.width(), target_kind.width());
-        let Some(Cell::ArrayBuffer { bytes, detached: false, .. }) = self.heap.get(source_buffer) else {
+        let Some(Cell::ArrayBuffer {
+            bytes,
+            detached: false,
+            ..
+        }) = self.heap.get(source_buffer)
+        else {
             return false;
         };
-        let source_end = length.checked_mul(source_width).and_then(|bytes| bytes.checked_add(source_offset));
-        let Some(source) = source_end.and_then(|end| bytes.read().get(source_offset..end).map(<[u8]>::to_vec)) else {
+        let source_end = length
+            .checked_mul(source_width)
+            .and_then(|bytes| bytes.checked_add(source_offset));
+        let Some(source) =
+            source_end.and_then(|end| bytes.read().get(source_offset..end).map(<[u8]>::to_vec))
+        else {
             return false;
         };
-        let Some(Cell::ArrayBuffer { bytes, detached: false, .. }) = self.heap.get_mut(target_buffer) else {
+        let Some(Cell::ArrayBuffer {
+            bytes,
+            detached: false,
+            ..
+        }) = self.heap.get_mut(target_buffer)
+        else {
             return false;
         };
-        let target_end = length.checked_mul(target_width).and_then(|bytes| bytes.checked_add(target_offset));
+        let target_end = length
+            .checked_mul(target_width)
+            .and_then(|bytes| bytes.checked_add(target_offset));
         let Some(target_end) = target_end.filter(|end| *end <= bytes.len()) else {
             return false;
         };
@@ -54,7 +70,11 @@ impl Vm {
                 }
                 let value = self.to_bigint(p, value)?;
                 let low = value.iter_u64_digits().next().unwrap_or(0);
-                let bits = if value.sign() == num_bigint::Sign::Minus { low.wrapping_neg() } else { low };
+                let bits = if value.sign() == num_bigint::Sign::Minus {
+                    low.wrapping_neg()
+                } else {
+                    low
+                };
                 Ok(TypedArrayElement::BigInt(bits))
             }
             _ => self.to_number(p, value).map(TypedArrayElement::Number),

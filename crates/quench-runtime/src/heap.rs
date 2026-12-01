@@ -1,12 +1,12 @@
-use crate::value::{HeapReference, Value};
-use crate::vm::wtf16::JsString;
-use crate::value_vec::{INLINE_PROPERTY_COUNT, ValueArena, ValueVec};
 use crate::staged::wasm_instance::Storage as WasmStorage;
-use rayon::prelude::*;
+use crate::value::{HeapReference, Value};
+use crate::value_vec::{INLINE_PROPERTY_COUNT, ValueArena, ValueVec};
+use crate::vm::wtf16::JsString;
 use rayon::ThreadPool;
+use rayon::prelude::*;
+use rc_drop::{StoppedCellDrop, cell_rc_drop_lock};
 use rustc_hash::FxHashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use rc_drop::{StoppedCellDrop, cell_rc_drop_lock};
 
 /// Every record space, listed once, in `Heap`'s field order. Each row is
 /// `Family = field: Space [Elem] view => handle`: `Family` names the space's `RecordSpaceId`
@@ -127,31 +127,38 @@ macro_rules! reset_record_spaces {
     };
 }
 
-mod diagnostics;
-mod sweep;
-mod tracing_children;
-mod compaction;
-mod reset;
-mod profile;
-mod maintenance;
-mod sparse;
 mod access;
 mod array_elements;
+mod compaction;
+mod dense_growth;
+mod diagnostics;
 pub(crate) mod growth;
 pub mod layouts;
-mod dense_growth;
+mod maintenance;
+mod profile;
+mod reset;
+mod sparse;
+mod sweep;
+mod tracing_children;
 pub(crate) use dense_growth::dense_write_gap_limit;
 mod store_gate;
 mod typed_view;
-pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
+pub use array_elements::{
+    ArrayElements, DOUBLE_LEN, ENCODED_LEN, HEADER_VALUES as ARRAY_HEADER_VALUES,
+    LENGTH_FROM_VALUES, OTHERS_FROM_VALUES, OTHERS_UNKNOWN, UniqueElements,
+};
 use typed_view::TypedViewTable;
-pub use array_elements::{ArrayElements, HEADER_VALUES as ARRAY_HEADER_VALUES, DOUBLE_LEN, ENCODED_LEN, LENGTH_FROM_VALUES, OTHERS_FROM_VALUES, OTHERS_UNKNOWN, UniqueElements};
+pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
 
 /// The word a double backing holds for the Number `number`: its bits, NaN canonical, so a NaN
 /// never reads back as the hole (`Elements::decode_double`).
 #[inline(always)]
 pub fn double_word(number: f64) -> u64 {
-    if number.is_nan() { f64::NAN.to_bits() } else { number.to_bits() }
+    if number.is_nan() {
+        f64::NAN.to_bits()
+    } else {
+        number.to_bits()
+    }
 }
 
 /// A double backing's elements `first + step * k` of a loop kernel's run, decoded into `out`;
@@ -159,7 +166,11 @@ pub fn double_word(number: f64) -> u64 {
 ///
 /// # Safety
 /// `first + step * k` is below the backing's length for every `k < out.len()`.
-pub unsafe fn double_read_run(words: *const u64, (first, step): (i64, i64), out: &mut [f64]) -> bool {
+pub unsafe fn double_read_run(
+    words: *const u64,
+    (first, step): (i64, i64),
+    out: &mut [f64],
+) -> bool {
     let hole = Value::DELETED.to_bits();
     let mut numbers = true;
     for (k, o) in out.iter_mut().enumerate() {
@@ -175,7 +186,11 @@ pub unsafe fn double_read_run(words: *const u64, (first, step): (i64, i64), out:
 ///
 /// # Safety
 /// `first + step * k` is below the backing's length for every `k < len`.
-pub unsafe fn double_stores_present(words: *const u64, (first, step): (i64, i64), len: usize) -> bool {
+pub unsafe fn double_stores_present(
+    words: *const u64,
+    (first, step): (i64, i64),
+    len: usize,
+) -> bool {
     let hole = Value::DELETED.to_bits();
     (0..len as i64).all(|k| unsafe { *words.add((first + step * k) as usize) } != hole)
 }
@@ -185,7 +200,11 @@ pub unsafe fn double_stores_present(words: *const u64, (first, step): (i64, i64)
 ///
 /// # Safety
 /// `first + step * k` is below the backing's length for every `k < out.len()`.
-pub unsafe fn word_read_run(words: *const Value, (first, step): (i64, i64), out: &mut [f64]) -> bool {
+pub unsafe fn word_read_run(
+    words: *const Value,
+    (first, step): (i64, i64),
+    out: &mut [f64],
+) -> bool {
     if step == 1 {
         // SAFETY: the caller's contract.
         let elements = unsafe { std::slice::from_raw_parts(words.add(first as usize), out.len()) };
@@ -205,7 +224,11 @@ pub unsafe fn word_read_run(words: *const Value, (first, step): (i64, i64), out:
 ///
 /// # Safety
 /// `first + step * k` is below the backing's length for every `k < len`.
-pub unsafe fn word_stores_present(words: *const Value, (first, step): (i64, i64), len: usize) -> bool {
+pub unsafe fn word_stores_present(
+    words: *const Value,
+    (first, step): (i64, i64),
+    len: usize,
+) -> bool {
     let mut deleted = 0u64;
     for k in 0..len as i64 {
         // SAFETY: the caller's contract.
@@ -221,7 +244,11 @@ fn decode_run(out: &mut [f64], elements: &[Value]) -> bool {
     for (o, element) in out.iter_mut().zip(elements) {
         let (number, int, double) = element.number_parts();
         others |= u64::from(!number);
-        *o = std::hint::select_unpredictable(int, f64::from(element.to_bits() as u32 as i32), double);
+        *o = std::hint::select_unpredictable(
+            int,
+            f64::from(element.to_bits() as u32 as i32),
+            double,
+        );
     }
     others == 0
 }
@@ -230,7 +257,12 @@ fn decode_run(out: &mut [f64], elements: &[Value]) -> bool {
 ///
 /// # Safety
 /// `first + step * k` is below the backing's length for every `k < len`.
-pub unsafe fn double_write_run(words: *mut u64, (first, step): (i64, i64), len: usize, numbers: impl Fn(usize) -> f64) {
+pub unsafe fn double_write_run(
+    words: *mut u64,
+    (first, step): (i64, i64),
+    len: usize,
+    numbers: impl Fn(usize) -> f64,
+) {
     for k in 0..len {
         // SAFETY: the caller's contract.
         unsafe { *words.add((first + step * k as i64) as usize) = double_word(numbers(k)) };
@@ -241,74 +273,90 @@ pub(crate) use array_elements::NARROW_LEN;
 mod array_proofs;
 #[allow(unused_imports)]
 pub use array_proofs::{
-    ArrayStorageProofs, LaneProofScope, NO_INDEX_FREE_CHAIN_LINK, armed_proofs_address, index_free_chain_link_address,
-    retire_array_storage_proofs, set_index_free_chain_link,
+    ArrayStorageProofs, LaneProofScope, NO_INDEX_FREE_CHAIN_LINK, armed_proofs_address,
+    index_free_chain_link_address, retire_array_storage_proofs, set_index_free_chain_link,
 };
 mod cell;
 mod dependencies;
-pub use dependencies::{INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldAnswer, InheritedFieldCache};
 pub(crate) use dependencies::{
-    Dependencies, IndexFreeChainProof, InternedChains,
-    NO_PROVED_LAYOUT, ProofKind, FactStore, ChainCell};
-mod cell_access;
+    ChainCell, Dependencies, FactStore, IndexFreeChainProof, InternedChains, NO_PROVED_LAYOUT,
+    ProofKind,
+};
+pub use dependencies::{
+    INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldAnswer, InheritedFieldCache,
+};
 mod buffer_bytes;
-mod view_holders;
-mod this_holders;
+mod cell_access;
 mod collection_entries;
 mod environment_trace;
+mod this_holders;
+mod view_holders;
 pub(crate) use environment_trace::{ClosureReadSource, EnvironmentReads, EnvironmentTrace};
+#[cfg(any(test, feature = "test-support"))]
+mod access_tests;
 mod external;
+#[cfg(test)]
+mod float_slot_tests;
 mod float_slots;
-mod slot_words;
-#[cfg(test)] mod float_slot_tests;
-#[cfg(any(test, feature = "test-support"))] mod access_tests;
 mod inline_storage;
+mod slot_words;
 use inline_storage::widen_inline_storage;
 mod memory_stats;
 pub use memory_stats::HeapMemoryComposition;
 #[cfg(feature = "profile-memory")]
 mod memory_profile;
 mod pacing;
-mod parallel_mark; mod planned;
-mod prototypes;
+mod parallel_mark;
+mod planned;
 mod promise_record;
-pub use promise_record::{AbandonedHostContexts, PromiseCell, PromiseReaction, PromiseRecord, PromiseRejectionPhase, PromiseRejectionState, PromiseState, StoredHostContext};
-mod rc_drop;
+mod prototypes;
+pub use promise_record::{
+    AbandonedHostContexts, PromiseCell, PromiseReaction, PromiseRecord, PromiseRejectionPhase,
+    PromiseRejectionState, PromiseState, StoredHostContext,
+};
+mod native_layout;
 pub mod rc;
+mod rc_drop;
 mod record_children;
+mod record_layouts;
 mod records;
 mod root;
 mod slots;
 mod snapshot;
 mod string_alloc;
 mod string_atoms;
-mod native_layout;
-mod record_layouts;
 #[allow(unused_imports)]
 pub use record_layouts::{
-    NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
-    PropertyStoreLayout, absent_environment_storage,
+    NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
+    NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT, PropertyStoreLayout,
+    absent_environment_storage,
 };
-mod string_parts;
 mod small_strings;
-pub use small_strings::{FlatText, SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, SmallParts, is_small_string};
+mod string_parts;
+pub use small_strings::{
+    FlatText, SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, SmallParts, is_small_string,
+};
 mod thin_slice;
 pub(crate) use thin_slice::ThinBoxSlice;
 mod weak;
-pub use cell::*;
 pub use buffer_bytes::{BufferBytes, BufferRead, buffer_relocations_address, view_epoch};
-pub use view_holders::{subscribe_typed_views, typed_views_stable};
-pub use this_holders::{retire_this_holders, subscribe_this_trust};
-pub(crate) use view_holders::live_view_changed;
-pub(crate) use collection_entries::{CollectionEntries, CollectionEntry, Entries, WeakMapEntries, WeakSetEntries, number_key_hash};
+pub use cell::*;
+pub(crate) use collection_entries::{
+    CollectionEntries, CollectionEntry, Entries, WeakMapEntries, WeakSetEntries, number_key_hash,
+};
 use external::array_payload_bytes;
 use records::{
-    ArrayRecordSpace, AwaitRecordSpace, EnvironmentRecordSpace, FunctionRecordSpace, CollectionRecordSpace, IteratorRecordSpace, SymbolRecordSpace, V128RecordSpace, WasmGcRecordSpace,
-    ObjectRecordSpace, PromiseRecordSpace, RecordFamily, StringRecordSpace, RecordId, RecordSweep,
+    ArrayRecordSpace, AwaitRecordSpace, CollectionRecordSpace, EnvironmentRecordSpace,
+    FunctionRecordSpace, IteratorRecordSpace, ObjectRecordSpace, PromiseRecordSpace, RecordFamily,
+    RecordId, RecordSweep, StringRecordSpace, SymbolRecordSpace, V128RecordSpace,
+    WasmGcRecordSpace,
 };
 pub use root::RootId;
 pub use root::{RootTable, WeakHandle};
 use slots::{FREE_SLOT_WORDS, FreeSlotBitmap, SLOTS_PER_SLAB, SlotArena};
+pub use this_holders::{retire_this_holders, subscribe_this_trust};
+pub(crate) use view_holders::live_view_changed;
+pub use view_holders::{subscribe_typed_views, typed_views_stable};
 mod young;
 use young::YoungSlots;
 
@@ -319,7 +367,8 @@ use young::YoungSlots;
 // genuinely large `new Array(length)` allocations to the sparse representation.
 // The slot limit is derived from Value's representation.
 const DENSE_ARRAY_HOLE_BUDGET_BYTES: usize = 1024 * 1024;
-pub(crate) const MAX_DENSE_ARRAY_HOLE_LENGTH: usize = DENSE_ARRAY_HOLE_BUDGET_BYTES / size_of::<Value>();
+pub(crate) const MAX_DENSE_ARRAY_HOLE_LENGTH: usize =
+    DENSE_ARRAY_HOLE_BUDGET_BYTES / size_of::<Value>();
 // A sparse element is an index and a value in a hash table, at least this many dense slots;
 // a sparse array whose elements fill as many slots as its length turns dense.
 const SPARSE_ENTRY_SLOTS: usize = size_of::<(usize, Value)>() / size_of::<Value>();
@@ -329,8 +378,8 @@ const SPARSE_ENTRY_SLOTS: usize = size_of::<(usize, Value)>() / size_of::<Value>
 fn dense_storage_fits(present: usize, length: usize) -> bool {
     present.saturating_mul(SPARSE_ENTRY_SLOTS) >= length
 }
-pub use pacing::{MemoryPolicy, memory_mix_has};
 pub(crate) use pacing::PromotionAge;
+pub use pacing::{MemoryPolicy, memory_mix_has};
 /// The prototypes `Heap::mark_prototype` remembers: an ordinary object's and an array's,
 /// whose allocations alternate (array literals and objects in one request handler), so one
 /// remembered prototype would look the other up on nearly every allocation.
@@ -371,7 +420,10 @@ const PARALLEL_SWEEP_SLAB_BATCH_SIZE: usize = 8;
 /// `Heap::remembered_marks`).
 #[inline(always)]
 fn slot_bit(index: usize) -> (usize, u64) {
-    (index / u64::BITS as usize, 1_u64 << (index % u64::BITS as usize))
+    (
+        index / u64::BITS as usize,
+        1_u64 << (index % u64::BITS as usize),
+    )
 }
 
 #[inline(always)]
@@ -409,7 +461,14 @@ pub(crate) struct ParallelObjectRootTrace<'a> {
 impl ParallelObjectRootTrace<'_> {
     /// Calls the trace unless `shape`'s roots are already added and the holder is no prototype.
     #[inline(always)]
-    pub(crate) fn append(&self, kind: GcTraceKind, owner: Value, shape: u32, prototype: bool, roots: &mut Vec<Value>) {
+    pub(crate) fn append(
+        &self,
+        kind: GcTraceKind,
+        owner: Value,
+        shape: u32,
+        prototype: bool,
+        roots: &mut Vec<Value>,
+    ) {
         if !prototype && self.adds_nothing(kind, shape) {
             return;
         }
@@ -420,8 +479,12 @@ impl ParallelObjectRootTrace<'_> {
     #[inline(always)]
     pub(crate) fn adds_nothing(&self, kind: GcTraceKind, shape: u32) -> bool {
         kind != GcTraceKind::VerifyFull
-            && self.seen_shapes.get(shape as usize / u64::BITS as usize)
-                .is_some_and(|word| word.load(Ordering::Relaxed) & (1_u64 << (shape % u64::BITS)) != 0)
+            && self
+                .seen_shapes
+                .get(shape as usize / u64::BITS as usize)
+                .is_some_and(|word| {
+                    word.load(Ordering::Relaxed) & (1_u64 << (shape % u64::BITS)) != 0
+                })
     }
 }
 
@@ -458,7 +521,6 @@ impl<'slots> ParallelSweepSlab<'slots> {
             _borrow: std::marker::PhantomData,
         }
     }
-
 }
 
 #[derive(Default)]
@@ -518,26 +580,30 @@ impl StoppedStringSweep<'_> {
         let atoms = self.atoms;
         self.records.warm_before_drop(JsString::prefetch_allocation);
         // Survivors are visited only by a full sweep, which recounts the payload ledger.
-        let (live, freed) = self.records.sweep(self.full, self.age, self.full, |record| match record {
-            RecordSweep::Keep(_, string) => out.live_bytes += string.flat_unit_bytes(),
-            RecordSweep::Dead(record_id, string) => {
-                atoms.forget(record_id);
-                out.dead_bytes += string.flat_unit_bytes();
-                if on_worker && !string.drop_is_local() {
-                    out.rc_strings.push(string);
-                }
-            }
-        });
+        let (live, freed) =
+            self.records
+                .sweep(self.full, self.age, self.full, |record| match record {
+                    RecordSweep::Keep(_, string) => out.live_bytes += string.flat_unit_bytes(),
+                    RecordSweep::Dead(record_id, string) => {
+                        atoms.forget(record_id);
+                        out.dead_bytes += string.flat_unit_bytes();
+                        if on_worker && !string.drop_is_local() {
+                            out.rc_strings.push(string);
+                        }
+                    }
+                });
         // Small strings share no atom or record with them; their texts are payload as well.
-        let (small_live, small_freed) = self.small.sweep(self.full, self.age, self.full, |record| match record {
-            RecordSweep::Keep(_, parts) => out.live_bytes += parts.text_bytes(),
-            RecordSweep::Dead(_, parts) => {
-                out.dead_bytes += parts.text_bytes();
-                if on_worker && !parts.drop_is_local() {
-                    out.rc_small.push(parts);
-                }
-            }
-        });
+        let (small_live, small_freed) =
+            self.small
+                .sweep(self.full, self.age, self.full, |record| match record {
+                    RecordSweep::Keep(_, parts) => out.live_bytes += parts.text_bytes(),
+                    RecordSweep::Dead(_, parts) => {
+                        out.dead_bytes += parts.text_bytes();
+                        if on_worker && !parts.drop_is_local() {
+                            out.rc_small.push(parts);
+                        }
+                    }
+                });
         (out.live, out.freed) = (live + small_live, freed + small_freed);
         out
     }
@@ -567,9 +633,11 @@ impl MarkBits<'_> {
             },
             Some(HeapReference::LegacySlot(index)) => {
                 let index = index as usize;
-                self.marks.get(index / u64::BITS as usize).is_some_and(|word| {
-                    word.load(Ordering::Relaxed) & (1 << (index % u64::BITS as usize)) != 0
-                })
+                self.marks
+                    .get(index / u64::BITS as usize)
+                    .is_some_and(|word| {
+                        word.load(Ordering::Relaxed) & (1 << (index % u64::BITS as usize)) != 0
+                    })
             }
             reference => record_reference_test!(self, reference, is_marked, false),
         }
@@ -590,7 +658,12 @@ use mark_bits;
 macro_rules! ephemeron_tail {
     ($heap:expr, $ctx:ident, $value:expr, $cell:expr) => {{
         let mark_bits = mark_bits!($heap);
-        $ctx.ephemerons.newly_marked($value, $cell, |target| mark_bits.is_marked(target), $ctx.work);
+        $ctx.ephemerons.newly_marked(
+            $value,
+            $cell,
+            |target| mark_bits.is_marked(target),
+            $ctx.work,
+        );
     }};
 }
 
@@ -614,7 +687,6 @@ const FREED_TRIM_BYTES: usize = 16 << 20;
 const FREED_TRIM_SHARE_MIN_BYTES: usize = 1 << 20;
 /// The share of the payload a full collection must free, as `1 / FREED_TRIM_SHARE_FRACTION`.
 const FREED_TRIM_SHARE_FRACTION: usize = 4;
-
 
 #[derive(Default)]
 pub struct Heap {
@@ -1031,13 +1103,17 @@ impl Heap {
     /// Selects the memory policy at startup, before the first collection: the next
     /// collection runs after the policy's young minimum, and pacing follows its table.
     pub(crate) fn set_memory_policy(&mut self, policy: MemoryPolicy) {
-        debug_assert_eq!(self.collections, 0, "the memory policy is chosen at startup");
+        debug_assert_eq!(
+            self.collections, 0,
+            "the memory policy is chosen at startup"
+        );
         self.memory_policy = policy;
         self.max_threshold = 0;
         self.set_young_budget(self.pacing().minimum_young);
         self.external_collection_budget = self.pacing().minimum_external_budget;
     }
-    #[inline] pub fn memory_policy(&self) -> MemoryPolicy {
+    #[inline]
+    pub fn memory_policy(&self) -> MemoryPolicy {
         self.memory_policy
     }
     fn pacing(&self) -> pacing::GenerationalPacing {
@@ -1070,7 +1146,12 @@ impl Heap {
 
     #[cfg(test)]
     pub(crate) fn alloc_environment_record(&mut self, environment: EnvironmentRecord) -> Value {
-        let EnvironmentRecord { parent, function, slots, scope } = environment;
+        let EnvironmentRecord {
+            parent,
+            function,
+            slots,
+            scope,
+        } = environment;
         self.alloc_environment(parent, function, slots, scope).0
     }
 
@@ -1105,12 +1186,18 @@ impl Heap {
         object_roots: Option<&'a ParallelObjectRootTrace<'a>>,
     ) -> Option<parallel_mark::ParallelMark<'a>> {
         let traces_records_in_parallel = !self.rc_marking
-            && (self.collection_state == CollectionState::FullMarking || !self.has_direct_records());
+            && (self.collection_state == CollectionState::FullMarking
+                || !self.has_direct_records());
         let forced = self.parallel_mark_forced();
-        if !traces_records_in_parallel || !forced && self.live_slots() < PARALLEL_MARK_MINIMUM_CELLS {
+        if !traces_records_in_parallel || !forced && self.live_slots() < PARALLEL_MARK_MINIMUM_CELLS
+        {
             return None;
         }
-        let round_minimum = if forced { 0 } else { PARALLEL_MARK_SPLIT_THRESHOLD };
+        let round_minimum = if forced {
+            0
+        } else {
+            PARALLEL_MARK_SPLIT_THRESHOLD
+        };
         parallel_mark::parallel_mark_pool().map(|pool| parallel_mark::ParallelMark {
             pool,
             object_roots,
@@ -1138,9 +1225,12 @@ impl Heap {
     /// Record and payload bytes occupied now: live plus unswept garbage before a sweep.
     fn occupied_resident_bytes(&mut self) -> usize {
         let payload = self.payload_bytes;
-        self.record_families_mut().iter().map(|(family, _)| family.occupied_bytes()).sum::<usize>() + payload
+        self.record_families_mut()
+            .iter()
+            .map(|(family, _)| family.occupied_bytes())
+            .sum::<usize>()
+            + payload
     }
-
 
     /// Every live await state, in its record or in a slot.
     #[cfg(test)]
@@ -1195,13 +1285,18 @@ impl Heap {
                 .sum::<usize>()
     }
 
-
     /// The registered prototypes, direct objects, of exact shape `shape`; none where the
     /// registry does not know every prototype.
     pub(crate) fn prototypes_of_shape(&self, shape: u32) -> impl Iterator<Item = Value> + '_ {
-        self.prototypes.iter().map(|(prototype, _)| *prototype).filter(move |prototype| {
-            prototype.direct_object_index().is_some() && self.object(*prototype).is_some_and(|object| object.exact_shape() == shape)
-        })
+        self.prototypes
+            .iter()
+            .map(|(prototype, _)| *prototype)
+            .filter(move |prototype| {
+                prototype.direct_object_index().is_some()
+                    && self
+                        .object(*prototype)
+                        .is_some_and(|object| object.exact_shape() == shape)
+            })
     }
 
     /// Marks the object `object`'s values as held by code (`Object::mark_constant`): its next
@@ -1213,7 +1308,8 @@ impl Heap {
         Some(())
     }
 
-    #[inline] pub fn mark_prototype(&mut self, prototype: Value) {
+    #[inline]
+    pub fn mark_prototype(&mut self, prototype: Value) {
         if !self.marked_prototypes.contains(&Some(prototype)) {
             self.mark_new_prototype(prototype);
         }
@@ -1226,20 +1322,27 @@ impl Heap {
         // takes the recent entry when its run is still wide: no exclusive access, which
         // widens and barriers.
         if self.object(prototype).is_some_and(|object| {
-            object.was_used_as_prototype() && object.watched_subject().is_some() && !object.properties().is_narrow()
+            object.was_used_as_prototype()
+                && object.watched_subject().is_some()
+                && !object.properties().is_narrow()
         }) {
             self.marked_prototypes.rotate_right(1);
             self.marked_prototypes[0] = Some(prototype);
             return;
         }
-        let Some(unwatched) = self.prototype_object_mut(prototype).map(|object| object.watched_subject().is_none()) else {
+        let Some(unwatched) = self
+            .prototype_object_mut(prototype)
+            .map(|object| object.watched_subject().is_none())
+        else {
             return;
         };
         // A prototype marked without a subject (newly, or in a restored heap, whose
         // prototypes watch nothing) takes one, which its extras keep.
         let watch = unwatched.then(|| self.dependencies.watch());
         let subject = watch.as_ref().and_then(dependencies::Watch::subject);
-        let object = self.prototype_object_mut(prototype).expect("the prototype just read");
+        let object = self
+            .prototype_object_mut(prototype)
+            .expect("the prototype just read");
         object.mark_as_prototype();
         if let Some(watch) = watch {
             object.watch_as(watch);
@@ -1319,7 +1422,8 @@ impl Heap {
         self.mark_prototype(prototype);
         self.charge_array_payload(array_payload_bytes(&object));
         #[cfg(feature = "profile-aggregate")]
-        let bytes = object.allocated_extra_bytes() + object.elements().capacity() * size_of::<Value>();
+        let bytes =
+            object.allocated_extra_bytes() + object.elements().capacity() * size_of::<Value>();
         let Some(record_id) = self.array_records.bump_id(&mut self.allocated) else {
             panic!("array records exhausted: the array space holds 2^30 records");
         };
@@ -1343,7 +1447,12 @@ impl Heap {
     /// A new array of `prototype`, with no properties, of the `len` elements `element` gives
     /// for each index, which a young run holds where it can (`ValueArena::young_elements`).
     #[inline(always)]
-    pub(crate) fn alloc_literal_array(&mut self, prototype: Value, len: usize, element: impl FnMut(usize) -> Value) -> Value {
+    pub(crate) fn alloc_literal_array(
+        &mut self,
+        prototype: Value,
+        len: usize,
+        element: impl FnMut(usize) -> Value,
+    ) -> Value {
         let elements = match self.properties.young_elements(len) {
             // SAFETY: the run is the nursery's and nothing else's; the record follows at once.
             Some(run) => unsafe { ArrayElements::young(run, len, element) },
@@ -1367,7 +1476,12 @@ impl Heap {
     /// `alloc_literal_array` of `len` copies of `value`, whose fallback is one slice-filled
     /// allocation (`ArrayElements::filled`) rather than a per-element closure.
     #[inline(always)]
-    pub(crate) fn alloc_filled_array(&mut self, prototype: Value, len: usize, value: Value) -> Value {
+    pub(crate) fn alloc_filled_array(
+        &mut self,
+        prototype: Value,
+        len: usize,
+        value: Value,
+    ) -> Value {
         let elements = match self.properties.young_elements(len) {
             // SAFETY: the run is the nursery's and nothing else's; the record follows at once.
             Some(run) => unsafe { ArrayElements::young(run, len, |_| value) },
@@ -1381,7 +1495,11 @@ impl Heap {
     /// in order, copied once into a young run where one is free (`alloc_literal_array`), else
     /// into one allocation of the total length.
     #[inline(always)]
-    pub(crate) fn alloc_literal_array_from_parts(&mut self, prototype: Value, parts: &[&[Value]]) -> Value {
+    pub(crate) fn alloc_literal_array_from_parts(
+        &mut self,
+        prototype: Value,
+        parts: &[&[Value]],
+    ) -> Value {
         let len: usize = parts.iter().map(|part| part.len()).sum();
         let elements = match self.properties.young_elements(len) {
             // SAFETY: the run is the nursery's and nothing else's; the record follows at once.
@@ -1468,9 +1586,17 @@ impl Heap {
 
     /// Names the record of the typed array or DataView just allocated at `value` in the table native code reads.
     fn register_typed_view(&mut self, value: Value) {
-        let Some(index) = value.legacy_heap_index() else { return };
-        match self.slots.get_mut(index as usize).and_then(|slot| slot.cell.as_mut()) {
-            Some(Cell::TypedArray { object, .. } | Cell::DataView { object, .. }) => self.typed_views.register(index, &mut object.native),
+        let Some(index) = value.legacy_heap_index() else {
+            return;
+        };
+        match self
+            .slots
+            .get_mut(index as usize)
+            .and_then(|slot| slot.cell.as_mut())
+        {
+            Some(Cell::TypedArray { object, .. } | Cell::DataView { object, .. }) => {
+                self.typed_views.register(index, &mut object.native)
+            }
             _ => {}
         }
     }
@@ -1509,9 +1635,19 @@ impl Heap {
             panic!("environment records exhausted");
         };
         // SAFETY: the id is claimed uninitialized and written whole here, before any safepoint.
-        unsafe { self.environment_records.record_ptr(record_id).write(EnvironmentRecord { parent, function, slots, scope }) };
+        unsafe {
+            self.environment_records
+                .record_ptr(record_id)
+                .write(EnvironmentRecord {
+                    parent,
+                    function,
+                    slots,
+                    scope,
+                })
+        };
         // SAFETY: just written; records never move while they live.
-        let storage = unsafe { &self.environment_records.get_live(record_id).slots } as *const EnvironmentSlots;
+        let storage = unsafe { &self.environment_records.get_live(record_id).slots }
+            as *const EnvironmentSlots;
         (Value::direct_environment(record_id), storage)
     }
 
@@ -1554,7 +1690,10 @@ impl Heap {
         if cfg!(feature = "profile-aggregate") {
             return self.alloc_object_with_properties(prototype, header.shape(), &values[..len]);
         }
-        match self.properties.young_run_padded(values, len, header.shape()) {
+        match self
+            .properties
+            .young_run_padded(values, len, header.shape())
+        {
             Some(start) => self.alloc_object_of(Object::from_run_header(header, start), prototype),
             None => self.alloc_object_with_properties(prototype, header.shape(), &values[..len]),
         }
@@ -1569,7 +1708,9 @@ impl Heap {
         inline: [Value; INLINE_PROPERTY_COUNT],
     ) -> Value {
         let shape = header.shape();
-        let length = self.properties.len(ValueVec::inline_property_storage(shape));
+        let length = self
+            .properties
+            .len(ValueVec::inline_property_storage(shape));
         self.alloc_object_with_properties(prototype, shape, &inline[..length])
     }
 
@@ -1586,7 +1727,10 @@ impl Heap {
     /// (`Vm::closure_of_template`), so it needs no marking, and whose slots hold `undefined` until stores fill them (`fill_new_object_slot`), which
     /// record their values' representations: the placeholders record none.
     #[inline(always)]
-    pub(crate) fn alloc_unfilled_object_under_flagged_prototype(&mut self, header: InlineObjectHeader) -> Value {
+    pub(crate) fn alloc_unfilled_object_under_flagged_prototype(
+        &mut self,
+        header: InlineObjectHeader,
+    ) -> Value {
         let object = Object::from_inline_header(header, [Value::UNDEFINED; INLINE_PROPERTY_COUNT])
             .expect("undefined is narrow");
         debug_assert!(self.prototype_flagged(object.proto()));
@@ -1596,7 +1740,11 @@ impl Heap {
     /// `alloc_unfilled_object_under_flagged_prototype` of an object whose first slot holds
     /// `first` from the start, admitted; `None` where the header cannot hold it inline.
     #[inline(always)]
-    pub(crate) fn alloc_object_under_flagged_prototype_with_first(&mut self, header: InlineObjectHeader, first: Value) -> Option<Value> {
+    pub(crate) fn alloc_object_under_flagged_prototype_with_first(
+        &mut self,
+        header: InlineObjectHeader,
+        first: Value,
+    ) -> Option<Value> {
         if cfg!(feature = "profile-aggregate") {
             return None;
         }
@@ -1628,9 +1776,15 @@ impl Heap {
     /// `alloc_function_under_flagged_prototype` of `function` into the record `claimed`
     /// (`claim_function_record`) names.
     #[inline(always)]
-    pub(crate) fn fill_claimed_function_record(&mut self, claimed: Value, function: FunctionRecord) {
+    pub(crate) fn fill_claimed_function_record(
+        &mut self,
+        claimed: Value,
+        function: FunctionRecord,
+    ) {
         debug_assert!(self.prototype_flagged(function.object.proto()));
-        let id = claimed.direct_function_index().expect("a claimed function record");
+        let id = claimed
+            .direct_function_index()
+            .expect("a claimed function record");
         self.admit_object_contents(&function.object);
         // SAFETY: the claim made the id occupied with its record uninitialized, written once here.
         unsafe { self.function_records.record_ptr(id).write(function) };
@@ -1652,7 +1806,9 @@ impl Heap {
         if cfg!(feature = "profile-aggregate") {
             return None;
         }
-        let start = self.properties.young_run_padded(values, len, header.shape())?;
+        let start = self
+            .properties
+            .young_run_padded(values, len, header.shape())?;
         self.young_function_runs = true;
         Some(Object::from_run_header(header, start))
     }
@@ -1666,10 +1822,16 @@ impl Heap {
         let Some(record_id) = object.direct_object_index() else {
             return self.property_set(object, slot, value);
         };
-        let Self { object_records, properties, .. } = &mut *self;
+        let Self {
+            object_records,
+            properties,
+            ..
+        } = &mut *self;
         // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
         let data = unsafe { object_records.get_live_mut_storing(record_id, value, properties) };
-        if !data.properties().has_inline_property_storage() || !data.store_inline_narrow(slot, value) {
+        if !data.properties().has_inline_property_storage()
+            || !data.store_inline_narrow(slot, value)
+        {
             return self.property_set(object, slot, value);
         }
         if properties.tracks() {
@@ -1683,7 +1845,8 @@ impl Heap {
     /// Whether `prototype` names no object or one flagged as a prototype, as
     /// `mark_new_prototype` leaves it.
     fn prototype_flagged(&self, prototype: Value) -> bool {
-        self.object(prototype).is_none_or(Object::was_used_as_prototype)
+        self.object(prototype)
+            .is_none_or(Object::was_used_as_prototype)
     }
 
     /// The record of `object`, an ordinary object's only allocation, charged as one allocation
@@ -1729,14 +1892,21 @@ impl Heap {
         self.admit_object_contents(&object);
         self.mark_prototype(object.proto());
         self.charge_payload_allocation(0);
-        self.alloc_in_slot_with(self.tracks_young_cells(), false, || Cell::RegExp { object, meta })
+        self.alloc_in_slot_with(self.tracks_young_cells(), false, || Cell::RegExp {
+            object,
+            meta,
+        })
     }
 
     /// A new function record of `function`, with no payload or external bytes. The function
     /// space holds `FUNCTION_RECORD_CAPACITY` (2^30) records, so a full space is a panic.
     /// Stores `realm` as `function`'s creation realm override. A narrow property run is widened
     /// first: an object with extras may not keep one (`Object::extras_mut`).
-    pub(crate) fn set_function_realm_override(&mut self, function: &mut FunctionRecord, realm: Value) {
+    pub(crate) fn set_function_realm_override(
+        &mut self,
+        function: &mut FunctionRecord,
+        realm: Value,
+    ) {
         access::widen_narrow_run(&mut function.object, &mut self.properties);
         function.object.set_function_realm_override(realm);
     }
@@ -1748,7 +1918,10 @@ impl Heap {
 
     /// `alloc_function` of `function` whose prototype is already flagged as one, as
     /// `alloc_unfilled_object_under_flagged_prototype` allocates an object.
-    pub(crate) fn alloc_function_under_flagged_prototype(&mut self, function: FunctionRecord) -> Value {
+    pub(crate) fn alloc_function_under_flagged_prototype(
+        &mut self,
+        function: FunctionRecord,
+    ) -> Value {
         debug_assert!(self.prototype_flagged(function.object.proto()));
         self.insert_function_record(function)
     }
@@ -1844,15 +2017,22 @@ impl Heap {
         self.gc_profile.allocated_kinds[kind as usize] += 1;
         *self.allocated_variants.entry(variant).or_default() += 1;
         self.gc_profile.allocated_payload_bytes[kind as usize] += bytes as u64;
-        self.gc_profile.allocated_size_buckets[kind as usize][crate::profile::size_bucket(bytes)] += 1;
+        self.gc_profile.allocated_size_buckets[kind as usize]
+            [crate::profile::size_bucket(bytes)] += 1;
     }
 
     /// Allocates `record`, an object kind with its own record space: admitted and charged as one
     /// allocation with no payload or external bytes, inserted by `insert` (its handle `direct`),
     /// or as the legacy `cell` where the space is full or allocations are being profiled.
     #[inline(always)]
-    fn alloc_object_record<T>(&mut self, record: T, object: impl Fn(&T) -> &Object,
-        insert: impl FnOnce(&mut Self, T) -> Result<u32, T>, direct: impl FnOnce(u32) -> Value, cell: impl FnOnce(T) -> Cell) -> Value {
+    fn alloc_object_record<T>(
+        &mut self,
+        record: T,
+        object: impl Fn(&T) -> &Object,
+        insert: impl FnOnce(&mut Self, T) -> Result<u32, T>,
+        direct: impl FnOnce(u32) -> Value,
+        cell: impl FnOnce(T) -> Cell,
+    ) -> Value {
         if cfg!(feature = "profile-aggregate") {
             return self.alloc(cell(record));
         }
@@ -1877,8 +2057,13 @@ impl Heap {
     }
 
     pub(crate) fn alloc_promise(&mut self, promise: PromiseCell) -> Value {
-        self.alloc_object_record(promise, |promise| &promise.object, |heap, promise| heap.promise_records.try_insert(promise),
-            Value::direct_promise, |promise| Cell::Promise(Box::new(promise)))
+        self.alloc_object_record(
+            promise,
+            |promise| &promise.object,
+            |heap, promise| heap.promise_records.try_insert(promise),
+            Value::direct_promise,
+            |promise| Cell::Promise(Box::new(promise)),
+        )
     }
 
     /// The slot part of `alloc`, for a cell no record space takes.
@@ -1889,7 +2074,12 @@ impl Heap {
 
     /// `alloc_in_slot` of the cell `cell` makes, which a reused slot receives in place.
     #[inline(always)]
-    fn alloc_in_slot_with(&mut self, track_young: bool, weak: bool, cell: impl FnOnce() -> Cell) -> Value {
+    fn alloc_in_slot_with(
+        &mut self,
+        track_young: bool,
+        weak: bool,
+        cell: impl FnOnce() -> Cell,
+    ) -> Value {
         let Some(slot) = self.take_free_slot() else {
             return self.alloc_in_new_slot(cell(), track_young, weak);
         };
@@ -1897,7 +2087,8 @@ impl Heap {
         self.slots.get_mut(slot).unwrap().cell = Some(cell());
         // A claimed slot is young already (`refill_bump`).
         if !track_young {
-            self.young.remove_word(slot / u64::BITS as usize, 1 << (slot % u64::BITS as usize));
+            self.young
+                .remove_word(slot / u64::BITS as usize, 1 << (slot % u64::BITS as usize));
         }
         if weak {
             self.young_weak.push(index);
@@ -1955,12 +2146,14 @@ impl Heap {
         if bits == 0 {
             return;
         }
-        self.young.remove_word(self.bump_base / u64::BITS as usize, bits);
+        self.young
+            .remove_word(self.bump_base / u64::BITS as usize, bits);
         let slab = self.bump_base / SLOTS_PER_SLAB;
         if self.free_by_slab[slab].is_empty() {
             self.free_slabs.push(slab as u32);
         }
-        self.free_by_slab[slab].insert_word((self.bump_base % SLOTS_PER_SLAB) / u64::BITS as usize, bits);
+        self.free_by_slab[slab]
+            .insert_word((self.bump_base % SLOTS_PER_SLAB) / u64::BITS as usize, bits);
     }
 
     /// `alloc_in_slot` when no slot is free: a new one past the last.
@@ -2002,7 +2195,12 @@ impl Heap {
         // Values the inline slots cannot hold take a run of the smallest class, as a planned
         // receiver's do (`alloc_object_from_run_header`).
         let padded = [first, second, Value::UNDEFINED, Value::UNDEFINED];
-        self.alloc_object_from_run_header(InlineObjectHeader::of_run(proto, shape), proto, &padded, INLINE_PROPERTY_COUNT)
+        self.alloc_object_from_run_header(
+            InlineObjectHeader::of_run(proto, shape),
+            proto,
+            &padded,
+            INLINE_PROPERTY_COUNT,
+        )
     }
     pub fn alloc_object_with_properties(
         &mut self,
@@ -2037,7 +2235,8 @@ impl Heap {
         values: &[Value],
     ) -> Value {
         let (properties, inline_properties) = self.initial_object_storage(shape, values, false);
-        let previous = array.replace_property_storage(properties, inline_properties, &mut self.properties);
+        let previous =
+            array.replace_property_storage(properties, inline_properties, &mut self.properties);
         self.properties.release(previous);
         let value = self.alloc_array(array);
         #[cfg(feature = "profile-memory")]
@@ -2060,7 +2259,9 @@ impl Heap {
         self.settle_widened();
         let (properties, inline_properties) = self.initial_object_storage(shape, values, inline);
         let previous = {
-            let (object, arena) = self.object_and_arena_mut(owner).expect("property owner is an object");
+            let (object, arena) = self
+                .object_and_arena_mut(owner)
+                .expect("property owner is an object");
             object.replace_property_storage(properties, inline_properties, arena)
         };
         self.properties.release(previous);
@@ -2081,7 +2282,8 @@ impl Heap {
         if inline && values.len() <= INLINE_PROPERTY_COUNT && Object::inline_values_narrow(values) {
             // At most `INLINE_PROPERTY_COUNT` values: a loop over the fixed bound unrolls to
             // element moves, where one over `values` becomes a `memcpy` call.
-            let inline = std::array::from_fn(|slot| values.get(slot).copied().unwrap_or(Value::UNDEFINED));
+            let inline =
+                std::array::from_fn(|slot| values.get(slot).copied().unwrap_or(Value::UNDEFINED));
             (ValueVec::inline_property_storage(shape), inline)
         } else {
             (
@@ -2093,10 +2295,15 @@ impl Heap {
     #[quench_macros::test_visible]
     /// Registers `shape`, of `length` slots, made from `parent` and its length, whose slot
     /// owners it extends (`ValueArena::register_derived_shape`).
-    pub(crate) fn register_property_shape(&mut self, shape: u32, length: usize, parent: Option<(u32, usize)>) {
-        self.properties.register_derived_shape(shape, length, parent);
+    pub(crate) fn register_property_shape(
+        &mut self,
+        shape: u32,
+        length: usize,
+        parent: Option<(u32, usize)>,
+    ) {
+        self.properties
+            .register_derived_shape(shape, length, parent);
     }
-
 
     #[quench_macros::test_visible]
     /// Keeps slot representations from now on (`ValueArena::track`), over the shape table
@@ -2109,14 +2316,15 @@ impl Heap {
 
     /// Joins named properties across every live object-bearing record and legacy cell.
     fn join_live_slot_values(&mut self) {
-        if !self.properties.tracks() { return; }
+        if !self.properties.tracks() {
+            return;
+        }
         self.visit_live_objects(join_object_slot_values);
     }
 
     /// The property arena words from which a full collection that does not compact narrows
     /// live runs (`narrow_live_runs`).
     const NARROW_PASS_MIN_ARENA_WORDS: usize = 1 << 20;
-
 
     /// The property-arena owners of the live objects, as the sweep lists them for a compacting
     /// full collection (`sweep_serial`, `sweep_disposing` closures): the packed legacy slot
@@ -2127,21 +2335,16 @@ impl Heap {
         (self.slot_property_owners(), self.direct_property_owners())
     }
 
-
-
     /// Whether the vector of `object`, the property owner `owner`, takes a narrow run when compacted:
     /// a plain object's, while narrow runs are on (`compact_property_arena`).
     fn compacts_narrow(narrow_runs: bool, owner: Value, object: &Object) -> bool {
-        narrow_runs && owner.direct_object_index().is_some() && !object.has_extras() && !object.is_array()
+        narrow_runs
+            && owner.direct_object_index().is_some()
+            && !object.has_extras()
+            && !object.is_array()
     }
 
-
     for_each_record_space!(reset_record_spaces,);
-
-
-
-
-
 
     /// Counts collections; a slot index names the same cell for as long as this is unchanged.
     #[inline(always)]
@@ -2189,11 +2392,16 @@ impl Heap {
 
     /// Makes a collection due at the next safepoint, through a shared heap.
     pub(super) fn request_collection(&self) {
-        self.collect_at.set(self.collect_at.get().min(self.allocated));
+        self.collect_at
+            .set(self.collect_at.get().min(self.allocated));
     }
     /// The weight charged since the heap began: unchanged across a call that allocated nothing.
-    #[inline(always)] pub fn allocated_weight(&self) -> usize { self.allocated }
-    #[inline] pub fn should_collect(&self) -> bool {
+    #[inline(always)]
+    pub fn allocated_weight(&self) -> usize {
+        self.allocated
+    }
+    #[inline]
+    pub fn should_collect(&self) -> bool {
         self.allocated >= self.collect_at.get()
     }
     /// The weight charged since the last collection.
@@ -2207,7 +2415,8 @@ impl Heap {
     /// Makes the next collection due once `budget` more weight than at the last collection
     /// has been charged, and records the largest budget planned (`Heap::stats`).
     pub(super) fn set_young_budget(&mut self, budget: usize) {
-        self.collect_at.set(self.allocated_at_collection.saturating_add(budget));
+        self.collect_at
+            .set(self.allocated_at_collection.saturating_add(budget));
         self.max_threshold = self.max_threshold.max(budget);
     }
     /// The host contexts of promises freed since the last call.
@@ -2270,7 +2479,6 @@ impl Heap {
         self.collect_with_object_roots(roots, |_, _, _, _, _| {}, None, None, true)
     }
 
-
     /// Frees the unallocated rest of each hot space's cursor run and refunds its charge
     /// (`RecordSpace::retire_cursor`), before a collection reads occupancy or `allocated`.
     fn retire_record_cursors(&mut self) {
@@ -2294,7 +2502,9 @@ impl Heap {
     }
 
     /// The emptied buffer a collection's roots go into, kept from the last collection.
-    pub(crate) fn take_mark_stack(&mut self) -> Vec<Value> { std::mem::take(&mut self.mark_stack) }
+    pub(crate) fn take_mark_stack(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.mark_stack)
+    }
 
     /// Roots `code`'s folded identities at every collection while it is published.
     pub fn hold_folded_roots(&mut self, code: &std::rc::Rc<dyn crate::folded_roots::RootedCode>) {
@@ -2302,7 +2512,9 @@ impl Heap {
     }
 
     /// Appends the identities every published code of this heap embeds to a collection's `roots`.
-    pub(crate) fn extend_folded_roots(&mut self, roots: &mut Vec<Value>) { self.folded.extend_roots(roots); }
+    pub(crate) fn extend_folded_roots(&mut self, roots: &mut Vec<Value>) {
+        self.folded.extend_roots(roots);
+    }
 
     pub(crate) fn collect_with_object_roots(
         &mut self,
@@ -2330,7 +2542,11 @@ impl Heap {
         // The sweep may free an array whose record a later array reuses.
         retire_array_storage_proofs();
         debug_assert_eq!(self.collection_state, CollectionState::Idle);
-        self.collection_state = if full { CollectionState::FullMarking } else { CollectionState::MinorMarking };
+        self.collection_state = if full {
+            CollectionState::FullMarking
+        } else {
+            CollectionState::MinorMarking
+        };
         // Live slots grow only by allocation and shrink only by sweeping, so the peak is
         // observed here and when it is reported rather than on every allocation.
         self.peak_live = self.peak_live.max(self.live_slots());
@@ -2392,11 +2608,11 @@ impl Heap {
         if !full {
             #[cfg(feature = "profile-aggregate")]
             {
-                self.gc_profile.remembered_owner_scans += self
-                    .record_families()
-                    .iter()
-                    .map(|(family, _)| family.remembered_count())
-                    .sum::<usize>() as u64;
+                self.gc_profile.remembered_owner_scans +=
+                    self.record_families()
+                        .iter()
+                        .map(|(family, _)| family.remembered_count())
+                        .sum::<usize>() as u64;
             }
             // What the barriers logged since the last collection is carried to the next one
             // (`carried_owners`); what the last one carried is traced, then dropped.
@@ -2414,7 +2630,9 @@ impl Heap {
             for owner in std::mem::take(&mut self.carried_owners) {
                 self.write_barrier(owner);
             }
-            for ((family, handle), mut logged) in self.record_families_mut().into_iter().zip(written) {
+            for ((family, handle), mut logged) in
+                self.record_families_mut().into_iter().zip(written)
+            {
                 let written = logged.len();
                 logged.extend(family.take_remembered());
                 let first = work.len();
@@ -2452,7 +2670,8 @@ impl Heap {
         } else {
             EnvironmentReads::Projections
         };
-        let mut environments = EnvironmentTrace::new(closure_reads.filter(|_| full), environment_reads);
+        let mut environments =
+            EnvironmentTrace::new(closure_reads.filter(|_| full), environment_reads);
         {
             let mut ephemerons = weak::EphemeronWork::default();
             if !full {
@@ -2496,7 +2715,12 @@ impl Heap {
             // The verifying marks count nothing.
             let rc_marking = std::mem::replace(&mut self.rc_marking, false);
             if full {
-                self.debug_verify_full(&verify_roots, &mut object_roots, closure_reads, environment_reads);
+                self.debug_verify_full(
+                    &verify_roots,
+                    &mut object_roots,
+                    closure_reads,
+                    environment_reads,
+                );
             } else {
                 let mut pinned = verify_old_records.unwrap_or_default();
                 pinned.extend(verify_remembered_records);
@@ -2514,23 +2738,41 @@ impl Heap {
                 work.extend(suspects.iter().copied());
                 self.rc_suspects.extend(suspects);
                 let mut ephemerons = weak::EphemeronWork::default();
-                self.mark_work(&mut work, &mut object_roots, None, &mut ephemerons, GcTraceKind::Collection, &mut environments);
+                self.mark_work(
+                    &mut work,
+                    &mut object_roots,
+                    None,
+                    &mut ephemerons,
+                    GcTraceKind::Collection,
+                    &mut environments,
+                );
             }
         }
         self.rc_marking = false;
         self.clear_unread_environment_slots(environments);
-        self.mark_stack = { work.clear(); work };
+        self.mark_stack = {
+            work.clear();
+            work
+        };
         let finalization_jobs = self.prune_weak_entries(full, age);
         if self.rc_active {
             let started = std::time::Instant::now();
-            if full { self.rc_full_end() } else { self.rc_epoch() }
+            if full {
+                self.rc_full_end()
+            } else {
+                self.rc_epoch()
+            }
             self.rc_trace[1] = started.elapsed().as_micros() as u64;
         }
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         {
             let mark_nanos = mark_started.elapsed().as_nanos() as u64;
             self.gc_profile.mark_nanos += mark_nanos;
-            *if full { &mut self.gc_profile.full_mark_nanos } else { &mut self.gc_profile.minor_mark_nanos } += mark_nanos;
+            *if full {
+                &mut self.gc_profile.full_mark_nanos
+            } else {
+                &mut self.gc_profile.minor_mark_nanos
+            } += mark_nanos;
         }
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         let sweep_started = std::time::Instant::now();
@@ -2590,11 +2832,11 @@ impl Heap {
         {
             #[cfg(feature = "profile-aggregate")]
             {
-                self.gc_profile.sweep_slots +=
-                    self.record_families()
-                        .iter()
-                        .map(|(family, _)| family.high_water())
-                        .sum::<usize>() as u64;
+                self.gc_profile.sweep_slots += self
+                    .record_families()
+                    .iter()
+                    .map(|(family, _)| family.high_water())
+                    .sum::<usize>() as u64;
             }
             // A full collection sweeps the strings on a mark-pool worker meanwhile, once
             // there are enough to pay for the hand-off.
@@ -2627,28 +2869,44 @@ impl Heap {
                 let young_runs = properties.young_runs();
                 let dispose = |_record_id: RecordId, object: &Object| {
                     #[cfg(feature = "profile-memory")]
-                    memory_profile.freed_record_cell(Value::direct_object(_record_id), properties.len(object.properties()));
+                    memory_profile.freed_record_cell(
+                        Value::direct_object(_record_id),
+                        properties.len(object.properties()),
+                    );
                     object.release_storage(properties)
                 };
-                let (object_live, object_freed) = self.object_records.sweep_disposing(full, age, records::sweep_support::objects_visited(young_runs, compacts), dispose, |record| match record {
-                    RecordSweep::Keep(record_id, object) => {
-                        if compacts && object.properties().has_compact_range() {
-                            direct_property_owners.push((
-                                object.properties().start_offset(),
-                                Value::direct_object(record_id),
-                            ));
-                        } else if young_runs.hold(object.properties()) {
-                            note_young_owner(&mut young_owners, object.properties().start_offset(), YoungOwner::Object(record_id));
+                let (object_live, object_freed) = self.object_records.sweep_disposing(
+                    full,
+                    age,
+                    records::sweep_support::objects_visited(young_runs, compacts),
+                    dispose,
+                    |record| match record {
+                        RecordSweep::Keep(record_id, object) => {
+                            if compacts && object.properties().has_compact_range() {
+                                direct_property_owners.push((
+                                    object.properties().start_offset(),
+                                    Value::direct_object(record_id),
+                                ));
+                            } else if young_runs.hold(object.properties()) {
+                                note_young_owner(
+                                    &mut young_owners,
+                                    object.properties().start_offset(),
+                                    YoungOwner::Object(record_id),
+                                );
+                            }
                         }
-                    }
-                    // Released in place: dropping it frees its extras.
-                    RecordSweep::Dead(..) => {}
-                });
+                        // Released in place: dropping it frees its extras.
+                        RecordSweep::Dead(..) => {}
+                    },
+                );
                 // A function's own properties may take a young run too (`Heap::finished_run_object`):
                 // after one did, its sweep shows its survivors and lists those it keeps.
                 let young_function_runs = std::mem::take(&mut self.young_function_runs);
-                let (function_live, function_freed) =
-                    self.function_records.sweep(full, age, full || compacts || young_function_runs, |record| match record {
+                let (function_live, function_freed) = self.function_records.sweep(
+                    full,
+                    age,
+                    full || compacts || young_function_runs,
+                    |record| match record {
                         RecordSweep::Keep(record_id, function) => {
                             if compacts && function.object.properties().has_compact_range() {
                                 direct_property_owners.push((
@@ -2656,7 +2914,11 @@ impl Heap {
                                     Value::direct_function(record_id),
                                 ));
                             } else if young_runs.hold(function.object.properties()) {
-                                note_young_owner(&mut young_owners, function.object.properties().start_offset(), YoungOwner::Function(record_id));
+                                note_young_owner(
+                                    &mut young_owners,
+                                    function.object.properties().start_offset(),
+                                    YoungOwner::Function(record_id),
+                                );
                             }
                         }
                         RecordSweep::Dead(_record_id, function) => {
@@ -2664,73 +2926,81 @@ impl Heap {
                             let slots = properties.len(function.object.properties());
                             properties.release(function.object.properties());
                             #[cfg(feature = "profile-memory")]
-                            memory_profile.freed_record_cell(Value::direct_function(_record_id), slots);
+                            memory_profile
+                                .freed_record_cell(Value::direct_function(_record_id), slots);
                         }
-                    });
+                    },
+                );
                 let abandoned_contexts = &mut self.abandoned_contexts;
                 let (promise_live, promise_freed) =
-                    self.promise_records.sweep(full, age, full, |record| match record {
-                        RecordSweep::Keep(record_id, promise) => {
-                            if compacts && promise.object.properties().has_compact_range() {
-                                direct_property_owners.push((
-                                    promise.object.properties().start_offset(),
-                                    Value::direct_promise(record_id),
-                                ));
+                    self.promise_records
+                        .sweep(full, age, full, |record| match record {
+                            RecordSweep::Keep(record_id, promise) => {
+                                if compacts && promise.object.properties().has_compact_range() {
+                                    direct_property_owners.push((
+                                        promise.object.properties().start_offset(),
+                                        Value::direct_promise(record_id),
+                                    ));
+                                }
                             }
-                        }
-                        RecordSweep::Dead(_record_id, promise) => {
-                            abandoned_contexts.abandon(&promise.record);
-                            #[cfg(feature = "profile-memory")]
-                            let slots = properties.len(promise.object.properties());
-                            properties.release_ordinary(promise.object.properties());
-                            #[cfg(feature = "profile-memory")]
-                            memory_profile.freed_record_cell(Value::direct_promise(_record_id), slots);
-                        }
-                    });
+                            RecordSweep::Dead(_record_id, promise) => {
+                                abandoned_contexts.abandon(&promise.record);
+                                #[cfg(feature = "profile-memory")]
+                                let slots = properties.len(promise.object.properties());
+                                properties.release_ordinary(promise.object.properties());
+                                #[cfg(feature = "profile-memory")]
+                                memory_profile
+                                    .freed_record_cell(Value::direct_promise(_record_id), slots);
+                            }
+                        });
                 // An await state owns no arena storage; dropping a dead one frees its unresumed
                 // continuation.
                 let (await_live, await_freed) = self.await_records.sweep(full, age, false, |_| {});
                 // A vector owns nothing beyond its record.
                 let (v128_live, v128_freed) = self.v128_records.sweep(full, age, false, |_| {});
                 let (iterator_live, iterator_freed) =
-                    self.iterator_records.sweep(full, age, full, |record| match record {
-                        RecordSweep::Keep(record_id, iterator) => {
-                            if compacts && iterator.object.properties().has_compact_range() {
+                    self.iterator_records
+                        .sweep(full, age, full, |record| match record {
+                            RecordSweep::Keep(record_id, iterator) => {
+                                if compacts && iterator.object.properties().has_compact_range() {
+                                    direct_property_owners.push((
+                                        iterator.object.properties().start_offset(),
+                                        Value::direct_iterator(record_id),
+                                    ));
+                                }
+                            }
+                            RecordSweep::Dead(_record_id, iterator) => {
+                                #[cfg(feature = "profile-memory")]
+                                let slots = properties.len(iterator.object.properties());
+                                properties.release_ordinary(iterator.object.properties());
+                                #[cfg(feature = "profile-memory")]
+                                memory_profile
+                                    .freed_record_cell(Value::direct_iterator(_record_id), slots);
+                            }
+                        });
+                let collection_records = &mut self.collection_records;
+                collection_counts =
+                    collection_records.sweep(full, age, full, |record| match record {
+                        RecordSweep::Keep(record_id, collection) => {
+                            if full {
+                                *live_payload_bytes += collection.entries.payload_bytes();
+                            }
+                            if compacts && collection.object.properties().has_compact_range() {
                                 direct_property_owners.push((
-                                    iterator.object.properties().start_offset(),
-                                    Value::direct_iterator(record_id),
+                                    collection.object.properties().start_offset(),
+                                    Value::direct_collection(record_id),
                                 ));
                             }
                         }
-                        RecordSweep::Dead(_record_id, iterator) => {
+                        RecordSweep::Dead(_record_id, collection) => {
                             #[cfg(feature = "profile-memory")]
-                            let slots = properties.len(iterator.object.properties());
-                            properties.release_ordinary(iterator.object.properties());
+                            let slots = properties.len(collection.object.properties());
+                            properties.release_ordinary(collection.object.properties());
                             #[cfg(feature = "profile-memory")]
-                            memory_profile.freed_record_cell(Value::direct_iterator(_record_id), slots);
+                            memory_profile
+                                .freed_record_cell(Value::direct_collection(_record_id), slots);
                         }
                     });
-                let collection_records = &mut self.collection_records;
-                collection_counts = collection_records.sweep(full, age, full, |record| match record {
-                    RecordSweep::Keep(record_id, collection) => {
-                        if full {
-                            *live_payload_bytes += collection.entries.payload_bytes();
-                        }
-                        if compacts && collection.object.properties().has_compact_range() {
-                            direct_property_owners.push((
-                                collection.object.properties().start_offset(),
-                                Value::direct_collection(record_id),
-                            ));
-                        }
-                    }
-                    RecordSweep::Dead(_record_id, collection) => {
-                        #[cfg(feature = "profile-memory")]
-                        let slots = properties.len(collection.object.properties());
-                        properties.release_ordinary(collection.object.properties());
-                        #[cfg(feature = "profile-memory")]
-                        memory_profile.freed_record_cell(Value::direct_collection(_record_id), slots);
-                    }
-                });
                 let mut dead_arrays = Vec::new();
                 // Every young run of elements is a young array's (`ArrayElements::young`), so
                 // their sweep, which shows its survivors minor or full, lists those it keeps.
@@ -2746,34 +3016,40 @@ impl Heap {
                     }
                     *payload_bytes = payload_bytes.saturating_sub(array_payload_bytes(array));
                     #[cfg(feature = "profile-memory")]
-                    memory_profile.freed_record_cell(Value::direct_array(record_id), properties.len(array.properties()));
+                    memory_profile.freed_record_cell(
+                        Value::direct_array(record_id),
+                        properties.len(array.properties()),
+                    );
                     properties.release_ordinary(array.properties());
                     if sparse {
                         dead_arrays.push(Value::direct_array(record_id));
                     }
                     array.needs_drop()
                 };
-                self.array_records.warm_before_drop(records::sweep_support::warm_array_elements);
-                let (array_live, array_freed) = self.array_records.sweep_disposing(full, age, true, dispose, |record| match record {
-                    RecordSweep::Keep(record_id, array) => {
-                        if full {
-                            *live_payload_bytes += array_payload_bytes(array);
-                        }
-                        if array.elements().is_young() {
-                            young_arrays.push(record_id);
-                        } else if full && narrow_arrays && array.elements().may_narrow() {
-                            narrowable_arrays.push(record_id);
-                        }
-                        if compacts && array.properties().has_compact_range() {
-                            direct_property_owners.push((
-                                array.properties().start_offset(),
-                                Value::direct_array(record_id),
-                            ));
-                        }
-                    }
-                    // Released in place: dropping it frees what it owns.
-                    RecordSweep::Dead(..) => {}
-                });
+                self.array_records
+                    .warm_before_drop(records::sweep_support::warm_array_elements);
+                let (array_live, array_freed) =
+                    self.array_records
+                        .sweep_disposing(full, age, true, dispose, |record| match record {
+                            RecordSweep::Keep(record_id, array) => {
+                                if full {
+                                    *live_payload_bytes += array_payload_bytes(array);
+                                }
+                                if array.elements().is_young() {
+                                    young_arrays.push(record_id);
+                                } else if full && narrow_arrays && array.elements().may_narrow() {
+                                    narrowable_arrays.push(record_id);
+                                }
+                                if compacts && array.properties().has_compact_range() {
+                                    direct_property_owners.push((
+                                        array.properties().start_offset(),
+                                        Value::direct_array(record_id),
+                                    ));
+                                }
+                            }
+                            // Released in place: dropping it frees what it owns.
+                            RecordSweep::Dead(..) => {}
+                        });
                 if let Some(arrays) = &mut self.sparse_arrays {
                     for array in dead_arrays {
                         arrays.remove(&array);
@@ -2819,28 +3095,37 @@ impl Heap {
             let (string_live, string_freed) = (string_out.live, string_out.freed);
             let (collection_live, collection_freed) = collection_counts;
             // An environment owns no arena storage; dropping a dead one frees its slots.
-            let (environment_live, environment_freed) = self.environment_records.sweep(full, age, false, |_| {});
+            let (environment_live, environment_freed) =
+                self.environment_records.sweep(full, age, false, |_| {});
             // A symbol owns no arena storage; a dead one releases its description, which
             // `alloc_symbol` charged as external bytes.
             let mut dead_description_bytes = 0;
-            let (symbol_live, symbol_freed) = self.symbol_records.sweep(full, age, false, |record| {
-                if let RecordSweep::Dead(_record_id, symbol) = record {
-                    dead_description_bytes += symbol.description.as_ref().map_or(0, |description| description.len());
-                    #[cfg(feature = "profile-memory")]
-                    self.memory_profile.freed_symbol(Value::direct_symbol(_record_id));
-                }
-            });
+            let (symbol_live, symbol_freed) =
+                self.symbol_records.sweep(full, age, false, |record| {
+                    if let RecordSweep::Dead(_record_id, symbol) = record {
+                        dead_description_bytes += symbol
+                            .description
+                            .as_ref()
+                            .map_or(0, |description| description.len());
+                        #[cfg(feature = "profile-memory")]
+                        self.memory_profile
+                            .freed_symbol(Value::direct_symbol(_record_id));
+                    }
+                });
             self.external_bytes = self.external_bytes.saturating_sub(dead_description_bytes);
             // A Wasm GC object's payload is external bytes: charged as its record is allocated, and
             // uncharged when the record is swept.
             let mut dead_wasm_gc_bytes = 0;
-            let (wasm_gc_live, wasm_gc_freed) = self.wasm_gc_records.sweep(full, age, false, |record| {
-                if let RecordSweep::Dead(_record_id, record) = record {
-                    dead_wasm_gc_bytes += record.allocated_bytes();
-                }
-            });
+            let (wasm_gc_live, wasm_gc_freed) =
+                self.wasm_gc_records.sweep(full, age, false, |record| {
+                    if let RecordSweep::Dead(_record_id, record) = record {
+                        dead_wasm_gc_bytes += record.allocated_bytes();
+                    }
+                });
             self.external_bytes = self.external_bytes.saturating_sub(dead_wasm_gc_bytes);
-            live += symbol_live + environment_live + wasm_gc_live
+            live += symbol_live
+                + environment_live
+                + wasm_gc_live
                 + object_live
                 + array_live
                 + function_live
@@ -2852,7 +3137,9 @@ impl Heap {
                 + string_live;
             #[cfg(feature = "profile-aggregate")]
             {
-                self.gc_profile.freed += (symbol_freed + environment_freed + wasm_gc_freed
+                self.gc_profile.freed += (symbol_freed
+                    + environment_freed
+                    + wasm_gc_freed
                     + object_freed
                     + array_freed
                     + function_freed
@@ -2895,7 +3182,8 @@ impl Heap {
         {
             self.gc_profile.sweep_phase_nanos[1] += records_started.elapsed().as_nanos() as u64;
         }
-        let trace_records_us = trace_records_started.map_or(0, |started| started.elapsed().as_micros());
+        let trace_records_us =
+            trace_records_started.map_or(0, |started| started.elapsed().as_micros());
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         let compaction_started = std::time::Instant::now();
         if full {
@@ -2917,13 +3205,17 @@ impl Heap {
         let (candidates, mut narrowed, mut saved_total) = (narrowable_arrays.len(), 0usize, 0usize);
         for record_id in narrowable_arrays {
             // SAFETY: the sweep listed these from the records it kept.
-            let saved = unsafe { self.array_records.get_live_mut_unbarriered(record_id) }.narrow_elements();
+            let saved =
+                unsafe { self.array_records.get_live_mut_unbarriered(record_id) }.narrow_elements();
             narrowed += usize::from(saved != 0);
             saved_total += saved;
             self.payload_bytes = self.payload_bytes.saturating_sub(saved);
         }
         if full && crate::trace::Channel::Gc.on() {
-            eprintln!("[narrow-elements] candidates={candidates} narrowed={narrowed} saved={}KB", saved_total / 1024);
+            eprintln!(
+                "[narrow-elements] candidates={candidates} narrowed={narrowed} saved={}KB",
+                saved_total / 1024
+            );
         }
         // A full collection whose sweep made a compaction due compacts now: the sweep listed no
         // owners, so they are listed from the survivors. Compaction moves the young survivors
@@ -2945,7 +3237,10 @@ impl Heap {
             self.evacuate_young_runs(young_owners);
             // The pass visits every object record: it pays where property storage is large
             // (8 MB and up), and is a cost of its own for a small arena of many objects.
-            if full && self.narrow_runs && self.properties.resident_words() >= Self::NARROW_PASS_MIN_ARENA_WORDS {
+            if full
+                && self.narrow_runs
+                && self.properties.resident_words() >= Self::NARROW_PASS_MIN_ARENA_WORDS
+            {
                 let resident = self.properties.resident_words();
                 let (last, fulls) = self.narrow_pass;
                 if resident > last + last / 8 || fulls >= 8 {
@@ -2964,16 +3259,20 @@ impl Heap {
             self.gc_profile.sweep_phase_nanos[2] += compaction_started.elapsed().as_nanos() as u64;
             self.gc_profile.sweep_nanos += sweep_started.elapsed().as_nanos() as u64;
         }
-        let trace_times = trace_started.zip(trace_sweep_started).map_or((0, 0), |(started, sweep)| {
-            ((sweep - started).as_micros(), sweep.elapsed().as_micros())
-        });
+        let trace_times = trace_started
+            .zip(trace_sweep_started)
+            .map_or((0, 0), |(started, sweep)| {
+                ((sweep - started).as_micros(), sweep.elapsed().as_micros())
+            });
         // Live weight in the units allocation is charged in: one per cell or record plus
         // its payload.
         let live_weight = live + self.payload_bytes / payload_unit();
         let allocated = self.allocated_since_collection();
         self.allocated_at_collection = self.allocated;
         self.external_since_collection = 0;
-        self.external_collection_budget = self.external_bytes.max(self.pacing().minimum_external_budget);
+        self.external_collection_budget = self
+            .external_bytes
+            .max(self.pacing().minimum_external_budget);
         if full {
             self.weight_between_fulls = self.allocated_since_full();
             self.allocated_at_full = self.allocated;
@@ -3024,7 +3323,19 @@ impl Heap {
                 .ok()
                 .and_then(|statm| statm.split_whitespace().nth(1)?.parse::<usize>().ok())
                 .map_or(0, |pages| pages * 4);
-            eprintln!("gc rss_kb={rss_kb} live_weight={live_weight} full={full} mark_us={mark_us} rc={:?} sweep_us={sweep_us} records_us={trace_records_us} resident_start={} resident_kept={} weight_between_fulls={} live={live} prev={} after_full={} alloc={} since_full={} next={next:?} state={:?} {}", self.rc_trace, self.resident_at_full_start, self.resident_after_full, self.weight_between_fulls, self.live_weight_after_previous, self.live_after_full, allocated, self.allocated_since_full(), self.pacing_state, self.properties.trace_summary());
+            eprintln!(
+                "gc rss_kb={rss_kb} live_weight={live_weight} full={full} mark_us={mark_us} rc={:?} sweep_us={sweep_us} records_us={trace_records_us} resident_start={} resident_kept={} weight_between_fulls={} live={live} prev={} after_full={} alloc={} since_full={} next={next:?} state={:?} {}",
+                self.rc_trace,
+                self.resident_at_full_start,
+                self.resident_after_full,
+                self.weight_between_fulls,
+                self.live_weight_after_previous,
+                self.live_after_full,
+                allocated,
+                self.allocated_since_full(),
+                self.pacing_state,
+                self.properties.trace_summary()
+            );
         }
         if full && crate::trace::Channel::StorageCensus.on() {
             self.trace_storage_census();
@@ -3045,10 +3356,14 @@ impl Heap {
                 self.gc_profile.survivors_min = live as u64;
                 self.gc_profile.survivors_max = live as u64;
             } else {
-                self.gc_profile.allocations_between_collections_min =
-                    self.gc_profile.allocations_between_collections_min.min(allocations_between_collections);
-                self.gc_profile.allocations_between_collections_max =
-                    self.gc_profile.allocations_between_collections_max.max(allocations_between_collections);
+                self.gc_profile.allocations_between_collections_min = self
+                    .gc_profile
+                    .allocations_between_collections_min
+                    .min(allocations_between_collections);
+                self.gc_profile.allocations_between_collections_max = self
+                    .gc_profile
+                    .allocations_between_collections_max
+                    .max(allocations_between_collections);
                 self.gc_profile.survivors_min = self.gc_profile.survivors_min.min(live as u64);
                 self.gc_profile.survivors_max = self.gc_profile.survivors_max.max(live as u64);
             }
@@ -3064,7 +3379,6 @@ impl Heap {
         finalization_jobs
     }
 
-
     #[cfg(debug_assertions)]
     fn snapshot_record_marks(&self) -> Vec<Vec<u64>> {
         self.record_families()
@@ -3079,8 +3393,6 @@ impl Heap {
             family.restore_marks(marks);
         }
     }
-
-
 
     /// Marks everything `work` reaches, with the closure environments it reaches through
     /// `environments` and the weak map values through `ephemerons`. With `parallel`, work
@@ -3173,7 +3485,8 @@ impl Heap {
             self.mark_value(value, ctx);
             #[cfg(feature = "profile-aggregate")]
             {
-                self.gc_profile.max_worklist = self.gc_profile.max_worklist.max(ctx.work.len() as u64);
+                self.gc_profile.max_worklist =
+                    self.gc_profile.max_worklist.max(ctx.work.len() as u64);
             }
         }
     }
@@ -3263,7 +3576,8 @@ impl Heap {
                 ctx.trace_kind,
                 &mut ctx.last_proto,
             );
-            ctx.environments.closure(function.env, &function.kind, ctx.work);
+            ctx.environments
+                .closure(function.env, &function.kind, ctx.work);
             self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
         } else if let Some(record_id) = value.direct_string_index() {
             if let Some(local) = small_strings::small_string_local(record_id) {
@@ -3345,8 +3659,12 @@ impl Heap {
     }
 
     /// Marks a direct collection, with its object children and entries (`mark_rare_value`).
-    fn mark_collection<R>(&mut self, value: Value, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
-    where
+    fn mark_collection<R>(
+        &mut self,
+        value: Value,
+        record_id: RecordId,
+        ctx: &mut MarkCtx<'_, '_, R>,
+    ) where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
         if !self.collection_records.mark(record_id) {
@@ -3389,8 +3707,12 @@ impl Heap {
     }
 
     /// Marks a direct environment, or counts it whole where its readers see it (`mark_rare_value`).
-    fn mark_environment<R>(&mut self, value: Value, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
-    where
+    fn mark_environment<R>(
+        &mut self,
+        value: Value,
+        record_id: RecordId,
+        ctx: &mut MarkCtx<'_, '_, R>,
+    ) where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
         // A full collection traces environments by what their readers read.
@@ -3408,7 +3730,11 @@ impl Heap {
             self.gc_profile.marked_kinds[CellKind::Environment as usize] += 1;
         }
         // SAFETY: as above.
-        Self::environment_children(unsafe { self.environment_records.get_live(record_id) }, ctx.work, &mut ctx.last_proto);
+        Self::environment_children(
+            unsafe { self.environment_records.get_live(record_id) },
+            ctx.work,
+            &mut ctx.last_proto,
+        );
     }
 
     /// Marks a Wasm GC object and traces the references its payload holds.
@@ -3550,13 +3876,27 @@ impl Heap {
 
     /// Pushes the children of an aged object (a survivor or re-marked candidate) and counts each.
     #[inline(never)]
-    fn push_aged_object_children(&mut self, value: Value, record_id: RecordId, work: &mut Vec<Value>, trace_kind: GcTraceKind) {
+    fn push_aged_object_children(
+        &mut self,
+        value: Value,
+        record_id: RecordId,
+        work: &mut Vec<Value>,
+        trace_kind: GcTraceKind,
+    ) {
         // A survivor's snapshot names its children (`SatbSnapshot`); its shape's edges are pinned
         // or this collection's roots, and its owned roots are roots (`Vm::collect_inner`).
         // SAFETY: the direct handle is live and its mark bit was newly set.
         let object = unsafe { self.object_records.get_live(record_id) };
         let first = work.len();
-        Self::object_children(value, object, &self.properties, work, &mut |_, _, _, _, _| {}, trace_kind, &mut PushedProtos::default());
+        Self::object_children(
+            value,
+            object,
+            &self.properties,
+            work,
+            &mut |_, _, _, _, _| {},
+            trace_kind,
+            &mut PushedProtos::default(),
+        );
         for &child in &work[first..] {
             self.rc_increment(child);
         }
@@ -3565,11 +3905,26 @@ impl Heap {
 
     /// Pushes the children of an aged array and counts each (as `push_aged_object_children`).
     #[inline(never)]
-    fn push_aged_array_children(&mut self, value: Value, record_id: RecordId, work: &mut Vec<Value>, trace_kind: GcTraceKind) {
+    fn push_aged_array_children(
+        &mut self,
+        value: Value,
+        record_id: RecordId,
+        work: &mut Vec<Value>,
+        trace_kind: GcTraceKind,
+    ) {
         // SAFETY: a direct Array Value names an initialized record.
         let array = unsafe { self.array_records.get_live(record_id) };
         let first = work.len();
-        Self::array_children(value, array, &self.properties, |_| false, work, &mut |_, _, _, _, _| {}, trace_kind, &mut PushedProtos::default());
+        Self::array_children(
+            value,
+            array,
+            &self.properties,
+            |_| false,
+            work,
+            &mut |_, _, _, _, _| {},
+            trace_kind,
+            &mut PushedProtos::default(),
+        );
         for &child in &work[first..] {
             self.rc_increment(child);
         }
@@ -3588,7 +3943,13 @@ impl Heap {
 
     /// Tells the weak map values waiting on a newly marked `value` (`EphemeronWork::newly_marked`).
     #[inline(never)]
-    fn notify_ephemerons_marked(&self, value: Value, cell: Option<&Cell>, ephemerons: &mut weak::EphemeronWork, work: &mut Vec<Value>) {
+    fn notify_ephemerons_marked(
+        &self,
+        value: Value,
+        cell: Option<&Cell>,
+        ephemerons: &mut weak::EphemeronWork,
+        work: &mut Vec<Value>,
+    ) {
         let mark_bits = mark_bits!(self);
         ephemerons.newly_marked(value, cell, |target| mark_bits.is_marked(target), work);
     }
@@ -3649,7 +4010,10 @@ impl Heap {
         Self::sparse_entry_length(arrays, array)
     }
     #[inline(never)]
-    fn sparse_entry_length(arrays: &FxHashMap<Value, SparseElements>, array: Value) -> Option<usize> {
+    fn sparse_entry_length(
+        arrays: &FxHashMap<Value, SparseElements>,
+        array: Value,
+    ) -> Option<usize> {
         arrays.get(&array).map(|elements| elements.length)
     }
     /// The write barrier for an edge stored outside `owner`'s own storage (sparse elements,
@@ -3659,7 +4023,12 @@ impl Heap {
             Some(HeapReference::LegacySlot(index)) => self.remember(index as usize),
             // Strings and vectors are immutable and hold no edges, so nothing is ever stored
             // into them.
-            Some(HeapReference::StringRecord(_) | HeapReference::V128Record(_) | HeapReference::SymbolRecord(_)) | None => {}
+            Some(
+                HeapReference::StringRecord(_)
+                | HeapReference::V128Record(_)
+                | HeapReference::SymbolRecord(_),
+            )
+            | None => {}
             Some(reference) => self.record_write_barrier(reference),
         }
     }
@@ -3668,19 +4037,38 @@ impl Heap {
     /// the immutable kinds are `write_barrier`'s own.
     fn record_write_barrier(&mut self, reference: HeapReference) {
         match reference {
-            HeapReference::ObjectRecord(record_id) => self.object_records.barrier(record_id, &self.properties),
-            HeapReference::ArrayRecord(record_id) => self.array_records.barrier(record_id, &self.properties),
-            HeapReference::FunctionRecord(record_id) => self.function_records.barrier(record_id, &self.properties),
-            HeapReference::PromiseRecord(record_id) => self.promise_records.barrier(record_id, &self.properties),
-            HeapReference::AwaitRecord(record_id) => self.await_records.barrier(record_id, &self.properties),
-            HeapReference::EnvironmentRecord(record_id) => self.environment_records.barrier(record_id, &self.properties),
-            HeapReference::IteratorRecord(record_id) => self.iterator_records.barrier(record_id, &self.properties),
-            HeapReference::CollectionRecord(record_id) => self.collection_records.barrier(record_id, &self.properties),
-            HeapReference::WasmGcRecord(record_id) => self.wasm_gc_records.barrier(record_id, &self.properties),
+            HeapReference::ObjectRecord(record_id) => {
+                self.object_records.barrier(record_id, &self.properties)
+            }
+            HeapReference::ArrayRecord(record_id) => {
+                self.array_records.barrier(record_id, &self.properties)
+            }
+            HeapReference::FunctionRecord(record_id) => {
+                self.function_records.barrier(record_id, &self.properties)
+            }
+            HeapReference::PromiseRecord(record_id) => {
+                self.promise_records.barrier(record_id, &self.properties)
+            }
+            HeapReference::AwaitRecord(record_id) => {
+                self.await_records.barrier(record_id, &self.properties)
+            }
+            HeapReference::EnvironmentRecord(record_id) => self
+                .environment_records
+                .barrier(record_id, &self.properties),
+            HeapReference::IteratorRecord(record_id) => {
+                self.iterator_records.barrier(record_id, &self.properties)
+            }
+            HeapReference::CollectionRecord(record_id) => {
+                self.collection_records.barrier(record_id, &self.properties)
+            }
+            HeapReference::WasmGcRecord(record_id) => {
+                self.wasm_gc_records.barrier(record_id, &self.properties)
+            }
             _ => {}
         }
     }
-    #[inline(always)] pub fn property_get(&self, object: &Object, slot: usize) -> Option<Value> {
+    #[inline(always)]
+    pub fn property_get(&self, object: &Object, slot: usize) -> Option<Value> {
         let value = match object.properties().has_inline_property_storage() {
             true if slot < INLINE_PROPERTY_COUNT => object.inline_property(slot),
             true => None,
@@ -3721,25 +4109,61 @@ impl Heap {
     /// # Safety
     /// As for `property_get_flat`, where the shape matches.
     #[inline(always)]
-    pub(crate) unsafe fn own_field_hit(&self, object: &Object, shape: u32, slot: u16) -> Option<Value> {
+    pub(crate) unsafe fn own_field_hit(
+        &self,
+        object: &Object,
+        shape: u32,
+        slot: u16,
+    ) -> Option<Value> {
         // SAFETY: the caller's; the staged hit takes the arena form first, on one compare.
-        unsafe { crate::staged::concrete_own_field_hit(object, self.properties.values_base(), shape, slot) }
+        unsafe {
+            crate::staged::concrete_own_field_hit(
+                object,
+                self.properties.values_base(),
+                shape,
+                slot,
+            )
+        }
     }
     /// `own_field_hit` of the global object, whose values may live behind extras
     /// (`staged::concrete_global_field_hit`).
     /// # Safety
     /// As for `own_field_hit`.
     #[inline(always)]
-    pub(crate) unsafe fn global_field_hit(&self, object: &Object, shape: u32, slot: u16) -> Option<Value> {
-        unsafe { crate::staged::concrete_global_field_hit(object, self.properties.values_base(), shape, slot) }
+    pub(crate) unsafe fn global_field_hit(
+        &self,
+        object: &Object,
+        shape: u32,
+        slot: u16,
+    ) -> Option<Value> {
+        unsafe {
+            crate::staged::concrete_global_field_hit(
+                object,
+                self.properties.values_base(),
+                shape,
+                slot,
+            )
+        }
     }
     /// `own_field_hit` through a lane record's own-field hint (`Object::hint_shape`): `None`
     /// on another exact shape or storage form.
     /// # Safety
     /// As for `own_field_hit`.
     #[inline(always)]
-    pub(crate) unsafe fn own_field_hint_hit<const FORM: u32>(&self, object: &Object, hint: u32, slot: u16) -> Option<Value> {
-        unsafe { crate::staged::concrete_hinted_own_field_hit::<FORM>(object, self.properties.values_base(), hint, slot) }
+    pub(crate) unsafe fn own_field_hint_hit<const FORM: u32>(
+        &self,
+        object: &Object,
+        hint: u32,
+        slot: u16,
+    ) -> Option<Value> {
+        unsafe {
+            crate::staged::concrete_hinted_own_field_hit::<FORM>(
+                object,
+                self.properties.values_base(),
+                hint,
+                slot,
+            )
+        }
     }
     /// `property_get_flat` of a prototype holder, whose values usually live behind extras
     /// (`Object::extras_storage_start`), read without first testing the forms a holder
@@ -3750,7 +4174,10 @@ impl Heap {
     #[inline(always)]
     pub(crate) unsafe fn holder_property_get_flat(&self, holder: &Object, slot: usize) -> Value {
         if let Some(start) = holder.extras_storage_start() {
-            debug_assert!(!holder.properties().is_dictionary(), "the caller matched an exact shape");
+            debug_assert!(
+                !holder.properties().is_dictionary(),
+                "the caller matched an exact shape"
+            );
             // SAFETY: the caller proves the slot exists outside dictionary storage.
             return unsafe { self.properties.get_flat_at(start, slot) };
         }
@@ -3785,12 +4212,18 @@ impl Heap {
         let data = self.object(object)?;
         let vector = data.properties();
         let shape = data.shape();
-        if vector.has_inline_property_storage() || vector.is_dictionary() || vector.is_narrow() || slot >= self.properties.len(vector) {
+        if vector.has_inline_property_storage()
+            || vector.is_dictionary()
+            || vector.is_narrow()
+            || slot >= self.properties.len(vector)
+        {
             return None;
         }
         // A widening can retire an active caller. Decline before exposing a raw
         // writer so its existing call/OSR miss leaves before any guest effect.
-        if !self.admit_slot_writes(shape, slot, writes) { return None; }
+        if !self.admit_slot_writes(shape, slot, writes) {
+            return None;
+        }
         // SAFETY: shape/slot and storage lifetime are the caller's obligations above.
         Some(unsafe { self.properties.flat_mut_ptr_unchecked(vector, slot) })
     }
@@ -3799,13 +4232,22 @@ impl Heap {
     /// whose shape has those slots, with one lookup and one write barrier: one payload store
     /// when they pack there (`Object::store_packed_inline_values`), the arena's slots when
     /// they live there, else `property_set` of each.
-    pub(crate) fn set_leading_properties(&mut self, object: Value, values: [Value; INLINE_PROPERTY_COUNT]) {
+    pub(crate) fn set_leading_properties(
+        &mut self,
+        object: Value,
+        values: [Value; INLINE_PROPERTY_COUNT],
+    ) {
         for (slot, value) in values.into_iter().enumerate() {
             self.note_value_slot(object, slot, value);
         }
         // The barrier remembers the owner of any reference stored; one test covers each.
-        let stored = values.into_iter().find(|value| value.heap_index().is_some()).unwrap_or(Value::UNDEFINED);
-        let data = self.object_store_mut(object, stored).expect("property owner is an object");
+        let stored = values
+            .into_iter()
+            .find(|value| value.heap_index().is_some())
+            .unwrap_or(Value::UNDEFINED);
+        let data = self
+            .object_store_mut(object, stored)
+            .expect("property owner is an object");
         data.note_constant_write();
         if data.store_packed_inline_values(values) {
             return;
@@ -3831,7 +4273,9 @@ impl Heap {
     /// Observes the value before writing the named object's slot.
     #[inline(always)]
     fn note_value_slot(&mut self, object: Value, slot: usize, value: Value) {
-        if !self.properties.tracks() { return; }
+        if !self.properties.tracks() {
+            return;
+        }
         if let Some(data) = self.object(object) {
             let shape = data.exact_shape();
             if shape == data.shape() && slot < self.properties.shape_length(shape) {
@@ -3850,11 +4294,22 @@ impl Heap {
         let Some(HeapReference::LegacySlot(index)) = object.heap_reference() else {
             return self.property_set(object, slot, value);
         };
-        let Self { slots, properties, .. } = self;
-        let Some(data) = slots.get_mut(index as usize).and_then(|entry| entry.cell.as_mut()).and_then(Cell::object_mut) else {
+        let Self {
+            slots, properties, ..
+        } = self;
+        let Some(data) = slots
+            .get_mut(index as usize)
+            .and_then(|entry| entry.cell.as_mut())
+            .and_then(Cell::object_mut)
+        else {
             return self.property_set(object, slot, value);
         };
-        debug_assert!(data.properties().has_inline_property_storage() || properties.get(data.properties(), slot).is_none_or(|old| old.heap_index().is_none()));
+        debug_assert!(
+            data.properties().has_inline_property_storage()
+                || properties
+                    .get(data.properties(), slot)
+                    .is_none_or(|old| old.heap_index().is_none())
+        );
         if properties.tracks() {
             let shape = data.exact_shape();
             if shape == data.shape() && slot < properties.shape_length(shape) {
@@ -3898,14 +4353,20 @@ impl Heap {
     /// write barrier.
     #[inline(never)]
     fn narrow_run_set(&mut self, object: Value, vector: ValueVec, slot: usize, value: Value) {
-        assert!(slot < self.properties.len(vector), "a property store names a slot of its owner");
+        assert!(
+            slot < self.properties.len(vector),
+            "a property store names a slot of its owner"
+        );
         if let Some(narrow) = value.to_narrow() {
             // SAFETY: the slot exists (above).
             unsafe { self.properties.narrow_set(vector, slot, narrow) };
             return;
         }
         self.properties.keep_shape_wide(vector);
-        let vector = self.object_mut(object).expect("property owner is an object").properties();
+        let vector = self
+            .object_mut(object)
+            .expect("property owner is an object")
+            .properties();
         self.properties.set(vector, slot, value);
     }
 
@@ -3965,7 +4426,10 @@ impl Heap {
             return unsafe { self.record_property_set_unlogged(record_id, slot, value, layout) };
         }
         // SAFETY: the caller proves the record live; `&mut self` is exclusive.
-        let data = unsafe { self.object_records.get_live_mut_storing(record_id, value, &self.properties) };
+        let data = unsafe {
+            self.object_records
+                .get_live_mut_storing(record_id, value, &self.properties)
+        };
         let stored = store_exact_slot(data, &mut self.properties, slot, value, layout);
         self.settle_widened();
         stored
@@ -3986,7 +4450,13 @@ impl Heap {
     /// # Safety
     /// `record_id` names a live object record; `object_store_logs(record_id, value)` is false.
     #[inline(always)]
-    pub(crate) unsafe fn record_property_set_unlogged(&mut self, record_id: u32, slot: usize, value: Value, layout: PropertyStoreLayout) -> bool {
+    pub(crate) unsafe fn record_property_set_unlogged(
+        &mut self,
+        record_id: u32,
+        slot: usize,
+        value: Value,
+        layout: PropertyStoreLayout,
+    ) -> bool {
         // SAFETY: the caller's contract; `&mut self` is exclusive.
         let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
         let stored = store_exact_slot(data, &mut self.properties, slot, value, layout);
@@ -4004,7 +4474,13 @@ impl Heap {
     /// # Safety
     /// `record_id` names a live object record; the hint's slot is one its shape holds.
     #[inline(always)]
-    pub(crate) unsafe fn hinted_tracked_store(&mut self, record_id: u32, hint: u32, slot: u16, value: Value) -> bool {
+    pub(crate) unsafe fn hinted_tracked_store(
+        &mut self,
+        record_id: u32,
+        hint: u32,
+        slot: u16,
+        value: Value,
+    ) -> bool {
         // SAFETY: the caller's contract.
         let record = unsafe { &*self.unlogged_object_record(record_id) };
         if record.layout_id() != hint {
@@ -4016,7 +4492,8 @@ impl Heap {
         }
         if crate::staged::ic::layout_form(hint) == 0
             // SAFETY: the matched layout's shape holds `slot`, in the arena form; the barrier admitted the store.
-            && unsafe { self.held_arena_store(record_id, crate::staged::ic::layout_shape(hint), slot, value) } {
+            && unsafe { self.held_arena_store(record_id, crate::staged::ic::layout_shape(hint), slot, value) }
+        {
             return true;
         }
         // SAFETY: the caller's contract, and the barrier's test above.
@@ -4030,7 +4507,13 @@ impl Heap {
     /// As `hinted_tracked_store`, with the barrier's test passed for this store.
     #[cold]
     #[inline(never)]
-    unsafe fn hinted_store_fallback(&mut self, record_id: u32, hint: u32, slot: u16, value: Value) -> bool {
+    unsafe fn hinted_store_fallback(
+        &mut self,
+        record_id: u32,
+        hint: u32,
+        slot: u16,
+        value: Value,
+    ) -> bool {
         // SAFETY: the caller's contract.
         let record = unsafe { &*self.unlogged_object_record(record_id) };
         // Packed inline values: where the slot's owner already holds the value's class, the store
@@ -4039,7 +4522,8 @@ impl Heap {
         // unnarrowable store, or a marked object, takes the joining store below.
         if crate::staged::ic::layout_form(hint) == NATIVE_OBJECT_LAYOUT.inline_form && !record.holds_constant_mark()
             // SAFETY: the matched layout's shape holds `slot`.
-            && unsafe { self.properties.held_slot_word(crate::staged::ic::layout_shape(hint), usize::from(slot), value) }.is_some() {
+            && unsafe { self.properties.held_slot_word(crate::staged::ic::layout_shape(hint), usize::from(slot), value) }.is_some()
+        {
             if let Some(narrow) = value.to_narrow() {
                 // SAFETY: the caller's contract; the layout's form is packed inline storage; the barrier admitted the store.
                 let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
@@ -4047,7 +4531,14 @@ impl Heap {
             }
         }
         // SAFETY: as above; the barrier admitted the store.
-        unsafe { self.record_property_set_unlogged(record_id, usize::from(slot), value, PropertyStoreLayout::Preserve) }
+        unsafe {
+            self.record_property_set_unlogged(
+                record_id,
+                usize::from(slot),
+                value,
+                PropertyStoreLayout::Preserve,
+            )
+        }
     }
 
     /// The store of `value` at `slot` of the arena-form record `record_id` of exact `shape`
@@ -4060,9 +4551,18 @@ impl Heap {
     /// run (`Object::plain_arena_start`), `shape` holds `slot`, and `object_store_logs(record_id,
     /// value)` is false.
     #[inline(always)]
-    pub(crate) unsafe fn held_arena_store(&mut self, record_id: u32, shape: u32, slot: u16, value: Value) -> bool {
+    pub(crate) unsafe fn held_arena_store(
+        &mut self,
+        record_id: u32,
+        shape: u32,
+        slot: u16,
+        value: Value,
+    ) -> bool {
         // SAFETY: the caller's contract.
-        let Some(ty) = (unsafe { self.properties.held_slot_word(shape, usize::from(slot), value) }) else {
+        let Some(ty) = (unsafe {
+            self.properties
+                .held_slot_word(shape, usize::from(slot), value)
+        }) else {
             return false;
         };
         // SAFETY: as above; the barrier admitted the write.
@@ -4073,7 +4573,10 @@ impl Heap {
         }
         let start = record.proved_arena_start();
         // SAFETY: the run holds the shape's slots.
-        unsafe { self.properties.set_flat_at(start, usize::from(slot), value, ty) };
+        unsafe {
+            self.properties
+                .set_flat_at(start, usize::from(slot), value, ty)
+        };
         true
     }
 
@@ -4088,16 +4591,30 @@ impl Heap {
     /// # Safety
     /// `shape` is a shape outside dictionary storage holding a property at `slot`.
     #[inline(always)]
-    pub(crate) unsafe fn cell_property_set_exact(&mut self, object: Value, shape: u32, slot: usize, value: Value, layout: PropertyStoreLayout) -> bool {
+    pub(crate) unsafe fn cell_property_set_exact(
+        &mut self,
+        object: Value,
+        shape: u32,
+        slot: usize,
+        value: Value,
+        layout: PropertyStoreLayout,
+    ) -> bool {
         let Some(HeapReference::LegacySlot(index)) = object.heap_reference() else {
             return false;
         };
         let index = index as usize;
-        let Self { slots, properties, .. } = &mut *self;
-        let Some(data) = slots.get_mut(index).and_then(|slot| slot.cell.as_mut()).and_then(Cell::object_mut) else {
+        let Self {
+            slots, properties, ..
+        } = &mut *self;
+        let Some(data) = slots
+            .get_mut(index)
+            .and_then(|slot| slot.cell.as_mut())
+            .and_then(Cell::object_mut)
+        else {
             return false;
         };
-        if data.exact_shape() != shape { // Carries the exotic bit: a match proves it ordinary.
+        if data.exact_shape() != shape {
+            // Carries the exotic bit: a match proves it ordinary.
             return false;
         }
         let stored = store_exact_slot(data, properties, slot, value, layout);
@@ -4145,18 +4662,35 @@ impl Heap {
     /// `property_add` to a direct object's record at `slot`, which the caller proved its
     /// storage length (a cached add's recorded slot), without deriving it again.
     #[inline(always)]
-    pub(crate) fn record_property_add_at(&mut self, object: Value, slot: usize, value: Value, shape: u32) {
+    pub(crate) fn record_property_add_at(
+        &mut self,
+        object: Value,
+        slot: usize,
+        value: Value,
+        shape: u32,
+    ) {
         self.record_property_add_wanting(object, slot, value, shape, 0);
     }
 
     /// `record_property_add_at` whose move, if the add makes one, takes the run capacity `want`
     /// (`ValueArena::grow`); zero takes the next class.
     #[inline(always)]
-    fn record_property_add_wanting(&mut self, object: Value, slot: usize, value: Value, shape: u32, want: usize) {
+    fn record_property_add_wanting(
+        &mut self,
+        object: Value,
+        slot: usize,
+        value: Value,
+        shape: u32,
+        want: usize,
+    ) {
         let Some(record_id) = object.direct_object_index() else {
             return self.property_add(object, value, shape);
         };
-        let Self { object_records, properties, .. } = &mut *self;
+        let Self {
+            object_records,
+            properties,
+            ..
+        } = &mut *self;
         // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
         let data = unsafe { object_records.get_live_mut_storing(record_id, value, properties) };
         debug_assert_eq!(slot, properties.len(data.properties()));
@@ -4172,7 +4706,14 @@ impl Heap {
     /// the size the shape tree predicts for the object instead of only the next class, so an
     /// object that grows by several properties moves once rather than at each class.
     #[inline(never)]
-    pub(crate) fn record_property_add_moving(&mut self, object: Value, slot: usize, value: Value, shape: u32, want: usize) {
+    pub(crate) fn record_property_add_moving(
+        &mut self,
+        object: Value,
+        slot: usize,
+        value: Value,
+        shape: u32,
+        want: usize,
+    ) {
         self.record_property_add_wanting(object, slot, value, shape, want);
     }
 
@@ -4181,11 +4722,21 @@ impl Heap {
     /// the write barrier would log is left to the caller (`false`, nothing changed), as for
     /// `record_property_set_flat`, so this one makes no call.
     #[inline(always)]
-    pub(crate) fn record_property_append_plain(&mut self, record_id: u32, slot: usize, value: Value, shape: u32) -> bool {
+    pub(crate) fn record_property_append_plain(
+        &mut self,
+        record_id: u32,
+        slot: usize,
+        value: Value,
+        shape: u32,
+    ) -> bool {
         if self.object_records.store_logs(record_id, value) {
             return false;
         }
-        let Self { object_records, properties, .. } = &mut *self;
+        let Self {
+            object_records,
+            properties,
+            ..
+        } = &mut *self;
         // SAFETY: the caller read the record from a direct-object Value; `&mut self` is
         // exclusive, and the barrier logs nothing for this store.
         let data = unsafe { object_records.get_live_mut_unbarriered(record_id) };
@@ -4206,10 +4757,6 @@ impl Heap {
             });
     }
 
-
-
-
-
     #[cfg(feature = "profile-memory")]
     pub(crate) fn note_object_slots(&mut self, object: Value, slots: usize) {
         self.memory_profile.object_slots_changed(object, slots);
@@ -4227,7 +4774,16 @@ impl Heap {
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {
-        Self::object_children_marking(owner, object, properties, |_, _, _| false, work, object_roots, trace_kind, last_proto);
+        Self::object_children_marking(
+            owner,
+            object,
+            properties,
+            |_, _, _| false,
+            work,
+            object_roots,
+            trace_kind,
+            last_proto,
+        );
     }
 
     /// `object_children`, marking each inline string value through `mark_string` where the
@@ -4254,10 +4810,22 @@ impl Heap {
                 Self::push_fresh_prototype(last_proto, link.prototype(), work);
             }
             object_roots(trace_kind, owner, object.shape(), false, work);
-            Some(narrows.map(|narrow| if Value::narrow_is_heap(narrow) { Value::from_narrow(narrow) } else { Value::UNDEFINED }))
+            Some(narrows.map(|narrow| {
+                if Value::narrow_is_heap(narrow) {
+                    Value::from_narrow(narrow)
+                } else {
+                    Value::UNDEFINED
+                }
+            }))
         } else {
             Self::push_fresh_prototype(last_proto, object.proto(), work);
-            object_roots(trace_kind, owner, object.shape(), object.was_used_as_prototype(), work);
+            object_roots(
+                trace_kind,
+                owner,
+                object.shape(),
+                object.was_used_as_prototype(),
+                work,
+            );
             object.visit_extras_roots(|value| work.push(value));
             object.inline_properties()
         };
@@ -4293,8 +4861,17 @@ impl Heap {
     /// An environment's edges: its parent (once per run of siblings), the heap values of its
     /// slots, and its scope's dynamic bindings and `with` objects.
     #[inline(always)]
-    pub(super) fn environment_children(environment: &EnvironmentRecord, work: &mut Vec<Value>, last_proto: &mut PushedProtos) {
-        let EnvironmentRecord { parent, slots, scope, .. } = environment;
+    pub(super) fn environment_children(
+        environment: &EnvironmentRecord,
+        work: &mut Vec<Value>,
+        last_proto: &mut PushedProtos,
+    ) {
+        let EnvironmentRecord {
+            parent,
+            slots,
+            scope,
+            ..
+        } = environment;
         if last_proto.first_shared(*parent) {
             work.push(*parent);
         }
@@ -4309,7 +4886,6 @@ impl Heap {
         }
         work.extend(with_objects.iter().copied());
     }
-
 
     /// A direct Array record traces its object part, then its heap-valued elements.
     // Inlined into each mark visit, as the serial mark had it: left to its heuristics, LLVM
@@ -4335,7 +4911,9 @@ impl Heap {
             last_proto,
         );
         // The count of non-int32 values is kept per backing: none means no element to scan.
-        if array.elements().holds_only_int32() || array.elements().double_values().is_some() { return; }
+        if array.elements().holds_only_int32() || array.elements().double_values().is_some() {
+            return;
+        }
         // A run of one value (an array filled with one object or function) pushes it once:
         // a pushed value is marked before the collection ends, and each repeat cost a pop.
         let mut last = Value::UNDEFINED;
@@ -4349,7 +4927,11 @@ impl Heap {
     }
 
     /// Pushes each heap value an array's elements hold, in order, through `push` (`array_children`).
-    fn push_heap_elements(elements: &ArrayElements, work: &mut Vec<Value>, push: &mut impl FnMut(Value, &mut Vec<Value>)) {
+    fn push_heap_elements(
+        elements: &ArrayElements,
+        work: &mut Vec<Value>,
+        push: &mut impl FnMut(Value, &mut Vec<Value>),
+    ) {
         if let Some(values) = elements.wide_values() {
             for &value in values {
                 if value.is_heap() {
@@ -4388,7 +4970,9 @@ impl Heap {
     /// A Map's or Set's edges besides its object: its keys and values, or its values.
     fn collection_edges(entries: &CollectionStorage, work: &mut Vec<Value>) {
         match entries {
-            CollectionStorage::Map(entries) => work.extend(entries.iter().flat_map(|(key, value)| [key, value])),
+            CollectionStorage::Map(entries) => {
+                work.extend(entries.iter().flat_map(|(key, value)| [key, value]))
+            }
             CollectionStorage::Set(entries) => work.extend(entries.iter()),
         }
     }
@@ -4440,7 +5024,6 @@ fn owner_of_packed(key: u64) -> usize {
     (key & u64::from(u32::MAX)) as usize
 }
 
-
 /// Lists a young survivor's run for `Heap::evacuate_young_runs`, out of line: survivors are
 /// few, and the sweep's visitor stays small enough to inline.
 #[inline(never)]
@@ -4456,12 +5039,18 @@ enum YoungOwner {
     Function(RecordId),
 }
 
-
 /// `Heap::property_add` on the owner's storage: writes `value` at `slot`, the owner's
 /// storage length, and moves the owner to `shape`. `want` is the capacity a moved arena run
 /// takes (`ValueArena::push`), zero for the next class.
 #[inline(always)]
-fn append_property(data: &mut Object, properties: &mut ValueArena, slot: usize, value: Value, shape: u32, want: usize) {
+fn append_property(
+    data: &mut Object,
+    properties: &mut ValueArena,
+    slot: usize,
+    value: Value,
+    shape: u32,
+    want: usize,
+) {
     properties.note_shape_value(shape, slot, value);
     let mut vector = data.properties();
     if vector.is_narrow() {
@@ -4498,11 +5087,15 @@ fn append_property(data: &mut Object, properties: &mut ValueArena, slot: usize, 
 /// Dictionary properties do not participate in shape-owned slot observations.
 fn join_object_slot_values(object: &Object, properties: &mut ValueArena) {
     let shape = object.exact_shape();
-    if shape != object.shape() { return; }
+    if shape != object.shape() {
+        return;
+    }
     for slot in 0..properties.shape_length(shape) {
         // SAFETY: the initialized object's exact, non-dictionary shape holds the slot.
         let value = unsafe { read_exact_slot(object, properties, slot) };
-        if !value.is_deleted() { properties.note_slot_value(shape, slot, value); }
+        if !value.is_deleted() {
+            properties.note_slot_value(shape, slot, value);
+        }
     }
 }
 
@@ -4530,11 +5123,19 @@ fn declines_widening(widened: bool, layout: PropertyStoreLayout, properties: &Va
 /// values that cannot take `value` move to the arena only under MayWiden.
 /// Preserve declines before changing storage or values.
 #[inline(always)]
-fn store_exact_slot(data: &mut Object, properties: &mut ValueArena, slot: usize, value: Value, layout: PropertyStoreLayout) -> bool {
+fn store_exact_slot(
+    data: &mut Object,
+    properties: &mut ValueArena,
+    slot: usize,
+    value: Value,
+    layout: PropertyStoreLayout,
+) -> bool {
     // The caller matched the exact shape, which holds the slot outside dictionary storage.
     // SAFETY: the caller matched the exact shape, which holds the slot.
     let (widened, ty) = unsafe { properties.note_exact_slot_word(data.shape(), slot, value) };
-    if declines_widening(widened, layout, properties) { return false; }
+    if declines_widening(widened, layout, properties) {
+        return false;
+    }
     // Code that held the object's values as constants retires before the write
     // (`Object::note_constant_write`); the exact shape a cache records leaves the mark out.
     data.note_constant_write();
@@ -4569,7 +5170,9 @@ fn store_by_storage(
             }
         }
         // A prototype's store of the value it holds changes nothing its readers took. SAFETY: as above.
-        ExactStorage::Extended { .. } if data.was_used_as_prototype() && unsafe { read_exact_slot(data, properties, slot) } == value => {}
+        ExactStorage::Extended { .. }
+            if data.was_used_as_prototype()
+                && unsafe { read_exact_slot(data, properties, slot) } == value => {}
         ExactStorage::Extended { inline } => {
             data.note_value_write(slot);
             // SAFETY: as above.
@@ -4586,7 +5189,13 @@ fn store_by_storage(
 
 /// The store into packed inline storage: the value's narrow form in place, else the storage
 /// widens when `layout` allows it; false where it declines.
-fn store_packed_inline(data: &mut Object, properties: &mut ValueArena, slot: usize, value: Value, layout: PropertyStoreLayout) -> bool {
+fn store_packed_inline(
+    data: &mut Object,
+    properties: &mut ValueArena,
+    slot: usize,
+    value: Value,
+    layout: PropertyStoreLayout,
+) -> bool {
     if data.store_packed_narrow(slot, value.to_narrow()) {
         return true;
     }
@@ -4598,14 +5207,19 @@ fn store_packed_inline(data: &mut Object, properties: &mut ValueArena, slot: usi
     true
 }
 
-
 /// `store_exact_slot` of an `Extended` object, without the prototype epoch: into the inline
 /// values its extras hold, or its arena run.
 ///
 /// # Safety
 /// As `store_exact_slot`.
 #[inline(always)]
-unsafe fn store_extended_slot(data: &mut Object, properties: &mut ValueArena, (slot, ty): (usize, crate::typed_ir::SlotType), value: Value, inline: bool) {
+unsafe fn store_extended_slot(
+    data: &mut Object,
+    properties: &mut ValueArena,
+    (slot, ty): (usize, crate::typed_ir::SlotType),
+    value: Value,
+    inline: bool,
+) {
     if inline {
         data.store_extended_inline(slot, value);
     } else {
@@ -4616,22 +5230,30 @@ unsafe fn store_extended_slot(data: &mut Object, properties: &mut ValueArena, (s
 
 #[cfg(test)]
 mod offset_order_tests;
-use maintenance::store_narrow_run;
 #[cfg(test)]
 use maintenance::sort_by_unique_offset;
+use maintenance::store_narrow_run;
 
 /// The prototypes a mark walk pushed last (`Heap::object_children`): two, as a walk of plain
 /// objects alternates between theirs and their arrays' (V8-v7 Splay's leaves: one entry
 /// missed about twice per leaf, a third of the pops of a full collection).
 #[derive(Clone, Copy)]
-pub(crate) struct PushedProtos([Value; PUSHED_PROTOTYPES], ProtoLink, [Value; PUSHED_PROTOTYPES]);
+pub(crate) struct PushedProtos(
+    [Value; PUSHED_PROTOTYPES],
+    ProtoLink,
+    [Value; PUSHED_PROTOTYPES],
+);
 
 /// The prototypes a mark walk pushes last, on each side of the walk's own alternation.
 const PUSHED_PROTOTYPES: usize = 2;
 
 impl Default for PushedProtos {
     fn default() -> Self {
-        Self([Value::UNDEFINED; PUSHED_PROTOTYPES], ProtoLink::NULL, [Value::UNDEFINED; PUSHED_PROTOTYPES])
+        Self(
+            [Value::UNDEFINED; PUSHED_PROTOTYPES],
+            ProtoLink::NULL,
+            [Value::UNDEFINED; PUSHED_PROTOTYPES],
+        )
     }
 }
 
@@ -4707,7 +5329,14 @@ impl Tally {
     }
 
     fn line(&self, name: &str) -> String {
-        format!("{name}={}/{}n/{}w/{}c save={}KB", self.values, self.narrow, self.words, self.containers, self.narrow_savings() / 1024)
+        format!(
+            "{name}={}/{}n/{}w/{}c save={}KB",
+            self.values,
+            self.narrow,
+            self.words,
+            self.containers,
+            self.narrow_savings() / 1024
+        )
     }
 
     fn narrow_savings(&self) -> usize {
@@ -4732,7 +5361,6 @@ struct StorageCensus {
     map_bytes: usize,
 }
 
-
 impl Heap {
     /// `QUENCH_TRACE=storage-census`: per container, the live 8-byte values and how many have a
     /// narrow form (`Value::to_narrow`), the bytes that 4-byte storage would save, and the
@@ -4740,18 +5368,44 @@ impl Heap {
     #[cold]
     #[inline(never)]
     fn trace_storage_census(&self) {
-        let StorageCensus { own, elements, maps, sets, environments, runs_narrow, reasons, objects, arrays, functions, cells, map_bytes } =
-            self.census_containers();
+        let StorageCensus {
+            own,
+            elements,
+            maps,
+            sets,
+            environments,
+            runs_narrow,
+            reasons,
+            objects,
+            arrays,
+            functions,
+            cells,
+            map_bytes,
+        } = self.census_containers();
         let (strings, string_bytes) = self.census_strings();
         let kinds = self.census_cell_kinds();
-        let kinds = kinds.iter().map(|(kind, (count, bytes))| format!("{kind}:{count}/{}KB", bytes / 1024)).collect::<Vec<_>>().join(",");
-        eprintln!("storage census strings={strings} string_bytes={}KB slot_bytes={} cells[{kinds}]", string_bytes / 1024, std::mem::size_of::<Slot>());
-        eprintln!("storage census reasons: wide={:?} eligible={:?} same_class={:?}", reasons[0], reasons[1], reasons[2]);
+        let kinds = kinds
+            .iter()
+            .map(|(kind, (count, bytes))| format!("{kind}:{count}/{}KB", bytes / 1024))
+            .collect::<Vec<_>>()
+            .join(",");
+        eprintln!(
+            "storage census strings={strings} string_bytes={}KB slot_bytes={} cells[{kinds}]",
+            string_bytes / 1024,
+            std::mem::size_of::<Slot>()
+        );
+        eprintln!(
+            "storage census reasons: wide={:?} eligible={:?} same_class={:?}",
+            reasons[0], reasons[1], reasons[2]
+        );
         let rss_kb = std::fs::read_to_string("/proc/self/statm")
             .ok()
             .and_then(|statm| statm.split_whitespace().nth(1)?.parse::<usize>().ok())
             .map_or(0, |pages| pages * RSS_PAGE_KB);
-        let total = own.narrow_savings() + elements.narrow_savings() + maps.narrow_savings() + sets.narrow_savings();
+        let total = own.narrow_savings()
+            + elements.narrow_savings()
+            + maps.narrow_savings()
+            + sets.narrow_savings();
         eprintln!(
             "storage census: rss_kb={rss_kb} records objects={objects} arrays={arrays} functions={functions} cells={cells} arena_words={} {} narrow_runs={runs_narrow} {} {} {} envs={}/{}c map_set_payload={}KB save_total={}KB",
             self.properties.resident_words(),
@@ -4765,7 +5419,6 @@ impl Heap {
             total / 1024,
         );
     }
-
 
     /// Tallies the live environments for `trace_storage_census`: their count and their slots.
     fn census_environments(&self, census: &mut StorageCensus) {
@@ -4783,10 +5436,15 @@ impl Heap {
         self.string_records.for_each_live(|_, string| {
             strings += 1;
             let ((unit_address, unit_bytes), host) = string.memory_parts();
-            if unit_bytes > 0 && seen.insert(unit_address) { string_bytes += unit_bytes; }
-            if let Some((address, bytes)) = host { if seen.insert(address) { string_bytes += bytes; } }
+            if unit_bytes > 0 && seen.insert(unit_address) {
+                string_bytes += unit_bytes;
+            }
+            if let Some((address, bytes)) = host {
+                if seen.insert(address) {
+                    string_bytes += bytes;
+                }
+            }
         });
         (strings, string_bytes)
     }
-
 }

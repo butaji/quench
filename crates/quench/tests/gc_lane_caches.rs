@@ -5,7 +5,10 @@ use std::process::Command;
 
 #[test]
 fn lane_caches_retire_at_a_collection_in_every_mode() {
-    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/gc_lane_caches.cjs");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/gc_lane_caches.cjs"
+    );
     // `--` ends the options: the default mode, every tier on.
     for flag in ["--no-jit", "--b-jit", "--u-jit", "--"] {
         let output = Command::new(env!("CARGO_BIN_EXE_quench"))
@@ -15,7 +18,15 @@ fn lane_caches_retire_at_a_collection_in_every_mode() {
             .env_remove("NODE_OPTIONS")
             .output()
             .expect("run quench");
-        assert!(output.status.success(), "{flag}: {}", String::from_utf8_lossy(&output.stderr));
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "1969471\n1800615560\n", "{flag}");
+        assert!(
+            output.status.success(),
+            "{flag}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "1969471\n1800615560\n",
+            "{flag}"
+        );
     }
 }

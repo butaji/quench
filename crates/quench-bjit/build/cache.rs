@@ -3,7 +3,11 @@
 //! flags file's flags), and the closure of IR its rows reach (`ir_key`). An object is reused wherever its key is the
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
-use std::{fs, path::{Path, PathBuf}, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 /// FNV-1a over 128 bits: a stable hash (the standard library's is not promised across releases), wide enough that
 /// two different inputs never share a key in practice.
@@ -64,5 +68,13 @@ pub fn inputs_key(rustc: &Path, args: &[String], files: &[PathBuf]) -> String {
 /// `rustc -vV`, read once.
 fn toolchain(rustc: &Path) -> Vec<u8> {
     static VERSION: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    VERSION.get_or_init(|| Command::new(rustc).arg("-vV").output().map(|output| output.stdout).unwrap_or_default()).clone()
+    VERSION
+        .get_or_init(|| {
+            Command::new(rustc)
+                .arg("-vV")
+                .output()
+                .map(|output| output.stdout)
+                .unwrap_or_default()
+        })
+        .clone()
 }

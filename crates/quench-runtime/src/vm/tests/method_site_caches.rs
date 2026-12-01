@@ -133,12 +133,18 @@ fn name_shared_sites_keep_loads_apart_from_stores() {
          var result = seen + calls + ':' + ro.a + ':' + Object.keys(child).length;"
     );
     let program = Engine::specialize(&source, "name-shared-sites.js").unwrap();
-    assert_eq!(program.cache_sites.get(), crate::bytecode::SHARED_UNCACHED_SITE + 1);
+    assert_eq!(
+        program.cache_sites.get(),
+        crate::bytecode::SHARED_UNCACHED_SITE + 1
+    );
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let name = vm.intern_atom("result");
     let result = vm.own_property(vm.realm.globals, name).unwrap();
-    assert_eq!(&*vm.to_string(&program, result).unwrap(), "5,7;5,7;5,7;5,7;4:5:0");
+    assert_eq!(
+        &*vm.to_string(&program, result).unwrap(),
+        "5,7;5,7;5,7;5,7;4:5:0"
+    );
 }
 
 #[test]
@@ -239,12 +245,26 @@ fn atom_invalidation_drops_only_the_entries_naming_the_atom() {
     vm.record_method_cache(4, method_entry_for_test(9, 8));
     vm.invalidate_method_caches_for_atom(7);
     let names = |vm: &Vm, atom| {
-        vm.method_caches.iter().flatten().chain(vm.megamorphic_methods.iter().flat_map(|set| set.entries[..usize::from(set.len)].iter())).any(|entry| entry.atom == atom)
+        vm.method_caches
+            .iter()
+            .flatten()
+            .chain(
+                vm.megamorphic_methods
+                    .iter()
+                    .flat_map(|set| set.entries[..usize::from(set.len)].iter()),
+            )
+            .any(|entry| entry.atom == atom)
     };
-    assert!(!names(&vm, 7), "every entry for the invalidated atom is gone");
+    assert!(
+        !names(&vm, 7),
+        "every entry for the invalidated atom is gone"
+    );
     assert!(names(&vm, 8), "entries for other atoms stay");
     assert_eq!(vm.method_caches[3][0].atom, 8);
-    assert_eq!(vm.megamorphic_methods[0].len, 1, "the set keeps its entry for atom 8");
+    assert_eq!(
+        vm.megamorphic_methods[0].len, 1,
+        "the set keeps its entry for atom 8"
+    );
     // The atom caches again afterwards, and a second invalidation finds it.
     vm.record_method_cache(0, method_entry_for_test(5, 7));
     assert!(names(&vm, 7));

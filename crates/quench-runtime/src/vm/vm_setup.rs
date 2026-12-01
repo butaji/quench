@@ -3,7 +3,10 @@
 use super::*;
 
 impl Vm {
-    pub(super) fn instantiate_global_declarations(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(super) fn instantiate_global_declarations(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         if program.is_module() {
             return Ok(());
         }
@@ -54,7 +57,9 @@ impl Vm {
         let declared = root
             .global_lexical_atoms()
             .iter()
-            .fold(false, |declared, &atom| self.realm.global_lexical_declarations.insert(atom) | declared);
+            .fold(false, |declared, &atom| {
+                self.realm.global_lexical_declarations.insert(atom) | declared
+            });
         if declared {
             self.note_global_lexical_names();
         }
@@ -88,7 +93,12 @@ impl Vm {
     }
 
     /// Declares a global function whose name the global object lacks: a writable, enumerable data property.
-    fn create_global_function(&mut self, program: &ResidualProgram, atom: Atom, key: PropertyKey) -> Result<(), JsError> {
+    fn create_global_function(
+        &mut self,
+        program: &ResidualProgram,
+        atom: Atom,
+        key: PropertyKey,
+    ) -> Result<(), JsError> {
         if self
             .object_data(self.realm.globals)
             .is_some_and(|object| !object.is_extensible())
@@ -214,7 +224,9 @@ impl Vm {
         #[cfg(feature = "profile-lane-exits")]
         eprintln!("capture-reset {:p}", self.capture_walks.as_ptr());
         // SAFETY: initialization runs outside any native body, before reuse.
-        unsafe { self.programs.retire_native_calls(); }
+        unsafe {
+            self.programs.retire_native_calls();
+        }
         self.heap.reset();
         self.forget_learned_receivers();
         self.natives = Default::default();
@@ -261,7 +273,11 @@ impl Vm {
         self.promise_species_proof.take();
         self.promise_then_memo.take();
         self.heap.dependencies_mut().retire_all();
-        self.enumerable_keys.clear(); self.enumerable_key_lists.clear(); self.enumerable_key_value_lists.clear(); self.heap.clear_string_atoms(); self.concat_memo.clear();
+        self.enumerable_keys.clear();
+        self.enumerable_key_lists.clear();
+        self.enumerable_key_value_lists.clear();
+        self.heap.clear_string_atoms();
+        self.concat_memo.clear();
     }
 
     /// Resets the atom tables to the program's atoms and interns the runtime's own.
@@ -271,14 +287,16 @@ impl Vm {
         self.atom_text = program.atoms.clone();
         self.atom_sequence = Rc::new(crate::bytecode::AtomSequence::new(self.atom_text.clone()));
         self.atoms.clear();
-        self.json_parse_cache = Default::default(); self.json_plain = Default::default();
+        self.json_parse_cache = Default::default();
+        self.json_plain = Default::default();
         self.name_atom_memo.clear();
         self.array_index_atoms.clear();
         self.atom_classes.clear();
         self.intrinsic_natives.clear();
         self.regexp_subjects.clear();
         self.regexp_matchers.clear();
-        self.atom_classes.resize_with(self.atom_text.len(), Default::default);
+        self.atom_classes
+            .resize_with(self.atom_text.len(), Default::default);
         self.dynamic_strings = None;
         self.intern_typeof_names();
         self.symbol_registry.clear();
@@ -294,18 +312,23 @@ impl Vm {
 
     /// Resets the call target, field and method caches for the program's sites.
     fn reset_call_and_field_caches(&mut self, program: &Rc<ResidualProgram>) {
-        self.field_caches = site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
+        self.field_caches =
+            site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
         self.field_cache_writes = Some(Vec::new());
         program.prime_loop_decoding();
         self.heap.dependencies_mut().clear_inherited();
-        self.inherited_field_indices = site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.accessor_field_indices = site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
+        self.inherited_field_indices =
+            site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
+        self.accessor_field_indices =
+            site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
         self.accessor_fields.clear();
-        self.field_add_indices = site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
+        self.field_add_indices =
+            site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
         self.field_add_sets.clear();
         self.keyed_adds.clear();
         self.field_add_chains.clear();
-        self.megamorphic_field_indices = site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
+        self.megamorphic_field_indices =
+            site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
         self.megamorphic_fields.clear();
         self.field_stubs.clear();
         self.holder_hints.clear();
@@ -313,11 +336,13 @@ impl Vm {
         self.prototype_atom = self.intern_atom("prototype");
         self.to_fixed_atom = self.intern_atom("toFixed");
         self.to_precision_atom = self.intern_atom("toPrecision");
-        self.method_caches = method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
+        self.method_caches =
+            method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
         self.megamorphic_methods.clear();
         self.method_cache_atoms.clear();
         self.method_cache_sites.clear();
-        self.object_shapes = site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
+        self.object_shapes =
+            site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
         self.descriptors.clear();
         self.function_values.clear();
         self.module_functions.clear();
@@ -332,7 +357,8 @@ impl Vm {
         self.programs.reset(program.clone());
         self.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
         self.instanceof_inheriting_holders = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.instanceof_proofs = std::array::from_fn(|_| (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None));
+        self.instanceof_proofs =
+            std::array::from_fn(|_| (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None));
         self.in_presences = [None; in_presence::IN_PRESENCES];
         self.closure_shapes = [None; CLOSURE_SHAPE_SLOTS];
         self.resolver_function_shape = None;
@@ -353,7 +379,10 @@ impl Vm {
         self.free_cache_layouts.clear();
         self.programs.bump_context_epoch();
         self.program_cache_layouts.push(ProgramCacheLayout {
-            shared_uncached_field: ProgramCacheLayout::shared_uncached_field(0, program.cache_sites.capacity()),
+            shared_uncached_field: ProgramCacheLayout::shared_uncached_field(
+                0,
+                program.cache_sites.capacity(),
+            ),
             ..ProgramCacheLayout::default()
         });
         // The new table moved every pointer into the old one; the layouts now locate its sites.
@@ -362,7 +391,11 @@ impl Vm {
     }
 
     /// Installs the fresh realm: its global object, its program constants and its builtins.
-    fn install_fresh_realm(&mut self, program: &Rc<ResidualProgram>, scope: builtins::RealmScope) -> Result<(), JsError> {
+    fn install_fresh_realm(
+        &mut self,
+        program: &Rc<ResidualProgram>,
+        scope: builtins::RealmScope,
+    ) -> Result<(), JsError> {
         self.typed_array_proto = Value::NULL;
         self.finalization_registry_proto = Value::NULL;
         self.temporal_plain_date_proto = Value::NULL;
@@ -371,9 +404,7 @@ impl Vm {
         self.temporal_plain_year_month_proto = Value::NULL;
         self.random_state = fresh_random_seed();
         self.realm_native_proofs.forget();
-        self.realm.globals = self
-            .heap
-            .alloc_object(Self::empty_object(Value::NULL));
+        self.realm.globals = self.heap.alloc_object(Self::empty_object(Value::NULL));
         if self.main_realm.is_null() {
             self.main_realm = self.realm.globals;
         }
@@ -443,7 +474,11 @@ impl Vm {
         }
     }
 
-    pub(super) fn materialize_program_constants(&mut self, id: ProgramId, program: &ResidualProgram) {
+    pub(super) fn materialize_program_constants(
+        &mut self,
+        id: ProgramId,
+        program: &ResidualProgram,
+    ) {
         let mut constants = Vec::with_capacity(program.constants.len());
         // Equal string constants share one cell, as engines intern literals: a string is an
         // immutable primitive, so which cell holds it is unobservable, and `===` between
@@ -466,7 +501,11 @@ impl Vm {
             };
             constants.push(value);
         }
-        self.programs.set_constants(id, constants, program.constants.capacity() - program.constants.len());
+        self.programs.set_constants(
+            id,
+            constants,
+            program.constants.capacity() - program.constants.len(),
+        );
         // The dropped views' record addresses name private-name sites' entries.
         self.private_site_homes.clear();
         // Lane views carry constants, so call targets naming the old views are stale.

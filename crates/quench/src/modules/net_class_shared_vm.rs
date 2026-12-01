@@ -3,8 +3,10 @@
 //! Server is an EventEmitter whose listener the transport owns. Every member reads the
 //! module's operation table (its function data) for the transport operations it projects.
 
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, call_method, define_method, get, is_nullish, is_undefined, set, Context, Outcome};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, define_method, get, is_nullish, is_undefined, set,
+};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The transport operations, stream methods and symbols the members share.
@@ -88,7 +90,12 @@ const CLOSE_EMITTED: &str = "_quenchCloseEmitted";
 /// The largest IP type-of-service byte.
 const MAX_TYPE_OF_SERVICE: f64 = u8::MAX as f64;
 
-fn put_bool(c: &mut Context<'_>, object: RootId, name: &str, value: bool) -> Result<(), RootedError> {
+fn put_bool(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+    value: bool,
+) -> Result<(), RootedError> {
     let value = c.boolean(value);
     set(c, object, name, value)
 }
@@ -120,7 +127,13 @@ fn invoke(c: &mut Context<'_>, name: &str, args: &[RootId]) -> Outcome {
 }
 
 /// `Class.prototype.name.call(this, ...args)` for the stream or emitter class `class`.
-fn call_inherited(c: &mut Context<'_>, class: &str, name: &str, this: RootId, args: &[RootId]) -> Outcome {
+fn call_inherited(
+    c: &mut Context<'_>,
+    class: &str,
+    name: &str,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     let class = operation(c, class)?;
     let prototype = get(c, class, "prototype")?;
     let function = get(c, prototype, name)?;
@@ -141,7 +154,12 @@ fn coded(c: &mut Context<'_>, code: &'static str, message: &str) -> Outcome {
 }
 
 /// A method of `table`'s members: `(name, operation, function name)`.
-fn define_methods(c: &mut Context<'_>, target: RootId, table: RootId, members: &[(&str, MarkedOperation)]) -> Result<(), RootedError> {
+fn define_methods(
+    c: &mut Context<'_>,
+    target: RootId,
+    table: RootId,
+    members: &[(&str, MarkedOperation)],
+) -> Result<(), RootedError> {
     for &(name, operation) in members {
         let function = c.host_function_named_with_data(operation.id(), name, table)?;
         let key = c.string_rooted(name);
@@ -150,7 +168,13 @@ fn define_methods(c: &mut Context<'_>, target: RootId, table: RootId, members: &
     Ok(())
 }
 
-fn define_getter(c: &mut Context<'_>, target: RootId, table: RootId, name: &str, operation: MarkedOperation) -> Result<(), RootedError> {
+fn define_getter(
+    c: &mut Context<'_>,
+    target: RootId,
+    table: RootId,
+    name: &str,
+    operation: MarkedOperation,
+) -> Result<(), RootedError> {
     let getter = c.host_function_named_with_data(operation.id(), &format!("get {name}"), table)?;
     let key = c.string_rooted(name);
     let fields = DescriptorFields {
@@ -165,40 +189,67 @@ fn define_getter(c: &mut Context<'_>, target: RootId, table: RootId, name: &str,
 }
 
 /// The classes and factories `net` exports, by name.
-pub(crate) fn build(c: &mut Context<'_>, operations: &Operations) -> Result<Vec<(&'static str, RootId)>, RootedError> {
+pub(crate) fn build(
+    c: &mut Context<'_>,
+    operations: &Operations,
+) -> Result<Vec<(&'static str, RootId)>, RootedError> {
     let table = c.null_object_rooted()?;
     for (name, value) in operations.table() {
         let key = c.string_rooted(name);
         c.define_data_property_rooted(table, key, value, false, false, false)?;
     }
-    let socket = c.host_constructor_named_with_data(crate::host::shared_vm::operation!("netSocketConstruct"), "Socket", table)?;
+    let socket = c.host_constructor_named_with_data(
+        crate::host::shared_vm::operation!("netSocketConstruct"),
+        "Socket",
+        table,
+    )?;
     let prototype = get(c, socket, "prototype")?;
     let duplex_prototype = get(c, operations.duplex, "prototype")?;
     c.set_prototype_rooted(prototype, duplex_prototype)?;
     c.set_prototype_rooted(socket, operations.duplex)?;
     let key = c.string_rooted("Socket");
     c.define_data_property_rooted(table, key, socket, false, false, false)?;
-    define_methods(c, prototype, table, &[
-        ("_write", marked_operation!("netSocketWriteChunk")),
-        ("_writev", marked_operation!("netSocketWriteChunks")),
-        ("_final", marked_operation!("netSocketFinal")),
-        ("_destroy", marked_operation!("netSocketDestroyHandle")),
-        ("emit", marked_operation!("netSocketEmit")),
-        ("setEncoding", marked_operation!("netSocketSetEncodingMethod")),
-        ("_unrefTimer", marked_operation!("netSocketUnrefTimer")),
-        ("address", marked_operation!("netSocketAddress")),
-        ("setTimeout", marked_operation!("netSocketSetTimeout")),
-        ("_quenchResetTimeout", marked_operation!("netSocketResetTimeout")),
-        ("write", marked_operation!("netSocketWriteMethod")),
-        ("end", marked_operation!("netSocketEndMethod")),
-        ("connect", marked_operation!("netSocketConnectMethod")),
-        ("ref", marked_operation!("netSocketRef")),
-        ("unref", marked_operation!("netSocketUnref")),
-        ("setTypeOfService", marked_operation!("netSocketSetTypeOfService")),
-        ("getTypeOfService", marked_operation!("netSocketGetTypeOfService")),
-        ("resetAndDestroy", marked_operation!("netSocketResetAndDestroy")),
-        ("_reset", marked_operation!("netSocketReset")),
-    ])?;
+    define_methods(
+        c,
+        prototype,
+        table,
+        &[
+            ("_write", marked_operation!("netSocketWriteChunk")),
+            ("_writev", marked_operation!("netSocketWriteChunks")),
+            ("_final", marked_operation!("netSocketFinal")),
+            ("_destroy", marked_operation!("netSocketDestroyHandle")),
+            ("emit", marked_operation!("netSocketEmit")),
+            (
+                "setEncoding",
+                marked_operation!("netSocketSetEncodingMethod"),
+            ),
+            ("_unrefTimer", marked_operation!("netSocketUnrefTimer")),
+            ("address", marked_operation!("netSocketAddress")),
+            ("setTimeout", marked_operation!("netSocketSetTimeout")),
+            (
+                "_quenchResetTimeout",
+                marked_operation!("netSocketResetTimeout"),
+            ),
+            ("write", marked_operation!("netSocketWriteMethod")),
+            ("end", marked_operation!("netSocketEndMethod")),
+            ("connect", marked_operation!("netSocketConnectMethod")),
+            ("ref", marked_operation!("netSocketRef")),
+            ("unref", marked_operation!("netSocketUnref")),
+            (
+                "setTypeOfService",
+                marked_operation!("netSocketSetTypeOfService"),
+            ),
+            (
+                "getTypeOfService",
+                marked_operation!("netSocketGetTypeOfService"),
+            ),
+            (
+                "resetAndDestroy",
+                marked_operation!("netSocketResetAndDestroy"),
+            ),
+            ("_reset", marked_operation!("netSocketReset")),
+        ],
+    )?;
     for (name, function) in [
         ("_read", operations.read),
         ("setNoDelay", operations.set_no_delay),
@@ -210,45 +261,83 @@ pub(crate) fn build(c: &mut Context<'_>, operations: &Operations) -> Result<Vec<
     for (name, operation) in [
         ("readyState", marked_operation!("netSocketReadyState")),
         ("bufferSize", marked_operation!("netSocketBufferSize")),
-        ("writableLength", marked_operation!("netSocketWritableLength")),
+        (
+            "writableLength",
+            marked_operation!("netSocketWritableLength"),
+        ),
         ("pending", marked_operation!("netSocketPending")),
     ] {
         define_getter(c, prototype, table, name, operation)?;
     }
 
-    let server = c.host_constructor_named_with_data(crate::host::shared_vm::operation!("netServerConstruct"), "Server", table)?;
+    let server = c.host_constructor_named_with_data(
+        crate::host::shared_vm::operation!("netServerConstruct"),
+        "Server",
+        table,
+    )?;
     let prototype = get(c, server, "prototype")?;
     let emitter_prototype = get(c, operations.emitter, "prototype")?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
     c.set_prototype_rooted(server, operations.emitter)?;
     let key = c.string_rooted("Server");
     c.define_data_property_rooted(table, key, server, false, false, false)?;
-    define_methods(c, prototype, table, &[
-        ("listen", marked_operation!("netServerListenMethod")),
-        ("getConnections", marked_operation!("netServerGetConnectionsMethod")),
-        ("address", marked_operation!("netServerAddressMethod")),
-        ("emit", marked_operation!("netServerEmit")),
-        ("close", marked_operation!("netServerCloseMethod")),
-        ("_emitCloseIfDrained", marked_operation!("netServerEmitCloseIfDrained")),
-        ("ref", marked_operation!("netServerRef")),
-        ("unref", marked_operation!("netServerUnref")),
-    ])?;
+    define_methods(
+        c,
+        prototype,
+        table,
+        &[
+            ("listen", marked_operation!("netServerListenMethod")),
+            (
+                "getConnections",
+                marked_operation!("netServerGetConnectionsMethod"),
+            ),
+            ("address", marked_operation!("netServerAddressMethod")),
+            ("emit", marked_operation!("netServerEmit")),
+            ("close", marked_operation!("netServerCloseMethod")),
+            (
+                "_emitCloseIfDrained",
+                marked_operation!("netServerEmitCloseIfDrained"),
+            ),
+            ("ref", marked_operation!("netServerRef")),
+            ("unref", marked_operation!("netServerUnref")),
+        ],
+    )?;
     let rejection = {
         let global = c.global_root()?;
         let symbol = get(c, global, "Symbol")?;
         let key = c.string_rooted("nodejs.rejection");
         call_method(c, symbol, "for", &[key])?
     };
-    let handler = c.host_function_named_with_data(crate::host::shared_vm::operation!("netServerRejection"), "", table)?;
+    let handler = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("netServerRejection"),
+        "",
+        table,
+    )?;
     c.define_data_property_rooted(prototype, rejection, handler, true, false, true)?;
-    let dispose = c.host_function_named(crate::host::shared_vm::operation!("netServerAsyncDispose"), "[Symbol.asyncDispose]")?;
-    let key = super::fs_shared_vm::classes::well_known_symbol(c, "asyncDispose", "nodejs.asyncDispose")?;
+    let dispose = c.host_function_named(
+        crate::host::shared_vm::operation!("netServerAsyncDispose"),
+        "[Symbol.asyncDispose]",
+    )?;
+    let key =
+        super::fs_shared_vm::classes::well_known_symbol(c, "asyncDispose", "nodejs.asyncDispose")?;
     c.define_data_property_rooted(prototype, key, dispose, true, false, true)?;
     super::net_server_listen::install(c, prototype)?;
 
-    let connect = c.host_function_named_with_data(crate::host::shared_vm::operation!("netConnectFactory"), "connect", table)?;
-    let create_server = c.host_function_named_with_data(crate::host::shared_vm::operation!("netCreateServer"), "createServer", table)?;
-    let normalize = c.host_function_named_with_data(crate::host::shared_vm::operation!("netNormalizeArgs"), "normalizeArgs", table)?;
+    let connect = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("netConnectFactory"),
+        "connect",
+        table,
+    )?;
+    let create_server = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("netCreateServer"),
+        "createServer",
+        table,
+    )?;
+    let normalize = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("netNormalizeArgs"),
+        "normalizeArgs",
+        table,
+    )?;
     super::net_socket_address::install(c, socket)?;
     Ok(vec![
         ("_normalizeArgs", normalize),
@@ -262,7 +351,12 @@ pub(crate) fn build(c: &mut Context<'_>, operations: &Operations) -> Result<Vec<
 }
 
 /// A call without `new` constructs, unless it initializes an instance (`Socket.call(this)`).
-fn construct_without_new(c: &mut Context<'_>, this: RootId, class: &str, args: &[RootId]) -> Result<Option<RootId>, RootedError> {
+fn construct_without_new(
+    c: &mut Context<'_>,
+    this: RootId,
+    class: &str,
+    args: &[RootId],
+) -> Result<Option<RootId>, RootedError> {
     if c.new_target_rooted().is_some() {
         return Ok(None);
     }
@@ -279,7 +373,11 @@ pub(crate) fn socket_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
         return Ok(socket);
     }
     let given = arg(c, args, 0);
-    let given = if is_undefined(c, given) { c.object_rooted()? } else { given };
+    let given = if is_undefined(c, given) {
+        c.object_rooted()?
+    } else {
+        given
+    };
     let no = c.boolean(false);
     let options = invoke(c, "socketOptions", &[given, no])?;
     let stream_options = c.object_rooted()?;
@@ -303,7 +401,11 @@ pub(crate) fn socket_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
     let readable_end = operation(c, "readableEnd")?;
     invoke(c, "initEnd", &[this, options, readable_end])?;
     let handle = get(c, options, "handle")?;
-    let handle = if c.truthy_rooted(handle)? { handle } else { c.null() };
+    let handle = if c.truthy_rooted(handle)? {
+        handle
+    } else {
+        c.null()
+    };
     set(c, this, "_handle", handle)?;
     let async_id = if has_method(c, handle, "getAsyncId")? {
         call_method(c, handle, "getAsyncId", &[])?
@@ -348,9 +450,16 @@ pub(crate) fn clear_timeout_timer(c: &mut Context<'_>, socket: RootId) -> Result
 pub(crate) fn socket_reset_timeout(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     clear_timeout_timer(c, this)?;
     let timeout = get(c, this, TIMEOUT)?;
-    let active = c.rooted_value(timeout).and_then(|value| value.as_number()).is_some_and(|ms| ms > 0.0);
+    let active = c
+        .rooted_value(timeout)
+        .and_then(|value| value.as_number())
+        .is_some_and(|ms| ms > 0.0);
     if active && !truthy(c, this, "destroyed")? && !truthy(c, this, "connecting")? {
-        let fire = c.host_function_named_with_data(crate::host::shared_vm::operation!("netSocketTimeoutFire"), "", this)?;
+        let fire = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("netSocketTimeoutFire"),
+            "",
+            this,
+        )?;
         let global = c.global_root()?;
         let timer = call_method(c, global, "setTimeout", &[fire, timeout])?;
         invoke(c, "unrefTimeout", &[timer])?;
@@ -416,7 +525,9 @@ fn number_of(c: &mut Context<'_>, object: RootId, name: &str) -> Result<f64, Roo
         return Ok(0.0);
     }
     let value = get(c, object, name)?;
-    Ok(c.rooted_value(value).and_then(|value| value.as_number()).unwrap_or(0.0))
+    Ok(c.rooted_value(value)
+        .and_then(|value| value.as_number())
+        .unwrap_or(0.0))
 }
 
 /// The bytes the stream holds, the transport queues, or an HTTP request still writes.
@@ -448,23 +559,35 @@ pub(crate) fn socket_address(c: &mut Context<'_>, this: RootId, _: &[RootId]) ->
 pub(crate) fn socket_set_timeout(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let (timeout, callback) = (arg(c, args, 0), arg(c, args, 1));
     let Some(milliseconds) = c.rooted_value(timeout).and_then(|value| value.as_number()) else {
-        return Err(super::util_shared_vm::argument_type_error(c, timeout, "msecs", "number")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, timeout, "msecs", "number",
+        )?);
     };
     if !milliseconds.is_finite() || milliseconds < 0.0 {
         let received = super::util_shared_vm::range_error_received(c, timeout)?;
         let error = c.range_error_rooted(&format!(
             "The value of \"msecs\" is out of range. It must be a non-negative finite number. Received {received}"
         ))?;
-        super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
+        super::node_errors_shared_vm::decorate_range_error(
+            c,
+            error,
+            crate::modules::codes::OUT_OF_RANGE,
+        )?;
         return Err(c.throw(error));
     }
     if !is_undefined(c, callback) {
         if !c.is_callable_rooted(callback)? {
-            return Err(super::util_shared_vm::argument_type_error(c, callback, "callback", "function")?);
+            return Err(super::util_shared_vm::argument_type_error(
+                c, callback, "callback", "function",
+            )?);
         }
         // `setStreamTimeout`: a zero timeout removes the callback instead of adding it.
         let event = c.string_rooted("timeout");
-        let method = if milliseconds == 0.0 { "removeListener" } else { "once" };
+        let method = if milliseconds == 0.0 {
+            "removeListener"
+        } else {
+            "once"
+        };
         call_method(c, this, method, &[event, callback])?;
     }
     set(c, this, "timeout", timeout)?;
@@ -473,7 +596,12 @@ pub(crate) fn socket_set_timeout(c: &mut Context<'_>, this: RootId, args: &[Root
     Ok(this)
 }
 
-fn invoke_or_callback(c: &mut Context<'_>, name: &str, args: &[RootId], callback: RootId) -> Outcome {
+fn invoke_or_callback(
+    c: &mut Context<'_>,
+    name: &str,
+    args: &[RootId],
+    callback: RootId,
+) -> Outcome {
     match super::stream_shared_vm::attempt(invoke(c, name, args))? {
         Ok(value) => Ok(value),
         Err(error) => {
@@ -501,11 +629,20 @@ pub(crate) fn socket_write_chunks(c: &mut Context<'_>, this: RootId, args: &[Roo
         let chunk = get(c, entry, "chunk")?;
         let last = c.boolean(index + 1 == count);
         let data = c.array_rooted(&[barrier, last])?;
-        let completion = c.host_function_named_with_data(crate::host::shared_vm::operation!("netSocketWritevPart"), "", data)?;
-        let failed = super::stream_shared_vm::attempt(invoke(c, "write", &[this, chunk, completion]))?;
+        let completion = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("netSocketWritevPart"),
+            "",
+            data,
+        )?;
+        let failed =
+            super::stream_shared_vm::attempt(invoke(c, "write", &[this, chunk, completion]))?;
         if let Err(error) = failed {
             let failure = get(c, barrier, "1")?;
-            let reported = if is_undefined(c, failure) { error } else { failure };
+            let reported = if is_undefined(c, failure) {
+                error
+            } else {
+                failure
+            };
             c.call_rooted(callback, undefined, &[reported])?;
             return Ok(undefined);
         }
@@ -526,7 +663,11 @@ pub(crate) fn socket_writev_part(c: &mut Context<'_>, _: RootId, args: &[RootId]
         return Ok(c.undefined());
     }
     let callback = get(c, barrier, "0")?;
-    let reported = if is_undefined(c, failure) { error } else { failure };
+    let reported = if is_undefined(c, failure) {
+        error
+    } else {
+        failure
+    };
     let undefined = c.undefined();
     c.call_rooted(callback, undefined, &[reported])
 }
@@ -557,7 +698,13 @@ pub(crate) fn socket_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     }
     socket_reset_timeout(c, this, &[])?;
     invoke(c, "account", &[this, chunk, encoding, accounted])?;
-    call_inherited(c, "duplex", "write", this, &[chunk, encoding, callback, accounted])
+    call_inherited(
+        c,
+        "duplex",
+        "write",
+        this,
+        &[chunk, encoding, callback, accounted],
+    )
 }
 
 pub(crate) fn socket_end(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -579,7 +726,11 @@ pub(crate) fn socket_end(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
 fn refuse_connect(c: &mut Context<'_>, socket: RootId, error: RootId) -> Result<(), RootedError> {
     put_bool(c, socket, "connecting", false)?;
     let data = c.array_rooted(&[socket, error])?;
-    let report = c.host_function_named_with_data(crate::host::shared_vm::operation!("netSocketReportError"), "", data)?;
+    let report = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("netSocketReportError"),
+        "",
+        data,
+    )?;
     c.queue_microtask_rooted(report, &[])
 }
 
@@ -592,7 +743,11 @@ pub(crate) fn socket_report_error(c: &mut Context<'_>, _: RootId, _: &[RootId]) 
 }
 
 /// `options.blockList.check(host, family)`, when a block list is supplied.
-fn blocked(c: &mut Context<'_>, options: RootId, host: RootId) -> Result<Option<String>, RootedError> {
+fn blocked(
+    c: &mut Context<'_>,
+    options: RootId,
+    host: RootId,
+) -> Result<Option<String>, RootedError> {
     if !c.is_object_rooted(options)? {
         return Ok(None);
     }
@@ -605,7 +760,11 @@ fn blocked(c: &mut Context<'_>, options: RootId, host: RootId) -> Result<Option<
         return Ok(None);
     }
     let host = c.to_string(host)?;
-    let host = if host == "localhost" { "127.0.0.1".to_owned() } else { host };
+    let host = if host == "localhost" {
+        "127.0.0.1".to_owned()
+    } else {
+        host
+    };
     let address = c.string_rooted(&host);
     let family = c.string_rooted(if host.contains(':') { "ipv6" } else { "ipv4" });
     let result = c.call_rooted(check, list, &[address, family])?;
@@ -637,9 +796,17 @@ pub(crate) fn socket_connect(c: &mut Context<'_>, this: RootId, args: &[RootId])
     if c.is_object_rooted(options)? {
         let hints = get(c, options, "hints")?;
         if !is_undefined(c, hints) {
-            let integer = c.rooted_value(hints).and_then(|value| value.as_number()).is_some_and(|value| value.fract() == 0.0);
+            let integer = c
+                .rooted_value(hints)
+                .and_then(|value| value.as_number())
+                .is_some_and(|value| value.fract() == 0.0);
             if !integer {
-                return Err(super::util_shared_vm::argument_value_error(c, hints, "hints", "is invalid")?);
+                return Err(super::util_shared_vm::argument_value_error(
+                    c,
+                    hints,
+                    "hints",
+                    "is invalid",
+                )?);
             }
         }
         let no_delay = get(c, options, "noDelay")?;
@@ -685,10 +852,20 @@ pub(crate) fn socket_unref(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
     reference(c, "socketReference", this, false)
 }
 
-pub(crate) fn socket_set_type_of_service(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn socket_set_type_of_service(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     let value = arg(c, args, 0);
-    let Some(number) = c.rooted_value(value).and_then(|value| value.as_number()).filter(|number| !number.is_nan()) else {
-        return Err(super::util_shared_vm::argument_type_error(c, value, "tos", "number")?);
+    let Some(number) = c
+        .rooted_value(value)
+        .and_then(|value| value.as_number())
+        .filter(|number| !number.is_nan())
+    else {
+        return Err(super::util_shared_vm::argument_type_error(
+            c, value, "tos", "number",
+        )?);
     };
     if number.fract() != 0.0 || !(0.0..=MAX_TYPE_OF_SERVICE).contains(&number) {
         let maximum = c.number(MAX_TYPE_OF_SERVICE);
@@ -701,7 +878,11 @@ pub(crate) fn socket_set_type_of_service(c: &mut Context<'_>, this: RootId, args
     Ok(this)
 }
 
-pub(crate) fn socket_get_type_of_service(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
+pub(crate) fn socket_get_type_of_service(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Outcome {
     let handle = get(c, this, "_handle")?;
     if has_method(c, handle, "getTypeOfService")? {
         return call_method(c, handle, "getTypeOfService", &[]);
@@ -716,7 +897,11 @@ pub(crate) fn socket_reset_and_destroy(c: &mut Context<'_>, this: RootId, _: &[R
         call_method(c, this, "destroy", &[error])?;
     } else if truthy(c, this, "connecting")? {
         let table = c.host_function_data()?;
-        let reset = c.host_function_named_with_data(crate::host::shared_vm::operation!("netSocketReset"), "", table)?;
+        let reset = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("netSocketReset"),
+            "",
+            table,
+        )?;
         let event = c.string_rooted("connect");
         call_method(c, this, "once", &[event, reset])?;
     } else {
@@ -755,17 +940,28 @@ pub(crate) fn server_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
 
 /// Close the server when `signal` aborts (`listen({ signal })`).
 fn close_on_abort(c: &mut Context<'_>, server: RootId, signal: RootId) -> Result<(), RootedError> {
-    let valid = c.is_object_rooted(signal)? && {
-        let aborted = c.string_rooted("aborted");
-        c.has_property_rooted(signal, aborted)?
-    } && has_method(c, signal, "addEventListener")?
+    let valid = c.is_object_rooted(signal)?
+        && {
+            let aborted = c.string_rooted("aborted");
+            c.has_property_rooted(signal, aborted)?
+        }
+        && has_method(c, signal, "addEventListener")?
         && has_method(c, signal, "removeEventListener")?;
     if !valid {
-        return Err(super::util_shared_vm::argument_type_error(c, signal, "options.signal", "AbortSignal")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c,
+            signal,
+            "options.signal",
+            "AbortSignal",
+        )?);
     }
     let close = get(c, server, "close")?;
     let data = c.array_rooted(&[close, server])?;
-    let on_abort = c.host_function_named_with_data(crate::host::shared_vm::operation!("netServerAbortClose"), "", data)?;
+    let on_abort = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("netServerAbortClose"),
+        "",
+        data,
+    )?;
     if truthy(c, signal, "aborted")? {
         return super::stream_shared_vm::next_tick(c, on_abort, &[]);
     }
@@ -774,7 +970,11 @@ fn close_on_abort(c: &mut Context<'_>, server: RootId, signal: RootId) -> Result
     put_bool(c, once, "once", true)?;
     call_method(c, signal, "addEventListener", &[event, on_abort, once])?;
     let detach_data = c.array_rooted(&[signal, on_abort])?;
-    let detach = c.host_function_named_with_data(crate::host::shared_vm::operation!("netServerAbortDetach"), "", detach_data)?;
+    let detach = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("netServerAbortDetach"),
+        "",
+        detach_data,
+    )?;
     let close_event = c.string_rooted("close");
     call_method(c, server, "once", &[close_event, detach])?;
     Ok(())
@@ -811,7 +1011,11 @@ pub(crate) fn server_listen(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
     c.call_rooted(listen, this, args)
 }
 
-pub(crate) fn server_get_connections(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn server_get_connections(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     let callback = arg(c, args, 0);
     invoke(c, "getConnections", &[this, callback])
 }
@@ -840,24 +1044,38 @@ pub(crate) fn server_close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     define_method(c, this, CLOSE_STARTED, yes)?;
     let close = operation(c, "close")?;
     let callback = arg(c, args, 0);
-    let arguments: &[RootId] = if is_undefined(c, callback) { &[] } else { &[callback] };
+    let arguments: &[RootId] = if is_undefined(c, callback) {
+        &[]
+    } else {
+        &[callback]
+    };
     let result = c.call_rooted(close, this, arguments)?;
     server_emit_close_if_drained(c, this, &[])?;
     Ok(result)
 }
 
 fn server_drained(c: &mut Context<'_>, server: RootId) -> Result<bool, RootedError> {
-    Ok(!truthy(c, server, "_handle")? && !truthy(c, server, "_connections")? && !truthy(c, server, CLOSE_EMITTED)?)
+    Ok(!truthy(c, server, "_handle")?
+        && !truthy(c, server, "_connections")?
+        && !truthy(c, server, CLOSE_EMITTED)?)
 }
 
 /// Node's drain rule: the close event follows the listener's close and the last connection.
-pub(crate) fn server_emit_close_if_drained(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
+pub(crate) fn server_emit_close_if_drained(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Outcome {
     if !server_drained(c, this)? || truthy(c, this, CLOSE_SCHEDULED)? {
         return Ok(this);
     }
     let yes = c.boolean(true);
     define_method(c, this, CLOSE_SCHEDULED, yes)?;
-    let announce = c.host_function_named_with_data(crate::host::shared_vm::operation!("netServerAnnounceClose"), "", this)?;
+    let announce = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("netServerAnnounceClose"),
+        "",
+        this,
+    )?;
     super::stream_shared_vm::next_tick(c, announce, &[])?;
     Ok(this)
 }
@@ -908,7 +1126,11 @@ pub(crate) fn connect_factory(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     let socket = c.construct_rooted(socket_class, socket_class, &[options])?;
     let timeout = {
         let options = get(c, normalized, "0")?;
-        if c.is_object_rooted(options)? { get(c, options, "timeout")? } else { c.undefined() }
+        if c.is_object_rooted(options)? {
+            get(c, options, "timeout")?
+        } else {
+            c.undefined()
+        }
     };
     if !is_undefined(c, timeout) {
         call_method(c, socket, "setTimeout", &[timeout])?;
@@ -948,7 +1170,11 @@ fn normalize_args(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
         }
     };
     let last = args.last().copied().unwrap_or_else(|| c.undefined());
-    let callback = if c.is_callable_rooted(last)? { last } else { c.null() };
+    let callback = if c.is_callable_rooted(last)? {
+        last
+    } else {
+        c.null()
+    };
     let normalized = c.array_rooted(&[options, callback])?;
     let marker = operation(c, "normalizedArgs")?;
     let yes = c.boolean(true);
@@ -958,6 +1184,10 @@ fn normalize_args(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
 
 pub(crate) fn normalize_args_export(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let list = arg(c, args, 0);
-    let values = if c.is_object_rooted(list)? { c.array_like_values_rooted(list)? } else { Vec::new() };
+    let values = if c.is_object_rooted(list)? {
+        c.array_like_values_rooted(list)?
+    } else {
+        Vec::new()
+    };
     normalize_args(c, &values)
 }

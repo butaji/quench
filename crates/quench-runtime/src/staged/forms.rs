@@ -11,9 +11,9 @@
 
 #[cfg(not(stencil_build))]
 use super::DecodeContext;
-#[cfg(not(stencil_build))]
-use crate::bytecode::{ConstructArguments, ImmediateLayout, Op, WideInstruction, RETURN_REGISTER};
 use crate::bytecode::Register;
+#[cfg(not(stencil_build))]
+use crate::bytecode::{ConstructArguments, ImmediateLayout, Op, RETURN_REGISTER, WideInstruction};
 
 /// The row of a plain call: a call through a callee register, a receiver register and a window
 /// of arguments. `CallForm::of` reads its record as `CallForm::Plain` (the call arm), and
@@ -36,7 +36,9 @@ impl RegisterList {
     /// The registers the list names in `records`; none where the records do not hold them.
     pub fn registers(self, records: &[Register]) -> &[Register] {
         let start = self.start as usize;
-        records.get(start..start + usize::from(self.count)).unwrap_or(&[])
+        records
+            .get(start..start + usize::from(self.count))
+            .unwrap_or(&[])
     }
 }
 
@@ -92,7 +94,9 @@ pub enum Callee {
 pub enum Receiver {
     Register(Register),
     /// The activation's `this`, or the field of it a path reads (an atom and its cache site).
-    This { path: Option<(u32, u16)> },
+    This {
+        path: Option<(u32, u16)>,
+    },
     /// `undefined`: a known function is called with no receiver.
     Undefined,
     /// The object a construction's plan allocates.
@@ -143,14 +147,22 @@ impl Invocation {
     #[inline(always)]
     pub fn of(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Self> {
         let (callee, receiver, arguments) = Self::operands(instruction, context)?;
-        matches!(instruction.result_flags(), 0 | RETURN_REGISTER).then(|| Self { callee, receiver, arguments,
-            result: instruction.result_register(), returns: instruction.returns_from_frame(),
-            forwards: instruction.op() == Op::CallForwardingArguments })
+        matches!(instruction.result_flags(), 0 | RETURN_REGISTER).then(|| Self {
+            callee,
+            receiver,
+            arguments,
+            result: instruction.result_register(),
+            returns: instruction.returns_from_frame(),
+            forwards: instruction.op() == Op::CallForwardingArguments,
+        })
     }
 
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    fn operands(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<(Callee, Receiver, Arguments)> {
+    fn operands(
+        instruction: WideInstruction,
+        context: DecodeContext<'_>,
+    ) -> Option<(Callee, Receiver, Arguments)> {
         match instruction.op() {
             Op::Call | Op::CallForwardingArguments => Self::call(instruction),
             Op::CallKnown => Some(Self::known(instruction)),
@@ -166,24 +178,44 @@ impl Invocation {
     #[inline(always)]
     fn call(instruction: WideInstruction) -> Option<(Callee, Receiver, Arguments)> {
         let imm = instruction.imm();
-        (!instruction.direct_eval() && !instruction.parameter_eval()).then(|| (Callee::Register(instruction.register_b()),
-            Receiver::Register(instruction.register_c()),
-            Arguments::Window { first: ImmediateLayout::call_window_base(imm), count: ImmediateLayout::argument_count(imm) }))
+        (!instruction.direct_eval() && !instruction.parameter_eval()).then(|| {
+            (
+                Callee::Register(instruction.register_b()),
+                Receiver::Register(instruction.register_c()),
+                Arguments::Window {
+                    first: ImmediateLayout::call_window_base(imm),
+                    count: ImmediateLayout::argument_count(imm),
+                },
+            )
+        })
     }
 
     #[cfg(not(stencil_build))]
     /// A call of a function the record names: no receiver, the window the record names.
     fn known(instruction: WideInstruction) -> (Callee, Receiver, Arguments) {
         let window = instruction.call_window();
-        (Callee::Known(instruction.known_function_index()), Receiver::Undefined, Arguments::Window { first: window.base, count: window.count })
+        (
+            Callee::Known(instruction.known_function_index()),
+            Receiver::Undefined,
+            Arguments::Window {
+                first: window.base,
+                count: window.count,
+            },
+        )
     }
 
     #[cfg(not(stencil_build))]
     /// A construction with its arguments in registers; `None` for `super(...)` and an array of arguments.
     fn construction(instruction: WideInstruction) -> Option<(Callee, Receiver, Arguments)> {
         match instruction.construct_arguments() {
-            ConstructArguments::Registers(window) if !instruction.is_super_construct() => Some((Callee::Register(instruction.register_b()),
-                Receiver::Allocated, Arguments::Window { first: window.base, count: window.count })),
+            ConstructArguments::Registers(window) if !instruction.is_super_construct() => Some((
+                Callee::Register(instruction.register_b()),
+                Receiver::Allocated,
+                Arguments::Window {
+                    first: window.base,
+                    count: window.count,
+                },
+            )),
             _ => None,
         }
     }
@@ -191,15 +223,29 @@ impl Invocation {
     #[cfg(not(stencil_build))]
     /// A method call: the receiver and the method atom come from the method site, the arguments
     /// from its call record.
-    fn method(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<(Callee, Receiver, Arguments)> {
+    fn method(
+        instruction: WideInstruction,
+        context: DecodeContext<'_>,
+    ) -> Option<(Callee, Receiver, Arguments)> {
         let index = instruction.method_site_index();
         let site = context.method_site(index)?;
         let receiver = match instruction.op() {
             Op::CallMethod => Receiver::Register(instruction.register_b()),
-            _ => Receiver::This { path: site.receiver_path.get() },
+            _ => Receiver::This {
+                path: site.receiver_path.get(),
+            },
         };
-        Some((Callee::Method { atom: site.atom, site: u32::try_from(index).ok()? }, receiver,
-            Arguments::List(RegisterList { start: site.argument_start, count: site.argument_count })))
+        Some((
+            Callee::Method {
+                atom: site.atom,
+                site: u32::try_from(index).ok()?,
+            },
+            receiver,
+            Arguments::List(RegisterList {
+                start: site.argument_start,
+                count: site.argument_count,
+            }),
+        ))
     }
 
     /// Whether the call allocates its callee's receiver (a construction) instead of binding the
@@ -217,14 +263,21 @@ impl Invocation {
     /// Whether the call's operands are all registers of the caller's file: a register callee and
     /// receiver and a window, the form the VM's register call reads.
     fn in_registers(&self) -> bool {
-        matches!(self.callee, Callee::Register(_)) && matches!(self.receiver, Receiver::Register(_) | Receiver::Allocated)
+        matches!(self.callee, Callee::Register(_))
+            && matches!(self.receiver, Receiver::Register(_) | Receiver::Allocated)
             && matches!(self.arguments, Arguments::Window { .. })
     }
 
     /// The registers the call names outside its arguments.
     fn named(&self) -> impl Iterator<Item = Register> {
-        let callee = match self.callee { Callee::Register(register) => Some(register), _ => None };
-        let receiver = match self.receiver { Receiver::Register(register) => Some(register), _ => None };
+        let callee = match self.callee {
+            Callee::Register(register) => Some(register),
+            _ => None,
+        };
+        let receiver = match self.receiver {
+            Receiver::Register(register) => Some(register),
+            _ => None,
+        };
         [callee, receiver, Some(self.result)].into_iter().flatten()
     }
 
@@ -232,8 +285,11 @@ impl Invocation {
     /// the call names and its whole window, reads a forwarding call's kept values if the call
     /// forwards, and reads the call's form.
     pub(crate) fn admits(&self, facts: CallFacts) -> bool {
-        facts.activates && (facts.forwarding || !self.forwards) && (facts.forms || self.in_registers())
-            && self.window_end() <= u32::from(facts.registers) && self.named().all(|register| facts.holds(register))
+        facts.activates
+            && (facts.forwarding || !self.forwards)
+            && (facts.forms || self.in_registers())
+            && self.window_end() <= u32::from(facts.registers)
+            && self.named().all(|register| facts.holds(register))
     }
 }
 
@@ -292,9 +348,21 @@ mod tests {
 
     fn call_instruction(op: Op, constructs: bool) -> WideInstruction {
         if constructs {
-            WideInstruction::new(op, 4, 5, 6, ImmediateLayout::construct_immediate(2, false, false))
+            WideInstruction::new(
+                op,
+                4,
+                5,
+                6,
+                ImmediateLayout::construct_immediate(2, false, false),
+            )
         } else {
-            WideInstruction::new(op, 4, 5, 6, ImmediateLayout::call_immediate(7, 2, false, false))
+            WideInstruction::new(
+                op,
+                4,
+                5,
+                6,
+                ImmediateLayout::call_immediate(7, 2, false, false),
+            )
         }
     }
 
@@ -303,26 +371,67 @@ mod tests {
     }
 
     const SITES: [MethodSite; 2] = [
-        MethodSite { atom: 8, cache: 3, argument_start: 0, argument_count: 2, receiver_path: ReceiverPath::NONE },
-        MethodSite { atom: 9, cache: 4, argument_start: 2, argument_count: 1, receiver_path: ReceiverPath::at(11, 6) },
+        MethodSite {
+            atom: 8,
+            cache: 3,
+            argument_start: 0,
+            argument_count: 2,
+            receiver_path: ReceiverPath::NONE,
+        },
+        MethodSite {
+            atom: 9,
+            cache: 4,
+            argument_start: 2,
+            argument_count: 1,
+            receiver_path: ReceiverPath::at(11, 6),
+        },
     ];
     const RECORDS: [Register; 3] = [4, 2, 7];
 
     fn methods() -> DecodeContext<'static> {
-        DecodeContext { method_sites: &SITES, ..DecodeContext::EMPTY }
+        DecodeContext {
+            method_sites: &SITES,
+            ..DecodeContext::EMPTY
+        }
     }
 
     #[test]
     fn the_operands_of_a_call_and_a_construction_decode_once() {
-        let call = Invocation::of(call_instruction(Op::Call, false), DecodeContext::EMPTY).expect("a call decodes");
-        assert_eq!(call, Invocation { callee: Callee::Register(5), receiver: Receiver::Register(6),
-            arguments: Arguments::Window { first: 7, count: 2 }, result: 4, returns: false, forwards: false });
-        let construct = Invocation::of(call_instruction(Op::Construct, true), DecodeContext::EMPTY).expect("a construction decodes");
-        assert_eq!((construct.callee, construct.receiver, construct.arguments.count(), construct.result),
-            (Callee::Register(5), Receiver::Allocated, 2, 4));
-        assert_eq!(Invocation::of(call_instruction(Op::Move, false), DecodeContext::EMPTY), None);
-        let decoded = crate::staged::Operation::<u64, ()>::decode(call_instruction(Op::Call, false), DecodeContext::EMPTY);
-        assert!(matches!(decoded, Some(crate::staged::Operation::Call(crate::staged::CallOperation::Site(site))) if site == call));
+        let call = Invocation::of(call_instruction(Op::Call, false), DecodeContext::EMPTY)
+            .expect("a call decodes");
+        assert_eq!(
+            call,
+            Invocation {
+                callee: Callee::Register(5),
+                receiver: Receiver::Register(6),
+                arguments: Arguments::Window { first: 7, count: 2 },
+                result: 4,
+                returns: false,
+                forwards: false
+            }
+        );
+        let construct = Invocation::of(call_instruction(Op::Construct, true), DecodeContext::EMPTY)
+            .expect("a construction decodes");
+        assert_eq!(
+            (
+                construct.callee,
+                construct.receiver,
+                construct.arguments.count(),
+                construct.result
+            ),
+            (Callee::Register(5), Receiver::Allocated, 2, 4)
+        );
+        assert_eq!(
+            Invocation::of(call_instruction(Op::Move, false), DecodeContext::EMPTY),
+            None
+        );
+        let decoded = crate::staged::Operation::<u64, ()>::decode(
+            call_instruction(Op::Call, false),
+            DecodeContext::EMPTY,
+        );
+        assert!(
+            matches!(decoded, Some(crate::staged::Operation::Call(crate::staged::CallOperation::Site(site))) if site == call)
+        );
     }
 
     #[test]
@@ -331,53 +440,160 @@ mod tests {
         let parameter_eval = ImmediateLayout::call_immediate(7, 2, false, true);
         let sup = ImmediateLayout::construct_immediate(2, true, false);
         let array = ImmediateLayout::construct_immediate(2, false, true);
-        for (op, imm) in [(Op::Call, eval), (Op::Call, parameter_eval), (Op::Construct, sup), (Op::Construct, array)] {
-            assert_eq!(Invocation::of(instruction(op, 4, imm), DecodeContext::EMPTY), None, "{op:?}");
+        for (op, imm) in [
+            (Op::Call, eval),
+            (Op::Call, parameter_eval),
+            (Op::Construct, sup),
+            (Op::Construct, array),
+        ] {
+            assert_eq!(
+                Invocation::of(instruction(op, 4, imm), DecodeContext::EMPTY),
+                None,
+                "{op:?}"
+            );
         }
-        let flagged = instruction(Op::Call, 4 | SET_THIS_REGISTER, ImmediateLayout::call_immediate(7, 2, false, false));
+        let flagged = instruction(
+            Op::Call,
+            4 | SET_THIS_REGISTER,
+            ImmediateLayout::call_immediate(7, 2, false, false),
+        );
         assert_eq!(Invocation::of(flagged, DecodeContext::EMPTY), None);
     }
 
     #[test]
     fn a_forwarding_call_decodes_with_its_flag_and_a_returning_one_with_its_own() {
         let imm = ImmediateLayout::call_immediate(7, 2, false, false);
-        let forwarding = Invocation::of(instruction(Op::CallForwardingArguments, 4, imm), DecodeContext::EMPTY).expect("a forwarding call decodes");
+        let forwarding = Invocation::of(
+            instruction(Op::CallForwardingArguments, 4, imm),
+            DecodeContext::EMPTY,
+        )
+        .expect("a forwarding call decodes");
         assert!(forwarding.forwards && !forwarding.constructs());
-        let returning = Invocation::of(instruction(Op::Call, 4 | RETURN_REGISTER, imm), DecodeContext::EMPTY).expect("a returning call decodes");
+        let returning = Invocation::of(
+            instruction(Op::Call, 4 | RETURN_REGISTER, imm),
+            DecodeContext::EMPTY,
+        )
+        .expect("a returning call decodes");
         assert!(returning.returns && !returning.forwards && returning.result == 4);
     }
 
     #[test]
     fn a_known_call_names_its_function_and_has_no_receiver_register() {
         let imm = ImmediateLayout::call_immediate(7, 2, false, false);
-        let known = Invocation::of(instruction(Op::CallKnown, 4, imm), DecodeContext::EMPTY).expect("a known call decodes");
-        assert_eq!((known.callee, known.receiver, known.arguments), (Callee::Known(5), Receiver::Undefined, Arguments::Window { first: 7, count: 2 }));
-        assert!(known.admits(CallFacts { forms: true, ..FACTS }), "a tier that reads the form admits it");
-        assert!(!known.admits(FACTS), "the register call of a tier that reads no other form");
+        let known = Invocation::of(instruction(Op::CallKnown, 4, imm), DecodeContext::EMPTY)
+            .expect("a known call decodes");
+        assert_eq!(
+            (known.callee, known.receiver, known.arguments),
+            (
+                Callee::Known(5),
+                Receiver::Undefined,
+                Arguments::Window { first: 7, count: 2 }
+            )
+        );
+        assert!(
+            known.admits(CallFacts {
+                forms: true,
+                ..FACTS
+            }),
+            "a tier that reads the form admits it"
+        );
+        assert!(
+            !known.admits(FACTS),
+            "the register call of a tier that reads no other form"
+        );
     }
 
     #[test]
     fn a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site() {
-        let method = Invocation::of(instruction(Op::CallMethod, 4, 0), methods()).expect("a method call decodes");
-        assert_eq!((method.callee, method.receiver), (Callee::Method { atom: 8, site: 0 }, Receiver::Register(5)));
-        let Arguments::List(list) = method.arguments else { panic!("a method call passes a list") };
-        assert_eq!(list.registers(&RECORDS), [4, 2], "the registers need not be consecutive");
-        let this = Invocation::of(instruction(Op::CallThisMethod, 4, 1), methods()).expect("a this-method call decodes");
-        assert_eq!((this.callee, this.receiver), (Callee::Method { atom: 9, site: 1 }, Receiver::This { path: Some((11, 6)) }));
-        assert_eq!(Invocation::of(instruction(Op::CallMethod, 4, 2), methods()), None, "a site the table lacks");
-        assert_eq!(Invocation::of(instruction(Op::CallMethod, 4, 0), DecodeContext::EMPTY), None, "a tier with no table");
-        assert_eq!(RegisterList { start: 2, count: 5 }.registers(&RECORDS), [] as [Register; 0], "records past the table name none");
+        let method = Invocation::of(instruction(Op::CallMethod, 4, 0), methods())
+            .expect("a method call decodes");
+        assert_eq!(
+            (method.callee, method.receiver),
+            (Callee::Method { atom: 8, site: 0 }, Receiver::Register(5))
+        );
+        let Arguments::List(list) = method.arguments else {
+            panic!("a method call passes a list")
+        };
+        assert_eq!(
+            list.registers(&RECORDS),
+            [4, 2],
+            "the registers need not be consecutive"
+        );
+        let this = Invocation::of(instruction(Op::CallThisMethod, 4, 1), methods())
+            .expect("a this-method call decodes");
+        assert_eq!(
+            (this.callee, this.receiver),
+            (
+                Callee::Method { atom: 9, site: 1 },
+                Receiver::This {
+                    path: Some((11, 6))
+                }
+            )
+        );
+        assert_eq!(
+            Invocation::of(instruction(Op::CallMethod, 4, 2), methods()),
+            None,
+            "a site the table lacks"
+        );
+        assert_eq!(
+            Invocation::of(instruction(Op::CallMethod, 4, 0), DecodeContext::EMPTY),
+            None,
+            "a tier with no table"
+        );
+        assert_eq!(
+            RegisterList { start: 2, count: 5 }.registers(&RECORDS),
+            [] as [Register; 0],
+            "records past the table name none"
+        );
     }
 
     #[test]
     fn a_tier_admits_the_calls_whose_window_and_registers_it_holds() {
-        let call = Invocation { callee: Callee::Register(1), receiver: Receiver::Register(2),
-            arguments: Arguments::Window { first: 7, count: 3 }, result: 0, returns: false, forwards: false };
-        assert!(call.admits(FACTS), "a window ending at the last register fits");
-        assert!(!Invocation { arguments: Arguments::Window { first: 7, count: 4 }, ..call }.admits(FACTS), "a window past the registers");
-        assert!(!Invocation { callee: Callee::Register(10), ..call }.admits(FACTS), "a callee the tier does not hold");
-        assert!(!call.admits(CallFacts { activates: false, ..FACTS }), "a tier that completes no activation");
-        let forwarding = Invocation { forwards: true, ..call };
-        assert!(!forwarding.admits(FACTS) && forwarding.admits(CallFacts { forwarding: true, ..FACTS }));
+        let call = Invocation {
+            callee: Callee::Register(1),
+            receiver: Receiver::Register(2),
+            arguments: Arguments::Window { first: 7, count: 3 },
+            result: 0,
+            returns: false,
+            forwards: false,
+        };
+        assert!(
+            call.admits(FACTS),
+            "a window ending at the last register fits"
+        );
+        assert!(
+            !Invocation {
+                arguments: Arguments::Window { first: 7, count: 4 },
+                ..call
+            }
+            .admits(FACTS),
+            "a window past the registers"
+        );
+        assert!(
+            !Invocation {
+                callee: Callee::Register(10),
+                ..call
+            }
+            .admits(FACTS),
+            "a callee the tier does not hold"
+        );
+        assert!(
+            !call.admits(CallFacts {
+                activates: false,
+                ..FACTS
+            }),
+            "a tier that completes no activation"
+        );
+        let forwarding = Invocation {
+            forwards: true,
+            ..call
+        };
+        assert!(
+            !forwarding.admits(FACTS)
+                && forwarding.admits(CallFacts {
+                    forwarding: true,
+                    ..FACTS
+                })
+        );
     }
 }

@@ -1,7 +1,9 @@
 //! `internal/streams/legacy`: the `Stream` base class and its old-style `pipe`.
 
-use super::{define_methods, emit, intrinsic, listener_count, on, put_bool, remove_listener, Class, Key};
-use crate::modules::js::{arg, call_method, captures, closure, get, put, Context, Outcome};
+use super::{
+    Class, Key, define_methods, emit, intrinsic, listener_count, on, put_bool, remove_listener,
+};
+use crate::modules::js::{Context, Outcome, arg, call_method, captures, closure, get, put};
 use quench_runtime::{RootId, RootedError};
 
 /// `Stream(opts)`: `EventEmitter.call(this, opts)`.
@@ -13,7 +15,8 @@ pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
 }
 
 pub(crate) fn build(c: &mut Context<'_>, emitter: RootId) -> Outcome {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("streamLegacy"), "Stream")?;
+    let constructor =
+        c.host_constructor_named(crate::host::shared_vm::operation!("streamLegacy"), "Stream")?;
     let prototype = get(c, constructor, "prototype")?;
     let emitter_prototype = get(c, emitter, "prototype")?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
@@ -22,8 +25,16 @@ pub(crate) fn build(c: &mut Context<'_>, emitter: RootId) -> Outcome {
         c,
         prototype,
         &[
-            (Key::Name("pipe"), crate::host::shared_vm::marked_operation!("streamLegacyPipe"), ""),
-            (Key::Name("eventNames"), crate::host::shared_vm::marked_operation!("streamLegacyEventNames"), "eventNames"),
+            (
+                Key::Name("pipe"),
+                crate::host::shared_vm::marked_operation!("streamLegacyPipe"),
+                "",
+            ),
+            (
+                Key::Name("eventNames"),
+                crate::host::shared_vm::marked_operation!("streamLegacyEventNames"),
+                "eventNames",
+            ),
         ],
     )?;
     Ok(constructor)
@@ -31,12 +42,30 @@ pub(crate) fn build(c: &mut Context<'_>, emitter: RootId) -> Outcome {
 
 /// The listeners one legacy `pipe` installs, by name and operation.
 const LISTENERS: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
-    ("ondata", crate::host::shared_vm::marked_operation!("streamLegacyOnData")),
-    ("ondrain", crate::host::shared_vm::marked_operation!("streamLegacyOnDrain")),
-    ("onend", crate::host::shared_vm::marked_operation!("streamLegacyOnEnd")),
-    ("onclose", crate::host::shared_vm::marked_operation!("streamLegacyOnClose")),
-    ("onerror", crate::host::shared_vm::marked_operation!("streamLegacyOnError")),
-    ("cleanup", crate::host::shared_vm::marked_operation!("streamLegacyCleanup")),
+    (
+        "ondata",
+        crate::host::shared_vm::marked_operation!("streamLegacyOnData"),
+    ),
+    (
+        "ondrain",
+        crate::host::shared_vm::marked_operation!("streamLegacyOnDrain"),
+    ),
+    (
+        "onend",
+        crate::host::shared_vm::marked_operation!("streamLegacyOnEnd"),
+    ),
+    (
+        "onclose",
+        crate::host::shared_vm::marked_operation!("streamLegacyOnClose"),
+    ),
+    (
+        "onerror",
+        crate::host::shared_vm::marked_operation!("streamLegacyOnError"),
+    ),
+    (
+        "cleanup",
+        crate::host::shared_vm::marked_operation!("streamLegacyCleanup"),
+    ),
 ];
 
 /// `Stream.prototype.pipe(dest, options)`.
@@ -194,14 +223,23 @@ pub(crate) fn event_names(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Ou
 }
 
 /// `prependListener(emitter, event, fn)`, for emitters with or without `prependListener`.
-pub(crate) fn prepend_listener(c: &mut Context<'_>, emitter: RootId, event: RootId, listener: RootId) -> Result<(), RootedError> {
+pub(crate) fn prepend_listener(
+    c: &mut Context<'_>,
+    emitter: RootId,
+    event: RootId,
+    listener: RootId,
+) -> Result<(), RootedError> {
     let prepend = get(c, emitter, "prependListener")?;
     if c.is_callable_rooted(prepend)? {
         c.call_rooted(prepend, emitter, &[event, listener])?;
         return Ok(());
     }
     let events = get(c, emitter, "_events")?;
-    let existing = if c.truthy_rooted(events)? { c.get_property_rooted(events, event)? } else { c.undefined() };
+    let existing = if c.truthy_rooted(events)? {
+        c.get_property_rooted(events, event)?
+    } else {
+        c.undefined()
+    };
     if !c.truthy_rooted(existing)? {
         call_method(c, emitter, "on", &[event, listener])?;
     } else if c.is_array_rooted(existing)? {

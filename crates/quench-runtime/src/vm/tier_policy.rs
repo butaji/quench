@@ -248,51 +248,74 @@ pub struct Speculation {
 /// A guarded read is a load and a compare; the probe is the VM cache's hit path; an exit costs
 /// the region entry and exit plumbing (`Priors::region_entry_ns`, 140 ns) and the replayed
 /// instructions of the leave.
-pub const SPECULATION: Speculation =
-    Speculation { guard_read_ns: 1, probe_read_ns: 6, guard_exit_ns: 200, lower_quantile_z: 1.645 };
+pub const SPECULATION: Speculation = Speculation {
+    guard_read_ns: 1,
+    probe_read_ns: 6,
+    guard_exit_ns: 200,
+    lower_quantile_z: 1.645,
+};
 /// The trips a loop is assumed to take, in weighing the call sites it holds (`lane_unit`'s
 /// inlining plan), before a native run of it has measured its mean: enough that a site in a loop
 /// outweighs one outside it, and that nesting orders deeper sites first.
 pub const ASSUMED_LOOP_TRIP: u64 = 8;
-
 
 /// The rows a VM's tier controllers read, held by the VM from its construction: the measured
 /// thresholds a process runs by, or the floor row, which makes every eligible site compile on
 /// its first chance, so a Test262 run and the tier differential check each tier against the
 /// interpreter. Code compiled under a row takes it as a Static fact (`VmFacts::tiers`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TierRows { Measured, Floor }
+pub enum TierRows {
+    Measured,
+    Floor,
+}
 
 impl TierRows {
     /// The rows a process starts with: the floor under a `tier-stress` build, the measured otherwise.
-    pub(crate) const PROCESS: Self = if cfg!(feature = "tier-stress") { Self::Floor } else { Self::Measured };
+    pub(crate) const PROCESS: Self = if cfg!(feature = "tier-stress") {
+        Self::Floor
+    } else {
+        Self::Measured
+    };
 
     /// The rows a VM made now holds: `PROCESS`, or the floor rows under `QUENCH_DEV=floor-rows`,
     /// admitting every compile where a test forced it.
     pub(crate) fn made() -> &'static Tiers {
         #[cfg(any(test, feature = "test-support"))]
-        if FORCED_ADMISSION.get() { return &ADMITTING; }
-        if crate::trace::Dev::FloorRows.on() { return &FLOOR; }
+        if FORCED_ADMISSION.get() {
+            return &ADMITTING;
+        }
+        if crate::trace::Dev::FloorRows.on() {
+            return &FLOOR;
+        }
         Self::PROCESS.table()
     }
 
     #[quench_macros::test_visible]
     pub(crate) fn table(self) -> &'static Tiers {
-        match self { Self::Measured => &MEASURED, Self::Floor => &FLOOR }
+        match self {
+            Self::Measured => &MEASURED,
+            Self::Floor => &FLOOR,
+        }
     }
 }
-
-
 
 impl LaneBody {
     /// The compiles allowed a function's whole body, or of one of its loop entries (OSR).
     pub fn compile_bound(&self, osr: bool) -> u8 {
-        if osr { self.max_osr_compiles } else { self.max_compiles }
+        if osr {
+            self.max_osr_compiles
+        } else {
+            self.max_compiles
+        }
     }
 
     /// The entries before a function's body specializes in this process's mode.
     pub fn warmup(&self) -> u16 {
-        if crate::jit_mode::base_only() { self.base_entries } else { self.warmup_entries }
+        if crate::jit_mode::base_only() {
+            self.base_entries
+        } else {
+            self.warmup_entries
+        }
     }
 
     /// The entries before a body's first attempt where the stencil tier serves it first: under
@@ -320,10 +343,14 @@ impl Tiers {
     /// bytecode (`Priors::repaying_length`): a stencil body keeps `base_body_share` of it, a
     /// Cranelift body `body_share`.
     pub fn amortizing_instructions(&self, tier: Tier) -> usize {
-        if self.admits_all { return 0; }
+        if self.admits_all {
+            return 0;
+        }
         match tier {
             Tier::Base => self.priors.repaying_length(self.priors.base_body_share),
-            Tier::Quick | Tier::Ultra | Tier::Ahead => self.priors.repaying_length(self.priors.body_share),
+            Tier::Quick | Tier::Ultra | Tier::Ahead => {
+                self.priors.repaying_length(self.priors.body_share)
+            }
         }
     }
 }
@@ -352,11 +379,8 @@ pub fn body_tier_in_lane() -> Tier {
 /// The base a share in percent is a share of.
 pub const PERCENT: u64 = 100;
 
-
-
 /// The rows code compiled for no particular VM is compiled under (`VmFacts::STATIC`).
 pub const STATIC_ROWS: &Tiers = &MEASURED;
-
 
 /// Whether a general loop may enter a JS tier. A parameter-initialization run (`stops`)
 /// observes every PC up to its stop, and a tier would run past it.
@@ -393,8 +417,14 @@ pub struct PolicyTiers {
 
 /// One row per memory policy, in `MemoryPolicy` order.
 const BY_POLICY: [PolicyTiers; crate::MemoryPolicy::ALL.len()] = [
-    PolicyTiers { loop_tier: true, js_function_tiers: true },
-    PolicyTiers { loop_tier: false, js_function_tiers: false },
+    PolicyTiers {
+        loop_tier: true,
+        js_function_tiers: true,
+    },
+    PolicyTiers {
+        loop_tier: false,
+        js_function_tiers: false,
+    },
 ];
 
 /// The one tier predicate: whether any of `tiers` may run for a function under `policy` and the
@@ -475,7 +505,6 @@ pub const AHEAD_BODY_MAX_CODE_BYTES: usize = 4 * LANE_BODY_MAX_CODE_BYTES;
 /// sites by weight per instruction (`weights::select`).
 pub const MAX_UNIT_INLINED_INSTRUCTIONS: usize =
     LANE_BODY_MAX_CODE_BYTES / LANE_BODY_CODE_BYTES_PER_INSTRUCTION;
-
 
 #[cfg(any(test, feature = "test-support"))]
 mod test_support;

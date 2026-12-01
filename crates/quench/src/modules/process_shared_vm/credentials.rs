@@ -1,7 +1,7 @@
 //! Process credentials: user and group ids, by id or by name, and the OS errors their calls raise.
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, throw_with_code, Plain};
 use super::*;
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded, throw_with_code};
 
 pub(crate) fn getuid(
     context: &mut NativeContext<'_>,
@@ -193,7 +193,11 @@ fn parse_credential_id(
                 "The value of \"id\" is out of range. It must be >= 0 and <= {}. Received {number}",
                 u32::MAX
             ))?;
-            return Err(throw_with_code(context, error, crate::modules::codes::OUT_OF_RANGE));
+            return Err(throw_with_code(
+                context,
+                error,
+                crate::modules::codes::OUT_OF_RANGE,
+            ));
         }
         Ok(number as u32)
     } else if let Some(name) = context.string_text(value)? {
@@ -308,7 +312,16 @@ pub(super) fn throw_process_error(
     code: &str,
     type_error: bool,
 ) -> Result<RootedError, RootedError> {
-    Ok(throw_plain_coded(context, if type_error { Plain::TypeError } else { Plain::Error }, code, message))
+    Ok(throw_plain_coded(
+        context,
+        if type_error {
+            Plain::TypeError
+        } else {
+            Plain::Error
+        },
+        code,
+        message,
+    ))
 }
 
 fn errno_name(errno: i32) -> &'static str {

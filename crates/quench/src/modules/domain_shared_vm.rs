@@ -2,10 +2,10 @@
 //! active one mirrored in `process.domain`; emitters, async resources and native callbacks
 //! made in a domain run inside it, and an uncaught error reaches the active domain's
 //! `'error'` listeners through the uncaught-exception capture callback.
-use crate::modules::js::{arg, call_method, define, define_method, functions, get, put, Context};
+use crate::modules::js::{Context, arg, call_method, define, define_method, functions, get, put};
 use quench_runtime::{RootId, RootedError};
 
-use crate::{modules::keys::STATE, modules::js::node_state};
+use crate::{modules::js::node_state, modules::keys::STATE};
 const STATE_STACK: &str = "stack";
 const STATE_EXPORTS: &str = "exports";
 const STATE_SET_CAPTURE: &str = "setCapture";
@@ -27,21 +27,57 @@ const UNCAUGHT_EXCEPTION: &str = "uncaughtException";
 
 /// `Domain.prototype`'s methods (Node assigns anonymous functions) with their operations.
 const PROTOTYPE_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 8] = [
-    ("_errorHandler", crate::host::shared_vm::marked_operation!("domainErrorHandler")),
-    ("enter", crate::host::shared_vm::marked_operation!("domainEnter")),
-    ("exit", crate::host::shared_vm::marked_operation!("domainExit")),
-    ("add", crate::host::shared_vm::marked_operation!("domainAdd")),
-    ("remove", crate::host::shared_vm::marked_operation!("domainRemove")),
-    ("run", crate::host::shared_vm::marked_operation!("domainRun")),
-    ("intercept", crate::host::shared_vm::marked_operation!("domainIntercept")),
-    ("bind", crate::host::shared_vm::marked_operation!("domainBind")),
+    (
+        "_errorHandler",
+        crate::host::shared_vm::marked_operation!("domainErrorHandler"),
+    ),
+    (
+        "enter",
+        crate::host::shared_vm::marked_operation!("domainEnter"),
+    ),
+    (
+        "exit",
+        crate::host::shared_vm::marked_operation!("domainExit"),
+    ),
+    (
+        "add",
+        crate::host::shared_vm::marked_operation!("domainAdd"),
+    ),
+    (
+        "remove",
+        crate::host::shared_vm::marked_operation!("domainRemove"),
+    ),
+    (
+        "run",
+        crate::host::shared_vm::marked_operation!("domainRun"),
+    ),
+    (
+        "intercept",
+        crate::host::shared_vm::marked_operation!("domainIntercept"),
+    ),
+    (
+        "bind",
+        crate::host::shared_vm::marked_operation!("domainBind"),
+    ),
 ];
 /// The async hook that carries the active domain into the callbacks of resources made in it.
 const HOOK_CALLBACKS: [(&str, crate::host::shared_vm::MarkedOperation); 4] = [
-    ("init", crate::host::shared_vm::marked_operation!("domainHookInit")),
-    ("before", crate::host::shared_vm::marked_operation!("domainHookBefore")),
-    ("after", crate::host::shared_vm::marked_operation!("domainHookAfter")),
-    ("destroy", crate::host::shared_vm::marked_operation!("domainHookDestroy")),
+    (
+        "init",
+        crate::host::shared_vm::marked_operation!("domainHookInit"),
+    ),
+    (
+        "before",
+        crate::host::shared_vm::marked_operation!("domainHookBefore"),
+    ),
+    (
+        "after",
+        crate::host::shared_vm::marked_operation!("domainHookAfter"),
+    ),
+    (
+        "destroy",
+        crate::host::shared_vm::marked_operation!("domainHookDestroy"),
+    ),
 ];
 const PROMISE_RESOURCE: &str = "PROMISE";
 /// The `'-'.repeat(40)` rule between an error's stack and the `require('domain')` stack.
@@ -52,15 +88,24 @@ const MAKE_CALLBACK_DEPRECATION: (&str, &str) = (
 );
 
 fn nullish(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_none_or(|value| value.is_null() || value.is_undefined())
+    c.rooted_value(value)
+        .is_none_or(|value| value.is_null() || value.is_undefined())
 }
 
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    node_state(c).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))
+    node_state(c)
+        .borrow()
+        .process_module
+        .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
 fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    node_state(c).borrow().builtin_cache.get(STATE).copied().ok_or_else(|| RootedError::host("node:domain is not loaded"))
+    node_state(c)
+        .borrow()
+        .builtin_cache
+        .get(STATE)
+        .copied()
+        .ok_or_else(|| RootedError::host("node:domain is not loaded"))
 }
 
 fn intrinsic(c: &mut Context<'_>, constructor: &str, member: &str) -> Result<RootId, RootedError> {
@@ -167,12 +212,19 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let error = c.error_rooted(
             "A callback was registered through process.setUncaughtExceptionCaptureCallback(), which is mutually exclusive with using the `domain` module",
         )?;
-        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::DOMAIN_CALLBACK_NOT_AVAILABLE)?;
+        super::node_errors_shared_vm::decorate_error(
+            c,
+            error,
+            crate::modules::codes::DOMAIN_CALLBACK_NOT_AVAILABLE,
+        )?;
         return Err(c.throw(error));
     }
     let state = c.null_object_rooted()?;
     let state = c.retain(state)?;
-    node_state(c).borrow_mut().builtin_cache.insert(STATE.into(), state);
+    node_state(c)
+        .borrow_mut()
+        .builtin_cache
+        .insert(STATE.into(), state);
     let exports = c.object_rooted()?;
     define(c, state, STATE_EXPORTS, exports)?;
     let stack = c.array_rooted(&[])?;
@@ -181,7 +233,10 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
     let emitter = crate::host::shared_vm::commonjs::events_module(c)?;
     let emitter_prototype = get(c, emitter, "prototype")?;
-    let class = c.host_constructor_named(crate::host::shared_vm::operation!("domainConstruct"), "Domain")?;
+    let class = c.host_constructor_named(
+        crate::host::shared_vm::operation!("domainConstruct"),
+        "Domain",
+    )?;
     c.set_prototype_rooted(class, emitter)?;
     let prototype = get(c, class, "prototype")?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
@@ -193,16 +248,31 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     }
     define(c, state, STATE_CLASS, class)?;
     define(c, exports, "Domain", class)?;
-    let create = c.host_function_named(crate::host::shared_vm::operation!("domainCreate"), "createDomain")?;
+    let create = c.host_function_named(
+        crate::host::shared_vm::operation!("domainCreate"),
+        "createDomain",
+    )?;
     define(c, exports, "createDomain", create)?;
     define(c, exports, "create", create)?;
     let null = c.null();
     define(c, exports, ACTIVE, null)?;
 
     for (name, operation_name, function_name) in [
-        (STATE_CAPTURE, crate::host::shared_vm::operation!("domainCapture"), ""),
-        (STATE_CLEAR, crate::host::shared_vm::operation!("domainClear"), "domainUncaughtExceptionClear"),
-        (STATE_UPDATE, crate::host::shared_vm::operation!("domainUpdateCapture"), "updateExceptionCapture"),
+        (
+            STATE_CAPTURE,
+            crate::host::shared_vm::operation!("domainCapture"),
+            "",
+        ),
+        (
+            STATE_CLEAR,
+            crate::host::shared_vm::operation!("domainClear"),
+            "domainUncaughtExceptionClear",
+        ),
+        (
+            STATE_UPDATE,
+            crate::host::shared_vm::operation!("domainUpdateCapture"),
+            "updateExceptionCapture",
+        ),
     ] {
         let function = c.host_function_named(operation_name, function_name)?;
         define(c, state, name, function)?;
@@ -219,7 +289,16 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let hook = call_method(c, async_hooks, "createHook", &[hooks])?;
     define(c, state, STATE_HOOK, hook)?;
 
-    for (event, operation_name) in [("newListener", crate::host::shared_vm::operation!("domainProcessNewListener")), ("removeListener", crate::host::shared_vm::operation!("domainProcessRemoveListener"))] {
+    for (event, operation_name) in [
+        (
+            "newListener",
+            crate::host::shared_vm::operation!("domainProcessNewListener"),
+        ),
+        (
+            "removeListener",
+            crate::host::shared_vm::operation!("domainProcessRemoveListener"),
+        ),
+    ] {
         let listener = c.host_function_named(operation_name, "")?;
         let event = c.string_rooted(event);
         call_method(c, process, "on", &[event, listener])?;
@@ -229,7 +308,10 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     define(c, state, STATE_REQUIRE_STACK, require_stack)?;
     let set_capture = get(c, process, "setUncaughtExceptionCaptureCallback")?;
     define(c, state, STATE_SET_CAPTURE, set_capture)?;
-    let refuse = c.host_function_named(crate::host::shared_vm::operation!("domainRefuseCapture"), "")?;
+    let refuse = c.host_function_named(
+        crate::host::shared_vm::operation!("domainRefuseCapture"),
+        "",
+    )?;
     put(c, process, "setUncaughtExceptionCaptureCallback", refuse)?;
     let no = c.boolean(false);
     define(c, state, STATE_DEPRECATED, no)?;
@@ -238,21 +320,33 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     put(c, emitter, "usingDomains", yes)?;
     let init = get(c, emitter, "init")?;
     define(c, state, STATE_INIT, init)?;
-    let init = c.host_function_named(crate::host::shared_vm::operation!("domainEmitterInit"), "")?;
+    let init =
+        c.host_function_named(crate::host::shared_vm::operation!("domainEmitterInit"), "")?;
     put(c, emitter, "init", init)?;
     let emit = get(c, emitter_prototype, "emit")?;
     define(c, state, STATE_EMIT, emit)?;
-    let emit = c.host_function_named(crate::host::shared_vm::operation!("domainEmitterEmit"), "emit")?;
+    let emit = c.host_function_named(
+        crate::host::shared_vm::operation!("domainEmitterEmit"),
+        "emit",
+    )?;
     put(c, emitter_prototype, "emit", emit)?;
-    let trampoline = c.host_function_named(crate::host::shared_vm::operation!("domainTopLevelCallback"), "topLevelDomainCallback")?;
+    let trampoline = c.host_function_named(
+        crate::host::shared_vm::operation!("domainTopLevelCallback"),
+        "topLevelDomainCallback",
+    )?;
     super::domain_trampoline::register(c, trampoline)?;
     Ok(exports)
 }
 
 /// `new Domain()`.
-pub(crate) fn construct(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn construct(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     if c.new_target_rooted().is_none() {
-        let error = c.type_error_rooted("Class constructor Domain cannot be invoked without 'new'")?;
+        let error =
+            c.type_error_rooted("Class constructor Domain cannot be invoked without 'new'")?;
         return Err(c.throw(error));
     }
     let state = state(c)?;
@@ -278,7 +372,12 @@ pub(crate) fn create(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Roo
 }
 
 /// Marks an error as the domain's: a non-enumerable `domain` and `domainThrown`.
-fn mark_error(c: &mut Context<'_>, error: RootId, domain: RootId, thrown: bool) -> Result<(), RootedError> {
+fn mark_error(
+    c: &mut Context<'_>,
+    error: RootId,
+    domain: RootId,
+    thrown: bool,
+) -> Result<(), RootedError> {
     define_method(c, error, DOMAIN, domain)?;
     let thrown = c.boolean(thrown);
     put(c, error, "domainThrown", thrown)
@@ -292,7 +391,12 @@ fn emit_error(c: &mut Context<'_>, domain: RootId, error: RootId) -> Result<bool
 
 /// `domain._errorHandler(er)`, which the capture callback calls for an uncaught error:
 /// whether a listener caught it.
-fn error_handler(c: &mut Context<'_>, state: RootId, domain: RootId, error: RootId) -> Result<bool, RootedError> {
+fn error_handler(
+    c: &mut Context<'_>,
+    state: RootId,
+    domain: RootId,
+    error: RootId,
+) -> Result<bool, RootedError> {
     if c.is_object_rooted(error)? || c.is_callable_rooted(error)? {
         mark_error(c, error, domain, true)?;
     }
@@ -339,20 +443,32 @@ fn error_handler(c: &mut Context<'_>, state: RootId, domain: RootId, error: Root
     Ok(caught)
 }
 
-pub(crate) fn error_handler_method(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn error_handler_method(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state(c)?;
     let error = arg(c, args, 0);
     let caught = error_handler(c, state, this, error)?;
     Ok(c.boolean(caught))
 }
 
-pub(crate) fn enter_method(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn enter_method(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state(c)?;
     enter(c, state, this)?;
     Ok(c.undefined())
 }
 
-pub(crate) fn exit_method(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn exit_method(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state(c)?;
     exit(c, state, this)?;
     Ok(c.undefined())
@@ -360,7 +476,11 @@ pub(crate) fn exit_method(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Re
 
 /// `domain.add(emitter)`: the emitter (or timer) joins this domain, leaving its previous
 /// one; a domain does not join a domain it is (transitively) a member of.
-pub(crate) fn add(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn add(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state(c)?;
     let undefined = c.undefined();
     let member = arg(c, args, 0);
@@ -386,7 +506,11 @@ pub(crate) fn add(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<
     Ok(undefined)
 }
 
-pub(crate) fn remove(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn remove(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let member = arg(c, args, 0);
     let null = c.null();
     put(c, member, DOMAIN, null)?;
@@ -400,7 +524,11 @@ pub(crate) fn remove(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Resu
 }
 
 /// `domain.run(fn, ...args)`: `fn.apply(domain, args)` inside the domain.
-pub(crate) fn run(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn run(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let callback = arg(c, args, 0);
     call_method(c, this, "enter", &[])?;
     let result = c.call_rooted(callback, this, args.get(1..).unwrap_or(&[]))?;
@@ -409,7 +537,13 @@ pub(crate) fn run(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<
 }
 
 /// The wrapper `bind` and `intercept` return, with its domain and callback.
-fn wrapper(c: &mut Context<'_>, this: RootId, args: &[RootId], operation: quench_runtime::HostFunctionId, name: &str) -> Result<RootId, RootedError> {
+fn wrapper(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    operation: quench_runtime::HostFunctionId,
+    name: &str,
+) -> Result<RootId, RootedError> {
     let callback = arg(c, args, 0);
     let data = c.array_rooted(&[this, callback])?;
     c.host_function_named_with_data(operation, name, data)
@@ -421,38 +555,75 @@ fn wrapped(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
 }
 
 /// `callback.apply(receiver, args)` inside `domain`.
-fn run_in(c: &mut Context<'_>, domain: RootId, callback: RootId, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+fn run_in(
+    c: &mut Context<'_>,
+    domain: RootId,
+    callback: RootId,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     call_method(c, domain, "enter", &[])?;
     let result = c.call_rooted(callback, receiver, args)?;
     call_method(c, domain, "exit", &[])?;
     Ok(result)
 }
 
-pub(crate) fn bind(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let bound = wrapper(c, this, args, crate::host::shared_vm::operation!("domainRunBound"), "runBound")?;
+pub(crate) fn bind(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let bound = wrapper(
+        c,
+        this,
+        args,
+        crate::host::shared_vm::operation!("domainRunBound"),
+        "runBound",
+    )?;
     define_method(c, bound, DOMAIN, this)?;
     Ok(bound)
 }
 
-pub(crate) fn run_bound(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn run_bound(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (domain, callback) = wrapped(c)?;
     run_in(c, domain, callback, this, args)
 }
 
-pub(crate) fn intercept(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    wrapper(c, this, args, crate::host::shared_vm::operation!("domainRunIntercepted"), "runIntercepted")
+pub(crate) fn intercept(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    wrapper(
+        c,
+        this,
+        args,
+        crate::host::shared_vm::operation!("domainRunIntercepted"),
+        "runIntercepted",
+    )
 }
 
 /// An intercepted callback: an `Error` first argument goes to the domain's `'error'`
 /// listeners; otherwise the callback runs inside the domain without it.
-pub(crate) fn run_intercepted(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn run_intercepted(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (domain, callback) = wrapped(c)?;
     let first = arg(c, args, 0);
     let error_class = c.with_startup_intrinsics(|c| {
         let global = c.global_root()?;
         get(c, global, "Error")
     })?;
-    if c.truthy_rooted(first)? && c.is_object_rooted(first)? && c.instance_of_rooted(first, error_class)? {
+    if c.truthy_rooted(first)?
+        && c.is_object_rooted(first)?
+        && c.instance_of_rooted(first, error_class)?
+    {
         put(c, first, "domainBound", callback)?;
         let no = c.boolean(false);
         put(c, first, "domainThrown", no)?;
@@ -466,7 +637,11 @@ pub(crate) fn run_intercepted(c: &mut Context<'_>, this: RootId, args: &[RootId]
 
 /// The domain-aware `EventEmitter.init`: an emitter made in a domain (other than a domain)
 /// belongs to it.
-pub(crate) fn emitter_init(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn emitter_init(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state(c)?;
     let null = c.null();
     define_method(c, this, DOMAIN, null)?;
@@ -481,7 +656,11 @@ pub(crate) fn emitter_init(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
 
 /// The domain-aware `EventEmitter.prototype.emit`: an emitter's events run inside its
 /// domain, and an `'error'` without listeners goes to the domain's, run outside it.
-pub(crate) fn emitter_emit(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn emitter_emit(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state(c)?;
     let emit = get(c, state, STATE_EMIT)?;
     let domain = get(c, this, DOMAIN)?;
@@ -501,7 +680,11 @@ pub(crate) fn emitter_emit(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
             provided
         } else {
             let error = c.error_rooted("Unhandled error.")?;
-            super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::UNHANDLED_ERROR)?;
+            super::node_errors_shared_vm::decorate_error(
+                c,
+                error,
+                crate::modules::codes::UNHANDLED_ERROR,
+            )?;
             error
         };
         if c.is_object_rooted(error)? {
@@ -535,20 +718,32 @@ pub(crate) fn emitter_emit(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
 }
 
 /// The uncaught-exception capture callback: `process.domain._errorHandler(er)`.
-pub(crate) fn capture(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn capture(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let process = process(c)?;
     let domain = get(c, process, DOMAIN)?;
     let error = arg(c, args, 0);
     call_method(c, domain, "_errorHandler", &[error])
 }
 
-pub(crate) fn clear_operation(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn clear_operation(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state(c)?;
     clear(c, state)?;
     Ok(c.undefined())
 }
 
-pub(crate) fn update_capture_operation(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn update_capture_operation(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state(c)?;
     update_capture(c, state)?;
     Ok(c.undefined())
@@ -556,11 +751,17 @@ pub(crate) fn update_capture_operation(c: &mut Context<'_>, _: RootId, _: &[Root
 
 /// `process`'s `'newListener'` listener: the domain stack's clearer stays the first
 /// `'uncaughtException'` listener.
-pub(crate) fn process_new_listener(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn process_new_listener(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state(c)?;
     let clearer = get(c, state, STATE_CLEAR)?;
     let (name, listener) = (arg(c, args, 0), arg(c, args, 1));
-    if c.string_text(name)?.as_deref() == Some(UNCAUGHT_EXCEPTION) && !c.strict_equal_rooted(listener, clearer)? {
+    if c.string_text(name)?.as_deref() == Some(UNCAUGHT_EXCEPTION)
+        && !c.strict_equal_rooted(listener, clearer)?
+    {
         let process = process(c)?;
         call_method(c, process, "removeListener", &[name, clearer])?;
         call_method(c, process, "prependListener", &[name, clearer])?;
@@ -570,11 +771,17 @@ pub(crate) fn process_new_listener(c: &mut Context<'_>, _: RootId, args: &[RootI
 
 /// `process`'s `'removeListener'` listener: the clearer goes with the last other
 /// `'uncaughtException'` listener.
-pub(crate) fn process_remove_listener(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn process_remove_listener(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state(c)?;
     let clearer = get(c, state, STATE_CLEAR)?;
     let (name, listener) = (arg(c, args, 0), arg(c, args, 1));
-    if c.string_text(name)?.as_deref() == Some(UNCAUGHT_EXCEPTION) && !c.strict_equal_rooted(listener, clearer)? {
+    if c.string_text(name)?.as_deref() == Some(UNCAUGHT_EXCEPTION)
+        && !c.strict_equal_rooted(listener, clearer)?
+    {
         let process = process(c)?;
         let listeners = call_method(c, process, "listeners", &[name])?;
         let listeners = c.array_like_values_rooted(listeners)?;
@@ -588,17 +795,28 @@ pub(crate) fn process_remove_listener(c: &mut Context<'_>, _: RootId, args: &[Ro
 }
 
 /// `process.setUncaughtExceptionCaptureCallback` while domains own the capture callback.
-pub(crate) fn refuse_capture(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn refuse_capture(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state(c)?;
     let error = c.error_rooted(
         "The `domain` module is in use, which is mutually exclusive with calling process.setUncaughtExceptionCaptureCallback()",
     )?;
-    super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::DOMAIN_CANNOT_SET_UNCAUGHT_EXCEPTION_CAPTURE)?;
+    super::node_errors_shared_vm::decorate_error(
+        c,
+        error,
+        crate::modules::codes::DOMAIN_CANNOT_SET_UNCAUGHT_EXCEPTION_CAPTURE,
+    )?;
     let stack = get(c, error, "stack")?;
     let stack = c.to_string(stack)?;
     let require_stack = get(c, state, STATE_REQUIRE_STACK)?;
     let require_stack = c.to_string(require_stack)?;
-    let stack = c.string_rooted(&format!("{stack}\n{}\n{require_stack}", "-".repeat(STACK_RULE_WIDTH)));
+    let stack = c.string_rooted(&format!(
+        "{stack}\n{}\n{require_stack}",
+        "-".repeat(STACK_RULE_WIDTH)
+    ));
     put(c, error, "stack", stack)?;
     Err(c.throw(error))
 }
@@ -611,7 +829,11 @@ fn pairing(c: &mut Context<'_>, member: &str, args: &[RootId]) -> Result<RootId,
     c.call_rooted(method, pairing, args)
 }
 
-pub(crate) fn hook_init(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hook_init(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let process = process(c)?;
     let domain = get(c, process, DOMAIN)?;
@@ -636,24 +858,39 @@ pub(crate) fn hook_init(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
 fn paired_domain(c: &mut Context<'_>, args: &[RootId]) -> Result<Option<RootId>, RootedError> {
     let id = arg(c, args, 0);
     let domain = pairing(c, "get", &[id])?;
-    Ok((!c.rooted_value(domain).is_some_and(|value| value.is_undefined())).then_some(domain))
+    Ok((!c
+        .rooted_value(domain)
+        .is_some_and(|value| value.is_undefined()))
+    .then_some(domain))
 }
 
-pub(crate) fn hook_before(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hook_before(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if let Some(domain) = paired_domain(c, args)? {
         call_method(c, domain, "enter", &[])?;
     }
     Ok(c.undefined())
 }
 
-pub(crate) fn hook_after(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hook_after(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if let Some(domain) = paired_domain(c, args)? {
         call_method(c, domain, "exit", &[])?;
     }
     Ok(c.undefined())
 }
 
-pub(crate) fn hook_destroy(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hook_destroy(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let id = arg(c, args, 0);
     pairing(c, "delete", &[id])?;
     Ok(c.undefined())
@@ -661,11 +898,19 @@ pub(crate) fn hook_destroy(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> R
 
 /// Node's `topLevelDomainCallback(cb, ...args)`, which native callbacks without an async
 /// context run through: inside the receiver's domain, if it has one.
-pub(crate) fn top_level_callback(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn top_level_callback(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state(c)?;
     let callback = arg(c, args, 0);
     let rest = args.get(1..).unwrap_or(&[]);
-    let domain = if c.is_object_rooted(this)? { get(c, this, DOMAIN)? } else { c.undefined() };
+    let domain = if c.is_object_rooted(this)? {
+        get(c, this, DOMAIN)?
+    } else {
+        c.undefined()
+    };
     if !c.truthy_rooted(domain)? {
         return c.call_rooted(callback, this, rest);
     }
@@ -677,11 +922,18 @@ pub(crate) fn top_level_callback(c: &mut Context<'_>, this: RootId, args: &[Root
         define(c, state, STATE_DEPRECATED, yes)?;
         let method = get(c, callback, "name")?;
         let method = c.to_string(method)?;
-        let method = if method.is_empty() { "anonymous".to_owned() } else { method };
+        let method = if method.is_empty() {
+            "anonymous".to_owned()
+        } else {
+            method
+        };
         let constructor = get(c, this, "constructor")?;
         let target = get(c, constructor, "name")?;
         let target = c.to_string(target)?;
-        let message = c.string_rooted(&format!("{} (Triggered by calling {method} on {target}.)", MAKE_CALLBACK_DEPRECATION.0));
+        let message = c.string_rooted(&format!(
+            "{} (Triggered by calling {method} on {target}.)",
+            MAKE_CALLBACK_DEPRECATION.0
+        ));
         let kind = c.string_rooted("DeprecationWarning");
         let code = c.string_rooted(MAKE_CALLBACK_DEPRECATION.1);
         let process = process(c)?;

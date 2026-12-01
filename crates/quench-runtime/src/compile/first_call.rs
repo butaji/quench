@@ -11,8 +11,8 @@
 //! a chunk costs its function's text, not the program's.
 use super::*;
 use crate::bytecode::{RETURN_OP, Traits, the_op};
-use program_shape::ParsedProgramShape;
 use oxc_ast_visit::Visit;
+use program_shape::ParsedProgramShape;
 use replay::ShiftSpans;
 mod append;
 mod room;
@@ -20,7 +20,10 @@ mod template;
 pub(in crate::compile) use template::StubOwn;
 pub(crate) mod nested;
 pub(crate) use nested::{FirstCallScopes, FirstCallStubs};
-pub(in crate::compile) use nested::{FreeNameCheck, FreeNames, alone_body_end, alone_start, free_names, reaches_scopes_by_name, skimmed_free_names};
+pub(in crate::compile) use nested::{
+    FreeNameCheck, FreeNames, alone_body_end, alone_start, free_names, reaches_scopes_by_name,
+    skimmed_free_names,
+};
 pub(in crate::compile) use room::ChunkRoom;
 
 /// The op that runs a first-call stub on its chunk.
@@ -76,13 +79,17 @@ impl<'a> ChunkWindow<'a> {
 
     /// The program's saved top-level type names, which the chunk's annotations resolve against.
     pub(super) fn saved_names(&self) -> Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>> {
-        self.program_declared.and_then(|declared| declared.type_names.clone())
+        self.program_declared
+            .and_then(|declared| declared.type_names.clone())
     }
 
     /// The declarations of the chunk's function and of what lies in it, at their places in the
     /// program's text (`DeclaredTypes::within`): a chunk compiles them as the program's load did.
     pub(super) fn declared(&self) -> crate::bytecode::DeclaredTypes {
-        self.program_declared.map_or_else(Default::default, |declared| declared.within(self.function, self.end))
+        self.program_declared
+            .map_or_else(Default::default, |declared| {
+                declared.within(self.function, self.end)
+            })
     }
 
     /// Whether the chunk compiles a run of a streamed body.
@@ -93,7 +100,11 @@ impl<'a> ChunkWindow<'a> {
     /// Where in the chunk's text lazily parsed bodies begin: past the function's own start,
     /// whose body the chunk compiles now, or from the start in a streamed body's chunk.
     pub(super) fn lazy_from(&self) -> u32 {
-        if self.streamed() { 0 } else { self.function - self.start + 1 }
+        if self.streamed() {
+            0
+        } else {
+            self.function - self.start + 1
+        }
     }
 
     /// Moves the positions of `program`, the function's text parsed alone, and of the facts
@@ -111,9 +122,18 @@ impl<'a> ChunkWindow<'a> {
             ShiftSpans(delta).shift(&mut comment.span);
         }
         let shift = |(start, end): (u32, u32)| (start + delta, end + delta);
-        *private_name_ids = std::mem::take(private_name_ids).into_iter().map(|(span, id)| (shift(span), id)).collect();
-        *private_name_labels = std::mem::take(private_name_labels).into_iter().map(|(span, label)| (shift(span), label)).collect();
-        *prototype_unobservable = std::mem::take(prototype_unobservable).into_iter().map(|start| start + delta).collect();
+        *private_name_ids = std::mem::take(private_name_ids)
+            .into_iter()
+            .map(|(span, id)| (shift(span), id))
+            .collect();
+        *private_name_labels = std::mem::take(private_name_labels)
+            .into_iter()
+            .map(|(span, label)| (shift(span), label))
+            .collect();
+        *prototype_unobservable = std::mem::take(prototype_unobservable)
+            .into_iter()
+            .map(|start| start + delta)
+            .collect();
     }
 
     /// The compiler of the chunk, over the program's text, with `program` (the function's
@@ -129,8 +149,14 @@ impl<'a> ChunkWindow<'a> {
         private_name_labels: &mut FxHashMap<(u32, u32), String>,
         prototype_unobservable: &mut FxHashSet<u32>,
     ) -> Compiler<'a> {
-        self.place(program, &mut private_name_ids, private_name_labels, prototype_unobservable);
-        let mut compiler = Compiler::new(name, &self.source.text, mode, atom_prefix, private_name_ids);
+        self.place(
+            program,
+            &mut private_name_ids,
+            private_name_labels,
+            prototype_unobservable,
+        );
+        let mut compiler =
+            Compiler::new(name, &self.source.text, mode, atom_prefix, private_name_ids);
         compiler.first_call.kept_source = Some(self.source);
         compiler.first_call.outer = self.outer.map(|(start, scopes)| (start, scopes.clone()));
         compiler.first_call.chunk_function = Some(self.function);
@@ -153,18 +179,35 @@ pub(super) struct ChunkText<'a> {
 impl<'a> ChunkText<'a> {
     /// The chunk text of the stub at `span`; a class method's (`method`) compiles as an object
     /// literal's one method, two characters before its place.
-    pub(super) fn of(source: &'a crate::bytecode::ProgramSource, span: crate::bytecode::SourceSpan, method: bool) -> Option<Self> {
+    pub(super) fn of(
+        source: &'a crate::bytecode::ProgramSource,
+        span: crate::bytecode::SourceSpan,
+        method: bool,
+    ) -> Option<Self> {
         let snippet = source.text.get(span.start as usize..span.end as usize)?;
         if method {
             let start = span.start.checked_sub(METHOD_WRAPPER_PREFIX)?;
-            return Some(Self { text: std::borrow::Cow::Owned(format!("({{{snippet}}})")), start });
+            return Some(Self {
+                text: std::borrow::Cow::Owned(format!("({{{snippet}}})")),
+                start,
+            });
         }
         let anonymous = !snippet.starts_with("function")
-            || !snippet["function".len()..].trim_start().starts_with(|c: char| c == '_' || c == '$' || c.is_alphanumeric() || !c.is_ascii());
+            || !snippet["function".len()..]
+                .trim_start()
+                .starts_with(|c: char| {
+                    c == '_' || c == '$' || c.is_alphanumeric() || !c.is_ascii()
+                });
         Some(if anonymous && span.start > 0 {
-            Self { text: std::borrow::Cow::Owned(format!("({snippet})")), start: span.start - 1 }
+            Self {
+                text: std::borrow::Cow::Owned(format!("({snippet})")),
+                start: span.start - 1,
+            }
         } else {
-            Self { text: std::borrow::Cow::Borrowed(snippet), start: span.start }
+            Self {
+                text: std::borrow::Cow::Borrowed(snippet),
+                start: span.start,
+            }
         })
     }
 }
@@ -180,7 +223,9 @@ impl Engine {
         run: Option<&super::statement_stream::StreamRun>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         // Without the source routes (`source_routes`) a first-call stub cannot compile.
-        super::source_routes::routes().map_or(Err(Vec::new()), |routes| (routes.first_call_chunk)(program, function, span, atom_prefix, run))
+        super::source_routes::routes().map_or(Err(Vec::new()), |routes| {
+            (routes.first_call_chunk)(program, function, span, atom_prefix, run)
+        })
     }
 
     pub(crate) fn specialize_first_call_chunk_source(
@@ -192,24 +237,65 @@ impl Engine {
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         let name = program.source_name.as_str();
         let source = program.source.as_ref().filter(|source| source.base == 0);
-        fn chunk_text<'s>(source: &'s crate::bytecode::ProgramSource, span: crate::bytecode::SourceSpan, run: Option<&super::statement_stream::StreamRun>, method: bool) -> Option<ChunkText<'s>> { match run.and_then(|run| run.from) {
-            // A later run's chunk holds the function's header alone, its body from the run on.
-            Some((_, body)) => source
-                .text
-                .get(span.start as usize..body.open as usize)
-                .map(|header| ChunkText { text: std::borrow::Cow::Owned(format!("{header}{{}}")), start: span.start }),
-            None => ChunkText::of(source, span, method),
-        } }
-        let method = program.functions.get(function as usize).is_some_and(|stub| stub_is_method(&stub.header()));
-        let Some((source, chunk)) = source.and_then(|source| Some((source, chunk_text(source, span, run, method)?))) else {
-            return Err(vec![Diagnostic::unsupported(name, "a first-call stub keeps no source")]);
+        fn chunk_text<'s>(
+            source: &'s crate::bytecode::ProgramSource,
+            span: crate::bytecode::SourceSpan,
+            run: Option<&super::statement_stream::StreamRun>,
+            method: bool,
+        ) -> Option<ChunkText<'s>> {
+            match run.and_then(|run| run.from) {
+                // A later run's chunk holds the function's header alone, its body from the run on.
+                Some((_, body)) => source
+                    .text
+                    .get(span.start as usize..body.open as usize)
+                    .map(|header| ChunkText {
+                        text: std::borrow::Cow::Owned(format!("{header}{{}}")),
+                        start: span.start,
+                    }),
+                None => ChunkText::of(source, span, method),
+            }
+        }
+        let method = program
+            .functions
+            .get(function as usize)
+            .is_some_and(|stub| stub_is_method(&stub.header()));
+        let Some((source, chunk)) =
+            source.and_then(|source| Some((source, chunk_text(source, span, run, method)?)))
+        else {
+            return Err(vec![Diagnostic::unsupported(
+                name,
+                "a first-call stub keeps no source",
+            )]);
         };
         let stubs = &program.first_call_scopes;
-        let outer = stubs.binary_search_by_key(&function, |(stub, _)| *stub).ok().map(|at| (span.start, &stubs[at].1));
-        let checked = program.replay.as_deref().is_some_and(|replay| replay.checked_at_load(span.start));
+        let outer = stubs
+            .binary_search_by_key(&function, |(stub, _)| *stub)
+            .ok()
+            .map(|at| (span.start, &stubs[at].1));
+        let checked = program
+            .replay
+            .as_deref()
+            .is_some_and(|replay| replay.checked_at_load(span.start));
         let program_declared = program.declared_types.as_deref();
-        let window = ChunkWindow { source, start: chunk.start, function: span.start, outer, run, checked, program_declared, end: span.end };
-        Self::specialize_script_shaped(&chunk.text, name, atom_prefix, ParsedProgramShape::FirstCallChunk(window), ReleasedRecords::Dropped, SourceType::script().with_typescript(source.typescript), None)
+        let window = ChunkWindow {
+            source,
+            start: chunk.start,
+            function: span.start,
+            outer,
+            run,
+            checked,
+            program_declared,
+            end: span.end,
+        };
+        Self::specialize_script_shaped(
+            &chunk.text,
+            name,
+            atom_prefix,
+            ParsedProgramShape::FirstCallChunk(window),
+            ReleasedRecords::Dropped,
+            SourceType::script().with_typescript(source.typescript),
+            None,
+        )
     }
 }
 
@@ -232,14 +318,30 @@ impl ParsedProgramShape<'_> {
     /// declares no lexical binding. A Function-constructor body's declarations are not roots:
     /// their free names are the body's own bindings, which a root's chunk, compiled as a script,
     /// would resolve in the global environment. They stub as nested stubs (`nested_stub_captures`).
-    pub(super) fn first_call_roots(self, replayable: bool, program: &Program<'_>, inherited_strict: bool) -> Starts {
-        let strict = inherited_strict || program.directives.iter().any(|directive| directive.directive == "use strict");
+    pub(super) fn first_call_roots(
+        self,
+        replayable: bool,
+        program: &Program<'_>,
+        inherited_strict: bool,
+    ) -> Starts {
+        let strict = inherited_strict
+            || program
+                .directives
+                .iter()
+                .any(|directive| directive.directive == "use strict");
         let lexical = program.body.iter().any(|statement| match statement {
             Statement::VariableDeclaration(declaration) => !declaration.kind.is_var(),
             Statement::ClassDeclaration(_) => true,
             _ => false,
         });
-        let script = matches!(self, Self::FirstCallScript) && self.stubbing(replayable, program.source_text.len(), program.source_type.is_module()).functions;
+        let script = matches!(self, Self::FirstCallScript)
+            && self
+                .stubbing(
+                    replayable,
+                    program.source_text.len(),
+                    program.source_type.is_module(),
+                )
+                .functions;
         if !replayable || !(matches!(self, Self::Eval(..)) || script) || strict || lexical {
             return FxHashSet::default();
         }
@@ -251,8 +353,17 @@ impl ParsedProgramShape<'_> {
     /// The starts of the named function declarations of `program`, of this shape, that may
     /// compile as stubs where their bodies stream (`Stubs::streamed_roots`): a sloppy
     /// script's, whose lexical bindings are global too, or an eval's that declares none.
-    fn streamed_roots(self, replayable: bool, program: &Program<'_>, inherited_strict: bool) -> Starts {
-        let strict = inherited_strict || program.directives.iter().any(|directive| directive.directive == "use strict");
+    fn streamed_roots(
+        self,
+        replayable: bool,
+        program: &Program<'_>,
+        inherited_strict: bool,
+    ) -> Starts {
+        let strict = inherited_strict
+            || program
+                .directives
+                .iter()
+                .any(|directive| directive.directive == "use strict");
         let lexical = program.body.iter().any(|statement| match statement {
             Statement::VariableDeclaration(declaration) => !declaration.kind.is_var(),
             Statement::ClassDeclaration(_) => true,
@@ -270,7 +381,9 @@ impl ParsedProgramShape<'_> {
             .body
             .iter()
             .filter_map(|statement| match statement {
-                Statement::FunctionDeclaration(function) if function.id.is_some() => Some(function.span.start),
+                Statement::FunctionDeclaration(function) if function.id.is_some() => {
+                    Some(function.span.start)
+                }
                 _ => None,
             })
             .collect()
@@ -292,8 +405,12 @@ impl TopLevelFunctions {
                 Statement::FunctionDeclaration(function) if function.id.is_some() => {
                     roots.0.insert(function.span.start);
                 }
-                Statement::ExpressionStatement(statement) => roots.visit_expression(&statement.expression),
-                Statement::VariableDeclaration(declaration) => roots.visit_variable_declaration(declaration),
+                Statement::ExpressionStatement(statement) => {
+                    roots.visit_expression(&statement.expression)
+                }
+                Statement::VariableDeclaration(declaration) => {
+                    roots.visit_variable_declaration(declaration)
+                }
                 _ => {}
             }
         }
@@ -302,7 +419,11 @@ impl TopLevelFunctions {
 }
 
 impl<'a> oxc_ast_visit::Visit<'a> for TopLevelFunctions {
-    fn visit_function(&mut self, function: &oxc_ast::ast::Function<'a>, _: oxc_syntax::scope::ScopeFlags) {
+    fn visit_function(
+        &mut self,
+        function: &oxc_ast::ast::Function<'a>,
+        _: oxc_syntax::scope::ScopeFlags,
+    ) {
         if function.is_expression() && function.id.is_none() {
             self.0.insert(function.span.start);
         }
@@ -349,9 +470,20 @@ pub(super) struct Stubs<'a> {
 impl Stubs<'_> {
     /// Plans the stubs of a program of `shape`: its root functions, and its nested ones when
     /// the source is an indirect eval's, whose captures `free_names` predict.
-    pub(super) fn plan(&mut self, shape: ParsedProgramShape<'_>, replayable: bool, program: &Program<'_>, inherited_strict: bool, (free_names, call_only_found): (FreeNames, Vec<(u32, u32)>)) {
+    pub(super) fn plan(
+        &mut self,
+        shape: ParsedProgramShape<'_>,
+        replayable: bool,
+        program: &Program<'_>,
+        inherited_strict: bool,
+        (free_names, call_only_found): (FreeNames, Vec<(u32, u32)>),
+    ) {
         self.roots = shape.first_call_roots(replayable, program, inherited_strict);
-        let stubbing = shape.stubbing(replayable, program.source_text.len(), program.source_type.is_module());
+        let stubbing = shape.stubbing(
+            replayable,
+            program.source_text.len(),
+            program.source_type.is_module(),
+        );
         self.streamed_roots = shape.streamed_roots(replayable, program, inherited_strict);
         self.nested_allowed = stubbing.functions;
         self.direct = stubbing.arrows;
@@ -370,7 +502,12 @@ impl Stubs<'_> {
 impl Compiler<'_> {
     /// `function`, whose body at `body` was parsed lazily: its first-call stub, or the
     /// function compiled from its body parsed again (`compile_lazy_function`).
-    pub(super) fn compile_released_function(&mut self, function: &oxc_ast::ast::Function<'_>, body: u32, context: replay::PlainFunctionContext) -> u32 {
+    pub(super) fn compile_released_function(
+        &mut self,
+        function: &oxc_ast::ast::Function<'_>,
+        body: u32,
+        context: replay::PlainFunctionContext,
+    ) -> u32 {
         if self.stubs_first_call(function) {
             return self.compile_first_call_stub(function, context);
         }
@@ -389,12 +526,19 @@ impl Compiler<'_> {
 
     /// Whether `function`, whose body was parsed lazily, compiles as a first-call stub whose
     /// call runs its body a run at a time: a root's whose body streams.
-    fn streams_at_first_call(&self, function: &oxc_ast::ast::Function<'_>, context: &replay::PlainFunctionContext) -> bool {
-        self.first_call.streamed_roots.contains(&function.span.start)
+    fn streams_at_first_call(
+        &self,
+        function: &oxc_ast::ast::Function<'_>,
+        context: &replay::PlainFunctionContext,
+    ) -> bool {
+        self.first_call
+            .streamed_roots
+            .contains(&function.span.start)
             && self.replay_target.is_none()
             && self.stream_run.is_none()
             && (self.streamed.contains(&function.span.start)
-                || self.stream_candidates.contains(&function.span.start) && self.body_streams(function, context))
+                || self.stream_candidates.contains(&function.span.start)
+                    && self.body_streams(function, context))
     }
 
     /// Whether `function`, whose body was parsed lazily, compiles as a first-call stub.
@@ -408,29 +552,46 @@ impl Compiler<'_> {
 
     /// `function` compiled as its first-call stub: a function of its name, length,
     /// strictness and source that forwards its first call to its chunk.
-    fn compile_first_call_stub(&mut self, function: &oxc_ast::ast::Function<'_>, context: replay::PlainFunctionContext) -> u32 {
-        self.first_call.room.add_stub(function.span.end - function.span.start);
-        let strict = context.inherited_strict || function
-            .body
-            .as_ref()
-            .is_some_and(|body| body.directives.iter().any(|directive| directive.directive == "use strict"));
+    fn compile_first_call_stub(
+        &mut self,
+        function: &oxc_ast::ast::Function<'_>,
+        context: replay::PlainFunctionContext,
+    ) -> u32 {
+        self.first_call
+            .room
+            .add_stub(function.span.end - function.span.start);
+        let strict = context.inherited_strict
+            || function.body.as_ref().is_some_and(|body| {
+                body.directives
+                    .iter()
+                    .any(|directive| directive.directive == "use strict")
+            });
         let name = function.id.as_ref().map(|id| id.name.as_str());
         let source_span = self.source_span(function.span);
-        let own = StubOwn { body: ImplicitBody::FirstCallStub, strict, name, parent: Some(context.parent), source_span, constructible: true };
-        let id = self.templated_stub(own, |compiler| compiler.compile_function(
+        let own = StubOwn {
+            body: ImplicitBody::FirstCallStub,
+            strict,
             name,
-            &[STUB_ARGUMENTS.to_owned()],
-            FunctionBody::Statements(&[]),
-            &context.scopes,
-            Some(context.parent),
-            FunctionOptions {
-                source_span,
-                rest_override: true,
-                implicit_body: Some(ImplicitBody::FirstCallStub),
-                strict,
-                ..FunctionOptions::default()
-            },
-        ));
+            parent: Some(context.parent),
+            source_span,
+            constructible: true,
+        };
+        let id = self.templated_stub(own, |compiler| {
+            compiler.compile_function(
+                name,
+                &[STUB_ARGUMENTS.to_owned()],
+                FunctionBody::Statements(&[]),
+                &context.scopes,
+                Some(context.parent),
+                FunctionOptions {
+                    source_span,
+                    rest_override: true,
+                    implicit_body: Some(ImplicitBody::FirstCallStub),
+                    strict,
+                    ..FunctionOptions::default()
+                },
+            )
+        });
         if let Some(stub) = self.functions.get_mut(id) {
             stub.length = Self::formal_length(&function.params) as u16;
         }
@@ -441,26 +602,41 @@ impl Compiler<'_> {
 impl Compiler<'_> {
     /// `arrow`, whose body was parsed lazily, compiled as its first-call stub: an arrow function
     /// of its length and strictness, whose first call forwards to its chunk.
-    pub(super) fn compile_first_call_arrow_stub(&mut self, arrow: &oxc_ast::ast::ArrowFunctionExpression<'_>, context: &replay::ArrowContext) -> u32 {
-        self.first_call.room.add_stub(arrow.span.end - arrow.span.start);
+    pub(super) fn compile_first_call_arrow_stub(
+        &mut self,
+        arrow: &oxc_ast::ast::ArrowFunctionExpression<'_>,
+        context: &replay::ArrowContext,
+    ) -> u32 {
+        self.first_call
+            .room
+            .add_stub(arrow.span.end - arrow.span.start);
         let strict = context.inherited_strict
             || matches!(&arrow.body, oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) if body.directives.iter().any(|directive| directive.directive == "use strict"));
         let source_span = self.source_span(arrow.span);
-        let own = StubOwn { body: ImplicitBody::FirstCallArrowStub, strict, name: None, parent: context.parent, source_span, constructible: true };
-        let id = self.templated_stub(own, |compiler| compiler.compile_function(
-            None,
-            &[STUB_ARGUMENTS.to_owned()],
-            FunctionBody::Statements(&[]),
-            &context.scopes,
-            context.parent,
-            FunctionOptions {
-                source_span,
-                rest_override: true,
-                implicit_body: Some(ImplicitBody::FirstCallArrowStub),
-                strict,
-                ..FunctionOptions::default()
-            },
-        ));
+        let own = StubOwn {
+            body: ImplicitBody::FirstCallArrowStub,
+            strict,
+            name: None,
+            parent: context.parent,
+            source_span,
+            constructible: true,
+        };
+        let id = self.templated_stub(own, |compiler| {
+            compiler.compile_function(
+                None,
+                &[STUB_ARGUMENTS.to_owned()],
+                FunctionBody::Statements(&[]),
+                &context.scopes,
+                context.parent,
+                FunctionOptions {
+                    source_span,
+                    rest_override: true,
+                    implicit_body: Some(ImplicitBody::FirstCallArrowStub),
+                    strict,
+                    ..FunctionOptions::default()
+                },
+            )
+        });
         if let Some(stub) = self.functions.get_mut(id) {
             stub.length = Self::formal_length(&arrow.params) as u16;
             stub.is_arrow = true;
@@ -471,7 +647,11 @@ impl Compiler<'_> {
 
     /// The arrow function of a chunk's text, compiled as its stub's: of the stub's parent,
     /// resolving the names the stub's scopes do not bind in the global environment.
-    pub(super) fn compile_chunk_arrow(&mut self, node: &oxc_ast::ast::ArrowFunctionExpression<'_>, parent: u32) -> u32 {
+    pub(super) fn compile_chunk_arrow(
+        &mut self,
+        node: &oxc_ast::ast::ArrowFunctionExpression<'_>,
+        parent: u32,
+    ) -> u32 {
         let context = replay::ArrowContext {
             scopes: capture_scope::ScopeChain::new(Vec::new()),
             parent: Some(parent),

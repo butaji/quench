@@ -18,14 +18,24 @@ fn a_loop_reaches_its_header_with_both_definitions() {
     let successors = |row: usize, next: &mut dyn FnMut(Next)| match row {
         0 => next(Next::Row(1)),
         1 => next(Next::Row(2)),
-        _ => { next(Next::Row(0)); next(Next::Leave(10)); }
+        _ => {
+            next(Next::Row(0));
+            next(Next::Leave(10));
+        }
     };
-    let transfer = |row: usize, state: &mut [u64]| if row > 0 { state[0] = 1 << row };
+    let transfer = |row: usize, state: &mut [u64]| {
+        if row > 0 {
+            state[0] = 1 << row
+        }
+    };
     let flow = solve(4, 3, &[1], &transfer, &successors, false);
     assert_eq!(flow.row(0), &[0b101]);
     assert_eq!(flow.row(1), &[0b101]);
     assert_eq!(flow.row(2), &[0b010]);
-    assert_eq!((flow.leaf_pcs.as_slice(), flow.leaves.row(0)), (&[10][..], &[0b100][..]));
+    assert_eq!(
+        (flow.leaf_pcs.as_slice(), flow.leaves.row(0)),
+        (&[10][..], &[0b100][..])
+    );
     assert_eq!(flow.reached, [true, true, true, false]);
     let reseeded = solve(4, 3, &[1], &transfer, &successors, true);
     assert_eq!(reseeded.row(3), &[1]);

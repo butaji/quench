@@ -12,9 +12,11 @@ pub struct FunctionCaches {
     /// Lazily derived `declared_atoms`; never serialized.
     pub(crate) declared_atom_sets: std::cell::OnceCell<Box<DeclaredAtomSets>>,
     /// Lazily derived `initializer_stores`; never serialized.
-    pub(crate) initializer: std::cell::OnceCell<Option<crate::heap::ThinBoxSlice<InitializerStore>>>,
+    pub(crate) initializer:
+        std::cell::OnceCell<Option<crate::heap::ThinBoxSlice<InitializerStore>>>,
     /// The live register masks, derived when a collection first finds the function running.
-    pub(crate) register_masks: std::cell::OnceCell<std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
+    pub(crate) register_masks:
+        std::cell::OnceCell<std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
     /// The int32 `+`/`-` PCs the facts analysis proves exact, ascending (`base_region::exact`), `None` where the
     /// analysis declines the function.
     pub exact_sums: std::cell::OnceCell<Option<Box<[u32]>>>,
@@ -24,7 +26,11 @@ pub struct FunctionCaches {
 }
 
 /// One seeding of `FunctionCaches::proven_args`: its Number registers, its int32 registers, the masks per PC.
-pub type ProvenArgsEntry = (Box<[super::Register]>, Box<[super::Register]>, std::rc::Rc<[u64]>);
+pub type ProvenArgsEntry = (
+    Box<[super::Register]>,
+    Box<[super::Register]>,
+    std::rc::Rc<[u64]>,
+);
 
 /// The seedings `FunctionCaches::proven_args` keeps; the oldest goes first.
 pub const PROVEN_ARGS_SEEDS: usize = 4;
@@ -60,12 +66,14 @@ impl LazyFlag {
 
 impl Function {
     /// The caches this function fills on demand, boxed by the first fill.
-    #[inline(always)] pub fn caches(&self) -> &FunctionCaches {
+    #[inline(always)]
+    pub fn caches(&self) -> &FunctionCaches {
         self.caches.get_or_init(|| Box::default())
     }
 
     /// The derived boolean `flag`, derived by `derive` on its first ask and kept.
-    #[inline(always)] pub fn lazy_flag(&self, flag: LazyFlag, derive: impl FnOnce() -> bool) -> bool {
+    #[inline(always)]
+    pub fn lazy_flag(&self, flag: LazyFlag, derive: impl FnOnce() -> bool) -> bool {
         if self.lazy_flags.get() & flag.known_bit() == 0 {
             let value = derive();
             self.seed_lazy_flag(flag, value);
@@ -84,11 +92,16 @@ impl Function {
 
     /// Whether the live register masks are derived (`RegisterMasks::for_collection`).
     pub(crate) fn register_masks_derived(&self) -> bool {
-        self.caches.get().is_some_and(|caches| caches.register_masks.get().is_some())
+        self.caches
+            .get()
+            .is_some_and(|caches| caches.register_masks.get().is_some())
     }
 
     /// The bytes of the live register masks derived so far.
     pub(crate) fn register_masks_bytes(&self) -> usize {
-        self.caches.get().and_then(|caches| caches.register_masks.get()).map_or(0, |masks| masks.bytes())
+        self.caches
+            .get()
+            .and_then(|caches| caches.register_masks.get())
+            .map_or(0, |masks| masks.bytes())
     }
 }

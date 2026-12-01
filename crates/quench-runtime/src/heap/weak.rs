@@ -4,7 +4,10 @@ use super::*;
 impl Heap {
     pub(crate) fn weak_reference_value(&self, reference: RootId) -> Option<Value> {
         match self.get(self.root_value(reference)?)? {
-            Cell::WeakRef { target: Some(target), .. } => self.weak_value(*target),
+            Cell::WeakRef {
+                target: Some(target),
+                ..
+            } => self.weak_value(*target),
             _ => None,
         }
     }
@@ -131,7 +134,10 @@ impl Heap {
                 if !is_marked(Value::heap(index)) {
                     return false;
                 }
-                match slots.get_mut(index as usize).and_then(|slot| slot.cell.as_mut()) {
+                match slots
+                    .get_mut(index as usize)
+                    .and_then(|slot| slot.cell.as_mut())
+                {
                     Some(cell) if cell.has_weak_entries() => {
                         Self::prune_weak_cell(cell, &is_marked, &mut finalization_jobs);
                         true

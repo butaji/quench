@@ -3,9 +3,15 @@ use super::*;
 impl GenerationalPacing {
     /// Records what a full collection measured: the resident sample, the promoted garbage
     /// the aging and back-off decisions turn on, and the steady-state flags.
-    pub(super) fn record_full_collection(&self, state: &mut PacingState, outcome: CollectionOutcome) {
+    pub(super) fn record_full_collection(
+        &self,
+        state: &mut PacingState,
+        outcome: CollectionOutcome,
+    ) {
         if state.resident_after_full > 0 && outcome.since_previous_full > 0 {
-            let growth = outcome.resident_at_start.saturating_sub(state.resident_after_full);
+            let growth = outcome
+                .resident_at_start
+                .saturating_sub(state.resident_after_full);
             let sample = growth.saturating_mul(RESIDENT_SCALE) / outcome.since_previous_full;
             state.resident_per_weight = if state.resident_per_weight == 0 {
                 sample
@@ -19,7 +25,8 @@ impl GenerationalPacing {
         // beyond that. Past the survival limit the estimate measures nothing minor
         // collections could keep, and full collections are the only ones (`Regime`), so
         // the cap stays as set.
-        let survivors = (outcome.allocated as u64 * u64::from(state.survival) / u64::from(SURVIVAL_SCALE)) as usize;
+        let survivors = (outcome.allocated as u64 * u64::from(state.survival)
+            / u64::from(SURVIVAL_SCALE)) as usize;
         let expected = outcome.previous_live_weight.saturating_add(survivors);
         let reclaimed = expected.saturating_sub(outcome.live_weight);
         let promoted_garbage = self.promoted_garbage_aging.numerator > 0
@@ -33,7 +40,9 @@ impl GenerationalPacing {
         state.promoted_since_full = 0;
         state.steady = state.live_after_last_full != 0
             && outcome.live
-                <= state.live_after_last_full.saturating_add(self.steady_live_growth.of(state.live_after_last_full));
+                <= state
+                    .live_after_last_full
+                    .saturating_add(self.steady_live_growth.of(state.live_after_last_full));
         state.live_after_last_full = outcome.live;
         state.cap_backoff = if state.regime(self) == Regime::FullOnly
             || reclaimed >= self.productive_full.of(expected)
@@ -46,8 +55,14 @@ impl GenerationalPacing {
     }
     /// Records what a minor collection measured: the promotions it made and the survival
     /// it observed, and whether aging turned off.
-    pub(super) fn record_minor_collection(&self, state: &mut PacingState, outcome: CollectionOutcome) {
-        let promoted = outcome.live_weight.saturating_sub(outcome.previous_live_weight);
+    pub(super) fn record_minor_collection(
+        &self,
+        state: &mut PacingState,
+        outcome: CollectionOutcome,
+    ) {
+        let promoted = outcome
+            .live_weight
+            .saturating_sub(outcome.previous_live_weight);
         state.promoted_since_full = state.promoted_since_full.saturating_add(promoted);
         let was_aging = matches!(state.aging, Aging::On { .. });
         state.aging.after_minor(outcome.aged, self.aging_interval);
@@ -65,24 +80,36 @@ impl GenerationalPacing {
     }
     /// The next collection of a heap whose generations are sized to a full collection
     /// only. A probe is a minor collection until the probe interval runs out.
-    pub(super) fn full_only_plan(&self, state: &mut PacingState, outcome: CollectionOutcome, young: NextCollection) -> NextCollection {
+    pub(super) fn full_only_plan(
+        &self,
+        state: &mut PacingState,
+        outcome: CollectionOutcome,
+        young: NextCollection,
+    ) -> NextCollection {
         if outcome.full {
             state.probe_in = state.probe_in.saturating_sub(1);
         } else {
             state.probe_in = self.probe_interval;
         }
         if outcome.full && state.probe_in == 0 {
-            return NextCollection { full: false, ..young };
+            return NextCollection {
+                full: false,
+                ..young
+            };
         }
         // A probe runs inside the interval between full collections; it does not
         // lengthen it.
-        let mut interval = self.old_sizing.headroom(&state.old_generation).of(outcome.live_after_full);
+        let mut interval = self
+            .old_sizing
+            .headroom(&state.old_generation)
+            .of(outcome.live_after_full);
         let resident_eighths = self.old_sizing.resident_headroom_eighths as usize;
         if resident_eighths > 0 && state.resident_per_weight > 0 {
             // Bound the garbage in bytes, not records: the weight a byte budget buys
             // at the bytes per weight the last intervals measured.
             let garbage = state.resident_after_full / EIGHTHS_PER_WHOLE * resident_eighths;
-            interval = interval.min(garbage.saturating_mul(RESIDENT_SCALE) / state.resident_per_weight);
+            interval =
+                interval.min(garbage.saturating_mul(RESIDENT_SCALE) / state.resident_per_weight);
         }
         NextCollection {
             threshold: interval

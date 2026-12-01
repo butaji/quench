@@ -1,5 +1,5 @@
 //! TLS handle methods resolve genuine session identity through a Core weak map.
-use crate::modules::js::{get, set, Context};
+use crate::modules::js::{Context, get, set};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let api = super::facade::install(c)?;
@@ -48,7 +48,11 @@ pub(crate) fn install(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedE
     c.assign_named_property_rooted(socket, "ssl", handle)
 }
 /// The handle a TLS session's socket `args[0]` reuses, else `undefined`.
-pub(crate) fn reusable_handle(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn reusable_handle(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let socket = args.first().copied().unwrap_or(undefined);
     Ok(reusable(c, socket)?.unwrap_or(undefined))

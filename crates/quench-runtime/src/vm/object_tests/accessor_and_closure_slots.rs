@@ -87,7 +87,8 @@ fn getter_only_accessors_keep_their_getters_in_slots_and_share_shapes() {
                  Object.defineProperty(o, key, {{ get: function () {{ return i; }} }}); }}"
             );
             let mut vm = Vm::new(TestHost::default());
-            vm.execute(&compile(&source, "slot-getter-shapes.js").unwrap()).unwrap();
+            vm.execute(&compile(&source, "slot-getter-shapes.js").unwrap())
+                .unwrap();
             vm.shapes.len()
         };
         assert_eq!(layout_shapes(64), layout_shapes(1), "{mode}");
@@ -109,7 +110,8 @@ fn only_arrow_closures_keep_their_creator_s_implicit_bindings() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "implicit-bindings.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "implicit-bindings.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
         ["1 outer inner evaluated undefined,false undefined,true"]

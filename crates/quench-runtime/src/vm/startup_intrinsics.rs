@@ -120,7 +120,11 @@ impl Vm {
         intrinsics
             .holders
             .iter()
-            .flat_map(|sealed| std::iter::once(sealed.holder).chain(sealed.values.iter().copied()).chain(sealed.roots.iter().copied()))
+            .flat_map(|sealed| {
+                std::iter::once(sealed.holder)
+                    .chain(sealed.values.iter().copied())
+                    .chain(sealed.roots.iter().copied())
+            })
             .chain(
                 intrinsics
                     .swapped
@@ -131,7 +135,10 @@ impl Vm {
 
     fn shape_roots(&self, shape: u32) -> Box<[Value]> {
         let mut roots = Vec::new();
-        for (key, attributes) in super::gc::active_shape_attributes(&self.shapes, shape).into_iter().flatten() {
+        for (key, attributes) in super::gc::active_shape_attributes(&self.shapes, shape)
+            .into_iter()
+            .flatten()
+        {
             // `values` already holds a slot getter.
             let (getter, setter) = attributes.functions(&self.shape_accessors, || (None, None));
             roots.extend(key.symbol_value().into_iter().chain(getter).chain(setter));
@@ -178,7 +185,9 @@ impl Vm {
         if self.startup_intrinsics.holders.is_empty() {
             return;
         }
-        let sealed = self.sealed_holder(holder).expect("initialized intrinsic has shape slots");
+        let sealed = self
+            .sealed_holder(holder)
+            .expect("initialized intrinsic has shape slots");
         self.startup_intrinsics.holders.push(sealed);
         self.startup_intrinsics.roots_old = false;
     }
@@ -194,7 +203,12 @@ impl Vm {
                     .unwrap_or(Value::UNDEFINED)
             })
             .collect();
-        Some(SealedHolder { holder, shape, values, roots: self.shape_roots(shape) })
+        Some(SealedHolder {
+            holder,
+            shape,
+            values,
+            roots: self.shape_roots(shape),
+        })
     }
 
     /// Whether sealed holder `index` is still in its sealed shape with its sealed values.
@@ -220,8 +234,13 @@ impl Vm {
             .filter_map(|(slot, entry)| {
                 let (key, attributes) = entry?;
                 let raw = sealed.values.get(slot).copied();
-                let value = if attributes.slot_accessors() { None } else { raw };
-                let attributes = attributes.attributes(&self.shape_accessors, || self.slot_held_accessors(raw));
+                let value = if attributes.slot_accessors() {
+                    None
+                } else {
+                    raw
+                };
+                let attributes =
+                    attributes.attributes(&self.shape_accessors, || self.slot_held_accessors(raw));
                 let value = value.unwrap_or(Value::UNDEFINED);
                 Some((key, SlotProperty { value, attributes }))
             })
@@ -315,7 +334,9 @@ impl Vm {
         let (_, slot) = self.object_property_slot(holder, key)?;
         let object = self.object_data(holder)?;
         let attributes = self.slot_attributes(object, slot)?;
-        let value = self.slot_data_value(object, slot).unwrap_or(Value::UNDEFINED);
+        let value = self
+            .slot_data_value(object, slot)
+            .unwrap_or(Value::UNDEFINED);
         Some(SlotProperty { value, attributes })
     }
 
@@ -331,10 +352,11 @@ impl Vm {
         property: SlotProperty,
     ) -> Result<bool, JsError> {
         if let Some(mut attributes) = self.property_attributes(holder, key)
-            && !attributes.configurable {
-                attributes.configurable = true;
-                self.set_property_attributes(holder, key, attributes);
-            }
+            && !attributes.configurable
+        {
+            attributes.configurable = true;
+            self.set_property_attributes(holder, key, attributes);
+        }
         let extensible = self.object_data(holder).is_some_and(Object::is_extensible);
         if !extensible {
             self.object_data_mut(holder)
@@ -368,13 +390,30 @@ impl Vm {
 impl StartupIntrinsics {
     /// The sealed holders for a snapshot (`crate::snapshot`); a snapshot is taken outside every
     /// `enter_startup_intrinsics`, so nothing is swapped.
-    pub(super) fn write_snapshot(&self, writer: &mut crate::snapshot::Writer) -> crate::snapshot::SnapshotResult<()> {
-        let Self { holders, depth, swapped, regexp, roots_old: _ } = self;
+    pub(super) fn write_snapshot(
+        &self,
+        writer: &mut crate::snapshot::Writer,
+    ) -> crate::snapshot::SnapshotResult<()> {
+        let Self {
+            holders,
+            depth,
+            swapped,
+            regexp,
+            roots_old: _,
+        } = self;
         if *depth != 0 || !swapped.is_empty() || regexp.is_some() {
-            return Err(crate::snapshot::SnapshotError::unsupported("a startup intrinsics scope"));
+            return Err(crate::snapshot::SnapshotError::unsupported(
+                "a startup intrinsics scope",
+            ));
         }
         writer.len(holders.len());
-        for SealedHolder { holder, shape, values, roots } in holders {
+        for SealedHolder {
+            holder,
+            shape,
+            values,
+            roots,
+        } in holders
+        {
             writer.value(*holder);
             writer.u32(*shape);
             writer.values(values);
@@ -383,10 +422,23 @@ impl StartupIntrinsics {
         Ok(())
     }
 
-    pub(super) fn read_snapshot(reader: &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<Self> {
+    pub(super) fn read_snapshot(
+        reader: &mut crate::snapshot::Reader<'_>,
+    ) -> crate::snapshot::SnapshotResult<Self> {
         let holders = crate::snapshot::read_list(reader, |reader| {
-            Ok(SealedHolder { holder: reader.value()?, shape: reader.u32()?, values: reader.values()?.into(), roots: reader.values()?.into() })
+            Ok(SealedHolder {
+                holder: reader.value()?,
+                shape: reader.u32()?,
+                values: reader.values()?.into(),
+                roots: reader.values()?.into(),
+            })
         })?;
-        Ok(Self { holders, depth: 0, swapped: Vec::new(), regexp: None, roots_old: false })
+        Ok(Self {
+            holders,
+            depth: 0,
+            swapped: Vec::new(),
+            regexp: None,
+            roots_old: false,
+        })
     }
 }

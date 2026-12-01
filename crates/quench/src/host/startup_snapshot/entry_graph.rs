@@ -91,7 +91,9 @@ impl Scan {
             // The budget is checked against the file's length before reading it: a large
             // module (typescript.js, 9 MB) ends the scan without being read whole first.
             let mut file = std::fs::File::open(&path).ok()?;
-            self.bytes = self.bytes.saturating_add(usize::try_from(file.metadata().ok()?.len()).ok()?);
+            self.bytes = self
+                .bytes
+                .saturating_add(usize::try_from(file.metadata().ok()?.len()).ok()?);
             if self.bytes > SCANNED_BYTES {
                 return None;
             }
@@ -112,10 +114,11 @@ impl Scan {
                 if crate::host::shared_vm::commonjs::is_builtin_specifier(&specifier) {
                     return None;
                 }
-                let resolved =
-                    crate::host::shared_vm::with_import_resolver(|resolver| resolver.resolve(directory, &specifier))
-                        .ok()?
-                        .full_path();
+                let resolved = crate::host::shared_vm::with_import_resolver(|resolver| {
+                    resolver.resolve(directory, &specifier)
+                })
+                .ok()?
+                .full_path();
                 self.pending.push(std::fs::canonicalize(resolved).ok()?);
             }
         }
@@ -137,10 +140,13 @@ pub(super) fn inline_entry_loading(source: &str) -> EntryLoading {
 /// Whether `name` occurs in `text` as a whole identifier, not inside a longer word.
 fn names_identifier(text: &str, name: &str) -> bool {
     let continues = |character: Option<char>| {
-        character.is_some_and(|character| character.is_alphanumeric() || character == '_' || character == '$')
+        character.is_some_and(|character| {
+            character.is_alphanumeric() || character == '_' || character == '$'
+        })
     };
     text.match_indices(name).any(|(start, _)| {
-        !continues(text[..start].chars().next_back()) && !continues(text[start + name.len()..].chars().next())
+        !continues(text[..start].chars().next_back())
+            && !continues(text[start + name.len()..].chars().next())
     })
 }
 
@@ -151,15 +157,20 @@ fn names_identifier(text: &str, name: &str) -> bool {
 /// one a string or a longer comment holds included, still sends the file to the parser.
 fn names_code_identifier(text: &str, name: &str) -> bool {
     let continues = |character: Option<char>| {
-        character.is_some_and(|character| character.is_alphanumeric() || character == '_' || character == '$')
+        character.is_some_and(|character| {
+            character.is_alphanumeric() || character == '_' || character == '$'
+        })
     };
     text.match_indices(name).any(|(start, _)| {
-        if continues(text[..start].chars().next_back()) || continues(text[start + name.len()..].chars().next()) {
+        if continues(text[..start].chars().next_back())
+            || continues(text[start + name.len()..].chars().next())
+        {
             return false;
         }
         let line_start = text[..start].rfind('\n').map_or(0, |newline| newline + 1);
         let before = text[line_start..start].trim_start();
-        let commented = before.starts_with("//") || (before.starts_with("/*") && !before.contains("*/"));
+        let commented =
+            before.starts_with("//") || (before.starts_with("/*") && !before.contains("*/"));
         !commented
     })
 }
@@ -167,24 +178,44 @@ fn names_code_identifier(text: &str, name: &str) -> bool {
 /// The modules a WebAssembly module imports.
 fn wasm_specifiers(bytes: &[u8]) -> Option<Vec<String>> {
     let interface = quench_wasm::interface(bytes)?;
-    Some(interface.imports.into_iter().map(|import| import.module).collect())
+    Some(
+        interface
+            .imports
+            .into_iter()
+            .map(|import| import.module)
+            .collect(),
+    )
 }
 
 /// The specifiers a JavaScript file's static imports and re-exports name; `None` when it may
 /// load modules otherwise, or does not parse.
 fn source_specifiers(text: &str) -> Option<Vec<String>> {
-    if MODULE_LOADING_NAMES.iter().any(|name| names_identifier(text, name)) {
+    if MODULE_LOADING_NAMES
+        .iter()
+        .any(|name| names_identifier(text, name))
+    {
         return None;
     }
-    if !MODULE_SYNTAX.iter().any(|keyword| names_code_identifier(text, keyword)) {
+    if !MODULE_SYNTAX
+        .iter()
+        .any(|keyword| names_code_identifier(text, keyword))
+    {
         return Some(Vec::new());
     }
     let allocator = oxc_allocator::Allocator::default();
-    let parsed = oxc_parser::Parser::new(&allocator, text, oxc_span::SourceType::unambiguous()).parse();
+    let parsed =
+        oxc_parser::Parser::new(&allocator, text, oxc_span::SourceType::unambiguous()).parse();
     if !parsed.diagnostics.is_empty() || !parsed.module_record.dynamic_imports.is_empty() {
         return None;
     }
-    Some(parsed.module_record.requested_modules.keys().map(|specifier| specifier.to_string()).collect())
+    Some(
+        parsed
+            .module_record
+            .requested_modules
+            .keys()
+            .map(|specifier| specifier.to_string())
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -193,7 +224,8 @@ mod tests {
 
     /// A directory of `files` (path, contents) for one case.
     fn graph(case: &str, files: &[(&str, &[u8])]) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("quench-entry-graph-{}-{case}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("quench-entry-graph-{}-{case}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for (path, contents) in files {
             let path = root.join(path);
@@ -225,16 +257,34 @@ mod tests {
         let root = graph(
             "own",
             &[
-                ("main.mjs", b"import { run } from './a.wasm'; export * from './b.mjs'; run();"),
+                (
+                    "main.mjs",
+                    b"import { run } from './a.wasm'; export * from './b.mjs'; run();",
+                ),
                 ("a.wasm", &wasm),
-                ("b.mjs", b"import data from './c.json' with { type: 'json' }; export { data };"),
+                (
+                    "b.mjs",
+                    b"import data from './c.json' with { type: 'json' }; export { data };",
+                ),
                 ("c.json", b"{}"),
-                ("node_modules/env/package.json", br#"{ "type": "module", "exports": "./index.js" }"#),
-                ("node_modules/env/index.js", b"export function clock() { return 0; }"),
+                (
+                    "node_modules/env/package.json",
+                    br#"{ "type": "module", "exports": "./index.js" }"#,
+                ),
+                (
+                    "node_modules/env/index.js",
+                    b"export function clock() { return 0; }",
+                ),
             ],
         );
-        assert_eq!(entry_loading(&root.join("main.mjs")), EntryLoading::SelfContained);
-        assert_eq!(entry_loading(&root.join("a.wasm")), EntryLoading::SelfContained);
+        assert_eq!(
+            entry_loading(&root.join("main.mjs")),
+            EntryLoading::SelfContained
+        );
+        assert_eq!(
+            entry_loading(&root.join("a.wasm")),
+            EntryLoading::SelfContained
+        );
     }
 
     #[test]
@@ -243,7 +293,10 @@ mod tests {
         let root = graph(
             "builtins",
             &[
-                ("import.mjs", b"import './own.mjs'; import { readFileSync } from 'fs';"),
+                (
+                    "import.mjs",
+                    b"import './own.mjs'; import { readFileSync } from 'fs';",
+                ),
                 ("own.mjs", b"export {};"),
                 ("deep.mjs", b"import './builtin.mjs';"),
                 ("builtin.mjs", b"export * from 'node:path';"),
@@ -258,10 +311,21 @@ mod tests {
             ],
         );
         for entry in [
-            "import.mjs", "deep.mjs", "require.cjs", "dynamic.mjs", "get.mjs", "wasm.wasm", "addon.mjs",
-            "missing.mjs", "invalid.mjs",
+            "import.mjs",
+            "deep.mjs",
+            "require.cjs",
+            "dynamic.mjs",
+            "get.mjs",
+            "wasm.wasm",
+            "addon.mjs",
+            "missing.mjs",
+            "invalid.mjs",
         ] {
-            assert_eq!(entry_loading(&root.join(entry)), EntryLoading::Modules, "{entry}");
+            assert_eq!(
+                entry_loading(&root.join(entry)),
+                EntryLoading::Modules,
+                "{entry}"
+            );
         }
     }
 
@@ -270,20 +334,45 @@ mod tests {
         let root = graph(
             "console",
             &[
-                ("script.js", b"let total = 0; for (const x of [1, 2]) total += x; console.log(total);"),
-                ("main.mjs", b"import { value } from './value.mjs'; console.log(value);"),
+                (
+                    "script.js",
+                    b"let total = 0; for (const x of [1, 2]) total += x; console.log(total);",
+                ),
+                (
+                    "main.mjs",
+                    b"import { value } from './value.mjs'; console.log(value);",
+                ),
                 ("value.mjs", b"export const value = 1;"),
                 ("quiet.mjs", b"export const value = 1;"),
             ],
         );
-        assert_eq!(entry_loading(&root.join("script.js")), EntryLoading::Console);
+        assert_eq!(
+            entry_loading(&root.join("script.js")),
+            EntryLoading::Console
+        );
         assert_eq!(entry_loading(&root.join("main.mjs")), EntryLoading::Console);
-        assert_eq!(entry_loading(&root.join("quiet.mjs")), EntryLoading::SelfContained);
-        assert_eq!(EntryLoading::Console.snapshot_kind(), if super::super::BOOTSTRAP_SMALL_ENTRIES { SnapshotKind::Bootstrap } else { SnapshotKind::Preloaded });
-        assert_eq!(inline_entry_loading("console.log(42)"), EntryLoading::Console);
+        assert_eq!(
+            entry_loading(&root.join("quiet.mjs")),
+            EntryLoading::SelfContained
+        );
+        assert_eq!(
+            EntryLoading::Console.snapshot_kind(),
+            if super::super::BOOTSTRAP_SMALL_ENTRIES {
+                SnapshotKind::Bootstrap
+            } else {
+                SnapshotKind::Preloaded
+            }
+        );
+        assert_eq!(
+            inline_entry_loading("console.log(42)"),
+            EntryLoading::Console
+        );
         assert_eq!(inline_entry_loading("1 + 1"), EntryLoading::SelfContained);
         assert_eq!(inline_entry_loading("require('fs')"), EntryLoading::Modules);
-        assert_eq!(inline_entry_loading("import('node:fs')"), EntryLoading::Modules);
+        assert_eq!(
+            inline_entry_loading("import('node:fs')"),
+            EntryLoading::Modules
+        );
     }
 
     #[test]
@@ -300,21 +389,49 @@ mod tests {
         );
         assert_eq!(entry_loading(&root.join("prose.js")), EntryLoading::Console);
         for entry in ["call.js", "member.js", "comment.js", "builtin.js"] {
-            assert_eq!(entry_loading(&root.join(entry)), EntryLoading::Modules, "{entry}");
+            assert_eq!(
+                entry_loading(&root.join(entry)),
+                EntryLoading::Modules,
+                "{entry}"
+            );
         }
-        assert!(!names_identifier("myrequire requirement createRequire", "require"));
+        assert!(!names_identifier(
+            "myrequire requirement createRequire",
+            "require"
+        ));
         assert!(names_identifier("x = require;", "require"));
     }
 
     #[test]
     fn module_syntax_in_line_comments_is_not_parsed_for() {
-        assert!(!names_code_identifier("/*** META ((export #t)) */\nfunction f() {}", "export"));
-        assert!(!names_code_identifier("  // export it later\nvar exportKeys = 1;", "export"));
-        assert!(names_code_identifier("/* a */ export const x = 1;", "export"));
-        assert!(names_code_identifier("var s = '/*';\nimport('node:fs');", "import"));
-        assert!(names_code_identifier("/*\n * import x from 'y';\n */ import 'z';", "import"));
-        assert_eq!(inline_entry_loading("/* export */ import('node:fs')"), EntryLoading::Modules);
-        assert_eq!(inline_entry_loading("/*** META ((export #t)) */\n1 + 1"), EntryLoading::SelfContained);
+        assert!(!names_code_identifier(
+            "/*** META ((export #t)) */\nfunction f() {}",
+            "export"
+        ));
+        assert!(!names_code_identifier(
+            "  // export it later\nvar exportKeys = 1;",
+            "export"
+        ));
+        assert!(names_code_identifier(
+            "/* a */ export const x = 1;",
+            "export"
+        ));
+        assert!(names_code_identifier(
+            "var s = '/*';\nimport('node:fs');",
+            "import"
+        ));
+        assert!(names_code_identifier(
+            "/*\n * import x from 'y';\n */ import 'z';",
+            "import"
+        ));
+        assert_eq!(
+            inline_entry_loading("/* export */ import('node:fs')"),
+            EntryLoading::Modules
+        );
+        assert_eq!(
+            inline_entry_loading("/*** META ((export #t)) */\n1 + 1"),
+            EntryLoading::SelfContained
+        );
     }
 
     #[test]
@@ -323,6 +440,9 @@ mod tests {
             let path = PathBuf::from(format!("/cache/0123456789abcdef.{}.qss", kind.name()));
             assert_eq!(SnapshotKind::of_path(&path), Some(kind));
         }
-        assert_eq!(SnapshotKind::of_path(Path::new("/cache/0123456789abcdef.qss")), None);
+        assert_eq!(
+            SnapshotKind::of_path(Path::new("/cache/0123456789abcdef.qss")),
+            None
+        );
     }
 }

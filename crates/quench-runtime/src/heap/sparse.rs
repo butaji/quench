@@ -23,7 +23,9 @@ impl Heap {
         let dense = self.array_elements(array);
         let dense_enough = sparse_count.is_power_of_two()
             && fills(dense.map_or(0, |dense| dense.len()))
-            && fills(dense.map_or(0, |dense| dense.iter().filter(|value| !value.is_deleted()).count()));
+            && fills(dense.map_or(0, |dense| {
+                dense.iter().filter(|value| !value.is_deleted()).count()
+            }));
         if length <= MAX_DENSE_ARRAY_HOLE_LENGTH || dense_enough {
             self.materialize_sparse_array(array, length);
         }

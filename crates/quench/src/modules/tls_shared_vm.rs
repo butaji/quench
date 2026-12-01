@@ -1,5 +1,8 @@
 //! Native TLS configuration, discovery, and certificate name authorization.
-use crate::{modules::node_errors_shared_vm::{throw_plain_coded, Plain}, modules::js::node_state};
+use crate::{
+    modules::js::node_state,
+    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
+};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) mod bundled;
@@ -29,11 +32,7 @@ pub(crate) fn deprecated_internal_module(
     ));
     let warning_type = context.string_rooted("DeprecationWarning");
     let code = context.string_rooted("DEP0192");
-    context.call_rooted(
-        emit_warning,
-        process,
-        &[message, warning_type, code],
-    )?;
+    context.call_rooted(emit_warning, process, &[message, warning_type, code])?;
     context.object_rooted()
 }
 
@@ -46,7 +45,6 @@ pub(crate) const DEFAULT_CIPHER_LIST: &str = concat!(
     "ECDHE-RSA-AES256-SHA384:DHE-RSA-AES256-SHA384:ECDHE-RSA-AES256-SHA256:",
     "DHE-RSA-AES256-SHA256:HIGH:!aNULL:!eNULL:!EXPORT:!DES:!RC4:!MD5:!PSK:!SRP:!CAMELLIA"
 );
-
 
 /// The `tls` builtin the module cache keeps, so every class shares its `TLSSocket` and
 /// `Server`.
@@ -67,7 +65,10 @@ pub(crate) fn build_module(context: &mut NativeContext<'_>) -> Result<RootId, Ro
     context.define_data_property_rooted(api, key, constructor, true, true, true)?;
     let defaults = default_versions(context);
     let module = surface::build(context, api, net, &defaults)?;
-    for (name, field) in [("TLSSocket", "socketConstructor"), ("Server", "serverConstructor")] {
+    for (name, field) in [
+        ("TLSSocket", "socketConstructor"),
+        ("Server", "serverConstructor"),
+    ] {
         let class = crate::modules::js::get(context, module, name)?;
         let key = context.string_rooted(field);
         context.define_data_property_rooted(api, key, class, false, false, false)?;
@@ -118,7 +119,12 @@ fn parsed_pfx(
         } else if let Some(bytes) = context.view_bytes_rooted(pass) {
             bytes
         } else {
-            return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "Pass phrase must be a buffer"));
+            return Err(throw_plain_coded(
+                context,
+                Plain::TypeError,
+                crate::modules::codes::INVALID_ARG_TYPE,
+                "Pass phrase must be a buffer",
+            ));
         };
         let end = bytes
             .iter()
@@ -131,11 +137,19 @@ fn parsed_pfx(
     let archive = archive_from_bio(&bytes).map_err(|error| parser_error(context, error))?;
     let parsed = parse_archive(&archive, &pass).map_err(|error| parser_error(context, error))?;
     if parsed.pkey.is_none() {
-        return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Unable to load private key from PFX data",
+        return Err(throw_plain_coded(
+            context,
+            Plain::Error,
+            crate::modules::codes::CRYPTO_OPERATION_FAILED,
+            "Unable to load private key from PFX data",
         ));
     }
     if parsed.cert.is_none() {
-        return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Unable to load certificate from PFX data",
+        return Err(throw_plain_coded(
+            context,
+            Plain::Error,
+            crate::modules::codes::CRYPTO_OPERATION_FAILED,
+            "Unable to load certificate from PFX data",
         ));
     }
     Ok(parsed)
@@ -160,22 +174,21 @@ fn material_bytes(
     )?)
 }
 
-fn pfx_bytes(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-) -> Result<Vec<u8>, RootedError> {
+fn pfx_bytes(context: &mut NativeContext<'_>, value: RootId) -> Result<Vec<u8>, RootedError> {
     if let Some(text) = context.string_text(value)? {
         return Ok(text.into_bytes());
     }
-    context
-        .view_bytes_rooted(value)
-        .ok_or_else(|| throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Unable to load PFX certificate"))
+    context.view_bytes_rooted(value).ok_or_else(|| {
+        throw_plain_coded(
+            context,
+            Plain::Error,
+            crate::modules::codes::CRYPTO_OPERATION_FAILED,
+            "Unable to load PFX certificate",
+        )
+    })
 }
 
-fn parser_error(
-    context: &mut NativeContext<'_>,
-    error: openssl::error::ErrorStack,
-) -> RootedError {
+fn parser_error(context: &mut NativeContext<'_>, error: openssl::error::ErrorStack) -> RootedError {
     let reason = error
         .errors()
         .first()
@@ -190,7 +203,9 @@ fn parser_error(
 /// The certificates of a PEM trust list, as Node's `addCACert` reads them
 /// (`PEM_read_bio_X509_AUX`): `CERTIFICATE`, `X509 CERTIFICATE` and `TRUSTED CERTIFICATE`
 /// blocks alike.
-pub(crate) fn trusted_certificates_from_pem(pem: &[u8]) -> Result<Vec<openssl::x509::X509>, openssl::error::ErrorStack> {
+pub(crate) fn trusted_certificates_from_pem(
+    pem: &[u8],
+) -> Result<Vec<openssl::x509::X509>, openssl::error::ErrorStack> {
     use foreign_types::ForeignType;
     openssl::init();
     let length = i32::try_from(pem.len()).map_err(|_| openssl::error::ErrorStack::get())?;
@@ -203,11 +218,13 @@ pub(crate) fn trusted_certificates_from_pem(pem: &[u8]) -> Result<Vec<openssl::x
             return Err(openssl::error::ErrorStack::get());
         }
         let outcome = loop {
-            let certificate = PEM_read_bio_X509_AUX(input, std::ptr::null_mut(), None, std::ptr::null_mut());
+            let certificate =
+                PEM_read_bio_X509_AUX(input, std::ptr::null_mut(), None, std::ptr::null_mut());
             if certificate.is_null() {
                 let errors = openssl::error::ErrorStack::get();
                 let exhausted = errors.errors().last().is_some_and(|error| {
-                    error.library_code() == openssl_sys::ERR_LIB_PEM && error.reason_code() == openssl_sys::PEM_R_NO_START_LINE
+                    error.library_code() == openssl_sys::ERR_LIB_PEM
+                        && error.reason_code() == openssl_sys::PEM_R_NO_START_LINE
                 });
                 break if exhausted { Ok(()) } else { Err(errors) };
             }
@@ -224,7 +241,14 @@ unsafe extern "C" {
     fn PEM_read_bio_X509_AUX(
         input: *mut openssl_sys::BIO,
         output: *mut *mut openssl_sys::X509,
-        callback: Option<unsafe extern "C" fn(*mut std::ffi::c_char, std::ffi::c_int, std::ffi::c_int, *mut std::ffi::c_void) -> std::ffi::c_int>,
+        callback: Option<
+            unsafe extern "C" fn(
+                *mut std::ffi::c_char,
+                std::ffi::c_int,
+                std::ffi::c_int,
+                *mut std::ffi::c_void,
+            ) -> std::ffi::c_int,
+        >,
         data: *mut std::ffi::c_void,
     ) -> *mut openssl_sys::X509;
     #[cfg(quench_openssl_provider)]

@@ -7,11 +7,11 @@
 
 use super::errors::{self, CryptoError};
 use super::keys::{self, Key};
-use super::{define_getters, define_methods, with_native, Class, Members, Native};
-use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, node_state, put};
+use super::{Class, Members, Native, define_getters, define_methods, with_native};
 use crate::modules::crypto_asymmetric::{Encoding, Format, KeyKind, OwnedKey};
 use crate::modules::crypto_asymmetric_generate::Generation;
 use crate::modules::crypto_secret_material::Material;
+use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, node_state, put};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
@@ -108,11 +108,17 @@ impl Algorithm {
     }
 
     fn by_name(name: &str) -> Option<Self> {
-        ALGORITHMS.iter().find(|(_, known)| known.eq_ignore_ascii_case(name)).map(|(algorithm, _)| *algorithm)
+        ALGORITHMS
+            .iter()
+            .find(|(_, known)| known.eq_ignore_ascii_case(name))
+            .map(|(algorithm, _)| *algorithm)
     }
 
     fn is_aes(self) -> bool {
-        matches!(self, Self::AesCtr | Self::AesCbc | Self::AesGcm | Self::AesKw)
+        matches!(
+            self,
+            Self::AesCtr | Self::AesCbc | Self::AesGcm | Self::AesKw
+        )
     }
 
     fn is_rsa(self) -> bool {
@@ -124,17 +130,24 @@ impl Algorithm {
     }
 
     fn is_okp(self) -> bool {
-        matches!(self, Self::Ed25519 | Self::Ed448 | Self::X25519 | Self::X448)
+        matches!(
+            self,
+            Self::Ed25519 | Self::Ed448 | Self::X25519 | Self::X448
+        )
     }
 
     /// The usages a public (or secret) key and a private key of this algorithm may have.
     fn usages(self) -> (&'static [Usage], &'static [Usage]) {
         use Usage::*;
         match self {
-            Self::RsassaPkcs1 | Self::RsaPss | Self::Ecdsa | Self::Ed25519 | Self::Ed448 => (&[Verify], &[Sign]),
+            Self::RsassaPkcs1 | Self::RsaPss | Self::Ecdsa | Self::Ed25519 | Self::Ed448 => {
+                (&[Verify], &[Sign])
+            }
             Self::RsaOaep => (&[Encrypt, WrapKey], &[Decrypt, UnwrapKey]),
             Self::Ecdh | Self::X25519 | Self::X448 => (&[], &[DeriveKey, DeriveBits]),
-            Self::AesCtr | Self::AesCbc | Self::AesGcm => (&[Encrypt, Decrypt, WrapKey, UnwrapKey], &[]),
+            Self::AesCtr | Self::AesCbc | Self::AesGcm => {
+                (&[Encrypt, Decrypt, WrapKey, UnwrapKey], &[])
+            }
             Self::AesKw => (&[WrapKey, UnwrapKey], &[]),
             Self::Hmac => (&[Sign, Verify], &[]),
             Self::Pbkdf2 | Self::Hkdf => (&[DeriveKey, DeriveBits], &[]),
@@ -186,7 +199,10 @@ impl Hash {
     }
 
     fn by_name(name: &str) -> Option<Self> {
-        HASHES.iter().find(|entry| entry.1.eq_ignore_ascii_case(name)).map(|entry| entry.0)
+        HASHES
+            .iter()
+            .find(|entry| entry.1.eq_ignore_ascii_case(name))
+            .map(|entry| entry.0)
     }
 
     /// The JWK `alg` suffix (`256` in `HS256`).
@@ -201,7 +217,11 @@ impl Hash {
 }
 
 /// The curves WebCrypto names: `(WebCrypto name, OpenSSL name)`.
-const CURVES: [(&str, &str); 3] = [("P-256", "prime256v1"), ("P-384", "secp384r1"), ("P-521", "secp521r1")];
+const CURVES: [(&str, &str); 3] = [
+    ("P-256", "prime256v1"),
+    ("P-384", "secp384r1"),
+    ("P-521", "secp521r1"),
+];
 /// The AES key sizes in bits.
 const AES_KEY_BITS: [u32; 3] = [128, 192, 256];
 /// AES-GCM's tag lengths in bits, and the default.
@@ -227,7 +247,15 @@ pub(crate) struct KeyAlgorithm {
 
 impl KeyAlgorithm {
     fn new(algorithm: Algorithm) -> Self {
-        Self { algorithm, hash: None, length: None, curve: None, modulus_length: None, public_exponent: None, hash_first: false }
+        Self {
+            algorithm,
+            hash: None,
+            length: None,
+            curve: None,
+            modulus_length: None,
+            public_exponent: None,
+            hash_first: false,
+        }
     }
 }
 
@@ -241,9 +269,17 @@ pub(crate) struct CryptoKeyState {
 
 // ---- CryptoKey -----------------------------------------------------------------------
 
-fn crypto_key_state(c: &mut Context<'_>, value: RootId) -> Result<Option<(Arc<Key>, KeyAlgorithm, bool, Vec<Usage>)>, RootedError> {
+fn crypto_key_state(
+    c: &mut Context<'_>,
+    value: RootId,
+) -> Result<Option<(Arc<Key>, KeyAlgorithm, bool, Vec<Usage>)>, RootedError> {
     let found = with_native(c, value, |native| match native {
-        Native::CryptoKey(state) => Some((state.key.clone(), state.algorithm.clone(), state.extractable, state.usages.clone())),
+        Native::CryptoKey(state) => Some((
+            state.key.clone(),
+            state.algorithm.clone(),
+            state.extractable,
+            state.usages.clone(),
+        )),
         _ => None,
     })?;
     Ok(found.flatten())
@@ -257,7 +293,10 @@ pub(crate) fn is_crypto_key(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 }
 
 /// The KeyObject a CryptoKey holds (`KeyObject.from`), one per CryptoKey.
-pub(crate) fn crypto_key_object(c: &mut Context<'_>, value: RootId) -> Result<Option<RootId>, RootedError> {
+pub(crate) fn crypto_key_object(
+    c: &mut Context<'_>,
+    value: RootId,
+) -> Result<Option<RootId>, RootedError> {
     let Some((key, ..)) = crypto_key_state(c, value)? else {
         return Ok(None);
     };
@@ -270,15 +309,23 @@ pub(crate) fn crypto_key_object(c: &mut Context<'_>, value: RootId) -> Result<Op
 }
 
 /// A same-realm clone of a CryptoKey.
-pub(crate) fn clone_crypto_key(c: &mut Context<'_>, value: RootId) -> Result<Option<RootId>, RootedError> {
+pub(crate) fn clone_crypto_key(
+    c: &mut Context<'_>,
+    value: RootId,
+) -> Result<Option<RootId>, RootedError> {
     match crypto_key_state(c, value)? {
-        Some((key, algorithm, extractable, usages)) => crypto_key(c, key, algorithm, extractable, usages).map(Some),
+        Some((key, algorithm, extractable, usages)) => {
+            crypto_key(c, key, algorithm, extractable, usages).map(Some)
+        }
         None => Ok(None),
     }
 }
 
 /// A CryptoKey's transport record, without its key material.
-pub(crate) fn crypto_key_record(c: &mut Context<'_>, value: RootId) -> Result<Option<RootId>, RootedError> {
+pub(crate) fn crypto_key_record(
+    c: &mut Context<'_>,
+    value: RootId,
+) -> Result<Option<RootId>, RootedError> {
     let Some((_, algorithm, extractable, usages)) = crypto_key_state(c, value)? else {
         return Ok(None);
     };
@@ -289,7 +336,10 @@ pub(crate) fn crypto_key_record(c: &mut Context<'_>, value: RootId) -> Result<Op
         let hash = c.string_rooted(hash.name());
         put(c, record, "hash", hash)?;
     }
-    for (field, number) in [("length", algorithm.length), ("modulusLength", algorithm.modulus_length)] {
+    for (field, number) in [
+        ("length", algorithm.length),
+        ("modulusLength", algorithm.modulus_length),
+    ] {
         if let Some(number) = number {
             let number = c.number(f64::from(number));
             put(c, record, field, number)?;
@@ -314,22 +364,34 @@ pub(crate) fn crypto_key_record(c: &mut Context<'_>, value: RootId) -> Result<Op
 }
 
 /// The CryptoKey a transport record describes, over the received key.
-pub(crate) fn crypto_key_from_record(c: &mut Context<'_>, key: Arc<Key>, record: RootId) -> Outcome {
+pub(crate) fn crypto_key_from_record(
+    c: &mut Context<'_>,
+    key: Arc<Key>,
+    record: RootId,
+) -> Outcome {
     let text = |c: &mut Context<'_>, name: &str| -> Result<Option<String>, RootedError> {
         let value = get(c, record, name)?;
         c.string_text(value)
     };
     let number = |c: &mut Context<'_>, name: &str| -> Result<Option<u32>, RootedError> {
         let value = get(c, record, name)?;
-        Ok(c.rooted_value(value).and_then(|value| value.as_number()).map(|number| number as u32))
+        Ok(c.rooted_value(value)
+            .and_then(|value| value.as_number())
+            .map(|number| number as u32))
     };
     let name = text(c, "name")?.unwrap_or_default();
-    let algorithm_kind = Algorithm::by_name(&name).ok_or_else(|| RootedError::host("unknown CryptoKey algorithm in transport record"))?;
+    let algorithm_kind = Algorithm::by_name(&name)
+        .ok_or_else(|| RootedError::host("unknown CryptoKey algorithm in transport record"))?;
     let mut algorithm = KeyAlgorithm::new(algorithm_kind);
     algorithm.hash = text(c, "hash")?.and_then(|hash| Hash::by_name(&hash));
     algorithm.length = number(c, "length")?;
     algorithm.modulus_length = number(c, "modulusLength")?;
-    algorithm.curve = text(c, "namedCurve")?.and_then(|curve| CURVES.iter().find(|(web, _)| *web == curve).map(|(web, _)| *web));
+    algorithm.curve = text(c, "namedCurve")?.and_then(|curve| {
+        CURVES
+            .iter()
+            .find(|(web, _)| *web == curve)
+            .map(|(web, _)| *web)
+    });
     let exponent = get(c, record, "publicExponent")?;
     algorithm.public_exponent = super::buffer_bytes(c, exponent);
     let hash_first = get(c, record, "hashFirst")?;
@@ -390,9 +452,19 @@ fn algorithm_object(c: &mut Context<'_>, algorithm: &KeyAlgorithm) -> Outcome {
 }
 
 /// A new CryptoKey over `key`; a secret or private key must have a usage.
-fn crypto_key(c: &mut Context<'_>, key: Arc<Key>, algorithm: KeyAlgorithm, extractable: bool, usages: Vec<Usage>) -> Outcome {
+fn crypto_key(
+    c: &mut Context<'_>,
+    key: Arc<Key>,
+    algorithm: KeyAlgorithm,
+    extractable: bool,
+    usages: Vec<Usage>,
+) -> Outcome {
     if usages.is_empty() && key.type_name() != "public" {
-        return Err(errors::dom(c, "Usages cannot be empty when creating a key.", "SyntaxError"));
+        return Err(errors::dom(
+            c,
+            "Usages cannot be empty when creating a key.",
+            "SyntaxError",
+        ));
     }
     let constructor = super::class(c, Class::CryptoKey)?;
     let prototype = get(c, constructor, "prototype")?;
@@ -403,11 +475,23 @@ fn crypto_key(c: &mut Context<'_>, key: Arc<Key>, algorithm: KeyAlgorithm, extra
     let names: Vec<String> = usages.iter().map(|usage| usage.name().to_owned()).collect();
     let usages_value = super::string_array(c, &names)?;
     private_slots::write(c, object, USAGES_SLOT, usages_value)?;
-    super::attach(c, object, Native::CryptoKey(Box::new(CryptoKeyState { key, algorithm, extractable, usages })))?;
+    super::attach(
+        c,
+        object,
+        Native::CryptoKey(Box::new(CryptoKeyState {
+            key,
+            algorithm,
+            extractable,
+            usages,
+        })),
+    )?;
     Ok(object)
 }
 
-fn this_crypto_key(c: &mut Context<'_>, this: RootId) -> Result<(Arc<Key>, KeyAlgorithm, bool, Vec<Usage>), RootedError> {
+fn this_crypto_key(
+    c: &mut Context<'_>,
+    this: RootId,
+) -> Result<(Arc<Key>, KeyAlgorithm, bool, Vec<Usage>), RootedError> {
     match crypto_key_state(c, this)? {
         Some(state) => Ok(state),
         None => Err(errors::throw(c, CryptoError::InvalidThis("CryptoKey"))),
@@ -445,7 +529,15 @@ pub(crate) fn key_inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
         return Ok(this);
     }
     let members = c.object_rooted()?;
-    for (name, getter) in [("type", key_type as fn(&mut Context<'_>, RootId, &[RootId]) -> Outcome), ("extractable", key_extractable), ("algorithm", key_algorithm), ("usages", key_usages)] {
+    for (name, getter) in [
+        (
+            "type",
+            key_type as fn(&mut Context<'_>, RootId, &[RootId]) -> Outcome,
+        ),
+        ("extractable", key_extractable),
+        ("algorithm", key_algorithm),
+        ("usages", key_usages),
+    ] {
         let value = getter(c, this, &[])?;
         put(c, members, name, value)?;
     }
@@ -527,49 +619,155 @@ pub(crate) fn create_crypto(c: &mut Context<'_>) -> Outcome {
 
 /// The SubtleCrypto methods: `(name, operation, required arguments)`.
 const SUBTLE_METHODS: [(&str, crate::host::shared_vm::MarkedOperation, usize); 12] = [
-    ("encrypt", crate::host::shared_vm::marked_operation!("cryptoSubtleEncrypt"), 3),
-    ("decrypt", crate::host::shared_vm::marked_operation!("cryptoSubtleDecrypt"), 3),
-    ("sign", crate::host::shared_vm::marked_operation!("cryptoSubtleSign"), 3),
-    ("verify", crate::host::shared_vm::marked_operation!("cryptoSubtleVerify"), 4),
-    ("digest", crate::host::shared_vm::marked_operation!("cryptoSubtleDigest"), 2),
-    ("generateKey", crate::host::shared_vm::marked_operation!("cryptoSubtleGenerateKey"), 3),
-    ("deriveKey", crate::host::shared_vm::marked_operation!("cryptoSubtleDeriveKey"), 5),
-    ("deriveBits", crate::host::shared_vm::marked_operation!("cryptoSubtleDeriveBits"), 2),
-    ("importKey", crate::host::shared_vm::marked_operation!("cryptoSubtleImportKey"), 5),
-    ("exportKey", crate::host::shared_vm::marked_operation!("cryptoSubtleExportKey"), 2),
-    ("wrapKey", crate::host::shared_vm::marked_operation!("cryptoSubtleWrapKey"), 4),
-    ("unwrapKey", crate::host::shared_vm::marked_operation!("cryptoSubtleUnwrapKey"), 7),
+    (
+        "encrypt",
+        crate::host::shared_vm::marked_operation!("cryptoSubtleEncrypt"),
+        3,
+    ),
+    (
+        "decrypt",
+        crate::host::shared_vm::marked_operation!("cryptoSubtleDecrypt"),
+        3,
+    ),
+    (
+        "sign",
+        crate::host::shared_vm::marked_operation!("cryptoSubtleSign"),
+        3,
+    ),
+    (
+        "verify",
+        crate::host::shared_vm::marked_operation!("cryptoSubtleVerify"),
+        4,
+    ),
+    (
+        "digest",
+        crate::host::shared_vm::marked_operation!("cryptoSubtleDigest"),
+        2,
+    ),
+    (
+        "generateKey",
+        crate::host::shared_vm::marked_operation!("cryptoSubtleGenerateKey"),
+        3,
+    ),
+    (
+        "deriveKey",
+        crate::host::shared_vm::marked_operation!("cryptoSubtleDeriveKey"),
+        5,
+    ),
+    (
+        "deriveBits",
+        crate::host::shared_vm::marked_operation!("cryptoSubtleDeriveBits"),
+        2,
+    ),
+    (
+        "importKey",
+        crate::host::shared_vm::marked_operation!("cryptoSubtleImportKey"),
+        5,
+    ),
+    (
+        "exportKey",
+        crate::host::shared_vm::marked_operation!("cryptoSubtleExportKey"),
+        2,
+    ),
+    (
+        "wrapKey",
+        crate::host::shared_vm::marked_operation!("cryptoSubtleWrapKey"),
+        4,
+    ),
+    (
+        "unwrapKey",
+        crate::host::shared_vm::marked_operation!("cryptoSubtleUnwrapKey"),
+        7,
+    ),
 ];
 
 pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedError> {
-    let crypto = c.host_constructor_named(crate::host::shared_vm::operation!("cryptoWebIllegalConstructor"), "Crypto")?;
+    let crypto = c.host_constructor_named(
+        crate::host::shared_vm::operation!("cryptoWebIllegalConstructor"),
+        "Crypto",
+    )?;
     let prototype = get(c, crypto, "prototype")?;
-    define_getters(c, prototype, &[("subtle", crate::host::shared_vm::marked_operation!("cryptoWebSubtle"))], Members::Assigned)?;
-    define_methods(c, prototype, &[("getRandomValues", crate::host::shared_vm::marked_operation!("cryptoWebGetRandomValues")), ("randomUUID", crate::host::shared_vm::marked_operation!("cryptoWebRandomUuid"))], Members::Assigned)?;
+    define_getters(
+        c,
+        prototype,
+        &[(
+            "subtle",
+            crate::host::shared_vm::marked_operation!("cryptoWebSubtle"),
+        )],
+        Members::Assigned,
+    )?;
+    define_methods(
+        c,
+        prototype,
+        &[
+            (
+                "getRandomValues",
+                crate::host::shared_vm::marked_operation!("cryptoWebGetRandomValues"),
+            ),
+            (
+                "randomUUID",
+                crate::host::shared_vm::marked_operation!("cryptoWebRandomUuid"),
+            ),
+        ],
+        Members::Assigned,
+    )?;
     super::to_string_tag(c, prototype, "Crypto")?;
 
-    let subtle = c.host_constructor_named(crate::host::shared_vm::operation!("cryptoWebIllegalConstructor"), "SubtleCrypto")?;
+    let subtle = c.host_constructor_named(
+        crate::host::shared_vm::operation!("cryptoWebIllegalConstructor"),
+        "SubtleCrypto",
+    )?;
     let prototype = get(c, subtle, "prototype")?;
-    let methods: Vec<(&str, crate::host::shared_vm::MarkedOperation)> = SUBTLE_METHODS.iter().map(|(name, operation, _)| (*name, *operation)).collect();
+    let methods: Vec<(&str, crate::host::shared_vm::MarkedOperation)> = SUBTLE_METHODS
+        .iter()
+        .map(|(name, operation, _)| (*name, *operation))
+        .collect();
     define_methods(c, prototype, &methods, Members::Assigned)?;
     super::to_string_tag(c, prototype, "SubtleCrypto")?;
 
-    let key = c.host_constructor_named(crate::host::shared_vm::operation!("cryptoWebIllegalConstructor"), "CryptoKey")?;
+    let key = c.host_constructor_named(
+        crate::host::shared_vm::operation!("cryptoWebIllegalConstructor"),
+        "CryptoKey",
+    )?;
     let prototype = get(c, key, "prototype")?;
     define_getters(
         c,
         prototype,
-        &[("type", crate::host::shared_vm::marked_operation!("cryptoKeyType")), ("extractable", crate::host::shared_vm::marked_operation!("cryptoKeyExtractable")), ("algorithm", crate::host::shared_vm::marked_operation!("cryptoKeyAlgorithm")), ("usages", crate::host::shared_vm::marked_operation!("cryptoKeyUsages"))],
+        &[
+            (
+                "type",
+                crate::host::shared_vm::marked_operation!("cryptoKeyType"),
+            ),
+            (
+                "extractable",
+                crate::host::shared_vm::marked_operation!("cryptoKeyExtractable"),
+            ),
+            (
+                "algorithm",
+                crate::host::shared_vm::marked_operation!("cryptoKeyAlgorithm"),
+            ),
+            (
+                "usages",
+                crate::host::shared_vm::marked_operation!("cryptoKeyUsages"),
+            ),
+        ],
         Members::Assigned,
     )?;
     super::to_string_tag(c, prototype, "CryptoKey")?;
-    let inspect = c.host_function_named(crate::host::shared_vm::operation!("cryptoKeyInspect"), "[nodejs.util.inspect.custom]")?;
+    let inspect = c.host_function_named(
+        crate::host::shared_vm::operation!("cryptoKeyInspect"),
+        "[nodejs.util.inspect.custom]",
+    )?;
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let name = c.string_rooted("nodejs.util.inspect.custom");
     let custom = super::call_method(c, symbol, "for", &[name])?;
     c.define_data_property_rooted(prototype, custom, inspect, true, false, true)?;
-    Ok(vec![(Class::Crypto, crypto), (Class::SubtleCrypto, subtle), (Class::CryptoKey, key)])
+    Ok(vec![
+        (Class::Crypto, crypto),
+        (Class::SubtleCrypto, subtle),
+        (Class::CryptoKey, key),
+    ])
 }
 
 // ---- WebIDL conversions --------------------------------------------------------------
@@ -597,16 +795,27 @@ impl Call {
     }
 
     /// A `BufferSource` argument's bytes; shared memory is no BufferSource.
-    fn buffer_source(self, c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<Vec<u8>, RootedError> {
-        const NOT_INSTANCE: &str = "is not instance of ArrayBuffer, Buffer, TypedArray, or DataView.";
+    fn buffer_source(
+        self,
+        c: &mut Context<'_>,
+        args: &[RootId],
+        index: usize,
+    ) -> Result<Vec<u8>, RootedError> {
+        const NOT_INSTANCE: &str =
+            "is not instance of ArrayBuffer, Buffer, TypedArray, or DataView.";
         let value = arg(c, args, index);
-        let shared = |c: &mut Context<'_>, value: RootId| c.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::SharedArrayBuffer);
+        let shared = |c: &mut Context<'_>, value: RootId| {
+            c.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::SharedArrayBuffer)
+        };
         let problem = if shared(c, value)? {
             NOT_INSTANCE
-        } else if c.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)? && {
-            let buffer = c.get_named_property_rooted(value, "buffer")?;
-            shared(c, buffer)?
-        } {
+        } else if c
+            .has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)?
+            && {
+                let buffer = c.get_named_property_rooted(value, "buffer")?;
+                shared(c, buffer)?
+            }
+        {
             "is a view on a SharedArrayBuffer, which is not allowed."
         } else {
             match super::buffer_bytes(c, value) {
@@ -615,26 +824,53 @@ impl Call {
             }
         };
         let message = format!("{}: {} argument {problem}", self.prefix(), ordinal(index));
-        Err(errors::throw(c, CryptoError::InvalidArgTypeMessage(message)))
+        Err(errors::throw(
+            c,
+            CryptoError::InvalidArgTypeMessage(message),
+        ))
     }
 
-    fn crypto_key(self, c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<(RootId, Arc<Key>, KeyAlgorithm, bool, Vec<Usage>), RootedError> {
+    fn crypto_key(
+        self,
+        c: &mut Context<'_>,
+        args: &[RootId],
+        index: usize,
+    ) -> Result<(RootId, Arc<Key>, KeyAlgorithm, bool, Vec<Usage>), RootedError> {
         let value = arg(c, args, index);
         match crypto_key_state(c, value)? {
-            Some((key, algorithm, extractable, usages)) => Ok((value, key, algorithm, extractable, usages)),
+            Some((key, algorithm, extractable, usages)) => {
+                Ok((value, key, algorithm, extractable, usages))
+            }
             None => {
-                let message = format!("{}: {} argument is not of type CryptoKey.", self.prefix(), ordinal(index));
-                Err(errors::throw(c, CryptoError::InvalidArgTypeMessage(message)))
+                let message = format!(
+                    "{}: {} argument is not of type CryptoKey.",
+                    self.prefix(),
+                    ordinal(index)
+                );
+                Err(errors::throw(
+                    c,
+                    CryptoError::InvalidArgTypeMessage(message),
+                ))
             }
         }
     }
 
-    fn boolean(self, c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<bool, RootedError> {
+    fn boolean(
+        self,
+        c: &mut Context<'_>,
+        args: &[RootId],
+        index: usize,
+    ) -> Result<bool, RootedError> {
         let value = arg(c, args, index);
         c.truthy_rooted(value)
     }
 
-    fn format(self, c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<KeyFormat, RootedError> {
+    fn format(
+        self,
+        c: &mut Context<'_>,
+        args: &[RootId],
+        index: usize,
+    ) -> Result<KeyFormat, RootedError> {
         let value = arg(c, args, index);
         let text = c.to_string(value)?;
         match text.as_str() {
@@ -643,24 +879,50 @@ impl Call {
             "spki" => Ok(KeyFormat::Spki),
             "jwk" => Ok(KeyFormat::Jwk),
             _ => {
-                let message = format!("{}: {} argument value '{text}' is not a valid enum value of type KeyFormat.", self.prefix(), ordinal(index));
-                Err(errors::throw(c, CryptoError::InvalidArgValueMessage(message)))
+                let message = format!(
+                    "{}: {} argument value '{text}' is not a valid enum value of type KeyFormat.",
+                    self.prefix(),
+                    ordinal(index)
+                );
+                Err(errors::throw(
+                    c,
+                    CryptoError::InvalidArgValueMessage(message),
+                ))
             }
         }
     }
 
-    fn usages(self, c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<Vec<Usage>, RootedError> {
+    fn usages(
+        self,
+        c: &mut Context<'_>,
+        args: &[RootId],
+        index: usize,
+    ) -> Result<Vec<Usage>, RootedError> {
         let value = arg(c, args, index);
         if !c.is_object_rooted(value)? {
-            let message = format!("{}: {} argument can not be converted to sequence.", self.prefix(), ordinal(index));
-            return Err(errors::throw(c, CryptoError::InvalidArgTypeMessage(message)));
+            let message = format!(
+                "{}: {} argument can not be converted to sequence.",
+                self.prefix(),
+                ordinal(index)
+            );
+            return Err(errors::throw(
+                c,
+                CryptoError::InvalidArgTypeMessage(message),
+            ));
         }
         let mut usages = Vec::new();
         for (position, item) in c.array_like_values_rooted(value)?.into_iter().enumerate() {
             let text = c.to_string(item)?;
             let Some(&(usage, _)) = USAGES.iter().find(|(_, name)| *name == text) else {
-                let message = format!("{}: {} argument, index {position} value '{text}' is not a valid enum value of type KeyUsage.", self.prefix(), ordinal(index));
-                return Err(errors::throw(c, CryptoError::InvalidArgValueMessage(message)));
+                let message = format!(
+                    "{}: {} argument, index {position} value '{text}' is not a valid enum value of type KeyUsage.",
+                    self.prefix(),
+                    ordinal(index)
+                );
+                return Err(errors::throw(
+                    c,
+                    CryptoError::InvalidArgValueMessage(message),
+                ));
             };
             if !usages.contains(&usage) {
                 usages.push(usage);
@@ -697,12 +959,22 @@ fn supports(operation: Operation, algorithm: Algorithm) -> bool {
     use Algorithm::*;
     match operation {
         Operation::GenerateKey => !matches!(algorithm, Pbkdf2 | Hkdf),
-        Operation::Sign | Operation::Verify => matches!(algorithm, RsassaPkcs1 | RsaPss | Ecdsa | Hmac | Ed25519 | Ed448),
+        Operation::Sign | Operation::Verify => matches!(
+            algorithm,
+            RsassaPkcs1 | RsaPss | Ecdsa | Hmac | Ed25519 | Ed448
+        ),
         Operation::ImportKey => true,
-        Operation::Encrypt | Operation::Decrypt => matches!(algorithm, RsaOaep | AesCtr | AesCbc | AesGcm),
+        Operation::Encrypt | Operation::Decrypt => {
+            matches!(algorithm, RsaOaep | AesCtr | AesCbc | AesGcm)
+        }
         Operation::DeriveBits => matches!(algorithm, Ecdh | X25519 | X448 | Hkdf | Pbkdf2),
-        Operation::GetKeyLength => matches!(algorithm, AesCtr | AesCbc | AesGcm | AesKw | Hmac | Hkdf | Pbkdf2),
-        Operation::WrapKey | Operation::UnwrapKey => matches!(algorithm, RsaOaep | AesCtr | AesCbc | AesGcm | AesKw),
+        Operation::GetKeyLength => matches!(
+            algorithm,
+            AesCtr | AesCbc | AesGcm | AesKw | Hmac | Hkdf | Pbkdf2
+        ),
+        Operation::WrapKey | Operation::UnwrapKey => {
+            matches!(algorithm, RsaOaep | AesCtr | AesCbc | AesGcm | AesKw)
+        }
     }
 }
 
@@ -717,7 +989,9 @@ fn unrecognized(c: &mut Context<'_>) -> RootedError {
 }
 
 fn missing_member(c: &mut Context<'_>, dictionary: &str, member: &str) -> RootedError {
-    let message = format!("Failed to normalize algorithm: passed algorithm can not be converted to '{dictionary}' because '{member}' is required in '{dictionary}'.");
+    let message = format!(
+        "Failed to normalize algorithm: passed algorithm can not be converted to '{dictionary}' because '{member}' is required in '{dictionary}'."
+    );
     errors::throw(c, CryptoError::MissingOptionMessage(message))
 }
 
@@ -739,14 +1013,21 @@ fn algorithm_name(c: &mut Context<'_>, value: RootId) -> Result<(String, RootId)
     Ok((c.to_string(name)?, value))
 }
 
-fn normalize(c: &mut Context<'_>, value: RootId, operation: Operation) -> Result<Normalized, RootedError> {
+fn normalize(
+    c: &mut Context<'_>,
+    value: RootId,
+    operation: Operation,
+) -> Result<Normalized, RootedError> {
     let (name, dictionary) = algorithm_name(c, value)?;
     match Algorithm::by_name(&name).filter(|algorithm| supports(operation, *algorithm)) {
         Some(algorithm) => {
             if EXPERIMENTAL_ALGORITHMS.contains(&algorithm) {
                 warn_experimental(c, algorithm)?;
             }
-            Ok(Normalized { algorithm, dictionary })
+            Ok(Normalized {
+                algorithm,
+                dictionary,
+            })
         }
         None => Err(unrecognized(c)),
     }
@@ -757,12 +1038,27 @@ const EXPERIMENTAL_ALGORITHMS: [Algorithm; 2] = [Algorithm::Ed448, Algorithm::X4
 
 fn warn_experimental(c: &mut Context<'_>, algorithm: Algorithm) -> Result<(), RootedError> {
     let shared = node_state(c);
-    if shared.borrow().crypto.experimental_warned.contains(&algorithm) {
+    if shared
+        .borrow()
+        .crypto
+        .experimental_warned
+        .contains(&algorithm)
+    {
         return Ok(());
     }
-    shared.borrow_mut().crypto.experimental_warned.push(algorithm);
-    let process = shared.borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
-    let message = format!("The {} Web Crypto API algorithm is an experimental feature and might change at any time", algorithm.name());
+    shared
+        .borrow_mut()
+        .crypto
+        .experimental_warned
+        .push(algorithm);
+    let process = shared
+        .borrow()
+        .process_module
+        .ok_or_else(|| RootedError::host("process is not initialized"))?;
+    let message = format!(
+        "The {} Web Crypto API algorithm is an experimental feature and might change at any time",
+        algorithm.name()
+    );
     let message = c.string_rooted(&message);
     let kind = c.string_rooted("ExperimentalWarning");
     super::call_method(c, process, "emitWarning", &[message, kind])?;
@@ -783,23 +1079,42 @@ fn member(c: &mut Context<'_>, normalized: &Normalized, dictionary: &str, name: 
     Ok(value)
 }
 
-fn hash_member(c: &mut Context<'_>, normalized: &Normalized, dictionary: &str) -> Result<Hash, RootedError> {
+fn hash_member(
+    c: &mut Context<'_>,
+    normalized: &Normalized,
+    dictionary: &str,
+) -> Result<Hash, RootedError> {
     let value = member(c, normalized, dictionary, "hash")?;
     normalize_hash(c, value)
 }
 
-fn bytes_member(c: &mut Context<'_>, normalized: &Normalized, dictionary: &str, name: &str) -> Result<Vec<u8>, RootedError> {
+fn bytes_member(
+    c: &mut Context<'_>,
+    normalized: &Normalized,
+    dictionary: &str,
+    name: &str,
+) -> Result<Vec<u8>, RootedError> {
     let value = member(c, normalized, dictionary, name)?;
     match super::buffer_bytes(c, value) {
         Some(bytes) => Ok(bytes),
         None => {
-            let message = format!("Failed to normalize algorithm: {name} is not instance of ArrayBuffer, Buffer, TypedArray, or DataView.");
-            Err(errors::throw(c, CryptoError::InvalidArgTypeMessage(message)))
+            let message = format!(
+                "Failed to normalize algorithm: {name} is not instance of ArrayBuffer, Buffer, TypedArray, or DataView."
+            );
+            Err(errors::throw(
+                c,
+                CryptoError::InvalidArgTypeMessage(message),
+            ))
         }
     }
 }
 
-fn optional_bytes_member(c: &mut Context<'_>, normalized: &Normalized, dictionary: &str, name: &str) -> Result<Option<Vec<u8>>, RootedError> {
+fn optional_bytes_member(
+    c: &mut Context<'_>,
+    normalized: &Normalized,
+    dictionary: &str,
+    name: &str,
+) -> Result<Option<Vec<u8>>, RootedError> {
     let value = get(c, normalized.dictionary, name)?;
     if is_undefined(c, value) {
         return Ok(None);
@@ -807,12 +1122,21 @@ fn optional_bytes_member(c: &mut Context<'_>, normalized: &Normalized, dictionar
     bytes_member(c, normalized, dictionary, name).map(Some)
 }
 
-fn number_member(c: &mut Context<'_>, normalized: &Normalized, dictionary: &str, name: &str) -> Result<f64, RootedError> {
+fn number_member(
+    c: &mut Context<'_>,
+    normalized: &Normalized,
+    dictionary: &str,
+    name: &str,
+) -> Result<f64, RootedError> {
     let value = member(c, normalized, dictionary, name)?;
     c.to_number(value)
 }
 
-fn optional_number_member(c: &mut Context<'_>, normalized: &Normalized, name: &str) -> Result<Option<f64>, RootedError> {
+fn optional_number_member(
+    c: &mut Context<'_>,
+    normalized: &Normalized,
+    name: &str,
+) -> Result<Option<f64>, RootedError> {
     let value = get(c, normalized.dictionary, name)?;
     if is_undefined(c, value) {
         return Ok(None);
@@ -820,27 +1144,46 @@ fn optional_number_member(c: &mut Context<'_>, normalized: &Normalized, name: &s
     c.to_number(value).map(Some)
 }
 
-fn curve_member(c: &mut Context<'_>, normalized: &Normalized, dictionary: &str) -> Result<&'static str, RootedError> {
+fn curve_member(
+    c: &mut Context<'_>,
+    normalized: &Normalized,
+    dictionary: &str,
+) -> Result<&'static str, RootedError> {
     let value = member(c, normalized, dictionary, "namedCurve")?;
     let name = c.to_string(value)?;
     match CURVES.iter().find(|(web, _)| *web == name) {
         Some((web, _)) => Ok(web),
-        None => Err(errors::dom(c, "Unrecognized namedCurve", "NotSupportedError")),
+        None => Err(errors::dom(
+            c,
+            "Unrecognized namedCurve",
+            "NotSupportedError",
+        )),
     }
 }
 
 fn openssl_curve(curve: &str) -> &'static str {
-    CURVES.iter().find(|(web, _)| *web == curve).map(|(_, openssl)| *openssl).unwrap_or_default()
+    CURVES
+        .iter()
+        .find(|(web, _)| *web == curve)
+        .map(|(_, openssl)| *openssl)
+        .unwrap_or_default()
 }
 
 fn web_curve(openssl: &str) -> Option<&'static str> {
-    CURVES.iter().find(|(_, name)| *name == openssl).map(|(web, _)| *web)
+    CURVES
+        .iter()
+        .find(|(_, name)| *name == openssl)
+        .map(|(web, _)| *web)
 }
 
 // ---- Errors --------------------------------------------------------------------------
 
 fn operation_failed(c: &mut Context<'_>) -> RootedError {
-    errors::dom(c, "The operation failed for an operation-specific reason", "OperationError")
+    errors::dom(
+        c,
+        "The operation failed for an operation-specific reason",
+        "OperationError",
+    )
 }
 
 fn data_error(c: &mut Context<'_>, message: &str) -> RootedError {
@@ -848,7 +1191,12 @@ fn data_error(c: &mut Context<'_>, message: &str) -> RootedError {
 }
 
 /// The usages a new key may have: a subset of `allowed`.
-fn check_usages(c: &mut Context<'_>, algorithm: Algorithm, usages: &[Usage], allowed: &[Usage]) -> Result<(), RootedError> {
+fn check_usages(
+    c: &mut Context<'_>,
+    algorithm: Algorithm,
+    usages: &[Usage],
+    allowed: &[Usage],
+) -> Result<(), RootedError> {
     if usages.iter().any(|usage| !allowed.contains(usage)) {
         let message = format!("Unsupported key usage for {} key", article_name(algorithm));
         return Err(errors::dom(c, &message, "SyntaxError"));
@@ -867,14 +1215,24 @@ fn article_name(algorithm: Algorithm) -> String {
 }
 
 fn filter_usages(usages: &[Usage], allowed: &[Usage]) -> Vec<Usage> {
-    usages.iter().copied().filter(|usage| allowed.contains(usage)).collect()
+    usages
+        .iter()
+        .copied()
+        .filter(|usage| allowed.contains(usage))
+        .collect()
 }
 
 // ---- The SubtleCrypto methods --------------------------------------------------------
 
 /// Runs one SubtleCrypto method: the receiver and argument count checks, then `body`,
 /// settling the promise it returns.
-fn subtle_call(c: &mut Context<'_>, this: RootId, args: &[RootId], index: usize, body: fn(&mut Context<'_>, Call, &[RootId]) -> Outcome) -> Outcome {
+fn subtle_call(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    index: usize,
+    body: fn(&mut Context<'_>, Call, &[RootId]) -> Outcome,
+) -> Outcome {
     let (method, _, required) = SUBTLE_METHODS[index];
     let call = Call { method };
     let result = (|| {
@@ -883,8 +1241,16 @@ fn subtle_call(c: &mut Context<'_>, this: RootId, args: &[RootId], index: usize,
             return Err(errors::throw(c, CryptoError::InvalidThis("SubtleCrypto")));
         }
         if args.len() < required {
-            let noun = if required == 1 { "argument" } else { "arguments" };
-            let message = format!("{}: {required} {noun} required, but only {} present.", call.prefix(), args.len());
+            let noun = if required == 1 {
+                "argument"
+            } else {
+                "arguments"
+            };
+            let message = format!(
+                "{}: {required} {noun} required, but only {} present.",
+                call.prefix(),
+                args.len()
+            );
             return Err(errors::throw(c, CryptoError::MissingArgsMessage(message)));
         }
         body(c, call, args)
@@ -921,7 +1287,8 @@ fn digest_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome {
     let algorithm = arg(c, args, 0);
     let data = call.buffer_source(c, args, 1)?;
     let hash = normalize_hash(c, algorithm)?;
-    let digest = super::hash::digest_by_name(c, hash.openssl()).and_then(|digest| digest.hash(&data, None));
+    let digest =
+        super::hash::digest_by_name(c, hash.openssl()).and_then(|digest| digest.hash(&data, None));
     let bytes = digest.map_err(|_| operation_failed(c))?;
     super::array_buffer(c, bytes)
 }
@@ -937,7 +1304,9 @@ fn generate_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcom
     match kind {
         Algorithm::Hmac => {
             let hash = hash_member(c, &normalized, "HmacKeyGenParams")?;
-            let length = optional_number_member(c, &normalized, "length")?.map(|length| length as u32).unwrap_or_else(|| hash.block_bits());
+            let length = optional_number_member(c, &normalized, "length")?
+                .map(|length| length as u32)
+                .unwrap_or_else(|| hash.block_bits());
             check_usages(c, kind, &usages, kind.usages().0)?;
             if length == 0 {
                 return Err(operation_failed(c));
@@ -946,18 +1315,34 @@ fn generate_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcom
             algorithm.hash = Some(hash);
             algorithm.length = Some(length);
             let bytes = random_secret(c, length.div_ceil(BITS_PER_BYTE) as usize)?;
-            crypto_key(c, Arc::new(Key::Secret(Material::new(bytes))), algorithm, extractable, usages)
+            crypto_key(
+                c,
+                Arc::new(Key::Secret(Material::new(bytes))),
+                algorithm,
+                extractable,
+                usages,
+            )
         }
         kind if kind.is_aes() => {
             let length = number_member(c, &normalized, "AesKeyGenParams", "length")? as u32;
             if !AES_KEY_BITS.contains(&length) {
-                return Err(errors::dom(c, "AES key length must be 128, 192, or 256 bits", "OperationError"));
+                return Err(errors::dom(
+                    c,
+                    "AES key length must be 128, 192, or 256 bits",
+                    "OperationError",
+                ));
             }
             check_usages(c, kind, &usages, kind.usages().0)?;
             let mut algorithm = KeyAlgorithm::new(kind);
             algorithm.length = Some(length);
             let bytes = random_secret(c, (length / BITS_PER_BYTE) as usize)?;
-            crypto_key(c, Arc::new(Key::Secret(Material::new(bytes))), algorithm, extractable, usages)
+            crypto_key(
+                c,
+                Arc::new(Key::Secret(Material::new(bytes))),
+                algorithm,
+                extractable,
+                usages,
+            )
         }
         _ => generate_pair(c, &normalized, extractable, usages),
     }
@@ -969,28 +1354,43 @@ fn random_secret(c: &mut Context<'_>, length: usize) -> Result<Vec<u8>, RootedEr
     Ok(bytes)
 }
 
-fn generate_pair(c: &mut Context<'_>, normalized: &Normalized, extractable: bool, usages: Vec<Usage>) -> Outcome {
+fn generate_pair(
+    c: &mut Context<'_>,
+    normalized: &Normalized,
+    extractable: bool,
+    usages: Vec<Usage>,
+) -> Outcome {
     let kind = normalized.algorithm;
     let (public_usages, private_usages) = kind.usages();
     let mut allowed = public_usages.to_vec();
     allowed.extend_from_slice(private_usages);
     let mut algorithm = KeyAlgorithm::new(kind);
     let generation = if kind.is_rsa() {
-        let modulus = number_member(c, normalized, "RsaHashedKeyGenParams", "modulusLength")? as u32;
+        let modulus =
+            number_member(c, normalized, "RsaHashedKeyGenParams", "modulusLength")? as u32;
         let exponent = bytes_member(c, normalized, "RsaHashedKeyGenParams", "publicExponent")?;
         let hash = hash_member(c, normalized, "RsaHashedKeyGenParams")?;
         algorithm.modulus_length = Some(modulus);
         algorithm.hash = Some(hash);
-        let value = exponent.iter().fold(0u64, |value, byte| (value << BITS_PER_BYTE) | u64::from(*byte));
+        let value = exponent.iter().fold(0u64, |value, byte| {
+            (value << BITS_PER_BYTE) | u64::from(*byte)
+        });
         algorithm.public_exponent = Some(exponent);
         let Ok(exponent) = u32::try_from(value) else {
             return Err(operation_failed(c));
         };
-        Generation::Rsa { bits: modulus, exponent, pss: None }
+        Generation::Rsa {
+            bits: modulus,
+            exponent,
+            pss: None,
+        }
     } else if kind.is_ec() {
         let curve = curve_member(c, normalized, "EcKeyGenParams")?;
         algorithm.curve = Some(curve);
-        Generation::Ec { curve: openssl_curve(curve), explicit: false }
+        Generation::Ec {
+            curve: openssl_curve(curve),
+            explicit: false,
+        }
     } else {
         Generation::Named(kind.okp_key().1)
     };
@@ -998,8 +1398,20 @@ fn generate_pair(c: &mut Context<'_>, normalized: &Normalized, extractable: bool
     let private_usage = filter_usages(&usages, private_usages);
     let key = OwnedKey::generate(generation).map_err(|error| keys::key_error(c, error))?;
     let public = key.to_public().map_err(|error| keys::key_error(c, error))?;
-    let public = crypto_key(c, Arc::new(Key::Asymmetric(public)), algorithm.clone(), true, filter_usages(&usages, public_usages))?;
-    let private = crypto_key(c, Arc::new(Key::Asymmetric(key)), algorithm, extractable, private_usage)?;
+    let public = crypto_key(
+        c,
+        Arc::new(Key::Asymmetric(public)),
+        algorithm.clone(),
+        true,
+        filter_usages(&usages, public_usages),
+    )?;
+    let private = crypto_key(
+        c,
+        Arc::new(Key::Asymmetric(key)),
+        algorithm,
+        extractable,
+        private_usage,
+    )?;
     let pair = c.null_object_rooted()?;
     put(c, pair, "publicKey", public)?;
     put(c, pair, "privateKey", private)?;
@@ -1020,8 +1432,14 @@ fn import_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome 
     let key_data = arg(c, args, 1);
     let data = if format == KeyFormat::Jwk {
         if !c.is_object_rooted(key_data)? {
-            let message = format!("{}: 2nd argument can not be converted to a dictionary", call.prefix());
-            return Err(errors::throw(c, CryptoError::InvalidArgTypeMessage(message)));
+            let message = format!(
+                "{}: 2nd argument can not be converted to a dictionary",
+                call.prefix()
+            );
+            return Err(errors::throw(
+                c,
+                CryptoError::InvalidArgTypeMessage(message),
+            ));
         }
         None
     } else {
@@ -1034,7 +1452,15 @@ fn import_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome 
     import_key(c, format, data, key_data, &normalized, extractable, usages)
 }
 
-fn import_key(c: &mut Context<'_>, format: KeyFormat, data: Option<Vec<u8>>, jwk: RootId, normalized: &Normalized, extractable: bool, usages: Vec<Usage>) -> Outcome {
+fn import_key(
+    c: &mut Context<'_>,
+    format: KeyFormat,
+    data: Option<Vec<u8>>,
+    jwk: RootId,
+    normalized: &Normalized,
+    extractable: bool,
+    usages: Vec<Usage>,
+) -> Outcome {
     let kind = normalized.algorithm;
     let (public_usages, private_usages) = kind.usages();
     let imported = match kind {
@@ -1048,15 +1474,26 @@ fn import_key(c: &mut Context<'_>, format: KeyFormat, data: Option<Vec<u8>>, jwk
             let data_bits = bytes.len() as u32 * BITS_PER_BYTE;
             let length = match optional_number_member(c, normalized, "length")? {
                 Some(0.0) => return Err(data_error(c, "Zero-length key is not supported")),
-                Some(length) if !(length as u32).is_multiple_of(BITS_PER_BYTE) => return Err(errors::dom(c, "Unsupported algorithm.length", "NotSupportedError")),
-                Some(length) if length as u32 != data_bits => return Err(data_error(c, "Invalid key length")),
+                Some(length) if !(length as u32).is_multiple_of(BITS_PER_BYTE) => {
+                    return Err(errors::dom(
+                        c,
+                        "Unsupported algorithm.length",
+                        "NotSupportedError",
+                    ));
+                }
+                Some(length) if length as u32 != data_bits => {
+                    return Err(data_error(c, "Invalid key length"));
+                }
                 _ => data_bits,
             };
             let mut algorithm = KeyAlgorithm::new(kind);
             algorithm.hash = Some(hash);
             algorithm.length = Some(length);
             algorithm.hash_first = true;
-            Imported { key: Arc::new(Key::Secret(Material::new(bytes))), algorithm }
+            Imported {
+                key: Arc::new(Key::Secret(Material::new(bytes))),
+                algorithm,
+            }
         }
         kind if kind.is_aes() => {
             check_usages(c, kind, &usages, public_usages)?;
@@ -1066,18 +1503,32 @@ fn import_key(c: &mut Context<'_>, format: KeyFormat, data: Option<Vec<u8>>, jwk
             }
             let mut algorithm = KeyAlgorithm::new(kind);
             algorithm.length = Some(bytes.len() as u32 * BITS_PER_BYTE);
-            Imported { key: Arc::new(Key::Secret(Material::new(bytes))), algorithm }
+            Imported {
+                key: Arc::new(Key::Secret(Material::new(bytes))),
+                algorithm,
+            }
         }
         Algorithm::Pbkdf2 | Algorithm::Hkdf => {
             if format != KeyFormat::Raw {
-                return Err(errors::dom(c, &unimportable(kind, format), "NotSupportedError"));
+                return Err(errors::dom(
+                    c,
+                    &unimportable(kind, format),
+                    "NotSupportedError",
+                ));
             }
             check_usages(c, kind, &usages, public_usages)?;
             if extractable {
-                return Err(errors::dom(c, &format!("{} keys are not extractable", kind.name()), "SyntaxError"));
+                return Err(errors::dom(
+                    c,
+                    &format!("{} keys are not extractable", kind.name()),
+                    "SyntaxError",
+                ));
             }
             let bytes = data.unwrap_or_default();
-            Imported { key: Arc::new(Key::Secret(Material::new(bytes))), algorithm: KeyAlgorithm::new(kind) }
+            Imported {
+                key: Arc::new(Key::Secret(Material::new(bytes))),
+                algorithm: KeyAlgorithm::new(kind),
+            }
         }
         _ => import_asymmetric(c, format, data, jwk, normalized)?,
     };
@@ -1110,16 +1561,30 @@ fn expected_jwk_alg(algorithm: &KeyAlgorithm) -> Option<Vec<String>> {
             Some("P-521") => "ES512".to_owned(),
             _ => "ES256".to_owned(),
         }],
-        Algorithm::Ed25519 | Algorithm::Ed448 => vec![algorithm.algorithm.name().to_owned(), "EdDSA".to_owned()],
-        Algorithm::Ecdh | Algorithm::X25519 | Algorithm::X448 | Algorithm::Pbkdf2 | Algorithm::Hkdf => return None,
+        Algorithm::Ed25519 | Algorithm::Ed448 => {
+            vec![algorithm.algorithm.name().to_owned(), "EdDSA".to_owned()]
+        }
+        Algorithm::Ecdh
+        | Algorithm::X25519
+        | Algorithm::X448
+        | Algorithm::Pbkdf2
+        | Algorithm::Hkdf => return None,
         _ => vec![jwk_alg(algorithm)?],
     })
 }
 
 /// The JWK members every import checks: `use`, `key_ops`, `ext` and `alg`.
-fn check_jwk(c: &mut Context<'_>, jwk: RootId, algorithm: &KeyAlgorithm, extractable: bool, usages: &[Usage]) -> Result<(), RootedError> {
+fn check_jwk(
+    c: &mut Context<'_>,
+    jwk: RootId,
+    algorithm: &KeyAlgorithm,
+    extractable: bool,
+    usages: &[Usage],
+) -> Result<(), RootedError> {
     let declared_use = get(c, jwk, "use")?;
-    if !is_undefined(c, declared_use) && c.string_text(declared_use)?.as_deref() != Some(jwk_use(algorithm.algorithm)) {
+    if !is_undefined(c, declared_use)
+        && c.string_text(declared_use)?.as_deref() != Some(jwk_use(algorithm.algorithm))
+    {
         return Err(data_error(c, "Invalid JWK \"use\" Parameter"));
     }
     let operations = get(c, jwk, "key_ops")?;
@@ -1132,20 +1597,29 @@ fn check_jwk(c: &mut Context<'_>, jwk: RootId, algorithm: &KeyAlgorithm, extract
             }
             declared.push(operation);
         }
-        if usages.iter().any(|usage| !declared.iter().any(|operation| operation == usage.name())) {
+        if usages
+            .iter()
+            .any(|usage| !declared.iter().any(|operation| operation == usage.name()))
+        {
             return Err(data_error(c, "Key operations and usage mismatch"));
         }
     }
     let ext = get(c, jwk, "ext")?;
     if !is_undefined(c, ext) && !c.truthy_rooted(ext)? && extractable {
-        return Err(data_error(c, "JWK \"ext\" Parameter and extractable mismatch"));
+        return Err(data_error(
+            c,
+            "JWK \"ext\" Parameter and extractable mismatch",
+        ));
     }
     let alg = get(c, jwk, "alg")?;
     if !is_undefined(c, alg) {
         if let Some(expected) = expected_jwk_alg(algorithm) {
             let alg = c.to_string(alg)?;
             if !expected.contains(&alg) {
-                return Err(data_error(c, "JWK \"alg\" does not match the requested algorithm"));
+                return Err(data_error(
+                    c,
+                    "JWK \"alg\" does not match the requested algorithm",
+                ));
             }
         }
     }
@@ -1153,7 +1627,11 @@ fn check_jwk(c: &mut Context<'_>, jwk: RootId, algorithm: &KeyAlgorithm, extract
 }
 
 fn unimportable(kind: Algorithm, format: KeyFormat) -> String {
-    format!("Unable to import {} using {} format", kind.name(), format_name(format))
+    format!(
+        "Unable to import {} using {} format",
+        kind.name(),
+        format_name(format)
+    )
 }
 
 fn format_name(format: KeyFormat) -> &'static str {
@@ -1166,7 +1644,13 @@ fn format_name(format: KeyFormat) -> &'static str {
 }
 
 /// A secret key's bytes from `raw` data or an `oct` JWK.
-fn secret_input(c: &mut Context<'_>, format: KeyFormat, data: Option<Vec<u8>>, jwk: RootId, kind: Algorithm) -> Result<Vec<u8>, RootedError> {
+fn secret_input(
+    c: &mut Context<'_>,
+    format: KeyFormat,
+    data: Option<Vec<u8>>,
+    jwk: RootId,
+    kind: Algorithm,
+) -> Result<Vec<u8>, RootedError> {
     match format {
         KeyFormat::Raw => Ok(data.unwrap_or_default()),
         KeyFormat::Jwk => {
@@ -1180,23 +1664,42 @@ fn secret_input(c: &mut Context<'_>, format: KeyFormat, data: Option<Vec<u8>>, j
                 None => Err(data_error(c, "Invalid JWK secret key format")),
             }
         }
-        _ => Err(errors::dom(c, &unimportable(kind, format), "NotSupportedError")),
+        _ => Err(errors::dom(
+            c,
+            &unimportable(kind, format),
+            "NotSupportedError",
+        )),
     }
 }
 
-fn import_asymmetric(c: &mut Context<'_>, format: KeyFormat, data: Option<Vec<u8>>, jwk: RootId, normalized: &Normalized) -> Result<Imported, RootedError> {
+fn import_asymmetric(
+    c: &mut Context<'_>,
+    format: KeyFormat,
+    data: Option<Vec<u8>>,
+    jwk: RootId,
+    normalized: &Normalized,
+) -> Result<Imported, RootedError> {
     let kind = normalized.algorithm;
     let mut algorithm = KeyAlgorithm::new(kind);
-    let curve = if kind.is_ec() { Some(curve_member(c, normalized, "EcKeyImportParams")?) } else { None };
+    let curve = if kind.is_ec() {
+        Some(curve_member(c, normalized, "EcKeyImportParams")?)
+    } else {
+        None
+    };
     if kind.is_rsa() {
         algorithm.hash = Some(hash_member(c, normalized, "RsaHashedImportParams")?);
     }
     let failed = |c: &mut Context<'_>| data_error(c, "Invalid keyData");
     let owned = match format {
         KeyFormat::Spki | KeyFormat::Pkcs8 => {
-            let (kind_of, encoding) = if format == KeyFormat::Spki { (KeyKind::Public, Encoding::Spki) } else { (KeyKind::Private, Encoding::Pkcs8) };
+            let (kind_of, encoding) = if format == KeyFormat::Spki {
+                (KeyKind::Public, Encoding::Spki)
+            } else {
+                (KeyKind::Private, Encoding::Pkcs8)
+            };
             let bytes = data.unwrap_or_default();
-            OwnedKey::import(kind_of, &bytes, Format::Der, Some(encoding), None, None).map_err(|_| failed(c))?
+            OwnedKey::import(kind_of, &bytes, Format::Der, Some(encoding), None, None)
+                .map_err(|_| failed(c))?
         }
         KeyFormat::Raw => {
             let bytes = data.unwrap_or_default();
@@ -1204,16 +1707,25 @@ fn import_asymmetric(c: &mut Context<'_>, format: KeyFormat, data: Option<Vec<u8
                 ec_public_from_raw(curve.unwrap_or_default(), &bytes).ok_or_else(|| failed(c))?
             } else if kind.is_okp() {
                 let (id, _) = kind.okp_key();
-                let key = openssl::pkey::PKey::public_key_from_raw_bytes(&bytes, id).map_err(|_| failed(c))?;
+                let key = openssl::pkey::PKey::public_key_from_raw_bytes(&bytes, id)
+                    .map_err(|_| failed(c))?;
                 OwnedKey::Public(key)
             } else {
-                return Err(errors::dom(c, &unimportable(kind, KeyFormat::Raw), "NotSupportedError"));
+                return Err(errors::dom(
+                    c,
+                    &unimportable(kind, KeyFormat::Raw),
+                    "NotSupportedError",
+                ));
             }
         }
         KeyFormat::Jwk => {
             let d = get(c, jwk, "d")?;
             let private = !is_undefined(c, d);
-            let kind_of = if private { KeyKind::Private } else { KeyKind::Public };
+            let kind_of = if private {
+                KeyKind::Private
+            } else {
+                KeyKind::Public
+            };
             match keys::import_jwk(c, jwk, kind_of) {
                 Ok(Key::Asymmetric(owned)) => owned,
                 _ => return Err(failed(c)),
@@ -1237,17 +1749,24 @@ fn import_asymmetric(c: &mut Context<'_>, format: KeyFormat, data: Option<Vec<u8
         algorithm.modulus_length = details.modulus_length;
         algorithm.public_exponent = details.public_exponent;
     }
-    Ok(Imported { key: Arc::new(Key::Asymmetric(owned)), algorithm })
+    Ok(Imported {
+        key: Arc::new(Key::Asymmetric(owned)),
+        algorithm,
+    })
 }
 
 fn ec_public_from_raw(curve: &str, bytes: &[u8]) -> Option<OwnedKey> {
     use openssl::ec::{EcGroup, EcKey, EcPoint};
-    let nid = openssl::nid::Nid::from_raw(unsafe { openssl_sys::OBJ_sn2nid(std::ffi::CString::new(openssl_curve(curve)).ok()?.as_ptr()) });
+    let nid = openssl::nid::Nid::from_raw(unsafe {
+        openssl_sys::OBJ_sn2nid(std::ffi::CString::new(openssl_curve(curve)).ok()?.as_ptr())
+    });
     let group = EcGroup::from_curve_name(nid).ok()?;
     let mut context = openssl::bn::BigNumContext::new().ok()?;
     let point = EcPoint::from_bytes(&group, bytes, &mut context).ok()?;
     let key = EcKey::from_public_key(&group, &point).ok()?;
-    Some(OwnedKey::Public(openssl::pkey::PKey::from_ec_key(key).ok()?))
+    Some(OwnedKey::Public(
+        openssl::pkey::PKey::from_ec_key(key).ok()?,
+    ))
 }
 
 // ---- exportKey -----------------------------------------------------------------------
@@ -1256,31 +1775,54 @@ fn export_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome 
     let format = call.format(c, args, 0)?;
     let (_, key, algorithm, extractable, usages) = call.crypto_key(c, args, 1)?;
     if !extractable {
-        return Err(errors::dom(c, "key is not extractable", "InvalidAccessException"));
+        return Err(errors::dom(
+            c,
+            "key is not extractable",
+            "InvalidAccessException",
+        ));
     }
     export_key(c, format, &key, &algorithm, &usages)
 }
 
-fn export_bytes(c: &mut Context<'_>, format: KeyFormat, key: &Key, algorithm: &KeyAlgorithm) -> Result<Vec<u8>, RootedError> {
+fn export_bytes(
+    c: &mut Context<'_>,
+    format: KeyFormat,
+    key: &Key,
+    algorithm: &KeyAlgorithm,
+) -> Result<Vec<u8>, RootedError> {
     let unsupported = |c: &mut Context<'_>| {
-        let message = format!("Unable to export {} {} key using {} format", algorithm.algorithm.name(), key.type_name(), format_name(format));
+        let message = format!(
+            "Unable to export {} {} key using {} format",
+            algorithm.algorithm.name(),
+            key.type_name(),
+            format_name(format)
+        );
         errors::dom(c, &message, "NotSupportedError")
     };
     match (format, key) {
         (KeyFormat::Raw, Key::Secret(bytes)) => Ok(bytes.to_vec()),
-        (KeyFormat::Raw, Key::Asymmetric(owned)) if owned.kind() == KeyKind::Public && (algorithm.algorithm.is_ec() || algorithm.algorithm.is_okp()) => {
-            owned.raw_public(false).map_err(|error| keys::key_error(c, error))
+        (KeyFormat::Raw, Key::Asymmetric(owned))
+            if owned.kind() == KeyKind::Public
+                && (algorithm.algorithm.is_ec() || algorithm.algorithm.is_okp()) =>
+        {
+            owned
+                .raw_public(false)
+                .map_err(|error| keys::key_error(c, error))
         }
         (KeyFormat::Raw, Key::Asymmetric(_)) => {
-            let message = format!("Unable to export {} {} key using raw format", algorithm.algorithm.name(), key.type_name());
+            let message = format!(
+                "Unable to export {} {} key using raw format",
+                algorithm.algorithm.name(),
+                key.type_name()
+            );
             Err(errors::dom(c, &message, "NotSupportedError"))
         }
-        (KeyFormat::Spki, Key::Asymmetric(owned)) if owned.kind() == KeyKind::Public => {
-            owned.export(Format::Der, Encoding::Spki, None, None).map_err(|error| keys::key_error(c, error))
-        }
-        (KeyFormat::Pkcs8, Key::Asymmetric(owned)) if owned.kind() == KeyKind::Private => {
-            owned.export(Format::Der, Encoding::Pkcs8, None, None).map_err(|error| keys::key_error(c, error))
-        }
+        (KeyFormat::Spki, Key::Asymmetric(owned)) if owned.kind() == KeyKind::Public => owned
+            .export(Format::Der, Encoding::Spki, None, None)
+            .map_err(|error| keys::key_error(c, error)),
+        (KeyFormat::Pkcs8, Key::Asymmetric(owned)) if owned.kind() == KeyKind::Private => owned
+            .export(Format::Der, Encoding::Pkcs8, None, None)
+            .map_err(|error| keys::key_error(c, error)),
         _ => Err(unsupported(c)),
     }
 }
@@ -1305,7 +1847,13 @@ fn jwk_alg(algorithm: &KeyAlgorithm) -> Option<String> {
     })
 }
 
-fn export_key(c: &mut Context<'_>, format: KeyFormat, key: &Key, algorithm: &KeyAlgorithm, usages: &[Usage]) -> Outcome {
+fn export_key(
+    c: &mut Context<'_>,
+    format: KeyFormat,
+    key: &Key,
+    algorithm: &KeyAlgorithm,
+    usages: &[Usage],
+) -> Outcome {
     if format != KeyFormat::Jwk {
         let bytes = export_bytes(c, format, key, algorithm)?;
         return super::array_buffer(c, bytes);
@@ -1336,7 +1884,13 @@ fn export_key(c: &mut Context<'_>, format: KeyFormat, key: &Key, algorithm: &Key
 
 // ---- sign / verify -------------------------------------------------------------------
 
-fn usable(c: &mut Context<'_>, usages: &[Usage], usage: Usage, normalized: &Normalized, algorithm: &KeyAlgorithm) -> Result<(), RootedError> {
+fn usable(
+    c: &mut Context<'_>,
+    usages: &[Usage],
+    usage: Usage,
+    normalized: &Normalized,
+    algorithm: &KeyAlgorithm,
+) -> Result<(), RootedError> {
     if !usages.contains(&usage) || normalized.algorithm != algorithm.algorithm {
         let message = format!("Unable to use this key to {}", usage.name());
         return Err(errors::dom(c, &message, "InvalidAccessError"));
@@ -1345,9 +1899,23 @@ fn usable(c: &mut Context<'_>, usages: &[Usage], usage: Usage, normalized: &Norm
 }
 
 /// The digest and signature options of a signing algorithm over a key.
-fn signature_settings(c: &mut Context<'_>, normalized: &Normalized, algorithm: &KeyAlgorithm) -> Result<(Option<Hash>, crate::modules::crypto_asymmetric_operations::SignatureOptions), RootedError> {
+fn signature_settings(
+    c: &mut Context<'_>,
+    normalized: &Normalized,
+    algorithm: &KeyAlgorithm,
+) -> Result<
+    (
+        Option<Hash>,
+        crate::modules::crypto_asymmetric_operations::SignatureOptions,
+    ),
+    RootedError,
+> {
     use crate::modules::crypto_asymmetric_operations::SignatureOptions;
-    let mut options = SignatureOptions { padding: None, salt_length: None, ieee_p1363: false };
+    let mut options = SignatureOptions {
+        padding: None,
+        salt_length: None,
+        ieee_p1363: false,
+    };
     let hash = match normalized.algorithm {
         Algorithm::Ecdsa => {
             options.ieee_p1363 = true;
@@ -1355,7 +1923,8 @@ fn signature_settings(c: &mut Context<'_>, normalized: &Normalized, algorithm: &
         }
         Algorithm::RsaPss => {
             options.padding = Some(openssl::rsa::Padding::PKCS1_PSS);
-            options.salt_length = Some(number_member(c, normalized, "RsaPssParams", "saltLength")? as i32);
+            options.salt_length =
+                Some(number_member(c, normalized, "RsaPssParams", "saltLength")? as i32);
             algorithm.hash
         }
         Algorithm::RsassaPkcs1 => {
@@ -1367,10 +1936,17 @@ fn signature_settings(c: &mut Context<'_>, normalized: &Normalized, algorithm: &
     Ok((hash, options))
 }
 
-fn hmac(c: &mut Context<'_>, key: &Key, algorithm: &KeyAlgorithm, data: &[u8]) -> Result<Vec<u8>, RootedError> {
+fn hmac(
+    c: &mut Context<'_>,
+    key: &Key,
+    algorithm: &KeyAlgorithm,
+    data: &[u8],
+) -> Result<Vec<u8>, RootedError> {
     let hash = algorithm.hash.unwrap_or(Hash::Sha256);
     let digest = super::hash::digest_by_name(c, hash.openssl()).map_err(|_| operation_failed(c))?;
-    digest.hmac(key.secret().unwrap_or_default(), data).map_err(|_| operation_failed(c))
+    digest
+        .hmac(key.secret().unwrap_or_default(), data)
+        .map_err(|_| operation_failed(c))
 }
 
 fn sign_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome {
@@ -1384,11 +1960,14 @@ fn sign_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome {
     } else {
         let (hash, options) = signature_settings(c, &normalized, &algorithm)?;
         let digest = match hash {
-            Some(hash) => Some(super::hash::digest_by_name(c, hash.openssl()).map_err(|_| operation_failed(c))?),
+            Some(hash) => Some(
+                super::hash::digest_by_name(c, hash.openssl()).map_err(|_| operation_failed(c))?,
+            ),
             None => None,
         };
         let owned = key.asymmetric().ok_or_else(|| operation_failed(c))?;
-        super::sign::sign_message(owned, digest.as_deref(), &data, &options).map_err(|_| operation_failed(c))?
+        super::sign::sign_message(owned, digest.as_deref(), &data, &options)
+            .map_err(|_| operation_failed(c))?
     };
     super::array_buffer(c, signature)
 }
@@ -1406,20 +1985,33 @@ fn verify_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome {
     } else {
         let (hash, options) = signature_settings(c, &normalized, &algorithm)?;
         let digest = match hash {
-            Some(hash) => Some(super::hash::digest_by_name(c, hash.openssl()).map_err(|_| operation_failed(c))?),
+            Some(hash) => Some(
+                super::hash::digest_by_name(c, hash.openssl()).map_err(|_| operation_failed(c))?,
+            ),
             None => None,
         };
         let owned = key.asymmetric().ok_or_else(|| operation_failed(c))?;
-        super::sign::verify_message(owned, digest.as_deref(), &data, &signature, &options).unwrap_or(false)
+        super::sign::verify_message(owned, digest.as_deref(), &data, &signature, &options)
+            .unwrap_or(false)
     };
     Ok(c.boolean(verified))
 }
 
 // ---- encrypt / decrypt ---------------------------------------------------------------
 
-fn cipher_usable(c: &mut Context<'_>, usages: &[Usage], usage: Usage, normalized: &Normalized, algorithm: &KeyAlgorithm) -> Result<(), RootedError> {
+fn cipher_usable(
+    c: &mut Context<'_>,
+    usages: &[Usage],
+    usage: Usage,
+    normalized: &Normalized,
+    algorithm: &KeyAlgorithm,
+) -> Result<(), RootedError> {
     if normalized.algorithm != algorithm.algorithm || !usages.contains(&usage) {
-        return Err(errors::dom(c, "The requested operation is not valid for the provided key", "InvalidAccessError"));
+        return Err(errors::dom(
+            c,
+            "The requested operation is not valid for the provided key",
+            "InvalidAccessError",
+        ));
     }
     Ok(())
 }
@@ -1452,12 +2044,23 @@ fn key_bits(key: &[u8]) -> u32 {
 }
 
 /// One whole AES operation in a non-AEAD mode.
-fn run_cipher(mode: AesMode, key: &[u8], iv: Option<&[u8]>, data: &[u8], decrypt: bool) -> Result<Vec<u8>, openssl::error::ErrorStack> {
+fn run_cipher(
+    mode: AesMode,
+    key: &[u8],
+    iv: Option<&[u8]>,
+    data: &[u8],
+    decrypt: bool,
+) -> Result<Vec<u8>, openssl::error::ErrorStack> {
     let cipher = openssl::cipher::Cipher::fetch(None, &mode.cipher(key_bits(key)), None)?;
     let mut context = openssl::cipher_ctx::CipherCtx::new()?;
     if mode == AesMode::Wrap {
         // SAFETY: the context is live; key wrap must be allowed before use.
-        unsafe { openssl_sys::EVP_CIPHER_CTX_set_flags(foreign_types::ForeignTypeRef::as_ptr(&*context), openssl_sys::EVP_CIPHER_CTX_FLAG_WRAP_ALLOW) };
+        unsafe {
+            openssl_sys::EVP_CIPHER_CTX_set_flags(
+                foreign_types::ForeignTypeRef::as_ptr(&*context),
+                openssl_sys::EVP_CIPHER_CTX_FLAG_WRAP_ALLOW,
+            )
+        };
     }
     if decrypt {
         context.decrypt_init(Some(&cipher), Some(key), iv)?;
@@ -1471,7 +2074,14 @@ fn run_cipher(mode: AesMode, key: &[u8], iv: Option<&[u8]>, data: &[u8], decrypt
     Ok(output)
 }
 
-fn aes_gcm(key: &[u8], iv: &[u8], aad: Option<&[u8]>, tag_bytes: usize, data: &[u8], decrypt: bool) -> Result<Vec<u8>, openssl::error::ErrorStack> {
+fn aes_gcm(
+    key: &[u8],
+    iv: &[u8],
+    aad: Option<&[u8]>,
+    tag_bytes: usize,
+    data: &[u8],
+    decrypt: bool,
+) -> Result<Vec<u8>, openssl::error::ErrorStack> {
     let cipher = openssl::cipher::Cipher::fetch(None, &AesMode::Gcm.cipher(key_bits(key)), None)?;
     let mut context = openssl::cipher_ctx::CipherCtx::new()?;
     if decrypt {
@@ -1508,7 +2118,12 @@ fn aes_gcm(key: &[u8], iv: &[u8], aad: Option<&[u8]>, tag_bytes: usize, data: &[
 }
 
 /// AES-CTR with a counter of `length` bits: the counter block wraps within those bits.
-fn aes_ctr(key: &[u8], counter: &[u8], length: u32, data: &[u8]) -> Result<Vec<u8>, openssl::error::ErrorStack> {
+fn aes_ctr(
+    key: &[u8],
+    counter: &[u8],
+    length: u32,
+    data: &[u8],
+) -> Result<Vec<u8>, openssl::error::ErrorStack> {
     if length >= CTR_MAX_LENGTH_BITS {
         return run_cipher(AesMode::Ctr, key, Some(counter), data, false);
     }
@@ -1530,7 +2145,11 @@ fn increment_counter(block: &mut [u8], length: u32) {
             break;
         }
         let width = remaining.min(BITS_PER_BYTE);
-        let mask = if width == BITS_PER_BYTE { u8::MAX } else { (1u8 << width) - 1 };
+        let mask = if width == BITS_PER_BYTE {
+            u8::MAX
+        } else {
+            (1u8 << width) - 1
+        };
         let next = (*byte & mask).wrapping_add(1) & mask;
         *byte = (*byte & !mask) | next;
         remaining -= width;
@@ -1540,50 +2159,102 @@ fn increment_counter(block: &mut [u8], length: u32) {
     }
 }
 
-fn cipher_operation(c: &mut Context<'_>, normalized: &Normalized, key: &Key, algorithm: &KeyAlgorithm, data: &[u8], decrypt: bool) -> Result<Vec<u8>, RootedError> {
+fn cipher_operation(
+    c: &mut Context<'_>,
+    normalized: &Normalized,
+    key: &Key,
+    algorithm: &KeyAlgorithm,
+    data: &[u8],
+    decrypt: bool,
+) -> Result<Vec<u8>, RootedError> {
     match normalized.algorithm {
         Algorithm::RsaOaep => {
-            use crate::modules::crypto_asymmetric_operations::{rsa, RsaOperation, RsaOptions};
+            use crate::modules::crypto_asymmetric_operations::{RsaOperation, RsaOptions, rsa};
             let label = optional_bytes_member(c, normalized, "RsaOaepParams", "label")?;
             let hash = algorithm.hash.unwrap_or(Hash::Sha1);
-            let digest = crate::modules::crypto_digest::Digest::fetch(hash.openssl()).map_err(|_| operation_failed(c))?;
+            let digest = crate::modules::crypto_digest::Digest::fetch(hash.openssl())
+                .map_err(|_| operation_failed(c))?;
             let owned = key.asymmetric().ok_or_else(|| operation_failed(c))?;
-            let options = RsaOptions { padding: openssl::rsa::Padding::PKCS1_OAEP, digest: Some(&digest), mgf1_digest: Some(&digest), label: label.as_deref().filter(|label| !label.is_empty()) };
-            let operation = if decrypt { RsaOperation::PrivateDecrypt } else { RsaOperation::PublicEncrypt };
+            let options = RsaOptions {
+                padding: openssl::rsa::Padding::PKCS1_OAEP,
+                digest: Some(&digest),
+                mgf1_digest: Some(&digest),
+                label: label.as_deref().filter(|label| !label.is_empty()),
+            };
+            let operation = if decrypt {
+                RsaOperation::PrivateDecrypt
+            } else {
+                RsaOperation::PublicEncrypt
+            };
             rsa(owned, operation, data, &options).map_err(|_| operation_failed(c))
         }
         Algorithm::AesCbc => {
             let iv = bytes_member(c, normalized, "AesCbcParams", "iv")?;
             if iv.len() != AES_BLOCK_BYTES {
-                return Err(errors::dom(c, "algorithm.iv must contain exactly 16 bytes", "OperationError"));
+                return Err(errors::dom(
+                    c,
+                    "algorithm.iv must contain exactly 16 bytes",
+                    "OperationError",
+                ));
             }
-            run_cipher(AesMode::Cbc, key.secret().unwrap_or_default(), Some(&iv), data, decrypt).map_err(|_| operation_failed(c))
+            run_cipher(
+                AesMode::Cbc,
+                key.secret().unwrap_or_default(),
+                Some(&iv),
+                data,
+                decrypt,
+            )
+            .map_err(|_| operation_failed(c))
         }
         Algorithm::AesCtr => {
             let counter = bytes_member(c, normalized, "AesCtrParams", "counter")?;
             let length = number_member(c, normalized, "AesCtrParams", "length")? as u32;
             if counter.len() != AES_BLOCK_BYTES {
-                return Err(errors::dom(c, "algorithm.counter must contain exactly 16 bytes", "OperationError"));
+                return Err(errors::dom(
+                    c,
+                    "algorithm.counter must contain exactly 16 bytes",
+                    "OperationError",
+                ));
             }
             if length == 0 || length > CTR_MAX_LENGTH_BITS {
-                return Err(errors::dom(c, "AES-CTR algorithm.length must be between 1 and 128", "OperationError"));
+                return Err(errors::dom(
+                    c,
+                    "AES-CTR algorithm.length must be between 1 and 128",
+                    "OperationError",
+                ));
             }
-            aes_ctr(key.secret().unwrap_or_default(), &counter, length, data).map_err(|_| operation_failed(c))
+            aes_ctr(key.secret().unwrap_or_default(), &counter, length, data)
+                .map_err(|_| operation_failed(c))
         }
         Algorithm::AesGcm => {
             let iv = bytes_member(c, normalized, "AesGcmParams", "iv")?;
             let aad = optional_bytes_member(c, normalized, "AesGcmParams", "additionalData")?;
-            let tag_bits = optional_number_member(c, normalized, "tagLength")?.map(|bits| bits as u32).unwrap_or(GCM_DEFAULT_TAG_BITS);
+            let tag_bits = optional_number_member(c, normalized, "tagLength")?
+                .map(|bits| bits as u32)
+                .unwrap_or(GCM_DEFAULT_TAG_BITS);
             if !GCM_TAG_BITS.contains(&tag_bits) {
                 let message = format!("{tag_bits} is not a valid AES-GCM tag length");
                 return Err(errors::dom(c, &message, "OperationError"));
             }
             let tag_bytes = (tag_bits / BITS_PER_BYTE) as usize;
-            aes_gcm(key.secret().unwrap_or_default(), &iv, aad.as_deref(), tag_bytes, data, decrypt).map_err(|_| operation_failed(c))
+            aes_gcm(
+                key.secret().unwrap_or_default(),
+                &iv,
+                aad.as_deref(),
+                tag_bytes,
+                data,
+                decrypt,
+            )
+            .map_err(|_| operation_failed(c))
         }
-        Algorithm::AesKw => {
-            run_cipher(AesMode::Wrap, key.secret().unwrap_or_default(), None, data, decrypt).map_err(|_| operation_failed(c))
-        }
+        Algorithm::AesKw => run_cipher(
+            AesMode::Wrap,
+            key.secret().unwrap_or_default(),
+            None,
+            data,
+            decrypt,
+        )
+        .map_err(|_| operation_failed(c)),
         _ => Err(unrecognized(c)),
     }
 }
@@ -1600,9 +2271,17 @@ fn cipher_body(c: &mut Context<'_>, call: Call, args: &[RootId], decrypt: bool) 
     let algorithm_value = arg(c, args, 0);
     let (_, key, algorithm, _, usages) = call.crypto_key(c, args, 1)?;
     let data = call.buffer_source(c, args, 2)?;
-    let operation = if decrypt { Operation::Decrypt } else { Operation::Encrypt };
+    let operation = if decrypt {
+        Operation::Decrypt
+    } else {
+        Operation::Encrypt
+    };
     let normalized = normalize(c, algorithm_value, operation)?;
-    let usage = if decrypt { Usage::Decrypt } else { Usage::Encrypt };
+    let usage = if decrypt {
+        Usage::Decrypt
+    } else {
+        Usage::Encrypt
+    };
     cipher_usable(c, &usages, usage, &normalized, &algorithm)?;
     let output = cipher_operation(c, &normalized, &key, &algorithm, &data, decrypt)?;
     super::array_buffer(c, output)
@@ -1610,9 +2289,19 @@ fn cipher_body(c: &mut Context<'_>, call: Call, args: &[RootId], decrypt: bool) 
 
 // ---- deriveBits / deriveKey ----------------------------------------------------------
 
-fn derive_bits(c: &mut Context<'_>, normalized: &Normalized, key: &Key, algorithm: &KeyAlgorithm, length: Option<u32>) -> Result<Vec<u8>, RootedError> {
+fn derive_bits(
+    c: &mut Context<'_>,
+    normalized: &Normalized,
+    key: &Key,
+    algorithm: &KeyAlgorithm,
+    length: Option<u32>,
+) -> Result<Vec<u8>, RootedError> {
     if normalized.algorithm != algorithm.algorithm {
-        return Err(errors::dom(c, "Key algorithm mismatch", "InvalidAccessError"));
+        return Err(errors::dom(
+            c,
+            "Key algorithm mismatch",
+            "InvalidAccessError",
+        ));
     }
     match normalized.algorithm {
         Algorithm::Hkdf | Algorithm::Pbkdf2 => {
@@ -1620,7 +2309,11 @@ fn derive_bits(c: &mut Context<'_>, normalized: &Normalized, key: &Key, algorith
                 return Err(errors::dom(c, "length cannot be null", "OperationError"));
             };
             if length % BITS_PER_BYTE != 0 {
-                return Err(errors::dom(c, "length must be a multiple of 8", "OperationError"));
+                return Err(errors::dom(
+                    c,
+                    "length must be a multiple of 8",
+                    "OperationError",
+                ));
             }
             let bytes = (length / BITS_PER_BYTE) as usize;
             let secret = key.secret().unwrap_or_default();
@@ -1628,28 +2321,46 @@ fn derive_bits(c: &mut Context<'_>, normalized: &Normalized, key: &Key, algorith
                 let hash = hash_member(c, normalized, "HkdfParams")?;
                 let salt = bytes_member(c, normalized, "HkdfParams", "salt")?;
                 let info = bytes_member(c, normalized, "HkdfParams", "info")?;
-                super::kdf::hkdf_derive(c, hash.openssl(), secret, &salt, &info, bytes).map_err(|_| operation_failed(c))
+                super::kdf::hkdf_derive(c, hash.openssl(), secret, &salt, &info, bytes)
+                    .map_err(|_| operation_failed(c))
             } else {
                 let hash = hash_member(c, normalized, "Pbkdf2Params")?;
                 let salt = bytes_member(c, normalized, "Pbkdf2Params", "salt")?;
                 let iterations = number_member(c, normalized, "Pbkdf2Params", "iterations")? as u32;
                 if iterations == 0 {
-                    return Err(errors::dom(c, "iterations cannot be zero", "OperationError"));
+                    return Err(errors::dom(
+                        c,
+                        "iterations cannot be zero",
+                        "OperationError",
+                    ));
                 }
-                super::kdf::pbkdf2_derive(c, hash.openssl(), secret, &salt, iterations, bytes).map_err(|_| operation_failed(c))
+                super::kdf::pbkdf2_derive(c, hash.openssl(), secret, &salt, iterations, bytes)
+                    .map_err(|_| operation_failed(c))
             }
         }
         _ => {
             let public = member(c, normalized, "EcdhKeyDeriveParams", "public")?;
             let Some((public_key, public_algorithm, ..)) = crypto_key_state(c, public)? else {
-                let message = "Failed to normalize algorithm: algorithm.public is not of type CryptoKey.";
-                return Err(errors::throw(c, CryptoError::InvalidArgTypeMessage(message.to_owned())));
+                let message =
+                    "Failed to normalize algorithm: algorithm.public is not of type CryptoKey.";
+                return Err(errors::throw(
+                    c,
+                    CryptoError::InvalidArgTypeMessage(message.to_owned()),
+                ));
             };
             if public_key.type_name() != "public" {
-                return Err(errors::dom(c, "algorithm.public must be a public key", "InvalidAccessError"));
+                return Err(errors::dom(
+                    c,
+                    "algorithm.public must be a public key",
+                    "InvalidAccessError",
+                ));
             }
             if public_algorithm.algorithm != algorithm.algorithm {
-                return Err(errors::dom(c, "The public and private keys must be of the same type", "InvalidAccessError"));
+                return Err(errors::dom(
+                    c,
+                    "The public and private keys must be of the same type",
+                    "InvalidAccessError",
+                ));
             }
             if public_algorithm.curve != algorithm.curve {
                 return Err(errors::dom(c, "Named curve mismatch", "InvalidAccessError"));
@@ -1660,7 +2371,9 @@ fn derive_bits(c: &mut Context<'_>, normalized: &Normalized, key: &Key, algorith
             let secret = super::dh::derive(private, public).map_err(|_| operation_failed(c))?;
             match length {
                 None => Ok(secret),
-                Some(length) if length as usize > secret.len() * BITS_PER_BYTE as usize => Err(errors::dom(c, "derived bit length is too small", "OperationError")),
+                Some(length) if length as usize > secret.len() * BITS_PER_BYTE as usize => Err(
+                    errors::dom(c, "derived bit length is too small", "OperationError"),
+                ),
                 Some(length) => {
                     let mut bits = secret[..(length.div_ceil(BITS_PER_BYTE)) as usize].to_vec();
                     let spare = length % BITS_PER_BYTE;
@@ -1690,7 +2403,11 @@ fn derive_bits_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome
     let length = length_argument(c, length)?;
     let normalized = normalize(c, algorithm_value, Operation::DeriveBits)?;
     if !usages.contains(&Usage::DeriveBits) {
-        return Err(errors::dom(c, "baseKey does not have deriveBits usage", "InvalidAccessError"));
+        return Err(errors::dom(
+            c,
+            "baseKey does not have deriveBits usage",
+            "InvalidAccessError",
+        ));
     }
     let bits = derive_bits(c, &normalized, &key, &algorithm, length)?;
     super::array_buffer(c, bits)
@@ -1702,7 +2419,11 @@ fn key_length(c: &mut Context<'_>, normalized: &Normalized) -> Result<Option<u32
         kind if kind.is_aes() => {
             let length = number_member(c, normalized, "AesDerivedKeyParams", "length")? as u32;
             if !AES_KEY_BITS.contains(&length) {
-                return Err(errors::dom(c, "AES key length must be 128, 192, or 256 bits", "OperationError"));
+                return Err(errors::dom(
+                    c,
+                    "AES key length must be 128, 192, or 256 bits",
+                    "OperationError",
+                ));
             }
             Ok(Some(length))
         }
@@ -1729,12 +2450,24 @@ fn derive_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome 
         return Err(unrecognized(c));
     }
     if !usages.contains(&Usage::DeriveKey) {
-        return Err(errors::dom(c, "baseKey does not have deriveKey usage", "InvalidAccessError"));
+        return Err(errors::dom(
+            c,
+            "baseKey does not have deriveKey usage",
+            "InvalidAccessError",
+        ));
     }
     let length = key_length(c, &derived)?;
     let bits = derive_bits(c, &normalized, &key, &algorithm, length)?;
     let undefined = c.undefined();
-    import_key(c, KeyFormat::Raw, Some(bits), undefined, &derived, extractable, key_usages)
+    import_key(
+        c,
+        KeyFormat::Raw,
+        Some(bits),
+        undefined,
+        &derived,
+        extractable,
+        key_usages,
+    )
 }
 
 // ---- wrapKey / unwrapKey -------------------------------------------------------------
@@ -1745,9 +2478,19 @@ fn wrap_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome {
     let (_, wrapping, wrapping_algorithm, _, wrapping_usages) = call.crypto_key(c, args, 2)?;
     let wrap_algorithm = arg(c, args, 3);
     let normalized = normalize(c, wrap_algorithm, Operation::WrapKey)?;
-    cipher_usable(c, &wrapping_usages, Usage::WrapKey, &normalized, &wrapping_algorithm)?;
+    cipher_usable(
+        c,
+        &wrapping_usages,
+        Usage::WrapKey,
+        &normalized,
+        &wrapping_algorithm,
+    )?;
     if !extractable {
-        return Err(errors::dom(c, "key is not extractable", "InvalidAccessException"));
+        return Err(errors::dom(
+            c,
+            "key is not extractable",
+            "InvalidAccessException",
+        ));
     }
     let bytes = if format == KeyFormat::Jwk {
         let jwk = export_key(c, format, &key, &algorithm, &usages)?;
@@ -1757,35 +2500,74 @@ fn wrap_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome {
     } else {
         export_bytes(c, format, &key, &algorithm)?
     };
-    let output = cipher_operation(c, &normalized, &wrapping, &wrapping_algorithm, &bytes, false)?;
+    let output = cipher_operation(
+        c,
+        &normalized,
+        &wrapping,
+        &wrapping_algorithm,
+        &bytes,
+        false,
+    )?;
     super::array_buffer(c, output)
 }
 
 fn unwrap_key_body(c: &mut Context<'_>, call: Call, args: &[RootId]) -> Outcome {
     let format = call.format(c, args, 0)?;
     let wrapped = call.buffer_source(c, args, 1)?;
-    let (_, unwrapping, unwrapping_algorithm, _, unwrapping_usages) = call.crypto_key(c, args, 2)?;
+    let (_, unwrapping, unwrapping_algorithm, _, unwrapping_usages) =
+        call.crypto_key(c, args, 2)?;
     let unwrap_algorithm = arg(c, args, 3);
     let key_algorithm = arg(c, args, 4);
     let extractable = call.boolean(c, args, 5)?;
     let usages = call.usages(c, args, 6)?;
     let normalized = normalize(c, unwrap_algorithm, Operation::UnwrapKey)?;
     let imported = normalize(c, key_algorithm, Operation::ImportKey)?;
-    cipher_usable(c, &unwrapping_usages, Usage::UnwrapKey, &normalized, &unwrapping_algorithm)?;
-    let bytes = cipher_operation(c, &normalized, &unwrapping, &unwrapping_algorithm, &wrapped, true)?;
+    cipher_usable(
+        c,
+        &unwrapping_usages,
+        Usage::UnwrapKey,
+        &normalized,
+        &unwrapping_algorithm,
+    )?;
+    let bytes = cipher_operation(
+        c,
+        &normalized,
+        &unwrapping,
+        &unwrapping_algorithm,
+        &wrapped,
+        true,
+    )?;
     if format == KeyFormat::Jwk {
-        let jwk = c.parse_json_rooted(&String::from_utf8_lossy(&bytes)).map_err(|_| data_error(c, "Invalid JWK"))?;
+        let jwk = c
+            .parse_json_rooted(&String::from_utf8_lossy(&bytes))
+            .map_err(|_| data_error(c, "Invalid JWK"))?;
         return import_key(c, format, None, jwk, &imported, extractable, usages);
     }
     let undefined = c.undefined();
-    import_key(c, format, Some(bytes), undefined, &imported, extractable, usages)
+    import_key(
+        c,
+        format,
+        Some(bytes),
+        undefined,
+        &imported,
+        extractable,
+        usages,
+    )
 }
 
 // ---- KeyObject interop ---------------------------------------------------------------
 
 /// `keyObject.toCryptoKey(algorithm, extractable, keyUsages)`.
-pub(crate) fn key_object_to_crypto_key(c: &mut Context<'_>, object: RootId, algorithm: RootId, extractable: RootId, usages: RootId) -> Outcome {
-    let call = Call { method: "toCryptoKey" };
+pub(crate) fn key_object_to_crypto_key(
+    c: &mut Context<'_>,
+    object: RootId,
+    algorithm: RootId,
+    extractable: RootId,
+    usages: RootId,
+) -> Outcome {
+    let call = Call {
+        method: "toCryptoKey",
+    };
     let Some(key) = keys::key_object_key(c, object)? else {
         return Err(errors::throw(c, CryptoError::InvalidThis("KeyObject")));
     };
@@ -1793,16 +2575,41 @@ pub(crate) fn key_object_to_crypto_key(c: &mut Context<'_>, object: RootId, algo
     let usages = call.usages(c, &[usages], 0)?;
     let normalized = normalize(c, algorithm, Operation::ImportKey)?;
     if usages.is_empty() && key.type_name() != "public" {
-        let message = format!("Usages cannot be empty when importing a {} key.", key.type_name());
+        let message = format!(
+            "Usages cannot be empty when importing a {} key.",
+            key.type_name()
+        );
         return Err(errors::dom(c, &message, "SyntaxError"));
     }
     let undefined = c.undefined();
     match &*key {
-        Key::Secret(bytes) => import_key(c, KeyFormat::Raw, Some(bytes.to_vec()), undefined, &normalized, extractable, usages),
+        Key::Secret(bytes) => import_key(
+            c,
+            KeyFormat::Raw,
+            Some(bytes.to_vec()),
+            undefined,
+            &normalized,
+            extractable,
+            usages,
+        ),
         Key::Asymmetric(owned) => {
-            let (format, encoding) = if owned.kind() == KeyKind::Public { (KeyFormat::Spki, Encoding::Spki) } else { (KeyFormat::Pkcs8, Encoding::Pkcs8) };
-            let der = owned.export(Format::Der, encoding, None, None).map_err(|error| keys::key_error(c, error))?;
-            import_key(c, format, Some(der), undefined, &normalized, extractable, usages)
+            let (format, encoding) = if owned.kind() == KeyKind::Public {
+                (KeyFormat::Spki, Encoding::Spki)
+            } else {
+                (KeyFormat::Pkcs8, Encoding::Pkcs8)
+            };
+            let der = owned
+                .export(Format::Der, encoding, None, None)
+                .map_err(|error| keys::key_error(c, error))?;
+            import_key(
+                c,
+                format,
+                Some(der),
+                undefined,
+                &normalized,
+                extractable,
+                usages,
+            )
         }
     }
 }

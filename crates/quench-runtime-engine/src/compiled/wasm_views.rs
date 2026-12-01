@@ -56,7 +56,10 @@ impl Kind {
 pub(super) fn wasm_word_value(vm: &mut Vm, ty: quench_runtime::WasmType, bits: u64) -> Value {
     match Kind::of(ty) {
         Some(Kind::Reference) => Value::from_bits(bits),
-        Some(Kind::I32) => vm.encode_wasm_value(quench_runtime::WasmValue::from_bits(ty, u64::from(bits as u32))),
+        Some(Kind::I32) => vm.encode_wasm_value(quench_runtime::WasmValue::from_bits(
+            ty,
+            u64::from(bits as u32),
+        )),
         _ => vm.encode_wasm_value(quench_runtime::WasmValue::from_bits(ty, bits)),
     }
 }

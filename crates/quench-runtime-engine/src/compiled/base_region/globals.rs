@@ -20,14 +20,14 @@
 //!
 //! A name call's receiver, `undefined`, is a second definition of the row (`Decoded::also`).
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
+use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::code_dependencies::SlotDependency;
 use quench_runtime::tier_surface::{GlobalFact, GlobalLayoutFact};
 use quench_runtime::typed_ir::Type;
 use quench_runtime::vm::global_facts::{GlobalRead, GlobalSlot, LexicalSlot, StableCell};
-use quench_bjit::{padded_holes, HOLES};
 
 /// The global object's slot a row holds: the fact the VM took (`Vm::stable_global_slot`) and the
 /// record id the object is named by.
@@ -47,7 +47,8 @@ impl Access {
 
     /// The byte offset of the slot's value in the arena run behind the object's extras.
     fn offset(self) -> u64 {
-        u64::from(self.slot.slot) * quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as u64
+        u64::from(self.slot.slot)
+            * quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as u64
     }
 
     /// Whether the slot's observed type is Numbers only, which a load of it yields.
@@ -72,11 +73,24 @@ pub(crate) fn global_row(known: Known, pc: u32, instruction: WideInstruction) ->
         GlobalRead::Constant(value) if super::super::meaning_compiled::loads_name(instruction) => {
             Some(word_row(instruction, value))
         }
-        GlobalRead::Slot(slot) | GlobalRead::NativeSlot { slot, .. } => slot_row(known, instruction, Access::of(slot)?),
+        GlobalRead::Slot(slot) | GlobalRead::NativeSlot { slot, .. } => {
+            slot_row(known, instruction, Access::of(slot)?)
+        }
         GlobalRead::Lexical(slot) => lexical_row(instruction, slot),
         // A held object (`lane_sites::held_objects`): its load is the constant, held by the cell's fact, with no read per use.
-        GlobalRead::Stable { value, fact, global, realm_offset, .. } if instruction.op().loads_name() => Some(Decoded {
-            cell: Some(StableCell { fact, global, realm_offset, value }),
+        GlobalRead::Stable {
+            value,
+            fact,
+            global,
+            realm_offset,
+            ..
+        } if instruction.op().loads_name() => Some(Decoded {
+            cell: Some(StableCell {
+                fact,
+                global,
+                realm_offset,
+                value,
+            }),
             ..word_row(instruction, value)
         }),
         _ => None,
@@ -109,21 +123,43 @@ fn slot_row(known: Known, instruction: WideInstruction, access: Access) -> Optio
 /// writes it where it is initialized. Any other access is the VM's.
 fn lexical_row(instruction: WideInstruction, slot: LexicalSlot) -> Option<Decoded> {
     let row = if named_load(instruction) {
-        Decoded { also: receiver(instruction), ..Decoded::heap(Heap::LexicalRead, Some(instruction.result_register()), None, None) }
+        Decoded {
+            also: receiver(instruction),
+            ..Decoded::heap(
+                Heap::LexicalRead,
+                Some(instruction.result_register()),
+                None,
+                None,
+            )
+        }
     } else if stores_name(instruction) {
-        Decoded::heap(Heap::LexicalWrite, None, Some(Source::Register(instruction.register_a())), None)
+        Decoded::heap(
+            Heap::LexicalWrite,
+            None,
+            Some(Source::Register(instruction.register_a())),
+            None,
+        )
     } else {
         return None;
     };
-    Some(Decoded { hole: slot.address as u64, lexical: Some(slot), ..row })
+    Some(Decoded {
+        hole: slot.address as u64,
+        lexical: Some(slot),
+        ..row
+    })
 }
 
 /// Whether `instruction` stores to a global name, which may write a field of the global object that a
 /// loop's entry record holds (`Facts::Entry`), or to a script-top-level lexical, which writes the realm's record.
 pub(crate) fn stores_name(instruction: WideInstruction) -> bool {
     crate::compiled::meaning_compiled::stores_name(instruction)
-        || matches!(quench_runtime::staged::Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY),
-            Some(quench_runtime::staged::Operation::GlobalLexicalStore { .. }))
+        || matches!(
+            quench_runtime::staged::Operation::<(), ()>::decode(
+                instruction,
+                quench_runtime::staged::DecodeContext::EMPTY
+            ),
+            Some(quench_runtime::staged::Operation::GlobalLexicalStore { .. })
+        )
 }
 
 /// Whether `instruction` is a by-name read, `LoadName` or a call's `LoadNameCall`: the decode names both
@@ -136,13 +172,22 @@ fn named_load(instruction: WideInstruction) -> bool {
 /// `typeof` reads (`Operation::GlobalTypeof`).
 fn loads_global(instruction: WideInstruction) -> bool {
     named_load(instruction)
-        || matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::GlobalTypeof { .. }))
+        || matches!(
+            crate::compiled::decoded(instruction),
+            Some(quench_runtime::staged::Operation::GlobalTypeof { .. })
+        )
 }
 
 /// The register a name call's `undefined` receiver is defined in.
 fn receiver(instruction: WideInstruction) -> Option<Register> {
-    matches!(quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()),
-        Some(quench_runtime::staged::Operation::LoadName { receiver: Some(_), .. })).then(|| instruction.register_b())
+    matches!(
+        quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()),
+        Some(quench_runtime::staged::Operation::LoadName {
+            receiver: Some(_),
+            ..
+        })
+    )
+    .then(|| instruction.register_b())
 }
 
 /// The row that defines the load's result as the constant `value`, an immutable global's.
@@ -207,10 +252,17 @@ pub(crate) fn receiver_row(homes: &Homes, register: Register, pc: u32) -> Result
 
 /// The realm the rows' slots and lexical bindings belong to: every row of one compile names the same one.
 pub(crate) fn held_realm(decoded: &[Decoded]) -> Option<RealmProof> {
-    let proof = |global: Value, realm_offset: i32| RealmProof { global: global.to_bits(), offset: u64::from(realm_offset.unsigned_abs()) };
+    let proof = |global: Value, realm_offset: i32| RealmProof {
+        global: global.to_bits(),
+        offset: u64::from(realm_offset.unsigned_abs()),
+    };
     decoded.iter().find_map(|row| {
-        row.global.map(|access| proof(access.slot.global, access.slot.realm_offset))
-            .or_else(|| row.lexical.map(|slot| proof(slot.global, slot.realm_offset)))
+        row.global
+            .map(|access| proof(access.slot.global, access.slot.realm_offset))
+            .or_else(|| {
+                row.lexical
+                    .map(|slot| proof(slot.global, slot.realm_offset))
+            })
             .or_else(|| row.cell.map(|cell| proof(cell.global, cell.realm_offset)))
     })
 }
@@ -218,13 +270,26 @@ pub(crate) fn held_realm(decoded: &[Decoded]) -> Option<RealmProof> {
 /// The global lexical cells the region's stores run through the VM for while they are not `Mutable` (`GlobalRead::Held`): the
 /// write that makes one so retires the code, whose next compile stores the word live.
 pub(crate) fn held_stores(known: Known, region: &LoopRegion) -> impl Iterator<Item = GlobalFact> {
-    let table = known.globals.into_iter().flat_map(|table| table.range(region.header as usize..=region.backedge as usize));
-    table.filter_map(|(_, read)| if let GlobalRead::Held(fact) = read { Some(*fact) } else { None })
+    let table = known
+        .globals
+        .into_iter()
+        .flat_map(|table| table.range(region.header as usize..=region.backedge as usize));
+    table.filter_map(|(_, read)| {
+        if let GlobalRead::Held(fact) = read {
+            Some(*fact)
+        } else {
+            None
+        }
+    })
 }
 
 /// The global objects whose layout the rows hold (a Stable fact): a change of one retires the code.
 pub(crate) fn held_layouts(decoded: &[Decoded]) -> Box<[GlobalLayoutFact]> {
-    distinct(decoded.iter().filter_map(|row| row.global.map(|access| access.slot.layout).or_else(|| row.lexical.map(|slot| slot.layout))))
+    distinct(decoded.iter().filter_map(|row| {
+        row.global
+            .map(|access| access.slot.layout)
+            .or_else(|| row.lexical.map(|slot| slot.layout))
+    }))
 }
 
 /// The slot types the rows rely on, each once: a global object's slots, and the field slots a read takes

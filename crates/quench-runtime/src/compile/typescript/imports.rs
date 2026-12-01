@@ -13,15 +13,30 @@ use oxc_span::{GetSpan, Span};
 pub(in crate::compile) fn type_only_imports(program: &Program<'_>, scoping: &Scoping) -> Vec<Span> {
     let mut spans = Vec::new();
     // A direct eval reads any binding by name: every import is a value.
-    if !program.source_type.is_typescript() || program.source_text.contains("eval") { return spans; }
+    if !program.source_type.is_typescript() || program.source_text.contains("eval") {
+        return spans;
+    }
     for statement in &program.body {
-        let Statement::ImportDeclaration(import) = statement else { continue };
-        let Some(specifiers) = import.specifiers.as_ref().filter(|specifiers| !specifiers.is_empty()) else { continue };
-        let unread: Vec<Span> = specifiers.iter()
+        let Statement::ImportDeclaration(import) = statement else {
+            continue;
+        };
+        let Some(specifiers) = import
+            .specifiers
+            .as_ref()
+            .filter(|specifiers| !specifiers.is_empty())
+        else {
+            continue;
+        };
+        let unread: Vec<Span> = specifiers
+            .iter()
             .filter(|specifier| !value_read(scoping, specifier.local().symbol_id.get()))
             .map(GetSpan::span)
             .collect();
-        if unread.len() == specifiers.len() { spans.push(import.span); } else { spans.extend(unread); }
+        if unread.len() == specifiers.len() {
+            spans.push(import.span);
+        } else {
+            spans.extend(unread);
+        }
     }
     spans
 }
@@ -36,10 +51,18 @@ fn value_read(scoping: &Scoping, symbol: Option<oxc_syntax::symbol::SymbolId>) -
 
 /// Move the type-only imports (`spans`, from `type_only_imports`) into the declared
 /// environment.
-pub(in crate::compile) fn elide(program: &mut Program<'_>, spans: &[Span], declarations: &mut crate::bytecode::DeclaredTypes) {
-    if spans.is_empty() { return; }
+pub(in crate::compile) fn elide(
+    program: &mut Program<'_>,
+    spans: &[Span],
+    declarations: &mut crate::bytecode::DeclaredTypes,
+) {
+    if spans.is_empty() {
+        return;
+    }
     program.body.retain_mut(|statement| {
-        let Statement::ImportDeclaration(import) = statement else { return true };
+        let Statement::ImportDeclaration(import) = statement else {
+            return true;
+        };
         if spans.contains(&import.span) {
             declarations.declare(crate::bytecode::DeclaredKind::ModuleType, None, import.span);
             return false;
@@ -47,12 +70,17 @@ pub(in crate::compile) fn elide(program: &mut Program<'_>, spans: &[Span], decla
         if let Some(specifiers) = &mut import.specifiers {
             specifiers.retain(|specifier| {
                 let span = specifier.span();
-                if !spans.contains(&span) { return true; }
-                declarations.declare(crate::bytecode::DeclaredKind::ModuleType, Some(specifier.local().name.as_str()), span);
+                if !spans.contains(&span) {
+                    return true;
+                }
+                declarations.declare(
+                    crate::bytecode::DeclaredKind::ModuleType,
+                    Some(specifier.local().name.as_str()),
+                    span,
+                );
                 false
             });
         }
         true
     });
 }
-

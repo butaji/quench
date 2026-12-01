@@ -134,7 +134,8 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(), JsError> {
-        let (constructor, prototype) = self.install_datetime_intrinsics(global, object_prototype)?;
+        let (constructor, prototype) =
+            self.install_datetime_intrinsics(global, object_prototype)?;
         self.install_datetime_prototype_members(global, prototype)?;
         self.install_datetime_static_members(intl, global, constructor)
     }

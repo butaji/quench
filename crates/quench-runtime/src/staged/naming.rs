@@ -10,21 +10,25 @@
 //! plain storage, the store gate of the function record space, and that the slot holds the empty
 //! string the VM keeps (`empty`, a word the caller reads from the dispatch payload or the VM).
 
-use super::region::Region;
 use super::add::{Edge, admitted};
 use super::entry::plain_value;
 use super::object::Form;
-use crate::typed_ir::Representation;
+use super::region::Region;
 use super::slot_store::store_slot;
-use super::{StagedRecordSpace, Stage};
+use super::{Stage, StagedRecordSpace};
 use crate::heap::{NATIVE_FUNCTION_LAYOUT as FUNCTION, NATIVE_OBJECT_LAYOUT as OBJECT};
+use crate::typed_ir::Representation;
 
 /// The storage form the name slot is in: a slot below the inline count is packed or an arena run
 /// as the record says at run time; any other is an arena run. The slot already holds a value, so
 /// no room is needed, unlike an add (`add_plan::Transition::form`).
 #[inline(always)]
 pub fn name_form(slot: u16) -> Form {
-    if usize::from(slot) < OBJECT.inline_property_count { Form::Either } else { Form::Arena }
+    if usize::from(slot) < OBJECT.inline_property_count {
+        Form::Either
+    } else {
+        Form::Arena
+    }
 }
 
 /// Names the function whose `Object` part is at `record` (function record `record_id`): where it
@@ -33,15 +37,43 @@ pub fn name_form(slot: u16) -> Form {
 /// edge's after-shape; `None` (leaving at `miss`, before any write) otherwise. The name is written
 /// before the shape, as the add row writes its value, so no reader sees the shape without it.
 #[inline(always)]
-pub(crate) fn set_function_name<S: Stage>(stage: &mut S, record: S::Word, record_id: S::Word, (edge, empty): (Edge<S::Word>, S::Word),
-    form: Form, name: S::Word, miss: S::Miss) -> Option<()> {
-    let payload = admitted(stage, StagedRecordSpace::Function, record, record_id, edge.before, name, miss)?;
+pub(crate) fn set_function_name<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    record_id: S::Word,
+    (edge, empty): (Edge<S::Word>, S::Word),
+    form: Form,
+    name: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    let payload = admitted(
+        stage,
+        StagedRecordSpace::Function,
+        record,
+        record_id,
+        edge.before,
+        name,
+        miss,
+    )?;
     let current = plain_value(stage, record, edge.slot, miss)?;
     let moved = stage.sub(current, empty);
     let unnamed = stage.eq_imm(moved, 0u32);
     stage.guard(unnamed, miss)?;
-    store_slot(stage, record, payload, edge.slot, form, (name, Representation::Tagged), miss)?;
-    stage.store_u32(Region::ShapeWord.mutable(), record, OBJECT.layout_offset as i32, edge.after);
+    store_slot(
+        stage,
+        record,
+        payload,
+        edge.slot,
+        form,
+        (name, Representation::Tagged),
+        miss,
+    )?;
+    stage.store_u32(
+        Region::ShapeWord.mutable(),
+        record,
+        OBJECT.layout_offset as i32,
+        edge.after,
+    );
     Some(())
 }
 
@@ -49,8 +81,15 @@ pub(crate) fn set_function_name<S: Stage>(stage: &mut S, record: S::Word, record
 /// the way a compiled site holds it: a reserved table, and the word names a direct function (else
 /// `None`, leaving at `miss`).
 #[inline(always)]
-pub fn site_name<S: Stage>(stage: &mut S, records: S::Word, function: S::Word, naming: (Edge<S::Word>, S::Word),
-    form: Form, name: S::Word, miss: S::Miss) -> Option<()> {
+pub fn site_name<S: Stage>(
+    stage: &mut S,
+    records: S::Word,
+    function: S::Word,
+    naming: (Edge<S::Word>, S::Word),
+    form: Form,
+    name: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let present = stage.ne_imm(records, 0u32);
     stage.guard(present, miss)?;
     let direct = super::value::is_direct_function(stage, function);

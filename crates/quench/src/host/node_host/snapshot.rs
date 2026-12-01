@@ -2,7 +2,7 @@
 //! written, left to the restoring process, or required empty at the snapshot point.
 
 use super::*;
-use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+use crate::host::startup_snapshot::{HostSnap, require_quiescent};
 use quench_runtime::{SnapshotReader, SnapshotWriter};
 
 /// Puts `fresh` in `slot` and leaks what it held: a dumped host's value, whose descriptors and
@@ -15,16 +15,20 @@ impl NodeHost {
     /// The host's part of a snapshot: of a startup snapshot, which the restoring host finishes
     /// installing (`Host::resume`), or `at_rest`, of a run saved at its wait for input
     /// (`aot::prefix::reach_wait`), whose installation is finished and whose run has begun.
-    pub(crate) fn write_snapshot(&self, writer: &mut SnapshotWriter<'_>, at_rest: bool) -> Result<(), String> {
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut SnapshotWriter<'_>,
+        at_rest: bool,
+    ) -> Result<(), String> {
         let Self {
             #[cfg(feature = "native-execution")]
-            module_assets: _,
+                module_assets: _,
             // The installation and the process's own entry and environment.
             compile_cache: _,
             // The image's own linked operations and polled sources.
             capabilities: _,
             #[cfg(feature = "native-execution")]
-            native_program_resolver: _,
+                native_program_resolver: _,
             shared_state,
             commonjs_entry: _,
             inline_source: _,
@@ -46,7 +50,9 @@ impl NodeHost {
             esm_required: _,
         } = self;
         require_quiescent(
-            net_pending_writes.is_empty() && net_pending_ends.is_empty() && net_pending_destroys.is_empty(),
+            net_pending_writes.is_empty()
+                && net_pending_ends.is_empty()
+                && net_pending_destroys.is_empty(),
             "socket writes",
         )?;
         writer.u64(crate::host::shared_vm::BOOTSTRAP_ABI);
@@ -54,7 +60,10 @@ impl NodeHost {
         shared_state.borrow().write_snapshot(writer)
     }
 
-    pub(crate) fn read_snapshot(&mut self, reader: &mut SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         if reader.u64()? != crate::host::shared_vm::BOOTSTRAP_ABI {
             return Err("Node bootstrap ABI does not match runtime".into());
         }
@@ -125,7 +134,8 @@ impl NodeHost {
                 fs_watch: _,
                 tls_contexts: _,
                 sqlite,
-                #[cfg(quench_icu)] icu_converters: _,
+                #[cfg(quench_icu)]
+                    icu_converters: _,
                 fs_classes: _,
                 fs_stat_watch: _,
                 cwd,
@@ -147,10 +157,13 @@ impl NodeHost {
                 cluster,
                 hmr,
                 repl_resources,
-                #[cfg(quench_openssl_provider)] crypto_hashes: _,
-                #[cfg(quench_openssl_provider)] crypto: _,
+                #[cfg(quench_openssl_provider)]
+                    crypto_hashes: _,
+                #[cfg(quench_openssl_provider)]
+                    crypto: _,
                 crypto_key_material: _,
-                #[cfg(quench_openssl_provider)] crypto_signatures: _,
+                #[cfg(quench_openssl_provider)]
+                    crypto_signatures: _,
                 crypto_secret_jobs: _,
                 zlib_native: _,
                 messaging: _,
@@ -214,22 +227,34 @@ impl NodeHost {
             std::mem::swap(&mut dumped.cluster, cluster);
             std::mem::swap(&mut dumped.hmr, hmr);
             std::mem::swap(&mut dumped.repl_resources, repl_resources);
-            std::mem::swap(&mut dumped.unhandled_rejection_mode, unhandled_rejection_mode);
+            std::mem::swap(
+                &mut dumped.unhandled_rejection_mode,
+                unhandled_rejection_mode,
+            );
             std::mem::swap(&mut dumped.output, output);
             std::mem::swap(&mut dumped.stdout_output, stdout_output);
-            std::mem::swap(&mut dumped.module_require_trace_active, module_require_trace_active);
+            std::mem::swap(
+                &mut dumped.module_require_trace_active,
+                module_require_trace_active,
+            );
             std::mem::swap(&mut dumped.exec_argv, exec_argv);
             std::mem::swap(&mut dumped.cli_options, cli_options);
             std::mem::swap(&mut dumped.report_config, report_config);
             std::mem::swap(&mut dumped.initial_node_options, initial_node_options);
-            std::mem::swap(&mut dumped.initial_pending_deprecation, initial_pending_deprecation);
+            std::mem::swap(
+                &mut dumped.initial_pending_deprecation,
+                initial_pending_deprecation,
+            );
             std::mem::swap(&mut dumped.net_sockets, net_sockets);
             std::mem::swap(&mut dumped.net_closing_sockets, net_closing_sockets);
             std::mem::swap(&mut dumped.native_tcp_listeners, native_tcp_listeners);
             std::mem::swap(&mut dumped.net_servers, net_servers);
             std::mem::swap(&mut dumped.child_processes, child_processes);
             std::mem::swap(&mut dumped.net_handle_identities, net_handle_identities);
-            std::mem::swap(&mut dumped.net_handle_close_callbacks, net_handle_close_callbacks);
+            std::mem::swap(
+                &mut dumped.net_handle_close_callbacks,
+                net_handle_close_callbacks,
+            );
             std::mem::swap(&mut dumped.poll_sources, poll_sources);
         }
         // What `fresh` holds now is the dumping process's, whose descriptors and mappings this
@@ -336,7 +361,12 @@ impl SharedNodeState {
         require_quiescent(scheduler.snapshot_quiescent(), "scheduled callbacks")?;
         require_quiescent(fs.snapshot_quiescent(), "open file descriptors")?;
         require_quiescent(process_signals.snapshot_quiescent(), "signal listeners")?;
-        require_quiescent(sqlite.get::<crate::modules::sqlite_shared_vm::State>().is_none_or(crate::modules::sqlite_shared_vm::State::snapshot_quiescent), "open sqlite handles")?;
+        require_quiescent(
+            sqlite
+                .get::<crate::modules::sqlite_shared_vm::State>()
+                .is_none_or(crate::modules::sqlite_shared_vm::State::snapshot_quiescent),
+            "open sqlite handles",
+        )?;
         require_quiescent(active_esm_requires.is_empty(), "an ESM require")?;
         require_quiescent(
             net_sockets.is_empty()
@@ -493,7 +523,11 @@ impl HostSnap for CommonJsCache {
         writer.root(root)
     }
     fn read(reader: &mut SnapshotReader<'_, '_>) -> Result<Self, String> {
-        Ok(if reader.bool()? { Self::Module(reader.root()?) } else { Self::Bootstrap(reader.root()?) })
+        Ok(if reader.bool()? {
+            Self::Module(reader.root()?)
+        } else {
+            Self::Bootstrap(reader.root()?)
+        })
     }
 }
 
@@ -525,33 +559,64 @@ if (before === Module.globalPaths || JSON.stringify(before) !== JSON.stringify(M
             let directory = std::path::PathBuf::from(directory);
             let program = Engine::specialize(SOURCE, "restored-paths.js").unwrap();
             let building = std::env::var_os("QUENCH_TEST_BUILD_SNAPSHOT").is_some();
-            for (name, kind) in [("bootstrap", SnapshotKind::Bootstrap), ("preloaded", SnapshotKind::Preloaded)] {
+            for (name, kind) in [
+                ("bootstrap", SnapshotKind::Bootstrap),
+                ("preloaded", SnapshotKind::Preloaded),
+            ] {
                 let file = directory.join(name);
                 let mut host = NodeHost::new(vec!["quench".into()]);
-                if building { host.building_snapshot = Some(kind); }
+                if building {
+                    host.building_snapshot = Some(kind);
+                }
                 let mut runtime = Runtime::new(host);
                 if building {
-                    let bytes = runtime.build_snapshot(&program, |host, writer| host.write_snapshot(writer, false)).unwrap();
+                    let bytes = runtime
+                        .build_snapshot(&program, |host, writer| host.write_snapshot(writer, false))
+                        .unwrap();
                     fs::write(file, bytes).unwrap();
                 } else {
                     #[cfg(feature = "native-execution")]
                     assert!(runtime.host_mut().accepts_native_bootstrap());
-                    let entry = runtime.restore_snapshot(Rc::new(fs::read(file).unwrap()), &program, |host, reader| host.read_snapshot(reader)).unwrap();
+                    let entry = runtime
+                        .restore_snapshot(
+                            Rc::new(fs::read(file).unwrap()),
+                            &program,
+                            |host, reader| host.read_snapshot(reader),
+                        )
+                        .unwrap();
                     runtime.execute_restored(&entry).unwrap();
                 }
             }
             return;
         }
-        let directory = std::env::temp_dir().join(format!("quench-module-path-snapshot-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!(
+            "quench-module-path-snapshot-{}",
+            std::process::id()
+        ));
         fs::create_dir_all(&directory).unwrap();
-        for (building, home) in [(true, Some("/snapshot-builder-home")), (false, Some("/snapshot-receiver-home")), (false, Some("relative-home")), (false, Some("")), (false, None)] {
+        for (building, home) in [
+            (true, Some("/snapshot-builder-home")),
+            (false, Some("/snapshot-receiver-home")),
+            (false, Some("relative-home")),
+            (false, Some("")),
+            (false, None),
+        ] {
             let mut command = Command::new(crate::shared_run::current_executable().unwrap());
             command.env_clear().env(WORKER, &directory).env("RUST_MIN_STACK", "35651584")
                 .args(["--exact", "host::node_host::snapshot::tests::restored_module_paths_use_the_receiving_process", "--nocapture"]);
-            if building { command.env("QUENCH_TEST_BUILD_SNAPSHOT", "1"); }
-            if let Some(home) = home { command.env("HOME", home); }
+            if building {
+                command.env("QUENCH_TEST_BUILD_SNAPSHOT", "1");
+            }
+            if let Some(home) = home {
+                command.env("HOME", home);
+            }
             let output = command.output().unwrap();
-            assert!(output.status.success(), "{building} {home:?}: {}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            assert!(
+                output.status.success(),
+                "{building} {home:?}: {}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
             assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
         }
         fs::remove_dir_all(directory).unwrap();
@@ -563,13 +628,22 @@ if (before === Module.globalPaths || JSON.stringify(before) !== JSON.stringify(M
         let mut host = NodeHost::new(vec!["quench".into()]);
         host.building_snapshot = Some(crate::host::startup_snapshot::SnapshotKind::Bootstrap);
         let mut builder = Runtime::new(host);
-        let bytes = builder.build_snapshot(&program, |_, writer| {
-            writer.u64(crate::host::shared_vm::BOOTSTRAP_ABI.wrapping_add(1));
-            Ok(())
-        }).unwrap();
+        let bytes = builder
+            .build_snapshot(&program, |_, writer| {
+                writer.u64(crate::host::shared_vm::BOOTSTRAP_ABI.wrapping_add(1));
+                Ok(())
+            })
+            .unwrap();
         let mut runtime = Runtime::new(NodeHost::new(vec!["quench".into()]));
-        let error = runtime.restore_snapshot(Rc::new(bytes), &program, |host, reader| host.read_snapshot(reader)).unwrap_err();
-        assert!(error.contains("Node bootstrap ABI does not match runtime"), "{error}");
+        let error = runtime
+            .restore_snapshot(Rc::new(bytes), &program, |host, reader| {
+                host.read_snapshot(reader)
+            })
+            .unwrap_err();
+        assert!(
+            error.contains("Node bootstrap ABI does not match runtime"),
+            "{error}"
+        );
         assert!(!runtime.host_mut().bootstrapped);
     }
 }

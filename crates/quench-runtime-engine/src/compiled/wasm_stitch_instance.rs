@@ -34,13 +34,13 @@
 //! context (`reload_memory`, `wasm_rows.rs`), which a callee's growth refreshes
 //! (`refresh_memory_length`), so the caller's header and pins agree with the memory.
 
+use super::{Planned, World, codes, row, slot};
+use crate::compiled::wasm_stitch::EXTRA_HOLE;
+use crate::compiled::{CONTEXT_MEMORY_GROW, CONTEXT_MEMORY_LENGTH};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use crate::compiled::{CONTEXT_MEMORY_GROW, CONTEXT_MEMORY_LENGTH};
-use super::{Planned, World, codes, row, slot};
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_memory::Memory;
-use crate::compiled::wasm_stitch::EXTRA_HOLE;
 
 /// The rows of the instance operation `step` at `pc`, or `None` where it has none (every operation
 /// but `memory.grow`, see the module docs). A growth must leave the memory's base in place
@@ -64,7 +64,11 @@ pub(crate) fn instance_op(
     }
     let grow = u64::try_from(CONTEXT_MEMORY_GROW).ok()?;
     let length = u64::try_from(CONTEXT_MEMORY_LENGTH).ok()?;
-    let mut planned = row((codes::MEMORY_GROW, 0, codes::W64, codes::REGISTER), [slot(instruction.a()), slot(instruction.c()), grow], None);
+    let mut planned = row(
+        (codes::MEMORY_GROW, 0, codes::W64, codes::REGISTER),
+        [slot(instruction.a()), slot(instruction.c()), grow],
+        None,
+    );
     planned.holes[EXTRA_HOLE] = length;
     Some(vec![planned])
 }

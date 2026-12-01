@@ -4,16 +4,17 @@
 //! zone is never read, and its frame storage is reached only through them, so the register
 //! holds exactly what the slot would; opening its dead zone writes nothing anyone reads.
 
+use super::CompileScratch;
 use super::liveness::ROOT_MAP_REGISTERS;
 use super::rewrite::relocate;
-use super::CompileScratch;
 /// The binding legacy argument reflection looks for.
 const ARGUMENTS_NAME: &str = "arguments";
 
 use crate::bytecode::initialization;
 use crate::bytecode::{
-    REGISTER_MOVE, WITH_ENTER_BINDING, EvalBindingLocation, Function, ImmediateRole, Instr, InstructionField, Op,
-    Operand, OperandKind, REGISTER_MASK, Superinstruction, ThrownValueSlot, Traits, WideInstruction, the_op,
+    EvalBindingLocation, Function, ImmediateRole, Instr, InstructionField, Op, Operand,
+    OperandKind, REGISTER_MASK, REGISTER_MOVE, Superinstruction, ThrownValueSlot, Traits,
+    WITH_ENTER_BINDING, WideInstruction, the_op,
 };
 
 const LOAD_CONST_OP: Op = the_op(Traits::CONSTANT_LOAD);
@@ -54,9 +55,9 @@ pub(super) fn drop_unread_self_binding<'a>(
     let captured = match &function.selective_capture_slots {
         Some(captured) => captured.binary_search(&slot).is_ok(),
         // Without a selective layout a closure or environment access may reach any slot.
-        None => function.instructions().any(|instruction| {
-            instruction.op().traits().has(ENVIRONMENT_REACHING)
-        }),
+        None => function
+            .instructions()
+            .any(|instruction| instruction.op().traits().has(ENVIRONMENT_REACHING)),
     };
     let named = function.instructions().any(|instruction| {
         if instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex {
@@ -84,50 +85,52 @@ fn exclude_named_slots(
     superinstructions: &[Superinstruction],
     eligible: &mut crate::bitset::BitSet,
 ) {
-// Parameters arrive in their slots, and these slots are named outside the code: the
-// `arguments` and self bindings, eval binding sites, handlers' return completion slots
-// and the environment clone plans a `CloneEnv` still runs (capture layout drops
-// unobservable clones, leaving their plans unreferenced). A handler's thrown value
-// follows its slot into a register (`ThrownValueSlot::Register`).
-let parameters = usize::from(function.params).min(eligible.len());
-(0..parameters).for_each(|slot| eligible.remove(slot));
-let cloned = function
-    .instructions()
-    .chain(
-        function
-            .instructions()
-            .filter(|instruction| {
-                instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex
-            })
-            .flat_map(|instruction| {
-                superinstructions[instruction.superinstruction_index()]
-                    .wide
-                    .iter()
-                    .copied()
-            }),
-    )
-    .filter(|instruction| instruction.op().traits().has(Traits::ENVIRONMENT_CLONE))
-    .map(|instruction| instruction.environment_clone_index());
-let named = function
-    .arguments_slot
-    .into_iter()
-    .chain(function.self_binding_slot)
-    .chain(
-        function
-            .handlers
-            .iter()
-            .filter_map(|handler| handler.return_slot),
-    )
-    .chain(function.environment_clones.named_slots(cloned.into_iter()))
-    .chain(function.binding_sites.iter().flat_map(|site| {
-        site.bindings.iter().filter_map(|binding| match binding.location {
-            EvalBindingLocation::Local(slot) => Some(slot),
-            EvalBindingLocation::Capture { .. } => None,
-        })
-    }));
-for slot in named {
-    eligible.remove(usize::from(slot));
-}
+    // Parameters arrive in their slots, and these slots are named outside the code: the
+    // `arguments` and self bindings, eval binding sites, handlers' return completion slots
+    // and the environment clone plans a `CloneEnv` still runs (capture layout drops
+    // unobservable clones, leaving their plans unreferenced). A handler's thrown value
+    // follows its slot into a register (`ThrownValueSlot::Register`).
+    let parameters = usize::from(function.params).min(eligible.len());
+    (0..parameters).for_each(|slot| eligible.remove(slot));
+    let cloned = function
+        .instructions()
+        .chain(
+            function
+                .instructions()
+                .filter(|instruction| {
+                    instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex
+                })
+                .flat_map(|instruction| {
+                    superinstructions[instruction.superinstruction_index()]
+                        .wide
+                        .iter()
+                        .copied()
+                }),
+        )
+        .filter(|instruction| instruction.op().traits().has(Traits::ENVIRONMENT_CLONE))
+        .map(|instruction| instruction.environment_clone_index());
+    let named = function
+        .arguments_slot
+        .into_iter()
+        .chain(function.self_binding_slot)
+        .chain(
+            function
+                .handlers
+                .iter()
+                .filter_map(|handler| handler.return_slot),
+        )
+        .chain(function.environment_clones.named_slots(cloned.into_iter()))
+        .chain(function.binding_sites.iter().flat_map(|site| {
+            site.bindings
+                .iter()
+                .filter_map(|binding| match binding.location {
+                    EvalBindingLocation::Local(slot) => Some(slot),
+                    EvalBindingLocation::Capture { .. } => None,
+                })
+        }));
+    for slot in named {
+        eligible.remove(usize::from(slot));
+    }
 }
 
 /// `plain_slots` are `function`'s plain local slots (`Function::plain_local_slots`);
@@ -185,7 +188,8 @@ pub(super) fn promote<'a>(
         } else if op.traits().has(Traits::PLAIN_LOCAL_LOAD) {
             instruction.numeric_local_target().is_none()
                 && instruction.numeric_local_store_target().is_none()
-                && WideInstruction::new(REGISTER_MOVE, instruction.a(), 0, 0, 0).result_flags_valid()
+                && WideInstruction::new(REGISTER_MOVE, instruction.a(), 0, 0, 0)
+                    .result_flags_valid()
         } else {
             op.traits().has(Traits::PLAIN_LOCAL_STORE)
         };
@@ -193,8 +197,14 @@ pub(super) fn promote<'a>(
             exclude(slot);
         }
     }
-    by_name.sort_unstable(); by_name.dedup();
-    function.local_atoms.iter().enumerate().filter(|(_, local)| by_name.binary_search(local).is_ok()).for_each(|(slot, _)| exclude(slot));
+    by_name.sort_unstable();
+    by_name.dedup();
+    function
+        .local_atoms
+        .iter()
+        .enumerate()
+        .filter(|(_, local)| by_name.binary_search(local).is_ok())
+        .for_each(|(slot, _)| exclude(slot));
     scratch.by_name = by_name;
     // New registers follow the existing ones while liveness still covers the function and
     // operands can name them. A function whose registers already outnumber what liveness
@@ -210,7 +220,9 @@ pub(super) fn promote<'a>(
         accessed.checked_insert(slot);
     };
     for instruction in function.instructions() {
-        instruction.addressed_local_slots().for_each(|slot| access(usize::from(slot)));
+        instruction
+            .addressed_local_slots()
+            .for_each(|slot| access(usize::from(slot)));
     }
     for handler in &function.handlers {
         if let Some(ThrownValueSlot::Local(slot)) = handler.slot {
@@ -241,8 +253,15 @@ pub(super) fn promote<'a>(
     let register = |slot: usize| registers.get(slot).copied().flatten();
     // A frame slot starts undefined, a register only once written (`prepare_registers_for`):
     // a promoted slot some read can reach before any store gets `undefined` on entry.
-    let promoted = crate::bitset::BitSet::from_fn(registers.len(), |slot| registers[slot].is_some());
-    let written_first = initialization::initialized_before_reads(function, superinstructions, &promoted, &promoted, flow);
+    let promoted =
+        crate::bitset::BitSet::from_fn(registers.len(), |slot| registers[slot].is_some());
+    let written_first = initialization::initialized_before_reads(
+        function,
+        superinstructions,
+        &promoted,
+        &promoted,
+        flow,
+    );
     // The code is moved out, not copied: nothing below reads `function.code` before it is set back.
     let old = std::mem::take(&mut function.code);
     let mut code = scratch.code_buffer(old.len());
@@ -251,7 +270,11 @@ pub(super) fn promote<'a>(
             && !written_first.contains(slot)
         {
             let load = WideInstruction::new(LOAD_CONST_OP, target, 0, 0, undefined_constant);
-            code.push(encode(load, Instr::new(NOP_OP, 0, 0, 0, 0), &mut function.wide));
+            code.push(encode(
+                load,
+                Instr::new(NOP_OP, 0, 0, 0, 0),
+                &mut function.wide,
+            ));
         }
     }
     let map = scratch.remap(old.len());
@@ -274,9 +297,16 @@ pub(super) fn promote<'a>(
                 // (`coalesce_distant_producer_moves`); copy propagation then lets the copy's
                 // reader read the local (`forward_move_sources`). A copy into the stored
                 // value's own register already holds the value and needs no move.
-                if let Some(copy) = instruction.optional_register_b().filter(|&copy| copy != source) {
+                if let Some(copy) = instruction
+                    .optional_register_b()
+                    .filter(|&copy| copy != source)
+                {
                     let store = WideInstruction::new(REGISTER_MOVE, target, source, 0, 0);
-                    code.push(encode(store, Instr::new(NOP_OP, 0, 0, 0, 0), &mut function.wide));
+                    code.push(encode(
+                        store,
+                        Instr::new(NOP_OP, 0, 0, 0, 0),
+                        &mut function.wide,
+                    ));
                     instruction = WideInstruction::new(REGISTER_MOVE, copy, target, 0, 0);
                 } else {
                     instruction = WideInstruction::new(REGISTER_MOVE, target, source, 0, 0);
@@ -286,7 +316,10 @@ pub(super) fn promote<'a>(
                 let mut changed = false;
                 // A field read fused onto a local (`rewrite::LocalField`) reads the register
                 // the local now lives in, as the load it absorbed would have.
-                if let Some(target) = instruction.local_field_base().and_then(|local| register(usize::from(local))) {
+                if let Some(target) = instruction
+                    .local_field_base()
+                    .and_then(|local| register(usize::from(local)))
+                {
                     instruction.set_b(crate::bytecode::FieldBase::register(target).0);
                     changed = true;
                 }
@@ -364,39 +397,89 @@ mod role_tests {
 
     /// The catalog's ops, in row order, that a predicate selects.
     fn selected(predicate: impl Fn(Op) -> bool) -> Vec<Op> {
-        (0..Op::COUNT).filter_map(Op::from_index).filter(|&op| predicate(op)).collect()
+        (0..Op::COUNT)
+            .filter_map(Op::from_index)
+            .filter(|&op| predicate(op))
+            .collect()
     }
 
     /// Each role selects exactly the ops its emitters and matches replaced.
     #[test]
     fn roles_select_the_ops_they_replaced() {
-        assert_eq!(selected(|op| op.traits().has(Traits::LOCAL_BINDING_LOAD)), [Op::LoadLocal]);
-        assert_eq!(selected(|op| op.traits().has(Traits::LOCAL_BINDING_STORE)), [Op::StoreLocal]);
-        assert_eq!(selected(|op| op.traits().has(Traits::PLAIN_LOCAL_LOAD)), [Op::LoadLocalPlain]);
-        assert_eq!(selected(|op| op.traits().has(Traits::PLAIN_LOCAL_STORE)), [Op::StoreLocalPlain]);
-        assert_eq!(selected(|op| op.traits().has(Traits::INCREMENT_UPDATE)), [Op::IncDec]);
-        assert_eq!(selected(|op| op.traits().has(Traits::BINARY_RESULT)), [Op::Binary]);
-        assert_eq!(selected(|op| op.traits().has(Traits::PAIR_LITERAL_MAKE)), [Op::MakeObject2]);
-        assert_eq!(selected(|op| op.traits().has(Traits::WINDOW_LITERAL_MAKE)), [Op::MakeObjectLiteral]);
-        assert_eq!(selected(|op| op.traits().has(Traits::NAMED_FIELD_WRITE)), [Op::SetField, Op::SetFieldStrict]);
+        assert_eq!(
+            selected(|op| op.traits().has(Traits::LOCAL_BINDING_LOAD)),
+            [Op::LoadLocal]
+        );
+        assert_eq!(
+            selected(|op| op.traits().has(Traits::LOCAL_BINDING_STORE)),
+            [Op::StoreLocal]
+        );
+        assert_eq!(
+            selected(|op| op.traits().has(Traits::PLAIN_LOCAL_LOAD)),
+            [Op::LoadLocalPlain]
+        );
+        assert_eq!(
+            selected(|op| op.traits().has(Traits::PLAIN_LOCAL_STORE)),
+            [Op::StoreLocalPlain]
+        );
+        assert_eq!(
+            selected(|op| op.traits().has(Traits::INCREMENT_UPDATE)),
+            [Op::IncDec]
+        );
+        assert_eq!(
+            selected(|op| op.traits().has(Traits::BINARY_RESULT)),
+            [Op::Binary]
+        );
+        assert_eq!(
+            selected(|op| op.traits().has(Traits::PAIR_LITERAL_MAKE)),
+            [Op::MakeObject2]
+        );
+        assert_eq!(
+            selected(|op| op.traits().has(Traits::WINDOW_LITERAL_MAKE)),
+            [Op::MakeObjectLiteral]
+        );
+        assert_eq!(
+            selected(|op| op.traits().has(Traits::NAMED_FIELD_WRITE)),
+            [Op::SetField, Op::SetFieldStrict]
+        );
         assert_eq!(
             selected(|op| op.traits().has(Traits::FRAME_SLOT_READ)),
             [Op::LoadLocal, Op::ArgumentsLength, Op::ArgumentGet],
         );
         assert_eq!(
             selected(|op| op.traits().has(ENVIRONMENT_REACHING)),
-            [Op::CloneEnv, Op::LoadEnvLocal, Op::StoreEnvLocal, Op::MakeClosure],
+            [
+                Op::CloneEnv,
+                Op::LoadEnvLocal,
+                Op::StoreEnvLocal,
+                Op::MakeClosure
+            ],
         );
         assert_eq!(
             selected(names_binding),
             [
-                Op::LoadName, Op::LoadNameCall, Op::LoadNameTypeof, Op::ResolveName,
-                Op::LoadResolvedName, Op::DeleteName, Op::StoreName, Op::StoreResolvedName,
+                Op::LoadName,
+                Op::LoadNameCall,
+                Op::LoadNameTypeof,
+                Op::ResolveName,
+                Op::LoadResolvedName,
+                Op::DeleteName,
+                Op::StoreName,
+                Op::StoreResolvedName,
             ],
         );
-        assert_eq!(selected(|op| op.traits().has(Traits::CONSTANT_LOAD)), [Op::LoadConst]);
+        assert_eq!(
+            selected(|op| op.traits().has(Traits::CONSTANT_LOAD)),
+            [Op::LoadConst]
+        );
         assert_eq!(selected(|op| op.traits().has(Traits::NO_OP)), [Op::Nop]);
-        assert_eq!(selected(|op| op.traits().has(Traits::TDZ_INITIALIZE)), [Op::InitializeTdz]);
-        assert_eq!(selected(|op| op.traits().has(Traits::REGISTER_COPY)), [Op::Move]);
+        assert_eq!(
+            selected(|op| op.traits().has(Traits::TDZ_INITIALIZE)),
+            [Op::InitializeTdz]
+        );
+        assert_eq!(
+            selected(|op| op.traits().has(Traits::REGISTER_COPY)),
+            [Op::Move]
+        );
     }
 }

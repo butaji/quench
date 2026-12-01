@@ -10,8 +10,17 @@ pub(crate) const WIDE_UNIT_BYTES: u64 = 2;
 /// The code unit at `index` of the flat string whose units start at `units`: two bytes a unit where `wide`, else one
 /// byte (a narrow string's unit, zero-extended). The caller proves `index` inside the string.
 #[inline(always)]
-pub(crate) fn code_unit<S: Stage>(stage: &mut S, wide: bool, units: S::Word, index: S::Word) -> S::Word {
+pub(crate) fn code_unit<S: Stage>(
+    stage: &mut S,
+    wide: bool,
+    units: S::Word,
+    index: S::Word,
+) -> S::Word {
     let offset = stage.mul_imm(index, if wide { WIDE_UNIT_BYTES } else { 1 });
     let address = stage.add(units, offset);
-    if wide { stage.load_u16(Region::HeapMeta.mutable(), address, 0) } else { stage.load_u8(Region::HeapMeta.mutable(), address, 0) }
+    if wide {
+        stage.load_u16(Region::HeapMeta.mutable(), address, 0)
+    } else {
+        stage.load_u8(Region::HeapMeta.mutable(), address, 0)
+    }
 }

@@ -51,13 +51,19 @@ impl ResidualProgram {
     /// header): see `DetachedProgram`.
     pub fn detached(&self, functions: &[u32]) -> DetachedProgram {
         let names: Vec<std::rc::Rc<str>> = self.atoms.iter().map(std::rc::Rc::from).collect();
-        let slots: Vec<FunctionSlot> = (0..self.functions.len()).map(|index| {
-            let slot = &self.functions[index];
-            match functions.contains(&(index as u32)).then(|| self.function_get(index)).flatten() {
-                Some(function) => FunctionSlot::compiled(function.detached()),
-                None => FunctionSlot::released(slot.header()),
-            }
-        }).collect();
+        let slots: Vec<FunctionSlot> = (0..self.functions.len())
+            .map(|index| {
+                let slot = &self.functions[index];
+                match functions
+                    .contains(&(index as u32))
+                    .then(|| self.function_get(index))
+                    .flatten()
+                {
+                    Some(function) => FunctionSlot::compiled(function.detached()),
+                    None => FunctionSlot::released(slot.header()),
+                }
+            })
+            .collect();
         DetachedProgram(ResidualProgram {
             specialized: self.specialized,
             kind: self.kind,
@@ -68,16 +74,36 @@ impl ResidualProgram {
             source_name: String::new(),
             source: None,
             atoms: AtomTable::from_rcs(&names),
-            constants: self.constants.iter().map(Constant::detached).collect::<Vec<_>>().into(),
+            constants: self
+                .constants
+                .iter()
+                .map(Constant::detached)
+                .collect::<Vec<_>>()
+                .into(),
             functions: slots.into(),
             cache_sites: self.cache_sites.clone(),
             method_sites: self.method_sites.iter().cloned().collect::<Vec<_>>().into(),
-            method_arguments: self.method_arguments.iter().copied().collect::<Vec<_>>().into(),
+            method_arguments: self
+                .method_arguments
+                .iter()
+                .copied()
+                .collect::<Vec<_>>()
+                .into(),
             field_sites: self.field_sites.iter().cloned().collect::<Vec<_>>().into(),
             object_sites: self.object_sites.iter().cloned().collect::<Vec<_>>().into(),
             regexp_literal_sites: Vec::new().into(),
-            literal_templates: self.literal_templates.iter().cloned().collect::<Vec<_>>().into(),
-            superinstructions: self.superinstructions.iter().cloned().collect::<Vec<_>>().into(),
+            literal_templates: self
+                .literal_templates
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .into(),
+            superinstructions: self
+                .superinstructions
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .into(),
             rewrite_ranges: Default::default(),
             replay: None,
             first_call_scopes: Default::default(),

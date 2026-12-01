@@ -3,7 +3,7 @@
 //! queue frames; `take_output` yields the bytes to send and `take_events` what the session
 //! must surface. Priority signals are read and ignored (RFC 9113 §5.3.2).
 
-use super::frame::{self, flags, ErrorCode, Kind, SettingId};
+use super::frame::{self, ErrorCode, Kind, SettingId, flags};
 use super::hpack::{Decoder, Encoder, Field};
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
@@ -74,24 +74,60 @@ pub(super) enum Category {
 /// What the connection surfaces to its session, in the order it happened.
 #[derive(Debug)]
 pub(super) enum Event {
-    Headers { stream: u32, category: Category, flags: u8, fields: Vec<Field> },
-    Data { stream: u32, bytes: Vec<u8>, end: bool },
+    Headers {
+        stream: u32,
+        category: Category,
+        flags: u8,
+        fields: Vec<Field>,
+    },
+    Data {
+        stream: u32,
+        bytes: Vec<u8>,
+        end: bool,
+    },
     /// A stream closed; `peer_reset` when by the peer's RST_STREAM.
-    StreamClosed { stream: u32, code: u32, peer_reset: bool },
+    StreamClosed {
+        stream: u32,
+        code: u32,
+        peer_reset: bool,
+    },
     /// A chunk passed to `write` was framed.
-    WriteDone { stream: u32 },
+    WriteDone {
+        stream: u32,
+    },
     /// A stream that awaits trailers drained its data.
-    WantTrailers { stream: u32 },
+    WantTrailers {
+        stream: u32,
+    },
     RemoteSettings,
-    SettingsAck { duration: f64 },
-    Ping { payload: [u8; frame::PING_LENGTH] },
-    PingAck { payload: [u8; frame::PING_LENGTH], duration: f64 },
-    Goaway { code: u32, last_stream: u32, data: Vec<u8> },
-    AltSvc { stream: u32, origin: Vec<u8>, value: Vec<u8> },
-    Origin { origins: Vec<Vec<u8>> },
+    SettingsAck {
+        duration: f64,
+    },
+    Ping {
+        payload: [u8; frame::PING_LENGTH],
+    },
+    PingAck {
+        payload: [u8; frame::PING_LENGTH],
+        duration: f64,
+    },
+    Goaway {
+        code: u32,
+        last_stream: u32,
+        data: Vec<u8>,
+    },
+    AltSvc {
+        stream: u32,
+        origin: Vec<u8>,
+        value: Vec<u8>,
+    },
+    Origin {
+        origins: Vec<Vec<u8>>,
+    },
     /// The peer violated the protocol; a GOAWAY with `code` was sent and the connection
     /// accepts nothing more.
-    ConnectionError { code: u32 },
+    ConnectionError {
+        code: u32,
+    },
 }
 
 /// A submission the connection cannot take.
@@ -245,7 +281,10 @@ impl Connection {
             role,
             local: Settings::INITIAL,
             sent_settings: VecDeque::new(),
-            remote: Settings { max_concurrent_streams: ASSUMED_PEER_MAX_CONCURRENT_STREAMS, ..Settings::INITIAL },
+            remote: Settings {
+                max_concurrent_streams: ASSUMED_PEER_MAX_CONCURRENT_STREAMS,
+                ..Settings::INITIAL
+            },
             remote_settings_received: false,
             encoder: Encoder::new(),
             decoder: Decoder::new(),
@@ -297,14 +336,25 @@ impl Connection {
 
     /// Whether `take_output` would yield bytes: queued frames, or DATA the windows allow.
     pub(super) fn wants_write(&self) -> bool {
-        !self.terminated && (!self.output.is_empty() || self.streams.values().any(|stream| stream.sendable(self.send_window)))
+        !self.terminated
+            && (!self.output.is_empty()
+                || self
+                    .streams
+                    .values()
+                    .any(|stream| stream.sendable(self.send_window)))
     }
 
     pub(super) fn submit_settings(&mut self, entries: Vec<(u16, u32)>) -> Result<(), Refusal> {
         if self.sent_settings.len() >= MAX_OUTSTANDING {
             return Err(Refusal::TooManyPending);
         }
-        frame::write(&mut self.output, Kind::Settings, 0, 0, &frame::settings_payload(&entries));
+        frame::write(
+            &mut self.output,
+            Kind::Settings,
+            0,
+            0,
+            &frame::settings_payload(&entries),
+        );
         self.sent_settings.push_back((entries, Instant::now()));
         Ok(())
     }
@@ -323,7 +373,11 @@ impl Connection {
         if self.terminated {
             return;
         }
-        let last = if last_stream == 0 { self.last_peer_stream } else { last_stream };
+        let last = if last_stream == 0 {
+            self.last_peer_stream
+        } else {
+            last_stream
+        };
         let mut payload = Vec::with_capacity(frame::GOAWAY_FIXED_LENGTH + data.len());
         payload.extend_from_slice(&(last & MAX_STREAM_ID).to_be_bytes());
         payload.extend_from_slice(&code.to_be_bytes());
@@ -357,7 +411,13 @@ impl Connection {
     }
 
     fn window_update(&mut self, stream: u32, increment: i64) {
-        frame::write(&mut self.output, Kind::WindowUpdate, 0, stream, &(increment as u32).to_be_bytes());
+        frame::write(
+            &mut self.output,
+            Kind::WindowUpdate,
+            0,
+            stream,
+            &(increment as u32).to_be_bytes(),
+        );
     }
 
     fn insert_stream(&mut self, id: u32, stream: Stream) {
@@ -372,7 +432,10 @@ impl Connection {
     }
 
     fn open_stream(&self) -> Stream {
-        Stream { send_window: i64::from(self.remote.initial_window_size), ..Stream::default() }
+        Stream {
+            send_window: i64::from(self.remote.initial_window_size),
+            ..Stream::default()
+        }
     }
 
     fn allocate_stream_id(&mut self) -> Result<u32, Refusal> {
@@ -385,7 +448,12 @@ impl Connection {
     }
 
     /// Open a stream with a request head (clients).
-    pub(super) fn submit_request(&mut self, fields: &[Field], end_stream: bool, want_trailers: bool) -> Result<u32, Refusal> {
+    pub(super) fn submit_request(
+        &mut self,
+        fields: &[Field],
+        end_stream: bool,
+        want_trailers: bool,
+    ) -> Result<u32, Refusal> {
         let id = self.allocate_stream_id()?;
         let mut stream = self.open_stream();
         stream.want_trailers = want_trailers;
@@ -395,8 +463,17 @@ impl Connection {
     }
 
     /// A head (a response, informational head or request) on an open stream.
-    pub(super) fn submit_headers(&mut self, id: u32, fields: &[Field], end_stream: bool) -> Result<(), Refusal> {
-        let stream = self.streams.get_mut(&id).filter(|stream| !stream.local_closed).ok_or(Refusal::StreamClosed)?;
+    pub(super) fn submit_headers(
+        &mut self,
+        id: u32,
+        fields: &[Field],
+        end_stream: bool,
+    ) -> Result<(), Refusal> {
+        let stream = self
+            .streams
+            .get_mut(&id)
+            .filter(|stream| !stream.local_closed)
+            .ok_or(Refusal::StreamClosed)?;
         stream.reserved_local = false;
         stream.head_sent |= !is_informational(fields);
         self.send_block(Kind::Headers, id, &[], fields, end_stream);
@@ -415,7 +492,11 @@ impl Connection {
 
     /// Trailers ending a stream; an empty list ends it with an empty DATA frame.
     pub(super) fn submit_trailers(&mut self, id: u32, fields: &[Field]) -> Result<(), Refusal> {
-        let stream = self.streams.get_mut(&id).filter(|stream| !stream.local_closed).ok_or(Refusal::StreamClosed)?;
+        let stream = self
+            .streams
+            .get_mut(&id)
+            .filter(|stream| !stream.local_closed)
+            .ok_or(Refusal::StreamClosed)?;
         stream.want_trailers = false;
         if fields.is_empty() {
             frame::write(&mut self.output, Kind::Data, flags::END_STREAM, id, &[]);
@@ -428,8 +509,16 @@ impl Connection {
 
     /// Promise a pushed stream on `parent` (servers); the promised stream is reserved until
     /// its response head is submitted.
-    pub(super) fn submit_push_promise(&mut self, parent: u32, fields: &[Field]) -> Result<u32, Refusal> {
-        if !self.streams.get(&parent).is_some_and(|stream| !stream.local_closed) {
+    pub(super) fn submit_push_promise(
+        &mut self,
+        parent: u32,
+        fields: &[Field],
+    ) -> Result<u32, Refusal> {
+        if !self
+            .streams
+            .get(&parent)
+            .is_some_and(|stream| !stream.local_closed)
+        {
             return Err(Refusal::StreamClosed);
         }
         let id = self.allocate_stream_id()?;
@@ -441,7 +530,14 @@ impl Connection {
         Ok(id)
     }
 
-    fn send_block(&mut self, kind: Kind, stream: u32, prefix: &[u8], fields: &[Field], end_stream: bool) {
+    fn send_block(
+        &mut self,
+        kind: Kind,
+        stream: u32,
+        prefix: &[u8],
+        fields: &[Field],
+        end_stream: bool,
+    ) {
         let block = self.encoder.encode(fields);
         let limit = self.remote.max_frame_size as usize;
         let first_room = limit - prefix.len();
@@ -456,14 +552,28 @@ impl Connection {
         while !rest.is_empty() {
             let (part, remaining) = rest.split_at(rest.len().min(limit));
             rest = remaining;
-            let continuation_flags = if rest.is_empty() { flags::END_HEADERS } else { 0 };
-            frame::write(&mut self.output, Kind::Continuation, continuation_flags, stream, part);
+            let continuation_flags = if rest.is_empty() {
+                flags::END_HEADERS
+            } else {
+                0
+            };
+            frame::write(
+                &mut self.output,
+                Kind::Continuation,
+                continuation_flags,
+                stream,
+                part,
+            );
         }
     }
 
     /// Queue `bytes` on a stream; a `WriteDone` follows once they are framed.
     pub(super) fn write(&mut self, id: u32, bytes: Vec<u8>) {
-        match self.streams.get_mut(&id).filter(|stream| !stream.local_closed && !stream.end_requested) {
+        match self
+            .streams
+            .get_mut(&id)
+            .filter(|stream| !stream.local_closed && !stream.end_requested)
+        {
             Some(stream) => stream.queue.push_back(bytes),
             None => self.events.push(Event::WriteDone { stream: id }),
         }
@@ -485,8 +595,18 @@ impl Connection {
 
     fn reset(&mut self, id: u32, code: u32) {
         if self.remove_stream(id).is_some() {
-            frame::write(&mut self.output, Kind::RstStream, 0, id, &code.to_be_bytes());
-            self.events.push(Event::StreamClosed { stream: id, code, peer_reset: false });
+            frame::write(
+                &mut self.output,
+                Kind::RstStream,
+                0,
+                id,
+                &code.to_be_bytes(),
+            );
+            self.events.push(Event::StreamClosed {
+                stream: id,
+                code,
+                peer_reset: false,
+            });
         }
     }
 
@@ -514,9 +634,17 @@ impl Connection {
     }
 
     fn close_if_done(&mut self, id: u32) {
-        if self.streams.get(&id).is_some_and(|stream| stream.local_closed && stream.remote_closed) {
+        if self
+            .streams
+            .get(&id)
+            .is_some_and(|stream| stream.local_closed && stream.remote_closed)
+        {
             self.remove_stream(id);
-            self.events.push(Event::StreamClosed { stream: id, code: ErrorCode::NoError as u32, peer_reset: false });
+            self.events.push(Event::StreamClosed {
+                stream: id,
+                code: ErrorCode::NoError as u32,
+                peer_reset: false,
+            });
         }
     }
 
@@ -533,7 +661,9 @@ impl Connection {
     fn flush_stream(&mut self, id: u32) {
         let max_frame = i64::from(self.remote.max_frame_size);
         loop {
-            let Some(stream) = self.streams.get_mut(&id) else { return };
+            let Some(stream) = self.streams.get_mut(&id) else {
+                return;
+            };
             if stream.local_closed || !stream.head_sent {
                 return;
             }
@@ -565,10 +695,19 @@ impl Connection {
             }
             let length = remaining.min(allowed as usize);
             let finishes_chunk = length == remaining;
-            let last = finishes_chunk && stream.queue.len() == 1 && stream.end_requested && !stream.want_trailers;
+            let last = finishes_chunk
+                && stream.queue.len() == 1
+                && stream.end_requested
+                && !stream.want_trailers;
             let start = stream.sent_of_first;
             let data_flags = if last { flags::END_STREAM } else { 0 };
-            frame::write(&mut self.output, Kind::Data, data_flags, id, &chunk[start..start + length]);
+            frame::write(
+                &mut self.output,
+                Kind::Data,
+                data_flags,
+                id,
+                &chunk[start..start + length],
+            );
             stream.send_window -= length as i64;
             self.send_window -= length as i64;
             if finishes_chunk {
@@ -591,7 +730,8 @@ impl Connection {
         }
         self.goaway(code as u32, 0, &[]);
         self.terminated = true;
-        self.events.push(Event::ConnectionError { code: code as u32 });
+        self.events
+            .push(Event::ConnectionError { code: code as u32 });
     }
 
     /// Read `bytes` from the peer.
@@ -644,7 +784,14 @@ impl Connection {
         let connection_frame = matches!(kind, Some(Kind::Settings | Kind::Ping | Kind::Goaway));
         let stream_frame = matches!(
             kind,
-            Some(Kind::Data | Kind::Headers | Kind::Priority | Kind::RstStream | Kind::PushPromise | Kind::Continuation)
+            Some(
+                Kind::Data
+                    | Kind::Headers
+                    | Kind::Priority
+                    | Kind::RstStream
+                    | Kind::PushPromise
+                    | Kind::Continuation
+            )
         );
         if (connection_frame && header.stream != 0) || (stream_frame && header.stream == 0) {
             self.connection_error(ErrorCode::ProtocolError);
@@ -664,7 +811,11 @@ impl Connection {
                     return;
                 }
                 if self.remove_stream(header.stream).is_some() {
-                    self.events.push(Event::StreamClosed { stream: header.stream, code: frame::read_u32(payload), peer_reset: true });
+                    self.events.push(Event::StreamClosed {
+                        stream: header.stream,
+                        code: frame::read_u32(payload),
+                        peer_reset: true,
+                    });
                 }
             }
             Some(Kind::Settings) => self.settings(header, payload),
@@ -681,7 +832,11 @@ impl Connection {
 
     /// Whether `id` names a stream the peer may still open or that we opened and closed.
     fn idle(&self, id: u32) -> bool {
-        if initiator(id) != self.role { id > self.last_peer_stream } else { id >= self.next_stream_id }
+        if initiator(id) != self.role {
+            id > self.last_peer_stream
+        } else {
+            id >= self.next_stream_id
+        }
     }
 
     fn data(&mut self, header: &frame::Header, payload: &[u8]) {
@@ -701,7 +856,13 @@ impl Connection {
             if self.idle(id) {
                 self.connection_error(ErrorCode::ProtocolError);
             } else {
-                frame::write(&mut self.output, Kind::RstStream, 0, id, &(ErrorCode::StreamClosed as u32).to_be_bytes());
+                frame::write(
+                    &mut self.output,
+                    Kind::RstStream,
+                    0,
+                    id,
+                    &(ErrorCode::StreamClosed as u32).to_be_bytes(),
+                );
             }
             return;
         };
@@ -711,14 +872,19 @@ impl Connection {
         }
         let end_stream = header.flags & flags::END_STREAM != 0;
         stream.recv_unacked += length;
-        let replenish = (!end_stream && stream.recv_unacked >= threshold).then(|| std::mem::take(&mut stream.recv_unacked));
+        let replenish = (!end_stream && stream.recv_unacked >= threshold)
+            .then(|| std::mem::take(&mut stream.recv_unacked));
         if end_stream {
             stream.remote_closed = true;
         }
         if let Some(increment) = replenish.filter(|&increment| increment > 0) {
             self.window_update(id, increment);
         }
-        self.events.push(Event::Data { stream: id, bytes: payload[start..end].to_vec(), end: end_stream });
+        self.events.push(Event::Data {
+            stream: id,
+            bytes: payload[start..end].to_vec(),
+            end: end_stream,
+        });
         if end_stream {
             self.close_if_done(id);
         }
@@ -744,16 +910,27 @@ impl Connection {
             self.connection_error(ErrorCode::ProtocolError);
             return;
         }
-        let Some((start, end)) = unpadded(header, payload).filter(|(start, end)| end - start >= frame::PUSH_PROMISE_ID_LENGTH) else {
+        let Some((start, end)) = unpadded(header, payload)
+            .filter(|(start, end)| end - start >= frame::PUSH_PROMISE_ID_LENGTH)
+        else {
             self.connection_error(ErrorCode::ProtocolError);
             return;
         };
         let promised = frame::read_u32(&payload[start..]) & MAX_STREAM_ID;
-        self.begin_block(header, Some(promised), &payload[start + frame::PUSH_PROMISE_ID_LENGTH..end]);
+        self.begin_block(
+            header,
+            Some(promised),
+            &payload[start + frame::PUSH_PROMISE_ID_LENGTH..end],
+        );
     }
 
     fn begin_block(&mut self, header: &frame::Header, promised: Option<u32>, fragment: &[u8]) {
-        let block = Block { stream: header.stream, promised, flags: header.flags, fragment: fragment.to_vec() };
+        let block = Block {
+            stream: header.stream,
+            promised,
+            flags: header.flags,
+            fragment: fragment.to_vec(),
+        };
         if header.flags & flags::END_HEADERS != 0 {
             self.complete_block(block);
         } else {
@@ -779,9 +956,13 @@ impl Connection {
             self.connection_error(ErrorCode::CompressionError);
             return;
         };
-        let event_flags = (block.flags & (flags::END_STREAM | flags::PRIORITY)) | flags::END_HEADERS;
+        let event_flags =
+            (block.flags & (flags::END_STREAM | flags::PRIORITY)) | flags::END_HEADERS;
         if let Some(promised) = block.promised {
-            if !self.streams.contains_key(&block.stream) || !server_initiated(promised) || !self.idle(promised) {
+            if !self.streams.contains_key(&block.stream)
+                || !server_initiated(promised)
+                || !self.idle(promised)
+            {
                 self.connection_error(ErrorCode::ProtocolError);
                 return;
             }
@@ -791,7 +972,12 @@ impl Connection {
             stream.promised = true;
             self.insert_stream(promised, stream);
             let flags = flags::END_HEADERS;
-            self.events.push(Event::Headers { stream: promised, category: Category::Request, flags, fields });
+            self.events.push(Event::Headers {
+                stream: promised,
+                category: Category::Request,
+                flags,
+                fields,
+            });
             return;
         }
         let id = block.stream;
@@ -804,7 +990,11 @@ impl Connection {
             Some(stream) if self.role == Role::Client && !stream.final_head => {
                 let informational = !end_stream && is_informational(&fields);
                 stream.final_head = !informational;
-                if std::mem::take(&mut stream.promised) { Category::PushResponse } else { Category::Response }
+                if std::mem::take(&mut stream.promised) {
+                    Category::PushResponse
+                } else {
+                    Category::Response
+                }
             }
             Some(_) => Category::Headers,
             None => {
@@ -814,7 +1004,13 @@ impl Connection {
                 }
                 self.last_peer_stream = id;
                 if self.goaway_sent {
-                    frame::write(&mut self.output, Kind::RstStream, 0, id, &(ErrorCode::RefusedStream as u32).to_be_bytes());
+                    frame::write(
+                        &mut self.output,
+                        Kind::RstStream,
+                        0,
+                        id,
+                        &(ErrorCode::RefusedStream as u32).to_be_bytes(),
+                    );
                     return;
                 }
                 let stream = self.open_stream();
@@ -827,7 +1023,12 @@ impl Connection {
                 stream.remote_closed = true;
             }
         }
-        self.events.push(Event::Headers { stream: id, category, flags: event_flags, fields });
+        self.events.push(Event::Headers {
+            stream: id,
+            category,
+            flags: event_flags,
+            fields,
+        });
         if end_stream {
             self.close_if_done(id);
         }
@@ -844,8 +1045,11 @@ impl Connection {
                 return;
             };
             self.local.apply(&entries);
-            self.decoder.set_limit(self.local.header_table_size as usize);
-            self.events.push(Event::SettingsAck { duration: milliseconds_since(sent) });
+            self.decoder
+                .set_limit(self.local.header_table_size as usize);
+            self.events.push(Event::SettingsAck {
+                duration: milliseconds_since(sent),
+            });
             return;
         }
         if !payload.len().is_multiple_of(frame::SETTING_LENGTH) {
@@ -855,8 +1059,12 @@ impl Connection {
         let entries: Vec<(u16, u32)> = frame::settings_entries(payload).collect();
         for &(id, value) in &entries {
             let invalid = match id {
-                id if id == SettingId::EnablePush as u16 => value > 1 || (self.role == Role::Client && value == 1),
-                id if id == SettingId::InitialWindowSize as u16 => i64::from(value) > frame::MAX_WINDOW,
+                id if id == SettingId::EnablePush as u16 => {
+                    value > 1 || (self.role == Role::Client && value == 1)
+                }
+                id if id == SettingId::InitialWindowSize as u16 => {
+                    i64::from(value) > frame::MAX_WINDOW
+                }
                 id if id == SettingId::MaxFrameSize as u16 => {
                     !(frame::MIN_MAX_FRAME_SIZE..=frame::MAX_MAX_FRAME_SIZE).contains(&value)
                 }
@@ -882,7 +1090,8 @@ impl Connection {
         for stream in self.streams.values_mut() {
             stream.send_window += delta;
         }
-        self.encoder.set_peer_limit(self.remote.header_table_size as usize);
+        self.encoder
+            .set_peer_limit(self.remote.header_table_size as usize);
         frame::write(&mut self.output, Kind::Settings, flags::ACK, 0, &[]);
         self.events.push(Event::RemoteSettings);
     }
@@ -896,7 +1105,10 @@ impl Connection {
             frame::write(&mut self.output, Kind::Ping, flags::ACK, 0, &payload);
             self.events.push(Event::Ping { payload });
         } else if let Some(sent) = self.pings.pop_front() {
-            self.events.push(Event::PingAck { payload, duration: milliseconds_since(sent) });
+            self.events.push(Event::PingAck {
+                payload,
+                duration: milliseconds_since(sent),
+            });
         }
     }
 
@@ -907,12 +1119,24 @@ impl Connection {
         }
         let last_stream = frame::read_u32(payload) & MAX_STREAM_ID;
         let code = frame::read_u32(&payload[frame::GOAWAY_LAST_STREAM_LENGTH..]);
-        self.events.push(Event::Goaway { code, last_stream, data: payload[frame::GOAWAY_FIXED_LENGTH..].to_vec() });
-        let refused: Vec<u32> =
-            self.opened.iter().copied().filter(|&id| id > last_stream && initiator(id) == self.role).collect();
+        self.events.push(Event::Goaway {
+            code,
+            last_stream,
+            data: payload[frame::GOAWAY_FIXED_LENGTH..].to_vec(),
+        });
+        let refused: Vec<u32> = self
+            .opened
+            .iter()
+            .copied()
+            .filter(|&id| id > last_stream && initiator(id) == self.role)
+            .collect();
         for id in refused {
             self.remove_stream(id);
-            self.events.push(Event::StreamClosed { stream: id, code: ErrorCode::RefusedStream as u32, peer_reset: false });
+            self.events.push(Event::StreamClosed {
+                stream: id,
+                code: ErrorCode::RefusedStream as u32,
+                peer_reset: false,
+            });
         }
     }
 
@@ -933,7 +1157,9 @@ impl Connection {
             }
             return;
         }
-        let Some(stream) = self.streams.get_mut(&header.stream) else { return };
+        let Some(stream) = self.streams.get_mut(&header.stream) else {
+            return;
+        };
         if increment == 0 {
             self.reset(header.stream, ErrorCode::ProtocolError as u32);
             return;
@@ -949,9 +1175,17 @@ impl Connection {
             return;
         }
         let origin_length = usize::from(frame::read_u16(payload));
-        let Some(value) = payload.get(frame::ALTSVC_ORIGIN_LENGTH + origin_length..) else { return };
-        let origin = payload[frame::ALTSVC_ORIGIN_LENGTH..frame::ALTSVC_ORIGIN_LENGTH + origin_length].to_vec();
-        self.events.push(Event::AltSvc { stream: header.stream, origin, value: value.to_vec() });
+        let Some(value) = payload.get(frame::ALTSVC_ORIGIN_LENGTH + origin_length..) else {
+            return;
+        };
+        let origin = payload
+            [frame::ALTSVC_ORIGIN_LENGTH..frame::ALTSVC_ORIGIN_LENGTH + origin_length]
+            .to_vec();
+        self.events.push(Event::AltSvc {
+            stream: header.stream,
+            origin,
+            value: value.to_vec(),
+        });
     }
 
     fn origin_frame(&mut self, header: &frame::Header, payload: &[u8]) {
@@ -962,7 +1196,11 @@ impl Connection {
         let mut rest = payload;
         while rest.len() >= frame::ORIGIN_ENTRY_LENGTH {
             let length = usize::from(frame::read_u16(rest));
-            let Some(origin) = rest.get(frame::ORIGIN_ENTRY_LENGTH..frame::ORIGIN_ENTRY_LENGTH + length) else { return };
+            let Some(origin) =
+                rest.get(frame::ORIGIN_ENTRY_LENGTH..frame::ORIGIN_ENTRY_LENGTH + length)
+            else {
+                return;
+            };
             origins.push(origin.to_vec());
             rest = &rest[frame::ORIGIN_ENTRY_LENGTH + length..];
         }
@@ -977,7 +1215,11 @@ impl Connection {
             local_window_size: (self.recv_window - self.recv_unacked) as f64,
             last_proc_stream_id: f64::from(self.last_peer_stream),
             remote_window_size: self.send_window as f64,
-            outbound_queue_size: self.streams.values().map(|stream| stream.queue.len()).sum::<usize>() as f64,
+            outbound_queue_size: self
+                .streams
+                .values()
+                .map(|stream| stream.queue.len())
+                .sum::<usize>() as f64,
             deflate_dynamic_table_size: self.encoder.table_size() as f64,
             inflate_dynamic_table_size: self.decoder.table_size() as f64,
         }
@@ -985,9 +1227,19 @@ impl Connection {
 
     pub(super) fn stream_state(&self, id: u32) -> StreamState {
         let Some(stream) = self.streams.get(&id) else {
-            return StreamState { phase: StreamPhase::Closed, local_close: true, remote_close: true, local_window_size: 0.0 };
+            return StreamState {
+                phase: StreamPhase::Closed,
+                local_close: true,
+                remote_close: true,
+                local_window_size: 0.0,
+            };
         };
-        let phase = match (stream.reserved_local, stream.promised, stream.local_closed, stream.remote_closed) {
+        let phase = match (
+            stream.reserved_local,
+            stream.promised,
+            stream.local_closed,
+            stream.remote_closed,
+        ) {
             (true, _, _, _) => StreamPhase::ReservedLocal,
             (_, true, _, _) => StreamPhase::ReservedRemote,
             (_, _, true, _) => StreamPhase::HalfClosedLocal,
@@ -998,14 +1250,19 @@ impl Connection {
             phase,
             local_close: stream.local_closed,
             remote_close: stream.remote_closed,
-            local_window_size: (i64::from(self.local.initial_window_size) - stream.recv_unacked) as f64,
+            local_window_size: (i64::from(self.local.initial_window_size) - stream.recv_unacked)
+                as f64,
         }
     }
 }
 
 /// The endpoint that opens stream `id`: clients odd ids, servers even (RFC 9113 §5.1.1).
 fn initiator(id: u32) -> Role {
-    if id % STREAM_ID_STEP == SERVER_FIRST_STREAM % STREAM_ID_STEP { Role::Server } else { Role::Client }
+    if id % STREAM_ID_STEP == SERVER_FIRST_STREAM % STREAM_ID_STEP {
+        Role::Server
+    } else {
+        Role::Client
+    }
 }
 
 /// Whether stream `id` was opened by a server: a pushed stream.
@@ -1028,7 +1285,11 @@ mod tests {
     use super::*;
 
     fn field(name: &str, value: &str) -> Field {
-        Field { name: name.into(), value: value.into(), sensitive: false }
+        Field {
+            name: name.into(),
+            value: value.into(),
+            sensitive: false,
+        }
     }
 
     /// Carry each side's output to the other until both are quiet.
@@ -1054,29 +1315,64 @@ mod tests {
         let mut server = Connection::new(Role::Server);
         client.submit_settings(Vec::new()).unwrap();
         server.submit_settings(Vec::new()).unwrap();
-        let id = client.submit_request(&[field(":method", "POST"), field(":path", "/")], false, false).unwrap();
+        let id = client
+            .submit_request(
+                &[field(":method", "POST"), field(":path", "/")],
+                false,
+                false,
+            )
+            .unwrap();
         client.write(id, vec![1; 100_000]);
         client.shutdown(id);
         let (_, server_events) = exchange(&mut client, &mut server);
         let received: usize = server_events
             .iter()
-            .map(|event| if let Event::Data { bytes, .. } = event { bytes.len() } else { 0 })
+            .map(|event| {
+                if let Event::Data { bytes, .. } = event {
+                    bytes.len()
+                } else {
+                    0
+                }
+            })
             .sum();
         assert_eq!(received, 100_000);
-        assert!(server_events.iter().any(|event| matches!(event, Event::Data { end: true, .. })));
-        server.submit_headers(id, &[field(":status", "200")], false).unwrap();
+        assert!(
+            server_events
+                .iter()
+                .any(|event| matches!(event, Event::Data { end: true, .. }))
+        );
+        server
+            .submit_headers(id, &[field(":status", "200")], false)
+            .unwrap();
         server.write(id, b"hello".to_vec());
         server.shutdown(id);
         let (client_events, server_events) = exchange(&mut client, &mut server);
-        assert!(client_events.iter().any(|event| matches!(event, Event::Headers { category: Category::Response, .. })));
-        assert!(client_events.iter().any(|event| matches!(event, Event::StreamClosed { code: 0, .. })));
-        assert!(server_events.iter().any(|event| matches!(event, Event::StreamClosed { code: 0, .. })));
+        assert!(client_events.iter().any(|event| matches!(
+            event,
+            Event::Headers {
+                category: Category::Response,
+                ..
+            }
+        )));
+        assert!(
+            client_events
+                .iter()
+                .any(|event| matches!(event, Event::StreamClosed { code: 0, .. }))
+        );
+        assert!(
+            server_events
+                .iter()
+                .any(|event| matches!(event, Event::StreamClosed { code: 0, .. }))
+        );
     }
 
     #[test]
     fn rejects_a_bad_preface() {
         let mut server = Connection::new(Role::Server);
         server.receive(b"GET / HTTP/1.1\r\n");
-        assert!(matches!(server.take_events()[..], [Event::ConnectionError { .. }]));
+        assert!(matches!(
+            server.take_events()[..],
+            [Event::ConnectionError { .. }]
+        ));
     }
 }

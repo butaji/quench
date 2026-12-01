@@ -1,9 +1,9 @@
 //! Values between JavaScript and the engine, binding of parameters, and the engine's errors
 //! as `node:sqlite` throws them (`ERR_SQLITE_ERROR` with `errcode` and `errstr`).
 use super::statement::Prepared;
-use super::{throw, with_state, Failure};
+use super::{Failure, throw, with_state};
+use crate::modules::js::{Context, Outcome, put};
 use crate::modules::node_errors_shared_vm::{decorate_error, decorate_range_error};
-use crate::modules::js::{put, Context, Outcome};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::num::NonZero;
 use turso_core::{LimboError, Numeric, Statement, Value};
@@ -30,7 +30,11 @@ pub(crate) fn sqlite_error(c: &mut Context<'_>, message: &str, code: i32) -> Roo
     }
 }
 
-fn decorate_sqlite_error(c: &mut Context<'_>, message: &str, code: i32) -> Result<RootId, RootedError> {
+fn decorate_sqlite_error(
+    c: &mut Context<'_>,
+    message: &str,
+    code: i32,
+) -> Result<RootId, RootedError> {
     let error = c.error_rooted(message)?;
     decorate_error(c, error, crate::modules::codes::SQLITE_ERROR)?;
     let errcode = c.number(f64::from(code));
@@ -68,7 +72,10 @@ const ERRSTR: [(i32, &str); 21] = [
 /// The `sqlite3_errstr` of `code`'s primary result code.
 fn errstr(code: i32) -> &'static str {
     let primary = code & PRIMARY_CODE_MASK;
-    ERRSTR.iter().find(|(known, _)| *known == primary).map_or("unknown error", |(_, text)| text)
+    ERRSTR
+        .iter()
+        .find(|(known, _)| *known == primary)
+        .map_or("unknown error", |(_, text)| text)
 }
 
 /// A JavaScript value bound as a parameter: `label` names it in the error for a value that
@@ -85,8 +92,12 @@ fn to_sql(c: &mut Context<'_>, value: RootId, label: &str) -> Result<Value, Root
         _ => match c.view_bytes_rooted(value) {
             Some(bytes) => Ok(Value::Blob(bytes)),
             None => {
-                let message = format!("Provided value cannot be bound to SQLite parameter {label}.");
-                Err(throw(c, Failure::Type(crate::modules::codes::INVALID_ARG_TYPE, message)))
+                let message =
+                    format!("Provided value cannot be bound to SQLite parameter {label}.");
+                Err(throw(
+                    c,
+                    Failure::Type(crate::modules::codes::INVALID_ARG_TYPE, message),
+                ))
             }
         },
     }
@@ -105,14 +116,24 @@ fn bigint_value(c: &mut Context<'_>, value: RootId) -> Result<Value, RootedError
     let text = c.to_string(value)?;
     match text.parse::<i64>() {
         Ok(integer) => Ok(Value::from_i64(integer)),
-        Err(_) => Err(throw(c, Failure::Type(crate::modules::codes::INVALID_ARG_VALUE, "BigInt value is too large to bind.".to_owned()))),
+        Err(_) => Err(throw(
+            c,
+            Failure::Type(
+                crate::modules::codes::INVALID_ARG_VALUE,
+                "BigInt value is too large to bind.".to_owned(),
+            ),
+        )),
     }
 }
 
 /// The parameters an execution of statement `index` binds, each with its 1-based position: the
 /// positional values, or the named object's own enumerable properties when the first argument
 /// is a plain object.
-pub(crate) fn collect(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<Vec<(usize, Value)>, RootedError> {
+pub(crate) fn collect(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    index: usize,
+) -> Result<Vec<(usize, Value)>, RootedError> {
     if let Some(&first) = args.first() {
         if is_named_object(c, first)? {
             return named(c, first, index);
@@ -132,14 +153,21 @@ fn is_named_object(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedErr
 
 /// Each property in turn: its key must name a parameter, and then its value converts, labelled
 /// by that parameter's position.
-fn named(c: &mut Context<'_>, object: RootId, index: usize) -> Result<Vec<(usize, Value)>, RootedError> {
+fn named(
+    c: &mut Context<'_>,
+    object: RootId,
+    index: usize,
+) -> Result<Vec<(usize, Value)>, RootedError> {
     let keys = c.enumerable_own_keys_rooted(object, false, true)?;
     let mut bound = Vec::with_capacity(keys.len());
     for key in keys {
         let name = c.string_text(key)?.unwrap_or_default();
         let Some(position) = with_state(c, |state| resolve(&state.statements[index], &name)) else {
             let message = format!("Unknown named parameter '{name}'");
-            return Err(throw(c, Failure::Coded(crate::modules::codes::INVALID_STATE, message)));
+            return Err(throw(
+                c,
+                Failure::Coded(crate::modules::codes::INVALID_STATE, message),
+            ));
         };
         let value = c.get_property_rooted(object, key)?;
         let converted = to_sql(c, value, &position.to_string())?;
@@ -154,7 +182,10 @@ pub(crate) fn bind(stmt: &mut Statement, bindings: Vec<(usize, Value)>) -> Resul
     let count = stmt.parameters_count();
     for (position, value) in bindings {
         if position > count {
-            return Err(Failure::Sqlite(SQLITE_RANGE, "column index out of range".to_owned()));
+            return Err(Failure::Sqlite(
+                SQLITE_RANGE,
+                "column index out of range".to_owned(),
+            ));
         }
         stmt.bind_at(NonZero::new(position).expect("positions start at 1"), value)?;
     }
@@ -167,7 +198,9 @@ fn resolve(entry: &Prepared, name: &str) -> Option<usize> {
     let found = if is_prefixed(name) {
         entry.stmt.parameter_index(name)
     } else if entry.allow_bare {
-        [':', '@', '$'].into_iter().find_map(|prefix| entry.stmt.parameter_index(&format!("{prefix}{name}")))
+        [':', '@', '$']
+            .into_iter()
+            .find_map(|prefix| entry.stmt.parameter_index(&format!("{prefix}{name}")))
     } else {
         None
     };
@@ -195,14 +228,24 @@ fn integer_value(c: &mut Context<'_>, integer: i64, big: bool) -> Outcome {
         return Ok(c.bigint_rooted(i128::from(integer)));
     }
     if integer.unsigned_abs() > MAX_SAFE_INTEGER {
-        let message = format!("Value is too large to be represented as a JavaScript number: {integer}");
-        return Err(throw(c, Failure::Range(crate::modules::codes::OUT_OF_RANGE, message)));
+        let message =
+            format!("Value is too large to be represented as a JavaScript number: {integer}");
+        return Err(throw(
+            c,
+            Failure::Range(crate::modules::codes::OUT_OF_RANGE, message),
+        ));
     }
     Ok(c.number(integer as f64))
 }
 
 /// A row as an object with null prototype keyed by column name, or as an array.
-pub(crate) fn row(c: &mut Context<'_>, names: &[String], values: &[Value], big: bool, arrays: bool) -> Outcome {
+pub(crate) fn row(
+    c: &mut Context<'_>,
+    names: &[String],
+    values: &[Value],
+    big: bool,
+    arrays: bool,
+) -> Outcome {
     let mut cells = Vec::with_capacity(values.len());
     for value in values {
         cells.push(sql_to_js(c, value, big)?);

@@ -1,4 +1,6 @@
-use super::{AgedFates, AGED_DEATH_TO_KEEP_AGING, FULLS_FINDING_PROMOTED_GARBAGE_TO_AGE, SURVIVAL_SCALE};
+use super::{
+    AGED_DEATH_TO_KEEP_AGING, AgedFates, FULLS_FINDING_PROMOTED_GARBAGE_TO_AGE, SURVIVAL_SCALE,
+};
 
 /// Whether minors promote at `PromotionAge::OLDEST`: turned on by promotions dying old, off by
 /// aged survivors outliving their second minor collection. Every transition is in
@@ -42,7 +44,10 @@ impl Aging {
             *self = if ages_from_start {
                 Self::On { aged_death: None }
             } else {
-                Self::Off { promoted_garbage_fulls: 0, cooldown: 0 }
+                Self::Off {
+                    promoted_garbage_fulls: 0,
+                    cooldown: 0,
+                }
             };
         }
     }
@@ -56,7 +61,11 @@ impl Aging {
     /// A full collection, which found promotions dying old or not. While on, aging is
     /// measured by its aged survivors' fates (`after_minor`).
     pub(super) fn after_full(&mut self, promoted_garbage: bool) {
-        let Self::Off { promoted_garbage_fulls, cooldown } = self else {
+        let Self::Off {
+            promoted_garbage_fulls,
+            cooldown,
+        } = self
+        else {
             return;
         };
         if *cooldown > 0 {
@@ -87,7 +96,10 @@ impl Aging {
         let smoothed = aged_death.map_or(death, |previous| (previous + death) / 2);
         *aged_death = Some(smoothed);
         if smoothed < AGED_DEATH_TO_KEEP_AGING {
-            *self = Self::Off { promoted_garbage_fulls: 0, cooldown };
+            *self = Self::Off {
+                promoted_garbage_fulls: 0,
+                cooldown,
+            };
         }
     }
 }

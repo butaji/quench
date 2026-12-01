@@ -9,7 +9,7 @@
 //! ToInt32 modulo the width for a store, the binary32 rounding of a float store.
 
 use super::region::Region;
-use super::typed_view::{kind_view, TypedRecords};
+use super::typed_view::{TypedRecords, kind_view};
 use super::{NumericStage, Stage};
 use crate::heap::NO_KIND;
 
@@ -79,8 +79,13 @@ pub struct DataViewWords<W> {
 /// value, a record that is no DataView (its kind is not `NO_KIND`), a stale or detached record, or (to store) bytes another
 /// buffer shares.
 #[inline(always)]
-pub fn prove_data_view<S: Stage>(stage: &mut S, records: TypedRecords<S::Word>, base: S::Word, writable: bool,
-    miss: S::Miss) -> Option<DataViewWords<S::Word>> {
+pub fn prove_data_view<S: Stage>(
+    stage: &mut S,
+    records: TypedRecords<S::Word>,
+    base: S::Word,
+    writable: bool,
+    miss: S::Miss,
+) -> Option<DataViewWords<S::Word>> {
     let (values, length) = kind_view(stage, records, base, NO_KIND, writable, miss)?;
     Some(DataViewWords { values, length })
 }
@@ -88,7 +93,13 @@ pub fn prove_data_view<S: Stage>(stage: &mut S, records: TypedRecords<S::Word>, 
 /// The address of the element at `index` (an int32 word) of `view`, leaving at `miss` where the index is negative or the
 /// element of `width` bytes does not lie inside the view.
 #[inline(always)]
-fn element_address<S: Stage>(stage: &mut S, view: DataViewWords<S::Word>, index: S::Word, width: usize, miss: S::Miss) -> Option<S::Word> {
+fn element_address<S: Stage>(
+    stage: &mut S,
+    view: DataViewWords<S::Word>,
+    index: S::Word,
+    width: usize,
+    miss: S::Miss,
+) -> Option<S::Word> {
     // A negative int32 is a huge unsigned word, so one test keeps the index non-negative and below 2^31.
     let negative = stage.ugt_imm(index, INDEX_LIMIT);
     let in_range = stage.not(negative);
@@ -148,8 +159,14 @@ fn sign_extend<S: Stage>(stage: &mut S, unsigned: S::Word, width: usize) -> S::W
 /// The Number at byte offset `index` of `view` for `element`, the bytes read in the order `little` names. A big-endian
 /// float leaves at `miss`; an offset the element does not fit inside leaves too.
 #[inline(always)]
-pub fn data_view_read<S: NumericStage>(stage: &mut S, view: DataViewWords<S::Word>, index: S::Word,
-    element: DataViewElement, little: S::Cond, miss: S::Miss) -> Option<S::Word> {
+pub fn data_view_read<S: NumericStage>(
+    stage: &mut S,
+    view: DataViewWords<S::Word>,
+    index: S::Word,
+    element: DataViewElement,
+    little: S::Cond,
+    miss: S::Miss,
+) -> Option<S::Word> {
     if element.is_float() {
         stage.guard(little, miss)?;
     }
@@ -185,8 +202,15 @@ pub fn data_view_read<S: NumericStage>(stage: &mut S, view: DataViewWords<S::Wor
 /// A big-endian float, an offset the element does not fit inside, or a ToInt32 the stage cannot make leaves at `miss`, before
 /// any byte is written.
 #[inline(always)]
-pub fn data_view_write<S: NumericStage>(stage: &mut S, view: DataViewWords<S::Word>, index: S::Word,
-    element: DataViewElement, little: S::Cond, number: S::Word, miss: S::Miss) -> Option<()> {
+pub fn data_view_write<S: NumericStage>(
+    stage: &mut S,
+    view: DataViewWords<S::Word>,
+    index: S::Word,
+    element: DataViewElement,
+    little: S::Cond,
+    number: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     if element.is_float() {
         stage.guard(little, miss)?;
     }

@@ -68,13 +68,15 @@ const SIXTEEN_COLOR_TERMS: &[Pattern] = &[
 /// name here is ASCII; the one non-ASCII character JavaScript lowercases to an ASCII letter,
 /// U+212A KELVIN SIGN, is the one `TERM` this reads apart from `toLowerCase`.
 fn starts_lower(text: &[u8], prefix: &str) -> bool {
-    text.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+    text.get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
 impl Pattern {
     fn matches(&self, term: &[u8]) -> bool {
         match self {
-            Self::Contains(part) => (0..term.len()).any(|at| term.get(at..).is_some_and(|rest| starts_lower(rest, part))),
+            Self::Contains(part) => (0..term.len())
+                .any(|at| term.get(at..).is_some_and(|rest| starts_lower(rest, part))),
             Self::Prefix(prefix) => starts_lower(term, prefix),
             Self::ConsoleSize => {
                 if !starts_lower(term, "con") {
@@ -98,7 +100,8 @@ pub(crate) trait Environment {
 
 /// Whether `env` sets `name` to a nonempty value.
 fn nonempty(env: &impl Environment, name: &str) -> bool {
-    env.variable(name).is_some_and(|value| !value.as_ref().is_empty())
+    env.variable(name)
+        .is_some_and(|value| !value.as_ref().is_empty())
 }
 
 /// `getColorDepth(env)` (internal/tty.js) on a Unix platform.
@@ -113,7 +116,9 @@ pub(crate) fn color_depth(env: &impl Environment) -> f64 {
     }
     if env.variable("NODE_DISABLE_COLORS").is_some()
         || env.variable("NO_COLOR").is_some()
-        || env.variable("TERM").is_some_and(|term| term.as_ref() == b"dumb")
+        || env
+            .variable("TERM")
+            .is_some_and(|term| term.as_ref() == b"dumb")
     {
         return COLORS_2;
     }
@@ -127,10 +132,21 @@ pub(crate) fn color_depth(env: &impl Environment) -> f64 {
         if let Some((_, depth)) = CI_DEPTHS.iter().find(|(name, _)| env.has(name)) {
             return *depth;
         }
-        return if env.variable("CI_NAME").is_some_and(|name| name.as_ref() == b"codeship") { COLORS_256 } else { COLORS_2 };
+        return if env
+            .variable("CI_NAME")
+            .is_some_and(|name| name.as_ref() == b"codeship")
+        {
+            COLORS_256
+        } else {
+            COLORS_2
+        };
     }
     if let Some(version) = env.variable("TEAMCITY_VERSION") {
-        return if teamcity_supports_color(version.as_ref()) { COLORS_16 } else { COLORS_2 };
+        return if teamcity_supports_color(version.as_ref()) {
+            COLORS_16
+        } else {
+            COLORS_2
+        };
     }
     if let Some(program) = env.variable("TERM_PROGRAM") {
         match program.as_ref() {
@@ -145,7 +161,10 @@ pub(crate) fn color_depth(env: &impl Environment) -> f64 {
             _ => {}
         }
     }
-    if env.variable("COLORTERM").is_some_and(|value| matches!(value.as_ref(), b"truecolor" | b"24bit")) {
+    if env
+        .variable("COLORTERM")
+        .is_some_and(|value| matches!(value.as_ref(), b"truecolor" | b"24bit"))
+    {
         return COLORS_16M;
     }
     if let Some(term) = env.variable("TERM") {
@@ -157,10 +176,16 @@ pub(crate) fn color_depth(env: &impl Environment) -> f64 {
             if bytes.starts_with(b"xterm-256") {
                 return COLORS_256;
             }
-            if let Some((_, depth)) = TERM_DEPTHS.iter().find(|(name, _)| bytes.eq_ignore_ascii_case(name.as_bytes())) {
+            if let Some((_, depth)) = TERM_DEPTHS
+                .iter()
+                .find(|(name, _)| bytes.eq_ignore_ascii_case(name.as_bytes()))
+            {
                 return *depth;
             }
-            if SIXTEEN_COLOR_TERMS.iter().any(|pattern| pattern.matches(bytes)) {
+            if SIXTEEN_COLOR_TERMS
+                .iter()
+                .any(|pattern| pattern.matches(bytes))
+            {
                 return COLORS_16;
             }
         }
@@ -185,7 +210,9 @@ fn after_digits(text: &[u8]) -> (usize, &[u8]) {
 /// `/^(9\.(0*[1-9]\d*)\.|\d{2,}\.)/`.
 fn teamcity_supports_color(version: &[u8]) -> bool {
     let (digits, after) = after_digits(version);
-    let Some(minor) = after.strip_prefix(b".") else { return false };
+    let Some(minor) = after.strip_prefix(b".") else {
+        return false;
+    };
     if digits >= 2 {
         return true;
     }

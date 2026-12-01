@@ -3,7 +3,11 @@
 use super::*;
 
 impl Vm {
-    pub(in crate::vm) fn is_array(&mut self, p: &ResidualProgram, value: Value) -> Result<bool, JsError> {
+    pub(in crate::vm) fn is_array(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<bool, JsError> {
         if let Some(answer) = self.steady_is_array(value) {
             return Ok(answer);
         }

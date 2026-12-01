@@ -81,10 +81,17 @@ fn commands(data: &[u8]) -> (Text, [usize; 3]) {
     let (mut at, mut text, mut symtab) = (HEADER_SIZE, None, None);
     let mut section_index = 0;
     for _ in 0..u32_at(data, COMMAND_COUNT_AT) {
-        let (cmd, size) = (u32_at(data, at), u32_at(data, at + COMMAND_SIZE_AT) as usize);
+        let (cmd, size) = (
+            u32_at(data, at),
+            u32_at(data, at + COMMAND_SIZE_AT) as usize,
+        );
         if cmd == LC_SYMTAB {
             let word = |field: usize| u32_at(data, at + field) as usize;
-            symtab = Some([word(SYMTAB_SYMBOL_OFFSET), word(SYMTAB_SYMBOL_COUNT), word(SYMTAB_STRING_OFFSET)]);
+            symtab = Some([
+                word(SYMTAB_SYMBOL_OFFSET),
+                word(SYMTAB_SYMBOL_COUNT),
+                word(SYMTAB_STRING_OFFSET),
+            ]);
         }
         if cmd == LC_SEGMENT_64 {
             for k in 0..u32_at(data, at + SEGMENT_SECTION_COUNT_AT) as usize {
@@ -105,7 +112,10 @@ fn commands(data: &[u8]) -> (Text, [usize; 3]) {
         }
         at += size;
     }
-    (text.expect("a __text section"), symtab.expect("a symbol table"))
+    (
+        text.expect("a __text section"),
+        symtab.expect("a symbol table"),
+    )
 }
 
 fn symbols(data: &[u8], [offset, count, strings]: [usize; 3]) -> Vec<(Symbol, usize)> {
@@ -113,14 +123,27 @@ fn symbols(data: &[u8], [offset, count, strings]: [usize; 3]) -> Vec<(Symbol, us
         .map(|k| {
             let at = offset + k * NLIST_SIZE;
             let name = c_string(data, strings + u32_at(data, at) as usize);
-            let symbol = Symbol { name: name.strip_prefix(LEADING_UNDERSCORE).unwrap_or(&name).to_string(), kind: data[at + NLIST_TYPE], value: u64_at(data, at + NLIST_VALUE) as usize };
+            let symbol = Symbol {
+                name: name
+                    .strip_prefix(LEADING_UNDERSCORE)
+                    .unwrap_or(&name)
+                    .to_string(),
+                kind: data[at + NLIST_TYPE],
+                value: u64_at(data, at + NLIST_VALUE) as usize,
+            };
             (symbol, data[at + NLIST_SECTION] as usize)
         })
         .collect()
 }
 
 /// The relocations of `text` inside `[start, end)` as the row's, offsets relative to `start`.
-fn relocations(data: &[u8], text: &Text, names: &[(Symbol, usize)], row: &str, (start, end): (usize, usize)) -> Vec<ObjectReloc> {
+fn relocations(
+    data: &[u8],
+    text: &Text,
+    names: &[(Symbol, usize)],
+    row: &str,
+    (start, end): (usize, usize),
+) -> Vec<ObjectReloc> {
     (0..text.reloc_count)
         .filter_map(|k| {
             let at = text.relocs + k * RELOC_SIZE;
@@ -150,18 +173,33 @@ fn in_text(text: &Text, (symbol, section): &(Symbol, usize)) -> bool {
 /// The global functions of the Mach-O arm64 object `data`: the `__text` symbols, each running to
 /// the next symbol.
 pub fn rows(data: &[u8]) -> Vec<ObjectRow> {
-    assert!(u32_at(data, 0) == MACH_MAGIC_64 && u32_at(data, CPU_TYPE_AT) == CPU_TYPE_ARM64, "a little-endian Mach-O arm64 object");
+    assert!(
+        u32_at(data, 0) == MACH_MAGIC_64 && u32_at(data, CPU_TYPE_AT) == CPU_TYPE_ARM64,
+        "a little-endian Mach-O arm64 object"
+    );
     let (text, symtab) = commands(data);
     let names = symbols(data, symtab);
-    let mut starts: Vec<usize> = names.iter().filter(|n| in_text(&text, n)).map(|(s, _)| s.value - text.addr).collect();
+    let mut starts: Vec<usize> = names
+        .iter()
+        .filter(|n| in_text(&text, n))
+        .map(|(s, _)| s.value - text.addr)
+        .collect();
     starts.sort_unstable();
     names
         .iter()
         .filter(|n| in_text(&text, n) && n.0.kind & N_EXT != 0 && is_row_name(&n.0.name))
         .map(|(row, _)| {
             let start = row.value - text.addr;
-            let end = starts.iter().copied().find(|s| *s > start).unwrap_or(text.size);
-            ObjectRow { name: row.name.clone(), code: data[text.offset + start..text.offset + end].to_vec(), relocs: relocations(data, &text, &names, &row.name, (start, end)) }
+            let end = starts
+                .iter()
+                .copied()
+                .find(|s| *s > start)
+                .unwrap_or(text.size);
+            ObjectRow {
+                name: row.name.clone(),
+                code: data[text.offset + start..text.offset + end].to_vec(),
+                relocs: relocations(data, &text, &names, &row.name, (start, end)),
+            }
         })
         .collect()
 }

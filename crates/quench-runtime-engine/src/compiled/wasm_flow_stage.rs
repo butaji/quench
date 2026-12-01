@@ -2,16 +2,16 @@
 //! a `Flow` step (`staged::wasm_flow`), the select as the stage's primitive, and the analysis
 //! of each step's operands.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::wasm_instance_stage::value_kind;
 use super::{Analysis, AnalysisState, Emitter, Kind, Slot, eager_unreachable_admitted};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use cranelift_codegen::ir;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::{MachineFlow, MachineStage};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_flow::{Flow, Leave};
-use cranelift_codegen::ir;
 
 impl Emitter<'_, '_> {
     /// Lowers a flow step; whether control continues to the next instruction.

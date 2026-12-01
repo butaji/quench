@@ -13,10 +13,20 @@ const LEFT: [u64; 2] = [u64::MAX, 0x8000_0000_0000_0001];
 const RIGHT: [u64; 2] = [1, 0x8000_0000_ffff_ffff];
 
 fn vector(offset: u64) -> MemArg {
-    MemArg { align: 4, max_align: 4, offset, memory: 0 }
+    MemArg {
+        align: 4,
+        max_align: 4,
+        offset,
+        memory: 0,
+    }
 }
 fn word(offset: u64) -> MemArg {
-    MemArg { align: 2, max_align: 2, offset, memory: 0 }
+    MemArg {
+        align: 2,
+        max_align: 2,
+        offset,
+        memory: 0,
+    }
 }
 fn local(index: u32) -> Operator<'static> {
     Operator::LocalGet { local_index: index }
@@ -36,7 +46,9 @@ fn low_words() -> [u8; 16] {
 fn store_at(slot: u64, mut body: Vec<Operator<'static>>) -> Vec<Operator<'static>> {
     let mut operators = vec![local(1)];
     operators.append(&mut body);
-    operators.push(Operator::V128Store { memarg: vector(slot * 16) });
+    operators.push(Operator::V128Store {
+        memarg: vector(slot * 16),
+    });
     operators
 }
 
@@ -122,7 +134,9 @@ fn expected_lanes(count: i32) -> Vec<u128> {
         map(&|a, _| a),
         map(&|a, _| a.rotate_left(40)),
         map(&|a, b| u64::from(words(a)[0]) * u64::from(words(b)[0])),
-        quads.iter().enumerate().fold(0, |bits, (lane, &value)| bits | (u128::from(value) << (32 * lane))),
+        quads.iter().enumerate().fold(0, |bits, (lane, &value)| {
+            bits | (u128::from(value) << (32 * lane))
+        }),
     ]
 }
 
@@ -264,22 +278,35 @@ fn fixture(mode: quench_runtime::ExecutionMode) -> Fixture {
     vm.programs.compile_wasm_modules_at_first_entry();
     quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(&mut vm, mode);
     let instance = vm.instantiate_wasm_module(&module).unwrap();
-    Fixture { vm, instance, module }
+    Fixture {
+        vm,
+        instance,
+        module,
+    }
 }
 
 impl Fixture {
-    fn call(&mut self, function: u32, args: &[i32]) -> Result<Option<WasmValue>, quench_runtime::JsError> {
+    fn call(
+        &mut self,
+        function: u32,
+        args: &[i32],
+    ) -> Result<Option<WasmValue>, quench_runtime::JsError> {
         let args: Vec<WasmValue> = args.iter().copied().map(WasmValue::I32).collect();
         self.vm.invoke_wasm(&self.instance, function, &args)
     }
     fn write(&mut self, address: i32, bits: u128) {
         for index in 0..4 {
-            self.call(STORE, &[address + index * 4, (bits >> (32 * index)) as u32 as i32]).unwrap();
+            self.call(
+                STORE,
+                &[address + index * 4, (bits >> (32 * index)) as u32 as i32],
+            )
+            .unwrap();
         }
     }
     fn read(&mut self, address: i32) -> u128 {
         (0..4).fold(0, |bits, index| {
-            let Some(WasmValue::I32(word)) = self.call(LOAD, &[address + index * 4]).unwrap() else {
+            let Some(WasmValue::I32(word)) = self.call(LOAD, &[address + index * 4]).unwrap()
+            else {
                 unreachable!("an i32 load")
             };
             bits | (u128::from(word as u32) << (32 * index))
@@ -287,8 +314,15 @@ impl Fixture {
     }
     /// How many vector regions `function`'s lane view holds.
     fn regions(&self, function: u32) -> usize {
-        let program = self.vm.programs.find_shared(&self.module.program).expect("the module's program");
-        let view = quench_runtime::vm::engine_calls::EngineVm::view_any_in_lane(&self.vm, program, function).expect("a lane view");
+        let program = self
+            .vm
+            .programs
+            .find_shared(&self.module.program)
+            .expect("the module's program");
+        let view = quench_runtime::vm::engine_calls::EngineVm::view_any_in_lane(
+            &self.vm, program, function,
+        )
+        .expect("a lane view");
         // SAFETY: views live as long as their program entry.
         unsafe { &*view }.vector_regions.len()
     }
@@ -297,23 +331,34 @@ impl Fixture {
 #[test]
 fn vector_regions_compute_lanes_exactly() {
     for count in [0, 5, 63, 64, 70, -1] {
-        for mode in [quench_runtime::ExecutionMode::Interpreted, quench_runtime::ExecutionMode::Compiled] {
+        for mode in [
+            quench_runtime::ExecutionMode::Interpreted,
+            quench_runtime::ExecutionMode::Compiled,
+        ] {
             let mut fixture = fixture(mode);
             fixture.write(SOURCE, lanes(LEFT));
             fixture.write(SOURCE + 16, lanes(RIGHT));
             fixture.call(LANES, &[SOURCE, TARGET, count]).unwrap();
-            let stored: Vec<u128> = (0..11).map(|slot| fixture.read(TARGET + slot * 16)).collect();
+            let stored: Vec<u128> = (0..11)
+                .map(|slot| fixture.read(TARGET + slot * 16))
+                .collect();
             assert_eq!(stored, expected_lanes(count), "count {count} in {mode:?}");
         }
     }
     let fixture = fixture(quench_runtime::ExecutionMode::Interpreted);
-    assert!(fixture.regions(LANES) > 0, "the lane body runs as a vector region");
+    assert!(
+        fixture.regions(LANES) > 0,
+        "the lane body runs as a vector region"
+    );
 }
 
 #[test]
 fn vector_region_traps_leave_earlier_effects_and_boxed_vectors() {
     let doubled = lanes([LEFT[0].wrapping_add(LEFT[0]), LEFT[1].wrapping_add(LEFT[1])]);
-    let quadrupled = lanes([(doubled as u64).wrapping_mul(2), ((doubled >> 64) as u64).wrapping_mul(2)]);
+    let quadrupled = lanes([
+        (doubled as u64).wrapping_mul(2),
+        ((doubled >> 64) as u64).wrapping_mul(2),
+    ]);
     for (dividend, divisor, trap) in [
         (7, 0, Some(WasmTrap::IntegerDivideByZero)),
         (i32::MIN, -1, Some(WasmTrap::IntegerOverflow)),
@@ -324,16 +369,29 @@ fn vector_region_traps_leave_earlier_effects_and_boxed_vectors() {
         fixture.write(TARGET, lanes(LEFT));
         fixture.write(TARGET + 16, 0);
         let result = fixture.call(DIVIDE, &[TARGET, dividend, divisor]);
-        assert_eq!(fixture.read(TARGET), doubled, "the store before the division");
+        assert_eq!(
+            fixture.read(TARGET),
+            doubled,
+            "the store before the division"
+        );
         match trap {
             Some(trap) => {
-                assert_eq!(result.unwrap_err().wasm_trap(), Some(trap), "{dividend} / {divisor}");
+                assert_eq!(
+                    result.unwrap_err().wasm_trap(),
+                    Some(trap),
+                    "{dividend} / {divisor}"
+                );
                 assert_eq!(fixture.read(TARGET + 16), 0, "nothing after the trap");
             }
             None => {
                 result.unwrap();
-                assert_eq!(fixture.read(TARGET + 16), quadrupled, "the vector live across the division");
-                let Some(WasmValue::I32(quotient)) = fixture.call(LOAD, &[TARGET + 32]).unwrap() else {
+                assert_eq!(
+                    fixture.read(TARGET + 16),
+                    quadrupled,
+                    "the vector live across the division"
+                );
+                let Some(WasmValue::I32(quotient)) = fixture.call(LOAD, &[TARGET + 32]).unwrap()
+                else {
                     unreachable!("an i32 load")
                 };
                 assert_eq!(quotient, dividend.wrapping_div(divisor));
@@ -350,10 +408,24 @@ fn vector_region_accesses_trap_out_of_bounds() {
     let last = PAGE - 16;
     fixture.write(last, lanes(RIGHT));
     // A store whose last bytes pass the end traps and writes nothing; a load does too.
-    for (source, target) in [(SOURCE, last + 1), (SOURCE, PAGE - 8), (SOURCE, -16), (last + 1, TARGET), (PAGE, TARGET)] {
+    for (source, target) in [
+        (SOURCE, last + 1),
+        (SOURCE, PAGE - 8),
+        (SOURCE, -16),
+        (last + 1, TARGET),
+        (PAGE, TARGET),
+    ] {
         let error = fixture.call(COPY, &[source, target]).unwrap_err();
-        assert_eq!(error.wasm_trap(), Some(WasmTrap::OutOfBoundsMemory), "copy {source} -> {target}");
-        assert_eq!(fixture.read(last), lanes(RIGHT), "memory past the trap is unchanged");
+        assert_eq!(
+            error.wasm_trap(),
+            Some(WasmTrap::OutOfBoundsMemory),
+            "copy {source} -> {target}"
+        );
+        assert_eq!(
+            fixture.read(last),
+            lanes(RIGHT),
+            "memory past the trap is unchanged"
+        );
     }
     // The last whole vector of the memory is in bounds.
     fixture.call(COPY, &[SOURCE, last]).unwrap();

@@ -14,13 +14,23 @@ const BYTE_SCAN_MAX_BYTES: usize = 32;
 /// last piece runs to the end of the text, and each unit alone is a piece for an empty separator.
 /// The separator's occurrences are the cut offsets, found by the search that suits the widths and
 /// lengths; the cut itself (`cut_pieces`) is the same for every search.
-pub(crate) fn runs(units: Units<'_>, separator: Units<'_>, limit: usize, mut part: impl FnMut(Units<'_>)) {
+pub(crate) fn runs(
+    units: Units<'_>,
+    separator: Units<'_>,
+    limit: usize,
+    mut part: impl FnMut(Units<'_>),
+) {
     match (units, separator) {
         _ if separator.is_empty() => {
             (0..units.len().min(limit)).for_each(|index| part(units.slice(index..index + 1)));
         }
-        (Units::Ascii(haystack), Units::Ascii(&[byte])) if haystack.len() <= BYTE_SCAN_MAX_BYTES => {
-            let offsets = haystack.iter().enumerate().filter_map(|(offset, &unit)| (unit == byte).then_some(offset));
+        (Units::Ascii(haystack), Units::Ascii(&[byte]))
+            if haystack.len() <= BYTE_SCAN_MAX_BYTES =>
+        {
+            let offsets = haystack
+                .iter()
+                .enumerate()
+                .filter_map(|(offset, &unit)| (unit == byte).then_some(offset));
             cut_pieces(units, offsets, 1, limit, part);
         }
         (Units::Ascii(haystack), Units::Ascii(&[byte])) => {
@@ -29,18 +39,36 @@ pub(crate) fn runs(units: Units<'_>, separator: Units<'_>, limit: usize, mut par
         // A long text or needle builds one searcher for every occurrence; in short text the
         // scan of `Units::find` costs less than the searcher's construction.
         (Units::Ascii(haystack), Units::Ascii(needle)) if !scans(haystack.len(), needle.len()) => {
-            cut_pieces(units, memchr::memmem::find_iter(haystack, needle), needle.len(), limit, part);
+            cut_pieces(
+                units,
+                memchr::memmem::find_iter(haystack, needle),
+                needle.len(),
+                limit,
+                part,
+            );
         }
         _ => {
             let next = |offset: &usize| units.find(separator, offset + separator.len());
-            cut_pieces(units, std::iter::successors(units.find(separator, 0), next), separator.len(), limit, part);
+            cut_pieces(
+                units,
+                std::iter::successors(units.find(separator, 0), next),
+                separator.len(),
+                limit,
+                part,
+            );
         }
     }
 }
 
 /// The pieces of `units` between the separator's non-overlapping occurrences at `offsets` (in
 /// order, each `separator_len` units long), at most `limit` of them: the core cut of `runs`.
-fn cut_pieces(units: Units<'_>, offsets: impl Iterator<Item = usize>, separator_len: usize, limit: usize, mut part: impl FnMut(Units<'_>)) {
+fn cut_pieces(
+    units: Units<'_>,
+    offsets: impl Iterator<Item = usize>,
+    separator_len: usize,
+    limit: usize,
+    mut part: impl FnMut(Units<'_>),
+) {
     let mut cursor = 0;
     for end in offsets.chain(std::iter::once(units.len())).take(limit) {
         part(units.slice(cursor..end));

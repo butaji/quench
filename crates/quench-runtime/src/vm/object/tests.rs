@@ -1,5 +1,5 @@
-    use super::*;
-    use crate::test_host::TestHost;
+use super::*;
+use crate::test_host::TestHost;
 
 #[test]
 fn native_only_field_probes_use_semantic_specialization_permission() {

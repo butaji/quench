@@ -305,15 +305,16 @@ pub(crate) const NODE_FLAGS: &[&str] = &[
     "-r",
 ];
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::modules::js::{Context, get, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 
 /// The variable through which Node's start-up requests V8 coverage.
 const V8_COVERAGE_ENV: &str = "NODE_V8_COVERAGE";
 
 fn nullish(c: &mut Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_none_or(|value| value.is_undefined() || value.is_null())
+    c.rooted_value(value)
+        .is_none_or(|value| value.is_undefined() || value.is_null())
 }
 
 /// The message and code of `--disable-proto=throw`'s accessor.
@@ -322,10 +323,12 @@ const PROTO_ACCESS_CODE: &str = crate::modules::codes::PROTO_ACCESS;
 
 /// What `--disable-proto[=]mode` asks of `Object.prototype.__proto__`.
 fn disable_proto_mode(exec_argv: &[String]) -> Option<&str> {
-    exec_argv.iter().enumerate().find_map(|(index, argument)| match argument.strip_prefix("--disable-proto") {
-        Some(rest) if rest.starts_with('=') => Some(&rest[1..]),
-        Some("") => exec_argv.get(index + 1).map(String::as_str),
-        _ => None,
+    exec_argv.iter().enumerate().find_map(|(index, argument)| {
+        match argument.strip_prefix("--disable-proto") {
+            Some(rest) if rest.starts_with('=') => Some(&rest[1..]),
+            Some("") => exec_argv.get(index + 1).map(String::as_str),
+            _ => None,
+        }
     })
 }
 
@@ -346,7 +349,8 @@ pub(crate) fn initialize(c: &mut Context<'_>) -> Result<(), RootedError> {
             c.delete_property_rooted(object_prototype, proto_key)?;
         }
         Some("throw") => {
-            let accessor = c.host_function(crate::host::shared_vm::operation!("processProtoAccess"))?;
+            let accessor =
+                c.host_function(crate::host::shared_vm::operation!("processProtoAccess"))?;
             let descriptor = c.null_object_rooted()?;
             for name in ["get", "set"] {
                 c.assign_named_property_rooted(descriptor, name, accessor)?;
@@ -373,7 +377,10 @@ pub(crate) fn initialize(c: &mut Context<'_>) -> Result<(), RootedError> {
     }
     let kill = get(c, process, "kill")?;
     if !c.truthy_rooted(kill)? {
-        let kill = c.host_function_named(crate::host::shared_vm::operation!("processKillPortable"), "kill")?;
+        let kill = c.host_function_named(
+            crate::host::shared_vm::operation!("processKillPortable"),
+            "kill",
+        )?;
         c.assign_named_property_rooted(process, "kill", kill)?;
     }
     // `execArgv` and `argv0` are the process identity's (`process_shared_vm::install_identity`).
@@ -396,7 +403,8 @@ pub(crate) fn initialize(c: &mut Context<'_>) -> Result<(), RootedError> {
         let inspector = get(c, features, "inspector")?;
         if c.is_object_rooted(env)? && !c.truthy_rooted(inspector)? {
             let emit = get(c, process, "emitWarning")?;
-            let message = c.string_rooted("The inspector is disabled, coverage could not be collected");
+            let message =
+                c.string_rooted("The inspector is disabled, coverage could not be collected");
             let kind = c.string_rooted("Warning");
             c.call_rooted(emit, process, &[message, kind])?;
             let empty = c.string_rooted("");
@@ -409,59 +417,122 @@ pub(crate) fn initialize(c: &mut Context<'_>) -> Result<(), RootedError> {
         cli_title
     } else {
         let current = get(c, process, "title")?;
-        if c.truthy_rooted(current)? { current } else { c.string_rooted("node") }
+        if c.truthy_rooted(current)? {
+            current
+        } else {
+            c.string_rooted("node")
+        }
     };
     c.assign_named_property_rooted(process, "title", title)?;
     c.delete_property_rooted(global, cli_title_key)?;
     let load_env_file = get(c, process, "loadEnvFile")?;
     if !c.truthy_rooted(load_env_file)? {
-        let function = c.host_function_named(crate::host::shared_vm::operation!("processLoadEnvFileNone"), "")?;
+        let function = c.host_function_named(
+            crate::host::shared_vm::operation!("processLoadEnvFileNone"),
+            "",
+        )?;
         c.assign_named_property_rooted(process, "loadEnvFile", function)?;
     }
     Ok(())
 }
 
 /// `process`'s constructor: Node's is not meant to be called; it does nothing.
-pub(crate) fn constructor(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn constructor(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     Ok(c.undefined())
 }
 
 /// `--disable-proto=throw`'s `__proto__` accessor.
-pub(crate) fn proto_access(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    Err(throw_plain_coded(c, Plain::Error, PROTO_ACCESS_CODE, PROTO_ACCESS_MESSAGE))
+pub(crate) fn proto_access(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
+    Err(throw_plain_coded(
+        c,
+        Plain::Error,
+        PROTO_ACCESS_CODE,
+        PROTO_ACCESS_MESSAGE,
+    ))
 }
 
 /// `process.loadEnvFile` where the host provides none.
-pub(crate) fn load_env_file_none(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn load_env_file_none(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     Ok(c.undefined())
 }
 
 /// The signals `process.kill` names where the host has no signal table.
-const PORTABLE_SIGNALS: &[(&str, f64)] = &[("SIGHUP", 1.0), ("SIGINT", 2.0), ("SIGQUIT", 3.0), ("SIGKILL", 9.0), ("SIGTERM", 15.0)];
+const PORTABLE_SIGNALS: &[(&str, f64)] = &[
+    ("SIGHUP", 1.0),
+    ("SIGINT", 2.0),
+    ("SIGQUIT", 3.0),
+    ("SIGKILL", 9.0),
+    ("SIGTERM", 15.0),
+];
 /// The errno names `process._kill` reports.
-const KILL_ERRORS: &[(f64, &str)] = &[(1.0, "EPERM"), (2.0, "ENOENT"), (3.0, "ESRCH"), (13.0, "EACCES"), (22.0, "EINVAL")];
+const KILL_ERRORS: &[(f64, &str)] = &[
+    (1.0, "EPERM"),
+    (2.0, "ENOENT"),
+    (3.0, "ESRCH"),
+    (13.0, "EACCES"),
+    (22.0, "EINVAL"),
+];
 
 /// `process.kill(pid[, signal])` over `process._kill`, where the host has no signal table.
-pub(crate) fn kill_portable(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn kill_portable(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let missing = c.undefined();
     let pid = args.first().copied().unwrap_or(missing);
     let pid_number = match c.rooted_value(pid) {
         Some(value) if value.as_number().is_some() => value.as_number(),
-        _ => c.string_text(pid)?.filter(|text| !text.is_empty()).map(|text| text.trim().parse::<f64>().unwrap_or(f64::NAN)),
+        _ => c
+            .string_text(pid)?
+            .filter(|text| !text.is_empty())
+            .map(|text| text.trim().parse::<f64>().unwrap_or(f64::NAN)),
     }
     .unwrap_or(f64::NAN);
-    if pid_number.fract() != 0.0 || !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&pid_number) {
-        return Err(super::util_shared_vm::argument_type_error_with_expected(c, pid, "pid", "of type number")?);
+    if pid_number.fract() != 0.0
+        || !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&pid_number)
+    {
+        return Err(super::util_shared_vm::argument_type_error_with_expected(
+            c,
+            pid,
+            "pid",
+            "of type number",
+        )?);
     }
     let signal = args.get(1).copied().unwrap_or(missing);
-    let number = match c.rooted_value(signal).and_then(|value| value.as_number()).filter(|number| number.fract() == 0.0) {
+    let number = match c
+        .rooted_value(signal)
+        .and_then(|value| value.as_number())
+        .filter(|number| number.fract() == 0.0)
+    {
         Some(number) => number,
         None => {
-            let name = if c.truthy_rooted(signal)? { c.to_string(signal)? } else { "SIGTERM".to_owned() };
+            let name = if c.truthy_rooted(signal)? {
+                c.to_string(signal)?
+            } else {
+                "SIGTERM".to_owned()
+            };
             match PORTABLE_SIGNALS.iter().find(|(signal, _)| *signal == name) {
                 Some((_, number)) => *number,
                 None => {
-                    return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::UNKNOWN_SIGNAL, &format!("Unknown signal: {name}")));
+                    return Err(throw_plain_coded(
+                        c,
+                        Plain::TypeError,
+                        crate::modules::codes::UNKNOWN_SIGNAL,
+                        &format!("Unknown signal: {name}"),
+                    ));
                 }
             }
         }
@@ -472,9 +543,20 @@ pub(crate) fn kill_portable(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
     let number = c.number(number);
     let result = c.call_rooted(raw_kill, process, &[pid, number])?;
     if c.truthy_rooted(result)? {
-        let errno = c.rooted_value(result).and_then(|value| value.as_number()).unwrap_or(f64::NAN);
-        let name = KILL_ERRORS.iter().find(|(code, _)| *code == errno).map_or("UNKNOWN", |(_, name)| *name);
-        return Err(throw_plain_coded(c, Plain::Error, name, &format!("kill {name}")));
+        let errno = c
+            .rooted_value(result)
+            .and_then(|value| value.as_number())
+            .unwrap_or(f64::NAN);
+        let name = KILL_ERRORS
+            .iter()
+            .find(|(code, _)| *code == errno)
+            .map_or("UNKNOWN", |(_, name)| *name);
+        return Err(throw_plain_coded(
+            c,
+            Plain::Error,
+            name,
+            &format!("kill {name}"),
+        ));
     }
     Ok(c.boolean(true))
 }

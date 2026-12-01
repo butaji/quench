@@ -22,7 +22,10 @@ pub(crate) fn entry_type(kind: std::fs::FileType) -> i32 {
         (kind.is_fifo(), super::UV_DIRENT_FIFO),
         (kind.is_socket(), super::UV_DIRENT_SOCKET),
     ];
-    types.into_iter().find(|(matches, _)| *matches).map_or(super::UV_DIRENT_UNKNOWN, |(_, kind)| kind)
+    types
+        .into_iter()
+        .find(|(matches, _)| *matches)
+        .map_or(super::UV_DIRENT_UNKNOWN, |(_, kind)| kind)
 }
 
 /// An entry's type, asking `lstat` when the directory did not say (`getDirent`).
@@ -42,7 +45,13 @@ pub(crate) fn dirent(c: &mut Context<'_>, name: RootId, kind: i32, parent: &str)
     Ok(dirent)
 }
 
-fn initialize_dirent(c: &mut Context<'_>, dirent: RootId, name: RootId, kind: RootId, parent: RootId) -> Result<(), RootedError> {
+fn initialize_dirent(
+    c: &mut Context<'_>,
+    dirent: RootId,
+    name: RootId,
+    kind: RootId,
+    parent: RootId,
+) -> Result<(), RootedError> {
     put(c, dirent, "name", name)?;
     put(c, dirent, "parentPath", parent)?;
     put(c, dirent, "path", parent)?;
@@ -69,40 +78,88 @@ pub(crate) fn dirent_is(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outc
 }
 
 pub(crate) fn dirent_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("fsDirentConstruct"), "Dirent")?;
+    let constructor = c.host_constructor_named(
+        crate::host::shared_vm::operation!("fsDirentConstruct"),
+        "Dirent",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     for (name, _, kind) in super::stats::TYPE_PREDICATES {
         let key = c.string_rooted(name);
         let data = c.number(f64::from(kind));
-        classes::method(c, prototype, key, crate::host::shared_vm::marked_operation!("fsDirentIs"), name, Some(data))?;
+        classes::method(
+            c,
+            prototype,
+            key,
+            crate::host::shared_vm::marked_operation!("fsDirentIs"),
+            name,
+            Some(data),
+        )?;
     }
     Ok((constructor, prototype))
 }
 
 /// The members of `Dir.prototype`: key, operation and function name.
 const DIR_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 5] = [
-    ("read", crate::host::shared_vm::marked_operation!("fsDirRead")),
-    ("readSync", crate::host::shared_vm::marked_operation!("fsDirReadSync")),
-    ("close", crate::host::shared_vm::marked_operation!("fsDirClose")),
-    ("closeSync", crate::host::shared_vm::marked_operation!("fsDirCloseSync")),
-    ("entries", crate::host::shared_vm::marked_operation!("fsDirEntries")),
+    (
+        "read",
+        crate::host::shared_vm::marked_operation!("fsDirRead"),
+    ),
+    (
+        "readSync",
+        crate::host::shared_vm::marked_operation!("fsDirReadSync"),
+    ),
+    (
+        "close",
+        crate::host::shared_vm::marked_operation!("fsDirClose"),
+    ),
+    (
+        "closeSync",
+        crate::host::shared_vm::marked_operation!("fsDirCloseSync"),
+    ),
+    (
+        "entries",
+        crate::host::shared_vm::marked_operation!("fsDirEntries"),
+    ),
 ];
 
 pub(crate) fn dir_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("fsDirConstruct"), "Dir")?;
+    let constructor =
+        c.host_constructor_named(crate::host::shared_vm::operation!("fsDirConstruct"), "Dir")?;
     let prototype = get(c, constructor, "prototype")?;
-    let getter = c.host_function_named(crate::host::shared_vm::operation!("fsDirPath"), "get path")?;
+    let getter =
+        c.host_function_named(crate::host::shared_vm::operation!("fsDirPath"), "get path")?;
     classes::accessor(c, prototype, "path", getter, None, false)?;
     for (name, operation) in DIR_METHODS {
         let key = c.string_rooted(name);
         classes::method(c, prototype, key, operation, name, None)?;
     }
     let dispose = classes::well_known_symbol(c, "dispose", "nodejs.dispose")?;
-    classes::method(c, prototype, dispose, crate::host::shared_vm::marked_operation!("fsDirDispose"), "[nodejs.dispose]", None)?;
+    classes::method(
+        c,
+        prototype,
+        dispose,
+        crate::host::shared_vm::marked_operation!("fsDirDispose"),
+        "[nodejs.dispose]",
+        None,
+    )?;
     let async_dispose = classes::well_known_symbol(c, "asyncDispose", "nodejs.asyncDispose")?;
-    classes::method(c, prototype, async_dispose, crate::host::shared_vm::marked_operation!("fsDirAsyncDispose"), "[nodejs.asyncDispose]", None)?;
+    classes::method(
+        c,
+        prototype,
+        async_dispose,
+        crate::host::shared_vm::marked_operation!("fsDirAsyncDispose"),
+        "[nodejs.asyncDispose]",
+        None,
+    )?;
     let iterator = classes::well_known_symbol(c, "asyncIterator", "Symbol.asyncIterator")?;
-    classes::method(c, prototype, iterator, crate::host::shared_vm::marked_operation!("fsDirEntries"), "entries", None)?;
+    classes::method(
+        c,
+        prototype,
+        iterator,
+        crate::host::shared_vm::marked_operation!("fsDirEntries"),
+        "entries",
+        None,
+    )?;
     Ok((constructor, prototype))
 }
 
@@ -112,7 +169,11 @@ pub(crate) fn construct_dir(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
     let handle = arg(c, args, 0);
     if crate::modules::js::is_nullish(c, handle) {
         let error = c.type_error_rooted("The \"handle\" argument must be specified")?;
-        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::MISSING_ARGS)?;
+        crate::modules::node_errors_shared_vm::decorate_type_error(
+            c,
+            error,
+            crate::modules::codes::MISSING_ARGS,
+        )?;
         return Err(c.throw(error));
     }
     let error = c.type_error_rooted("Illegal constructor")?;
@@ -138,7 +199,9 @@ pub(crate) fn opendir(c: &mut Context<'_>, args: &[RootId]) -> super::api::Call 
     let entries = match entries {
         Ok(entries) => entries,
         Err(error) => {
-            let error = error.exception.map_or(error, |exception| reword_opendir(c, exception));
+            let error = error
+                .exception
+                .map_or(error, |exception| reword_opendir(c, exception));
             return Ok(Err(error));
         }
     };
@@ -159,7 +222,11 @@ fn reword_opendir(c: &mut Context<'_>, exception: RootId) -> RootedError {
     let rebuilt = (|| -> Result<RootedError, RootedError> {
         let code = get(c, exception, "errno")?;
         let errno = -(c.to_number(code)? as i32);
-        Ok(failure::system(c, &std::io::Error::from_raw_os_error(errno), Syscall::bare("opendir")))
+        Ok(failure::system(
+            c,
+            &std::io::Error::from_raw_os_error(errno),
+            Syscall::bare("opendir"),
+        ))
     })();
     match rebuilt {
         Ok(error) | Err(error) => error,
@@ -181,17 +248,30 @@ fn entries(c: &mut Context<'_>, io: &Path, shown: &str, encoding: Encoding) -> O
 /// The state of the `Dir` `this` is, or `ERR_INVALID_THIS`.
 fn state(c: &mut Context<'_>, this: RootId) -> Outcome {
     let key = classes::root(c, Root::DirState)?;
-    let state = if c.is_object_rooted(this)? { c.get_property_rooted(this, key)? } else { c.undefined() };
+    let state = if c.is_object_rooted(this)? {
+        c.get_property_rooted(this, key)?
+    } else {
+        c.undefined()
+    };
     if is_undefined(c, state) {
         let error = c.type_error_rooted("Value of \"this\" must be of type Dir")?;
-        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
+        crate::modules::node_errors_shared_vm::decorate_type_error(
+            c,
+            error,
+            crate::modules::codes::INVALID_THIS,
+        )?;
         return Err(c.throw(error));
     }
     Ok(state)
 }
 
 fn closed_error(c: &mut Context<'_>) -> RootedError {
-    failure::plain(c, crate::modules::codes::DIR_CLOSED, "Directory handle was closed", false)
+    failure::plain(
+        c,
+        crate::modules::codes::DIR_CLOSED,
+        "Directory handle was closed",
+        false,
+    )
 }
 
 /// The open state of `this`, or `ERR_DIR_CLOSED`.
@@ -241,12 +321,20 @@ pub(crate) fn read(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     // A settlement reads `(rejected, value)` and a callback `(error, entry)`: both take `null` first.
     let (deliver, result) = if args.is_empty() || is_undefined(c, args[0]) {
         let promise = c.pending_promise_rooted()?;
-        (c.host_function_with_data(crate::host::shared_vm::operation!("fsSettle"), promise)?, promise)
+        (
+            c.host_function_with_data(crate::host::shared_vm::operation!("fsSettle"), promise)?,
+            promise,
+        )
     } else {
         (args::function(c, args[0], "callback")?, c.undefined())
     };
     adjust_in_flight(c, state, 1.0)?;
-    let delivery = crate::modules::js::closure(c, crate::host::shared_vm::operation!("fsDirDeliverRead"), "", &[state, deliver])?;
+    let delivery = crate::modules::js::closure(
+        c,
+        crate::host::shared_vm::operation!("fsDirDeliverRead"),
+        "",
+        &[state, deliver],
+    )?;
     super::streams::complete(c, delivery, &[])?;
     Ok(result)
 }
@@ -263,7 +351,11 @@ pub(crate) fn deliver_read(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outc
 
 fn adjust_in_flight(c: &mut Context<'_>, state: RootId, delta: f64) -> Result<(), RootedError> {
     let count = get(c, state, "inFlight")?;
-    let count = if is_undefined(c, count) { 0.0 } else { c.to_number(count)? };
+    let count = if is_undefined(c, count) {
+        0.0
+    } else {
+        c.to_number(count)?
+    };
     let count = c.number(count + delta);
     put(c, state, "inFlight", count)
 }
@@ -296,7 +388,12 @@ pub(crate) fn close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
     let outcome = if is_undefined(c, entries) {
         match closed_error(c).exception {
             Some(error) => Err(error),
-            None => return Err(RootedError::host(format!("{} lost its exception", crate::modules::codes::DIR_CLOSED))),
+            None => {
+                return Err(RootedError::host(format!(
+                    "{} lost its exception",
+                    crate::modules::codes::DIR_CLOSED
+                )));
+            }
         }
     } else {
         close_state(c, state)?;
@@ -342,12 +439,24 @@ pub(crate) fn iterate(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcom
 /// forgetting them) at the last.
 pub(crate) fn iterate_state(c: &mut Context<'_>, state: RootId) -> Outcome {
     let iterator = c.object_rooted()?;
-    for (name, operation) in [("next", crate::host::shared_vm::operation!("fsDirIteratorNext")), ("return", crate::host::shared_vm::operation!("fsDirIteratorReturn"))] {
+    for (name, operation) in [
+        (
+            "next",
+            crate::host::shared_vm::operation!("fsDirIteratorNext"),
+        ),
+        (
+            "return",
+            crate::host::shared_vm::operation!("fsDirIteratorReturn"),
+        ),
+    ] {
         let function = c.host_function_named_with_data(operation, name, state)?;
         put(c, iterator, name, function)?;
     }
     let key = classes::well_known_symbol(c, "asyncIterator", "Symbol.asyncIterator")?;
-    let identity = c.host_function_named(crate::host::shared_vm::operation!("fsDirIteratorSelf"), "[Symbol.asyncIterator]")?;
+    let identity = c.host_function_named(
+        crate::host::shared_vm::operation!("fsDirIteratorSelf"),
+        "[Symbol.asyncIterator]",
+    )?;
     c.set_property_rooted(iterator, key, identity, iterator)?;
     Ok(iterator)
 }

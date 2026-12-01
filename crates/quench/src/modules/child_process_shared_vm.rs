@@ -1,17 +1,17 @@
 //! Child process execution backed by the host operating system.
 
-use crate::{modules::node_errors_shared_vm::{throw_plain_coded, Plain}, modules::js::node_state};
 use crate::host::NodeHost;
+use crate::{
+    modules::js::node_state,
+    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
+};
 use quench_runtime::{NativeContext, RootId, RootedError};
 #[cfg(not(unix))]
 use std::io::Read;
 use std::time::Duration;
 use std::{
     process::Command,
-    sync::{
-        atomic::AtomicU64,
-        mpsc,
-    },
+    sync::{atomic::AtomicU64, mpsc},
 };
 
 static NEXT_CHILD_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
@@ -95,11 +95,7 @@ pub(crate) fn register_child(
     let child = context.retain(child)?;
     let stdout = context.retain(stdout)?;
     let stderr = context.retain(stderr)?;
-    let Some(mut process) = node_state(context)
-        .borrow_mut()
-        .child_processes
-        .remove(&id)
-    else {
+    let Some(mut process) = node_state(context).borrow_mut().child_processes.remove(&id) else {
         return Err(RootedError::host(
             "child process registration id is unknown",
         ));
@@ -578,7 +574,9 @@ pub(crate) fn poll(
             // poll until each pipe ends.
             #[cfg(unix)]
             if process.exit.is_some()
-                || observed.iter().any(|event| matches!(event, ChildProcessEvent::Exit(_, _)))
+                || observed
+                    .iter()
+                    .any(|event| matches!(event, ChildProcessEvent::Exit(_, _)))
             {
                 process.stdout_pipe.request();
                 process.stderr_pipe.request();
@@ -618,10 +616,16 @@ pub(crate) fn poll(
                     Progress::End => events.push(ChildProcessEvent::ExtraStdoutEnd(*index)),
                 }
             }
-            if events.iter().any(|event| matches!(event, ChildProcessEvent::StdoutEnd)) {
+            if events
+                .iter()
+                .any(|event| matches!(event, ChildProcessEvent::StdoutEnd))
+            {
                 process.stdout_terminal = true;
             }
-            if events.iter().any(|event| matches!(event, ChildProcessEvent::StderrEnd)) {
+            if events
+                .iter()
+                .any(|event| matches!(event, ChildProcessEvent::StderrEnd))
+            {
                 process.stderr_terminal = true;
             }
             events.append(&mut observed);
@@ -678,10 +682,24 @@ pub(crate) fn poll(
             progressed = true;
             match event {
                 ChildProcessEvent::Stdout(bytes) => {
-                    dispatch(runtime, program, child, "stdout", Payload::Bytes(bytes), Payload::None)?;
+                    dispatch(
+                        runtime,
+                        program,
+                        child,
+                        "stdout",
+                        Payload::Bytes(bytes),
+                        Payload::None,
+                    )?;
                 }
                 ChildProcessEvent::Stderr(bytes) => {
-                    dispatch(runtime, program, child, "stderr", Payload::Bytes(bytes), Payload::None)?;
+                    dispatch(
+                        runtime,
+                        program,
+                        child,
+                        "stderr",
+                        Payload::Bytes(bytes),
+                        Payload::None,
+                    )?;
                 }
                 ChildProcessEvent::ExtraStdout(index, bytes) => {
                     dispatch(
@@ -694,10 +712,24 @@ pub(crate) fn poll(
                     )?;
                 }
                 ChildProcessEvent::StdoutEnd => {
-                    dispatch(runtime, program, child, "stdoutEnd", Payload::None, Payload::None)?;
+                    dispatch(
+                        runtime,
+                        program,
+                        child,
+                        "stdoutEnd",
+                        Payload::None,
+                        Payload::None,
+                    )?;
                 }
                 ChildProcessEvent::StderrEnd => {
-                    dispatch(runtime, program, child, "stderrEnd", Payload::None, Payload::None)?;
+                    dispatch(
+                        runtime,
+                        program,
+                        child,
+                        "stderrEnd",
+                        Payload::None,
+                        Payload::None,
+                    )?;
                 }
                 ChildProcessEvent::ExtraStdoutEnd(index) => {
                     dispatch(
@@ -764,7 +796,10 @@ enum Payload {
     Index(usize),
 }
 
-fn payload_root(runtime: &mut quench_runtime::Runtime<NodeHost>, payload: Payload) -> Result<RootId, String> {
+fn payload_root(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    payload: Payload,
+) -> Result<RootId, String> {
     Ok(match payload {
         Payload::None => runtime.root(quench_runtime::Value::NULL),
         Payload::Bytes(bytes) => runtime
@@ -1143,10 +1178,7 @@ fn make_result(
     Ok(result)
 }
 
-fn sync_buffer(
-    context: &mut NativeContext<'_>,
-    bytes: &[u8],
-) -> Result<RootId, RootedError> {
+fn sync_buffer(context: &mut NativeContext<'_>, bytes: &[u8]) -> Result<RootId, RootedError> {
     let prototype = context.host_function_data()?;
     let buffer = context.uint8_array_rooted(bytes)?;
     context.set_prototype_rooted(buffer, prototype)?;
@@ -1303,7 +1335,14 @@ fn reject_cwd_null(
     let undefined = context.undefined();
     let detail = context.call_rooted(inspect, undefined, &[value])?;
     let detail = context.to_string(detail)?;
-    Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, &format!("The property 'options.cwd' must be a string, Uint8Array, or URL without null bytes. Received {detail}")))
+    Err(throw_plain_coded(
+        context,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_ARG_VALUE,
+        &format!(
+            "The property 'options.cwd' must be a string, Uint8Array, or URL without null bytes. Received {detail}"
+        ),
+    ))
 }
 
 fn property_string(
@@ -1366,7 +1405,9 @@ fn send_exit(
     let (code, signal) = status
         .map(|status| (status.code(), signal_name(&status).map(str::to_owned)))
         .unwrap_or((None, None));
-    let _ = sender.send(crate::host::node_host::ChildProcessEvent::Exit(code, signal));
+    let _ = sender.send(crate::host::node_host::ChildProcessEvent::Exit(
+        code, signal,
+    ));
 }
 
 /// The bit position of an exit code in a wait status (`WEXITSTATUS`); a signal's wait status
@@ -1385,7 +1426,12 @@ fn unreaped_exit_status(pid: u32) -> Option<std::process::ExitStatus> {
         // SAFETY: `waitid` only writes the zeroed `siginfo_t` it is given.
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         let result = unsafe {
-            libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT)
+            libc::waitid(
+                libc::P_PID,
+                pid as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOWAIT,
+            )
         };
         if result < 0 {
             if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
@@ -1553,7 +1599,12 @@ pub(crate) fn sync_kill_signal(
             return Ok(signal);
         }
         let value = context.to_string(value)?;
-        Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::UNKNOWN_SIGNAL, &format!("Unknown signal: {value}")))
+        Err(throw_plain_coded(
+            context,
+            Plain::TypeError,
+            crate::modules::codes::UNKNOWN_SIGNAL,
+            &format!("Unknown signal: {value}"),
+        ))
     }
     #[cfg(not(target_os = "linux"))]
     Ok(libc::SIGTERM)
@@ -1857,12 +1908,7 @@ fn cleanup_failed_initialization(context: &mut NativeContext<'_>, started: RootI
         .ok()
         .and_then(|root| context.rooted_value(root).and_then(|v| v.as_number()))
         .map(|v| v as u64);
-    let process = id.and_then(|id| {
-        node_state(context)
-            .borrow_mut()
-            .child_processes
-            .remove(&id)
-    });
+    let process = id.and_then(|id| node_state(context).borrow_mut().child_processes.remove(&id));
     if let Some(process) = process {
         let _ = process.cancel.cancel();
         for root in [
@@ -2181,10 +2227,7 @@ pub(crate) fn spawn_failed_flush(
     Ok(context.undefined())
 }
 
-fn failed_close_progress(
-    context: &mut NativeContext<'_>,
-    data: RootId,
-) -> Result<(), RootedError> {
+fn failed_close_progress(context: &mut NativeContext<'_>, data: RootId) -> Result<(), RootedError> {
     let remaining = property(context, data, "remaining")?;
     let remaining = context
         .rooted_value(remaining)

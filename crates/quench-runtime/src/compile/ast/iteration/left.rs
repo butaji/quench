@@ -20,7 +20,10 @@ impl FunctionCompiler<'_, '_> {
         };
         array.rest.is_none()
             && !array.elements.is_empty()
-            && array.elements.iter().all(|element| matches!(element, None | Some(BindingPattern::BindingIdentifier(_))))
+            && array
+                .elements
+                .iter()
+                .all(|element| matches!(element, None | Some(BindingPattern::BindingIdentifier(_))))
     }
 
     pub(super) fn push_iteration_scope(&mut self, left: &ForStatementLeft<'_>) -> bool {
@@ -70,13 +73,15 @@ impl FunctionCompiler<'_, '_> {
 /// `for (const k in o)`).
 pub(super) fn iteration_key_name<'s>(left: &'s ForStatementLeft<'_>) -> Option<&'s str> {
     match left {
-        ForStatementLeft::VariableDeclaration(declaration) => match declaration.declarations.as_slice() {
-            [declarator] => match &declarator.id {
-                BindingPattern::BindingIdentifier(name) => Some(name.name.as_str()),
+        ForStatementLeft::VariableDeclaration(declaration) => {
+            match declaration.declarations.as_slice() {
+                [declarator] => match &declarator.id {
+                    BindingPattern::BindingIdentifier(name) => Some(name.name.as_str()),
+                    _ => None,
+                },
                 _ => None,
-            },
-            _ => None,
-        },
+            }
+        }
         ForStatementLeft::AssignmentTargetIdentifier(name) => Some(name.name.as_str()),
         _ => None,
     }

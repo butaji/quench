@@ -7,11 +7,23 @@
 /// libraries' thread pools and caches of the build machine's time zone. Each is a crate root
 /// and module names under it, as v0 symbols spell them.
 const UNDUMPED: &[&[&str]] = &[
-    &["std"], &["core"], &["alloc"], &["quench_alloc"],
-    &["quench", "shared_run"], &["quench", "allocator_policy"], &["quench", "host", "resident_pages"],
-    &["quench", "host", "process_start"], &["quench", "modules", "process_signals_state"],
-    &["quench_runtime", "trace"], &["quench_runtime", "clock"], &["quench_runtime", "vm", "date", "local_zone"],
-    &["tracing_core"], &["parking_lot_core"], &["crossbeam_epoch"], &["rayon_core"], &["chrono"],
+    &["std"],
+    &["core"],
+    &["alloc"],
+    &["quench_alloc"],
+    &["quench", "shared_run"],
+    &["quench", "allocator_policy"],
+    &["quench", "host", "resident_pages"],
+    &["quench", "host", "process_start"],
+    &["quench", "modules", "process_signals_state"],
+    &["quench_runtime", "trace"],
+    &["quench_runtime", "clock"],
+    &["quench_runtime", "vm", "date", "local_zone"],
+    &["tracing_core"],
+    &["parking_lot_core"],
+    &["crossbeam_epoch"],
+    &["rayon_core"],
+    &["chrono"],
 ];
 
 /// The prefix of a legacy-mangled Rust symbol, and of a v0 one.
@@ -61,7 +73,9 @@ fn take_identifier(bytes: &[u8], at: &mut usize) -> Option<String> {
     if bytes.get(*at) == Some(&b'_') {
         *at += 1;
     }
-    let ident = std::str::from_utf8(bytes.get(*at..*at + length)?).ok()?.to_owned();
+    let ident = std::str::from_utf8(bytes.get(*at..*at + length)?)
+        .ok()?
+        .to_owned();
     *at += length;
     Some(ident)
 }
@@ -79,6 +93,13 @@ fn skip_disambiguator(bytes: &[u8], at: &mut usize) -> Option<()> {
 
 /// Whether a dump carries the static or thread-local `symbol` (`UNDUMPED`).
 pub(super) fn dumped_symbol(symbol: &str) -> bool {
-    let Some((crate_name, rest)) = rust_path(symbol) else { return false };
-    !UNDUMPED.iter().any(|path| path[0] == crate_name && path[1..].iter().all(|ident| rest.contains(&format!("{}{ident}", ident.len()))))
+    let Some((crate_name, rest)) = rust_path(symbol) else {
+        return false;
+    };
+    !UNDUMPED.iter().any(|path| {
+        path[0] == crate_name
+            && path[1..]
+                .iter()
+                .all(|ident| rest.contains(&format!("{}{ident}", ident.len())))
+    })
 }

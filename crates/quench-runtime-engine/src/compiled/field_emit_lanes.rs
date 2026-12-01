@@ -22,29 +22,56 @@ pub(super) struct FieldSlotBinding {
 /// an integer base grants no permission to dereference it.
 #[derive(Clone, Copy)]
 pub(super) enum FieldArena {
-    Unbound { values: ir::Value, length: ir::Value },
-    BoundSlot { base: ir::Value, remaining: ir::Value },
+    Unbound {
+        values: ir::Value,
+        length: ir::Value,
+    },
+    BoundSlot {
+        base: ir::Value,
+        remaining: ir::Value,
+    },
 }
 
 impl FieldArena {
     pub(super) fn bind(self, builder: &mut FunctionBuilder<'_>, slot: ir::Value) -> Self {
-        let Self::Unbound { values, length } = self else { return self; };
-        let (base, remaining) = quench_runtime::staged::object::bind_arena_slot(&mut object_slots::emit(builder), values, length, slot);
+        let Self::Unbound { values, length } = self else {
+            return self;
+        };
+        let (base, remaining) = quench_runtime::staged::object::bind_arena_slot(
+            &mut object_slots::emit(builder),
+            values,
+            length,
+            slot,
+        );
         Self::BoundSlot { base, remaining }
     }
 
-    pub(super) fn address(self, builder: &mut FunctionBuilder<'_>, storage: ir::Value,
-        slot: FieldSlot, fallback: ir::Block) -> ir::Value
-    {
+    pub(super) fn address(
+        self,
+        builder: &mut FunctionBuilder<'_>,
+        storage: ir::Value,
+        slot: FieldSlot,
+        fallback: ir::Block,
+    ) -> ir::Value {
         let (values, length, position) = match self {
             Self::Unbound { values, length } => {
                 let slot = slot.read(builder);
-                (values, length, object_slots::emit(builder).add(storage, slot))
+                (
+                    values,
+                    length,
+                    object_slots::emit(builder).add(storage, slot),
+                )
             }
             Self::BoundSlot { base, remaining } => (base, remaining, storage),
         };
-        quench_runtime::staged::object::arena_slot_address(&mut object_slots::emit(builder), values, length, position, fallback)
-            .expect("the emit stage continues past its guards")
+        quench_runtime::staged::object::arena_slot_address(
+            &mut object_slots::emit(builder),
+            values,
+            length,
+            position,
+            fallback,
+        )
+        .expect("the emit stage continues past its guards")
     }
 }
 
@@ -60,19 +87,34 @@ impl FieldSlot {
     pub(super) fn read(self, builder: &mut FunctionBuilder<'_>) -> ir::Value {
         match self {
             Self::Bound(value) => value,
-            Self::Row(row) => quench_runtime::staged::entry::entry_slot(&mut object_slots::emit(builder), row),
+            Self::Row(row) => {
+                quench_runtime::staged::entry::entry_slot(&mut object_slots::emit(builder), row)
+            }
         }
     }
 }
 
-pub(super) fn emit_js_field_binding(builder: &mut FunctionBuilder<'_>, payload: ir::Value,
-    site: u16, miss: ir::Block, table: Option<object_slots::CheckedObjectTable>) -> FieldSlotBinding
-{
+pub(super) fn emit_js_field_binding(
+    builder: &mut FunctionBuilder<'_>,
+    payload: ir::Value,
+    site: u16,
+    miss: ir::Block,
+    table: Option<object_slots::CheckedObjectTable>,
+) -> FieldSlotBinding {
     use quench_runtime::staged::machine::{Binary, Lane, Relation};
     use quench_runtime::vm::NATIVE_FIELD_CACHE_LAYOUT as CACHE;
-    let entries = emit_js_payload_word(builder, payload, std::mem::offset_of!(JsStepDispatch, head.field_entries));
-    let records = table.map(|table| table.base()).unwrap_or_else(||
-        emit_js_payload_word(builder, payload, std::mem::offset_of!(JsStepDispatch, head.object_record_base)));
+    let entries = emit_js_payload_word(
+        builder,
+        payload,
+        std::mem::offset_of!(JsStepDispatch, head.field_entries),
+    );
+    let records = table.map(|table| table.base()).unwrap_or_else(|| {
+        emit_js_payload_word(
+            builder,
+            payload,
+            std::mem::offset_of!(JsStepDispatch, head.object_record_base),
+        )
+    });
     let (values, length) = emit_js_property_values(builder, payload);
     let mut stage = object_slots::emit(builder);
     // ObjectHeader owns record-base admission, including reused region proofs.
@@ -88,28 +130,52 @@ pub(super) fn emit_js_field_binding(builder: &mut FunctionBuilder<'_>, payload: 
     };
     let receiver = word(CACHE.receiver_offset, CACHE.receiver_complement);
     let holder = word(CACHE.holder_offset, CACHE.holder_complement);
-    FieldSlotBinding { receiver, holder, slot: FieldSlot::Row(entry), records,
-        arena: FieldArena::Unbound { values, length }, writes: None, admitted: None }
+    FieldSlotBinding {
+        receiver,
+        holder,
+        slot: FieldSlot::Row(entry),
+        records,
+        arena: FieldArena::Unbound { values, length },
+        writes: None,
+        admitted: None,
+    }
 }
 
 // `packed_slot`, when requested, receives a proved own-slot address holding a narrow
 // u32. The ordinary return addresses a full tagged Value in arena or holder extras. Neither
 /// A word of the running dispatch's payload (`JsStepDispatch`).
-pub(super) fn emit_js_payload_word(builder: &mut FunctionBuilder<'_>, payload: ir::Value, offset: usize) -> ir::Value {
+pub(super) fn emit_js_payload_word(
+    builder: &mut FunctionBuilder<'_>,
+    payload: ir::Value,
+    offset: usize,
+) -> ir::Value {
     use quench_runtime::staged::region::Region;
     let offset = i32::try_from(offset).expect("JS dispatch offset fits i32");
     object_slots::emit(builder).load_u64(Region::Dispatch.mutable(), payload, offset)
 }
 
 /// The lane helper the dispatch payload holds `offset` bytes in, as a call target (`EngineEntry::LaneHelper`).
-pub(super) fn emit_js_payload_target(builder: &mut FunctionBuilder<'_>, payload: ir::Value, offset: usize) -> quench_runtime::staged::machine::CallTarget<ir::Value> {
+pub(super) fn emit_js_payload_target(
+    builder: &mut FunctionBuilder<'_>,
+    payload: ir::Value,
+    offset: usize,
+) -> quench_runtime::staged::machine::CallTarget<ir::Value> {
     use quench_runtime::staged::{machine::MachineAccess, region::Region};
     let offset = i32::try_from(offset).expect("JS dispatch offset fits i32");
-    object_slots::emit(builder).entry_target(crate::compiled::slow_paths::EngineEntry::LaneHelper, regions::flags(Region::Dispatch.mutable()), payload, offset)
+    object_slots::emit(builder).entry_target(
+        crate::compiled::slow_paths::EngineEntry::LaneHelper,
+        regions::flags(Region::Dispatch.mutable()),
+        payload,
+        offset,
+    )
 }
 
 /// A header word (`staged::frame`'s `CONTEXT_*`, counted down from register 0) of the window at `window`.
-pub(super) fn emit_frame_word(builder: &mut FunctionBuilder<'_>, window: ir::Value, index: usize) -> ir::Value {
+pub(super) fn emit_frame_word(
+    builder: &mut FunctionBuilder<'_>,
+    window: ir::Value,
+    index: usize,
+) -> ir::Value {
     use quench_runtime::staged::region::Region;
     let offset = -i32::try_from(FRAME_WORD_BYTES * index).expect("frame context offset fits i32");
     object_slots::emit(builder).load_u64(Region::Frame.mutable(), window, offset)
@@ -119,7 +185,11 @@ pub(super) fn emit_frame_word(builder: &mut FunctionBuilder<'_>, window: ir::Val
 /// run that rebinds it restores it before its caller's code continues
 /// (`Vm::run_nested_lane_method`), so the caller's code reads it once, and every helper call
 /// shares that read instead of loading it again after each call.
-pub(super) fn emit_js_payload_fixed_word(builder: &mut FunctionBuilder<'_>, payload: ir::Value, offset: usize) -> ir::Value {
+pub(super) fn emit_js_payload_fixed_word(
+    builder: &mut FunctionBuilder<'_>,
+    payload: ir::Value,
+    offset: usize,
+) -> ir::Value {
     use quench_runtime::staged::region::Region;
     let offset = i32::try_from(offset).expect("JS dispatch offset fits i32");
     object_slots::emit(builder).load_u64(Region::Dispatch.readonly(), payload, offset)
@@ -127,17 +197,28 @@ pub(super) fn emit_js_payload_fixed_word(builder: &mut FunctionBuilder<'_>, payl
 
 /// A record reservation's base in the dispatch payload (`JsStepDispatch::object_record_base`,
 /// `function_record_base`): fixed for a whole native run, so the load merges and hoists.
-pub(super) fn emit_js_record_base(builder: &mut FunctionBuilder<'_>, payload: ir::Value, offset: usize) -> ir::Value {
+pub(super) fn emit_js_record_base(
+    builder: &mut FunctionBuilder<'_>,
+    payload: ir::Value,
+    offset: usize,
+) -> ir::Value {
     use quench_runtime::staged::region::Region;
     let offset = i32::try_from(offset).expect("JS dispatch offset fits i32");
     object_slots::emit(builder).load_u64(Region::RecordBases.readonly(), payload, offset)
 }
 
-pub(super) fn emit_js_property_values(builder: &mut FunctionBuilder<'_>, payload: ir::Value) -> (ir::Value, ir::Value) {
+pub(super) fn emit_js_property_values(
+    builder: &mut FunctionBuilder<'_>,
+    payload: ir::Value,
+) -> (ir::Value, ir::Value) {
     use quench_runtime::staged::{machine::Lane, region::Region};
     let mut stage = object_slots::emit(builder);
-    let header = stage.raw_load(Lane::I64, invariant(), payload,
-        std::mem::offset_of!(JsStepDispatch, head.property_buffer) as i32);
+    let header = stage.raw_load(
+        Lane::I64,
+        invariant(),
+        payload,
+        std::mem::offset_of!(JsStepDispatch, head.property_buffer) as i32,
+    );
     let layout = quench_runtime::value_vec::NATIVE_PROPERTY_BUFFER_LAYOUT;
     let values = stage.load_u64(Region::HeapMeta.mutable(), header, layout.base as i32);
     let length = stage.load_u64(Region::HeapMeta.mutable(), header, layout.length as i32);
@@ -145,7 +226,11 @@ pub(super) fn emit_js_property_values(builder: &mut FunctionBuilder<'_>, payload
 }
 
 /// Call a lane helper (`LaneHelpers`) with the payload's VM and residual first.
-pub(super) fn emit_lane_call(builder: &mut FunctionBuilder<'_>, helper: quench_runtime::staged::machine::CallTarget<ir::Value>, arguments: &[ir::Value]) -> ir::Value {
+pub(super) fn emit_lane_call(
+    builder: &mut FunctionBuilder<'_>,
+    helper: quench_runtime::staged::machine::CallTarget<ir::Value>,
+    arguments: &[ir::Value],
+) -> ir::Value {
     object_slots::emit(builder).call_words(helper, arguments)
 }
 
@@ -155,8 +240,16 @@ pub(super) fn emit_lane_helper_call(
     helper: quench_runtime::staged::machine::CallTarget<ir::Value>,
     arguments: &[ir::Value],
 ) -> ir::Value {
-    let vm = emit_js_payload_fixed_word(builder, payload, std::mem::offset_of!(JsStepDispatch, head.vm));
-    let residual = emit_js_payload_fixed_word(builder, payload, std::mem::offset_of!(JsStepDispatch, head.residual));
+    let vm = emit_js_payload_fixed_word(
+        builder,
+        payload,
+        std::mem::offset_of!(JsStepDispatch, head.vm),
+    );
+    let residual = emit_js_payload_fixed_word(
+        builder,
+        payload,
+        std::mem::offset_of!(JsStepDispatch, head.residual),
+    );
     // All current helpers fit inline; larger future ABIs spill without a limit.
     let mut values = smallvec::SmallVec::<[ir::Value; 8]>::from_slice(&[vm, residual]);
     values.extend_from_slice(arguments);
@@ -164,7 +257,9 @@ pub(super) fn emit_lane_helper_call(
 }
 
 /// The mark list a store into record space `space` reads its owner's mark blocks from.
-pub(super) fn store_mark_list(space: quench_runtime::staged::StagedRecordSpace) -> quench_runtime::staged::barrier::MarkList {
+pub(super) fn store_mark_list(
+    space: quench_runtime::staged::StagedRecordSpace,
+) -> quench_runtime::staged::barrier::MarkList {
     use quench_runtime::staged::barrier::MarkList;
     match space {
         quench_runtime::staged::StagedRecordSpace::Object => MarkList {
@@ -191,12 +286,17 @@ pub(super) struct LaneReceiver {
 }
 
 /// Encode a proved tagged int32; widening remains the shared store's responsibility.
-pub(super) fn emit_narrow_integer_write(builder: &mut FunctionBuilder<'_>, value: ir::Value,
-    fallback: ir::Block, range: Option<typed_ir::IntRange>) -> ir::Value {
+pub(super) fn emit_narrow_integer_write(
+    builder: &mut FunctionBuilder<'_>,
+    value: ir::Value,
+    fallback: ir::Block,
+    range: Option<typed_ir::IntRange>,
+) -> ir::Value {
     use quench_runtime::staged::narrow::{integer_code, integer_fits};
     let mut stage = object_slots::emit(builder);
     if range.is_some_and(|range| typed_ir::IntRange::packed().contains(range)) {
-        #[cfg(test)] PACKED_RANGE_PROOFS.with(|count| count.set(count.get() + 1));
+        #[cfg(test)]
+        PACKED_RANGE_PROOFS.with(|count| count.set(count.get() + 1));
     } else {
         let fits = integer_fits(&mut stage, value);
         stage.guard(fits, fallback);
@@ -205,11 +305,21 @@ pub(super) fn emit_narrow_integer_write(builder: &mut FunctionBuilder<'_>, value
 }
 
 /// The linked data symbol `symbol` as a global value of `builder`'s function.
-pub(super) fn linked_data_symbol(builder: &mut FunctionBuilder<'_>, symbol: u32) -> ir::GlobalValue {
-    let name = builder.func.declare_imported_user_function(ir::UserExternalName::new(
-        crate::native_object::NATIVE_DATA_NAMESPACE, symbol));
+pub(super) fn linked_data_symbol(
+    builder: &mut FunctionBuilder<'_>,
+    symbol: u32,
+) -> ir::GlobalValue {
+    let name = builder
+        .func
+        .declare_imported_user_function(ir::UserExternalName::new(
+            crate::native_object::NATIVE_DATA_NAMESPACE,
+            symbol,
+        ));
     builder.create_global_value(ir::GlobalValueData::Symbol {
-        name: ir::ExternalName::user(name), offset: 0.into(), colocated: false, tls: false,
+        name: ir::ExternalName::user(name),
+        offset: 0.into(),
+        colocated: false,
+        tls: false,
     })
 }
 
@@ -226,9 +336,12 @@ pub(super) fn linked_narrow_table(builder: &mut FunctionBuilder<'_>, symbol: u32
 
 /// `staged::object::decode_narrow_through`'s residual for the 32-bit narrow word `narrow` and the
 /// table `address` it decodes through, passed to `join`.
-pub(super) fn emit_narrow_read(builder: &mut FunctionBuilder<'_>, narrow: ir::Value,
-    address: ir::Value, join: ir::Block)
-{
+pub(super) fn emit_narrow_read(
+    builder: &mut FunctionBuilder<'_>,
+    narrow: ir::Value,
+    address: ir::Value,
+    join: ir::Block,
+) {
     use quench_runtime::staged::machine::{Lane, Unary};
     let table = address;
     let mut stage = object_slots::emit(builder);
@@ -242,7 +355,12 @@ pub(super) fn emit_narrow_read(builder: &mut FunctionBuilder<'_>, narrow: ir::Va
 /// field matches.
 /// `trusted`: the code holds the lane's `this` trust (`VmFacts::this_trusted`), so `this` is a direct
 /// object the binding checked once, and only the tables are tested.
-pub(super) fn emit_lane_receiver(builder: &mut FunctionBuilder<'_>, payload: ir::Value, this: ir::Value, trusted: bool) -> LaneReceiver {
+pub(super) fn emit_lane_receiver(
+    builder: &mut FunctionBuilder<'_>,
+    payload: ir::Value,
+    this: ir::Value,
+    trusted: bool,
+) -> LaneReceiver {
     use quench_runtime::staged::machine::{Binary, Lane, Relation, Unary};
     let layout = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT;
     let receiver = LaneReceiver {
@@ -251,7 +369,11 @@ pub(super) fn emit_lane_receiver(builder: &mut FunctionBuilder<'_>, payload: ir:
         inline: builder.declare_var(types::I8),
         properties: builder.declare_var(types::I64),
     };
-    let records = emit_js_payload_word(builder, payload, std::mem::offset_of!(JsStepDispatch, head.object_record_base));
+    let records = emit_js_payload_word(
+        builder,
+        payload,
+        std::mem::offset_of!(JsStepDispatch, head.object_record_base),
+    );
     let (properties, _) = emit_js_property_values(builder, payload);
     builder.def_var(receiver.properties, properties);
     let (found, done) = (builder.create_block(), builder.create_block());
@@ -263,10 +385,16 @@ pub(super) fn emit_lane_receiver(builder: &mut FunctionBuilder<'_>, payload: ir:
     stage.builder.def_var(receiver.inline, outside);
     stage.builder.def_var(receiver.object, null);
     let record_id = stage.raw_unary(Unary::Narrow(Lane::I32), this);
-    let in_range = stage.raw_compare_imm(Relation::UnsignedLess, record_id, layout.record_capacity as i64);
+    let in_range = stage.raw_compare_imm(
+        Relation::UnsignedLess,
+        record_id,
+        layout.record_capacity as i64,
+    );
     let has_records = stage.raw_compare_imm(Relation::NotEqual, records, 0);
     let has_properties = stage.raw_compare_imm(Relation::NotEqual, properties, 0);
-    let ok = if trusted { in_range } else {
+    let ok = if trusted {
+        in_range
+    } else {
         let object = quench_runtime::staged::value::is_direct_object(&mut stage, this);
         stage.raw_binary(Binary::And, object, in_range)
     };

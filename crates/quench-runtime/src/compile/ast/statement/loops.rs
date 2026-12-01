@@ -7,7 +7,11 @@ impl FunctionCompiler<'_, '_> {
         self.while_statement_labeled(item, None);
     }
 
-    pub(super) fn while_statement_labeled(&mut self, item: &WhileStatement<'_>, label: Option<Atom>) {
+    pub(super) fn while_statement_labeled(
+        &mut self,
+        item: &WhileStatement<'_>,
+        label: Option<Atom>,
+    ) {
         self.clear_statement_completion();
         let head = self.code.len() as u32;
         let condition_end = self.loop_condition(&item.test);
@@ -28,7 +32,11 @@ impl FunctionCompiler<'_, '_> {
         self.do_while_statement_labeled(item, None);
     }
 
-    pub(super) fn do_while_statement_labeled(&mut self, item: &DoWhileStatement<'_>, label: Option<Atom>) {
+    pub(super) fn do_while_statement_labeled(
+        &mut self,
+        item: &DoWhileStatement<'_>,
+        label: Option<Atom>,
+    ) {
         self.clear_statement_completion();
         let head = self.code.len() as u32;
         self.push_control(ControlKind::Loop, label);
@@ -80,9 +88,16 @@ impl FunctionCompiler<'_, '_> {
             _ => false,
         };
         let per_iteration = matches!(item.init.as_ref(), Some(ForStatementInit::VariableDeclaration(declaration)) if declaration.kind == VariableDeclarationKind::Let)
-            && super::super::iteration::for_loop_may_capture_bindings(item, self.iteration_call_only());
+            && super::super::iteration::for_loop_may_capture_bindings(
+                item,
+                self.iteration_call_only(),
+            );
         self.for_initializer(item.init.as_ref());
-        let cloned = if per_iteration { self.clone_lexical_environment() } else { None };
+        let cloned = if per_iteration {
+            self.clone_lexical_environment()
+        } else {
+            None
+        };
         let head = self.code.len() as u32;
         let condition_end = item
             .test

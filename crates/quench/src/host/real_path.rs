@@ -20,7 +20,8 @@ thread_local! {
 /// `path`'s real path through the known-real paths. A path they cannot resolve, a relative one
 /// or one that does not exist, is canonicalized by the host, which reports its error.
 pub(crate) fn real_path(path: &Path) -> io::Result<PathBuf> {
-    let known = path.is_absolute()
+    let known = path
+        .is_absolute()
         .then(|| KNOWN_REAL.with(|known| resolve(path, &mut known.borrow_mut(), &mut 0)))
         .flatten();
     match known {
@@ -29,7 +30,11 @@ pub(crate) fn real_path(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
-fn resolve(path: &Path, known: &mut BTreeMap<PathBuf, PathBuf>, followed: &mut u32) -> Option<PathBuf> {
+fn resolve(
+    path: &Path,
+    known: &mut BTreeMap<PathBuf, PathBuf>,
+    followed: &mut u32,
+) -> Option<PathBuf> {
     if let Some(real) = known.get(path) {
         return Some(real.clone());
     }
@@ -47,7 +52,11 @@ fn resolve(path: &Path, known: &mut BTreeMap<PathBuf, PathBuf>, followed: &mut u
                     current.clone_from(real);
                     continue;
                 }
-                let real = if std::fs::symlink_metadata(&next).ok()?.file_type().is_symlink() {
+                let real = if std::fs::symlink_metadata(&next)
+                    .ok()?
+                    .file_type()
+                    .is_symlink()
+                {
                     *followed += 1;
                     if *followed > MAX_FOLLOWED_LINKS {
                         return None;

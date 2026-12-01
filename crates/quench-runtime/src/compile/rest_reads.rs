@@ -7,7 +7,9 @@
 //! `CallRest`, which spreads the kept values where the register holds `undefined`.
 use super::liveness::{self, MethodArguments, RegisterSet, register_bit};
 use crate::bitset::BitSet;
-use crate::bytecode::{FieldLookup, FieldSite, Function, Instr, Op, Superinstruction, Traits, WideInstruction, the_op};
+use crate::bytecode::{
+    FieldLookup, FieldSite, Function, Instr, Op, Superinstruction, Traits, WideInstruction, the_op,
+};
 
 const REST_INDEX_READ_OP: Op = the_op(Traits::REST_INDEX_READ);
 const REST_LENGTH_READ_OP: Op = the_op(Traits::REST_LENGTH_READ);
@@ -22,13 +24,22 @@ pub(super) fn rewrite(
     supers: &[Superinstruction],
     is_length: &dyn Fn(u32) -> bool,
 ) {
-    if !rest_candidate(function) { return; }
+    if !rest_candidate(function) {
+        return;
+    }
     let fixed = function.params - 1;
-    let Some(rest) = function.promoted_register(fixed) else { return };
-    let Some(transfers) = liveness::transfers(function, methods, fields, supers) else { return };
+    let Some(rest) = function.promoted_register(fixed) else {
+        return;
+    };
+    let Some(transfers) = liveness::transfers(function, methods, fields, supers) else {
+        return;
+    };
     let code: Vec<_> = function.instructions().collect();
     let entered = entered_pcs(&code);
-    let Some(replacements) = rest_replacements(&code, &entered, &transfers, rest, fixed, is_length) else { return };
+    let Some(replacements) = rest_replacements(&code, &entered, &transfers, rest, fixed, is_length)
+    else {
+        return;
+    };
     for (pc, replacement) in replacements {
         function.code[pc] = replacement;
     }
@@ -75,8 +86,12 @@ fn rest_replacements(
     let mut replacements = Vec::new();
     for (pc, instruction) in code.iter().copied().enumerate() {
         let (uses, definitions) = transfers[pc];
-        if definitions & bit != 0 { return None; }
-        if uses & bit == 0 { continue; }
+        if definitions & bit != 0 {
+            return None;
+        }
+        if uses & bit == 0 {
+            continue;
+        }
         let element = is_element_read(instruction, rest);
         let field = !element && is_field_read(instruction);
         if !element && !field && is_register_copy_of(instruction, rest) {
@@ -97,11 +112,20 @@ fn rest_replacements(
 
 /// `rest[key]` with a key that is not the rest register itself.
 fn is_element_read(instruction: WideInstruction, rest: u16) -> bool {
-    instruction.op().traits().has(Traits::ELEMENT_LOAD) && instruction.result_flags() == 0 && instruction.b() == rest && instruction.c() != rest
+    instruction.op().traits().has(Traits::ELEMENT_LOAD)
+        && instruction.result_flags() == 0
+        && instruction.b() == rest
+        && instruction.c() != rest
 }
 
 fn element_read_replacement(instruction: WideInstruction, rest: u16, fixed: u16) -> Option<Instr> {
-    Instr::try_new(REST_INDEX_READ_OP, instruction.result_register(), instruction.c(), rest, u32::from(fixed))
+    Instr::try_new(
+        REST_INDEX_READ_OP,
+        instruction.result_register(),
+        instruction.c(),
+        rest,
+        u32::from(fixed),
+    )
 }
 
 /// A field read whose result is not flagged, which may be `rest.length`.
@@ -109,10 +133,23 @@ fn is_field_read(instruction: WideInstruction) -> bool {
     instruction.op().traits().has(Traits::FIELD_LEAF) && instruction.result_flags() == 0
 }
 
-fn field_read_replacement(instruction: WideInstruction, rest: u16, fixed: u16, is_length: &dyn Fn(u32) -> bool) -> Option<Instr> {
+fn field_read_replacement(
+    instruction: WideInstruction,
+    rest: u16,
+    fixed: u16,
+    is_length: &dyn Fn(u32) -> bool,
+) -> Option<Instr> {
     match instruction.field_lookup() {
-        Some(FieldLookup::Atom { atom, base, .. }) if is_length(atom) && base.register_index() == Some(rest) => {
-            Instr::try_new(REST_LENGTH_READ_OP, instruction.result_register(), rest, 0, u32::from(fixed))
+        Some(FieldLookup::Atom { atom, base, .. })
+            if is_length(atom) && base.register_index() == Some(rest) =>
+        {
+            Instr::try_new(
+                REST_LENGTH_READ_OP,
+                instruction.result_register(),
+                rest,
+                0,
+                u32::from(fixed),
+            )
         }
         _ => None,
     }
@@ -120,20 +157,38 @@ fn field_read_replacement(instruction: WideInstruction, rest: u16, fixed: u16, i
 
 /// A `Move window, rest`, which the window's one-value spread call takes over.
 fn is_register_copy_of(instruction: WideInstruction, rest: u16) -> bool {
-    instruction.op().traits().has(Traits::REGISTER_COPY) && instruction.result_flags() == 0 && instruction.b() == rest
+    instruction.op().traits().has(Traits::REGISTER_COPY)
+        && instruction.result_flags() == 0
+        && instruction.b() == rest
 }
 
 /// The `CallRest` that replaces the spread call of the `Move` at `pc`: the call is the next
 /// instruction that is not a no-op, and no jump enters the span between them.
-fn spread_replacement(code: &[WideInstruction], entered: &BitSet, pc: usize, rest: u16) -> Option<(usize, Instr)> {
+fn spread_replacement(
+    code: &[WideInstruction],
+    entered: &BitSet,
+    pc: usize,
+    rest: u16,
+) -> Option<(usize, Instr)> {
     let window = code[pc].result_register();
     let next = (pc + 1..code.len()).find(|&at| !code[at].op().traits().has(Traits::NO_OP))?;
     let call = code.get(next).copied().filter(|call| {
-        call.op().traits().has(Traits::SPREAD_CALL) && !(pc + 1..=next).any(|at| entered.contains(at))
-            && !call.direct_eval() && !call.parameter_eval()
-            && call.call_window().base == window && call.call_window().count == 1
-            && window != rest && call.b() != rest && call.c() != rest
+        call.op().traits().has(Traits::SPREAD_CALL)
+            && !(pc + 1..=next).any(|at| entered.contains(at))
+            && !call.direct_eval()
+            && !call.parameter_eval()
+            && call.call_window().base == window
+            && call.call_window().count == 1
+            && window != rest
+            && call.b() != rest
+            && call.c() != rest
     })?;
-    let spread = Instr::try_new(REST_SPREAD_CALL_OP, call.a(), call.b(), call.c(), call.imm())?;
+    let spread = Instr::try_new(
+        REST_SPREAD_CALL_OP,
+        call.a(),
+        call.b(),
+        call.c(),
+        call.imm(),
+    )?;
     Some((next, spread))
 }

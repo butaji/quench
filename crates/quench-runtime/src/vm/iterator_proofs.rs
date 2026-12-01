@@ -12,13 +12,21 @@ impl Vm {
         let Some(atom) = key.key32() else {
             return false;
         };
-        self.iterator_absence_proof.get().is_some_and(|(held, held_atom, cell)| held == proto && held_atom == atom && cell.holds())
+        self.iterator_absence_proof
+            .get()
+            .is_some_and(|(held, held_atom, cell)| {
+                held == proto && held_atom == atom && cell.holds()
+            })
     }
 
     /// `iterator_lacks_property`, proving for the next ask, when the iterator's prototype
     /// chain lacks `key`, that it does: each link becomes a prototype first, and the proof keeps
     /// the chain's cell, so a later change to one retires it (`Vm::chain_cell`).
-    pub(super) fn iterator_lacks_property_proving(&mut self, iterator: Value, key: PropertyKey) -> bool {
+    pub(super) fn iterator_lacks_property_proving(
+        &mut self,
+        iterator: Value,
+        key: PropertyKey,
+    ) -> bool {
         if !self.iterator_lacks_property(iterator, key) {
             return false;
         }
@@ -53,7 +61,10 @@ impl Vm {
         let key = PropertyKey::string(self.runtime_atoms.iterator_return);
         // An iterator with no own property (the empty shape, no side table) above a proved
         // prototype: the proof alone answers, without the lookup of `key` in its shape.
-        if object.shape() == 0 && !object.has_side_descriptors() && self.iterator_absence_proved(object.proto(), key) {
+        if object.shape() == 0
+            && !object.has_side_descriptors()
+            && self.iterator_absence_proved(object.proto(), key)
+        {
             return true;
         }
         self.iterator_lacks_property_proving(target, key)
@@ -67,7 +78,10 @@ impl Vm {
     /// done, and the array iterator's chain lacks `return`, so the close that follows calls
     /// nothing. `false` leaves the pattern to the iterator protocol.
     pub fn array_pattern_fits(&mut self, source: Value, count: usize) -> bool {
-        if !self.intact_spread_length(source).is_some_and(|length| length >= count) {
+        if !self
+            .intact_spread_length(source)
+            .is_some_and(|length| length >= count)
+        {
             return false;
         }
         let key = PropertyKey::string(self.runtime_atoms.iterator_return);
@@ -160,7 +174,9 @@ impl Vm {
             return false;
         }
         // Marking a link changes no layout, so a cell made after the lookup holds its answer.
-        self.then_absence_proof = self.chain_cell_to_end(prototype).map(|cell| (prototype, cell));
+        self.then_absence_proof = self
+            .chain_cell_to_end(prototype)
+            .map(|cell| (prototype, cell));
         true
     }
 
@@ -180,16 +196,17 @@ impl Vm {
 
 #[cfg(test)]
 mod tests {
+    use crate::Engine;
     use crate::test_host::TestHost;
     use crate::vm::Vm;
-    use crate::Engine;
     use std::cell::RefCell;
     use std::rc::Rc;
 
     fn run(source: &str) -> String {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        vm.execute(&Engine::specialize(source, "array_patterns.js").unwrap()).unwrap();
+        vm.execute(&Engine::specialize(source, "array_patterns.js").unwrap())
+            .unwrap();
         output.borrow().join("\n")
     }
 
@@ -224,7 +241,10 @@ function f() {
 }
 print(JSON.stringify(f()));
 "#;
-        assert_eq!(run(source), r#"["a1","b2",2,1,7,9,"undefined","undefined",40,41,"x","y",1,1,1,1,"proto","TypeError"]"#);
+        assert_eq!(
+            run(source),
+            r#"["a1","b2",2,1,7,9,"undefined","undefined",40,41,"x","y",1,1,1,1,"proto","TypeError"]"#
+        );
     }
 
     #[test]
@@ -241,7 +261,10 @@ class MyA extends Array {} const m = MyA.from([1, 2, 3]);
 out.push(m.slice(1) instanceof MyA, m.concat([4]) instanceof MyA);
 print(JSON.stringify(out));
 "#;
-        assert_eq!(run(source), r#"[[2,3],[4,5],3,[1,2,3,4,5,6,7,8,[9]],[0,[1,2]],[[0],[1,2]],[0,1,2],[[0],[1,2]],true,true]"#);
+        assert_eq!(
+            run(source),
+            r#"[[2,3],[4,5],3,[1,2,3,4,5,6,7,8,[9]],[0,[1,2]],[[0],[1,2]],[0,1,2],[[0],[1,2]],true,true]"#
+        );
     }
 
     #[test]
@@ -270,6 +293,9 @@ function f() {
 }
 print(JSON.stringify(f()));
 "#;
-        assert_eq!(run(source), r#"["a1","b2","c3",true,"[[\"a\",1],[\"b\",2],[\"c\",3]]","a1","b1","c1","0p","1q","[[\"b\",2]]","a1,b2,c3","a","b","c",3,true,"[[\"a\",1],[\"b\",2],[\"c\",3]]"]"#);
+        assert_eq!(
+            run(source),
+            r#"["a1","b2","c3",true,"[[\"a\",1],[\"b\",2],[\"c\",3]]","a1","b1","c1","0p","1q","[[\"b\",2]]","a1,b2,c3","a","b","c",3,true,"[[\"a\",1],[\"b\",2],[\"c\",3]]"]"#
+        );
     }
 }

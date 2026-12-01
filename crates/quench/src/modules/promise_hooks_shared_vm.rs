@@ -35,10 +35,7 @@ pub(crate) fn set_registry(
 
 /// Retain the guest registry so host Promise callbacks can reach subscriptions
 /// without creating a dependency on the v8 module loader.
-fn bind_registry(
-    context: &mut NativeContext<'_>,
-    registry: RootId,
-) -> Result<(), RootedError> {
+fn bind_registry(context: &mut NativeContext<'_>, registry: RootId) -> Result<(), RootedError> {
     let retained = context.retain(registry)?;
     let previous = node_state(context)
         .borrow_mut()
@@ -53,7 +50,11 @@ fn bind_registry(
 
 /// No hook is subscribed: promises are no longer observed.
 pub(crate) fn clear_registry(context: &mut NativeContext<'_>) {
-    let previous = node_state(context).borrow_mut().async_hooks.promise_hook_registry.take();
+    let previous = node_state(context)
+        .borrow_mut()
+        .async_hooks
+        .promise_hook_registry
+        .take();
     if let Some(previous) = previous {
         context.release_root(previous);
     }

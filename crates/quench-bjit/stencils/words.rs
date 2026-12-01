@@ -2,8 +2,8 @@
 //! patched holes, tagged-word tests and the float to int conversions that need no constant pool.
 //! Value representation only: what a Number operation computes is `staged::numeric`'s.
 
-use crate::layout::words::{CANONICAL_NAN, FIRST_TAG_FIELD, INT_TAG, TAG_FIELD_SPAN, TAG_SHIFT};
 use crate::layout::CALL_CONTEXT_ADAPTER_PAYLOAD;
+use crate::layout::words::{CANONICAL_NAN, FIRST_TAG_FIELD, INT_TAG, TAG_FIELD_SPAN, TAG_SHIFT};
 
 pub(crate) const FIRST_TAG: u64 = FIRST_TAG_FIELD << TAG_SHIFT;
 /// The tag fields are `TAG_FIELD_SPAN + 1` values from the first tag's field on.
@@ -143,7 +143,21 @@ pub(crate) fn slot<const H: u8>(s: &S) -> usize {
 /// registers junk (no successor reads them).
 #[inline(always)]
 pub(crate) fn dead(s: &S) -> S {
-    S { frame: s.frame, ctx: s.ctx, p: [junk(), junk(), junk(), junk()], f: [junk_f64(), junk_f64(), junk_f64(), junk_f64(), junk_f64(), junk_f64(), junk_f64(), junk_f64()] }
+    S {
+        frame: s.frame,
+        ctx: s.ctx,
+        p: [junk(), junk(), junk(), junk()],
+        f: [
+            junk_f64(),
+            junk_f64(),
+            junk_f64(),
+            junk_f64(),
+            junk_f64(),
+            junk_f64(),
+            junk_f64(),
+            junk_f64(),
+        ],
+    }
 }
 
 /// A word no successor reads (every pinned register is dead past a call): an empty assembly
@@ -154,7 +168,9 @@ pub(crate) fn dead(s: &S) -> S {
 pub(crate) fn junk() -> usize {
     let word: usize;
     // SAFETY: an empty template; the register's prior contents are the value.
-    unsafe { core::arch::asm!("/* {0} */", out(reg) word, options(nomem, nostack, preserves_flags)) };
+    unsafe {
+        core::arch::asm!("/* {0} */", out(reg) word, options(nomem, nostack, preserves_flags))
+    };
     word
 }
 
@@ -164,10 +180,14 @@ pub(crate) fn junk_f64() -> f64 {
     let word: f64;
     #[cfg(target_arch = "x86_64")]
     // SAFETY: as `junk`.
-    unsafe { core::arch::asm!("/* {0} */", out(xmm_reg) word, options(nomem, nostack, preserves_flags)) };
+    unsafe {
+        core::arch::asm!("/* {0} */", out(xmm_reg) word, options(nomem, nostack, preserves_flags))
+    };
     #[cfg(target_arch = "aarch64")]
     // SAFETY: as `junk`.
-    unsafe { core::arch::asm!("/* {0} */", out(vreg) word, options(nomem, nostack, preserves_flags)) };
+    unsafe {
+        core::arch::asm!("/* {0} */", out(vreg) word, options(nomem, nostack, preserves_flags))
+    };
     word
 }
 
@@ -192,7 +212,9 @@ pub(crate) fn int_word(v: i32) -> u64 {
 #[inline(always)]
 pub(crate) fn register_bits(mut bits: u64) -> u64 {
     // SAFETY: a template of only a comment naming the register, which keeps its value.
-    unsafe { core::arch::asm!("/* {0} */", inout(reg) bits, options(pure, nomem, nostack, preserves_flags)) };
+    unsafe {
+        core::arch::asm!("/* {0} */", inout(reg) bits, options(pure, nomem, nostack, preserves_flags))
+    };
     bits
 }
 
@@ -213,7 +235,9 @@ pub(crate) fn truncate32(f: f64) -> i32 {
 pub(crate) fn truncate32(f: f64) -> i32 {
     let out: i32;
     // SAFETY: one scalar conversion, no memory or flags touched.
-    unsafe { core::arch::asm!("fcvtzs {out:w}, {input:d}", out = out(reg) out, input = in(vreg) f) };
+    unsafe {
+        core::arch::asm!("fcvtzs {out:w}, {input:d}", out = out(reg) out, input = in(vreg) f)
+    };
     out
 }
 
@@ -230,7 +254,6 @@ pub(crate) fn canonical(f: f64) -> u64 {
         f.to_bits()
     }
 }
-
 
 /// ToInt32 of `f` when its truncation is exact (`value::exact_uint32`'s test), else `None`.
 #[inline(always)]

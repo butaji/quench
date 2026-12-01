@@ -2,8 +2,7 @@
 //! reclaimable program by, and what `QUENCH_TRACE=memory` attributes, one JSON line per program.
 use crate::bytecode::{
     Atom, BindingSite, Constant, EnvironmentClone, FieldSite, Function, FunctionSlot, Handler,
-    Instr,
-    LocalRegister, MethodSite, ObjectSite, RegExpLiteralSite, Register, ResidualProgram,
+    Instr, LocalRegister, MethodSite, ObjectSite, RegExpLiteralSite, Register, ResidualProgram,
     Superinstruction, WideInstruction,
 };
 use std::mem::size_of;
@@ -32,25 +31,32 @@ fn atom_bytes(function: &Function) -> usize {
     .into_iter()
     .map(slice_bytes::<Atom>)
     .sum::<usize>()
-        + function.rare.as_deref().and_then(|rare| rare.global_declarations.as_deref()).map_or(0, |declarations| {
-            size_of::<crate::bytecode::GlobalDeclarations>()
-                + [
-                    &declarations.lexical,
-                    &declarations.var,
-                    &declarations.function,
-                    &declarations.annex_b_var,
-                    &declarations.immutable,
-                ]
-                .into_iter()
-                .map(bytes)
-                .sum::<usize>()
-        })
+        + function
+            .rare
+            .as_deref()
+            .and_then(|rare| rare.global_declarations.as_deref())
+            .map_or(0, |declarations| {
+                size_of::<crate::bytecode::GlobalDeclarations>()
+                    + [
+                        &declarations.lexical,
+                        &declarations.var,
+                        &declarations.function,
+                        &declarations.annex_b_var,
+                        &declarations.immutable,
+                    ]
+                    .into_iter()
+                    .map(bytes)
+                    .sum::<usize>()
+            })
 }
 
 /// Layout tables beside the code: registers, capture slots, binding sites and clones.
 fn layout_bytes(function: &Function) -> usize {
     slice_bytes::<LocalRegister>(&function.local_registers)
-        + function.selective_capture_slots.as_deref().map_or(0, slice_bytes::<u16>)
+        + function
+            .selective_capture_slots
+            .as_deref()
+            .map_or(0, slice_bytes::<u16>)
         + slice_bytes::<BindingSite>(&function.binding_sites)
         + slice_bytes::<EnvironmentClone>(&function.environment_clones)
         + slice_bytes::<u16>(function.environment_clones.owned())
@@ -79,12 +85,24 @@ impl ProgramFootprint {
         let records = || slots.iter().filter_map(FunctionSlot::record);
         let sum = |field: fn(&Function) -> usize| records().map(field).sum::<usize>();
         Self {
-            source: program.source.as_ref().map_or(0, |source| source.text.len()
-                + source.call_sites.get().map_or(0, |sites| size_of_val(sites.as_ref())
-                    + sites.iter().map(|site| site.callee.capacity()).sum::<usize>())),
+            source: program.source.as_ref().map_or(0, |source| {
+                source.text.len()
+                    + source.call_sites.get().map_or(0, |sites| {
+                        size_of_val(sites.as_ref())
+                            + sites
+                                .iter()
+                                .map(|site| site.callee.capacity())
+                                .sum::<usize>()
+                    })
+            }),
             function_records: slots.capacity() * size_of::<FunctionSlot>()
                 + records().count() * size_of::<Function>()
-                + sum(|function| function.rare.as_ref().map_or(0, |_| size_of::<crate::bytecode::FunctionRare>())),
+                + sum(|function| {
+                    function
+                        .rare
+                        .as_ref()
+                        .map_or(0, |_| size_of::<crate::bytecode::FunctionRare>())
+                }),
             code: sum(|function| bytes::<Instr>(&function.code)),
             wide: sum(|function| bytes::<WideInstruction>(&function.wide)),
             positions: sum(|function| function.source_positions.capacity_bytes()),

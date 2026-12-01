@@ -9,7 +9,9 @@ impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn stores_locally(&self, atom: Atom, initializing: bool) -> bool {
         let source_atom = self.parameter_binding_atom(atom);
         let binding_kind = self.lexical_binding_kind(source_atom);
-        if self.dynamic_eval || self.with_depth != 0 || self.with_depth != self.inherited_with_depth
+        if self.dynamic_eval
+            || self.with_depth != 0
+            || self.with_depth != self.inherited_with_depth
             || (!initializing && binding_kind != LexicalBindingKind::Mutable)
             || self.is_class_binding(source_atom)
         {
@@ -32,8 +34,11 @@ impl FunctionCompiler<'_, '_> {
     /// Whether the local `atom` has a register slot a store may write: a binding of this frame or
     /// a lexical or compiler binding, and not a mirrored module or script binding of the top level.
     fn has_promoted_slot(&self, atom: Atom, lexical: bool, compiler_binding: bool) -> bool {
-        let mirrored = !lexical && !compiler_binding && self.function_id == 0 && !self.owner.module_goal;
-        !mirrored && (self.frame_var(atom) || lexical || compiler_binding) && self.local_slots.contains_key(&atom)
+        let mirrored =
+            !lexical && !compiler_binding && self.function_id == 0 && !self.owner.module_goal;
+        !mirrored
+            && (self.frame_var(atom) || lexical || compiler_binding)
+            && self.local_slots.contains_key(&atom)
     }
 
     pub(crate) fn store_atom(&mut self, atom: Atom, value: Register) {
@@ -125,7 +130,13 @@ impl FunctionCompiler<'_, '_> {
                     u32::from(slot),
                 );
             }
-            self.store_root_var_property(value, initializing, lexical, compiler_binding, source_atom);
+            self.store_root_var_property(
+                value,
+                initializing,
+                lexical,
+                compiler_binding,
+                source_atom,
+            );
         } else if (self.with_depth == 0 || initializing)
             && (self.outer_names_static() || compiler_binding)
             && let Some((depth, slot)) = self.scopes.find(atom)
@@ -139,7 +150,13 @@ impl FunctionCompiler<'_, '_> {
             );
         } else if let Some(declaration) = self.root_lexical_declaration(atom) {
             let cache = self.owner.cache_site();
-            self.emit(Op::StoreGlobalLexical, value, u16::from(initializing), cache, declaration);
+            self.emit(
+                Op::StoreGlobalLexical,
+                value,
+                u16::from(initializing),
+                cache,
+                declaration,
+            );
         } else {
             let cache = self.owner.cache_site();
             self.emit(Op::StoreName, value, u16::from(initializing), cache, atom);
@@ -148,7 +165,14 @@ impl FunctionCompiler<'_, '_> {
 
     /// A root `var` is the global object's property too, except in strict eval code,
     /// whose vars are the eval's own (`ResidualProgram::root_variables_are_local`).
-    fn store_root_var_property(&mut self, value: Register, initializing: bool, lexical: Option<Atom>, compiler_binding: bool, source_atom: Atom) {
+    fn store_root_var_property(
+        &mut self,
+        value: Register,
+        initializing: bool,
+        lexical: Option<Atom>,
+        compiler_binding: bool,
+        source_atom: Atom,
+    ) {
         if lexical.is_none()
             && !compiler_binding
             && self.function_id == 0

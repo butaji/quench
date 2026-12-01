@@ -1,7 +1,7 @@
 //! Protect recursive projections of OXC's RegExp AST before lowering.
 use oxc::regular_expression::{
     ast::{CharacterClass, Pattern, Term},
-    visit::{walk, Visit},
+    visit::{Visit, walk},
 };
 
 #[derive(Default)]

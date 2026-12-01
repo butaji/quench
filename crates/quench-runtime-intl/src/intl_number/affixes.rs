@@ -209,16 +209,66 @@ pub(crate) struct UnitLabel {
 
 /// The units `Intl.NumberFormat` and `Intl.DurationFormat` label, by singular unit name.
 pub(crate) const UNIT_LABELS: &[UnitLabel] = &[
-    UnitLabel { unit: "year", long: ["year", "years"], short: ["yr", "yr"], narrow: "y" },
-    UnitLabel { unit: "month", long: ["month", "months"], short: ["mo", "mo"], narrow: "m" },
-    UnitLabel { unit: "week", long: ["week", "weeks"], short: ["wk", "wk"], narrow: "w" },
-    UnitLabel { unit: "day", long: ["day", "days"], short: ["day", "days"], narrow: "d" },
-    UnitLabel { unit: "hour", long: ["hour", "hours"], short: ["hr", "hr"], narrow: "h" },
-    UnitLabel { unit: "minute", long: ["minute", "minutes"], short: ["min", "min"], narrow: "m" },
-    UnitLabel { unit: "second", long: ["second", "seconds"], short: ["sec", "sec"], narrow: "s" },
-    UnitLabel { unit: "millisecond", long: ["millisecond", "milliseconds"], short: ["ms", "ms"], narrow: "ms" },
-    UnitLabel { unit: "microsecond", long: ["microsecond", "microseconds"], short: ["μs", "μs"], narrow: "μs" },
-    UnitLabel { unit: "nanosecond", long: ["nanosecond", "nanoseconds"], short: ["ns", "ns"], narrow: "ns" },
+    UnitLabel {
+        unit: "year",
+        long: ["year", "years"],
+        short: ["yr", "yr"],
+        narrow: "y",
+    },
+    UnitLabel {
+        unit: "month",
+        long: ["month", "months"],
+        short: ["mo", "mo"],
+        narrow: "m",
+    },
+    UnitLabel {
+        unit: "week",
+        long: ["week", "weeks"],
+        short: ["wk", "wk"],
+        narrow: "w",
+    },
+    UnitLabel {
+        unit: "day",
+        long: ["day", "days"],
+        short: ["day", "days"],
+        narrow: "d",
+    },
+    UnitLabel {
+        unit: "hour",
+        long: ["hour", "hours"],
+        short: ["hr", "hr"],
+        narrow: "h",
+    },
+    UnitLabel {
+        unit: "minute",
+        long: ["minute", "minutes"],
+        short: ["min", "min"],
+        narrow: "m",
+    },
+    UnitLabel {
+        unit: "second",
+        long: ["second", "seconds"],
+        short: ["sec", "sec"],
+        narrow: "s",
+    },
+    UnitLabel {
+        unit: "millisecond",
+        long: ["millisecond", "milliseconds"],
+        short: ["ms", "ms"],
+        narrow: "ms",
+    },
+    UnitLabel {
+        unit: "microsecond",
+        long: ["microsecond", "microseconds"],
+        short: ["μs", "μs"],
+        narrow: "μs",
+    },
+    UnitLabel {
+        unit: "nanosecond",
+        long: ["nanosecond", "nanoseconds"],
+        short: ["ns", "ns"],
+        narrow: "ns",
+    },
     UnitLabel {
         unit: "kilometer-per-hour",
         long: ["kilometers per hour", "kilometers per hour"],
@@ -239,10 +289,17 @@ pub(crate) fn unit_label(unit: &str, display: &str, singular: bool) -> Option<&'
 }
 
 fn format_number_unit(unit: &str, display: &str, value: f64) -> String {
-    unit_label(unit, display, value.abs() == 1.0).unwrap_or(unit).into()
+    unit_label(unit, display, value.abs() == 1.0)
+        .unwrap_or(unit)
+        .into()
 }
 
-pub(crate) fn format_number_unit_locale(text: &str, unit: &str, display: &str, locale: &str) -> String {
+pub(crate) fn format_number_unit_locale(
+    text: &str,
+    unit: &str,
+    display: &str,
+    locale: &str,
+) -> String {
     if unit == "percent" {
         return format!("{text}%");
     }
@@ -270,7 +327,10 @@ fn kilometer_per_hour_affixes(display: &str, locale: &str) -> (&'static str, &'s
         .unwrap_or_else(|| kilometer_per_hour_english(display))
 }
 
-fn kilometer_per_hour_localized(display: &str, locale: &str) -> Option<(&'static str, &'static str)> {
+fn kilometer_per_hour_localized(
+    display: &str,
+    locale: &str,
+) -> Option<(&'static str, &'static str)> {
     if locale.starts_with("ja") && display == "long" {
         return Some(("時速 ", " キロメートル"));
     }

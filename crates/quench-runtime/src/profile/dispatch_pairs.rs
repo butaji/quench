@@ -117,7 +117,10 @@ mod tests {
             program.function(index);
             let function = &mut program.functions[index];
             function.dispatch = dispatch;
-            function.code = ops.into_iter().map(|op| Instr::new(op, 0, 0, 0, 0)).collect();
+            function.code = ops
+                .into_iter()
+                .map(|op| Instr::new(op, 0, 0, 0, 0))
+                .collect();
             function.wide.clear();
         }
         let mut pairs = vec![0; PAIRS];

@@ -2,9 +2,9 @@
 //! an array or object literal, a closure, a literal template and a string concatenation, each
 //! by the lane's own allocator (`LaneHelper::NewArray`, `NewObjectLiteral` and kin).
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::bytecode::ARRAY_LITERAL_WINDOW;
 use quench_runtime::staged::Allocation;
 
@@ -13,8 +13,17 @@ impl Lowering<'_, '_> {
     /// definitions (`ARRAY_LITERAL_WINDOW`): the definitions the allocation of an array
     /// literal makes with it.
     fn straight_following(&self, pc: usize) -> &[WideInstruction] {
-        let after = self.inputs.unit.instructions.get(pc + 1..).unwrap_or_default();
-        let run = (pc + 1..).zip(after).take(ARRAY_LITERAL_WINDOW).take_while(|(at, _)| self.analysis.blocks[*at].is_none()).count();
+        let after = self
+            .inputs
+            .unit
+            .instructions
+            .get(pc + 1..)
+            .unwrap_or_default();
+        let run = (pc + 1..)
+            .zip(after)
+            .take(ARRAY_LITERAL_WINDOW)
+            .take_while(|(at, _)| self.analysis.blocks[*at].is_none())
+            .count();
         &after[..run]
     }
 
@@ -24,17 +33,35 @@ impl Lowering<'_, '_> {
     /// plain, its window inside the unit's registers, and a closure or template only of the
     /// caller's own frame, whose environment and literals the allocator names.
     pub(crate) fn allocation_row(&self, pc: usize, instruction: WideInstruction) -> bool {
-        let Some((_, allocation)) = Allocation::decode(instruction, self.straight_following(pc)) else { return false };
-        let inside = |window: quench_runtime::bytecode::RegisterWindow|
-            u32::from(window.base) + u32::from(window.count) <= u32::from(self.inputs.unit.registers);
-        let callers = matches!(self.inputs.unit.origins.get(pc), Some(super::super::lane_unit::Origin::Caller(_)));
+        let Some((_, allocation)) = Allocation::decode(instruction, self.straight_following(pc))
+        else {
+            return false;
+        };
+        let inside = |window: quench_runtime::bytecode::RegisterWindow| {
+            u32::from(window.base) + u32::from(window.count)
+                <= u32::from(self.inputs.unit.registers)
+        };
+        let callers = matches!(
+            self.inputs.unit.origins.get(pc),
+            Some(super::super::lane_unit::Origin::Caller(_))
+        );
         let plain = instruction.result_flags() == 0 && self.analysis.completion.status_and_pc();
         match allocation {
-            Allocation::ArrayOf { elements } => elements.registers().iter().all(|register| *register < self.inputs.unit.registers)
-                && self.literal_completes(instruction, pc),
-            Allocation::Array { .. } | Allocation::RegExp { .. } | Allocation::Empty | Allocation::ConstArray { .. } | Allocation::ObjectPair { .. } =>
-                self.literal_completes(instruction, pc),
-            Allocation::ObjectLiteral { window, .. } | Allocation::Concat { window } => plain && inside(window),
+            Allocation::ArrayOf { elements } => {
+                elements
+                    .registers()
+                    .iter()
+                    .all(|register| *register < self.inputs.unit.registers)
+                    && self.literal_completes(instruction, pc)
+            }
+            Allocation::Array { .. }
+            | Allocation::RegExp { .. }
+            | Allocation::Empty
+            | Allocation::ConstArray { .. }
+            | Allocation::ObjectPair { .. } => self.literal_completes(instruction, pc),
+            Allocation::ObjectLiteral { window, .. } | Allocation::Concat { window } => {
+                plain && inside(window)
+            }
             Allocation::Closure { .. } | Allocation::Template { .. } => plain && callers,
         }
     }
@@ -44,16 +71,28 @@ impl Lowering<'_, '_> {
     /// environment, so what the body knew of the heap is dropped; an array of elements consumes
     /// the definitions it made with it. A row that returns its value completes the activation
     /// (`literal_done`).
-    pub(crate) fn allocation(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
+    pub(crate) fn allocation(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        instruction: WideInstruction,
+    ) -> bool {
         let exit = self.guard_exit(state, pc as u32);
-        let (destination, allocation) = Allocation::decode(instruction, self.straight_following(pc))
-            .expect("an allocation row decodes");
-        let operation = quench_runtime::staged::Operation::Allocate { destination, allocation, proof: EmitProof::Allocation { miss: exit } };
+        let (destination, allocation) =
+            Allocation::decode(instruction, self.straight_following(pc))
+                .expect("an allocation row decodes");
+        let operation = quench_runtime::staged::Operation::Allocate {
+            destination,
+            allocation,
+            proof: EmitProof::Allocation { miss: exit },
+        };
         self.step(state, frame::Edges::ValueGuarded { miss: exit }, operation);
         self.allocated(state);
         match allocation {
             Allocation::Closure { .. } => state.call_effect(),
-            Allocation::ArrayOf { elements } => self.consume_definitions(pc, elements.registers().len()),
+            Allocation::ArrayOf { elements } => {
+                self.consume_definitions(pc, elements.registers().len())
+            }
             _ => {}
         }
         self.literal_done(state, pc, instruction)

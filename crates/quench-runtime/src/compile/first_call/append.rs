@@ -13,7 +13,10 @@
 //! program of its own (`Vm::call_first_chunk`).
 use super::*;
 use crate::bytecode::{ChunkDelta, TableLengths};
-use replay::{ConstantIndex, FunctionRecords, FunctionTable, constant_hashes, wrapped_arrow_function, wrapped_function};
+use replay::{
+    ConstantIndex, FunctionRecords, FunctionTable, constant_hashes, wrapped_arrow_function,
+    wrapped_function,
+};
 
 /// The home binding of a class method's chunk, which reads no `super` through it.
 const OBJECT_HOME: &str = "\0quench:object-home:chunk";
@@ -26,7 +29,8 @@ impl Engine {
         function: u32,
         atom_prefix: &dyn AtomPrefix,
     ) -> Option<ChunkDelta> {
-        super::super::source_routes::routes().and_then(|routes| (routes.append_first_call_chunk)(program, function, atom_prefix))
+        super::super::source_routes::routes()
+            .and_then(|routes| (routes.append_first_call_chunk)(program, function, atom_prefix))
     }
 
     pub(crate) fn append_first_call_chunk_source<'a>(
@@ -44,17 +48,45 @@ impl Engine {
         let span = header.source_span?;
         let chunk = ChunkText::of(source, span, super::stub_is_method(&header))?;
         let stubs = &program.first_call_scopes;
-        let outer = stubs.binary_search_by_key(&function, |(stub, _)| *stub).ok().map(|at| (span.start, &stubs[at].1));
+        let outer = stubs
+            .binary_search_by_key(&function, |(stub, _)| *stub)
+            .ok()
+            .map(|at| (span.start, &stubs[at].1));
         let checked = replay.checked_at_load(span.start);
-        let window = ChunkWindow { source, start: chunk.start, function: span.start, outer, run: None, checked, program_declared: program.declared_types.as_deref(), end: span.end };
+        let window = ChunkWindow {
+            source,
+            start: chunk.start,
+            function: span.start,
+            outer,
+            run: None,
+            checked,
+            program_declared: program.declared_types.as_deref(),
+            end: span.end,
+        };
         let allocator = lazy_bodies::sized_arena(&chunk.text);
         let mut free_names = FreeNames::default();
         let nested = replay.direct_stubs;
-        let mut admitted = crate::bytecode::DeclaredTypes { type_names: window.saved_names(), ..Default::default() };
-        let mut parsed = parse_text(&allocator, &window, &chunk, span.start, nested.then_some(&mut free_names), source.typescript, &mut admitted);
+        let mut admitted = crate::bytecode::DeclaredTypes {
+            type_names: window.saved_names(),
+            ..Default::default()
+        };
+        let mut parsed = parse_text(
+            &allocator,
+            &window,
+            &chunk,
+            span.start,
+            nested.then_some(&mut free_names),
+            source.typescript,
+            &mut admitted,
+        );
         let name = program.source_name.as_str();
         let method = super::stub_is_method(&header);
-        let mut prototype_unobservable = chunk_analysis(&parsed, name, nested.then_some((&chunk.text, usize::from(!header.is_arrow && !method))), window.checked())?;
+        let mut prototype_unobservable = chunk_analysis(
+            &parsed,
+            name,
+            nested.then_some((&chunk.text, usize::from(!header.is_arrow && !method))),
+            window.checked(),
+        )?;
         // What the chunk's admission declared, at the chunk's positions: an appended chunk has no room in
         // the program for it, so a chunk that declares compiles as a program of its own (`Vm::call_first_chunk`).
         admitted.shift(chunk.start);
@@ -62,18 +94,32 @@ impl Engine {
             return None;
         }
         let declared = window.declared();
-        let mut compiler = window.compiler(name, SpecializationMode::of(atom_prefix), atom_prefix, &mut parsed.program, Default::default(), &mut Default::default(), &mut prototype_unobservable);
+        let mut compiler = window.compiler(
+            name,
+            SpecializationMode::of(atom_prefix),
+            atom_prefix,
+            &mut parsed.program,
+            Default::default(),
+            &mut Default::default(),
+            &mut prototype_unobservable,
+        );
         compiler.declared_types = declared;
         compiler.type_names = admitted.type_names.clone();
         compiler.prototype_unobservable = prototype_unobservable;
-        compiler.source_comments = parsed.program.comments.iter().map(|comment| comment.span).collect();
+        compiler.source_comments = parsed
+            .program
+            .comments
+            .iter()
+            .map(|comment| comment.span)
+            .collect();
         compiler.source_type = SourceType::script().with_typescript(source.typescript);
         compiler.first_call.free_names = free_names;
         compiler.first_call.nested_allowed = nested;
         compiler.first_call.direct = nested;
         compiler.follow(program, replay);
         let base = program.table_lengths();
-        (compiler.compile_chunk(&parsed.program, &header, method)? == base.functions as u32).then_some(())?;
+        (compiler.compile_chunk(&parsed.program, &header, method)? == base.functions as u32)
+            .then_some(())?;
         compiler.finish_chunk(base)
     }
 }
@@ -83,12 +129,21 @@ impl Engine {
 fn chunk_object_method<'s, 'a>(
     program: &'s oxc_ast::ast::Program<'a>,
 ) -> Option<(oxc_span::Span, &'s oxc_ast::ast::Function<'a>)> {
-    let oxc_ast::ast::Expression::ObjectExpression(object) = replay::single_expression(program.body.as_slice())? else { return None };
-    let [oxc_ast::ast::ObjectPropertyKind::ObjectProperty(property)] = object.properties.as_slice() else { return None };
-    let oxc_ast::ast::Expression::FunctionExpression(function) = &property.value else { return None };
-    (property.method || property.kind != oxc_ast::ast::PropertyKind::Init).then_some((property.span, function))
+    let oxc_ast::ast::Expression::ObjectExpression(object) =
+        replay::single_expression(program.body.as_slice())?
+    else {
+        return None;
+    };
+    let [oxc_ast::ast::ObjectPropertyKind::ObjectProperty(property)] = object.properties.as_slice()
+    else {
+        return None;
+    };
+    let oxc_ast::ast::Expression::FunctionExpression(function) = &property.value else {
+        return None;
+    };
+    (property.method || property.kind != oxc_ast::ast::PropertyKind::Init)
+        .then_some((property.span, function))
 }
-
 
 /// The chunk's `text`, a function's source at `function_start` in the program's, parsed: whole,
 /// or with the bodies inside the function skimmed where they may compile on first call too
@@ -104,10 +159,31 @@ fn parse_text<'a>(
 ) -> oxc_parser::ParserReturn<'a> {
     let goal = SourceType::script().with_typescript(typescript);
     let Some(free_names) = free_names else {
-        return lazy_bodies::parse(allocator, &chunk.text, goal, None, None, None, false, false, crate::compile::annex_b_targets::Recognize::No, None, Some(declared));
+        return lazy_bodies::parse(
+            allocator,
+            &chunk.text,
+            goal,
+            None,
+            None,
+            None,
+            false,
+            false,
+            crate::compile::annex_b_targets::Recognize::No,
+            None,
+            Some(declared),
+        );
     };
     let strict = window.outer.is_some_and(|(_, scopes)| scopes.strict());
-    lazy_bodies::parse_chunk(allocator, &chunk.text, function_start - chunk.start, chunk.start, strict, free_names, typescript, declared)
+    lazy_bodies::parse_chunk(
+        allocator,
+        &chunk.text,
+        function_start - chunk.start,
+        chunk.start,
+        strict,
+        free_names,
+        typescript,
+        declared,
+    )
 }
 
 /// What the analysis of the chunk's text, a function alone, finds: its private names, which
@@ -117,16 +193,27 @@ fn parse_text<'a>(
 /// to find, and no private name or function expression to analyze unless it names one. A
 /// function the load checked (`checked`) has its early errors found already, so the analysis
 /// builds its facts without checking them again.
-fn chunk_analysis(parsed: &oxc_parser::ParserReturn<'_>, name: &str, skimmed: Option<(&str, usize)>, checked: bool) -> Option<Starts> {
+fn chunk_analysis(
+    parsed: &oxc_parser::ParserReturn<'_>,
+    name: &str,
+    skimmed: Option<(&str, usize)>,
+    checked: bool,
+) -> Option<Starts> {
     if !chunk_parses_alone(parsed, skimmed.is_some()) {
         return None;
     }
-    if skimmed.is_some_and(|(text, own)| !text.contains('#') && text.matches("function").count() <= own) {
+    if skimmed
+        .is_some_and(|(text, own)| !text.contains('#') && text.matches("function").count() <= own)
+    {
         return Some(Starts::default());
     }
     let semantic = semantic_stats::checked_semantic(&parsed.program, name, checked).ok()?;
     let private_name_ids = private_name_ids(&semantic.semantic);
-    let unobservable = call_only::prototype_unobservable_functions(&semantic.semantic, &parsed.program, &Default::default());
+    let unobservable = call_only::prototype_unobservable_functions(
+        &semantic.semantic,
+        &parsed.program,
+        &Default::default(),
+    );
     private_name_ids.is_empty().then_some(unobservable)
 }
 
@@ -136,15 +223,21 @@ fn chunk_parses_alone(parsed: &oxc_parser::ParserReturn<'_>, skimmed: bool) -> b
     if parsed.stack_exhausted || !parsed.diagnostics.is_empty() {
         return false;
     }
-    let found = crate::compile::checks::walk(&parsed.program, crate::compile::checks::Passes {
-        depth: true,
-        targets: parsed.has_call_assignment_targets,
-        ..Default::default()
-    });
+    let found = crate::compile::checks::walk(
+        &parsed.program,
+        crate::compile::checks::Passes {
+            depth: true,
+            targets: parsed.has_call_assignment_targets,
+            ..Default::default()
+        },
+    );
     !found.stack_exhausted
         && early::regexp_early_error(parsed).is_none()
         && found.invalid_target.is_none()
-        && (skimmed || early::program_early_errors(&parsed.program, false).1.is_empty())
+        && (skimmed
+            || early::program_early_errors(&parsed.program, false)
+                .1
+                .is_empty())
 }
 
 impl<'a> Compiler<'a> {
@@ -156,16 +249,26 @@ impl<'a> Compiler<'a> {
         self.function_exits = FunctionRecords::from_base(first);
         self.function_facts = FunctionRecords::from_base(first);
         self.constants = SiteTable::delta(&program.constants, base.constants);
-        self.constant_index = ConstantIndex::delta(replay.views.constants.get_or_init(|| constant_hashes(&program.constants)), &program.constants);
+        self.constant_index = ConstantIndex::delta(
+            replay
+                .views
+                .constants
+                .get_or_init(|| constant_hashes(&program.constants)),
+            &program.constants,
+        );
         // The program keeps its method sites flattened, which the chunk reads none of.
         self.method_sites = SiteTable::delta(&[], base.method_sites);
         self.field_sites = SiteTable::delta(&program.field_sites, base.field_sites);
         self.object_sites = SiteTable::delta(&program.object_sites, base.object_sites);
-        self.regexp_literal_sites = SiteTable::delta(&program.regexp_literal_sites, base.regexp_literal_sites);
-        self.literal_templates = SiteTable::delta(&program.literal_templates, base.literal_templates);
-        self.superinstructions = SiteTable::delta(&program.superinstructions, base.superinstructions);
+        self.regexp_literal_sites =
+            SiteTable::delta(&program.regexp_literal_sites, base.regexp_literal_sites);
+        self.literal_templates =
+            SiteTable::delta(&program.literal_templates, base.literal_templates);
+        self.superinstructions =
+            SiteTable::delta(&program.superinstructions, base.superinstructions);
         self.cache_sites = base.sites;
-        self.name_shared_sites = NameSharedSites::Chunk(&replay.name_shared_sites, &replay.chunk_name_sites);
+        self.name_shared_sites =
+            NameSharedSites::Chunk(&replay.name_shared_sites, &replay.chunk_name_sites);
     }
 
     /// `node`, the chunk's function, compiled as its stub's: a function of the stub's parent,
@@ -179,14 +282,20 @@ impl<'a> Compiler<'a> {
             parent,
             with_depth: 0,
             inherited_strict: false,
-            prototype_unobservable: expression && self.prototype_unobservable.contains(&node.span.start),
+            prototype_unobservable: expression
+                && self.prototype_unobservable.contains(&node.span.start),
         };
         self.compile_plain_function(node, context)
     }
 
     /// The chunk's function, `program` alone, compiled as its stub's (`header`): an arrow's, a
     /// class `method`'s or a plain function's.
-    fn compile_chunk(&mut self, program: &oxc_ast::ast::Program<'_>, header: &crate::bytecode::FunctionHeader, method: bool) -> Option<u32> {
+    fn compile_chunk(
+        &mut self,
+        program: &oxc_ast::ast::Program<'_>,
+        header: &crate::bytecode::FunctionHeader,
+        method: bool,
+    ) -> Option<u32> {
         let parent = header.parent?;
         Some(if header.is_arrow {
             self.compile_chunk_arrow(wrapped_arrow_function(program)?, parent)
@@ -200,9 +309,20 @@ impl<'a> Compiler<'a> {
     /// `property`, the one method of the object literal a class method's chunk text wraps it in
     /// (`ChunkText::of`), compiled as its stub's: as the chunk compiled as a program of its own
     /// compiles it, a method whose body reads no `super` (the skim takes no other).
-    fn compile_chunk_method(&mut self, (span, function): (oxc_span::Span, &oxc_ast::ast::Function<'_>), parent: u32) -> u32 {
+    fn compile_chunk_method(
+        &mut self,
+        (span, function): (oxc_span::Span, &oxc_ast::ast::Function<'_>),
+        parent: u32,
+    ) -> u32 {
         let home_atom = self.atom(OBJECT_HOME);
-        let context = replay::ObjectMethodContext { property_span: span, home_atom, scopes: capture_scope::ScopeChain::new(Vec::new()), parent, with_depth: 0, inherited_strict: false };
+        let context = replay::ObjectMethodContext {
+            property_span: span,
+            home_atom,
+            scopes: capture_scope::ScopeChain::new(Vec::new()),
+            parent,
+            with_depth: 0,
+            inherited_strict: false,
+        };
         self.compile_replayable_object_method(function, context)
     }
 
@@ -211,12 +331,16 @@ impl<'a> Compiler<'a> {
     /// (`defers_kept_rewrites`).
     fn finish_chunk(mut self, base: TableLengths) -> Option<ChunkDelta> {
         let first = base.functions as u32;
-        let private_members = self.deferred_name_bindings.values().any(|deferred| deferred.names_private_members);
+        let private_members = self
+            .deferred_name_bindings
+            .values()
+            .any(|deferred| deferred.names_private_members);
         if !self.errors.is_empty() || self.template_sites != 0 || private_members {
             return None;
         }
         let functions = self.lay_out_chunk(first)?;
-        let (mut method_sites, method_arguments) = Self::flatten_method_sites(self.method_sites.into_vec());
+        let (mut method_sites, method_arguments) =
+            Self::flatten_method_sites(self.method_sites.into_vec());
         for site in &mut method_sites {
             site.argument_start += base.method_arguments as u32;
         }
@@ -246,12 +370,23 @@ impl<'a> Compiler<'a> {
             fact.parent = fact.parent.and_then(|parent| parent.checked_sub(first));
         }
         let dynamic = capture_layout::dynamic_name_resolution(&facts);
-        if dynamic.iter().chain(&capture_layout::dynamic_name_scopes(&facts, &dynamic)).any(|dynamic| *dynamic) {
+        if dynamic
+            .iter()
+            .chain(&capture_layout::dynamic_name_scopes(&facts, &dynamic))
+            .any(|dynamic| *dynamic)
+        {
             return None;
         }
-        let layouts = capture_layout::inputs(&facts, &dynamic, |at| capture_layout::mapped_arguments(&functions[at]));
+        let layouts = capture_layout::inputs(&facts, &dynamic, |at| {
+            capture_layout::mapped_arguments(&functions[at])
+        });
         for (at, function) in functions.iter_mut().enumerate() {
-            capture_layout::apply_function(function, (first as usize) + at, &layouts[at], &self.atoms);
+            capture_layout::apply_function(
+                function,
+                (first as usize) + at,
+                &layouts[at],
+                &self.atoms,
+            );
             self.settle_dispatch_only(function);
             function.shrink_to_fit();
         }

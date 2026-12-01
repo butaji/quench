@@ -18,7 +18,9 @@ impl Vm {
             return false;
         }
         let proto = data.proto();
-        proto.is_null() || self.iterator_absence_proved(proto, key) || self.plain_property_lookup(proto, key) == Some(None)
+        proto.is_null()
+            || self.iterator_absence_proved(proto, key)
+            || self.plain_property_lookup(proto, key) == Some(None)
     }
 
     pub fn iterator_step_value(
@@ -36,7 +38,12 @@ impl Vm {
     /// record closes its source, so the walk ends at the first other record (or non-record).
     pub(in crate::vm) fn iterator_close_target(&self, iterator: Value) -> Value {
         let mut current = iterator;
-        while let Some(IteratorRecord { source, kind: IteratorKind::Protocol | IteratorKind::AsyncFromSync, .. }) = self.heap.iterator(current) {
+        while let Some(IteratorRecord {
+            source,
+            kind: IteratorKind::Protocol | IteratorKind::AsyncFromSync,
+            ..
+        }) = self.heap.iterator(current)
+        {
             current = *source;
         }
         current
@@ -48,7 +55,8 @@ impl Vm {
     pub fn iterator_close_in_place(&self, iterator: Value) -> Option<Value> {
         let current = self.iterator_close_target(iterator);
         let key = PropertyKey::string(self.runtime_atoms.iterator_return);
-        self.iterator_lacks_property(current, key).then_some(Value::UNDEFINED)
+        self.iterator_lacks_property(current, key)
+            .then_some(Value::UNDEFINED)
     }
 
     pub(in crate::vm) fn iterator_close(
@@ -118,11 +126,7 @@ impl Vm {
             .unwrap_or_else(|| self.native_value(native))
     }
 
-    pub fn get_iterator(
-        &mut self,
-        p: &ResidualProgram,
-        source: Value,
-    ) -> Result<Value, JsError> {
+    pub fn get_iterator(&mut self, p: &ResidualProgram, source: Value) -> Result<Value, JsError> {
         // The intrinsic method's iterator, made without looking it up or calling it.
         if self.array_iteration_intact(source) {
             return self.array_iterator_native(p, Native::ArrayValues, source);
@@ -158,7 +162,11 @@ impl Vm {
 
     /// The built-in iterator of a value without a `[Symbol.iterator]` method: an array, typed
     /// array, string, Map or Set.
-    fn iterator_for_builtin(&mut self, p: &ResidualProgram, source: Value) -> Result<Value, JsError> {
+    fn iterator_for_builtin(
+        &mut self,
+        p: &ResidualProgram,
+        source: Value,
+    ) -> Result<Value, JsError> {
         let kind = if self.heap.array(source).is_some()
             || matches!(self.heap.get(source), Some(Cell::TypedArray { .. }))
         {
@@ -243,7 +251,11 @@ impl Vm {
         })
     }
 
-    pub(super) fn protocol_iterator(&mut self, source: Value, next_method: Value) -> Result<Value, JsError> {
+    pub(super) fn protocol_iterator(
+        &mut self,
+        source: Value,
+        next_method: Value,
+    ) -> Result<Value, JsError> {
         let prototypes = self
             .realm
             .intrinsics
@@ -294,7 +306,9 @@ impl Vm {
             let key = if name == "constructor" {
                 vm.heap.alloc_string(JsString::from_str(name))
             } else {
-                vm.well_known_symbols.get(WellKnownSymbol::ToStringTag).unwrap()
+                vm.well_known_symbols
+                    .get(WellKnownSymbol::ToStringTag)
+                    .unwrap()
             };
             vm.define_property_or_throw(p, receiver, key, PropertyDescriptorRecord::data(value))
         })?;

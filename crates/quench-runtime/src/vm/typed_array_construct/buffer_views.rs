@@ -2,7 +2,11 @@ use super::*;
 
 impl Vm {
     /// The root of the `byteOffset` and of the `length` arguments of a typed array over a buffer.
-    pub(super) fn buffer_view_arguments(&mut self, args: &[Value], buffer_source: bool) -> (Option<RootId>, Option<RootId>) {
+    pub(super) fn buffer_view_arguments(
+        &mut self,
+        args: &[Value],
+        buffer_source: bool,
+    ) -> (Option<RootId>, Option<RootId>) {
         let offset = buffer_source
             .then(|| {
                 args.get(BYTE_OFFSET_ARGUMENT)
@@ -42,13 +46,19 @@ impl Vm {
         };
         let source = self.heap.root_value(source_root).unwrap();
         let (buffer_length, resizable) = self.buffer_source_state(p, name, source)?;
-        let length = self.buffer_view_length(p, name, width, offset, buffer_length, requested_length, resizable)?;
+        let length = self.buffer_view_length(
+            p,
+            name,
+            width,
+            offset,
+            buffer_length,
+            requested_length,
+            resizable,
+        )?;
         Ok(self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),
-                object: Self::empty_object(
-                    self.heap.root_value(prototype_root).unwrap(),
-                ),
+                object: Self::empty_object(self.heap.root_value(prototype_root).unwrap()),
                 offset,
             }),
             buffer: source,
@@ -75,9 +85,7 @@ impl Vm {
         };
         let (buffer_length, resizable, detached) = (bytes.len(), *resizable, *detached);
         if detached {
-            return Err(
-                self.type_error(p, format!("{name} backing buffer is detached"))
-            );
+            return Err(self.type_error(p, format!("{name} backing buffer is detached")));
         }
         Ok((buffer_length, resizable))
     }
@@ -99,8 +107,7 @@ impl Vm {
             super::array_buffer::BufferIndexUse::TypedArrayByteOffset,
         )?;
         if !offset.is_multiple_of(width) {
-            return Err(self
-                .range_error(p, format!("{name} byte offset is out of range")));
+            return Err(self.range_error(p, format!("{name} byte offset is out of range")));
         }
         Ok(offset)
     }
@@ -118,8 +125,7 @@ impl Vm {
         resizable: bool,
     ) -> Result<usize, JsError> {
         if offset > buffer_length {
-            return Err(self
-                .range_error(p, format!("{name} byte offset is out of range")));
+            return Err(self.range_error(p, format!("{name} byte offset is out of range")));
         }
         if requested_length.is_none()
             && !resizable
@@ -131,16 +137,14 @@ impl Vm {
             ));
         }
         let length = requested_length.unwrap_or((buffer_length - offset) / width);
-        let byte_length = length.checked_mul(width).ok_or_else(|| {
-            self.range_error(p, format!("{name} length is out of range"))
-        })?;
+        let byte_length = length
+            .checked_mul(width)
+            .ok_or_else(|| self.range_error(p, format!("{name} length is out of range")))?;
         if offset
             .checked_add(byte_length)
             .is_none_or(|end| end > buffer_length)
         {
-            return Err(
-                self.range_error(p, format!("{name} length is out of range"))
-            );
+            return Err(self.range_error(p, format!("{name} length is out of range")));
         }
         Ok(length)
     }

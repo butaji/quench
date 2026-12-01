@@ -15,12 +15,26 @@ use super::enums::member_name;
 
 /// The plain enums of `program` whose member reads may fold. `bindings` counts the bindings
 /// of each name; a name that is bound more than once (a merge, a shadow) never folds.
-pub(super) fn foldable(program: &Program<'_>, bindings: &FxHashMap<String, u32>) -> FxHashSet<String> {
-    let mut uses = Uses { bindings, candidates: FxHashMap::default(), functions: Vec::new(), allowed: FxHashSet::default(), dynamic: false };
+pub(super) fn foldable(
+    program: &Program<'_>,
+    bindings: &FxHashMap<String, u32>,
+) -> FxHashSet<String> {
+    let mut uses = Uses {
+        bindings,
+        candidates: FxHashMap::default(),
+        functions: Vec::new(),
+        allowed: FxHashSet::default(),
+        dynamic: false,
+    };
     uses.visit_program(program);
-    if uses.dynamic { return FxHashSet::default(); }
-    uses.candidates.into_iter()
-        .filter(|(_, candidate)| !candidate.escaped && !candidate.written && (candidate.inert || !candidate.hoisted_read))
+    if uses.dynamic {
+        return FxHashSet::default();
+    }
+    uses.candidates
+        .into_iter()
+        .filter(|(_, candidate)| {
+            !candidate.escaped && !candidate.written && (candidate.inert || !candidate.hoisted_read)
+        })
         .map(|(name, _)| name)
         .collect()
 }
@@ -56,24 +70,52 @@ impl<'b> Uses<'b> {
     fn scope(&mut self, statements: &[Statement<'_>]) {
         let depth = self.functions.len();
         for (index, statement) in statements.iter().enumerate() {
-            let Statement::TSEnumDeclaration(enumeration) = statement else { continue };
+            let Statement::TSEnumDeclaration(enumeration) = statement else {
+                continue;
+            };
             let name = enumeration.id.name.as_str();
-            let proto = enumeration.body.members.iter().any(|member| member_name(&member.id).as_deref() == Some("__proto__"));
-            if enumeration.r#const || enumeration.declare || proto || self.bindings.get(name) != Some(&1) { continue; }
+            let proto = enumeration
+                .body
+                .members
+                .iter()
+                .any(|member| member_name(&member.id).as_deref() == Some("__proto__"));
+            if enumeration.r#const
+                || enumeration.declare
+                || proto
+                || self.bindings.get(name) != Some(&1)
+            {
+                continue;
+            }
             let before_inert = statements[..index].iter().all(inert);
-            self.candidates.insert(name.to_owned(), Candidate { depth, inert: before_inert, hoisted_read: false, escaped: false, written: false });
+            self.candidates.insert(
+                name.to_owned(),
+                Candidate {
+                    depth,
+                    inert: before_inert,
+                    hoisted_read: false,
+                    escaped: false,
+                    written: false,
+                },
+            );
         }
     }
 
     fn written(&mut self, name: &str) {
-        if let Some(candidate) = self.candidates.get_mut(name) { candidate.written = true; }
+        if let Some(candidate) = self.candidates.get_mut(name) {
+            candidate.written = true;
+        }
     }
 }
 
 /// A statement that runs no code: a declaration (a function nothing can call before it runs, or a type) or nothing.
 fn inert(statement: &Statement<'_>) -> bool {
-    matches!(statement, Statement::FunctionDeclaration(_) | Statement::TSInterfaceDeclaration(_)
-        | Statement::TSTypeAliasDeclaration(_) | Statement::EmptyStatement(_))
+    matches!(
+        statement,
+        Statement::FunctionDeclaration(_)
+            | Statement::TSInterfaceDeclaration(_)
+            | Statement::TSTypeAliasDeclaration(_)
+            | Statement::EmptyStatement(_)
+    )
 }
 
 /// The expression under parentheses and type assertions, which do not change the object.
@@ -114,12 +156,15 @@ fn target_base<'e, 'a>(target: &'e SimpleAssignmentTarget<'a>) -> Option<&'e str
 
 impl<'a, 'b> Visit<'a> for Uses<'b> {
     fn visit_program(&mut self, program: &Program<'a>) {
-        if program.source_type.is_module() { self.scope(&program.body); }
+        if program.source_type.is_module() {
+            self.scope(&program.body);
+        }
         walk::walk_program(self, program);
     }
 
     fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
-        self.functions.push(function.r#type == FunctionType::FunctionDeclaration);
+        self.functions
+            .push(function.r#type == FunctionType::FunctionDeclaration);
         walk::walk_function(self, function, flags);
         self.functions.pop();
     }
@@ -138,9 +183,13 @@ impl<'a, 'b> Visit<'a> for Uses<'b> {
     }
 
     fn visit_identifier_reference(&mut self, identifier: &IdentifierReference<'a>) {
-        if identifier.name == "eval" { self.dynamic = true; }
+        if identifier.name == "eval" {
+            self.dynamic = true;
+        }
         let allowed = self.allowed.contains(&identifier.span.start);
-        if let Some(candidate) = self.candidates.get_mut(identifier.name.as_str()) && !allowed {
+        if let Some(candidate) = self.candidates.get_mut(identifier.name.as_str())
+            && !allowed
+        {
             candidate.escaped = true;
         }
     }
@@ -150,18 +199,24 @@ impl<'a, 'b> Visit<'a> for Uses<'b> {
             && let Some(candidate) = self.candidates.get_mut(identifier.name.as_str())
         {
             self.allowed.insert(identifier.span.start);
-            candidate.hoisted_read |= self.functions[candidate.depth..].iter().any(|&declaration| declaration);
+            candidate.hoisted_read |= self.functions[candidate.depth..]
+                .iter()
+                .any(|&declaration| declaration);
         }
         walk::walk_static_member_expression(self, member);
     }
 
     fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
-        if let Some(name) = target_base(target) { self.written(name); }
+        if let Some(name) = target_base(target) {
+            self.written(name);
+        }
         walk::walk_simple_assignment_target(self, target);
     }
 
     fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) {
-        if unary.operator == UnaryOperator::Delete && let Some(name) = member_base(&unary.argument) {
+        if unary.operator == UnaryOperator::Delete
+            && let Some(name) = member_base(&unary.argument)
+        {
             self.written(name);
         }
         walk::walk_unary_expression(self, unary);

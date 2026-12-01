@@ -36,9 +36,9 @@ impl Vm {
                 // JS host numbers in the signed i31 range have the canonical immediate representation.
                 if let Some(int) = value.as_number().and_then(crate::value::exact_int32)
                     && (crate::wasm::i31::SIGNED_MIN..=crate::wasm::i31::SIGNED_MAX).contains(&int)
-                    {
-                        return Value::integer(int & crate::wasm::i31::I31_MASK);
-                    }
+                {
+                    return Value::integer(int & crate::wasm::i31::I31_MASK);
+                }
                 self.heap.alloc(Cell::WasmExtern(value))
             }
             ExternalConversion::Externalize => self.wasm_external_value(value),
@@ -115,9 +115,16 @@ impl Vm {
         }
     }
 
-    #[inline] pub fn wasm_i64_operand(&self, value: Value) -> Result<i64, JsError> {
-        if let Some(bits) = value.bits64() { return Ok(bits as i64); }
-        let crate::WasmValue::I64(value) = self.decode_wasm_value_slow(value, crate::WasmType::I64, None)? else { unreachable!("decoded i64 operand") };
+    #[inline]
+    pub fn wasm_i64_operand(&self, value: Value) -> Result<i64, JsError> {
+        if let Some(bits) = value.bits64() {
+            return Ok(bits as i64);
+        }
+        let crate::WasmValue::I64(value) =
+            self.decode_wasm_value_slow(value, crate::WasmType::I64, None)?
+        else {
+            unreachable!("decoded i64 operand")
+        };
         Ok(value)
     }
 
@@ -199,7 +206,13 @@ impl Vm {
             crate::WasmType::Reference {
                 kind: crate::WasmReferenceKind::DeclaredFunction { index, exact },
                 nullable,
-            } => self.wasm_declared_function_reference_valid(value, index, exact, nullable, declarations),
+            } => self.wasm_declared_function_reference_valid(
+                value,
+                index,
+                exact,
+                nullable,
+                declarations,
+            ),
             _ => ty
                 .reference_type()
                 .is_some_and(|ty| self.wasm_reference_valid(value, ty)),
@@ -307,7 +320,9 @@ impl Vm {
         if ty == crate::WasmType::V128 {
             return match self.heap.v128(value) {
                 Some(bits) => Ok(crate::WasmValue::V128(u128::from_le_bytes(bits))),
-                _ => Err(JsError::validation("invalid Wasm scalar representation".into())),
+                _ => Err(JsError::validation(
+                    "invalid Wasm scalar representation".into(),
+                )),
             };
         }
         let bits = self.scalar_bits_of(value);
@@ -321,7 +336,9 @@ impl Vm {
             Some(crate::wasm::ScalarBits::Bits32(bits as u32))
         } else if let Some(bits) = self.decode_bits64(value) {
             Some(crate::wasm::ScalarBits::Bits64(bits))
-        } else { self.heap.v128(value).map(crate::wasm::ScalarBits::Bits128) }
+        } else {
+            self.heap.v128(value).map(crate::wasm::ScalarBits::Bits128)
+        }
     }
 
     /// The value of a reference operand of type `ty`, whose representation kind is `kind`: checked
@@ -353,14 +370,13 @@ impl Vm {
         Ok(match kind {
             crate::WasmReferenceKind::Function
             | crate::WasmReferenceKind::BottomFunction
-            | crate::WasmReferenceKind::DeclaredFunction { .. } => {
-                crate::WasmValue::FuncRef(value)
-            }
+            | crate::WasmReferenceKind::DeclaredFunction { .. } => crate::WasmValue::FuncRef(value),
             crate::WasmReferenceKind::External | crate::WasmReferenceKind::BottomExternal => {
                 crate::WasmValue::ExternRef(value)
             }
-            crate::WasmReferenceKind::Internal(_)
-            | crate::WasmReferenceKind::DeclaredGc { .. } => crate::WasmValue::GcRef(value),
+            crate::WasmReferenceKind::Internal(_) | crate::WasmReferenceKind::DeclaredGc { .. } => {
+                crate::WasmValue::GcRef(value)
+            }
         })
     }
 }

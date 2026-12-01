@@ -2,9 +2,11 @@
 //! Values are written as their bits, every heap index being restored where it was.
 
 mod stack;
-use stack::{write_stack_data};
 use super::*;
-use crate::snapshot::{read_list, snap_struct, snapshot_enum, Reader, Snap, SnapshotError, SnapshotResult, Writer};
+use crate::snapshot::{
+    Reader, Snap, SnapshotError, SnapshotResult, Writer, read_list, snap_struct, snapshot_enum,
+};
+use stack::write_stack_data;
 
 snapshot_enum!(proxy_kind: ProxyKind { Object, Callable, Constructor });
 macro_rules! typed_array_kind_snapshot {
@@ -134,7 +136,9 @@ impl JsString {
                 Self::from_unit_run(crate::vm::wtf16::Units::Ascii(bytes))
             }
             1 => Self::from_units(&reader.u16s()?),
-            LATIN1_STRING_TAG => Self::from_unit_run(crate::vm::wtf16::Units::Latin1(reader.bytes()?)),
+            LATIN1_STRING_TAG => {
+                Self::from_unit_run(crate::vm::wtf16::Units::Latin1(reader.bytes()?))
+            }
             _ => return Err(SnapshotError("invalid snapshot string".into())),
         })
     }
@@ -148,7 +152,11 @@ fn write_object(writer: &mut Writer, object: &Object) -> SnapshotResult<()> {
         None => {
             writer.u8(0);
             // An array's word is its backing, which its record writes on its own.
-            writer.u64(if object.is_array() { u64::from(super::EMPTY_POSITION) } else { object.payload });
+            writer.u64(if object.is_array() {
+                u64::from(super::EMPTY_POSITION)
+            } else {
+                object.payload
+            });
         }
         // The payload word is the extras pointer; the extras are written field by field.
         Some(extras) => {
@@ -172,12 +180,13 @@ fn read_object(reader: &mut Reader<'_>) -> SnapshotResult<Object> {
 
 fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> SnapshotResult<()> {
     let ObjectExtras {
-        head: ObjectExtrasHead {
-            inline_properties,
-            arena_start,
-            // An array's elements are written with its record (`ArrayObject::write_snapshot`).
-            elements: _,
-        },
+        head:
+            ObjectExtrasHead {
+                inline_properties,
+                arena_start,
+                // An array's elements are written with its record (`ArrayObject::write_snapshot`).
+                elements: _,
+            },
         prototype_lookup: lookup,
         element_facts,
         // A restored heap gives each prototype a new watch (`Heap::register_restored_prototypes`).
@@ -201,7 +210,9 @@ fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> SnapshotResult<()
         window_depth: _,
     } = rare.as_deref().unwrap_or(&default_rare);
     if external_address.is_some() {
-        return Err(SnapshotError::unsupported("an object whose address an embedder observed"));
+        return Err(SnapshotError::unsupported(
+            "an object whose address an embedder observed",
+        ));
     }
     prototype_lookup::write(writer, *lookup);
     writer.values(&inline_properties.0);
@@ -260,19 +271,44 @@ fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtras> {
     let prototype_lookup = prototype_lookup::read(reader)?;
     let inline = reader.values()?;
     let inline_properties = DisplacedInline(
-        inline.try_into().map_err(|_| SnapshotError("invalid snapshot inline properties".into()))?,
+        inline
+            .try_into()
+            .map_err(|_| SnapshotError("invalid snapshot inline properties".into()))?,
     );
     let arena_start = reader.u32()?;
-    let arguments_map = if reader.bool()? { Some(reader.u16s()?) } else { None };
-    let brand = ObjectBrand::from_u8(reader.u8()?).ok_or_else(|| SnapshotError("invalid snapshot object brand".into()))?;
+    let arguments_map = if reader.bool()? {
+        Some(reader.u16s()?)
+    } else {
+        None
+    };
+    let brand = ObjectBrand::from_u8(reader.u8()?)
+        .ok_or_else(|| SnapshotError("invalid snapshot object brand".into()))?;
     let structured_transfer_forbidden = reader.bool()?;
     let element_facts = read_element_facts(reader)?;
     let boxed_primitive = reader.option_value()?;
-    let function_realm = if reader.bool()? { Some(reader.value()?) } else { None };
+    let function_realm = if reader.bool()? {
+        Some(reader.value()?)
+    } else {
+        None
+    };
     let structured_serialization = structured_serialization::read(reader)?;
-    let module_bindings = read_list(reader, |reader| Ok((reader.u32()?, ProgramId::from_raw(reader.u32()?), reader.u16()?)))?;
-    let deferred_module = if reader.bool()? { Some(read_module_source(reader)?) } else { None };
-    let stack_data = if reader.bool()? { Some(read_stack_data(reader)?) } else { None };
+    let module_bindings = read_list(reader, |reader| {
+        Ok((
+            reader.u32()?,
+            ProgramId::from_raw(reader.u32()?),
+            reader.u16()?,
+        ))
+    })?;
+    let deferred_module = if reader.bool()? {
+        Some(read_module_source(reader)?)
+    } else {
+        None
+    };
+    let stack_data = if reader.bool()? {
+        Some(read_stack_data(reader)?)
+    } else {
+        None
+    };
     let rare = RareExtras {
         arguments_map,
         brand,
@@ -289,7 +325,11 @@ fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtras> {
     };
     let rare = Some(Box::new(rare));
     Ok(ObjectExtras {
-        head: ObjectExtrasHead { inline_properties, arena_start, elements: Default::default() },
+        head: ObjectExtrasHead {
+            inline_properties,
+            arena_start,
+            elements: Default::default(),
+        },
         prototype_lookup,
         element_facts,
         watch: Default::default(),
@@ -322,14 +362,21 @@ fn read_module_source(reader: &mut Reader<'_>) -> SnapshotResult<crate::ModuleSo
         name: reader.string()?,
         source: reader.string()?.into(),
         typescript: reader.bool()?,
-        original_bytes: if reader.bool()? { Some(reader.bytes()?.into()) } else { None },
+        original_bytes: if reader.bool()? {
+            Some(reader.bytes()?.into())
+        } else {
+            None
+        },
     })
 }
 
-
 fn read_call_site(reader: &mut Reader<'_>) -> SnapshotResult<CallSiteRecord> {
     let location = match reader.u8()? {
-        0 => CallSiteLocation::Source { file_name: reader.string()?, line: reader.u32()?, column: reader.u32()? },
+        0 => CallSiteLocation::Source {
+            file_name: reader.string()?,
+            line: reader.u32()?,
+            column: reader.u32()?,
+        },
         1 => CallSiteLocation::Native,
         _ => return Err(SnapshotError("invalid snapshot call site".into())),
     };
@@ -345,16 +392,23 @@ fn read_call_site(reader: &mut Reader<'_>) -> SnapshotResult<CallSiteRecord> {
         this_value: reader.value()?,
         hide_identity: reader.bool()?,
         is_constructor: reader.bool()?,
-        eval_origin: if reader.bool()? { Some(JsString::read_snapshot(reader)?) } else { None },
+        eval_origin: if reader.bool()? {
+            Some(JsString::read_snapshot(reader)?)
+        } else {
+            None
+        },
     })
 }
-
 
 fn read_stack_data(reader: &mut Reader<'_>) -> SnapshotResult<StackData> {
     Ok(match reader.u8()? {
         0 => StackData::Captured {
             records: read_list(reader, read_call_site)?,
-            source: if reader.bool()? { Some(crate::bytecode::ProgramSource::read_snapshot(reader)?) } else { None },
+            source: if reader.bool()? {
+                Some(crate::bytecode::ProgramSource::read_snapshot(reader)?)
+            } else {
+                None
+            },
         },
         1 => StackData::Formatted(reader.value()?),
         2 => StackData::CallSite(read_call_site(reader)?),
@@ -372,7 +426,9 @@ impl ArrayObject {
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         let object = read_object(reader)?;
         if !object.is_array() {
-            return Err(SnapshotError("snapshot array without its array flag".into()));
+            return Err(SnapshotError(
+                "snapshot array without its array flag".into(),
+            ));
         }
         let elements = super::super::ArrayElements::from(reader.values()?);
         Ok(Self::attach(object, elements))
@@ -426,7 +482,12 @@ impl SymbolData {
 
 impl EnvironmentRecord {
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        let Self { parent, function, slots, scope } = self;
+        let Self {
+            parent,
+            function,
+            slots,
+            scope,
+        } = self;
         writer.value(*parent);
         writer.u32(*function);
         writer.bool(slots.0.marked());
@@ -444,12 +505,19 @@ impl EnvironmentRecord {
         let marked = reader.bool()?;
         // Read straight into the record's own slice: no list of values copied over.
         let mut slots = crate::heap::ThinBoxSlice::from_exact_iter(
-            reader.u64_iter()?.map(|bits| EnvironmentSlot(Value::from_bits(bits))),
+            reader
+                .u64_iter()?
+                .map(|bits| EnvironmentSlot(Value::from_bits(bits))),
         );
         if marked {
             slots.mark();
         }
-        Ok(Self { parent, function, slots: EnvironmentSlots(slots), scope: EnvironmentScopeRef::read_snapshot(reader)? })
+        Ok(Self {
+            parent,
+            function,
+            slots: EnvironmentSlots(slots),
+            scope: EnvironmentScopeRef::read_snapshot(reader)?,
+        })
     }
 }
 
@@ -475,13 +543,15 @@ impl CollectionRecord {
                     writer.value(*key);
                     writer.value(*value);
                 }
-                hashes.iter().for_each(|&hash| writer.u32(hash)); writer.len(live);
+                hashes.iter().for_each(|&hash| writer.u32(hash));
+                writer.len(live);
                 writer.values(iterators);
             }
             CollectionStorage::Set(entries) => {
                 let (slots, hashes, live, iterators) = entries.snapshot_parts()?;
                 writer.values(slots);
-                hashes.iter().for_each(|&hash| writer.u32(hash)); writer.len(live);
+                hashes.iter().for_each(|&hash| writer.u32(hash));
+                writer.len(live);
                 writer.values(iterators);
             }
         }
@@ -492,14 +562,24 @@ impl CollectionRecord {
         let object = read_object(reader)?;
         let entries = if map {
             let slots = read_list(reader, |reader| Ok((reader.value()?, reader.value()?)))?;
-            let hashes = (0..slots.len()).map(|_| reader.u32()).collect::<SnapshotResult<_>>()?;
+            let hashes = (0..slots.len())
+                .map(|_| reader.u32())
+                .collect::<SnapshotResult<_>>()?;
             let (live, iterators) = (reader.len()?, reader.values()?);
-            CollectionStorage::Map(crate::heap::CollectionEntries::from_snapshot_parts(slots, hashes, live, iterators).into())
+            CollectionStorage::Map(
+                crate::heap::CollectionEntries::from_snapshot_parts(slots, hashes, live, iterators)
+                    .into(),
+            )
         } else {
             let slots = reader.values()?;
-            let hashes = (0..slots.len()).map(|_| reader.u32()).collect::<SnapshotResult<_>>()?;
+            let hashes = (0..slots.len())
+                .map(|_| reader.u32())
+                .collect::<SnapshotResult<_>>()?;
             let (live, iterators) = (reader.len()?, reader.values()?);
-            CollectionStorage::Set(crate::heap::CollectionEntries::from_snapshot_parts(slots, hashes, live, iterators).into())
+            CollectionStorage::Set(
+                crate::heap::CollectionEntries::from_snapshot_parts(slots, hashes, live, iterators)
+                    .into(),
+            )
         };
         Ok(Self { object, entries })
     }
@@ -507,8 +587,21 @@ impl CollectionRecord {
 
 impl IteratorRecord {
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        let Self { object, source, kind, index, done, ext } = self;
-        let IteratorExt { position_high, next_method, helper, helper_phase, generator } = ext;
+        let Self {
+            object,
+            source,
+            kind,
+            index,
+            done,
+            ext,
+        } = self;
+        let IteratorExt {
+            position_high,
+            next_method,
+            helper,
+            helper_phase,
+            generator,
+        } = ext;
         write_object(writer, object)?;
         writer.value(*source);
         iterator_kind::write(writer, *kind);
@@ -542,8 +635,12 @@ impl IteratorRecord {
 impl crate::heap::PromiseCell {
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let record = &self.record;
-        let (state, result, rejection, host_context) =
-            (record.state(), record.result(), record.rejection(), record.host_context());
+        let (state, result, rejection, host_context) = (
+            record.state(),
+            record.result(),
+            record.rejection(),
+            record.host_context(),
+        );
         // A snapshot holds no module record (`PromiseRuntime::write_snapshot`), so no promise
         // is a module's evaluation promise.
         if record.module_evaluation {
@@ -581,15 +678,36 @@ impl crate::heap::PromiseCell {
                 on_fulfilled: reader.value()?,
                 on_rejected: reader.value()?,
                 next: reader.value()?,
-                execution_context: if reader.bool()? { Some(crate::HostExecutionContext(reader.u64()?)) } else { None }.into(),
+                execution_context: if reader.bool()? {
+                    Some(crate::HostExecutionContext(reader.u64()?))
+                } else {
+                    None
+                }
+                .into(),
             })
         })?;
         let phase = promise_rejection::read(reader)?;
-        let rejection = crate::heap::PromiseRejectionState::from_parts(phase, std::num::NonZeroU64::new(reader.u64()?))
-            .ok_or_else(|| SnapshotError("a reported promise rejection has no identifier".into()))?;
-        let host_context = if reader.bool()? { Some(crate::HostExecutionContext(reader.u64()?)) } else { None }.into();
-        let record = crate::heap::PromiseRecord::from_parts(state, result, reactions.into(), rejection, host_context)
-            .ok_or_else(|| SnapshotError("a promise's state contradicts its result or reactions".into()))?;
+        let rejection = crate::heap::PromiseRejectionState::from_parts(
+            phase,
+            std::num::NonZeroU64::new(reader.u64()?),
+        )
+        .ok_or_else(|| SnapshotError("a reported promise rejection has no identifier".into()))?;
+        let host_context = if reader.bool()? {
+            Some(crate::HostExecutionContext(reader.u64()?))
+        } else {
+            None
+        }
+        .into();
+        let record = crate::heap::PromiseRecord::from_parts(
+            state,
+            result,
+            reactions.into(),
+            rejection,
+            host_context,
+        )
+        .ok_or_else(|| {
+            SnapshotError("a promise's state contradicts its result or reactions".into())
+        })?;
         Ok(Self { object, record })
     }
 }
@@ -598,9 +716,19 @@ impl Cell {
     /// Writes this cell, or refuses one a snapshot cannot hold.
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
         match self {
-            Self::ArrayBuffer { object, bytes, shared, detached, max_byte_length, resizable, immutable } => {
+            Self::ArrayBuffer {
+                object,
+                bytes,
+                shared,
+                detached,
+                max_byte_length,
+                resizable,
+                immutable,
+            } => {
                 let Some((contents, pinned_residue)) = bytes.snapshot_contents() else {
-                    return Err(SnapshotError::unsupported("a buffer over Wasm or atomically shared memory"));
+                    return Err(SnapshotError::unsupported(
+                        "a buffer over Wasm or atomically shared memory",
+                    ));
                 };
                 writer.u8(tag::ARRAY_BUFFER);
                 write_object(writer, object)?;
@@ -613,7 +741,11 @@ impl Cell {
                 writer.bool(*resizable);
                 writer.bool(*immutable);
             }
-            Self::TypedArray { object, buffer, length } => {
+            Self::TypedArray {
+                object,
+                buffer,
+                length,
+            } => {
                 writer.u8(tag::TYPED_ARRAY);
                 typed_array_kind::write(writer, object.native.kind());
                 write_object(writer, &object.object)?;
@@ -621,14 +753,22 @@ impl Cell {
                 writer.value(*buffer);
                 write_view_length(writer, *length);
             }
-            Self::DataView { object, buffer, length } => {
+            Self::DataView {
+                object,
+                buffer,
+                length,
+            } => {
                 writer.u8(tag::DATA_VIEW);
                 write_object(writer, &object.object)?;
                 writer.u64(object.offset as u64);
                 writer.value(*buffer);
                 write_view_length(writer, *length);
             }
-            Self::ShadowRealm { object, caller_global, realm_global } => {
+            Self::ShadowRealm {
+                object,
+                caller_global,
+                realm_global,
+            } => {
                 writer.u8(tag::SHADOW_REALM);
                 write_object(writer, object)?;
                 writer.value(*caller_global);
@@ -653,7 +793,11 @@ impl Cell {
                 write_object(writer, object)?;
                 writer.option_value(target.map(|handle| handle.value));
             }
-            Self::FinalizationRegistry { object, callback, entries } => {
+            Self::FinalizationRegistry {
+                object,
+                callback,
+                entries,
+            } => {
                 writer.u8(tag::FINALIZATION_REGISTRY);
                 write_object(writer, object)?;
                 writer.value(*callback);
@@ -664,14 +808,23 @@ impl Cell {
                     writer.option_value(entry.token.map(|handle| handle.value));
                 }
             }
-            Self::Proxy { object, kind, target, handler } => {
+            Self::Proxy {
+                object,
+                kind,
+                target,
+                handler,
+            } => {
                 writer.u8(tag::PROXY);
                 write_object(writer, object)?;
                 proxy_kind::write(writer, *kind);
                 writer.value(*target);
                 writer.value(*handler);
             }
-            Self::BindingReference { environment, slot, kind } => {
+            Self::BindingReference {
+                environment,
+                slot,
+                kind,
+            } => {
                 writer.u8(tag::BINDING_REFERENCE);
                 writer.value(*environment);
                 writer.u16(*slot);
@@ -681,7 +834,10 @@ impl Cell {
                 writer.u8(tag::BIGINT);
                 writer.bytes(&value.to_num().to_signed_bytes_le());
             }
-            Self::Date { milliseconds, object } => {
+            Self::Date {
+                milliseconds,
+                object,
+            } => {
                 writer.u8(tag::DATE);
                 writer.f64(*milliseconds);
                 write_object(writer, object)?;
@@ -690,7 +846,12 @@ impl Cell {
                 writer.u8(tag::REGEXP);
                 write_object(writer, object)?;
                 // The matcher is compiled again from the source and flags on restore.
-                let RegExpMeta { source, flags, legacy_constructor, matcher: _ } = &**meta;
+                let RegExpMeta {
+                    source,
+                    flags,
+                    legacy_constructor,
+                    matcher: _,
+                } = &**meta;
                 source.write_snapshot(writer);
                 writer.str(&flags.text());
                 match legacy_constructor {
@@ -712,7 +873,10 @@ impl Cell {
                 writer.u8(tag::PROMISE);
                 promise.write_snapshot(writer)?;
             }
-            Self::PromiseResolvingState { promise, already_resolved } => {
+            Self::PromiseResolvingState {
+                promise,
+                already_resolved,
+            } => {
                 writer.u8(tag::PROMISE_RESOLVING_STATE);
                 writer.value(*promise);
                 writer.bool(*already_resolved);
@@ -725,10 +889,18 @@ impl Cell {
             Self::ArrayFromAsyncState(_) | Self::AwaitState(_) => {
                 return Err(SnapshotError::unsupported("a suspended async operation"));
             }
-            Self::WasmTag { object, declarations, ty } if crate::vm::js_tag_type() == (declarations.clone(), *ty) => {
-                writer.u8(tag::JS_TAG); write_object(writer, object)?;
+            Self::WasmTag {
+                object,
+                declarations,
+                ty,
+            } if crate::vm::js_tag_type() == (declarations.clone(), *ty) => {
+                writer.u8(tag::JS_TAG);
+                write_object(writer, object)?;
             }
-            Self::WasmBits64(_) | Self::WasmInstance(_) | Self::WasmV128(_) | Self::WasmExtern(_)
+            Self::WasmBits64(_)
+            | Self::WasmInstance(_)
+            | Self::WasmV128(_)
+            | Self::WasmExtern(_)
             | Self::WasmException { .. }
             | Self::WasmTag { .. }
             | Self::WasmHostFunction { .. }
@@ -743,7 +915,9 @@ impl Cell {
             | Self::TemporalPlainMonthDay { .. }
             | Self::TemporalPlainYearMonth { .. }
             | Self::TemporalZonedDateTime { .. }
-            | Self::TemporalInstant { .. } => return Err(SnapshotError::unsupported("a Temporal object")),
+            | Self::TemporalInstant { .. } => {
+                return Err(SnapshotError::unsupported("a Temporal object"));
+            }
         }
         Ok(())
     }
@@ -758,7 +932,9 @@ impl Cell {
                     let pinned = reader.bool()?;
                     let residue = reader.len()?;
                     crate::heap::BufferBytes::restored(contents, pinned.then_some(residue))
-                        .ok_or_else(|| SnapshotError("snapshot buffer lost its observed alignment".into()))?
+                        .ok_or_else(|| {
+                            SnapshotError("snapshot buffer lost its observed alignment".into())
+                        })?
                 },
                 shared: reader.bool()?,
                 detached: reader.bool()?,
@@ -769,13 +945,21 @@ impl Cell {
             tag::TYPED_ARRAY => {
                 let kind = typed_array_kind::read(reader)?;
                 Self::TypedArray {
-                    object: Box::new(BufferViewObject { native: crate::heap::NativeView::typed(kind), object: read_object(reader)?, offset: reader.u64()? as usize }),
+                    object: Box::new(BufferViewObject {
+                        native: crate::heap::NativeView::typed(kind),
+                        object: read_object(reader)?,
+                        offset: reader.u64()? as usize,
+                    }),
                     buffer: reader.value()?,
                     length: read_view_length(reader)?,
                 }
             }
             tag::DATA_VIEW => Self::DataView {
-                object: Box::new(BufferViewObject { native: Default::default(), object: read_object(reader)?, offset: reader.u64()? as usize }),
+                object: Box::new(BufferViewObject {
+                    native: Default::default(),
+                    object: read_object(reader)?,
+                    offset: reader.u64()? as usize,
+                }),
                 buffer: reader.value()?,
                 length: read_view_length(reader)?,
             },
@@ -787,9 +971,15 @@ impl Cell {
             tag::WEAK_MAP => {
                 let object = boxed_object(reader)?;
                 let ordered = read_list(reader, |reader| Ok((reader.value()?, reader.value()?)))?;
-                Self::WeakMap { object, entries: Box::new(WeakMapEntries::from_entries(ordered)) }
+                Self::WeakMap {
+                    object,
+                    entries: Box::new(WeakMapEntries::from_entries(ordered)),
+                }
             }
-            tag::WEAK_SET => Self::WeakSet { object: boxed_object(reader)?, entries: Box::new(WeakSetEntries::from_entries(reader.values()?)) },
+            tag::WEAK_SET => Self::WeakSet {
+                object: boxed_object(reader)?,
+                entries: Box::new(WeakSetEntries::from_entries(reader.values()?)),
+            },
             tag::WEAK_REF => Self::WeakRef {
                 object: boxed_object(reader)?,
                 target: reader.option_value()?.map(|value| WeakHandle { value }),
@@ -799,12 +989,18 @@ impl Cell {
                 let callback = reader.value()?;
                 let entries = read_list(reader, |reader| {
                     Ok(FinalizationEntry {
-                        target: WeakHandle { value: reader.value()? },
+                        target: WeakHandle {
+                            value: reader.value()?,
+                        },
                         held: reader.value()?,
                         token: reader.option_value()?.map(|value| WeakHandle { value }),
                     })
                 })?;
-                Self::FinalizationRegistry { object, callback, entries: Box::new(FinalizationEntries(entries)) }
+                Self::FinalizationRegistry {
+                    object,
+                    callback,
+                    entries: Box::new(FinalizationEntries(entries)),
+                }
             }
             tag::PROXY => Self::Proxy {
                 object: boxed_object(reader)?,
@@ -819,7 +1015,10 @@ impl Cell {
             },
             tag::JS_TAG => crate::vm::js_tag_cell(boxed_object(reader)?),
             tag::BIGINT => Self::bigint(num_bigint::BigInt::from_signed_bytes_le(reader.bytes()?)),
-            tag::DATE => Self::Date { milliseconds: reader.f64()?, object: boxed_object(reader)? },
+            tag::DATE => Self::Date {
+                milliseconds: reader.f64()?,
+                object: boxed_object(reader)?,
+            },
             tag::REGEXP => {
                 let object = boxed_object(reader)?;
                 let source = JsString::read_snapshot(reader)?;
@@ -833,12 +1032,28 @@ impl Cell {
                 };
                 // A restored RegExp owns its record; literal sites share theirs again from the
                 // program store (`ProgramStore::regexp_literal_meta`) on their next evaluation.
-                Self::RegExp { object: *object, meta: std::rc::Rc::new(RegExpMeta { source, flags, legacy_constructor, matcher: Default::default() }) }
+                Self::RegExp {
+                    object: *object,
+                    meta: std::rc::Rc::new(RegExpMeta {
+                        source,
+                        flags,
+                        legacy_constructor,
+                        matcher: Default::default(),
+                    }),
+                }
             }
             tag::ERROR => Self::Error(reader.string()?),
-            tag::PROMISE => Self::Promise(Box::new(crate::heap::PromiseCell::read_snapshot(reader)?)),
-            tag::PROMISE_RESOLVING_STATE => Self::PromiseResolvingState { promise: reader.value()?, already_resolved: reader.bool()? },
-            tag::ACCESSOR_PAIR => Self::AccessorPair { getter: reader.value()?, setter: reader.value()? },
+            tag::PROMISE => {
+                Self::Promise(Box::new(crate::heap::PromiseCell::read_snapshot(reader)?))
+            }
+            tag::PROMISE_RESOLVING_STATE => Self::PromiseResolvingState {
+                promise: reader.value()?,
+                already_resolved: reader.bool()?,
+            },
+            tag::ACCESSOR_PAIR => Self::AccessorPair {
+                getter: reader.value()?,
+                setter: reader.value()?,
+            },
             _ => return Err(SnapshotError("invalid snapshot cell".into())),
         })
     }
@@ -852,7 +1067,13 @@ impl EnvironmentScopeRef {
                 writer.bool(self.program().is_some());
                 writer.u32(self.program().unwrap_or(0));
             }
-            Some(EnvironmentScope { program, root_eval_scope, binding_site_pc, dynamic_bindings, with_objects }) => {
+            Some(EnvironmentScope {
+                program,
+                root_eval_scope,
+                binding_site_pc,
+                dynamic_bindings,
+                with_objects,
+            }) => {
                 writer.u8(1);
                 writer.bool(program.is_some());
                 writer.u32(program.unwrap_or(0));
@@ -884,13 +1105,16 @@ impl EnvironmentScopeRef {
         let program = reader.u32()?;
         let program = has_program.then_some(program);
         match tag {
-            0 => Self::inline(program).ok_or_else(|| SnapshotError("invalid snapshot inline scope".into())),
+            0 => Self::inline(program)
+                .ok_or_else(|| SnapshotError("invalid snapshot inline scope".into())),
             1 => {
                 let root_eval_scope = reader.bool()?;
                 let has_pc = reader.bool()?;
                 let pc = reader.u32()?;
                 let dynamic_bindings = match reader.u8()? {
-                    0 => EnvironmentBindings::Owned(read_list(reader, |reader| Ok((reader.u32()?, reader.value()?)))?),
+                    0 => EnvironmentBindings::Owned(read_list(reader, |reader| {
+                        Ok((reader.u32()?, reader.value()?))
+                    })?),
                     1 => EnvironmentBindings::Shared(reader.value()?),
                     _ => return Err(SnapshotError("invalid snapshot scope bindings".into())),
                 };
@@ -910,7 +1134,9 @@ impl EnvironmentScopeRef {
 
 // A suspended generator or iterator helper: its saved activation is plain data, whose program
 // counter names the same instruction of the same function record once restored.
-use crate::vm::activation::{AsyncGeneratorOperation, AsyncGeneratorRequest, CallContext, Completion};
+use crate::vm::activation::{
+    AsyncGeneratorOperation, AsyncGeneratorRequest, CallContext, Completion,
+};
 
 snapshot_enum!(async_generator_operation: AsyncGeneratorOperation { Next, Return, Throw });
 snapshot_enum!(iterator_zip_mode: IteratorZipMode { Shortest, Longest, Strict });
@@ -933,7 +1159,11 @@ snap_via_enum! {
     IteratorZipMode => iterator_zip_mode;
 }
 
-snap_struct!(AsyncGeneratorRequest { operation, promise, value });
+snap_struct!(AsyncGeneratorRequest {
+    operation,
+    promise,
+    value
+});
 snap_struct!(crate::vm::ActiveIterator { iterator, done });
 
 /// `CallContext` tags, in declaration order.
@@ -1021,7 +1251,11 @@ mod helper_tag {
 impl Snap for IteratorHelper {
     fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
         match self {
-            Self::RegExpStringMatchAll { input, global, unicode } => {
+            Self::RegExpStringMatchAll {
+                input,
+                global,
+                unicode,
+            } => {
                 writer.u8(helper_tag::REGEXP_STRING_MATCH_ALL);
                 writer.value(*input);
                 writer.bool(*global);
@@ -1045,13 +1279,23 @@ impl Snap for IteratorHelper {
                 writer.u8(helper_tag::DROP);
                 writer.f64(*remaining);
             }
-            Self::FlatMap { callback, index, inner } => {
+            Self::FlatMap {
+                callback,
+                index,
+                inner,
+            } => {
                 writer.u8(helper_tag::FLAT_MAP);
                 writer.value(*callback);
                 index.snap(writer)?;
                 writer.option_value(*inner);
             }
-            Self::Concat { items, methods, opened, next_item, active } => {
+            Self::Concat {
+                items,
+                methods,
+                opened,
+                next_item,
+                active,
+            } => {
                 writer.u8(helper_tag::CONCAT);
                 writer.values(items);
                 writer.values(methods);
@@ -1059,7 +1303,14 @@ impl Snap for IteratorHelper {
                 next_item.snap(writer)?;
                 writer.option_value(*active);
             }
-            Self::Zip { iterators, padding, mode, keys, opened, done } => {
+            Self::Zip {
+                iterators,
+                padding,
+                mode,
+                keys,
+                opened,
+                done,
+            } => {
                 writer.u8(helper_tag::ZIP);
                 writer.values(iterators);
                 writer.values(padding);
@@ -1078,10 +1329,20 @@ impl Snap for IteratorHelper {
                 global: reader.bool()?,
                 unicode: reader.bool()?,
             },
-            helper_tag::MAP => Self::Map { callback: reader.value()?, index: Snap::unsnap(reader)? },
-            helper_tag::FILTER => Self::Filter { callback: reader.value()?, index: Snap::unsnap(reader)? },
-            helper_tag::TAKE => Self::Take { remaining: reader.f64()? },
-            helper_tag::DROP => Self::Drop { remaining: reader.f64()? },
+            helper_tag::MAP => Self::Map {
+                callback: reader.value()?,
+                index: Snap::unsnap(reader)?,
+            },
+            helper_tag::FILTER => Self::Filter {
+                callback: reader.value()?,
+                index: Snap::unsnap(reader)?,
+            },
+            helper_tag::TAKE => Self::Take {
+                remaining: reader.f64()?,
+            },
+            helper_tag::DROP => Self::Drop {
+                remaining: reader.f64()?,
+            },
             helper_tag::FLAT_MAP => Self::FlatMap {
                 callback: reader.value()?,
                 index: Snap::unsnap(reader)?,

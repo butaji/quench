@@ -2,7 +2,12 @@ use super::*;
 
 /// Pushes one import of the given kind, each into the list its kind fills.
 /// Pushes a function import, exact or not, of the declared type `index`.
-fn push_function_import(ty: wasmparser::TypeRef, index: u32, name: quench_runtime::WasmImportName, function_imports: &mut Vec<quench_runtime::WasmFunctionImport>) {
+fn push_function_import(
+    ty: wasmparser::TypeRef,
+    index: u32,
+    name: quench_runtime::WasmImportName,
+    function_imports: &mut Vec<quench_runtime::WasmFunctionImport>,
+) {
     function_imports.push(quench_runtime::WasmFunctionImport {
         exact: matches!(ty, wasmparser::TypeRef::FuncExact(_)),
         ty: quench_runtime::WasmCallableType::Declared(index),
@@ -19,13 +24,9 @@ fn push_global_import(
 ) -> Result<(), Error> {
     globals.push(WasmGlobal {
         initial: WasmGlobalInitializer::Import {
-            ty: types.callable_value_type(ty.content_type).ok_or_else(
-                || {
-                    Error::Unsupported(
-                        "unsupported Wasm global type".into(),
-                    )
-                },
-            )?,
+            ty: types
+                .callable_value_type(ty.content_type)
+                .ok_or_else(|| Error::Unsupported("unsupported Wasm global type".into()))?,
             name,
         },
         mutable: ty.mutable,
@@ -44,23 +45,24 @@ fn push_import(
     types: &WasmTypes,
 ) -> Result<(), Error> {
     match ty {
-        wasmparser::TypeRef::Func(index)
-        | wasmparser::TypeRef::FuncExact(index) => push_function_import(ty, index, name, function_imports),
+        wasmparser::TypeRef::Func(index) | wasmparser::TypeRef::FuncExact(index) => {
+            push_function_import(ty, index, name, function_imports)
+        }
         wasmparser::TypeRef::Tag(ty) => tags.push(quench_runtime::WasmTag {
             ty: ty.func_type_idx,
             import: Some(name),
         }),
-        wasmparser::TypeRef::Table(ty) => {
-            tables.push(quench_runtime::WasmTable {
-                ty,
-                initializer: quench_runtime::WasmTableInitializer::Import(name),
-            })
-        }
+        wasmparser::TypeRef::Table(ty) => tables.push(quench_runtime::WasmTable {
+            ty,
+            initializer: quench_runtime::WasmTableInitializer::Import(name),
+        }),
         wasmparser::TypeRef::Memory(ty) => memories.push(WasmMemory {
             ty,
             import: Some(name),
         }),
-        wasmparser::TypeRef::Global(ty) if !ty.shared => push_global_import(ty, name, globals, types)?,
+        wasmparser::TypeRef::Global(ty) if !ty.shared => {
+            push_global_import(ty, name, globals, types)?
+        }
         _ => {
             return Err(Error::Unsupported(
                 "unsupported shared Wasm import kind".into(),
@@ -87,14 +89,27 @@ pub(super) fn decode_import_section(
             module: import.module.to_owned(),
             name: import.name.to_owned(),
         };
-        push_import(import.ty, name, function_imports, tags, tables, memories, globals, types)?;
+        push_import(
+            import.ty,
+            name,
+            function_imports,
+            tags,
+            tables,
+            memories,
+            globals,
+            types,
+        )?;
     }
     Ok(())
 }
 
 /// Decodes the data segments, whose active offsets are constant expressions over the globals.
 /// The mode of a data segment: passive, or active in a memory at a constant offset.
-fn data_mode(kind: wasmparser::DataKind<'_>, memories: &[WasmMemory], globals: &[WasmGlobal]) -> Result<WasmDataMode, Error> {
+fn data_mode(
+    kind: wasmparser::DataKind<'_>,
+    memories: &[WasmMemory],
+    globals: &[WasmGlobal],
+) -> Result<WasmDataMode, Error> {
     let mode = match kind {
         wasmparser::DataKind::Passive => WasmDataMode::Passive,
         wasmparser::DataKind::Active {
@@ -106,9 +121,7 @@ fn data_mode(kind: wasmparser::DataKind<'_>, memories: &[WasmMemory], globals: &
                 value_type(
                     memories
                         .get(memory_index as usize)
-                        .ok_or_else(|| {
-                            Error::Unsupported("unknown data memory".into())
-                        })?
+                        .ok_or_else(|| Error::Unsupported("unknown data memory".into()))?
                         .ty
                         .index_type(),
                 )?,
@@ -152,15 +165,10 @@ pub(super) fn decode_table_section(
     for table in reader {
         let table = table.map_err(parse_error)?;
         let initializer = match table.init {
-            wasmparser::TableInit::RefNull => {
-                quench_runtime::WasmReferenceInitializer::Null
+            wasmparser::TableInit::RefNull => quench_runtime::WasmReferenceInitializer::Null,
+            wasmparser::TableInit::Expr(expression) => {
+                reference_initializer(table.ty.element_type, expression, &globals, &types)?
             }
-            wasmparser::TableInit::Expr(expression) => reference_initializer(
-                table.ty.element_type,
-                expression,
-                &globals,
-                &types,
-            )?,
         };
         tables.push(quench_runtime::WasmTable {
             ty: table.ty,
@@ -182,13 +190,17 @@ pub(super) fn reference_initializer(
         .collect::<Result<Vec<_>, _>>()
         .map_err(parse_error)?;
     match operators.as_slice() {
-        [wasmparser::Operator::RefNull { .. }, wasmparser::Operator::End] => {
-            return Ok(quench_runtime::WasmReferenceInitializer::Null)
-        }
-        [wasmparser::Operator::RefFunc { function_index }, wasmparser::Operator::End] => {
+        [
+            wasmparser::Operator::RefNull { .. },
+            wasmparser::Operator::End,
+        ] => return Ok(quench_runtime::WasmReferenceInitializer::Null),
+        [
+            wasmparser::Operator::RefFunc { function_index },
+            wasmparser::Operator::End,
+        ] => {
             return Ok(quench_runtime::WasmReferenceInitializer::Function(
                 *function_index,
-            ))
+            ));
         }
         _ => {}
     }
@@ -207,7 +219,17 @@ pub(super) fn reference_initializer(
 
 /// The mode of an element segment: declared, passive, or active in a table at a constant offset.
 /// The reference type and the initializers of an element segment's items.
-fn element_items(items: wasmparser::ElementItems<'_>, globals: &[WasmGlobal], types: &WasmTypes) -> Result<(wasmparser::RefType, Vec<quench_runtime::WasmReferenceInitializer>), Error> {
+fn element_items(
+    items: wasmparser::ElementItems<'_>,
+    globals: &[WasmGlobal],
+    types: &WasmTypes,
+) -> Result<
+    (
+        wasmparser::RefType,
+        Vec<quench_runtime::WasmReferenceInitializer>,
+    ),
+    Error,
+> {
     use quench_runtime::WasmReferenceInitializer;
     let (element_type, items) = match items {
         wasmparser::ElementItems::Functions(functions) => (
@@ -234,7 +256,11 @@ fn element_items(items: wasmparser::ElementItems<'_>, globals: &[WasmGlobal], ty
     Ok((element_type, items))
 }
 
-fn element_mode(kind: wasmparser::ElementKind<'_>, globals: &[WasmGlobal], tables: &[quench_runtime::WasmTable]) -> Result<quench_runtime::WasmElementMode, Error> {
+fn element_mode(
+    kind: wasmparser::ElementKind<'_>,
+    globals: &[WasmGlobal],
+    tables: &[quench_runtime::WasmTable],
+) -> Result<quench_runtime::WasmElementMode, Error> {
     use quench_runtime::WasmElementMode;
     let mode = match kind {
         wasmparser::ElementKind::Declared => WasmElementMode::Declared,

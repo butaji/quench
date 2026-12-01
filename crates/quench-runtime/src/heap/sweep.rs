@@ -20,11 +20,13 @@ impl<'slots> ParallelSweepSlab<'slots> {
                 result.live += 1;
                 result.live_payload_bytes += cell.payload_bytes();
                 if let Some(object) = cell.object()
-                    && compacts && object.properties().has_compact_range() {
-                        result
-                            .property_owners
-                            .push(pack_offset_owner(object.properties().start_offset(), index));
-                    }
+                    && compacts
+                    && object.properties().has_compact_range()
+                {
+                    result
+                        .property_owners
+                        .push(pack_offset_owner(object.properties().start_offset(), index));
+                }
                 continue;
             }
 
@@ -142,13 +144,20 @@ impl Heap {
             // Frees `slot`'s cell, if it has one. A BigInt, the cell most often freed where
             // BigInt arithmetic runs, owns nothing beyond its slot but spilled digits, which its
             // own drop releases: no payload or external bytes, no properties, no cell move.
-            let mut release = |properties: &mut ValueArena, index: usize, slot: &mut Slot| -> bool {
+            let mut release = |properties: &mut ValueArena,
+                               index: usize,
+                               slot: &mut Slot|
+             -> bool {
                 let _ = index; // the memory profile's alone (`profile-memory`)
                 match &slot.cell {
                     None => return false,
                     Some(Cell::BigInt(_)) => {
                         #[cfg(feature = "profile-memory")]
-                        memory_profile.freed(Value::heap(index as u32), slot.cell.as_ref().unwrap(), None);
+                        memory_profile.freed(
+                            Value::heap(index as u32),
+                            slot.cell.as_ref().unwrap(),
+                            None,
+                        );
                         if let Some(Cell::BigInt(value)) = &mut slot.cell {
                             // SAFETY: dropped once; the slot then holds no cell.
                             unsafe { std::ptr::drop_in_place(value) };
@@ -198,14 +207,19 @@ impl Heap {
                             live += 1;
                             live_payload_bytes += slot.cell.as_ref().map_or(0, Cell::payload_bytes);
                             if let Some(object) = slot.cell.as_ref().and_then(Cell::object)
-                                && compacts && properties.has_compact_range(object.properties()) {
-                                    property_owners_for_sweep.push(pack_offset_owner(
-                                        object.properties().start_offset(),
-                                        index,
-                                    ));
-                                }
+                                && compacts
+                                && properties.has_compact_range(object.properties())
+                            {
+                                property_owners_for_sweep.push(pack_offset_owner(
+                                    object.properties().start_offset(),
+                                    index,
+                                ));
+                            }
                         } else if release(properties, index, slot) {
-                            free_word(index / u64::BITS as usize, 1_u64 << (index % u64::BITS as usize));
+                            free_word(
+                                index / u64::BITS as usize,
+                                1_u64 << (index % u64::BITS as usize),
+                            );
                         }
                     }
                 }
@@ -219,7 +233,11 @@ impl Heap {
                     &mut self.aged,
                     age,
                     promoted_cells,
-                    |index| slots.get_mut(index).is_some_and(|slot| release(properties, index, slot)),
+                    |index| {
+                        slots
+                            .get_mut(index)
+                            .is_some_and(|slot| release(properties, index, slot))
+                    },
                     &mut free_word,
                 );
                 swept_slots += young.swept;

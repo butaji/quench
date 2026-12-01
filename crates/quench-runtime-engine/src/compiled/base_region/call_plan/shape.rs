@@ -1,9 +1,9 @@
 //! The shape of a call instruction, decoded once: its `CallForm`, the `CallShape` a chain plans from, and the `Method`
 //! shape of a method call's site.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// How a body makes a call, by the instruction's operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,9 +41,15 @@ impl CallForm {
     /// caller's scope) is the step helper's own step made in place, a helper call row whatever its form: the
     /// helper binds the frame's `this` and publishes the receiver, or runs the eval in the frame.
     pub(crate) fn of(instruction: WideInstruction) -> Option<Self> {
-        let bound_this = if instruction.writes_current_this() { quench_runtime::bytecode::SET_THIS_REGISTER } else { 0 };
+        let bound_this = if instruction.writes_current_this() {
+            quench_runtime::bytecode::SET_THIS_REGISTER
+        } else {
+            0
+        };
         let op = instruction.op();
-        let calls = op.makes_script_call() && !crate::compiled::meaning_compiled::is_call_known(instruction) && instruction.result_flags() & !bound_this == 0;
+        let calls = op.makes_script_call()
+            && !crate::compiled::meaning_compiled::is_call_known(instruction)
+            && instruction.result_flags() & !bound_this == 0;
         calls.then(|| Self::shaped(instruction))
     }
 
@@ -52,8 +58,11 @@ impl CallForm {
         let in_place = instruction.writes_current_this() || instruction.resolves_dynamic_scope();
         if crate::compiled::meaning_compiled::is_call(instruction) && !in_place {
             Self::Plain
-        } else if crate::compiled::meaning_compiled::is_construct(instruction) && !in_place && !crate::compiled::meaning_compiled::is_super_construct(instruction)
-            && !ImmediateLayout::construct_array_arguments(instruction.imm()) {
+        } else if crate::compiled::meaning_compiled::is_construct(instruction)
+            && !in_place
+            && !crate::compiled::meaning_compiled::is_super_construct(instruction)
+            && !ImmediateLayout::construct_array_arguments(instruction.imm())
+        {
             Self::Construct
         } else {
             Self::Stepped
@@ -96,7 +105,11 @@ pub(crate) struct CallShape {
 impl CallShape {
     pub(crate) fn of(call_pc: u32, instruction: WideInstruction, form: CallForm) -> Self {
         let imm = instruction.imm();
-        let (result, returning, op) = (instruction.result_register(), instruction.returns_from_frame(), instruction.op());
+        let (result, returning, op) = (
+            instruction.result_register(),
+            instruction.returns_from_frame(),
+            instruction.op(),
+        );
         match form {
             CallForm::Plain => Self {
                 call_pc,
@@ -110,7 +123,18 @@ impl CallShape {
                 method: None,
                 op,
             },
-            CallForm::Construct | CallForm::Stepped | CallForm::Method => Self { call_pc, callee: 0, this: 0, window: 0, argc: 0, result, returning, form, method: None, op },
+            CallForm::Construct | CallForm::Stepped | CallForm::Method => Self {
+                call_pc,
+                callee: 0,
+                this: 0,
+                window: 0,
+                argc: 0,
+                result,
+                returning,
+                form,
+                method: None,
+                op,
+            },
         }
     }
 }
@@ -119,25 +143,57 @@ impl CallShape {
 /// `Method` chain: its receiver is the direct row's `this`, its callee the `scratch` register the site read writes,
 /// its arguments a window of consecutive registers the direct row reads. `None` for any other call, or one whose
 /// arguments are not consecutive (`Arguments::List` is a list of registers, not a window).
-pub(crate) fn method_shape(program: &quench_runtime::bytecode::ResidualProgram, instruction: WideInstruction, call_pc: u32, scratch: Register, returning: bool) -> Option<CallShape> {
-    if !quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::MethodCall) || instruction.writes_current_this() || instruction.resolves_dynamic_scope()
-        || instruction.direct_eval() || instruction.parameter_eval() {
+pub(crate) fn method_shape(
+    program: &quench_runtime::bytecode::ResidualProgram,
+    instruction: WideInstruction,
+    call_pc: u32,
+    scratch: Register,
+    returning: bool,
+) -> Option<CallShape> {
+    if !quench_runtime::staged::meaning::means(
+        instruction,
+        quench_runtime::staged::meaning::Meaning::MethodCall,
+    ) || instruction.writes_current_this()
+        || instruction.resolves_dynamic_scope()
+        || instruction.direct_eval()
+        || instruction.parameter_eval()
+    {
         return None;
     }
     let context = quench_runtime::staged::DecodeContext::of(program);
     let invocation = quench_runtime::staged::Invocation::of(instruction, context)?;
-    let quench_runtime::staged::Receiver::Register(receiver) = invocation.receiver else { return None };
-    let quench_runtime::staged::Arguments::List(list) = invocation.arguments else { return None };
+    let quench_runtime::staged::Receiver::Register(receiver) = invocation.receiver else {
+        return None;
+    };
+    let quench_runtime::staged::Arguments::List(list) = invocation.arguments else {
+        return None;
+    };
     let start = list.start as usize;
-    let registers = program.method_arguments.get(start..start + usize::from(list.count))?;
+    let registers = program
+        .method_arguments
+        .get(start..start + usize::from(list.count))?;
     let window = registers.first().copied().unwrap_or(0);
-    if !registers.iter().enumerate().all(|(k, &register)| register == window + k as Register) {
+    if !registers
+        .iter()
+        .enumerate()
+        .all(|(k, &register)| register == window + k as Register)
+    {
         return None;
     }
-    let quench_runtime::staged::Callee::Method { site, .. } = invocation.callee else { return None };
+    let quench_runtime::staged::Callee::Method { site, .. } = invocation.callee else {
+        return None;
+    };
     let cache = context.method_site(site as usize)?.cache;
     Some(CallShape {
-        call_pc, callee: scratch, this: receiver, window, argc: list.count, result: instruction.result_register(), returning,
-        form: CallForm::Method, method: Some(Method { cache, scratch }), op: instruction.op(),
+        call_pc,
+        callee: scratch,
+        this: receiver,
+        window,
+        argc: list.count,
+        result: instruction.result_register(),
+        returning,
+        form: CallForm::Method,
+        method: Some(Method { cache, scratch }),
+        op: instruction.op(),
     })
 }

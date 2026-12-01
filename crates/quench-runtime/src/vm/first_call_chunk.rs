@@ -18,17 +18,26 @@ const STREAMED_RUNS_MIN: u32 = 256 << 10;
 /// whole: a body that runs again keeps its code.
 pub(super) type StreamedStubs = FxHashSet<(ProgramId, u32)>;
 
-pub(super) type FirstChunks = FxHashMap<(ProgramId, u32), (Weak<ResidualProgram>, Weak<ResidualProgram>, FunctionKind)>;
+pub(super) type FirstChunks =
+    FxHashMap<(ProgramId, u32), (Weak<ResidualProgram>, Weak<ResidualProgram>, FunctionKind)>;
 
 impl Vm {
     /// `i`, at `pc`, the stub body of frame `f`'s callee (`CallFirstChunk`): points the
     /// callee at its chunk's function, compiling the chunk if the callee still runs the stub,
     /// then calls or constructs it as the stub was, with the arguments array of register B.
-    pub(super) fn call_first_chunk(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize) -> Result<(), JsError> {
+    pub(super) fn call_first_chunk(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+    ) -> Result<(), JsError> {
         let frame = &mut *self.frames[f];
         (frame.pc, frame.pc_is_resume) = (pc, true);
         let (context, this, stub) = (frame.context, frame.this, (frame.program, frame.function));
-        let callee = context.callable().ok_or_else(|| JsError::validation("a first-call stub runs without a callee".into()))?;
+        let callee = context
+            .callable()
+            .ok_or_else(|| JsError::validation("a first-call stub runs without a callee".into()))?;
         let args = self.array_values(self.stub_arguments(f, i))?;
         if self.heap.function(callee).is_some_and(|record| matches!(record.kind, FunctionKind::User(program, function) if (program, function) == stub)) {
             if !context.is_constructor()
@@ -44,7 +53,9 @@ impl Vm {
         }
         let value = if context.is_constructor() {
             // A `super()` call constructs the stub with its derived class as `new.target`.
-            let new_target = Some(self.read(f, i.register_c())).filter(|value| !value.is_undefined()).unwrap_or(callee);
+            let new_target = Some(self.read(f, i.register_c()))
+                .filter(|value| !value.is_undefined())
+                .unwrap_or(callee);
             self.construct_value_with_new_target(p, callee, new_target, &args)?
         } else {
             self.call_value(p, callee, this, &args)?
@@ -61,16 +72,28 @@ impl Vm {
     /// the general loop the frame's own register file without the load's write (babel-wtb with
     /// stubbed arrows read a stale value there).
     fn stub_arguments(&self, f: usize, i: WideInstruction) -> Value {
-        self.frames[f].locals.first().copied()
+        self.frames[f]
+            .locals
+            .first()
+            .copied()
             .filter(|value| self.heap.array_elements(*value).is_some())
             .unwrap_or_else(|| self.read(f, i.register_b()))
     }
 
     /// The chunk of stub `function` of program `p` (`stub.0`): the function's source alone,
     /// compiled as a Script at its place in `p`'s text.
-    pub fn compile_first_chunk(&mut self, p: &ResidualProgram, (program, function): (ProgramId, u32)) -> Result<FunctionKind, JsError> {
-        let live = |id: ProgramId, held: &Weak<ResidualProgram>| self.programs.get(id).is_some_and(|now| held.upgrade().is_some_and(|held| Rc::ptr_eq(&now, &held)));
-        if let Some((stub, chunk, kind @ FunctionKind::User(id, _))) = self.first_chunks.get(&(program, function))
+    pub fn compile_first_chunk(
+        &mut self,
+        p: &ResidualProgram,
+        (program, function): (ProgramId, u32),
+    ) -> Result<FunctionKind, JsError> {
+        let live = |id: ProgramId, held: &Weak<ResidualProgram>| {
+            self.programs
+                .get(id)
+                .is_some_and(|now| held.upgrade().is_some_and(|held| Rc::ptr_eq(&now, &held)))
+        };
+        if let Some((stub, chunk, kind @ FunctionKind::User(id, _))) =
+            self.first_chunks.get(&(program, function))
             && live(program, stub)
             && live(*id, chunk)
         {
@@ -90,19 +113,27 @@ impl Vm {
             // a quarter of it grows it: each entry is swept a bounded number of times. A sweep
             // per insert cost each first call the whole table (2000 stubs: 20K Ir per call).
             if self.first_chunks.len() == self.first_chunks.capacity() {
-                self.first_chunks.retain(|_, (stub, chunk, _)| stub.strong_count() > 0 && chunk.strong_count() > 0);
+                self.first_chunks.retain(|_, (stub, chunk, _)| {
+                    stub.strong_count() > 0 && chunk.strong_count() > 0
+                });
                 let capacity = self.first_chunks.capacity();
-                if self.first_chunks.len() * FIRST_CHUNK_LOAD_DENOMINATOR > capacity * FIRST_CHUNK_LOAD_NUMERATOR {
+                if self.first_chunks.len() * FIRST_CHUNK_LOAD_DENOMINATOR
+                    > capacity * FIRST_CHUNK_LOAD_NUMERATOR
+                {
                     self.first_chunks.reserve(capacity);
                 }
             }
-            self.first_chunks.insert((program, function), (Rc::downgrade(&stub), Rc::downgrade(&chunk), kind));
+            self.first_chunks.insert(
+                (program, function),
+                (Rc::downgrade(&stub), Rc::downgrade(&chunk), kind),
+            );
         }
     }
 
     /// Forgets the chunks whose programs are gone, which a collection finds out.
     pub(super) fn prune_first_chunks(&mut self) {
-        self.first_chunks.retain(|_, (stub, chunk, _)| stub.strong_count() > 0 && chunk.strong_count() > 0);
+        self.first_chunks
+            .retain(|_, (stub, chunk, _)| stub.strong_count() > 0 && chunk.strong_count() > 0);
     }
 
     /// The first call of stub `stub` of program `p` (`stub.0`), callee `callee`, when its
@@ -111,9 +142,18 @@ impl Vm {
     /// The function's code is never resident whole, as a body that runs once needs it not;
     /// a later call compiles the function whole (`compile_first_chunk`). `None` where the
     /// body does not stream, the callee then pointed at its chunk.
-    fn call_streamed_runs(&mut self, p: &ResidualProgram, stub: (ProgramId, u32), callee: Value, this: Value, args: &[Value]) -> Result<Option<Value>, JsError> {
+    fn call_streamed_runs(
+        &mut self,
+        p: &ResidualProgram,
+        stub: (ProgramId, u32),
+        callee: Value,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Option<Value>, JsError> {
         use crate::compile::statement_stream::StreamRun;
-        let Some(span) = p.functions[stub.1 as usize].header().source_span else { return Ok(None) };
+        let Some(span) = p.functions[stub.1 as usize].header().source_span else {
+            return Ok(None);
+        };
         if span.end - span.start < STREAMED_RUNS_MIN || self.streamed_stubs.contains(&stub) {
             return Ok(None);
         }
@@ -129,53 +169,110 @@ impl Vm {
         self.streamed_stubs.insert(stub);
         let (realm, env, proto) = match self.heap.function(callee) {
             Some(record) => (self.record_realm(record), record.env, record.object.proto()),
-            None => return Err(JsError::validation("a first-call stub runs without its function".into())),
+            None => {
+                return Err(JsError::validation(
+                    "a first-call stub runs without its function".into(),
+                ));
+            }
         };
         loop {
-            let function = self.alloc_function_in(crate::heap::FunctionRecord { object: Self::empty_object(proto), env, kind }, realm);
+            let function = self.alloc_function_in(
+                crate::heap::FunctionRecord {
+                    object: Self::empty_object(proto),
+                    env,
+                    kind,
+                },
+                realm,
+            );
             self.call_value(p, function, this, args)?;
-            let Some(from) = next else { return Ok(Some(Value::UNDEFINED)) };
+            let Some(from) = next else {
+                return Ok(Some(Value::UNDEFINED));
+            };
             let run = StreamRun::after(span.start, from, body);
             kind = self.compile_first_chunk_anew(p, stub, Some(&run))?;
-            next = run.found.get().ok_or_else(|| JsError::validation("a streamed run does not compile".into()))?.1;
+            next = run
+                .found
+                .get()
+                .ok_or_else(|| JsError::validation("a streamed run does not compile".into()))?
+                .1;
         }
     }
 
-    fn compile_first_chunk_anew(&mut self, p: &ResidualProgram, (program, function): (ProgramId, u32), run: Option<&crate::compile::statement_stream::StreamRun>) -> Result<FunctionKind, JsError> {
+    fn compile_first_chunk_anew(
+        &mut self,
+        p: &ResidualProgram,
+        (program, function): (ProgramId, u32),
+        run: Option<&crate::compile::statement_stream::StreamRun>,
+    ) -> Result<FunctionKind, JsError> {
         #[cfg(feature = "jit")]
-        { self.compile_first_chunk_anew_compiled(p, (program, function), run) }
+        {
+            self.compile_first_chunk_anew_compiled(p, (program, function), run)
+        }
         #[cfg(not(feature = "jit"))]
         {
             let _ = (p, program, function, run);
-            Err(JsError::validation("dynamic source compilation requires the jit feature".into()))
+            Err(JsError::validation(
+                "dynamic source compilation requires the jit feature".into(),
+            ))
         }
     }
 
     /// An execution-only build (no `jit`) compiles no source at run time.
     #[cfg(feature = "jit")]
-    fn compile_first_chunk_anew_compiled(&mut self, p: &ResidualProgram, (program, function): (ProgramId, u32), run: Option<&crate::compile::statement_stream::StreamRun>) -> Result<FunctionKind, JsError> {
+    fn compile_first_chunk_anew_compiled(
+        &mut self,
+        p: &ResidualProgram,
+        (program, function): (ProgramId, u32),
+        run: Option<&crate::compile::statement_stream::StreamRun>,
+    ) -> Result<FunctionKind, JsError> {
         if run.is_none()
             && let Some(appended) = self.append_first_chunk(p, (program, function))
         {
             return Ok(appended);
         }
-        let span = p.functions[function as usize].header().source_span
+        let span = p.functions[function as usize]
+            .header()
+            .source_span
             .ok_or_else(|| JsError::validation("a first-call stub keeps no source".into()))?;
         // A body too deep for the stack reports it here, where it compiles, as V8 does.
-        let residual = match crate::Engine::specialize_first_call_chunk(p, function, span, &*self, run) {
-            Ok(residual) => residual,
-            Err(errors) if errors.iter().any(crate::compile::Diagnostic::is_stack_exhausted) => return Err(self.stack_exhaustion_error()),
-            Err(_) => return Err(JsError::validation("a first-call chunk does not compile".into())),
-        };
+        let residual =
+            match crate::Engine::specialize_first_call_chunk(p, function, span, &*self, run) {
+                Ok(residual) => residual,
+                Err(errors)
+                    if errors
+                        .iter()
+                        .any(crate::compile::Diagnostic::is_stack_exhausted) =>
+                {
+                    return Err(self.stack_exhaustion_error());
+                }
+                Err(_) => {
+                    return Err(JsError::validation(
+                        "a first-call chunk does not compile".into(),
+                    ));
+                }
+            };
         let target = residual
             .functions
             .iter()
-            .position(|slot| slot.header().parent == Some(0) && slot.header().source_span.is_some_and(|own| own.start == span.start))
+            .position(|slot| {
+                slot.header().parent == Some(0)
+                    && slot
+                        .header()
+                        .source_span
+                        .is_some_and(|own| own.start == span.start)
+            })
             .ok_or_else(|| JsError::validation("a first-call chunk holds no function".into()))?;
-        let chunk = self.store_dynamic_program(residual).ok_or_else(|| self.type_error(p, "dynamic program store is full".into()))?;
+        let chunk = self
+            .store_dynamic_program(residual)
+            .ok_or_else(|| self.type_error(p, "dynamic program store is full".into()))?;
         self.programs.inherit_scope(chunk, program);
         if let Some(caller) = self.programs.eval_origin(program) {
-            self.programs.set_origin(chunk, program_store::CompilationOrigin::Eval { caller: Some(caller) });
+            self.programs.set_origin(
+                chunk,
+                program_store::CompilationOrigin::Eval {
+                    caller: Some(caller),
+                },
+            );
         }
         if let Some(name) = self.programs.script_or_module(program) {
             self.programs.set_script_or_module(chunk, name);

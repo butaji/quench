@@ -37,17 +37,27 @@ fn scratch(config: &Config, row: &str) -> PathBuf {
 /// Runs `command` to success, or reports its excerpt under `what`.
 fn checked(command: &mut Command, what: &str) -> Result<Finished, String> {
     let finished = process::run(command)?;
-    if finished.success { Ok(finished) } else { Err(format!("{what} failed:\n{}", finished.excerpt())) }
+    if finished.success {
+        Ok(finished)
+    } else {
+        Err(format!("{what} failed:\n{}", finished.excerpt()))
+    }
 }
 
 /// Whether `path` names a C++ source.
 fn is_cxx_source(path: &Path) -> bool {
-    path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| CXX_EXTENSIONS.contains(&extension))
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| CXX_EXTENSIONS.contains(&extension))
 }
 
 /// The compiler for `analogue`: `c++` when its driver or one of its `c-sources` is C++, else `cc`.
 fn c_compiler(analogue: &Analogue) -> &'static str {
-    let cxx = is_cxx_source(&analogue.source) || analogue.c_sources.iter().any(|token| is_cxx_source(Path::new(token)));
+    let cxx = is_cxx_source(&analogue.source)
+        || analogue
+            .c_sources
+            .iter()
+            .any(|token| is_cxx_source(Path::new(token)));
     if cxx { CXX_COMPILER } else { C_COMPILER }
 }
 
@@ -71,7 +81,11 @@ fn compile_inputs(analogue: &Analogue, jetstream: &Path) -> Vec<String> {
     let mut inputs = vec![analogue.source.display().to_string()];
     let mut included = false;
     for token in &analogue.c_sources {
-        let resolved = if included { directory.join(token).display().to_string() } else { resolve(token, jetstream) };
+        let resolved = if included {
+            directory.join(token).display().to_string()
+        } else {
+            resolve(token, jetstream)
+        };
         included = token == "-include";
         inputs.push(resolved);
     }
@@ -83,15 +97,33 @@ fn compile_c(config: &Config, analogue: &Analogue, directory: &Path) -> Result<P
     let binary = directory.join(C_NAME);
     let jetstream = config.jetstream.clone();
     let mut command = config.command(c_compiler(analogue));
-    command.arg(C_OPTIMIZATION).arg(OUTPUT_OPTION).arg(&binary).args(compile_inputs(analogue, &jetstream)).arg(C_LIBRARIES);
+    command
+        .arg(C_OPTIMIZATION)
+        .arg(OUTPUT_OPTION)
+        .arg(&binary)
+        .args(compile_inputs(analogue, &jetstream))
+        .arg(C_LIBRARIES);
     checked(&mut command, "the C compile")?;
     Ok(binary)
 }
 
 /// The program compiled ahead of time by `compiler` into `directory`.
-fn compile_aot(config: &Config, compiler: &Path, program: &Path, directory: &Path) -> Result<PathBuf, String> {
+fn compile_aot(
+    config: &Config,
+    compiler: &Path,
+    program: &Path,
+    directory: &Path,
+) -> Result<PathBuf, String> {
     let binary = directory.join(AOT_NAME);
-    checked(config.command(compiler).arg(COMPILE_OPTION).arg(program).arg(OUTPUT_OPTION).arg(&binary), "the AOT compile")?;
+    checked(
+        config
+            .command(compiler)
+            .arg(COMPILE_OPTION)
+            .arg(program)
+            .arg(OUTPUT_OPTION)
+            .arg(&binary),
+        "the AOT compile",
+    )?;
     Ok(binary)
 }
 
@@ -108,7 +140,11 @@ fn best(config: &Config, program: &Path, arguments: &[String]) -> Result<Duratio
     for _ in 0..REPEATS {
         let (finished, elapsed) = timed(config.command(program).args(arguments))?;
         if !finished.success {
-            return Err(format!("{} failed:\n{}", program.display(), finished.excerpt()));
+            return Err(format!(
+                "{} failed:\n{}",
+                program.display(),
+                finished.excerpt()
+            ));
         }
         fastest = Some(fastest.map_or(elapsed, |lead| lead.min(elapsed)));
     }
@@ -117,7 +153,12 @@ fn best(config: &Config, program: &Path, arguments: &[String]) -> Result<Duratio
 
 /// Measures `analogue`: the AOT binary's wall-clock time over C's, once its output matches the
 /// interpreter's. `host` is the interpreter, `compiler` the AOT-enabled `quench-node`.
-pub fn measure(config: &Config, analogue: &Analogue, host: &Path, compiler: &Path) -> Result<f64, String> {
+pub fn measure(
+    config: &Config,
+    analogue: &Analogue,
+    host: &Path,
+    compiler: &Path,
+) -> Result<f64, String> {
     let directory = scratch(config, &analogue.row);
     fresh(&directory)?;
     let script = directory.join(PROGRAM_NAME);
@@ -125,7 +166,10 @@ pub fn measure(config: &Config, analogue: &Analogue, host: &Path, compiler: &Pat
     fs::write(&script, text).map_err(|error| format!("{}: {error}", script.display()))?;
     let c = compile_c(config, analogue, &directory)?;
     let aot = compile_aot(config, compiler, &script, &directory)?;
-    let expected = checked(config.command(host).arg(INTERPRETER).arg(&script), "the interpreter")?;
+    let expected = checked(
+        config.command(host).arg(INTERPRETER).arg(&script),
+        "the interpreter",
+    )?;
     let actual = process::run(&mut config.command(&aot))?;
     if actual.stdout != expected.stdout || actual.code != expected.code {
         return Err(format!(
@@ -133,7 +177,10 @@ pub fn measure(config: &Config, analogue: &Analogue, host: &Path, compiler: &Pat
             actual.stdout, actual.code, expected.stdout, expected.code
         ));
     }
-    let c_arguments = [analogue.iterations.to_string(), config.jetstream.display().to_string()];
+    let c_arguments = [
+        analogue.iterations.to_string(),
+        config.jetstream.display().to_string(),
+    ];
     let c_time = best(config, &c, &c_arguments)?;
     let aot_time = best(config, &aot, &[])?;
     Ok(aot_time.as_secs_f64() / c_time.as_secs_f64())

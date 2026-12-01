@@ -5,8 +5,12 @@ use super::*;
 impl Vm {
     /// The slot of `constructor`'s own data `prototype` when it has no own `@@hasInstance`.
     pub(super) fn instanceof_constructor_slot(&mut self, constructor: Value) -> Option<usize> {
-        let has_instance = PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::HasInstance)?);
-        if self.property_attributes(constructor, has_instance).is_some() {
+        let has_instance =
+            PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::HasInstance)?);
+        if self
+            .property_attributes(constructor, has_instance)
+            .is_some()
+        {
             return None;
         }
         let prototype = PropertyKey::string(self.prototype_atom());
@@ -72,7 +76,8 @@ impl Vm {
             depth = deeper;
         }
         if let Some(cell) = self.chain_cell(holder, depth) {
-            self.instanceof_inheriting_holders[instanceof_holder_index(holder)] = Some((holder, cell));
+            self.instanceof_inheriting_holders[instanceof_holder_index(holder)] =
+                Some((holder, cell));
         }
     }
 
@@ -80,8 +85,7 @@ impl Vm {
         let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::HasInstance) else {
             return false;
         };
-        let Some(attributes) = self.property_attributes(holder, PropertyKey::symbol(symbol))
-        else {
+        let Some(attributes) = self.property_attributes(holder, PropertyKey::symbol(symbol)) else {
             return false;
         };
         let native = !attributes.accessor

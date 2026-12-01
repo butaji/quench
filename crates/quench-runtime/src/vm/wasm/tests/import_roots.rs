@@ -171,7 +171,9 @@ fn memory_import_roots_transfer_bytes_owner_without_retaining_exporter_environme
             vm.heap.get(memory),
             Some(Cell::WasmMemory { header, .. }) if header.ty.maximum == Some(3)
         ));
-        let stored = vm.decode_wasm_value(Value::integer(23), crate::WasmType::I32).unwrap();
+        let stored = vm
+            .decode_wasm_value(Value::integer(23), crate::WasmType::I32)
+            .unwrap();
         crate::staged::wasm_memory_bytes::write_memory(
             &mut vm.wasm_memory_mut(memory).unwrap(),
             crate::wasm::memory::MemoryStore::I32Store,
@@ -278,11 +280,7 @@ fn global_import_roots_transfer_identity_and_trace_replaced_reference_payloads()
     let first = vm.instantiate_wasm_module(&owner).unwrap();
     let first_env = vm.root_value(first.environment).unwrap();
     let binding = vm.wasm_global_binding(&first, 0).unwrap();
-    let payload = vm
-        .heap
-        .alloc_object(Vm::empty_object(
-            Value::NULL,
-        ));
+    let payload = vm.heap.alloc_object(Vm::empty_object(Value::NULL));
     vm.wasm_global_store(binding, payload).unwrap();
     let handle = vm.root(binding);
     let second = vm
@@ -298,11 +296,7 @@ fn global_import_roots_transfer_identity_and_trace_replaced_reference_payloads()
         vm.wasm_global(&second, 0).unwrap(),
         crate::WasmValue::ExternRef(payload)
     );
-    let replacement = vm
-        .heap
-        .alloc_object(Vm::empty_object(
-            Value::NULL,
-        ));
+    let replacement = vm.heap.alloc_object(Vm::empty_object(Value::NULL));
     vm.wasm_global_store(binding, replacement).unwrap();
     vm.collect_now(importer.residual());
     assert!(!vm.heap.is_live(payload));

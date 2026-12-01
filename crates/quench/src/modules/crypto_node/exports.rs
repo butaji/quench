@@ -1,7 +1,7 @@
 //! The `crypto` module object: its functions, classes and properties, built on first use.
-use crate::modules::js::{call_method, get, put, Context, Outcome};
-use super::{cipher, dh, keys, sign, state, web, x509, Class, Intrinsics};
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use super::{Class, Intrinsics, cipher, dh, keys, sign, state, web, x509};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, Outcome, call_method, get, put};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The `stream` module's class `name` (`Transform`, `Writable`).
@@ -12,51 +12,195 @@ fn stream_class(c: &mut Context<'_>, name: &str) -> Outcome {
 
 /// The `crypto` module's functions: `(export name, host operation, function name)`.
 const FUNCTIONS: &[(&str, MarkedOperation, &str)] = &[
-    ("checkPrime", marked_operation!("cryptoCheckPrime"), "checkPrime"),
-    ("checkPrimeSync", marked_operation!("cryptoCheckPrimeSync"), "checkPrimeSync"),
-    ("createCipheriv", marked_operation!("cryptoCreateCipheriv"), "createCipheriv"),
-    ("createDecipheriv", marked_operation!("cryptoCreateDecipheriv"), "createDecipheriv"),
-    ("createDiffieHellman", marked_operation!("cryptoCreateDiffieHellman"), "createDiffieHellman"),
-    ("createDiffieHellmanGroup", marked_operation!("cryptoCreateDiffieHellmanGroup"), "createDiffieHellmanGroup"),
-    ("createECDH", marked_operation!("cryptoCreateEcdh"), "createECDH"),
-    ("createPrivateKey", marked_operation!("cryptoCreatePrivateKey"), "createPrivateKey"),
-    ("createPublicKey", marked_operation!("cryptoCreatePublicKey"), "createPublicKey"),
-    ("createSecretKey", marked_operation!("cryptoCreateSecretKey"), "createSecretKey"),
-    ("createSign", marked_operation!("cryptoCreateSign"), "createSign"),
-    ("createVerify", marked_operation!("cryptoCreateVerify"), "createVerify"),
-    ("diffieHellman", marked_operation!("cryptoDiffieHellmanStateless"), "diffieHellman"),
-    ("generatePrime", marked_operation!("cryptoGeneratePrime"), "generatePrime"),
-    ("generatePrimeSync", marked_operation!("cryptoGeneratePrimeSync"), "generatePrimeSync"),
+    (
+        "checkPrime",
+        marked_operation!("cryptoCheckPrime"),
+        "checkPrime",
+    ),
+    (
+        "checkPrimeSync",
+        marked_operation!("cryptoCheckPrimeSync"),
+        "checkPrimeSync",
+    ),
+    (
+        "createCipheriv",
+        marked_operation!("cryptoCreateCipheriv"),
+        "createCipheriv",
+    ),
+    (
+        "createDecipheriv",
+        marked_operation!("cryptoCreateDecipheriv"),
+        "createDecipheriv",
+    ),
+    (
+        "createDiffieHellman",
+        marked_operation!("cryptoCreateDiffieHellman"),
+        "createDiffieHellman",
+    ),
+    (
+        "createDiffieHellmanGroup",
+        marked_operation!("cryptoCreateDiffieHellmanGroup"),
+        "createDiffieHellmanGroup",
+    ),
+    (
+        "createECDH",
+        marked_operation!("cryptoCreateEcdh"),
+        "createECDH",
+    ),
+    (
+        "createPrivateKey",
+        marked_operation!("cryptoCreatePrivateKey"),
+        "createPrivateKey",
+    ),
+    (
+        "createPublicKey",
+        marked_operation!("cryptoCreatePublicKey"),
+        "createPublicKey",
+    ),
+    (
+        "createSecretKey",
+        marked_operation!("cryptoCreateSecretKey"),
+        "createSecretKey",
+    ),
+    (
+        "createSign",
+        marked_operation!("cryptoCreateSign"),
+        "createSign",
+    ),
+    (
+        "createVerify",
+        marked_operation!("cryptoCreateVerify"),
+        "createVerify",
+    ),
+    (
+        "diffieHellman",
+        marked_operation!("cryptoDiffieHellmanStateless"),
+        "diffieHellman",
+    ),
+    (
+        "generatePrime",
+        marked_operation!("cryptoGeneratePrime"),
+        "generatePrime",
+    ),
+    (
+        "generatePrimeSync",
+        marked_operation!("cryptoGeneratePrimeSync"),
+        "generatePrimeSync",
+    ),
     ("getCiphers", marked_operation!("cryptoGetCiphers"), ""),
-    ("getCipherInfo", marked_operation!("cryptoGetCipherInfo"), "getCipherInfo"),
+    (
+        "getCipherInfo",
+        marked_operation!("cryptoGetCipherInfo"),
+        "getCipherInfo",
+    ),
     ("getCurves", marked_operation!("cryptoGetCurves"), ""),
-    ("getDiffieHellman", marked_operation!("cryptoCreateDiffieHellmanGroup"), "createDiffieHellmanGroup"),
+    (
+        "getDiffieHellman",
+        marked_operation!("cryptoCreateDiffieHellmanGroup"),
+        "createDiffieHellmanGroup",
+    ),
     ("getHashes", marked_operation!("cryptoGetHashes"), ""),
     ("hkdf", marked_operation!("cryptoHkdfAsync"), "hkdf"),
     ("hkdfSync", marked_operation!("cryptoHkdfSync"), "hkdfSync"),
     ("pbkdf2", marked_operation!("cryptoPbkdf2Async"), "pbkdf2"),
-    ("pbkdf2Sync", marked_operation!("cryptoPbkdf2Sync"), "pbkdf2Sync"),
-    ("generateKeyPair", marked_operation!("cryptoGenerateKeyPair"), "generateKeyPair"),
-    ("generateKeyPairSync", marked_operation!("cryptoGenerateKeyPairSync"), "generateKeyPairSync"),
-    ("generateKey", marked_operation!("cryptoGenerateKey"), "generateKey"),
-    ("generateKeySync", marked_operation!("cryptoGenerateKeySync"), "generateKeySync"),
-    ("privateDecrypt", marked_operation!("cryptoPrivateDecrypt"), ""),
-    ("privateEncrypt", marked_operation!("cryptoPrivateEncrypt"), ""),
-    ("publicDecrypt", marked_operation!("cryptoPublicDecrypt"), ""),
-    ("publicEncrypt", marked_operation!("cryptoPublicEncrypt"), ""),
-    ("randomBytes", marked_operation!("cryptoRandomBytesApi"), "randomBytes"),
-    ("randomFill", marked_operation!("cryptoRandomFill"), "randomFill"),
-    ("randomFillSync", marked_operation!("cryptoRandomFillSync"), "randomFillSync"),
-    ("randomInt", marked_operation!("cryptoRandomInt"), "randomInt"),
-    ("randomUUID", marked_operation!("cryptoRandomUuid"), "randomUUID"),
+    (
+        "pbkdf2Sync",
+        marked_operation!("cryptoPbkdf2Sync"),
+        "pbkdf2Sync",
+    ),
+    (
+        "generateKeyPair",
+        marked_operation!("cryptoGenerateKeyPair"),
+        "generateKeyPair",
+    ),
+    (
+        "generateKeyPairSync",
+        marked_operation!("cryptoGenerateKeyPairSync"),
+        "generateKeyPairSync",
+    ),
+    (
+        "generateKey",
+        marked_operation!("cryptoGenerateKey"),
+        "generateKey",
+    ),
+    (
+        "generateKeySync",
+        marked_operation!("cryptoGenerateKeySync"),
+        "generateKeySync",
+    ),
+    (
+        "privateDecrypt",
+        marked_operation!("cryptoPrivateDecrypt"),
+        "",
+    ),
+    (
+        "privateEncrypt",
+        marked_operation!("cryptoPrivateEncrypt"),
+        "",
+    ),
+    (
+        "publicDecrypt",
+        marked_operation!("cryptoPublicDecrypt"),
+        "",
+    ),
+    (
+        "publicEncrypt",
+        marked_operation!("cryptoPublicEncrypt"),
+        "",
+    ),
+    (
+        "randomBytes",
+        marked_operation!("cryptoRandomBytesApi"),
+        "randomBytes",
+    ),
+    (
+        "randomFill",
+        marked_operation!("cryptoRandomFill"),
+        "randomFill",
+    ),
+    (
+        "randomFillSync",
+        marked_operation!("cryptoRandomFillSync"),
+        "randomFillSync",
+    ),
+    (
+        "randomInt",
+        marked_operation!("cryptoRandomInt"),
+        "randomInt",
+    ),
+    (
+        "randomUUID",
+        marked_operation!("cryptoRandomUuid"),
+        "randomUUID",
+    ),
     ("scrypt", marked_operation!("cryptoScryptAsync"), "scrypt"),
-    ("scryptSync", marked_operation!("cryptoScryptSync"), "scryptSync"),
-    ("sign", marked_operation!("cryptoSignOneShot"), "signOneShot"),
-    ("setEngine", marked_operation!("cryptoSetEngineApi"), "setEngine"),
-    ("timingSafeEqual", marked_operation!("cryptoTimingSafeEqual"), ""),
+    (
+        "scryptSync",
+        marked_operation!("cryptoScryptSync"),
+        "scryptSync",
+    ),
+    (
+        "sign",
+        marked_operation!("cryptoSignOneShot"),
+        "signOneShot",
+    ),
+    (
+        "setEngine",
+        marked_operation!("cryptoSetEngineApi"),
+        "setEngine",
+    ),
+    (
+        "timingSafeEqual",
+        marked_operation!("cryptoTimingSafeEqual"),
+        "",
+    ),
     ("getFips", marked_operation!("cryptoGetFips"), "getFips"),
     ("setFips", marked_operation!("cryptoSetFips"), "setFips"),
-    ("verify", marked_operation!("cryptoVerifyOneShot"), "verifyOneShot"),
+    (
+        "verify",
+        marked_operation!("cryptoVerifyOneShot"),
+        "verifyOneShot",
+    ),
 ];
 
 /// The module's class members, by export name; the removed legacy `Cipher` and
@@ -99,7 +243,13 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.retain(module)?;
     let classes = [undefined; Class::COUNT];
     // Publish the symbol and module first: the classes' builders read them.
-    state(c).borrow_mut().crypto.intrinsics = Some(Intrinsics { handle, key_type, classes, module, webcrypto: undefined });
+    state(c).borrow_mut().crypto.intrinsics = Some(Intrinsics {
+        handle,
+        key_type,
+        classes,
+        module,
+        webcrypto: undefined,
+    });
     match build(c, module) {
         Ok(()) => Ok(module),
         Err(error) => {
@@ -125,7 +275,10 @@ fn build(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
 }
 
 /// Every class, retained and published in the intrinsics.
-fn build_classes(c: &mut Context<'_>, module: RootId) -> Result<[RootId; Class::COUNT], RootedError> {
+fn build_classes(
+    c: &mut Context<'_>,
+    module: RootId,
+) -> Result<[RootId; Class::COUNT], RootedError> {
     let transform = stream_class(c, "Transform")?;
     let writable = stream_class(c, "Writable")?;
     let mut built: Vec<(Class, RootId)> = Vec::new();
@@ -149,14 +302,21 @@ fn build_classes(c: &mut Context<'_>, module: RootId) -> Result<[RootId; Class::
 }
 
 /// The module's class exports, deprecated ones behind `util.deprecate`.
-fn export_classes(c: &mut Context<'_>, module: RootId, classes: &[RootId; Class::COUNT]) -> Result<(), RootedError> {
+fn export_classes(
+    c: &mut Context<'_>,
+    module: RootId,
+    classes: &[RootId; Class::COUNT],
+) -> Result<(), RootedError> {
     let util = crate::modules::util_shared_vm::module(c)?;
     for &(name, class_id) in CLASS_EXPORTS {
         let mut constructor = match class_id {
             Some(class_id) => classes[class_id as usize],
             None => c.undefined(),
         };
-        if let Some((_, message, code)) = DEPRECATED_EXPORTS.iter().find(|(deprecated, ..)| *deprecated == name) {
+        if let Some((_, message, code)) = DEPRECATED_EXPORTS
+            .iter()
+            .find(|(deprecated, ..)| *deprecated == name)
+        {
             let message = c.string_rooted(message);
             let code = c.string_rooted(code);
             constructor = call_method(c, util, "deprecate", &[constructor, message, code])?;
@@ -169,7 +329,10 @@ fn export_classes(c: &mut Context<'_>, module: RootId, classes: &[RootId; Class:
 /// `secureHeapUsed`, the `fips` and `constants` properties, the WebCrypto getters and the
 /// `randomBytes` aliases.
 fn install_properties(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
-    let secure_heap_used = c.host_function_named(crate::host::shared_vm::operation!("cryptoSecureHeapUsed"), "secureHeapUsed")?;
+    let secure_heap_used = c.host_function_named(
+        crate::host::shared_vm::operation!("cryptoSecureHeapUsed"),
+        "secureHeapUsed",
+    )?;
     put(c, module, "secureHeapUsed", secure_heap_used)?;
     let get_fips = get(c, module, "getFips")?;
     let set_fips = get(c, module, "setFips")?;
@@ -185,7 +348,14 @@ fn install_properties(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
     let constants = crate::modules::crypto_constants::binding(c)?;
     let key = c.string_rooted("constants");
     c.define_data_property_rooted(module, key, constants, false, true, false)?;
-    for (name, operation) in [("webcrypto", marked_operation!("cryptoWebcryptoGetter")), ("subtle", marked_operation!("cryptoSubtleGetter")), ("getRandomValues", marked_operation!("cryptoGetRandomValuesGetter"))] {
+    for (name, operation) in [
+        ("webcrypto", marked_operation!("cryptoWebcryptoGetter")),
+        ("subtle", marked_operation!("cryptoSubtleGetter")),
+        (
+            "getRandomValues",
+            marked_operation!("cryptoGetRandomValuesGetter"),
+        ),
+    ] {
         let getter = c.host_function_named(operation.id(), "get")?;
         let key = c.string_rooted(name);
         let fields = DescriptorFields {
@@ -205,8 +375,16 @@ fn install_random_bytes_aliases(c: &mut Context<'_>, module: RootId) -> Result<(
     let random_bytes = get(c, module, "randomBytes")?;
     for alias in RANDOM_BYTES_ALIASES {
         let name = c.string_rooted(alias);
-        let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("cryptoAliasGet"), "get", random_bytes)?;
-        let setter = c.host_function_named_with_data(crate::host::shared_vm::operation!("cryptoAliasSet"), "set", name)?;
+        let getter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("cryptoAliasGet"),
+            "get",
+            random_bytes,
+        )?;
+        let setter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("cryptoAliasSet"),
+            "set",
+            name,
+        )?;
         let fields = DescriptorFields {
             get: Some(getter),
             set: Some(setter),
@@ -221,4 +399,3 @@ fn install_random_bytes_aliases(c: &mut Context<'_>, module: RootId) -> Result<(
 
 /// The legacy aliases of `randomBytes`, kept as accessors the ecosystem still reads.
 const RANDOM_BYTES_ALIASES: [&str; 3] = ["prng", "pseudoRandomBytes", "rng"];
-

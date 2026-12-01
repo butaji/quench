@@ -45,11 +45,17 @@ fn lane_array_and_function_method_reads_follow_their_holder_hint() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "lane_array_and_function_method_reads_follow_their_holder_hint.js").unwrap();
+    let program = Engine::specialize(
+        source,
+        "lane_array_and_function_method_reads_follow_their_holder_hint.js",
+    )
+    .unwrap();
     vm.execute(&program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["300|proto push|true|replaced|undefined|object push|true|own|true|600|replaced call|own call|true"]
+        [
+            "300|proto push|true|replaced|undefined|object push|true|own|true|600|replaced call|own call|true"
+        ]
     );
 }
 
@@ -129,10 +135,13 @@ fn lane_array_push_pop_sites_keep_array_semantics() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "lane_array_push_pop_sites_keep_array_semantics.js").unwrap();
+    let program =
+        Engine::specialize(source, "lane_array_push_pop_sites_keep_array_semantics.js").unwrap();
     vm.execute(&program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["44850|0|52|undefined|false|setter 100|420|proto|false|objproto|2|0,1,2|TypeError|TypeError|TypeError|TypeError|TypeError|2|TypeError|TypeError|TypeError|TypeError|TypeError|TypeError|TypeError|1|TypeError|TypeError|TypeError|TypeError|TypeError|TypeError|TypeError||TypeError|TypeError|2|2|0|2|701|7|mine 4|popped|own|1|3|3|x|x|2|TypeError"]
+        [
+            "44850|0|52|undefined|false|setter 100|420|proto|false|objproto|2|0,1,2|TypeError|TypeError|TypeError|TypeError|TypeError|2|TypeError|TypeError|TypeError|TypeError|TypeError|TypeError|TypeError|1|TypeError|TypeError|TypeError|TypeError|TypeError|TypeError|TypeError||TypeError|TypeError|2|2|0|2|701|7|mine 4|popped|own|1|3|3|x|x|2|TypeError"
+        ]
     );
 }

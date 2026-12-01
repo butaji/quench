@@ -16,7 +16,9 @@ mod shared {
     include!("tier_homomorphism/shared.rs");
 }
 
-use shared::{cases, expected_row_count, reference, rows, run, same, seed, NumberWord, Outcome, Rng};
+use shared::{
+    NumberWord, Outcome, Rng, cases, expected_row_count, reference, rows, run, same, seed,
+};
 
 /// Counts of what the test covered, and every disagreement (all are reported, not the first).
 #[derive(Default)]
@@ -29,8 +31,13 @@ struct Coverage {
 
 /// Records a disagreement of Concrete's `actual` with the reference's `expected`. `may_leave` marks
 /// a state where a leave is allowed to stand for the reference's value (`conservative_wrap_leave`).
-fn check(coverage: &mut Coverage, label: &str, (expected, may_leave): (Outcome, bool), actual: Outcome,
-    (left, right): (NumberWord, NumberWord)) {
+fn check(
+    coverage: &mut Coverage,
+    label: &str,
+    (expected, may_leave): (Outcome, bool),
+    actual: Outcome,
+    (left, right): (NumberWord, NumberWord),
+) {
     coverage.states += 1;
     if same(expected, actual) {
         return;
@@ -39,7 +46,9 @@ fn check(coverage: &mut Coverage, label: &str, (expected, may_leave): (Outcome, 
         coverage.conservative_leaves += 1;
         return;
     }
-    coverage.mismatches.push(format!("{label}: left {left:?} right {right:?}: reference {expected:?}, Concrete {actual:?}"));
+    coverage.mismatches.push(format!(
+        "{label}: left {left:?} right {right:?}: reference {expected:?}, Concrete {actual:?}"
+    ));
 }
 
 #[test]
@@ -50,12 +59,31 @@ fn concrete_number_rows_match_the_ecmascript_reference() {
         coverage.rows += 1;
         for &(left, right) in &row.states {
             let expected = reference(row.operation, left, right);
-            check(&mut coverage, &row.label, expected, run(left, right, row.operation), (left, right));
+            check(
+                &mut coverage,
+                &row.label,
+                expected,
+                run(left, right, row.operation),
+                (left, right),
+            );
         }
     }
-    assert_eq!(coverage.rows, expected_row_count(), "the enumerated row count changed");
-    eprintln!("tier_homomorphism: {} rows, {} states (seed {:#x}, {cases} random per row), {} allowed conservative leaves",
-        coverage.rows, coverage.states, seed(), coverage.conservative_leaves);
-    assert!(coverage.mismatches.is_empty(), "{} disagreements, first {:?}", coverage.mismatches.len(),
-        &coverage.mismatches[..coverage.mismatches.len().min(12)]);
+    assert_eq!(
+        coverage.rows,
+        expected_row_count(),
+        "the enumerated row count changed"
+    );
+    eprintln!(
+        "tier_homomorphism: {} rows, {} states (seed {:#x}, {cases} random per row), {} allowed conservative leaves",
+        coverage.rows,
+        coverage.states,
+        seed(),
+        coverage.conservative_leaves
+    );
+    assert!(
+        coverage.mismatches.is_empty(),
+        "{} disagreements, first {:?}",
+        coverage.mismatches.len(),
+        &coverage.mismatches[..coverage.mismatches.len().min(12)]
+    );
 }

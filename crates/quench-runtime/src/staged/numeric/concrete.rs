@@ -4,7 +4,9 @@
 use super::*;
 
 #[inline(always)]
-fn int32(word: u64) -> i32 { word as u32 as i32 }
+fn int32(word: u64) -> i32 {
+    word as u32 as i32
+}
 
 /// The interpreter's wrapping int32 result, from the same rows as every arithmetic stage.
 struct WrappingInt32Stage;
@@ -37,18 +39,31 @@ const F64_SIGN_BIT: u64 = 1 << (u64::BITS - 1);
 
 impl NumericStage for super::super::Concrete {
     #[inline(always)]
-    fn relation(&mut self, relation: NumberRelation, domain: Domain,
-        left: u64, right: u64) -> bool {
+    fn relation(
+        &mut self,
+        relation: NumberRelation,
+        domain: Domain,
+        left: u64,
+        right: u64,
+    ) -> bool {
         match domain {
             Domain::Int32 => relation.apply(&mut PartialOrderStage, int32(left), int32(right)),
-            Domain::Float64 => relation.apply(&mut PartialOrderStage,
-                f64::from_bits(left), f64::from_bits(right)),
+            Domain::Float64 => relation.apply(
+                &mut PartialOrderStage,
+                f64::from_bits(left),
+                f64::from_bits(right),
+            ),
         }
     }
     #[inline(always)]
     fn float_arithmetic(&mut self, operation: NumberArithmetic, left: u64, right: u64) -> u64 {
-        operation.apply(&mut NumberF64Stage,
-            f64::from_bits(left), f64::from_bits(right)).to_bits()
+        operation
+            .apply(
+                &mut NumberF64Stage,
+                f64::from_bits(left),
+                f64::from_bits(right),
+            )
+            .to_bits()
     }
     #[inline(always)]
     fn float_negate(&mut self, value: u64) -> u64 {
@@ -65,13 +80,20 @@ impl NumericStage for super::super::Concrete {
         f64::from_bits(left) == f64::from_bits(right)
     }
     #[inline(always)]
-    fn int_arithmetic(&mut self, operation: NumberArithmetic,
-        left: u64, right: u64) -> (u64, bool) {
+    fn int_arithmetic(
+        &mut self,
+        operation: NumberArithmetic,
+        left: u64,
+        right: u64,
+    ) -> (u64, bool) {
         let (left, right) = (int32(left), int32(right));
         let checked = operation.apply(&mut CheckedInt32Stage, left, right);
         let overflowed = checked.is_none();
         // A match rather than `unwrap_or_else`, whose closure instance stays out of line across crates.
-        let result = match checked { Some(result) => result, None => operation.apply(&mut WrappingInt32Stage, left, right) };
+        let result = match checked {
+            Some(result) => result,
+            None => operation.apply(&mut WrappingInt32Stage, left, right),
+        };
         (u64::from(result as u32), overflowed)
     }
     /// The wrapped result alone: wrapping int32 arithmetic, with no checked attempt first.
@@ -86,7 +108,8 @@ impl NumericStage for super::super::Concrete {
     #[inline(always)]
     fn integral_remainder(&mut self, left: u64, right: u64) -> (u64, bool) {
         // A match rather than `map_or`, whose closure instance stays out of line across crates.
-        match crate::vm::operations::integral_remainder(f64::from_bits(left), f64::from_bits(right)) {
+        match crate::vm::operations::integral_remainder(f64::from_bits(left), f64::from_bits(right))
+        {
             Some(remainder) => (remainder.to_bits(), false),
             None => (0, true),
         }
@@ -108,7 +131,8 @@ impl NumericStage for super::super::Concrete {
     }
     #[inline(always)]
     fn float_extreme(&mut self, maximum: bool, left: u64, right: u64) -> u64 {
-        super::super::math::float_extreme(maximum, f64::from_bits(left), f64::from_bits(right)).to_bits()
+        super::super::math::float_extreme(maximum, f64::from_bits(left), f64::from_bits(right))
+            .to_bits()
     }
     #[inline(always)]
     fn int_multiply(&mut self, left: u64, right: u64) -> u64 {
@@ -119,42 +143,70 @@ impl NumericStage for super::super::Concrete {
         u64::from(super::super::math::leading_zeros(value as u32))
     }
     #[inline(always)]
-    fn i32_constant(&mut self, value: i32) -> u64 { u64::from(value as u32) }
+    fn i32_constant(&mut self, value: i32) -> u64 {
+        u64::from(value as u32)
+    }
     /// The stencil build materializes the constant in an integer register (`words::register_bits`): a double
     /// LLVM folds into an instruction's memory operand would come from a constant pool, which a stencil may not use.
     #[inline(always)]
     fn f64_constant(&mut self, value: f64) -> u64 {
         #[cfg(stencil_build)]
-        { crate::words::register_bits(value.to_bits()) }
+        {
+            crate::words::register_bits(value.to_bits())
+        }
         #[cfg(not(stencil_build))]
-        { value.to_bits() }
+        {
+            value.to_bits()
+        }
     }
     #[inline(always)]
-    fn f64_from_bits(&mut self, bits: u64) -> u64 { bits }
+    fn f64_from_bits(&mut self, bits: u64) -> u64 {
+        bits
+    }
     #[inline(always)]
-    fn narrow(&mut self, value: u64) -> u64 { u64::from(value as u32) }
+    fn narrow(&mut self, value: u64) -> u64 {
+        u64::from(value as u32)
+    }
     #[inline(always)]
-    fn i32_to_f64(&mut self, value: u64) -> u64 { (i64::from(int32(value)) as f64).to_bits() }
+    fn i32_to_f64(&mut self, value: u64) -> u64 {
+        (i64::from(int32(value)) as f64).to_bits()
+    }
     #[inline(always)]
-    fn u32_to_f64(&mut self, value: u64) -> u64 { (i64::from(value as u32) as f64).to_bits() }
+    fn u32_to_f64(&mut self, value: u64) -> u64 {
+        (i64::from(value as u32) as f64).to_bits()
+    }
     #[inline(always)]
     fn to_int32(&mut self, number: u64, _miss: ()) -> Option<u64> {
-        Some(u64::from(crate::units::to_int32(f64::from_bits(number)) as u32))
+        Some(u64::from(
+            crate::units::to_int32(f64::from_bits(number)) as u32
+        ))
     }
     #[inline(always)]
     fn int_bitwise(&mut self, operation: NumberBitwise, left: u64, right: u64) -> u64 {
         u64::from(int32_bitwise_bits(operation, int32(left), int32(right)) as u32)
     }
     #[inline(always)]
-    fn i32_is_zero(&mut self, value: u64) -> bool { int32(value) == 0 }
+    fn i32_is_zero(&mut self, value: u64) -> bool {
+        int32(value) == 0
+    }
     #[inline(always)]
-    fn i32_is_negative(&mut self, value: u64) -> bool { int32(value) < 0 }
+    fn i32_is_negative(&mut self, value: u64) -> bool {
+        int32(value) < 0
+    }
     #[inline(always)]
-    fn both(&mut self, a: bool, b: bool) -> bool { a && b }
+    fn both(&mut self, a: bool, b: bool) -> bool {
+        a && b
+    }
     #[inline(always)]
-    fn either(&mut self, a: bool, b: bool) -> bool { a || b }
+    fn either(&mut self, a: bool, b: bool) -> bool {
+        a || b
+    }
     #[inline(always)]
-    fn cond_word(&mut self, cond: bool) -> u64 { u64::from(cond) }
+    fn cond_word(&mut self, cond: bool) -> u64 {
+        u64::from(cond)
+    }
     #[inline(always)]
-    fn guard_false(&mut self, cond: bool, _miss: ()) -> Option<()> { (!cond).then_some(()) }
+    fn guard_false(&mut self, cond: bool, _miss: ()) -> Option<()> {
+        (!cond).then_some(())
+    }
 }

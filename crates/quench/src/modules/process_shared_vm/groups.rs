@@ -1,7 +1,7 @@
 //! Supplementary groups: `process.getgroups`, `setgroups` and `initgroups`.
 
-use crate::modules::node_errors_shared_vm::throw_with_code;
 use super::*;
+use crate::modules::node_errors_shared_vm::throw_with_code;
 
 pub(crate) fn setgroups(
     context: &mut NativeContext<'_>,
@@ -54,7 +54,10 @@ pub(crate) fn initgroups(
     Ok(context.undefined())
 }
 
-pub(super) fn is_array(context: &mut NativeContext<'_>, value: RootId) -> Result<bool, RootedError> {
+pub(super) fn is_array(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+) -> Result<bool, RootedError> {
     let global = context.global_root()?;
     let array_key = context.string_rooted("Array");
     let array = context.get_property_rooted(global, array_key)?;
@@ -83,7 +86,11 @@ fn parse_group_id(
                 "The value of \"{label}\" is out of range. It must be >= 0 and <= {}. Received {number}",
                 u32::MAX
             ))?;
-            return Err(throw_with_code(context, error, crate::modules::codes::OUT_OF_RANGE));
+            return Err(throw_with_code(
+                context,
+                error,
+                crate::modules::codes::OUT_OF_RANGE,
+            ));
         }
         return Ok(number as u32);
     }
@@ -118,7 +125,11 @@ fn credential_user_name(
                 "The value of \"user\" is out of range. It must be >= 0 and <= {}. Received {number}",
                 u32::MAX
             ))?;
-            return Err(throw_with_code(context, error, crate::modules::codes::OUT_OF_RANGE));
+            return Err(throw_with_code(
+                context,
+                error,
+                crate::modules::codes::OUT_OF_RANGE,
+            ));
         }
         let Some(name) = credential_name_by_uid(number as u32) else {
             return Err(unknown_credential(context, "User", &number.to_string())?);
@@ -130,10 +141,7 @@ fn credential_user_name(
     name.ok_or_else(|| RootedError::host("invalid process initgroups user name"))
 }
 
-fn apply_groups(
-    context: &mut NativeContext<'_>,
-    groups: &[u32],
-) -> Result<RootId, RootedError> {
+fn apply_groups(context: &mut NativeContext<'_>, groups: &[u32]) -> Result<RootId, RootedError> {
     if let Err(error) = setgroups_syscall(groups) {
         return Err(throw_os_process_error(context, "setgroups", error)?);
     }
@@ -294,7 +302,8 @@ pub(crate) fn getgroups(
             }
             Err(error) => {
                 let errno = error.raw_os_error().unwrap_or(libc::EIO);
-                let code = super::super::util_system_error_shared_vm::system_error_name(-f64::from(errno));
+                let code =
+                    super::super::util_system_error_shared_vm::system_error_name(-f64::from(errno));
                 let error = context.error_rooted(&format!("getgroups {code}"))?;
                 let number = context.number(-f64::from(errno));
                 install(context, error, "errno", number)?;

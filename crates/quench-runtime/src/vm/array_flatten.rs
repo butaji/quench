@@ -40,11 +40,18 @@ impl Vm {
             };
             let target = vm.array_species_create(p, source, 0)?;
             vm.active_call_roots.push(target);
-            let mut frames = vec![FlattenFrame { source, length, index: 0, depth }];
+            let mut frames = vec![FlattenFrame {
+                source,
+                length,
+                index: 0,
+                depth,
+            }];
             match mapper {
-                Some((callback, receiver)) => vm.with_prepared_callback(callback, receiver, |vm, prepared| {
-                    vm.flatten_into(p, target, &mut frames, Some(prepared))
-                })?,
+                Some((callback, receiver)) => {
+                    vm.with_prepared_callback(callback, receiver, |vm, prepared| {
+                        vm.flatten_into(p, target, &mut frames, Some(prepared))
+                    })?
+                }
                 None => vm.flatten_into(p, target, &mut frames, None)?,
             }
             Ok(target)
@@ -95,9 +102,18 @@ impl Vm {
             self.active_call_roots.push(value);
             if depth > 0 && self.is_array(p, value)? {
                 let length = self.array_like_length(p, value)?;
-                let depth = if depth == UNBOUNDED_FLAT_DEPTH { depth } else { depth - 1 };
+                let depth = if depth == UNBOUNDED_FLAT_DEPTH {
+                    depth
+                } else {
+                    depth - 1
+                };
                 // The pushed root stays as the nested frame's.
-                frames.push(FlattenFrame { source: value, length, index: 0, depth });
+                frames.push(FlattenFrame {
+                    source: value,
+                    length,
+                    index: 0,
+                    depth,
+                });
                 continue;
             }
             if target_index as f64 >= MAX_SAFE_INTEGER {

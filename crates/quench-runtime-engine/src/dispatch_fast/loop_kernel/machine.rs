@@ -5,11 +5,11 @@
 //! An operand is a register (the recurrences, the scalars the steps read, the steps'
 //! results) or an element of the chunk's row (a column computed before the pass), so a step
 //! reads either with one select and one load.
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::recur::{Code, read_later};
 use super::run::CHUNK;
 use super::shape::{Arg, Shape};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 
 /// Registers of a machine's file.
 const REGISTERS: usize = 64;
@@ -20,7 +20,11 @@ const SMALL_BLOCK: usize = 4;
 
 /// The registers `count` recurrences hold.
 fn block(count: usize) -> usize {
-    if count <= SMALL_BLOCK { SMALL_BLOCK } else { MAX_RECURRENCES }
+    if count <= SMALL_BLOCK {
+        SMALL_BLOCK
+    } else {
+        MAX_RECURRENCES
+    }
 }
 
 /// An operand naming a register (its low bits) rather than a row element offset.
@@ -83,26 +87,37 @@ pub struct Machine {
 /// The next free register of a machine's file, taken from `next`.
 fn take(next: &mut usize) -> Option<u8> {
     *next += 1;
-    u8::try_from(*next - 1).ok().filter(|&r| usize::from(r) < REGISTERS)
+    u8::try_from(*next - 1)
+        .ok()
+        .filter(|&r| usize::from(r) < REGISTERS)
 }
 
 /// An operand of a step or a final value: a register (a recurrence, a scalar, or a computed
 /// node's step), or a row element. A scalar not yet read takes the next register into `scalars`.
-fn operand_of(shape: &Shape, arg: Arg, next: &mut usize, registers: &[u8; NODE_REGISTER_SLOTS], scalars: &mut Vec<(u8, u8)>) -> Option<u32> {
+fn operand_of(
+    shape: &Shape,
+    arg: Arg,
+    next: &mut usize,
+    registers: &[u8; NODE_REGISTER_SLOTS],
+    scalars: &mut Vec<(u8, u8)>,
+) -> Option<u32> {
     Some(match arg {
         Arg::Phi(phi) => REGISTER | u32::from(phi),
         Arg::Col(n) if shape.nodes[usize::from(n)].seq => {
             REGISTER | u32::from(*registers.get(usize::from(n)).filter(|&&r| r != u8::MAX)?)
         }
         Arg::Col(n) => u32::try_from(usize::from(n) * CHUNK).ok()?,
-        Arg::Scalar(slot) => REGISTER | u32::from(match scalars.iter().find(|&&(_, s)| s == slot) {
-            Some(&(register, _)) => register,
-            None => {
-                let register = take(next)?;
-                scalars.push((register, slot));
-                register
-            }
-        }),
+        Arg::Scalar(slot) => {
+            REGISTER
+                | u32::from(match scalars.iter().find(|&&(_, s)| s == slot) {
+                    Some(&(register, _)) => register,
+                    None => {
+                        let register = take(next)?;
+                        scalars.push((register, slot));
+                        register
+                    }
+                })
+        }
         Arg::Affine(_) => return None,
     })
 }
@@ -128,17 +143,38 @@ impl Machine {
             let b = operand_of(shape, node.b, &mut next, &registers, &mut scalars)?;
             let register = take(&mut next)?;
             *registers.get_mut(usize::from(id))? = register;
-            let out = if read_later(shape, side, id) { u32::try_from(usize::from(id) * CHUNK).ok()? } else { dump };
+            let out = if read_later(shape, side, id) {
+                u32::try_from(usize::from(id) * CHUNK).ok()?
+            } else {
+                dump
+            };
             let code = Code::of(node.op, true);
-            steps.push(Step { kind: kind(code, a, b), code, a: a & !REGISTER, b: b & !REGISTER, register, out });
+            steps.push(Step {
+                kind: kind(code, a, b),
+                code,
+                a: a & !REGISTER,
+                b: b & !REGISTER,
+                register,
+                out,
+            });
         }
-        let finals = shape.phis.iter().map(|&(_, arg)| operand_of(shape, arg, &mut next, &registers, &mut scalars)).collect::<Option<Vec<u32>>>()?;
-        Some(Self { steps, scalars, finals })
+        let finals = shape
+            .phis
+            .iter()
+            .map(|&(_, arg)| operand_of(shape, arg, &mut next, &registers, &mut scalars))
+            .collect::<Option<Vec<u32>>>()?;
+        Some(Self {
+            steps,
+            scalars,
+            finals,
+        })
     }
 
     /// Whether a step is a bitwise operator.
     pub(crate) fn has_bitwise(&self) -> bool {
-        self.steps.iter().any(|step| matches!(step.code, Code::Bits { .. }))
+        self.steps
+            .iter()
+            .any(|step| matches!(step.code, Code::Bits { .. }))
     }
 
     /// Columns past the nodes' this machine uses: the dump.
@@ -167,7 +203,11 @@ impl Machine {
                 }
                 for (slot, &operand) in next.iter_mut().zip(&self.finals) {
                     let index = (operand & !REGISTER) as usize;
-                    *slot = if operand & REGISTER != 0 { *registers.add(index) } else { *row.add(index) };
+                    *slot = if operand & REGISTER != 0 {
+                        *registers.add(index)
+                    } else {
+                        *row.add(index)
+                    };
                 }
                 if block(count) == SMALL_BLOCK {
                     std::ptr::copy_nonoverlapping(next.as_ptr(), registers, SMALL_BLOCK);
@@ -188,7 +228,13 @@ impl Step {
         macro_rules! operand {
             ($register:expr, $index:expr) => {
                 // SAFETY: the caller's contract.
-                unsafe { if $register { *registers.add($index as usize) } else { *row.add($index as usize) } }
+                unsafe {
+                    if $register {
+                        *registers.add($index as usize)
+                    } else {
+                        *row.add($index as usize)
+                    }
+                }
             };
         }
         let (a, b) = (self.a, self.b);

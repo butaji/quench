@@ -13,9 +13,7 @@ impl Vm {
         p: &ResidualProgram,
         instance: &crate::WasmInstance,
     ) -> Result<Value, JsError> {
-        let exports = self
-            .heap
-            .alloc_object(Self::empty_object(Value::NULL));
+        let exports = self.heap.alloc_object(Self::empty_object(Value::NULL));
         let exports_root = self.heap.root(exports);
         let outcome = (|| {
             for export in instance.module.exports().to_vec() {
@@ -30,11 +28,10 @@ impl Vm {
                     ExternalKind::Tag => self.wasm_tag(instance, export.index)?,
                 };
                 let exports = self.heap.root_value(exports_root).expect("rooted exports");
-                let key = self
-                    .heap
-                    .alloc_string(JsString::from_str(&export.name));
+                let key = self.heap.alloc_string(JsString::from_str(&export.name));
                 let key = self.to_property_key(p, key)?;
-                let record = super::super::object_descriptors::PropertyDescriptorRecord::data(value);
+                let record =
+                    super::super::object_descriptors::PropertyDescriptorRecord::data(value);
                 self.define_own_property_record(p, exports, key, record)?;
             }
             let exports = self.heap.root_value(exports_root).expect("rooted exports");
@@ -48,7 +45,9 @@ impl Vm {
     /// (`CallCompletion::WasmExport`), whose decoding allocates nothing; `undefined` for none.
     #[cfg(feature = "wasm")]
     pub fn wasm_export_result(&self, result: Value, ty: Option<WasmType>) -> Value {
-        let Some(ty) = ty else { return Value::UNDEFINED };
+        let Some(ty) = ty else {
+            return Value::UNDEFINED;
+        };
         match self.decode_wasm_value_in(result, ty, None) {
             Ok(WasmValue::I32(value)) => Value::number(f64::from(value)),
             Ok(WasmValue::F32(bits)) => Value::number(f64::from(f32::from_bits(bits))),
@@ -59,7 +58,9 @@ impl Vm {
 
     /// Without the WebAssembly frontend (`wasm` off) no export completes: its value stands.
     #[cfg(not(feature = "wasm"))]
-    pub fn wasm_export_result(&self, value: Value, _ty: Option<WasmType>) -> Value { value }
+    pub fn wasm_export_result(&self, value: Value, _ty: Option<WasmType>) -> Value {
+        value
+    }
 
     /// The exported function `callee` names, when a JavaScript call can push its frame in place
     /// (`dispatch_fast::lane_wasm_export_frame`): an interpreted function of a Wasm program
@@ -70,7 +71,13 @@ impl Vm {
         &mut self,
         callee: Value,
         args: &[Value],
-    ) -> Option<(crate::vm::ProgramId, u32, Value, smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>, Option<WasmType>)> {
+    ) -> Option<(
+        crate::vm::ProgramId,
+        u32,
+        Value,
+        smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>,
+        Option<WasmType>,
+    )> {
         let call = match self.lane_stack.wasm_export {
             Some(call) if call.callee == callee => call,
             _ => {
@@ -81,12 +88,18 @@ impl Vm {
         };
         let mut encoded = smallvec::SmallVec::new();
         for position in 0..usize::from(call.params) {
-            let number = args.get(position).copied().unwrap_or(Value::UNDEFINED).as_number()?;
-            encoded.push(self.encode_wasm_value(if call.f32_params & (1 << position) != 0 {
-                WasmValue::F32((number as f32).to_bits())
-            } else {
-                WasmValue::I32(Self::uint32_from_value(number) as i32)
-            }));
+            let number = args
+                .get(position)
+                .copied()
+                .unwrap_or(Value::UNDEFINED)
+                .as_number()?;
+            encoded.push(
+                self.encode_wasm_value(if call.f32_params & (1 << position) != 0 {
+                    WasmValue::F32((number as f32).to_bits())
+                } else {
+                    WasmValue::I32(Self::uint32_from_value(number) as i32)
+                }),
+            );
         }
         Some((call.program, call.index, call.env, encoded, call.result))
     }
@@ -95,7 +108,12 @@ impl Vm {
     /// interpreted function behind the wrapper, its instance, and a signature it admits.
     pub(super) fn resolve_wasm_export_call(&self, callee: Value) -> Option<WasmExportCall> {
         let closure = self.wasm_exported_closure(callee)?;
-        let &FunctionRecord { kind: FunctionKind::User(program, index), env, .. } = self.heap.function(closure)? else {
+        let &FunctionRecord {
+            kind: FunctionKind::User(program, index),
+            env,
+            ..
+        } = self.heap.function(closure)?
+        else {
             return None;
         };
         let signatures = self.programs.wasm_signatures_shared(program)?;
@@ -116,7 +134,15 @@ impl Vm {
                 _ => return None,
             }
         }
-        Some(WasmExportCall { callee, program, index, env, params: signature.params.len() as u8, f32_params, result })
+        Some(WasmExportCall {
+            callee,
+            program,
+            index,
+            env,
+            params: signature.params.len() as u8,
+            f32_params,
+            result,
+        })
     }
 
     /// The Wasm closure behind an exported-function wrapper.
@@ -191,7 +217,11 @@ impl Vm {
                 let value = args.get(position).copied().unwrap_or(Value::UNDEFINED);
                 values.push(self.js_to_wasm_value(p, value, ty, declarations)?);
             }
-            encoded.extend(values.into_iter().map(|value| self.encode_wasm_value(value)));
+            encoded.extend(
+                values
+                    .into_iter()
+                    .map(|value| self.encode_wasm_value(value)),
+            );
         } else {
             for (position, &ty) in signature.params.iter().enumerate() {
                 let value = args.get(position).copied().unwrap_or(Value::UNDEFINED);
@@ -276,8 +306,16 @@ impl Vm {
                 .wasm_callable_signature(function)
                 .ok_or_else(|| JsError::validation("missing Wasm function signature".into()))?;
             (
-                signature.params.iter().copied().collect::<smallvec::SmallVec<[WasmType; WASM_INLINE_ARGUMENTS]>>(),
-                signature.results.iter().copied().collect::<smallvec::SmallVec<[WasmType; crate::wasm::SCALAR_RETURN_ARITY]>>(),
+                signature
+                    .params
+                    .iter()
+                    .copied()
+                    .collect::<smallvec::SmallVec<[WasmType; WASM_INLINE_ARGUMENTS]>>(),
+                signature
+                    .results
+                    .iter()
+                    .copied()
+                    .collect::<smallvec::SmallVec<[WasmType; crate::wasm::SCALAR_RETURN_ARITY]>>(),
             )
         };
         let mut values: smallvec::SmallVec<[WasmValue; WASM_INLINE_ARGUMENTS]> =

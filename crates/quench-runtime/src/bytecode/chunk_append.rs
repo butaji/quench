@@ -25,7 +25,10 @@ impl SiteCount {
 
     /// `used` sites, with room for chunks to bring the count to `capacity`.
     pub(crate) fn with_capacity(used: u16, capacity: u16) -> Self {
-        Self { used: Cell::new(used), room: capacity.saturating_sub(used) }
+        Self {
+            used: Cell::new(used),
+            room: capacity.saturating_sub(used),
+        }
     }
 
     /// The count the program's caches are laid out for: the sites used and the room left, which
@@ -71,7 +74,10 @@ pub(crate) struct ChunkDelta {
     pub(crate) regexp_literal_sites: Vec<RegExpLiteralSite>,
     pub(crate) literal_templates: Vec<Box<[LiteralStep]>>,
     /// The stubs of the chunk's functions, with the scopes their own chunks compile against.
-    pub(crate) stubs: Vec<(u32, std::rc::Rc<crate::compile::first_call::FirstCallScopes>)>,
+    pub(crate) stubs: Vec<(
+        u32,
+        std::rc::Rc<crate::compile::first_call::FirstCallScopes>,
+    )>,
     pub(crate) sites: u16,
 }
 
@@ -102,21 +108,35 @@ impl ResidualProgram {
     /// headroom of each table, the cache sites it may grow to, and what its chunks read of
     /// its replay. `None` for a program without stubs or replay.
     pub(crate) fn kept_chunk_room(&self) -> Option<KeptChunkRoom> {
-        let replay = self.replay.as_deref().filter(|_| !self.first_call_scopes.is_empty())?;
+        let replay = self
+            .replay
+            .as_deref()
+            .filter(|_| !self.first_call_scopes.is_empty())?;
         let (direct_stubs, next_site) = replay.chunk_state();
         let spare = |spare: usize| u32::try_from(spare).unwrap_or(u32::MAX);
         let lengths = self.table_lengths();
         let len = |len: usize| u32::try_from(len).unwrap_or(u32::MAX);
         Some(KeptChunkRoom {
             lengths: [
-                len(lengths.functions), len(lengths.constants), len(lengths.method_sites), len(lengths.method_arguments),
-                len(lengths.field_sites), len(lengths.object_sites), len(lengths.regexp_literal_sites),
-                len(lengths.literal_templates), len(lengths.superinstructions),
+                len(lengths.functions),
+                len(lengths.constants),
+                len(lengths.method_sites),
+                len(lengths.method_arguments),
+                len(lengths.field_sites),
+                len(lengths.object_sites),
+                len(lengths.regexp_literal_sites),
+                len(lengths.literal_templates),
+                len(lengths.superinstructions),
             ],
             spares: [
-                spare(self.functions.spare()), spare(self.constants.spare()), spare(self.method_sites.spare()),
-                spare(self.method_arguments.spare()), spare(self.field_sites.spare()), spare(self.object_sites.spare()),
-                spare(self.regexp_literal_sites.spare()), spare(self.literal_templates.spare()),
+                spare(self.functions.spare()),
+                spare(self.constants.spare()),
+                spare(self.method_sites.spare()),
+                spare(self.method_arguments.spare()),
+                spare(self.field_sites.spare()),
+                spare(self.object_sites.spare()),
+                spare(self.regexp_literal_sites.spare()),
+                spare(self.literal_templates.spare()),
                 spare(self.superinstructions.spare()),
             ],
             site_capacity: self.cache_sites.capacity(),
@@ -134,34 +154,67 @@ impl ResidualProgram {
     pub(crate) fn restore_chunk_room(&mut self, room: &KeptChunkRoom) {
         let lengths = self.table_lengths();
         let decoded = [
-            lengths.functions, lengths.constants, lengths.method_sites, lengths.method_arguments, lengths.field_sites,
-            lengths.object_sites, lengths.regexp_literal_sites, lengths.literal_templates, lengths.superinstructions,
+            lengths.functions,
+            lengths.constants,
+            lengths.method_sites,
+            lengths.method_arguments,
+            lengths.field_sites,
+            lengths.object_sites,
+            lengths.regexp_literal_sites,
+            lengths.literal_templates,
+            lengths.superinstructions,
         ];
-        if decoded.iter().zip(room.lengths).any(|(&decoded, kept)| decoded != kept as usize) {
+        if decoded
+            .iter()
+            .zip(room.lengths)
+            .any(|(&decoded, kept)| decoded != kept as usize)
+        {
             return;
         }
-        let [functions, constants, method_sites, method_arguments, field_sites, object_sites, regexp_literal_sites, literal_templates, superinstructions] =
-            room.spares.map(|spare| spare as usize);
+        let [
+            functions,
+            constants,
+            method_sites,
+            method_arguments,
+            field_sites,
+            object_sites,
+            regexp_literal_sites,
+            literal_templates,
+            superinstructions,
+        ] = room.spares.map(|spare| spare as usize);
         self.functions.reserve_unshared(functions);
         self.constants.reserve_unshared(constants);
         self.method_sites.reserve_unshared(method_sites);
         self.method_arguments.reserve_unshared(method_arguments);
         self.field_sites.reserve_unshared(field_sites);
         self.object_sites.reserve_unshared(object_sites);
-        self.regexp_literal_sites.reserve_unshared(regexp_literal_sites);
+        self.regexp_literal_sites
+            .reserve_unshared(regexp_literal_sites);
         self.literal_templates.reserve_unshared(literal_templates);
         self.superinstructions.reserve_unshared(superinstructions);
         self.cache_sites = SiteCount::with_capacity(self.cache_sites.get(), room.site_capacity);
         // The load ran every decoded record's rewrites, except those it deferred: their first
         // reads settle them against the room restored above, so they stay unsettled here.
         *self.rewrite_ranges.settled.borrow_mut() = (0..self.functions.len())
-            .map(|id| if self.rewrite_ranges.defers(id) { Settled::UNSETTLED } else { Settled::UNRUN })
+            .map(|id| {
+                if self.rewrite_ranges.defers(id) {
+                    Settled::UNSETTLED
+                } else {
+                    Settled::UNRUN
+                }
+            })
             .collect();
         self.rewrite_ranges.kept_pending = true;
         let typescript = self.source.as_ref().is_some_and(|source| source.typescript);
-        self.replay = Some(std::rc::Rc::new(crate::compile::replay::ProgramReplay::for_chunks(
-            self.specialized, room.direct_stubs, room.next_site, &room.name_shared, typescript,
-        )));
+        self.replay = Some(std::rc::Rc::new(
+            crate::compile::replay::ProgramReplay::for_chunks(
+                self.specialized,
+                room.direct_stubs,
+                room.next_site,
+                &room.name_shared,
+                typescript,
+            ),
+        ));
     }
 
     /// Whether `delta` can be appended: the program follows the chunk's rewrites as they come
@@ -184,8 +237,14 @@ impl ResidualProgram {
             (self.method_arguments.spare(), delta.method_arguments.len()),
             (self.field_sites.spare(), delta.field_sites.len()),
             (self.object_sites.spare(), delta.object_sites.len()),
-            (self.regexp_literal_sites.spare(), delta.regexp_literal_sites.len()),
-            (self.literal_templates.spare(), delta.literal_templates.len()),
+            (
+                self.regexp_literal_sites.spare(),
+                delta.regexp_literal_sites.len(),
+            ),
+            (
+                self.literal_templates.spare(),
+                delta.literal_templates.len(),
+            ),
             (self.first_call_scopes.spare(), delta.stubs.len()),
         ]
         .iter()
@@ -200,11 +259,14 @@ impl ResidualProgram {
         self.atoms.extend_shared(delta.atoms.len());
         self.constants.append(delta.constants.into_iter());
         self.method_sites.append(delta.method_sites.into_iter());
-        self.method_arguments.append(delta.method_arguments.into_iter());
+        self.method_arguments
+            .append(delta.method_arguments.into_iter());
         self.field_sites.append(delta.field_sites.into_iter());
         self.object_sites.append(delta.object_sites.into_iter());
-        self.regexp_literal_sites.append(delta.regexp_literal_sites.into_iter());
-        self.literal_templates.append(delta.literal_templates.into_iter());
+        self.regexp_literal_sites
+            .append(delta.regexp_literal_sites.into_iter());
+        self.literal_templates
+            .append(delta.literal_templates.into_iter());
         self.first_call_scopes.append(delta.stubs.into_iter());
         self.cache_sites.set(delta.sites);
         self.functions.append(delta.functions.into_iter());

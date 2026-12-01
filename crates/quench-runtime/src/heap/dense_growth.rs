@@ -11,7 +11,11 @@ pub(crate) const MAX_RESIZE_LENGTH: usize = (array_elements::BIASED / 4) as usiz
 /// else a strided write pattern (`a[i * 1000]`) would take dense storage of its whole length.
 pub(crate) fn dense_write_gap_limit(index: usize) -> usize {
     const GAP_WITHIN_BUDGET: usize = 1024;
-    if index < MAX_DENSE_ARRAY_HOLE_LENGTH { GAP_WITHIN_BUDGET } else { SPARSE_ENTRY_SLOTS - 1 }
+    if index < MAX_DENSE_ARRAY_HOLE_LENGTH {
+        GAP_WITHIN_BUDGET
+    } else {
+        SPARSE_ENTRY_SLOTS - 1
+    }
 }
 
 impl Heap {
@@ -31,13 +35,17 @@ impl Heap {
     pub(crate) fn fill_array_tail(&mut self, array: Value, value: Value) {
         self.note_prototype_elements(array);
         self.write_barrier(array);
-        let length = self.sparse_length(array).or_else(|| self.array_elements(array).map(|dense| dense.len()));
+        let length = self
+            .sparse_length(array)
+            .or_else(|| self.array_elements(array).map(|dense| dense.len()));
         if let Some(arrays) = &mut self.sparse_arrays {
             arrays.remove(&array);
             if arrays.is_empty() {
                 self.sparse_arrays = None;
             }
         }
-        self.grow_array_elements(array, |elements| elements.resize(length.unwrap_or(0), value));
+        self.grow_array_elements(array, |elements| {
+            elements.resize(length.unwrap_or(0), value)
+        });
     }
 }

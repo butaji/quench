@@ -47,7 +47,9 @@ impl Canonical {
                 types.equivalent(*index as usize, other, other_index as usize)
             }
             (Self::Embedded(signature), None) => signature == shape,
-            (Self::Declared(types, index), None) => types.matches_implicit_function(*index as usize, shape),
+            (Self::Declared(types, index), None) => {
+                types.matches_implicit_function(*index as usize, shape)
+            }
             (Self::Embedded(signature), Some((other, other_index))) => {
                 other.matches_implicit_function(other_index as usize, signature)
             }
@@ -60,7 +62,8 @@ impl Canonical {
 /// types, so the two meet in one bucket.
 fn bucket_key(declaration: Option<(&WasmTypes, u32)>, shape: &WasmSignature) -> (bool, u64) {
     use std::hash::{Hash, Hasher};
-    let implicit = |params: &mut dyn Iterator<Item = wasmparser::ValType>, results: &mut dyn Iterator<Item = wasmparser::ValType>| {
+    let implicit = |params: &mut dyn Iterator<Item = wasmparser::ValType>,
+                    results: &mut dyn Iterator<Item = wasmparser::ValType>| {
         let mut hasher = rustc_hash::FxHasher::default();
         params.collect::<Vec<_>>().hash(&mut hasher);
         results.collect::<Vec<_>>().hash(&mut hasher);
@@ -68,7 +71,9 @@ fn bucket_key(declaration: Option<(&WasmTypes, u32)>, shape: &WasmSignature) -> 
     };
     match declaration {
         Some((types, index)) => match types.implicit_function(index as usize) {
-            Some((params, results)) => implicit(&mut params.iter().copied(), &mut results.iter().copied()),
+            Some((params, results)) => {
+                implicit(&mut params.iter().copied(), &mut results.iter().copied())
+            }
             None => (false, types.fingerprint(index as usize).unwrap_or(0)),
         },
         None => implicit(

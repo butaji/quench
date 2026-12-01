@@ -1,9 +1,9 @@
 //! Every tier's one table of native calls that complete in place: no guest code, no raised
 //! error. The lane and the interpreter both read it (`Vm::in_place_native_value`); a case
 //! may allocate, and each caller notes that its own way.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
 
 #[quench_macros::ext(DispatchFastInPlaceNativesVm)]
@@ -12,22 +12,36 @@ impl Vm {
     /// first (`Vm::steady_native_value`), then Math, the pure string methods, objects, collections
     /// and arrays, and primitives. `None` leaves the call to the native itself.
     #[inline(always)]
-    pub(crate) fn in_place_native_value(&mut self, code: &ResidualProgram, native: Native, callee: Value,
-        receiver: Value, args: &[Value]) -> Option<Value> {
+    pub(crate) fn in_place_native_value(
+        &mut self,
+        code: &ResidualProgram,
+        native: Native,
+        callee: Value,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Value> {
         self.in_place_native_value_inline(code, native, callee, receiver, args)
     }
 
     /// `in_place_native_value` inlined into its caller: the lane's native call
     /// (`string_or_native_call_in_lane`) enters the family function from its own frame.
     #[inline(always)]
-    pub(crate) fn in_place_native_value_inline(&mut self, code: &ResidualProgram, native: Native, callee: Value,
-        receiver: Value, args: &[Value]) -> Option<Value> {
+    pub(crate) fn in_place_native_value_inline(
+        &mut self,
+        code: &ResidualProgram,
+        native: Native,
+        callee: Value,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Value> {
         // One table read selects the families that can answer `native` (`IN_PLACE_FAMILIES`),
         // tried in the same order the cascade of all eight tried them.
         let families = IN_PLACE_FAMILIES[native as usize];
         // The steady cases are the common ones: tried here, in the caller, so they do not carry
         // the frame of the whole cascade (`in_place_family_value`).
-        if families & STEADY != 0 && let Some(value) = self.steady_native_value(native, receiver, args) {
+        if families & STEADY != 0
+            && let Some(value) = self.steady_native_value(native, receiver, args)
+        {
             return Some(value);
         }
         if (families & !STEADY) == 0 {
@@ -55,7 +69,11 @@ impl Vm {
     /// can stop at a hole with the general steps still to run: the walk's index is recorded
     /// with `declined_fast`, so the general native resumes there.
     #[inline(always)]
-    pub(crate) fn fast_search_declined(&mut self, native: Native, found: Result<Value, Option<usize>>) -> Option<Value> {
+    pub(crate) fn fast_search_declined(
+        &mut self,
+        native: Native,
+        found: Result<Value, Option<usize>>,
+    ) -> Option<Value> {
         match found {
             Ok(value) => Some(value),
             Err(resume) => {
@@ -71,32 +89,53 @@ impl Vm {
 /// else the families of `families` other than `STEADY`, in order, each answering or declining.
 /// Out of line, so the steady case inlined into the caller does not carry this cascade's frame.
 #[inline(never)]
-fn in_place_family_value(vm: &mut Vm, code: &ResidualProgram, native: Native, callee: Value,
-    receiver: Value, args: &[Value], families: u16) -> Option<Value> {
+fn in_place_family_value(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    native: Native,
+    callee: Value,
+    receiver: Value,
+    args: &[Value],
+    families: u16,
+) -> Option<Value> {
     // A native with an in-place row answers from its row's body alone (`in_place_row_value`).
     if families & ROW != 0 {
         return super::native_calls::in_place_row_value(vm, code, native, receiver, args);
     }
     let tries = |family: u16| families & family != 0;
-    if tries(MATH) && let Some(value) = math_value(native, args) {
+    if tries(MATH)
+        && let Some(value) = math_value(native, args)
+    {
         return Some(value);
     }
-    if tries(PURE_STRING) && let Some(value) = vm.pure_string_method_call(code, native, receiver, args) {
+    if tries(PURE_STRING)
+        && let Some(value) = vm.pure_string_method_call(code, native, receiver, args)
+    {
         return Some(value);
     }
-    if tries(OBJECT) && let Some(value) = object_value(vm, code, native, receiver, args) {
+    if tries(OBJECT)
+        && let Some(value) = object_value(vm, code, native, receiver, args)
+    {
         return Some(value);
     }
-    if tries(COLLECTION) && let Some(value) = collection_value(vm, code, native, receiver, args) {
+    if tries(COLLECTION)
+        && let Some(value) = collection_value(vm, code, native, receiver, args)
+    {
         return Some(value);
     }
-    if tries(ARRAY) && let Some(value) = array_value(vm, code, native, callee, receiver, args) {
+    if tries(ARRAY)
+        && let Some(value) = array_value(vm, code, native, callee, receiver, args)
+    {
         return Some(value);
     }
-    if tries(INTERNAL_SLOT) && let Some(value) = internal_slot_value(vm, native, callee, receiver) {
+    if tries(INTERNAL_SLOT)
+        && let Some(value) = internal_slot_value(vm, native, callee, receiver)
+    {
         return Some(value);
     }
-    if tries(PRIMITIVE) && let Some(value) = primitive_value(vm, native, receiver, args) {
+    if tries(PRIMITIVE)
+        && let Some(value) = primitive_value(vm, native, receiver, args)
+    {
         return Some(value);
     }
     if tries(PRIMITIVE_LEAF) {
@@ -108,8 +147,13 @@ fn in_place_family_value(vm: &mut Vm, code: &ResidualProgram, native: Native, ca
 /// The in-place body of a pure String method (`Vm::pure_string_method_call`), out of line: the
 /// only family of `native`, so no other family's arm is tried after it.
 #[inline(never)]
-fn pure_string_value(vm: &mut Vm, code: &ResidualProgram, native: Native, receiver: Value,
-    args: &[Value]) -> Option<Value> {
+fn pure_string_value(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    native: Native,
+    receiver: Value,
+    args: &[Value],
+) -> Option<Value> {
     vm.pure_string_method_call(code, native, receiver, args)
 }
 
@@ -140,11 +184,26 @@ const fn in_place_families(native: Native) -> u16 {
 /// The families of `native` that read values, objects, math or pure strings (`Vm::steady_native_value`).
 const fn value_families(native: Native) -> u16 {
     let mut families = 0;
-    if matches!(native, Native::ArrayPush | Native::ArrayPop | Native::StringCharCodeAt | Native::StringCharAt
-        | Native::MapGet | Native::MapHas | Native::SetHas | Native::WeakMapGet | Native::WeakMapHas | Native::WeakSetHas
-        | Native::MapSet | Native::ArrayIsArray | Native::JsonStringify | Native::DateNow
-        | Native::BigIntAsIntN | Native::BigIntAsUintN | Native::BigInt)
-    {
+    if matches!(
+        native,
+        Native::ArrayPush
+            | Native::ArrayPop
+            | Native::StringCharCodeAt
+            | Native::StringCharAt
+            | Native::MapGet
+            | Native::MapHas
+            | Native::SetHas
+            | Native::WeakMapGet
+            | Native::WeakMapHas
+            | Native::WeakSetHas
+            | Native::MapSet
+            | Native::ArrayIsArray
+            | Native::JsonStringify
+            | Native::DateNow
+            | Native::BigIntAsIntN
+            | Native::BigIntAsUintN
+            | Native::BigInt
+    ) {
         families |= STEADY;
     }
     if native.is_math_function() {
@@ -153,12 +212,22 @@ const fn value_families(native: Native) -> u16 {
     if native.is_pure_string_method() {
         families |= PURE_STRING;
     }
-    if matches!(native, Native::ObjectCreate | Native::ObjectPrototypeHasOwnProperty
-        | Native::ObjectPrototypePropertyIsEnumerable | Native::ObjectHasOwn | Native::ObjectIs | Native::ReflectGet
-        | Native::ReflectHas | Native::ObjectValues | Native::ObjectEntries
-        | Native::ReflectGetPrototypeOf | Native::ObjectPrototypeToString | Native::SymbolFor
-        | Native::ObjectGetPrototypeOf)
-    {
+    if matches!(
+        native,
+        Native::ObjectCreate
+            | Native::ObjectPrototypeHasOwnProperty
+            | Native::ObjectPrototypePropertyIsEnumerable
+            | Native::ObjectHasOwn
+            | Native::ObjectIs
+            | Native::ReflectGet
+            | Native::ReflectHas
+            | Native::ObjectValues
+            | Native::ObjectEntries
+            | Native::ReflectGetPrototypeOf
+            | Native::ObjectPrototypeToString
+            | Native::SymbolFor
+            | Native::ObjectGetPrototypeOf
+    ) {
         families |= OBJECT;
     }
     families
@@ -168,30 +237,68 @@ const fn value_families(native: Native) -> u16 {
 /// leaves of primitives.
 const fn element_families(native: Native) -> u16 {
     let mut families = 0;
-    if matches!(native, Native::MapSet | Native::MapDelete | Native::MapClear | Native::SetAdd | Native::SetDelete
-        | Native::SetClear | Native::ArrayBufferIsView | Native::TypedArrayAt | Native::Uint8ArrayIndexOf
-        | Native::Uint8ArrayIncludes | Native::Uint8ArrayFill)
-        || quench_runtime::vm::data_view::data_view_element(native)
+    if matches!(
+        native,
+        Native::MapSet
+            | Native::MapDelete
+            | Native::MapClear
+            | Native::SetAdd
+            | Native::SetDelete
+            | Native::SetClear
+            | Native::ArrayBufferIsView
+            | Native::TypedArrayAt
+            | Native::Uint8ArrayIndexOf
+            | Native::Uint8ArrayIncludes
+            | Native::Uint8ArrayFill
+    ) || quench_runtime::vm::data_view::data_view_element(native)
         || quench_runtime::vm::date::date_reads(native)
     {
         families |= COLLECTION;
     }
-    if matches!(native, Native::ArraySplice | Native::ArrayUnshift
-        | Native::ArrayShift | Native::ArrayIteratorNext | Native::ArrayFrom | Native::ArrayOf | Native::ArrayLastIndexOf
-        | Native::ArrayReverse | Native::ArrayToReversed | Native::ArrayWith)
-    {
+    if matches!(
+        native,
+        Native::ArraySplice
+            | Native::ArrayUnshift
+            | Native::ArrayShift
+            | Native::ArrayIteratorNext
+            | Native::ArrayFrom
+            | Native::ArrayOf
+            | Native::ArrayLastIndexOf
+            | Native::ArrayReverse
+            | Native::ArrayToReversed
+            | Native::ArrayWith
+    ) {
         families |= ARRAY;
     }
-    if matches!(native, Native::MapKeys | Native::MapValues | Native::MapEntries | Native::IteratorClose
-        | Native::StringToString | Native::StringValueOf | Native::FunctionToString | Native::RegExpLegacyGetter)
-    {
+    if matches!(
+        native,
+        Native::MapKeys
+            | Native::MapValues
+            | Native::MapEntries
+            | Native::IteratorClose
+            | Native::StringToString
+            | Native::StringValueOf
+            | Native::FunctionToString
+            | Native::RegExpLegacyGetter
+    ) {
         families |= INTERNAL_SLOT;
     }
-    if matches!(native, Native::StringFromCharCode | Native::Boolean | Native::String | Native::Number
-        | Native::NumberString | Native::StringLocaleCompare | Native::GlobalIsNaN | Native::GlobalIsFinite
-        | Native::NumberIsNaN | Native::NumberIsFinite | Native::NumberIsInteger | Native::NumberIsSafeInteger
-        | Native::NumberFixed)
-    {
+    if matches!(
+        native,
+        Native::StringFromCharCode
+            | Native::Boolean
+            | Native::String
+            | Native::Number
+            | Native::NumberString
+            | Native::StringLocaleCompare
+            | Native::GlobalIsNaN
+            | Native::GlobalIsFinite
+            | Native::NumberIsNaN
+            | Native::NumberIsFinite
+            | Native::NumberIsInteger
+            | Native::NumberIsSafeInteger
+            | Native::NumberFixed
+    ) {
         families |= PRIMITIVE;
     }
     if primitive_leaf(native) || string_leaf(native) {
@@ -204,10 +311,23 @@ const fn element_families(native: Native) -> u16 {
 /// are not objects, run no guest code, observe no frame and have no effect beyond allocating
 /// their result: their conversions of primitives run none.
 const fn primitive_leaf(native: Native) -> bool {
-    matches!(native, Native::ParseInt | Native::NumberParseFloat | Native::NumberString | Native::NumberValueOf
-        | Native::BooleanToString | Native::BooleanValueOf | Native::BigIntValueOf | Native::StringFromCodePoint
-        | Native::EncodeUri | Native::EncodeUriComponent | Native::DecodeUri | Native::DecodeUriComponent
-        | Native::GlobalEscape | Native::GlobalUnescape)
+    matches!(
+        native,
+        Native::ParseInt
+            | Native::NumberParseFloat
+            | Native::NumberString
+            | Native::NumberValueOf
+            | Native::BooleanToString
+            | Native::BooleanValueOf
+            | Native::BigIntValueOf
+            | Native::StringFromCodePoint
+            | Native::EncodeUri
+            | Native::EncodeUriComponent
+            | Native::DecodeUri
+            | Native::DecodeUriComponent
+            | Native::GlobalEscape
+            | Native::GlobalUnescape
+    )
 }
 
 /// `String.prototype` methods of `Vm::call_primitive_native` that, for a string receiver and
@@ -215,19 +335,35 @@ const fn primitive_leaf(native: Native) -> bool {
 /// `Symbol.replace` up only on an object pattern (ES2025), and a pattern that is not an object
 /// makes no RegExp.
 const fn string_leaf(native: Native) -> bool {
-    matches!(native, Native::StringReplace | Native::StringReplaceAll | Native::StringNormalize
-        | Native::StringIsWellFormed | Native::StringToWellFormed)
+    matches!(
+        native,
+        Native::StringReplace
+            | Native::StringReplaceAll
+            | Native::StringNormalize
+            | Native::StringIsWellFormed
+            | Native::StringToWellFormed
+    )
 }
 
 /// A `primitive_leaf` or `string_leaf` native's call made straight into its body, without the
 /// general path's native activation and roots: none is observable, since the body runs no guest
 /// code and no collection. A call that fails had no effect, so the general path repeats it to
 /// raise its error under its activation.
-fn primitive_leaf_value(vm: &mut Vm, code: &ResidualProgram, native: Native, receiver: Value,
-    args: &[Value]) -> Option<Value> {
+fn primitive_leaf_value(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    native: Native,
+    receiver: Value,
+    args: &[Value],
+) -> Option<Value> {
     // Immediates, strings and BigInts: values whose conversions run no guest code.
-    let primitive = |value: Value| !value.is_heap() || vm.heap_reads().is_string(value) || matches!(vm.heap_reads().get(value), Some(Cell::BigInt(_)));
-    if !primitive(receiver) || !args.iter().all(|argument| primitive(*argument))
+    let primitive = |value: Value| {
+        !value.is_heap()
+            || vm.heap_reads().is_string(value)
+            || matches!(vm.heap_reads().get(value), Some(Cell::BigInt(_)))
+    };
+    if !primitive(receiver)
+        || !args.iter().all(|argument| primitive(*argument))
         || (string_leaf(native) && !vm.heap_reads().is_string(receiver))
     {
         return None;
@@ -250,8 +386,12 @@ pub(crate) const fn runs_no_guest_code(native: Native) -> bool {
 /// hoisted views and folded facts do not survive.
 pub(crate) const fn in_place_in_loop(native: Native) -> bool {
     let families = IN_PLACE_FAMILIES[native as usize];
-    families != 0 && families & ARRAY == 0
-        && !matches!(native, Native::ArrayPush | Native::ArrayPop | Native::Uint8ArrayFill)
+    families != 0
+        && families & ARRAY == 0
+        && !matches!(
+            native,
+            Native::ArrayPush | Native::ArrayPop | Native::Uint8ArrayFill
+        )
 }
 
 /// `in_place_families` of every native, by discriminant.
@@ -288,22 +428,44 @@ fn math_value(native: Native, args: &[Value]) -> Option<Value> {
 /// reads (`Reflect.get` and `Reflect.getPrototypeOf` of an ordinary target, whose data
 /// property read ignores the receiver), `Symbol.for` of a string and `Object.prototype.toString`
 /// (`object_to_string_in_place`). `Object.keys` and `Object.assign` are rows (`native_calls`).
-fn object_value(vm: &mut Vm, code: &ResidualProgram, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
+fn object_value(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    native: Native,
+    receiver: Value,
+    args: &[Value],
+) -> Option<Value> {
     let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
     match native {
-        Native::ObjectCreate if args.get(1).is_none_or(|properties| properties.is_undefined()) => vm.object_create(argument),
-        Native::ObjectPrototypeHasOwnProperty | Native::ObjectPrototypePropertyIsEnumerable =>
-            vm.plain_own_property_query(code, native, receiver, *args.first()?),
-        Native::ObjectHasOwn => vm.plain_own_property_query(code, Native::ObjectPrototypeHasOwnProperty, *args.first()?, *args.get(1)?),
+        Native::ObjectCreate
+            if args
+                .get(1)
+                .is_none_or(|properties| properties.is_undefined()) =>
+        {
+            vm.object_create(argument)
+        }
+        Native::ObjectPrototypeHasOwnProperty | Native::ObjectPrototypePropertyIsEnumerable => {
+            vm.plain_own_property_query(code, native, receiver, *args.first()?)
+        }
+        Native::ObjectHasOwn => vm.plain_own_property_query(
+            code,
+            Native::ObjectPrototypeHasOwnProperty,
+            *args.first()?,
+            *args.get(1)?,
+        ),
         // Pure of any arguments: SameValue.
         Native::ObjectIs => vm.call_object_native(code, Native::ObjectIs, args).ok(),
         Native::ReflectGet | Native::ReflectHas => reflect_value(vm, native, args),
         // An object's own enumerable properties, where its shape lists them.
-        _ if let Some(kind) = quench_runtime::vm::object_keys::EnumerableOwnPropertyKind::of(native) => {
+        _ if let Some(kind) =
+            quench_runtime::vm::object_keys::EnumerableOwnPropertyKind::of(native) =>
+        {
             let listed = vm.plain_enumerable_own_properties(argument, kind);
             vm.fast_declined(native, listed)
         }
-        Native::ReflectGetPrototypeOf => Some(vm.heap_reads().ordinary_object(*args.first()?)?.proto()),
+        Native::ReflectGetPrototypeOf => {
+            Some(vm.heap_reads().ordinary_object(*args.first()?)?.proto())
+        }
         Native::ObjectGetPrototypeOf => {
             let prototype = vm.plain_object_get_prototype_of(args);
             vm.fast_declined(native, prototype)
@@ -311,8 +473,13 @@ fn object_value(vm: &mut Vm, code: &ResidualProgram, native: Native, receiver: V
 
         Native::ObjectPrototypeToString => object_to_string_in_place(vm, code, receiver),
         // The registry lookup of a string key, which ToString leaves as it is.
-        Native::SymbolFor if args.first().is_some_and(|key| vm.heap_reads().is_string(*key)) =>
-            vm.call_symbol_native(code, Native::SymbolFor, args).ok(),
+        Native::SymbolFor
+            if args
+                .first()
+                .is_some_and(|key| vm.heap_reads().is_string(*key)) =>
+        {
+            vm.call_symbol_native(code, Native::SymbolFor, args).ok()
+        }
         _ => None,
     }
 }
@@ -339,12 +506,20 @@ fn reflect_value(vm: &mut Vm, native: Native, args: &[Value]) -> Option<Value> {
 /// a plain lookup reads (`Vm::plain_keyed_get`, which declines accessors on the chain): its
 /// brand and its tag then run no guest code. A proxy, whose brand asks `IsArray` of its
 /// target, and a primitive, which the tag reads through its wrapper, take the native.
-fn object_to_string_in_place(vm: &mut Vm, code: &ResidualProgram, receiver: Value) -> Option<Value> {
+fn object_to_string_in_place(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    receiver: Value,
+) -> Option<Value> {
     if receiver.is_heap() {
-        if matches!(vm.heap_reads().get(receiver), Some(Cell::Proxy { .. })) || !vm.is_object_like(receiver) {
+        if matches!(vm.heap_reads().get(receiver), Some(Cell::Proxy { .. }))
+            || !vm.is_object_like(receiver)
+        {
             return None;
         }
-        let tag = vm.well_known_symbols.get(quench_runtime::vm::WellKnownSymbol::ToStringTag)?;
+        let tag = vm
+            .well_known_symbols
+            .get(quench_runtime::vm::WellKnownSymbol::ToStringTag)?;
         vm.plain_keyed_get(receiver, tag)?;
     } else if !receiver.is_undefined() && !receiver.is_null() {
         return None;
@@ -360,26 +535,47 @@ use collections::*;
 /// (`Vm::collection_iterator` of a Map, which allocates the iterator), an iterator's close where
 /// it has no `return` (`Vm::iterator_close_in_place`), and a legacy `RegExp` static getter
 /// (`Vm::regexp_legacy_getter_in_place`). Any other receiver leaves the native to throw.
-fn internal_slot_value(vm: &mut Vm, native: Native, callee: Value, receiver: Value) -> Option<Value> {
+fn internal_slot_value(
+    vm: &mut Vm,
+    native: Native,
+    callee: Value,
+    receiver: Value,
+) -> Option<Value> {
     use quench_runtime::tier_surface::IteratorKind;
     let kind = match native {
         Native::MapKeys => IteratorKind::MapKeys,
         Native::MapValues => IteratorKind::MapValues,
         Native::MapEntries => IteratorKind::MapEntries,
         Native::IteratorClose => return vm.iterator_close_in_place(receiver),
-        Native::StringToString | Native::StringValueOf => return vm.heap_reads().is_string(receiver).then_some(receiver),
-        Native::FunctionToString => return vm.is_function(receiver).then(|| vm.function_source_value(receiver)).flatten(),
+        Native::StringToString | Native::StringValueOf => {
+            return vm.heap_reads().is_string(receiver).then_some(receiver);
+        }
+        Native::FunctionToString => {
+            return vm
+                .is_function(receiver)
+                .then(|| vm.function_source_value(receiver))
+                .flatten();
+        }
         Native::RegExpLegacyGetter => return vm.regexp_legacy_getter_in_place(callee, receiver),
         _ => return None,
     };
-    vm.heap_reads().is_map(receiver).then(|| vm.collection_iterator(receiver, kind).ok()).flatten()
+    vm.heap_reads()
+        .is_map(receiver)
+        .then(|| vm.collection_iterator(receiver, kind).ok())
+        .flatten()
 }
 
 /// A dense array's `splice`, `unshift`, `shift` and `lastIndexOf`, and the array-building and
 /// reversing methods over a plain array, and an array iterator's step over a plain array.
 /// The rows of `native_calls` answer the others (`in_place_row_value`).
-fn array_value(vm: &mut Vm, code: &ResidualProgram, native: Native, callee: Value, receiver: Value,
-    args: &[Value]) -> Option<Value> {
+fn array_value(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    native: Native,
+    callee: Value,
+    receiver: Value,
+    args: &[Value],
+) -> Option<Value> {
     match native {
         Native::ArraySplice => vm.plain_array_splice(code, callee, receiver, args),
         Native::ArrayUnshift => vm.plain_array_unshift(receiver, args),
@@ -410,15 +606,27 @@ fn primitive_value(vm: &mut Vm, native: Native, receiver: Value, args: &[Value])
         Native::Boolean => Some(Value::boolean(vm.truthy(argument))),
         Native::String if vm.heap_reads().string(argument).is_some() => Some(argument),
         Native::String if let Some(number) = argument.as_number() => Some(decimal_text(vm, number)),
-        Native::String if !args.is_empty() => Some(vm.allocate_string(quench_runtime::vm::coercion::immediate_to_string(argument)?)),
+        Native::String if !args.is_empty() => {
+            Some(vm.allocate_string(quench_runtime::vm::coercion::immediate_to_string(argument)?))
+        }
         Native::Number if !args.is_empty() => vm.primitive_to_number(argument).map(Value::number),
-        Native::NumberString if args.first().is_none_or(|radix| radix.is_undefined() || radix.as_number() == Some(DECIMAL)) =>
-            Some(decimal_text(vm, receiver.as_number()?)),
+        Native::NumberString
+            if args
+                .first()
+                .is_none_or(|radix| radix.is_undefined() || radix.as_number() == Some(DECIMAL)) =>
+        {
+            Some(decimal_text(vm, receiver.as_number()?))
+        }
         Native::NumberString => vm.plain_number_to_string(receiver, args),
         Native::NumberFixed => vm.plain_number_to_fixed(receiver, args),
         Native::StringLocaleCompare => default_locale_compare(vm, receiver, args),
-        Native::GlobalIsNaN | Native::GlobalIsFinite =>
-            quench_runtime::vm::number::global_number_predicate(native, vm.primitive_to_number(argument)?).map(Value::boolean),
+        Native::GlobalIsNaN | Native::GlobalIsFinite => {
+            quench_runtime::vm::number::global_number_predicate(
+                native,
+                vm.primitive_to_number(argument)?,
+            )
+            .map(Value::boolean)
+        }
         _ => quench_runtime::vm::number::number_predicate(native, argument).map(Value::boolean),
     }
 }
@@ -428,14 +636,23 @@ fn primitive_value(vm: &mut Vm, native: Native, receiver: Value, args: &[Value])
 /// converts and no guest code runs.
 fn default_locale_compare(vm: &Vm, receiver: Value, args: &[Value]) -> Option<Value> {
     // Its locales and options, the only arguments it reads past the other string, are absent.
-    let [other, settings @ ..] = args else { return None };
+    let [other, settings @ ..] = args else {
+        return None;
+    };
     let (locales, options) = (settings.first(), settings.get(1));
-    if locales.is_some_and(|value| !value.is_undefined()) || options.is_some_and(|value| !value.is_undefined()) {
+    if locales.is_some_and(|value| !value.is_undefined())
+        || options.is_some_and(|value| !value.is_undefined())
+    {
         return None;
     }
     let collation = vm.default_collation.as_ref()?;
-    let (left, right) = (vm.heap_reads().string(receiver)?, vm.heap_reads().string(*other)?);
-    Some(Value::number(collation.compare(left.host_string(), right.host_string())))
+    let (left, right) = (
+        vm.heap_reads().string(receiver)?,
+        vm.heap_reads().string(*other)?,
+    );
+    Some(Value::number(
+        collation.compare(left.host_string(), right.host_string()),
+    ))
 }
 
 /// The radix `Number.prototype.toString` writes in place.

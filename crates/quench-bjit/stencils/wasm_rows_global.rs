@@ -28,7 +28,9 @@ use crate::words::{HOLE_A, HOLE_B, Out, S, hole64, slot};
 #[inline(always)]
 pub(crate) unsafe fn global_get<const OP: u32>(s: S) -> Out {
     let storage = const { storage_of(OP) };
-    let mut instance = GlobalStage { area: global_area(&s) };
+    let mut instance = GlobalStage {
+        area: global_area(&s),
+    };
     let word = get_rule(&mut instance, hole64::<HOLE_B>() as u32, storage);
     unsafe {
         *(slot::<0>(&s) as *mut u64) = word;
@@ -40,7 +42,9 @@ pub(crate) unsafe fn global_get<const OP: u32>(s: S) -> Out {
 #[inline(always)]
 pub(crate) unsafe fn global_set<const OP: u32>(s: S) -> Out {
     let storage = const { storage_of(OP) };
-    let mut instance = GlobalStage { area: global_area(&s) };
+    let mut instance = GlobalStage {
+        area: global_area(&s),
+    };
     let value = unsafe { *(slot::<HOLE_A>(&s) as *const u64) };
     set_rule(&mut instance, hole64::<HOLE_B>() as u32, storage, value);
     Out::Next(s)

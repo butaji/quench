@@ -4,13 +4,14 @@ use crate::staged::string_replace::{self, Piece};
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+mod ascii;
 mod steady;
 mod steady_ascii;
 mod steady_strings;
-mod ascii;
-mod subject_cache; pub(super) use subject_cache::SubjectCache;
-mod literal_matches;
+mod subject_cache;
+pub(super) use subject_cache::SubjectCache;
 mod literal;
+mod literal_matches;
 mod replacement;
 use replacement::{ReplaceResult, has_substitution, result_length};
 mod legacy;
@@ -42,22 +43,22 @@ impl std::ops::Deref for PreparedSubject {
 // A short string's units fit a subject's inline text.
 const _: () = assert!(super::wtf16::SHORT_ASCII_CAPACITY <= quench_regexp::INLINE_SUBJECT_BYTES);
 
-use crate::unicode::HIGH_SURROGATE_START;
 use crate::unicode::HIGH_SURROGATE_END;
-use crate::unicode::LOW_SURROGATE_START;
+use crate::unicode::HIGH_SURROGATE_START;
 use crate::unicode::LOW_SURROGATE_END;
+use crate::unicode::LOW_SURROGATE_START;
 
-mod install;
-mod symbol_replace;
 mod builtin_layout;
+mod construction;
+mod exec_results;
+mod install;
 mod last_index_access;
 mod native_methods;
-mod construction;
+mod source_text;
 mod substitution;
 mod symbol_match;
+mod symbol_replace;
 mod symbol_split;
-mod exec_results;
-mod source_text;
 use source_text::{escape_regexp_source, regexp_parser_source};
 const REGEXP_ESCAPE: u16 = b'\\' as u16;
 const REGEXP_DELIMITER: u16 = b'/' as u16;
@@ -118,13 +119,24 @@ impl ExecProofs {
     /// The proof for RegExps of `shape` whose cell still holds.
     #[inline(always)]
     pub(super) fn find(&self, shape: u32) -> Option<RegExpExecProof> {
-        self.entries.iter().find_map(|entry| entry.get().filter(|proof| proof.shape == shape && proof.cell.holds()))
+        self.entries.iter().find_map(|entry| {
+            entry
+                .get()
+                .filter(|proof| proof.shape == shape && proof.cell.holds())
+        })
     }
 
     /// Records `proof` over the entry of its shape, else one whose cell retired, else the
     /// oldest.
     pub(super) fn record(&self, proof: RegExpExecProof) {
-        let at = self.entries.iter().position(|entry| entry.get().is_none_or(|old| old.shape == proof.shape || !old.cell.holds()))
+        let at = self
+            .entries
+            .iter()
+            .position(|entry| {
+                entry
+                    .get()
+                    .is_none_or(|old| old.shape == proof.shape || !old.cell.holds())
+            })
             .unwrap_or_else(|| {
                 let at = usize::from(self.next.get()) % EXEC_PROOFS;
                 self.next.set(((at + 1) % EXEC_PROOFS) as u8);
@@ -161,7 +173,12 @@ struct RegExpResultSlots {
 
 impl RegExpResultSlots {
     /// The property values in storage order.
-    fn values(self, index: Value, input: Value, groups: Value) -> [Value; REGEXP_RESULT_PROPERTY_COUNT] {
+    fn values(
+        self,
+        index: Value,
+        input: Value,
+        groups: Value,
+    ) -> [Value; REGEXP_RESULT_PROPERTY_COUNT] {
         let mut values = [Value::UNDEFINED; REGEXP_RESULT_PROPERTY_COUNT];
         values[self.index] = index;
         values[self.input] = input;
@@ -251,12 +268,15 @@ enum FastReplacement<'a> {
 }
 
 impl Vm {
-
     /// `ToString(Get(R, "flags"))`. Where the builtin layout holds
     /// (`regexp_builtin_layout_proof`), the `flags` getter and each flag getter it calls only
     /// read the RegExp's own flags, so the result is those flags in the getter's order, the
     /// order of `REGEXP_FLAG_ACCESSORS`.
-    fn regexp_flags_text(&mut self, p: &ResidualProgram, receiver: Value) -> Result<JsString, JsError> {
+    fn regexp_flags_text(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+    ) -> Result<JsString, JsError> {
         if matches!(self.heap.get(receiver), Some(Cell::RegExp { .. }))
             && self.regexp_builtin_layout_proof(receiver).is_some()
             && let Some(Cell::RegExp { meta, .. }) = self.heap.get(receiver)
@@ -274,7 +294,11 @@ impl Vm {
     /// recently matched strings, rebuilt only when it is not one of them. A scanner
     /// alternates matches over its input with checks of short tokens, so remembering a few
     /// keeps the input's decoding across them.
-    fn regexp_subject(&mut self, input: &JsString, matcher: &quench_regexp::Regex) -> PreparedSubject {
+    fn regexp_subject(
+        &mut self,
+        input: &JsString,
+        matcher: &quench_regexp::Regex,
+    ) -> PreparedSubject {
         let flat = input.flat_unkept();
         let text = match &*flat {
             // A short subject is copied inline, so its decoding, at most a few units, is
@@ -286,11 +310,16 @@ impl Vm {
             // A matcher subject owns whole storage, so a run of shared storage is copied into
             // one, once per run (`SubjectCache::run`). Latin-1 text is widened there too: the
             // engine reads UTF-16 or ASCII subjects only.
-            FlatUnits::WideSlice(_) | FlatUnits::WidePrefix(..) | FlatUnits::AsciiPrefix(..)
-            | FlatUnits::Latin1(_) | FlatUnits::Latin1Prefix(..) => {
+            FlatUnits::WideSlice(_)
+            | FlatUnits::WidePrefix(..)
+            | FlatUnits::AsciiPrefix(..)
+            | FlatUnits::Latin1(_)
+            | FlatUnits::Latin1Prefix(..) => {
                 return self.regexp_subjects.run(&flat);
             }
-            FlatUnits::Parts(_) => unreachable!("a string of parts is written out before it is read"),
+            FlatUnits::Parts(_) => {
+                unreachable!("a string of parts is written out before it is read")
+            }
         };
         let fresh = || whole_storage_subject(text);
         if matcher.searches_undecoded(!matches!(text, FlatUnits::Wide(_))) {
@@ -307,12 +336,15 @@ impl Vm {
 
     /// The position of the whole-storage subject the cache holds for `text`, if any.
     fn whole_subject_position(&self, text: &FlatUnits) -> Option<usize> {
-        self.regexp_subjects.whole.iter().position(|subject| match text {
-            FlatUnits::Wide(units) => subject.is_text_of(units),
-            ascii => ascii
-                .shared_ascii()
-                .is_some_and(|(text, range)| subject.is_ascii_text_of(text, &range)),
-        })
+        self.regexp_subjects
+            .whole
+            .iter()
+            .position(|subject| match text {
+                FlatUnits::Wide(units) => subject.is_text_of(units),
+                ascii => ascii
+                    .shared_ascii()
+                    .is_some_and(|(text, range)| subject.is_ascii_text_of(text, &range)),
+            })
     }
 
     /// Makes the subject `fresh` builds the most recent whole-storage entry, reusing the least
@@ -324,7 +356,11 @@ impl Vm {
         if self.regexp_subjects.whole.len() < REGEXP_SUBJECT_CACHE_ENTRIES {
             self.regexp_subjects.whole.push(Rc::new(fresh()));
         } else {
-            let least_recent = self.regexp_subjects.whole.last_mut().expect("the cache is full");
+            let least_recent = self
+                .regexp_subjects
+                .whole
+                .last_mut()
+                .expect("the cache is full");
             match Rc::get_mut(least_recent) {
                 Some(reused) => *reused = fresh(),
                 None => *least_recent = Rc::new(fresh()),
@@ -333,7 +369,6 @@ impl Vm {
         self.regexp_subjects.whole.rotate_right(1);
         Rc::clone(&self.regexp_subjects.whole[0])
     }
-
 }
 
 /// The matcher subject over the whole storage of `text`, which is not a short subject.
@@ -566,12 +601,19 @@ impl LazyMatchers {
         self.by_pattern.get(&(source.clone(), flags.0))?.upgrade()
     }
 
-    fn insert(&mut self, source: &JsString, flags: RegExpFlags, matcher: &Rc<quench_regexp::Regex>) {
+    fn insert(
+        &mut self,
+        source: &JsString,
+        flags: RegExpFlags,
+        matcher: &Rc<quench_regexp::Regex>,
+    ) {
         if self.by_pattern.len() >= MATCHER_SWEEP_GROWTH * self.swept.max(MATCHER_SWEEP_FLOOR) {
-            self.by_pattern.retain(|_, matcher| matcher.strong_count() > 0);
+            self.by_pattern
+                .retain(|_, matcher| matcher.strong_count() > 0);
             self.swept = self.by_pattern.len();
         }
-        self.by_pattern.insert((source.clone(), flags.0), Rc::downgrade(matcher));
+        self.by_pattern
+            .insert((source.clone(), flags.0), Rc::downgrade(matcher));
     }
 }
 
@@ -593,8 +635,16 @@ impl RegExpMatcherCache {
     fn find(&self, source: &JsString, flags: &str) -> Option<Rc<quench_regexp::Regex>> {
         self.by_source
             .get(source)
-            .and_then(|matchers| matchers.iter().find_map(|(cached, matcher)| (cached == flags).then(|| Rc::clone(matcher))))
-            .or_else(|| self.live.get(&(source.clone(), flags.to_owned()))?.upgrade())
+            .and_then(|matchers| {
+                matchers
+                    .iter()
+                    .find_map(|(cached, matcher)| (cached == flags).then(|| Rc::clone(matcher)))
+            })
+            .or_else(|| {
+                self.live
+                    .get(&(source.clone(), flags.to_owned()))?
+                    .upgrade()
+            })
     }
 
     fn insert(&mut self, source: &JsString, flags: &str, matcher: Rc<quench_regexp::Regex>) {
@@ -604,9 +654,11 @@ impl RegExpMatcherCache {
         }
         if self.live.len() >= self.prune_live_at {
             self.live.retain(|_, matcher| matcher.strong_count() > 0);
-            self.prune_live_at = (self.live.len() * MATCHER_SWEEP_GROWTH).max(REGEXP_MATCHER_CACHE_LIMIT);
+            self.prune_live_at =
+                (self.live.len() * MATCHER_SWEEP_GROWTH).max(REGEXP_MATCHER_CACHE_LIMIT);
         }
-        self.live.insert((source.clone(), flags.to_owned()), Rc::downgrade(&matcher));
+        self.live
+            .insert((source.clone(), flags.to_owned()), Rc::downgrade(&matcher));
         self.by_source
             .entry(source.clone())
             .or_default()
@@ -624,14 +676,23 @@ impl RegExpMatcherCache {
 
 impl crate::snapshot::Snap for RegExpIntrinsics {
     fn snap(&self, writer: &mut crate::snapshot::Writer) -> crate::snapshot::SnapshotResult<()> {
-        let Self { constructor, prototype, legacy, result_template, exec_proof: _, builtin_exec: _ } = self;
+        let Self {
+            constructor,
+            prototype,
+            legacy,
+            result_template,
+            exec_proof: _,
+            builtin_exec: _,
+        } = self;
         writer.value(*constructor);
         writer.value(*prototype);
         let invalid = match legacy.last {
             LegacyRegExpMatch::Empty => false,
             LegacyRegExpMatch::Invalid => true,
             LegacyRegExpMatch::Matched { .. } | LegacyRegExpMatch::Pending { .. } => {
-                return Err(crate::snapshot::SnapshotError::unsupported("legacy RegExp match data"));
+                return Err(crate::snapshot::SnapshotError::unsupported(
+                    "legacy RegExp match data",
+                ));
             }
         };
         let input = legacy.input();
@@ -641,7 +702,13 @@ impl crate::snapshot::Snap for RegExpIntrinsics {
         }
         writer.bool(invalid);
         writer.bool(result_template.is_some());
-        if let Some(RegExpResultTemplate { anchor, index_slot, input_slot, groups_slot }) = result_template {
+        if let Some(RegExpResultTemplate {
+            anchor,
+            index_slot,
+            input_slot,
+            groups_slot,
+        }) = result_template
+        {
             writer.value(*anchor);
             writer.len(*index_slot);
             writer.len(*input_slot);
@@ -653,9 +720,20 @@ impl crate::snapshot::Snap for RegExpIntrinsics {
     fn unsnap(reader: &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<Self> {
         let constructor = reader.value()?;
         let prototype = reader.value()?;
-        let input_override = if reader.bool()? { Some(JsString::read_snapshot(reader)?) } else { None };
-        let last = if reader.bool()? { LegacyRegExpMatch::Invalid } else { LegacyRegExpMatch::Empty };
-        let legacy = LegacyStatics { last, input_override };
+        let input_override = if reader.bool()? {
+            Some(JsString::read_snapshot(reader)?)
+        } else {
+            None
+        };
+        let last = if reader.bool()? {
+            LegacyRegExpMatch::Invalid
+        } else {
+            LegacyRegExpMatch::Empty
+        };
+        let legacy = LegacyStatics {
+            last,
+            input_override,
+        };
         let result_template = if reader.bool()? {
             Some(RegExpResultTemplate {
                 anchor: reader.value()?,

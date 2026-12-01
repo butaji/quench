@@ -129,25 +129,27 @@ var result = out.join(",");
 "#;
     // A callback recursing through `forEach` reaches the guest stack limit, which the worker
     // stack the native stack guard budgets for holds.
-    let run = move || for specialized in [false, true] {
-        let mut vm = Vm::new(TestHost::default().with_test262());
-        let program = if specialized {
-            Engine::specialize(source, "prepared-callbacks.js")
-        } else {
-            Engine::compile(crate::ExecutionRequest {
-                source,
-                name: "prepared-callbacks.js",
-                kind: crate::SourceKind::Script,
-            })
+    let run = move || {
+        for specialized in [false, true] {
+            let mut vm = Vm::new(TestHost::default().with_test262());
+            let program = if specialized {
+                Engine::specialize(source, "prepared-callbacks.js")
+            } else {
+                Engine::compile(crate::ExecutionRequest {
+                    source,
+                    name: "prepared-callbacks.js",
+                    kind: crate::SourceKind::Script,
+                })
+            }
+            .unwrap();
+            vm.execute(&program).unwrap();
+            let name = vm.intern_atom("result");
+            let value = vm.own_property(vm.realm.globals, name).unwrap();
+            assert_eq!(
+                vm.to_string(&program, value).unwrap(),
+                "object,true,3,true,object,true,3,true,object,true,3,true,true,3,true,3,true,3,10,11,12,number,number,number,object,object,object,10,true,21,true,32,true,n21,n22,n11,n22,n23,n12,n01,n22,n23,n12,n23,n24,n13,n02,t1,t2,stop2,m1,m2,m3,h0,h1,h2,g1,g2,g3,0.5.10.15.20.25.30.35.40.45,5.6.7,true,false,2,-1,2,1,12345,cmp,54321,12345,TypeError,2,4,6,p1,p2,p3,a1,a2,a3,RangeError,o1,o2,replaced,52,r321,1atruetrue,3ctruetrue,true,object,true,object,true,object,4498500,object,true,3,true,object,true,3,true,object,true,3,true,true,3,true,3,true,3,10,11,12,number,number,number,object,object,object,10,true,21,true,32,true,n21,n22,n11,n22,n23,n12,n01,n22,n23,n12,n23,n24,n13,n02,t1,t2,stop2,m1,m2,m3,h0,h1,h2,g1,g2,g3,0.5.10.15.20.25.30.35.40.45,5.6.7,true,false,2,-1,2,1,12345,cmp,54321,12345,TypeError,2,4,6,p1,p2,p3,a1,a2,a3,RangeError,o1,o2,replaced,52,r321,1atruetrue,3ctruetrue,true,object,true,object,true,object,4498500"
+            );
         }
-        .unwrap();
-        vm.execute(&program).unwrap();
-        let name = vm.intern_atom("result");
-        let value = vm.own_property(vm.realm.globals, name).unwrap();
-        assert_eq!(
-            vm.to_string(&program, value).unwrap(),
-            "object,true,3,true,object,true,3,true,object,true,3,true,true,3,true,3,true,3,10,11,12,number,number,number,object,object,object,10,true,21,true,32,true,n21,n22,n11,n22,n23,n12,n01,n22,n23,n12,n23,n24,n13,n02,t1,t2,stop2,m1,m2,m3,h0,h1,h2,g1,g2,g3,0.5.10.15.20.25.30.35.40.45,5.6.7,true,false,2,-1,2,1,12345,cmp,54321,12345,TypeError,2,4,6,p1,p2,p3,a1,a2,a3,RangeError,o1,o2,replaced,52,r321,1atruetrue,3ctruetrue,true,object,true,object,true,object,4498500,object,true,3,true,object,true,3,true,object,true,3,true,true,3,true,3,true,3,10,11,12,number,number,number,object,object,object,10,true,21,true,32,true,n21,n22,n11,n22,n23,n12,n01,n22,n23,n12,n23,n24,n13,n02,t1,t2,stop2,m1,m2,m3,h0,h1,h2,g1,g2,g3,0.5.10.15.20.25.30.35.40.45,5.6.7,true,false,2,-1,2,1,12345,cmp,54321,12345,TypeError,2,4,6,p1,p2,p3,a1,a2,a3,RangeError,o1,o2,replaced,52,r321,1atruetrue,3ctruetrue,true,object,true,object,true,object,4498500"
-        );
     };
     crate::test_host::on_worker_stack(run);
 }
@@ -167,8 +169,14 @@ fn interpreter_calls_cross_into_bodies_with_one_payload_per_lane_run() {
     // The caller's loop is compiled too and enters the callee's body by its entry, a nested
     // lane entry (`Vm::run_nested_lane_method`), so the callee's cell is not crossed here.
     let (entries, binds) = (events.count(Event::Entered), events.count(Event::RunBound));
-    assert!(entries > 1000, "the hot callee runs as a body, entered {entries} times");
-    assert!(binds * 200 < entries, "{binds} payload binds for {entries} entries");
+    assert!(
+        entries > 1000,
+        "the hot callee runs as a body, entered {entries} times"
+    );
+    assert!(
+        binds * 200 < entries,
+        "{binds} payload binds for {entries} entries"
+    );
 }
 
 /// Callees whose cell holds the stub (no body yet, a declined or a retired one) run in the
@@ -198,7 +206,8 @@ fn interpreter_calls_of_stub_callees_match_the_interpreter() {
 /// the interpreter runs the whole callee, including the throw of a `null` argument.
 #[test]
 fn cell_entered_bodies_leaving_at_their_first_instruction_match_the_interpreter() {
-    assert_cell_crossings_match(r#"(function () {
+    assert_cell_crossings_match(
+        r#"(function () {
       function first(o) { return o.x * 2 + 1; }
       const shapes = [{ x: 1 }, { y: 0, x: 2 }, { x: 3, z: 0 }, "text", { get x() { return 5; } }, null];
       let total = 0, caught = 0;
@@ -207,14 +216,16 @@ fn cell_entered_bodies_leaving_at_their_first_instruction_match_the_interpreter(
         try { total = (total + first(o)) | 0; } catch (e) { caught++; }
       }
       globalThis.answer = total * 16 + caught;
-    })();"#);
+    })();"#,
+    );
 }
 
 /// A body that leaves in the middle (a loop whose later element is no number) resumes at the
 /// record it names, in the registers the body wrote, with the loop's partial sum.
 #[test]
 fn cell_entered_bodies_leaving_in_the_middle_match_the_interpreter() {
-    assert_cell_crossings_match(r#"(function () {
+    assert_cell_crossings_match(
+        r#"(function () {
       function sum(a) { let s = 0; for (let i = 0; i < a.length; i++) { s = (s + a[i]) | 0; } return s; }
       const ints = [1, 2, 3, 4, 5, 6, 7, 8], mixed = [1, 2, 3, "4", 5, undefined, 7, 8.5];
       let total = 0;
@@ -222,14 +233,16 @@ fn cell_entered_bodies_leaving_in_the_middle_match_the_interpreter() {
         total = (total + sum(round < 5000 || round % 3 ? ints : mixed)) & 1048575;
       }
       globalThis.answer = total;
-    })();"#);
+    })();"#,
+    );
 }
 
 /// A body that leaves inside a call it inlined resumes in the callee's activation made on top
 /// of the activation of the call the interpreter made into the body.
 #[test]
 fn cell_entered_bodies_leaving_inside_an_inlined_call_match_the_interpreter() {
-    assert_cell_crossings_match(r#"(function () {
+    assert_cell_crossings_match(
+        r#"(function () {
       function inner(o) { return o.v + 1; }
       function outer(o) { return inner(o) + inner(o) * 2; }
       const plain = { v: 3 }, other = { w: 0, v: 4 }, odd = { v: "5" };
@@ -238,20 +251,23 @@ fn cell_entered_bodies_leaving_inside_an_inlined_call_match_the_interpreter() {
         total = (total + outer(round < 6000 ? plain : round % 2 ? other : odd)) | 0;
       }
       globalThis.answer = total;
-    })();"#);
+    })();"#,
+    );
 }
 
 /// A body whose helper call needs an activation under it (a call it does not inline) takes the
 /// activation the crossing deferred first, and the callee returns into it.
 #[test]
 fn cell_entered_bodies_calling_through_helpers_match_the_interpreter() {
-    assert_cell_crossings_match(r#"(function () {
+    assert_cell_crossings_match(
+        r#"(function () {
       const callees = [(a) => a + 1, (a) => a * 2, function (a) { return this === undefined ? a : a - 1; }];
       function dispatch(k, a) { let s = a; for (let i = 0; i < 3; i++) { s = (callees[(k + i) % 3](s)) | 0; } return s; }
       let total = 0;
       for (let round = 0; round < 6000; round++) { total = (total + dispatch(round % 7, round & 15)) & 1048575; }
       globalThis.answer = total;
-    })();"#);
+    })();"#,
+    );
 }
 
 /// A function body of straight-line statements past the streaming size compiles a run of
@@ -261,7 +277,8 @@ fn cell_entered_bodies_calling_through_helpers_match_the_interpreter() {
 fn streamed_root_function_runs_a_run_at_a_time_then_whole_when_called_again() {
     // `big`'s first call compiles and runs its body a run of statements at a time; its second
     // compiles it whole. Both read the script's lexical `k` and the caller's `this`-free scope.
-    let mut source = String::from("let k = 3; var acc = 0; function add(x) { acc += x; }\nfunction big(p) {\n");
+    let mut source =
+        String::from("let k = 3; var acc = 0; function add(x) { acc += x; }\nfunction big(p) {\n");
     for _ in 0..24_000 {
         source.push_str("add(p + k);\n");
     }
@@ -270,12 +287,17 @@ fn streamed_root_function_runs_a_run_at_a_time_then_whole_when_called_again() {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["96000 216000 1 big".to_string()]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["96000 216000 1 big".to_string()]
+    );
 }
 
 #[test]
 fn straight_line_body_past_the_stream_size_runs_as_written() {
-    let mut source = String::from("var acc = []; var o = { a: 0, b: { c: 0 } }; function emit(x, y) { acc.push(x + (y === undefined ? 0 : y)); }\nfunction big(p) {\n");
+    let mut source = String::from(
+        "var acc = []; var o = { a: 0, b: { c: 0 } }; function emit(x, y) { acc.push(x + (y === undefined ? 0 : y)); }\nfunction big(p) {\n",
+    );
     let mut expected_sum = 0i64;
     let mut count = 0;
     for i in 0..24_000i64 {
@@ -299,5 +321,11 @@ fn straight_line_body_past_the_stream_size_runs_as_written() {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["TypeError".to_string(), format!("{count} {expected_sum} 6000")]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            "TypeError".to_string(),
+            format!("{count} {expected_sum} 6000")
+        ]
+    );
 }

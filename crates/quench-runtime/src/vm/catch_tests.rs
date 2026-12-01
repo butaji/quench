@@ -5,7 +5,7 @@
 use super::*;
 use crate::Engine;
 use crate::test_host::TestHost;
-use crate::vm::test_oracle::{assert_tier_agrees, Expect, Tier};
+use crate::vm::test_oracle::{Expect, Tier, assert_tier_agrees};
 use std::{cell::RefCell, rc::Rc};
 
 /// The compiled run's output, which the oracle holds to the interpreter's, and its loop regions' runs.
@@ -31,7 +31,10 @@ fn a_throw_caught_in_a_hot_loop_runs_natively() {
       print(String(result));
     "#;
     let runs = matches_interpreter(&format!("(function(){{{source}}})();"));
-    assert!(runs > 0, "the loop with a caught throw runs in a native region");
+    assert!(
+        runs > 0,
+        "the loop with a caught throw runs in a native region"
+    );
 }
 
 /// A catch that binds nothing, and a thrown non-number, take the same jump.
@@ -115,17 +118,35 @@ fn body_runs(source: &str, names: &[&str]) -> Vec<BodyRuns> {
     vm.programs.enable_js_jit_diagnostics();
     vm.programs.enable_js_lane_methods();
     vm.execute(&program).unwrap();
-    let views = vm.programs.views_in_lane(super::program_store::ProgramId::MAIN).unwrap();
-    names.iter().map(|name| {
-        let id = program.functions.iter()
-            .position(|function| function.header().name.is_some_and(|atom| &program.atoms[atom as usize] == *name))
-            .unwrap();
-        let view = views.get(id).and_then(super::program_store::derived_lane_view).expect("lane view");
-        let (ended, left) = view.tier().body_stats.ended_runs();
-        // SAFETY: the view owns its entry cell, which lives as long as the view.
-        let raised = unsafe { &*(view.entry_cell() as *const crate::vm::engine_types::EntryCell) }.raised_runs();
-        (ended, left, raised)
-    }).collect()
+    let views = vm
+        .programs
+        .views_in_lane(super::program_store::ProgramId::MAIN)
+        .unwrap();
+    names
+        .iter()
+        .map(|name| {
+            let id = program
+                .functions
+                .iter()
+                .position(|function| {
+                    function
+                        .header()
+                        .name
+                        .is_some_and(|atom| &program.atoms[atom as usize] == *name)
+                })
+                .unwrap();
+            let view = views
+                .get(id)
+                .and_then(super::program_store::derived_lane_view)
+                .expect("lane view");
+            let (ended, left) = view.tier().body_stats.ended_runs();
+            // SAFETY: the view owns its entry cell, which lives as long as the view.
+            let raised =
+                unsafe { &*(view.entry_cell() as *const crate::vm::engine_types::EntryCell) }
+                    .raised_runs();
+            (ended, left, raised)
+        })
+        .collect()
 }
 
 /// The body runs of `names` in a run under `tier`, which the oracle holds to the interpreter's outcome.
@@ -158,8 +179,14 @@ fn a_throw_from_a_compiled_callee_is_caught_by_a_compiled_caller_without_leaving
     "#;
     let runs = bodies_match_interpreter(source, Tier::Full, &["caller", "thrower"]);
     assert!(runs[0].0 > 0, "the caller's body runs natively");
-    assert_eq!(runs[0].1, 0, "the callee's throw is caught by native code: no run of the caller leaves");
-    assert!(runs[1].2 > 0, "the callee's body ended by an exception through its native caller");
+    assert_eq!(
+        runs[0].1, 0,
+        "the callee's throw is caught by native code: no run of the caller leaves"
+    );
+    assert!(
+        runs[1].2 > 0,
+        "the callee's body ended by an exception through its native caller"
+    );
 }
 
 /// An exception no compiled frame catches crosses three of them and reaches the
@@ -185,8 +212,14 @@ fn an_uncaught_throw_crosses_three_compiled_frames_to_the_interpreter() {
     "#;
     let runs = bodies_match_interpreter(source, Tier::Full, &["first", "second", "third"]);
     assert!(runs[0].0 > 0, "the outermost compiled frame runs natively");
-    assert_eq!(runs[0].1, 0, "the exception unwinds through the native frames without a leave");
-    assert!(runs[1].2 > 0 && runs[2].2 > 0, "the second and third frames ended by the exception through native callers");
+    assert_eq!(
+        runs[0].1, 0,
+        "the exception unwinds through the native frames without a leave"
+    );
+    assert!(
+        runs[1].2 > 0 && runs[2].2 > 0,
+        "the second and third frames ended by the exception through native callers"
+    );
 }
 
 /// A `finally` in a compiled frame between the throw and the catch runs once per unwind, and a
@@ -218,8 +251,15 @@ fn finally_blocks_and_rethrows_across_compiled_frames_match_the_interpreter() {
       for (let repeat = 0; repeat < 256; repeat++) { log = 0; result = run(24); }
       print(String(result));
     "#;
-    let runs = bodies_match_interpreter(source, Tier::Full, &["run", "rethrower", "guarded", "inner"]);
-    assert_eq!(runs[0].1, 0, "calls stay native in functions with a finally: no run of the driver leaves");
+    let runs = bodies_match_interpreter(
+        source,
+        Tier::Full,
+        &["run", "rethrower", "guarded", "inner"],
+    );
+    assert_eq!(
+        runs[0].1, 0,
+        "calls stay native in functions with a finally: no run of the driver leaves"
+    );
 }
 
 /// The source location of an uncaught exception thrown in compiled code is the throw's, as the
@@ -245,9 +285,14 @@ fn an_uncaught_exception_from_compiled_frames_reports_the_throws_location() {
         vm.set_execution_mode(mode);
         vm.programs.enable_js_lane_methods();
         let error = vm.execute(&program).expect_err("the exception is uncaught");
-        error.source_location().map(|(file, line, column, _)| (file.to_owned(), line, column))
+        error
+            .source_location()
+            .map(|(file, line, column, _)| (file.to_owned(), line, column))
     };
-    assert_eq!(location(crate::ExecutionMode::Compiled), location(crate::ExecutionMode::Interpreted));
+    assert_eq!(
+        location(crate::ExecutionMode::Compiled),
+        location(crate::ExecutionMode::Interpreted)
+    );
 }
 
 /// `source` wrapped in a function, which compiled equals the interpreter in the lines it
@@ -277,7 +322,10 @@ fn a_catch_binding_a_closure_captures_is_fresh_per_entry() {
       print(String(result));
     "#;
     let runs = wrapped_matches_interpreter(thrown);
-    assert!(runs > 0, "the loop with a caught throw runs in a native region");
+    assert!(
+        runs > 0,
+        "the loop with a caught throw runs in a native region"
+    );
     let called = r#"
       function boom(k) { if (k % 3 === 0) throw k; return k; }
       function run(n) {

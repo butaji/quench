@@ -12,7 +12,7 @@ pub(crate) mod reporters;
 pub(crate) mod run;
 pub(crate) mod wait_for;
 
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
 use std::time::Instant;
@@ -228,11 +228,21 @@ fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {
     f(&mut shared.node_test)
 }
 
-fn function(c: &mut Context<'_>, operation: HostFunctionId, name: &str, data: RootId) -> Result<RootId, RootedError> {
+fn function(
+    c: &mut Context<'_>,
+    operation: HostFunctionId,
+    name: &str,
+    data: RootId,
+) -> Result<RootId, RootedError> {
     c.host_function_named_with_data(operation, name, data)
 }
 
-fn accessor(c: &mut Context<'_>, target: RootId, name: &str, getter: RootId) -> Result<(), RootedError> {
+fn accessor(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    getter: RootId,
+) -> Result<(), RootedError> {
     let descriptor = c.null_object_rooted()?;
     define(c, descriptor, "get", getter)?;
     let yes = c.boolean(true);
@@ -271,29 +281,64 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             (Kind::Suite, None) => "suite".to_owned(),
             _ => "test".to_owned(),
         };
-        factories.push((tag, function(c, crate::host::shared_vm::operation!("nodeTestRegister"), &name, data)?));
+        factories.push((
+            tag,
+            function(
+                c,
+                crate::host::shared_vm::operation!("nodeTestRegister"),
+                &name,
+                data,
+            )?,
+        ));
     }
-    let factory = |tag: &str| factories.iter().find(|(name, _)| *name == tag).map(|(_, f)| *f);
+    let factory = |tag: &str| {
+        factories
+            .iter()
+            .find(|(name, _)| *name == tag)
+            .map(|(_, f)| *f)
+    };
     let test = factory("test").ok_or_else(|| RootedError::host("node:test factory missing"))?;
     let suite = factory("suite").ok_or_else(|| RootedError::host("node:test factory missing"))?;
     for base in [test, suite] {
         let prefix = if base == test { "test" } else { "suite" };
         for variant in ["skip", "todo", "only"] {
-            let value = factory(&format!("{prefix}.{variant}")).ok_or_else(|| RootedError::host("node:test factory missing"))?;
+            let value = factory(&format!("{prefix}.{variant}"))
+                .ok_or_else(|| RootedError::host("node:test factory missing"))?;
             define(c, base, variant, value)?;
         }
     }
     let undefined = c.undefined();
     for name in ["after", "afterEach", "before", "beforeEach"] {
         let data = c.string_rooted(name);
-        let hook = function(c, crate::host::shared_vm::operation!("nodeTestHook"), name, data)?;
+        let hook = function(
+            c,
+            crate::host::shared_vm::operation!("nodeTestHook"),
+            name,
+            data,
+        )?;
         define(c, test, name, hook)?;
     }
-    let run = function(c, crate::host::shared_vm::operation!("nodeTestRun"), "run", undefined)?;
-    for (name, value) in [("describe", suite), ("it", test), ("run", run), ("suite", suite), ("test", test)] {
+    let run = function(
+        c,
+        crate::host::shared_vm::operation!("nodeTestRun"),
+        "run",
+        undefined,
+    )?;
+    for (name, value) in [
+        ("describe", suite),
+        ("it", test),
+        ("run", run),
+        ("suite", suite),
+        ("test", test),
+    ] {
         define(c, test, name, value)?;
     }
-    let getter = function(c, crate::host::shared_vm::operation!("nodeTestRootMock"), "get mock", undefined)?;
+    let getter = function(
+        c,
+        crate::host::shared_vm::operation!("nodeTestRootMock"),
+        "get mock",
+        undefined,
+    )?;
     let descriptor = c.null_object_rooted()?;
     define(c, descriptor, "get", getter)?;
     let yes = c.boolean(true);
@@ -309,29 +354,43 @@ fn bootstrap(c: &mut Context<'_>) -> Result<(), RootedError> {
     if with_state(c, |state| !state.tree.is_empty()) {
         return Ok(());
     }
-    let child = std::env::var(cli::CHILD_CONTEXT_VARIABLE).is_ok_and(|value| value == cli::CHILD_CONTEXT);
+    let child =
+        std::env::var(cli::CHILD_CONTEXT_VARIABLE).is_ok_and(|value| value == cli::CHILD_CONTEXT);
     let (requested, only_filter) = {
         let shared = node_state(c);
         let shared = shared.borrow();
         let options = &shared.cli_options;
         (
-            options.was_provided("--test-reporter").then(|| options.string_value("--test-reporter").unwrap_or_default().to_owned()),
+            options.was_provided("--test-reporter").then(|| {
+                options
+                    .string_value("--test-reporter")
+                    .unwrap_or_default()
+                    .to_owned()
+            }),
             options.enabled("--test-only"),
         )
     };
     let output = if child {
         Output::Stream
     } else {
-        let style = report::Style::select(requested.as_deref(), crate::modules::tty_state::is_terminal_fd(1)).map_err(
-            |name| RootedError::host(format!("node:test reporter '{name}' is not supported")),
-        )?;
+        let style = report::Style::select(
+            requested.as_deref(),
+            crate::modules::tty_state::is_terminal_fd(1),
+        )
+        .map_err(|name| {
+            RootedError::host(format!("node:test reporter '{name}' is not supported"))
+        })?;
         Output::Render(report::Reporter::new(style, current_directory()))
     };
     let mut root = Node::new(None, "<root>".to_owned(), Kind::Root, 0);
     let process = process(c)?;
     let argv = get(c, process, "argv")?;
     let entry = get(c, argv, "1")?;
-    root.location = c.string_text(entry)?.map(|file| report::Location { file, line: 1, column: 1 });
+    root.location = c.string_text(entry)?.map(|file| report::Location {
+        file,
+        line: 1,
+        column: 1,
+    });
     with_state(c, |state| {
         state.tree.push(root);
         state.output = Some(output);
@@ -341,8 +400,16 @@ fn bootstrap(c: &mut Context<'_>) -> Result<(), RootedError> {
     });
     let on = get(c, process, "on")?;
     for (event, operation, data) in [
-        ("uncaughtException", marked_operation!("nodeTestProcessError"), "uncaughtException"),
-        ("unhandledRejection", marked_operation!("nodeTestProcessError"), "unhandledRejection"),
+        (
+            "uncaughtException",
+            marked_operation!("nodeTestProcessError"),
+            "uncaughtException",
+        ),
+        (
+            "unhandledRejection",
+            marked_operation!("nodeTestProcessError"),
+            "unhandledRejection",
+        ),
         ("beforeExit", marked_operation!("nodeTestBeforeExit"), ""),
     ] {
         let event = c.string_rooted(event);
@@ -354,7 +421,9 @@ fn bootstrap(c: &mut Context<'_>) -> Result<(), RootedError> {
 }
 
 fn current_directory() -> String {
-    std::env::current_dir().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default()
+    std::env::current_dir()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -365,7 +434,11 @@ fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 /// `test([name][, options][, fn])` and its `describe`/`skip`/`todo`/`only` forms.
-pub(crate) fn register(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn register(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let tag = data_text(c)?;
     let (_, kind, forced) = FACTORIES
         .into_iter()
@@ -377,12 +450,26 @@ pub(crate) fn register(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resul
 }
 
 /// `createSubtest`: a node under `parent` from `(name, options, fn)`.
-fn create(c: &mut Context<'_>, parent: NodeId, kind: Kind, forced: Override, args: &[RootId]) -> Result<RootId, RootedError> {
-    let location = c.source_stack_frames(1).into_iter().next().map(|frame| report::Location {
-        file: frame.script_name.strip_prefix("file://").map(str::to_owned).unwrap_or(frame.script_name),
-        line: frame.line_number,
-        column: frame.column_number,
-    });
+fn create(
+    c: &mut Context<'_>,
+    parent: NodeId,
+    kind: Kind,
+    forced: Override,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let location = c
+        .source_stack_frames(1)
+        .into_iter()
+        .next()
+        .map(|frame| report::Location {
+            file: frame
+                .script_name
+                .strip_prefix("file://")
+                .map(str::to_owned)
+                .unwrap_or(frame.script_name),
+            line: frame.line_number,
+            column: frame.column_number,
+        });
     let argument = |index: usize| args.get(index).copied();
     let (name, options, body) = match (argument(0), argument(1), argument(BODY_ARGUMENT)) {
         (Some(name), _, _) if c.is_callable_rooted(name)? => (None, None, Some(name)),
@@ -404,7 +491,9 @@ fn create(c: &mut Context<'_>, parent: NodeId, kind: Kind, forced: Override, arg
         None => match body {
             Some(body) => {
                 let value = get(c, body, "name")?;
-                c.string_text(value)?.filter(|name| !name.is_empty()).unwrap_or_else(|| "<anonymous>".to_owned())
+                c.string_text(value)?
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| "<anonymous>".to_owned())
             }
             None => "<anonymous>".to_owned(),
         },
@@ -413,26 +502,33 @@ fn create(c: &mut Context<'_>, parent: NodeId, kind: Kind, forced: Override, arg
         match options {
             Some(options) => {
                 let value = get(c, options, key)?;
-                Ok((!c.rooted_value(value).is_some_and(|value| value.is_undefined())).then_some(value))
+                Ok((!c
+                    .rooted_value(value)
+                    .is_some_and(|value| value.is_undefined()))
+                .then_some(value))
             }
             None => Ok(None),
         }
     };
-    let directive_option = |c: &mut Context<'_>, value: Option<RootId>| -> Result<Option<String>, RootedError> {
-        match value {
-            Some(value) if c.truthy_rooted(value)? => Ok(Some(c.string_text(value)?.unwrap_or_default())),
-            _ => Ok(None),
-        }
-    };
+    let directive_option =
+        |c: &mut Context<'_>, value: Option<RootId>| -> Result<Option<String>, RootedError> {
+            match value {
+                Some(value) if c.truthy_rooted(value)? => {
+                    Ok(Some(c.string_text(value)?.unwrap_or_default()))
+                }
+                _ => Ok(None),
+            }
+        };
     let skip = option(c, "skip")?;
     let skip = directive_option(c, skip)?.or_else(|| (forced == Override::Skip).then(String::new));
     let todo = option(c, "todo")?;
     let todo = directive_option(c, todo)?.or_else(|| (forced == Override::Todo).then(String::new));
     let only = option(c, "only")?;
-    let only = forced == Override::Only || match only {
-        Some(only) => c.truthy_rooted(only)?,
-        None => false,
-    };
+    let only = forced == Override::Only
+        || match only {
+            Some(only) => c.truthy_rooted(only)?,
+            None => false,
+        };
     let timeout = option(c, "timeout")?;
     let timeout = match timeout {
         Some(timeout) => match c.rooted_value(timeout).and_then(|value| value.as_number()) {
@@ -451,18 +547,33 @@ fn create(c: &mut Context<'_>, parent: NodeId, kind: Kind, forced: Override, arg
     .filter(|timeout| timeout.is_finite());
     let plan = option(c, "plan")?;
     let plan = match plan {
-        Some(plan) => c.rooted_value(plan).and_then(|value| value.as_number()).map(|count| count as usize),
+        Some(plan) => c
+            .rooted_value(plan)
+            .and_then(|value| value.as_number())
+            .map(|count| count as usize),
         None => None,
     };
     let body = match body {
         Some(body) if skip.is_none() => Some(c.retain(body)?),
         _ => None,
     };
-    let (parent_kind, parent_todo, parent_timeout, parent_run_only, nesting, only_filter) = with_state(c, |state| {
-        let node = &state.tree[parent];
-        let nesting = if node.kind == Kind::Root { 0 } else { node.nesting + 1 };
-        (node.kind, node.todo(), node.timeout, node.run_only, nesting, state.only_filter)
-    });
+    let (parent_kind, parent_todo, parent_timeout, parent_run_only, nesting, only_filter) =
+        with_state(c, |state| {
+            let node = &state.tree[parent];
+            let nesting = if node.kind == Kind::Root {
+                0
+            } else {
+                node.nesting + 1
+            };
+            (
+                node.kind,
+                node.todo(),
+                node.timeout,
+                node.run_only,
+                nesting,
+                state.only_filter,
+            )
+        });
     let mut node = Node::new(Some(parent), name, kind, nesting);
     node.location = location;
     node.body = body;
@@ -483,7 +594,8 @@ fn create(c: &mut Context<'_>, parent: NodeId, kind: Kind, forced: Override, arg
             state.tree[parent].run_only = true;
             if parent == ROOT || state.tree[parent].started.is_none() {
                 let mut ancestor = Some(parent);
-                while let Some(current) = ancestor.filter(|current| !state.tree[*current].has_only) {
+                while let Some(current) = ancestor.filter(|current| !state.tree[*current].has_only)
+                {
                     state.tree[current].has_only = true;
                     ancestor = state.tree[current].parent;
                 }
@@ -520,7 +632,11 @@ fn create(c: &mut Context<'_>, parent: NodeId, kind: Kind, forced: Override, arg
 }
 
 /// A global `before`/`after`/`beforeEach`/`afterEach`: a hook of the building node or root.
-pub(crate) fn global_hook(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn global_hook(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     bootstrap(c)?;
     let owner = with_state(c, |state| state.building.last().copied()).unwrap_or(ROOT);
     add_hook(c, owner, args)
@@ -536,7 +652,9 @@ fn add_hook(c: &mut Context<'_>, owner: NodeId, args: &[RootId]) -> Result<RootI
     let undefined = c.undefined();
     let candidate = args.first().copied().unwrap_or(undefined);
     let Some(hook) = is_callable(c, Some(candidate))? else {
-        return Err(super::util_shared_vm::argument_type_error(c, candidate, "fn", "function")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, candidate, "fn", "function",
+        )?);
     };
     let started = with_state(c, |state| {
         let node = &state.tree[owner];
@@ -557,7 +675,11 @@ fn context(c: &mut Context<'_>, id: NodeId) -> Result<RootId, RootedError> {
         return Ok(context);
     }
     let kind = with_state(c, |state| state.tree[id].kind);
-    let prototype = if kind == Kind::Suite { suite_prototype(c)? } else { test_prototype(c)? };
+    let prototype = if kind == Kind::Suite {
+        suite_prototype(c)?
+    } else {
+        test_prototype(c)?
+    };
     let object = c.object_rooted()?;
     c.set_prototype_rooted(object, prototype)?;
     let slot = c.number(id as f64);
@@ -594,14 +716,31 @@ const TEST_MEMBERS: [Member; 19] = [
     ("test", marked_operation!("nodeTestSubtest"), ""),
     ("before", marked_operation!("nodeTestContextHook"), "before"),
     ("after", marked_operation!("nodeTestContextHook"), "after"),
-    ("beforeEach", marked_operation!("nodeTestContextHook"), "beforeEach"),
-    ("afterEach", marked_operation!("nodeTestContextHook"), "afterEach"),
+    (
+        "beforeEach",
+        marked_operation!("nodeTestContextHook"),
+        "beforeEach",
+    ),
+    (
+        "afterEach",
+        marked_operation!("nodeTestContextHook"),
+        "afterEach",
+    ),
     ("waitFor", marked_operation!("nodeTestWaitFor"), ""),
 ];
 
-fn class_prototype(c: &mut Context<'_>, name: &str, members: &[Member]) -> Result<RootId, RootedError> {
+fn class_prototype(
+    c: &mut Context<'_>,
+    name: &str,
+    members: &[Member],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
-    let constructor = function(c, crate::host::shared_vm::operation!("nodeTestIllegalConstructor"), name, undefined)?;
+    let constructor = function(
+        c,
+        crate::host::shared_vm::operation!("nodeTestIllegalConstructor"),
+        name,
+        undefined,
+    )?;
     let prototype = c.object_rooted()?;
     let key = c.string_rooted("constructor");
     c.define_data_property_rooted(prototype, key, constructor, true, false, true)?;
@@ -639,9 +778,17 @@ fn suite_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     Ok(prototype)
 }
 
-pub(crate) fn illegal_constructor(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn illegal_constructor(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let error = c.type_error_rooted("Illegal constructor")?;
-    super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::ILLEGAL_CONSTRUCTOR)?;
+    super::node_errors_shared_vm::decorate_type_error(
+        c,
+        error,
+        crate::modules::codes::ILLEGAL_CONSTRUCTOR,
+    )?;
     Err(c.throw(error))
 }
 
@@ -650,7 +797,11 @@ fn receiver(c: &mut Context<'_>, this: RootId) -> Result<NodeId, RootedError> {
         Some(id) => Ok(id),
         None => {
             let error = c.type_error_rooted("Illegal invocation")?;
-            super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
+            super::node_errors_shared_vm::decorate_type_error(
+                c,
+                error,
+                crate::modules::codes::INVALID_THIS,
+            )?;
             Err(c.throw(error))
         }
     }
@@ -659,7 +810,10 @@ fn receiver(c: &mut Context<'_>, this: RootId) -> Result<NodeId, RootedError> {
 fn full_name(state: &State, id: NodeId) -> String {
     let mut names = Vec::new();
     let mut current = Some(id);
-    while let Some(node) = current.map(|id| &state.tree[id]).filter(|node| node.kind != Kind::Root) {
+    while let Some(node) = current
+        .map(|id| &state.tree[id])
+        .filter(|node| node.kind != Kind::Root)
+    {
         names.push(node.name.as_str());
         current = node.parent;
     }
@@ -667,7 +821,11 @@ fn full_name(state: &State, id: NodeId) -> String {
     names.join(" > ")
 }
 
-pub(crate) fn context_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn context_get(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let field = data_text(c)?;
     let id = receiver(c, this)?;
     match field.as_str() {
@@ -680,7 +838,12 @@ pub(crate) fn context_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Re
             Ok(c.string_rooted(&name))
         }
         "filePath" => {
-            let file = with_state(c, |state| state.tree[ROOT].location.as_ref().map(|location| location.file.clone()));
+            let file = with_state(c, |state| {
+                state.tree[ROOT]
+                    .location
+                    .as_ref()
+                    .map(|location| location.file.clone())
+            });
             Ok(match file {
                 Some(file) => c.string_rooted(&file),
                 None => c.undefined(),
@@ -714,7 +877,11 @@ fn signal(c: &mut Context<'_>, id: NodeId) -> Result<RootId, RootedError> {
     Ok(signal)
 }
 
-pub(crate) fn diagnostic(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn diagnostic(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let id = receiver(c, this)?;
     let message = args.first().copied().unwrap_or_else(|| c.undefined());
     let message = c.to_string(message)?;
@@ -722,21 +889,33 @@ pub(crate) fn diagnostic(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
     Ok(c.undefined())
 }
 
-pub(crate) fn plan(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn plan(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let id = receiver(c, this)?;
     let count = args.first().copied().unwrap_or_else(|| c.undefined());
     let maximum = c.number(f64::from(u32::MAX));
     let count = super::util_shared_vm::validate_integer(c, count, "count", 0.0, maximum)?;
     if with_state(c, |state| state.tree[id].plan.is_some()) {
         let error = c.error_rooted("cannot set plan more than once")?;
-        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::TEST_FAILURE)?;
+        super::node_errors_shared_vm::decorate_error(
+            c,
+            error,
+            crate::modules::codes::TEST_FAILURE,
+        )?;
         return Err(c.throw(error));
     }
     with_state(c, |state| state.tree[id].plan = Some(count as usize));
     Ok(c.undefined())
 }
 
-pub(crate) fn run_only(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn run_only(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let id = receiver(c, this)?;
     let enabled = match args.first().copied() {
         Some(value) => c.truthy_rooted(value)?,
@@ -746,30 +925,50 @@ pub(crate) fn run_only(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Re
     Ok(c.undefined())
 }
 
-pub(crate) fn directive(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn directive(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let tag = data_text(c)?;
     let id = receiver(c, this)?;
     let message = match args.first().copied() {
         Some(message) => c.string_text(message)?.unwrap_or_default(),
         None => String::new(),
     };
-    let directive = if tag == "skip" { report::Directive::Skip(message) } else { report::Directive::Todo(message) };
+    let directive = if tag == "skip" {
+        report::Directive::Skip(message)
+    } else {
+        report::Directive::Todo(message)
+    };
     with_state(c, |state| state.tree[id].directive = Some(directive));
     Ok(c.undefined())
 }
 
-pub(crate) fn subtest(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn subtest(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let id = receiver(c, this)?;
     create(c, id, Kind::Test, Override::None, args)
 }
 
-pub(crate) fn context_hook(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn context_hook(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let id = receiver(c, this)?;
     add_hook(c, id, args)
 }
 
 /// The module's `mock` getter: the process-wide MockTracker.
-pub(crate) fn root_mock(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn root_mock(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     if let Some(tracker) = with_state(c, |state| state.root_mock) {
         return Ok(tracker);
     }
@@ -779,9 +978,17 @@ pub(crate) fn root_mock(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<
 }
 
 /// `run({ files })`: the files' reports, as `--test` collects them, on an object-mode stream.
-pub(crate) fn run_files(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn run_files(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let mut files = Vec::new();
-    if let Some(options) = args.first().copied().filter(|options| c.is_object_rooted(*options).unwrap_or(false)) {
+    if let Some(options) = args
+        .first()
+        .copied()
+        .filter(|options| c.is_object_rooted(*options).unwrap_or(false))
+    {
         let list = get(c, options, "files")?;
         if c.is_object_rooted(list)? {
             for file in c.array_like_values_rooted(list)? {
@@ -796,7 +1003,12 @@ pub(crate) fn run_files(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
     let yes = c.boolean(true);
     define(c, options, "objectMode", yes)?;
     let undefined = c.undefined();
-    let read = function(c, crate::host::shared_vm::operation!("nodeTestRunRead"), "read", undefined)?;
+    let read = function(
+        c,
+        crate::host::shared_vm::operation!("nodeTestRunRead"),
+        "read",
+        undefined,
+    )?;
     define(c, options, "read", read)?;
     let readable = c.construct_rooted(readable, readable, &[options])?;
     let mut counters = report::Counters::default();
@@ -810,19 +1022,32 @@ pub(crate) fn run_files(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
     events.push(run::summary_event(c, &counters)?);
     let events = c.array_rooted(&events)?;
     let data = c.array_rooted(&[readable, events])?;
-    let deliver = function(c, crate::host::shared_vm::operation!("nodeTestRunDeliver"), "", data)?;
+    let deliver = function(
+        c,
+        crate::host::shared_vm::operation!("nodeTestRunDeliver"),
+        "",
+        data,
+    )?;
     let global = c.global_root()?;
     let set_immediate = get(c, global, "setImmediate")?;
     c.call_rooted(set_immediate, global, &[deliver])?;
     Ok(readable)
 }
 
-pub(crate) fn run_read(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn run_read(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     Ok(c.undefined())
 }
 
 /// Emit each event under its type (TestsStream's `#emit`), push it, then end the stream.
-pub(crate) fn run_deliver(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn run_deliver(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let stream = get(c, data, "0")?;
     let events = get(c, data, "1")?;

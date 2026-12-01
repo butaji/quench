@@ -7,8 +7,8 @@ use oxc_ast::ast::*;
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::ScopeFlags;
 
-use crate::typed_ir::language_bit;
 use crate::staged::value::language as bits;
+use crate::typed_ir::language_bit;
 
 mod admit;
 mod checked;
@@ -22,12 +22,12 @@ mod module_ast;
 mod names;
 mod namespace_ast;
 mod signatures;
-pub(super) use imports::{elide as elide_type_only_imports, type_only_imports};
 pub(super) use admit::admit;
-pub(super) use jsdoc::annotate as annotate_jsdoc;
-pub(super) use checked::{lookup as checked_parameters, parameter_sites};
-pub use checked::{CheckedParameters, ParameterSite};
 pub(super) use checked::register as register_checked_parameters;
+pub use checked::{CheckedParameters, ParameterSite};
+pub(super) use checked::{lookup as checked_parameters, parameter_sites};
+pub(super) use imports::{elide as elide_type_only_imports, type_only_imports};
+pub(super) use jsdoc::annotate as annotate_jsdoc;
 pub(super) use names::{Named, TypeNames};
 
 /// Whether a lazily parsed TypeScript body (`BodyFacts::check`) holds a construct its compilation
@@ -38,10 +38,18 @@ pub(super) use names::{Named, TypeNames};
 pub(super) fn needs_admission(program: &Program<'_>) -> bool {
     struct Finder(bool);
     impl<'a> Visit<'a> for Finder {
-        fn visit_decorator(&mut self, _: &Decorator<'a>) { self.0 = true; }
-        fn visit_ts_enum_declaration(&mut self, _: &TSEnumDeclaration<'a>) { self.0 = true; }
-        fn visit_ts_module_block(&mut self, _: &TSModuleBlock<'a>) { self.0 = true; }
-        fn visit_ts_import_equals_declaration(&mut self, _: &TSImportEqualsDeclaration<'a>) { self.0 = true; }
+        fn visit_decorator(&mut self, _: &Decorator<'a>) {
+            self.0 = true;
+        }
+        fn visit_ts_enum_declaration(&mut self, _: &TSEnumDeclaration<'a>) {
+            self.0 = true;
+        }
+        fn visit_ts_module_block(&mut self, _: &TSModuleBlock<'a>) {
+            self.0 = true;
+        }
+        fn visit_ts_import_equals_declaration(&mut self, _: &TSImportEqualsDeclaration<'a>) {
+            self.0 = true;
+        }
         fn visit_variable_declaration(&mut self, declaration: &VariableDeclaration<'a>) {
             self.0 |= declaration.declare;
             walk::walk_variable_declaration(self, declaration);
@@ -60,7 +68,6 @@ pub(super) fn needs_admission(program: &Program<'_>) -> bool {
     finder.0
 }
 
-
 /// The language types (`crate::typed_ir::Type::language` bits) each formal parameter of
 /// `formals` declares, by argument index; empty where none declares one. An undeclared or
 /// structural type (an interface, a type literal, a generic) is `DECLARED_ANY`, as a
@@ -70,28 +77,58 @@ pub(super) fn needs_admission(program: &Program<'_>) -> bool {
 ///
 /// `names` are the type names the annotations resolve against: the program's own (a body compiled
 /// later has its program's, with its own declarations), or none, which reads the name-free way.
-pub(super) fn declared_parameters(formals: &FormalParameters<'_>, checked: Option<&CheckedParameters>, names: Option<&TypeNames<'_>>) -> Vec<u16> {
-    let checked = checked.and_then(|checked| checked.get(formals.span.start))
+pub(super) fn declared_parameters(
+    formals: &FormalParameters<'_>,
+    checked: Option<&CheckedParameters>,
+    names: Option<&TypeNames<'_>>,
+) -> Vec<u16> {
+    let checked = checked
+        .and_then(|checked| checked.get(formals.span.start))
         .filter(|languages| languages.len() == formals.items.len());
-    if checked.is_none() && formals.items.iter().all(|item| item.type_annotation.is_none()) {
+    if checked.is_none()
+        && formals
+            .items
+            .iter()
+            .all(|item| item.type_annotation.is_none())
+    {
         return Vec::new();
     }
-    let parameters: Vec<u16> = formals.items.iter().enumerate().map(|(index, item)| {
-        let declared = item.type_annotation.as_ref().map_or(DECLARED_ANY, |annotation| match names {
-            Some(names) => declared_language_in(&annotation.type_annotation, names),
-            None => declared_language(&annotation.type_annotation),
-        });
-        let checked = checked.map_or(DECLARED_ANY, |languages| languages[index]);
-        // A checker answers the family bit (`OBJECT`) only; it admits an exact plain object or array.
-        let checked = if checked & bits::OBJECT != 0 { checked | bits::OBJECT_PLAIN | bits::ARRAY } else { checked };
-        let set = if declared & checked == 0 { DECLARED_ANY } else { declared & checked };
-        if set != DECLARED_ANY && (item.optional || item.initializer.is_some()) {
-            set | language_bit(crate::ValueType::Undefined)
-        } else {
-            set
-        }
-    }).collect();
-    if parameters.iter().all(|&set| set == DECLARED_ANY) { Vec::new() } else { parameters }
+    let parameters: Vec<u16> = formals
+        .items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let declared = item
+                .type_annotation
+                .as_ref()
+                .map_or(DECLARED_ANY, |annotation| match names {
+                    Some(names) => declared_language_in(&annotation.type_annotation, names),
+                    None => declared_language(&annotation.type_annotation),
+                });
+            let checked = checked.map_or(DECLARED_ANY, |languages| languages[index]);
+            // A checker answers the family bit (`OBJECT`) only; it admits an exact plain object or array.
+            let checked = if checked & bits::OBJECT != 0 {
+                checked | bits::OBJECT_PLAIN | bits::ARRAY
+            } else {
+                checked
+            };
+            let set = if declared & checked == 0 {
+                DECLARED_ANY
+            } else {
+                declared & checked
+            };
+            if set != DECLARED_ANY && (item.optional || item.initializer.is_some()) {
+                set | language_bit(crate::ValueType::Undefined)
+            } else {
+                set
+            }
+        })
+        .collect();
+    if parameters.iter().all(|&set| set == DECLARED_ANY) {
+        Vec::new()
+    } else {
+        parameters
+    }
 }
 
 /// No declared fact: every language type (`typed_ir::ANY_LANGUAGES`, the bits of `Type::ANY`).
@@ -117,16 +154,25 @@ fn languages(ty: &TSType<'_>, names: &TypeNames<'_>, depth: u8) -> u16 {
         return set;
     }
     match ty {
-        TSType::TSTypeOperatorType(operator) if matches!(operator.operator, TSTypeOperatorOperator::Readonly) => {
+        TSType::TSTypeOperatorType(operator)
+            if matches!(operator.operator, TSTypeOperatorOperator::Readonly) =>
+        {
             languages(&operator.type_annotation, names, depth)
         }
         TSType::TSParenthesizedType(inner) => languages(&inner.type_annotation, names, depth),
-        TSType::TSUnionType(union) => union.types.iter().fold(0, |set, member| set | languages(member, names, depth)),
-        TSType::TSIntersectionType(intersection) => intersection_languages(&intersection.types, names, depth),
+        TSType::TSUnionType(union) => union
+            .types
+            .iter()
+            .fold(0, |set, member| set | languages(member, names, depth)),
+        TSType::TSIntersectionType(intersection) => {
+            intersection_languages(&intersection.types, names, depth)
+        }
         // A conditional type is one of its branches. Its `infer` names are type-level bindings, which
         // `TypeNames` already makes unknown wherever they appear, so a branch naming one stays open.
-        TSType::TSConditionalType(conditional) =>
-            languages(&conditional.true_type, names, depth) | languages(&conditional.false_type, names, depth),
+        TSType::TSConditionalType(conditional) => {
+            languages(&conditional.true_type, names, depth)
+                | languages(&conditional.false_type, names, depth)
+        }
         TSType::TSTypeReference(reference) => reference_languages(reference, names, depth),
         // `this`, `typeof x`, `T[K]`, `import()`, qualified names and the rest are DECLARED_ANY.
         _ => DECLARED_ANY,
@@ -162,14 +208,23 @@ fn structural_languages(ty: &TSType<'_>) -> Option<u16> {
         TSType::TSFunctionType(_) | TSType::TSConstructorType(_) => language_bit(V::Function),
         TSType::TSLiteralType(literal) => literal_languages(&literal.literal),
         // `keyof X` is a property key: a string, a number or a symbol. `unique symbol` is a symbol.
-        TSType::TSTypeOperatorType(operator) if matches!(operator.operator, TSTypeOperatorOperator::Keyof) =>
-            language_bit(V::String) | language_bit(V::Number) | language_bit(V::Symbol),
-        TSType::TSTypeOperatorType(operator) if matches!(operator.operator, TSTypeOperatorOperator::Unique) =>
-            language_bit(V::Symbol),
+        TSType::TSTypeOperatorType(operator)
+            if matches!(operator.operator, TSTypeOperatorOperator::Keyof) =>
+        {
+            language_bit(V::String) | language_bit(V::Number) | language_bit(V::Symbol)
+        }
+        TSType::TSTypeOperatorType(operator)
+            if matches!(operator.operator, TSTypeOperatorOperator::Unique) =>
+        {
+            language_bit(V::Symbol)
+        }
         // A mapped type is an object, unless it maps over `keyof T`: a homomorphic mapped type over a
         // primitive `T` is that primitive, and a key remapping (`as`) can produce `{}`.
-        TSType::TSMappedType(mapped) if mapped.name_type.is_none() && !is_keyof(&mapped.constraint) =>
-            language_bit(V::Object),
+        TSType::TSMappedType(mapped)
+            if mapped.name_type.is_none() && !is_keyof(&mapped.constraint) =>
+        {
+            language_bit(V::Object)
+        }
         TSType::TSTypeReference(reference) if is_array_reference(reference) => bits::ARRAY,
         _ => return None,
     })
@@ -179,7 +234,11 @@ fn structural_languages(ty: &TSType<'_>) -> Option<u16> {
 fn is_plain_members(members: &[TSSignature<'_>]) -> bool {
     !members.is_empty()
         && members.iter().all(|member| {
-            !matches!(member, TSSignature::TSCallSignatureDeclaration(_) | TSSignature::TSConstructSignatureDeclaration(_))
+            !matches!(
+                member,
+                TSSignature::TSCallSignatureDeclaration(_)
+                    | TSSignature::TSConstructSignatureDeclaration(_)
+            )
         })
 }
 
@@ -224,7 +283,11 @@ fn intersection_languages(members: &[TSType<'_>], names: &TypeNames<'_>, depth: 
             return DECLARED_ANY;
         }
         all_plain &= (set & !bits::OBJECT_PLAIN) == 0;
-        let object = if set & (bits::OBJECT_PLAIN | bits::ARRAY) != 0 { bits::OBJECT } else { 0 };
+        let object = if set & (bits::OBJECT_PLAIN | bits::ARRAY) != 0 {
+            bits::OBJECT
+        } else {
+            0
+        };
         common &= set | object;
     }
     if common == 0 {
@@ -241,21 +304,44 @@ fn intersection_languages(members: &[TSType<'_>], names: &TypeNames<'_>, depth: 
 /// builtin global of that name.
 fn reference_languages(reference: &TSTypeReference<'_>, names: &TypeNames<'_>, depth: u8) -> u16 {
     use crate::ValueType as V;
-    let TSTypeName::IdentifierReference(identifier) = &reference.type_name else { return DECLARED_ANY };
+    let TSTypeName::IdentifierReference(identifier) = &reference.type_name else {
+        return DECLARED_ANY;
+    };
     match names.get(identifier.name.as_str()) {
-        Some(Named::Alias { annotation, open }) => alias_languages(annotation, open, reference, names, depth),
+        Some(Named::Alias { annotation, open }) => {
+            alias_languages(annotation, open, reference, names, depth)
+        }
         Some(Named::Interface) => language_bit(V::Object) | language_bit(V::Function),
         Some(Named::Class(_)) => language_bit(V::Object),
         Some(Named::Enum(bits)) => bits,
-        Some(Named::Resolved { languages, alias, .. }) => if alias && reference.type_arguments.is_some() { DECLARED_ANY } else { languages },
+        Some(Named::Resolved {
+            languages, alias, ..
+        }) => {
+            if alias && reference.type_arguments.is_some() {
+                DECLARED_ANY
+            } else {
+                languages
+            }
+        }
         Some(Named::Unknown) => DECLARED_ANY,
-        None => builtin_languages(identifier.name.as_str(), reference.type_arguments.as_deref(), names, depth),
+        None => builtin_languages(
+            identifier.name.as_str(),
+            reference.type_arguments.as_deref(),
+            names,
+            depth,
+        ),
     }
 }
 
 /// The language types of a type alias the program declares: its expansion, unless the alias is
 /// open, or is applied to type arguments, or nests too deep.
-fn alias_languages(annotation: &TSType<'_>, open: bool, reference: &TSTypeReference<'_>, names: &TypeNames<'_>, depth: u8) -> u16 {
+fn alias_languages(
+    annotation: &TSType<'_>,
+    open: bool,
+    reference: &TSTypeReference<'_>,
+    names: &TypeNames<'_>,
+    depth: u8,
+) -> u16 {
     if open || reference.type_arguments.is_some() || depth >= MAX_ALIAS_DEPTH {
         DECLARED_ANY
     } else {
@@ -273,21 +359,36 @@ fn alias_languages(annotation: &TSType<'_>, open: bool, reference: &TSTypeRefere
 /// `{}`, admitting every primitive) stay open. `NonNullable` removes `null` and `undefined`, and
 /// is open where nothing is left to name. `Record` over `string` keys is an object, unless its
 /// values are `any` or `unknown` (then a function admits it too).
-fn builtin_languages(name: &str, arguments: Option<&TSTypeParameterInstantiation<'_>>, names: &TypeNames<'_>, depth: u8) -> u16 {
+fn builtin_languages(
+    name: &str,
+    arguments: Option<&TSTypeParameterInstantiation<'_>>,
+    names: &TypeNames<'_>,
+    depth: u8,
+) -> u16 {
     use crate::ValueType as V;
     let params: &[TSType<'_>] = match arguments {
         Some(arguments) => arguments.params.as_slice(),
         None => &[],
     };
     match (name, params) {
-        ("Partial" | "Required" | "Readonly", [target]) => languages(target, names, depth) | language_bit(V::Object),
-        ("NonNullable", [target]) => match languages(target, names, depth) & !(language_bit(V::Null) | language_bit(V::Undefined)) {
+        ("Partial" | "Required" | "Readonly", [target]) => {
+            languages(target, names, depth) | language_bit(V::Object)
+        }
+        ("NonNullable", [target]) => match languages(target, names, depth)
+            & !(language_bit(V::Null) | language_bit(V::Undefined))
+        {
             0 => DECLARED_ANY,
             set => set,
         },
-        ("Pick", [target, keys]) if string_literal_keys(keys) => languages(target, names, depth) | language_bit(V::Object),
-        ("Record", [key, value]) if (matches!(key, TSType::TSStringKeyword(_)) || string_literal_keys(key))
-            && !matches!(value, TSType::TSAnyKeyword(_) | TSType::TSUnknownKeyword(_)) => language_bit(V::Object),
+        ("Pick", [target, keys]) if string_literal_keys(keys) => {
+            languages(target, names, depth) | language_bit(V::Object)
+        }
+        ("Record", [key, value])
+            if (matches!(key, TSType::TSStringKeyword(_)) || string_literal_keys(key))
+                && !matches!(value, TSType::TSAnyKeyword(_) | TSType::TSUnknownKeyword(_)) =>
+        {
+            language_bit(V::Object)
+        }
         _ => builtin_object(name),
     }
 }
@@ -296,7 +397,9 @@ fn builtin_languages(name: &str, arguments: Option<&TSTypeParameterInstantiation
 fn string_literal_keys(ty: &TSType<'_>) -> bool {
     match ty {
         TSType::TSLiteralType(literal) => matches!(literal.literal, TSLiteral::StringLiteral(_)),
-        TSType::TSUnionType(union) => !union.types.is_empty() && union.types.iter().all(string_literal_keys),
+        TSType::TSUnionType(union) => {
+            !union.types.is_empty() && union.types.iter().all(string_literal_keys)
+        }
         TSType::TSParenthesizedType(inner) => string_literal_keys(&inner.type_annotation),
         _ => false,
     }
@@ -310,9 +413,11 @@ fn builtin_object(name: &str) -> u16 {
     match name {
         "Function" => language_bit(V::Function),
         "Array" | "ReadonlyArray" => bits::ARRAY,
-        "Map" | "Set" | "WeakMap" | "WeakSet" | "Date" | "RegExp" | "Promise"
-        | "Error" | "Uint8Array" | "Uint8ClampedArray" | "Uint16Array" | "Int16Array" | "Uint32Array"
-        | "Int32Array" | "Float32Array" | "Float64Array" | "ArrayBuffer" | "DataView" => language_bit(V::Object),
+        "Map" | "Set" | "WeakMap" | "WeakSet" | "Date" | "RegExp" | "Promise" | "Error"
+        | "Uint8Array" | "Uint8ClampedArray" | "Uint16Array" | "Int16Array" | "Uint32Array"
+        | "Int32Array" | "Float32Array" | "Float64Array" | "ArrayBuffer" | "DataView" => {
+            language_bit(V::Object)
+        }
         _ => DECLARED_ANY,
     }
 }
@@ -325,19 +430,27 @@ pub(super) fn element_languages(ty: &TSType<'_>, names: &TypeNames<'_>) -> u16 {
     match ty {
         TSType::TSArrayType(array) => declared_language_in(&array.element_type, names),
         TSType::TSParenthesizedType(inner) => element_languages(&inner.type_annotation, names),
-        TSType::TSTypeOperatorType(operator) if operator.operator == TSTypeOperatorOperator::Readonly => {
+        TSType::TSTypeOperatorType(operator)
+            if operator.operator == TSTypeOperatorOperator::Readonly =>
+        {
             element_languages(&operator.type_annotation, names)
         }
-        TSType::TSTupleType(tuple) if !tuple.element_types.is_empty() => tuple.element_types.iter()
-            .fold(0, |set, element| set | tuple_element_languages(element, names)),
-        TSType::TSTypeReference(reference) => match (&reference.type_name, reference.type_arguments.as_deref()) {
-            (TSTypeName::IdentifierReference(name), Some(arguments))
-                if matches!(name.name.as_str(), "Array" | "ReadonlyArray") && arguments.params.len() == 1 =>
-            {
-                declared_language_in(&arguments.params[0], names)
+        TSType::TSTupleType(tuple) if !tuple.element_types.is_empty() => {
+            tuple.element_types.iter().fold(0, |set, element| {
+                set | tuple_element_languages(element, names)
+            })
+        }
+        TSType::TSTypeReference(reference) => {
+            match (&reference.type_name, reference.type_arguments.as_deref()) {
+                (TSTypeName::IdentifierReference(name), Some(arguments))
+                    if matches!(name.name.as_str(), "Array" | "ReadonlyArray")
+                        && arguments.params.len() == 1 =>
+                {
+                    declared_language_in(&arguments.params[0], names)
+                }
+                _ => DECLARED_ANY,
             }
-            _ => DECLARED_ANY,
-        },
+        }
         _ => DECLARED_ANY,
     }
 }
@@ -347,13 +460,18 @@ pub(super) fn element_languages(ty: &TSType<'_>, names: &TypeNames<'_>) -> u16 {
 fn tuple_element_languages(element: &TSTupleElement<'_>, names: &TypeNames<'_>) -> u16 {
     use crate::ValueType as V;
     match element {
-        TSTupleElement::TSOptionalType(optional) =>
-            declared_language_in(&optional.type_annotation, names) | language_bit(V::Undefined),
+        TSTupleElement::TSOptionalType(optional) => {
+            declared_language_in(&optional.type_annotation, names) | language_bit(V::Undefined)
+        }
         TSTupleElement::TSRestType(rest) => element_languages(&rest.type_annotation, names),
         _ => match element.as_ts_type() {
             Some(TSType::TSNamedTupleMember(member)) => {
                 let set = tuple_element_languages(&member.element_type, names);
-                if member.optional { set | language_bit(V::Undefined) } else { set }
+                if member.optional {
+                    set | language_bit(V::Undefined)
+                } else {
+                    set
+                }
             }
             Some(ty) => declared_language_in(ty, names),
             None => DECLARED_ANY,

@@ -1,47 +1,56 @@
 //! `StatementSync`: a prepared engine statement and its execution modes.
 use super::database::not_open;
 use super::values;
-use crate::modules::keys::DONE;
-use super::{boolean_argument, define_accessors, define_methods, invalid_this, put_pair, tagged, throw, with_state, Failure, Kind, State};
+use super::{
+    Failure, Kind, State, boolean_argument, define_accessors, define_methods, invalid_this,
+    put_pair, tagged, throw, with_state,
+};
 use crate::modules::host_members::{captured, constructor, current, function, leading, members};
+use crate::modules::js::{Context, Outcome, get, put};
+use crate::modules::keys::DONE;
 use crate::modules::node_errors_shared_vm::throw_coded_error;
-use crate::modules::js::{get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::iterator_result;
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
-use turso_core::{Connection, LimboError, NamespaceId, Statement, StepResult, Value, IO, MAIN_DB_ID};
+use turso_core::{
+    Connection, IO, LimboError, MAIN_DB_ID, NamespaceId, Statement, StepResult, Value,
+};
 use turso_parser::ast;
 
-members!(Member, "sqliteStatement", [
-    /// `new StatementSync()`, which is never allowed.
-    Construct,
-    /// `run(...params)`.
-    Run,
-    /// `get(...params)`.
-    Get,
-    /// `all(...params)`.
-    All,
-    /// `iterate(...params)`.
-    Iterate,
-    /// `columns()`.
-    Columns,
-    /// The `sourceSQL` getter.
-    SourceSql,
-    /// The `expandedSQL` getter.
-    ExpandedSql,
-    /// `setReadBigInts(enabled)`.
-    ReadBigInts,
-    /// `setAllowBareNamedParameters(enabled)`.
-    AllowBareNamed,
-    /// `setReturnArrays(enabled)`.
-    ReturnArrays,
-    /// `next()` of an iterator from `iterate`, which captures its statement.
-    IterNext,
-    /// `return()` of such an iterator.
-    IterReturn,
-    /// `[Symbol.iterator]()` of such an iterator.
-    IterSelf,
-]);
+members!(
+    Member,
+    "sqliteStatement",
+    [
+        /// `new StatementSync()`, which is never allowed.
+        Construct,
+        /// `run(...params)`.
+        Run,
+        /// `get(...params)`.
+        Get,
+        /// `all(...params)`.
+        All,
+        /// `iterate(...params)`.
+        Iterate,
+        /// `columns()`.
+        Columns,
+        /// The `sourceSQL` getter.
+        SourceSql,
+        /// The `expandedSQL` getter.
+        ExpandedSql,
+        /// `setReadBigInts(enabled)`.
+        ReadBigInts,
+        /// `setAllowBareNamedParameters(enabled)`.
+        AllowBareNamed,
+        /// `setReturnArrays(enabled)`.
+        ReturnArrays,
+        /// `next()` of an iterator from `iterate`, which captures its statement.
+        IterNext,
+        /// `return()` of such an iterator.
+        IterReturn,
+        /// `[Symbol.iterator]()` of such an iterator.
+        IterSelf,
+    ]
+);
 
 /// An iterator's captures: its statement, and the state object holding `DONE`.
 const ITERATOR_CAPTURES: usize = 2;
@@ -72,13 +81,24 @@ pub(crate) struct Prepared {
 
 impl Prepared {
     pub(crate) fn new(database: usize, sql: String, stmt: Statement) -> Self {
-        Self { database, sql, stmt, read_big_ints: false, allow_bare: true, return_arrays: false, cursor: false }
+        Self {
+            database,
+            sql,
+            stmt,
+            read_big_ints: false,
+            allow_bare: true,
+            return_arrays: false,
+            cursor: false,
+        }
     }
 }
 
 /// What a method reports after the engine has run.
 enum Output {
-    Run { changes: i64, last_insert_rowid: i64 },
+    Run {
+        changes: i64,
+        last_insert_rowid: i64,
+    },
     Row(Option<Vec<Value>>),
     Rows(Vec<Vec<Value>>),
 }
@@ -95,7 +115,14 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError
     let class = constructor(c, Member::Construct, "StatementSync")?;
     let prototype = get(c, class, "prototype")?;
     define_methods(c, prototype, &METHODS, &[])?;
-    define_accessors(c, prototype, &[("sourceSQL", Member::SourceSql), ("expandedSQL", Member::ExpandedSql)])?;
+    define_accessors(
+        c,
+        prototype,
+        &[
+            ("sourceSQL", Member::SourceSql),
+            ("expandedSQL", Member::ExpandedSql),
+        ],
+    )?;
     Ok((class, prototype))
 }
 
@@ -127,10 +154,22 @@ fn property(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) 
             let sql = with_state(c, |state| state.statements[index].stmt.expanded_sql());
             Ok(c.string_rooted(&sql))
         }
-        Member::ReadBigInts => set_flag(c, this, args, "readBigInts", |entry, on| entry.read_big_ints = on),
-        Member::AllowBareNamed => set_flag(c, this, args, "allowBareNamedParameters", |entry, on| entry.allow_bare = on),
-        Member::ReturnArrays => set_flag(c, this, args, "returnArrays", |entry, on| entry.return_arrays = on),
-        _ => Err(throw_coded_error(c, crate::modules::codes::ILLEGAL_CONSTRUCTOR, "Illegal constructor")),
+        Member::ReadBigInts => set_flag(c, this, args, "readBigInts", |entry, on| {
+            entry.read_big_ints = on
+        }),
+        Member::AllowBareNamed => {
+            set_flag(c, this, args, "allowBareNamedParameters", |entry, on| {
+                entry.allow_bare = on
+            })
+        }
+        Member::ReturnArrays => set_flag(c, this, args, "returnArrays", |entry, on| {
+            entry.return_arrays = on
+        }),
+        _ => Err(throw_coded_error(
+            c,
+            crate::modules::codes::ILLEGAL_CONSTRUCTOR,
+            "Illegal constructor",
+        )),
     }
 }
 
@@ -149,7 +188,10 @@ fn execute(c: &mut Context<'_>, this: RootId, args: &[RootId], mode: Member) -> 
     let result = with_state(c, |state| execute_in(state, index, bindings, mode));
     let (output, shape) = result.map_err(|failure| throw(c, failure))?;
     match output {
-        Output::Run { changes, last_insert_rowid } => run_result(c, changes, last_insert_rowid, shape.big),
+        Output::Run {
+            changes,
+            last_insert_rowid,
+        } => run_result(c, changes, last_insert_rowid, shape.big),
         Output::Row(Some(row)) => values::row(c, &shape.names, &row, shape.big, shape.arrays),
         Output::Rows(rows) => {
             let mut objects = Vec::with_capacity(rows.len());
@@ -163,7 +205,12 @@ fn execute(c: &mut Context<'_>, this: RootId, args: &[RootId], mode: Member) -> 
 }
 
 /// Runs the statement in `mode` under the engine's state, resetting it afterwards.
-fn execute_in(state: &mut State, index: usize, bindings: Vec<(usize, Value)>, mode: Member) -> Result<(Output, Shape), Failure> {
+fn execute_in(
+    state: &mut State,
+    index: usize,
+    bindings: Vec<(usize, Value)>,
+    mode: Member,
+) -> Result<(Output, Shape), Failure> {
     let database = state.statements[index].database;
     let connection = state.connection(database).ok_or_else(not_open)?.clone();
     let io = state.databases[database].io();
@@ -184,14 +231,29 @@ fn execute_in(state: &mut State, index: usize, bindings: Vec<(usize, Value)>, mo
 }
 
 fn shape_of(entry: &Prepared) -> Shape {
-    let names = (0..entry.stmt.num_columns()).map(|index| entry.stmt.get_column_name(index).into_owned()).collect();
-    Shape { names, big: entry.read_big_ints, arrays: entry.return_arrays }
+    let names = (0..entry.stmt.num_columns())
+        .map(|index| entry.stmt.get_column_name(index).into_owned())
+        .collect();
+    Shape {
+        names,
+        big: entry.read_big_ints,
+        arrays: entry.return_arrays,
+    }
 }
 
 /// Steps the statement to completion in `mode`, then resets it.
-fn drive(io: &Arc<dyn IO>, stmt: &mut Statement, mode: Member, connection: &Connection) -> Result<Output, LimboError> {
+fn drive(
+    io: &Arc<dyn IO>,
+    stmt: &mut Statement,
+    mode: Member,
+    connection: &Connection,
+) -> Result<Output, LimboError> {
     let output = match mode {
-        Member::Get => Output::Row(if next_row(io, stmt)? { Some(current_values(stmt)) } else { None }),
+        Member::Get => Output::Row(if next_row(io, stmt)? {
+            Some(current_values(stmt))
+        } else {
+            None
+        }),
         Member::All => {
             let mut rows = Vec::new();
             while next_row(io, stmt)? {
@@ -201,7 +263,10 @@ fn drive(io: &Arc<dyn IO>, stmt: &mut Statement, mode: Member, connection: &Conn
         }
         _ => {
             while next_row(io, stmt)? {}
-            Output::Run { changes: connection.changes(), last_insert_rowid: connection.last_insert_rowid() }
+            Output::Run {
+                changes: connection.changes(),
+                last_insert_rowid: connection.last_insert_rowid(),
+            }
         }
     };
     stmt.reset()?;
@@ -209,7 +274,9 @@ fn drive(io: &Arc<dyn IO>, stmt: &mut Statement, mode: Member, connection: &Conn
 }
 
 fn current_values(stmt: &Statement) -> Vec<Value> {
-    stmt.row().map(|row| row.get_values().cloned().collect()).unwrap_or_default()
+    stmt.row()
+        .map(|row| row.get_values().cloned().collect())
+        .unwrap_or_default()
 }
 
 /// Steps once: `true` for a row, `false` at the end. Engine IO is driven between steps.
@@ -227,12 +294,19 @@ fn next_row(io: &Arc<dyn IO>, stmt: &mut Statement) -> Result<bool, LimboError> 
 
 fn run_result(c: &mut Context<'_>, changes: i64, last_insert_rowid: i64, big: bool) -> Outcome {
     let (changes, rowid) = if big {
-        (c.bigint_rooted(i128::from(changes)), c.bigint_rooted(i128::from(last_insert_rowid)))
+        (
+            c.bigint_rooted(i128::from(changes)),
+            c.bigint_rooted(i128::from(last_insert_rowid)),
+        )
     } else {
         (c.number(changes as f64), c.number(last_insert_rowid as f64))
     };
     let object = c.object_rooted()?;
-    put_pair(c, object, [("lastInsertRowid", rowid), ("changes", changes)])?;
+    put_pair(
+        c,
+        object,
+        [("lastInsertRowid", rowid), ("changes", changes)],
+    )?;
     Ok(object)
 }
 
@@ -351,10 +425,24 @@ fn columns(c: &mut Context<'_>, this: RootId) -> Outcome {
         let name = c.string_rooted(&name);
         let declared = optional_string(c, declared.as_deref());
         let (column, database, table) = match origin {
-            Some((table, column)) => (c.string_rooted(&column), c.string_rooted("main"), c.string_rooted(&table)),
+            Some((table, column)) => (
+                c.string_rooted(&column),
+                c.string_rooted("main"),
+                c.string_rooted(&table),
+            ),
             None => (c.null(), c.null(), c.null()),
         };
-        put_pair(c, object, [("column", column), ("database", database), ("name", name), ("table", table), ("type", declared)])?;
+        put_pair(
+            c,
+            object,
+            [
+                ("column", column),
+                ("database", database),
+                ("name", name),
+                ("table", table),
+                ("type", declared),
+            ],
+        )?;
         objects.push(object);
     }
     c.array_rooted(&objects)
@@ -362,9 +450,14 @@ fn columns(c: &mut Context<'_>, this: RootId) -> Outcome {
 
 /// The main-database table and column that result column `position` reads straight from, as
 /// `columns()` reports them. A subquery or an expression has none, and the engine exposes none.
-fn origin(connection: Option<&Arc<Connection>>, stmt: &Statement, position: usize) -> Option<(String, String)> {
+fn origin(
+    connection: Option<&Arc<Connection>>,
+    stmt: &Statement,
+    position: usize,
+) -> Option<(String, String)> {
     let program = stmt.get_program();
-    let ast::Expr::Column { table, column, .. } = &program.result_columns.get(position)?.expr else {
+    let ast::Expr::Column { table, column, .. } = &program.result_columns.get(position)?.expr
+    else {
         return None;
     };
     let (_, table_ref) = program.table_references.find_table_by_internal_id(*table)?;
@@ -378,8 +471,12 @@ fn origin(connection: Option<&Arc<Connection>>, stmt: &Statement, position: usiz
 
 /// Whether `table` is a real table of the main database.
 fn is_main_table(connection: Option<&Arc<Connection>>, table: &str) -> bool {
-    let Some(connection) = connection else { return false };
-    connection.with_schema(MAIN_DB_ID, |schema| schema.get_btree_table(NamespaceId::ROOT, table).is_some())
+    let Some(connection) = connection else {
+        return false;
+    };
+    connection.with_schema(MAIN_DB_ID, |schema| {
+        schema.get_btree_table(NamespaceId::ROOT, table).is_some()
+    })
 }
 
 fn optional_string(c: &mut Context<'_>, text: Option<&str>) -> RootId {
@@ -390,7 +487,13 @@ fn optional_string(c: &mut Context<'_>, text: Option<&str>) -> RootId {
 }
 
 /// `setReadBigInts` and its siblings: validates a boolean and stores it on the statement.
-fn set_flag(c: &mut Context<'_>, this: RootId, args: &[RootId], name: &str, store: fn(&mut Prepared, bool)) -> Outcome {
+fn set_flag(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    name: &str,
+    store: fn(&mut Prepared, bool),
+) -> Outcome {
     let index = statement_index(c, this)?;
     let ([value], _) = leading::<1>(c, args);
     let on = boolean_argument(c, value, name)?;

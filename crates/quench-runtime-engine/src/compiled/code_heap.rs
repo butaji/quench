@@ -139,7 +139,9 @@ impl CodeHeap {
         let start = (block.offset as usize).next_multiple_of(page);
         let end = (block.offset as usize + bytes) / page * page;
         if end > start {
-            self.regions[block.region as usize].views.release(start, end - start);
+            self.regions[block.region as usize]
+                .views
+                .release(start, end - start);
         }
     }
 
@@ -317,15 +319,35 @@ fn record_publication(pointer: *mut u8, length: usize, site: &std::panic::Locati
     use std::io::Write;
     let (tier, function) = PUBLICATION.with(Cell::get);
     let tier = if tier.is_empty() { "jit" } else { tier };
-    let function = if function == usize::MAX { String::new() } else { format!("-f{function}") };
+    let function = if function == usize::MAX {
+        String::new()
+    } else {
+        format!("-f{function}")
+    };
     let file = site.file().rsplit('/').next().unwrap_or("");
-    if let Ok(mut map) = std::fs::OpenOptions::new().create(true).append(true).open(format!("/tmp/perf-{}.map", std::process::id())) {
-        let _ = writeln!(map, "{:x} {length:x} {tier}{function}@{file}:{}", pointer as usize, site.line());
+    if let Ok(mut map) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(format!("/tmp/perf-{}.map", std::process::id()))
+    {
+        let _ = writeln!(
+            map,
+            "{:x} {length:x} {tier}{function}@{file}:{}",
+            pointer as usize,
+            site.line()
+        );
     }
     // The code itself, for disassembly at its address next to an instruction-level profile.
     // SAFETY: `length` bytes of the body just published, readable through its executable mapping.
     let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
-    let _ = std::fs::write(format!("/tmp/quench-jit-{}-{:x}.bin", std::process::id(), pointer as usize), bytes);
+    let _ = std::fs::write(
+        format!(
+            "/tmp/quench-jit-{}-{:x}.bin",
+            std::process::id(),
+            pointer as usize
+        ),
+        bytes,
+    );
 }
 
 pub(crate) use quench_runtime::vm::engine_types::CodeMemory;
@@ -381,27 +403,30 @@ impl CodeMemory {
     }
 }
 
-
-
-
 #[cfg(test)]
 pub(crate) mod tests;
 
 #[unsafe(no_mangle)]
 fn quench_engine_drop_code_memory(memory: &mut CodeMemory) {
-        if quench_runtime::trace::Dev::PoisonFreedCode.on() {
-            // The block stays allocated and traps from now on: a run that enters or returns into
-            // freed code stops at once, at the address it reached (TOD-2060).
-            let views = heap().regions[memory.block.region as usize].views;
-            let offset = memory.block.offset as usize;
-            // SAFETY: the block's `length` bytes of the writable view, still owned by this memory.
-            let code = unsafe { std::slice::from_raw_parts_mut(views.writer(offset), memory.length) };
-            let _ = Views::writing(|| { code.fill(INT3_BYTE); Ok::<(), String>(()) });
-            retire::retire(views, offset, memory.length);
-            views::flush_icache(memory.pointer, memory.length);
-            eprintln!("QUENCH_CODE_POISONED address={:p} bytes={}", memory.pointer, memory.length);
-            return;
-        }
-        heap().free(memory.block, memory.length);
+    if quench_runtime::trace::Dev::PoisonFreedCode.on() {
+        // The block stays allocated and traps from now on: a run that enters or returns into
+        // freed code stops at once, at the address it reached (TOD-2060).
+        let views = heap().regions[memory.block.region as usize].views;
+        let offset = memory.block.offset as usize;
+        // SAFETY: the block's `length` bytes of the writable view, still owned by this memory.
+        let code = unsafe { std::slice::from_raw_parts_mut(views.writer(offset), memory.length) };
+        let _ = Views::writing(|| {
+            code.fill(INT3_BYTE);
+            Ok::<(), String>(())
+        });
+        retire::retire(views, offset, memory.length);
+        views::flush_icache(memory.pointer, memory.length);
+        eprintln!(
+            "QUENCH_CODE_POISONED address={:p} bytes={}",
+            memory.pointer, memory.length
+        );
+        return;
     }
+    heap().free(memory.block, memory.length);
+}
 const _: fn(&mut CodeMemory) = quench_engine_drop_code_memory;

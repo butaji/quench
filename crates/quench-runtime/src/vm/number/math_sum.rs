@@ -73,7 +73,8 @@ impl PreciseSumState {
             self.invalid |= self
                 .infinity
                 .is_some_and(|sign| sign != value.is_sign_positive());
-            self.infinity.get_or_insert_with(|| value.is_sign_positive());
+            self.infinity
+                .get_or_insert_with(|| value.is_sign_positive());
         } else if value == 0.0 {
             self.positive_zero |= value.is_sign_positive();
         } else {
@@ -133,7 +134,8 @@ fn scaled_binary_sum(sum: BigInt) -> f64 {
         {
             significand += 1_u8;
         }
-        significand.to_string().parse::<f64>().unwrap_or(f64::NAN) * power_of_two(shift as i32 + least)
+        significand.to_string().parse::<f64>().unwrap_or(f64::NAN)
+            * power_of_two(shift as i32 + least)
     };
     if negative { -rounded } else { rounded }
 }

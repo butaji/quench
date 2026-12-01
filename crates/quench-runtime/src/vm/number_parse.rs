@@ -48,14 +48,20 @@ pub(super) fn is_ascii_space(byte: u8) -> bool {
 
 /// `bytes` without its leading ASCII whitespace.
 pub(super) fn trim_leading_space(bytes: &[u8]) -> &[u8] {
-    let leading = bytes.iter().take_while(|byte| is_ascii_space(**byte)).count();
+    let leading = bytes
+        .iter()
+        .take_while(|byte| is_ascii_space(**byte))
+        .count();
     &bytes[leading..]
 }
 
 /// `bytes` without its ASCII whitespace at either end.
 pub(super) fn trim_ascii_space(bytes: &[u8]) -> &[u8] {
     let text = trim_leading_space(bytes);
-    let end = text.iter().rposition(|byte| !is_ascii_space(*byte)).map_or(0, |last| last + 1);
+    let end = text
+        .iter()
+        .rposition(|byte| !is_ascii_space(*byte))
+        .map_or(0, |last| last + 1);
     &text[..end]
 }
 
@@ -70,12 +76,18 @@ pub(super) fn split_sign(text: &[u8]) -> (bool, &[u8]) {
 
 /// The count of leading bytes of `bytes` that are ASCII decimal digits.
 pub(super) fn digit_run(bytes: &[u8]) -> usize {
-    bytes.iter().take_while(|byte| byte.is_ascii_digit()).count()
+    bytes
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count()
 }
 
 /// The count of leading bytes of `bytes` that are digits in `radix`, `radix` at most 36.
 pub(super) fn radix_digit_run(bytes: &[u8], radix: u32) -> usize {
-    bytes.iter().take_while(|byte| char::from(**byte).is_digit(radix)).count()
+    bytes
+        .iter()
+        .take_while(|byte| char::from(**byte).is_digit(radix))
+        .count()
 }
 
 /// The exponent of a literal at the front of `bytes`, `e` or `E` with an optional sign and
@@ -89,9 +101,9 @@ fn scan_exponent(bytes: &[u8]) -> Option<(i64, usize)> {
     if digits == 0 {
         return None;
     }
-    let magnitude = unsigned[..digits]
-        .iter()
-        .fold(0_i64, |value, byte| (value * i64::from(DECIMAL_RADIX) + i64::from(byte - b'0')).min(EXPONENT_LIMIT));
+    let magnitude = unsigned[..digits].iter().fold(0_i64, |value, byte| {
+        (value * i64::from(DECIMAL_RADIX) + i64::from(byte - b'0')).min(EXPONENT_LIMIT)
+    });
     let value = if negative { -magnitude } else { magnitude };
     Some((value, bytes.len() - unsigned.len() + digits))
 }
@@ -160,7 +172,9 @@ fn accumulated_digits_value(digits: &[u8], radix: u32) -> f64 {
     digits
         .iter()
         .filter_map(|byte| char::from(*byte).to_digit(radix))
-        .fold(0.0, |value, digit| value * f64::from(radix) + f64::from(digit))
+        .fold(0.0, |value, digit| {
+            value * f64::from(radix) + f64::from(digit)
+        })
 }
 
 /// The correctly rounded value of power-of-two radix `digits`, from their exact big integer.
@@ -184,7 +198,11 @@ pub(super) fn clinger_magnitude(decimal: &Decimal<'_>) -> Option<f64> {
     let exponent = decimal.exponent - decimal.fraction.len() as i64;
     let power = *EXACT_POWERS_OF_TEN.get(usize::try_from(exponent.unsigned_abs()).ok()?)?;
     let value = mantissa as f64;
-    Some(if exponent < 0 { value / power } else { value * power })
+    Some(if exponent < 0 {
+        value / power
+    } else {
+        value * power
+    })
 }
 
 /// The integer the digits of `integer` then `fraction` spell, leading zeros dropped, when they
@@ -220,7 +238,11 @@ pub(super) fn decimal_value(decimal: &Decimal<'_>) -> f64 {
     let magnitude = plain_integer_magnitude(decimal)
         .or_else(|| clinger_magnitude(decimal))
         .unwrap_or_else(|| full_magnitude(decimal.unsigned));
-    if decimal.negative { -magnitude } else { magnitude }
+    if decimal.negative {
+        -magnitude
+    } else {
+        magnitude
+    }
 }
 
 /// The value of a literal with no point and no exponent that is at most 2^53, `None` otherwise.
@@ -243,11 +265,23 @@ pub(super) fn with_ascii_units<R>(units: Units<'_>, parse: impl FnOnce(&[u8]) ->
 /// The ASCII bytes of `units` with their ECMAScript whitespace trimmed at both ends, each
 /// non-ASCII unit replaced by `NON_ASCII_MARK`.
 fn ascii_or_marked(units: &[u16]) -> Vec<u8> {
-    let is_space = |unit: u16| char::from_u32(u32::from(unit)).is_some_and(is_ecma_whitespace_character);
-    let start = units.iter().position(|unit| !is_space(*unit)).unwrap_or(units.len());
-    let end = units.iter().rposition(|unit| !is_space(*unit)).map_or(start, |last| last + 1);
+    let is_space =
+        |unit: u16| char::from_u32(u32::from(unit)).is_some_and(is_ecma_whitespace_character);
+    let start = units
+        .iter()
+        .position(|unit| !is_space(*unit))
+        .unwrap_or(units.len());
+    let end = units
+        .iter()
+        .rposition(|unit| !is_space(*unit))
+        .map_or(start, |last| last + 1);
     units[start..end]
         .iter()
-        .map(|unit| u8::try_from(*unit).ok().filter(u8::is_ascii).unwrap_or(NON_ASCII_MARK))
+        .map(|unit| {
+            u8::try_from(*unit)
+                .ok()
+                .filter(u8::is_ascii)
+                .unwrap_or(NON_ASCII_MARK)
+        })
         .collect()
 }

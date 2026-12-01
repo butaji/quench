@@ -73,11 +73,24 @@ fn weak_entries_of_aged_keys_and_targets_are_pruned_when_they_die() {
             *slot = Some(target);
         }
         collect_minor(&mut heap, [map, weak_ref, key, referent]);
-        assert!([key, value, referent].iter().all(|value| heap.is_live(*value) && !heap.is_old(*value)));
+        assert!(
+            [key, value, referent]
+                .iter()
+                .all(|value| heap.is_live(*value) && !heap.is_old(*value))
+        );
 
         collect_minor(&mut heap, [map, weak_ref]);
-        assert!(![key, value, referent].iter().any(|value| heap.is_live(*value)));
-        assert!(matches!(heap.get(map), Some(Cell::WeakMap { entries, .. }) if entries.iter().next().is_none()));
-        assert!(matches!(heap.get(weak_ref), Some(Cell::WeakRef { target: None, .. })));
+        assert!(
+            ![key, value, referent]
+                .iter()
+                .any(|value| heap.is_live(*value))
+        );
+        assert!(
+            matches!(heap.get(map), Some(Cell::WeakMap { entries, .. }) if entries.iter().next().is_none())
+        );
+        assert!(matches!(
+            heap.get(weak_ref),
+            Some(Cell::WeakRef { target: None, .. })
+        ));
     }
 }

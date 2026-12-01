@@ -4,17 +4,18 @@
 //! spec-suite (WAST) harness lives in quench-wasm-test, so builds of quench do not
 //! compile the harness host's copy of the VM.
 
-use std::fmt;
 use std::borrow::Cow;
+use std::fmt;
 
 mod decode;
 mod interface;
-pub use interface::{interface, Export, ExternKind, Import, Interface};
+pub use interface::{Export, ExternKind, Import, Interface, interface};
 mod shared;
 pub use shared::decode_globals;
 
 pub use decode::{
-    core_features, features_for_path, inspect_binary, inspect_binary_with, js_api_features, validate_binary, ModuleStatus,
+    ModuleStatus, core_features, features_for_path, inspect_binary, inspect_binary_with,
+    js_api_features, validate_binary,
 };
 
 /// Errors at the Wasm frontend boundary.
@@ -74,7 +75,9 @@ impl Engine {
             wast::parser::parse(&buf).map_err(|e| Error::Parse(e.to_string()))?;
         let bytes = wat.encode().map_err(|e| Error::Parse(e.to_string()))?;
         match inspect_binary_with(&bytes, features) {
-            ModuleStatus::Valid => Ok(Module { bytes: Cow::Owned(bytes) }),
+            ModuleStatus::Valid => Ok(Module {
+                bytes: Cow::Owned(bytes),
+            }),
             ModuleStatus::ParseError(message) => Err(Error::Parse(message)),
             ModuleStatus::ValidateError(message) => Err(Error::Validate(message)),
         }
@@ -92,16 +95,19 @@ impl Module<'static> {
     /// A module of `bytes` its caller already parsed and validated under the features it
     /// runs with (the WAST harness validates each directive's module itself).
     pub fn from_validated(bytes: Vec<u8>) -> Self {
-        Self { bytes: Cow::Owned(bytes) }
+        Self {
+            bytes: Cow::Owned(bytes),
+        }
     }
 }
 
 impl Module<'_> {
     /// The module over its own copy of the bytes, for a caller that drops them first.
     pub fn into_owned(self) -> Module<'static> {
-        Module { bytes: Cow::Owned(self.bytes.into_owned()) }
+        Module {
+            bytes: Cow::Owned(self.bytes.into_owned()),
+        }
     }
-
 
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
@@ -114,13 +120,21 @@ mod tests {
 
     #[test]
     fn javascript_validation_accepts_threads_without_changing_the_core_profile() {
-        let module = Engine::new().compile_wat_with_features(
-            "(module (memory 1 1 shared))",
-            super::core_features() | wasmparser::WasmFeatures::THREADS,
-        ).unwrap();
+        let module = Engine::new()
+            .compile_wat_with_features(
+                "(module (memory 1 1 shared))",
+                super::core_features() | wasmparser::WasmFeatures::THREADS,
+            )
+            .unwrap();
         assert!(super::validate_binary(module.bytes()));
-        assert!(matches!(super::inspect_binary(module.bytes()), super::ModuleStatus::Valid));
-        assert!(!matches!(super::inspect_binary_with(module.bytes(), super::core_features()), super::ModuleStatus::Valid));
+        assert!(matches!(
+            super::inspect_binary(module.bytes()),
+            super::ModuleStatus::Valid
+        ));
+        assert!(!matches!(
+            super::inspect_binary_with(module.bytes(), super::core_features()),
+            super::ModuleStatus::Valid
+        ));
         assert!(module.lower_shared_module().is_ok());
         assert!(!super::validate_binary(b"invalid module"));
     }

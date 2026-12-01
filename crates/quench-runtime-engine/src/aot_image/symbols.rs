@@ -10,19 +10,21 @@
 //! Owner: relocation classes C/D (heap values, shapes) and the table; base and join add their
 //! kinds through `SymbolTable::intern`.
 
+use super::AotImage;
+use crate::compiled::RelocKind;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::AotImage;
-use quench_runtime::bytecode::ResidualProgram;
-use crate::compiled::RelocKind;
-use quench_runtime::vm::{DataAttributes, PropertyKey, Vm};
 use quench_runtime::Value;
+use quench_runtime::bytecode::ResidualProgram;
+use quench_runtime::vm::{DataAttributes, PropertyKey, Vm};
 use rustc_hash::FxHashMap;
 use std::hash::Hash;
 #[path = "symbols/guards.rs"]
 mod guards;
 use guards::{GUARD_ACCESS_SHIFT, GUARD_SLOT_BITS, NO_LAYOUT, guard_key};
-pub(crate) use guards::{GuardAccess, guard_read_type, guard_recipe, guarded_layout, guarded_shape};
+pub(crate) use guards::{
+    GuardAccess, guard_read_type, guard_recipe, guarded_layout, guarded_shape,
+};
 
 /// The namespace of `Symbol::BasePc`, whose key is its label in the image's label list: the first number after the `RelocKind` ones.
 const BASE_PC_NAMESPACE: u32 = RelocKind::GuardLayout as u32 + 1;
@@ -53,11 +55,18 @@ pub(crate) enum Symbol {
     ConstantPool(u32),
     Atom(u32),
     /// The base body of `function` entered at record `pc` (a lane leave's continuation).
-    BasePc { function: u32, pc: u32 },
+    BasePc {
+        function: u32,
+        pc: u32,
+    },
     /// The record (`CallRecord`) the direct call of record `pc` of `function` to `callee` reads, a call the closed
     /// world proves (`AotFacts::call_targets`): data the linker places and binds (`AotImage::calls`). A call of a
     /// closed set has one per function of the set.
-    CallRecord { function: u32, pc: u32, callee: u32 },
+    CallRecord {
+        function: u32,
+        pc: u32,
+        callee: u32,
+    },
     /// The narrow decode's upper-word table (`NarrowLayout::upper_words`): a process address, which a
     /// base body's field and element reads take as a hole. The object carries its own copy.
     NarrowUpperWords,
@@ -93,7 +102,10 @@ struct Interned<T> {
 
 impl<T> Default for Interned<T> {
     fn default() -> Self {
-        Self { values: Vec::new(), keys: FxHashMap::default() }
+        Self {
+            values: Vec::new(),
+            keys: FxHashMap::default(),
+        }
     }
 }
 
@@ -133,8 +145,13 @@ impl SymbolTable {
     /// and a recipe's field name carry (atom numbers are per VM, texts are not).
     pub(crate) fn new(program: &ResidualProgram) -> Self {
         let atoms = program.atoms.iter().map(Box::<str>::from).collect();
-        Self { shapes: Interned::default(), heap_values: Interned::default(), atoms, labels: Interned::default(),
-            calls: Interned::default() }
+        Self {
+            shapes: Interned::default(),
+            heap_values: Interned::default(),
+            atoms,
+            labels: Interned::default(),
+            calls: Interned::default(),
+        }
     }
 
     /// The `(namespace, key)` pair code emits for `symbol`; a base PC's key is its interned label,
@@ -142,17 +159,28 @@ impl SymbolTable {
     pub(crate) fn intern(&mut self, symbol: Symbol) -> (u32, u32) {
         match symbol {
             Symbol::BasePc { function, pc } => (BASE_PC_NAMESPACE, self.labels.key((function, pc))),
-            Symbol::CallRecord { function, pc, callee } => (CALL_RECORD_NAMESPACE, self.calls.key((function, pc, callee))),
+            Symbol::CallRecord {
+                function,
+                pc,
+                callee,
+            } => (
+                CALL_RECORD_NAMESPACE,
+                self.calls.key((function, pc, callee)),
+            ),
             other => (other.namespace(), other.key()),
         }
     }
 
     /// The image atom of `text`: a program atom with that text, or a text added past them.
     pub(crate) fn text_atom(&mut self, text: &str) -> u32 {
-        let at = self.atoms.iter().position(|atom| &**atom == text).unwrap_or_else(|| {
-            self.atoms.push(text.into());
-            self.atoms.len() - 1
-        });
+        let at = self
+            .atoms
+            .iter()
+            .position(|atom| &**atom == text)
+            .unwrap_or_else(|| {
+                self.atoms.push(text.into());
+                self.atoms.len() - 1
+            });
         at as u32
     }
 
@@ -167,25 +195,48 @@ impl SymbolTable {
     /// The key of the guard of `access` of `slot` of an object of `recipe` (`Symbol::GuardShape`):
     /// the recipe's number in the same table as `shape`, the access and the slot, in one key
     /// (`guard_key`).
-    pub(crate) fn guard_shape(&mut self, recipe: ShapeRecipe, slot: u16, access: GuardAccess) -> Option<u32> {
+    pub(crate) fn guard_shape(
+        &mut self,
+        recipe: ShapeRecipe,
+        slot: u16,
+        access: GuardAccess,
+    ) -> Option<u32> {
         guard_key(self.shapes.key(recipe), slot, access)
     }
 
     /// The symbol `(namespace, key)` names in `image`, the inverse of `intern`.
     pub(crate) fn decode(image: &AotImage, namespace: u32, key: u32) -> Option<Symbol> {
         match namespace {
-            BASE_PC_NAMESPACE => image.labels.get(key as usize).map(|&(function, pc)| Symbol::BasePc { function, pc }),
-            CALL_RECORD_NAMESPACE => image.calls.get(key as usize).map(|call| Symbol::CallRecord { function: call.function, pc: call.pc, callee: call.callee }),
+            BASE_PC_NAMESPACE => image
+                .labels
+                .get(key as usize)
+                .map(|&(function, pc)| Symbol::BasePc { function, pc }),
+            CALL_RECORD_NAMESPACE => image
+                .calls
+                .get(key as usize)
+                .map(|call| Symbol::CallRecord {
+                    function: call.function,
+                    pc: call.pc,
+                    callee: call.callee,
+                }),
             NARROW_WORDS_NAMESPACE => (key == 0).then_some(Symbol::NarrowUpperWords),
             ATTENTION_NAMESPACE => (key == 0).then_some(Symbol::Attention),
-            _ => KEYED.iter().find(|(kind, _)| *kind == namespace).map(|(_, make)| make(key)),
+            _ => KEYED
+                .iter()
+                .find(|(kind, _)| *kind == namespace)
+                .map(|(_, make)| make(key)),
         }
     }
 
     /// The recipe tables, the label list and the call sites the image carries.
     pub(crate) fn finish(self) -> Finished {
-        Finished { shapes: self.shapes.values, heap_values: self.heap_values.values, atoms: self.atoms, labels: self.labels.values,
-            calls: self.calls.values }
+        Finished {
+            shapes: self.shapes.values,
+            heap_values: self.heap_values.values,
+            atoms: self.atoms,
+            labels: self.labels.values,
+            calls: self.calls.values,
+        }
     }
 }
 
@@ -245,19 +296,31 @@ impl Symbol {
             Self::HolderLink(_) => RelocKind::HolderLink as u32,
             Self::HolderValue(_) => RelocKind::HolderValue as u32,
             Self::GuardLayout(_) => RelocKind::GuardLayout as u32,
-            _ => unreachable!("a base PC, a call record and the sentinels have their own namespaces"),
+            _ => {
+                unreachable!("a base PC, a call record and the sentinels have their own namespaces")
+            }
         }
     }
 
     /// The key of a symbol keyed by its own number (a base PC is keyed by its label, `intern`).
     fn key(self) -> u32 {
         match self {
-            Self::EntryCell(key) | Self::Descriptor(key) | Self::CaptureWords(key) | Self::Helper(key)
-                | Self::ConstantPool(key) | Self::Atom(key) | Self::HeapValue(key) | Self::Shape(key) | Self::GuardShape(key)
-                | Self::HolderLink(key) | Self::HolderValue(key) | Self::GuardLayout(key) => key,
+            Self::EntryCell(key)
+            | Self::Descriptor(key)
+            | Self::CaptureWords(key)
+            | Self::Helper(key)
+            | Self::ConstantPool(key)
+            | Self::Atom(key)
+            | Self::HeapValue(key)
+            | Self::Shape(key)
+            | Self::GuardShape(key)
+            | Self::HolderLink(key)
+            | Self::HolderValue(key)
+            | Self::GuardLayout(key) => key,
             Self::Invalidation | Self::NarrowUpperWords | Self::Attention => 0,
-            Self::BasePc { .. } | Self::CallRecord { .. } =>
-                unreachable!("a base PC or a call record is keyed by its site (`intern`)"),
+            Self::BasePc { .. } | Self::CallRecord { .. } => {
+                unreachable!("a base PC or a call record is keyed by its site (`intern`)")
+            }
         }
     }
 }
@@ -271,10 +334,20 @@ pub(crate) fn resolve_recipe(symbol: Symbol, image: &AotImage, vm: &mut Vm) -> O
     match symbol {
         Symbol::HeapValue(key) => Some(heap_value(image, vm, key)?.to_bits()),
         Symbol::Shape(key) => Some(u64::from(shape(image, vm, key)?)),
-        Symbol::GuardShape(key) => Some(u64::from(guarded_shape(image, vm, key).map_or(NO_SHAPE, |(shape, _, _)| shape))),
-        Symbol::HolderLink(key) => Some(holder_constant(image, vm, key).map_or(NO_LINK, |(_, link, _)| u64::from(link))),
-        Symbol::HolderValue(key) => Some(holder_constant(image, vm, key).map_or(Value::UNDEFINED, |(_, _, value)| value).to_bits()),
-        Symbol::GuardLayout(key) => Some(u64::from(guarded_layout(image, vm, key).unwrap_or(NO_LAYOUT))),
+        Symbol::GuardShape(key) => Some(u64::from(
+            guarded_shape(image, vm, key).map_or(NO_SHAPE, |(shape, _, _)| shape),
+        )),
+        Symbol::HolderLink(key) => {
+            Some(holder_constant(image, vm, key).map_or(NO_LINK, |(_, link, _)| u64::from(link)))
+        }
+        Symbol::HolderValue(key) => Some(
+            holder_constant(image, vm, key)
+                .map_or(Value::UNDEFINED, |(_, _, value)| value)
+                .to_bits(),
+        ),
+        Symbol::GuardLayout(key) => Some(u64::from(
+            guarded_layout(image, vm, key).unwrap_or(NO_LAYOUT),
+        )),
         _ => None,
     }
 }
@@ -282,7 +355,9 @@ pub(crate) fn resolve_recipe(symbol: Symbol, image: &AotImage, vm: &mut Vm) -> O
 /// The value of heap value recipe `key`, in `vm`.
 fn heap_value(image: &AotImage, vm: &mut Vm, key: u32) -> Option<Value> {
     match *image.heap_values.get(key as usize)? {
-        HeapValueRecipe::Intrinsic(id) => Some(vm.native_value(*quench_runtime::tier_surface::Native::ALL.get(id as usize)?)),
+        HeapValueRecipe::Intrinsic(id) => {
+            Some(vm.native_value(*quench_runtime::tier_surface::Native::ALL.get(id as usize)?))
+        }
         HeapValueRecipe::Global(atom) => {
             let atom = vm.intern_atom(image.atoms.get(atom as usize)?);
             let globals = vm.realm.globals;
@@ -310,7 +385,8 @@ fn closure_of(vm: &Vm, function: u32) -> Option<Value> {
 fn prototype_of(vm: &mut Vm, function: u32) -> Option<Value> {
     let closure = closure_of(vm, function)?;
     let atom = vm.prototype_atom();
-    vm.own_property(closure, atom).filter(|prototype| prototype.is_heap())
+    vm.own_property(closure, atom)
+        .filter(|prototype| prototype.is_heap())
 }
 
 /// The shape of shape recipe `key`: the empty object of its prototype, as its constructor's
@@ -328,14 +404,19 @@ fn shape(image: &AotImage, vm: &mut Vm, key: u32) -> Option<u32> {
     }
     for &(atom, attributes) in recipe.fields.iter() {
         let atom = vm.intern_atom(image.atoms.get(atom as usize)?);
-        shape = vm.transition_data_property_shape(shape, PropertyKey::string(atom), data_attributes(attributes));
+        shape = vm.transition_data_property_shape(
+            shape,
+            PropertyKey::string(atom),
+            data_attributes(attributes),
+        );
     }
     Some(shape)
 }
 
 /// The link a holder that does not resolve names (`Symbol::HolderLink`): bits outside the link
 /// field, so no receiver's masked link equals it and the read asks the VM's caches.
-const NO_LINK: u64 = !quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.proto_mask as u64 & 0xffff_ffff;
+const NO_LINK: u64 =
+    !quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.proto_mask as u64 & 0xffff_ffff;
 const _: () = assert!(NO_LINK != 0);
 
 /// The prototype method fact of holder guard key `key` (`GuardAccess::Holder`), proven in `vm`
@@ -343,19 +424,36 @@ const _: () = assert!(NO_LINK != 0);
 /// where the holder holds the name as a plain data field at the key's slot. The holder is marked a
 /// prototype, so a write of its values retires the code that took the value
 /// (`ahead_images::holder_dependencies` subscribes it under the shape).
-pub(crate) fn holder_constant(image: &AotImage, vm: &mut Vm, key: u32) -> Option<(u32, u32, Value)> {
+pub(crate) fn holder_constant(
+    image: &AotImage,
+    vm: &mut Vm,
+    key: u32,
+) -> Option<(u32, u32, Value)> {
     let slot = (key & ((1 << GUARD_ACCESS_SHIFT) - 1)) as u16;
-    let access = *GuardAccess::ALL.get(((key >> GUARD_ACCESS_SHIFT) & ((1 << GuardAccess::BITS) - 1)) as usize)?;
-    if access != GuardAccess::Holder { return None; }
+    let access = *GuardAccess::ALL
+        .get(((key >> GUARD_ACCESS_SHIFT) & ((1 << GuardAccess::BITS) - 1)) as usize)?;
+    if access != GuardAccess::Holder {
+        return None;
+    }
     let recipe = image.shapes.get((key >> GUARD_SLOT_BITS) as usize)?;
-    let (Some(holder), [(atom, _)]) = (recipe.prototype, &recipe.fields[..]) else { return None };
+    let (Some(holder), [(atom, _)]) = (recipe.prototype, &recipe.fields[..]) else {
+        return None;
+    };
     let holder = heap_value(image, vm, holder)?;
     let atom = vm.intern_atom(image.atoms.get(*atom as usize)?);
     let (shape, at) = vm.holder_data_field(holder, atom)?;
-    if at != usize::from(slot) { return None; }
-    let value = vm.own_property(holder, atom).filter(|value| !value.is_deleted())?;
+    if at != usize::from(slot) {
+        return None;
+    }
+    let value = vm
+        .own_property(holder, atom)
+        .filter(|value| !value.is_deleted())?;
     vm.mark_prototype(holder);
-    Some((shape, quench_runtime::tier_surface::ProtoLink::of(holder).bits(), value))
+    Some((
+        shape,
+        quench_runtime::tier_surface::ProtoLink::of(holder).bits(),
+        value,
+    ))
 }
 
 /// The data attributes of a field's attribute bits.

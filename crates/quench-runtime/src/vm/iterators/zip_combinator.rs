@@ -40,7 +40,11 @@ impl Vm {
         } else {
             (self.iterator_zip_inputs(p, input)?, None)
         };
-        let rooted = iterators.iter().chain(keys.iter().flatten()).copied().collect::<Vec<_>>();
+        let rooted = iterators
+            .iter()
+            .chain(keys.iter().flatten())
+            .copied()
+            .collect::<Vec<_>>();
         self.with_call_roots(rooted, |vm| {
             let padding = vm
                 .iterator_zip_padding(p, padding_object, keys.as_deref(), iterators.len())
@@ -151,9 +155,22 @@ impl Vm {
         keys: Option<&[Value]>,
     ) -> ZipRoots {
         let helper = self.heap.root(helper);
-        let iterators = iterators.iter().copied().map(|value| self.heap.root(value)).collect();
-        let padding = padding.iter().copied().map(|value| self.heap.root(value)).collect();
-        let keys = keys.map(|keys| keys.iter().copied().map(|value| self.heap.root(value)).collect());
+        let iterators = iterators
+            .iter()
+            .copied()
+            .map(|value| self.heap.root(value))
+            .collect();
+        let padding = padding
+            .iter()
+            .copied()
+            .map(|value| self.heap.root(value))
+            .collect();
+        let keys = keys.map(|keys| {
+            keys.iter()
+                .copied()
+                .map(|value| self.heap.root(value))
+                .collect()
+        });
         ZipRoots {
             helper,
             iterators,
@@ -301,7 +318,10 @@ impl Vm {
             return self.iterator_result(Value::UNDEFINED, true);
         }
         if state.ended_count > 0
-            && matches!(state.mode, IteratorZipMode::Shortest | IteratorZipMode::Strict)
+            && matches!(
+                state.mode,
+                IteratorZipMode::Shortest | IteratorZipMode::Strict
+            )
         {
             return self.zip_close_ended(p, helper, roots, state);
         }
@@ -351,9 +371,7 @@ impl Vm {
             },
         );
         let result = if let Some(keys) = keys {
-            let object = self
-                .heap
-                .alloc_object(Self::empty_object(Value::NULL));
+            let object = self.heap.alloc_object(Self::empty_object(Value::NULL));
             for (key, value) in keys.into_iter().zip(values) {
                 self.set_index(p, object, key, value)?;
             }

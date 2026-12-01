@@ -1,12 +1,12 @@
 //! Legacy public binding policy over the configured SDK/native binding registry.
-use crate::{modules::node_errors_shared_vm::{plain_coded, Plain}, modules::js::node_state};
+use crate::{
+    modules::js::node_state,
+    modules::node_errors_shared_vm::{Plain, plain_coded},
+};
 use quench_runtime::{NativeContext, RootId, RootedError};
 include!("node_legacy_bindings.rs");
 
-fn name(
-    context: &mut NativeContext<'_>,
-    args: &[RootId],
-) -> Result<(String, RootId), RootedError> {
+fn name(context: &mut NativeContext<'_>, args: &[RootId]) -> Result<(String, RootId), RootedError> {
     let value = args.first().copied().unwrap_or_else(|| context.undefined());
     let string = context.with_startup_intrinsics(|context| {
         let global = context.global_root()?;
@@ -50,11 +50,13 @@ pub(crate) fn binding(
         state.cli_options.enabled("--permission") || state.cli_options.enabled("--permission-audit")
     };
     if permission_enabled {
-        let error = plain_coded(context, Plain::Error, crate::modules::codes::ACCESS_DENIED, "process.binding")?;
-        for (name, value) in [
-            ("permission", ""),
-            ("resource", ""),
-        ] {
+        let error = plain_coded(
+            context,
+            Plain::Error,
+            crate::modules::codes::ACCESS_DENIED,
+            "process.binding",
+        )?;
+        for (name, value) in [("permission", ""), ("resource", "")] {
             let key = context.string_rooted(name);
             let value = context.string_rooted(value);
             context.define_data_property_rooted(error, key, value, true, true, true)?;

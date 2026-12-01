@@ -1,8 +1,8 @@
 //! EventEmitter inspection derives copies and counts from its listener store.
 
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{arg, get, is_undefined, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 fn arguments(context: &mut NativeContext<'_>, args: &[RootId]) -> (RootId, RootId) {
     let undefined = context.undefined();
@@ -22,10 +22,7 @@ fn record(
     }
     context.get_property_rooted(events, event)
 }
-fn entries(
-    context: &mut NativeContext<'_>,
-    record: RootId,
-) -> Result<Vec<RootId>, RootedError> {
+fn entries(context: &mut NativeContext<'_>, record: RootId) -> Result<Vec<RootId>, RootedError> {
     if is_undefined(context, record) {
         return Ok(Vec::new());
     }
@@ -242,7 +239,6 @@ fn mutable_record(
     event: RootId,
     record: RootId,
 ) -> Result<RootId, RootedError> {
-    
     let key = get(context, data, "emittingKey")?;
     let emitting = context.get_property_rooted(record, key)?;
     let zero = context.number(0.0);
@@ -398,7 +394,6 @@ fn reset_listener_store(
     data: RootId,
     target: RootId,
 ) -> Result<(), RootedError> {
-    
     let events = context.null_object_rooted()?;
     context.assign_named_property_rooted(target, "_events", events)?;
     let zero = context.number(0.0);
@@ -414,7 +409,6 @@ pub(crate) fn remove_all_listeners(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    
     let missing = context.undefined();
     let target = args.first().copied().unwrap_or(missing);
     let event = args.get(1).copied().unwrap_or(missing);
@@ -483,10 +477,7 @@ pub(crate) fn remove_all_listeners(
     Ok(target)
 }
 
-fn validate_listener(
-    context: &mut NativeContext<'_>,
-    listener: RootId,
-) -> Result<(), RootedError> {
+fn validate_listener(context: &mut NativeContext<'_>, listener: RootId) -> Result<(), RootedError> {
     if context.is_callable_rooted(listener)? {
         return Ok(());
     }
@@ -501,7 +492,6 @@ pub(crate) fn add_listener(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    
     let missing = context.undefined();
     let target = args.first().copied().unwrap_or(missing);
     let event = args.get(1).copied().unwrap_or(missing);
@@ -710,7 +700,11 @@ fn unhandled_or_dispatch(
     if !values.is_empty() && !(internal_only && owner_destroyed) {
         return emit_listeners(context, target, &[target, event, arguments, listeners]);
     }
-    let call_arguments = if is_undefined(context, arguments) { Vec::new() } else { entries(context, arguments)? };
+    let call_arguments = if is_undefined(context, arguments) {
+        Vec::new()
+    } else {
+        entries(context, arguments)?
+    };
     if internal_only {
         for listener in values {
             if context.is_callable_rooted(listener)? {
@@ -724,7 +718,12 @@ fn unhandled_or_dispatch(
         return Err(context.throw(error));
     }
     let detail = super::console_format_shared_vm::inspect(context, error, Default::default())?;
-    let unhandled = plain_coded(context, Plain::Error, crate::modules::codes::UNHANDLED_ERROR, &format!("Unhandled error. ({detail})"))?;
+    let unhandled = plain_coded(
+        context,
+        Plain::Error,
+        crate::modules::codes::UNHANDLED_ERROR,
+        &format!("Unhandled error. ({detail})"),
+    )?;
     context.assign_named_property_rooted(unhandled, "context", error)?;
     Err(context.throw(unhandled))
 }
@@ -747,78 +746,159 @@ fn symbol_for(context: &mut NativeContext<'_>, description: &str) -> Result<Root
 const PROTOTYPE_METHODS: &[(&str, MarkedOperation, u32)] = &[
     ("eventNames", marked_operation!("emitterProtoEventNames"), 0),
     ("listeners", marked_operation!("emitterProtoListeners"), 1),
-    ("rawListeners", marked_operation!("emitterProtoRawListeners"), 1),
-    ("listenerCount", marked_operation!("emitterProtoListenerCount"), 2),
-    ("addListener", marked_operation!("emitterProtoAddListener"), 2),
-    ("prependListener", marked_operation!("emitterProtoPrependListener"), 2),
+    (
+        "rawListeners",
+        marked_operation!("emitterProtoRawListeners"),
+        1,
+    ),
+    (
+        "listenerCount",
+        marked_operation!("emitterProtoListenerCount"),
+        2,
+    ),
+    (
+        "addListener",
+        marked_operation!("emitterProtoAddListener"),
+        2,
+    ),
+    (
+        "prependListener",
+        marked_operation!("emitterProtoPrependListener"),
+        2,
+    ),
     ("once", marked_operation!("emitterProtoOnce"), 2),
-    ("prependOnceListener", marked_operation!("emitterProtoPrependOnceListener"), 2),
-    ("removeListener", marked_operation!("emitterProtoRemoveListener"), 2),
-    ("removeAllListeners", marked_operation!("emitterProtoRemoveAllListeners"), 1),
+    (
+        "prependOnceListener",
+        marked_operation!("emitterProtoPrependOnceListener"),
+        2,
+    ),
+    (
+        "removeListener",
+        marked_operation!("emitterProtoRemoveListener"),
+        2,
+    ),
+    (
+        "removeAllListeners",
+        marked_operation!("emitterProtoRemoveAllListeners"),
+        1,
+    ),
     ("emit", marked_operation!("emitterProtoEmit"), 1),
 ];
 
-
-pub(crate) fn proto_event_names(c: &mut NativeContext<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn proto_event_names(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let missing = c.undefined();
     names(c, missing, &[this])
 }
 
-pub(crate) fn proto_listeners(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn proto_listeners(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (missing, event) = (c.undefined(), arg(c, args, 0));
     listeners(c, missing, &[this, event])
 }
 
-pub(crate) fn proto_raw_listeners(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn proto_raw_listeners(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (missing, event) = (c.undefined(), arg(c, args, 0));
     raw_listeners(c, missing, &[this, event])
 }
 
-pub(crate) fn proto_listener_count(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn proto_listener_count(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (missing, event, listener) = (c.undefined(), arg(c, args, 0), arg(c, args, 1));
     count(c, missing, &[this, event, listener])
 }
 
-fn proto_add(c: &mut NativeContext<'_>, this: RootId, args: &[RootId], prepend: bool) -> Result<RootId, RootedError> {
+fn proto_add(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+    prepend: bool,
+) -> Result<RootId, RootedError> {
     let (missing, event, listener) = (c.undefined(), arg(c, args, 0), arg(c, args, 1));
     let prepend = c.boolean(prepend);
     add_listener(c, missing, &[this, event, listener, prepend])
 }
 
-pub(crate) fn proto_add_listener(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn proto_add_listener(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     proto_add(c, this, args, false)
 }
 
-pub(crate) fn proto_prepend_listener(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn proto_prepend_listener(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     proto_add(c, this, args, true)
 }
 
-fn proto_once_with(c: &mut NativeContext<'_>, this: RootId, args: &[RootId], prepend: bool) -> Result<RootId, RootedError> {
+fn proto_once_with(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+    prepend: bool,
+) -> Result<RootId, RootedError> {
     let (missing, event, listener) = (c.undefined(), arg(c, args, 0), arg(c, args, 1));
     let prepend = c.boolean(prepend);
     once(c, missing, &[this, event, listener, prepend])
 }
 
-pub(crate) fn proto_once(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn proto_once(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     proto_once_with(c, this, args, false)
 }
 
-pub(crate) fn proto_prepend_once_listener(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn proto_prepend_once_listener(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     proto_once_with(c, this, args, true)
 }
 
-pub(crate) fn proto_remove_listener(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn proto_remove_listener(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (missing, event, listener) = (c.undefined(), arg(c, args, 0), arg(c, args, 1));
     remove_listener(c, missing, &[this, event, listener])
 }
 
-pub(crate) fn proto_remove_all_listeners(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn proto_remove_all_listeners(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (missing, event) = (c.undefined(), arg(c, args, 0));
     let has_event = c.boolean(!args.is_empty());
     remove_all_listeners(c, missing, &[this, event, has_event])
 }
 
-pub(crate) fn proto_emit(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn proto_emit(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (missing, event) = (c.undefined(), arg(c, args, 0));
     let rest = c.array_rooted(args.get(1..).unwrap_or(&[]))?;
     emit(c, missing, &[this, event, rest])
@@ -827,7 +907,11 @@ pub(crate) fn proto_emit(c: &mut NativeContext<'_>, this: RootId, args: &[RootId
 /// `EventEmitter` (callable as `EventEmitter.call(this)` and with `new`): runs
 /// `EventEmitter.init` on the receiver, whatever function that property holds (`node:domain`
 /// replaces it).
-pub(crate) fn constructor(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn constructor(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let emitter = get(c, data, "emitter")?;
     let init = get(c, emitter, "init")?;
@@ -837,13 +921,21 @@ pub(crate) fn constructor(c: &mut NativeContext<'_>, this: RootId, args: &[RootI
 
 /// `EventEmitter.init(options)`: a fresh listener store unless the receiver inherits one it
 /// already shadows, `_maxListeners` kept or `undefined`, and the capture-rejections flag.
-pub(crate) fn init(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn init(
+    c: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let shape_key = get(c, data, "shapeKey")?;
     let capture_key = get(c, data, "captureKey")?;
     let events = get(c, this, "_events")?;
     let prototype = c.prototype_rooted(this)?;
-    let inherited = if c.is_object_rooted(prototype)? { get(c, prototype, "_events")? } else { c.undefined() };
+    let inherited = if c.is_object_rooted(prototype)? {
+        get(c, prototype, "_events")?
+    } else {
+        c.undefined()
+    };
     let fresh = is_undefined(c, events) || c.strict_equal_rooted(events, inherited)?;
     if fresh {
         let store = c.null_object_rooted()?;
@@ -859,7 +951,11 @@ pub(crate) fn init(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> 
         c.assign_named_property_rooted(this, "_maxListeners", missing)?;
     }
     let options = arg(c, args, 0);
-    let capture = if c.is_object_rooted(options)? { get(c, options, "captureRejections")? } else { missing };
+    let capture = if c.is_object_rooted(options)? {
+        get(c, options, "captureRejections")?
+    } else {
+        missing
+    };
     let value = if c.truthy_rooted(capture)? {
         super::event_constructor_shared_vm::validate_capture_rejections(c, missing, &[capture])?;
         c.boolean(true)
@@ -873,11 +969,22 @@ pub(crate) fn init(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> 
 }
 
 /// Defines the shared `EventEmitter` class as `globalThis.__nodeEventEmitter`.
-pub(crate) fn install_class(c: &mut NativeContext<'_>, data: RootId) -> Result<RootId, RootedError> {
-    let emitter = c.host_constructor_named_with_data(crate::host::shared_vm::operation!("emitterConstructor"), "EventEmitter", data)?;
+pub(crate) fn install_class(
+    c: &mut NativeContext<'_>,
+    data: RootId,
+) -> Result<RootId, RootedError> {
+    let emitter = c.host_constructor_named_with_data(
+        crate::host::shared_vm::operation!("emitterConstructor"),
+        "EventEmitter",
+        data,
+    )?;
     c.assign_named_property_rooted(data, "emitter", emitter)?;
     // Node assigns `init` an anonymous function.
-    let init = c.host_function_named_with_data(crate::host::shared_vm::operation!("emitterInit"), "", data)?;
+    let init = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("emitterInit"),
+        "",
+        data,
+    )?;
     c.assign_named_property_rooted(emitter, "init", init)?;
     let rejection = symbol_for(c, REJECTION_SYMBOL)?;
     c.assign_named_property_rooted(emitter, "captureRejectionSymbol", rejection)?;

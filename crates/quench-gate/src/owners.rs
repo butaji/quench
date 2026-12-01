@@ -25,5 +25,9 @@ const OWNERS: &[(&str, &str)] = &[
 
 /// The thread that owns the test named `test`.
 pub fn of(test: &str) -> &'static str {
-    OWNERS.iter().filter(|(prefix, _)| test.starts_with(prefix)).max_by_key(|(prefix, _)| prefix.len()).map_or("I", |(_, owner)| owner)
+    OWNERS
+        .iter()
+        .filter(|(prefix, _)| test.starts_with(prefix))
+        .max_by_key(|(prefix, _)| prefix.len())
+        .map_or("I", |(_, owner)| owner)
 }

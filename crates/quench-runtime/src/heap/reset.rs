@@ -81,8 +81,12 @@ impl Heap {
     /// Restarts the GC and memory profiles when their features are on.
     pub(super) fn reset_profiles(&mut self) {
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        { self.gc_profile = GcProfile::default(); }
+        {
+            self.gc_profile = GcProfile::default();
+        }
         #[cfg(feature = "profile-memory")]
-        { self.memory_profile = memory_profile::MemoryProfile::default(); }
+        {
+            self.memory_profile = memory_profile::MemoryProfile::default();
+        }
     }
 }

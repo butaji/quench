@@ -28,7 +28,10 @@ pub(crate) struct Server {
 
 impl Server {
     fn socket_address(&self) -> SocketAddr {
-        SocketAddr::new(self.address, if self.port == 0 { DNS_PORT } else { self.port })
+        SocketAddr::new(
+            self.address,
+            if self.port == 0 { DNS_PORT } else { self.port },
+        )
     }
 }
 
@@ -55,7 +58,10 @@ impl Config {
             .or(system.timeout)
             .unwrap_or(DEFAULT_TIMEOUT);
         let servers = if system.servers.is_empty() {
-            vec![Server { address: DEFAULT_SERVER, port: DNS_PORT }]
+            vec![Server {
+                address: DEFAULT_SERVER,
+                port: DNS_PORT,
+            }]
         } else {
             system.servers
         };
@@ -63,7 +69,10 @@ impl Config {
             servers,
             timeout,
             tries: u32::try_from(tries).unwrap_or(1).max(1),
-            max_timeout: u64::try_from(max_timeout_ms).ok().filter(|&ms| ms > 0).map(Duration::from_millis),
+            max_timeout: u64::try_from(max_timeout_ms)
+                .ok()
+                .filter(|&ms| ms > 0)
+                .map(Duration::from_millis),
             local_v4: None,
             local_v6: None,
         }
@@ -77,20 +86,33 @@ struct SystemConfig {
 
 impl SystemConfig {
     fn read() -> Self {
-        let mut config = Self { servers: Vec::new(), timeout: None };
-        let Ok(text) = std::fs::read_to_string(RESOLV_CONF) else { return config };
+        let mut config = Self {
+            servers: Vec::new(),
+            timeout: None,
+        };
+        let Ok(text) = std::fs::read_to_string(RESOLV_CONF) else {
+            return config;
+        };
         for line in text.lines() {
             let mut words = line.split_whitespace();
             match words.next() {
                 Some("nameserver") => {
-                    let address = words.next().map(|word| word.split('%').next().unwrap_or(word));
+                    let address = words
+                        .next()
+                        .map(|word| word.split('%').next().unwrap_or(word));
                     if let Some(address) = address.and_then(|text| text.parse::<IpAddr>().ok()) {
-                        config.servers.push(Server { address, port: DNS_PORT });
+                        config.servers.push(Server {
+                            address,
+                            port: DNS_PORT,
+                        });
                     }
                 }
                 Some("options") => {
                     for option in words {
-                        if let Some(seconds) = option.strip_prefix("timeout:").and_then(|value| value.parse::<u64>().ok()) {
+                        if let Some(seconds) = option
+                            .strip_prefix("timeout:")
+                            .and_then(|value| value.parse::<u64>().ok())
+                        {
                             config.timeout = Some(Duration::from_secs(seconds));
                         }
                     }
@@ -118,7 +140,10 @@ pub(crate) fn query(config: &Config, name: &str, kind: RecordType) -> Result<Res
     for attempt in 0..attempts {
         let server = &config.servers[attempt % config.servers.len()];
         let rounds = (attempt / config.servers.len()) as u32;
-        let mut timeout = config.timeout.checked_mul(1 << rounds.min(u32::BITS - 1)).unwrap_or(Duration::MAX);
+        let mut timeout = config
+            .timeout
+            .checked_mul(1 << rounds.min(u32::BITS - 1))
+            .unwrap_or(Duration::MAX);
         if let Some(max) = config.max_timeout {
             // The cap never shortens a try below the base timeout.
             timeout = timeout.min(max).max(config.timeout);
@@ -131,7 +156,13 @@ pub(crate) fn query(config: &Config, name: &str, kind: RecordType) -> Result<Res
     Err(last)
 }
 
-fn exchange(config: &Config, server: &Server, name: &str, kind: RecordType, timeout: Duration) -> Result<Exchange, Status> {
+fn exchange(
+    config: &Config,
+    server: &Server,
+    name: &str,
+    kind: RecordType,
+    timeout: Duration,
+) -> Result<Exchange, Status> {
     let id = query_id();
     let message = wire::encode_query(id, name, kind).map_err(|_| Status::BadName)?;
     let outcome = match udp(config, server, &message, id, timeout) {
@@ -148,11 +179,25 @@ fn query_id() -> u16 {
     let mut bytes = [0u8; 2];
     // The kernel's randomness, which links nothing of OpenSSL into an image that resolves names.
     // SAFETY: `bytes` is writable for its length.
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd"
+    ))]
     let filled = unsafe { libc::getentropy(bytes.as_mut_ptr().cast(), bytes.len()) } == 0;
     #[cfg(target_os = "linux")]
-    let filled = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) } == bytes.len() as isize;
-    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "linux")))]
+    let filled = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) }
+        == bytes.len() as isize;
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "linux"
+    )))]
     let filled = false;
     if !filled {
         let nanos = std::time::SystemTime::now()
@@ -165,8 +210,14 @@ fn query_id() -> u16 {
 
 fn local_address(config: &Config, server: &SocketAddr) -> SocketAddr {
     match server {
-        SocketAddr::V4(_) => SocketAddr::new(IpAddr::V4(config.local_v4.unwrap_or(Ipv4Addr::UNSPECIFIED)), 0),
-        SocketAddr::V6(_) => SocketAddr::new(IpAddr::V6(config.local_v6.unwrap_or(Ipv6Addr::UNSPECIFIED)), 0),
+        SocketAddr::V4(_) => SocketAddr::new(
+            IpAddr::V4(config.local_v4.unwrap_or(Ipv4Addr::UNSPECIFIED)),
+            0,
+        ),
+        SocketAddr::V6(_) => SocketAddr::new(
+            IpAddr::V6(config.local_v6.unwrap_or(Ipv6Addr::UNSPECIFIED)),
+            0,
+        ),
     }
 }
 
@@ -178,9 +229,16 @@ fn io_status(error: &std::io::Error) -> Status {
 }
 
 /// One UDP exchange; datagrams for other queries are ignored until the deadline.
-fn udp(config: &Config, server: &Server, message: &[u8], id: u16, timeout: Duration) -> Result<Response, Status> {
+fn udp(
+    config: &Config,
+    server: &Server,
+    message: &[u8],
+    id: u16,
+    timeout: Duration,
+) -> Result<Response, Status> {
     let target = server.socket_address();
-    let socket = UdpSocket::bind(local_address(config, &target)).map_err(|error| io_status(&error))?;
+    let socket =
+        UdpSocket::bind(local_address(config, &target)).map_err(|error| io_status(&error))?;
     socket.connect(target).map_err(|error| io_status(&error))?;
     socket.send(message).map_err(|error| io_status(&error))?;
     let deadline = Instant::now() + timeout;
@@ -190,8 +248,12 @@ fn udp(config: &Config, server: &Server, message: &[u8], id: u16, timeout: Durat
         if remaining.is_zero() {
             return Err(Status::Timeout);
         }
-        socket.set_read_timeout(Some(remaining)).map_err(|error| io_status(&error))?;
-        let length = socket.recv(&mut buffer).map_err(|error| io_status(&error))?;
+        socket
+            .set_read_timeout(Some(remaining))
+            .map_err(|error| io_status(&error))?;
+        let length = socket
+            .recv(&mut buffer)
+            .map_err(|error| io_status(&error))?;
         match wire::decode(&buffer[..length]) {
             Ok(response) if response.id == id => return Ok(response),
             Ok(_) => continue,
@@ -201,27 +263,54 @@ fn udp(config: &Config, server: &Server, message: &[u8], id: u16, timeout: Durat
 }
 
 /// One TCP exchange: a length-prefixed query and answer.
-fn tcp(config: &Config, server: &Server, message: &[u8], id: u16, timeout: Duration) -> Result<Response, Status> {
+fn tcp(
+    config: &Config,
+    server: &Server,
+    message: &[u8],
+    id: u16,
+    timeout: Duration,
+) -> Result<Response, Status> {
     let target = server.socket_address();
     let deadline = Instant::now() + timeout;
-    let socket = socket2::Socket::new(socket2::Domain::for_address(target), socket2::Type::STREAM, None)
+    let socket = socket2::Socket::new(
+        socket2::Domain::for_address(target),
+        socket2::Type::STREAM,
+        None,
+    )
+    .map_err(|error| io_status(&error))?;
+    socket
+        .bind(&local_address(config, &target).into())
         .map_err(|error| io_status(&error))?;
-    socket.bind(&local_address(config, &target).into()).map_err(|error| io_status(&error))?;
-    socket.connect_timeout(&target.into(), timeout).map_err(|error| io_status(&error))?;
+    socket
+        .connect_timeout(&target.into(), timeout)
+        .map_err(|error| io_status(&error))?;
     let mut stream: TcpStream = socket.into();
     let remaining = |deadline: Instant| {
         let left = deadline.saturating_duration_since(Instant::now());
         (!left.is_zero()).then_some(left).ok_or(Status::Timeout)
     };
-    stream.set_write_timeout(Some(remaining(deadline)?)).map_err(|error| io_status(&error))?;
+    stream
+        .set_write_timeout(Some(remaining(deadline)?))
+        .map_err(|error| io_status(&error))?;
     let length = u16::try_from(message.len()).map_err(|_| Status::BadQuery)?;
-    stream.write_all(&length.to_be_bytes()).and_then(|()| stream.write_all(message)).map_err(|error| io_status(&error))?;
-    stream.set_read_timeout(Some(remaining(deadline)?)).map_err(|error| io_status(&error))?;
+    stream
+        .write_all(&length.to_be_bytes())
+        .and_then(|()| stream.write_all(message))
+        .map_err(|error| io_status(&error))?;
+    stream
+        .set_read_timeout(Some(remaining(deadline)?))
+        .map_err(|error| io_status(&error))?;
     let mut prefix = [0u8; TCP_LENGTH_PREFIX];
-    stream.read_exact(&mut prefix).map_err(|error| io_status(&error))?;
+    stream
+        .read_exact(&mut prefix)
+        .map_err(|error| io_status(&error))?;
     let mut answer = vec![0u8; usize::from(u16::from_be_bytes(prefix))];
-    stream.set_read_timeout(Some(remaining(deadline)?)).map_err(|error| io_status(&error))?;
-    stream.read_exact(&mut answer).map_err(|error| io_status(&error))?;
+    stream
+        .set_read_timeout(Some(remaining(deadline)?))
+        .map_err(|error| io_status(&error))?;
+    stream
+        .read_exact(&mut answer)
+        .map_err(|error| io_status(&error))?;
     match wire::decode(&answer) {
         Ok(response) if response.id == id => Ok(response),
         _ => Err(Status::BadResp),

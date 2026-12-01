@@ -27,14 +27,21 @@ fn as_i128(value: &JsBigInt) -> Option<i128> {
         [low, high] => i128::try_from((u128::from(*high) << u64::BITS) | u128::from(*low)).ok()?,
         _ => return None,
     };
-    Some(if is_negative(value) { -magnitude } else { magnitude })
+    Some(if is_negative(value) {
+        -magnitude
+    } else {
+        magnitude
+    })
 }
 
 /// The BigInt of `value`: two digits at most.
 #[inline(always)]
 fn from_i128(value: i128) -> JsBigInt {
     let magnitude = value.unsigned_abs();
-    JsBigInt::from_digits(value < 0, &[magnitude as u64, (magnitude >> u64::BITS) as u64])
+    JsBigInt::from_digits(
+        value < 0,
+        &[magnitude as u64, (magnitude >> u64::BITS) as u64],
+    )
 }
 
 /// The BigInt of `value`, whose magnitude is one digit at most.
@@ -64,7 +71,11 @@ fn shift(a: i64, count: i64, left: bool) -> Option<i64> {
 /// and the result is one too; `None` otherwise, and the general path computes it. Only addition,
 /// subtraction, multiplication and the shifts have small forms; a shift keeps to one word.
 #[inline(always)]
-pub(crate) fn small_operation(operator: BinaryOperator, left: &JsBigInt, right: &JsBigInt) -> Option<JsBigInt> {
+pub(crate) fn small_operation(
+    operator: BinaryOperator,
+    left: &JsBigInt,
+    right: &JsBigInt,
+) -> Option<JsBigInt> {
     use BinaryOperator::{Addition, Multiplication, ShiftLeft, ShiftRight, Subtraction};
     let (a, b) = (as_i128(left)?, as_i128(right)?);
     let value = match operator {
@@ -110,7 +121,11 @@ pub(crate) fn wrap_bits(value: &JsBigInt, width: usize, signed: bool) -> Result<
 /// Masked to the width, and for asIntN sign-extended from its top bit: one digit, no division.
 fn wrap_word(value: &JsBigInt, width: usize, signed: bool) -> JsBigInt {
     let low = value.digits().first().copied().unwrap_or(0);
-    let word = if is_negative(value) { low.wrapping_neg() } else { low };
+    let word = if is_negative(value) {
+        low.wrapping_neg()
+    } else {
+        low
+    };
     let unused = u64::BITS as usize - width;
     if signed {
         from_i64(((word << unused) as i64) >> unused)
@@ -122,7 +137,8 @@ fn wrap_word(value: &JsBigInt, width: usize, signed: bool) -> JsBigInt {
 /// `wrap_bits` at a width past one digit: the value's remainder modulo 2^width, taken into the
 /// asIntN range for `signed`. Fails when the modulus passes the BigInt size limit.
 fn wrap_modulus(value: &JsBigInt, width: usize, signed: bool) -> Result<JsBigInt, Error> {
-    let modulus = JsBigInt::from(1_u8).shift(&JsBigInt::from_digits(false, &[width as u64]), true)?;
+    let modulus =
+        JsBigInt::from(1_u8).shift(&JsBigInt::from_digits(false, &[width as u64]), true)?;
     let remainder = value.div_rem(&modulus, false)?;
     let mut reduced = if is_negative(&remainder) {
         remainder.add(&modulus)
@@ -162,7 +178,8 @@ pub(crate) fn number_ordering(integer: &JsBigInt, number: f64) -> Option<Orderin
     if sign != Sign::Minus && number.is_sign_negative() {
         return Some(Ordering::Greater);
     }
-    let ordering = compare_positive_bigint_number(BigInt::from(integer.magnitude().clone()), number.abs());
+    let ordering =
+        compare_positive_bigint_number(BigInt::from(integer.magnitude().clone()), number.abs());
     Some(if number.is_sign_negative() {
         ordering.reverse()
     } else {

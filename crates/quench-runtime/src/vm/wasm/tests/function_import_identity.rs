@@ -16,8 +16,8 @@ fn module_zero_reference() -> wasmparser::ValType {
 #[test]
 fn serialized_function_imports_preserve_identity_capture_and_index_domains_through_gc() {
     use crate::{
-        Engine, WasmFunctionBody, WasmFunctionImport, WasmGlobal, WasmImportName,
-        WasmSignature, WasmType, WasmValue,
+        Engine, WasmFunctionBody, WasmFunctionImport, WasmGlobal, WasmImportName, WasmSignature,
+        WasmType, WasmValue,
     };
     let signature = WasmSignature {
         params: vec![],
@@ -155,7 +155,13 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
         .find(|instruction| instruction.op() == crate::bytecode::Op::WasmRefFunc)
         .unwrap();
     // Its registers stay, so the function's liveness claims still hold.
-    *reference = crate::bytecode::Instr::new(crate::bytecode::Op::WasmRefFunc, reference.a(), reference.b(), reference.c(), 9);
+    *reference = crate::bytecode::Instr::new(
+        crate::bytecode::Op::WasmRefFunc,
+        reference.a(),
+        reference.b(),
+        reference.c(),
+        9,
+    );
     // Residual validation knows the operand layout; pool attachment owns source indices.
     assert_eq!(corrupt.validate(), Ok(()));
     let first = vm.instantiate_wasm_module(&owner).unwrap();

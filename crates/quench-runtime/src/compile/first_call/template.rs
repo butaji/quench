@@ -37,11 +37,17 @@ impl StubTemplates {
     /// The finished program's slot of function `id`, unlowered: a templated stub shares the
     /// first such record of its slot, which its header makes its own on first read
     /// (`FunctionSlot::unlowered_template`); any other function is packed.
-    pub(in crate::compile) fn unlowered(&mut self, id: usize, function: BcFunction) -> crate::bytecode::FunctionSlot {
+    pub(in crate::compile) fn unlowered(
+        &mut self,
+        id: usize,
+        function: BcFunction,
+    ) -> crate::bytecode::FunctionSlot {
         let Some(kind) = self.kinds.get(id).copied().flatten() else {
             return crate::bytecode::FunctionSlot::unlowered_packed(function);
         };
-        let template = self.shared[usize::from(kind)].get_or_insert_with(|| std::rc::Rc::new(function.clone())).clone();
+        let template = self.shared[usize::from(kind)]
+            .get_or_insert_with(|| std::rc::Rc::new(function.clone()))
+            .clone();
         crate::bytecode::FunctionSlot::unlowered_template(&function, template)
     }
 }
@@ -69,10 +75,17 @@ fn slot(body: ImplicitBody, strict: bool) -> Option<usize> {
 impl Compiler<'_> {
     /// The stub `own` describes: a copy of its template when the compilation has one and the
     /// stub compiles as the template did, otherwise `compile`'s, kept as the template.
-    pub(in crate::compile) fn templated_stub(&mut self, own: StubOwn<'_>, compile: impl FnOnce(&mut Self) -> u32) -> u32 {
+    pub(in crate::compile) fn templated_stub(
+        &mut self,
+        own: StubOwn<'_>,
+        compile: impl FnOnce(&mut Self) -> u32,
+    ) -> u32 {
         let strict = self.root_strict || own.strict;
-        let slot = slot(own.body, strict).filter(|_| self.stub_copies_apply(own.parent, own.source_span));
-        let Some(slot) = slot else { return compile(self) };
+        let slot =
+            slot(own.body, strict).filter(|_| self.stub_copies_apply(own.parent, own.source_span));
+        let Some(slot) = slot else {
+            return compile(self);
+        };
         if let Some(template) = &self.first_call.templates.records[slot] {
             let mut function = template.clone();
             function.parent = own.parent;
@@ -86,7 +99,9 @@ impl Compiler<'_> {
             return id;
         }
         let id = compile(self);
-        let template = self.functions.get(id).filter(|function| function.source_positions.last().is_none() && function.strict == strict);
+        let template = self.functions.get(id).filter(|function| {
+            function.source_positions.last().is_none() && function.strict == strict
+        });
         self.first_call.templates.records[slot] = template.cloned();
         if template.is_some() {
             self.first_call.templates.mark(id, slot);
@@ -98,6 +113,9 @@ impl Compiler<'_> {
     /// function, the compilation replays nothing, which places its functions by the load's
     /// cursors, and the stub is no streamed body's run (`later_run`).
     fn stub_copies_apply(&self, parent: Option<u32>, span: Option<SourceSpan>) -> bool {
-        parent.is_some() && self.replay_target.is_none() && self.body_stream.is_none() && self.later_run(parent, span).is_none()
+        parent.is_some()
+            && self.replay_target.is_none()
+            && self.body_stream.is_none()
+            && self.later_run(parent, span).is_none()
     }
 }

@@ -64,7 +64,9 @@ impl Vm {
                     if !vm.heap.is_string(key) {
                         continue;
                     }
-                    let current = vm.with_call_roots([key], |vm| vm.push_enumerable_json_key(p, object, key, &mut names));
+                    let current = vm.with_call_roots([key], |vm| {
+                        vm.push_enumerable_json_key(p, object, key, &mut names)
+                    });
                     current?;
                 }
                 Ok(names)

@@ -43,7 +43,9 @@ use std::{
 
 use crate::{config::Config, step::Verdict, suite_order};
 
-use parse::{finished, header, parse_comparators, parse_debt, parse_ir, parse_sweep_scores, render_debt};
+use parse::{
+    finished, header, parse_comparators, parse_debt, parse_ir, parse_sweep_scores, render_debt,
+};
 
 mod parse;
 mod shrink;
@@ -91,13 +93,15 @@ const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
 impl Suite {
     /// The header a seeded debt list starts with.
     fn default_header(&self) -> String {
-        format!("# {} (quench-gate step `{}`; reads {} and {}).\n\
+        format!(
+            "# {} (quench-gate step `{}`; reads {} and {}).\n\
 # `<bench> <mode> <score|rss> <value>`: a bench and mode that misses its target, with the value recorded when it missed.\n\
 # `ir <bench> <ceiling>`: the no-jit instruction ceiling of a bench.\n\
 # Shrink-only: an unlisted miss fails the step, a listed entry that meets its target fails it too (\"remove it\"),\n\
 # and a listed value that got worse fails as a regression (3% for score and RSS, 1% for Ir).\n\
 # Seeded by `QUENCH_DEBT_WRITE=1 quench-gate --only {}` on a finished sweep. Never add a line by hand.\n",
-            self.title, self.step, self.sweep_variable, self.comparators_variable, self.step)
+            self.title, self.step, self.sweep_variable, self.comparators_variable, self.step
+        )
     }
 }
 const DONE: &str = "DONE";
@@ -183,7 +187,13 @@ struct Reading {
 
 impl Reading {
     fn hard(failure: String, word: &'static str) -> Self {
-        Self { failure: Some(failure), word, rank: RANK_FAILURE, miss: None, met: false }
+        Self {
+            failure: Some(failure),
+            word,
+            rank: RANK_FAILURE,
+            miss: None,
+            met: false,
+        }
     }
 }
 
@@ -235,19 +245,71 @@ fn worse(metric: Metric, current: f64, recorded: f64) -> bool {
 }
 
 fn listed(debt: &Debt, bench: &str, mode: &str, metric: Metric) -> Option<f64> {
-    debt.misses.get(&(bench.to_owned(), mode.to_owned(), metric)).copied()
+    debt.misses
+        .get(&(bench.to_owned(), mode.to_owned(), metric))
+        .copied()
 }
 
 /// One metric against its peers. `missed` is `None` when there is no peer to judge it against.
-fn judge_metric(debt_file: &str, bench: &str, mode: &str, metric: Metric, current: f64, missed: Option<bool>, listed: Option<f64>) -> Reading {
+fn judge_metric(
+    debt_file: &str,
+    bench: &str,
+    mode: &str,
+    metric: Metric,
+    current: f64,
+    missed: Option<bool>,
+    listed: Option<f64>,
+) -> Reading {
     let name = format!("{bench} {mode} {}", metric.name());
     match (missed, listed) {
-        (None, _) => Reading { failure: None, word: "no peer", rank: RANK_NO_PEER, miss: None, met: false },
-        (Some(false), None) => Reading { failure: None, word: "ok", rank: RANK_OK, miss: None, met: false },
-        (Some(false), Some(_)) => Reading { failure: Some(format!("{name}: {current} meets its target; remove it from {debt_file}")), word: "remove it", rank: RANK_FAILURE, miss: None, met: true },
-        (Some(true), None) => Reading { failure: Some(format!("{name}: {current} misses its target and is not listed in {debt_file}")), word: "NEW MISS", rank: RANK_FAILURE, miss: Some(current), met: false },
-        (Some(true), Some(recorded)) if worse(metric, current, recorded) => Reading { failure: Some(format!("{name}: {current} is worse than the recorded {recorded}")), word: "REGRESSED", rank: RANK_FAILURE, miss: Some(current), met: false },
-        (Some(true), Some(_)) => Reading { failure: None, word: "debt", rank: RANK_DEBT, miss: Some(current), met: false },
+        (None, _) => Reading {
+            failure: None,
+            word: "no peer",
+            rank: RANK_NO_PEER,
+            miss: None,
+            met: false,
+        },
+        (Some(false), None) => Reading {
+            failure: None,
+            word: "ok",
+            rank: RANK_OK,
+            miss: None,
+            met: false,
+        },
+        (Some(false), Some(_)) => Reading {
+            failure: Some(format!(
+                "{name}: {current} meets its target; remove it from {debt_file}"
+            )),
+            word: "remove it",
+            rank: RANK_FAILURE,
+            miss: None,
+            met: true,
+        },
+        (Some(true), None) => Reading {
+            failure: Some(format!(
+                "{name}: {current} misses its target and is not listed in {debt_file}"
+            )),
+            word: "NEW MISS",
+            rank: RANK_FAILURE,
+            miss: Some(current),
+            met: false,
+        },
+        (Some(true), Some(recorded)) if worse(metric, current, recorded) => Reading {
+            failure: Some(format!(
+                "{name}: {current} is worse than the recorded {recorded}"
+            )),
+            word: "REGRESSED",
+            rank: RANK_FAILURE,
+            miss: Some(current),
+            met: false,
+        },
+        (Some(true), Some(_)) => Reading {
+            failure: None,
+            word: "debt",
+            rank: RANK_DEBT,
+            miss: Some(current),
+            met: false,
+        },
     }
 }
 
@@ -255,16 +317,40 @@ fn judge_metric(debt_file: &str, bench: &str, mode: &str, metric: Metric, curren
 fn judge_ir(debt_file: &str, bench: &str, measured: Option<f64>, ceiling: Option<f64>) -> Reading {
     let name = format!("{bench} ir");
     match (measured, ceiling) {
-        (None, _) => Reading::hard(format!("{name}: no instruction count in the sweep"), "no Ir"),
-        (Some(_), None) => Reading::hard(format!("{name}: no ceiling recorded; seed {debt_file} with {DEBT_WRITE}=1"), "unrecorded"),
-        (Some(ir), Some(ceiling)) if ir > ceiling * (1.0 + IR_TOLERANCE) => Reading { failure: Some(format!("{name}: {ir} is past its ceiling {ceiling}")), word: "REGRESSED", rank: RANK_FAILURE, miss: None, met: false },
-        (Some(_), Some(_)) => Reading { failure: None, word: "ok", rank: RANK_OK, miss: None, met: false },
+        (None, _) => Reading::hard(
+            format!("{name}: no instruction count in the sweep"),
+            "no Ir",
+        ),
+        (Some(_), None) => Reading::hard(
+            format!("{name}: no ceiling recorded; seed {debt_file} with {DEBT_WRITE}=1"),
+            "unrecorded",
+        ),
+        (Some(ir), Some(ceiling)) if ir > ceiling * (1.0 + IR_TOLERANCE) => Reading {
+            failure: Some(format!("{name}: {ir} is past its ceiling {ceiling}")),
+            word: "REGRESSED",
+            rank: RANK_FAILURE,
+            miss: None,
+            met: false,
+        },
+        (Some(_), Some(_)) => Reading {
+            failure: None,
+            word: "ok",
+            rank: RANK_OK,
+            miss: None,
+            met: false,
+        },
     }
 }
 
 /// Judges every bench of Quench's sweep against its peers and the debt list's entries against the
 /// sweep: the rows, the failures, and the misses and met entries a shrink needs.
-fn judge(suite: &Suite, scores: &Scores, ir: &IrCounts, comparators: &Comparators, debt: &Debt) -> Judgement {
+fn judge(
+    suite: &Suite,
+    scores: &Scores,
+    ir: &IrCounts,
+    comparators: &Comparators,
+    debt: &Debt,
+) -> Judgement {
     let debt_file = suite.debt;
     let mut rows = Vec::new();
     let mut failures = Vec::new();
@@ -281,15 +367,28 @@ fn judge(suite: &Suite, scores: &Scores, ir: &IrCounts, comparators: &Comparator
                 met.insert(key);
             }
         }
-        failures.extend(readings.iter().filter_map(|(_, reading)| reading.failure.clone()));
+        failures.extend(
+            readings
+                .iter()
+                .filter_map(|(_, reading)| reading.failure.clone()),
+        );
         rows.push(row);
     }
     failures.extend(stale(debt, scores, ir, debt_file));
     // Worst first: failures, then listed misses, then rows without a peer, then ok; within a rank,
     // the lowest score ratio first.
     let worst = |row: &Row| row.score_ratio.unwrap_or(f64::NEG_INFINITY);
-    rows.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| worst(a).total_cmp(&worst(b))));
-    Judgement { rows, failures, misses, met }
+    rows.sort_by(|a, b| {
+        a.rank
+            .cmp(&b.rank)
+            .then_with(|| worst(a).total_cmp(&worst(b)))
+    });
+    Judgement {
+        rows,
+        failures,
+        misses,
+        met,
+    }
 }
 
 /// The entries of the debt list this sweep did not measure: they are stale, and the list must drop them.
@@ -297,12 +396,17 @@ fn stale(debt: &Debt, scores: &Scores, ir: &IrCounts, debt_file: &str) -> Vec<St
     let mut failures = Vec::new();
     for (bench, mode, metric) in debt.misses.keys() {
         if !scores.contains_key(&(mode.clone(), bench.clone())) {
-            failures.push(format!("{bench} {mode} {}: not measured in this sweep; remove it from {debt_file}", metric.name()));
+            failures.push(format!(
+                "{bench} {mode} {}: not measured in this sweep; remove it from {debt_file}",
+                metric.name()
+            ));
         }
     }
     for bench in debt.ceilings.keys() {
         if !ir.contains_key(bench) {
-            failures.push(format!("ir {bench}: not measured in this sweep; remove it from {debt_file}"));
+            failures.push(format!(
+                "ir {bench}: not measured in this sweep; remove it from {debt_file}"
+            ));
         }
     }
     failures
@@ -310,30 +414,79 @@ fn stale(debt: &Debt, scores: &Scores, ir: &IrCounts, debt_file: &str) -> Vec<St
 
 /// One bench in one mode: its row against its peers (the best score, the lowest RSS), and the
 /// reading of each judged metric (score, RSS, and the Ir count in no-jit).
-fn judge_bench(suite: &Suite, debt: &Debt, ir: &IrCounts, comparators: &Comparators, mode: &str, bench: &str, quench: &Run) -> (Row, Vec<(&'static str, Reading)>) {
+fn judge_bench(
+    suite: &Suite,
+    debt: &Debt,
+    ir: &IrCounts,
+    comparators: &Comparators,
+    mode: &str,
+    bench: &str,
+    quench: &Run,
+) -> (Row, Vec<(&'static str, Reading)>) {
     // A comparator that FAILed is skipped, for both its score and its RSS.
     let runs: Vec<(&'static str, Run)> = peers(suite, mode)
         .into_iter()
-        .filter_map(|engine| comparators.get(&(engine.to_owned(), bench.to_owned())).map(|run| (engine, *run)))
+        .filter_map(|engine| {
+            comparators
+                .get(&(engine.to_owned(), bench.to_owned()))
+                .map(|run| (engine, *run))
+        })
         .filter(|(_, run)| run.score.is_some())
         .collect();
-    let best = runs.iter().filter_map(|(engine, run)| run.score.map(|score| (*engine, score))).max_by(|a, b| a.1.total_cmp(&b.1));
-    let best_rss = runs.iter().filter_map(|(_, run)| run.rss).min_by(f64::total_cmp);
-    let score_ratio = quench.score.zip(best).map(|(score, (_, peer))| score / peer);
+    let best = runs
+        .iter()
+        .filter_map(|(engine, run)| run.score.map(|score| (*engine, score)))
+        .max_by(|a, b| a.1.total_cmp(&b.1));
+    let best_rss = runs
+        .iter()
+        .filter_map(|(_, run)| run.rss)
+        .min_by(f64::total_cmp);
+    let score_ratio = quench
+        .score
+        .zip(best)
+        .map(|(score, (_, peer))| score / peer);
     let rss_ratio = quench.rss.zip(best_rss).map(|(rss, peer)| rss / peer);
 
     let score = match quench.score {
         None => Reading::hard(format!("{bench} {mode}: Quench FAILed"), "FAIL"),
-        Some(value) => judge_metric(suite.debt, bench, mode, Metric::Score, value, score_ratio.map(|ratio| missed(Metric::Score, ratio)), listed(debt, bench, mode, Metric::Score)),
+        Some(value) => judge_metric(
+            suite.debt,
+            bench,
+            mode,
+            Metric::Score,
+            value,
+            score_ratio.map(|ratio| missed(Metric::Score, ratio)),
+            listed(debt, bench, mode, Metric::Score),
+        ),
     };
     let rss = match quench.rss {
         None => Reading::hard(format!("{bench} {mode}: no peak RSS printed"), "no RSS"),
-        Some(value) => judge_metric(suite.debt, bench, mode, Metric::Rss, value, rss_ratio.map(|ratio| missed(Metric::Rss, ratio)), listed(debt, bench, mode, Metric::Rss)),
+        Some(value) => judge_metric(
+            suite.debt,
+            bench,
+            mode,
+            Metric::Rss,
+            value,
+            rss_ratio.map(|ratio| missed(Metric::Rss, ratio)),
+            listed(debt, bench, mode, Metric::Rss),
+        ),
     };
     let mut readings = vec![("score", score), ("rss", rss)];
-    let ir_count = if mode == "no-jit" { ir.get(bench).copied().flatten() } else { None };
+    let ir_count = if mode == "no-jit" {
+        ir.get(bench).copied().flatten()
+    } else {
+        None
+    };
     if mode == "no-jit" {
-        readings.push(("ir", judge_ir(suite.debt, bench, ir_count, debt.ceilings.get(bench).copied())));
+        readings.push((
+            "ir",
+            judge_ir(
+                suite.debt,
+                bench,
+                ir_count,
+                debt.ceilings.get(bench).copied(),
+            ),
+        ));
     }
     let row = Row {
         bench: bench.to_owned(),
@@ -343,8 +496,16 @@ fn judge_bench(suite: &Suite, debt: &Debt, ir: &IrCounts, comparators: &Comparat
         score_ratio,
         rss_ratio,
         ir: ir_count,
-        verdict: readings.iter().map(|(label, reading)| format!("{label} {}", reading.word)).collect::<Vec<_>>().join(", "),
-        rank: readings.iter().map(|(_, reading)| reading.rank).min().unwrap_or(RANK_OK),
+        verdict: readings
+            .iter()
+            .map(|(label, reading)| format!("{label} {}", reading.word))
+            .collect::<Vec<_>>()
+            .join(", "),
+        rank: readings
+            .iter()
+            .map(|(_, reading)| reading.rank)
+            .min()
+            .unwrap_or(RANK_OK),
     };
     (row, readings)
 }
@@ -354,14 +515,37 @@ fn ratio(value: Option<f64>) -> String {
 }
 
 fn table(rows: &[Row]) -> String {
-    let head = format!("{:<18}{:<11}{:>9}  {:<18}{:>9}{:>9}{:>13}  {}", "bench", "mode", "quench", "best peer", "score x", "rss x", "ir", "verdict");
+    let head = format!(
+        "{:<18}{:<11}{:>9}  {:<18}{:>9}{:>9}{:>13}  {}",
+        "bench", "mode", "quench", "best peer", "score x", "rss x", "ir", "verdict"
+    );
     let lines = rows.iter().map(|row| {
-        let score = row.score.map_or_else(|| FAIL.to_owned(), |score| score.to_string());
-        let peer = row.best_peer.map_or_else(|| "-".to_owned(), |(engine, score)| format!("{engine} {score}"));
-        let ir = row.ir.map_or_else(|| "-".to_owned(), |ir| format!("{ir:.0}"));
-        format!("{:<18}{:<11}{:>9}  {:<18}{:>9}{:>9}{:>13}  {}", row.bench, row.mode, score, peer, ratio(row.score_ratio), ratio(row.rss_ratio), ir, row.verdict)
+        let score = row
+            .score
+            .map_or_else(|| FAIL.to_owned(), |score| score.to_string());
+        let peer = row.best_peer.map_or_else(
+            || "-".to_owned(),
+            |(engine, score)| format!("{engine} {score}"),
+        );
+        let ir = row
+            .ir
+            .map_or_else(|| "-".to_owned(), |ir| format!("{ir:.0}"));
+        format!(
+            "{:<18}{:<11}{:>9}  {:<18}{:>9}{:>9}{:>13}  {}",
+            row.bench,
+            row.mode,
+            score,
+            peer,
+            ratio(row.score_ratio),
+            ratio(row.rss_ratio),
+            ir,
+            row.verdict
+        )
     });
-    std::iter::once(head).chain(lines).collect::<Vec<_>>().join("\n")
+    std::iter::once(head)
+        .chain(lines)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -369,20 +553,35 @@ fn read(path: &Path) -> Result<String, String> {
 }
 
 /// The sweep and comparator paths from their variables; both must be set.
-fn inputs(suite: &Suite, sweep: Option<OsString>, comparators: Option<OsString>) -> Result<(PathBuf, PathBuf), String> {
+fn inputs(
+    suite: &Suite,
+    sweep: Option<OsString>,
+    comparators: Option<OsString>,
+) -> Result<(PathBuf, PathBuf), String> {
     match (sweep, comparators) {
         (Some(sweep), Some(comparators)) => Ok((PathBuf::from(sweep), PathBuf::from(comparators))),
-        _ => Err(format!("{} needs a finished sweep: set {} and {}\nto leave the step out, run with --quick or --only <other step>", suite.step, suite.sweep_variable, suite.comparators_variable)),
+        _ => Err(format!(
+            "{} needs a finished sweep: set {} and {}\nto leave the step out, run with --quick or --only <other step>",
+            suite.step, suite.sweep_variable, suite.comparators_variable
+        )),
     }
 }
 
 /// The verdict of a judgement: its failures first, then the summary and the table.
 fn verdict_of(suite: &Suite, judgement: &Judgement, table: &str, note: &str) -> Verdict {
-    let summary = format!("{note}: {} rows, {} failures (debt list {})", judgement.rows.len(), judgement.failures.len(), suite.debt);
+    let summary = format!(
+        "{note}: {} rows, {} failures (debt list {})",
+        judgement.rows.len(),
+        judgement.failures.len(),
+        suite.debt
+    );
     if judgement.failures.is_empty() {
         return Ok(format!("{summary}\n{table}"));
     }
-    Err(format!("{}\n\n{summary}\n{table}", judgement.failures.join("\n")))
+    Err(format!(
+        "{}\n\n{summary}\n{table}",
+        judgement.failures.join("\n")
+    ))
 }
 
 /// The `js3-budgets` step.
@@ -397,7 +596,14 @@ pub fn run_ds(config: &Config) -> Verdict {
 
 fn run(config: &Config, suite: &Suite) -> Verdict {
     let order = match suite.order {
-        Some(file) => Some(order(config, suite.step, file, &env::var_os(suite.sweep_variable).map(PathBuf::from).unwrap_or_default())?),
+        Some(file) => Some(order(
+            config,
+            suite.step,
+            file,
+            &env::var_os(suite.sweep_variable)
+                .map(PathBuf::from)
+                .unwrap_or_default(),
+        )?),
         None => None,
     };
     let scores = budgets(config, suite);
@@ -413,30 +619,47 @@ fn run(config: &Config, suite: &Suite) -> Verdict {
 /// The tier order of the suite's sweep against its debt list (`suite_order`), shrink-only under
 /// `QUENCH_DEBT_WRITE=1` like the score list. The outer error is an input error.
 fn order(config: &Config, step: &str, file: &str, sweep: &Path) -> Result<Verdict, String> {
-    let cells = suite_order::parse_cells(&finished(&read(&sweep.join("order.txt"))?, "order.txt")?)?;
+    let cells =
+        suite_order::parse_cells(&finished(&read(&sweep.join("order.txt"))?, "order.txt")?)?;
     let path = config.root.join(file);
     let write = env::var(DEBT_WRITE).as_deref() == Ok("1");
     let before = match read(&path) {
         Ok(text) => text,
         Err(_) if write => String::new(),
-        Err(error) => return Err(format!("{error}; seed it with {DEBT_WRITE}=1 on a finished sweep")),
+        Err(error) => {
+            return Err(format!(
+                "{error}; seed it with {DEBT_WRITE}=1 on a finished sweep"
+            ));
+        }
     };
     let recorded = suite_order::parse_debt(file, &before)?;
     let mut judged = suite_order::judge(file, &cells, &recorded);
     if write {
         let next = suite_order::shrink(&recorded, &judged);
-        let head = if before.is_empty() { suite_order::default_header(step) } else { header(&before) };
+        let head = if before.is_empty() {
+            suite_order::default_header(step)
+        } else {
+            header(&before)
+        };
         let text = suite_order::render_debt(&head, &next);
         if text != before {
             fs::write(&path, &text).map_err(|error| format!("{}: {error}", path.display()))?;
         }
         judged = suite_order::judge(file, &cells, &next);
     }
-    Ok(if judged.failures.is_empty() { Ok(judged.report) } else { Err(format!("{}\n{}", judged.failures.join("\n"), judged.report)) })
+    Ok(if judged.failures.is_empty() {
+        Ok(judged.report)
+    } else {
+        Err(format!("{}\n{}", judged.failures.join("\n"), judged.report))
+    })
 }
 
 fn budgets(config: &Config, suite: &Suite) -> Verdict {
-    let (sweep, comparators) = inputs(suite, env::var_os(suite.sweep_variable), env::var_os(suite.comparators_variable))?;
+    let (sweep, comparators) = inputs(
+        suite,
+        env::var_os(suite.sweep_variable),
+        env::var_os(suite.comparators_variable),
+    )?;
     let scores = parse_sweep_scores(&read(&sweep.join("score.txt"))?)?;
     let ir = parse_ir(&read(&sweep.join("ir.txt"))?)?;
     let comparators = parse_comparators(&read(&comparators)?)?;
@@ -446,7 +669,11 @@ fn budgets(config: &Config, suite: &Suite) -> Verdict {
     let before = match read(&debt_path) {
         Ok(text) => text,
         Err(_) if write => String::new(),
-        Err(error) => return Err(format!("{error}; seed it with {DEBT_WRITE}=1 on a finished sweep")),
+        Err(error) => {
+            return Err(format!(
+                "{error}; seed it with {DEBT_WRITE}=1 on a finished sweep"
+            ));
+        }
     };
     let recorded = parse_debt(suite, &before)?;
     let judgement = judge(suite, &scores, &ir, &comparators, &recorded);
@@ -455,13 +682,23 @@ fn budgets(config: &Config, suite: &Suite) -> Verdict {
     }
 
     let next = shrink::shrink(&recorded, &judgement, &ir);
-    let head = if before.is_empty() { suite.default_header() } else { header(&before) };
+    let head = if before.is_empty() {
+        suite.default_header()
+    } else {
+        header(&before)
+    };
     let text = render_debt(&head, &next);
     if text != before {
-        fs::write(&debt_path, &text).map_err(|error| format!("{}: {error}", debt_path.display()))?;
+        fs::write(&debt_path, &text)
+            .map_err(|error| format!("{}: {error}", debt_path.display()))?;
     }
     // The written list is judged too: a miss it still does not hold fails the write.
     let rewritten = judge(suite, &scores, &ir, &comparators, &next);
-    let note = format!("wrote {} (shrink-only): {} misses, {} ceilings", suite.debt, next.misses.len(), next.ceilings.len());
+    let note = format!(
+        "wrote {} (shrink-only): {} misses, {} ceilings",
+        suite.debt,
+        next.misses.len(),
+        next.ceilings.len()
+    );
     verdict_of(suite, &rewritten, &table(&rewritten.rows), &note)
 }

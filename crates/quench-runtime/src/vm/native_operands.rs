@@ -13,7 +13,7 @@ pub struct NativeJsOperands {
 }
 
 impl NativeJsOperands {
-        const REGISTER_BITS: u32 = u16::BITS;
+    const REGISTER_BITS: u32 = u16::BITS;
 
     pub const fn new(a: u16, b: u16, c: u16, immediate: u32) -> Self {
         Self {
@@ -26,7 +26,12 @@ impl NativeJsOperands {
 
     /// The operands of `instruction`, as its semantic entry reads them.
     pub const fn of(instruction: WideInstruction) -> Self {
-        Self::new(instruction.a(), instruction.b(), instruction.c(), instruction.imm())
+        Self::new(
+            instruction.a(),
+            instruction.b(),
+            instruction.c(),
+            instruction.imm(),
+        )
     }
 
     /// The record's two words, in layout order: what an image stores and a linker places.
@@ -45,7 +50,7 @@ impl NativeJsOperands {
         bytes.extend_from_slice(&self.immediate.to_ne_bytes());
     }
 
-        pub fn instruction(&self, opcode: Op) -> WideInstruction {
+    pub fn instruction(&self, opcode: Op) -> WideInstruction {
         WideInstruction::new(
             opcode,
             self.registers as u16,

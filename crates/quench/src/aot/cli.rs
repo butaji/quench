@@ -1,6 +1,6 @@
-use super::{variant, NativeSupport, SourceManifest};
+use super::{NativeSupport, SourceManifest, variant};
 use quench_runtime::{NativeImageSupport, NativeTarget};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -24,7 +24,11 @@ const RETAINED_SUPPORT: &[&str] = &[
 ];
 
 #[derive(Clone, Copy)]
-enum SourceSupport { Automatic, Dynamic, Static }
+enum SourceSupport {
+    Automatic,
+    Dynamic,
+    Static,
+}
 
 struct Options {
     entry: PathBuf,
@@ -59,27 +63,48 @@ impl Options {
         let mut target_triple = None;
         while let Some(argument) = arguments.next() {
             match argument.as_str() {
-                "-o" | "--output" | "--report" | "--profile" | "--sdk-report" | "--target-cpu" | "--target" => {
+                "-o" | "--output" | "--report" | "--profile" | "--sdk-report" | "--target-cpu"
+                | "--target" => {
                     let value = arguments
                         .next()
                         .ok_or_else(|| format!("missing value for {argument}"))?;
                     match argument.as_str() {
-                        "-o" | "--output" => set_once(&mut output, PathBuf::from(value), "output specified twice")?,
-                        "--report" => set_once(&mut report, PathBuf::from(value), "report specified twice")?,
-                        "--sdk-report" => set_once(&mut sdk_report, PathBuf::from(value), "SDK report specified twice")?,
+                        "-o" | "--output" => {
+                            set_once(&mut output, PathBuf::from(value), "output specified twice")?
+                        }
+                        "--report" => {
+                            set_once(&mut report, PathBuf::from(value), "report specified twice")?
+                        }
+                        "--sdk-report" => set_once(
+                            &mut sdk_report,
+                            PathBuf::from(value),
+                            "SDK report specified twice",
+                        )?,
                         "--profile" => set_once(&mut profile, value, "profile specified twice")?,
-                        "--target-cpu" => set_once(&mut target_cpu, value, "target CPU specified twice")?,
-                        "--target" => set_once(&mut target_triple, value, "target specified twice")?,
+                        "--target-cpu" => {
+                            set_once(&mut target_cpu, value, "target CPU specified twice")?
+                        }
+                        "--target" => {
+                            set_once(&mut target_triple, value, "target specified twice")?
+                        }
                         _ => unreachable!(),
                     }
                 }
                 "--strict-aot" => strict = true,
                 "--dynamic-source" | "--static-source" => {
-                    let selected = if argument == "--dynamic-source" { SourceSupport::Dynamic } else { SourceSupport::Static };
-                    set_once(&mut support, selected, "source support specified more than once")?;
-                },
+                    let selected = if argument == "--dynamic-source" {
+                        SourceSupport::Dynamic
+                    } else {
+                        SourceSupport::Static
+                    };
+                    set_once(
+                        &mut support,
+                        selected,
+                        "source support specified more than once",
+                    )?;
+                }
                 option if option.starts_with('-') => {
-                    return Err(format!("unknown compile option {option}\n{USAGE}"))
+                    return Err(format!("unknown compile option {option}\n{USAGE}"));
                 }
                 _ => {
                     if entry.replace(PathBuf::from(argument)).is_some() {
@@ -89,8 +114,13 @@ impl Options {
             }
         }
         let profile = profile.unwrap_or_else(|| "release".to_owned());
-        if !matches!(profile.as_str(), "experiment" | "release" | "iteration" | "aot-compact") {
-            return Err("compile profile must be experiment, release, iteration or aot-compact".into());
+        if !matches!(
+            profile.as_str(),
+            "experiment" | "release" | "iteration" | "aot-compact"
+        ) {
+            return Err(
+                "compile profile must be experiment, release, iteration or aot-compact".into(),
+            );
         }
         Ok(Self {
             entry: entry.ok_or(USAGE)?,
@@ -112,20 +142,58 @@ pub fn run(arguments: Vec<String>) -> Result<ExitCode, String> {
     }
     enum Work {
         Application(Options),
-        Bootstrap { program: PathBuf, output: PathBuf, builtins: Vec<String> },
-        Wait { program: PathBuf, output: PathBuf, assumptions: Vec<String> },
-        Evaluation { entry: PathBuf, journal: PathBuf, assumptions: Vec<String> },
-        Resumption { entry: PathBuf, rest: PathBuf, arguments: Vec<String> },
+        Bootstrap {
+            program: PathBuf,
+            output: PathBuf,
+            builtins: Vec<String>,
+        },
+        Wait {
+            program: PathBuf,
+            output: PathBuf,
+            assumptions: Vec<String>,
+        },
+        Evaluation {
+            entry: PathBuf,
+            journal: PathBuf,
+            assumptions: Vec<String>,
+        },
+        Resumption {
+            entry: PathBuf,
+            rest: PathBuf,
+            arguments: Vec<String>,
+        },
     }
     let work = match arguments.as_slice() {
-        [option, program, output, builtins @ ..] if option == BOOTSTRAP_WORKER_OPTION =>
-            Work::Bootstrap { program: program.into(), output: output.into(), builtins: builtins.to_vec() },
-        [option, program, output, assumptions @ ..] if option == WAIT_WORKER_OPTION =>
-            Work::Wait { program: program.into(), output: output.into(), assumptions: assumptions.to_vec() },
-        [option, entry, journal, assumptions @ ..] if option == super::strict::EVALUATION_WORKER_OPTION =>
-            Work::Evaluation { entry: entry.into(), journal: journal.into(), assumptions: assumptions.to_vec() },
-        [option, entry, rest, arguments @ ..] if option == super::strict::RESUMPTION_WORKER_OPTION =>
-            Work::Resumption { entry: entry.into(), rest: rest.into(), arguments: arguments.to_vec() },
+        [option, program, output, builtins @ ..] if option == BOOTSTRAP_WORKER_OPTION => {
+            Work::Bootstrap {
+                program: program.into(),
+                output: output.into(),
+                builtins: builtins.to_vec(),
+            }
+        }
+        [option, program, output, assumptions @ ..] if option == WAIT_WORKER_OPTION => Work::Wait {
+            program: program.into(),
+            output: output.into(),
+            assumptions: assumptions.to_vec(),
+        },
+        [option, entry, journal, assumptions @ ..]
+            if option == super::strict::EVALUATION_WORKER_OPTION =>
+        {
+            Work::Evaluation {
+                entry: entry.into(),
+                journal: journal.into(),
+                assumptions: assumptions.to_vec(),
+            }
+        }
+        [option, entry, rest, arguments @ ..]
+            if option == super::strict::RESUMPTION_WORKER_OPTION =>
+        {
+            Work::Resumption {
+                entry: entry.into(),
+                rest: rest.into(),
+                arguments: arguments.to_vec(),
+            }
+        }
         _ => Work::Application(Options::parse(arguments)?),
     };
     std::thread::Builder::new()
@@ -133,10 +201,26 @@ pub fn run(arguments: Vec<String>) -> Result<ExitCode, String> {
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
         .spawn(move || match work {
             Work::Application(options) => compile(options),
-            Work::Bootstrap { program, output, builtins } => build_bootstrap(&program, &output, builtins),
-            Work::Wait { program, output, assumptions } => super::image::build_rest(&program, &output, &assumptions),
-            Work::Evaluation { entry, journal, assumptions } => super::strict::evaluate(&entry, &journal, &assumptions),
-            Work::Resumption { entry, rest, arguments } => super::strict::resume(&entry, &rest, arguments),
+            Work::Bootstrap {
+                program,
+                output,
+                builtins,
+            } => build_bootstrap(&program, &output, builtins),
+            Work::Wait {
+                program,
+                output,
+                assumptions,
+            } => super::image::build_rest(&program, &output, &assumptions),
+            Work::Evaluation {
+                entry,
+                journal,
+                assumptions,
+            } => super::strict::evaluate(&entry, &journal, &assumptions),
+            Work::Resumption {
+                entry,
+                rest,
+                arguments,
+            } => super::strict::resume(&entry, &rest, arguments),
         })
         .map_err(|error| error.to_string())?
         .join()
@@ -153,16 +237,25 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
     host.building_snapshot = Some(crate::host::startup_snapshot::SnapshotKind::Bootstrap);
     host.snapshot_builtins = builtins;
     let mut runtime = quench_runtime::Runtime::new(host);
-    let bytes = runtime.build_snapshot(&program, |host, writer| host.write_snapshot(writer, false))?;
+    let bytes =
+        runtime.build_snapshot(&program, |host, writer| host.write_snapshot(writer, false))?;
     // The host operations the startup heap holds, from which the image's table starts. No
     // opcodes: the entry's functions lower as they run, to opcodes their bytecode does not name
     // yet, so an image that runs its entry installs every lane row (`resumes_at_rest`).
     let (operations, lazy) = runtime.held_host_operations();
     let held: super::prefix::HeldOperations = (operations, lazy, Vec::new());
-    fs::write(output.with_extension("operations"), serde_json::to_vec(&held).map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
+    fs::write(
+        output.with_extension("operations"),
+        serde_json::to_vec(&held).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
     let (programs, functions, instructions) = runtime.held_code_size();
-    fs::write(output.with_extension("code"), json!({"programs": programs, "functions": functions, "instructions": instructions}).to_string())
-        .map_err(|error| error.to_string())?;
+    fs::write(
+        output.with_extension("code"),
+        json!({"programs": programs, "functions": functions, "instructions": instructions})
+            .to_string(),
+    )
+    .map_err(|error| error.to_string())?;
     fs::write(output, bytes).map_err(|error| error.to_string())
 }
 
@@ -170,10 +263,16 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
 /// and the WebAssembly frontend only where the program reaches them. A dynamic-source support
 /// links the standard build's default features instead.
 fn support_features(graph: &super::DependencyGraph, support: NativeImageSupport) -> String {
-    if support.allows_dynamic_source() { return "default".into(); }
+    if support.allows_dynamic_source() {
+        return "default".into();
+    }
     let mut features = String::from("native-execution");
-    if graph.needs_intl() { features.push_str(",intl"); }
-    if graph.needs_wasm() { features.push_str(",wasm"); }
+    if graph.needs_intl() {
+        features.push_str(",intl");
+    }
+    if graph.needs_wasm() {
+        features.push_str(",wasm");
+    }
     features
 }
 
@@ -199,16 +298,29 @@ fn compile(options: Options) -> Result<(), String> {
     };
     // A strict compile that reads a dynamic input falls back to full support: static support
     // still retains the interpreter, which its link audit refuses (TOD-2196).
-    let variant = if options.strict { variant::Variant::Full } else { variant::select(explicit, &graph) };
+    let variant = if options.strict {
+        variant::Variant::Full
+    } else {
+        variant::select(explicit, &graph)
+    };
     let core = variant == variant::Variant::Core;
     let support = variant.image_support();
     let report_path = options.report.as_deref().map(absolute_output).transpose()?;
     if report_path.as_ref().is_some_and(|path| path.is_dir()) {
         return Err("report destination is a directory".into());
     }
-    check_destinations(&output, report_path.as_deref(), &graph, options.sdk_report.as_deref())?;
+    check_destinations(
+        &output,
+        report_path.as_deref(),
+        &graph,
+        options.sdk_report.as_deref(),
+    )?;
     let mut report = compile_report(&entry, &output, &options, variant, support, &graph);
-    if graph.requirements.iter().any(|requirement| variant::blocks(support, requirement)) {
+    if graph
+        .requirements
+        .iter()
+        .any(|requirement| variant::blocks(support, requirement))
+    {
         report["status"] = json!("unsupported_requirements");
         write_report(report_path.as_deref(), &report)?;
         return Err(format!(
@@ -231,7 +343,10 @@ fn compile(options: Options) -> Result<(), String> {
             return Ok(());
         }
         super::strict::Outcome::Waits(runs) if options.strict => waits = runs,
-        super::strict::Outcome::Dynamic if graph.files.len() == 1 && super::residual::compile(&entry, &output, &work.0, &mut report)? => {
+        super::strict::Outcome::Dynamic
+            if graph.files.len() == 1
+                && super::residual::compile(&entry, &output, &work.0, &mut report)? =>
+        {
             report["status"] = json!("compiled");
             report["support_variant"] = json!("residual");
             report["execution_mode"] = json!("residual");
@@ -252,22 +367,47 @@ fn compile(options: Options) -> Result<(), String> {
     report["native_code_units"] = json!(compiled.units.len());
     report["deferred_syntax_errors"] = json!(compiled.syntax_errors.len());
     let images = work.0.join("images");
-    let inputs = compiled.emit(&images, &options.target, super::compiler::ImageHost::of(core))?;
+    let inputs = compiled.emit(
+        &images,
+        &options.target,
+        super::compiler::ImageHost::of(core),
+    )?;
     // A program that loads no native addon and nothing at run time needs no dynamic interface.
-    let inputs = if graph.requirements.iter().any(|requirement| requirement.is_dynamic_load() || matches!(requirement, super::GraphRequirement::NativeAddon { .. })) {
+    let inputs = if graph.requirements.iter().any(|requirement| {
+        requirement.is_dynamic_load()
+            || matches!(requirement, super::GraphRequirement::NativeAddon { .. })
+    }) {
         inputs
     } else {
         inputs.self_contained()
     };
     report["self_contained"] = json!(inputs.is_self_contained());
     let native_entry = images.join(format!("{}.bin", super::compiler::NATIVE_ENTRY_UNIT));
-    let (inputs, held, saved_waits) = super::image::stage_image(core, options.strict, &graph, &work.0, &native_entry, inputs, &waits, &mut report)?;
+    let (inputs, held, saved_waits) = super::image::stage_image(
+        core,
+        options.strict,
+        &graph,
+        &work.0,
+        &native_entry,
+        inputs,
+        &waits,
+        &mut report,
+    )?;
     let support_report = support_report_text(&options, support, &graph)?;
     let support = NativeSupport::from_cargo_report_with_support(&support_report, support)?;
     support.check_build()?;
     report["support_artifacts"] = support.report();
     let staged = work.0.join("native-image");
-    let audit = super::image::link_image(core, &support, &inputs, &work.0, &staged, &graph, held, &mut report)?;
+    let audit = super::image::link_image(
+        core,
+        &support,
+        &inputs,
+        &work.0,
+        &staged,
+        &graph,
+        held,
+        &mut report,
+    )?;
     report["semantic_exports"] = json!(audit.semantic_exports());
     report["dynamic_interface"] = json!(audit.dynamic_interface);
     report["footprint_before_symbol_removal"] = json!(audit.footprint);
@@ -313,7 +453,12 @@ fn compile(options: Options) -> Result<(), String> {
 
 /// Checks the output and report destinations: neither is a compilation input, the support
 /// artifact report, or the other destination.
-fn check_destinations(output: &Path, report_path: Option<&Path>, graph: &super::DependencyGraph, sdk_report: Option<&Path>) -> Result<(), String> {
+fn check_destinations(
+    output: &Path,
+    report_path: Option<&Path>,
+    graph: &super::DependencyGraph,
+    sdk_report: Option<&Path>,
+) -> Result<(), String> {
     for destination in std::iter::once(output).chain(report_path) {
         let canonical = destination
             .canonicalize()
@@ -339,7 +484,14 @@ fn check_destinations(output: &Path, report_path: Option<&Path>, graph: &super::
 
 /// The compile report before the image is built: the request, the support variant, and the
 /// graph's sources and requirements.
-fn compile_report(entry: &PathBuf, output: &PathBuf, options: &Options, variant: variant::Variant, support: NativeImageSupport, graph: &super::DependencyGraph) -> Value {
+fn compile_report(
+    entry: &PathBuf,
+    output: &PathBuf,
+    options: &Options,
+    variant: variant::Variant,
+    support: NativeImageSupport,
+    graph: &super::DependencyGraph,
+) -> Value {
     json!({
         "schema_version": COMPILE_REPORT_VERSION, "entry": entry, "output": output,
         "execution_mode": if support.allows_dynamic_source() { "native_with_dynamic_source" } else { "native_only" }, "requested_support_profile": options.profile, "support_variant": variant.name(),
@@ -362,7 +514,11 @@ fn compile_report(entry: &PathBuf, output: &PathBuf, options: &Options, variant:
 
 /// The cargo report of the native support the image links: `options.sdk_report`'s file, or a
 /// build of the support in the compiler checkout.
-fn support_report_text(options: &Options, support: NativeImageSupport, graph: &super::DependencyGraph) -> Result<String, String> {
+fn support_report_text(
+    options: &Options,
+    support: NativeImageSupport,
+    graph: &super::DependencyGraph,
+) -> Result<String, String> {
     Ok(match &options.sdk_report {
         Some(path) => {
             fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?
@@ -374,7 +530,17 @@ fn support_report_text(options: &Options, support: NativeImageSupport, graph: &s
             // features), which that build left fresh: this cargo run only reports it. A static image's
             // support leaves out the JIT and the bundled sources, a build of its own.
             let mut cargo = Command::new("cargo");
-            cargo.current_dir(&workspace).env("RUSTC_BOOTSTRAP", "1").args(["build", "--locked", "--profile", &options.profile, "-p", "quench"]);
+            cargo
+                .current_dir(&workspace)
+                .env("RUSTC_BOOTSTRAP", "1")
+                .args([
+                    "build",
+                    "--locked",
+                    "--profile",
+                    &options.profile,
+                    "-p",
+                    "quench",
+                ]);
             if !support.allows_dynamic_source() {
                 let features = support_features(&graph, support);
                 cargo.args(["--no-default-features", "--features", &features]);

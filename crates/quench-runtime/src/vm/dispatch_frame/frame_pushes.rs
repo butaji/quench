@@ -14,14 +14,20 @@ impl Vm {
         let function_code = program.function(function as usize);
         let interprets = self.execution_mode.allows_dynamic_execution();
         let admitted = lane && self.admits_in_lane(program_id, program);
-        let view = if admitted { self.entry_lane_view(program_id, function) } else { std::ptr::null() };
+        let view = if admitted {
+            self.entry_lane_view(program_id, function)
+        } else {
+            std::ptr::null()
+        };
         // Native transitions read only boundary metadata from packed code;
         // they must not warm or allocate an interpreter dispatch expansion.
         // A Wasm function its lane runs leaves the lane only at a rare operator: the general
         // loop reads its packed code there, without a second, expanded copy.
         let lane_runs_wasm = !view.is_null() && program.kind == crate::bytecode::ProgramKind::Wasm;
         let decoded = if interprets && !lane_runs_wasm {
-            function_code.decoded.on_entry(&function_code.code, &function_code.wide)
+            function_code
+                .decoded
+                .on_entry(&function_code.code, &function_code.wide)
         } else {
             None
         };
@@ -33,7 +39,9 @@ impl Vm {
             decoded: decoded.map_or(std::ptr::null(), <[WideInstruction]>::as_ptr),
             lane: view,
             // A JavaScript activation deferred its view; a loop that turns hot derives it.
-            back_edges: (admitted && view.is_null() && program.kind != crate::bytecode::ProgramKind::Wasm)
+            back_edges: (admitted
+                && view.is_null()
+                && program.kind != crate::bytecode::ProgramKind::Wasm)
                 .then(|| HotLoop::of(function_code)),
         }
     }
@@ -48,7 +56,9 @@ impl Vm {
             return;
         };
         hot.taken = hot.taken.saturating_add(1);
-        hot.work = hot.work.saturating_add(u32::try_from(span).unwrap_or(u32::MAX));
+        hot.work = hot
+            .work
+            .saturating_add(u32::try_from(span).unwrap_or(u32::MAX));
         if hot.taken >= HOT_LOOP_BACK_EDGES && hot.work >= hot.due {
             cursor.back_edges = None;
             cursor.lane = self.hot_loop_lane_view(cursor.program, cursor.function);
@@ -84,7 +94,8 @@ impl Vm {
         args: &[Value],
         context: CallContext,
     ) -> Result<Value, JsError> {
-        self.call_user_frame(p, id, parent, this, args, context)?.into_value()
+        self.call_user_frame(p, id, parent, this, args, context)?
+            .into_value()
     }
 
     pub(in crate::vm) fn call_user_frame(
@@ -158,11 +169,12 @@ impl Vm {
         // An in-loop activation grows the frame stack, not the native stack, so it counts
         // against the live guest-call budget.
         let function = &p.function(id as usize);
-        let frame_storage_bytes = (usize::from(function.locals)
-            + usize::from(function.registers))
-        .saturating_mul(std::mem::size_of::<Value>());
+        let frame_storage_bytes = (usize::from(function.locals) + usize::from(function.registers))
+            .saturating_mul(std::mem::size_of::<Value>());
         let call_guard = crate::stack::GuestCallGuard::enter_with_storage(frame_storage_bytes)
-            .map_err(|crate::stack::StackExhausted| JsError::wasm_trap_error(crate::WasmTrap::CallStackExhausted))?;
+            .map_err(|crate::stack::StackExhausted| {
+                JsError::wasm_trap_error(crate::WasmTrap::CallStackExhausted)
+            })?;
         let program = self.active_program;
         let with_base = self.with_stack.len();
         let mut frame = self.pooled_frame();
@@ -174,7 +186,9 @@ impl Vm {
         frame.locals.clear();
         if function.locals != 0 {
             frame.locals.extend_from_slice(local_arguments);
-            frame.locals.resize(usize::from(function.locals), Value::UNDEFINED);
+            frame
+                .locals
+                .resize(usize::from(function.locals), Value::UNDEFINED);
         }
         frame.prepare_wasm_registers(function, arguments);
         frame.place(id, program, env, Value::UNDEFINED, with_base);
@@ -195,8 +209,8 @@ impl Vm {
     ) -> crate::stack::GuestCallGuard {
         let function = p.function(id as usize);
         debug_assert_eq!(function.locals, 0);
-        let frame_storage_bytes = usize::from(function.registers)
-            .saturating_mul(std::mem::size_of::<Value>());
+        let frame_storage_bytes =
+            usize::from(function.registers).saturating_mul(std::mem::size_of::<Value>());
         // Lane admission reserves these bytes before it stores the activation. Materializing
         // the lane transfers that reservation to the frame's weighted guest-call guard.
         let call_guard = crate::stack::GuestCallGuard::enter_with_storage(frame_storage_bytes)
@@ -236,7 +250,8 @@ impl Vm {
         self.activate_user_frame(p, id, parent, this, args, context)?;
         // An in-loop activation grows the frame stack, not the native stack, so it counts
         // against the live guest-call budget rather than a native transition.
-        crate::stack::GuestCallGuard::enter().map_err(|crate::stack::StackExhausted| self.unwind_exhausted_push(p))
+        crate::stack::GuestCallGuard::enter()
+            .map_err(|crate::stack::StackExhausted| self.unwind_exhausted_push(p))
     }
 
     /// Pops an in-loop activation the guest-call budget refused and yields the error.
@@ -269,10 +284,14 @@ impl Vm {
         // instead of pushing it onto the active dispatch loop. Count those
         // activations against the same guest budget so a small Node
         // `--stack_size` cannot exhaust the native worker stack first.
-        let _call_guard =
-            crate::stack::GuestCallGuard::enter().map_err(|crate::stack::StackExhausted| self.guest_exhaustion_error(p.kind))?;
+        let _call_guard = crate::stack::GuestCallGuard::enter()
+            .map_err(|crate::stack::StackExhausted| self.guest_exhaustion_error(p.kind))?;
         let frame_index = self.activate_user_frame(p, id, parent, this, args, context)?;
-        let view = if capture_constructor_this { std::ptr::null() } else { self.entered_lane_view(p, id) };
+        let view = if capture_constructor_this {
+            std::ptr::null()
+        } else {
+            self.entered_lane_view(p, id)
+        };
         let result = if Self::runs_call_in_lane(view) {
             let cursor = self.entry_cursor(p, id, view);
             self.run_frame_from_lane(p, frame_index, &cursor, 0)
@@ -284,7 +303,12 @@ impl Vm {
 
     /// The cursor of a call of function `id` of the active program `p` that enters `view`, a
     /// lane that runs it, at its first instruction.
-    pub(in crate::vm) fn entry_cursor(&self, p: &ResidualProgram, id: u32, view: *const crate::vm::engine_types::LaneView) -> GeneralCodeCursor {
+    pub(in crate::vm) fn entry_cursor(
+        &self,
+        p: &ResidualProgram,
+        id: u32,
+        view: *const crate::vm::engine_types::LaneView,
+    ) -> GeneralCodeCursor {
         let body = p.function(id as usize);
         GeneralCodeCursor {
             program: self.active_program,
@@ -294,7 +318,9 @@ impl Vm {
             decoded: if !view.is_null() && p.kind == crate::bytecode::ProgramKind::Wasm {
                 std::ptr::null()
             } else {
-                body.decoded.on_entry(&body.code, &body.wide).map_or(std::ptr::null(), <[WideInstruction]>::as_ptr)
+                body.decoded
+                    .on_entry(&body.code, &body.wide)
+                    .map_or(std::ptr::null(), <[WideInstruction]>::as_ptr)
             },
             lane: view,
             back_edges: None,
@@ -315,7 +341,10 @@ impl Vm {
         match result? {
             FrameOutcome::Complete(value) => {
                 let outcome = if capture_constructor_this {
-                    FrameOutcome::ConstructComplete { value, this: frame.this }
+                    FrameOutcome::ConstructComplete {
+                        value,
+                        this: frame.this,
+                    }
                 } else {
                     FrameOutcome::Complete(value)
                 };
@@ -390,7 +419,10 @@ impl Vm {
         // activation cannot fail; the registers below replace what it placed in them.
         self.activate_user_frame(p, id, env, this, passed, context)
             .expect("a frameless activation's frame activates without error");
-        let frame = self.frames.last_mut().expect("the activation pushed a frame");
+        let frame = self
+            .frames
+            .last_mut()
+            .expect("the activation pushed a frame");
         frame.registers.copy_from_slice(registers);
     }
 
@@ -415,15 +447,23 @@ impl Vm {
         #[cfg(test)]
         super::super::activation::note_frame_made();
         self.promote_tier0_if_due(p, id);
-        self.profile.function(self.active_program.raw(), id as usize);
+        self.profile
+            .function(self.active_program.raw(), id as usize);
         // The receiver is already coerced, so binding it cannot fail.
-        let this = self.lexical_activation_this(function, env, this).expect("a frameless activation's receiver binds");
+        let this = self
+            .lexical_activation_this(function, env, this)
+            .expect("a frameless activation's receiver binds");
         let mut frame = self.pooled_frame();
-        let local_count = if function.call_plan(p).addresses_locals { usize::from(function.locals) } else { 0 };
+        let local_count = if function.call_plan(p).addresses_locals {
+            usize::from(function.locals)
+        } else {
+            0
+        };
         frame.reset_locals_undefined(local_count);
         self.initialize_frame_invocation(p, &mut frame, function, context, passed);
         self.place_plain_frame(&mut frame, id, (env, this));
-        frame.with_objects = self.captured_with_objects_for_function(env, function.inherited_with_scope, p.kind);
+        frame.with_objects =
+            self.captured_with_objects_for_function(env, function.inherited_with_scope, p.kind);
         // A `new.target` set for this activation has no observable binding to land in.
         if self.take_construction_target(context).is_some() {
             frame.context = frame.context.constructed();
@@ -435,17 +475,31 @@ impl Vm {
     /// Places a plain activation's frame of `id` at its function's start in the active program,
     /// with environment `env` and bound receiver `this`: the placement of `activate_plain_frame`
     /// and of a detached frame (`detached_plain_frame`).
-    pub(super) fn place_plain_frame(&self, frame: &mut Frame, id: u32, (env, this): (Value, Value)) {
+    pub(super) fn place_plain_frame(
+        &self,
+        frame: &mut Frame,
+        id: u32,
+        (env, this): (Value, Value),
+    ) {
         frame.place(id, self.active_program, env, this, self.with_stack.len());
         frame.fixed_this = this_is_fixed(false, this);
     }
 
     /// Pushes the `with` objects an activation of `function` inherits from its environment `env`.
     #[inline(always)]
-    pub(super) fn push_inherited_with_scopes(&mut self, env: Value, function: &crate::bytecode::Function, kind: crate::bytecode::ProgramKind) {
+    pub(super) fn push_inherited_with_scopes(
+        &mut self,
+        env: Value,
+        function: &crate::bytecode::Function,
+        kind: crate::bytecode::ProgramKind,
+    ) {
         if self.with_scope_entered {
             self.with_stack
-                .extend(self.captured_with_objects_for_function(env, function.inherited_with_scope, kind));
+                .extend(self.captured_with_objects_for_function(
+                    env,
+                    function.inherited_with_scope,
+                    kind,
+                ));
         }
     }
 }

@@ -33,7 +33,12 @@ pub enum Fallback {
 
 impl Fallback {
     /// Every kind, in `name` order.
-    pub const ALL: [Fallback; 4] = [Self::JitReject, Self::HelperCall, Self::Deopt, Self::OpaqueNative];
+    pub const ALL: [Fallback; 4] = [
+        Self::JitReject,
+        Self::HelperCall,
+        Self::Deopt,
+        Self::OpaqueNative,
+    ];
 
     /// The kind's name in the setting, the report and the census (`fallbacks.txt`).
     pub const fn name(self) -> &'static str {
@@ -77,20 +82,34 @@ struct Mode {
 fn mode() -> &'static Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
     MODE.get_or_init(|| {
-        let hard = Fallback::ALL.iter().filter(|kind| kind.hard()).fold(0, |bits, kind| bits | kind.bit());
+        let hard = Fallback::ALL
+            .iter()
+            .filter(|kind| kind.hard())
+            .fold(0, |bits, kind| bits | kind.bit());
         if !Dev::StrictFallback.on() {
-            return Mode { stops: hard, report: false };
+            return Mode {
+                stops: hard,
+                report: false,
+            };
         }
         let Some(value) = Dev::StrictFallback.value() else {
-            return Mode { stops: u8::MAX, report: false };
+            return Mode {
+                stops: u8::MAX,
+                report: false,
+            };
         };
-        let mut mode = Mode { stops: hard, report: false };
+        let mut mode = Mode {
+            stops: hard,
+            report: false,
+        };
         for part in value.split('+').filter(|part| !part.is_empty()) {
             match Fallback::ALL.iter().find(|kind| kind.name() == part) {
                 Some(kind) => mode.stops |= kind.bit(),
                 None if part == "report" => mode.report = true,
-                None => eprintln!("Quench: unknown strict-fallback part `{part}`; known: report,{}",
-                    Fallback::ALL.map(Fallback::name).join(",")),
+                None => eprintln!(
+                    "Quench: unknown strict-fallback part `{part}`; known: report,{}",
+                    Fallback::ALL.map(Fallback::name).join(",")
+                ),
             }
         }
         mode
@@ -114,19 +133,32 @@ pub struct Site<'a> {
 
 impl<'a> Site<'a> {
     pub fn new(program: &'a ResidualProgram, function: u32, pc: u32) -> Self {
-        Self { program: Some(program), function, pc }
+        Self {
+            program: Some(program),
+            function,
+            pc,
+        }
     }
 
     /// A site whose program the hook does not hold: named by its function and pc only.
     pub fn bare(function: u32, pc: u32) -> Self {
-        Self { program: None, function, pc }
+        Self {
+            program: None,
+            function,
+            pc,
+        }
     }
 
     /// The operation of the instruction at the site, `?` where the hook holds no program.
     fn operation(&self) -> String {
         self.program
             .and_then(|program| program.function_get(self.function as usize))
-            .and_then(|function| function.code.get(self.pc as usize).map(|packed| function.widened(*packed).op()))
+            .and_then(|function| {
+                function
+                    .code
+                    .get(self.pc as usize)
+                    .map(|packed| function.widened(*packed).op())
+            })
             .map_or_else(|| "?".to_owned(), |op| format!("{op:?}"))
     }
 
@@ -135,7 +167,10 @@ impl<'a> Site<'a> {
         let (function, pc) = (self.function, self.pc);
         match self.program {
             Some(program) => match program.source_position(function, pc) {
-                Some(position) => format!("{}:{}:{}", program.source_name, position.line, position.column),
+                Some(position) => format!(
+                    "{}:{}:{}",
+                    program.source_name, position.line, position.column
+                ),
                 None => format!("{} f{function}@{pc}", program.source_name),
             },
             None => format!("f{function}@{pc}"),
@@ -168,7 +203,9 @@ pub fn focus(program: &ResidualProgram, function: u32, pc: u32) -> Focus {
     if !on() {
         return Focus(None);
     }
-    Focus(Some(FOCUS.with(|focus| focus.replace((std::ptr::from_ref(program), function, pc)))))
+    Focus(Some(FOCUS.with(|focus| {
+        focus.replace((std::ptr::from_ref(program), function, pc))
+    })))
 }
 
 /// `note` at the focused site (`focus`), or at no site where none is focused.
@@ -176,7 +213,11 @@ pub fn focus(program: &ResidualProgram, function: u32, pc: u32) -> Focus {
 pub fn note_in_focus(kind: Fallback, what: std::fmt::Arguments<'_>) {
     let (program, function, pc) = FOCUS.with(std::cell::Cell::get);
     // SAFETY: a focused program outlives its guard, which restores the focus before it drops.
-    let site = Site { program: unsafe { program.as_ref() }, function, pc };
+    let site = Site {
+        program: unsafe { program.as_ref() },
+        function,
+        pc,
+    };
     note_with_operation(kind, what, site, program.is_null().then(|| "?".to_owned()));
 }
 
@@ -186,7 +227,15 @@ pub fn note_in_focus(kind: Fallback, what: std::fmt::Arguments<'_>) {
 pub fn note_at_focus(kind: Fallback, what: std::fmt::Arguments<'_>, function: u32, pc: u32) {
     let (program, ..) = FOCUS.with(std::cell::Cell::get);
     // SAFETY: as `note_in_focus`.
-    note(kind, what, Site { program: unsafe { program.as_ref() }, function, pc });
+    note(
+        kind,
+        what,
+        Site {
+            program: unsafe { program.as_ref() },
+            function,
+            pc,
+        },
+    );
 }
 
 /// Notes a fallback of `kind` at `site`, for the reason `what`: stops the process when the setting
@@ -196,7 +245,12 @@ pub fn note(kind: Fallback, what: std::fmt::Arguments<'_>, site: Site<'_>) {
     note_with_operation(kind, what, site, None);
 }
 
-fn note_with_operation(kind: Fallback, what: std::fmt::Arguments<'_>, site: Site<'_>, operation: Option<String>) {
+fn note_with_operation(
+    kind: Fallback,
+    what: std::fmt::Arguments<'_>,
+    site: Site<'_>,
+    operation: Option<String>,
+) {
     let mode = mode();
     let stops = mode.stops & kind.bit() != 0;
     if !stops && !mode.report {
@@ -218,8 +272,12 @@ fn note_with_operation(kind: Fallback, what: std::fmt::Arguments<'_>, site: Site
         // SAFETY: `report` is a plain function that touches only statics.
         unsafe { libc::atexit(report) };
     });
-    let mut counts = COUNTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    *counts.entry((kind, operation, what_text, location)).or_insert(0) += 1;
+    let mut counts = COUNTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *counts
+        .entry((kind, operation, what_text, location))
+        .or_insert(0) += 1;
 }
 
 /// The exit status of a run that a fallback stopped.
@@ -236,11 +294,18 @@ static REPORT: Once = Once::new();
 /// The report: one line per distinct fallback, `QUENCH_FALLBACK kind operation (reason) location
 /// count`, kinds in `Fallback::ALL` order and the most frequent first within a kind.
 pub fn report_lines() -> Vec<String> {
-    let counts = COUNTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let counts = COUNTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut rows: Vec<_> = counts.iter().collect();
-    rows.sort_by(|a, b| a.0 .0.cmp(&b.0 .0).then(b.1.cmp(a.1)).then(a.0.cmp(b.0)));
+    rows.sort_by(|a, b| a.0.0.cmp(&b.0.0).then(b.1.cmp(a.1)).then(a.0.cmp(b.0)));
     rows.into_iter()
-        .map(|((kind, operation, what, location), count)| format!("{REPORT_PREFIX} {} {operation} ({what}) {location} {count}", kind.name()))
+        .map(|((kind, operation, what, location), count)| {
+            format!(
+                "{REPORT_PREFIX} {} {operation} ({what}) {location} {count}",
+                kind.name()
+            )
+        })
         .collect()
 }
 

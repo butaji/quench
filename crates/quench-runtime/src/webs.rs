@@ -19,7 +19,9 @@ pub struct DefSets {
 impl DefSets {
     /// `count` nodes, each its own set.
     pub fn new(count: usize) -> Self {
-        Self { parent: (0..count as u32).collect() }
+        Self {
+            parent: (0..count as u32).collect(),
+        }
     }
 
     /// A new node, its own set.
@@ -110,7 +112,10 @@ pub fn set(words: &mut [u64], bit: usize) {
 
 /// The set bits of `words`, ascending.
 pub fn members(words: &[u64]) -> impl Iterator<Item = usize> + '_ {
-    words.iter().enumerate().flat_map(|(index, word)| crate::bitset::word_members(index, *word))
+    words
+        .iter()
+        .enumerate()
+        .flat_map(|(index, word)| crate::bitset::word_members(index, *word))
 }
 
 /// Forward reaching definitions over `count` rows of states `bits` wide. Row 0 is entered with
@@ -127,7 +132,12 @@ pub fn solve(
     reseed: bool,
 ) -> Reaching {
     let leaf_pcs = leaf_pcs_of(count, successors);
-    let mut flow = Reaching { rows: BitRows::new(count, bits), leaves: BitRows::new(leaf_pcs.len(), bits), leaf_pcs, reached: vec![false; count] };
+    let mut flow = Reaching {
+        rows: BitRows::new(count, bits),
+        leaves: BitRows::new(leaf_pcs.len(), bits),
+        leaf_pcs,
+        reached: vec![false; count],
+    };
     if count == 0 {
         return flow;
     }
@@ -137,9 +147,22 @@ pub fn solve(
     flow.rows.join(0, seed);
     let mut first = true;
     loop {
-        propagate(&mut flow, &mut visited, &mut work, &mut out, first, transfer, successors);
+        propagate(
+            &mut flow,
+            &mut visited,
+            &mut work,
+            &mut out,
+            first,
+            transfer,
+            successors,
+        );
         first = false;
-        let Some(row) = reseed.then(|| visited.iter().position(|seen| !seen)).flatten() else { return flow };
+        let Some(row) = reseed
+            .then(|| visited.iter().position(|seen| !seen))
+            .flatten()
+        else {
+            return flow;
+        };
         flow.rows.join(row, seed);
         work.push(row);
     }
@@ -149,7 +172,11 @@ pub fn solve(
 fn leaf_pcs_of(count: usize, successors: &dyn Fn(usize, &mut dyn FnMut(Next))) -> Vec<u32> {
     let mut leaf_pcs = Vec::new();
     for row in 0..count {
-        successors(row, &mut |next| if let Next::Leave(pc) = next { leaf_pcs.push(pc) });
+        successors(row, &mut |next| {
+            if let Next::Leave(pc) = next {
+                leaf_pcs.push(pc)
+            }
+        });
     }
     leaf_pcs.sort_unstable();
     leaf_pcs.dedup();
@@ -182,7 +209,10 @@ fn propagate(
                 }
             }
             Next::Leave(pc) => {
-                let leaf = flow.leaf_pcs.binary_search(&pc).expect("a collected leave PC");
+                let leaf = flow
+                    .leaf_pcs
+                    .binary_search(&pc)
+                    .expect("a collected leave PC");
                 flow.leaves.join(leaf, out);
             }
         });

@@ -28,7 +28,8 @@ impl Representation {
     /// require explicit checked operations, never a register assignment.
     #[cfg(test)]
     pub(crate) fn can_receive(self, source: Self) -> bool {
-        self == source || self == Self::Tagged
+        self == source
+            || self == Self::Tagged
             || (self == Self::Int64 && source == Self::Int32)
             || (self == Self::Float64 && matches!(source, Self::Int32 | Self::Int64))
     }
@@ -36,7 +37,9 @@ impl Representation {
         ty != Type::NEVER
             && match self {
                 Self::Int32 => ty.is_subtype(Type::INT32),
-                Self::Int64 => ty.int_range().is_some_and(|range| IntRange::EXACT.contains(range)),
+                Self::Int64 => ty
+                    .int_range()
+                    .is_some_and(|range| IntRange::EXACT.contains(range)),
                 Self::Float64 => ty.is_subtype(Type::NUMBER),
                 Self::Tagged => true,
             }

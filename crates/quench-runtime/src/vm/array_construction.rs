@@ -8,7 +8,9 @@ impl Vm {
         p: &ResidualProgram,
         new_target: Value,
     ) -> Result<Value, JsError> {
-        self.prototype_from_new_target(p, new_target, |vm, _, realm| Ok(vm.array_prototype_for_realm(realm)))
+        self.prototype_from_new_target(p, new_target, |vm, _, realm| {
+            Ok(vm.array_prototype_for_realm(realm))
+        })
     }
 
     /// `new Array(length)` of a Number `length` with `prototype` (ECMA-262 23.1.1.1 step 5):
@@ -16,8 +18,16 @@ impl Vm {
     /// array length, which throws a RangeError. Out of line: the lane makes it too
     /// (`native_construct_miss`), whose frame then holds none of its temporaries.
     #[inline(never)]
-    pub(in crate::vm) fn array_of_length(&mut self, prototype: Value, length: f64) -> Option<Value> {
-        if !length.is_finite() || length < 0.0 || length.fract() != 0.0 || length > f64::from(u32::MAX) {
+    pub(in crate::vm) fn array_of_length(
+        &mut self,
+        prototype: Value,
+        length: f64,
+    ) -> Option<Value> {
+        if !length.is_finite()
+            || length < 0.0
+            || length.fract() != 0.0
+            || length > f64::from(u32::MAX)
+        {
             return None;
         }
         // A length dense storage holds anyway (`sparse_set_length` materializes it with holes)
@@ -26,9 +36,10 @@ impl Vm {
         if length_units <= crate::heap::MAX_DENSE_ARRAY_HOLE_LENGTH {
             return Some(self.heap.alloc_holes_array(prototype, length_units));
         }
-        let array = self
-            .heap
-            .alloc_array(crate::heap::ArrayObject::new(Self::empty_object(prototype), Vec::new()));
+        let array = self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(prototype),
+            Vec::new(),
+        ));
         self.heap.sparse_set_length(array, length as usize);
         Some(array)
     }
@@ -57,7 +68,13 @@ impl Vm {
     /// `None` for any other callee, a prototype held otherwise, or an invalid length, whose
     /// RangeError the general path throws.
     pub fn intrinsic_array_construction(&mut self, callee: Value, args: &[Value]) -> Option<Value> {
-        if !matches!(self.heap.function(callee), Some(FunctionRecord { kind: FunctionKind::Native(Native::Array), .. })) {
+        if !matches!(
+            self.heap.function(callee),
+            Some(FunctionRecord {
+                kind: FunctionKind::Native(Native::Array),
+                ..
+            })
+        ) {
             return None;
         }
         // This realm's `Array` has a non-writable, non-configurable `prototype` that is the realm's
@@ -73,7 +90,8 @@ impl Vm {
     /// where the general path must read it or throw.
     pub fn array_construction_by(&mut self, new_target: Value, args: &[Value]) -> Option<Value> {
         let prototype_atom = self.prototype_atom();
-        let prototype = self.own_function_prototype_data(new_target, prototype_atom)
+        let prototype = self
+            .own_function_prototype_data(new_target, prototype_atom)
             .filter(|prototype| self.object_data(*prototype).is_some())?;
         self.array_with_prototype(prototype, args)
     }
@@ -82,7 +100,9 @@ impl Vm {
     /// argument (`None` for an invalid length), else the array of the values.
     fn array_with_prototype(&mut self, prototype: Value, args: &[Value]) -> Option<Value> {
         match args {
-            [length] if let Some(length) = length.as_number() => self.array_of_length(prototype, length),
+            [length] if let Some(length) = length.as_number() => {
+                self.array_of_length(prototype, length)
+            }
             _ => Some(self.array_of_values(prototype, args)),
         }
     }
@@ -92,6 +112,7 @@ impl Vm {
     /// cell it builds lives in its own frame, not its caller's.
     #[inline(never)]
     fn array_of_values(&mut self, prototype: Value, values: &[Value]) -> Value {
-        self.heap.alloc_literal_array_from_parts(prototype, &[values])
+        self.heap
+            .alloc_literal_array_from_parts(prototype, &[values])
     }
 }

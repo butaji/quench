@@ -2,9 +2,9 @@
 //! the interpreter's unwinding (`Vm::exception_handler_target`) and a compiled body's or loop
 //! region's native catch (`dispatch_fast::handler_edge`), in a VM frame or in the
 //! environment window of a lane activation (`HandlerHome`): one implementation of each step.
-use crate::vm::engine_types::{WINDOW_ENVIRONMENT, WINDOW_LOCALS, WINDOW_SLOTS};
 use super::*;
 use crate::bytecode::{Handler, ThrownValueSlot};
+use crate::vm::engine_types::{WINDOW_ENVIRONMENT, WINDOW_LOCALS, WINDOW_SLOTS};
 
 /// Where the state a handler's entry settles lives: a frame of the VM's stack, or the window of
 /// a lane activation (a suspended function's, an ordinary one's) over the lane stack's scope chain.
@@ -32,8 +32,12 @@ impl Vm {
     pub fn unwind_handler_scopes(&mut self, home: HandlerHome, handler: Handler) {
         let entered = usize::from(handler.with_depth);
         match home {
-            HandlerHome::Frame(frame) => self.with_stack.truncate(self.frames[frame].with_base + entered),
-            HandlerHome::Window(window) => self.lane_stack.unwind_with_objects(window.depth, entered),
+            HandlerHome::Frame(frame) => self
+                .with_stack
+                .truncate(self.frames[frame].with_base + entered),
+            HandlerHome::Window(window) => {
+                self.lane_stack.unwind_with_objects(window.depth, entered)
+            }
         }
     }
 
@@ -49,7 +53,9 @@ impl Vm {
     ) -> Result<(), JsError> {
         let frame = match home {
             HandlerHome::Frame(frame) => frame,
-            HandlerHome::Window(window) => return self.bind_window_value(program, window, slot, value),
+            HandlerHome::Window(window) => {
+                return self.bind_window_value(program, window, slot, value);
+            }
         };
         match slot {
             ThrownValueSlot::Local(local) if program.kind == crate::bytecode::ProgramKind::Wasm => {
@@ -78,8 +84,12 @@ impl Vm {
         match slot {
             // SAFETY: the window holds the function's registers, which nothing else writes while
             // the handler enters.
-            ThrownValueSlot::Register(register) => unsafe { window.window.add(usize::from(register)).write(value) },
-            ThrownValueSlot::Local(local) => return self.bind_window_local(program, window, local, value),
+            ThrownValueSlot::Register(register) => unsafe {
+                window.window.add(usize::from(register)).write(value)
+            },
+            ThrownValueSlot::Local(local) => {
+                return self.bind_window_local(program, window, local, value);
+            }
         }
         Ok(())
     }
@@ -107,17 +117,31 @@ impl Vm {
             unsafe { *entries.add(usize::from(WINDOW_LOCALS) + slot) = value };
             return Ok(());
         }
-        let environment = self.iteration_environment(own, window.program, window.function, &[local], crate::bytecode::Resets::listed(&[]))?;
-        let Some(crate::heap::EnvironmentRecord { slots, .. }) = self.heap.environment(environment) else {
+        let environment = self.iteration_environment(
+            own,
+            window.program,
+            window.function,
+            &[local],
+            crate::bytecode::Resets::listed(&[]),
+        )?;
+        let Some(crate::heap::EnvironmentRecord { slots, .. }) = self.heap.environment(environment)
+        else {
             return Err(JsError("invalid handler binding".into()));
         };
         let storage = std::ptr::from_ref(slots);
         // SAFETY: as above; the copy's slot storage never moves while it lives.
         unsafe {
-            entries.add(usize::from(WINDOW_ENVIRONMENT)).write(environment);
-            entries.add(usize::from(WINDOW_SLOTS)).write(std::mem::transmute::<u64, Value>(storage as u64));
+            entries
+                .add(usize::from(WINDOW_ENVIRONMENT))
+                .write(environment);
+            entries
+                .add(usize::from(WINDOW_SLOTS))
+                .write(std::mem::transmute::<u64, Value>(storage as u64));
         }
-        *self.heap.environment_slot_mut(environment, slot).ok_or_else(|| JsError("invalid handler binding".into()))? = value;
+        *self
+            .heap
+            .environment_slot_mut(environment, slot)
+            .ok_or_else(|| JsError("invalid handler binding".into()))? = value;
         Ok(())
     }
 }

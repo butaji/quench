@@ -3,10 +3,13 @@
 //! Async identity counters are shared by both adapters; shared roots and the
 //! exported classes live on the shared-VM side of the host boundary.
 
-use crate::{modules::node_errors_shared_vm::{throw_plain_coded, Plain}, modules::js::node_state};
 use super::async_hooks_state::{JobContext, StoreContext};
 use super::host_members::leading;
 use crate::host::NodeHost;
+use crate::{
+    modules::js::node_state,
+    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
+};
 use quench_runtime::{NativeContext, RootId, RootedError, Runtime};
 use std::{cell::RefCell, rc::Rc};
 
@@ -112,11 +115,20 @@ pub(crate) fn create_promise_context(
     if !state.async_hooks.tracks_promises() {
         return None;
     }
-    let trigger = parent.map_or_else(|| state.async_hooks.default_trigger_async_id(), |id| id.0 as f64);
+    let trigger = parent.map_or_else(
+        || state.async_hooks.default_trigger_async_id(),
+        |id| id.0 as f64,
+    );
     let id = state.async_hooks.identity.allocate_async_id();
-    state.async_hooks.context_triggers.insert(id, trigger as i64);
+    state
+        .async_hooks
+        .context_triggers
+        .insert(id, trigger as i64);
     if state.async_hooks.observes_promise_hooks() {
-        state.async_hooks.promise_parents.insert(id, parent.map(|id| id.0));
+        state
+            .async_hooks
+            .promise_parents
+            .insert(id, parent.map(|id| id.0));
     }
     Some(quench_runtime::HostExecutionContext(id))
 }
@@ -128,7 +140,11 @@ pub(crate) fn initialize_promise(
 ) -> Result<(), RootedError> {
     // A promise is weakly tracked only while an init or destroy hook can observe it; its
     // identity and job context need no record (`tracks_promise_lifecycle_resources`).
-    if !node_state(context).borrow().async_hooks.tracks_promise_lifecycle_resources() {
+    if !node_state(context)
+        .borrow()
+        .async_hooks
+        .tracks_promise_lifecycle_resources()
+    {
         return Ok(());
     }
     // A long run of promises can stay within one event-loop turn, where the turn-end prune
@@ -148,7 +164,11 @@ pub(crate) fn initialize_promise(
         .async_hooks
         .promise_resources
         .insert(resource.0, weak);
-    if node_state(context).borrow().async_hooks.observes_promise_hooks() {
+    if node_state(context)
+        .borrow()
+        .async_hooks
+        .observes_promise_hooks()
+    {
         emit_promise_init(context, promise, resource)?;
     }
     emit_init(context, promise, "PROMISE", resource.0)
@@ -165,7 +185,12 @@ fn emit_promise_init(
         let shared = node_state(context);
         let shared = shared.borrow();
         let hooks = &shared.async_hooks;
-        hooks.promise_parents.get(&resource.0).copied().flatten().and_then(|id| hooks.promise_resources.get(&id).copied())
+        hooks
+            .promise_parents
+            .get(&resource.0)
+            .copied()
+            .flatten()
+            .and_then(|id| hooks.promise_resources.get(&id).copied())
     };
     let parent = parent_weak.and_then(|weak| context.resolve_host_weak_root(weak));
     let undefined = context.undefined();
@@ -223,11 +248,24 @@ pub(crate) fn prune_promises(
 fn prune_promise_resources(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let epoch = context.collection_epoch();
     let shared = node_state(context);
-    shared.borrow_mut().async_hooks.promise_resources_pruned_epoch = epoch;
-    let entries: Vec<_> = shared.borrow().async_hooks.promise_resources.iter().map(|(&id, &weak)| (id, weak)).collect();
+    shared
+        .borrow_mut()
+        .async_hooks
+        .promise_resources_pruned_epoch = epoch;
+    let entries: Vec<_> = shared
+        .borrow()
+        .async_hooks
+        .promise_resources
+        .iter()
+        .map(|(&id, &weak)| (id, weak))
+        .collect();
     for (id, weak) in entries {
         if context.resolve_host_weak_root(weak).is_none() {
-            shared.borrow_mut().async_hooks.promise_resources.remove(&id);
+            shared
+                .borrow_mut()
+                .async_hooks
+                .promise_resources
+                .remove(&id);
             context.release_host_weak_root(weak);
             queue_destroy(context, id)?;
         }
@@ -240,7 +278,10 @@ fn promise_hook_target(
     state: &super::async_hooks_state::SharedAsyncHooksState,
     id: u64,
 ) -> Option<quench_runtime::HostWeakRoot> {
-    state.observes_promise_hooks().then(|| state.promise_resources.get(&id).copied()).flatten()
+    state
+        .observes_promise_hooks()
+        .then(|| state.promise_resources.get(&id).copied())
+        .flatten()
 }
 
 pub(crate) fn promise_job_boundary(
@@ -261,7 +302,9 @@ pub(crate) fn promise_job_boundary(
         prune_promise_resources(context)?;
     }
     let resource = tracked_job(&mut shared.borrow_mut().async_hooks, snapshot.0).resource;
-    let Some(resource) = resource else { return Ok(()); };
+    let Some(resource) = resource else {
+        return Ok(());
+    };
     let kind = if before {
         super::async_hook_registry_shared_vm::HookKind::Before
     } else {
@@ -270,7 +313,8 @@ pub(crate) fn promise_job_boundary(
     // V8's promise `before` hook runs ahead of async_hooks' and its `after` hook behind.
     let promise_weak = promise_hook_target(&shared.borrow().async_hooks, resource);
     let emit_promise_hook = |context: &mut NativeContext<'_>| {
-        let Some(promise) = promise_weak.and_then(|weak| context.resolve_host_weak_root(weak)) else {
+        let Some(promise) = promise_weak.and_then(|weak| context.resolve_host_weak_root(weak))
+        else {
             return Ok(());
         };
         let promise_kind = if before {
@@ -320,8 +364,11 @@ pub(crate) fn promise_settled(
 /// The async id of no resource, which a Promise job without one runs under.
 const NO_ASYNC_ID: u64 = 0;
 /// A Promise job captured with no resource while no promise hook observed it.
-const UNOBSERVED_JOB: JobContext =
-    JobContext { resource: None, execution: NO_ASYNC_ID, trigger: NO_ASYNC_ID as i64 };
+const UNOBSERVED_JOB: JobContext = JobContext {
+    resource: None,
+    execution: NO_ASYNC_ID,
+    trigger: NO_ASYNC_ID as i64,
+};
 
 /// Snapshot the currently visible stores under a fresh identity for one Promise job, so a
 /// later `enterWith` cannot mutate the context of the job that registered it.
@@ -347,16 +394,31 @@ fn snapshot_job_context(
     resource: Option<quench_runtime::HostExecutionContext>,
 ) -> u64 {
     let token = state.next_job_id;
-    state.next_job_id = token.checked_add(1).expect("private Promise job token space exhausted");
+    state.next_job_id = token
+        .checked_add(1)
+        .expect("private Promise job token space exhausted");
     // Without a Promise hook a job has no async resource, and Node runs it with execution
     // and trigger ids 0 (`executionAsyncId()` in a `then` callback).
     // Only a job that differs from `UNOBSERVED_JOB` is recorded.
     let (execution, trigger) = match resource {
-        Some(id) => (id.0, *state.context_triggers.get(&id.0).expect("Promise resource trigger registered")),
+        Some(id) => (
+            id.0,
+            *state
+                .context_triggers
+                .get(&id.0)
+                .expect("Promise resource trigger registered"),
+        ),
         None if !state.tracks_promises() => (UNOBSERVED_JOB.execution, UNOBSERVED_JOB.trigger),
-        None => (state.identity.current_async_id(), state.identity.current_trigger_id()),
+        None => (
+            state.identity.current_async_id(),
+            state.identity.current_trigger_id(),
+        ),
     };
-    let job = JobContext { resource: resource.map(|id| id.0), execution, trigger };
+    let job = JobContext {
+        resource: resource.map(|id| id.0),
+        execution,
+        trigger,
+    };
     if job != UNOBSERVED_JOB {
         state.job_resources.insert(token, job);
     }
@@ -368,19 +430,30 @@ fn snapshot_job_context(
 /// A Promise created while no promise hook was installed has no async resource. Like
 /// Node's promise before/after hooks, a job running once a hook is installed gives its
 /// Promise one on demand, without an init event or destroy tracking.
-fn tracked_job(state: &mut super::async_hooks_state::SharedAsyncHooksState, token: u64) -> JobContext {
+fn tracked_job(
+    state: &mut super::async_hooks_state::SharedAsyncHooksState,
+    token: u64,
+) -> JobContext {
     // Only jobs captured under a Promise hook are recorded: without one, every job is unobserved.
     let job = if state.job_resources.is_empty() {
         UNOBSERVED_JOB
     } else {
-        state.job_resources.get(&token).copied().unwrap_or(UNOBSERVED_JOB)
+        state
+            .job_resources
+            .get(&token)
+            .copied()
+            .unwrap_or(UNOBSERVED_JOB)
     };
     if job.resource.is_some() || !state.tracks_promises() {
         return job;
     }
     let trigger = state.default_trigger_async_id() as i64;
     let id = state.identity.allocate_async_id();
-    let job = JobContext { resource: Some(id), execution: id, trigger };
+    let job = JobContext {
+        resource: Some(id),
+        execution: id,
+        trigger,
+    };
     state.job_resources.insert(token, job);
     job
 }
@@ -393,7 +466,11 @@ pub(crate) fn enter_job_context(
     let mut shared = shared_state.borrow_mut();
     let state = &mut shared.async_hooks;
     let job = tracked_job(state, token);
-    let previous = (state.identity.current_async_id(), state.identity.current_trigger_id(), state.identity.store_context());
+    let previous = (
+        state.identity.current_async_id(),
+        state.identity.current_trigger_id(),
+        state.identity.store_context(),
+    );
     state.job_stack.push(previous);
     state.identity.replace_current_async_id(job.execution);
     state.identity.replace_current_trigger_id(job.trigger);
@@ -409,12 +486,17 @@ pub(crate) fn enter_job_context(
 /// Promise hook installed since the capture gives the job a storeless token, which runs as a
 /// captured one.
 #[inline]
-pub(crate) fn enter_unobserved_job(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>, entered: bool) -> Option<u64> {
+pub(crate) fn enter_unobserved_job(
+    shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+    entered: bool,
+) -> Option<u64> {
     let mut shared = shared_state.borrow_mut();
     let state = &mut shared.async_hooks;
     if state.tracks_promises() {
         let token = state.next_job_id;
-        state.next_job_id = token.checked_add(1).expect("private Promise job token space exhausted");
+        state.next_job_id = token
+            .checked_add(1)
+            .expect("private Promise job token space exhausted");
         return Some(token);
     }
     if !entered {
@@ -425,11 +507,21 @@ pub(crate) fn enter_unobserved_job(shared_state: &Rc<RefCell<crate::host::Shared
 
 #[cold]
 fn enter_unobserved_frame(state: &mut super::async_hooks_state::SharedAsyncHooksState) {
-    let previous = (state.identity.current_async_id(), state.identity.current_trigger_id(), state.identity.store_context());
+    let previous = (
+        state.identity.current_async_id(),
+        state.identity.current_trigger_id(),
+        state.identity.store_context(),
+    );
     state.job_stack.push(previous);
-    state.identity.replace_current_async_id(UNOBSERVED_JOB.execution);
-    state.identity.replace_current_trigger_id(UNOBSERVED_JOB.trigger);
-    state.identity.replace_store_context(unobserved_frame(previous.2));
+    state
+        .identity
+        .replace_current_async_id(UNOBSERVED_JOB.execution);
+    state
+        .identity
+        .replace_current_trigger_id(UNOBSERVED_JOB.trigger);
+    state
+        .identity
+        .replace_store_context(unobserved_frame(previous.2));
 }
 
 /// The frame of an unobserved job that runs inside `outer`'s.
@@ -443,7 +535,9 @@ fn unobserved_frame(outer: StoreContext) -> StoreContext {
 /// Releases what an unobserved job's `enterWith` left in the frame the queue's next unobserved
 /// jobs run in.
 #[inline]
-pub(crate) fn end_unobserved_job(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> Vec<RootId> {
+pub(crate) fn end_unobserved_job(
+    shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+) -> Vec<RootId> {
     if shared_state.borrow().async_hooks.local_stores.is_empty() {
         return Vec::new();
     }
@@ -453,7 +547,9 @@ pub(crate) fn end_unobserved_job(shared_state: &Rc<RefCell<crate::host::SharedNo
 
 /// Leaves `enter_unobserved_job`'s context: the previous context returns, and the stores the
 /// last job entered are released.
-pub(crate) fn leave_unobserved_job(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> Vec<RootId> {
+pub(crate) fn leave_unobserved_job(
+    shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+) -> Vec<RootId> {
     let outer = {
         let mut shared = shared_state.borrow_mut();
         let state = &mut shared.async_hooks;
@@ -536,8 +632,13 @@ pub(crate) fn enter_resource_context(
     }
 }
 
-pub(crate) fn complete_callback_context(context: &mut NativeContext<'_>, id: u64) -> Result<(), RootedError> {
-    for root in retire_context(&node_state(context), id) { context.release_root(root); }
+pub(crate) fn complete_callback_context(
+    context: &mut NativeContext<'_>,
+    id: u64,
+) -> Result<(), RootedError> {
+    for root in retire_context(&node_state(context), id) {
+        context.release_root(root);
+    }
     queue_destroy(context, id)
 }
 
@@ -612,7 +713,11 @@ pub(crate) fn retire_context(
     shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
     async_id: u64,
 ) -> Vec<RootId> {
-    shared_state.borrow_mut().async_hooks.context_triggers.remove(&async_id);
+    shared_state
+        .borrow_mut()
+        .async_hooks
+        .context_triggers
+        .remove(&async_id);
     take_context_stores(shared_state, async_id)
 }
 
@@ -631,7 +736,11 @@ fn take_store_context(
     if shared.async_hooks.local_stores.is_empty() {
         return Vec::new();
     }
-    let frame = shared.async_hooks.local_stores.remove(&async_id).unwrap_or_default();
+    let frame = shared
+        .async_hooks
+        .local_stores
+        .remove(&async_id)
+        .unwrap_or_default();
     frame
         .into_values()
         .filter(|store| shared.async_hooks.release_store(*store))
@@ -675,16 +784,13 @@ impl Drop for ContextScope {
 }
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(module) = node_state(context)
-        .borrow()
-        .async_hooks
-        .module
-    {
+    if let Some(module) = node_state(context).borrow().async_hooks.module {
         return Ok(module);
     }
 
     let api = super::async_hook_registry_shared_vm::initialize(context)?;
-    let module = context.with_startup_intrinsics(|context| super::async_hooks_public::build(context, api))?;
+    let module = context
+        .with_startup_intrinsics(|context| super::async_hooks_public::build(context, api))?;
     let queue_destroy = context.host_function(crate::host::shared_vm::operation!(
         "asyncQueueDestroyAsyncId",
     ))?;
@@ -697,14 +803,19 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         false,
         false,
     )?;
-    let set_promise_hooks = context.host_function(crate::host::shared_vm::operation!("asyncSetPromiseHooks"))?;
+    let set_promise_hooks =
+        context.host_function(crate::host::shared_vm::operation!("asyncSetPromiseHooks"))?;
     let set_promise_hooks_key = context.string_rooted("\0quench:async_hooks:setPromiseHooks");
-    context.define_data_property_rooted(module, set_promise_hooks_key, set_promise_hooks, false, false, false)?;
+    context.define_data_property_rooted(
+        module,
+        set_promise_hooks_key,
+        set_promise_hooks,
+        false,
+        false,
+        false,
+    )?;
     let retained = context.retain(module)?;
-    node_state(context)
-        .borrow_mut()
-        .async_hooks
-        .module = Some(retained);
+    node_state(context).borrow_mut().async_hooks.module = Some(retained);
     Ok(module)
 }
 
@@ -884,15 +995,34 @@ pub(crate) fn initialize_resource(
             && (-1.0..=super::util_shared_vm::MAX_SAFE_INTEGER).contains(&n)
     }) {
         let received = super::util_shared_vm::range_error_received(context, trigger)?;
-        return Err(throw_plain_coded(context, Plain::RangeError, crate::modules::codes::INVALID_ASYNC_ID, &format!("Invalid triggerAsyncId value: {received}")));
+        return Err(throw_plain_coded(
+            context,
+            Plain::RangeError,
+            crate::modules::codes::INVALID_ASYNC_ID,
+            &format!("Invalid triggerAsyncId value: {received}"),
+        ));
     }
     let trigger = number.unwrap() as i64;
     let id = identity.allocate_async_id();
     set_number(context, receiver, ASYNC_ID, id)?;
     let manual_destroy = context.boolean(manual_destroy);
-    context.define_named_data_property_rooted(receiver, MANUAL_DESTROY, manual_destroy, true, false, true)?;
+    context.define_named_data_property_rooted(
+        receiver,
+        MANUAL_DESTROY,
+        manual_destroy,
+        true,
+        false,
+        true,
+    )?;
     let trigger_value = context.number(trigger as f64);
-    context.define_named_data_property_rooted(receiver, TRIGGER_ID, trigger_value, true, false, true)?;
+    context.define_named_data_property_rooted(
+        receiver,
+        TRIGGER_ID,
+        trigger_value,
+        true,
+        false,
+        true,
+    )?;
     context.define_named_data_property_rooted(receiver, RESOURCE_TYPE, kind, true, false, true)?;
     {
         let mut state = state.borrow_mut();
@@ -905,7 +1035,12 @@ pub(crate) fn initialize_resource(
             super::async_hook_registry_shared_vm::HookKind::Init,
         )
     {
-        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::ASYNC_TYPE, "Invalid name for async \"type\": "));
+        return Err(throw_plain_coded(
+            context,
+            Plain::TypeError,
+            crate::modules::codes::ASYNC_TYPE,
+            "Invalid name for async \"type\": ",
+        ));
     }
     emit_init(context, receiver, &kind_text, id)?;
     Ok(receiver)
@@ -955,7 +1090,11 @@ pub(crate) fn enter_async_scope(
         previous_store: identity.store_context(),
         previous_id: identity.replace_current_async_id(id),
         previous_trigger: identity.replace_current_trigger_id(trigger),
-        previous_resource: state.borrow_mut().async_hooks.scoped_resource.replace((id, resource)),
+        previous_resource: state
+            .borrow_mut()
+            .async_hooks
+            .scoped_resource
+            .replace((id, resource)),
     };
     state.borrow_mut().async_hooks.entered_scopes.push(scope);
     let id_value = context.number(id as f64);
@@ -1089,7 +1228,9 @@ fn async_field_key(context: &mut NativeContext<'_>, name: &str) -> Result<RootId
     if name == LOCAL_ID {
         let data = context.host_function_data()?;
         context.get_named_property_rooted(data, "localId")
-    } else { Ok(context.string_rooted(name)) }
+    } else {
+        Ok(context.string_rooted(name))
+    }
 }
 
 pub(super) fn number_property(
@@ -1127,5 +1268,10 @@ pub(super) fn invalid_function(
     context: &mut NativeContext<'_>,
     name: &str,
 ) -> Result<RootId, RootedError> {
-    Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!("The \"{name}\" argument must be a function")))
+    Err(throw_plain_coded(
+        context,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_ARG_TYPE,
+        &format!("The \"{name}\" argument must be a function"),
+    ))
 }

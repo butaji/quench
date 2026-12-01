@@ -242,7 +242,11 @@ impl Vm {
         }
     }
 
-    pub(super) fn realm_native_value_optional(&mut self, native: Native, realm: Option<Value>) -> Value {
+    pub(super) fn realm_native_value_optional(
+        &mut self,
+        native: Native,
+        realm: Option<Value>,
+    ) -> Value {
         match realm {
             Some(realm) => self.native_with_realm(native, Value::NULL, realm),
             None => self.native_value(native),

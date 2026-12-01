@@ -4,7 +4,11 @@ use super::*;
 
 impl ProgramStore {
     #[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
-    pub(in crate::vm) fn js_jit_field_cache_probes(&self, id: ProgramId, function: u32) -> Option<u64> {
+    pub(in crate::vm) fn js_jit_field_cache_probes(
+        &self,
+        id: ProgramId,
+        function: u32,
+    ) -> Option<u64> {
         self.js_jit_diagnostics
             .as_ref()?
             .get(&(id.raw(), function))
@@ -36,9 +40,7 @@ impl ProgramStore {
             .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
         {
             counters.field_cache_probes = counters.field_cache_probes.saturating_add(1);
-            counters.field_cache_hits = counters
-                .field_cache_hits
-                .saturating_add(u64::from(hit));
+            counters.field_cache_hits = counters.field_cache_hits.saturating_add(u64::from(hit));
             let site = counters.field_cache_sites.entry(cache_site).or_default();
             site.0 = site.0.saturating_add(1);
             site.1 = site.1.saturating_add(u64::from(hit));
@@ -57,8 +59,7 @@ impl ProgramStore {
             .as_mut()
             .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
         {
-            counters.field_store_cache_probes =
-                counters.field_store_cache_probes.saturating_add(1);
+            counters.field_store_cache_probes = counters.field_store_cache_probes.saturating_add(1);
             counters.field_store_cache_hits = counters
                 .field_store_cache_hits
                 .saturating_add(u64::from(hit));
@@ -155,18 +156,20 @@ impl ProgramStore {
         &self,
         id: ProgramId,
         function: u32,
-    ) -> Option<Vec<(
-        u32,
-        u16,
-        u64,
-        [u64; JsJitCallOutcome::COUNT],
-        Option<(u32, u32)>,
-        u64,
-        u64,
-        u64,
-        u64,
-        [u64; JsJitCallOutcome::COUNT],
-    )>> {
+    ) -> Option<
+        Vec<(
+            u32,
+            u16,
+            u64,
+            [u64; JsJitCallOutcome::COUNT],
+            Option<(u32, u32)>,
+            u64,
+            u64,
+            u64,
+            u64,
+            [u64; JsJitCallOutcome::COUNT],
+        )>,
+    > {
         self.js_jit_diagnostics
             .as_ref()?
             .get(&(id.raw(), function))

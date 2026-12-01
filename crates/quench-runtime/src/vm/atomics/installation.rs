@@ -3,7 +3,10 @@
 use super::*;
 
 impl Vm {
-    pub(in crate::vm) fn install_atomics(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_atomics(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let atomics = self.object();
         for (name, native) in [
             ("load", Native::AtomicsLoad),
@@ -36,7 +39,11 @@ impl Vm {
     }
 
     /// `Atomics.isLockFree`: whether an element of `size` bytes is lock-free.
-    fn atomics_is_lock_free(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    fn atomics_is_lock_free(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let size = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         Ok(if matches!(size, 1.0 | 2.0 | 4.0 | 8.0) {
             Value::TRUE
@@ -70,7 +77,12 @@ impl Vm {
 
     /// Whether an `Atomics.load` of the zero `current` in a waitable element of an agent's
     /// callback reads 1 instead: while another agent waits, or when the spin escape allows it.
-    fn atomic_load_escapes(&mut self, native: Native, kind: TypedArrayKind, current: Value) -> bool {
+    fn atomic_load_escapes(
+        &mut self,
+        native: Native,
+        kind: TypedArrayKind,
+        current: Value,
+    ) -> bool {
         native == Native::AtomicsLoad
             && self.test262_agent.active_callback
             && kind.is_waitable()
@@ -105,13 +117,11 @@ impl Vm {
             .typed_array_get(view, index)
             .unwrap_or(Value::UNDEFINED);
         if self.atomic_load_escapes(native, kind, current) {
-            return Ok(
-                if kind.is_bigint() {
-                    self.heap.alloc(Cell::bigint(1_u8.into()))
-                } else {
-                    Value::number(1.0)
-                },
-            );
+            return Ok(if kind.is_bigint() {
+                self.heap.alloc(Cell::bigint(1_u8.into()))
+            } else {
+                Value::number(1.0)
+            });
         }
         self.atomic_element_operation(p, native, kind, view, index, current, args)
     }

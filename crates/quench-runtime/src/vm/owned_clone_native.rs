@@ -44,9 +44,10 @@ impl Vm {
             shared: true,
             ..
         }) = self.heap.get(v)
-            && let Some(backing) = bytes.shared_backing() {
-                return Ok(Some(Metadata::SharedBuffer(backing)));
-            }
+            && let Some(backing) = bytes.shared_backing()
+        {
+            return Ok(Some(Metadata::SharedBuffer(backing)));
+        }
         Ok(match self.heap.get(v) {
             Some(Cell::RegExp { meta, .. }) => {
                 let units = meta.source.units();
@@ -141,19 +142,21 @@ impl Vm {
             Node::Array(length, _) => {
                 let prototype = self.array_prototype_for_realm(self.realm.globals);
                 let v = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                        Self::empty_object(prototype),
-                        Vec::new(),
-                    ));
+                    Self::empty_object(prototype),
+                    Vec::new(),
+                ));
                 self.set_array_length(&p, v, Value::number(*length as f64))?;
                 v
             }
             Node::Map(_) => {
                 let proto = self.intrinsic_builtin_prototype(Native::Map);
-                self.heap.alloc_map(Self::empty_object(proto), Default::default())
+                self.heap
+                    .alloc_map(Self::empty_object(proto), Default::default())
             }
             Node::Set(_) => {
                 let proto = self.intrinsic_builtin_prototype(Native::Set);
-                self.heap.alloc_set(Self::empty_object(proto), Default::default())
+                self.heap
+                    .alloc_set(Self::empty_object(proto), Default::default())
             }
             Node::Date(n) => {
                 let proto = self.intrinsic_builtin_prototype(Native::Date);
@@ -217,14 +220,26 @@ impl Vm {
         buffer: Value,
         (kind, offset, length, tracking): (&str, usize, usize, bool),
     ) -> Result<Value, JsError> {
-        let Some(Cell::ArrayBuffer { bytes, detached, resizable, .. }) = self.heap.get(buffer) else {
+        let Some(Cell::ArrayBuffer {
+            bytes,
+            detached,
+            resizable,
+            ..
+        }) = self.heap.get(buffer)
+        else {
             return Err(self.type_error(p, "Owned view needs ArrayBuffer".into()));
         };
         let bytes_len = bytes.len();
         if *detached || (tracking && !*resizable) {
             return Err(self.type_error(p, "Invalid owned view backing".into()));
         }
-        let span = ViewSpan { buffer, bytes_len, offset, length, tracking };
+        let span = ViewSpan {
+            buffer,
+            bytes_len,
+            offset,
+            length,
+            tracking,
+        };
         if kind == "DataView" {
             self.embedding_clone_data_view(p, &span)
         } else {
@@ -232,8 +247,18 @@ impl Vm {
         }
     }
 
-    fn embedding_clone_data_view(&mut self, p: &ResidualProgram, span: &ViewSpan) -> Result<Value, JsError> {
-        let ViewSpan { buffer, bytes_len, offset, length, tracking } = *span;
+    fn embedding_clone_data_view(
+        &mut self,
+        p: &ResidualProgram,
+        span: &ViewSpan,
+    ) -> Result<Value, JsError> {
+        let ViewSpan {
+            buffer,
+            bytes_len,
+            offset,
+            length,
+            tracking,
+        } = *span;
         if offset > bytes_len || (!tracking && length > bytes_len - offset) {
             return Err(self.range_error(p, "Owned DataView out of bounds".into()));
         }
@@ -250,8 +275,19 @@ impl Vm {
         }))
     }
 
-    fn embedding_clone_typed_view(&mut self, p: &ResidualProgram, kind: &str, span: &ViewSpan) -> Result<Value, JsError> {
-        let ViewSpan { buffer, bytes_len, offset, length, tracking } = *span;
+    fn embedding_clone_typed_view(
+        &mut self,
+        p: &ResidualProgram,
+        kind: &str,
+        span: &ViewSpan,
+    ) -> Result<Value, JsError> {
+        let ViewSpan {
+            buffer,
+            bytes_len,
+            offset,
+            length,
+            tracking,
+        } = *span;
         let stem = kind.strip_suffix("Array").unwrap_or(kind);
         // The owned clone names a kind by its constructor's name without the `Array` suffix.
         let Some(kind) = crate::heap::TYPED_ARRAYS
@@ -265,7 +301,9 @@ impl Vm {
         let required = if tracking {
             0
         } else {
-            length.checked_mul(width).ok_or_else(|| self.range_error(p, "Owned view size overflow".into()))?
+            length
+                .checked_mul(width)
+                .ok_or_else(|| self.range_error(p, "Owned view size overflow".into()))?
         };
         if offset % width != 0 || offset > bytes_len || required > bytes_len - offset {
             return Err(self.range_error(p, "Owned TypedArray out of bounds".into()));

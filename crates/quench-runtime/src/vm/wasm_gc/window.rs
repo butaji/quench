@@ -13,7 +13,9 @@ impl Vm {
         failed: impl FnOnce() -> JsError,
     ) -> Result<Vec<Value>, JsError> {
         let mut values = Vec::new();
-        values.try_reserve_exact(usize::from(count)).map_err(|_| failed())?;
+        values
+            .try_reserve_exact(usize::from(count))
+            .map_err(|_| failed())?;
         values.extend((0..count).map(|offset| read(self, base + offset)));
         Ok(values)
     }

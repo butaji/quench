@@ -24,16 +24,28 @@ impl JitTierManager {
             let (initial, step) = if full {
                 (JsTierState::Unsupported, JsEntryStep::Count)
             } else if first_entry_candidate {
-                (JsTierState::PromotionPending, JsEntryStep::PromoteAndCompile)
+                (
+                    JsTierState::PromotionPending,
+                    JsEntryStep::PromoteAndCompile,
+                )
             } else {
-                (JsTierState::Hot { observations: 1, numeric: u8::from(numeric) }, JsEntryStep::Count)
+                (
+                    JsTierState::Hot {
+                        observations: 1,
+                        numeric: u8::from(numeric),
+                    },
+                    JsEntryStep::Count,
+                )
             };
             let inserted = self.js_insert(function, initial);
             debug_assert!(inserted);
             return step;
         };
         match state {
-            JsTierState::Hot { observations, numeric: numeric_entries } => {
+            JsTierState::Hot {
+                observations,
+                numeric: numeric_entries,
+            } => {
                 *observations = observations.saturating_add(1);
                 *numeric_entries = numeric_entries.saturating_add(u8::from(numeric));
                 let promotion = numeric_promotion_decision(tiers, *numeric_entries, *observations);
@@ -45,7 +57,10 @@ impl JitTierManager {
                     (Some(JsTierState::PromotionPending), JsEntryStep::Promote)
                 } else {
                     let exhausted = promotion == Some(false) && *observations == u8::MAX;
-                    (exhausted.then_some(JsTierState::Unsupported), JsEntryStep::Count)
+                    (
+                        exhausted.then_some(JsTierState::Unsupported),
+                        JsEntryStep::Count,
+                    )
                 };
                 if let Some(next) = next {
                     *state = next;

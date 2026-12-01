@@ -34,7 +34,8 @@ fn unrepresentable_register_maps_keep_the_conservative_frame_roots() {
     let original = vm
         .heap
         .alloc(crate::heap::Cell::Error("original argument".into()));
-    let mut registers = super::super::register_file::RegisterFile::from_registers(&[Value::UNDEFINED; 65]);
+    let mut registers =
+        super::super::register_file::RegisterFile::from_registers(&[Value::UNDEFINED; 65]);
     registers[64] = live;
     vm.frames.push(Box::new(super::super::Frame {
         context: super::super::activation::CallContext::Internal,
@@ -124,7 +125,10 @@ fn pooled_frame_registers_are_reset_when_their_length_is_reused() {
         locals: vec![],
         dynamic_bindings: vec![],
         captured: false,
-        registers: super::super::register_file::RegisterFile::from_registers(&[Value::heap(11), Value::heap(12)]),
+        registers: super::super::register_file::RegisterFile::from_registers(&[
+            Value::heap(11),
+            Value::heap(12),
+        ]),
         initialized_registers: 0,
         capture_cache: super::super::CaptureCache::default(),
         active_iterators: vec![],
@@ -150,7 +154,10 @@ fn pooled_frame_registers_are_reset_when_their_length_is_reused() {
     frame.context = super::super::activation::CallContext::Function(Value::heap(15));
     let mut recycled = frame;
     Vm::recycle_frame(&mut recycled);
-    assert_eq!(recycled.context, super::super::activation::CallContext::Internal);
+    assert_eq!(
+        recycled.context,
+        super::super::activation::CallContext::Internal
+    );
     assert!(recycled.original_arguments.is_empty());
     assert!(recycled.with_objects.is_empty());
 }
@@ -223,7 +230,9 @@ fn js_jit_enters_compiled_callees_from_frameless_lane_activations() {
         .unwrap() as u32;
     for lane_methods in [false, true] {
         let mut vm = Vm::new(TestHost::default());
-        if lane_methods { vm.programs.enable_js_lane_methods(); }
+        if lane_methods {
+            vm.programs.enable_js_lane_methods();
+        }
         vm.set_execution_mode(crate::ExecutionMode::Compiled);
         vm.execute(&program).unwrap();
         // Lane units may inline `add` into `drive` instead of compiling its entry.
@@ -245,13 +254,26 @@ fn js_jit_enters_compiled_callees_from_frameless_lane_activations() {
         let plus = program
             .functions
             .iter()
-            .position(|function| function.header().name.is_some_and(|atom| &program.atoms[atom as usize] == "plus"))
+            .position(|function| {
+                function
+                    .header()
+                    .name
+                    .is_some_and(|atom| &program.atoms[atom as usize] == "plus")
+            })
             .unwrap() as u32;
-        let native = match vm.programs.js_tier(super::super::program_store::ProgramId::MAIN, plus) {
-            Some(super::super::program_store::JsTierState::Compiled(compiled)) => compiled.native_entries(),
+        let native = match vm
+            .programs
+            .js_tier(super::super::program_store::ProgramId::MAIN, plus)
+        {
+            Some(super::super::program_store::JsTierState::Compiled(compiled)) => {
+                compiled.native_entries()
+            }
             _ => 0,
         };
-        assert!(native < 500, "a short loop-free callee should run in the lane, got {native} native entries");
+        assert!(
+            native < 500,
+            "a short loop-free callee should run in the lane, got {native} native entries"
+        );
     }
 }
 
@@ -308,10 +330,13 @@ fn lane_framed_calls_and_returns_keep_frames_and_their_semantics() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-framed-calls.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-framed-calls.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["3,3,2:0-a,object,u,6,0,TypeError,0,1,object,6,true,TypeError,4,4,2:1-a,object,u,6,0,TypeError,1,1,object,6,true,TypeError,5,5,2:2-a,object,u,6,0,TypeError,boom2,1,object,6,true,TypeError,6,6,2:3-a,object,u,6,0,TypeError,boom3,1,object,6,true,TypeError"]
+        [
+            "3,3,2:0-a,object,u,6,0,TypeError,0,1,object,6,true,TypeError,4,4,2:1-a,object,u,6,0,TypeError,1,1,object,6,true,TypeError,5,5,2:2-a,object,u,6,0,TypeError,boom2,1,object,6,true,TypeError,6,6,2:3-a,object,u,6,0,TypeError,boom3,1,object,6,true,TypeError"
+        ]
     );
 }
 
@@ -334,7 +359,10 @@ fn catch_bindings_live_in_registers_and_keep_their_thrown_values() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "catch-register.js").unwrap();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["ok:0,bad:0,ok:1,bad:1,ok:2,bad:2"]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["ok:0,bad:0,ok:1,bad:1,ok:2,bad:2"]
+    );
     let wrap = program.function(1);
     assert!(wrap.handlers.iter().all(|handler| matches!(
         handler.slot,
@@ -356,7 +384,8 @@ fn promoted_var_locals_read_undefined_before_their_first_store() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "promoted-var-entry.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "promoted-var-entry.js").unwrap())
+        .unwrap();
     assert_eq!(output.borrow().as_slice(), ["config,again,true"]);
 }
 
@@ -386,7 +415,8 @@ fn lane_activations_made_frames_by_a_native_call_read_their_own_registers() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-materialized-registers.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-materialized-registers.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
         ["function0|x|y0a1.5null,function0|x|y1a1.5null,function0|x|y2a1.5null"]
@@ -409,6 +439,7 @@ fn lane_raised_errors_unwind_through_callees_of_other_programs() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-raised-other-program.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-raised-other-program.js").unwrap())
+        .unwrap();
     assert_eq!(output.borrow().as_slice(), ["TypeError,4,TypeError,4"]);
 }

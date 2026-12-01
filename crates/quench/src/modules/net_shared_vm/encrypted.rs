@@ -117,13 +117,24 @@ impl Encrypted for EncryptedStream {
         self.stream.ssl()
     }
     fn take_sessions(&self) -> Vec<Vec<u8>> {
-        crate::modules::tls_shared_vm::contexts::with_announcements(self.stream.ssl(), |announcements| std::mem::take(&mut announcements.sessions))
-            .unwrap_or_default()
+        crate::modules::tls_shared_vm::contexts::with_announcements(
+            self.stream.ssl(),
+            |announcements| std::mem::take(&mut announcements.sessions),
+        )
+        .unwrap_or_default()
     }
     fn take_keylog(&self) -> Vec<Vec<u8>> {
-        crate::modules::tls_shared_vm::contexts::with_announcements(self.stream.ssl(), |announcements| {
-            announcements.keylog.as_mut().map(std::mem::take).unwrap_or_default()
-        }).unwrap_or_default()
+        crate::modules::tls_shared_vm::contexts::with_announcements(
+            self.stream.ssl(),
+            |announcements| {
+                announcements
+                    .keylog
+                    .as_mut()
+                    .map(std::mem::take)
+                    .unwrap_or_default()
+            },
+        )
+        .unwrap_or_default()
     }
     fn receive(&mut self, bytes: &[u8]) {
         self.stream.get_mut().received.extend(bytes);

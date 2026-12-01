@@ -1,7 +1,10 @@
 //! Source-only common reduction of process_shared_vm's exception route.
 //! Both Runtime and NativeContext must call this authority after integration;
 //! do not leave a second copy of the route in the Runtime path.
-use crate::{host::{NodeHost, SharedNodeState}, modules::js::node_state};
+use crate::{
+    host::{NodeHost, SharedNodeState},
+    modules::js::node_state,
+};
 use quench_runtime::{NativeContext, RootId, RootedError, Runtime, Value};
 use std::{cell::RefCell, rc::Rc};
 

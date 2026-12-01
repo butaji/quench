@@ -1,8 +1,8 @@
 //! The lane's store to a capture slot.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// The lane's store of `value` to the capture at `depth` and `slot` past the running
 /// function's dense slots (`lane_store_capture`): whether it stored, which a binding the
@@ -32,7 +32,8 @@ pub(crate) fn store_to_capture(cx: *mut LaneContext, depth: u16, slot: u16, valu
     // A frameless activation's function has no environment of its own: its depth-0
     // capture is the environment it runs in, stored with one lookup.
     if env.is_deleted() {
-        return vm.owner_capture_env(VarOwner::Frame(unsafe { (*cx).frame() }), depth)
+        return vm
+            .owner_capture_env(VarOwner::Frame(unsafe { (*cx).frame() }), depth)
             .is_some_and(|target| vm.direct_store_environment(code, program, target, slot, value));
     }
     store_to_environment(vm, code, program, env, depth, slot, value)
@@ -40,7 +41,15 @@ pub(crate) fn store_to_capture(cx: *mut LaneContext, depth: u16, slot: u16, valu
 
 /// `store_to_capture` of a function running in environment `env` without a frame: its
 /// depth-0 capture is `env` itself, stored with one lookup.
-pub(crate) fn store_to_environment(vm: &mut Vm, code: &ResidualProgram, program: ProgramId, env: Value, depth: u16, slot: u16, value: Value) -> bool {
+pub(crate) fn store_to_environment(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    program: ProgramId,
+    env: Value,
+    depth: u16,
+    slot: u16,
+    value: Value,
+) -> bool {
     if depth == 0 && vm.direct_store_own_environment(code, program, env, slot, value) {
         return true;
     }

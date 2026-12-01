@@ -4,15 +4,13 @@
 //! that calls the support object's edge rows where a value crosses the edge, and it links
 //! with that support object alone (`strict::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
+mod bodies;
 #[path = "residual/emit.rs"]
 mod emit;
 #[path = "residual/heap.rs"]
 mod heap;
 #[path = "residual/heap_emit.rs"]
 mod heap_emit;
-mod object_emit;
-mod register_emit;
-mod bodies;
 #[path = "residual/host.rs"]
 mod host;
 #[path = "residual/kinds.rs"]
@@ -21,22 +19,32 @@ mod kinds;
 mod lower;
 #[path = "residual/memory.rs"]
 mod memory;
+mod object_emit;
 #[path = "residual/ops.rs"]
 mod ops;
 #[path = "residual/print.rs"]
 mod print;
+mod register_emit;
 mod union;
 mod union_emit;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Whether this compiler's support object reads its arguments without a C library.
-const BARE: bool = cfg!(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")));
+const BARE: bool = cfg!(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+));
 
 /// Compiles the script `entry`, whose path the program sees as `process.argv[1]`, to a
 /// residual image at `output`: whether it did; `report` names why not.
-pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Value) -> Result<bool, String> {
+pub(super) fn compile(
+    entry: &Path,
+    output: &Path,
+    work: &Path,
+    report: &mut Value,
+) -> Result<bool, String> {
     match program_object(entry) {
         Ok((object, provenance)) => {
             super::strict::link_object(&object, output, work)?;
@@ -46,7 +54,9 @@ pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Val
             Ok(true)
         }
         Err(reason) => {
-            if quench_runtime::trace::Channel::AotLanes.on() { eprintln!("QUENCH_RESIDUAL declined: {reason}"); }
+            if quench_runtime::trace::Channel::AotLanes.on() {
+                eprintln!("QUENCH_RESIDUAL declined: {reason}");
+            }
             report["residual"] = json!({"status": "engine", "reason": reason});
             Ok(false)
         }
@@ -60,19 +70,31 @@ fn program_object(entry: &Path) -> Result<(Vec<u8>, emit::Provenance), String> {
     let program = specialized(entry)?;
     let analysis = kinds::analyze(&program)?;
     let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
-    lower::object(&program, &analysis, &path.display().to_string(), &quench_runtime::vm::jit_backend::NativeTarget::default())
+    lower::object(
+        &program,
+        &analysis,
+        &path.display().to_string(),
+        &quench_runtime::vm::jit_backend::NativeTarget::default(),
+    )
 }
 
 /// The program of the script `entry`, wrapped as a CommonJS module is (`kinds::module_body`).
 fn specialized(entry: &Path) -> Result<quench_runtime::ResidualProgram, String> {
-    let source = std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
+    let source =
+        std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
     specialized_source(&source, &entry.display().to_string())
 }
 
 /// `source`, the text of the script `name`, specialized as a CommonJS module.
 fn specialized_source(source: &str, name: &str) -> Result<quench_runtime::ResidualProgram, String> {
-    let wrapped = [crate::host::shared_vm::commonjs::WRAPPER_PREFIX, &source, crate::host::shared_vm::commonjs::WRAPPER_SUFFIX].concat();
-    quench_runtime::Engine::specialize(&wrapped, name).map_err(|diagnostics| format!("{} diagnostics", diagnostics.len()))
+    let wrapped = [
+        crate::host::shared_vm::commonjs::WRAPPER_PREFIX,
+        &source,
+        crate::host::shared_vm::commonjs::WRAPPER_SUFFIX,
+    ]
+    .concat();
+    quench_runtime::Engine::specialize(&wrapped, name)
+        .map_err(|diagnostics| format!("{} diagnostics", diagnostics.len()))
 }
 
 /// Runs the script `entry` in this process as its residual program (`memory::run`): its exit

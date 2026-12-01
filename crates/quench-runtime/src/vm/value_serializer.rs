@@ -7,18 +7,18 @@
 
 use super::object_descriptors::PropertyDescriptorRecord;
 use super::*;
+use crate::shared_backing::SharedBacking;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use crate::shared_backing::SharedBacking;
 
-mod transferables;
-mod structured_clone;
-mod encode_scalars;
+mod decode_containers;
 mod decode_values;
 mod encode_containers;
-mod decode_containers;
+mod encode_scalars;
+mod structured_clone;
+mod transferables;
 
 /// The format version this serializer writes (`kLatestVersion`).
 pub const WIRE_FORMAT_VERSION: u32 = 15;
@@ -90,7 +90,11 @@ mod error_tag {
 const ERROR_PROTOTYPES: [(&str, Native, u8); 6] = [
     ("EvalError", Native::EvalError, error_tag::EVAL_ERROR),
     ("RangeError", Native::RangeError, error_tag::RANGE_ERROR),
-    ("ReferenceError", Native::ReferenceError, error_tag::REFERENCE_ERROR),
+    (
+        "ReferenceError",
+        Native::ReferenceError,
+        error_tag::REFERENCE_ERROR,
+    ),
     ("SyntaxError", Native::SyntaxError, error_tag::SYNTAX_ERROR),
     ("TypeError", Native::TypeError, error_tag::TYPE_ERROR),
     ("URIError", Native::URIError, error_tag::URI_ERROR),
@@ -142,7 +146,8 @@ const VARINT_PAYLOAD_MASK: u8 = 0x7F;
 const VARINT_CONTINUATION: u8 = 0x80;
 
 pub const DESERIALIZATION_ERROR: &str = "Unable to deserialize cloned data.";
-const VERSION_ERROR: &str = "Unable to deserialize cloned data due to invalid or unsupported version.";
+const VERSION_ERROR: &str =
+    "Unable to deserialize cloned data due to invalid or unsupported version.";
 const DETACHED_MESSAGE: &str = "An ArrayBuffer is detached and could not be cloned.";
 
 /// Bytes a serializer appends to. Embedder host-object hooks write to the same output.
@@ -175,7 +180,10 @@ fn put_tag(output: &WireOutput, tag: u8) {
 }
 
 fn put_zigzag(output: &WireOutput, value: i32) {
-    put_varint(output, u64::from(((value as u32) << 1) ^ ((value >> 31) as u32)));
+    put_varint(
+        output,
+        u64::from(((value as u32) << 1) ^ ((value >> 31) as u32)),
+    );
 }
 
 /// Doubles use host byte order, as V8 writes them.
@@ -225,7 +233,9 @@ fn put_string(output: &WireOutput, units: crate::vm::wtf16::Units<'_>) {
     if units.iter().all(|unit| unit <= u16::from(u8::MAX)) {
         put_tag(output, tag::ONE_BYTE_STRING);
         put_varint(output, units.len() as u64);
-        output.borrow_mut().extend(units.iter().map(|unit| unit as u8));
+        output
+            .borrow_mut()
+            .extend(units.iter().map(|unit| unit as u8));
         return;
     }
     let byte_length = units.len() * std::mem::size_of::<u16>();
@@ -249,7 +259,10 @@ fn put_bigint_contents(output: &WireOutput, value: &num_bigint::BigInt) {
     let digits = magnitude.len().div_ceil(BIGINT_DIGIT_BYTES);
     magnitude.resize(digits * BIGINT_DIGIT_BYTES, 0);
     let negative = u32::from(sign == num_bigint::Sign::Minus);
-    put_varint(output, u64::from(negative | ((magnitude.len() as u32) << BIGINT_LENGTH_SHIFT)));
+    put_varint(
+        output,
+        u64::from(negative | ((magnitude.len() as u32) << BIGINT_LENGTH_SHIFT)),
+    );
     output.borrow_mut().extend_from_slice(&magnitude);
 }
 
@@ -264,7 +277,11 @@ pub type SharedWireInput = Rc<RefCell<WireInput>>;
 
 impl WireInput {
     pub fn new(bytes: Vec<u8>) -> Self {
-        Self { bytes, position: 0, version: 0 }
+        Self {
+            bytes,
+            position: 0,
+            version: 0,
+        }
     }
 
     /// The header's format version (0 before `readHeader`).
@@ -273,7 +290,10 @@ impl WireInput {
     }
 
     fn peek_tag(&self) -> Option<u8> {
-        self.bytes[self.position..].iter().copied().find(|byte| *byte != tag::PADDING)
+        self.bytes[self.position..]
+            .iter()
+            .copied()
+            .find(|byte| *byte != tag::PADDING)
     }
 
     fn read_tag(&mut self) -> Option<u8> {
@@ -323,7 +343,9 @@ impl WireInput {
     }
 
     pub fn read_double(&mut self) -> Option<f64> {
-        let bytes = self.bytes.get(self.position..self.position + std::mem::size_of::<f64>())?;
+        let bytes = self
+            .bytes
+            .get(self.position..self.position + std::mem::size_of::<f64>())?;
         let value = f64::from_ne_bytes(bytes.try_into().ok()?);
         self.position += std::mem::size_of::<f64>();
         Some(if value.is_nan() { f64::NAN } else { value })
@@ -395,7 +417,12 @@ pub struct ValueDeserializer {
 
 impl ValueDeserializer {
     pub fn new(input: SharedWireInput) -> Self {
-        Self { input, objects: Vec::new(), transfers: HashMap::new(), roots: Vec::new() }
+        Self {
+            input,
+            objects: Vec::new(),
+            transfers: HashMap::new(),
+            roots: Vec::new(),
+        }
     }
 
     pub fn input(&self) -> &SharedWireInput {
@@ -407,10 +434,26 @@ impl ValueDeserializer {
 pub trait WriteHooks {
     /// Write a host object's contents after its tag; a returned value is written next,
     /// through this serializer.
-    fn write_host_object(&mut self, vm: &mut Vm, program: &ResidualProgram, output: &WireOutput, object: Value) -> Result<Option<Value>, JsError>;
-    fn shared_array_buffer_id(&mut self, vm: &mut Vm, program: &ResidualProgram, buffer: Value) -> Result<u32, JsError>;
+    fn write_host_object(
+        &mut self,
+        vm: &mut Vm,
+        program: &ResidualProgram,
+        output: &WireOutput,
+        object: Value,
+    ) -> Result<Option<Value>, JsError>;
+    fn shared_array_buffer_id(
+        &mut self,
+        vm: &mut Vm,
+        program: &ResidualProgram,
+        buffer: Value,
+    ) -> Result<u32, JsError>;
     /// The exception for a value that cannot be cloned.
-    fn data_clone_error(&mut self, vm: &mut Vm, program: &ResidualProgram, message: &str) -> JsError;
+    fn data_clone_error(
+        &mut self,
+        vm: &mut Vm,
+        program: &ResidualProgram,
+        message: &str,
+    ) -> JsError;
 }
 
 /// The deserializer's embedder hooks (V8's `ValueDeserializer::Delegate`).
@@ -422,8 +465,18 @@ pub enum HostObjectRead<T> {
 }
 
 pub trait ReadHooks {
-    fn read_host_object(&mut self, vm: &mut Vm, program: &ResidualProgram, input: &SharedWireInput) -> Result<HostObjectRead<Value>, JsError>;
-    fn shared_array_buffer(&mut self, vm: &mut Vm, program: &ResidualProgram, id: u32) -> Result<Value, JsError>;
+    fn read_host_object(
+        &mut self,
+        vm: &mut Vm,
+        program: &ResidualProgram,
+        input: &SharedWireInput,
+    ) -> Result<HostObjectRead<Value>, JsError>;
+    fn shared_array_buffer(
+        &mut self,
+        vm: &mut Vm,
+        program: &ResidualProgram,
+        id: u32,
+    ) -> Result<Value, JsError>;
 }
 
 /// Why a read stopped: malformed input, or an exception already thrown.
@@ -478,13 +531,20 @@ struct MessageHooks {
 }
 
 impl WriteHooks for MessageHooks {
-    fn write_host_object(&mut self, vm: &mut Vm, program: &ResidualProgram, output: &WireOutput, object: Value) -> Result<Option<Value>, JsError> {
+    fn write_host_object(
+        &mut self,
+        vm: &mut Vm,
+        program: &ResidualProgram,
+        output: &WireOutput,
+        object: Value,
+    ) -> Result<Option<Value>, JsError> {
         if let Some(index) = self.host_objects.iter().position(|host| *host == object) {
             write_uint32(output, index as u32);
             return Ok(None);
         }
         let transfer_required = vm.heap.object_record(object).is_some_and(|object| {
-            object.structured_serialization() == crate::heap::StructuredSerialization::TransferRequired
+            object.structured_serialization()
+                == crate::heap::StructuredSerialization::TransferRequired
         });
         Err(vm.data_clone_error(
             program,
@@ -496,31 +556,59 @@ impl WriteHooks for MessageHooks {
         ))
     }
 
-    fn shared_array_buffer_id(&mut self, vm: &mut Vm, _: &ResidualProgram, buffer: Value) -> Result<u32, JsError> {
+    fn shared_array_buffer_id(
+        &mut self,
+        vm: &mut Vm,
+        _: &ResidualProgram,
+        buffer: Value,
+    ) -> Result<u32, JsError> {
         let Some(Cell::ArrayBuffer { bytes, .. }) = vm.heap.get(buffer) else {
             unreachable!("a shared buffer remains an ArrayBuffer");
         };
-        let backing = bytes.shared_backing().expect("shared buffers own a shared backing");
-        if let Some(index) = self.shared.iter().position(|shared| Arc::ptr_eq(shared, &backing)) {
+        let backing = bytes
+            .shared_backing()
+            .expect("shared buffers own a shared backing");
+        if let Some(index) = self
+            .shared
+            .iter()
+            .position(|shared| Arc::ptr_eq(shared, &backing))
+        {
             return Ok(index as u32);
         }
         self.shared.push(backing);
         Ok(self.shared.len() as u32 - 1)
     }
 
-    fn data_clone_error(&mut self, vm: &mut Vm, program: &ResidualProgram, message: &str) -> JsError {
+    fn data_clone_error(
+        &mut self,
+        vm: &mut Vm,
+        program: &ResidualProgram,
+        message: &str,
+    ) -> JsError {
         vm.data_clone_error(program, message)
     }
 }
 
 impl ReadHooks for MessageHooks {
-    fn read_host_object(&mut self, _: &mut Vm, _: &ResidualProgram, input: &SharedWireInput) -> Result<HostObjectRead<Value>, JsError> {
+    fn read_host_object(
+        &mut self,
+        _: &mut Vm,
+        _: &ResidualProgram,
+        input: &SharedWireInput,
+    ) -> Result<HostObjectRead<Value>, JsError> {
         let index = input.borrow_mut().read_uint32();
-        let object = index.and_then(|index| self.host_objects.get(index as usize).copied()).unwrap_or(Value::UNDEFINED);
+        let object = index
+            .and_then(|index| self.host_objects.get(index as usize).copied())
+            .unwrap_or(Value::UNDEFINED);
         Ok(HostObjectRead::Object(object))
     }
 
-    fn shared_array_buffer(&mut self, vm: &mut Vm, _: &ResidualProgram, id: u32) -> Result<Value, JsError> {
+    fn shared_array_buffer(
+        &mut self,
+        vm: &mut Vm,
+        _: &ResidualProgram,
+        id: u32,
+    ) -> Result<Value, JsError> {
         Ok(match self.shared.get(id as usize) {
             Some(backing) => {
                 let backing = backing.clone_for_agent();
@@ -534,13 +622,11 @@ impl ReadHooks for MessageHooks {
 }
 
 impl Vm {
-
     fn release_wire_roots(&mut self, roots: &mut Vec<RootId>) {
         for root in roots.drain(..) {
             self.heap.release_root(root);
         }
     }
-
 }
 
 #[cfg(test)]
@@ -555,7 +641,10 @@ mod tests {
 
     #[test]
     fn numbers_match_v8_encodings() {
-        assert_eq!(bytes(|out| put_number(out, f64::from(1 << 30))), [b'I', 0x80, 0x80, 0x80, 0x80, 0x08]);
+        assert_eq!(
+            bytes(|out| put_number(out, f64::from(1 << 30))),
+            [b'I', 0x80, 0x80, 0x80, 0x80, 0x08]
+        );
         assert_eq!(bytes(|out| put_number(out, -1.0)), [b'I', 0x01]);
         assert_eq!(bytes(|out| put_number(out, 2f64.powi(31)))[0], b'N');
         assert_eq!(bytes(|out| put_number(out, -0.0))[0], b'N');
@@ -564,7 +653,10 @@ mod tests {
     #[test]
     fn bigints_carry_sign_and_byte_length() {
         assert_eq!(bytes(|out| put_bigint_contents(out, &0.into())), [0]);
-        assert_eq!(bytes(|out| put_bigint_contents(out, &(-1).into())), [0x11, 1, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(
+            bytes(|out| put_bigint_contents(out, &(-1).into())),
+            [0x11, 1, 0, 0, 0, 0, 0, 0, 0]
+        );
     }
 
     #[test]

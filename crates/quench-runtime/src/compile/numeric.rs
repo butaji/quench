@@ -1,9 +1,13 @@
 use super::liveness::{RegisterSet, register_dead};
 use crate::bytecode::{
-    Function, Instr, NumericLocalStoreTarget, Op, Operand, REGISTER_MASK, Traits, the_op, specialized_numeric_op,
+    Function, Instr, NumericLocalStoreTarget, Op, Operand, REGISTER_MASK, Traits,
+    specialized_numeric_op, the_op,
 };
 
-use super::rewrite::{LOCAL_READERS, NOP, NUMERIC_INDEX_CONSUMERS, NUMERIC_LOCAL_PRODUCERS, OpSet, next_live, protected_positions};
+use super::rewrite::{
+    LOCAL_READERS, NOP, NUMERIC_INDEX_CONSUMERS, NUMERIC_LOCAL_PRODUCERS, OpSet, next_live,
+    protected_positions,
+};
 
 const LOCAL_BINDING_STORE_OP: Op = the_op(Traits::LOCAL_BINDING_STORE);
 const PLAIN_LOCAL_STORE_OP: Op = the_op(Traits::PLAIN_LOCAL_STORE);
@@ -76,7 +80,10 @@ pub(super) fn apply(function: &mut Function, live: Option<&[RegisterSet]>) {
 }
 
 /// Compacts the plain local stores under `live`, and whether it rewrote any instruction.
-pub(super) fn apply_plain_local_stores(function: &mut Function, live: Option<&[RegisterSet]>) -> bool {
+pub(super) fn apply_plain_local_stores(
+    function: &mut Function,
+    live: Option<&[RegisterSet]>,
+) -> bool {
     live.is_some_and(|live| compact_binary_stores(function, live, PLAIN_LOCAL_COMPACT_RULES, &[]))
 }
 
@@ -106,7 +113,9 @@ fn compact_binary_stores(
         let second = next_live(&function.code, pc);
         let third = second.and_then(|second| next_live(&function.code, second));
         let triple_window = match (second, third) {
-            (Some(second), Some(third)) if !(pc + 1..=third).any(|at| protected.contains(at)) => Some((second, third)),
+            (Some(second), Some(third)) if !(pc + 1..=third).any(|at| protected.contains(at)) => {
+                Some((second, third))
+            }
             _ => None,
         };
         let triple = triple_window.and_then(|(second_pc, third_pc)| {
@@ -114,7 +123,12 @@ fn compact_binary_stores(
             let live_after = live.get(third_pc + 1).copied().unwrap_or(RegisterSet::MAX);
             triple_rules
                 .iter()
-                .filter(|rule| rule.pattern.iter().zip(window.iter()).all(|(set, instruction)| set[instruction.op() as usize]))
+                .filter(|rule| {
+                    rule.pattern
+                        .iter()
+                        .zip(window.iter())
+                        .all(|(set, instruction)| set[instruction.op() as usize])
+                })
                 .find_map(|rule| (rule.replacement)(window[0], window[1], window[2], live_after))
                 .map(|replacement| (replacement, second_pc, third_pc))
         });
@@ -133,7 +147,9 @@ fn compact_binary_stores(
                 let live_after = live.get(second_pc + 1).copied().unwrap_or(RegisterSet::MAX);
                 rules
                     .iter()
-                    .filter(|rule| rule.first[first.op() as usize] && rule.second == second_instruction.op())
+                    .filter(|rule| {
+                        rule.first[first.op() as usize] && rule.second == second_instruction.op()
+                    })
                     .find_map(|rule| (rule.replacement)(first, second_instruction, live_after))
                     .map(|replacement| (replacement, second_pc))
             });
@@ -161,7 +177,7 @@ fn local_index_sources(
         && second.local_slot() <= usize::from(REGISTER_MASK)
         && register_dead(live_after, usize::from(first.result_register()))
         && register_dead(live_after, usize::from(second.result_register())))
-        .then_some(())?;
+    .then_some(())?;
     index.set_operand_b(Operand::local(first.local_slot() as u16))?;
     index.set_operand_c(Operand::local(second.local_slot() as u16))?;
     Some(index)
@@ -172,10 +188,10 @@ fn binary_local_target(mut binary: Instr, store: Instr, live_after: RegisterSet)
         && store.optional_register_b().is_none()
         && store.local_slot() <= usize::from(REGISTER_MASK)
         && register_dead(live_after, usize::from(binary.result_register())))
-        .then(|| {
-            binary.set_result_local_target(store.local_slot() as u16);
-            binary
-        })
+    .then(|| {
+        binary.set_result_local_target(store.local_slot() as u16);
+        binary
+    })
 }
 
 fn local_inc_store(code: &[Instr]) -> Option<NumericLocalStoreTarget> {
@@ -256,7 +272,8 @@ mod tests {
             constructible: true,
             class_initializer: false,
             parameter_eval_arguments_error: false,
-            unaliased_arguments: false, rest_alias: false,
+            unaliased_arguments: false,
+            rest_alias: false,
             prototype_unobservable: false,
             arguments_slot: None,
             simple_parameters: true,
@@ -279,7 +296,8 @@ mod tests {
             registers: 3,
             dispatch: crate::bytecode::DispatchClass::Numeric,
             decoded: Default::default(),
-            plain_locals: Default::default(), caches: Default::default(),
+            plain_locals: Default::default(),
+            caches: Default::default(),
             lazy_flags: Default::default(),
             call_plan: Default::default(),
             handlers: vec![].into(),
@@ -295,18 +313,31 @@ mod tests {
             NUMERIC_COMPACT_RULES,
             TRIPLE_COMPACT_RULES,
         );
-        crate::compile::rewrite::remove_nops(&mut dead, &mut None, &mut crate::compile::CompileScratch::default());
+        crate::compile::rewrite::remove_nops(
+            &mut dead,
+            &mut None,
+            &mut crate::compile::CompileScratch::default(),
+        );
         assert_eq!(dead.code.len(), 2);
         assert_eq!(dead.code[0].a(), NUMERIC_LOCAL_TARGET | 3);
 
         let mut live = make_function();
         compact_binary_stores(
             &mut live,
-            &[crate::compile::liveness::RegisterSet::default(), crate::compile::liveness::RegisterSet::default(), crate::compile::liveness::register_bit(2), crate::compile::liveness::RegisterSet::default()],
+            &[
+                crate::compile::liveness::RegisterSet::default(),
+                crate::compile::liveness::RegisterSet::default(),
+                crate::compile::liveness::register_bit(2),
+                crate::compile::liveness::RegisterSet::default(),
+            ],
             NUMERIC_COMPACT_RULES,
             TRIPLE_COMPACT_RULES,
         );
-        crate::compile::rewrite::remove_nops(&mut live, &mut None, &mut crate::compile::CompileScratch::default());
+        crate::compile::rewrite::remove_nops(
+            &mut live,
+            &mut None,
+            &mut crate::compile::CompileScratch::default(),
+        );
         assert_eq!(live.code.len(), 3);
     }
 
@@ -340,7 +371,8 @@ mod tests {
             constructible: true,
             class_initializer: false,
             parameter_eval_arguments_error: false,
-            unaliased_arguments: false, rest_alias: false,
+            unaliased_arguments: false,
+            rest_alias: false,
             prototype_unobservable: false,
             arguments_slot: None,
             simple_parameters: true,
@@ -363,7 +395,8 @@ mod tests {
             registers: 3,
             dispatch: crate::bytecode::DispatchClass::Numeric,
             decoded: Default::default(),
-            plain_locals: Default::default(), caches: Default::default(),
+            plain_locals: Default::default(),
+            caches: Default::default(),
             lazy_flags: Default::default(),
             call_plan: Default::default(),
             handlers: vec![].into(),
@@ -375,11 +408,21 @@ mod tests {
         let mut dead = make_function();
         compact_binary_stores(
             &mut dead,
-            &[crate::compile::liveness::RegisterSet::default(), crate::compile::liveness::RegisterSet::default(), crate::compile::liveness::RegisterSet::default(), crate::compile::liveness::register_bit(2), crate::compile::liveness::RegisterSet::default()],
+            &[
+                crate::compile::liveness::RegisterSet::default(),
+                crate::compile::liveness::RegisterSet::default(),
+                crate::compile::liveness::RegisterSet::default(),
+                crate::compile::liveness::register_bit(2),
+                crate::compile::liveness::RegisterSet::default(),
+            ],
             NUMERIC_COMPACT_RULES,
             TRIPLE_COMPACT_RULES,
         );
-        crate::compile::rewrite::remove_nops(&mut dead, &mut None, &mut crate::compile::CompileScratch::default());
+        crate::compile::rewrite::remove_nops(
+            &mut dead,
+            &mut None,
+            &mut crate::compile::CompileScratch::default(),
+        );
         assert_eq!(dead.code.len(), 2);
         assert_eq!(crate::bytecode::Operand(dead.code[0].b()).tag(), 3);
         assert_eq!(crate::bytecode::Operand(dead.code[0].c()).tag(), 3);
@@ -387,11 +430,22 @@ mod tests {
         let mut live = make_function();
         compact_binary_stores(
             &mut live,
-            &[crate::compile::liveness::RegisterSet::default(), crate::compile::liveness::RegisterSet::default(), crate::compile::liveness::RegisterSet::default(), crate::compile::liveness::register_bit(0) | crate::compile::liveness::register_bit(2), crate::compile::liveness::RegisterSet::default()],
+            &[
+                crate::compile::liveness::RegisterSet::default(),
+                crate::compile::liveness::RegisterSet::default(),
+                crate::compile::liveness::RegisterSet::default(),
+                crate::compile::liveness::register_bit(0)
+                    | crate::compile::liveness::register_bit(2),
+                crate::compile::liveness::RegisterSet::default(),
+            ],
             NUMERIC_COMPACT_RULES,
             TRIPLE_COMPACT_RULES,
         );
-        crate::compile::rewrite::remove_nops(&mut live, &mut None, &mut crate::compile::CompileScratch::default());
+        crate::compile::rewrite::remove_nops(
+            &mut live,
+            &mut None,
+            &mut crate::compile::CompileScratch::default(),
+        );
         assert_eq!(live.code.len(), 4);
     }
 }

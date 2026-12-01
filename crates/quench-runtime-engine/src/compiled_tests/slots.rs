@@ -10,12 +10,34 @@ fn slot_widening_unlinks_compiled_readers_without_releasing_active_code() {
     let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     vm.programs.enable_js_lane_methods();
-    let function = program.functions.iter().position(|body|
-        body.header().name.is_some_and(|atom| &program.atoms[atom as usize] == "read")).unwrap();
-    let method = vm.compile_lane_method(&program, function as u32,
-        &|_, _| Vec::new(), &|_| (0, 0), Vec::new(), &[]).unwrap();
-    assert!(!method.dependencies.slots.is_empty(), "the actual field read must subscribe");
-    let published = { let (mut facts, programs) = vm.fact_watch(); programs.publish_lane_method(method, &mut facts) }.unwrap();
+    let function = program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == "read")
+        })
+        .unwrap();
+    let method = vm
+        .compile_lane_method(
+            &program,
+            function as u32,
+            &|_, _| Vec::new(),
+            &|_| (0, 0),
+            Vec::new(),
+            &[],
+        )
+        .unwrap();
+    assert!(
+        !method.dependencies.slots.is_empty(),
+        "the actual field read must subscribe"
+    );
+    let published = {
+        let (mut facts, programs) = vm.fact_watch();
+        programs.publish_lane_method(method, &mut facts)
+    }
+    .unwrap();
     let active = published.lease().unwrap();
     let weak = Rc::downgrade(&active);
     let receiver_atom = vm.intern_atom("receiver");
@@ -26,9 +48,19 @@ fn slot_widening_unlinks_compiled_readers_without_releasing_active_code() {
     vm.store_property_slot(receiver, slot, Value::integer(2));
     assert!(published.lease().is_some());
     vm.store_property_slot(receiver, slot, Value::number(0.5));
-    assert!(published.lease().is_none(), "widening retires future entry at the write");
-    assert_eq!(vm.heap_reads().property_get(vm.heap_reads().object(receiver).unwrap(), slot), Some(Value::number(0.5)));
-    assert!(weak.upgrade().is_some(), "retirement preserves the active code lease");
+    assert!(
+        published.lease().is_none(),
+        "widening retires future entry at the write"
+    );
+    assert_eq!(
+        vm.heap_reads()
+            .property_get(vm.heap_reads().object(receiver).unwrap(), slot),
+        Some(Value::number(0.5))
+    );
+    assert!(
+        weak.upgrade().is_some(),
+        "retirement preserves the active code lease"
+    );
     drop(active);
     assert!(weak.upgrade().is_none());
 }
@@ -92,11 +124,23 @@ fn numeric_result_signature_joins_typed_returns_and_preserves_float_values() {
     let integer = "function choose(n,x){n=n|0;x=x|0;if(n<0)return x|0;for(let i=0;i<n;i=(i+1)|0)x=(x+1)|0;return x|0;}";
     let mixed = "function choose(n,x){n=n|0;if(n<0)return x|0;return x*1;}";
     for typescript in [false, true] {
-        for (source, format) in [(integer, NativeNumberResult::Int32), (mixed, NativeNumberResult::Float64)] {
-            let source = if typescript { source.replace("(n,x)", "(n:number,x:number):number") } else { source.to_owned() };
-            let program = if typescript { quench_runtime::Engine::specialize_typescript(&source, "result-signature.ts") }
-                else { quench_runtime::Engine::specialize(&source, "result-signature.js") }.unwrap();
-            let artifact = compile_js_typed_numeric_region(&program, 1).expect("shared typed return region");
+        for (source, format) in [
+            (integer, NativeNumberResult::Int32),
+            (mixed, NativeNumberResult::Float64),
+        ] {
+            let source = if typescript {
+                source.replace("(n,x)", "(n:number,x:number):number")
+            } else {
+                source.to_owned()
+            };
+            let program = if typescript {
+                quench_runtime::Engine::specialize_typescript(&source, "result-signature.ts")
+            } else {
+                quench_runtime::Engine::specialize(&source, "result-signature.js")
+            }
+            .unwrap();
+            let artifact =
+                compile_js_typed_numeric_region(&program, 1).expect("shared typed return region");
             assert_eq!(artifact.result, format);
             let compiled = CompiledJsFunction::from_artifact(artifact).unwrap();
             let interrupt = quench_runtime::ExecutionInterrupt::default();
@@ -106,7 +150,14 @@ fn numeric_result_signature_joins_typed_returns_and_preserves_float_values() {
             }
             assert_annotations_are_not_proofs(&compiled, &interrupt);
             interrupt.request_termination();
-            assert!(direct_call(&compiled, &[Value::integer(1), Value::integer(1)], &interrupt).is_none());
+            assert!(
+                direct_call(
+                    &compiled,
+                    &[Value::integer(1), Value::integer(1)],
+                    &interrupt
+                )
+                .is_none()
+            );
         }
     }
 }
@@ -148,12 +199,36 @@ fn native_widening_edges_retire_readers_before_guest_store() {
         let reader = function_named(&program, "read");
         let writer = function_named(&program, "write");
         // merge: HEAD found the register-receiver store (`base: Some`, not strict).
-        let store = program.function(writer).instructions().find(|i| matches!(quench_runtime::staged::Operation::<u64, ()>::of(*i),
-            Some(quench_runtime::staged::Operation::SetField { base: Some(_), strict: false, .. }))).unwrap();
-        let method = vm.compile_lane_method(&program, reader as u32,
-            &|_, _| Vec::new(), &|_| (0, 0), Vec::new(), &[]).unwrap();
+        let store = program
+            .function(writer)
+            .instructions()
+            .find(|i| {
+                matches!(
+                    quench_runtime::staged::Operation::<u64, ()>::of(*i),
+                    Some(quench_runtime::staged::Operation::SetField {
+                        base: Some(_),
+                        strict: false,
+                        ..
+                    })
+                )
+            })
+            .unwrap();
+        let method = vm
+            .compile_lane_method(
+                &program,
+                reader as u32,
+                &|_, _| Vec::new(),
+                &|_| (0, 0),
+                Vec::new(),
+                &[],
+            )
+            .unwrap();
         assert!(!method.dependencies.slots.is_empty());
-        let published = { let (mut facts, programs) = vm.fact_watch(); programs.publish_lane_method(method, &mut facts) }.unwrap();
+        let published = {
+            let (mut facts, programs) = vm.fact_watch();
+            programs.publish_lane_method(method, &mut facts)
+        }
+        .unwrap();
         let active = published.lease().unwrap();
         let atom = vm.intern_atom("receiver");
         let receiver = vm.own_property(vm.realm.globals, atom).unwrap();
@@ -165,12 +240,33 @@ fn native_widening_edges_retire_readers_before_guest_store() {
         // region; rejection must precede the guest store or raw pointer escape.
         let admitted = unsafe {
             match edge {
-                Edge::Domain => field_write_admission_in_lane(machine, residual,
-                    shape as u64, slot as u64, quench_runtime::typed_ir::SlotType::from_type(quench_runtime::typed_ir::Type::NUMBER) as u64),
-                Edge::Store => field_set_in_lane(machine, residual, receiver,
-                    store.atom_index() as u64, store.cache_site_index() as u64, Value::number(0.5)),
-                Edge::Pointer => u64::from(vm.cached_field_store_pointer(&program, receiver,
-                    store.atom_index(), store.cache_site_index(), quench_runtime::typed_ir::Type::NUMBER).is_some()),
+                Edge::Domain => field_write_admission_in_lane(
+                    machine,
+                    residual,
+                    shape as u64,
+                    slot as u64,
+                    quench_runtime::typed_ir::SlotType::from_type(
+                        quench_runtime::typed_ir::Type::NUMBER,
+                    ) as u64,
+                ),
+                Edge::Store => field_set_in_lane(
+                    machine,
+                    residual,
+                    receiver,
+                    store.atom_index() as u64,
+                    store.cache_site_index() as u64,
+                    Value::number(0.5),
+                ),
+                Edge::Pointer => u64::from(
+                    vm.cached_field_store_pointer(
+                        &program,
+                        receiver,
+                        store.atom_index(),
+                        store.cache_site_index(),
+                        quench_runtime::typed_ir::Type::NUMBER,
+                    )
+                    .is_some(),
+                ),
             }
         };
         assert_eq!(admitted, 0, "widening must exit before mutation");
@@ -202,12 +298,20 @@ fn assert_slot_widens_on_next_entry(vm: &mut Vm, receiver: Value, shape: u32, sl
 
 #[test]
 fn jit_loop_slots_preserve_widening_and_reentry() {
-    let source = concat!("run({count:4096,value:0},1);\n",
-        include_str!("../../quench-runtime/tests/fixtures/loop-slot-lifetime.js"), "\nthrow 42;");
+    let source = concat!(
+        "run({count:4096,value:0},1);\n",
+        include_str!("../../quench-runtime/tests/fixtures/loop-slot-lifetime.js"),
+        "\nthrow 42;"
+    );
     for typescript in [false, true] {
-        let program = if typescript { quench_runtime::Engine::specialize_typescript(source, "jit-loop-slots.cts") }
-            else { quench_runtime::Engine::specialize(source, "jit-loop-slots.cjs") }.unwrap();
-        let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
+        let program = if typescript {
+            quench_runtime::Engine::specialize_typescript(source, "jit-loop-slots.cts")
+        } else {
+            quench_runtime::Engine::specialize(source, "jit-loop-slots.cjs")
+        }
+        .unwrap();
+        let mut vm =
+            quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
         vm.set_execution_mode(ExecutionMode::Compiled);
         let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
         assert_eq!(error.thrown_value(), Some(Value::integer(42)), "{error}");
@@ -255,21 +359,37 @@ fn bound_field_arena_preserves_slot_bounds() {
         let memory = compile_native_function(native, &*isa, usize::MAX, CodeMemory::new).unwrap();
         // SAFETY: this function performs integer address arithmetic only and
         // never dereferences the synthetic arena or returned address.
-        let run = unsafe { std::mem::transmute::<*mut u8,
-            unsafe extern "C" fn(u64, u64, u64, u64) -> u64>(memory.pointer()) };
+        let run = unsafe {
+            std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64, u64, u64) -> u64>(
+                memory.pointer(),
+            )
+        };
         let width = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as u64;
         let base = width;
         for (length, storage, slot) in [
-            (0, 0, 0), (1, 0, 0), (1, 0, 1), (1, 0, 2),
-            (3, 1, 1), (3, 2, 1),
+            (0, 0, 0),
+            (1, 0, 0),
+            (1, 0, 1),
+            (1, 0, 2),
+            (3, 1, 1),
+            (3, 2, 1),
             (u64::from(u32::MAX), u64::from(u32::MAX), 0),
-            (u64::from(u32::MAX) + u64::from(u16::MAX) + 1,
-                u64::from(u32::MAX), u64::from(u16::MAX)),
+            (
+                u64::from(u32::MAX) + u64::from(u16::MAX) + 1,
+                u64::from(u32::MAX),
+                u64::from(u16::MAX),
+            ),
         ] {
-            let expected = if storage + slot < length { base + (storage + slot) * width }
-                else { Value::DELETED.to_bits() };
-            assert_eq!(unsafe { run(base, length, storage, slot) }, expected,
-                "bound={bound}, length={length}, storage={storage}, slot={slot}");
+            let expected = if storage + slot < length {
+                base + (storage + slot) * width
+            } else {
+                Value::DELETED.to_bits()
+            };
+            assert_eq!(
+                unsafe { run(base, length, storage, slot) },
+                expected,
+                "bound={bound}, length={length}, storage={storage}, slot={slot}"
+            );
         }
     }
 }
@@ -278,17 +398,29 @@ fn bound_field_arena_preserves_slot_bounds() {
 fn nullable_slot_observations_keep_checks_across_execution_tiers() {
     quench_runtime::test_support::on_compile_stack(|| {
         let source = include_str!("../../quench-runtime/tests/fixtures/nullable-slot-writes.js");
-        let program = quench_runtime::Engine::specialize(source, "nullable-slot-writes.js").unwrap();
+        let program =
+            quench_runtime::Engine::specialize(source, "nullable-slot-writes.js").unwrap();
         let native = quench_runtime::NativeJsProgram::compile_eager(program.clone()).unwrap();
-        for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled, ExecutionMode::NativeOnly] {
-            let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
+        for mode in [
+            ExecutionMode::Interpreted,
+            ExecutionMode::Compiled,
+            ExecutionMode::NativeOnly,
+        ] {
+            let mut vm =
+                quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
             vm.programs.enable_js_lane_methods();
             vm.set_execution_mode(mode);
-            if mode == ExecutionMode::NativeOnly { vm.execute_native_program(&native, true).unwrap(); }
-            else { quench_runtime::test_support::execute(&mut vm, &program).unwrap(); }
+            if mode == ExecutionMode::NativeOnly {
+                vm.execute_native_program(&native, true).unwrap();
+            } else {
+                quench_runtime::test_support::execute(&mut vm, &program).unwrap();
+            }
             let atom = vm.lookup_atom("answer").unwrap();
             // Local Node oracle: 3000 warm writes, 12 widening cases, 64 later writes.
-            assert_eq!(vm.own_property(vm.realm.globals, atom), Some(Value::integer(3076)));
+            assert_eq!(
+                vm.own_property(vm.realm.globals, atom),
+                Some(Value::integer(3076))
+            );
         }
     });
 }
@@ -313,19 +445,36 @@ fn holder_read_function(
         holder: builder.ins().iconst(types::I32, i64::from(cache.holder)),
         slot: FieldSlot::Bound(builder.ins().iconst(types::I64, i64::from(cache.slot))),
         records: parameters[0],
-        arena: FieldArena::Unbound { values: parameters[1], length: parameters[2] },
-        writes: None, admitted: None,
+        arena: FieldArena::Unbound {
+            values: parameters[1],
+            length: parameters[2],
+        },
+        writes: None,
+        admitted: None,
     };
     let slot = binding.slot.read(&mut builder);
     binding.arena = binding.arena.bind(&mut builder, slot);
     let miss = builder.create_block();
     let unused = builder.ins().iconst(types::I64, 0);
-    let (address, _) = emit_js_cached_field_slot(&mut builder, unused,
-        parameters[3], site, true, miss, Some(binding), None, None);
-    let value = builder.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
+    let (address, _) = emit_js_cached_field_slot(
+        &mut builder,
+        unused,
+        parameters[3],
+        site,
+        true,
+        miss,
+        Some(binding),
+        None,
+        None,
+    );
+    let value = builder
+        .ins()
+        .load(types::I64, MemFlagsData::trusted(), address, 0);
     builder.ins().return_(&[value]);
     builder.switch_to_block(miss);
-    let deleted = builder.ins().iconst(types::I64, Value::DELETED.to_bits() as i64);
+    let deleted = builder
+        .ins()
+        .iconst(types::I64, Value::DELETED.to_bits() as i64);
     builder.ins().return_(&[deleted]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
@@ -442,33 +591,71 @@ fn activation_admits_only_authoritative_this_and_dense_function_captures() {
     let receiver = vm.object();
     vm.frames[0].this = receiver;
     vm.frames[0].fixed_this = false;
-    JsStepDispatch::with(&mut vm, ProgramId::MAIN, 0, 0, false, true, |activation, _| {
-        assert!(activation.fixed_this_slot.is_null());
-    }).unwrap();
+    JsStepDispatch::with(
+        &mut vm,
+        ProgramId::MAIN,
+        0,
+        0,
+        false,
+        true,
+        |activation, _| {
+            assert!(activation.fixed_this_slot.is_null());
+        },
+    )
+    .unwrap();
     vm.frames[0].fixed_this = true;
     let slots = quench_runtime::tier_surface::EnvironmentSlots::from(vec![Value::number(7.0)]);
     vm.frames[0].capture_cache = quench_runtime::vm::CaptureCache {
-        env: vm.frames[0].env, captured: vm.frames[0].captured,
-        epoch: vm.cache_epochs.gc, slots: &slots, root: None,
+        env: vm.frames[0].env,
+        captured: vm.frames[0].captured,
+        epoch: vm.cache_epochs.gc,
+        slots: &slots,
+        root: None,
     };
-    JsStepDispatch::with(&mut vm, ProgramId::MAIN, 0, 0, false, true, |activation, vm| {
-        assert_eq!(activation.fixed_this_slot, &vm.frames[0].this as *const Value);
-        assert!(quench_bjit::shared_words::capture_values(activation.captures_word()) != 0);
-    }).unwrap();
+    JsStepDispatch::with(
+        &mut vm,
+        ProgramId::MAIN,
+        0,
+        0,
+        false,
+        true,
+        |activation, vm| {
+            assert_eq!(
+                activation.fixed_this_slot,
+                &vm.frames[0].this as *const Value
+            );
+            assert!(quench_bjit::shared_words::capture_values(activation.captures_word()) != 0);
+        },
+    )
+    .unwrap();
     vm.frames[0].capture_cache.root = Some(Some(ProgramId::MAIN.raw()));
-    JsStepDispatch::with(&mut vm, ProgramId::MAIN, 0, 0, false, true, |activation, _| {
-        assert_eq!(quench_bjit::shared_words::capture_values(activation.captures_word()), 0);
-    }).unwrap();
+    JsStepDispatch::with(
+        &mut vm,
+        ProgramId::MAIN,
+        0,
+        0,
+        false,
+        true,
+        |activation, _| {
+            assert_eq!(
+                quench_bjit::shared_words::capture_values(activation.captures_word()),
+                0
+            );
+        },
+    )
+    .unwrap();
 }
 
 #[test]
 fn typed_native_loops_preserve_stores_in_native_only_and_unspecialized_execution() {
     let source = "function tail(node) { while(node.next!==null) { node.mark=node.mark+1; node=node.next; } return node; } const end={next:null,mark:0}; const head={next:end,mark:0}; for(let i=0;i<40;i++) { if(tail(head)!==end) throw 'identity'; } throw head.mark;";
     for specialized in [false, true] {
-        let mut program = quench_runtime::Engine::specialize(source, "native-loop-store.js").unwrap();
+        let mut program =
+            quench_runtime::Engine::specialize(source, "native-loop-store.js").unwrap();
         program.specialized = specialized;
         let native = quench_runtime::NativeJsProgram::compile_eager(program).unwrap();
-        let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
+        let mut vm =
+            quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
         vm.set_execution_mode(ExecutionMode::NativeOnly);
         let error = vm.execute_native_program(&native, true).unwrap_err();
         assert_eq!(error.thrown_value(), Some(Value::number(40.0)));

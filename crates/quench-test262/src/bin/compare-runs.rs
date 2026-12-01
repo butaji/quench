@@ -21,7 +21,8 @@ use std::{
 };
 
 use quench_test262::{
-    discover_js_files, select_files, HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, TestOutcome,
+    HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, TestOutcome, discover_js_files,
+    select_files,
 };
 
 use quench_test262::WORK_BATCH;
@@ -281,20 +282,22 @@ fn run_parallel(root: &Path, files: &[TestSource], threads: usize) -> Outcomes {
         let harness_root = harness_root.clone();
         let handle = thread::Builder::new()
             .stack_size(quench_runtime::WORKER_STACK_SIZE)
-            .spawn(move || loop {
-                let start = {
-                    let mut guard = next.lock().unwrap();
-                    if *guard >= files.len() {
-                        break;
+            .spawn(move || {
+                loop {
+                    let start = {
+                        let mut guard = next.lock().unwrap();
+                        if *guard >= files.len() {
+                            break;
+                        }
+                        let value = *guard;
+                        *guard += WORK_BATCH;
+                        value
+                    };
+                    let stop = (start + WORK_BATCH).min(files.len());
+                    for fixture in &files[start..stop] {
+                        let outcome = dispatch_with_timeout(&harness_root, fixture.clone());
+                        record(outcome, &mut aggregated.lock().unwrap(), &fixture.path);
                     }
-                    let value = *guard;
-                    *guard += WORK_BATCH;
-                    value
-                };
-                let stop = (start + WORK_BATCH).min(files.len());
-                for fixture in &files[start..stop] {
-                    let outcome = dispatch_with_timeout(&harness_root, fixture.clone());
-                    record(outcome, &mut aggregated.lock().unwrap(), &fixture.path);
                 }
             })
             .expect("spawn worker");

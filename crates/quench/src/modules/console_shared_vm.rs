@@ -9,8 +9,8 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 /// The global console (`facade`).
 const CONSOLE: &str = "\0node/console/global";
 
-use crate::{modules::keys::STDOUT, modules::js::node_state};
 use crate::modules::keys::STDERR;
+use crate::{modules::js::node_state, modules::keys::STDOUT};
 /// Set once `internal/util/inspect.js` has loaded: from then on its options
 /// (`inspect.defaultOptions`) may differ from Node's defaults, so `log` leaves every
 /// non-string argument to the SDK.
@@ -90,19 +90,31 @@ impl Stream {
 /// The SDK console's writing methods (`consoleMethods` in `internal/console/constructor.js`),
 /// the first `CONSOLE_KEYS` in order: `log`, `info` and `debug` format for stdout, `warn` and
 /// `error` for stderr.
-const WRITERS: [Stream; 5] = [Stream::Stdout, Stream::Stdout, Stream::Stdout, Stream::Stderr, Stream::Stderr];
-
+const WRITERS: [Stream; 5] = [
+    Stream::Stdout,
+    Stream::Stdout,
+    Stream::Stdout,
+    Stream::Stderr,
+    Stream::Stderr,
+];
 
 /// The `%` that starts a format specifier in the SDK's `formatWithOptions`.
 const FORMAT_SPECIFIER: char = '%';
 
 fn cached(context: &mut NativeContext<'_>, name: &str) -> Option<RootId> {
-    node_state(context).borrow().builtin_cache.get(name).copied()
+    node_state(context)
+        .borrow()
+        .builtin_cache
+        .get(name)
+        .copied()
 }
 
 fn cache(context: &mut NativeContext<'_>, name: &str, value: RootId) -> Result<(), RootedError> {
     let value = context.retain(value)?;
-    node_state(context).borrow_mut().builtin_cache.insert(name.into(), value);
+    node_state(context)
+        .borrow_mut()
+        .builtin_cache
+        .insert(name.into(), value);
     Ok(())
 }
 
@@ -150,25 +162,45 @@ pub(crate) fn facade(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
 }
 
 /// The lazy members' initializer: the global console's members after its writers.
-pub(crate) fn load(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn load(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let console = facade(context)?;
-    super::console_class_shared_vm::install_global_members(context, console, &CONSOLE_KEYS[WRITERS.len()..])?;
+    super::console_class_shared_vm::install_global_members(
+        context,
+        console,
+        &CONSOLE_KEYS[WRITERS.len()..],
+    )?;
     Ok(context.undefined())
 }
 
 /// A writing method of the global console: `args` are the writer's index (`WRITERS`), bound
 /// ahead of the call's arguments.
-pub(crate) fn write(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn write(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     write_line(context, args)
 }
 
 /// A writer's call of strings alone (`HostRow::PlainText`, which `NodeHost::function_row`
 /// declares for `consoleWrite`): joined by spaces and written, when the console is not
 /// indented and no format specifier applies; else `false`, and the call formats (`write`).
-pub(crate) fn write_plain(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (&index, args) = args.split_first().ok_or_else(|| RootedError::host("console writer without its index"))?;
+pub(crate) fn write_plain(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let (&index, args) = args
+        .split_first()
+        .ok_or_else(|| RootedError::host("console writer without its index"))?;
     let index = context.to_number(index)? as usize;
-    let stream = *WRITERS.get(index).ok_or_else(|| RootedError::host("console writer index out of range"))?;
+    let stream = *WRITERS
+        .get(index)
+        .ok_or_else(|| RootedError::host("console writer index out of range"))?;
     let console = facade(context)?;
     if super::console_class_shared_vm::indentation(context, console)?.is_empty() {
         if let Some(text) = plain_line(context, stream, args)? {
@@ -180,9 +212,13 @@ pub(crate) fn write_plain(context: &mut NativeContext<'_>, _: RootId, args: &[Ro
 }
 
 fn write_line(context: &mut NativeContext<'_>, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (&index, args) = args.split_first().ok_or_else(|| RootedError::host("console writer without its index"))?;
+    let (&index, args) = args
+        .split_first()
+        .ok_or_else(|| RootedError::host("console writer without its index"))?;
     let index = context.to_number(index)? as usize;
-    let stream = *WRITERS.get(index).ok_or_else(|| RootedError::host("console writer index out of range"))?;
+    let stream = *WRITERS
+        .get(index)
+        .ok_or_else(|| RootedError::host("console writer index out of range"))?;
     let console = facade(context)?;
     if super::console_class_shared_vm::indentation(context, console)?.is_empty() {
         if let Some(text) = plain_line(context, stream, args)? {
@@ -197,15 +233,24 @@ fn write_line(context: &mut NativeContext<'_>, args: &[RootId]) -> Result<RootId
 /// colors and no `inspect` beyond what `inspect_primitive` and `inspect_flat` reproduce
 /// (`formatWithOptions`: a lone string as it is; strings as they are, every other argument
 /// as `inspect` with default options), joined by spaces.
-fn plain_line(context: &mut NativeContext<'_>, stream: Stream, args: &[RootId]) -> Result<Option<String>, RootedError> {
+fn plain_line(
+    context: &mut NativeContext<'_>,
+    stream: Stream,
+    args: &[RootId],
+) -> Result<Option<String>, RootedError> {
     use quench_runtime::ValueType;
     if let [first, _, ..] = args {
         let first = *first;
-        if context.string_text(first)?.is_some_and(|text| text.contains(FORMAT_SPECIFIER)) {
+        if context
+            .string_text(first)?
+            .is_some_and(|text| text.contains(FORMAT_SPECIFIER))
+        {
             return Ok(None);
         }
     }
-    let inspected = args.iter().any(|&arg| context.value_type_rooted(arg) != Some(ValueType::String));
+    let inspected = args
+        .iter()
+        .any(|&arg| context.value_type_rooted(arg) != Some(ValueType::String));
     if inspected && (cached(context, INSPECT_LOADED).is_some() || may_colorize(context, stream)?) {
         return Ok(None);
     }
@@ -224,16 +269,25 @@ fn plain_line(context: &mut NativeContext<'_>, stream: Stream, args: &[RootId]) 
 
 /// `formatPrimitive` with default options for a primitive other than a string; `None` for
 /// any other value.
-fn inspect_primitive(context: &mut NativeContext<'_>, value: RootId) -> Result<Option<String>, RootedError> {
+fn inspect_primitive(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+) -> Result<Option<String>, RootedError> {
     use quench_runtime::ValueType;
     Ok(match context.value_type_rooted(value) {
         Some(ValueType::Number) => {
             let number = context.to_number(value)?;
             // `formatNumber`: `-0` as itself, every other number as `${number}`.
-            Some(if number == 0.0 && number.is_sign_negative() { "-0".to_owned() } else { context.to_string(value)? })
+            Some(if number == 0.0 && number.is_sign_negative() {
+                "-0".to_owned()
+            } else {
+                context.to_string(value)?
+            })
         }
         Some(ValueType::BigInt) => Some(context.to_string(value)? + "n"),
-        Some(ValueType::Boolean | ValueType::Undefined | ValueType::Null) => Some(context.to_string(value)?),
+        Some(ValueType::Boolean | ValueType::Undefined | ValueType::Null) => {
+            Some(context.to_string(value)?)
+        }
         _ => None,
     })
 }
@@ -274,9 +328,24 @@ pub(crate) const STRING_LINE_RESERVE: usize = 4;
 const INSPECTED_BRANDS: [quench_runtime::BuiltinBrand; 18] = {
     use quench_runtime::BuiltinBrand::*;
     [
-        Proxy, External, Date, RegExp, NativeError, Promise, Map, Set, WeakMap, WeakSet,
-        AnyArrayBuffer, ArrayBufferView, ArgumentsObject, GeneratorObject, MapIterator,
-        SetIterator, ModuleNamespaceObject, BoxedPrimitive,
+        Proxy,
+        External,
+        Date,
+        RegExp,
+        NativeError,
+        Promise,
+        Map,
+        Set,
+        WeakMap,
+        WeakSet,
+        AnyArrayBuffer,
+        ArrayBufferView,
+        ArgumentsObject,
+        GeneratorObject,
+        MapIterator,
+        SetIterator,
+        ModuleNamespaceObject,
+        BoxedPrimitive,
     ]
 };
 pub(crate) use crate::modules::keys::INSPECT_CUSTOM;
@@ -308,7 +377,10 @@ struct Inspection {
 /// builtin brand, another prototype or constructor, a `Symbol.toStringTag` or
 /// `util.inspect.custom` member, a symbol, accessor or non-identifier key, a hole, a circular
 /// reference, or a string `strEscape` would change.
-pub(super) fn inspect_flat(context: &mut NativeContext<'_>, value: RootId) -> Result<Option<String>, RootedError> {
+pub(super) fn inspect_flat(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+) -> Result<Option<String>, RootedError> {
     if context.value_type_rooted(value) != Some(quench_runtime::ValueType::Object) {
         return Ok(None);
     }
@@ -317,7 +389,10 @@ pub(super) fn inspect_flat(context: &mut NativeContext<'_>, value: RootId) -> Re
 
 /// `formatValue` of a property value at `recurse_times`.
 fn inspect_value(
-    context: &mut NativeContext<'_>, inspection: &mut Inspection, value: RootId, recurse_times: usize,
+    context: &mut NativeContext<'_>,
+    inspection: &mut Inspection,
+    value: RootId,
+    recurse_times: usize,
 ) -> Result<Option<String>, RootedError> {
     use quench_runtime::ValueType;
     match context.value_type_rooted(value) {
@@ -326,7 +401,11 @@ fn inspect_value(
             let text = context.string_text(value)?.unwrap_or_default();
             let split = text.len() > MIN_LINE_LENGTH
                 && text.len() + inspection.indentation + STRING_LINE_RESERVE > BREAK_LENGTH;
-            let plain = text.chars().all(|character| matches!(character, ' '..='~') && character != SINGLE_QUOTE && character != BACKSLASH);
+            let plain = text.chars().all(|character| {
+                matches!(character, ' '..='~')
+                    && character != SINGLE_QUOTE
+                    && character != BACKSLASH
+            });
             Ok((plain && !split).then(|| format!("{SINGLE_QUOTE}{text}{SINGLE_QUOTE}")))
         }
         _ => inspect_primitive(context, value),
@@ -335,7 +414,10 @@ fn inspect_value(
 
 /// `formatRaw` and `reduceToSingleString` for a plain object or short array.
 fn inspect_container(
-    context: &mut NativeContext<'_>, inspection: &mut Inspection, value: RootId, recurse_times: usize,
+    context: &mut NativeContext<'_>,
+    inspection: &mut Inspection,
+    value: RootId,
+    recurse_times: usize,
 ) -> Result<Option<String>, RootedError> {
     use quench_runtime::ValueType;
     for brand in INSPECTED_BRANDS {
@@ -350,27 +432,42 @@ fn inspect_container(
     }
     let array = context.is_array_rooted(value)?;
     let global = context.global_root()?;
-    let Some(constructor) = context.startup_data_property_rooted(global, if array { "Array" } else { "Object" }) else {
+    let Some(constructor) =
+        context.startup_data_property_rooted(global, if array { "Array" } else { "Object" })
+    else {
         return Ok(None);
     };
-    let Some(prototype) = context.startup_data_property_rooted(constructor, "prototype") else { return Ok(None) };
+    let Some(prototype) = context.startup_data_property_rooted(constructor, "prototype") else {
+        return Ok(None);
+    };
     let actual_prototype = context.prototype_rooted(value)?;
     if !context.strict_equal_rooted(actual_prototype, prototype)? {
         return Ok(None);
     }
     // `getConstructorName`: the first `constructor` data property on the chain names it.
     let constructor_key = context.string_rooted("constructor");
-    if context.own_property_fields_rooted(value, constructor_key)?.is_some() {
+    if context
+        .own_property_fields_rooted(value, constructor_key)?
+        .is_some()
+    {
         return Ok(None);
     }
-    let named = context.own_property_fields_rooted(prototype, constructor_key)?.and_then(|fields| fields.value);
+    let named = context
+        .own_property_fields_rooted(prototype, constructor_key)?
+        .and_then(|fields| fields.value);
     match named {
         Some(named) if context.strict_equal_rooted(named, constructor)? => {}
         _ => return Ok(None),
     }
-    let Some(symbol) = context.startup_data_property_rooted(global, "Symbol") else { return Ok(None) };
-    let Some(tag) = context.startup_data_property_rooted(symbol, "toStringTag") else { return Ok(None) };
-    let Some(symbol_for) = context.startup_data_property_rooted(symbol, "for") else { return Ok(None) };
+    let Some(symbol) = context.startup_data_property_rooted(global, "Symbol") else {
+        return Ok(None);
+    };
+    let Some(tag) = context.startup_data_property_rooted(symbol, "toStringTag") else {
+        return Ok(None);
+    };
+    let Some(symbol_for) = context.startup_data_property_rooted(symbol, "for") else {
+        return Ok(None);
+    };
     let custom_key = context.string_rooted(INSPECT_CUSTOM);
     let custom = context.call_rooted(symbol_for, symbol, &[custom_key])?;
     for holder in [value, prototype] {
@@ -405,7 +502,9 @@ fn inspect_container(
         if array && (name == "length" || name.parse::<usize>().is_ok_and(|index| index < length)) {
             continue;
         }
-        let Some(fields) = context.own_property_fields_rooted(value, key)? else { continue };
+        let Some(fields) = context.own_property_fields_rooted(value, key)? else {
+            continue;
+        };
         if fields.enumerable != Some(true) {
             continue;
         }
@@ -429,9 +528,16 @@ fn inspect_container(
     let mut entries = Vec::with_capacity(properties.len());
     let mut numeric = true;
     for (key, name) in properties {
-        let Some(fields) = context.own_property_fields_rooted(value, key)? else { return Ok(None) };
-        let (Some(property), None, None) = (fields.value, fields.get, fields.set) else { return Ok(None) };
-        numeric &= matches!(context.value_type_rooted(property), Some(ValueType::Number | ValueType::BigInt));
+        let Some(fields) = context.own_property_fields_rooted(value, key)? else {
+            return Ok(None);
+        };
+        let (Some(property), None, None) = (fields.value, fields.get, fields.set) else {
+            return Ok(None);
+        };
+        numeric &= matches!(
+            context.value_type_rooted(property),
+            Some(ValueType::Number | ValueType::BigInt)
+        );
         inspection.indentation += ENTRY_INDENTATION;
         let entry = inspect_value(context, inspection, property, recurse_times)?;
         inspection.indentation -= ENTRY_INDENTATION;
@@ -450,7 +556,8 @@ fn inspect_container(
         // `isBelowBreakLength` with no base.
         let start = entries.len() + inspection.indentation + open.len() + SINGLE_LINE_START;
         let below = entries.len() + start + entries.len() <= BREAK_LENGTH
-            && entries.iter().map(String::len).sum::<usize>() + entries.len() + start <= BREAK_LENGTH;
+            && entries.iter().map(String::len).sum::<usize>() + entries.len() + start
+                <= BREAK_LENGTH;
         let joined = entries.join(", ");
         if below && !joined.contains('\n') {
             return Ok(Some(format!("{open} {joined} {close}")));
@@ -468,19 +575,27 @@ fn inspect_container(
 /// rows of columns, numbers right-aligned (`numeric`) and other values left-aligned.
 fn group_array_elements(entries: Vec<String>, numeric: bool, indentation: usize) -> Vec<String> {
     // `getStringWidth` of ASCII: every character from the space up.
-    let widths = entries.iter().map(|entry| entry.bytes().filter(|&byte| byte >= b' ').count()).collect::<Vec<_>>();
-    let total = widths.iter().map(|width| width + SEPARATOR_SPACE).sum::<usize>();
+    let widths = entries
+        .iter()
+        .map(|entry| entry.bytes().filter(|&byte| byte >= b' ').count())
+        .collect::<Vec<_>>();
+    let total = widths
+        .iter()
+        .map(|width| width + SEPARATOR_SPACE)
+        .sum::<usize>();
     let max_width = widths.iter().copied().max().unwrap_or(0);
     let actual_max = max_width + SEPARATOR_SPACE;
     if actual_max * MIN_GROUPED_COLUMNS + indentation >= BREAK_LENGTH
-        || !(total as f64 / actual_max as f64 > GROUPED_LENGTH_SHARE || max_width <= SHORT_ENTRY_WIDTH)
+        || !(total as f64 / actual_max as f64 > GROUPED_LENGTH_SHARE
+            || max_width <= SHORT_ENTRY_WIDTH)
     {
         return entries;
     }
     let count = entries.len();
     let average_bias = (actual_max as f64 - total as f64 / count as f64).sqrt();
     let biased_max = (actual_max as f64 - BIASED_MAX_OFFSET - average_bias).max(1.0);
-    let columns = ((APPROX_CHAR_HEIGHTS * biased_max * count as f64).sqrt() / biased_max).round() as usize;
+    let columns =
+        ((APPROX_CHAR_HEIGHTS * biased_max * count as f64).sqrt() / biased_max).round() as usize;
     let columns = columns
         .min((BREAK_LENGTH - indentation) / actual_max)
         .min(COMPACT * GROUPED_COLUMNS_PER_COMPACT)
@@ -489,7 +604,16 @@ fn group_array_elements(entries: Vec<String>, numeric: bool, indentation: usize)
         return entries;
     }
     let column_widths = (0..columns)
-        .map(|column| widths.iter().skip(column).step_by(columns).copied().max().unwrap_or(0) + SEPARATOR_SPACE)
+        .map(|column| {
+            widths
+                .iter()
+                .skip(column)
+                .step_by(columns)
+                .copied()
+                .max()
+                .unwrap_or(0)
+                + SEPARATOR_SPACE
+        })
         .collect::<Vec<_>>();
     let pad = |text: String, width: usize| {
         let fill = " ".repeat(width.saturating_sub(text.len()));
@@ -505,7 +629,8 @@ fn group_array_elements(entries: Vec<String>, numeric: bool, indentation: usize)
         }
         let last = end - 1;
         row += &if numeric {
-            let width = column_widths[last - start] + entries[last].len() - widths[last] - SEPARATOR_SPACE;
+            let width =
+                column_widths[last - start] + entries[last].len() - widths[last] - SEPARATOR_SPACE;
             pad(entries[last].clone(), width)
         } else {
             entries[last].clone()
@@ -554,7 +679,11 @@ pub(crate) fn note_inspect_loaded(context: &mut NativeContext<'_>) -> Result<(),
 
 /// Writes `text` to `process[stream]`, the stream cached once first written, as the SDK
 /// console does, which ignores write errors.
-pub(super) fn write_stream(context: &mut NativeContext<'_>, stream: Stream, text: &str) -> Result<RootId, RootedError> {
+pub(super) fn write_stream(
+    context: &mut NativeContext<'_>,
+    stream: Stream,
+    text: &str,
+) -> Result<RootId, RootedError> {
     let stream = match cached(context, stream.cache_key()) {
         Some(cached_stream) => cached_stream,
         None => {

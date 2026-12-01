@@ -19,7 +19,15 @@ fn array_definitions_reuse_accessor_slots_and_allow_frozen_same_values() {
         if(descriptor.value!==42||descriptor.writable||descriptor.configurable||!descriptor.enumerable)throw Error('frozen descriptor');
       }
     "#;
-    for program in [Engine::compile(crate::ExecutionRequest { source, name: "array-definition-integrity.js", kind: crate::SourceKind::Script }).unwrap(), Engine::specialize(source,"array-definition-integrity.js").unwrap()] {
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "array-definition-integrity.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(source, "array-definition-integrity.js").unwrap(),
+    ] {
         Vm::new(TestHost::default()).execute(&program).unwrap();
     }
 }
@@ -100,7 +108,15 @@ fn array_fill_stores_plainly_only_where_no_prototype_claims_the_index() {
       check(Object.seal([1, 2]).fill(3).join(), '3,3', 'sealed present');
       check(Array.prototype.fill.call({ length: 2 }, 1)[1], 1, 'array-like');
     "#;
-    for program in [Engine::compile(crate::ExecutionRequest { source, name: "array-fill.js", kind: crate::SourceKind::Script }).unwrap(), Engine::specialize(source, "array-fill.js").unwrap()] {
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "array-fill.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(source, "array-fill.js").unwrap(),
+    ] {
         Vm::new(TestHost::default()).execute(&program).unwrap();
     }
 }
@@ -136,8 +152,14 @@ print(JSON.stringify(out));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "array-holes.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r#"[null,"proto1",null,"obj2",null,"getter3","getter3",true,null,"setter0:x",false,"y","ro",false,"pushed",null,"proxy:1",null,1,null,null,"late",null]"#]);
+    vm.execute(&Engine::specialize(source, "array-holes.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r#"[null,"proto1",null,"obj2",null,"getter3","getter3",true,null,"setter0:x",false,"y","ro",false,"pushed",null,"proxy:1",null,1,null,null,"late",null]"#
+        ]
+    );
 }
 
 #[test]

@@ -124,8 +124,9 @@ fn route_unhandled_rejection(
         .map_err(|error| rooted_error_message(runtime, program, error))?;
     let (exception, owned_exception) = unhandled_rejection_exception(runtime, program, reason)?;
     let shared = runtime.host_mut().shared_state();
-    let scope = async_id
-        .map(|id| super::super::async_hooks_shared_vm::enter_resource_context(&shared, id, promise));
+    let scope = async_id.map(|id| {
+        super::super::async_hooks_shared_vm::enter_resource_context(&shared, id, promise)
+    });
     let before = match async_id {
         Some(id) => super::super::async_hook_registry_shared_vm::emit_runtime(
             runtime,

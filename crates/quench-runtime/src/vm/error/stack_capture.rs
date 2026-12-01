@@ -75,15 +75,22 @@ struct CapturedFrames {
 impl CapturedFrames {
     /// The frame at `depth`.
     fn site_at(&self, vm: &Vm, depth: usize) -> FrameSite {
-        if let Some(site) = depth.checked_sub(self.based).map(|above| self.lane_sites[above]) {
+        if let Some(site) = depth
+            .checked_sub(self.based)
+            .map(|above| self.lane_sites[above])
+        {
             return site;
         }
-        if depth + 1 == self.based && let Some(pc) = self.root_pc {
+        if depth + 1 == self.based
+            && let Some(pc) = self.root_pc
+        {
             // The root frame, paused at its call of the outermost activation (or at the
             // deferred call), as `resume_caller_frame` / `resume_deferred_caller` resume it.
             let mut site = FrameSite::of(&vm.frames[depth]);
             site.pc = pc;
-            site.source_field = site.source_field.or_else(|| vm.called_field_source(site.program, site.function, pc));
+            site.source_field = site
+                .source_field
+                .or_else(|| vm.called_field_source(site.program, site.function, pc));
             return site;
         }
         vm.frame_site(&vm.frames[depth])
@@ -149,13 +156,23 @@ impl CaptureWalk {
     /// limit.
     fn push_remaining_native_frames(&mut self, vm: &Vm) {
         let remaining = &vm.native_stack_frames[..vm.native_stack_frames.len() - self.native_taken];
-        for (_, name) in remaining.iter().rev().take(self.limit.saturating_sub(self.records.len())) {
+        for (_, name) in remaining
+            .iter()
+            .rev()
+            .take(self.limit.saturating_sub(self.records.len()))
+        {
             self.records.push(native_frame_record(name));
         }
     }
 
     /// Walks the frame at `depth`, recording its source call site when the capture shows it.
-    fn visit_frame(&mut self, vm: &mut Vm, frames: &CapturedFrames, depth: usize, constructor_frame: Option<usize>) {
+    fn visit_frame(
+        &mut self,
+        vm: &mut Vm,
+        frames: &CapturedFrames,
+        depth: usize,
+        constructor_frame: Option<usize>,
+    ) {
         let frame = frames.site_at(vm, depth);
         // A Script root has no exposed callee identity, but its compiler
         // source position is still a visible stack frame. Synthetic helper
@@ -199,7 +216,11 @@ impl Vm {
         let capture_limit = self.error_stack_trace_limit();
         let limit = capture_limit.unwrap_or(0);
         let frames = self.captured_frames(limit);
-        let depths = if limit == 0 { 0 } else { frames.based + frames.lane_sites.len() };
+        let depths = if limit == 0 {
+            0
+        } else {
+            frames.based + frames.lane_sites.len()
+        };
         // V8's Error.captureStackTrace only trims through constructorOpt when
         // that function is present in the current stack. Async continuations
         // commonly resume after the requested function has left the active
@@ -208,7 +229,11 @@ impl Vm {
         let constructor_frame = trim_constructor
             .then(|| self.constructor_frame_depth(&frames, depths, constructor_opt))
             .flatten();
-        let mut walk = CaptureWalk::new(limit, depths, !trim_constructor || constructor_frame.is_none());
+        let mut walk = CaptureWalk::new(
+            limit,
+            depths,
+            !trim_constructor || constructor_frame.is_none(),
+        );
         for depth in (0..depths).rev() {
             walk.push_native_frames_above(self, depth);
             if walk.records.len() >= limit {
@@ -220,7 +245,10 @@ impl Vm {
             walk.push_remaining_native_frames(self);
         }
         match capture_limit {
-            Some(_) => StackData::Captured { records: walk.records, source: walk.source },
+            Some(_) => StackData::Captured {
+                records: walk.records,
+                source: walk.source,
+            },
             None => StackData::Formatted(Value::UNDEFINED),
         }
     }
@@ -228,17 +256,33 @@ impl Vm {
     /// The frames a capture of up to `limit` call sites reads. No frame is read where none is
     /// recorded: the activations stay as they are.
     fn captured_frames(&mut self, limit: usize) -> CapturedFrames {
-        let lane = if limit == 0 { None } else { self.lane_stack_sites() };
+        let lane = if limit == 0 {
+            None
+        } else {
+            self.lane_stack_sites()
+        };
         if lane.is_none() && limit != 0 {
             self.materialize_deferred_lane();
         }
         let based = self.frames.len();
-        let (root_pc, lane_sites) = lane.map_or((None, Vec::new()), |lane| (lane.root_pc, lane.sites));
-        CapturedFrames { based, root_pc, lane_sites }
+        let (root_pc, lane_sites) =
+            lane.map_or((None, Vec::new()), |lane| (lane.root_pc, lane.sites));
+        CapturedFrames {
+            based,
+            root_pc,
+            lane_sites,
+        }
     }
 
     /// The innermost of the `depths` frames whose callee is `constructor_opt`.
-    fn constructor_frame_depth(&self, frames: &CapturedFrames, depths: usize, constructor_opt: Value) -> Option<usize> {
-        (0..depths).rev().find(|&depth| frames.site_at(self, depth).context.callable() == Some(constructor_opt))
+    fn constructor_frame_depth(
+        &self,
+        frames: &CapturedFrames,
+        depths: usize,
+        constructor_opt: Value,
+    ) -> Option<usize> {
+        (0..depths)
+            .rev()
+            .find(|&depth| frames.site_at(self, depth).context.callable() == Some(constructor_opt))
     }
 }

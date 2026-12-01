@@ -2,25 +2,25 @@
 //! lowering and analysis of each `Memory` step through the staged rules, so an access traps
 //! where the interpreter's does.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::wasm_instance_stage::value_kind;
 use super::wasm_stage::infallible;
 use super::{
-    Analysis, AnalysisState, CONTEXT_MEMORY_LENGTH, CallContext, Emitter, Kind, Region, Slot,
-    Vm, refresh_memory_length,
+    Analysis, AnalysisState, CONTEXT_MEMORY_LENGTH, CallContext, Emitter, Kind, Region, Slot, Vm,
+    refresh_memory_length,
 };
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::{Lane, MachineAccess, MachineStage};
 use quench_runtime::staged::wasm::Width;
-use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
-use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
 use quench_runtime::staged::wasm_memory::{
     Access, Memory, WasmMemory, WasmMemoryGrow, WasmMemoryWrite, copy, fill, load, size, store,
 };
 use quench_runtime::wasm::INDEX_GROW_FAILURE;
+use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
+use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
 use quench_runtime::wasm::memory::WASM_PAGE_BITS;
-use cranelift_codegen::ir::{self, MemFlagsData};
 
 impl Emitter<'_, '_> {
     /// The length a call passes after the context when the memory is unguarded (`length` is
@@ -49,7 +49,12 @@ impl WasmMemory for Emitter<'_, '_> {
             Some(length) if !self.analysis.callouts || !self.grows => length,
             _ => {
                 let context = self.body.core.context;
-                self.load_word(Width::I64, MemFlagsData::trusted(), context, CONTEXT_MEMORY_LENGTH)
+                self.load_word(
+                    Width::I64,
+                    MemFlagsData::trusted(),
+                    context,
+                    CONTEXT_MEMORY_LENGTH,
+                )
             }
         }
     }
@@ -125,7 +130,10 @@ impl WasmMemoryGrow for Emitter<'_, '_> {
         let delta = self.memory_index(pages);
         let context = self.body.core.context;
         let roots = self.root();
-        let before = self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::MemoryGrow, &[context, delta]);
+        let before = self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::MemoryGrow,
+            &[context, delta],
+        );
         self.unroot(roots);
         self.convert(Conversion::WrapI64, before)
     }

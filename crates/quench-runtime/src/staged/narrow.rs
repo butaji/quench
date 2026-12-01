@@ -5,7 +5,8 @@
 use super::Stage;
 use crate::typed_ir::Type;
 use crate::value::{
-    HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout, TAG_BOOL, TAG_DELETED, TAG_NULL, TAG_UNDEFINED, ValueLayout,
+    HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout, TAG_BOOL,
+    TAG_DELETED, TAG_NULL, TAG_UNDEFINED, ValueLayout,
 };
 
 /// The upper words of the narrow constants, their codes following the families' codes.
@@ -52,7 +53,9 @@ fn integer_form<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
 /// alone: the tag test and the reference arm are not emitted. Each form computes only its own arm.
 #[inline(always)]
 pub(crate) fn narrow_form<S: Stage>(stage: &mut S, value: S::Word, fact: Type) -> S::Word {
-    if fact.is_subtype(Type::INT32) { return integer_form(stage, value); }
+    if fact.is_subtype(Type::INT32) {
+        return integer_form(stage, value);
+    }
     let upper = stage.and_imm(value, UPPER_WORD);
     let is_int = stage.eq_imm(upper, ValueLayout::INT_TAG);
     // A stencil has no stack to call a shared arm out of, and both forms are pure: it computes both and
@@ -64,12 +67,22 @@ pub(crate) fn narrow_form<S: Stage>(stage: &mut S, value: S::Word, fact: Type) -
         stage.select(is_int, integer, reference)
     }
     #[cfg(not(stencil_build))]
-    stage.choose(is_int, #[inline(always)] |stage| integer_form(stage, value), #[inline(always)] |stage| reference_form(stage, value, upper))
+    stage.choose(
+        is_int,
+        #[inline(always)]
+        |stage| integer_form(stage, value),
+        #[inline(always)]
+        |stage| reference_form(stage, value, upper),
+    )
 }
 
 /// `narrow` where it is a narrow form; `None` (leaving at `miss`) where it is `NOT_NARROW`.
 #[inline(always)]
-pub(crate) fn storable_form<S: Stage>(stage: &mut S, narrow: S::Word, miss: S::Miss) -> Option<S::Word> {
+pub(crate) fn storable_form<S: Stage>(
+    stage: &mut S,
+    narrow: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
     let storable = stage.ne_imm(narrow, NOT_NARROW);
     stage.guard(storable, miss)?;
     Some(narrow)
@@ -79,7 +92,13 @@ pub(crate) fn storable_form<S: Stage>(stage: &mut S, narrow: S::Word, miss: S::M
 /// (`inline`): its narrow form, or `None` (leaving at `miss`) where it has none. A flat slot takes
 /// the value whole, and its word here is zero.
 #[inline(always)]
-pub(crate) fn packed_form<S: Stage>(stage: &mut S, inline: S::Cond, value: S::Word, fact: Type, miss: S::Miss) -> Option<S::Word> {
+pub(crate) fn packed_form<S: Stage>(
+    stage: &mut S,
+    inline: S::Cond,
+    value: S::Word,
+    fact: Type,
+    miss: S::Miss,
+) -> Option<S::Word> {
     // A stencil has no stack to call a shared arm out of, and the narrow form is pure: it computes the form
     // and selects. Any other stage runs only the arm taken.
     #[cfg(stencil_build)]
@@ -89,7 +108,13 @@ pub(crate) fn packed_form<S: Stage>(stage: &mut S, inline: S::Cond, value: S::Wo
         stage.select(inline, packed, flat)
     };
     #[cfg(not(stencil_build))]
-    let narrow = stage.choose(inline, #[inline(always)] |stage| narrow_form(stage, value, fact), #[inline(always)] |stage| stage.constant(0));
+    let narrow = stage.choose(
+        inline,
+        #[inline(always)]
+        |stage| narrow_form(stage, value, fact),
+        #[inline(always)]
+        |stage| stage.constant(0),
+    );
     storable_form(stage, narrow, miss)
 }
 

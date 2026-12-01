@@ -1,6 +1,10 @@
 //! Build configuration derived from the compilation target and profile.
 
-use std::{env, fs, path::{Path, PathBuf}, process::Command};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 /// Optimization levels at which LLVM forms sibling calls.
 const SIBLING_CALL_OPT_LEVELS: &[&str] = &["2", "3", "s", "z"];
@@ -24,7 +28,9 @@ const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 fn mix(hash: u64, bytes: &[u8]) -> u64 {
-    bytes.iter().fold(hash, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME))
+    bytes.iter().fold(hash, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME)
+    })
 }
 
 /// Whether a source path is a test: a `tests.rs` or `*_tests.rs` file, or anything under a `tests/`
@@ -39,16 +45,35 @@ fn is_test(path: &Path) -> bool {
 
 /// The files under `directory` that name the runtime's source, in name order, without the tests.
 fn source_files(directory: &Path) -> Vec<PathBuf> {
-    let mut entries: Vec<_> = fs::read_dir(directory).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| !is_test(path)).collect();
+    let mut entries: Vec<_> = fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| !is_test(path))
+        .collect();
     entries.sort();
-    entries.into_iter().flat_map(|path| if path.is_dir() { source_files(&path) } else { vec![path] }).collect()
+    entries
+        .into_iter()
+        .flat_map(|path| {
+            if path.is_dir() {
+                source_files(&path)
+            } else {
+                vec![path]
+            }
+        })
+        .collect()
 }
 
 /// Names this build: the runtime's source files, the compiler that built it and what it built
 /// for. Ahead images are machine code for one build's layouts and helper addresses, so an image
 /// from another build is rejected (`AheadImages::from_bytes`).
 fn build_id(sources: &[PathBuf]) -> u64 {
-    let rustc = Command::new(env::var_os("RUSTC").unwrap_or_default()).arg("-vV").output().map(|output| output.stdout).unwrap_or_default();
+    let rustc = Command::new(env::var_os("RUSTC").unwrap_or_default())
+        .arg("-vV")
+        .output()
+        .map(|output| output.stdout)
+        .unwrap_or_default();
     let mut hash = FNV_OFFSET;
     for path in sources {
         hash = mix(hash, path.as_os_str().as_encoded_bytes());
@@ -66,7 +91,10 @@ fn main() {
     for path in &sources {
         println!("cargo::rerun-if-changed={}", path.display());
     }
-    println!("cargo::rustc-env=QUENCH_BUILD_ID={:016x}", build_id(&sources));
+    println!(
+        "cargo::rustc-env=QUENCH_BUILD_ID={:016x}",
+        build_id(&sources)
+    );
     println!("cargo::rustc-check-cfg=cfg(quench_lane_tail_calls)");
     println!("cargo::rustc-check-cfg=cfg(quench_profiled)");
     println!("cargo::rustc-check-cfg=cfg(stencil_build)");

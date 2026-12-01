@@ -1,8 +1,8 @@
 //! Draft native SecretKeyGenJob. Uses the configured SDK's key policy and classes.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::crypto_secret_material::Material;
 use crate::host::NodeHost;
 use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 #[cfg(quench_openssl_provider)]
@@ -218,10 +218,9 @@ fn aes_cipher(request: AesRequest) -> Result<Vec<u8>, openssl::error::ErrorStack
         &request.key,
         Some(&request.iv),
     )?;
-    if kind == 2
-        && !request.additional_data.is_empty() {
-            crypter.aad_update(&request.additional_data)?;
-        }
+    if kind == 2 && !request.additional_data.is_empty() {
+        crypter.aad_update(&request.additional_data)?;
+    }
 
     let (input, decrypt_tag) = if kind == 2 && !request.encrypt {
         let split = request.data.len().saturating_sub(request.tag_length);
@@ -367,11 +366,26 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         .borrow_mut()
         .builtin_cache
         .insert(CACHE.into(), root);
-    install_job_class(c, binding, "SecretKeyGenJob", crate::host::shared_vm::operation!("cryptoSecretJobNew"))?;
+    install_job_class(
+        c,
+        binding,
+        "SecretKeyGenJob",
+        crate::host::shared_vm::operation!("cryptoSecretJobNew"),
+    )?;
     #[cfg(quench_openssl_provider)]
-    install_job_class(c, binding, "HashJob", crate::host::shared_vm::operation!("cryptoHashJobNew"))?;
+    install_job_class(
+        c,
+        binding,
+        "HashJob",
+        crate::host::shared_vm::operation!("cryptoHashJobNew"),
+    )?;
     #[cfg(quench_openssl_provider)]
-    install_job_class(c, binding, "AESCipherJob", crate::host::shared_vm::operation!("cryptoAesJobNew"))?;
+    install_job_class(
+        c,
+        binding,
+        "AESCipherJob",
+        crate::host::shared_vm::operation!("cryptoAesJobNew"),
+    )?;
     #[cfg(quench_openssl_provider)]
     install_job_class(
         c,
@@ -380,16 +394,41 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         crate::host::shared_vm::operation!("cryptoChaChaJobNew"),
     )?;
     #[cfg(quench_openssl_provider)]
-    install_job_class(c, binding, "RSACipherJob", crate::host::shared_vm::operation!("cryptoRsaCipherJobNew"))?;
+    install_job_class(
+        c,
+        binding,
+        "RSACipherJob",
+        crate::host::shared_vm::operation!("cryptoRsaCipherJobNew"),
+    )?;
     #[cfg(quench_openssl_provider)]
-    install_job_class(c, binding, "DHBitsJob", crate::host::shared_vm::operation!("cryptoDhBitsJobNew"))?;
+    install_job_class(
+        c,
+        binding,
+        "DHBitsJob",
+        crate::host::shared_vm::operation!("cryptoDhBitsJobNew"),
+    )?;
     #[cfg(quench_openssl_provider)]
-    install_job_class(c, binding, "HKDFJob", crate::host::shared_vm::operation!("cryptoHkdfJobNew"))?;
+    install_job_class(
+        c,
+        binding,
+        "HKDFJob",
+        crate::host::shared_vm::operation!("cryptoHkdfJobNew"),
+    )?;
     #[cfg(quench_openssl_provider)]
-    install_job_class(c, binding, "PBKDF2Job", crate::host::shared_vm::operation!("cryptoPbkdf2JobNew"))?;
+    install_job_class(
+        c,
+        binding,
+        "PBKDF2Job",
+        crate::host::shared_vm::operation!("cryptoPbkdf2JobNew"),
+    )?;
     #[cfg(quench_openssl_provider)]
     if super::crypto_argon2::available() {
-        install_job_class(c, binding, "Argon2Job", crate::host::shared_vm::operation!("cryptoArgon2JobNew"))?;
+        install_job_class(
+            c,
+            binding,
+            "Argon2Job",
+            crate::host::shared_vm::operation!("cryptoArgon2JobNew"),
+        )?;
         for (name, value) in [
             ("kTypeArgon2d", 0),
             ("kTypeArgon2i", 1),
@@ -400,11 +439,26 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         }
     }
     #[cfg(quench_openssl_provider)]
-    install_job_class(c, binding, "SignJob", crate::host::shared_vm::operation!("cryptoSignJobNew"))?;
+    install_job_class(
+        c,
+        binding,
+        "SignJob",
+        crate::host::shared_vm::operation!("cryptoSignJobNew"),
+    )?;
     #[cfg(quench_openssl_provider)]
-    install_job_class(c, binding, "HmacJob", crate::host::shared_vm::operation!("cryptoHmacJobNew"))?;
+    install_job_class(
+        c,
+        binding,
+        "HmacJob",
+        crate::host::shared_vm::operation!("cryptoHmacJobNew"),
+    )?;
     #[cfg(quench_openssl_provider)]
-    install_job_class(c, binding, "KmacJob", crate::host::shared_vm::operation!("cryptoKmacJobNew"))?;
+    install_job_class(
+        c,
+        binding,
+        "KmacJob",
+        crate::host::shared_vm::operation!("cryptoKmacJobNew"),
+    )?;
     #[cfg(quench_openssl_provider)]
     install_job_class(
         c,
@@ -420,7 +474,12 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         crate::host::shared_vm::operation!("cryptoKemDecapsulateJobNew"),
     )?;
     #[cfg(quench_openssl_provider)]
-    install_job_class(c, binding, "RandomBytesJob", crate::host::shared_vm::operation!("cryptoRandomJobNew"))?;
+    install_job_class(
+        c,
+        binding,
+        "RandomBytesJob",
+        crate::host::shared_vm::operation!("cryptoRandomJobNew"),
+    )?;
     #[cfg(quench_openssl_provider)]
     for &(name, value) in super::crypto_signature_request::CONSTANTS {
         let value = c.number(value as f64);
@@ -428,11 +487,26 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
     }
     #[cfg(quench_openssl_provider)]
     for (name, operation) in [
-        ("RsaKeyPairGenJob", crate::host::shared_vm::marked_operation!("cryptoRsaKeyPairJobNew")),
-        ("EcKeyPairGenJob", crate::host::shared_vm::marked_operation!("cryptoEcKeyPairJobNew")),
-        ("DsaKeyPairGenJob", crate::host::shared_vm::marked_operation!("cryptoDsaKeyPairJobNew")),
-        ("DhKeyPairGenJob", crate::host::shared_vm::marked_operation!("cryptoDhKeyPairJobNew")),
-        ("NamedKeyPairGenJob", crate::host::shared_vm::marked_operation!("cryptoNamedKeyPairJobNew")),
+        (
+            "RsaKeyPairGenJob",
+            crate::host::shared_vm::marked_operation!("cryptoRsaKeyPairJobNew"),
+        ),
+        (
+            "EcKeyPairGenJob",
+            crate::host::shared_vm::marked_operation!("cryptoEcKeyPairJobNew"),
+        ),
+        (
+            "DsaKeyPairGenJob",
+            crate::host::shared_vm::marked_operation!("cryptoDsaKeyPairJobNew"),
+        ),
+        (
+            "DhKeyPairGenJob",
+            crate::host::shared_vm::marked_operation!("cryptoDhKeyPairJobNew"),
+        ),
+        (
+            "NamedKeyPairGenJob",
+            crate::host::shared_vm::marked_operation!("cryptoNamedKeyPairJobNew"),
+        ),
     ] {
         install_job_class(c, binding, name, operation.id())?;
     }
@@ -708,10 +782,16 @@ pub(crate) fn create_rsa_cipher(
     let name = c
         .string_text(arg(5))?
         .ok_or_else(|| fail(c, "RSA digest must be a string"))?;
-    let digest = std::sync::Arc::new(
-        super::crypto_digest::Digest::from_sdk_name(&name)
-            .map_err(|_| throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, &format!("Invalid digest: {name}")))?,
-    );
+    let digest = std::sync::Arc::new(super::crypto_digest::Digest::from_sdk_name(&name).map_err(
+        |_| {
+            throw_plain_coded(
+                c,
+                Plain::TypeError,
+                crate::modules::codes::CRYPTO_INVALID_DIGEST,
+                &format!("Invalid digest: {name}"),
+            )
+        },
+    )?);
     let label = c
         .bytes_prefix_rooted(arg(6), usize::MAX)
         .unwrap_or_default();
@@ -833,7 +913,11 @@ pub(crate) fn create_hash(
     let digest = super::crypto_digest::Digest::from_sdk_name(&name)
         .map(std::sync::Arc::new)
         .map_err(|_| {
-            throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, &format!(
+            throw_plain_coded(
+                c,
+                Plain::TypeError,
+                crate::modules::codes::CRYPTO_INVALID_DIGEST,
+                &format!(
                     "Invalid digest: {}",
                     super::crypto_strings::null_terminated_prefix(&name)
                 ),
@@ -852,7 +936,12 @@ pub(crate) fn create_hash(
         .filter(|n| *n >= 0.0 && *n <= u32::MAX as f64 && n.fract() == 0.0)
         .map(|n| (n as u32 / u8::BITS) as usize);
     if length.is_some_and(|length| length != digest.size() && !digest.is_xof()) {
-        return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, "Digest method not supported"));
+        return Err(throw_plain_coded(
+            c,
+            Plain::TypeError,
+            crate::modules::codes::CRYPTO_INVALID_DIGEST,
+            "Digest method not supported",
+        ));
     }
     if args.get(4..).is_some_and(|options| {
         options.iter().any(|value| {
@@ -860,7 +949,11 @@ pub(crate) fn create_hash(
                 .is_some_and(|value| value.is_undefined())
         })
     }) {
-        return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, "Customized cSHAKE digest parameters are not supported by this native job",
+        return Err(throw_plain_coded(
+            c,
+            Plain::TypeError,
+            crate::modules::codes::CRYPTO_INVALID_DIGEST,
+            "Customized cSHAKE digest parameters are not supported by this native job",
         ));
     }
     // Async/WebCrypto native jobs own the constructor-time snapshot. Sync jobs
@@ -1082,7 +1175,12 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
                 super::crypto_asymmetric::KeyError::Unsupported(message) => message,
                 _ => "Signature job failed",
             };
-            throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, message)
+            throw_plain_coded(
+                c,
+                Plain::Error,
+                crate::modules::codes::CRYPTO_OPERATION_FAILED,
+                message,
+            )
         }
         #[cfg(quench_openssl_provider)]
         Failure::RsaCipher(super::crypto_asymmetric::KeyError::OpenSsl(stack)) => {
@@ -1094,7 +1192,12 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
                 super::crypto_asymmetric::KeyError::Unsupported(message) => message,
                 _ => "RSA cipher job failed",
             };
-            throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, message)
+            throw_plain_coded(
+                c,
+                Plain::Error,
+                crate::modules::codes::CRYPTO_OPERATION_FAILED,
+                message,
+            )
         }
         #[cfg(quench_openssl_provider)]
         Failure::DhBits(stack) => super::crypto_error_shared_vm::job_failure(
@@ -1142,7 +1245,12 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
         }
         #[cfg(quench_openssl_provider)]
         Failure::KeyPair(super::crypto_asymmetric::KeyError::Unsupported("unknown cipher")) => {
-            throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_UNKNOWN_CIPHER, "Unknown cipher")
+            throw_plain_coded(
+                c,
+                Plain::Error,
+                crate::modules::codes::CRYPTO_UNKNOWN_CIPHER,
+                "Unknown cipher",
+            )
         }
         #[cfg(quench_openssl_provider)]
         Failure::KeyPair(_) => match c.error_rooted("Key generation job failed") {
@@ -1156,7 +1264,12 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
             } else {
                 "Encapsulation failed"
             };
-            throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, message)
+            throw_plain_coded(
+                c,
+                Plain::Error,
+                crate::modules::codes::CRYPTO_OPERATION_FAILED,
+                message,
+            )
         }
         Failure::WorkerDisconnected => match c.error_rooted("Secret key worker disconnected") {
             Ok(error) => c.throw(error),
@@ -1746,7 +1859,11 @@ pub(crate) fn create_hkdf(
     let digest = super::crypto_digest::Digest::from_sdk_name(&name)
         .map(std::sync::Arc::new)
         .map_err(|_| {
-            throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, &format!(
+            throw_plain_coded(
+                c,
+                Plain::TypeError,
+                crate::modules::codes::CRYPTO_INVALID_DIGEST,
+                &format!(
                     "Invalid digest: {}",
                     super::crypto_strings::null_terminated_prefix(&name)
                 ),
@@ -1768,12 +1885,22 @@ pub(crate) fn create_hkdf(
         ("info", info.len()),
     ] {
         if length > i32::MAX as usize {
-            return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, &format!("{name} is too big")));
+            return Err(throw_plain_coded(
+                c,
+                Plain::RangeError,
+                crate::modules::codes::OUT_OF_RANGE,
+                &format!("{name} is too big"),
+            ));
         }
     }
     let length = uint(c, arg(5))? as usize;
     if length > super::crypto_hkdf::maximum(&digest) {
-        return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::CRYPTO_INVALID_KEYLEN, "Invalid key length"));
+        return Err(throw_plain_coded(
+            c,
+            Plain::RangeError,
+            crate::modules::codes::CRYPTO_INVALID_KEYLEN,
+            "Invalid key length",
+        ));
     }
     let request = HkdfRequest {
         digest,
@@ -1965,7 +2092,12 @@ pub(crate) fn create_sign(
     let digest = if let Some(name) = c.string_text(arg(8))? {
         Some(std::sync::Arc::new(
             super::crypto_digest::Digest::from_sdk_name(&name).map_err(|_| {
-                throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, &format!("Invalid digest: {name}"))
+                throw_plain_coded(
+                    c,
+                    Plain::TypeError,
+                    crate::modules::codes::CRYPTO_INVALID_DIGEST,
+                    &format!("Invalid digest: {name}"),
+                )
             })?,
         ))
     } else {
@@ -1988,7 +2120,12 @@ pub(crate) fn create_sign(
     if context.as_ref().is_some_and(|bytes| {
         bytes.len() > super::crypto_signature_request::MAX_CONTEXT_STRING_BYTES
     }) {
-        return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, "context string must be at most 255 bytes"));
+        return Err(throw_plain_coded(
+            c,
+            Plain::RangeError,
+            crate::modules::codes::OUT_OF_RANGE,
+            "context string must be at most 255 bytes",
+        ));
     }
     let mut signature = if verify {
         Some(
@@ -2071,7 +2208,11 @@ pub(crate) fn create_hmac(
     let digest = super::crypto_digest::Digest::from_sdk_name(&name)
         .map(std::sync::Arc::new)
         .map_err(|_| {
-            throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, &format!(
+            throw_plain_coded(
+                c,
+                Plain::TypeError,
+                crate::modules::codes::CRYPTO_INVALID_DIGEST,
+                &format!(
                     "Invalid digest: {}",
                     super::crypto_strings::null_terminated_prefix(&name)
                 ),
@@ -2252,14 +2393,24 @@ pub(crate) fn create_pbkdf2(
         .ok_or_else(|| fail(c, "PBKDF2 salt must be a BufferSource"))?;
     for (name, length) in [("pass", password.len()), ("salt", salt.len())] {
         if length > i32::MAX as usize {
-            return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, &format!("{name} is too large")));
+            return Err(throw_plain_coded(
+                c,
+                Plain::RangeError,
+                crate::modules::codes::OUT_OF_RANGE,
+                &format!("{name} is too large"),
+            ));
         }
     }
     let iterations = uint(c, arg(3))?;
     let length = uint(c, arg(4))?;
     for (name, value) in [("iterations", iterations), ("length", length)] {
         if value > i32::MAX as u32 {
-            return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, &format!("{name} must be <= {}", i32::MAX)));
+            return Err(throw_plain_coded(
+                c,
+                Plain::RangeError,
+                crate::modules::codes::OUT_OF_RANGE,
+                &format!("{name} must be <= {}", i32::MAX),
+            ));
         }
     }
     let name = c
@@ -2268,7 +2419,11 @@ pub(crate) fn create_pbkdf2(
     let digest = super::crypto_digest::Digest::from_sdk_name(&name)
         .map(std::sync::Arc::new)
         .map_err(|_| {
-            throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, &format!(
+            throw_plain_coded(
+                c,
+                Plain::TypeError,
+                crate::modules::codes::CRYPTO_INVALID_DIGEST,
+                &format!(
                     "Invalid digest: {}",
                     super::crypto_strings::null_terminated_prefix(&name)
                 ),
@@ -2298,7 +2453,10 @@ pub(crate) fn create_pbkdf2(
 }
 
 impl State {
-    pub(crate) fn write_snapshot(&self, _: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+    pub(crate) fn write_snapshot(
+        &self,
+        _: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::require_quiescent;
         let Self {
             running,
@@ -2310,10 +2468,16 @@ impl State {
         } = self;
         require_quiescent(running.is_empty() && resources.is_empty(), "a crypto job")?;
         #[cfg(quench_openssl_provider)]
-        require_quiescent(configured.is_empty() && digests.snapshot_quiescent(), "a crypto digest")?;
+        require_quiescent(
+            configured.is_empty() && digests.snapshot_quiescent(),
+            "a crypto digest",
+        )?;
         Ok(())
     }
-    pub(crate) fn read_snapshot(&mut self, _: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        _: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         Ok(())
     }
 }

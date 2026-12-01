@@ -66,7 +66,10 @@ fn compiled_wasm_hot_indirect_target_is_tiered_and_table_stays_dynamic() {
         vm.programs.compile_wasm_modules_at_first_entry();
         vm.set_execution_mode(crate::ExecutionMode::Compiled);
         let instance = vm.instantiate_wasm_module(&module).unwrap();
-        let promotion_entries = crate::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries;
+        let promotion_entries = crate::vm::tier_policy::TierRows::PROCESS
+            .table()
+            .wasm
+            .promotion_entries;
         for _ in 0..promotion_entries {
             assert_unreachable_trap(&mut vm, &instance);
         }
@@ -102,17 +105,28 @@ fn compiled_wasm_hot_indirect_target_is_tiered_and_table_stays_dynamic() {
         let table = vm.wasm_table(&instance, 0).unwrap();
         let env = vm.root_value(instance.environment).unwrap();
         let callers = [false, true];
-        assert_eq!(baseline.profiled_indirect_targets(&vm, program, env, &callers), [0]);
+        assert_eq!(
+            baseline.profiled_indirect_targets(&vm, program, env, &callers),
+            [0]
+        );
         let replacement = vm.wasm_function(&instance, 2).unwrap();
         vm.wasm_table_fill(table, 0, replacement, 1).unwrap();
-        assert!(baseline.profiled_indirect_targets(&vm, program, env, &callers).is_empty());
+        assert!(
+            baseline
+                .profiled_indirect_targets(&vm, program, env, &callers)
+                .is_empty()
+        );
         assert_eq!(
             vm.invoke_wasm(&instance, 1, &[]).unwrap(),
             Some(crate::WasmValue::I32(9))
         );
         // The replacement is compiled in the caller's artifact, so its calls go through the
         // row and none reaches the callout's profile.
-        assert!(baseline.profiled_indirect_targets(&vm, program, env, &callers).is_empty());
+        assert!(
+            baseline
+                .profiled_indirect_targets(&vm, program, env, &callers)
+                .is_empty()
+        );
         vm.wasm_table_fill(table, 0, Value::NULL, 1).unwrap();
         assert_eq!(
             vm.invoke_wasm(&instance, 1, &[]).unwrap_err().wasm_trap(),
@@ -262,19 +276,34 @@ fn compiled_wasm_indirect_call_diagnostics_attribute_native_and_fallback_sites()
 fn compiled_wasm_indirect_call_site_calls_each_of_its_targets_through_its_row() {
     // One `call_indirect` site alternates between two table entries: each is called
     // through its own row, whatever the site called before, and the VM enters neither.
-    let returns = |value: i32| embedded_body(i32_result_signature(), vec![Operator::I32Const { value }, Operator::End]);
+    let returns = |value: i32| {
+        embedded_body(
+            i32_result_signature(),
+            vec![Operator::I32Const { value }, Operator::End],
+        )
+    };
     let caller_type = crate::WasmSignature {
         params: vec![crate::WasmType::I32],
         results: vec![crate::WasmType::I32],
     };
     let caller = embedded_body(
         caller_type,
-        vec![Operator::LocalGet { local_index: 0 }, Operator::CallIndirect { type_index: 0, table_index: 0 }, Operator::End],
+        vec![
+            Operator::LocalGet { local_index: 0 },
+            Operator::CallIndirect {
+                type_index: 0,
+                table_index: 0,
+            },
+            Operator::End,
+        ],
     );
     let module = crate::Engine::lower_wasm_module_with_elements(
         "compiled-indirect-call-polymorphic-site",
         [returns(21), returns(4), caller],
-        &crate::WasmTypes::from_functions([wasmparser::FuncType::new([], [wasmparser::ValType::I32])]),
+        &crate::WasmTypes::from_functions([wasmparser::FuncType::new(
+            [],
+            [wasmparser::ValType::I32],
+        )]),
         &[],
         &[],
         &[],
@@ -285,7 +314,11 @@ fn compiled_wasm_indirect_call_site_calls_each_of_its_targets_through_its_row() 
     let (mut vm, instance) = compiled_instance(&module);
     for _ in 0..3 {
         for (index, expected) in [(0, 21), (1, 4)] {
-            assert_eq!(vm.invoke_wasm(&instance, 2, &[crate::WasmValue::I32(index)]).unwrap(), Some(crate::WasmValue::I32(expected)));
+            assert_eq!(
+                vm.invoke_wasm(&instance, 2, &[crate::WasmValue::I32(index)])
+                    .unwrap(),
+                Some(crate::WasmValue::I32(expected))
+            );
         }
     }
     let compiled = vm

@@ -21,19 +21,72 @@ struct Scope {
     flag: Option<&'static str>,
 }
 const SCOPES: [Scope; 10] = [
-    Scope { name: "fs.read", permission: "FileSystemRead", channel: "fs", flag: None },
-    Scope { name: "fs.write", permission: "FileSystemWrite", channel: "fs", flag: None },
-    Scope { name: "child", permission: "ChildProcess", channel: "child", flag: Some("--allow-child-process") },
-    Scope { name: "worker", permission: "WorkerThreads", channel: "worker", flag: Some("--allow-worker") },
-    Scope { name: "net", permission: "Net", channel: "net", flag: Some("--allow-net") },
-    Scope { name: "wasi", permission: "WASI", channel: "wasi", flag: Some("--allow-wasi") },
-    Scope { name: "addon", permission: "Addon", channel: "addon", flag: Some("--allow-addons") },
-    Scope { name: "inspector", permission: "Inspector", channel: "inspector", flag: Some("--allow-inspector") },
-    Scope { name: "openssl.store", permission: "OpenSSLStore", channel: "openssl-store", flag: Some("--allow-openssl-store") },
-    Scope { name: "ffi", permission: "FFI", channel: "ffi", flag: Some("--allow-ffi") },
+    Scope {
+        name: "fs.read",
+        permission: "FileSystemRead",
+        channel: "fs",
+        flag: None,
+    },
+    Scope {
+        name: "fs.write",
+        permission: "FileSystemWrite",
+        channel: "fs",
+        flag: None,
+    },
+    Scope {
+        name: "child",
+        permission: "ChildProcess",
+        channel: "child",
+        flag: Some("--allow-child-process"),
+    },
+    Scope {
+        name: "worker",
+        permission: "WorkerThreads",
+        channel: "worker",
+        flag: Some("--allow-worker"),
+    },
+    Scope {
+        name: "net",
+        permission: "Net",
+        channel: "net",
+        flag: Some("--allow-net"),
+    },
+    Scope {
+        name: "wasi",
+        permission: "WASI",
+        channel: "wasi",
+        flag: Some("--allow-wasi"),
+    },
+    Scope {
+        name: "addon",
+        permission: "Addon",
+        channel: "addon",
+        flag: Some("--allow-addons"),
+    },
+    Scope {
+        name: "inspector",
+        permission: "Inspector",
+        channel: "inspector",
+        flag: Some("--allow-inspector"),
+    },
+    Scope {
+        name: "openssl.store",
+        permission: "OpenSSLStore",
+        channel: "openssl-store",
+        flag: Some("--allow-openssl-store"),
+    },
+    Scope {
+        name: "ffi",
+        permission: "FFI",
+        channel: "ffi",
+        flag: Some("--allow-ffi"),
+    },
 ];
 /// The path scopes with the flag granting each its paths.
-const PATH_FLAGS: [(&str, &str); 2] = [("fs.read", "--allow-fs-read"), ("fs.write", "--allow-fs-write")];
+const PATH_FLAGS: [(&str, &str); 2] = [
+    ("fs.read", "--allow-fs-read"),
+    ("fs.write", "--allow-fs-write"),
+];
 /// `drop("fs")` drops both path scopes.
 const FILESYSTEM: &str = "fs";
 const PERMISSION_CHANNEL_PREFIX: &str = "node:permission-model:";
@@ -66,7 +119,11 @@ fn path_scope(name: &str) -> bool {
 }
 
 fn model(flags: &[String]) -> Model {
-    let mut model = Model { enabled: flags.iter().any(|flag| flag == ENABLE), audit: flags.iter().any(|flag| flag == AUDIT), ..Model::default() };
+    let mut model = Model {
+        enabled: flags.iter().any(|flag| flag == ENABLE),
+        audit: flags.iter().any(|flag| flag == AUDIT),
+        ..Model::default()
+    };
     for (index, flag) in flags.iter().enumerate() {
         for (scope, option) in PATH_FLAGS {
             let path = match flag.strip_prefix(option) {
@@ -78,7 +135,11 @@ fn model(flags: &[String]) -> Model {
                 None => None,
             };
             if let Some(path) = path {
-                match model.grants.entry(scope).or_insert_with(|| Grant::Paths(Vec::new())) {
+                match model
+                    .grants
+                    .entry(scope)
+                    .or_insert_with(|| Grant::Paths(Vec::new()))
+                {
                     Grant::Paths(paths) => paths.push(path),
                     Grant::All => {}
                 }
@@ -86,7 +147,10 @@ fn model(flags: &[String]) -> Model {
         }
     }
     for scope in &SCOPES {
-        if scope.flag.is_some_and(|flag| flags.iter().any(|given| given == flag)) {
+        if scope
+            .flag
+            .is_some_and(|flag| flags.iter().any(|given| given == flag))
+        {
             model.grants.insert(scope.name, Grant::All);
         }
     }
@@ -104,7 +168,10 @@ pub(crate) fn define(c: &mut Context<'_>, process: RootId) -> Result<(), RootedE
     }
     MODEL.set(model);
     let api = c.object_rooted()?;
-    for (name, operation_name) in [("has", crate::host::shared_vm::operation!("permissionHas")), ("drop", crate::host::shared_vm::operation!("permissionDrop"))] {
+    for (name, operation_name) in [
+        ("has", crate::host::shared_vm::operation!("permissionHas")),
+        ("drop", crate::host::shared_vm::operation!("permissionDrop")),
+    ] {
         let function = c.host_function_named(operation_name, name)?;
         c.assign_named_property_rooted(api, name, function)?;
     }
@@ -121,8 +188,14 @@ pub(crate) fn define(c: &mut Context<'_>, process: RootId) -> Result<(), RootedE
 
 /// A resource reference as the path it names for `scope`: a string as it is; a file URL
 /// or byte view only for a path scope (another scope ignores it).
-fn reference_path(c: &mut Context<'_>, scope: &str, reference: RootId) -> Result<Option<String>, RootedError> {
-    if c.rooted_value(reference).is_some_and(|value| value.is_undefined()) {
+fn reference_path(
+    c: &mut Context<'_>,
+    scope: &str,
+    reference: RootId,
+) -> Result<Option<String>, RootedError> {
+    if c.rooted_value(reference)
+        .is_some_and(|value| value.is_undefined())
+    {
         return Ok(None);
     }
     if let Some(text) = c.string_text(reference)? {
@@ -132,14 +205,21 @@ fn reference_path(c: &mut Context<'_>, scope: &str, reference: RootId) -> Result
     // A lazy global read by name: its initializer is linked with this read.
     let _ = crate::host::shared_vm::operation!("utilLazyPropertyInitialize");
     let url = get(c, global, "URL")?;
-    if c.is_object_rooted(reference)? && c.is_callable_rooted(url)? && c.instance_of_rooted(reference, url)? {
+    if c.is_object_rooted(reference)?
+        && c.is_callable_rooted(url)?
+        && c.instance_of_rooted(reference, url)?
+    {
         if !path_scope(scope) {
             return Ok(None);
         }
         let protocol = get(c, reference, "protocol")?;
         if c.string_text(protocol)?.as_deref() != Some(FILE_SCHEME) {
             let error = c.type_error_rooted("The URL must use the file: scheme")?;
-            super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_URL_SCHEME)?;
+            super::node_errors_shared_vm::decorate_type_error(
+                c,
+                error,
+                crate::modules::codes::INVALID_URL_SCHEME,
+            )?;
             return Err(c.throw(error));
         }
         let undefined = c.undefined();
@@ -153,7 +233,12 @@ fn reference_path(c: &mut Context<'_>, scope: &str, reference: RootId) -> Result
         let bytes = c.view_bytes_rooted(reference).unwrap_or_default();
         return Ok(Some(String::from_utf8_lossy(&bytes).into_owned()));
     }
-    Err(super::util_shared_vm::argument_type_error(c, reference, "reference", "string")?)
+    Err(super::util_shared_vm::argument_type_error(
+        c,
+        reference,
+        "reference",
+        "string",
+    )?)
 }
 
 fn resolve(c: &mut Context<'_>, path: &str) -> String {
@@ -172,13 +257,27 @@ fn covers(c: &mut Context<'_>, entry: &str, target: &str) -> bool {
         let prefix = &base[..index];
         return target == prefix.trim_end_matches('/') || target.starts_with(prefix);
     }
-    let directory = if base.ends_with('/') { base.clone() } else { format!("{base}/") };
+    let directory = if base.ends_with('/') {
+        base.clone()
+    } else {
+        format!("{base}/")
+    };
     target == base || target.starts_with(&directory)
 }
 
-fn granted(c: &mut Context<'_>, scope: &'static Scope, target: Option<String>) -> Result<bool, RootedError> {
-    let (enabled, audit, revoked, grant) =
-        MODEL.with_borrow(|model| (model.enabled, model.audit, model.revoked.contains(scope.name), model.grants.get(scope.name).cloned()));
+fn granted(
+    c: &mut Context<'_>,
+    scope: &'static Scope,
+    target: Option<String>,
+) -> Result<bool, RootedError> {
+    let (enabled, audit, revoked, grant) = MODEL.with_borrow(|model| {
+        (
+            model.enabled,
+            model.audit,
+            model.revoked.contains(scope.name),
+            model.grants.get(scope.name).cloned(),
+        )
+    });
     if !enabled && !audit {
         return Ok(true);
     }
@@ -199,7 +298,8 @@ fn granted(c: &mut Context<'_>, scope: &'static Scope, target: Option<String>) -
                 }
                 None => None,
             };
-            let entry_read = scope.name == PATH_FLAGS[0].0 && entry.is_some_and(|entry| resolve(c, &entry) == target);
+            let entry_read = scope.name == PATH_FLAGS[0].0
+                && entry.is_some_and(|entry| resolve(c, &entry) == target);
             entry_read
                 || match paths {
                     Some(Grant::Paths(paths)) => paths.iter().any(|path| covers(c, path, &target)),
@@ -263,7 +363,11 @@ fn publish_drop(c: &mut Context<'_>, scope: &Scope) -> Result<(), RootedError> {
 }
 
 /// `permission.drop(scope[, reference])`: revokes a scope, or one explicit path grant.
-pub(crate) fn drop_permission(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn drop_permission(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let name = arg(c, args, 0);
     let name = super::util_shared_vm::validate_string(c, name, "scope")?;
@@ -271,14 +375,21 @@ pub(crate) fn drop_permission(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     let target = reference_path(c, &name, reference)?;
     if !MODEL.with_borrow(|model| model.enabled || model.audit) {
         let error = c.error_rooted("Cannot drop permissions when permission is not enabled")?;
-        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::ACCESS_DENIED)?;
+        super::node_errors_shared_vm::decorate_error(
+            c,
+            error,
+            crate::modules::codes::ACCESS_DENIED,
+        )?;
         return Err(c.throw(error));
     }
     let scopes: Vec<&'static Scope> = if name == FILESYSTEM {
         if target.is_some() {
             return Ok(undefined);
         }
-        PATH_FLAGS.iter().filter_map(|(scope_name, _)| scope(scope_name)).collect()
+        PATH_FLAGS
+            .iter()
+            .filter_map(|(scope_name, _)| scope(scope_name))
+            .collect()
     } else {
         match scope(&name) {
             Some(scope) => vec![scope],

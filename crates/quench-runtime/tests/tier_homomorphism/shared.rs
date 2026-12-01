@@ -7,8 +7,9 @@
 
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
-    op_kind, step_of, CallFrame, Concrete, Constant, Domain, Edge, ElementFrame, Float64, Frame, GlobalFrame, Int32,
-    IntFact, NegativeZero, NoPlans, NumberFact, NumberOperation, NumericFrame, Operation, Overflow, PropertyFrame, Step,
+    CallFrame, Concrete, Constant, Domain, Edge, ElementFrame, Float64, Frame, GlobalFrame, Int32,
+    IntFact, NegativeZero, NoPlans, NumberFact, NumberOperation, NumericFrame, Operation, Overflow,
+    PropertyFrame, Step, op_kind, step_of,
 };
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -56,9 +57,21 @@ pub(crate) struct Row {
     pub(crate) states: Vec<(NumberWord, NumberWord)>,
 }
 
-fn arithmetic(operation: NumberArithmetic, domain: Domain, overflow: Overflow, zero: NegativeZero) -> NumberOperation {
-    NumberOperation::Arithmetic { destination: 2, left: Operand::register(0), right: Operand::register(1), operation, domain,
-        overflow, zero }
+fn arithmetic(
+    operation: NumberArithmetic,
+    domain: Domain,
+    overflow: Overflow,
+    zero: NegativeZero,
+) -> NumberOperation {
+    NumberOperation::Arithmetic {
+        destination: 2,
+        left: Operand::register(0),
+        right: Operand::register(1),
+        operation,
+        domain,
+        overflow,
+        zero,
+    }
 }
 
 /// Every row with its states, in a fixed order that draws the same random states for a given seed.
@@ -78,16 +91,27 @@ pub(crate) fn rows(rng: &mut Rng, cases: usize) -> Vec<Row> {
 fn push_arithmetic_rows(rng: &mut Rng, cases: usize, rows: &mut Vec<Row>) {
     for (operation, int_form) in arithmetic_rows() {
         let states = number_states(rng, cases);
-        rows.push(Row { label: format!("{operation:?} Float64"), states,
-            operation: arithmetic(operation, Domain::Float64, Overflow::Exit, NegativeZero::Exit) });
+        rows.push(Row {
+            label: format!("{operation:?} Float64"),
+            states,
+            operation: arithmetic(
+                operation,
+                Domain::Float64,
+                Overflow::Exit,
+                NegativeZero::Exit,
+            ),
+        });
         if !int_form {
             continue;
         }
         let states = int_states(rng, cases);
         for overflow in [Overflow::Exit, Overflow::Wrap, Overflow::Widen] {
             for zero in [NegativeZero::Exit, NegativeZero::Ignore] {
-                rows.push(Row { label: format!("{operation:?} Int32 overflow {overflow:?} zero {zero:?}"), states: states.clone(),
-                    operation: arithmetic(operation, Domain::Int32, overflow, zero) });
+                rows.push(Row {
+                    label: format!("{operation:?} Int32 overflow {overflow:?} zero {zero:?}"),
+                    states: states.clone(),
+                    operation: arithmetic(operation, Domain::Int32, overflow, zero),
+                });
             }
         }
     }
@@ -96,27 +120,63 @@ fn push_arithmetic_rows(rng: &mut Rng, cases: usize, rows: &mut Vec<Row>) {
 fn push_relation_and_bitwise_rows(rng: &mut Rng, cases: usize, rows: &mut Vec<Row>) {
     for relation in relation_rows() {
         for domain in [Domain::Int32, Domain::Float64] {
-            rows.push(Row { label: format!("{relation:?} {domain:?}"), states: states_of(rng, cases, domain),
-                operation: NumberOperation::Relation { left: Operand::register(0), right: Operand::register(1), relation, domain } });
+            rows.push(Row {
+                label: format!("{relation:?} {domain:?}"),
+                states: states_of(rng, cases, domain),
+                operation: NumberOperation::Relation {
+                    left: Operand::register(0),
+                    right: Operand::register(1),
+                    relation,
+                    domain,
+                },
+            });
         }
     }
     for operation in bitwise_rows() {
-        rows.push(Row { label: format!("{operation:?}"), states: int_states(rng, cases),
-            operation: NumberOperation::Bitwise { destination: 2, left: Operand::register(0), right: Operand::register(1), operation } });
+        rows.push(Row {
+            label: format!("{operation:?}"),
+            states: int_states(rng, cases),
+            operation: NumberOperation::Bitwise {
+                destination: 2,
+                left: Operand::register(0),
+                right: Operand::register(1),
+                operation,
+            },
+        });
     }
 }
 
 fn push_remainder_and_increment_rows(rng: &mut Rng, cases: usize, rows: &mut Vec<Row>) {
     for domain in REMAINDER_DOMAINS {
-        rows.push(Row { label: format!("Remainder {domain:?}"), states: states_of(rng, cases, domain),
-            operation: NumberOperation::Remainder { destination: 2, left: Operand::register(0), right: Operand::register(1), domain,
-                zero: NegativeZero::Exit, divisor_nonzero: false } });
+        rows.push(Row {
+            label: format!("Remainder {domain:?}"),
+            states: states_of(rng, cases, domain),
+            operation: NumberOperation::Remainder {
+                destination: 2,
+                left: Operand::register(0),
+                right: Operand::register(1),
+                domain,
+                zero: NegativeZero::Exit,
+                divisor_nonzero: false,
+            },
+        });
     }
     for decrement in INCREMENT_DIRECTIONS {
         for overflow in [Overflow::Exit, Overflow::Wrap, Overflow::Widen] {
-            let states = int_states(rng, cases).into_iter().map(|(left, _)| (left, left)).collect();
-            rows.push(Row { label: format!("IncDec decrement {decrement} overflow {overflow:?}"), states,
-                operation: NumberOperation::IncDec { destination: 2, source: 0, decrement, overflow } });
+            let states = int_states(rng, cases)
+                .into_iter()
+                .map(|(left, _)| (left, left))
+                .collect();
+            rows.push(Row {
+                label: format!("IncDec decrement {decrement} overflow {overflow:?}"),
+                states,
+                operation: NumberOperation::IncDec {
+                    destination: 2,
+                    source: 0,
+                    decrement,
+                    overflow,
+                },
+            });
         }
     }
 }
@@ -125,8 +185,14 @@ fn push_remainder_and_increment_rows(rng: &mut Rng, cases: usize, rows: &mut Vec
 /// (6 more) where it has an int32 form; each relation in both domains; each bitwise, remainder domain
 /// and increment policy.
 pub(crate) fn expected_row_count() -> usize {
-    arithmetic_rows().iter().map(|(_, int_form)| if *int_form { 7 } else { 1 }).sum::<usize>()
-        + relation_rows().len() * 2 + bitwise_rows().len() + REMAINDER_DOMAINS.len() + INCREMENT_DIRECTIONS.len() * 3
+    arithmetic_rows()
+        .iter()
+        .map(|(_, int_form)| if *int_form { 7 } else { 1 })
+        .sum::<usize>()
+        + relation_rows().len() * 2
+        + bitwise_rows().len()
+        + REMAINDER_DOMAINS.len()
+        + INCREMENT_DIRECTIONS.len() * 3
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -140,7 +206,9 @@ pub(crate) enum NumberWord {
     Float(f64),
 }
 
-pub(crate) fn int_word(value: i32) -> u64 { u64::from(value as u32) }
+pub(crate) fn int_word(value: i32) -> u64 {
+    u64::from(value as u32)
+}
 
 impl NumberWord {
     /// The machine word a register of this word's representation holds: an int32's low 32 bits, or
@@ -171,15 +239,21 @@ impl Frame<Concrete> for NumberFrame {
     type Fact = Domain;
     type Control = Edge;
 
-    fn fact(&self, _register: Register) -> Domain { Domain::Int32 }
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 { self.values[usize::from(register)].bits() }
+    fn fact(&self, _register: Register) -> Domain {
+        Domain::Int32
+    }
+    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
+        self.values[usize::from(register)].bits()
+    }
     fn write(&mut self, _stage: &mut Concrete, register: Register, word: u64, fact: Domain) {
         self.values[usize::from(register)] = match fact {
             Domain::Int32 => NumberWord::Int(word as u32 as i32),
             Domain::Float64 => NumberWord::Float(f64::from_bits(word)),
         };
     }
-    fn this(&mut self, _stage: &mut Concrete) -> u64 { unreachable!("Number operations read no this") }
+    fn this(&mut self, _stage: &mut Concrete) -> u64 {
+        unreachable!("Number operations read no this")
+    }
     fn define_this(&mut self, _stage: &mut Concrete, _destination: Register, _this: u64) {
         unreachable!("Number operations read no this")
     }
@@ -187,14 +261,21 @@ impl Frame<Concrete> for NumberFrame {
         let value = constant.value;
         match value.as_int() {
             Some(int) => (int_word(int), Domain::Int32),
-            None => (value.as_number().expect("a Number constant").to_bits(), Domain::Float64),
+            None => (
+                value.as_number().expect("a Number constant").to_bits(),
+                Domain::Float64,
+            ),
         }
     }
     fn truthiness(&mut self, _stage: &mut Concrete, _register: Register) -> Option<bool> {
         unreachable!("a Number operation decides no truthiness")
     }
-    fn branch(&mut self, _stage: &mut Concrete, _condition: bool) -> Edge { unreachable!("a Number operation branches nowhere") }
-    fn jump(&mut self, _stage: &mut Concrete) -> Edge { unreachable!("a Number operation jumps nowhere") }
+    fn branch(&mut self, _stage: &mut Concrete, _condition: bool) -> Edge {
+        unreachable!("a Number operation branches nowhere")
+    }
+    fn jump(&mut self, _stage: &mut Concrete) -> Edge {
+        unreachable!("a Number operation jumps nowhere")
+    }
     fn boolean(&mut self, _stage: &mut Concrete, _condition: bool) -> (u64, Domain) {
         unreachable!("a Number operation makes no boolean")
     }
@@ -204,29 +285,54 @@ impl GlobalFrame<Concrete> for NumberFrame {}
 impl CallFrame<Concrete> for NumberFrame {}
 impl PropertyFrame<Concrete> for NumberFrame {
     type Plans = NoPlans;
-    fn plans(&self) -> NoPlans { NoPlans }
+    fn plans(&self) -> NoPlans {
+        NoPlans
+    }
 }
 impl ElementFrame<Concrete> for NumberFrame {}
 
 impl NumericFrame<Concrete> for NumberFrame {
-    fn int_operand(&mut self, _stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<Int32<u64>> {
-        let word = match self.values[usize::from(operand.register_index().expect("a register operand"))] {
-            NumberWord::Int(value) => int_word(value),
-            NumberWord::Float(value) => int_word(value as i32),
-        };
+    fn int_operand(
+        &mut self,
+        _stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<Int32<u64>> {
+        let word =
+            match self.values[usize::from(operand.register_index().expect("a register operand"))] {
+                NumberWord::Int(value) => int_word(value),
+                NumberWord::Float(value) => int_word(value as i32),
+            };
         Some(Int32::by_fact(word, IntFact::int32_home()))
     }
-    fn number_operand(&mut self, _stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<Float64<u64>> {
-        let word = match self.values[usize::from(operand.register_index().expect("a register operand"))] {
-            NumberWord::Int(value) => f64::from(value).to_bits(),
-            NumberWord::Float(value) => value.to_bits(),
-        };
+    fn number_operand(
+        &mut self,
+        _stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<Float64<u64>> {
+        let word =
+            match self.values[usize::from(operand.register_index().expect("a register operand"))] {
+                NumberWord::Int(value) => f64::from(value).to_bits(),
+                NumberWord::Float(value) => value.to_bits(),
+            };
         Some(Float64::by_fact(word, NumberFact::float64_home()))
     }
-    fn prove_number(&mut self, _stage: &mut Concrete, _register: Register, _miss: ()) -> Option<()> { Some(()) }
+    fn prove_number(
+        &mut self,
+        _stage: &mut Concrete,
+        _register: Register,
+        _miss: (),
+    ) -> Option<()> {
+        Some(())
+    }
     fn miss(&self) {}
-    fn int_fact(&self) -> Domain { Domain::Int32 }
-    fn number_fact(&self) -> Domain { Domain::Float64 }
+    fn int_fact(&self) -> Domain {
+        Domain::Int32
+    }
+    fn number_fact(&self) -> Domain {
+        Domain::Float64
+    }
 }
 
 /// The result of one row run: the word it defined (as a Number), or `None` where it left at its
@@ -239,8 +345,11 @@ pub(crate) type Outcome = Option<NumberWord>;
 pub(crate) fn run(left: NumberWord, right: NumberWord, operation: NumberOperation) -> Outcome {
     let is_relation = matches!(operation, NumberOperation::Relation { .. });
     let mut stage = Concrete::new(std::ptr::null());
-    let mut frame = NumberFrame { values: vec![left, right, NumberWord::Int(0)] };
-    match step_of::<{ op_kind::NUMBER }, _, _>(&mut stage, &mut frame, Operation::Number(operation)) {
+    let mut frame = NumberFrame {
+        values: vec![left, right, NumberWord::Int(0)],
+    };
+    match step_of::<{ op_kind::NUMBER }, _, _>(&mut stage, &mut frame, Operation::Number(operation))
+    {
         Step::Value(predicate) if is_relation => Some(NumberWord::Int(i32::from(predicate != 0))),
         Step::Value(_) => Some(frame.values[2]),
         Step::Unresolved => None,
@@ -254,7 +363,9 @@ pub(crate) fn same(expected: Outcome, actual: Outcome) -> bool {
     match (expected, actual) {
         (None, None) => true,
         (Some(NumberWord::Int(a)), Some(NumberWord::Int(b))) => a == b,
-        (Some(NumberWord::Float(a)), Some(NumberWord::Float(b))) => (a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits(),
+        (Some(NumberWord::Float(a)), Some(NumberWord::Float(b))) => {
+            (a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits()
+        }
         _ => false,
     }
 }
@@ -265,20 +376,47 @@ pub(crate) fn same(expected: Outcome, actual: Outcome) -> bool {
 
 /// What the reference says `operation` answers on `left` and `right`, and whether a leave may stand
 /// for that answer (`conservative_wrap_leave`).
-pub(crate) fn reference(operation: NumberOperation, left: NumberWord, right: NumberWord) -> (Outcome, bool) {
+pub(crate) fn reference(
+    operation: NumberOperation,
+    left: NumberWord,
+    right: NumberWord,
+) -> (Outcome, bool) {
     match operation {
-        NumberOperation::Arithmetic { operation, domain, overflow, zero, .. } =>
-            (reference_arithmetic(operation, left, right, domain, overflow, zero),
-                conservative_wrap_leave(operation, left, right, domain, overflow, zero)),
-        NumberOperation::Relation { relation, domain, .. } =>
-            (Some(NumberWord::Int(i32::from(reference_relation(relation, left, right, domain)))), false),
+        NumberOperation::Arithmetic {
+            operation,
+            domain,
+            overflow,
+            zero,
+            ..
+        } => (
+            reference_arithmetic(operation, left, right, domain, overflow, zero),
+            conservative_wrap_leave(operation, left, right, domain, overflow, zero),
+        ),
+        NumberOperation::Relation {
+            relation, domain, ..
+        } => (
+            Some(NumberWord::Int(i32::from(reference_relation(
+                relation, left, right, domain,
+            )))),
+            false,
+        ),
         NumberOperation::Bitwise { operation, .. } => {
-            let (NumberWord::Int(a), NumberWord::Int(b)) = (left, right) else { unreachable!("int states") };
+            let (NumberWord::Int(a), NumberWord::Int(b)) = (left, right) else {
+                unreachable!("int states")
+            };
             (reference_bitwise(operation, a, b), false)
         }
-        NumberOperation::Remainder { domain, .. } => (reference_remainder(left, right, domain), false),
-        NumberOperation::IncDec { decrement, overflow, .. } => {
-            let NumberWord::Int(value) = left else { unreachable!("int states") };
+        NumberOperation::Remainder { domain, .. } => {
+            (reference_remainder(left, right, domain), false)
+        }
+        NumberOperation::IncDec {
+            decrement,
+            overflow,
+            ..
+        } => {
+            let NumberWord::Int(value) = left else {
+                unreachable!("int states")
+            };
             (reference_increment(value, decrement, overflow), false)
         }
         _ => unreachable!("a row `rows` makes"),
@@ -286,15 +424,26 @@ pub(crate) fn reference(operation: NumberOperation, left: NumberWord, right: Num
 }
 
 /// The int32 range as an i64 interval test.
-fn fits_int32(value: i64) -> bool { i64::from(i32::MIN) <= value && value <= i64::from(i32::MAX) }
+fn fits_int32(value: i64) -> bool {
+    i64::from(i32::MIN) <= value && value <= i64::from(i32::MAX)
+}
 
 /// `left op right` on Numbers, the operand values as ECMAScript reads them in `domain`.
-fn reference_arithmetic(operation: NumberArithmetic, left: NumberWord, right: NumberWord, domain: Domain,
-    overflow: Overflow, zero: NegativeZero) -> Outcome {
+fn reference_arithmetic(
+    operation: NumberArithmetic,
+    left: NumberWord,
+    right: NumberWord,
+    domain: Domain,
+    overflow: Overflow,
+    zero: NegativeZero,
+) -> Outcome {
     let (a, b) = (int_value(left), int_value(right));
     match domain {
         Domain::Int32 => {
-            let (a, b) = (i64::from(a.expect("an int32 operand")), i64::from(b.expect("an int32 operand")));
+            let (a, b) = (
+                i64::from(a.expect("an int32 operand")),
+                i64::from(b.expect("an int32 operand")),
+            );
             int32_arithmetic(operation, a, b, overflow, zero)
         }
         Domain::Float64 => {
@@ -376,10 +525,18 @@ fn value_f64(word: NumberWord) -> f64 {
 
 /// `left rel right` as ECMAScript decides it: int32 operands compare as integers, otherwise as
 /// binary64 values with IEEE semantics (NaN relates to nothing, and `!=` holds).
-fn reference_relation(relation: NumberRelation, left: NumberWord, right: NumberWord, domain: Domain) -> bool {
+fn reference_relation(
+    relation: NumberRelation,
+    left: NumberWord,
+    right: NumberWord,
+    domain: Domain,
+) -> bool {
     match domain {
         Domain::Int32 => {
-            let (a, b) = (i64::from(int_value(left).expect("an int32 operand")), i64::from(int_value(right).expect("an int32 operand")));
+            let (a, b) = (
+                i64::from(int_value(left).expect("an int32 operand")),
+                i64::from(int_value(right).expect("an int32 operand")),
+            );
             ordered(relation, a.cmp(&b))
         }
         Domain::Float64 => {
@@ -431,7 +588,10 @@ fn reference_bitwise(operation: NumberBitwise, left: i32, right: i32) -> Outcome
 fn reference_remainder(left: NumberWord, right: NumberWord, domain: Domain) -> Outcome {
     match domain {
         Domain::Int32 => {
-            let (a, b) = (i64::from(int_value(left).expect("an int32 operand")), i64::from(int_value(right).expect("an int32 operand")));
+            let (a, b) = (
+                i64::from(int_value(left).expect("an int32 operand")),
+                i64::from(int_value(right).expect("an int32 operand")),
+            );
             if b == 0 || (a % b == 0 && a < 0) {
                 return None;
             }
@@ -455,12 +615,24 @@ fn reference_increment(value: i32, decrement: bool, overflow: Overflow) -> Outco
 /// factors' sign bits). The leave is the interpreter's answer, so it stands for the value; the
 /// exact rule would define the wrapped zero. Only Wrap with `NegativeZero::Exit`, where the
 /// negative-zero test runs on a result that wrapped.
-fn conservative_wrap_leave(operation: NumberArithmetic, left: NumberWord, right: NumberWord, domain: Domain,
-    overflow: Overflow, zero: NegativeZero) -> bool {
-    if domain != Domain::Int32 || operation != NumberArithmetic::Multiply || overflow != Overflow::Wrap || zero != NegativeZero::Exit {
+fn conservative_wrap_leave(
+    operation: NumberArithmetic,
+    left: NumberWord,
+    right: NumberWord,
+    domain: Domain,
+    overflow: Overflow,
+    zero: NegativeZero,
+) -> bool {
+    if domain != Domain::Int32
+        || operation != NumberArithmetic::Multiply
+        || overflow != Overflow::Wrap
+        || zero != NegativeZero::Exit
+    {
         return false;
     }
-    let (Some(a), Some(b)) = (int_value(left), int_value(right)) else { return false };
+    let (Some(a), Some(b)) = (int_value(left), int_value(right)) else {
+        return false;
+    };
     let exact = i64::from(a) * i64::from(b);
     exact != 0 && exact as i32 == 0 && (a < 0 || b < 0)
 }

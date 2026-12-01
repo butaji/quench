@@ -28,9 +28,7 @@ impl Vm {
     ) -> Result<(Value, Value), JsError> {
         let current_realm = global == self.realm.globals;
         let array_buffer = self.realm_native_value(Native::ArrayBuffer, global, current_realm);
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .builtin_prototypes
@@ -64,9 +62,7 @@ impl Vm {
         } else {
             self.set_builtin_function_name(constructor, "SharedArrayBuffer")?;
         }
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .builtin_prototypes
@@ -179,7 +175,12 @@ impl Vm {
         Ok(())
     }
 
-    pub(super) fn set_non_enumerable_property(&mut self, object: Value, name: &str, writable: bool) {
+    pub(super) fn set_non_enumerable_property(
+        &mut self,
+        object: Value,
+        name: &str,
+        writable: bool,
+    ) {
         let atom = self.intern_atom(name);
         self.set_property_attributes(
             object,
@@ -205,12 +206,7 @@ impl Vm {
             ),
         ] {
             let native_function = self.native_value(native);
-            self.install_buffer_species(
-                native_function,
-                prototype,
-                self.realm.globals,
-                tag,
-            )?;
+            self.install_buffer_species(native_function, prototype, self.realm.globals, tag)?;
         }
         Ok(())
     }
@@ -222,10 +218,16 @@ impl Vm {
         global: Value,
         tag: &str,
     ) -> Result<(), JsError> {
-        if self.well_known_symbols.get(WellKnownSymbol::ToStringTag).is_some() {
+        if self
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+            .is_some()
+        {
             self.install_builtin_to_string_tag(prototype, tag)?;
         }
-        self.install_species(constructor, |vm| vm.native_with_realm(Native::ArrayBufferSpecies, Value::NULL, global))
+        self.install_species(constructor, |vm| {
+            vm.native_with_realm(Native::ArrayBufferSpecies, Value::NULL, global)
+        })
     }
 
     /// Makes the `prototype` property of a buffer constructor read-only, non-enumerable and non-configurable.

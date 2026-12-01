@@ -270,9 +270,9 @@ fn regression_array_results_use_the_method_realm_intrinsics() {
                 $262.gc(); print(foreign.length);
             "#,
         &[
-            "true", "false", "true", "false", "3,9,2", "true", "false", "2,1,3", "true",
-            "false", "1,2,3", "true", "false", "7,1,2", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "3",
+            "true", "false", "true", "false", "3,9,2", "true", "false", "2,1,3", "true", "false",
+            "1,2,3", "true", "false", "7,1,2", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "3",
         ],
     );
 }

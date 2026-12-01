@@ -35,7 +35,12 @@ impl Blocks {
                 .map(|(target, edge)| (block_of[target], edge))
                 .unzip()
         };
-        let (targets, kinds): (Vec<Vec<usize>>, Vec<Vec<ControlEdge>>) = ranges.iter().map(edges_of).unzip();
-        Self { ranges, targets, kinds }
+        let (targets, kinds): (Vec<Vec<usize>>, Vec<Vec<ControlEdge>>) =
+            ranges.iter().map(edges_of).unzip();
+        Self {
+            ranges,
+            targets,
+            kinds,
+        }
     }
 }

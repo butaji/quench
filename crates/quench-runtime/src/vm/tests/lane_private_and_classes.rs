@@ -23,9 +23,21 @@ for(const object of [{},[],function(){},Object.create(null)]) {
  if(A.prototype.evaluate.call(object)!==3||B.prototype.evaluate.call(object)!==2)throw Error('private eval home');
 }
 "#;
-    for program in [Engine::compile(crate::ExecutionRequest { source, name: "private-field-identity.js", kind: crate::SourceKind::Script }).unwrap(), Engine::specialize(source, "private-field-identity.js").unwrap()] {
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "private-field-identity.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(source, "private-field-identity.js").unwrap(),
+    ] {
         Vm::new(TestHost::default()).execute(&program).unwrap();
-        let path = std::env::temp_dir().join(format!("quench-private-data-{}-{}", std::process::id(), program.specialized));
+        let path = std::env::temp_dir().join(format!(
+            "quench-private-data-{}-{}",
+            std::process::id(),
+            program.specialized
+        ));
         program.write_binary(&path).unwrap();
         let decoded = crate::ResidualProgram::read_binary(&path).unwrap();
         Vm::new(TestHost::default()).execute(&decoded).unwrap();
@@ -50,7 +62,11 @@ if(!Stamp.has(Stamp.prototype)||Stamp.read(Stamp.prototype)!==7)throw Error('pro
     for compile in [Engine::specialize, Engine::specialize_unspecialized] {
         let program = compile(source, "private-brand-initialization.js").unwrap();
         Vm::new(TestHost::default()).execute(&program).unwrap();
-        let path = std::env::temp_dir().join(format!("quench-private-brands-{}-{}", std::process::id(), program.specialized));
+        let path = std::env::temp_dir().join(format!(
+            "quench-private-brands-{}-{}",
+            std::process::id(),
+            program.specialized
+        ));
         program.write_binary(&path).unwrap();
         let decoded = crate::ResidualProgram::read_binary(&path).unwrap();
         Vm::new(TestHost::default()).execute(&decoded).unwrap();
@@ -88,10 +104,13 @@ fn constant_field_initializers_evaluate_in_the_constructor() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "class-field-constants.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "class-field-constants.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["||true|str|true||1/two/|true|true|true|2|n,s,b,u,arr,obj,computed,later,e,x|5|true|7|true|1|s|1|1|||true|str|true||1/two/|true|true|true|2|n,s,b,u,arr,obj,computed,later,e,x|5|true|7|true|1|s|1|1|||true|str|true||1/two/|true|true|true|2|n,s,b,u,arr,obj,computed,later,e,x|5|true|7|true|1|s|1|1|computed"]
+        [
+            "||true|str|true||1/two/|true|true|true|2|n,s,b,u,arr,obj,computed,later,e,x|5|true|7|true|1|s|1|1|||true|str|true||1/two/|true|true|true|2|n,s,b,u,arr,obj,computed,later,e,x|5|true|7|true|1|s|1|1|||true|str|true||1/two/|true|true|true|2|n,s,b,u,arr,obj,computed,later,e,x|5|true|7|true|1|s|1|1|computed"
+        ]
     );
 }
 
@@ -133,10 +152,13 @@ fn function_field_initializers_keep_their_scope_and_activation() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "class-field-functions.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "class-field-functions.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["0|10|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e|1|11|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e|2|12|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e"]
+        [
+            "0|10|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e|1|11|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e|2|12|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e"
+        ]
     );
 }
 
@@ -164,10 +186,13 @@ fn lane_in_place_steps_keep_private_brands_and_field_definitions() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-private-fields.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-private-fields.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["1:0:1|true|TypeError|true|1|TypeError|true|TypeError|x+y|x,y|f|g|h|1:1:1|true|TypeError|true|1|TypeError|true|TypeError|x+y|x,y|f|g|h|1:2:1|true|TypeError|true|1|TypeError|true|TypeError|x+y|x,y|f|g|h"]
+        [
+            "1:0:1|true|TypeError|true|1|TypeError|true|TypeError|x+y|x,y|f|g|h|1:1:1|true|TypeError|true|1|TypeError|true|TypeError|x+y|x,y|f|g|h|1:2:1|true|TypeError|true|1|TypeError|true|TypeError|x+y|x,y|f|g|h"
+        ]
     );
 }
 
@@ -220,7 +245,8 @@ fn lane_private_class_factories_keep_other_classes_sites() {
     let source = PRIVATE_FACTORIES_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-private-class-factories.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-private-class-factories.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
         ["4543500|TypeError|TypeError|TypeError|TypeError|TypeError|5|5|TypeError|16000"]
@@ -299,8 +325,8 @@ const CONSTANT_FIELD_RUNS_SOURCE: &str = r#"
     "#;
 
 const CONSTANT_FIELD_RUNS_EXPECTED: &str = concat!(
-        "abcdn 1|two||false|299 abcdn 1 two 0 two true 100 abc 6 false o abcdn two true ",
-        "abcdn o 1 99 abcdnefg 27 true xyz true 20 f19 190 onlyother 6 abcd 7 ab 1",
+    "abcdn 1|two||false|299 abcdn 1 two 0 two true 100 abc 6 false o abcdn two true ",
+    "abcdn o 1 99 abcdnefg 27 true xyz true 20 f19 190 onlyother 6 abcd 7 ab 1",
 );
 
 #[test]
@@ -318,15 +344,21 @@ fn constant_field_runs_are_skipped_only_on_receivers_that_hold_them() {
 
     assert_constant_field_skips(&program);
 
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
-        use super::super::call_out::counts::{take, CONSTANT_FIELD_SKIPS};
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
+        use super::super::call_out::counts::{CONSTANT_FIELD_SKIPS, take};
         take(&CONSTANT_FIELD_SKIPS);
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), [expected], "{mode:?}");
-        assert!(take(&CONSTANT_FIELD_SKIPS) > 0, "{mode:?}: no run was skipped");
+        assert!(
+            take(&CONSTANT_FIELD_SKIPS) > 0,
+            "{mode:?}: no run was skipped"
+        );
     }
 }
 
@@ -339,18 +371,36 @@ fn assert_constant_field_skips(program: &crate::ResidualProgram) {
     let mut skips = 0;
     for function in (0..program.function_count()).filter_map(|index| program.function_get(index)) {
         let code = function.instructions().collect::<Vec<_>>();
-        let tests = code.iter().enumerate().filter(|(_, instruction)| instruction.op() == crate::bytecode::Op::ConstantFieldsHeld)
-            .map(|(pc, _)| pc).collect::<Vec<_>>();
+        let tests = code
+            .iter()
+            .enumerate()
+            .filter(|(_, instruction)| instruction.op() == crate::bytecode::Op::ConstantFieldsHeld)
+            .map(|(pc, _)| pc)
+            .collect::<Vec<_>>();
         if function.constant_fields.len() < 2 {
-            assert!(tests.is_empty(), "{} constant fields, {} tests", function.constant_fields.len(), tests.len());
+            assert!(
+                tests.is_empty(),
+                "{} constant fields, {} tests",
+                function.constant_fields.len(),
+                tests.len()
+            );
             continue;
         }
         assert_eq!(tests.len(), 1);
         let jump = code[tests[0] + 1];
         assert_eq!(jump.op(), crate::bytecode::Op::JumpTrue);
         let end = jump.jump_target() as usize;
-        let defines = code[tests[0]..end].iter().filter(|instruction| instruction.op() == crate::bytecode::Op::DefineField).count();
-        assert_eq!(defines, function.constant_fields.len().min(crate::bytecode::PRESHAPED_FIELDS));
+        let defines = code[tests[0]..end]
+            .iter()
+            .filter(|instruction| instruction.op() == crate::bytecode::Op::DefineField)
+            .count();
+        assert_eq!(
+            defines,
+            function
+                .constant_fields
+                .len()
+                .min(crate::bytecode::PRESHAPED_FIELDS)
+        );
         assert_eq!(code[end - 1].op(), crate::bytecode::Op::DefineField);
         skips += 1;
     }

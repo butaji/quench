@@ -1,9 +1,9 @@
 //! Lane handlers of a Wasm instance's state: its memory bindings, linear memory and globals, and
 //! the heap callbacks of its vector rows. A non-memory instance binding and the SIMD operators run
 //! as their staged rows (`Decoder::WasmState`, `Decoder::WasmVector`).
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::staged::wasm_instance::binding_get;
 use quench_runtime::vm::wasm_global::InstanceBindings;
 
@@ -68,7 +68,9 @@ pub(crate) unsafe fn wasm_instance_slot(context: *mut (), slot: u32) -> Option<V
     // SAFETY: `storage` is the dense storage of `known`, found this run, which no collection has run
     // since (`after_nested_collection_in_lane` drops it).
     let cached = if known == env && slot <= u32::from(u16::MAX) {
-        unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(storage, slot as u16) }
+        unsafe {
+            quench_runtime::tier_surface::EnvironmentSlots::read_storage(storage, slot as u16)
+        }
     } else {
         None
     };
@@ -97,14 +99,14 @@ pub(crate) unsafe fn wasm_vector_alloc(context: *mut (), bytes: [u8; 16]) -> Opt
     Some(value)
 }
 
-
 /// `lane_instance_binding`'s first read of `env` this run (or of a slot its storage does not
 /// hold as a plain value): the heap's read, after which the run keeps `env`'s dense storage.
 #[cold]
 #[inline(never)]
 fn lane_instance_slot_miss(cx: *mut LaneContext, env: Value, slot: u32) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) = vm.heap_reads().environment(env)
+    if let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
+        vm.heap_reads().environment(env)
         && let Some(storage) = slots.dense_storage()
     {
         unsafe { (*cx).instance_slots = (env, storage) };

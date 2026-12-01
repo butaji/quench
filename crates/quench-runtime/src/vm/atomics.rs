@@ -2,7 +2,7 @@ use super::agent::{AGENT_SLEEP_UNIT_MS, AGENT_SPIN_LIMIT, AGENT_YIELD_TIMEOUT_MS
 use super::promise::PromiseState;
 use super::*;
 use crate::staged::typed_elements::{
-    element_number, element_word, field_bits, store_field_bits, NATIVE_LITTLE_ENDIAN,
+    NATIVE_LITTLE_ENDIAN, element_number, element_word, field_bits, store_field_bits,
 };
 use std::time::Instant;
 
@@ -104,8 +104,7 @@ impl Vm {
     /// yields to them.
     fn test262_agent_owns_atomic(&self, native: Native) -> bool {
         self.test262_agent.installed
-            && (self.test262_agent.emulates_agents()
-                || waits_or_notifies(native))
+            && (self.test262_agent.emulates_agents() || waits_or_notifies(native))
     }
 
     fn atomic_shared_backing(
@@ -116,12 +115,7 @@ impl Vm {
         usize,
         TypedArrayKind,
     )> {
-        let Some(Cell::TypedArray {
-            buffer,
-            object,
-            ..
-        }) = self.heap.get(view)
-        else {
+        let Some(Cell::TypedArray { buffer, object, .. }) = self.heap.get(view) else {
             return None;
         };
         let Some(Cell::ArrayBuffer {
@@ -143,7 +137,10 @@ impl Vm {
         let view = args.first().copied().unwrap_or(Value::UNDEFINED);
         let kind = self.atomic_array_kind(p, view)?;
         if waits_or_notifies(native) && !kind.is_waitable() {
-            return Err(self.type_error(p, "Atomics wait/notify requires Int32Array or BigInt64Array".into()));
+            return Err(self.type_error(
+                p,
+                "Atomics wait/notify requires Int32Array or BigInt64Array".into(),
+            ));
         }
         // ValidateAtomicAccess compares against the length read before ToIndex.
         let index = self.atomic_access_index(p, view, args.get(1).copied())?;
@@ -379,7 +376,12 @@ impl Vm {
     }
 
     /// The `{ async, value }` result `Atomics.waitAsync` returns.
-    fn async_wait_result(&mut self, p: &ResidualProgram, is_async: bool, value: Value) -> Result<Value, JsError> {
+    fn async_wait_result(
+        &mut self,
+        p: &ResidualProgram,
+        is_async: bool,
+        value: Value,
+    ) -> Result<Value, JsError> {
         let value_root = self.heap.root(value);
         let result = self.object();
         let result_root = self.heap.root(result);

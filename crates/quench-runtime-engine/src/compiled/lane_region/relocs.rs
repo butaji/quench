@@ -1,10 +1,10 @@
 //! Run-time addresses in emitted code, each named by what it addresses. A live lowering embeds
 //! the address as it is now; a linking lowering (`LaneHelpers::Linked`, `Bound`) emits a symbol
 //! the loader patches (`aot_image::live` and `object` bind them).
+use super::super::object_slots::emit;
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-use super::super::object_slots::emit;
 use quench_runtime::staged::machine::{Lane, MachineScalar};
 
 /// What a run-time address in emitted code addresses.
@@ -93,9 +93,23 @@ impl Lowering<'_, '_> {
 
     /// Whether no method cache names `atom`, from the payload's atom bits.
     pub(crate) fn atom_unnamed(&mut self, atom: u32) -> ir::Value {
-        if !self.inputs.helpers.links() { return super::super::general_store::emit_atom_unnamed(&mut self.builder, self.values.payload, atom); }
-        let words = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.method_cache_atoms));
-        let length = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.method_cache_atom_words));
+        if !self.inputs.helpers.links() {
+            return super::super::general_store::emit_atom_unnamed(
+                &mut self.builder,
+                self.values.payload,
+                atom,
+            );
+        }
+        let words = emit_js_payload_word(
+            &mut self.builder,
+            self.values.payload,
+            std::mem::offset_of!(JsStepDispatch, head.method_cache_atoms),
+        );
+        let length = emit_js_payload_word(
+            &mut self.builder,
+            self.values.payload,
+            std::mem::offset_of!(JsStepDispatch, head.method_cache_atom_words),
+        );
         let atom = self.atom_word(atom);
         crate::symbol_words::atom_unnamed(&mut self.builder, (words, length), atom)
     }
@@ -108,7 +122,13 @@ impl Lowering<'_, '_> {
 
 /// The address of `kind` for `key`, which is `live` now. A live lowering embeds `live`; a
 /// linking one emits the symbol the loader resolves to the same address.
-pub(crate) fn address(helpers: LaneHelpers, builder: &mut FunctionBuilder<'_>, kind: RelocKind, key: u32, live: u64) -> ir::Value {
+pub(crate) fn address(
+    helpers: LaneHelpers,
+    builder: &mut FunctionBuilder<'_>,
+    kind: RelocKind,
+    key: u32,
+    live: u64,
+) -> ir::Value {
     if !helpers.links() {
         return emit(builder).raw_const(Lane::I64, live as i64);
     }

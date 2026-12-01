@@ -14,7 +14,10 @@ impl Vm {
         let program = self.embedding_program()?;
         let target = self.embedding_value(object)?;
         if !self.is_object_like(target) {
-            return Err(self.type_error(&program, "Reflect.defineProperty called on non-object".into()));
+            return Err(self.type_error(
+                &program,
+                "Reflect.defineProperty called on non-object".into(),
+            ));
         }
         let record = super::super::object_descriptors::PropertyDescriptorRecord {
             value: fields.value,
@@ -45,7 +48,11 @@ impl Vm {
 
     /// Creates and initializes the active realm's mutable global lexical binding `name`, as
     /// a Script's top-level `let name = value` does; an existing one is a SyntaxError.
-    pub(crate) fn define_embedding_global_lexical(&mut self, name: &str, root: RootId) -> Result<(), JsError> {
+    pub(crate) fn define_embedding_global_lexical(
+        &mut self,
+        name: &str,
+        root: RootId,
+    ) -> Result<(), JsError> {
         let program = self.embedding_program()?;
         let value = self.embedding_value(root)?;
         let atom = self.intern_atom(name);
@@ -121,18 +128,28 @@ impl Vm {
         self.set_index_mode(&program, object, key, value, true)
     }
 
-    pub(crate) fn delete_property_strict_rooted(&mut self, object: RootId, key: RootId) -> Result<(), JsError> {
+    pub(crate) fn delete_property_strict_rooted(
+        &mut self,
+        object: RootId,
+        key: RootId,
+    ) -> Result<(), JsError> {
         let object = self.embedding_value(object)?;
         let key = self.embedding_value(key)?;
         let program = self.embedding_program()?;
-        self.delete_reference_property_mode(&program, object, key, true).map(|_| ())
+        self.delete_reference_property_mode(&program, object, key, true)
+            .map(|_| ())
     }
 
-    pub(crate) fn delete_property_rooted(&mut self, object: RootId, key: RootId) -> Result<bool, JsError> {
+    pub(crate) fn delete_property_rooted(
+        &mut self,
+        object: RootId,
+        key: RootId,
+    ) -> Result<bool, JsError> {
         let object = self.embedding_value(object)?;
         let key = self.embedding_value(key)?;
         let program = self.embedding_program()?;
-        self.delete_reference_property_mode(&program, object, key, false).map(|value| value == Value::TRUE)
+        self.delete_reference_property_mode(&program, object, key, false)
+            .map(|value| value == Value::TRUE)
     }
 
     pub(crate) fn set_property_rooted(
@@ -244,7 +261,12 @@ impl Vm {
     /// Whether `object` has no property `key` (`atom`) yet, and nothing else can answer for it:
     /// the named key is plain, no descriptor or shape entry exists, and the object is an ordinary
     /// extensible object that is not a module namespace.
-    fn is_absent_plain_named(&self, object: Value, atom: Atom, key: super::super::property_key::PropertyKey) -> bool {
+    fn is_absent_plain_named(
+        &self,
+        object: Value,
+        atom: Atom,
+        key: super::super::property_key::PropertyKey,
+    ) -> bool {
         self.plain_named_key(atom)
             && !self.descriptors.contains_key(&(object, key))
             && self.heap.ordinary_object(object).is_some_and(|data| {

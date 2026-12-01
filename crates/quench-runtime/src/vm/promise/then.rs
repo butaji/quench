@@ -30,7 +30,13 @@ impl Vm {
         on_fulfilled: Value,
         on_rejected: Value,
     ) -> Result<Value, JsError> {
-        self.promise_then_with(p, promise, on_fulfilled, on_rejected, ThenCapability::Species)
+        self.promise_then_with(
+            p,
+            promise,
+            on_fulfilled,
+            on_rejected,
+            ThenCapability::Species,
+        )
     }
 
     /// `then` on `promise`, which must be a promise, with the result promise `capability`
@@ -95,7 +101,10 @@ impl Vm {
             ThenCapability::Resolving => {
                 let next = self.fresh_derived_promise(promise)?;
                 let resolving = self.promise_resolving_functions(next);
-                self.realm.promise.reaction_capabilities.insert(next, resolving);
+                self.realm
+                    .promise
+                    .reaction_capabilities
+                    .insert(next, resolving);
                 Ok(next)
             }
         }
@@ -103,20 +112,32 @@ impl Vm {
 
     /// A fresh intrinsic promise derived from `promise`, whose host context, under a host
     /// that observes promise lifecycles, is the new promise's parent.
-    pub(in crate::vm) fn fresh_derived_promise(&mut self, promise: Value) -> Result<Value, JsError> {
-        let parent = self.promise_record(promise).and_then(|record| record.host_context().get());
+    pub(in crate::vm) fn fresh_derived_promise(
+        &mut self,
+        promise: Value,
+    ) -> Result<Value, JsError> {
+        let parent = self
+            .promise_record(promise)
+            .and_then(|record| record.host_context().get());
         self.promise_object_with_parent(parent)
     }
 
     /// The registered capability PromiseSpeciesConstructor gives a `then` on `promise`;
     /// `None` for the intrinsic `%Promise%`, whose capability runs no guest executor.
-    fn species_capability(&mut self, p: &ResidualProgram, promise: Value) -> Result<Option<Value>, JsError> {
+    fn species_capability(
+        &mut self,
+        p: &ResidualProgram,
+        promise: Value,
+    ) -> Result<Option<Value>, JsError> {
         let constructor = self.promise_species_constructor(p, promise)?;
         if constructor == self.intrinsic_promise_constructor() {
             return Ok(None);
         }
         let (next, resolve, reject) = self.new_promise_capability(p, constructor)?;
-        self.realm.promise.reaction_capabilities.insert(next, (resolve, reject));
+        self.realm
+            .promise
+            .reaction_capabilities
+            .insert(next, (resolve, reject));
         Ok(Some(next))
     }
 
@@ -130,8 +151,17 @@ impl Vm {
         on_rejected: Value,
         next: Value,
     ) {
-        let callable = |vm: &Self, handler: Value| if vm.is_function(handler) { handler } else { Value::UNDEFINED };
-        let (on_fulfilled, on_rejected) = (callable(&*self, on_fulfilled), callable(&*self, on_rejected));
+        let callable = |vm: &Self, handler: Value| {
+            if vm.is_function(handler) {
+                handler
+            } else {
+                Value::UNDEFINED
+            }
+        };
+        let (on_fulfilled, on_rejected) = (
+            callable(&*self, on_fulfilled),
+            callable(&*self, on_rejected),
+        );
         self.attach_promise_reaction(p, promise, on_fulfilled, on_rejected, next)
             .expect("a `then` source is a promise record");
     }
@@ -153,9 +183,16 @@ impl Vm {
         on_rejected: Value,
         next: Value,
     ) -> Result<(), JsError> {
-        let parent = self.promise_record(next).and_then(|record| record.host_context().get());
+        let parent = self
+            .promise_record(next)
+            .and_then(|record| record.host_context().get());
         let execution_context = self.host.capture_job_context(parent).into();
-        let reaction = PromiseReaction { on_fulfilled, on_rejected, next, execution_context };
+        let reaction = PromiseReaction {
+            on_fulfilled,
+            on_rejected,
+            next,
+            execution_context,
+        };
         // Species selection, capability construction and lifecycle hooks may settle the
         // source: its state is read only when the reaction is installed.
         let Some(cell) = self.heap.promise_mut(source) else {
@@ -172,7 +209,10 @@ impl Vm {
             record.push_reaction(reaction);
         }
         if let Some(notification) = notification {
-            self.realm.promise.rejection_notifications.push_back(notification);
+            self.realm
+                .promise
+                .rejection_notifications
+                .push_back(notification);
         }
         if state != PromiseState::Pending {
             self.enqueue_promise_reaction(p, reaction, state, result);
@@ -200,12 +240,16 @@ impl Vm {
             // Keep the otherwise-unobservable Promise returned by `then` when the host
             // observes Promise resources: Node's async_hooks exposes its init, job boundaries
             // and settlement even though the resolving callbacks return no value.
-            Ok(None) => self.with_call_roots([promise, target], |vm| vm.fresh_derived_promise(promise))?,
+            Ok(None) => {
+                self.with_call_roots([promise, target], |vm| vm.fresh_derived_promise(promise))?
+            }
             // `then` threw: the thenable job rejects `target` with the reason.
             Err(error) => {
                 let (_, reject) = self.promise_resolving_functions(target);
                 let reason = error.thrown_value().unwrap_or(Value::UNDEFINED);
-                return self.call_value(p, reject, Value::UNDEFINED, &[reason]).map(drop);
+                return self
+                    .call_value(p, reject, Value::UNDEFINED, &[reason])
+                    .map(drop);
             }
         };
         let (resolve, reject) = self.promise_resolving_functions(target);

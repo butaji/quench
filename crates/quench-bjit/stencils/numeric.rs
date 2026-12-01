@@ -12,10 +12,17 @@
 
 use crate::bytecode::Operand;
 use crate::places::{DEST, LEFT, Places, RIGHT, finish};
-use crate::typed_ir::Representation;
 use crate::staged::math::FloatUnary;
-use crate::staged::{Comparison, Concrete, Domain, Int32, Frame, NegativeZero, NumberOperation, NumericFrame, Operation, Overflow, Step, numeric, op_kind, step_arith_of, step_flow_of, step_generic_of, step_of};
-use crate::vm::operations::{I32BitwiseStage, NumberArithmetic, NumberBitwise, NumberRelation, NumberUnary, number_bitwise_f64_result};
+use crate::staged::{
+    Comparison, Concrete, Domain, Frame, Int32, NegativeZero, NumberOperation, NumericFrame,
+    Operation, Overflow, Step, numeric, op_kind, step_arith_of, step_flow_of, step_generic_of,
+    step_of,
+};
+use crate::typed_ir::Representation;
+use crate::vm::operations::{
+    I32BitwiseStage, NumberArithmetic, NumberBitwise, NumberRelation, NumberUnary,
+    number_bitwise_f64_result,
+};
 pub(crate) use crate::words::*;
 
 pub(crate) use crate::codes::*;
@@ -78,7 +85,11 @@ pub(crate) struct Kind<const K: u8>;
 
 /// The staged Number operation over the row's places: its word, `None` where it left.
 #[inline(always)]
-fn staged<const KIND: u8>(frame: &mut Places, operation: NumberOperation, _: Kind<KIND>) -> Option<u64> {
+fn staged<const KIND: u8>(
+    frame: &mut Places,
+    operation: NumberOperation,
+    _: Kind<KIND>,
+) -> Option<u64> {
     match numeric::step_of::<KIND, _, _>(&mut Concrete::from_hole(0), frame, operation) {
         Step::Value(word) => Some(word),
         _ => None,
@@ -89,7 +100,15 @@ fn staged<const KIND: u8>(frame: &mut Places, operation: NumberOperation, _: Kin
 #[inline(always)]
 fn arithmetic<const K: u8>(frame: &mut Places, domain: Domain) -> bool {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
-    let operation = NumberOperation::Arithmetic { destination: DEST, left, right, operation: arithmetic_of(K), domain, overflow: Overflow::Exit, zero: NegativeZero::Exit };
+    let operation = NumberOperation::Arithmetic {
+        destination: DEST,
+        left,
+        right,
+        operation: arithmetic_of(K),
+        domain,
+        overflow: Overflow::Exit,
+        zero: NegativeZero::Exit,
+    };
     staged(frame, operation, Kind::<{ numeric::kind::ARITHMETIC }>).is_some()
 }
 
@@ -97,14 +116,17 @@ fn arithmetic<const K: u8>(frame: &mut Places, domain: Domain) -> bool {
 /// row speculates them, else ints while both operand words are ints and the result is exact,
 /// any other Number through doubles.
 #[inline(always)]
-fn arith_row<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(mut frame: Places) -> Out {
+fn arith_row<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(
+    mut frame: Places,
+) -> Out {
     let done = if const { K == DIV || is_double_row::<K, D, A, B>() } {
         arithmetic::<K>(&mut frame, Domain::Float64)
     } else if SPEC {
         arithmetic::<K>(&mut frame, Domain::Int32)
     } else {
         let ints = frame.prove_ints();
-        (ints && arithmetic::<K>(&mut frame, Domain::Int32)) || arithmetic::<K>(&mut frame, Domain::Float64)
+        (ints && arithmetic::<K>(&mut frame, Domain::Int32))
+            || arithmetic::<K>(&mut frame, Domain::Float64)
     };
     finish(frame, done)
 }
@@ -114,7 +136,15 @@ fn arith_row<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: boo
 #[inline(always)]
 fn exact_arith_row<const K: u8>(mut frame: Places) -> Out {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
-    let operation = NumberOperation::Arithmetic { destination: DEST, left, right, operation: arithmetic_of(K), domain: Domain::Int32, overflow: Overflow::Impossible, zero: NegativeZero::Exit };
+    let operation = NumberOperation::Arithmetic {
+        destination: DEST,
+        left,
+        right,
+        operation: arithmetic_of(K),
+        domain: Domain::Int32,
+        overflow: Overflow::Impossible,
+        zero: NegativeZero::Exit,
+    };
     let done = staged(&mut frame, operation, Kind::<{ numeric::kind::ARITHMETIC }>).is_some();
     finish(frame, done)
 }
@@ -122,7 +152,9 @@ fn exact_arith_row<const K: u8>(mut frame: Places) -> Out {
 /// A comparison row, which branches to the taken successor where the relation fails: the
 /// interpreter's `CompareJump` of a Number relation, over the domain the row's places prove.
 #[inline(always)]
-fn compare_row<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(mut frame: Places) -> Out {
+fn compare_row<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(
+    mut frame: Places,
+) -> Out {
     let domain = if const { is_double_row::<K, D, A, B>() } {
         Domain::Float64
     } else if SPEC {
@@ -132,15 +164,33 @@ fn compare_row<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: b
     } else {
         Domain::Float64
     };
-    compare_jump(frame, Comparison::Relation { relation: relation_of(K), domain })
+    compare_jump(
+        frame,
+        Comparison::Relation {
+            relation: relation_of(K),
+            domain,
+        },
+    )
 }
 
 /// The staged `CompareJump` of `comparison` over the row's registers LEFT and RIGHT, negated: it branches to the taken
 /// successor where the comparison fails. Every jump row runs it, so each test is the staged step's own.
 #[inline(always)]
 fn compare_jump(mut frame: Places, comparison: Comparison) -> Out {
-    let operation = Operation::CompareJump { comparison, left: Operand::register(LEFT), right: Operand::register(RIGHT), negate: true };
-    branched(step_generic_of::<{ op_kind::COMPARE_JUMP }, _, _>(&mut Concrete::from_hole(0), &mut frame, operation), frame)
+    let operation = Operation::CompareJump {
+        comparison,
+        left: Operand::register(LEFT),
+        right: Operand::register(RIGHT),
+        negate: true,
+    };
+    branched(
+        step_generic_of::<{ op_kind::COMPARE_JUMP }, _, _>(
+            &mut Concrete::from_hole(0),
+            &mut frame,
+            operation,
+        ),
+        frame,
+    )
 }
 
 /// `if (a & b)`: the staged bitwise test of the two operands' ToInt32 (`Comparison::Bitwise`).
@@ -153,13 +203,26 @@ fn bit_test_row(frame: Places) -> Out {
 /// no second operand.
 #[inline(always)]
 fn nullish_row<const NEGATED: bool>(frame: Places) -> Out {
-    compare_jump(frame, Comparison::Nullish { expected: crate::ValueType::Null, strict: false, negated: NEGATED })
+    compare_jump(
+        frame,
+        Comparison::Nullish {
+            expected: crate::ValueType::Null,
+            strict: false,
+            negated: NEGATED,
+        },
+    )
 }
 
 /// `a === true` (`EXPECTED`) or `a === false`: the identity of the tested word.
 #[inline(always)]
 fn boolean_row<const EXPECTED: bool>(frame: Places) -> Out {
-    compare_jump(frame, Comparison::Boolean { expected: EXPECTED, negated: false })
+    compare_jump(
+        frame,
+        Comparison::Boolean {
+            expected: EXPECTED,
+            negated: false,
+        },
+    )
 }
 
 /// A bitwise row: the interpreter's `NumberBitwise` of two operands' ToInt32, defining an int32
@@ -168,13 +231,30 @@ fn boolean_row<const EXPECTED: bool>(frame: Places) -> Out {
 /// that Number here, its operands proved once more on this leave path only.
 #[inline(always)]
 fn bitwise_row<const K: u8, const D: u8, const A: u8>(mut frame: Places) -> Out {
-    let (left, right, operation) = (Operand::register(LEFT), Operand::register(RIGHT), bitwise_of(K));
-    let done = staged(&mut frame, NumberOperation::Bitwise { destination: DEST, left, right, operation }, Kind::<{ numeric::kind::BITWISE }>).is_some();
+    let (left, right, operation) = (
+        Operand::register(LEFT),
+        Operand::register(RIGHT),
+        bitwise_of(K),
+    );
+    let done = staged(
+        &mut frame,
+        NumberOperation::Bitwise {
+            destination: DEST,
+            left,
+            right,
+            operation,
+        },
+        Kind::<{ numeric::kind::BITWISE }>,
+    )
+    .is_some();
     if done || holds_int(D) || operation != NumberBitwise::ShiftRightUnsigned {
         return finish(frame, done);
     }
     let mut stage = Concrete::from_hole(0);
-    let (Some(x), Some(y)) = (frame.int32_operand(&mut stage, left, ()).map(Int32::word), frame.int32_operand(&mut stage, right, ()).map(Int32::word)) else {
+    let (Some(x), Some(y)) = (
+        frame.int32_operand(&mut stage, left, ()).map(Int32::word),
+        frame.int32_operand(&mut stage, right, ()).map(Int32::word),
+    ) else {
         return Out::Exit(frame.s);
     };
     let (x, y) = (x as u32 as i32, y as u32 as i32);
@@ -183,7 +263,10 @@ fn bitwise_row<const K: u8, const D: u8, const A: u8>(mut frame: Places) -> Out 
         (u64::from(bits as u32), Representation::Int32)
     } else {
         // A Number past `i32::MAX` is no int word, so its bits are its tagged word.
-        (number_bitwise_f64_result(operation, x, y).to_bits(), Representation::Tagged)
+        (
+            number_bitwise_f64_result(operation, x, y).to_bits(),
+            Representation::Tagged,
+        )
     };
     frame.write(&mut stage, DEST, result.0, result.1);
     finish(frame, true)
@@ -193,7 +276,14 @@ fn bitwise_row<const K: u8, const D: u8, const A: u8>(mut frame: Places) -> Out 
 /// (`Operation::Move`).
 #[inline(always)]
 fn copy_row(mut frame: Places) -> Out {
-    let copied = step_flow_of::<{ op_kind::MOVE }, _, _>(&mut Concrete::from_hole(0), &mut frame, Operation::Move { destination: DEST, source: LEFT });
+    let copied = step_flow_of::<{ op_kind::MOVE }, _, _>(
+        &mut Concrete::from_hole(0),
+        &mut frame,
+        Operation::Move {
+            destination: DEST,
+            source: LEFT,
+        },
+    );
     finish(frame, matches!(copied, Step::Value(_)))
 }
 
@@ -204,12 +294,22 @@ fn copy_row(mut frame: Places) -> Out {
 fn guard_row<const D: u8>(mut frame: Places) -> Out {
     let (mut stage, operand) = (Concrete::from_hole(0), Operand::register(LEFT));
     let proved = match D {
-        PIN..=LAST_INT_PIN => frame.int_operand(&mut stage, operand, ()).map(|word| (word.word(), Representation::Int32)),
-        MEMINT => frame.int_operand(&mut stage, operand, ()).map(|_| (0, Representation::Tagged)),
-        PINF.. => frame.number_operand(&mut stage, operand, ()).map(|bits| (bits.word(), Representation::Float64)),
-        _ => frame.prove_number(&mut stage, LEFT, ()).map(|()| (0, Representation::Tagged)),
+        PIN..=LAST_INT_PIN => frame
+            .int_operand(&mut stage, operand, ())
+            .map(|word| (word.word(), Representation::Int32)),
+        MEMINT => frame
+            .int_operand(&mut stage, operand, ())
+            .map(|_| (0, Representation::Tagged)),
+        PINF.. => frame
+            .number_operand(&mut stage, operand, ())
+            .map(|bits| (bits.word(), Representation::Float64)),
+        _ => frame
+            .prove_number(&mut stage, LEFT, ())
+            .map(|()| (0, Representation::Tagged)),
     };
-    let Some((value, rep)) = proved else { return Out::Taken(frame.s) };
+    let Some((value, rep)) = proved else {
+        return Out::Taken(frame.s);
+    };
     if D != MEMINT && D != MEM {
         frame.write(&mut stage, DEST, value, rep);
     }
@@ -223,7 +323,12 @@ fn guard_row<const D: u8>(mut frame: Places) -> Out {
 fn unbox_row(mut frame: Places) -> Out {
     let word = read_place::<MEM, { LEFT as u8 }>(&frame.s);
     let value = if is_int(word) { widen(word) } else { word };
-    frame.write(&mut Concrete::from_hole(0), DEST, value, Representation::Float64);
+    frame.write(
+        &mut Concrete::from_hole(0),
+        DEST,
+        value,
+        Representation::Float64,
+    );
     Out::Next(frame.s)
 }
 
@@ -232,7 +337,12 @@ fn unbox_row(mut frame: Places) -> Out {
 #[inline(always)]
 fn unbox_int_row(mut frame: Places) -> Out {
     let word = read_place::<MEM, { LEFT as u8 }>(&frame.s);
-    frame.write(&mut Concrete::from_hole(0), DEST, word as u32 as u64, Representation::Int32);
+    frame.write(
+        &mut Concrete::from_hole(0),
+        DEST,
+        word as u32 as u64,
+        Representation::Int32,
+    );
     Out::Next(frame.s)
 }
 
@@ -242,19 +352,39 @@ fn unbox_int_row(mut frame: Places) -> Out {
 /// the staged `Operation::Safepoint`.
 #[inline(always)]
 pub(crate) fn interrupted(s: &S) -> bool {
-    crate::staged::poll::gated_poll(&mut Concrete::from_hole(0), hole64::<HOLE_FOURTH>(), (s.ctx + hole::<0>()) as u64, ()).is_none()
+    crate::staged::poll::gated_poll(
+        &mut Concrete::from_hole(0),
+        hole64::<HOLE_FOURTH>(),
+        (s.ctx + hole::<0>()) as u64,
+        (),
+    )
+    .is_none()
 }
 
 /// The staged `Operation::Safepoint` over the row's places: whether the row may continue.
 #[inline(always)]
 fn poll_step(frame: &mut Places) -> bool {
-    matches!(step_of::<{ op_kind::SAFEPOINT }, _, _>(&mut Concrete::from_hole(0), frame, Operation::Safepoint { proof: () }), Step::Value(_))
+    matches!(
+        step_of::<{ op_kind::SAFEPOINT }, _, _>(
+            &mut Concrete::from_hole(0),
+            frame,
+            Operation::Safepoint { proof: () }
+        ),
+        Step::Value(_)
+    )
 }
 
 /// The staged `Operation::BackEdge` over the row's places: polls the interrupt flag, then counts the taken edge.
 #[inline(always)]
 fn back_edge_step(frame: &mut Places) -> bool {
-    matches!(step_of::<{ op_kind::BACK_EDGE }, _, _>(&mut Concrete::from_hole(0), frame, Operation::BackEdge { proof: () }), Step::Value(_))
+    matches!(
+        step_of::<{ op_kind::BACK_EDGE }, _, _>(
+            &mut Concrete::from_hole(0),
+            frame,
+            Operation::BackEdge { proof: () }
+        ),
+        Step::Value(_)
+    )
 }
 
 /// A jump (`Operation::Jump`) that polls the interrupt flag first where `WATCHED`, and counts a
@@ -269,7 +399,11 @@ fn jump_row<const WATCHED: bool, const COUNT: bool>(mut frame: Places) -> Out {
     if !proceed {
         return Out::Exit(frame.s);
     }
-    match step_flow_of::<{ op_kind::JUMP }, _, _>(&mut Concrete::from_hole(0), &mut frame, Operation::Jump) {
+    match step_flow_of::<{ op_kind::JUMP }, _, _>(
+        &mut Concrete::from_hole(0),
+        &mut frame,
+        Operation::Jump,
+    ) {
         Step::Control(()) => Out::Taken(frame.s),
         _ => Out::Exit(frame.s),
     }
@@ -278,7 +412,11 @@ fn jump_row<const WATCHED: bool, const COUNT: bool>(mut frame: Places) -> Out {
 /// Polls the interrupt flag (`Operation::Safepoint`) and continues.
 #[inline(always)]
 fn poll_row(mut frame: Places) -> Out {
-    if poll_step(&mut frame) { Out::Next(frame.s) } else { Out::Exit(frame.s) }
+    if poll_step(&mut frame) {
+        Out::Next(frame.s)
+    } else {
+        Out::Exit(frame.s)
+    }
 }
 
 /// The control rows: a jump (polling the interrupt flag, watching the loop's budget, or neither)
@@ -297,7 +435,14 @@ fn control_row<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places
 /// successor where it is `WHEN`; a value whose heap cell decides it leaves.
 #[inline(always)]
 fn truth_row<const WHEN: bool>(mut frame: Places) -> Out {
-    let jumped = step_flow_of::<{ op_kind::JUMP_IF }, _, _>(&mut Concrete::from_hole(0), &mut frame, Operation::JumpIf { register: LEFT, taken: WHEN });
+    let jumped = step_flow_of::<{ op_kind::JUMP_IF }, _, _>(
+        &mut Concrete::from_hole(0),
+        &mut frame,
+        Operation::JumpIf {
+            register: LEFT,
+            taken: WHEN,
+        },
+    );
     branched(jumped, frame)
 }
 
@@ -305,7 +450,14 @@ fn truth_row<const WHEN: bool>(mut frame: Places) -> Out {
 /// (`Operation::LogicalNot`).
 #[inline(always)]
 fn not_row(mut frame: Places) -> Out {
-    let negated = step_arith_of::<{ op_kind::LOGICAL_NOT }, _, _>(&mut Concrete::from_hole(0), &mut frame, Operation::LogicalNot { destination: DEST, source: LEFT });
+    let negated = step_arith_of::<{ op_kind::LOGICAL_NOT }, _, _>(
+        &mut Concrete::from_hole(0),
+        &mut frame,
+        Operation::LogicalNot {
+            destination: DEST,
+            source: LEFT,
+        },
+    );
     finish(frame, matches!(negated, Step::Value(_)))
 }
 
@@ -313,7 +465,12 @@ fn not_row(mut frame: Places) -> Out {
 /// zero negates to): the staged `NumberOperation::Unary`.
 #[inline(always)]
 fn neg_row(mut frame: Places) -> Out {
-    let operation = NumberOperation::Unary { destination: DEST, source: Operand::register(LEFT), operation: NumberUnary::Negate, domain: Domain::Float64 };
+    let operation = NumberOperation::Unary {
+        destination: DEST,
+        source: Operand::register(LEFT),
+        operation: NumberUnary::Negate,
+        domain: Domain::Float64,
+    };
     let done = staged(&mut frame, operation, Kind::<{ numeric::kind::UNARY }>).is_some();
     finish(frame, done)
 }
@@ -331,7 +488,16 @@ fn math_row<const K: u8>(mut frame: Places) -> Out {
         SIGN => FloatUnary::Sign,
         _ => FloatUnary::Sqrt,
     };
-    let done = staged(&mut frame, NumberOperation::Math { destination: DEST, source: Operand::register(LEFT), operation }, Kind::<{ numeric::kind::MATH }>).is_some();
+    let done = staged(
+        &mut frame,
+        NumberOperation::Math {
+            destination: DEST,
+            source: Operand::register(LEFT),
+            operation,
+        },
+        Kind::<{ numeric::kind::MATH }>,
+    )
+    .is_some();
     finish(frame, done)
 }
 
@@ -348,8 +514,19 @@ fn tag_init(s: S) -> Out {
 #[inline(always)]
 fn remainder(frame: &mut Places, domain: Domain) -> bool {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
-    staged(frame, NumberOperation::Remainder { destination: DEST, left, right, domain, zero: NegativeZero::Exit,
-        divisor_nonzero: false }, Kind::<{ numeric::kind::REMAINDER }>).is_some()
+    staged(
+        frame,
+        NumberOperation::Remainder {
+            destination: DEST,
+            left,
+            right,
+            domain,
+            zero: NegativeZero::Exit,
+            divisor_nonzero: false,
+        },
+        Kind::<{ numeric::kind::REMAINDER }>,
+    )
+    .is_some()
 }
 
 /// A remainder row: the int32 remainder where the row speculates int32s or both operands are ints, else the staged
@@ -361,7 +538,11 @@ fn remainder_row<const SPEC: bool>(mut frame: Places) -> Out {
         remainder(&mut frame, Domain::Int32)
     } else {
         let ints = frame.prove_ints();
-        if ints { remainder(&mut frame, Domain::Int32) } else { remainder(&mut frame, Domain::Float64) }
+        if ints {
+            remainder(&mut frame, Domain::Int32)
+        } else {
+            remainder(&mut frame, Domain::Float64)
+        }
     };
     finish(frame, done)
 }
@@ -369,7 +550,12 @@ fn remainder_row<const SPEC: bool>(mut frame: Places) -> Out {
 /// `Math.min` (`MIN`) or `Math.max` of the two operands, a double.
 #[inline(always)]
 fn extreme_row<const K: u8>(mut frame: Places) -> Out {
-    let operation = NumberOperation::Extreme { destination: DEST, left: Operand::register(LEFT), right: Operand::register(RIGHT), maximum: K == MAX };
+    let operation = NumberOperation::Extreme {
+        destination: DEST,
+        left: Operand::register(LEFT),
+        right: Operand::register(RIGHT),
+        maximum: K == MAX,
+    };
     let done = staged(&mut frame, operation, Kind::<{ numeric::kind::EXTREME }>).is_some();
     finish(frame, done)
 }
@@ -381,7 +567,16 @@ fn imul_row<const SPEC: bool>(mut frame: Places) -> Out {
     // run-time fields every row of the shard shares it, so LLVM kept it as a call.
     #[inline(always)]
     fn product(frame: &mut Places) -> bool {
-        staged(frame, NumberOperation::Imul { destination: DEST, left: Operand::register(LEFT), right: Operand::register(RIGHT) }, Kind::<{ numeric::kind::IMUL }>).is_some()
+        staged(
+            frame,
+            NumberOperation::Imul {
+                destination: DEST,
+                left: Operand::register(LEFT),
+                right: Operand::register(RIGHT),
+            },
+            Kind::<{ numeric::kind::IMUL }>,
+        )
+        .is_some()
     }
     let done = if SPEC {
         product(&mut frame)
@@ -400,10 +595,19 @@ fn clz32_row(mut frame: Places) -> Out {
     let (mut stage, operand) = (Concrete::from_hole(0), Operand::register(LEFT));
     let uint32 = match frame.int_operand(&mut stage, operand, ()).map(Int32::word) {
         Some(word) => Some(word as u32),
-        None => frame.number_operand(&mut stage, operand, ()).and_then(|bits| crate::value::exact_uint32(f64::from_bits(bits.word()))),
+        None => frame
+            .number_operand(&mut stage, operand, ())
+            .and_then(|bits| crate::value::exact_uint32(f64::from_bits(bits.word()))),
     };
-    let Some(uint32) = uint32 else { return Out::Exit(frame.s) };
-    frame.write(&mut stage, DEST, u64::from(crate::staged::math::leading_zeros(uint32)), Representation::Int32);
+    let Some(uint32) = uint32 else {
+        return Out::Exit(frame.s);
+    };
+    frame.write(
+        &mut stage,
+        DEST,
+        u64::from(crate::staged::math::leading_zeros(uint32)),
+        Representation::Int32,
+    );
     finish(frame, true)
 }
 
@@ -414,7 +618,13 @@ fn int_case_row(mut frame: Places) -> Out {
     let minimum = hole::<HOLE_B>() as u32 as i32;
     let maximum = hole64::<HOLE_FOURTH>() as u32 as i32;
     let count = (i64::from(maximum) - i64::from(minimum) + 1) as u16;
-    let operation = NumberOperation::IntCase { destination: DEST, source: Operand::register(LEFT), minimum, maximum, count };
+    let operation = NumberOperation::IntCase {
+        destination: DEST,
+        source: Operand::register(LEFT),
+        minimum,
+        maximum,
+        count,
+    };
     let done = staged(&mut frame, operation, Kind::<{ numeric::kind::INT_CASE }>).is_some();
     finish(frame, done)
 }
@@ -430,7 +640,9 @@ fn unary_row<const K: u8>(frame: Places) -> Out {
 
 /// One row, by kind and places. `SPEC` rows take int32 operands only.
 #[inline(always)]
-pub(crate) fn run<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(s: S) -> Out {
+pub(crate) fn run<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(
+    s: S,
+) -> Out {
     let frame = Places::new::<D, A, B>(s);
     // `if const`: rustc drops every other arm before code generation, so the row instantiates its own arm only.
     if const { K == MOVE || K == COPY || K == SPILL } {

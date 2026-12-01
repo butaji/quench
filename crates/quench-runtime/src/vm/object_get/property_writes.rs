@@ -25,7 +25,9 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<bool, JsError> {
-        if self.handler_lacks_trap(handler, ProxyTrap::Set) && !matches!(property, PropertyKey::Private(..)) {
+        if self.handler_lacks_trap(handler, ProxyTrap::Set)
+            && !matches!(property, PropertyKey::Private(..))
+        {
             return self.proxy_set_target(p, target, receiver, property, value, strict);
         }
         let key = self.proxy_key_value(p, property)?;
@@ -56,7 +58,11 @@ impl Vm {
         strict: bool,
     ) -> Result<bool, JsError> {
         let [target, handler, receiver, key, value] = roots;
-        let trap = self.proxy_trap(p, self.heap.root_value(handler).unwrap(), self.trap_atom(ProxyTrap::Set))?;
+        let trap = self.proxy_trap(
+            p,
+            self.heap.root_value(handler).unwrap(),
+            self.trap_atom(ProxyTrap::Set),
+        )?;
         if trap.is_null() || trap.is_undefined() {
             let (delegate_target, receiver, value) = (
                 self.heap.root_value(target).unwrap(),
@@ -79,7 +85,11 @@ impl Vm {
                 self.heap.root_value(receiver).unwrap(),
             ],
         )?;
-        let (target, key, value) = (self.heap.root_value(target).unwrap(), self.heap.root_value(key).unwrap(), self.heap.root_value(value).unwrap());
+        let (target, key, value) = (
+            self.heap.root_value(target).unwrap(),
+            self.heap.root_value(key).unwrap(),
+            self.heap.root_value(value).unwrap(),
+        );
         let accepted = self.truthy(result);
         self.validate_proxy_store(p, target, key, value, strict, result)?;
         Ok(accepted)

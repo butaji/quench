@@ -1,4 +1,7 @@
-use super::{OCCUPANCY_WORD_BITS, PromotionAge, RECORDS_PER_BLOCK, RESERVE_MIN_BLOCKS, RecordSpace, TEST_RECORD_CAPACITY};
+use super::{
+    OCCUPANCY_WORD_BITS, PromotionAge, RECORDS_PER_BLOCK, RESERVE_MIN_BLOCKS, RecordSpace,
+    TEST_RECORD_CAPACITY,
+};
 use std::mem::size_of;
 
 #[test]
@@ -24,7 +27,10 @@ fn newborn_words_exclude_logged_old_records_and_restore_their_marks() {
         | (1_u64 << (dead as usize % OCCUPANCY_WORD_BITS));
     assert_eq!(arena.minor_words, [(OCCUPANCY_WORD_BITS as u32, newborn)]);
     for &id in &written {
-        assert!(!arena.is_marked(id), "classification must restore the barrier state");
+        assert!(
+            !arena.is_marked(id),
+            "classification must restore the barrier state"
+        );
         assert!(arena.mark(id));
     }
     assert!(arena.is_marked(old[1]));
@@ -46,7 +52,9 @@ fn reserved_record_base_is_absent_until_reserved_and_then_stable() {
     assert!(arena.base_ptr().is_none());
 
     let first = arena.try_insert(11).unwrap();
-    let base = arena.base_ptr().expect("insertion reserves the record range");
+    let base = arena
+        .base_ptr()
+        .expect("insertion reserves the record range");
     // SAFETY: `first` is the live ID returned by the insertion above.
     assert_eq!(unsafe { *base.add(first as usize) }, 11);
 
@@ -95,10 +103,11 @@ fn object_record_sweep_uses_marks_and_recycles_dead_ids() {
 
     let mut kept = Vec::new();
     let mut dropped = Vec::new();
-    let (live_count, freed_count) = arena.sweep(true, PromotionAge::First, true, |record| match record {
-        RecordSweep::Keep(id, value) => kept.push((id, value.clone())),
-        RecordSweep::Dead(id, value) => dropped.push((id, value)),
-    });
+    let (live_count, freed_count) =
+        arena.sweep(true, PromotionAge::First, true, |record| match record {
+            RecordSweep::Keep(id, value) => kept.push((id, value.clone())),
+            RecordSweep::Dead(id, value) => dropped.push((id, value)),
+        });
     assert_eq!((live_count, freed_count), (1, 1));
     assert_eq!(kept, [(live, String::from("live"))]);
     assert_eq!(dropped, [(dead, String::from("dead"))]);
@@ -120,10 +129,11 @@ fn bitmap_reuse_preserves_descending_free_id_order_across_sweeps() {
     }
 
     let mut dead_ids = Vec::new();
-    let (live_count, freed_count) = arena.sweep(true, PromotionAge::First, true, |record| match record {
-        RecordSweep::Keep(_, _) => {}
-        RecordSweep::Dead(id, _) => dead_ids.push(id),
-    });
+    let (live_count, freed_count) =
+        arena.sweep(true, PromotionAge::First, true, |record| match record {
+            RecordSweep::Keep(_, _) => {}
+            RecordSweep::Dead(id, _) => dead_ids.push(id),
+        });
     assert_eq!((live_count, freed_count), (2, 4));
     assert_eq!(dead_ids, [ids[0], ids[2], ids[3], ids[5]]);
 
@@ -150,9 +160,15 @@ fn record_block_metadata_never_moves_once_reserved() {
     }
     let (moved, count) = arena.native_mark_blocks();
     assert_eq!((moved, count), (blocks, 8));
-    assert_eq!(arena.blocks.capacity(), TEST_RECORD_CAPACITY / RECORDS_PER_BLOCK);
+    assert_eq!(
+        arena.blocks.capacity(),
+        TEST_RECORD_CAPACITY / RECORDS_PER_BLOCK
+    );
     // Reserved block capacity is no allocation the memory ledger counts.
-    assert_eq!(arena.allocated_bytes(), 8 * (RECORDS_PER_BLOCK * size_of::<u64>() + size_of::<super::RecordBlock>()));
+    assert_eq!(
+        arena.allocated_bytes(),
+        8 * (RECORDS_PER_BLOCK * size_of::<u64>() + size_of::<super::RecordBlock>())
+    );
 }
 
 #[test]
@@ -160,9 +176,15 @@ fn a_hole_keeps_its_ids_out_of_fresh_reused_and_restored_records() {
     const HOLE: usize = 2 * RECORDS_PER_BLOCK;
     type Holed = RecordSpace<u32, { 4 * HOLE }, HOLE>;
     let mut arena: Holed = RecordSpace::default();
-    let ids: Vec<_> = (0..2 * HOLE as u32).map(|value| arena.try_insert(value).unwrap()).collect();
+    let ids: Vec<_> = (0..2 * HOLE as u32)
+        .map(|value| arena.try_insert(value).unwrap())
+        .collect();
     assert_eq!(ids[HOLE - 1], HOLE as u32 - 1);
-    assert_eq!(ids[HOLE], 2 * HOLE as u32, "the first id past the hole follows its last one");
+    assert_eq!(
+        ids[HOLE],
+        2 * HOLE as u32,
+        "the first id past the hole follows its last one"
+    );
     assert!(ids.iter().all(|&id| !Holed::in_hole(id)));
     // Every record dies; reuse scans down through the hole's blocks and takes none of them.
     arena.sweep(true, PromotionAge::First, false, |_| {});
@@ -171,11 +193,16 @@ fn a_hole_keeps_its_ids_out_of_fresh_reused_and_restored_records() {
         assert!(!Holed::in_hole(id), "id {id} is in the hole");
     }
     let mut restored: Holed = RecordSpace::default();
-    assert!(!restored.insert_snapshot(HOLE as u32, 0), "a snapshot never places a record in the hole");
+    assert!(
+        !restored.insert_snapshot(HOLE as u32, 0),
+        "a snapshot never places a record in the hole"
+    );
     assert!(restored.insert_snapshot(2 * HOLE as u32 + 1, 1));
     restored.finish_snapshot_inserts();
     for value in 0..2 * HOLE as u32 {
-        let Ok(id) = restored.try_insert(value) else { break };
+        let Ok(id) = restored.try_insert(value) else {
+            break;
+        };
         assert!(!Holed::in_hole(id), "restored id {id} is in the hole");
     }
 }
@@ -195,8 +222,15 @@ fn a_full_sweep_returns_empty_blocks_past_the_reserve_and_lowers_the_high_water(
     // the empty blocks go back to the kernel.
     let returned = records.return_free_pages();
     assert_eq!(records.next_id as usize, RECORDS_PER_BLOCK);
-    assert_eq!(returned, (BLOCKS - 1 - RESERVE_MIN_BLOCKS) * RECORDS_PER_BLOCK * size_of::<u64>());
-    assert_eq!(records.return_free_pages(), 0, "a returned block is not returned again");
+    assert_eq!(
+        returned,
+        (BLOCKS - 1 - RESERVE_MIN_BLOCKS) * RECORDS_PER_BLOCK * size_of::<u64>()
+    );
+    assert_eq!(
+        records.return_free_pages(),
+        0,
+        "a returned block is not returned again"
+    );
     // SAFETY: `ids[3]` is a live ID returned by the insertion above.
     assert_eq!(unsafe { *records.get_live(ids[3]) }, 3);
     // Allocation takes the free ids below the lowered high water mark first.

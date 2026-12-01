@@ -1,8 +1,8 @@
 //! The host-operation catalog, one part per domain. Each part appends its families and
 //! passes the catalog on (`stream!` through `fs!`); `node_bindings!` projects the whole.
 
-use super::operation_index::{self, bootstrap_abi, operation_abi, operation_bits};
 use super::marked_operation;
+use super::operation_index::{self, bootstrap_abi, operation_abi, operation_bits};
 use quench_runtime::{HostCallback, HostFunctionDescriptor};
 
 mod crypto;
@@ -25,15 +25,21 @@ macro_rules! host_row {
 
 /// Pushes a `global` operation's identity, by its mark; a `method` names no global.
 macro_rules! global_operation {
-    (global $name:literal, $globals:ident) => { $globals.push(marked_operation!($name).id()) };
+    (global $name:literal, $globals:ident) => {
+        $globals.push(marked_operation!($name).id())
+    };
     (method $name:literal, $globals:ident) => {};
 }
 
 /// Whether an operation runs beside a lane's frameless activations
 /// (`host_function_runs_beside_activations`): the `beside` mark after its length.
 macro_rules! beside_flag {
-    () => { false };
-    (beside) => { true };
+    () => {
+        false
+    };
+    (beside) => {
+        true
+    };
 }
 
 /// The host-operation catalog's projections. Each `family ROOT { .. }` names the module its

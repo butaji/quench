@@ -34,7 +34,8 @@ impl Vm {
 
     /// A new array of `elements`, in a young run where one is free (`Heap::alloc_literal_array_from_parts`).
     pub(super) fn array_of(&mut self, elements: &[Value]) -> Value {
-        self.heap.alloc_literal_array_from_parts(self.array_proto, &[elements])
+        self.heap
+            .alloc_literal_array_from_parts(self.array_proto, &[elements])
     }
 
     fn is_internal_property_name(&self, atom: Atom) -> bool {
@@ -58,7 +59,10 @@ impl Vm {
     }
 
     pub(super) fn own_named_keys(&self, object: Value) -> Vec<Atom> {
-        self.own_named_slots(object).into_iter().map(|(atom, _)| atom).collect()
+        self.own_named_slots(object)
+            .into_iter()
+            .map(|(atom, _)| atom)
+            .collect()
     }
 
     /// The engine-internal names an object owns, hidden from every key enumeration.
@@ -82,7 +86,10 @@ impl Vm {
         self.shape_keys(shape)
             .iter()
             .filter_map(|key| key.symbol_value())
-            .filter(|symbol| !self.is_host_private_symbol(*symbol) && self.symbol_property(object, *symbol).is_some())
+            .filter(|symbol| {
+                !self.is_host_private_symbol(*symbol)
+                    && self.symbol_property(object, *symbol).is_some()
+            })
             .collect()
     }
 
@@ -113,11 +120,7 @@ impl Vm {
             })
             .collect::<Vec<_>>();
         let symbols = self.ordinary_own_symbol_keys(object, shape);
-        values.extend(
-            strings
-                .into_iter()
-                .map(|atom| self.atom_string(atom)),
-        );
+        values.extend(strings.into_iter().map(|atom| self.atom_string(atom)));
         values.extend(symbols);
         values
     }
@@ -293,15 +296,20 @@ impl Vm {
         object: Value,
     ) -> Result<Vec<Value>, JsError> {
         let keys = self.object_own_keys(p, object)?;
-        Ok(self.heap.array_elements(keys).map_or_else(Vec::new, |elements| {
-            elements
-                .iter()
-                
-                .filter(|key| {
-                    !self.heap.string(*key).is_some_and(|name| name.host_string().starts_with("\0quench:"))
-                })
-                .collect()
-        }))
+        Ok(self
+            .heap
+            .array_elements(keys)
+            .map_or_else(Vec::new, |elements| {
+                elements
+                    .iter()
+                    .filter(|key| {
+                        !self
+                            .heap
+                            .string(*key)
+                            .is_some_and(|name| name.host_string().starts_with("\0quench:"))
+                    })
+                    .collect()
+            }))
     }
 
     pub(super) fn same_property_key(&self, left: Value, right: Value) -> bool {

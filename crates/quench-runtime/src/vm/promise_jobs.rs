@@ -5,8 +5,8 @@ use crate::HostExecutionContext;
 mod aggregate_combinators;
 mod aggregate_input_collection;
 mod aggregate_job_runs;
-mod reaction_settlement;
 mod job_runners;
+mod reaction_settlement;
 
 // The initial remaining element represents iteration still in progress.
 const AGGREGATE_ITERATION_SENTINEL: usize = 1;
@@ -24,7 +24,6 @@ enum AggregateInput {
 }
 
 impl Vm {
-
     /// A promise job's boundary around `body`: the job's realm, which stays current after
     /// it (the job queue decides when to leave it), and the host's job context, entered,
     /// observed before and after the body, and released. The job's values are call roots
@@ -52,5 +51,4 @@ impl Vm {
         };
         self.run_observed_promise_job(context, body)
     }
-
 }

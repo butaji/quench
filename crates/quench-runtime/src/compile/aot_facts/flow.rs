@@ -62,8 +62,17 @@ struct Solver<'a> {
 }
 
 /// The facts of function `id`, whose record is `function`.
-pub(super) fn analyze_function(id: u32, function: &Function, (scope, decode, records): (&Scope, crate::staged::DecodeContext<'_>, &[crate::bytecode::Register]),
-    resolved: &std::collections::BTreeMap<Key, u32>, types: Option<&super::types::Types>) -> FunctionFlow {
+pub(super) fn analyze_function(
+    id: u32,
+    function: &Function,
+    (scope, decode, records): (
+        &Scope,
+        crate::staged::DecodeContext<'_>,
+        &[crate::bytecode::Register],
+    ),
+    resolved: &std::collections::BTreeMap<Key, u32>,
+    types: Option<&super::types::Types>,
+) -> FunctionFlow {
     let successors = Successors::of_code(function);
     let blocks = Blocks::of(&successors, function.code.len());
     let ctx = Ctx {
@@ -77,7 +86,11 @@ pub(super) fn analyze_function(id: u32, function: &Function, (scope, decode, rec
         decode,
         records,
     };
-    let mut solver = Solver { ctx: &ctx, function, blocks: &blocks };
+    let mut solver = Solver {
+        ctx: &ctx,
+        function,
+        blocks: &blocks,
+    };
     let inputs = solve(&mut solver);
     let mut record = Record::new(ctx.registers);
     for (block, input) in inputs.into_iter().enumerate() {
@@ -85,7 +98,8 @@ pub(super) fn analyze_function(id: u32, function: &Function, (scope, decode, rec
             solver.replay(block, state, &mut record);
         }
     }
-    let arity = (!function.rest && !function.is_generator && !function.is_async).then_some(function.params);
+    let arity =
+        (!function.rest && !function.is_generator && !function.is_async).then_some(function.params);
     record.finish(arity)
 }
 
@@ -140,7 +154,10 @@ impl Solver<'_> {
         if let Some(types) = self.ctx.types {
             for index in 0..self.function.params {
                 if let Some(register) = self.function.promoted_register(index) {
-                    state[usize::from(register)] = Fact::of_class(types.param(self.ctx.id, index), types.param_class(self.ctx.id, index));
+                    state[usize::from(register)] = Fact::of_class(
+                        types.param(self.ctx.id, index),
+                        types.param_class(self.ctx.id, index),
+                    );
                 }
             }
         }
@@ -196,7 +213,10 @@ impl Record {
             }
         }
         if let Some(owner) = super::effects::field_owner(ctx, instruction, state) {
-            let joined = self.field_owners.entry(pc as u32).or_insert(super::value::Class::Never);
+            let joined = self
+                .field_owners
+                .entry(pc as u32)
+                .or_insert(super::value::Class::Never);
             *joined = joined.join(owner.class);
         }
         let traits = instruction.op().traits();
@@ -205,18 +225,35 @@ impl Record {
         // function's, a method site's, a construction; not an eval, `super(...)` or an array of arguments.
         if let Some(invocation) = crate::staged::Invocation::of(instruction, ctx.decode) {
             let (target, callee) = match invocation.callee {
-                crate::staged::Callee::Register(register) => (Target::Register, state[usize::from(register)]),
-                crate::staged::Callee::Known(function) => (Target::Known(u32::from(function)), Fact::UNKNOWN),
+                crate::staged::Callee::Register(register) => {
+                    (Target::Register, state[usize::from(register)])
+                }
+                crate::staged::Callee::Known(function) => {
+                    (Target::Known(u32::from(function)), Fact::UNKNOWN)
+                }
                 crate::staged::Callee::Method { atom, .. } => (Target::Method(atom), Fact::UNKNOWN),
             };
-            let arguments = invocation.arguments.registers(ctx.records).map(|register| state[usize::from(register)]).collect();
+            let arguments = invocation
+                .arguments
+                .registers(ctx.records)
+                .map(|register| state[usize::from(register)])
+                .collect();
             let this = || ctx.types.map_or(Type::ANY, |types| types.this(ctx.id));
             let receiver = match invocation.receiver {
                 crate::staged::Receiver::Register(register) => state[usize::from(register)],
-                crate::staged::Receiver::This { path: None } if !ctx.is_root =>
-                    Fact::of_class(this(), ctx.types.map_or(super::value::Class::Many, |types| types.this_class(ctx.id))),
-                crate::staged::Receiver::This { path: Some((atom, _)) } => ctx.types.map_or(Fact::UNKNOWN,
-                    |types| Fact::of_class(types.field(atom), types.class(super::value::Key::Member(atom)))),
+                crate::staged::Receiver::This { path: None } if !ctx.is_root => Fact::of_class(
+                    this(),
+                    ctx.types
+                        .map_or(super::value::Class::Many, |types| types.this_class(ctx.id)),
+                ),
+                crate::staged::Receiver::This {
+                    path: Some((atom, _)),
+                } => ctx.types.map_or(Fact::UNKNOWN, |types| {
+                    Fact::of_class(
+                        types.field(atom),
+                        types.class(super::value::Key::Member(atom)),
+                    )
+                }),
                 // A construction's receiver is the object it allocates: an instance of the class it constructs.
                 crate::staged::Receiver::Allocated => match callee.ty.body_index() {
                     Some(class) if construct => Fact::instance(class),
@@ -224,7 +261,14 @@ impl Record {
                 },
                 _ => Fact::UNKNOWN,
             };
-            self.calls.push(Call { pc: pc as u32, callee, target, construct, receiver, arguments });
+            self.calls.push(Call {
+                pc: pc as u32,
+                callee,
+                target,
+                construct,
+                receiver,
+                arguments,
+            });
         }
     }
 
@@ -237,7 +281,8 @@ impl Record {
         self.prototype_writes.extend(events.prototype_write);
         for register in instruction.written_registers() {
             let index = usize::from(register);
-            self.defs[index] = Some(self.defs[index].map_or(state[index], |def| def.join(state[index])));
+            self.defs[index] =
+                Some(self.defs[index].map_or(state[index], |def| def.join(state[index])));
         }
     }
 
@@ -246,7 +291,13 @@ impl Record {
             .defs
             .iter()
             .zip(&self.unsafe_reads)
-            .map(|(def, &unsafe_read)| if unsafe_read { None } else { def.and_then(Fact::representation) })
+            .map(|(def, &unsafe_read)| {
+                if unsafe_read {
+                    None
+                } else {
+                    def.and_then(Fact::representation)
+                }
+            })
             .collect();
         FunctionFlow {
             calls: self.calls,

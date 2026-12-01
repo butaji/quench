@@ -31,7 +31,10 @@ impl SimdOperator {
     /// kernel's result.
     pub(crate) fn apply(self, left: WasmValue, right: Option<WasmValue>, index: u8) -> WasmValue {
         let right = right.map_or(0, bits_of);
-        value_of(Self::KERNELS[self as usize].result, self.bits(bits_of(left), right, index))
+        value_of(
+            Self::KERNELS[self as usize].result,
+            self.bits(bits_of(left), right, index),
+        )
     }
 }
 
@@ -224,10 +227,9 @@ fn u32_lanes(bits: u128) -> [u32; 4] {
 }
 #[inline(always)]
 fn from_u32_lanes(lanes: [u32; 4]) -> u128 {
-    lanes
-        .iter()
-        .enumerate()
-        .fold(0, |bits, (lane, &value)| bits | (u128::from(value) << (u32::BITS * lane as u32)))
+    lanes.iter().enumerate().fold(0, |bits, (lane, &value)| {
+        bits | (u128::from(value) << (u32::BITS * lane as u32))
+    })
 }
 
 /// A shuffle's lane indices in the coarsest lanes they move whole: aligned u32 lanes of the
@@ -247,7 +249,12 @@ const SHUFFLE_SOURCE_WORDS: usize = WORD_LANES * 2;
 /// `i64x2.extmul_low_i32x4_u` of two vectors each shuffled from one operand by u32 lanes
 /// (`_mm_mul_epu32`): per result u64 lane, the product of the operands' u32 lanes it names.
 #[inline(always)]
-pub(crate) fn multiply_words(left: u128, right: u128, left_words: [u8; 2], right_words: [u8; 2]) -> u128 {
+pub(crate) fn multiply_words(
+    left: u128,
+    right: u128,
+    left_words: [u8; 2],
+    right_words: [u8; 2],
+) -> u128 {
     let (left, right) = (u32_lanes(left), u32_lanes(right));
     let product = |lane: usize| {
         u64::from(left[usize::from(left_words[lane]) % WORD_LANES])
@@ -281,9 +288,16 @@ impl ShuffleForm {
         match self {
             Self::Words(words) => {
                 let (left, right) = (u32_lanes(left), u32_lanes(right));
-                let sources = [left[0], left[1], left[2], left[3], right[0], right[1], right[2], right[3]];
-                let pick = |lane: usize| u128::from(sources[usize::from(words[lane]) % SHUFFLE_SOURCE_WORDS]);
-                pick(0) | (pick(1) << u32::BITS) | (pick(2) << (2 * u32::BITS)) | (pick(3) << (3 * u32::BITS))
+                let sources = [
+                    left[0], left[1], left[2], left[3], right[0], right[1], right[2], right[3],
+                ];
+                let pick = |lane: usize| {
+                    u128::from(sources[usize::from(words[lane]) % SHUFFLE_SOURCE_WORDS])
+                };
+                pick(0)
+                    | (pick(1) << u32::BITS)
+                    | (pick(2) << (2 * u32::BITS))
+                    | (pick(3) << (3 * u32::BITS))
             }
             Self::Bytes(indices) => shuffle(left, right, indices),
         }
@@ -296,7 +310,10 @@ mod bit_kernel_tests {
 
     #[test]
     fn shuffle_forms_select_what_the_shuffle_selects() {
-        let (left, right) = (0x0f0e_0d0c_0b0a_0908_0706_0504_0302_0100_u128, 0x1f1e_1d1c_1b1a_1918_1716_1514_1312_1110_u128);
+        let (left, right) = (
+            0x0f0e_0d0c_0b0a_0908_0706_0504_0302_0100_u128,
+            0x1f1e_1d1c_1b1a_1918_1716_1514_1312_1110_u128,
+        );
         let words = |lanes: [u8; 4]| -> [u8; 16] {
             std::array::from_fn(|byte| lanes[byte / 4] * 4 + (byte % 4) as u8)
         };
@@ -312,9 +329,16 @@ mod bit_kernel_tests {
             [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
         ];
         for indices in cases {
-            assert_eq!(ShuffleForm::of(indices).apply(left, right), super::shuffle(left, right, indices), "{indices:?}");
+            assert_eq!(
+                ShuffleForm::of(indices).apply(left, right),
+                super::shuffle(left, right, indices),
+                "{indices:?}"
+            );
         }
-        assert!(matches!(ShuffleForm::of(words([0, 2, 0, 2])), ShuffleForm::Words(_)));
+        assert!(matches!(
+            ShuffleForm::of(words([0, 2, 0, 2])),
+            ShuffleForm::Words(_)
+        ));
         assert!(matches!(ShuffleForm::of(cases[5]), ShuffleForm::Bytes(_)));
     }
 
@@ -331,10 +355,21 @@ mod bit_kernel_tests {
             for &y in &EDGES {
                 for (left, right) in [([0u8, 2], [0u8, 2]), ([1, 3], [2, 0]), ([4, 6], [7, 5])] {
                     let shuffle = |value: u128, words: [u8; 2]| {
-                        ShuffleForm::of(std::array::from_fn(|byte| words[(byte / 4) % 2] * 4 + (byte % 4) as u8)).apply(value, value)
+                        ShuffleForm::of(std::array::from_fn(|byte| {
+                            words[(byte / 4) % 2] * 4 + (byte % 4) as u8
+                        }))
+                        .apply(value, value)
                     };
-                    let composed = operator(SimdOperator::I64x2ExtMulLowI32x4U, shuffle(x, left), shuffle(y, right));
-                    assert_eq!(multiply_words(x, y, left, right), composed, "{x:#x} {y:#x} {left:?} {right:?}");
+                    let composed = operator(
+                        SimdOperator::I64x2ExtMulLowI32x4U,
+                        shuffle(x, left),
+                        shuffle(y, right),
+                    );
+                    assert_eq!(
+                        multiply_words(x, y, left, right),
+                        composed,
+                        "{x:#x} {y:#x} {left:?} {right:?}"
+                    );
                 }
             }
         }

@@ -1,6 +1,6 @@
 //! Fork policy projects the shared spawn path; it never launches a second host.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::modules::js::{define, get, is_nullish, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 fn invalid(
@@ -21,10 +21,15 @@ fn null_check(
         .is_some_and(|value| value.contains('\0'))
     {
         let text = context.to_string(value)?;
-        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, &format!(
-            "The argument '{name}' must be a string without null bytes. Received {}",
-            text
-        )));
+        return Err(throw_plain_coded(
+            context,
+            Plain::TypeError,
+            crate::modules::codes::INVALID_ARG_VALUE,
+            &format!(
+                "The argument '{name}' must be a string without null bytes. Received {}",
+                text
+            ),
+        ));
     }
     Ok(())
 }
@@ -149,9 +154,12 @@ pub(crate) fn plan(
         let mode = match value.as_str() {
             "pipe" | "overlapped" | "inherit" | "ignore" => value,
             _ => {
-                return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, &format!(
-                    "The argument 'stdio' is invalid. Received '{value}'"
-                )));
+                return Err(throw_plain_coded(
+                    context,
+                    Plain::TypeError,
+                    crate::modules::codes::INVALID_ARG_VALUE,
+                    &format!("The argument 'stdio' is invalid. Received '{value}'"),
+                ));
             }
         };
         fork_stdio(context, &mode)?
@@ -168,7 +176,10 @@ pub(crate) fn plan(
             .iter()
             .any(|value| context.string_text(*value).ok().flatten().as_deref() == Some("ipc"))
         {
-            return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::CHILD_PROCESS_IPC_REQUIRED, 
+            return Err(throw_plain_coded(
+                context,
+                Plain::Error,
+                crate::modules::codes::CHILD_PROCESS_IPC_REQUIRED,
                 "Forked processes must have an IPC channel, missing value 'ipc' in options.stdio",
             ));
         }
@@ -181,10 +192,7 @@ pub(crate) fn plan(
     define(context, plan, "options", options)?;
     Ok(plan)
 }
-fn fork_stdio(
-    context: &mut NativeContext<'_>,
-    mode: &str,
-) -> Result<RootId, RootedError> {
+fn fork_stdio(context: &mut NativeContext<'_>, mode: &str) -> Result<RootId, RootedError> {
     let mode = context.string_rooted(mode);
     let ipc = context.string_rooted("ipc");
     context.array_rooted(&[mode, mode, mode, ipc])

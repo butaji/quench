@@ -24,7 +24,12 @@ impl ArrayObject {
         // SAFETY: this thread's own memo; no reference to it outlives the read.
         let (key, layout) = unsafe { (*std::ptr::addr_of!(LAST))[at] };
         let object = if key == meta {
-            Object { head: ObjectHead { payload: u64::from(EMPTY_POSITION), layout } }
+            Object {
+                head: ObjectHead {
+                    payload: u64::from(EMPTY_POSITION),
+                    layout,
+                },
+            }
         } else {
             let mut object = Object::from_header(meta, 0, 0);
             object.initialize_properties(ValueVec::new());
@@ -34,7 +39,9 @@ impl ArrayObject {
         };
         let mut object = object;
         debug_assert!(object.proto() == prototype);
-        debug_assert!(object.extras_pointer().is_none() && object.payload == u64::from(EMPTY_POSITION));
+        debug_assert!(
+            object.extras_pointer().is_none() && object.payload == u64::from(EMPTY_POSITION)
+        );
         // No extras and no property store: the payload word takes the backing.
         object.payload = elements.into_raw();
         Self { object }
@@ -52,8 +59,14 @@ impl ArrayObject {
         // SAFETY: this thread's own memo; no reference to it outlives the read.
         let (key, layout) = unsafe { (*std::ptr::addr_of!(LAST))[at] };
         if plain && key == input {
-            debug_assert!(object.inline_properties().is_none_or(|values| values.iter().all(|value| value.is_undefined())));
-            debug_assert!(object.inline_properties().is_some() || object.payload == u64::from(EMPTY_POSITION));
+            debug_assert!(
+                object
+                    .inline_properties()
+                    .is_none_or(|values| values.iter().all(|value| value.is_undefined()))
+            );
+            debug_assert!(
+                object.inline_properties().is_some() || object.payload == u64::from(EMPTY_POSITION)
+            );
             object.layout = layout;
             object.payload = u64::from(EMPTY_POSITION);
             return Self::attach(object, elements);
@@ -85,7 +98,9 @@ impl ArrayObject {
             object.initialize_properties(properties);
         }
         // An array without extras holds no property store (`set_storage_position`).
-        if object.extras_pointer().is_none() && object.array_store_needs_extras(object.payload as u32) {
+        if object.extras_pointer().is_none()
+            && object.array_store_needs_extras(object.payload as u32)
+        {
             object.extras_mut();
         }
         object.set_meta(object.meta() | OBJECT_ARRAY);
@@ -111,7 +126,9 @@ impl ArrayObject {
         match self.object.extras() {
             Some(extras) => &extras.elements,
             // SAFETY: without extras, the payload word is the backing this array owns.
-            None => unsafe { super::ArrayElements::from_raw_ref(std::ptr::addr_of!(self.object.payload)) },
+            None => unsafe {
+                super::ArrayElements::from_raw_ref(std::ptr::addr_of!(self.object.payload))
+            },
         }
     }
 
@@ -130,7 +147,9 @@ impl ArrayObject {
             // SAFETY: owned by this array's object, and `&mut self` makes the borrow unique.
             Some(extras) => unsafe { &mut (*extras).head.elements },
             // SAFETY: as in `elements`, with `&mut self` making the borrow unique.
-            None => unsafe { super::ArrayElements::from_raw_mut(std::ptr::addr_of_mut!(self.object.payload)) },
+            None => unsafe {
+                super::ArrayElements::from_raw_mut(std::ptr::addr_of_mut!(self.object.payload))
+            },
         }
     }
 
@@ -153,7 +172,8 @@ impl ArrayObject {
 
     /// Whether a dead array owns anything its drop frees: extras, or an element allocation
     /// it counts among its backing's owners. Young runs and the empty header need none.
-    #[inline] pub(crate) fn needs_drop(&self) -> bool {
+    #[inline]
+    pub(crate) fn needs_drop(&self) -> bool {
         self.object.extras_pointer().is_some() || self.elements().owner_count() != 0
     }
 
@@ -227,7 +247,8 @@ impl Drop for ArrayObject {
 
 impl std::ops::Deref for ArrayObject {
     type Target = Object;
-    #[inline] fn deref(&self) -> &Object {
+    #[inline]
+    fn deref(&self) -> &Object {
         &self.object
     }
 }

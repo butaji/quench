@@ -52,7 +52,8 @@ const V8_RUNS: usize = 3;
 /// The fixtures whose touched text is held: the bench the plan works on (a cachegrind run of a
 /// fixture takes about a minute).
 const TEXT_FIXTURES: [&str; 1] = ["v8-richards"];
-const V8_RUNNER: &str = "BenchmarkSuite.RunSuites({ NotifyError(name, error) { throw error; } });\n";
+const V8_RUNNER: &str =
+    "BenchmarkSuite.RunSuites({ NotifyError(name, error) { throw error; } });\n";
 const IR: &str = "ir";
 const RSS: &str = "rss_kb";
 const TEXT: &str = "text_kb";
@@ -100,7 +101,9 @@ enum Judgement {
 
 /// Judges `measured` against `ceiling` with integer arithmetic, so the limits are exact.
 fn judge(measured: u64, ceiling: Option<u64>) -> Judgement {
-    let Some(ceiling) = ceiling else { return Judgement::Unrecorded };
+    let Some(ceiling) = ceiling else {
+        return Judgement::Unrecorded;
+    };
     if measured * HUNDRED_PERCENT > ceiling * (HUNDRED_PERCENT + OVER_PERCENT) {
         Judgement::Over
     } else if measured * HUNDRED_PERCENT < ceiling * (HUNDRED_PERCENT - UNDER_PERCENT) {
@@ -127,7 +130,10 @@ fn settle(measured: &Ceilings, ceilings: &Ceilings, write: bool) -> Settled {
     let mut next = Ceilings::new();
     for (key, &value) in measured {
         let ceiling = ceilings.get(key).copied();
-        next.insert(key.clone(), ceiling.map_or(value, |ceiling| ceiling.min(value)));
+        next.insert(
+            key.clone(),
+            ceiling.map_or(value, |ceiling| ceiling.min(value)),
+        );
         let name = label(key);
         match (judge(value, ceiling), ceiling) {
             (Judgement::Over, Some(ceiling)) => {
@@ -141,7 +147,10 @@ fn settle(measured: &Ceilings, ceilings: &Ceilings, write: bool) -> Settled {
     }
     if !write {
         for key in ceilings.keys().filter(|key| !measured.contains_key(*key)) {
-            failures.push(format!("{}: not measured by this step; remove it from {BUDGETS}", label(key)));
+            failures.push(format!(
+                "{}: not measured by this step; remove it from {BUDGETS}",
+                label(key)
+            ));
         }
     }
     Settled { failures, next }
@@ -149,7 +158,12 @@ fn settle(measured: &Ceilings, ceilings: &Ceilings, write: bool) -> Settled {
 
 /// The total instructions of a callgrind output file: its last `totals:` line, else `summary:`.
 fn parse_totals(text: &str) -> Option<u64> {
-    let total = |prefix: &str| text.lines().rev().find_map(|line| line.strip_prefix(prefix)).and_then(|rest| rest.split_whitespace().next()?.parse().ok());
+    let total = |prefix: &str| {
+        text.lines()
+            .rev()
+            .find_map(|line| line.strip_prefix(prefix))
+            .and_then(|rest| rest.split_whitespace().next()?.parse().ok())
+    };
     total("totals: ").or_else(|| total("summary: "))
 }
 
@@ -163,9 +177,17 @@ fn parse_budgets(text: &str) -> Result<Ceilings, String> {
         }
         let fields: Vec<&str> = line.split_whitespace().collect();
         let &[case, mode, metric, ceiling] = fields.as_slice() else {
-            return Err(format!("{BUDGETS}:{}: expected `case mode metric ceiling`, found `{line}`", index + 1));
+            return Err(format!(
+                "{BUDGETS}:{}: expected `case mode metric ceiling`, found `{line}`",
+                index + 1
+            ));
         };
-        let ceiling: u64 = ceiling.parse().map_err(|_| format!("{BUDGETS}:{}: ceiling `{ceiling}` is not a whole number", index + 1))?;
+        let ceiling: u64 = ceiling.parse().map_err(|_| {
+            format!(
+                "{BUDGETS}:{}: ceiling `{ceiling}` is not a whole number",
+                index + 1
+            )
+        })?;
         if rows.insert(key(case, mode, metric), ceiling).is_some() {
             return Err(format!("{BUDGETS}:{}: `{line}` repeats a row", index + 1));
         }
@@ -175,11 +197,17 @@ fn parse_budgets(text: &str) -> Result<Ceilings, String> {
 
 /// The header of the budget file: its leading comment lines, kept verbatim on a rewrite.
 fn header(text: &str) -> String {
-    text.lines().take_while(|line| line.starts_with('#')).map(|line| format!("{line}\n")).collect()
+    text.lines()
+        .take_while(|line| line.starts_with('#'))
+        .map(|line| format!("{line}\n"))
+        .collect()
 }
 
 fn render(header: &str, rows: &Ceilings) -> String {
-    let body: String = rows.iter().map(|(key, ceiling)| format!("{} {} {} {ceiling}\n", key.0, key.1, key.2)).collect();
+    let body: String = rows
+        .iter()
+        .map(|(key, ceiling)| format!("{} {} {} {ceiling}\n", key.0, key.1, key.2))
+        .collect();
     format!("{header}{body}")
 }
 
@@ -187,7 +215,11 @@ fn render(header: &str, rows: &Ceilings) -> String {
 fn module_source() -> String {
     let mut text = String::new();
     for index in 0..FUNCTIONS {
-        let _ = writeln!(text, "function f{index}(x) {{ return x * {index} + {}; }}", index % 7);
+        let _ = writeln!(
+            text,
+            "function f{index}(x) {{ return x * {index} + {}; }}",
+            index % 7
+        );
     }
     let names: Vec<String> = (0..FUNCTIONS).map(|index| format!("f{index}")).collect();
     let _ = writeln!(text, "module.exports = {{ {} }};", names.join(", "));
@@ -212,27 +244,54 @@ fn write_scripts(scratch: &Path) -> Result<BTreeMap<&'static str, PathBuf>, Stri
     write_file(&hello, "console.log(\"hi\")\n")?;
     write_file(&module.join("lib.js"), &module_source())?;
     let main = module.join("main.js");
-    write_file(&main, "const lib = require(\"./lib.js\");\nconsole.log(Object.keys(lib).length);\n")?;
-    Ok(BTreeMap::from([("empty", empty), ("hello", hello), ("module", main)]))
+    write_file(
+        &main,
+        "const lib = require(\"./lib.js\");\nconsole.log(Object.keys(lib).length);\n",
+    )?;
+    Ok(BTreeMap::from([
+        ("empty", empty),
+        ("hello", hello),
+        ("module", main),
+    ]))
 }
 
 /// The suite's fixtures, as its own `run.js` loads them after `base.js`.
 fn v8_fixtures(run: &str) -> Vec<&str> {
-    run.lines().filter_map(|line| line.trim().strip_prefix("load('")?.strip_suffix("');")?.strip_suffix(".js")).filter(|name| *name != "base").collect()
+    run.lines()
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("load('")?
+                .strip_suffix("');")?
+                .strip_suffix(".js")
+        })
+        .filter(|name| *name != "base")
+        .collect()
 }
 
 /// The V8-v7 fixtures as runnable scripts in `scratch`, by case name (`v8-<fixture>`).
 fn write_v8_scripts(root: &Path, scratch: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     let suite = root.join(V8_SUITE);
-    let read = |name: &str| fs::read_to_string(suite.join(name))
-        .map_err(|error| format!("{}: {error} (git submodule update --init {V8_SUITE})", suite.join(name).display()));
+    let read = |name: &str| {
+        fs::read_to_string(suite.join(name)).map_err(|error| {
+            format!(
+                "{}: {error} (git submodule update --init {V8_SUITE})",
+                suite.join(name).display()
+            )
+        })
+    };
     let base = read("base.js")?;
     let run = read("run.js")?;
-    v8_fixtures(&run).into_iter().map(|fixture| {
-        let path = scratch.join("scripts").join(format!("v8-{fixture}.js"));
-        write_file(&path, &format!("{base}\n{}\n{V8_RUNNER}", read(&format!("{fixture}.js"))?))?;
-        Ok((format!("v8-{fixture}"), path))
-    }).collect()
+    v8_fixtures(&run)
+        .into_iter()
+        .map(|fixture| {
+            let path = scratch.join("scripts").join(format!("v8-{fixture}.js"));
+            write_file(
+                &path,
+                &format!("{base}\n{}\n{V8_RUNNER}", read(&format!("{fixture}.js"))?),
+            )?;
+            Ok((format!("v8-{fixture}"), path))
+        })
+        .collect()
 }
 
 /// The environment every measured run starts with: the mode's JIT flags, no caches, a fresh
@@ -242,11 +301,20 @@ fn environment(command: &mut Command, mode: &str, scratch: &Path) {
     if mode != INTERPRETER && mode != DEFAULT {
         command.env("QUENCH_DEV", "sync-compile");
     }
-    command.env("QUENCH_COMPILE_CACHE", "").env("QUENCH_STARTUP_SNAPSHOT", "off").env("XDG_CACHE_HOME", scratch);
+    command
+        .env("QUENCH_COMPILE_CACHE", "")
+        .env("QUENCH_STARTUP_SNAPSHOT", "off")
+        .env("XDG_CACHE_HOME", scratch);
 }
 
 /// The instructions of one run of `host mode script`, under callgrind.
-fn instructions(config: &Config, host: &Path, mode: &str, script: &Path, scratch: &Path) -> Result<u64, String> {
+fn instructions(
+    config: &Config,
+    host: &Path,
+    mode: &str,
+    script: &Path,
+    scratch: &Path,
+) -> Result<u64, String> {
     let out = scratch.join("callgrind.out");
     let mut command = config.command("valgrind");
     command
@@ -261,7 +329,12 @@ fn instructions(config: &Config, host: &Path, mode: &str, script: &Path, scratch
     environment(&mut command, mode, scratch);
     let run = process::run(&mut command)?;
     if !run.success {
-        return Err(format!("{} {mode} {} failed under callgrind\n{}", host.display(), script.display(), run.excerpt()));
+        return Err(format!(
+            "{} {mode} {} failed under callgrind\n{}",
+            host.display(),
+            script.display(),
+            run.excerpt()
+        ));
     }
     let text = fs::read_to_string(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     let _ = fs::remove_file(&out);
@@ -271,7 +344,13 @@ fn instructions(config: &Config, host: &Path, mode: &str, script: &Path, scratch
 /// The size in bytes of each function symbol of `host`, by mangled name (symbols sharing a name
 /// add up).
 fn function_sizes(config: &Config, host: &Path) -> Result<BTreeMap<String, u64>, String> {
-    let listing = process::run(config.command("nm").arg("-S").arg("--defined-only").arg(host))?;
+    let listing = process::run(
+        config
+            .command("nm")
+            .arg("-S")
+            .arg("--defined-only")
+            .arg(host),
+    )?;
     if !listing.success {
         return Err(listing.excerpt());
     }
@@ -305,7 +384,14 @@ fn executed_functions(text: &str) -> std::collections::BTreeSet<&str> {
 }
 
 /// The kilobytes of `host`'s own functions one run of `host mode script` executes, under cachegrind.
-fn touched_text_kb(config: &Config, host: &Path, mode: &str, script: &Path, scratch: &Path, sizes: &BTreeMap<String, u64>) -> Result<u64, String> {
+fn touched_text_kb(
+    config: &Config,
+    host: &Path,
+    mode: &str,
+    script: &Path,
+    scratch: &Path,
+    sizes: &BTreeMap<String, u64>,
+) -> Result<u64, String> {
     let out = scratch.join("cachegrind.out");
     let mut command = config.command("valgrind");
     command
@@ -320,11 +406,20 @@ fn touched_text_kb(config: &Config, host: &Path, mode: &str, script: &Path, scra
     environment(&mut command, mode, scratch);
     let run = process::run(&mut command)?;
     if !run.success {
-        return Err(format!("{} {mode} {} failed under cachegrind\n{}", host.display(), script.display(), run.excerpt()));
+        return Err(format!(
+            "{} {mode} {} failed under cachegrind\n{}",
+            host.display(),
+            script.display(),
+            run.excerpt()
+        ));
     }
     let text = fs::read_to_string(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     let _ = fs::remove_file(&out);
-    Ok(executed_functions(&text).into_iter().filter_map(|name| sizes.get(name)).sum::<u64>() / BYTES_PER_KB)
+    Ok(executed_functions(&text)
+        .into_iter()
+        .filter_map(|name| sizes.get(name))
+        .sum::<u64>()
+        / BYTES_PER_KB)
 }
 
 /// The `rusage` of a finished child, laid out as glibc's `struct rusage` on 64-bit Linux.
@@ -349,19 +444,43 @@ const MEASURE_RSS: &str = "--measure-rss";
 /// starts at the high-water mark of the process that spawned it (Linux carries it through `exec`),
 /// and this gate grows past the runs it measures (35 MB after reading cachegrind output), so a fresh
 /// copy of this binary spawns the run (`measure_child`). The output goes to files in `scratch`.
-fn peak_rss_kb(config: &Config, host: &Path, mode: &str, script: &Path, scratch: &Path) -> Result<u64, String> {
-    let open = |name: &str| File::create(scratch.join(name)).map_err(|error| format!("{}: {error}", scratch.join(name).display()));
+fn peak_rss_kb(
+    config: &Config,
+    host: &Path,
+    mode: &str,
+    script: &Path,
+    scratch: &Path,
+) -> Result<u64, String> {
+    let open = |name: &str| {
+        File::create(scratch.join(name))
+            .map_err(|error| format!("{}: {error}", scratch.join(name).display()))
+    };
     let out = scratch.join("peak_rss_kb");
     let gate = env::current_exe().map_err(|error| format!("current_exe: {error}"))?;
     let mut command = config.command(gate);
-    command.arg(MEASURE_RSS).arg(&out).arg(host).args((mode != DEFAULT).then_some(mode)).arg(script).stdout(open("stdout")?).stderr(open("stderr")?);
+    command
+        .arg(MEASURE_RSS)
+        .arg(&out)
+        .arg(host)
+        .args((mode != DEFAULT).then_some(mode))
+        .arg(script)
+        .stdout(open("stdout")?)
+        .stderr(open("stderr")?);
     environment(&mut command, mode, scratch);
-    let status = command.status().map_err(|error| format!("cannot run {}: {error}", host.display()))?;
+    let status = command
+        .status()
+        .map_err(|error| format!("cannot run {}: {error}", host.display()))?;
     if !status.success() {
-        return Err(format!("{} {mode} {} exited with {status}", host.display(), script.display()));
+        return Err(format!(
+            "{} {mode} {} exited with {status}",
+            host.display(),
+            script.display()
+        ));
     }
     let text = fs::read_to_string(&out).map_err(|error| format!("{}: {error}", out.display()))?;
-    text.trim().parse().map_err(|error| format!("{}: {error}", out.display()))
+    text.trim()
+        .parse()
+        .map_err(|error| format!("{}: {error}", out.display()))
 }
 
 /// In a copy of this binary started by `peak_rss_kb` (`--measure-rss OUT COMMAND...`): runs the command, writes its
@@ -373,24 +492,45 @@ pub fn measure_child() -> Option<std::process::ExitCode> {
     }
     let (out, command) = (args.next()?, args.collect::<Vec<_>>());
     let child = Command::new(&command[0]).args(&command[1..]).spawn();
-    let Ok(child) = child else { return Some(std::process::ExitCode::from(NOT_FOUND_EXIT)) };
+    let Ok(child) = child else {
+        return Some(std::process::ExitCode::from(NOT_FOUND_EXIT));
+    };
     let (mut status, mut usage): (c_int, Rusage) = (0, Rusage::default());
     // SAFETY: `child` is an unwaited child of this process, and `status` and `usage` are valid
     // for writes for the duration of the call.
-    if unsafe { wait4(child.id() as c_int, &mut status, 0, &mut usage) } < 0 || fs::write(out, usage.maxrss.to_string()).is_err() {
+    if unsafe { wait4(child.id() as c_int, &mut status, 0, &mut usage) } < 0
+        || fs::write(out, usage.maxrss.to_string()).is_err()
+    {
         return Some(std::process::ExitCode::from(WAIT_FAILED_EXIT));
     }
-    Some(std::process::ExitCode::from(if ExitStatus::from_raw(status).success() { 0 } else { 1 }))
+    Some(std::process::ExitCode::from(
+        if ExitStatus::from_raw(status).success() {
+            0
+        } else {
+            1
+        },
+    ))
 }
 
 /// The measurements as a table: name, measured value, ceiling.
 fn table(measured: &Ceilings, ceilings: &Ceilings) -> String {
-    let head = format!("{:<8}{:<9}{:<8}{:>12}{:>12}", "case", "mode", "metric", "measured", "ceiling");
+    let head = format!(
+        "{:<8}{:<9}{:<8}{:>12}{:>12}",
+        "case", "mode", "metric", "measured", "ceiling"
+    );
     let lines = measured.iter().map(|(key, value)| {
-        let ceiling = ceilings.get(key).map_or_else(|| "-".to_owned(), u64::to_string);
-        format!("{:<8}{:<9}{:<8}{value:>12}{ceiling:>12}", key.0, key.1, key.2)
+        let ceiling = ceilings
+            .get(key)
+            .map_or_else(|| "-".to_owned(), u64::to_string);
+        format!(
+            "{:<8}{:<9}{:<8}{value:>12}{ceiling:>12}",
+            key.0, key.1, key.2
+        )
     });
-    std::iter::once(head).chain(lines).collect::<Vec<_>>().join("\n")
+    std::iter::once(head)
+        .chain(lines)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Measures every case in every mode, and the V8-v7 fixtures, into the table of measurements.
@@ -404,7 +544,13 @@ fn measure(config: &Config, host: &Path, scratch: &Path) -> Result<Ceilings, Str
 }
 
 /// The instructions and peak resident set of each case, in each mode of `MODES`.
-fn measure_modes(config: &Config, host: &Path, scripts: &BTreeMap<&'static str, PathBuf>, scratch: &Path, measured: &mut Ceilings) -> Result<(), String> {
+fn measure_modes(
+    config: &Config,
+    host: &Path,
+    scripts: &BTreeMap<&'static str, PathBuf>,
+    scratch: &Path,
+    measured: &mut Ceilings,
+) -> Result<(), String> {
     for mode in MODES {
         for case in CASES {
             let instructions = instructions(config, host, mode, &scripts[case], scratch)?;
@@ -419,16 +565,27 @@ fn measure_modes(config: &Config, host: &Path, scripts: &BTreeMap<&'static str, 
 }
 
 /// The touched text of the focus fixtures, and the median peak of each V8-v7 fixture in the interpreter.
-fn measure_suite(config: &Config, host: &Path, sizes: &BTreeMap<String, u64>, scratch: &Path, measured: &mut Ceilings) -> Result<(), String> {
+fn measure_suite(
+    config: &Config,
+    host: &Path,
+    sizes: &BTreeMap<String, u64>,
+    scratch: &Path,
+    measured: &mut Ceilings,
+) -> Result<(), String> {
     for (case, script) in write_v8_scripts(&config.root, scratch)? {
         for mode in V8_MODES {
             if TEXT_FIXTURES.contains(&case.as_str()) {
-                measured.insert(key(&case, mode, TEXT), touched_text_kb(config, host, mode, &script, scratch, sizes)?);
+                measured.insert(
+                    key(&case, mode, TEXT),
+                    touched_text_kb(config, host, mode, &script, scratch, sizes)?,
+                );
             }
             // The default mode's peak moves 3-4% with its background compile's timing: no ceiling can hold it
             // without a band, so its code creep is held by touched text and its peak by the scoreboard.
             if mode == INTERPRETER {
-                let mut runs = (0..V8_RUNS).map(|_| peak_rss_kb(config, host, mode, &script, scratch)).collect::<Result<Vec<_>, _>>()?;
+                let mut runs = (0..V8_RUNS)
+                    .map(|_| peak_rss_kb(config, host, mode, &script, scratch))
+                    .collect::<Result<Vec<_>, _>>()?;
                 runs.sort_unstable();
                 measured.insert(key(&case, mode, RSS), runs[V8_MEDIAN_INDEX]);
             }
@@ -446,7 +603,8 @@ pub fn run(config: &Config) -> Verdict {
     let _ = fs::remove_dir_all(&scratch);
 
     let path = config.root.join(BUDGETS);
-    let before = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let before =
+        fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     let ceilings = parse_budgets(&before)?;
     let write = env::var(DEBT_WRITE).as_deref() == Ok("1");
     let settled = settle(&measured, &ceilings, write);
@@ -459,9 +617,15 @@ pub fn run(config: &Config) -> Verdict {
         if after != before {
             write_file(&path, &after)?;
         }
-        return Ok(format!("{} startup ceilings recorded in {BUDGETS}\n{table}", settled.next.len()));
+        return Ok(format!(
+            "{} startup ceilings recorded in {BUDGETS}\n{table}",
+            settled.next.len()
+        ));
     }
-    Ok(format!("{} startup measurements within their ceilings\n{table}", measured.len()))
+    Ok(format!(
+        "{} startup measurements within their ceilings\n{table}",
+        measured.len()
+    ))
 }
 
 #[cfg(test)]

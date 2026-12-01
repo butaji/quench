@@ -66,7 +66,11 @@ pub enum NativeImageSupport {
 #[cfg(feature = "native-execution")]
 impl From<bool> for NativeImageSupport {
     fn from(dynamic_source: bool) -> Self {
-        if dynamic_source { Self::DynamicSource } else { Self::Static }
+        if dynamic_source {
+            Self::DynamicSource
+        } else {
+            Self::Static
+        }
     }
 }
 

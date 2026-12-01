@@ -66,7 +66,9 @@ impl Vm {
             PropertyKey::Symbol(symbol) => {
                 self.get_symbol_property_with_receiver(p, holder, symbol, receiver)
             }
-            PropertyKey::Private(..) => Err(JsError("lazy data property key is not private".into())),
+            PropertyKey::Private(..) => {
+                Err(JsError("lazy data property key is not private".into()))
+            }
         }
     }
 

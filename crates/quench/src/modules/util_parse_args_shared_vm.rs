@@ -785,7 +785,11 @@ fn config_value(
     fallback: RootId,
 ) -> Result<RootId, RootedError> {
     let value = op.named(c, config, name)?;
-    Ok(if is_nullish(c, value) { fallback } else { value })
+    Ok(if is_nullish(c, value) {
+        fallback
+    } else {
+        value
+    })
 }
 fn main_args(c: &mut Context<'_>, op: Operations) -> Result<RootId, RootedError> {
     let process = node_state(c)

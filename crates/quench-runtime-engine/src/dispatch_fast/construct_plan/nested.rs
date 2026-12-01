@@ -1,8 +1,10 @@
 //! Nested construction in a forwarded initializer's plan: `this.f = new C(<constants>)`.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-use quench_runtime::bytecode::{ImmediateLayout, InitializerValue, NestedConstruct, NESTED_ARGUMENTS, NESTED_CHAIN};
+use quench_runtime::bytecode::{
+    ImmediateLayout, InitializerValue, NESTED_ARGUMENTS, NESTED_CHAIN, NestedConstruct,
+};
 
 pub(crate) use quench_runtime::vm::engine_types::NestedField;
 
@@ -22,36 +24,75 @@ pub(crate) fn nested_root_holds(vm: &mut Vm, nested: &NestedField) -> bool {
 }
 
 fn capture_value(vm: &mut Vm, env: Value, capture: u32) -> Option<Value> {
-    let (slots, root) = vm.walked_capture_slots(env, false, ImmediateLayout::capture_depth(capture))?;
+    let (slots, root) =
+        vm.walked_capture_slots(env, false, ImmediateLayout::capture_depth(capture))?;
     // SAFETY: as `Vm::walked_capture_slots`; nothing below collects.
-    vm.plain_capture(unsafe { &*slots }, root, ImmediateLayout::capture_slot(capture))
+    vm.plain_capture(
+        unsafe { &*slots },
+        root,
+        ImmediateLayout::capture_slot(capture),
+    )
 }
 
 /// A fresh object of `constructor` as its own plans build it from `arguments`, which run no
 /// guest code: `None` where it has no holding plan.
-pub(crate) fn nested_construction(vm: &mut Vm, constructor: Value, arguments: &[Value; NESTED_ARGUMENTS]) -> Option<Value> {
-    let argument = |parameter: u16| arguments.get(usize::from(parameter)).copied().unwrap_or(Value::UNDEFINED);
-    planned_construction(vm, constructor, argument).or_else(|| super::super::forwarded_fields_in_lane(vm, constructor, argument))
+pub(crate) fn nested_construction(
+    vm: &mut Vm,
+    constructor: Value,
+    arguments: &[Value; NESTED_ARGUMENTS],
+) -> Option<Value> {
+    let argument = |parameter: u16| {
+        arguments
+            .get(usize::from(parameter))
+            .copied()
+            .unwrap_or(Value::UNDEFINED)
+    };
+    planned_construction(vm, constructor, argument)
+        .or_else(|| super::super::forwarded_fields_in_lane(vm, constructor, argument))
 }
 
 /// The value `construct` gives its field, built from the constructor its capture and chain
 /// name, read through data properties, with the field the plan then holds for it. `env` is the
 /// initializer's closure environment.
-pub(crate) fn nested_construct_in_lane(vm: &mut Vm, env: Value, construct: &NestedConstruct) -> Option<(Value, NestedField)> {
+pub(crate) fn nested_construct_in_lane(
+    vm: &mut Vm,
+    env: Value,
+    construct: &NestedConstruct,
+) -> Option<(Value, NestedField)> {
     let root = capture_value(vm, env, construct.capture)?;
     let mut held = [Value::UNDEFINED; NESTED_CHAIN];
     let mut constructor = root;
-    for (slot, atom) in held.iter_mut().zip(&construct.chain[..usize::from(construct.depth)]) {
+    for (slot, atom) in held
+        .iter_mut()
+        .zip(&construct.chain[..usize::from(construct.depth)])
+    {
         *slot = constructor;
         // A read the plan keeps is of own data properties, whose slots its watch holds.
-        constructor = if construct.constructs { vm.plain_named_get(constructor, *atom) } else { vm.plain_own_data(constructor, *atom) }?;
+        constructor = if construct.constructs {
+            vm.plain_named_get(constructor, *atom)
+        } else {
+            vm.plain_own_data(constructor, *atom)
+        }?;
     }
-    let field = NestedField { field: 0, constructor, arguments: [Value::UNDEFINED; NESTED_ARGUMENTS], env, capture: construct.capture, root, held, depth: construct.depth, constructs: construct.constructs };
+    let field = NestedField {
+        field: 0,
+        constructor,
+        arguments: [Value::UNDEFINED; NESTED_ARGUMENTS],
+        env,
+        capture: construct.capture,
+        root,
+        held,
+        depth: construct.depth,
+        constructs: construct.constructs,
+    };
     if !construct.constructs {
         return Some((constructor, field));
     }
     let mut arguments = [Value::UNDEFINED; NESTED_ARGUMENTS];
-    for (argument, constant) in arguments.iter_mut().zip(&construct.arguments[..usize::from(construct.count)]) {
+    for (argument, constant) in arguments
+        .iter_mut()
+        .zip(&construct.arguments[..usize::from(construct.count)])
+    {
         *argument = constant.value(|index| vm.active_constant(index))?;
     }
     let built = nested_construction(vm, constructor, &arguments)?;
@@ -71,7 +112,12 @@ pub(crate) fn finish_forwarded_in_lane(
 ) -> Option<Option<ConstructPlan>> {
     let mut fields = Some(EMPTY_CONSTRUCT_PLAN);
     let nested = std::cell::Cell::new(None);
-    let applied = add_initializer_fields_in_lane(vm, code, this, function, argument,
+    let applied = add_initializer_fields_in_lane(
+        vm,
+        code,
+        this,
+        function,
+        argument,
         |vm, construct| {
             let (built, field) = nested_construct_in_lane(vm, env, construct)?;
             nested.set(Some(field));
@@ -82,7 +128,8 @@ pub(crate) fn finish_forwarded_in_lane(
                 InitializerValue::Construct(_) => fields.with_nested(nested.take()?),
                 _ => fields.with_field(store, value),
             });
-        });
+        },
+    );
     applied.then_some(fields)
 }
 
@@ -96,7 +143,10 @@ impl ConstructPlan {
             self.constant |= 1 << self.fields;
             self.fallbacks[usize::from(self.fields)] = nested.constructor;
         }
-        self.nested = Some(NestedField { field: self.fields, ..nested });
+        self.nested = Some(NestedField {
+            field: self.fields,
+            ..nested
+        });
         self.fields += 1;
         Some(self)
     }

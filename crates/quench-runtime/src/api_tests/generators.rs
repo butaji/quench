@@ -102,8 +102,8 @@ fn regression_generator_activation_binds_this_and_new_target() {
             });
             "#,
         &[
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true",
         ],
     );
 }
@@ -190,8 +190,8 @@ checkDisposal().then(()=>print('done'), e=>{print('unexpected');print(e);});
         Engine::specialize_unspecialized,
     ] {
         let program = compile(source, "disposal-fallback.js").unwrap();
-        let path = std::env::temp_dir()
-            .join(format!("quench-disposal-fallback-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("quench-disposal-fallback-{}", std::process::id()));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -245,9 +245,9 @@ check();
             assert_eq!(
                 output.lines().as_slice(),
                 &[
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true"
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true"
                 ]
             );
         }

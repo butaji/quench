@@ -26,10 +26,10 @@
 //! (`RawWebs::raw_ops`).
 
 use super::RegisterSet;
+use crate::WasmType;
 use crate::bytecode::{Function, Op, Successors, Traits, WideInstruction};
 use crate::compile::liveness::MethodSite;
 use crate::staged::wasm_operation::{Operand, WasmOperation};
-use crate::WasmType;
 
 /// The raw webs of a function.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -104,8 +104,14 @@ const fn raw_form_scan(op: Op) -> Option<Op> {
 fn nan_agnostic(operation: WasmOperation) -> bool {
     use crate::staged::wasm_float::Float;
     match operation {
-        WasmOperation::FloatBinary { operator, float: Float::F64 } => operator.nan_agnostic(),
-        WasmOperation::FloatUnary { operator, float: Float::F64 } => operator.nan_agnostic(),
+        WasmOperation::FloatBinary {
+            operator,
+            float: Float::F64,
+        } => operator.nan_agnostic(),
+        WasmOperation::FloatUnary {
+            operator,
+            float: Float::F64,
+        } => operator.nan_agnostic(),
         _ => false,
     }
 }
@@ -118,7 +124,11 @@ const fn is_raw(op: Op) -> bool {
 /// How an instruction touches its registers, where it is not all boxed.
 enum Roles {
     /// A raw-capable op: these registers are its wide operands (uses) and result (definitions).
-    Wide { uses: Vec<u16>, definitions: Vec<u16>, neutral_uses: Vec<u16> },
+    Wide {
+        uses: Vec<u16>,
+        definitions: Vec<u16>,
+        neutral_uses: Vec<u16>,
+    },
     /// A copy of `sources` into `destination`.
     Copy { destination: u16, sources: Vec<u16> },
     /// Definitions whose word reads the same raw and boxed.
@@ -173,13 +183,23 @@ pub(crate) fn raw_webs(
     constant_neutral: &dyn Fn(usize) -> bool,
     returns_wide: bool,
 ) -> RawWebs {
-    webs(function, live, transfers, constant_neutral, returns_wide, false)
+    webs(
+        function,
+        live,
+        transfers,
+        constant_neutral,
+        returns_wide,
+        false,
+    )
 }
 
 /// The registers live before each pc of the lowered Wasm function `function` that hold raw
 /// words there, which a collection must not read as `Value`s; `None` where it has no raw op.
 pub(crate) fn raw_live(function: &Function) -> Option<Vec<RegisterSet>> {
-    if !function.instructions().any(|instruction| is_raw(instruction.op())) {
+    if !function
+        .instructions()
+        .any(|instruction| is_raw(instruction.op()))
+    {
         return None;
     }
     let no_method_sites: &[MethodSite] = &[];
@@ -202,7 +222,10 @@ fn webs(
     if !function.handlers.is_empty() || live.len() < count || transfers.len() < count {
         return RawWebs::default();
     }
-    let mut classes = Classes { sets: crate::webs::DefSets::default(), boxed: Vec::new() };
+    let mut classes = Classes {
+        sets: crate::webs::DefSets::default(),
+        boxed: Vec::new(),
+    };
     let Some(live_in) = live_in_nodes(&live[..count], registers, &mut classes) else {
         return RawWebs::default();
     };
@@ -219,27 +242,54 @@ fn webs(
     for (pc, instruction) in instructions.iter().enumerate() {
         let (uses, definitions) = transfers[pc];
         let roles = roles(*instruction, constant_neutral, returns_wide, rewritten);
-        flow_nodes(&mut classes, &mut defined, &live_in, live, &successors, pc, definitions, registers);
+        flow_nodes(
+            &mut classes,
+            &mut defined,
+            &live_in,
+            live,
+            &successors,
+            pc,
+            definitions,
+            registers,
+        );
         let (covered_uses, covered_definitions, group) =
             role_coverage(&mut classes, &defined, &live_in[pc], &roles, definitions);
         if let Some(group) = group {
             wide_group[pc] = Some(group);
         }
         // Every other register the instruction touches, it touches boxed.
-        mark_uncovered(&mut classes, &defined, &live_in[pc], (uses, definitions), (covered_uses, covered_definitions), registers);
-        for register in definitions.members().take_while(|&register| register < registers) { defined[register] = None; }
+        mark_uncovered(
+            &mut classes,
+            &defined,
+            &live_in[pc],
+            (uses, definitions),
+            (covered_uses, covered_definitions),
+            registers,
+        );
+        for register in definitions
+            .members()
+            .take_while(|&register| register < registers)
+        {
+            defined[register] = None;
+        }
     }
     raw_results(&wide_group, &live_in, live, &mut classes, registers)
 }
 
 /// The live-in node of each register at each of the first `live.len()` pcs, a fresh node per
 /// register live there; None once the classes outgrow `NODE_BUDGET`.
-fn live_in_nodes(live: &[RegisterSet], registers: usize, classes: &mut Classes) -> Option<Vec<Vec<Option<u32>>>> {
+fn live_in_nodes(
+    live: &[RegisterSet],
+    registers: usize,
+    classes: &mut Classes,
+) -> Option<Vec<Vec<Option<u32>>>> {
     // The node of each live-in register at each pc.
     let mut live_in: Vec<Vec<Option<u32>>> = Vec::with_capacity(live.len());
     for set in live {
         let mut row = vec![None; registers];
-        for register in set.members().take_while(|&register| register < registers) { row[register] = Some(classes.add()); }
+        for register in set.members().take_while(|&register| register < registers) {
+            row[register] = Some(classes.add());
+        }
         live_in.push(row);
         if classes.len() > NODE_BUDGET {
             return None;
@@ -262,7 +312,10 @@ fn flow_nodes(
     registers: usize,
 ) {
     // Each definition is a node, flowing into the successors where its register is live.
-    for register in definitions.members().take_while(|&register| register < registers) {
+    for register in definitions
+        .members()
+        .take_while(|&register| register < registers)
+    {
         let node = classes.add();
         defined[register] = Some(node);
         for (successor, _) in successors.at(pc) {
@@ -272,11 +325,16 @@ fn flow_nodes(
         }
     }
     // A register live across the instruction, not defined by it, carries its value on.
-    for register in live[pc].members().take_while(|&register| register < registers) {
+    for register in live[pc]
+        .members()
+        .take_while(|&register| register < registers)
+    {
         if defined[register].is_some() {
             continue;
         }
-        let Some(here) = live_in[pc][register] else { continue };
+        let Some(here) = live_in[pc][register] else {
+            continue;
+        };
         for (successor, _) in successors.at(pc) {
             if let Some(Some(next)) = live_in.get(successor).map(|row| row[register]) {
                 classes.union(here, next);
@@ -302,7 +360,11 @@ fn wide_coverage(
     }
     let wide = classes.add();
     for &register in wide_uses {
-        let node = row.get(usize::from(register)).copied().flatten().unwrap_or_else(|| classes.add());
+        let node = row
+            .get(usize::from(register))
+            .copied()
+            .flatten()
+            .unwrap_or_else(|| classes.add());
         classes.union(node, wide);
         covered_uses.insert(usize::from(register));
     }
@@ -327,20 +389,36 @@ fn role_coverage(
 ) -> (RegisterSet, RegisterSet, Option<u32>) {
     let use_node = |classes: &mut Classes, register: u16| -> u32 {
         // A use of a register not live on entry reads a value no definition reached: a fresh node.
-        row.get(usize::from(register)).copied().flatten().unwrap_or_else(|| classes.add())
+        row.get(usize::from(register))
+            .copied()
+            .flatten()
+            .unwrap_or_else(|| classes.add())
     };
     let mut covered_uses = RegisterSet::default();
     let mut covered_definitions = RegisterSet::default();
     let mut group = None;
     match roles {
-        Some(Roles::Wide { uses: wide_uses, definitions: wide_definitions, neutral_uses }) => {
-            let (wide_covered_uses, wide_covered_definitions, wide) =
-                wide_coverage(classes, defined, row, wide_uses, wide_definitions, neutral_uses);
+        Some(Roles::Wide {
+            uses: wide_uses,
+            definitions: wide_definitions,
+            neutral_uses,
+        }) => {
+            let (wide_covered_uses, wide_covered_definitions, wide) = wide_coverage(
+                classes,
+                defined,
+                row,
+                wide_uses,
+                wide_definitions,
+                neutral_uses,
+            );
             covered_uses = wide_covered_uses;
             covered_definitions = wide_covered_definitions;
             group = Some(wide);
         }
-        Some(Roles::Copy { destination, sources }) => {
+        Some(Roles::Copy {
+            destination,
+            sources,
+        }) => {
             if let Some(node) = defined.get(usize::from(*destination)).copied().flatten() {
                 for &source in sources {
                     let from = use_node(classes, source);
@@ -365,9 +443,16 @@ fn mark_uncovered(
     (covered_uses, covered_definitions): (RegisterSet, RegisterSet),
     registers: usize,
 ) {
-    for register in (uses | definitions).members().take_while(|&register| register < registers) {
+    for register in (uses | definitions)
+        .members()
+        .take_while(|&register| register < registers)
+    {
         if uses.contains(register) && !covered_uses.contains(register) {
-            let node = row.get(register).copied().flatten().unwrap_or_else(|| classes.add());
+            let node = row
+                .get(register)
+                .copied()
+                .flatten()
+                .unwrap_or_else(|| classes.add());
             classes.mark_boxed(node);
         }
         if definitions.contains(register) && !covered_definitions.contains(register) {
@@ -386,14 +471,19 @@ fn raw_results(
     classes: &mut Classes,
     registers: usize,
 ) -> RawWebs {
-    let raw_ops = wide_group.iter().map(|group| group.is_some_and(|group| !classes.is_boxed(group))).collect();
+    let raw_ops = wide_group
+        .iter()
+        .map(|group| group.is_some_and(|group| !classes.is_boxed(group)))
+        .collect();
     let raw_live = live_in
         .iter()
         .zip(live)
         .map(|(row, set)| {
             let mut raw = RegisterSet::default();
             for register in set.members().take_while(|&register| register < registers) {
-                if row[register].is_some_and(|node| !classes.is_boxed(node)) { raw.insert(register); }
+                if row[register].is_some_and(|node| !classes.is_boxed(node)) {
+                    raw.insert(register);
+                }
             }
             raw
         })
@@ -406,7 +496,11 @@ fn raw_results(
 /// liveness budget or the root-map width keeps every op boxed. Returns the live sets it solved,
 /// which are the live sets of the function as it stands after the switch: a raw form has its
 /// boxed op's transfers and control flow, so only the opcodes change. `None` where it solved none.
-pub(crate) fn use_raw_forms(function: &mut Function, constant_neutral: &dyn Fn(usize) -> bool, returns_wide: bool) -> Option<Vec<RegisterSet>> {
+pub(crate) fn use_raw_forms(
+    function: &mut Function,
+    constant_neutral: &dyn Fn(usize) -> bool,
+    returns_wide: bool,
+) -> Option<Vec<RegisterSet>> {
     let no_method_sites: &[MethodSite] = &[];
     let transfers = super::transfers(function, no_method_sites, &[], &[])?;
     let live = super::solve::analyze_wide(function, &transfers, &Successors::of_code(function));

@@ -26,13 +26,25 @@ const INTRINSIC_NATIVES: [(&str, crate::heap::Native); 14] = {
         ("\0quench:super-get", Native::ReflectGet),
         ("\0quench:super-set", Native::SuperSet),
         (SUPER_BASE_BINDING, Native::ReflectGetPrototypeOf),
-        ("\0quench:object-literal-prototype", Native::ObjectLiteralPrototype),
-        ("\0quench:object-literal-create", Native::ObjectLiteralCreate),
-        ("\0quench:object-define-property", Native::ObjectDefineProperty),
+        (
+            "\0quench:object-literal-prototype",
+            Native::ObjectLiteralPrototype,
+        ),
+        (
+            "\0quench:object-literal-create",
+            Native::ObjectLiteralCreate,
+        ),
+        (
+            "\0quench:object-define-property",
+            Native::ObjectDefineProperty,
+        ),
         ("\0quench:object-freeze", Native::ObjectFreeze),
         (INTRINSIC_TYPE_ERROR_BINDING, Native::TypeError),
         (INTRINSIC_REFERENCE_ERROR_BINDING, Native::ReferenceError),
-        (INTRINSIC_SET_PROTOTYPE_OF_BINDING, Native::ObjectSetPrototypeOf),
+        (
+            INTRINSIC_SET_PROTOTYPE_OF_BINDING,
+            Native::ObjectSetPrototypeOf,
+        ),
         (INTRINSIC_DISPOSABLE_STACK_BINDING, Native::DisposableStack),
         (ITERATOR_CLOSE_BINDING, Native::IteratorClose),
     ]
@@ -42,7 +54,10 @@ const INTRINSIC_NATIVES: [(&str, crate::heap::Native); 14] = {
 /// that native before consulting any binding (`Vm::intrinsic_name_value`), and no source
 /// identifier can spell it, so the read observes no scope.
 pub fn intrinsic_name_native(name: &str) -> Option<crate::heap::Native> {
-    INTRINSIC_NATIVES.iter().find(|(intrinsic, _)| *intrinsic == name).map(|&(_, native)| native)
+    INTRINSIC_NATIVES
+        .iter()
+        .find(|(intrinsic, _)| *intrinsic == name)
+        .map(|&(_, native)| native)
 }
 
 /// Whether a by-name read of `name` is an intrinsic's (`intrinsic_name_native` or the RegExp

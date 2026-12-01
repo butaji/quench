@@ -246,8 +246,6 @@ const RESIDENT_SCALE: usize = 256;
 const EIGHTHS_PER_WHOLE: usize = 8;
 
 impl PacingState {
-
-
     pub(super) fn regime(&self, pacing: &GenerationalPacing) -> Regime {
         if self.survival > pacing.survival_limit {
             Regime::FullOnly
@@ -283,7 +281,9 @@ const AGED_DEATH_TO_KEEP_AGING: u32 = SURVIVAL_SCALE / 2;
 mod aging;
 mod old_sizing;
 use aging::Aging;
-use old_sizing::{MEMORY_FIRST_OLD_SIZING, OldGenerationSizing, OldGenerationState, THROUGHPUT_OLD_SIZING};
+use old_sizing::{
+    MEMORY_FIRST_OLD_SIZING, OldGenerationSizing, OldGenerationState, THROUGHPUT_OLD_SIZING,
+};
 
 const FULLS_FINDING_PROMOTED_GARBAGE_TO_AGE: u32 = 2;
 
@@ -322,14 +322,31 @@ pub(super) struct NextCollection {
 
 impl GenerationalPacing {
     /// The state transition after each collection, and the plan for the next one.
-    pub(super) fn plan(&self, state: &mut PacingState, outcome: CollectionOutcome) -> NextCollection {
+    pub(super) fn plan(
+        &self,
+        state: &mut PacingState,
+        outcome: CollectionOutcome,
+    ) -> NextCollection {
         state.aging.start(self.ages_from_start);
-        let traced = if outcome.full { outcome.live_weight } else { outcome.live_weight.saturating_sub(outcome.live_weight_after_full) };
+        let traced = if outcome.full {
+            outcome.live_weight
+        } else {
+            outcome
+                .live_weight
+                .saturating_sub(outcome.live_weight_after_full)
+        };
         crate::clock::charge_work(
-            (outcome.allocated.saturating_mul(old_sizing::WORK_MUTATOR_PER_ALLOCATED)
+            (outcome
+                .allocated
+                .saturating_mul(old_sizing::WORK_MUTATOR_PER_ALLOCATED)
                 + traced.saturating_mul(old_sizing::WORK_GC_PER_LIVE)) as u64,
         );
-        self.old_sizing.after_collection(outcome.full, &mut state.old_generation, outcome.since_previous_full, outcome.live_weight);
+        self.old_sizing.after_collection(
+            outcome.full,
+            &mut state.old_generation,
+            outcome.since_previous_full,
+            outcome.live_weight,
+        );
         if outcome.full {
             self.record_full_collection(state, outcome);
         }
@@ -340,7 +357,11 @@ impl GenerationalPacing {
             // A heap whose promotions die old widens its young generation as a steady one
             // does: Boyer's rewrites promote 40% of each young generation, and its full
             // collections free most of it.
-            threshold: self.surviving_young_budget(outcome.live, state.survival, state.steady || state.promotions_die_old),
+            threshold: self.surviving_young_budget(
+                outcome.live,
+                state.survival,
+                state.steady || state.promotions_die_old,
+            ),
             full: self.next_full(state, &outcome),
         };
         match state.regime(self) {
@@ -349,23 +370,26 @@ impl GenerationalPacing {
         }
     }
 
-
-
-
-
     /// Whether the collection after `outcome` is full: old growth or allocation past the
     /// heap's sizing (`sized`), or live weight growth.
     fn next_full(&self, state: &PacingState, outcome: &CollectionOutcome) -> bool {
-        self.sized(state).full_due(outcome.live_after_full, outcome.live, outcome.since_full, state.cap_backoff)
-            || self.weight_growth_due(outcome.live_weight_after_full, outcome.live_weight)
+        self.sized(state).full_due(
+            outcome.live_after_full,
+            outcome.live,
+            outcome.since_full,
+            state.cap_backoff,
+        ) || self.weight_growth_due(outcome.live_weight_after_full, outcome.live_weight)
     }
 
     /// This table with the old growth and allocation cap the heap's sizing has reached.
     pub(super) fn sized(self, state: &PacingState) -> Self {
         let growth = self.old_sizing.growth(&state.old_generation);
-        Self { old_growth: growth, allocation_cap: growth, ..self }
+        Self {
+            old_growth: growth,
+            allocation_cap: growth,
+            ..self
+        }
     }
-
 
     pub(super) fn young_budget(&self, live: usize) -> usize {
         self.young
@@ -374,11 +398,16 @@ impl GenerationalPacing {
             .max(self.minimum_young)
     }
 
-    pub(super) fn full_due(&self, live_after_full: usize, live: usize, since_full: usize, cap_backoff: u32) -> bool {
+    pub(super) fn full_due(
+        &self,
+        live_after_full: usize,
+        live: usize,
+        since_full: usize,
+        cap_backoff: u32,
+    ) -> bool {
         self.old_growth_reached(live_after_full, live.saturating_sub(live_after_full))
             || self.allocation_cap_reached(live_after_full, since_full, cap_backoff)
     }
-
 
     /// Whether the property arena, holding `held` values against the `settled` values the last
     /// full collection left, has grown enough to make the next collection full. Only a full
@@ -387,13 +416,19 @@ impl GenerationalPacing {
     /// it, and the full that found it dead came 4-5M values later (10.4M against 4.2M live,
     /// about 20 MB of max RSS).
     pub(super) fn arena_growth_reached(&self, settled: usize, held: usize) -> bool {
-        settled > 0 && held.saturating_sub(settled) >= self.arena_growth.of(settled).max(self.minimum_arena_growth)
+        settled > 0
+            && held.saturating_sub(settled)
+                >= self.arena_growth.of(settled).max(self.minimum_arena_growth)
     }
 
     /// Whether `growth` past what the last full collection kept is enough old growth to make
     /// the next collection full.
     pub(super) fn old_growth_reached(&self, live_after_full: usize, growth: usize) -> bool {
-        growth >= self.old_growth.of(live_after_full).max(self.minimum_old_growth)
+        growth
+            >= self
+                .old_growth
+                .of(live_after_full)
+                .max(self.minimum_old_growth)
     }
 
     pub(super) fn weight_growth_due(&self, after_full: usize, live_weight: usize) -> bool {
@@ -401,8 +436,16 @@ impl GenerationalPacing {
             && live_weight.saturating_sub(after_full) >= self.weight_growth.of(after_full)
     }
 
-    pub(super) fn allocation_cap_reached(&self, live_after_full: usize, since_full: usize, cap_backoff: u32) -> bool {
-        let cap = self.allocation_cap.of(live_after_full).max(self.minimum_allocation_cap);
+    pub(super) fn allocation_cap_reached(
+        &self,
+        live_after_full: usize,
+        since_full: usize,
+        cap_backoff: u32,
+    ) -> bool {
+        let cap = self
+            .allocation_cap
+            .of(live_after_full)
+            .max(self.minimum_allocation_cap);
         since_full >= cap.checked_shl(cap_backoff).unwrap_or(usize::MAX)
     }
 }
@@ -501,7 +544,9 @@ impl MemoryPolicy {
 /// Whether `QUENCH_DEV=memory-mix=a+b` names the memory-first component `part` to take on top
 /// of throughput (TOD-2055: which memory-first settings cost no performance).
 pub fn memory_mix_has(part: &str) -> bool {
-    crate::trace::Dev::MemoryMix.value().is_some_and(|parts| parts.split('+').any(|named| named == part))
+    crate::trace::Dev::MemoryMix
+        .value()
+        .is_some_and(|parts| parts.split('+').any(|named| named == part))
 }
 
 /// Throughput pacing, the default (TOD-167): the JetStream lane's table (v2-cloud-jet), which
@@ -746,7 +791,7 @@ const THROUGHPUT_SURVIVING_YOUNG_FACTOR: usize = 2;
 /// two; a survival threshold does only in a 288-320 band, too narrow to hold beyond V8-v7.
 const MEMORY_FIRST_SURVIVING_YOUNG_FACTOR: usize = 1;
 
+mod budget;
+mod full;
 #[cfg(test)]
 mod tests;
-mod full;
-mod budget;

@@ -22,7 +22,14 @@ fn function_bodies_compiled_more_than_once_compile_from_their_source() {
     console.log(outer(null) + ' ' + outer(undefined) + ' ' + outer('left'));";
     assert_eq!(output(source), ["inner inner left"]);
     let listing = Engine::specialize(source, "test.js").unwrap().disassemble();
-    let compiled = |name: &str| listing.lines().filter(|line| line.starts_with("function ") && line.split_whitespace().nth(2) == Some(name)).count();
+    let compiled = |name: &str| {
+        listing
+            .lines()
+            .filter(|line| {
+                line.starts_with("function ") && line.split_whitespace().nth(2) == Some(name)
+            })
+            .count()
+    };
     assert!(compiled("worker") > 0);
     assert_eq!(compiled("inner"), compiled("worker"), "{listing}");
 }

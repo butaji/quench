@@ -25,7 +25,8 @@ impl Vm {
         // An array with extras (named properties) has its elements' length too, unless it
         // ever held sparse elements, whose length the side table keeps.
         if let Some(object) = self.heap.record_array(target)
-            && (!object.has_extras() || (!object.has_sparse_elements() && !object.is_arguments_object()))
+            && (!object.has_extras()
+                || (!object.has_sparse_elements() && !object.is_arguments_object()))
         {
             return Some(object.elements().len());
         }
@@ -63,14 +64,24 @@ impl Vm {
                     && self.holes_unobserved(object, &data.elements().values_cow())
             });
         let writable_length = self
-            .property_attributes(object, super::property_key::PropertyKey::string(self.length_atom))
+            .property_attributes(
+                object,
+                super::property_key::PropertyKey::string(self.length_atom),
+            )
             .is_some_and(|attributes| attributes.writable);
         if !dense || !writable_length {
             return None;
         }
-        let elements = self.heap.array_elements_mut(object).expect("dense array guard");
+        let elements = self
+            .heap
+            .array_elements_mut(object)
+            .expect("dense array guard");
         let first = super::index::mutable_array_elements(elements).remove(0);
-        Some(if first.is_deleted() { Value::UNDEFINED } else { first })
+        Some(if first.is_deleted() {
+            Value::UNDEFINED
+        } else {
+            first
+        })
     }
 
     /// Whether no prototype could fill a hole of `values`, the elements of `object`, or they
@@ -157,7 +168,6 @@ impl Vm {
             .filter(|index| {
                 elements
                     .get(*index)
-                    
                     .filter(|value| !value.is_deleted())
                     .or_else(|| {
                         self.heap
@@ -344,7 +354,8 @@ impl Vm {
         if is_new && self.index_past_read_only_length(target, index) {
             return Ok(false);
         }
-        let Some(attributes) = self.folded_array_property(target, atom, &descriptor, existing, is_new)
+        let Some(attributes) =
+            self.folded_array_property(target, atom, &descriptor, existing, is_new)
         else {
             return Ok(false);
         };
@@ -373,7 +384,6 @@ impl Vm {
         let present = self.heap.array_elements(target).is_some_and(|elements| {
             elements
                 .get(index)
-                
                 .filter(|value| !value.is_deleted())
                 .is_some()
         }) || self.heap.sparse_get(target, index).is_some();

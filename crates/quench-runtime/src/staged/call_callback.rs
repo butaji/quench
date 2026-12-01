@@ -21,7 +21,7 @@ use super::call::admit_room;
 use super::frame;
 use super::protocol::fill_call;
 use super::region::Region;
-use super::{word_bytes, word_offset, Passed, Stage};
+use super::{Passed, Stage, word_bytes, word_offset};
 
 /// The window layout of a callback shape (`PreparedEntry`): `registers` words, the first `passed`
 /// of which take the first passed words; a shape that `keeps` writes all `argc` passed words again
@@ -44,12 +44,19 @@ pub struct CallbackContext<W> {
 
 /// The byte offset of context word `word` below a window's register 0.
 #[inline(always)]
-const fn context_at(word: usize) -> i32 { -((word * frame::VALUE_WORD_BYTES) as i32) }
+const fn context_at(word: usize) -> i32 {
+    -((word * frame::VALUE_WORD_BYTES) as i32)
+}
 
 /// Continues where one more record fits: `count`, the records the lane holds (its plain frames
 /// counted), is below `limit` (`LaneStack::activation_limit`). Reads and writes no memory.
 #[inline(always)]
-pub(crate) fn admit_depth<S: Stage>(stage: &mut S, count: S::Word, limit: S::Word, miss: S::Miss) -> Option<()> {
+pub(crate) fn admit_depth<S: Stage>(
+    stage: &mut S,
+    count: S::Word,
+    limit: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let below = stage.ult(count, limit);
     stage.guard(below, miss)
 }
@@ -57,15 +64,27 @@ pub(crate) fn admit_depth<S: Stage>(stage: &mut S, count: S::Word, limit: S::Wor
 /// `admit_depth` on machine words, for the interpreter's re-entry of an array step's activation.
 #[inline(always)]
 pub fn concrete_below(count: u64, limit: u64) -> bool {
-    admit_depth(&mut super::Concrete::new(std::ptr::null()), count, limit, ()).is_some()
+    admit_depth(
+        &mut super::Concrete::new(std::ptr::null()),
+        count,
+        limit,
+        (),
+    )
+    .is_some()
 }
 
 /// A callback's admission: one more record (`admit_depth`) and `needed` words of the `free` the
 /// values stack keeps (`call::admit_room`). Reads and writes no memory; leaves at `miss`, having
 /// changed nothing.
 #[inline(always)]
-pub(crate) fn admit_callback<S: Stage>(stage: &mut S, count: S::Word, limit: S::Word, free: S::Word, needed: S::Word,
-    miss: S::Miss) -> Option<()> {
+pub(crate) fn admit_callback<S: Stage>(
+    stage: &mut S,
+    count: S::Word,
+    limit: S::Word,
+    free: S::Word,
+    needed: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     admit_depth(stage, count, limit, miss)?;
     admit_room(stage, free, needed, miss)
 }
@@ -73,7 +92,15 @@ pub(crate) fn admit_callback<S: Stage>(stage: &mut S, count: S::Word, limit: S::
 /// `admit_callback` on machine words (`lane_admit_prepared`).
 #[inline(always)]
 pub fn concrete_admit_callback(count: u64, limit: u64, free: u64, needed: u64) -> bool {
-    admit_callback(&mut super::Concrete::new(std::ptr::null()), count, limit, free, needed, ()).is_some()
+    admit_callback(
+        &mut super::Concrete::new(std::ptr::null()),
+        count,
+        limit,
+        free,
+        needed,
+        (),
+    )
+    .is_some()
 }
 
 /// Copies the `count` words at `source` to `destination`, both of the frame region. Writes
@@ -91,8 +118,22 @@ fn copy_words<S: Stage>(stage: &mut S, destination: S::Word, source: S::Word, co
 /// for a shape that keeps them, registers `registers..registers + argc` from `arguments` again.
 /// Reads `arguments[0..argc]`.
 #[inline(always)]
-pub fn fill_callback<S: Stage>(stage: &mut S, window: S::Word, arguments: S::Word, shape: CallbackWindow) {
-    fill_call(stage, window, &[], Passed::Window { arguments, count: shape.passed }, shape.registers);
+pub fn fill_callback<S: Stage>(
+    stage: &mut S,
+    window: S::Word,
+    arguments: S::Word,
+    shape: CallbackWindow,
+) {
+    fill_call(
+        stage,
+        window,
+        &[],
+        Passed::Window {
+            arguments,
+            count: shape.passed,
+        },
+        shape.registers,
+    );
     if shape.keeps {
         let kept = stage.add_imm(window, word_bytes(shape.registers));
         copy_words(stage, kept, arguments, shape.argc);
@@ -102,10 +143,23 @@ pub fn fill_callback<S: Stage>(stage: &mut S, window: S::Word, arguments: S::Wor
 /// `fill_callback` of words the tier holds rather than memory (an array step's element, index and
 /// array, after a reducer's accumulator): `N == shape.argc`. Writes the same registers.
 #[inline(always)]
-pub fn fill_callback_words<S: Stage, const N: usize>(stage: &mut S, window: S::Word, words: [S::Word; N],
-    shape: CallbackWindow) {
+pub fn fill_callback_words<S: Stage, const N: usize>(
+    stage: &mut S,
+    window: S::Word,
+    words: [S::Word; N],
+    shape: CallbackWindow,
+) {
     debug_assert_eq!(usize::from(shape.argc), N);
-    fill_call(stage, window, &[], Passed::Window { arguments: window, count: 0 }, shape.registers);
+    fill_call(
+        stage,
+        window,
+        &[],
+        Passed::Window {
+            arguments: window,
+            count: 0,
+        },
+        shape.registers,
+    );
     let at = Region::Frame.mutable();
     for (k, word) in words.into_iter().enumerate() {
         if k < usize::from(shape.passed) {
@@ -123,11 +177,20 @@ pub fn fill_callback_words<S: Stage, const N: usize>(stage: &mut S, window: S::W
 /// `CONTEXT_ENV` and `CONTEXT_CAPTURE`. One row for every entry that runs a prepared entry over a
 /// window (a callback's, and a suspended frame's register file, `lane_enter_suspended`).
 #[inline(always)]
-pub fn install_callback<S: Stage>(stage: &mut S, window: S::Word, context: CallbackContext<S::Word>) {
+pub fn install_callback<S: Stage>(
+    stage: &mut S,
+    window: S::Word,
+    context: CallbackContext<S::Word>,
+) {
     let at = Region::Frame.mutable();
     stage.store_u64(at, window, context_at(frame::CONTEXT_THIS), context.this);
     stage.store_u64(at, window, context_at(frame::CONTEXT_ENV), context.env);
-    stage.store_u64(at, window, context_at(frame::CONTEXT_CAPTURE), context.capture);
+    stage.store_u64(
+        at,
+        window,
+        context_at(frame::CONTEXT_CAPTURE),
+        context.capture,
+    );
 }
 
 #[cfg(test)]

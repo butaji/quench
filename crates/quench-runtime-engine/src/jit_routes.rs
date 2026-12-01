@@ -8,8 +8,14 @@
 use crate::ext_traits::*;
 
 /// The JIT's route of `specialize_in_lane` for a function with no ahead image.
-pub(crate) type LaneJit = fn(*mut quench_runtime::vm::engine_types::LaneContext, &quench_runtime::vm::engine_types::LaneView, u32, &[quench_runtime::Value],
-    Option<(u64, u64)>, crate::compiled::LaneBodyWork<'_>) -> crate::compiled::LaneBodyOutcome;
+pub(crate) type LaneJit = fn(
+    *mut quench_runtime::vm::engine_types::LaneContext,
+    &quench_runtime::vm::engine_types::LaneView,
+    u32,
+    &[quench_runtime::Value],
+    Option<(u64, u64)>,
+    crate::compiled::LaneBodyWork<'_>,
+) -> crate::compiled::LaneBodyOutcome;
 
 /// The routes `Vm::new` installs.
 pub(crate) struct JitRoutes {
@@ -29,8 +35,14 @@ pub(crate) struct JitRoutes {
     pub(crate) fuse: LaneFusion,
 }
 
-pub(crate) type LaneFusion = fn(&mut [crate::dispatch_fast::LaneInstruction], &[quench_runtime::bytecode::WideInstruction], &[quench_runtime::value::Value],
-    Option<&quench_runtime::compile::liveness::RegisterMasks>, bool, bool) -> Vec<(usize, usize)>;
+pub(crate) type LaneFusion = fn(
+    &mut [crate::dispatch_fast::LaneInstruction],
+    &[quench_runtime::bytecode::WideInstruction],
+    &[quench_runtime::value::Value],
+    Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    bool,
+    bool,
+) -> Vec<(usize, usize)>;
 
 static JIT: std::sync::OnceLock<JitRoutes> = std::sync::OnceLock::new();
 
@@ -69,7 +81,7 @@ fn quench_layer_enable_jit() {
 }
 const _: quench_runtime::vm::layer_hooks::signatures::enable_jit = quench_layer_enable_jit;
 
-use crate::dispatch_fast::{LaneHandler, LaneTable, ACC_POSITIONS, TABLE_ROW, TABLE_ROWS};
+use crate::dispatch_fast::{ACC_POSITIONS, LaneHandler, LaneTable, TABLE_ROW, TABLE_ROWS};
 /// The jump directions a lane table is indexed by: forward, then backward (a safepoint).
 const JUMP_DIRECTIONS: usize = 2;
 
@@ -84,7 +96,8 @@ impl LaneRow {
         let mut row = [[None; ACC_POSITIONS]; JUMP_DIRECTIONS];
         let mut entry = 0;
         while entry < JUMP_DIRECTIONS * ACC_POSITIONS {
-            row[entry / ACC_POSITIONS][entry % ACC_POSITIONS] = tables[entry / ACC_POSITIONS][entry % ACC_POSITIONS][op as usize];
+            row[entry / ACC_POSITIONS][entry % ACC_POSITIONS] =
+                tables[entry / ACC_POSITIONS][entry % ACC_POSITIONS][op as usize];
             entry += 1;
         }
         Self(op, row)
@@ -107,7 +120,7 @@ macro_rules! lane_rows {
             })*
         }
         /// Every opcode's row: a binary that makes runtimes with `Vm::new` installs these.
-        static ALL_LANE_ROWS: LaneRows = [$(lane_rows!(@all $group R0 R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 R15)),*]; 
+        static ALL_LANE_ROWS: LaneRows = [$(lane_rows!(@all $group R0 R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R13 R14 R15)),*];
     };
     (@group $index:literal $($row:ident $offset:literal)*) => {
         $(pub static $row: LaneRow = LaneRow::of($index * TABLE_ROW + $offset);)*
@@ -115,7 +128,27 @@ macro_rules! lane_rows {
     (@all $group:ident $($row:ident)*) => { [$(Some(&lane_rows::$group::$row)),*] };
 }
 #[cfg(feature = "jit")]
-lane_rows!(g0 = 0, g1 = 1, g2 = 2, g3 = 3, g4 = 4, g5 = 5, g6 = 6, g7 = 7, g8 = 8, g9 = 9, g10 = 10, g11 = 11, g12 = 12, g13 = 13, g14 = 14, g15 = 15, g16 = 16, g17 = 17, g18 = 18);
+lane_rows!(
+    g0 = 0,
+    g1 = 1,
+    g2 = 2,
+    g3 = 3,
+    g4 = 4,
+    g5 = 5,
+    g6 = 6,
+    g7 = 7,
+    g8 = 8,
+    g9 = 9,
+    g10 = 10,
+    g11 = 11,
+    g12 = 12,
+    g13 = 13,
+    g14 = 14,
+    g15 = 15,
+    g16 = 16,
+    g17 = 17,
+    g18 = 18
+);
 /// An execution-only support names no opcode's handlers (`quench_layer_enable_jit`).
 #[cfg(not(feature = "jit"))]
 pub mod lane_rows {}
@@ -123,7 +156,9 @@ pub mod lane_rows {}
 /// Opcodes per `lane_rows` group.
 pub const LANE_ROW_GROUP: u16 = TABLE_ROW;
 
-static LANE_ROWS: std::sync::OnceLock<&'static [[Option<&'static LaneRow>; TABLE_ROW as usize]; TABLE_ROWS]> = std::sync::OnceLock::new();
+static LANE_ROWS: std::sync::OnceLock<
+    &'static [[Option<&'static LaneRow>; TABLE_ROW as usize]; TABLE_ROWS],
+> = std::sync::OnceLock::new();
 
 /// Installs every opcode's lane handlers; the first installation holds.
 pub fn install_all_lane_rows() {
@@ -137,7 +172,8 @@ pub fn install_all_lane_rows() {
 /// fit the lane does.
 pub fn install_lane_rows(rows: &[&'static LaneRow]) {
     static JUMP: LaneRow = LaneRow::of(quench_runtime::staged::JUMP_ROW);
-    let mut installed: Box<[[Option<&'static LaneRow>; TABLE_ROW as usize]; TABLE_ROWS]> = Box::new([[None; TABLE_ROW as usize]; TABLE_ROWS]);
+    let mut installed: Box<[[Option<&'static LaneRow>; TABLE_ROW as usize]; TABLE_ROWS]> =
+        Box::new([[None; TABLE_ROW as usize]; TABLE_ROWS]);
     for row in rows.iter().copied().chain([&JUMP]) {
         installed[usize::from(row.0 / TABLE_ROW)][usize::from(row.0 % TABLE_ROW)] = Some(row);
     }

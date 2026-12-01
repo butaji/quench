@@ -19,11 +19,28 @@ pub fn run(config: &Config) -> Verdict {
     if !finished.success {
         return Err(finished.excerpt());
     }
-    let edits: Vec<&str> = finished.stdout.lines().filter(|line| EDITS.iter().any(|edit| line.starts_with(edit))).collect();
+    let edits: Vec<&str> = finished
+        .stdout
+        .lines()
+        .filter(|line| EDITS.iter().any(|edit| line.starts_with(edit)))
+        .collect();
     let packing = process::run(config.command(config.binary(LINT)?).arg(PACKING_REPORT))?;
-    let total = packing.stdout.lines().find_map(|line| line.strip_prefix(PACKING_TOTAL)).unwrap_or_default();
-    let mut report = vec![format!("ratchets hold, {} entries lowered; line-packing (reported, not gated): {total} packed lines", edits.len())];
-    report.extend(packing.stdout.lines().filter(|line| line.starts_with(PACKING_LINES) && !line.starts_with(PACKING_TOTAL)).map(str::to_owned));
+    let total = packing
+        .stdout
+        .lines()
+        .find_map(|line| line.strip_prefix(PACKING_TOTAL))
+        .unwrap_or_default();
+    let mut report = vec![format!(
+        "ratchets hold, {} entries lowered; line-packing (reported, not gated): {total} packed lines",
+        edits.len()
+    )];
+    report.extend(
+        packing
+            .stdout
+            .lines()
+            .filter(|line| line.starts_with(PACKING_LINES) && !line.starts_with(PACKING_TOTAL))
+            .map(str::to_owned),
+    );
     report.extend(edits.into_iter().map(str::to_owned));
     Ok(report.join("\n"))
 }

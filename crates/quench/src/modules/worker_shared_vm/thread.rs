@@ -4,8 +4,8 @@
 //! code with any fatal exception.
 
 use super::ports::{Endpoint, Message};
-use crate::{host::NodeHost, modules::js::node_state};
 use crate::shared_run::{EntryGoal, SharedCompletion, SharedInput};
+use crate::{host::NodeHost, modules::js::node_state};
 use quench_runtime::{NativeContext, RootId, RootedError, SerializedValue, Value};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -51,7 +51,9 @@ pub(crate) struct WorkerControl {
 
 impl WorkerControl {
     fn lock(&self) -> MutexGuard<'_, ControlState> {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(crate) fn set_online(&self) {
@@ -79,7 +81,8 @@ impl WorkerControl {
     /// The exit code, once all output and the fatal exception have been delivered.
     pub(crate) fn take_exit(&self) -> Option<i32> {
         let mut state = self.lock();
-        if !state.output.is_empty() || state.exit.as_ref().is_some_and(|exit| exit.error.is_some()) {
+        if !state.output.is_empty() || state.exit.as_ref().is_some_and(|exit| exit.error.is_some())
+        {
             return None;
         }
         state.exit.take().map(|exit| exit.code)
@@ -107,8 +110,14 @@ impl WorkerControl {
         let (code, error) = match outcome {
             Ok(SharedCompletion::Completed) => (0, None),
             Ok(SharedCompletion::GuestExit { code }) => (code, None),
-            Ok(SharedCompletion::PendingTopLevelAwait) => (i32::from(quench_runtime::UNSETTLED_TOP_LEVEL_AWAIT_EXIT), None),
-            Err(message) => (FATAL_EXIT_CODE, Some(failure.unwrap_or(Failure::Message(message)))),
+            Ok(SharedCompletion::PendingTopLevelAwait) => (
+                i32::from(quench_runtime::UNSETTLED_TOP_LEVEL_AWAIT_EXIT),
+                None,
+            ),
+            Err(message) => (
+                FATAL_EXIT_CODE,
+                Some(failure.unwrap_or(Failure::Message(message))),
+            ),
         };
         // A worker that came up ran JavaScript; one that failed earlier still reports online
         // first, as Node emits 'online' before 'error' and 'exit'.
@@ -176,12 +185,33 @@ fn run(thread_id: u64, launch: Launch, control: Arc<WorkerControl>) {
             libc::pthread_sigmask(libc::SIG_BLOCK, &mask, std::ptr::null_mut());
         }
     }
-    let Launch { filename, is_eval, argv, exec_path, exec_argv, env, data, environment, parent, mode, capabilities } = launch;
+    let Launch {
+        filename,
+        is_eval,
+        argv,
+        exec_path,
+        exec_argv,
+        env,
+        data,
+        environment,
+        parent,
+        mode,
+        capabilities,
+    } = launch;
     let (input, entry) = if is_eval {
-        let input = SharedInput::Eval { source: filename, goal: EntryGoal::CommonJs, exec_argv, print: false };
+        let input = SharedInput::Eval {
+            source: filename,
+            goal: EntryGoal::CommonJs,
+            exec_argv,
+            print: false,
+        };
         (input, EVAL_ENTRY_NAME.to_owned())
     } else {
-        let input = SharedInput::File { path: filename.clone().into(), exec_argv, goal: EntryGoal::Node };
+        let input = SharedInput::File {
+            path: filename.clone().into(),
+            exec_argv,
+            goal: EntryGoal::Node,
+        };
         (input, filename)
     };
     let mut process_argv = vec![exec_path, entry];
@@ -194,17 +224,30 @@ fn run(thread_id: u64, launch: Launch, control: Arc<WorkerControl>) {
         control: control.clone(),
         env,
     };
-    let outcome = crate::shared_run::execute_worker(input, process_argv, context, mode, capabilities);
+    let outcome =
+        crate::shared_run::execute_worker(input, process_argv, context, mode, capabilities);
     control.finish(outcome);
 }
 
 /// Record a worker's fatal exception for its parent before the VM reports it. Main-thread
 /// VMs are unaffected.
-pub(crate) fn capture_fatal(runtime: &mut quench_runtime::Runtime<NodeHost>, exception: Option<RootId>) {
-    if runtime.host_mut().shared_state().borrow().messaging.context.is_none() {
+pub(crate) fn capture_fatal(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    exception: Option<RootId>,
+) {
+    if runtime
+        .host_mut()
+        .shared_state()
+        .borrow()
+        .messaging
+        .context
+        .is_none()
+    {
         return;
     }
-    let Ok(operation) = runtime.host_function(crate::host::shared_vm::operation!("workerCaptureError")) else {
+    let Ok(operation) =
+        runtime.host_function(crate::host::shared_vm::operation!("workerCaptureError"))
+    else {
         return;
     };
     let receiver = runtime.root(Value::UNDEFINED);
@@ -223,7 +266,12 @@ pub(crate) fn capture_error(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let exception = args.first().copied().unwrap_or_else(|| c.undefined());
-    let control = node_state(c).borrow().messaging.context.as_ref().map(|context| context.control.clone());
+    let control = node_state(c)
+        .borrow()
+        .messaging
+        .context
+        .as_ref()
+        .map(|context| context.control.clone());
     if let Some(control) = control {
         let failure = match c.serialize_rooted(exception, &[], &[]) {
             Ok(value) => Failure::Thrown(value),

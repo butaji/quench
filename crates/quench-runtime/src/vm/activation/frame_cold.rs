@@ -1,8 +1,8 @@
 //! What few suspended frames hold, boxed off their record (`FrameRecord::cold`).
 
 use super::FrameRecord;
-use crate::bytecode::Atom;
 use crate::Value;
+use crate::bytecode::Atom;
 
 /// A frame record's rarely held state: the arguments legacy reflection or an `arguments`
 /// object keeps, the dynamic bindings a sloppy direct eval makes, the `with` objects of its
@@ -84,7 +84,10 @@ impl FrameRecord {
 
     /// The dynamic bindings it holds itself, taken: an environment takes them over.
     pub fn take_dynamic_bindings(&mut self) -> Vec<(Atom, Value)> {
-        self.cold.as_mut().map(|cold| std::mem::take(&mut cold.dynamic_bindings)).unwrap_or_default()
+        self.cold
+            .as_mut()
+            .map(|cold| std::mem::take(&mut cold.dynamic_bindings))
+            .unwrap_or_default()
     }
 
     /// The scope stack the frame detached when it suspended: the `with` objects of its

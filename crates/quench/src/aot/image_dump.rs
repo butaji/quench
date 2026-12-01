@@ -14,8 +14,8 @@
 //! A start that cannot have every address, or runs under a configuration the dump did not
 //! (`adoptable`), decodes the snapshot as before.
 
-mod capture;
 mod adopt;
+mod capture;
 mod encode;
 mod finish;
 
@@ -87,9 +87,13 @@ fn put(out: &mut Vec<u8>, value: u64) {
 }
 
 fn take(bytes: &[u8], at: &mut usize) -> Result<u64, String> {
-    let word = bytes.get(*at..*at + WORD_BYTES).ok_or("truncated image dump")?;
+    let word = bytes
+        .get(*at..*at + WORD_BYTES)
+        .ok_or("truncated image dump")?;
     *at += WORD_BYTES;
-    Ok(u64::from_le_bytes(word.try_into().map_err(|_| "truncated image dump")?))
+    Ok(u64::from_le_bytes(
+        word.try_into().map_err(|_| "truncated image dump")?,
+    ))
 }
 
 /// The saved run this process dumps (`DUMP_VARIABLE`), if it dumps one.

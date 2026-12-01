@@ -202,25 +202,82 @@ impl Tick {
     /// The host operation, and the name of the Node function it is.
     fn operation(self) -> (crate::host::shared_vm::MarkedOperation, &'static str) {
         match self {
-            Self::EmitReadable => (crate::host::shared_vm::marked_operation!("streamTickEmitReadable"), "emitReadable_"),
-            Self::MaybeReadMore => (crate::host::shared_vm::marked_operation!("streamTickMaybeReadMore"), "maybeReadMore_"),
-            Self::ReadZero => (crate::host::shared_vm::marked_operation!("streamTickReadZero"), "nReadingNextTick"),
-            Self::UpdateReadableListening => (crate::host::shared_vm::marked_operation!("streamTickUpdateReadableListening"), "updateReadableListening"),
-            Self::Resume => (crate::host::shared_vm::marked_operation!("streamTickResume"), "resume_"),
-            Self::EndReadable => (crate::host::shared_vm::marked_operation!("streamTickEndReadable"), "endReadableNT"),
-            Self::EndWritable => (crate::host::shared_vm::marked_operation!("streamTickEndWritable"), "endWritableNT"),
-            Self::OnWriteError => (crate::host::shared_vm::marked_operation!("streamTickOnWriteError"), "onwriteError"),
-            Self::AfterWrite => (crate::host::shared_vm::marked_operation!("streamTickAfterWrite"), "afterWrite"),
-            Self::AfterWriteBatch => (crate::host::shared_vm::marked_operation!("streamTickAfterWriteTick"), "afterWriteTick"),
-            Self::FinishIfNeeded => (crate::host::shared_vm::marked_operation!("streamTickFinishIfNeeded"), ""),
-            Self::Finish => (crate::host::shared_vm::marked_operation!("streamTickFinish"), "finish"),
-            Self::ErrorBuffer => (crate::host::shared_vm::marked_operation!("streamTickErrorBuffer"), "errorBuffer"),
-            Self::EmitErrorClose => (crate::host::shared_vm::marked_operation!("streamTickEmitErrorClose"), "emitErrorCloseNT"),
-            Self::EmitClose => (crate::host::shared_vm::marked_operation!("streamTickEmitClose"), "emitCloseNT"),
-            Self::EmitError => (crate::host::shared_vm::marked_operation!("streamTickEmitError"), "emitErrorNT"),
-            Self::Construct => (crate::host::shared_vm::marked_operation!("streamTickConstruct"), "constructNT"),
-            Self::EmitCloseLegacy => (crate::host::shared_vm::marked_operation!("streamTickEmitCloseLegacy"), "emitCloseLegacy"),
-            Self::EmitErrorCloseLegacy => (crate::host::shared_vm::marked_operation!("streamTickEmitErrorCloseLegacy"), "emitErrorCloseLegacy"),
+            Self::EmitReadable => (
+                crate::host::shared_vm::marked_operation!("streamTickEmitReadable"),
+                "emitReadable_",
+            ),
+            Self::MaybeReadMore => (
+                crate::host::shared_vm::marked_operation!("streamTickMaybeReadMore"),
+                "maybeReadMore_",
+            ),
+            Self::ReadZero => (
+                crate::host::shared_vm::marked_operation!("streamTickReadZero"),
+                "nReadingNextTick",
+            ),
+            Self::UpdateReadableListening => (
+                crate::host::shared_vm::marked_operation!("streamTickUpdateReadableListening"),
+                "updateReadableListening",
+            ),
+            Self::Resume => (
+                crate::host::shared_vm::marked_operation!("streamTickResume"),
+                "resume_",
+            ),
+            Self::EndReadable => (
+                crate::host::shared_vm::marked_operation!("streamTickEndReadable"),
+                "endReadableNT",
+            ),
+            Self::EndWritable => (
+                crate::host::shared_vm::marked_operation!("streamTickEndWritable"),
+                "endWritableNT",
+            ),
+            Self::OnWriteError => (
+                crate::host::shared_vm::marked_operation!("streamTickOnWriteError"),
+                "onwriteError",
+            ),
+            Self::AfterWrite => (
+                crate::host::shared_vm::marked_operation!("streamTickAfterWrite"),
+                "afterWrite",
+            ),
+            Self::AfterWriteBatch => (
+                crate::host::shared_vm::marked_operation!("streamTickAfterWriteTick"),
+                "afterWriteTick",
+            ),
+            Self::FinishIfNeeded => (
+                crate::host::shared_vm::marked_operation!("streamTickFinishIfNeeded"),
+                "",
+            ),
+            Self::Finish => (
+                crate::host::shared_vm::marked_operation!("streamTickFinish"),
+                "finish",
+            ),
+            Self::ErrorBuffer => (
+                crate::host::shared_vm::marked_operation!("streamTickErrorBuffer"),
+                "errorBuffer",
+            ),
+            Self::EmitErrorClose => (
+                crate::host::shared_vm::marked_operation!("streamTickEmitErrorClose"),
+                "emitErrorCloseNT",
+            ),
+            Self::EmitClose => (
+                crate::host::shared_vm::marked_operation!("streamTickEmitClose"),
+                "emitCloseNT",
+            ),
+            Self::EmitError => (
+                crate::host::shared_vm::marked_operation!("streamTickEmitError"),
+                "emitErrorNT",
+            ),
+            Self::Construct => (
+                crate::host::shared_vm::marked_operation!("streamTickConstruct"),
+                "constructNT",
+            ),
+            Self::EmitCloseLegacy => (
+                crate::host::shared_vm::marked_operation!("streamTickEmitCloseLegacy"),
+                "emitCloseLegacy",
+            ),
+            Self::EmitErrorCloseLegacy => (
+                crate::host::shared_vm::marked_operation!("streamTickEmitErrorCloseLegacy"),
+                "emitErrorCloseLegacy",
+            ),
         }
     }
 }
@@ -240,7 +297,15 @@ pub(crate) struct Intrinsics {
     pub(crate) module: RootId,
 }
 
-crate::host::startup_snapshot::host_snap_struct!(Intrinsics { slots, classes, ticks, nop, promise, promise_then, module });
+crate::host::startup_snapshot::host_snap_struct!(Intrinsics {
+    slots,
+    classes,
+    ticks,
+    nop,
+    promise,
+    promise_then,
+    module
+});
 
 impl Intrinsics {
     pub(crate) fn slot(&self, slot: Slot) -> RootId {
@@ -269,13 +334,13 @@ const _: () = {
 };
 
 /// What `pick` reads of the intrinsics, without copying the rest.
-pub(crate) fn intrinsic<T>(c: &mut Context<'_>, pick: impl FnOnce(&Intrinsics) -> T) -> Result<T, RootedError> {
+pub(crate) fn intrinsic<T>(
+    c: &mut Context<'_>,
+    pick: impl FnOnce(&Intrinsics) -> T,
+) -> Result<T, RootedError> {
     let picked = node_state(c).borrow().stream_intrinsics.as_ref().map(pick);
     picked.ok_or_else(|| RootedError::host("stream module is not initialized"))
 }
-
-
-
 
 /// Makes `constructor` and its prototype inherit from `parent` and its prototype, as
 /// `class extends` does; returns the prototype.
@@ -292,17 +357,22 @@ pub(crate) fn get_slot(c: &mut Context<'_>, object: RootId, slot: Slot) -> Outco
     c.get_property_rooted(object, key)
 }
 
-pub(crate) fn put_slot(c: &mut Context<'_>, object: RootId, slot: Slot, value: RootId) -> Result<(), RootedError> {
+pub(crate) fn put_slot(
+    c: &mut Context<'_>,
+    object: RootId,
+    slot: Slot,
+    value: RootId,
+) -> Result<(), RootedError> {
     let key = intrinsic(c, |i| i.slot(slot))?;
     c.set_property_rooted(object, key, value, object).map(drop)
 }
 
-
-
-
-
 /// Whether `object[name]` is truthy.
-pub(crate) fn truthy_member(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bool, RootedError> {
+pub(crate) fn truthy_member(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+) -> Result<bool, RootedError> {
     let value = get(c, object, name)?;
     c.truthy_rooted(value)
 }
@@ -316,24 +386,43 @@ pub(crate) fn number(c: &mut Context<'_>, object: RootId, name: &str) -> Result<
     }
 }
 
-pub(crate) fn put_number(c: &mut Context<'_>, object: RootId, name: &str, value: f64) -> Result<(), RootedError> {
+pub(crate) fn put_number(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+    value: f64,
+) -> Result<(), RootedError> {
     let value = c.number(value);
     put(c, object, name, value)
 }
 
-pub(crate) fn put_bool(c: &mut Context<'_>, object: RootId, name: &str, value: bool) -> Result<(), RootedError> {
+pub(crate) fn put_bool(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+    value: bool,
+) -> Result<(), RootedError> {
     let value = c.boolean(value);
     put(c, object, name, value)
 }
 
-
 /// `stream.emit(event, ...args)`, through the stream's own `emit`.
-pub(crate) fn emit(c: &mut Context<'_>, stream: RootId, event: &str, args: &[RootId]) -> Result<bool, RootedError> {
+pub(crate) fn emit(
+    c: &mut Context<'_>,
+    stream: RootId,
+    event: &str,
+    args: &[RootId],
+) -> Result<bool, RootedError> {
     let event = c.string_rooted(event);
     emit_key(c, stream, event, args)
 }
 
-pub(crate) fn emit_key(c: &mut Context<'_>, stream: RootId, event: RootId, args: &[RootId]) -> Result<bool, RootedError> {
+pub(crate) fn emit_key(
+    c: &mut Context<'_>,
+    stream: RootId,
+    event: RootId,
+    args: &[RootId],
+) -> Result<bool, RootedError> {
     let mut values = Vec::with_capacity(args.len() + 1);
     values.push(event);
     values.extend_from_slice(args);
@@ -341,38 +430,62 @@ pub(crate) fn emit_key(c: &mut Context<'_>, stream: RootId, event: RootId, args:
     c.truthy_rooted(result)
 }
 
-pub(crate) fn listener_count(c: &mut Context<'_>, emitter: RootId, event: &str) -> Result<f64, RootedError> {
+pub(crate) fn listener_count(
+    c: &mut Context<'_>,
+    emitter: RootId,
+    event: &str,
+) -> Result<f64, RootedError> {
     let event = c.string_rooted(event);
     let count = call_method(c, emitter, "listenerCount", &[event])?;
     c.to_number(count)
 }
 
-pub(crate) fn on(c: &mut Context<'_>, emitter: RootId, event: &str, listener: RootId) -> Result<(), RootedError> {
+pub(crate) fn on(
+    c: &mut Context<'_>,
+    emitter: RootId,
+    event: &str,
+    listener: RootId,
+) -> Result<(), RootedError> {
     let event = c.string_rooted(event);
     call_method(c, emitter, "on", &[event, listener]).map(drop)
 }
 
-pub(crate) fn once(c: &mut Context<'_>, emitter: RootId, event: &str, listener: RootId) -> Result<(), RootedError> {
+pub(crate) fn once(
+    c: &mut Context<'_>,
+    emitter: RootId,
+    event: &str,
+    listener: RootId,
+) -> Result<(), RootedError> {
     let event = c.string_rooted(event);
     call_method(c, emitter, "once", &[event, listener]).map(drop)
 }
 
-pub(crate) fn remove_listener(c: &mut Context<'_>, emitter: RootId, event: &str, listener: RootId) -> Result<(), RootedError> {
+pub(crate) fn remove_listener(
+    c: &mut Context<'_>,
+    emitter: RootId,
+    event: &str,
+    listener: RootId,
+) -> Result<(), RootedError> {
     let event = c.string_rooted(event);
     call_method(c, emitter, "removeListener", &[event, listener]).map(drop)
 }
 
-
-
-
 /// `process.nextTick(operation, ...args)` for one of the module's scheduled operations.
-pub(crate) fn tick(c: &mut Context<'_>, operation: Tick, args: &[RootId]) -> Result<(), RootedError> {
+pub(crate) fn tick(
+    c: &mut Context<'_>,
+    operation: Tick,
+    args: &[RootId],
+) -> Result<(), RootedError> {
     let callback = intrinsic(c, |i| i.tick(operation))?;
     next_tick(c, callback, args)
 }
 
 /// `process.nextTick(callback, ...args)`.
-pub(crate) fn next_tick(c: &mut Context<'_>, callback: RootId, args: &[RootId]) -> Result<(), RootedError> {
+pub(crate) fn next_tick(
+    c: &mut Context<'_>,
+    callback: RootId,
+    args: &[RootId],
+) -> Result<(), RootedError> {
     let receiver = c.undefined();
     super::shared_event_loop::queue_next_tick(c, callback, receiver, args)
 }
@@ -382,13 +495,21 @@ pub(crate) fn next_tick(c: &mut Context<'_>, callback: RootId, args: &[RootId]) 
 pub(crate) fn attempt<T>(result: Result<T, RootedError>) -> Result<Result<T, RootId>, RootedError> {
     match result {
         Ok(value) => Ok(Ok(value)),
-        Err(RootedError { exception: Some(exception), .. }) => Ok(Err(exception)),
+        Err(RootedError {
+            exception: Some(exception),
+            ..
+        }) => Ok(Err(exception)),
         Err(error) => Err(error),
     }
 }
 
 /// `await value`, continuing with `fulfilled(result)` or `rejected(reason)` as reactions.
-pub(crate) fn await_then(c: &mut Context<'_>, value: RootId, fulfilled: RootId, rejected: RootId) -> Result<(), RootedError> {
+pub(crate) fn await_then(
+    c: &mut Context<'_>,
+    value: RootId,
+    fulfilled: RootId,
+    rejected: RootId,
+) -> Result<(), RootedError> {
     let intrinsics = intrinsic(c, |i| *i)?;
     let promise = if promise_resolves_to_itself(c, value, intrinsics.promise)? {
         value
@@ -402,7 +523,11 @@ pub(crate) fn await_then(c: &mut Context<'_>, value: RootId, fulfilled: RootId, 
 }
 
 /// `PromiseResolve(%Promise%, value)` returns `value` itself: a promise of `%Promise%`.
-fn promise_resolves_to_itself(c: &mut Context<'_>, value: RootId, constructor: RootId) -> Result<bool, RootedError> {
+fn promise_resolves_to_itself(
+    c: &mut Context<'_>,
+    value: RootId,
+    constructor: RootId,
+) -> Result<bool, RootedError> {
     if !c.is_promise_rooted(value)? {
         return Ok(false);
     }
@@ -434,7 +559,11 @@ fn key_root(c: &mut Context<'_>, key: Key) -> Outcome {
 
 /// Methods as Node assigns them: enumerable, writable and configurable.
 /// Each is `(key, operation, function name)`.
-pub(crate) fn define_methods(c: &mut Context<'_>, target: RootId, methods: &[(Key, crate::host::shared_vm::MarkedOperation, &str)]) -> Result<(), RootedError> {
+pub(crate) fn define_methods(
+    c: &mut Context<'_>,
+    target: RootId,
+    methods: &[(Key, crate::host::shared_vm::MarkedOperation, &str)],
+) -> Result<(), RootedError> {
     for &(key, operation, name) in methods {
         let function = c.host_function_named(operation.id(), name)?;
         let key = key_root(c, key)?;
@@ -477,7 +606,11 @@ fn make_symbol(c: &mut Context<'_>, source: SymbolSource) -> Outcome {
         SymbolSource::WellKnown(name) => get(c, symbol, name),
         SymbolSource::WellKnownOr(name, key) => {
             let known = get(c, symbol, name)?;
-            if is_undefined(c, known) { registered(c, key) } else { Ok(known) }
+            if is_undefined(c, known) {
+                registered(c, key)
+            } else {
+                Ok(known)
+            }
         }
     }
 }
@@ -519,7 +652,15 @@ fn build(c: &mut Context<'_>) -> Outcome {
     let promise_then = get(c, promise_prototype, "then")?;
     let promise_then = c.retain(promise_then)?;
     let promise = c.retain(promise)?;
-    let mut intrinsics = Intrinsics { slots, classes: [undefined; Class::COUNT], ticks, nop, promise, promise_then, module: undefined };
+    let mut intrinsics = Intrinsics {
+        slots,
+        classes: [undefined; Class::COUNT],
+        ticks,
+        nop,
+        promise,
+        promise_then,
+        module: undefined,
+    };
     node_state(c).borrow_mut().stream_intrinsics = Some(intrinsics);
     let emitter = get(c, global, "__nodeEventEmitter")?;
     let buffer = super::buffer_shared_vm::fast_buffer_constructor(c)?;
@@ -549,7 +690,15 @@ fn build(c: &mut Context<'_>) -> Outcome {
         intrinsics.classes[class as usize] = c.retain(value)?;
     }
     node_state(c).borrow_mut().stream_intrinsics = Some(intrinsics);
-    exports(c, stream, readable, writable, duplex, transform, pass_through)?;
+    exports(
+        c,
+        stream,
+        readable,
+        writable,
+        duplex,
+        transform,
+        pass_through,
+    )?;
     intrinsics.module = c.retain(stream)?;
     node_state(c).borrow_mut().stream_intrinsics = Some(intrinsics);
     Ok(stream)
@@ -579,17 +728,49 @@ fn exports(
         c,
         stream,
         &[
-            (Key::Name("duplexPair"), crate::host::shared_vm::marked_operation!("streamDuplexPair"), "duplexPair"),
-            (Key::Name("pipeline"), crate::host::shared_vm::marked_operation!("streamPipeline"), "pipeline"),
-            (Key::Name("addAbortSignal"), crate::host::shared_vm::marked_operation!("streamAddAbortSignal"), "addAbortSignal"),
-            (Key::Name("finished"), crate::host::shared_vm::marked_operation!("streamFinished"), "eos"),
-            (Key::Name("destroy"), crate::host::shared_vm::marked_operation!("streamDestroyer"), "destroyer"),
-            (Key::Name("setDefaultHighWaterMark"), crate::host::shared_vm::marked_operation!("streamSetDefaultHighWaterMark"), "setDefaultHighWaterMark"),
-            (Key::Name("getDefaultHighWaterMark"), crate::host::shared_vm::marked_operation!("streamGetDefaultHighWaterMark"), "getDefaultHighWaterMark"),
+            (
+                Key::Name("duplexPair"),
+                crate::host::shared_vm::marked_operation!("streamDuplexPair"),
+                "duplexPair",
+            ),
+            (
+                Key::Name("pipeline"),
+                crate::host::shared_vm::marked_operation!("streamPipeline"),
+                "pipeline",
+            ),
+            (
+                Key::Name("addAbortSignal"),
+                crate::host::shared_vm::marked_operation!("streamAddAbortSignal"),
+                "addAbortSignal",
+            ),
+            (
+                Key::Name("finished"),
+                crate::host::shared_vm::marked_operation!("streamFinished"),
+                "eos",
+            ),
+            (
+                Key::Name("destroy"),
+                crate::host::shared_vm::marked_operation!("streamDestroyer"),
+                "destroyer",
+            ),
+            (
+                Key::Name("setDefaultHighWaterMark"),
+                crate::host::shared_vm::marked_operation!("streamSetDefaultHighWaterMark"),
+                "setDefaultHighWaterMark",
+            ),
+            (
+                Key::Name("getDefaultHighWaterMark"),
+                crate::host::shared_vm::marked_operation!("streamGetDefaultHighWaterMark"),
+                "getDefaultHighWaterMark",
+            ),
         ],
     )?;
     let promises = promises_module(c)?;
-    let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("streamConstant"), "get", promises)?;
+    let getter = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("streamConstant"),
+        "get",
+        promises,
+    )?;
     let key = c.string_rooted("promises");
     let undefined = c.undefined();
     let fields = DescriptorFields {
@@ -611,9 +792,21 @@ fn exports(
         c,
         stream,
         &[
-            (Key::Name("_isArrayBufferView"), crate::host::shared_vm::marked_operation!("streamIsArrayBufferView"), "isView"),
-            (Key::Name("_isUint8Array"), crate::host::shared_vm::marked_operation!("streamIsUint8Array"), "isUint8Array"),
-            (Key::Name("_uint8ArrayToBuffer"), crate::host::shared_vm::marked_operation!("streamUint8ArrayToBuffer"), "_uint8ArrayToBuffer"),
+            (
+                Key::Name("_isArrayBufferView"),
+                crate::host::shared_vm::marked_operation!("streamIsArrayBufferView"),
+                "isView",
+            ),
+            (
+                Key::Name("_isUint8Array"),
+                crate::host::shared_vm::marked_operation!("streamIsUint8Array"),
+                "isUint8Array",
+            ),
+            (
+                Key::Name("_uint8ArrayToBuffer"),
+                crate::host::shared_vm::marked_operation!("streamUint8ArrayToBuffer"),
+                "_uint8ArrayToBuffer",
+            ),
         ],
     )?;
     Ok(())
@@ -625,7 +818,11 @@ fn custom_promisify(c: &mut Context<'_>, target: RootId, value: RootId) -> Resul
     let symbol = get(c, global, "Symbol")?;
     let description = c.string_rooted("nodejs.util.promisify.custom");
     let key = call_method(c, symbol, "for", &[description])?;
-    let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("streamConstant"), "get", value)?;
+    let getter = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("streamConstant"),
+        "get",
+        value,
+    )?;
     let undefined = c.undefined();
     let fields = DescriptorFields {
         get: Some(getter),
@@ -645,8 +842,16 @@ fn promises_module(c: &mut Context<'_>) -> Outcome {
         c,
         module,
         &[
-            (Key::Name("finished"), crate::host::shared_vm::marked_operation!("streamPromisesFinished"), "finished"),
-            (Key::Name("pipeline"), crate::host::shared_vm::marked_operation!("streamPromisesPipeline"), "pipeline"),
+            (
+                Key::Name("finished"),
+                crate::host::shared_vm::marked_operation!("streamPromisesFinished"),
+                "finished",
+            ),
+            (
+                Key::Name("pipeline"),
+                crate::host::shared_vm::marked_operation!("streamPromisesPipeline"),
+                "pipeline",
+            ),
         ],
     )?;
     Ok(module)
@@ -692,26 +897,78 @@ fn internal_module(c: &mut Context<'_>, relative: &str) -> Outcome {
     let stream = module(c)?;
     let module = c.object_rooted()?;
     let members: &[(&str, crate::host::shared_vm::MarkedOperation, &str)] = match relative {
-        "internal/streams/legacy" => &[("prependListener", crate::host::shared_vm::marked_operation!("streamPrependListener"), "prependListener")],
+        "internal/streams/legacy" => &[(
+            "prependListener",
+            crate::host::shared_vm::marked_operation!("streamPrependListener"),
+            "prependListener",
+        )],
         "internal/streams/state" => &[
-            ("getHighWaterMark", crate::host::shared_vm::marked_operation!("streamGetHighWaterMark"), "getHighWaterMark"),
-            ("getDefaultHighWaterMark", crate::host::shared_vm::marked_operation!("streamGetDefaultHighWaterMark"), "getDefaultHighWaterMark"),
-            ("setDefaultHighWaterMark", crate::host::shared_vm::marked_operation!("streamSetDefaultHighWaterMark"), "setDefaultHighWaterMark"),
+            (
+                "getHighWaterMark",
+                crate::host::shared_vm::marked_operation!("streamGetHighWaterMark"),
+                "getHighWaterMark",
+            ),
+            (
+                "getDefaultHighWaterMark",
+                crate::host::shared_vm::marked_operation!("streamGetDefaultHighWaterMark"),
+                "getDefaultHighWaterMark",
+            ),
+            (
+                "setDefaultHighWaterMark",
+                crate::host::shared_vm::marked_operation!("streamSetDefaultHighWaterMark"),
+                "setDefaultHighWaterMark",
+            ),
         ],
         "internal/streams/destroy" => &[
-            ("construct", crate::host::shared_vm::marked_operation!("streamConstructImpl"), "construct"),
-            ("destroyer", crate::host::shared_vm::marked_operation!("streamDestroyer"), "destroyer"),
-            ("destroy", crate::host::shared_vm::marked_operation!("streamDestroy"), "destroy"),
-            ("undestroy", crate::host::shared_vm::marked_operation!("streamUndestroy"), "undestroy"),
-            ("errorOrDestroy", crate::host::shared_vm::marked_operation!("streamErrorOrDestroy"), "errorOrDestroy"),
+            (
+                "construct",
+                crate::host::shared_vm::marked_operation!("streamConstructImpl"),
+                "construct",
+            ),
+            (
+                "destroyer",
+                crate::host::shared_vm::marked_operation!("streamDestroyer"),
+                "destroyer",
+            ),
+            (
+                "destroy",
+                crate::host::shared_vm::marked_operation!("streamDestroy"),
+                "destroy",
+            ),
+            (
+                "undestroy",
+                crate::host::shared_vm::marked_operation!("streamUndestroy"),
+                "undestroy",
+            ),
+            (
+                "errorOrDestroy",
+                crate::host::shared_vm::marked_operation!("streamErrorOrDestroy"),
+                "errorOrDestroy",
+            ),
         ],
         "internal/streams/pipeline" => &[
-            ("pipelineImpl", crate::host::shared_vm::marked_operation!("streamPipelineImpl"), "pipelineImpl"),
-            ("pipeline", crate::host::shared_vm::marked_operation!("streamPipeline"), "pipeline"),
+            (
+                "pipelineImpl",
+                crate::host::shared_vm::marked_operation!("streamPipelineImpl"),
+                "pipelineImpl",
+            ),
+            (
+                "pipeline",
+                crate::host::shared_vm::marked_operation!("streamPipeline"),
+                "pipeline",
+            ),
         ],
         "internal/streams/add-abort-signal" => &[
-            ("addAbortSignal", crate::host::shared_vm::marked_operation!("streamAddAbortSignal"), "addAbortSignal"),
-            ("addAbortSignalNoValidate", crate::host::shared_vm::marked_operation!("streamAddAbortSignalNoValidate"), ""),
+            (
+                "addAbortSignal",
+                crate::host::shared_vm::marked_operation!("streamAddAbortSignal"),
+                "addAbortSignal",
+            ),
+            (
+                "addAbortSignalNoValidate",
+                crate::host::shared_vm::marked_operation!("streamAddAbortSignalNoValidate"),
+                "",
+            ),
         ],
         _ => &[],
     };

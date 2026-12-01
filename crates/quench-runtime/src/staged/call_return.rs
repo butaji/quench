@@ -37,15 +37,25 @@ pub trait ScriptReturn {
 /// of the caller's program completes, a plain frame pops its header. `None`, which changes
 /// nothing, for any other, which `step_activation_return_of` decides.
 #[inline(always)]
-pub fn step_return_one_op_of<S: ScriptReturn>(stage: &mut S, value: S::Value) -> Option<S::Returned> {
-    if stage.leaf() { stage.leaf_header(value) } else { stage.plain_header(value) }
+pub fn step_return_one_op_of<S: ScriptReturn>(
+    stage: &mut S,
+    value: S::Value,
+) -> Option<S::Returned> {
+    if stage.leaf() {
+        stage.leaf_header(value)
+    } else {
+        stage.plain_header(value)
+    }
 }
 
 /// The return with `value` of the running script activation past its header: a run of plain frames
 /// that return their callee's completion (`return f()`) pops, which the run proved, and the
 /// outermost one's header returns; else the side record's completion.
 #[inline(always)]
-pub fn step_return_past_header_of<S: ScriptReturn>(stage: &mut S, value: S::Value) -> Option<S::Returned> {
+pub fn step_return_past_header_of<S: ScriptReturn>(
+    stage: &mut S,
+    value: S::Value,
+) -> Option<S::Returned> {
     if let Some(above) = stage.returning_run() {
         stage.pop_returning(above);
         return stage.plain_header(value);
@@ -57,15 +67,25 @@ pub fn step_return_past_header_of<S: ScriptReturn>(stage: &mut S, value: S::Valu
 /// completes the running leaf in full, which also crosses programs where the one op declines; any
 /// other returns past its header.
 #[inline(always)]
-pub fn step_return_past_op_of<S: ScriptReturn>(stage: &mut S, value: S::Value) -> Option<S::Returned> {
-    if stage.leaf() { stage.complete_leaf(value) } else { step_return_past_header_of(stage, value) }
+pub fn step_return_past_op_of<S: ScriptReturn>(
+    stage: &mut S,
+    value: S::Value,
+) -> Option<S::Returned> {
+    if stage.leaf() {
+        stage.complete_leaf(value)
+    } else {
+        step_return_past_header_of(stage, value)
+    }
 }
 
 /// The return with `value` of the running script activation: a leaf's record completes the running
 /// leaf; any other returns its header plainly, else past it (`step_return_past_header_of`).
 /// `None`, which changes nothing, leaves the completion to the general returns.
 #[inline(always)]
-pub fn step_activation_return_of<S: ScriptReturn>(stage: &mut S, value: S::Value) -> Option<S::Returned> {
+pub fn step_activation_return_of<S: ScriptReturn>(
+    stage: &mut S,
+    value: S::Value,
+) -> Option<S::Returned> {
     if stage.leaf() {
         return stage.complete_leaf(value);
     }
@@ -123,7 +143,9 @@ pub trait ReturningChain {
 /// A body's callee ends the run (unless a crossing frame lies above it); a flagged completion,
 /// or a frame that is not a script one, declines it.
 #[inline(always)]
-pub fn returning_chain<S: ReturningChain>(frames: impl Iterator<Item = Option<S::Frame>>) -> Option<(usize, S::Frame, bool)> {
+pub fn returning_chain<S: ReturningChain>(
+    frames: impl Iterator<Item = Option<S::Frame>>,
+) -> Option<(usize, S::Frame, bool)> {
     let (mut above, mut crossed) = (0, false);
     for frame in frames {
         let frame = frame?;
@@ -146,7 +168,10 @@ pub fn returning_chain<S: ReturningChain>(frames: impl Iterator<Item = Option<S:
 /// body, across programs, or plainly, back in its caller's program where the run crossed).
 /// `None`, which changes nothing, leaves any other completion to the general returns.
 #[inline(always)]
-pub fn step_returning_chain_of<S: ReturningChain>(stage: &mut S, value: S::Value) -> Option<S::Resume> {
+pub fn step_returning_chain_of<S: ReturningChain>(
+    stage: &mut S,
+    value: S::Value,
+) -> Option<S::Resume> {
     let frames = stage.frames();
     let (above, outermost, crossed) = returning_chain::<S>(frames)?;
     stage.discard(above, outermost);
@@ -165,7 +190,10 @@ pub fn step_returning_chain_of<S: ReturningChain>(stage: &mut S, value: S::Value
 /// a plain frame crosses by its header's flag, so one without it declines before its side record
 /// is read. `None`, which changes nothing, for any other.
 #[inline(always)]
-pub fn step_cross_return_of<S: ReturningChain>(stage: &mut S, value: S::Value) -> Option<S::Resume> {
+pub fn step_cross_return_of<S: ReturningChain>(
+    stage: &mut S,
+    value: S::Value,
+) -> Option<S::Resume> {
     if stage.plain_header_crosses() == Some(false) {
         return None;
     }
@@ -191,37 +219,76 @@ mod tests {
     impl ScriptReturn for Rules {
         type Value = u32;
         type Returned = u32;
-        fn leaf(&self) -> bool { self.leaf }
-        fn leaf_header(&mut self, _value: u32) -> Option<u32> { self.log.push("leaf_header"); self.leaf_header }
-        fn complete_leaf(&mut self, _value: u32) -> Option<u32> { self.log.push("complete_leaf"); self.complete_leaf }
-        fn plain_header(&mut self, _value: u32) -> Option<u32> { self.log.push("plain_header"); self.header }
-        fn returning_run(&mut self) -> Option<usize> { self.log.push("returning_run"); self.run }
-        fn pop_returning(&mut self, _above: usize) { self.log.push("pop_returning") }
-        fn side_return(&mut self, _value: u32) -> Option<u32> { self.log.push("side_return"); self.side }
+        fn leaf(&self) -> bool {
+            self.leaf
+        }
+        fn leaf_header(&mut self, _value: u32) -> Option<u32> {
+            self.log.push("leaf_header");
+            self.leaf_header
+        }
+        fn complete_leaf(&mut self, _value: u32) -> Option<u32> {
+            self.log.push("complete_leaf");
+            self.complete_leaf
+        }
+        fn plain_header(&mut self, _value: u32) -> Option<u32> {
+            self.log.push("plain_header");
+            self.header
+        }
+        fn returning_run(&mut self) -> Option<usize> {
+            self.log.push("returning_run");
+            self.run
+        }
+        fn pop_returning(&mut self, _above: usize) {
+            self.log.push("pop_returning")
+        }
+        fn side_return(&mut self, _value: u32) -> Option<u32> {
+            self.log.push("side_return");
+            self.side
+        }
     }
 
     #[test]
     fn a_returning_run_pops_before_its_header_and_a_run_free_return_takes_the_side_record() {
-        let mut run = Rules { run: Some(2), header: Some(7), ..Rules::default() };
+        let mut run = Rules {
+            run: Some(2),
+            header: Some(7),
+            ..Rules::default()
+        };
         assert_eq!(step_return_past_header_of(&mut run, 1), Some(7));
         assert_eq!(run.log, ["returning_run", "pop_returning", "plain_header"]);
 
-        let mut side = Rules { side: Some(9), ..Rules::default() };
+        let mut side = Rules {
+            side: Some(9),
+            ..Rules::default()
+        };
         assert_eq!(step_return_past_header_of(&mut side, 1), Some(9));
         assert_eq!(side.log, ["returning_run", "side_return"]);
     }
 
     #[test]
     fn a_plain_header_completes_before_any_run_and_a_leaf_completes_alone() {
-        let mut plain = Rules { header: Some(5), run: Some(3), ..Rules::default() };
+        let mut plain = Rules {
+            header: Some(5),
+            run: Some(3),
+            ..Rules::default()
+        };
         assert_eq!(step_activation_return_of(&mut plain, 1), Some(5));
         assert_eq!(plain.log, ["plain_header"]);
 
-        let mut leaf = Rules { leaf: true, header: Some(5), complete_leaf: Some(4), ..Rules::default() };
+        let mut leaf = Rules {
+            leaf: true,
+            header: Some(5),
+            complete_leaf: Some(4),
+            ..Rules::default()
+        };
         assert_eq!(step_activation_return_of(&mut leaf, 1), Some(4));
         assert_eq!(leaf.log, ["complete_leaf"]);
 
-        let mut past = Rules { leaf: true, complete_leaf: Some(4), ..Rules::default() };
+        let mut past = Rules {
+            leaf: true,
+            complete_leaf: Some(4),
+            ..Rules::default()
+        };
         assert_eq!(step_return_past_op_of(&mut past, 1), Some(4));
         assert_eq!(past.log, ["complete_leaf"]);
     }

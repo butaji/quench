@@ -24,7 +24,9 @@ impl JsString {
     /// (`Units::cmp`), never flattening a rope; only a rope not yet flat is flattened first.
     #[inline(always)]
     pub(crate) fn order(&self, other: &Self) -> std::cmp::Ordering {
-        if let (Repr::Flat(FlatUnits::Short(left)), Repr::Flat(FlatUnits::Short(right))) = (&self.repr, &other.repr) {
+        if let (Repr::Flat(FlatUnits::Short(left)), Repr::Flat(FlatUnits::Short(right))) =
+            (&self.repr, &other.repr)
+        {
             return left.order(right);
         }
         if let (Some(left), Some(right)) = (self.existing_units(), other.existing_units()) {
@@ -104,8 +106,7 @@ impl JsString {
     fn wide_capacity(&self, flat: &FlatUnits) -> usize {
         match flat {
             FlatUnits::Wide(units) => {
-                std::mem::size_of_val(&**units)
-                    + self.existing_host().map_or(0, |host| host.len())
+                std::mem::size_of_val(&**units) + self.existing_host().map_or(0, |host| host.len())
             }
             // As an ASCII slice: the storage belongs to the string sliced.
             FlatUnits::WideSlice(_) => {
@@ -121,7 +122,10 @@ impl JsString {
                 buffer.charge(*length) + self.existing_host().map_or(0, |host| host.len())
             }
             FlatUnits::Parts(_) => parts::not_written_out(),
-            FlatUnits::Short(_) | FlatUnits::Ascii(_) | FlatUnits::AsciiSlice(_) | FlatUnits::AsciiPrefix(..) => {
+            FlatUnits::Short(_)
+            | FlatUnits::Ascii(_)
+            | FlatUnits::AsciiSlice(_)
+            | FlatUnits::AsciiPrefix(..) => {
                 unreachable!("ASCII storage is counted by `ascii_capacity`")
             }
         }
@@ -181,7 +185,10 @@ impl JsString {
     /// The host storage of a string that has one, by address and size.
     fn host_part(&self) -> Option<(usize, usize)> {
         self.existing_host().map(|host| {
-            (Rc::as_ptr(host) as *const u8 as usize, RC_HEADER_BYTES + host.len())
+            (
+                Rc::as_ptr(host) as *const u8 as usize,
+                RC_HEADER_BYTES + host.len(),
+            )
         })
     }
 }

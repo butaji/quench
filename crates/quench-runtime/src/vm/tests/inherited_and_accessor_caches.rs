@@ -94,8 +94,14 @@ print(JSON.stringify(out));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "symbol-loads.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r#"[1,null,2,"base","base2","mid","base2","undefined","added","top","undefined","data","getter-this",4,"pa","pb","pa","pb","pa","own-get","ro","field","method","replaced","fn","arr","function","function",true,"proxy",2340,"kept","kept"]"#]);
+    vm.execute(&Engine::specialize(source, "symbol-loads.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r#"[1,null,2,"base","base2","mid","base2","undefined","added","top","undefined","data","getter-this",4,"pa","pb","pa","pb","pa","own-get","ro","field","method","replaced","fn","arr","function","function",true,"proxy",2340,"kept","kept"]"#
+        ]
+    );
 }
 
 #[test]
@@ -149,8 +155,14 @@ print(JSON.stringify(out));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "inherited-getters.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r#"["base:leaf","kbase:leaf",8,"boom","kboom","mid-data","kbase:leaf","base:leaf","kbase:leaf","new:leaf","knew:leaf","new:leaf","kown","[0,true]",1,"plain:true","deep"]"#]);
+    vm.execute(&Engine::specialize(source, "inherited-getters.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r#"["base:leaf","kbase:leaf",8,"boom","kboom","mid-data","kbase:leaf","base:leaf","kbase:leaf","new:leaf","knew:leaf","new:leaf","kown","[0,true]",1,"plain:true","deep"]"#
+        ]
+    );
 }
 
 #[test]
@@ -174,7 +186,15 @@ fn absent_index_reads_of_ordinary_objects_still_see_every_holder_on_the_chain() 
       delete Object.prototype[11];
       check({}[11], undefined, 'deleted Object.prototype index');
     "#;
-    for program in [Engine::compile(crate::ExecutionRequest { source, name: "absent-index.js", kind: crate::SourceKind::Script }).unwrap(), Engine::specialize(source, "absent-index.js").unwrap()] {
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "absent-index.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(source, "absent-index.js").unwrap(),
+    ] {
         Vm::new(TestHost::default()).execute(&program).unwrap();
     }
 }
@@ -207,8 +227,12 @@ print(JSON.stringify(out));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "accessor-reads.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r#"[6,60,140,114,"abc","zbc","zbc","AA","A2A2","BB"]"#]);
+    vm.execute(&Engine::specialize(source, "accessor-reads.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [r#"[6,60,140,114,"abc","zbc","zbc","AA","A2A2","BB"]"#]
+    );
 }
 
 #[test]
@@ -232,8 +256,14 @@ print(JSON.stringify(out));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "cell-stores.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r#"[39,39,39,39,39,39,39,39,39,39,39,39,"TypeError",39,39,39,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true]"#]);
+    vm.execute(&Engine::specialize(source, "cell-stores.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r#"[39,39,39,39,39,39,39,39,39,39,39,39,"TypeError",39,39,39,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true]"#
+        ]
+    );
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! `Unary` records answered in the lane where the conversion runs no guest code.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// A `Unary` record's value where it runs no guest code and throws nothing: logical not and
 /// `typeof` of any value, and every other operator of a Number, String, Boolean, null or
@@ -24,7 +24,11 @@ pub(crate) unsafe fn unary_value(
 /// # Safety
 /// `cx` is the running lane's context.
 #[inline(always)]
-pub(crate) unsafe fn unary_values(cx: *mut LaneContext, operator: u32, operand: Value) -> Option<Value> {
+pub(crate) unsafe fn unary_values(
+    cx: *mut LaneContext,
+    operator: u32,
+    operand: Value,
+) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     // A Number operand of a Number operator (negation, plus, increments): its result made
     // here, where `Vm::unary` would be a call (Box2D's `-x` on doubles).
@@ -35,7 +39,12 @@ pub(crate) unsafe fn unary_values(cx: *mut LaneContext, operator: u32, operand: 
     }
     // ToString of a value whose ToString runs nothing is the value itself, decided first.
     let pure = vm.converts_to_string_purely(operand);
-    if matches!(operator, quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE | quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING) && pure {
+    if matches!(
+        operator,
+        quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE
+            | quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING
+    ) && pure
+    {
         return Some(operand);
     }
     if let Some(answer) = unary_query(vm, operator, operand) {

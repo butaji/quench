@@ -6,9 +6,9 @@
 
 use super::keys::{self, Key};
 use super::web;
-use crate::modules::js::{get, put, Context};
 use crate::modules::crypto_asymmetric::{Encoding, Format, KeyKind, OwnedKey};
 use crate::modules::crypto_secret_material::Material;
+use crate::modules::js::{Context, get, put};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 
@@ -28,7 +28,11 @@ pub(crate) fn clone_key(c: &mut Context<'_>, value: RootId) -> Result<Option<Roo
 /// `structuredClone` of a value that is or holds a KeyObject or CryptoKey: a key travels as
 /// a record of its material, where the generic clone would copy it as an empty ordinary
 /// object. Undefined for any other value, and for every value before the module is built.
-pub(crate) fn structured_clone(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn structured_clone(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let value = args.first().copied().unwrap_or(undefined);
     if super::state(c).borrow().crypto.intrinsics.is_none() {
@@ -36,7 +40,8 @@ pub(crate) fn structured_clone(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
     }
     if contains_nested_key(c, value)? {
         let prepared = prepare(c, value)?;
-        let cloned = c.structured_clone_with_transfers_rooted(prepared, &[])
+        let cloned = c
+            .structured_clone_with_transfers_rooted(prepared, &[])
             .map_err(|error| crate::modules::clone_shared_vm::as_dom_exception(c, error))?;
         return restore(c, cloned);
     }
@@ -52,8 +57,14 @@ fn encoded(key: &Key) -> Result<(&'static str, Vec<u8>), RootedError> {
     match key {
         Key::Secret(bytes) => Ok(("secret", bytes.to_vec())),
         Key::Asymmetric(owned) => {
-            let (name, encoding) = if owned.kind() == KeyKind::Public { ("public", Encoding::Spki) } else { ("private", Encoding::Pkcs8) };
-            let bytes = owned.export(Format::Der, encoding, None, None).map_err(|error| RootedError::host(format!("{error:?}")))?;
+            let (name, encoding) = if owned.kind() == KeyKind::Public {
+                ("public", Encoding::Spki)
+            } else {
+                ("private", Encoding::Pkcs8)
+            };
+            let bytes = owned
+                .export(Format::Der, encoding, None, None)
+                .map_err(|error| RootedError::host(format!("{error:?}")))?;
             Ok((name, bytes))
         }
     }
@@ -65,7 +76,8 @@ fn decoded(type_name: &str, bytes: Vec<u8>) -> Result<Key, RootedError> {
         "public" => (KeyKind::Public, Encoding::Spki),
         _ => (KeyKind::Private, Encoding::Pkcs8),
     };
-    let owned = OwnedKey::import(kind, &bytes, Format::Der, Some(encoding), None, None).map_err(|error| RootedError::host(format!("{error:?}")))?;
+    let owned = OwnedKey::import(kind, &bytes, Format::Der, Some(encoding), None, None)
+        .map_err(|error| RootedError::host(format!("{error:?}")))?;
     Ok(Key::Asymmetric(owned))
 }
 
@@ -120,13 +132,19 @@ fn revive(c: &mut Context<'_>, value: RootId) -> Result<Option<RootId>, RootedEr
 
 /// Whether `value` is a container a payload walk descends into.
 fn is_container(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
-    Ok(c.is_object_rooted(value)? && c.clone_metadata_rooted(value)?.is_none() && c.builtin_data_rooted(value)?.is_none())
+    Ok(c.is_object_rooted(value)?
+        && c.clone_metadata_rooted(value)?.is_none()
+        && c.builtin_data_rooted(value)?.is_none())
 }
 
 /// A payload with its keys replaced by transport records (the payload itself when it
 /// holds none).
 pub(crate) fn prepare(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {
-    fn walk(c: &mut Context<'_>, value: RootId, seen: &mut Vec<(RootId, RootId, bool)>) -> Result<(RootId, bool), RootedError> {
+    fn walk(
+        c: &mut Context<'_>,
+        value: RootId,
+        seen: &mut Vec<(RootId, RootId, bool)>,
+    ) -> Result<(RootId, bool), RootedError> {
         if !c.is_object_rooted(value)? {
             return Ok((value, false));
         }
@@ -141,7 +159,11 @@ pub(crate) fn prepare(c: &mut Context<'_>, value: RootId) -> Result<RootId, Root
                 return Ok((*copy, *found));
             }
         }
-        let copy = if c.is_array_rooted(value)? { c.array_rooted(&[])? } else { c.object_rooted()? };
+        let copy = if c.is_array_rooted(value)? {
+            c.array_rooted(&[])?
+        } else {
+            c.object_rooted()?
+        };
         let index = seen.len();
         seen.push((value, copy, false));
         let mut found = false;
@@ -160,7 +182,11 @@ pub(crate) fn prepare(c: &mut Context<'_>, value: RootId) -> Result<RootId, Root
 
 /// A received payload with its transport records imported as keys again.
 pub(crate) fn restore(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {
-    fn walk(c: &mut Context<'_>, value: RootId, seen: &mut Vec<RootId>) -> Result<RootId, RootedError> {
+    fn walk(
+        c: &mut Context<'_>,
+        value: RootId,
+        seen: &mut Vec<RootId>,
+    ) -> Result<RootId, RootedError> {
         if !c.is_object_rooted(value)? {
             return Ok(value);
         }
@@ -190,7 +216,11 @@ pub(crate) fn restore(c: &mut Context<'_>, value: RootId) -> Result<RootId, Root
 
 /// Whether a payload holds a key below its root.
 pub(crate) fn contains_nested_key(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
-    fn walk(c: &mut Context<'_>, value: RootId, seen: &mut Vec<RootId>) -> Result<bool, RootedError> {
+    fn walk(
+        c: &mut Context<'_>,
+        value: RootId,
+        seen: &mut Vec<RootId>,
+    ) -> Result<bool, RootedError> {
         if !is_container(c, value)? {
             return Ok(false);
         }

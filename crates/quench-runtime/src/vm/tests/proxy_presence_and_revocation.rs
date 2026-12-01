@@ -99,9 +99,7 @@ fn proxy_presence_and_delete_root_fresh_operands_and_restore_scopes() {
                         .expect("operands");
                     let key = if symbol {
                         vm.heap
-                            .alloc_symbol(crate::heap::SymbolData::public(Some(
-                                "entry".into(),
-                            )))
+                            .alloc_symbol(crate::heap::SymbolData::public(Some("entry".into())))
                     } else if phase == "coercion" {
                         let atom = vm.intern_atom("keyOperand");
                         let factory = vm.own_property(vm.realm.globals, atom).unwrap();
@@ -170,7 +168,9 @@ fn proxy_presence_and_delete_root_fresh_operands_and_restore_scopes() {
                             assert!(if symbol {
                                 matches!(vm.heap.symbol_data(key),Some(crate::heap::SymbolData { description: Some(name), .. }) if name.as_ref()=="entry")
                             } else {
-                                vm.heap.string(key).is_some_and(|name| name.host_string()=="entry")
+                                vm.heap
+                                    .string(key)
+                                    .is_some_and(|name| name.host_string() == "entry")
                             });
                         }
                         Err(error) => {
@@ -357,9 +357,9 @@ fn private_field_initialization_does_not_follow_proxy_prototypes() {
       print(JSON.stringify([result===object,Stamp.has(object),Stamp.read(object),events]));
     "#;
     for compile in [Engine::specialize, Engine::specialize_unspecialized] {
-        let program=compile(source,"private-proxy-prototype.js").unwrap();
-        let output=Rc::new(RefCell::new(Vec::new()));
-        let mut vm=Vm::new(TestHost::writing_to(output.clone()));
+        let program = compile(source, "private-proxy-prototype.js").unwrap();
+        let output = Rc::new(RefCell::new(Vec::new()));
+        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["[true,true,42,[]]"]);
     }

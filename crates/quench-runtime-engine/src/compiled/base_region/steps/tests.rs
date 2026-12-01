@@ -1,6 +1,6 @@
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::bytecode::Op;
 
 fn instruction(op: Op) -> WideInstruction {
@@ -9,7 +9,23 @@ fn instruction(op: Op) -> WideInstruction {
 
 /// The facts of a program that has recorded nothing: no add, no store in place, no fold.
 fn known(program: &ResidualProgram) -> Known<'_> {
-    Known { program, stitch: &crate::compiled::tier_policy::STATIC_ROWS.stitch, stores: None, reads: None, adds: None, names: None, invalidation: None, constants: &[], typeof_names: &[], instanceofs: None, presences: None, fields: None, globals: None, classes: &[], shapes: &[] }
+    Known {
+        program,
+        stitch: &crate::compiled::tier_policy::STATIC_ROWS.stitch,
+        stores: None,
+        reads: None,
+        adds: None,
+        names: None,
+        invalidation: None,
+        constants: &[],
+        typeof_names: &[],
+        instanceofs: None,
+        presences: None,
+        fields: None,
+        globals: None,
+        classes: &[],
+        shapes: &[],
+    }
 }
 
 fn empty_program() -> ResidualProgram {
@@ -41,7 +57,11 @@ fn under_ahead_every_opcode_without_a_row_leaves() {
     let program = empty_program();
     for index in 0..Op::COUNT {
         let op = Op::from_index(index).expect("an opcode");
-        assert_eq!(lowering(instruction(op), known(&program), LaneHelpers::Ahead), Step::Leave, "{op:?}");
+        assert_eq!(
+            lowering(instruction(op), known(&program), LaneHelpers::Ahead),
+            Step::Leave,
+            "{op:?}"
+        );
     }
 }
 
@@ -104,15 +124,25 @@ fn lane_fixtures_use_the_generic_helper_only_for_residual_opcodes() {
             continue;
         }
         let source = std::fs::read_to_string(&path).expect("a fixture");
-        let program = quench_runtime::Engine::specialize(&source, "lane-fixture.js").unwrap_or_else(|errors| panic!("{path:?}: {errors:?}"));
+        let program = quench_runtime::Engine::specialize(&source, "lane-fixture.js")
+            .unwrap_or_else(|errors| panic!("{path:?}: {errors:?}"));
         for index in 0..program.functions.len() {
             let function = program.function(index);
             for packed in &function.code {
                 let instruction = function.widened(*packed);
                 let row = decode_step(0, instruction, known(&program), (process, false));
                 if row.step == Some(Step::Helper) {
-                    assert!(RESIDUAL.contains(&instruction.op()) || !instruction.op().steps_in_lane(), "{path:?}: {:?} takes the generic helper", instruction.op());
-                    assert_eq!(row.target.is_some(), instruction.op().control_flow_layout().jumps(), "{:?}", instruction.op());
+                    assert!(
+                        RESIDUAL.contains(&instruction.op()) || !instruction.op().steps_in_lane(),
+                        "{path:?}: {:?} takes the generic helper",
+                        instruction.op()
+                    );
+                    assert_eq!(
+                        row.target.is_some(),
+                        instruction.op().control_flow_layout().jumps(),
+                        "{:?}",
+                        instruction.op()
+                    );
                 }
             }
         }
@@ -124,9 +154,20 @@ fn lane_fixtures_use_the_generic_helper_only_for_residual_opcodes() {
 fn a_throw_is_the_raising_step_and_ends_the_run() {
     let process = crate::compiled::process_lane_helpers();
     let program = empty_program();
-    assert_eq!(lowering(instruction(Op::Throw), known(&program), process), Step::Throw);
-    assert_eq!(decode_step(0, instruction(Op::Throw), known(&program), (process, false)).step, Some(Step::Throw));
-    assert!(!Step::Throw.falls() && !Step::Catch.falls() && !Step::Leave.falls() && Step::Helper.falls());
+    assert_eq!(
+        lowering(instruction(Op::Throw), known(&program), process),
+        Step::Throw
+    );
+    assert_eq!(
+        decode_step(0, instruction(Op::Throw), known(&program), (process, false)).step,
+        Some(Step::Throw)
+    );
+    assert!(
+        !Step::Throw.falls()
+            && !Step::Catch.falls()
+            && !Step::Leave.falls()
+            && Step::Helper.falls()
+    );
 }
 
 /// A conditional jump backward is a helper step where a row polls before it (a body's), and a
@@ -135,7 +176,14 @@ fn a_throw_is_the_raising_step_and_ends_the_run() {
 fn a_backward_conditional_jump_is_a_helper_step_where_a_row_polls_before_it() {
     let process = crate::compiled::process_lane_helpers();
     let program = empty_program();
-    let back = |polls| decode_step(5, instruction(Op::JumpBinaryFalse), known(&program), (process, polls));
+    let back = |polls| {
+        decode_step(
+            5,
+            instruction(Op::JumpBinaryFalse),
+            known(&program),
+            (process, polls),
+        )
+    };
     assert_eq!(back(false).step, Some(Step::Leave));
     let polled = back(true);
     assert_eq!((polled.step, polled.target), (Some(Step::Helper), Some(0)));
@@ -144,7 +192,10 @@ fn a_backward_conditional_jump_is_a_helper_step_where_a_row_polls_before_it() {
 /// The opcode table, not a list here, says which operation raises: the throw alone.
 #[test]
 fn only_the_throw_raises() {
-    let raising: Vec<Op> = (0..Op::COUNT).filter_map(Op::from_index).filter(|op| op.raises()).collect();
+    let raising: Vec<Op> = (0..Op::COUNT)
+        .filter_map(Op::from_index)
+        .filter(|op| op.raises())
+        .collect();
     assert_eq!(raising, [Op::Throw]);
 }
 
@@ -154,10 +205,27 @@ fn only_the_throw_raises() {
 fn body_steps_are_helper_steps_without_result_flags() {
     let process = crate::compiled::process_lane_helpers();
     let program = empty_program();
-    for op in [Op::CloneEnv, Op::InitializeTdz, Op::StoreEnvLocal, Op::LoadConst, Op::ValidateClassHeritage, Op::LoadName] {
-        assert_eq!(lowering(instruction(op), known(&program), process), Step::Helper, "{op:?}");
+    for op in [
+        Op::CloneEnv,
+        Op::InitializeTdz,
+        Op::StoreEnvLocal,
+        Op::LoadConst,
+        Op::ValidateClassHeritage,
+        Op::LoadName,
+    ] {
+        assert_eq!(
+            lowering(instruction(op), known(&program), process),
+            Step::Helper,
+            "{op:?}"
+        );
     }
-    let flagged = WideInstruction::new(Op::Binary, 1 | quench_runtime::bytecode::RETURN_REGISTER, 2, 3, 0);
+    let flagged = WideInstruction::new(
+        Op::Binary,
+        1 | quench_runtime::bytecode::RETURN_REGISTER,
+        2,
+        3,
+        0,
+    );
     assert_eq!(lowering(flagged, known(&program), process), Step::Leave);
 }
 
@@ -169,13 +237,28 @@ fn a_one_element_append_has_a_fast_row_and_a_spread_the_helper_alone() {
     let process = crate::compiled::process_lane_helpers();
     let program = empty_program();
     let append = |element: Option<u16>, spread: u16, elisions: u32| {
-        lowering(WideInstruction::new(Op::AppendArray, 1, encode_optional_register(element), spread, elisions), known(&program), process)
+        lowering(
+            WideInstruction::new(
+                Op::AppendArray,
+                1,
+                encode_optional_register(element),
+                spread,
+                elisions,
+            ),
+            known(&program),
+            process,
+        )
     };
     assert_eq!(append(Some(2), 0, 0), Step::Fast(Heap::Append));
     assert_eq!(append(Some(2), 1, 0), Step::Helper);
     assert_eq!(append(Some(2), 0, 1), Step::Helper);
     assert_eq!(append(None, 0, 2), Step::Helper);
-    let row = decode_step(0, WideInstruction::new(Op::AppendArray, 1, encode_optional_register(Some(2)), 0, 0), known(&program), (process, false));
+    let row = decode_step(
+        0,
+        WideInstruction::new(Op::AppendArray, 1, encode_optional_register(Some(2)), 0, 0),
+        known(&program),
+        (process, false),
+    );
     assert!(matches!(row.a, Some(Source::Register(2))) && row.base == Some(1) && row.dst.is_none());
 }
 
@@ -186,10 +269,24 @@ fn an_empty_allocation_has_a_fast_row_and_a_literal_the_helper_alone() {
     let process = crate::compiled::process_lane_helpers();
     let program = empty_program();
     let lower = |instruction| lowering(instruction, known(&program), process);
-    assert_eq!(lower(WideInstruction::new(Op::MakeObject, 1, 0, 0, 0)), Step::Fast(Heap::EmptyObject));
-    assert_eq!(lower(WideInstruction::new(Op::MakeArray, 1, 0, 0, 0)), Step::Fast(Heap::EmptyArray));
-    assert_eq!(lower(WideInstruction::new(Op::MakeArray, 1, 0, 0, 2)), Step::Helper);
-    let row = decode_step(0, WideInstruction::new(Op::MakeObject, 1, 0, 0, 0), known(&program), (process, false));
+    assert_eq!(
+        lower(WideInstruction::new(Op::MakeObject, 1, 0, 0, 0)),
+        Step::Fast(Heap::EmptyObject)
+    );
+    assert_eq!(
+        lower(WideInstruction::new(Op::MakeArray, 1, 0, 0, 0)),
+        Step::Fast(Heap::EmptyArray)
+    );
+    assert_eq!(
+        lower(WideInstruction::new(Op::MakeArray, 1, 0, 0, 2)),
+        Step::Helper
+    );
+    let row = decode_step(
+        0,
+        WideInstruction::new(Op::MakeObject, 1, 0, 0, 0),
+        known(&program),
+        (process, false),
+    );
     assert!(row.dst == Some(1) && row.a.is_none() && row.b.is_none());
 }
 
@@ -206,15 +303,27 @@ fn a_guard_reads_the_payload_and_runs_no_helper() {
 fn wasm_opcodes_are_excluded_by_the_table() {
     for index in 0..Op::COUNT {
         let op = Op::from_index(index).expect("an opcode");
-        assert_eq!(!covers(&[instruction(op)]), Op::NAMES[index].starts_with("Wasm"), "{op:?}");
+        assert_eq!(
+            !covers(&[instruction(op)]),
+            Op::NAMES[index].starts_with("Wasm"),
+            "{op:?}"
+        );
     }
 }
 
 #[test]
 fn a_nop_is_the_jump_to_the_next_instruction() {
     let program = empty_program();
-    let row = decode_step(7, instruction(Op::Nop), known(&program), (LaneHelpers::Ahead, false));
-    assert_eq!((row.kind, row.target, row.step.is_none()), (Kind::Jump, Some(8), true));
+    let row = decode_step(
+        7,
+        instruction(Op::Nop),
+        known(&program),
+        (LaneHelpers::Ahead, false),
+    );
+    assert_eq!(
+        (row.kind, row.target, row.step.is_none()),
+        (Kind::Jump, Some(8), true)
+    );
 }
 
 /// The planner refuses no instruction of the lane fixtures: each decodes to a step (or the
@@ -230,14 +339,19 @@ fn nothing_in_the_lane_fixtures_is_refused() {
             continue;
         }
         let source = std::fs::read_to_string(&path).expect("a fixture");
-        let program = quench_runtime::Engine::specialize(&source, "lane-fixture.js").unwrap_or_else(|errors| panic!("{path:?}: {errors:?}"));
+        let program = quench_runtime::Engine::specialize(&source, "lane-fixture.js")
+            .unwrap_or_else(|errors| panic!("{path:?}: {errors:?}"));
         fixtures += 1;
         for index in 0..program.functions.len() {
             let function = program.function(index);
             for packed in &function.code {
                 let instruction = function.widened(*packed);
                 let row = decode_step(0, instruction, known(&program), (process, false));
-                assert!(row.step.is_some() || row.target.is_some(), "{path:?}: {:?}", instruction.op());
+                assert!(
+                    row.step.is_some() || row.target.is_some(),
+                    "{path:?}: {:?}",
+                    instruction.op()
+                );
                 instructions += 1;
             }
         }
@@ -251,8 +365,28 @@ fn nothing_in_the_lane_fixtures_is_refused() {
 fn fixed_shape_objects_lower_to_the_allocation_step() {
     let process = crate::compiled::process_lane_helpers();
     let program = empty_program();
-    assert_eq!(lowering(WideInstruction::new(Op::MakeObject, 1, 0, 0, 0), known(&program), process), Step::Allocate);
-    assert_eq!(lowering(WideInstruction::new(Op::MakeObjectLiteral, 4, 1, 3, 9), known(&program), process), Step::Allocate);
-    let flagged = WideInstruction::new(Op::MakeObject, 1 | quench_runtime::bytecode::RETURN_REGISTER, 0, 0, 0);
+    assert_eq!(
+        lowering(
+            WideInstruction::new(Op::MakeObject, 1, 0, 0, 0),
+            known(&program),
+            process
+        ),
+        Step::Allocate
+    );
+    assert_eq!(
+        lowering(
+            WideInstruction::new(Op::MakeObjectLiteral, 4, 1, 3, 9),
+            known(&program),
+            process
+        ),
+        Step::Allocate
+    );
+    let flagged = WideInstruction::new(
+        Op::MakeObject,
+        1 | quench_runtime::bytecode::RETURN_REGISTER,
+        0,
+        0,
+        0,
+    );
     assert_ne!(lowering(flagged, known(&program), process), Step::Allocate);
 }

@@ -52,9 +52,14 @@ fn compiled_wasm_selective_tiering_promotes_a_function_by_its_loop_work() {
     vm.programs.set_compiled(program, None);
 
     assert_eq!(vm.execute_wasm_i32(&function, &[]).unwrap(), expected);
-    assert!(vm.programs.wasm_tier(program, 0).is_none(), "an entry never compiles mid-loop");
-    assert!(matches!(vm.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Counting(n)) if n == crate::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries - 1),
-        "the loop's work stops one short of the threshold");
+    assert!(
+        vm.programs.wasm_tier(program, 0).is_none(),
+        "an entry never compiles mid-loop"
+    );
+    assert!(
+        matches!(vm.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Counting(n)) if n == crate::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries - 1),
+        "the loop's work stops one short of the threshold"
+    );
 
     assert_eq!(vm.execute_wasm_i32(&function, &[]).unwrap(), expected);
     let tier = vm
@@ -71,7 +76,14 @@ fn compiled_wasm_selective_module_compiles_whole_after_its_interpreted_work() {
     // The work at which this test's module compiles whole (never by time).
     const WORK: u32 = 64;
     // One entry loops through that work, plus one entry's worth.
-    let iterations = i32::try_from((WORK + 1) * crate::vm::tier_policy::TierRows::PROCESS.table().wasm.backedges_per_entry).unwrap();
+    let iterations = i32::try_from(
+        (WORK + 1)
+            * crate::vm::tier_policy::TierRows::PROCESS
+                .table()
+                .wasm
+                .backedges_per_entry,
+    )
+    .unwrap();
     let root = vec![
         Operator::LocalGet { local_index: 0 },
         Operator::LocalSet { local_index: 1 },
@@ -107,7 +119,10 @@ fn compiled_wasm_selective_module_compiles_whole_after_its_interpreted_work() {
     // Selective mode: no eager artifact.
     vm.programs.set_compiled(program, None);
 
-    assert_eq!(vm.execute_wasm_i32(&function, &[iterations]).unwrap(), Some(iterations));
+    assert_eq!(
+        vm.execute_wasm_i32(&function, &[iterations]).unwrap(),
+        Some(iterations)
+    );
     assert!(
         matches!(vm.programs.compiled(program), Some(None)),
         "the module compiles between calls, never inside a loop"
@@ -120,7 +135,10 @@ fn compiled_wasm_selective_module_compiles_whole_after_its_interpreted_work() {
         .flatten()
         .expect("the next entry compiled the whole module");
     assert_eq!(whole.native_entries(0), Some(1));
-    assert!(vm.programs.wasm_tier(program, 0).is_none(), "no selective artifact remains");
+    assert!(
+        vm.programs.wasm_tier(program, 0).is_none(),
+        "no selective artifact remains"
+    );
 }
 
 #[test]
@@ -202,7 +220,13 @@ fn compiled_wasm_selective_tiering_promotes_a_hot_fast_call_known() {
 
     assert_eq!(vm.execute_wasm_i32(&function, &[]).unwrap(), Some(1_680));
     assert!(matches!(vm.programs.compiled(program), Some(None)));
-    assert!(matches!(vm.programs.wasm_tier_state(program, 1), Some(super::super::super::program_store::WasmTierState::Attempted | super::super::super::program_store::WasmTierState::Compiled(_))));
+    assert!(matches!(
+        vm.programs.wasm_tier_state(program, 1),
+        Some(
+            super::super::super::program_store::WasmTierState::Attempted
+                | super::super::super::program_store::WasmTierState::Compiled(_)
+        )
+    ));
     let tier = vm
         .programs
         .wasm_tier(program, 1)

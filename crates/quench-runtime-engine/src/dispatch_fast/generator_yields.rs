@@ -5,12 +5,12 @@
 //! (`suspend_at_in_lane`); any other `yield` or `yield*`, a materialized generator frame's, and any
 //! step the lane's frame declines take the general path, which suspends the frame back into its
 //! generator.
+use super::lane_frame::{LANE_YIELD, Suspender, suspension_row_in_lane, yield_star_kind};
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-use super::lane_frame::{suspension_row_in_lane, yield_star_kind, Suspender, LANE_YIELD};
-use quench_runtime::vm::activation::{JobRoot, SuspendKind};
 use quench_runtime::staged::{SuspendEffect, Suspending, Suspension};
+use quench_runtime::vm::activation::{JobRoot, SuspendKind};
 
 script_handler! {
     /// `yield` of a generator activation that suspends in place (`Suspender::of_yield`): a
@@ -40,17 +40,30 @@ script_handler! {
 /// ends (`suspend_job_root`), unless an `await` continues in place (`settled_await_in_place`);
 /// a settling body hands its frame over (`suspend_settling`). `r` holds the record's registers.
 #[inline(always)]
-pub(crate) fn lane_suspend_at(cx: *mut LaneContext, r: Registers, ip: Ip, suspender: Suspender,
-    suspending: Suspending<u64>) -> Resumed {
+pub(crate) fn lane_suspend_at(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    suspender: Suspender,
+    suspending: Suspending<u64>,
+) -> Resumed {
     // SAFETY: the record lies in the running view.
-    let at = (unsafe { record_pc(cx, ip) } + usize::from(!suspending.again), suspending.destination);
-    let (value, yielded) = (Value::from_bits(suspending.value), suspending.effect == SuspendEffect::Yield);
+    let at = (
+        unsafe { record_pc(cx, ip) } + usize::from(!suspending.again),
+        suspending.destination,
+    );
+    let (value, yielded) = (
+        Value::from_bits(suspending.value),
+        suspending.effect == SuspendEffect::Yield,
+    );
     match suspender {
         Suspender::Window => {
             let delegated = suspending.delegated.map(Value::from_bits);
             super::generator_windows::suspend_generator_in_lane(cx, at.0, at.1, value, delegated)
         }
-        Suspender::Request => super::async_requests::suspend_request_in_lane(cx, at, yielded, value),
+        Suspender::Request => {
+            super::async_requests::suspend_request_in_lane(cx, at, yielded, value)
+        }
         Suspender::JobRoot(job) => {
             // The converted value may be a fresh promise, which the safepoints after the run collect.
             note_allocation(unsafe { vm(cx) });
@@ -69,7 +82,11 @@ pub(crate) fn lane_suspend_at(cx: *mut LaneContext, r: Registers, ip: Ip, suspen
 /// `Vm::settled_await` answers it, while the lane has fuel for the continuation; `None` where
 /// the activation suspends. A `yield` never continues in place.
 #[inline(always)]
-fn settled_await_in_place(cx: *mut LaneContext, job: JobRoot, suspending: Suspending<u64>) -> Option<Value> {
+fn settled_await_in_place(
+    cx: *mut LaneContext,
+    job: JobRoot,
+    suspending: Suspending<u64>,
+) -> Option<Value> {
     if suspending.effect != SuspendEffect::Await {
         return None;
     }
@@ -82,8 +99,13 @@ fn settled_await_in_place(cx: *mut LaneContext, job: JobRoot, suspending: Suspen
 /// `destination`: its frame suspends into its owner as its kind does
 /// (`Vm::suspend_async_generator_yield` for an async generator's `yield`,
 /// `Vm::suspend_job_window` for the rest), the activation pops, and the run ends.
-fn suspend_job_root(cx: *mut LaneContext, (pc, destination): (usize, quench_runtime::bytecode::Register), job: JobRoot,
-    value: Value, yielded: bool) {
+fn suspend_job_root(
+    cx: *mut LaneContext,
+    (pc, destination): (usize, quench_runtime::bytecode::Register),
+    job: JobRoot,
+    value: Value,
+    yielded: bool,
+) {
     let vm = unsafe { vm(cx) };
     if yielded && job.kind == SuspendKind::AsyncGenerator {
         vm.suspend_async_generator_yield(job, pc, destination, value, 0);
@@ -117,14 +139,18 @@ impl Vm {
     /// (`queue_resumed`), with no other job queued and no host watching promises, awaiting a
     /// non-object or a fulfilled promise.
     fn settled_await(&self, job: JobRoot, source: Value) -> Option<Value> {
-        if self.queue_resumed != job.object || !self.realm.jobs.is_empty() || self.host.observes_promise_lifecycle() {
+        if self.queue_resumed != job.object
+            || !self.realm.jobs.is_empty()
+            || self.host.observes_promise_lifecycle()
+        {
             return None;
         }
         if !self.is_object_like(source) {
             return Some(source);
         }
         let record = self.promise_record(source)?;
-        (record.state() == quench_runtime::tier_surface::PromiseState::Fulfilled).then(|| record.result())
+        (record.state() == quench_runtime::tier_surface::PromiseState::Fulfilled)
+            .then(|| record.result())
     }
 }
 
@@ -168,21 +194,41 @@ pub(crate) const fn suspend_handler(opcode: Op) -> Option<Handler> {
 /// in-place async call leaves it (`StepResult::Suspend(Suspended::Await)`). `(pc, destination)`
 /// is where the continuation resumes, and `value` the converted awaited value.
 #[inline(never)]
-fn suspend_settling(cx: *mut LaneContext, r: Registers, (pc, destination): (usize, quench_runtime::bytecode::Register),
-    value: Value) -> Resumed {
+fn suspend_settling(
+    cx: *mut LaneContext,
+    r: Registers,
+    (pc, destination): (usize, quench_runtime::bytecode::Register),
+    value: Value,
+) -> Resumed {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let top = vm.lane_stack.top_frame().expect("a settling activation runs");
+    let top = vm
+        .lane_stack
+        .top_frame()
+        .expect("a settling activation runs");
     let record = top.record();
     // The converted value may be a fresh promise, which the safepoints after the run collect.
     note_allocation(vm);
     let frame = settling_frame(vm, code, &record, (r, pc));
     let promise = vm.settling_promise(top.payload().settles());
-    let continuation = vm.suspend_activation(frame, quench_runtime::vm::activation::Completion::Await(value), Some(destination), promise);
-    let activation = vm.lane_stack.pop_activation().expect("a settling activation runs");
+    let continuation = vm.suspend_activation(
+        frame,
+        quench_runtime::vm::activation::Completion::Await(value),
+        Some(destination),
+        promise,
+    );
+    let activation = vm
+        .lane_stack
+        .pop_activation()
+        .expect("a settling activation runs");
     let (memory, _) = restore_caller_in_lane(cx, &activation);
-    match vm.enqueue_async_resume(code, quench_runtime::tier_surface::AwaitKind::function(continuation), promise, value) {
+    match vm.enqueue_async_resume(
+        code,
+        quench_runtime::tier_surface::AwaitKind::function(continuation),
+        promise,
+        value,
+    ) {
         Ok(()) => resume_after_call_in_lane(&activation, memory, promise),
         Err(error) => {
             vm.lane_completion.raise(error);
@@ -200,8 +246,15 @@ fn suspend_settling(cx: *mut LaneContext, r: Registers, (pc, destination): (usiz
 ///
 /// A settling activation is an async function's call, never a program's root, so no global
 /// lexical binding is published here (`Vm::persist_global_lexical_bindings`).
-fn settling_frame(vm: &mut Vm, code: &ResidualProgram, activation: &Activation, (r, pc): (Registers, usize)) -> Box<quench_runtime::vm::Frame> {
-    let ActivationKind::Script(script) = activation.kind else { unreachable!("a settling activation is a script one") };
+fn settling_frame(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    activation: &Activation,
+    (r, pc): (Registers, usize),
+) -> Box<quench_runtime::vm::Frame> {
+    let ActivationKind::Script(script) = activation.kind else {
+        unreachable!("a settling activation is a script one")
+    };
     let count = usize::from(code.function(activation.function as usize).registers);
     let argc = usize::from(script.argc);
     // SAFETY: the activation's window holds its registers, which nothing writes until the frame takes them.
@@ -211,13 +264,21 @@ fn settling_frame(vm: &mut Vm, code: &ResidualProgram, activation: &Activation, 
         None
     } else {
         let passed = &window[..argc.min(count)];
-        vm.detached_plain_frame(code, activation.function, (r.env(), r.this()), context, (passed, window))
+        vm.detached_plain_frame(
+            code,
+            activation.function,
+            (r.env(), r.this()),
+            context,
+            (passed, window),
+        )
     };
-    let mut frame = detached.unwrap_or_else(|| pushed_settling_frame(vm, code, activation, r, (count, argc)));
+    let mut frame =
+        detached.unwrap_or_else(|| pushed_settling_frame(vm, code, activation, r, (count, argc)));
     frame.pc = pc;
     frame.pc_is_resume = true;
     let depth = vm.lane_stack.activation_count() - 1;
-    vm.lane_stack.take_iterators(depth, &mut frame.active_iterators);
+    vm.lane_stack
+        .take_iterators(depth, &mut frame.active_iterators);
     debug_assert_ne!(frame.function, quench_runtime::vm::ROOT_FUNCTION_ID);
     frame
 }
@@ -226,18 +287,42 @@ fn settling_frame(vm: &mut Vm, code: &ResidualProgram, activation: &Activation, 
 /// `count` registers and the `argc` values passed: the way any frameless activation becomes a
 /// frame (`Vm::push_script_frame_with_registers`), and an environment activation's then takes
 /// its environment and locals (`materialize_environment_frame`).
-fn pushed_settling_frame(vm: &mut Vm, code: &ResidualProgram, activation: &Activation, r: Registers,
-    (count, argc): (usize, usize)) -> Box<quench_runtime::vm::Frame> {
-    let ActivationKind::Script(script) = activation.kind else { unreachable!("a settling activation is a script one") };
+fn pushed_settling_frame(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    activation: &Activation,
+    r: Registers,
+    (count, argc): (usize, usize),
+) -> Box<quench_runtime::vm::Frame> {
+    let ActivationKind::Script(script) = activation.kind else {
+        unreachable!("a settling activation is a script one")
+    };
     // SAFETY: the activation's window holds its registers, which nothing writes until the frame takes them.
     let window = unsafe { activation.window(count) };
     // SAFETY: an environment activation's window holds its kept values after its locals.
-    let passed = if script.environment { unsafe { environment_passed(code, activation, count, argc) } } else { &window[..argc.min(count)] };
+    let passed = if script.environment {
+        unsafe { environment_passed(code, activation, count, argc) }
+    } else {
+        &window[..argc.min(count)]
+    };
     let context = CallContext::user_function(activation.function, script.callee);
-    vm.push_script_frame_with_registers(code, activation.function, r.env(), r.this(), context, passed, window);
+    vm.push_script_frame_with_registers(
+        code,
+        activation.function,
+        r.env(),
+        r.this(),
+        context,
+        passed,
+        window,
+    );
     if script.environment {
         // A settling activation runs its caller's program (`Completion::of`).
-        vm.materialize_environment_frame(code, activation, (activation.caller_program, r.env(), r.this()), argc);
+        vm.materialize_environment_frame(
+            code,
+            activation,
+            (activation.caller_program, r.env(), r.this()),
+            argc,
+        );
     }
     let mut frame = vm.frames.pop().expect("the activation pushed a frame");
     frame.with_objects = vm.with_stack.split_off(frame.with_base);
@@ -249,8 +334,15 @@ fn pushed_settling_frame(vm: &mut Vm, code: &ResidualProgram, activation: &Activ
 ///
 /// # Safety
 /// `activation` is a live environment activation, whose window nothing writes meanwhile.
-unsafe fn environment_passed<'a>(code: &ResidualProgram, activation: &'a Activation, count: usize, argc: usize) -> &'a [Value] {
-    let kept = count + usize::from(WINDOW_LOCALS) + usize::from(code.function(activation.function as usize).locals);
+unsafe fn environment_passed<'a>(
+    code: &ResidualProgram,
+    activation: &'a Activation,
+    count: usize,
+    argc: usize,
+) -> &'a [Value] {
+    let kept = count
+        + usize::from(WINDOW_LOCALS)
+        + usize::from(code.function(activation.function as usize).locals);
     // SAFETY: as the caller guarantees.
     &(unsafe { activation.window(kept + argc) })[kept..]
 }

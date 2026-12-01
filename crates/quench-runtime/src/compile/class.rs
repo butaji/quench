@@ -3,7 +3,9 @@ mod method_name;
 pub(super) use method_name::class_method_function_name;
 
 use super::*;
-use crate::bytecode::{CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, REGISTER_MOVE, Traits, the_op};
+use crate::bytecode::{
+    CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, REGISTER_MOVE, Traits, the_op,
+};
 
 /// The op that puts a block-scoped binding into its TDZ.
 const TDZ_INIT: Op = the_op(Traits::TDZ_INITIALIZE);
@@ -114,7 +116,11 @@ impl FunctionCompiler<'_, '_> {
         let mut method_home_atoms = FxHashMap::default();
         for element in &class.body.body {
             if let ClassElement::MethodDefinition(method) = element {
-                let atom = self.hidden_local(&format!("{}{}", crate::bytecode::HOME_BINDING_PREFIX, method.span.start));
+                let atom = self.hidden_local(&format!(
+                    "{}{}",
+                    crate::bytecode::HOME_BINDING_PREFIX,
+                    method.span.start
+                ));
                 method_home_atoms.insert(method.span.start, atom);
             }
         }
@@ -182,9 +188,15 @@ impl FunctionCompiler<'_, '_> {
                     class.span.start
                 ))
             });
-        let class_home_atom =
-            self.hidden_local(&format!("{}class:{}", crate::bytecode::HOME_BINDING_PREFIX, class.span.start));
-        let private_bindings: FxHashMap<_, _> = self.class_private_bindings(class, (class_home_atom, constructor_home_atom)).into_iter().collect();
+        let class_home_atom = self.hidden_local(&format!(
+            "{}class:{}",
+            crate::bytecode::HOME_BINDING_PREFIX,
+            class.span.start
+        ));
+        let private_bindings: FxHashMap<_, _> = self
+            .class_private_bindings(class, (class_home_atom, constructor_home_atom))
+            .into_iter()
+            .collect();
         let has_private_bindings = !private_bindings.is_empty();
         if has_private_bindings {
             self.push_private_bindings(private_bindings);
@@ -278,7 +290,8 @@ impl FunctionCompiler<'_, '_> {
                         super_home: true,
                         super_home_atom: Some(constructor_home_atom),
                         rest_override: implicit_super,
-                        implicit_body: implicit_super.then_some(super::first_call::ImplicitBody::Super),
+                        implicit_body: implicit_super
+                            .then_some(super::first_call::ImplicitBody::Super),
                         with_depth: self.with_depth,
                         strict: true,
                     },
@@ -685,7 +698,13 @@ impl FunctionCompiler<'_, '_> {
 
     fn initialize_class_binding(&mut self, binding: Atom, value: Register) {
         let slot = self.local_slots[&binding];
-        self.emit(LOCAL_BINDING_STORE, value, 0, u16::from(true), u32::from(slot));
+        self.emit(
+            LOCAL_BINDING_STORE,
+            value,
+            0,
+            u16::from(true),
+            u32::from(slot),
+        );
     }
 
     fn define_class_method(
@@ -874,15 +893,24 @@ impl FunctionCompiler<'_, '_> {
                     .items
                     .iter()
                     .flat_map(|param| param.pattern.get_binding_identifiers())
-                    .chain(params.rest.iter().flat_map(|rest| rest.rest.argument.get_binding_identifiers()))
+                    .chain(
+                        params
+                            .rest
+                            .iter()
+                            .flat_map(|rest| rest.rest.argument.get_binding_identifiers()),
+                    )
             })
             .map(|binding| binding.name.as_str())
             .collect::<Vec<_>>();
         !references.activation_bound
-            && references.names.iter().filter(|name| !own.contains(name)).all(|name| {
-                let atom = self.owner.atom(name);
-                !self.binds_own_name(atom)
-            })
+            && references
+                .names
+                .iter()
+                .filter(|name| !own.contains(name))
+                .all(|name| {
+                    let atom = self.owner.atom(name);
+                    !self.binds_own_name(atom)
+                })
     }
 }
 
@@ -893,9 +921,10 @@ fn observes_nothing(initializer: &Expression<'_>) -> bool {
     let constant = |value: &Expression<'_>| binding_time::expression(value).is_some();
     match initializer {
         Expression::ParenthesizedExpression(inner) => observes_nothing(&inner.expression),
-        Expression::ArrayExpression(array) => array.elements.iter().all(|element| {
-            element.as_expression().is_some_and(constant)
-        }),
+        Expression::ArrayExpression(array) => array
+            .elements
+            .iter()
+            .all(|element| element.as_expression().is_some_and(constant)),
         Expression::ObjectExpression(object) => object.properties.iter().all(|property| {
             matches!(
                 property,
@@ -1015,7 +1044,13 @@ impl Compiler<'_> {
         with_depth: u16,
     ) -> u32 {
         if lazy_bodies::is_released_method(method) {
-            let place = lazy_bodies::MethodPlace { source_span, scopes, parent, home_atom, with_depth };
+            let place = lazy_bodies::MethodPlace {
+                source_span,
+                scopes,
+                parent,
+                home_atom,
+                with_depth,
+            };
             return self.compile_released_method(method, place);
         }
         let params = FunctionCompiler::params_from_formals(&method.value.params, self);
@@ -1163,7 +1198,9 @@ fn class_method_name(key: &PropertyKey<'_>) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(id) => Some(id.name.to_string()),
         PropertyKey::PrivateIdentifier(id) => Some(id.name.to_string()),
-        PropertyKey::StringLiteral(value) if super::string::is_well_formed(value) => Some(value.value.to_string()),
+        PropertyKey::StringLiteral(value) if super::string::is_well_formed(value) => {
+            Some(value.value.to_string())
+        }
         PropertyKey::NumericLiteral(value) => Some(crate::number_to_string::format(value.value)),
         PropertyKey::BigIntLiteral(value) => Some(value.value.to_string()),
         _ => None,
@@ -1179,12 +1216,13 @@ fn class_field_storage_name(compiler: &mut Compiler<'_>, key: &PropertyKey<'_>) 
     }
 }
 
-
 /// Whether a field key could name an array index or another canonical numeric string, which
 /// a receiver's layout of constant fields leaves out: every one starts with a digit or `-`,
 /// or is `Infinity` or `NaN`.
 fn numeric_like_key(key: &str) -> bool {
-    key.starts_with(|first: char| first.is_ascii_digit() || first == '-') || key == "Infinity" || key == "NaN"
+    key.starts_with(|first: char| first.is_ascii_digit() || first == '-')
+        || key == "Infinity"
+        || key == "NaN"
 }
 
 pub(super) fn computed_field_key_name(start: u32) -> String {

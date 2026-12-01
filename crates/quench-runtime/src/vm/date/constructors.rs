@@ -4,7 +4,8 @@ use super::*;
 
 impl Vm {
     pub(in crate::vm) fn date_call(&mut self) -> Result<Value, JsError> {
-        let milliseconds = HostContext::new(&mut *self.host).invoke(CapabilityId::ClockMillis, None);
+        let milliseconds =
+            HostContext::new(&mut *self.host).invoke(CapabilityId::ClockMillis, None);
         Ok(self
             .heap
             .alloc_string(format_date_string(milliseconds).into()))
@@ -29,7 +30,11 @@ impl Vm {
 
     /// The time value of a `Date` built from its components in `args`: the year, month and the
     /// rest, each converted in turn.
-    fn date_from_components(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<f64, JsError> {
+    fn date_from_components(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<f64, JsError> {
         let mut parts = DEFAULT_DATE_COMPONENTS;
         for (index, value) in args.iter().take(DATE_COMPONENT_COUNT).enumerate() {
             parts[index] = self.to_number(p, *value)?;
@@ -59,7 +64,9 @@ impl Vm {
                 Some(value) => {
                     let primitive = self.to_primitive(p, value, "default")?;
                     match self.heap.get(primitive) {
-                        _ if let Some(text) = self.heap.string(primitive)  => parse_date_string(text.host_string()),
+                        _ if let Some(text) = self.heap.string(primitive) => {
+                            parse_date_string(text.host_string())
+                        }
                         _ => time_clip(self.to_number(p, primitive)?),
                     }
                 }

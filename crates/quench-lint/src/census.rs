@@ -72,8 +72,10 @@ const METRICS: &[Metric] = &[
     Metric {
         name: "hand_lowerings",
         direction: Direction::Down,
-        sources: &[Source::File("crates/quench-runtime-engine/src/compiled/lane_region.rs"),
-            Source::Tree("crates/quench-runtime-engine/src/compiled/lane_region", &[])],
+        sources: &[
+            Source::File("crates/quench-runtime-engine/src/compiled/lane_region.rs"),
+            Source::Tree("crates/quench-runtime-engine/src/compiled/lane_region", &[]),
+        ],
         extract: Extract::Text(extract::hand_lowerings),
     },
     // TOD-2417 step 2: a second row for one fact (`char_code_at_within` beside `char_code_at`) restates a row; the
@@ -114,7 +116,9 @@ const METRICS: &[Metric] = &[
     Metric {
         name: "derivation_debt_lines",
         direction: Direction::Down,
-        sources: &[Source::File("crates/quench-runtime/src/staged/derivation_debt.txt")],
+        sources: &[Source::File(
+            "crates/quench-runtime/src/staged/derivation_debt.txt",
+        )],
         extract: Extract::Text(extract::text_lines),
     },
     Metric {
@@ -134,13 +138,19 @@ const METRICS: &[Metric] = &[
     Metric {
         name: "frame_structs",
         direction: Direction::Down,
-        sources: &[Source::Tree("crates/quench-runtime/src/vm", &[]), Source::Tree("crates/quench-runtime-engine/src", &[])],
+        sources: &[
+            Source::Tree("crates/quench-runtime/src/vm", &[]),
+            Source::Tree("crates/quench-runtime-engine/src", &[]),
+        ],
         extract: Extract::Syntax(extract::frame_structs),
     },
     Metric {
         name: "exit_mechanisms",
         direction: Direction::Down,
-        sources: &[Source::File("crates/quench-runtime-engine/src/compiled.rs"), Source::Tree(COMPILED, &[])],
+        sources: &[
+            Source::File("crates/quench-runtime-engine/src/compiled.rs"),
+            Source::Tree(COMPILED, &[]),
+        ],
         extract: Extract::Syntax(extract::exit_mechanisms),
     },
     Metric {
@@ -152,7 +162,10 @@ const METRICS: &[Metric] = &[
     Metric {
         name: "entry_kinds",
         direction: Direction::Down,
-        sources: &[Source::File("crates/quench-runtime-engine/src/compiled.rs"), Source::Tree(COMPILED, &[])],
+        sources: &[
+            Source::File("crates/quench-runtime-engine/src/compiled.rs"),
+            Source::Tree(COMPILED, &[]),
+        ],
         extract: Extract::Syntax(extract::entry_uses),
     },
     Metric {
@@ -164,7 +177,9 @@ const METRICS: &[Metric] = &[
     Metric {
         name: "stencil_opcodes",
         direction: Direction::Up,
-        sources: &[Source::File("crates/quench-runtime-engine/src/compiled/base_region/decode.rs")],
+        sources: &[Source::File(
+            "crates/quench-runtime-engine/src/compiled/base_region/decode.rs",
+        )],
         extract: Extract::Syntax(extract::decoder_classes),
     },
     Metric {
@@ -200,8 +215,12 @@ const METRICS: &[Metric] = &[
     Metric {
         name: "tier_runtime_internals",
         direction: Direction::Down,
-        sources: &[Source::Tree(ENGINE, &[]), Source::Tree("crates/quench-bjit/src", &[]), Source::Tree("crates/quench-bjit/stencils", &[]),
-            Source::File("crates/quench-runtime/src/tier_surface.rs")],
+        sources: &[
+            Source::Tree(ENGINE, &[]),
+            Source::Tree("crates/quench-bjit/src", &[]),
+            Source::Tree("crates/quench-bjit/stencils", &[]),
+            Source::File("crates/quench-runtime/src/tier_surface.rs"),
+        ],
         extract: Extract::Text(extract::runtime_internals),
     },
     Metric {
@@ -251,7 +270,10 @@ const METRICS: &[Metric] = &[
     Metric {
         name: "lane_dispatch_lines",
         direction: Direction::Down,
-        sources: &[Source::File("crates/quench-runtime-engine/src/dispatch_fast.rs"), Source::Tree(LANE_DISPATCH, &[])],
+        sources: &[
+            Source::File("crates/quench-runtime-engine/src/dispatch_fast.rs"),
+            Source::Tree(LANE_DISPATCH, &[]),
+        ],
         extract: Extract::Text(extract::text_lines),
     },
     // The duplication guards' allowances (SSOT 2, TOD-2232), each shrink-only in its own test: the
@@ -260,19 +282,25 @@ const METRICS: &[Metric] = &[
     Metric {
         name: "semantics_debt_lines",
         direction: Direction::Down,
-        sources: &[Source::File("crates/quench-runtime/src/staged/semantics_debt.txt")],
+        sources: &[Source::File(
+            "crates/quench-runtime/src/staged/semantics_debt.txt",
+        )],
         extract: Extract::Text(extract::text_lines),
     },
     Metric {
         name: "opcode_name_debt",
         direction: Direction::Down,
-        sources: &[Source::File("crates/quench-runtime/src/staged/derivation_debt.txt")],
+        sources: &[Source::File(
+            "crates/quench-runtime/src/staged/derivation_debt.txt",
+        )],
         extract: Extract::Text(extract::opcode_name_debt),
     },
     Metric {
         name: "fixpoint_drivers",
         direction: Direction::Down,
-        sources: &[Source::File("crates/quench-runtime/src/staged/fixpoint_debt.txt")],
+        sources: &[Source::File(
+            "crates/quench-runtime/src/staged/fixpoint_debt.txt",
+        )],
         extract: Extract::Text(extract::debt_total),
     },
 ];
@@ -283,10 +311,18 @@ struct Measurement {
     files: BTreeMap<String, usize>,
 }
 
-fn rust_files_under(directory: &Path, fragments: &[&str], found: &mut Vec<PathBuf>) -> Result<(), String> {
-    let entries = fs::read_dir(directory).map_err(|error| format!("{}: {error}", directory.display()))?;
+fn rust_files_under(
+    directory: &Path,
+    fragments: &[&str],
+    found: &mut Vec<PathBuf>,
+) -> Result<(), String> {
+    let entries =
+        fs::read_dir(directory).map_err(|error| format!("{}: {error}", directory.display()))?;
     for path in entries.flatten().map(|entry| entry.path()) {
-        let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+        let stem = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_default();
         if path.is_dir() {
             rust_files_under(&path, fragments, found)?;
         } else if path.extension().is_some_and(|extension| extension == "rs")
@@ -304,7 +340,9 @@ fn source_files(sources: &[Source]) -> Result<Vec<PathBuf>, String> {
     for source in sources {
         match source {
             Source::File(path) => found.push(PathBuf::from(path)),
-            Source::Tree(directory, fragments) => rust_files_under(Path::new(directory), fragments, &mut found)?,
+            Source::Tree(directory, fragments) => {
+                rust_files_under(Path::new(directory), fragments, &mut found)?
+            }
         }
     }
     found.sort();
@@ -331,11 +369,17 @@ fn measure(metric: &Metric) -> Result<Measurement, String> {
             files.insert(path.display().to_string(), count);
         }
     }
-    Ok(Measurement { total: files.values().sum(), files })
+    Ok(Measurement {
+        total: files.values().sum(),
+        files,
+    })
 }
 
 fn measure_all() -> Result<Vec<(&'static Metric, Measurement)>, String> {
-    METRICS.iter().map(|metric| Ok((metric, measure(metric)?))).collect()
+    METRICS
+        .iter()
+        .map(|metric| Ok((metric, measure(metric)?)))
+        .collect()
 }
 
 /// A metric's JSON value: its total, or its total with the per-file counts of a multi-file metric.
@@ -343,18 +387,31 @@ fn json_value(metric: &Metric, found: &Measurement) -> String {
     if metric.sources.len() == 1 && !matches!(metric.sources[0], Source::Tree(..)) {
         return found.total.to_string();
     }
-    let files: Vec<String> = found.files.iter().map(|(file, count)| format!("\"{file}\":{count}")).collect();
-    format!("{{\"total\":{},\"files\":{{{}}}}}", found.total, files.join(","))
+    let files: Vec<String> = found
+        .files
+        .iter()
+        .map(|(file, count)| format!("\"{file}\":{count}"))
+        .collect();
+    format!(
+        "{{\"total\":{},\"files\":{{{}}}}}",
+        found.total,
+        files.join(",")
+    )
 }
 
 fn render_json(measured: &[(&Metric, Measurement)]) -> String {
-    let fields: Vec<String> =
-        measured.iter().map(|(metric, found)| format!("\"{}\":{}", metric.name, json_value(metric, found))).collect();
+    let fields: Vec<String> = measured
+        .iter()
+        .map(|(metric, found)| format!("\"{}\":{}", metric.name, json_value(metric, found)))
+        .collect();
     format!("{{{}}}", fields.join(","))
 }
 
 fn render_baseline(measured: &[(&Metric, Measurement)]) -> String {
-    measured.iter().map(|(metric, found)| format!("{} {}\n", metric.name, found.total)).collect()
+    measured
+        .iter()
+        .map(|(metric, found)| format!("{} {}\n", metric.name, found.total))
+        .collect()
 }
 
 fn parse_baseline(text: &str) -> BTreeMap<String, usize> {
@@ -376,13 +433,20 @@ fn regressed(direction: Direction, recorded: usize, now: usize) -> bool {
 }
 
 /// The recorded metrics that moved away from done, as messages; a metric with no record is new.
-fn regressions(recorded: &BTreeMap<String, usize>, measured: &[(&Metric, Measurement)]) -> Vec<String> {
+fn regressions(
+    recorded: &BTreeMap<String, usize>,
+    measured: &[(&Metric, Measurement)],
+) -> Vec<String> {
     measured
         .iter()
         .filter_map(|(metric, found)| {
             let before = *recorded.get(metric.name)?;
-            regressed(metric.direction, before, found.total)
-                .then(|| format!("census: {} moved away from done: {before} -> {}", metric.name, found.total))
+            regressed(metric.direction, before, found.total).then(|| {
+                format!(
+                    "census: {} moved away from done: {before} -> {}",
+                    metric.name, found.total
+                )
+            })
         })
         .collect()
 }
@@ -427,18 +491,30 @@ mod tests {
     #[test]
     fn baseline_round_trips_and_names_the_metric() {
         let recorded = parse_baseline("frame_structs 2\nopcodes 10\n");
-        let measured = [(&METRICS[4], Measurement { total: 3, files: BTreeMap::new() })];
+        let measured = [(
+            &METRICS[4],
+            Measurement {
+                total: 3,
+                files: BTreeMap::new(),
+            },
+        )];
         let failures = regressions(&recorded, &measured);
         assert_eq!(failures.len(), 1);
         assert!(failures[0].contains("frame_structs"));
-        assert_eq!(parse_baseline(&render_baseline(&measured)).get("frame_structs"), Some(&3));
+        assert_eq!(
+            parse_baseline(&render_baseline(&measured)).get("frame_structs"),
+            Some(&3)
+        );
     }
 
     #[test]
     fn json_nests_per_file_counts_of_multi_file_metrics() {
         let files = BTreeMap::from([("a.rs".to_string(), 2)]);
         let found = Measurement { total: 2, files };
-        assert_eq!(json_value(&METRICS[3], &found), r#"{"total":2,"files":{"a.rs":2}}"#);
+        assert_eq!(
+            json_value(&METRICS[3], &found),
+            r#"{"total":2,"files":{"a.rs":2}}"#
+        );
         assert_eq!(json_value(&METRICS[0], &found), "2");
     }
 }

@@ -37,7 +37,11 @@ pub(super) fn local_timezone() -> Option<chrono_tz::Tz> {
 fn system_timezone() -> Option<chrono_tz::Tz> {
     let target = std::fs::read_link("/etc/localtime").ok()?;
     let target = target.to_str()?;
-    target.rsplit_once("zoneinfo/").map_or(target, |(_, name)| name).parse().ok()
+    target
+        .rsplit_once("zoneinfo/")
+        .map_or(target, |(_, name)| name)
+        .parse()
+        .ok()
 }
 
 /// Tells every thread to read `TZ` again: the host changed it (`process.env.TZ`).

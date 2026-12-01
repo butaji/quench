@@ -9,11 +9,17 @@ impl Vm {
         if let Some(number) = self.staged_typed_number(object, kind, index) {
             return Some(Value::number(number));
         }
-        let Some(bytes) = self.typed_field(&view, index) else { return Some(Value::UNDEFINED) };
+        let Some(bytes) = self.typed_field(&view, index) else {
+            return Some(Value::UNDEFINED);
+        };
         Some(if kind.is_bigint() {
             self.bigint_element(kind, bytes)
         } else {
-            Value::number(element_number(kind, &bytes[..kind.width()], NATIVE_LITTLE_ENDIAN))
+            Value::number(element_number(
+                kind,
+                &bytes[..kind.width()],
+                NATIVE_LITTLE_ENDIAN,
+            ))
         })
     }
 
@@ -31,7 +37,12 @@ impl Vm {
         nan_matches: bool,
     ) -> Option<usize> {
         let view = self.typed_array_view(object)?;
-        let Some(Cell::ArrayBuffer { bytes, detached: false, .. }) = self.heap.get(view.buffer) else {
+        let Some(Cell::ArrayBuffer {
+            bytes,
+            detached: false,
+            ..
+        }) = self.heap.get(view.buffer)
+        else {
             return None;
         };
         let bytes = bytes.read();

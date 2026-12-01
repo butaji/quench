@@ -36,17 +36,17 @@
 //! deep, or a Wasm script) with Quench's ratios to each other engine.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::CString;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::ffi::CString;
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const ENGINES: [&str; 3] = ["quench", "node", "bun"];
 /// Quench must beat every other engine by this fraction in an area: its value at most
@@ -150,7 +150,11 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
     let mut every = 1;
     let mut rounds = 1;
     while let Some(argument) = arguments.next() {
-        let mut value = || arguments.next().ok_or_else(|| format!("{argument} needs a value"));
+        let mut value = || {
+            arguments
+                .next()
+                .ok_or_else(|| format!("{argument} needs a value"))
+        };
         match argument.as_str() {
             "--suite" => {
                 suite = Some(match value()?.as_str() {
@@ -175,7 +179,11 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
             "--every" => every = value()?.parse().map_err(|_| "--every needs a count")?,
             "--jobs" => jobs = value()?.parse().map_err(|_| "--jobs needs a count")?,
             "--timeout-ms" => {
-                timeout = Duration::from_millis(value()?.parse().map_err(|_| "--timeout-ms needs milliseconds")?)
+                timeout = Duration::from_millis(
+                    value()?
+                        .parse()
+                        .map_err(|_| "--timeout-ms needs milliseconds")?,
+                )
             }
             other => return Err(format!("unexpected argument {other}")),
         }
@@ -204,7 +212,10 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
 
 fn run(options: &Options) -> Result<(), String> {
     if options.out.exists() {
-        return Err(format!("{} exists; use a new output directory", options.out.display()));
+        return Err(format!(
+            "{} exists; use a new output directory",
+            options.out.display()
+        ));
     }
     fs::create_dir_all(options.out.join("scratch")).map_err(|error| error.to_string())?;
     let (cases, excluded) = match options.suite {
@@ -212,11 +223,16 @@ fn run(options: &Options) -> Result<(), String> {
         Suite::Wasm => wasm_cases(options)?,
     };
     let cases = cases.into_iter().step_by(options.every).collect::<Vec<_>>();
-    eprintln!("cases={} excluded={excluded} jobs={}", cases.len(), options.jobs);
+    eprintln!(
+        "cases={} excluded={excluded} jobs={}",
+        cases.len(),
+        options.jobs
+    );
     let started = Instant::now();
     let samples = measure(options, &cases)?;
     let elapsed = started.elapsed();
-    let mut lines = fs::File::create(options.out.join("samples.jsonl")).map_err(|error| error.to_string())?;
+    let mut lines =
+        fs::File::create(options.out.join("samples.jsonl")).map_err(|error| error.to_string())?;
     for sample in &samples {
         let line = json!({
             "round": sample.round, "case": cases[sample.case].id, "area": cases[sample.case].area,
@@ -227,9 +243,13 @@ fn run(options: &Options) -> Result<(), String> {
         writeln!(lines, "{line}").map_err(|error| error.to_string())?;
     }
     let summary = summarize(options, &cases, &samples, excluded, elapsed);
-    fs::write(options.out.join("summary.json"), serde_json::to_string_pretty(&summary).unwrap())
+    fs::write(
+        options.out.join("summary.json"),
+        serde_json::to_string_pretty(&summary).unwrap(),
+    )
+    .map_err(|error| error.to_string())?;
+    fs::write(options.out.join("summary.md"), markdown(&summary))
         .map_err(|error| error.to_string())?;
-    fs::write(options.out.join("summary.md"), markdown(&summary)).map_err(|error| error.to_string())?;
     let _ = fs::remove_dir_all(options.out.join("scratch"));
     print!("{}", markdown(&summary));
     Ok(())
@@ -250,30 +270,49 @@ fn test262_cases(options: &Options) -> Result<(Vec<Case>, usize), String> {
     let mut cases = Vec::new();
     let mut excluded = 0;
     for file in files {
-        let source = fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        let source =
+            fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
         if is_module_case(&source) {
             excluded += 1;
             continue;
         }
-        let relative = file.strip_prefix(&root).unwrap().to_string_lossy().into_owned();
+        let relative = file
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         let mut quench = vec![options.quench.display().to_string(), "--case".into()];
-        if !jit { quench.push("--no-jit".into()); }
+        if !jit {
+            quench.push("--no-jit".into());
+        }
         quench.push(file.display().to_string());
         let mut node = vec![options.node.display().to_string()];
         if !jit {
             node.push("--jitless".into());
         }
         node.extend([runner.display().to_string(), relative.clone()]);
-        let bun = vec![options.bun.display().to_string(), runner.display().to_string(), relative.clone()];
-        cases.push(Case { area: area_of(&relative), id: relative, commands: [quench, node, bun] });
+        let bun = vec![
+            options.bun.display().to_string(),
+            runner.display().to_string(),
+            relative.clone(),
+        ];
+        cases.push(Case {
+            area: area_of(&relative),
+            id: relative,
+            commands: [quench, node, bun],
+        });
     }
     Ok((cases, excluded))
 }
 
 /// Whether the case's frontmatter flags it as a module.
 fn is_module_case(source: &str) -> bool {
-    let Some(start) = source.find("/*---") else { return false };
-    let Some(end) = source[start..].find("---*/") else { return false };
+    let Some(start) = source.find("/*---") else {
+        return false;
+    };
+    let Some(end) = source[start..].find("---*/") else {
+        return false;
+    };
     source[start..start + end]
         .lines()
         .any(|line| line.trim_start().starts_with("flags:") && line.contains("module"))
@@ -298,7 +337,11 @@ fn wasm_cases(options: &Options) -> Result<(Vec<Case>, usize), String> {
     let mut cases = Vec::new();
     let mut excluded = 0;
     for (index, file) in files.into_iter().enumerate() {
-        let relative = file.strip_prefix(&testsuite).unwrap().to_string_lossy().into_owned();
+        let relative = file
+            .strip_prefix(&testsuite)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         let script = json_root.join(Path::new(&relative).with_extension("json"));
         if !script.exists() {
             excluded += 1;
@@ -316,14 +359,24 @@ fn wasm_cases(options: &Options) -> Result<(Vec<Case>, usize), String> {
             node.push("--wasm-jitless".into());
         }
         node.extend([runner.display().to_string(), script.display().to_string()]);
-        let bun = vec![options.bun.display().to_string(), runner.display().to_string(), script.display().to_string()];
-        cases.push(Case { area: relative.clone(), id: relative, commands: [quench, node, bun] });
+        let bun = vec![
+            options.bun.display().to_string(),
+            runner.display().to_string(),
+            script.display().to_string(),
+        ];
+        cases.push(Case {
+            area: relative.clone(),
+            id: relative,
+            commands: [quench, node, bun],
+        });
     }
     Ok((cases, excluded))
 }
 
 fn collect(directory: &Path, extension: &str, files: &mut Vec<PathBuf>) -> Result<(), String> {
-    for entry in fs::read_dir(directory).map_err(|error| format!("{}: {error}", directory.display()))? {
+    for entry in
+        fs::read_dir(directory).map_err(|error| format!("{}: {error}", directory.display()))?
+    {
         let path = entry.map_err(|error| error.to_string())?.path();
         if path.is_dir() {
             collect(&path, extension, files)?;
@@ -340,8 +393,14 @@ fn environment(engine: usize, options: &Options) -> Vec<CString> {
     let mut variables = std::env::vars().collect::<BTreeMap<_, _>>();
     match ENGINES[engine] {
         "quench" => {
-            variables.insert("TEST262_DIR".into(), repository().join("tests/test262").display().to_string());
-            variables.insert("TEST262_TEST_TIMEOUT_MS".into(), options.timeout.as_millis().to_string());
+            variables.insert(
+                "TEST262_DIR".into(),
+                repository().join("tests/test262").display().to_string(),
+            );
+            variables.insert(
+                "TEST262_TEST_TIMEOUT_MS".into(),
+                options.timeout.as_millis().to_string(),
+            );
             variables.insert("QUENCH_EXECUTION_MODE".into(), options.mode.name().into());
         }
         "bun" => {
@@ -361,21 +420,42 @@ fn environment(engine: usize, options: &Options) -> Vec<CString> {
 fn spawn(argv: &[String], environment: &[CString], stderr: &Path) -> Result<libc::pid_t, String> {
     let arguments = argv
         .iter()
-        .map(|argument| CString::new(argument.as_str()).map_err(|_| format!("{argument:?} contains NUL")))
+        .map(|argument| {
+            CString::new(argument.as_str()).map_err(|_| format!("{argument:?} contains NUL"))
+        })
         .collect::<Result<Vec<_>, _>>()?;
-    let mut argv = arguments.iter().map(|argument| argument.as_ptr().cast_mut()).collect::<Vec<_>>();
+    let mut argv = arguments
+        .iter()
+        .map(|argument| argument.as_ptr().cast_mut())
+        .collect::<Vec<_>>();
     argv.push(std::ptr::null_mut());
-    let mut envp = environment.iter().map(|variable| variable.as_ptr().cast_mut()).collect::<Vec<_>>();
+    let mut envp = environment
+        .iter()
+        .map(|variable| variable.as_ptr().cast_mut())
+        .collect::<Vec<_>>();
     envp.push(std::ptr::null_mut());
     let null = CString::new("/dev/null").unwrap();
-    let stderr = CString::new(stderr.as_os_str().as_encoded_bytes()).map_err(|_| "stderr path contains NUL")?;
+    let stderr = CString::new(stderr.as_os_str().as_encoded_bytes())
+        .map_err(|_| "stderr path contains NUL")?;
     // SAFETY: the file actions are initialized before use and destroyed after the spawn;
     // argv and envp are null-terminated arrays of C strings that outlive the call.
     unsafe {
         let mut actions: libc::posix_spawn_file_actions_t = std::mem::zeroed();
         libc::posix_spawn_file_actions_init(&mut actions);
-        libc::posix_spawn_file_actions_addopen(&mut actions, libc::STDIN_FILENO, null.as_ptr(), libc::O_RDONLY, 0);
-        libc::posix_spawn_file_actions_addopen(&mut actions, libc::STDOUT_FILENO, null.as_ptr(), libc::O_WRONLY, 0);
+        libc::posix_spawn_file_actions_addopen(
+            &mut actions,
+            libc::STDIN_FILENO,
+            null.as_ptr(),
+            libc::O_RDONLY,
+            0,
+        );
+        libc::posix_spawn_file_actions_addopen(
+            &mut actions,
+            libc::STDOUT_FILENO,
+            null.as_ptr(),
+            libc::O_WRONLY,
+            0,
+        );
         libc::posix_spawn_file_actions_addopen(
             &mut actions,
             libc::STDERR_FILENO,
@@ -384,10 +464,21 @@ fn spawn(argv: &[String], environment: &[CString], stderr: &Path) -> Result<libc
             STDERR_FILE_MODE,
         );
         let mut pid = 0;
-        let spawned = libc::posix_spawn(&mut pid, arguments[0].as_ptr(), &actions, std::ptr::null(), argv.as_ptr(), envp.as_ptr());
+        let spawned = libc::posix_spawn(
+            &mut pid,
+            arguments[0].as_ptr(),
+            &actions,
+            std::ptr::null(),
+            argv.as_ptr(),
+            envp.as_ptr(),
+        );
         libc::posix_spawn_file_actions_destroy(&mut actions);
         if spawned != 0 {
-            return Err(format!("{}: {}", argv_name(&arguments), std::io::Error::from_raw_os_error(spawned)));
+            return Err(format!(
+                "{}: {}",
+                argv_name(&arguments),
+                std::io::Error::from_raw_os_error(spawned)
+            ));
         }
         Ok(pid)
     }
@@ -422,19 +513,21 @@ fn measure(options: &Options, cases: &[Case]) -> Result<Vec<Sample>, String> {
     };
     thread::scope(|scope| {
         for _ in 0..options.jobs {
-            scope.spawn(|| loop {
-                let index = next.fetch_add(1, Ordering::Relaxed);
-                if index >= total {
-                    break;
-                }
-                let round = index / per_round;
-                let (case, engine) = (index % per_round / ENGINES.len(), index % ENGINES.len());
-                let mut sample = run_one(options, &cases[case], case, engine, &watchdog);
-                sample.round = round;
-                let mut samples = samples.lock().unwrap();
-                samples.push(sample);
-                if samples.len() % 1000 == 0 {
-                    eprintln!("progress={}/{total}", samples.len());
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    if index >= total {
+                        break;
+                    }
+                    let round = index / per_round;
+                    let (case, engine) = (index % per_round / ENGINES.len(), index % ENGINES.len());
+                    let mut sample = run_one(options, &cases[case], case, engine, &watchdog);
+                    sample.round = round;
+                    let mut samples = samples.lock().unwrap();
+                    samples.push(sample);
+                    if samples.len() % 1000 == 0 {
+                        eprintln!("progress={}/{total}", samples.len());
+                    }
                 }
             });
         }
@@ -456,10 +549,16 @@ fn run_one(
     let mut argv = vec![options.rss_exec.display().to_string(), "--".into()];
     argv.extend(case.commands[engine].iter().cloned());
     let environment = environment(engine, options);
-    let stderr = options.out.join("scratch").join(format!("{index}-{engine}.stderr"));
+    let stderr = options
+        .out
+        .join("scratch")
+        .join(format!("{index}-{engine}.stderr"));
     let started = Instant::now();
     let measured = spawn(&argv, &environment, &stderr).map(|pid| {
-        watchdog.lock().unwrap().insert(pid, started + options.timeout);
+        watchdog
+            .lock()
+            .unwrap()
+            .insert(pid, started + options.timeout);
         wait_measured(pid, watchdog)
     });
     let wall_ms = started.elapsed().as_secs_f64() * MICROS_PER_MILLI;
@@ -471,7 +570,11 @@ fn run_one(
         .ok()
         .and_then(|text| {
             text.lines().rev().find_map(|line| {
-                line.strip_prefix(RSS_EXEC_PREFIX)?.split_whitespace().next()?.parse::<i64>().ok()
+                line.strip_prefix(RSS_EXEC_PREFIX)?
+                    .split_whitespace()
+                    .next()?
+                    .parse::<i64>()
+                    .ok()
             })
         })
         .unwrap_or(usage.ru_maxrss);
@@ -520,7 +623,14 @@ fn wait_measured(pid: i32, watchdog: &Mutex<HashMap<i32, Instant>>) -> (i32, lib
     // SAFETY: siginfo is plain data; waitid fills it.
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
     // SAFETY: pid names this process's child; WNOWAIT leaves it reapable.
-    unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT) };
+    unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOWAIT,
+        )
+    };
     watchdog.lock().unwrap().remove(&pid);
     let mut status = 0;
     let mut usage = zeroed_usage();
@@ -558,7 +668,9 @@ impl Totals {
         let mut rss = self.rss.clone();
         rss.sort_unstable();
         let percentile = |fraction: f64| {
-            rss.get(((rss.len() as f64 - 1.0) * fraction).round() as usize).copied().unwrap_or(0)
+            rss.get(((rss.len() as f64 - 1.0) * fraction).round() as usize)
+                .copied()
+                .unwrap_or(0)
         };
         json!({
             "cases": self.cases, "passed": self.passed, "timeouts": self.timeouts,
@@ -585,23 +697,45 @@ fn medians(samples: &[Sample]) -> Vec<Sample> {
         .chunk_by(|left, right| (left.case, left.engine) == (right.case, right.engine))
         .map(|rounds| Sample {
             wall_ms: median(rounds.iter().map(|sample| sample.wall_ms).collect()),
-            user_ms: median(rounds.iter().map(|sample| sample.user_ms + sample.sys_ms).collect()),
+            user_ms: median(
+                rounds
+                    .iter()
+                    .map(|sample| sample.user_ms + sample.sys_ms)
+                    .collect(),
+            ),
             sys_ms: 0.0,
-            maxrss_kib: median(rounds.iter().map(|sample| sample.maxrss_kib as f64).collect()) as i64,
-            status: rounds.iter().map(|sample| sample.status).find(|status| *status != 0).unwrap_or(0),
+            maxrss_kib: median(
+                rounds
+                    .iter()
+                    .map(|sample| sample.maxrss_kib as f64)
+                    .collect(),
+            ) as i64,
+            status: rounds
+                .iter()
+                .map(|sample| sample.status)
+                .find(|status| *status != 0)
+                .unwrap_or(0),
             passed: rounds.iter().all(|sample| sample.passed),
             ..rounds[0].clone()
         })
         .collect()
 }
 
-fn summarize(options: &Options, cases: &[Case], samples: &[Sample], excluded: usize, elapsed: Duration) -> Value {
+fn summarize(
+    options: &Options,
+    cases: &[Case],
+    samples: &[Sample],
+    excluded: usize,
+    elapsed: Duration,
+) -> Value {
     let samples = medians(samples);
     let mut overall = vec![Totals::default(); ENGINES.len()];
     let mut areas = BTreeMap::<&str, Vec<Totals>>::new();
     for sample in &samples {
         overall[sample.engine].add(sample);
-        areas.entry(&cases[sample.case].area).or_insert_with(|| vec![Totals::default(); ENGINES.len()])[sample.engine]
+        areas
+            .entry(&cases[sample.case].area)
+            .or_insert_with(|| vec![Totals::default(); ENGINES.len()])[sample.engine]
             .add(sample);
     }
     let compare = |totals: &[Totals]| {
@@ -612,7 +746,11 @@ fn summarize(options: &Options, cases: &[Case], samples: &[Sample], excluded: us
             let quench = values[0][metric].as_f64().unwrap_or(0.0);
             for (engine, other) in values.iter().enumerate().skip(1) {
                 let other = other[metric].as_f64().unwrap_or(0.0);
-                let ratio = if other > 0.0 { quench / other } else { f64::INFINITY };
+                let ratio = if other > 0.0 {
+                    quench / other
+                } else {
+                    f64::INFINITY
+                };
                 ratios.insert(format!("{metric}/{}", ENGINES[engine]), json!(ratio));
                 if ratio > 1.0 - WIN_MARGIN {
                     losses.push(format!("{metric} vs {} {:.2}x", ENGINES[engine], ratio));
@@ -690,20 +828,41 @@ fn markdown(summary: &Value) -> String {
         let totals = &summary["overall"]["engines"][engine];
         text.push_str(&format!(
             "| {engine} | {} | {} | {} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} |\n",
-            totals["cases"], totals["passed"], totals["timeouts"],
-            totals["cpu_s"].as_f64().unwrap_or(0.0), totals["wall_s"].as_f64().unwrap_or(0.0),
-            totals["rss_median_mib"].as_f64().unwrap_or(0.0), totals["rss_p95_mib"].as_f64().unwrap_or(0.0),
+            totals["cases"],
+            totals["passed"],
+            totals["timeouts"],
+            totals["cpu_s"].as_f64().unwrap_or(0.0),
+            totals["wall_s"].as_f64().unwrap_or(0.0),
+            totals["rss_median_mib"].as_f64().unwrap_or(0.0),
+            totals["rss_p95_mib"].as_f64().unwrap_or(0.0),
             totals["rss_max_mib"].as_f64().unwrap_or(0.0),
         ));
     }
     text.push_str("\nQuench / other (lower is better; a win needs <= 0.80):\n\n| metric | vs node | vs bun |\n|---|---|---|\n");
     for metric in METRICS {
-        let ratio = |engine: &str| summary["overall"]["quench_ratio"][format!("{metric}/{engine}")].as_f64().unwrap_or(0.0);
-        text.push_str(&format!("| {metric} | {:.2} | {:.2} |\n", ratio("node"), ratio("bun")));
+        let ratio = |engine: &str| {
+            summary["overall"]["quench_ratio"][format!("{metric}/{engine}")]
+                .as_f64()
+                .unwrap_or(0.0)
+        };
+        text.push_str(&format!(
+            "| {metric} | {:.2} | {:.2} |\n",
+            ratio("node"),
+            ratio("bun")
+        ));
     }
     let losing = summary["areas"]
         .as_object()
-        .map(|areas| areas.iter().filter(|(_, area)| area["below_margin"].as_array().is_some_and(|l| !l.is_empty())).collect::<Vec<_>>())
+        .map(|areas| {
+            areas
+                .iter()
+                .filter(|(_, area)| {
+                    area["below_margin"]
+                        .as_array()
+                        .is_some_and(|l| !l.is_empty())
+                })
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_default();
     text.push_str(&format!(
         "\nAreas where Quench is not 20% better than every engine on every metric: {} of {}\n\n",
@@ -712,8 +871,17 @@ fn markdown(summary: &Value) -> String {
     ));
     text.push_str("| area | cases | short of the margin |\n|---|---|---|\n");
     for (area, value) in losing {
-        let reasons = value["below_margin"].as_array().unwrap().iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; ");
-        text.push_str(&format!("| {area} | {} | {reasons} |\n", value["engines"]["quench"]["cases"]));
+        let reasons = value["below_margin"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join("; ");
+        text.push_str(&format!(
+            "| {area} | {} | {reasons} |\n",
+            value["engines"]["quench"]["cases"]
+        ));
     }
     text
 }

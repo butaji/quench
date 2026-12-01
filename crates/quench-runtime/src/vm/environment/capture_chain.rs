@@ -5,12 +5,7 @@ use super::*;
 impl Vm {
     /// The environment `depth` function layers out from an activation's captures
     /// (`owner_capture_env`), from its environment `env`, which is its own when `captured`.
-    pub fn environment_capture_env(
-        &self,
-        env: Value,
-        captured: bool,
-        depth: u16,
-    ) -> Option<Value> {
+    pub fn environment_capture_env(&self, env: Value, captured: bool, depth: u16) -> Option<Value> {
         let mut env = if captured {
             match self.heap.reachable_environment(env)? {
                 crate::heap::EnvironmentRecord { parent, .. } => *parent,
@@ -76,9 +71,15 @@ impl Vm {
     /// environment owns: a non-root slot, or a root slot no projection reads through. One cell
     /// read per layer; anything else is `None`.
     #[inline(always)]
-    pub(in crate::vm) fn direct_capture(&self, owner: VarOwner, depth: u16, slot: u16) -> Option<Value> {
+    pub(in crate::vm) fn direct_capture(
+        &self,
+        owner: VarOwner,
+        depth: u16,
+        slot: u16,
+    ) -> Option<Value> {
         let view = self.owner_view(owner);
-        let (slots, root) = self.environment_capture_slots(view.environment(), view.owns_environment(), depth)?;
+        let (slots, root) =
+            self.environment_capture_slots(view.environment(), view.owns_environment(), depth)?;
         self.owned_capture(slots, root, slot)
     }
 
@@ -118,10 +119,12 @@ impl Vm {
         let owner = program.map_or(self.active_program, super::super::ProgramId::from_raw);
         match self.programs.root_slot(owner, slot) {
             RootSlotRule::Binding => self.slot_binding(slots, slot),
-            RootSlotRule::GlobalLexical(atom) => match self.realm.global_lexical_bindings.get(&atom) {
-                Some(value) => (!value.is_deleted()).then_some(*value),
-                None => self.slot_binding(slots, slot),
-            },
+            RootSlotRule::GlobalLexical(atom) => {
+                match self.realm.global_lexical_bindings.get(&atom) {
+                    Some(value) => (!value.is_deleted()).then_some(*value),
+                    None => self.slot_binding(slots, slot),
+                }
+            }
             RootSlotRule::GlobalVar(atom) if self.direct_eval_var_program != Some(owner) => {
                 self.plain_named_get(self.realm.globals, atom)
             }
@@ -160,7 +163,9 @@ impl Vm {
                 let root = (*function == super::super::ROOT_FUNCTION_ID)
                     .then(|| scope.program())
                     .filter(|program| {
-                        !self.programs.root_slots_are_bindings(program.map_or(self.active_program, super::super::ProgramId::from_raw))
+                        !self.programs.root_slots_are_bindings(
+                            program.map_or(self.active_program, super::super::ProgramId::from_raw),
+                        )
                     });
                 return Some((slots, root));
             }
@@ -177,9 +182,12 @@ impl Vm {
     pub fn link_capture_chain(&self, env: Value, depth: u16) {
         let epoch = self.heap.collection_epoch();
         let function_storage = |cell: Option<&crate::heap::EnvironmentRecord>| match cell {
-            Some(crate::heap::EnvironmentRecord { parent, function, slots, .. })
-                if *function != u32::MAX && *function != super::super::ROOT_FUNCTION_ID =>
-            {
+            Some(crate::heap::EnvironmentRecord {
+                parent,
+                function,
+                slots,
+                ..
+            }) if *function != u32::MAX && *function != super::super::ROOT_FUNCTION_ID => {
                 slots.dense_storage().map(|storage| (*parent, storage))
             }
             _ => None,
@@ -188,7 +196,9 @@ impl Vm {
             return;
         };
         for _ in 0..depth {
-            let Some((next_parent, parent_storage)) = function_storage(self.heap.environment(parent)) else {
+            let Some((next_parent, parent_storage)) =
+                function_storage(self.heap.environment(parent))
+            else {
                 return;
             };
             // SAFETY: both are dense storages of live heap environments in this collection.
@@ -218,7 +228,9 @@ impl Vm {
             return None;
         }
         // SAFETY: as `walked_capture_slots`: the walk ends at a live cell this collection.
-        unsafe { &*walk.cache.slots }.dense()?.dense_plain(usize::from(slot))
+        unsafe { &*walk.cache.slots }
+            .dense()?
+            .dense_plain(usize::from(slot))
     }
 
     /// `environment_capture_slots` through the walks it remembers (`capture_walks`): a walk
@@ -263,17 +275,30 @@ impl Vm {
             super::super::lane_exits::capture(super::super::lane_exits::CaptureEvent::WalkMiss);
             super::super::lane_exits::record_detail(format!(
                 "capture miss empty={} same_epoch={} same_env={} same_depth={} same_captured={} requested_depth={depth}",
-                walk.cache.slots.is_null(), walk.cache.epoch == epoch,
-                walk.cache.env == env, walk.depth == depth, walk.cache.captured == captured,
+                walk.cache.slots.is_null(),
+                walk.cache.epoch == epoch,
+                walk.cache.env == env,
+                walk.depth == depth,
+                walk.cache.captured == captured,
             ));
         }
         let (slots, root) = self.environment_capture_slots(env, captured, depth)?;
         #[cfg(feature = "profile-lane-exits")]
-        eprintln!("capture-resolved {:p} {epoch} {} {depth} {captured}", self.capture_walks.as_ptr(), env.to_bits());
+        eprintln!(
+            "capture-resolved {:p} {epoch} {} {depth} {captured}",
+            self.capture_walks.as_ptr(),
+            env.to_bits()
+        );
         let slots: *const crate::heap::EnvironmentSlots = slots;
         self.capture_walks[index] = CaptureWalk {
             depth,
-            cache: CaptureCache { env, captured, epoch, slots, root },
+            cache: CaptureCache {
+                env,
+                captured,
+                epoch,
+                slots,
+                root,
+            },
         };
         Some((slots, root))
     }
@@ -299,20 +324,17 @@ impl Vm {
     /// all three are unchanged the walk ends at the same live cell, whose slot storage never
     /// moves.
     #[inline(always)]
-    pub fn cached_direct_capture(
-        &mut self,
-        frame: usize,
-        depth: u16,
-        slot: u16,
-    ) -> Option<Value> {
-        self.cached_capture(frame, depth, slot, Self::owned_capture).flatten()
+    pub fn cached_direct_capture(&mut self, frame: usize, depth: u16, slot: u16) -> Option<Value> {
+        self.cached_capture(frame, depth, slot, Self::owned_capture)
+            .flatten()
     }
 
     /// `cached_direct_capture` that also answers a root projection's plain read
     /// (`plain_capture`), for the interpreter's reads, which take the value however held.
     #[inline(always)]
     pub fn cached_plain_capture(&mut self, frame: usize, depth: u16, slot: u16) -> Option<Value> {
-        self.cached_capture(frame, depth, slot, Self::plain_capture).flatten()
+        self.cached_capture(frame, depth, slot, Self::plain_capture)
+            .flatten()
     }
 
     #[inline(always)]

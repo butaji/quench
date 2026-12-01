@@ -1,7 +1,7 @@
 //! arm64 Darwin and Linux native-entry recovery. Only owned guard/poll faults are ours.
+use super::{ACTIVE_CONTEXT, CallContext, GuardSupport, TERMINATED_STATUS, WasmEntry, trap_status};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{ACTIVE_CONTEXT, CallContext, GuardSupport, TERMINATED_STATUS, WasmEntry, trap_status};
 use std::sync::OnceLock;
 
 // AAPCS64 preserves x19..x28, fp/lr and the low halves of v8..v15.
@@ -14,7 +14,12 @@ const FRAME_BYTES: usize = VECTOR_BASE + VECTOR_PAIRS * PAIR_BYTES;
 
 #[unsafe(naked)]
 unsafe extern "C" fn trampoline(
-    _: *mut CallContext, _: u64, _: u64, _: *const u64, _: *mut u64, _: WasmEntry,
+    _: *mut CallContext,
+    _: u64,
+    _: u64,
+    _: *const u64,
+    _: *mut u64,
+    _: WasmEntry,
 ) -> u32 {
     core::arch::naked_asm!(
         "stp x29, x30, [sp, #-{frame}]!",
@@ -69,43 +74,74 @@ static PREVIOUS_BUS: OnceLock<libc::sigaction> = OnceLock::new();
 static SUPPORT: OnceLock<Option<GuardSupport>> = OnceLock::new();
 
 pub(crate) fn support() -> Option<&'static GuardSupport> {
-    SUPPORT.get_or_init(|| {
-        // Linux installs with the same SA_NODEFER as the x86-64 guard handler.
-        #[cfg(target_os = "macos")]
-        let flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
-        #[cfg(target_os = "linux")]
-        let flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
-        super::install_guard_signals(&[(libc::SIGSEGV, &PREVIOUS_SEGV), (libc::SIGBUS, &PREVIOUS_BUS)],
-            fault as *const () as usize, flags)?;
-        Some(GuardSupport { _code: None, trampoline,
-            landing: resume as *const () as usize,
-            termination: termination as *const () as usize })
-    }).as_ref()
+    SUPPORT
+        .get_or_init(|| {
+            // Linux installs with the same SA_NODEFER as the x86-64 guard handler.
+            #[cfg(target_os = "macos")]
+            let flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+            #[cfg(target_os = "linux")]
+            let flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
+            super::install_guard_signals(
+                &[
+                    (libc::SIGSEGV, &PREVIOUS_SEGV),
+                    (libc::SIGBUS, &PREVIOUS_BUS),
+                ],
+                fault as *const () as usize,
+                flags,
+            )?;
+            Some(GuardSupport {
+                _code: None,
+                trampoline,
+                landing: resume as *const () as usize,
+                termination: termination as *const () as usize,
+            })
+        })
+        .as_ref()
 }
 
 extern "C" fn fault(signal: i32, info: *mut libc::siginfo_t, raw_context: *mut libc::c_void) {
     // SAFETY: supplied by the signal ABI.
-    if unsafe { resume_fault(info, raw_context) } { return; }
-    let saved = if signal == libc::SIGBUS { &PREVIOUS_BUS } else { &PREVIOUS_SEGV };
-    let Some(previous) = saved.get() else { std::process::abort(); };
-    unsafe { super::forward_guard_fault(signal, info, raw_context, previous); }
+    if unsafe { resume_fault(info, raw_context) } {
+        return;
+    }
+    let saved = if signal == libc::SIGBUS {
+        &PREVIOUS_BUS
+    } else {
+        &PREVIOUS_SEGV
+    };
+    let Some(previous) = saved.get() else {
+        std::process::abort();
+    };
+    unsafe {
+        super::forward_guard_fault(signal, info, raw_context, previous);
+    }
 }
 
-pub(crate) unsafe fn resume_fault(info: *mut libc::siginfo_t, raw_context: *mut libc::c_void) -> bool {
+pub(crate) unsafe fn resume_fault(
+    info: *mut libc::siginfo_t,
+    raw_context: *mut libc::c_void,
+) -> bool {
     let active = ACTIVE_CONTEXT.with(std::cell::Cell::get);
     // SAFETY: the signal ABI supplies these contexts. ACTIVE_CONTEXT is lent only
     // while its native invocation and trampoline's saved stack are live.
     unsafe {
         let address = (*info).si_addr() as usize;
-        if !active.is_null() && let Some(Some(support)) = SUPPORT.get() {
+        if !active.is_null()
+            && let Some(Some(support)) = SUPPORT.get()
+        {
             // The guarded activation, read once through one explicit reference (its fields'
             // comparisons would otherwise take an implicit autoref of a raw dereference).
             let active = &*active;
             let landing = if active.poll_start <= address && address < active.poll_end {
                 Some((support.termination, None))
             } else if active.guard_start <= address && address < active.guard_end {
-                Some((support.landing, Some(trap_status(quench_runtime::WasmTrap::OutOfBoundsMemory) as u64)))
-            } else { None };
+                Some((
+                    support.landing,
+                    Some(trap_status(quench_runtime::WasmTrap::OutOfBoundsMemory) as u64),
+                ))
+            } else {
+                None
+            };
             if let Some((landing, status)) = landing {
                 let context = &mut *raw_context.cast::<libc::ucontext_t>();
                 #[cfg(target_os = "macos")]
@@ -113,14 +149,18 @@ pub(crate) unsafe fn resume_fault(info: *mut libc::siginfo_t, raw_context: *mut 
                     let registers = &mut (*context.uc_mcontext).__ss;
                     registers.__sp = active.entry_stack as u64;
                     registers.__pc = landing as u64;
-                    if let Some(status) = status { registers.__x[0] = status; }
+                    if let Some(status) = status {
+                        registers.__x[0] = status;
+                    }
                 }
                 #[cfg(target_os = "linux")]
                 {
                     let registers = &mut context.uc_mcontext;
                     registers.sp = active.entry_stack as u64;
                     registers.pc = landing as u64;
-                    if let Some(status) = status { registers.regs[0] = status; }
+                    if let Some(status) = status {
+                        registers.regs[0] = status;
+                    }
                 }
                 return true;
             }
@@ -136,12 +176,32 @@ mod tests {
     static FORWARDED: AtomicUsize = AtomicUsize::new(0);
 
     #[unsafe(naked)]
-    unsafe extern "C" fn clobber_and_poll(_: *mut CallContext, _: u64, _: u64, _: *const u64, _: *mut u64) -> u32 {
+    unsafe extern "C" fn clobber_and_poll(
+        _: *mut CallContext,
+        _: u64,
+        _: u64,
+        _: *const u64,
+        _: *mut u64,
+    ) -> u32 {
         core::arch::naked_asm!(
-            "mov x19, #0", "mov x20, #0", "mov x21, #0", "mov x22, #0", "mov x23, #0",
-            "mov x24, #0", "mov x25, #0", "mov x26, #0", "mov x27, #0", "mov x28, #0",
-            "movi v8.16b, #0", "movi v9.16b, #0", "movi v10.16b, #0", "movi v11.16b, #0",
-            "movi v12.16b, #0", "movi v13.16b, #0", "movi v14.16b, #0", "movi v15.16b, #0",
+            "mov x19, #0",
+            "mov x20, #0",
+            "mov x21, #0",
+            "mov x22, #0",
+            "mov x23, #0",
+            "mov x24, #0",
+            "mov x25, #0",
+            "mov x26, #0",
+            "mov x27, #0",
+            "mov x28, #0",
+            "movi v8.16b, #0",
+            "movi v9.16b, #0",
+            "movi v10.16b, #0",
+            "movi v11.16b, #0",
+            "movi v12.16b, #0",
+            "movi v13.16b, #0",
+            "movi v14.16b, #0",
+            "movi v15.16b, #0",
             "ldarb w9, [x1]",
             // This deliberately non-returning probe must fault before reaching here.
             "brk #0",
@@ -166,7 +226,8 @@ mod tests {
                 context.guard_end = page + bytes;
             }
             let outer = ACTIVE_CONTEXT.with(|active| active.replace(&mut context));
-            let mut integers = std::array::from_fn::<_, 10, _>(|i| 0x1234_5678_9abc_0000_u64 + i as u64);
+            let mut integers =
+                std::array::from_fn::<_, 10, _>(|i| 0x1234_5678_9abc_0000_u64 + i as u64);
             let mut vectors = std::array::from_fn::<_, 8, _>(|i| 1.25_f64 + i as f64);
             let (expected_integers, expected_vectors) = (integers, vectors);
             let status =
@@ -220,27 +281,54 @@ mod tests {
 
     #[test]
     fn nested_fault_returns_to_its_nearest_native_entry() {
-        unsafe extern "C" fn nested(context: *mut CallContext, page: u64, bytes: u64,
-            _: *const u64, out: *mut u64) -> u32 {
+        unsafe extern "C" fn nested(
+            context: *mut CallContext,
+            page: u64,
+            bytes: u64,
+            _: *const u64,
+            out: *mut u64,
+        ) -> u32 {
             assert_eq!(ACTIVE_CONTEXT.with(std::cell::Cell::get), context);
             // SAFETY: the outer entry lends its interrupt owner and protected page.
-            let mut child = CallContext::native_adapter(std::ptr::null_mut(), unsafe { (&(*context)).interrupt },
-                Some((page as usize, bytes as usize)));
-            let status = unsafe { crate::compiled::enter_wasm(&mut child, page, bytes,
-                std::ptr::null(), std::ptr::null_mut(), clobber_and_poll) };
+            let mut child = CallContext::native_adapter(
+                std::ptr::null_mut(),
+                unsafe { (&(*context)).interrupt },
+                Some((page as usize, bytes as usize)),
+            );
+            let status = unsafe {
+                crate::compiled::enter_wasm(
+                    &mut child,
+                    page,
+                    bytes,
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                    clobber_and_poll,
+                )
+            };
             assert_eq!(i64::from(status), TERMINATED_STATUS);
             assert_eq!(ACTIVE_CONTEXT.with(std::cell::Cell::get), context);
-            unsafe { out.write(42); }
+            unsafe {
+                out.write(42);
+            }
             0
         }
         let interrupt = quench_runtime::ExecutionInterrupt::default();
         let (page, bytes) = interrupt.poll_page().unwrap();
         interrupt.request_termination();
-        let mut context = CallContext::native_adapter(std::ptr::null_mut(), interrupt.attention_flag(), None);
+        let mut context =
+            CallContext::native_adapter(std::ptr::null_mut(), interrupt.attention_flag(), None);
         let before = ACTIVE_CONTEXT.with(std::cell::Cell::get);
         let mut result = 0;
-        let status = unsafe { crate::compiled::enter_wasm(&mut context, page as u64, bytes as u64,
-            std::ptr::null(), &mut result, nested) };
+        let status = unsafe {
+            crate::compiled::enter_wasm(
+                &mut context,
+                page as u64,
+                bytes as u64,
+                std::ptr::null(),
+                &mut result,
+                nested,
+            )
+        };
         assert_eq!(status, 0);
         assert_eq!(result, 42);
         assert_eq!(ACTIVE_CONTEXT.with(std::cell::Cell::get), before);
@@ -312,8 +400,14 @@ mod tests {
 
     /// Installs the test's predecessor handlers for SIGSEGV, SIGBUS and SIGUSR2: each one counts a forwarded signal.
     fn install_forwarding_predecessors() {
-        extern "C" fn previous(_: i32) { FORWARDED.fetch_add(1, Ordering::Relaxed); }
-        extern "C" fn previous_info(signal: i32, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
+        extern "C" fn previous(_: i32) {
+            FORWARDED.fetch_add(1, Ordering::Relaxed);
+        }
+        extern "C" fn previous_info(
+            signal: i32,
+            info: *mut libc::siginfo_t,
+            context: *mut libc::c_void,
+        ) {
             assert_eq!(signal, libc::SIGSEGV);
             assert!(!info.is_null() && !context.is_null());
             FORWARDED.fetch_add(1, Ordering::Relaxed);
@@ -335,8 +429,14 @@ mod tests {
 
     /// Installs the observer over SIGSEGV, as the Node observer does, and returns the native predecessor it replaces.
     fn install_observer() -> libc::sigaction {
-        extern "C" fn observer(signal: i32, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
-            if unsafe { quench_runtime::vm::NativeFaultHandler::resume(signal, info, context) } { return; }
+        extern "C" fn observer(
+            signal: i32,
+            info: *mut libc::siginfo_t,
+            context: *mut libc::c_void,
+        ) {
+            if unsafe { quench_runtime::vm::NativeFaultHandler::resume(signal, info, context) } {
+                return;
+            }
             FORWARDED.fetch_add(1, Ordering::Relaxed);
         }
         // Model the Node observer: prepare first, consume owned faults before

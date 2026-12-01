@@ -25,12 +25,23 @@ impl Vm {
     /// `Engine::static_module_analysis` of a module, kept across runs in the host's compile
     /// cache for its exact text, as its compiled program is: a process otherwise parses every
     /// static module it links once more than it compiles it.
-    pub(in crate::vm) fn static_module_analysis(&mut self, module: &ModuleSource) -> Rc<crate::compile::StaticModuleAnalysis> {
+    pub(in crate::vm) fn static_module_analysis(
+        &mut self,
+        module: &ModuleSource,
+    ) -> Rc<crate::compile::StaticModuleAnalysis> {
         let (source, name) = (module.source.as_ref(), module.name.as_str());
-        let program = self.realm.promise.modules.get(&module_cache_key(name, "javascript"))
+        let program = self
+            .realm
+            .promise
+            .modules
+            .get(&module_cache_key(name, "javascript"))
             .and_then(|record| record.program)
             .and_then(|id| self.programs.get(id))
-            .filter(|program| program.source_text().is_some_and(|text| crate::Engine::compiled_module_text_is(text, source)));
+            .filter(|program| {
+                program
+                    .source_text()
+                    .is_some_and(|text| crate::Engine::compiled_module_text_is(text, source))
+            });
         let host = &mut *self.host;
         crate::Engine::static_module_analysis_with(source, name, module.typescript, |analyze| {
             // Derive the loader's memoized view from its admitted compiler result.
@@ -44,24 +55,37 @@ impl Vm {
                     }),
                 };
             }
-            let parts = [STATIC_MODULE_ANALYSIS_GOAL, module.compilation_goal(), source];
-            if let Some(analysis) = host
-                .kept_compiled_program(name, &parts)
-                .and_then(|bytes| crate::bytecode::decode_static_module_analysis((*bytes).as_ref()).ok())
-            {
+            let parts = [
+                STATIC_MODULE_ANALYSIS_GOAL,
+                module.compilation_goal(),
+                source,
+            ];
+            if let Some(analysis) = host.kept_compiled_program(name, &parts).and_then(|bytes| {
+                crate::bytecode::decode_static_module_analysis((*bytes).as_ref()).ok()
+            }) {
                 return analysis;
             }
             let analysis = analyze();
-            host.keep_compiled_program(name, &parts, &crate::bytecode::encode_static_module_analysis(&analysis));
+            host.keep_compiled_program(
+                name,
+                &parts,
+                &crate::bytecode::encode_static_module_analysis(&analysis),
+            );
             analysis
         })
     }
 
-    pub(in crate::vm) fn static_module_plan(&mut self, module: &ModuleSource) -> Option<crate::compile::StaticModulePlan> {
+    pub(in crate::vm) fn static_module_plan(
+        &mut self,
+        module: &ModuleSource,
+    ) -> Option<crate::compile::StaticModulePlan> {
         self.static_module_analysis(module).plan.clone()
     }
 
-    pub(in crate::vm) fn static_module_early_error(&mut self, module: &ModuleSource) -> Option<String> {
+    pub(in crate::vm) fn static_module_early_error(
+        &mut self,
+        module: &ModuleSource,
+    ) -> Option<String> {
         self.static_module_analysis(module).early_error.clone()
     }
 
@@ -91,11 +115,12 @@ impl Vm {
         #[cfg(feature = "native-execution")]
         let precompiled = match precompiled {
             Some(program) => Some(program),
-            None => self.kept_native_module_program(module)
+            None => self
+                .kept_native_module_program(module)
                 .inspect_err(|_| self.record_native_execution_rejection())?,
         };
-        let _stack =
-            quench_stack::StackGuard::enter().map_err(|crate::stack::StackExhausted| self.stack_exhaustion_error())?;
+        let _stack = quench_stack::StackGuard::enter()
+            .map_err(|crate::stack::StackExhausted| self.stack_exhaustion_error())?;
         let Some(program) = self.static_module_program(p, module, precompiled)? else {
             return Ok(());
         };
@@ -200,9 +225,7 @@ impl Vm {
             return Ok(());
         }
         if let Some(message) = self.static_module_early_error(&module) {
-            return self
-                .syntax_error_result(p, &message)
-                .map(|_| ());
+            return self.syntax_error_result(p, &message).map(|_| ());
         }
         let Some(plan) = self.static_module_plan(&module) else {
             return Err(self.type_error(p, "static module metadata is unavailable".into()));
@@ -240,7 +263,9 @@ impl Vm {
                 .entry(cache_key.clone())
                 .or_insert_with(ModuleRecord::loading_static);
             if let Err(error) = self.instantiate_static_module_graph(p, module, None) {
-                return self.reject_module_instantiation(p, cache_key, error).map(|()| false);
+                return self
+                    .reject_module_instantiation(p, cache_key, error)
+                    .map(|()| false);
             }
         }
         Ok(true)
@@ -275,7 +300,12 @@ impl Vm {
             .map(|record| record.outcome)
         {
             Some(ModuleOutcome::Pending(ModulePhase::Linking | ModulePhase::Instantiated)) => {
-                self.realm.promise.modules.get_mut(cache_key).unwrap().begin_evaluation();
+                self.realm
+                    .promise
+                    .modules
+                    .get_mut(cache_key)
+                    .unwrap()
+                    .begin_evaluation();
             }
             Some(ModuleOutcome::Pending(ModulePhase::WaitingForDependencies)) => {
                 if !self.resume_waiting_static_module(p, module, cache_key)? {
@@ -406,7 +436,8 @@ impl Vm {
                 continue;
             }
             let mut active = ModuleEvaluationStack::default();
-            let (result, _) = self.in_dependency_batch(|vm| vm.evaluate_static_module_source(p, module, &mut active));
+            let (result, _) = self
+                .in_dependency_batch(|vm| vm.evaluate_static_module_source(p, module, &mut active));
             result?;
         }
         Ok(())

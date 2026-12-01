@@ -23,7 +23,9 @@
 use super::wasm_call_stage::{RootsStage, leave_with};
 use super::wasm_frame::{high, low, native_roots};
 use crate::staged::wasm_roots::{pop, push};
-use crate::words::{FIELD_BITS, FIELD_MASK, HOLE_A, HOLE_B, HOLE_FOURTH, Out, S, WORD_BYTES, hole64};
+use crate::words::{
+    FIELD_BITS, FIELD_MASK, HOLE_A, HOLE_B, HOLE_FOURTH, Out, S, WORD_BYTES, hole64,
+};
 
 /// The third and fourth registers of a batch of roots (`word`'s indices).
 const THIRD_ROOT: usize = 2;
@@ -38,7 +40,8 @@ use crate::wasm_layout::FRAME_HEADER_WORDS;
 pub(crate) unsafe fn root_push(s: S) -> Out {
     unsafe {
         let (registers, count_and_context) = (hole64::<0>(), hole64::<HOLE_A>());
-        let (depth_and_capacity, slots_at) = (hole64::<HOLE_B>(), low(hole64::<HOLE_FOURTH>()) as usize);
+        let (depth_and_capacity, slots_at) =
+            (hole64::<HOLE_B>(), low(hole64::<HOLE_FOURTH>()) as usize);
         let count = low(count_and_context) as usize;
         let word = |index: usize| -> u64 {
             if index < count {

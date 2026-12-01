@@ -6,9 +6,15 @@
 //! engine, no interpreter, no table walked at run time. The writes are straight-line calls on
 //! data the build left; the questions are the only branches.
 use super::prefix::Question;
-use quench_layers::engine::{emit_native_module_for, NativeData, NativeFunction, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE};
 use quench_layers::engine::closed_code::frontend::{FunctionBuilder, FunctionBuilderContext};
-use quench_layers::engine::closed_code::{self as code, ir::{self, types, AbiParam}};
+use quench_layers::engine::closed_code::{
+    self as code,
+    ir::{self, AbiParam, types},
+};
+use quench_layers::engine::{
+    NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction,
+    emit_native_module_for,
+};
 use quench_runtime::vm::jit_backend::NativeTarget;
 use std::collections::HashMap;
 
@@ -42,7 +48,11 @@ const CALLEES: [(&str, &[Param], bool); 5] = [
     ("quench_ignore_sigpipe", &[], false),
     ("quench_put", &[Param::I32, Param::P, Param::P], false),
     ("quench_terminal", &[Param::I32], true),
-    ("quench_environment_is", &[Param::P, Param::P, Param::P], true),
+    (
+        "quench_environment_is",
+        &[Param::P, Param::P, Param::P],
+        true,
+    ),
     ("quench_colorize", &[Param::I32], true),
 ];
 
@@ -62,7 +72,12 @@ pub(super) fn object(runs: &[Run<'_>], target: &NativeTarget) -> Result<Vec<u8>,
     let call_conv = isa.default_call_conv();
     let signature = |params: &[Param], returns: bool| {
         let mut signature = ir::Signature::new(call_conv);
-        signature.params.extend(params.iter().map(|param| AbiParam::new(match param { Param::I32 => types::I32, Param::P => pointer })));
+        signature.params.extend(params.iter().map(|param| {
+            AbiParam::new(match param {
+                Param::I32 => types::I32,
+                Param::P => pointer,
+            })
+        }));
         if returns {
             signature.returns.push(AbiParam::new(types::I32));
         }
@@ -86,30 +101,65 @@ pub(super) fn object(runs: &[Run<'_>], target: &NativeTarget) -> Result<Vec<u8>,
     code::ret(&mut builder, &[status]);
     builder.seal_block(start);
     builder.finalize(isa.frontend_config());
-    let mut functions: Vec<NativeFunction> = CALLEES.iter()
-        .map(|(name, params, returns)| NativeFunction::Import { name: (*name).to_owned(), signature: signature(params, *returns) })
+    let mut functions: Vec<NativeFunction> = CALLEES
+        .iter()
+        .map(|(name, params, returns)| NativeFunction::Import {
+            name: (*name).to_owned(),
+            signature: signature(params, *returns),
+        })
         .collect();
-    functions.push(NativeFunction::Definition { name: ENTRY.to_owned(), function: entry });
+    functions.push(NativeFunction::Definition {
+        name: ENTRY.to_owned(),
+        function: entry,
+    });
     emit_native_module_for("quench_strict_image", functions, data.records, target)
 }
 
 /// Imports the entry's callees into `entry`, in `CALLEES`' order, each with its signature.
-fn import_callees(entry: &mut ir::Function, signature: &dyn Fn(&[Param], bool) -> ir::Signature) -> Vec<ir::FuncRef> {
-    CALLEES.iter().enumerate().map(|(index, (_, params, returns))| {
-        let name = entry.declare_imported_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, index as u32));
-        let signature = entry.import_signature(signature(params, *returns));
-        entry.import_function(ir::ExtFuncData { name: ir::ExternalName::user(name), signature, colocated: false, patchable: false })
-    }).collect()
+fn import_callees(
+    entry: &mut ir::Function,
+    signature: &dyn Fn(&[Param], bool) -> ir::Signature,
+) -> Vec<ir::FuncRef> {
+    CALLEES
+        .iter()
+        .enumerate()
+        .map(|(index, (_, params, returns))| {
+            let name = entry.declare_imported_user_function(ir::UserExternalName::new(
+                NATIVE_FUNCTION_NAMESPACE,
+                index as u32,
+            ));
+            let signature = entry.import_signature(signature(params, *returns));
+            entry.import_function(ir::ExtFuncData {
+                name: ir::ExternalName::user(name),
+                signature,
+                colocated: false,
+                patchable: false,
+            })
+        })
+        .collect()
 }
 
 /// Calls `callee` with `arguments`, returning its first result where it has one.
-fn call(builder: &mut FunctionBuilder<'_>, callees: &[ir::FuncRef], callee: Callee, arguments: &[ir::Value]) -> Option<ir::Value> {
-    code::call(builder, callees[callee as usize], arguments).first().copied()
+fn call(
+    builder: &mut FunctionBuilder<'_>,
+    callees: &[ir::FuncRef],
+    callee: Callee,
+    arguments: &[ir::Value],
+) -> Option<ir::Value> {
+    code::call(builder, callees[callee as usize], arguments)
+        .first()
+        .copied()
 }
 
 /// Emits one run: each question asked in turn, leaving on to the next run where an answer does not
 /// hold, then the run's writes and its exit status.
-fn emit_run(builder: &mut FunctionBuilder<'_>, callees: &[ir::FuncRef], data: &mut Data, run: &Run<'_>, pointer: ir::Type) -> Result<(), String> {
+fn emit_run(
+    builder: &mut FunctionBuilder<'_>,
+    callees: &[ir::FuncRef],
+    data: &mut Data,
+    run: &Run<'_>,
+    pointer: ir::Type,
+) -> Result<(), String> {
     let next = builder.create_block();
     for (question, answer) in run.answers {
         let asked = ask(builder, callees, data, question, pointer)?;
@@ -133,7 +183,13 @@ fn emit_run(builder: &mut FunctionBuilder<'_>, callees: &[ir::FuncRef], data: &m
 
 /// The value a question's callee answers with: the terminal's or colour's status, or the
 /// environment variable's comparison with its value.
-fn ask(builder: &mut FunctionBuilder<'_>, callees: &[ir::FuncRef], data: &mut Data, question: &Question, pointer: ir::Type) -> Result<ir::Value, String> {
+fn ask(
+    builder: &mut FunctionBuilder<'_>,
+    callees: &[ir::FuncRef],
+    data: &mut Data,
+    question: &Question,
+    pointer: ir::Type,
+) -> Result<ir::Value, String> {
     let asked = match question {
         Question::Terminal(fd) => {
             let fd = code::constant(builder, types::I32, i64::from(*fd));
@@ -149,7 +205,12 @@ fn ask(builder: &mut FunctionBuilder<'_>, callees: &[ir::FuncRef], data: &mut Da
             let name = data.address(builder, terminated, pointer);
             let length = code::constant(builder, pointer, value.len() as i64);
             let value = data.address(builder, value.as_bytes().to_vec(), pointer);
-            call(builder, callees, Callee::EnvironmentIs, &[name, value, length])
+            call(
+                builder,
+                callees,
+                Callee::EnvironmentIs,
+                &[name, value, length],
+            )
         }
     };
     asked.ok_or("a question returns its answer".into())
@@ -164,13 +225,22 @@ pub(super) struct Data {
 
 impl Data {
     /// The address of `bytes` in the entry `builder` emits.
-    pub(super) fn address(&mut self, builder: &mut FunctionBuilder<'_>, bytes: Vec<u8>, pointer: ir::Type) -> ir::Value {
+    pub(super) fn address(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        bytes: Vec<u8>,
+        pointer: ir::Type,
+    ) -> ir::Value {
         let records = &mut self.records;
         let index = *self.index.entry(bytes).or_insert_with_key(|bytes| {
             records.push(NativeData {
                 name: format!("quench_strict_bytes_{}", records.len()),
                 // An empty record still has an address: a byte no call reads.
-                bytes: if bytes.is_empty() { vec![0] } else { bytes.clone() },
+                bytes: if bytes.is_empty() {
+                    vec![0]
+                } else {
+                    bytes.clone()
+                },
                 alignment: 1,
                 writable: false,
                 function_addresses: Vec::new(),
@@ -178,7 +248,12 @@ impl Data {
             });
             (records.len() - 1) as u32
         });
-        let name = builder.func.declare_imported_user_function(ir::UserExternalName::new(NATIVE_DATA_NAMESPACE, index));
+        let name = builder
+            .func
+            .declare_imported_user_function(ir::UserExternalName::new(
+                NATIVE_DATA_NAMESPACE,
+                index,
+            ));
         let symbol = builder.create_global_value(ir::GlobalValueData::Symbol {
             name: ir::ExternalName::user(name),
             offset: ir::Imm64::new(0),

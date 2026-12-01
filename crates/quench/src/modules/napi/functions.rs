@@ -1,10 +1,10 @@
 //! Native functions, classes, calls and property definition.
 
 use super::abi::{
-    node_api, Callback, PropertyDescriptor, CONFIGURABLE, ENUMERABLE, STATIC, WRITABLE,
+    CONFIGURABLE, Callback, ENUMERABLE, PropertyDescriptor, STATIC, WRITABLE, node_api,
 };
 use super::values::value_type;
-use super::{api, c_text, enter, js_api, out, Context, Env, NapiValue, Status, Thrown};
+use super::{Context, Env, NapiValue, Status, Thrown, api, c_text, enter, js_api, out};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::ffi::{c_char, c_void};
 

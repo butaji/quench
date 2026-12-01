@@ -86,7 +86,11 @@ impl Vm {
         left: RootId,
         right: RootId,
     ) -> Result<Value, JsError> {
-        self.embedding_binary(oxc_ast::ast::BinaryOperator::Subtraction as u32, left, right)
+        self.embedding_binary(
+            oxc_ast::ast::BinaryOperator::Subtraction as u32,
+            left,
+            right,
+        )
     }
 
     pub(crate) fn embedding_greater_than(
@@ -132,7 +136,12 @@ impl Vm {
     }
 
     /// The binary operator `operator` of two rooted values.
-    pub(super) fn embedding_binary(&mut self, operator: u32, left: RootId, right: RootId) -> Result<Value, JsError> {
+    pub(super) fn embedding_binary(
+        &mut self,
+        operator: u32,
+        left: RootId,
+        right: RootId,
+    ) -> Result<Value, JsError> {
         let left = self.embedding_value(left)?;
         let right = self.embedding_value(right)?;
         let program = self.embedding_program()?;
@@ -151,7 +160,11 @@ impl Vm {
         Ok(self.same_value(self.embedding_value(left)?, self.embedding_value(right)?))
     }
 
-    pub(crate) fn embedding_plain_data_equal(&self, left: RootId, right: RootId) -> Result<bool, JsError> {
+    pub(crate) fn embedding_plain_data_equal(
+        &self,
+        left: RootId,
+        right: RootId,
+    ) -> Result<bool, JsError> {
         Ok(self.plain_data_equal(self.embedding_value(left)?, self.embedding_value(right)?))
     }
 

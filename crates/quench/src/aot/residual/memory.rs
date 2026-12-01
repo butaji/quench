@@ -12,8 +12,10 @@
 use super::host;
 use super::lower;
 use crate::host::compile_cache::CompileCache;
-use quench_layers::engine::{NativeData, NativeFunction, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE};
 use quench_layers::engine::closed_code::ir::TargetIsa;
+use quench_layers::engine::{
+    NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction,
+};
 use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
 use std::path::Path;
 
@@ -37,15 +39,22 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     let path = std::fs::canonicalize(entry).ok()?.display().to_string();
     let processor = processor_features().to_string();
     let slot = CompileCache::from_environment().entry(CACHE_NAME, &[&processor, &path, &source]);
-    let main = match slot.as_ref().map_or(Cached::Absent, |slot| cached(slot.path())) {
+    let main = match slot
+        .as_ref()
+        .map_or(Cached::Absent, |slot| cached(slot.path()))
+    {
         Cached::Program(main) => main,
         Cached::Declined => return None,
         Cached::Absent => {
             let built = build(&source, &path);
-            if let (Err(reason), true) = (&built, quench_runtime::trace::Channel::AotLanes.on()) { eprintln!("QUENCH_RESIDUAL declined: {reason}"); }
+            if let (Err(reason), true) = (&built, quench_runtime::trace::Channel::AotLanes.on()) {
+                eprintln!("QUENCH_RESIDUAL declined: {reason}");
+            }
             // An image linked away from `IMAGE_BASE` (the address was taken) runs only here.
             match (&slot, &built) {
-                (Some(slot), Ok(image)) if image.base as usize == IMAGE_BASE => slot.store(image.bytes()),
+                (Some(slot), Ok(image)) if image.base as usize == IMAGE_BASE => {
+                    slot.store(image.bytes())
+                }
                 (Some(slot), Err(_)) => slot.store(&[]),
                 _ => {}
             }
@@ -79,8 +88,12 @@ enum Cached {
 /// The image in the cache file `path`, mapped executable at `IMAGE_BASE`.
 fn cached(path: &Path) -> Cached {
     use std::os::fd::AsRawFd;
-    let Ok(file) = std::fs::File::open(path) else { return Cached::Absent };
-    let Ok(size) = file.metadata().map(|metadata| metadata.len() as usize) else { return Cached::Absent };
+    let Ok(file) = std::fs::File::open(path) else {
+        return Cached::Absent;
+    };
+    let Ok(size) = file.metadata().map(|metadata| metadata.len() as usize) else {
+        return Cached::Absent;
+    };
     if size == 0 {
         return Cached::Declined;
     }
@@ -91,15 +104,27 @@ fn cached(path: &Path) -> Cached {
     // (`MAP_FIXED_NOREPLACE` fails rather than replace one); entries are replaced by rename,
     // never written in place.
     let base = unsafe {
-        libc::mmap(IMAGE_BASE as *mut libc::c_void, size, libc::PROT_READ | libc::PROT_EXEC,
-            libc::MAP_PRIVATE | libc::MAP_FIXED_NOREPLACE, file.as_raw_fd(), 0)
+        libc::mmap(
+            IMAGE_BASE as *mut libc::c_void,
+            size,
+            libc::PROT_READ | libc::PROT_EXEC,
+            libc::MAP_PRIVATE | libc::MAP_FIXED_NOREPLACE,
+            file.as_raw_fd(),
+            0,
+        )
     };
     if base as usize != IMAGE_BASE {
         return Cached::Absent;
     }
     // SAFETY: the trailer, the mapping's last word.
-    let offset = unsafe { std::ptr::read_unaligned((IMAGE_BASE + size - TRAILER_BYTES) as *const u64) } as usize;
-    if offset < size { Cached::Program(IMAGE_BASE + offset) } else { Cached::Absent }
+    let offset =
+        unsafe { std::ptr::read_unaligned((IMAGE_BASE + size - TRAILER_BYTES) as *const u64) }
+            as usize;
+    if offset < size {
+        Cached::Program(IMAGE_BASE + offset)
+    } else {
+        Cached::Absent
+    }
 }
 
 /// The features of this processor that the code may use (`cpuid` leaves 1 and 7), which a
@@ -108,9 +133,19 @@ fn processor_features() -> u64 {
     #[cfg(target_arch = "x86_64")]
     {
         use std::hash::{Hash, Hasher};
-        let (basic, extended) = (std::arch::x86_64::__cpuid(1), std::arch::x86_64::__cpuid_count(7, 0));
+        let (basic, extended) = (
+            std::arch::x86_64::__cpuid(1),
+            std::arch::x86_64::__cpuid_count(7, 0),
+        );
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (basic.ecx, basic.edx, extended.ebx, extended.ecx, extended.edx).hash(&mut hasher);
+        (
+            basic.ecx,
+            basic.edx,
+            extended.ebx,
+            extended.ecx,
+            extended.edx,
+        )
+            .hash(&mut hasher);
         hasher.finish()
     }
     #[cfg(not(target_arch = "x86_64"))]
@@ -135,13 +170,22 @@ struct Layout {
 }
 
 /// Compiles and links `functions` and `records` into one executable mapping: the entry.
-fn link(functions: Vec<NativeFunction>, records: &[NativeData], isa: &dyn TargetIsa) -> Result<Mapping, String> {
+fn link(
+    functions: Vec<NativeFunction>,
+    records: &[NativeData],
+    isa: &dyn TargetIsa,
+) -> Result<Mapping, String> {
     let mut layout = compile(functions, isa)?;
-    layout.data = records.iter().map(|record| {
-        let at = layout.size.next_multiple_of(record.alignment.max(1) as usize);
-        layout.size = at + record.bytes.len();
-        at
-    }).collect();
+    layout.data = records
+        .iter()
+        .map(|record| {
+            let at = layout
+                .size
+                .next_multiple_of(record.alignment.max(1) as usize);
+            layout.size = at + record.bytes.len();
+            at
+        })
+        .collect();
     let trailer = layout.size.next_multiple_of(TRAILER_BYTES);
     let mapping = Mapping::new(trailer + TRAILER_BYTES)?;
     for place in &layout.placed {
@@ -151,11 +195,17 @@ fn link(functions: Vec<NativeFunction>, records: &[NativeData], isa: &dyn Target
         mapping.write(*at, &record.bytes);
     }
     for place in &layout.placed {
-        let linked = place.code.link(mapping.address(place.offset), |namespace, key| match namespace {
-            NATIVE_FUNCTION_NAMESPACE => layout.addresses.get(key as usize).copied(),
-            NATIVE_DATA_NAMESPACE => layout.data.get(key as usize).map(|at| mapping.address(*at)),
-            _ => None,
-        })?;
+        let linked =
+            place.code.link(
+                mapping.address(place.offset),
+                |namespace, key| match namespace {
+                    NATIVE_FUNCTION_NAMESPACE => layout.addresses.get(key as usize).copied(),
+                    NATIVE_DATA_NAMESPACE => {
+                        layout.data.get(key as usize).map(|at| mapping.address(*at))
+                    }
+                    _ => None,
+                },
+            )?;
         mapping.write(place.offset, &linked);
     }
     let main = layout.addresses[layout.main.ok_or("no main")?] - mapping.address(0);
@@ -166,18 +216,39 @@ fn link(functions: Vec<NativeFunction>, records: &[NativeData], isa: &dyn Target
 
 /// Compiles each definition and places it after the last, resolving each import to its edge row.
 fn compile(functions: Vec<NativeFunction>, isa: &dyn TargetIsa) -> Result<Layout, String> {
-    let mut layout = Layout { addresses: vec![0; functions.len()], placed: Vec::new(), data: Vec::new(), size: 0, main: None };
+    let mut layout = Layout {
+        addresses: vec![0; functions.len()],
+        placed: Vec::new(),
+        data: Vec::new(),
+        size: 0,
+        main: None,
+    };
     for (index, function) in functions.into_iter().enumerate() {
         match function {
-            NativeFunction::Import { name, .. } => layout.addresses[index] = host::edge(&name).ok_or("an edge row this process lacks")? as u64,
+            NativeFunction::Import { name, .. } => {
+                layout.addresses[index] =
+                    host::edge(&name).ok_or("an edge row this process lacks")? as u64
+            }
             NativeFunction::Definition { name, function } => {
-                let code = quench_runtime::vm::jit_backend::compile_function(function, isa, None, |compiled, function| {
-                    RelocatableCode::extract(compiled, function).ok_or(quench_runtime::vm::jit_backend::NativeCompileRejection::Relocations)
-                }).map_err(|_| "a function Cranelift rejects")?;
+                let code = quench_runtime::vm::jit_backend::compile_function(
+                    function,
+                    isa,
+                    None,
+                    |compiled, function| {
+                        RelocatableCode::extract(compiled, function).ok_or(
+                            quench_runtime::vm::jit_backend::NativeCompileRejection::Relocations,
+                        )
+                    },
+                )
+                .map_err(|_| "a function Cranelift rejects")?;
                 let offset = layout.size.next_multiple_of(FUNCTION_ALIGNMENT);
                 layout.size = offset + code.code.len();
                 layout.main = layout.main.or((name == "main").then_some(index));
-                layout.placed.push(Placed { index, code, offset });
+                layout.placed.push(Placed {
+                    index,
+                    code,
+                    offset,
+                });
             }
             NativeFunction::Code(_) => return Err("precompiled code".into()),
         }
@@ -195,7 +266,14 @@ impl Mapping {
     fn new(size: usize) -> Result<Self, String> {
         // SAFETY: fresh private anonymous mappings at addresses nothing else holds.
         let map = |at: usize, fixed: i32| unsafe {
-            libc::mmap(at as *mut libc::c_void, size, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | fixed, -1, 0)
+            libc::mmap(
+                at as *mut libc::c_void,
+                size,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | fixed,
+                -1,
+                0,
+            )
         };
         // `IMAGE_BASE` where it is free; anywhere otherwise (valgrind places mappings itself).
         let base = match map(IMAGE_BASE, libc::MAP_FIXED_NOREPLACE) {
@@ -205,13 +283,18 @@ impl Mapping {
         if base == libc::MAP_FAILED {
             return Err("no memory for the program's code".into());
         }
-        Ok(Self { base: base.cast(), size })
+        Ok(Self {
+            base: base.cast(),
+            size,
+        })
     }
 
     /// The entry's address: the offset the image's trailer holds.
     fn entry(&self) -> usize {
         let bytes = self.bytes();
-        let trailer = bytes[bytes.len() - TRAILER_BYTES..].try_into().unwrap_or_default();
+        let trailer = bytes[bytes.len() - TRAILER_BYTES..]
+            .try_into()
+            .unwrap_or_default();
         self.base as usize + u64::from_ne_bytes(trailer) as usize
     }
 
@@ -227,13 +310,25 @@ impl Mapping {
 
     fn write(&self, offset: usize, bytes: &[u8]) {
         // SAFETY: the layout keeps every write inside the mapping, which is still writable.
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.base.add(offset), bytes.len()) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.base.add(offset), bytes.len())
+        };
     }
 
     /// Makes the mapping executable and read-only.
     fn seal(&self) -> Result<(), String> {
         // SAFETY: the whole mapping, which this owns.
-        let sealed = unsafe { libc::mprotect(self.base.cast(), self.size, libc::PROT_READ | libc::PROT_EXEC) };
-        if sealed == 0 { Ok(()) } else { Err("the program's code cannot be made executable".into()) }
+        let sealed = unsafe {
+            libc::mprotect(
+                self.base.cast(),
+                self.size,
+                libc::PROT_READ | libc::PROT_EXEC,
+            )
+        };
+        if sealed == 0 {
+            Ok(())
+        } else {
+            Err("the program's code cannot be made executable".into())
+        }
     }
 }

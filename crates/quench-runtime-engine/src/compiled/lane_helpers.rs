@@ -88,7 +88,9 @@ macro_rules! lane_helper_inventory {
 
 /// The symbol an ahead image's object names lane helper `index` by (`define_lane_helper_symbols`).
 pub(crate) fn lane_helper_symbol(index: usize) -> Option<String> {
-    LaneHelper::NAMES.get(index).map(|name| format!("quench_lane_helper_{name}"))
+    LaneHelper::NAMES
+        .get(index)
+        .map(|name| format!("quench_lane_helper_{name}"))
 }
 lane_helper_inventory! {
     FunctionCapture => function_capture_read_in_lane,
@@ -229,11 +231,15 @@ impl NamingSymbols {
         Self(NAMING_SYMBOLS.with(|naming| naming.replace(helpers.names_symbols().then_some(false))))
     }
     /// Whether the lowering folded a slow path's process address.
-    pub(crate) fn folded(&self) -> bool { NAMING_SYMBOLS.with(|naming| naming.get() == Some(true)) }
+    pub(crate) fn folded(&self) -> bool {
+        NAMING_SYMBOLS.with(|naming| naming.get() == Some(true))
+    }
 }
 
 impl Drop for NamingSymbols {
-    fn drop(&mut self) { NAMING_SYMBOLS.with(|naming| naming.set(self.0)); }
+    fn drop(&mut self) {
+        NAMING_SYMBOLS.with(|naming| naming.set(self.0));
+    }
 }
 
 /// The helper symbol a body naming its helpers by symbol calls slow path `address` by, or `None` where it
@@ -241,9 +247,17 @@ impl Drop for NamingSymbols {
 pub(crate) fn slow_path_symbol(func: &mut ir::Function, address: usize) -> Option<ir::GlobalValue> {
     NAMING_SYMBOLS.with(|naming| {
         naming.get()?;
-        let helper = LaneHelper::addresses().iter().position(|helper| *helper as usize == address);
-        if helper.is_none() { naming.set(Some(true)); }
-        Some(quench_runtime::vm::jit_backend::declare_symbol(func, RelocKind::Helper as u32, helper? as u32))
+        let helper = LaneHelper::addresses()
+            .iter()
+            .position(|helper| *helper as usize == address);
+        if helper.is_none() {
+            naming.set(Some(true));
+        }
+        Some(quench_runtime::vm::jit_backend::declare_symbol(
+            func,
+            RelocKind::Helper as u32,
+            helper? as u32,
+        ))
     })
 }
 pub(crate) const NATIVE_ATOM_TABLE_OFFSET: u32 = 1;
@@ -296,7 +310,12 @@ impl LaneHelpers {
                 let table = linked_data_symbol(builder, narrow + NATIVE_ATOM_TABLE_OFFSET);
                 let mut stage = object_slots::emit(builder);
                 let base = stage.symbol_address(table);
-                let word = stage.raw_load(Lane::I32, invariant(), base, (atom as usize * std::mem::size_of::<u32>()) as i32);
+                let word = stage.raw_load(
+                    Lane::I32,
+                    invariant(),
+                    base,
+                    (atom as usize * std::mem::size_of::<u32>()) as i32,
+                );
                 stage.raw_unary(Unary::ZeroExtend(Lane::I64), word)
             }
         }
@@ -304,15 +323,25 @@ impl LaneHelpers {
 
     /// `helper` as a call target: its symbol, or the table's entry (a symbol per use in live lane
     /// bodies costs raytrace compile Ir +17.5%, run-only +0.6%).
-    pub(super) fn target(self, builder: &mut FunctionBuilder<'_>, helper: LaneHelper) -> quench_runtime::staged::machine::CallTarget<ir::Value> {
+    pub(super) fn target(
+        self,
+        builder: &mut FunctionBuilder<'_>,
+        helper: LaneHelper,
+    ) -> quench_runtime::staged::machine::CallTarget<ir::Value> {
         if self.names_symbols() {
-            let symbol = quench_runtime::vm::jit_backend::declare_symbol(builder.func, RelocKind::Helper as u32, helper as u32);
+            let symbol = quench_runtime::vm::jit_backend::declare_symbol(
+                builder.func,
+                RelocKind::Helper as u32,
+                helper as u32,
+            );
             return object_slots::emit(builder).symbol_target(helper, symbol);
         }
         let mut stage = object_slots::emit(builder);
         match self.table_address(helper) {
             HelperAddress::Embedded => stage.slow_path_target(helper),
-            HelperAddress::Loaded { table, offset } => stage.entry_target(helper, invariant(), table, offset),
+            HelperAddress::Loaded { table, offset } => {
+                stage.entry_target(helper, invariant(), table, offset)
+            }
         }
     }
 
@@ -328,7 +357,9 @@ impl LaneHelpers {
             Self::Ahead => unreachable!("an ahead region names its helper by symbol"),
             Self::Process(_) => HelperAddress::Embedded,
             Self::Bound(table, _) => HelperAddress::Loaded {
-                table, offset: (helper as usize * std::mem::size_of::<usize>()) as i32 },
+                table,
+                offset: (helper as usize * std::mem::size_of::<usize>()) as i32,
+            },
             Self::Linked(..) => unreachable!("linked helpers bind at region entry"),
         }
     }

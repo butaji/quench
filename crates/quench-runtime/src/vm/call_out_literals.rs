@@ -8,32 +8,67 @@ use crate::staged::protocol_literals::LiteralStep;
 impl Vm {
     /// The literal, template, closure and object-construction `step` of its operand values (`first` is the first operand register's
     /// value, `second` the second's): the value it defines, if any.
-    pub(super) fn literal_step(&mut self, p: &ResidualProgram, site: super::call_out::CallSite, step: LiteralStep, first: Option<Value>, second: Option<Value>)
-        -> Result<Option<Value>, JsError> {
+    pub(super) fn literal_step(
+        &mut self,
+        p: &ResidualProgram,
+        site: super::call_out::CallSite,
+        step: LiteralStep,
+        first: Option<Value>,
+        second: Option<Value>,
+    ) -> Result<Option<Value>, JsError> {
         match step {
-            LiteralStep::DefineArrayElement { .. } | LiteralStep::CopyDataProperties { .. } | LiteralStep::DefinePropertyRecord { .. } =>
-                self.literal_define(p, step, first, second).map(|()| None),
-            LiteralStep::Object | LiteralStep::Array { .. } | LiteralStep::ConstArray { .. } | LiteralStep::ObjectPair { .. }
-            | LiteralStep::ObjectLiteral { .. } => self.literal_object(p, step, first, second).map(Some),
-            LiteralStep::LiteralTemplate { .. } | LiteralStep::RegExp { .. } | LiteralStep::CacheTemplate { .. }
+            LiteralStep::DefineArrayElement { .. }
+            | LiteralStep::CopyDataProperties { .. }
+            | LiteralStep::DefinePropertyRecord { .. } => {
+                self.literal_define(p, step, first, second).map(|()| None)
+            }
+            LiteralStep::Object
+            | LiteralStep::Array { .. }
+            | LiteralStep::ConstArray { .. }
+            | LiteralStep::ObjectPair { .. }
+            | LiteralStep::ObjectLiteral { .. } => {
+                self.literal_object(p, step, first, second).map(Some)
+            }
+            LiteralStep::LiteralTemplate { .. }
+            | LiteralStep::RegExp { .. }
+            | LiteralStep::CacheTemplate { .. }
             | LiteralStep::LoadTemplate { .. } => self.literal_site(p, step, first).map(Some),
-            LiteralStep::Closure { function } => self.owner_closure(p, site.owner, function, site.resume).map(Some),
+            LiteralStep::Closure { function } => self
+                .owner_closure(p, site.owner, function, site.resume)
+                .map(Some),
         }
     }
 
     /// The closure of function `function` that `MakeClosure` makes in the activation `owner` (a frame, or a lane activation's
     /// record) at the binding site resuming at `resume`: over the binding environment the owner captures there.
-    pub fn owner_closure(&mut self, p: &ResidualProgram, owner: VarOwner, function: u32, resume: usize) -> Result<Value, JsError> {
-        let env = self.at_binding_site(owner, resume, |vm| vm.capture_binding_environment(owner))?;
+    pub fn owner_closure(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        function: u32,
+        resume: usize,
+    ) -> Result<Value, JsError> {
+        let env =
+            self.at_binding_site(owner, resume, |vm| vm.capture_binding_environment(owner))?;
         self.closure_over_environment(p, owner, function, env)
     }
 
     /// The closure of function `function` over the binding environment `env` the activation `owner` captured (`MakeClosure`):
     /// a module root's closure is the cached one of that environment, when one is live.
-    pub(super) fn closure_over_environment(&mut self, p: &ResidualProgram, owner: VarOwner, function: u32, env: Value)
-        -> Result<Value, JsError> {
-        let (program, running) = (self.owner_view(owner).program(), self.owner_view(owner).function());
-        let module_root = p.is_module() && running == ROOT_FUNCTION_ID && self.programs.module_environment(program) == Some(env);
+    pub(super) fn closure_over_environment(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        function: u32,
+        env: Value,
+    ) -> Result<Value, JsError> {
+        let (program, running) = (
+            self.owner_view(owner).program(),
+            self.owner_view(owner).function(),
+        );
+        let module_root = p.is_module()
+            && running == ROOT_FUNCTION_ID
+            && self.programs.module_environment(program) == Some(env);
         // A module's hoisted declaration is the closure its instance made at instantiation
         // (`ModuleFunctions`), which a cyclic importer may already hold; the body's own
         // declaration of it is that closure, not a second one.
@@ -51,8 +86,13 @@ impl Vm {
     }
 
     /// The object and array constructors of `step`: the value each makes.
-    fn literal_object(&mut self, p: &ResidualProgram, step: LiteralStep, first: Option<Value>, second: Option<Value>)
-        -> Result<Value, JsError> {
+    fn literal_object(
+        &mut self,
+        p: &ResidualProgram,
+        step: LiteralStep,
+        first: Option<Value>,
+        second: Option<Value>,
+    ) -> Result<Value, JsError> {
         match step {
             LiteralStep::Object => Ok(self.object()),
             LiteralStep::Array { length } => Ok(self.hole_array(length)),
@@ -67,23 +107,37 @@ impl Vm {
                 let second = second.expect("MakeObject2 names its second field");
                 Ok(self.object_pair(p, site, first, second))
             }
-            LiteralStep::ObjectLiteral { site, base, count } => Ok(self.object_literal(p, site, base, count)),
+            LiteralStep::ObjectLiteral { site, base, count } => {
+                Ok(self.object_literal(p, site, base, count))
+            }
             _ => unreachable!("{step:?} is no object constructor step"),
         }
     }
 
     /// The object of the register window `base..base + count` of the current frame, built at `site`.
-    fn object_literal(&mut self, p: &ResidualProgram, site: usize, base: Register, count: u16) -> Value {
+    fn object_literal(
+        &mut self,
+        p: &ResidualProgram,
+        site: usize,
+        base: Register,
+        count: u16,
+    ) -> Value {
         let frame = self.own_frame();
         let shape = self.object_site_shape(p, site);
         let start = usize::from(base);
         let properties = &self.frames[frame].registers[start..start + usize::from(count)];
         let prototype = self.object_proto;
-        self.heap.alloc_object_with_properties(prototype, shape, properties)
+        self.heap
+            .alloc_object_with_properties(prototype, shape, properties)
     }
 
     /// The literal-site steps of `step`: a nested literal of constants, a RegExp literal and the template object cache.
-    fn literal_site(&mut self, p: &ResidualProgram, step: LiteralStep, first: Option<Value>) -> Result<Value, JsError> {
+    fn literal_site(
+        &mut self,
+        p: &ResidualProgram,
+        step: LiteralStep,
+        first: Option<Value>,
+    ) -> Result<Value, JsError> {
         let frame = self.own_frame();
         match step {
             LiteralStep::LiteralTemplate { template } => self.literal_template(p, frame, template),
@@ -108,22 +162,37 @@ impl Vm {
     /// first make (`LoadCachedTemplateObject`). No guest code runs.
     pub fn load_template_object(&self, frame: usize, site: u32) -> Value {
         let key = self.template_key(frame, site);
-        self.realm.template_objects.get(&key).copied().unwrap_or(Value::UNDEFINED)
+        self.realm
+            .template_objects
+            .get(&key)
+            .copied()
+            .unwrap_or(Value::UNDEFINED)
     }
 
     /// The key of the template object `site` of the function running in `frame`.
     fn template_key(&self, frame: usize, site: u32) -> (ProgramId, u32, u32) {
-        (self.frames[frame].program, self.frames[frame].function, site)
+        (
+            self.frames[frame].program,
+            self.frames[frame].function,
+            site,
+        )
     }
 
     /// The definitions of `step` into the object of its first operand: an array element, a copy of
     /// data properties and a property record.
-    fn literal_define(&mut self, p: &ResidualProgram, step: LiteralStep, first: Option<Value>, second: Option<Value>)
-        -> Result<(), JsError> {
+    fn literal_define(
+        &mut self,
+        p: &ResidualProgram,
+        step: LiteralStep,
+        first: Option<Value>,
+        second: Option<Value>,
+    ) -> Result<(), JsError> {
         let target = first.expect("a definition names its target");
         let second = second.expect("a definition names its second operand");
         match step {
-            LiteralStep::DefineArrayElement { index } => self.define_array_literal_element(p, target, index as usize, second),
+            LiteralStep::DefineArrayElement { index } => {
+                self.define_array_literal_element(p, target, index as usize, second)
+            }
             LiteralStep::CopyDataProperties { exclusions } => {
                 let frame = self.own_frame();
                 let exclusions = self.read(frame, exclusions);

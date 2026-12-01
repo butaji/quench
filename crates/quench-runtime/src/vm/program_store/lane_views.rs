@@ -16,7 +16,9 @@ impl ProgramStore {
         }
     }
 
-    pub fn enable_ahead_lane_bodies(&mut self) { self.js_jit_lane_methods_enabled = true; }
+    pub fn enable_ahead_lane_bodies(&mut self) {
+        self.js_jit_lane_methods_enabled = true;
+    }
 
     /// The epoch program contexts are derived at (`context_epoch`).
     #[inline(always)]
@@ -32,7 +34,11 @@ impl ProgramStore {
 
     /// Program `id`'s lane view table if it was made (`program_in_lane` makes it).
     pub fn made_lane_views(&self, id: ProgramId) -> Option<&[LaneViewCell]> {
-        self.entry(id)?.views_in_lane.table.get().map(|table| &table[..])
+        self.entry(id)?
+            .views_in_lane
+            .table
+            .get()
+            .map(|table| &table[..])
     }
 
     /// What a lane running program `id` reads of it, from one look at its entry: its
@@ -43,7 +49,11 @@ impl ProgramStore {
         id: ProgramId,
     ) -> Option<(&ResidualProgram, &[LaneViewCell], &[Value])> {
         let entry = self.entry(id)?;
-        Some((&entry.residual, entry.views_in_lane.of(&entry.residual), &entry.constants[..]))
+        Some((
+            &entry.residual,
+            entry.views_in_lane.of(&entry.residual),
+            &entry.constants[..],
+        ))
     }
 
     #[quench_macros::test_visible]
@@ -85,10 +95,7 @@ impl ProgramStore {
     }
 
     /// A program's lane views by function, derived on first use.
-    pub fn views_in_lane(
-        &self,
-        id: ProgramId,
-    ) -> Option<&[LaneViewCell]> {
+    pub fn views_in_lane(&self, id: ProgramId) -> Option<&[LaneViewCell]> {
         let entry = self.entry_in_lane(id)?;
         Some(entry.views_in_lane.of(&entry.residual))
     }
@@ -101,7 +108,10 @@ impl ProgramStore {
         let Some(entry) = self.entry(id) else {
             return (&[], &[]);
         };
-        (entry.views_in_lane.of(&entry.residual), &entry.constants[..])
+        (
+            entry.views_in_lane.of(&entry.residual),
+            &entry.constants[..],
+        )
     }
 
     /// The lane view a general-loop entry of `function` runs with. A function that may loop
@@ -123,12 +133,17 @@ impl ProgramStore {
         ) -> crate::vm::engine_types::LaneView,
     ) -> Option<*const crate::vm::engine_types::LaneView> {
         let entry = self.entry_in_lane(id)?;
-        let view = entry.views_in_lane.of(&entry.residual).get(function as usize)?;
+        let view = entry
+            .views_in_lane
+            .of(&entry.residual)
+            .get(function as usize)?;
         if let Some(view) = view.get() {
             return Some(view.as_ptr());
         }
         let code = entry.residual.function_get(function as usize)?;
-        if !deferred_run_completes(entry.lane_deferred.get(function as usize)?) && !may_loop(code) || entry.residual.runs_tier0(function as usize) {
+        if !deferred_run_completes(entry.lane_deferred.get(function as usize)?) && !may_loop(code)
+            || entry.residual.runs_tier0(function as usize)
+        {
             return None;
         }
         Some(store_lane_view(entry, function, code, view, derive))
@@ -140,7 +155,13 @@ impl ProgramStore {
     /// general path.
     /// An unlowered function derives only where `unlowered` (`Vm::call_may_derive_in_lane`); where
     /// `now`, its deferred runs are skipped, uncounted.
-    pub(in crate::vm) fn call_may_derive_in_lane(&self, id: ProgramId, function: u32, unlowered: bool, now: bool) -> bool {
+    pub(in crate::vm) fn call_may_derive_in_lane(
+        &self,
+        id: ProgramId,
+        function: u32,
+        unlowered: bool,
+        now: bool,
+    ) -> bool {
         let Some(entry) = self.entry_in_lane(id) else {
             return false;
         };
@@ -167,7 +188,10 @@ impl ProgramStore {
     ) -> Option<*const crate::vm::engine_types::LaneView> {
         let entry = self.entry_in_lane(id)?;
         let code = entry.residual.function_get(function as usize)?;
-        let view = entry.views_in_lane.of(&entry.residual).get(function as usize)?;
+        let view = entry
+            .views_in_lane
+            .of(&entry.residual)
+            .get(function as usize)?;
         Some(store_lane_view(entry, function, code, view, derive))
     }
 
@@ -185,11 +209,20 @@ impl ProgramStore {
             &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
-    ) -> Option<(crate::vm::engine_types::LaneView, Option<&'s crate::vm::engine_types::LaneView>)> {
+    ) -> Option<(
+        crate::vm::engine_types::LaneView,
+        Option<&'s crate::vm::engine_types::LaneView>,
+    )> {
         let entry = self.entry_in_lane(id)?;
         let code = entry.residual.function_get(function as usize)?;
         let live = || entry.residual.shared_register_root_masks(function);
-        let fresh = derive(code, &entry.constants, entry.residual.kind, &live, &entry.residual.field_sites);
+        let fresh = derive(
+            code,
+            &entry.constants,
+            entry.residual.kind,
+            &live,
+            &entry.residual.field_sites,
+        );
         Some((fresh, entry.views_in_lane.derived(function)))
     }
 
@@ -200,12 +233,21 @@ impl ProgramStore {
         &self,
         id: ProgramId,
         function: u32,
-        derive: impl FnOnce(&crate::bytecode::Function, &[Value], crate::bytecode::ProgramKind, &[crate::bytecode::FieldSite])
-            -> Option<crate::vm::engine_types::LaneView>,
+        derive: impl FnOnce(
+            &crate::bytecode::Function,
+            &[Value],
+            crate::bytecode::ProgramKind,
+            &[crate::bytecode::FieldSite],
+        ) -> Option<crate::vm::engine_types::LaneView>,
     ) -> Option<*const crate::vm::engine_types::LaneView> {
         let entry = self.entry_in_lane(id)?;
         let code = entry.residual.function_get(function as usize)?;
-        let view = derive(code, &entry.constants, entry.residual.kind, &entry.residual.field_sites)?;
+        let view = derive(
+            code,
+            &entry.constants,
+            entry.residual.kind,
+            &entry.residual.field_sites,
+        )?;
         Some(entry.views_in_lane.store(view).as_ptr().cast_const())
     }
 }

@@ -6,12 +6,14 @@
 //! per operator (`Fold`); a longer one runs its links per iteration (`Chain`). Nodes that read
 //! the recurrence without feeding it run as columns after the pass. A loop with any other
 //! recurrence keeps its own records.
-#[allow(unused_imports)]
-use crate::ext_traits::*;
-use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation, PartialOrderStage, int32_bitwise_bits};
+use super::machine::Machine;
 use super::run::{CHUNK, apply, arith};
 use super::shape::{Arg, NodeOp, Shape};
-use super::machine::Machine;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use quench_runtime::vm::operations::{
+    NumberArithmetic, NumberBitwise, NumberRelation, PartialOrderStage, int32_bitwise_bits,
+};
 
 pub(crate) mod chain;
 pub(crate) mod fold;
@@ -22,11 +24,10 @@ use chain::Chain;
 pub use chain::ChainOps1;
 use fold::Fold;
 pub use fold::FoldOps1;
-use fusion::{Fusion, fuse};
 pub use fusion::FusionOps1;
+use fusion::{Fusion, fuse};
 use words::Words;
 pub use words::WordsOps1;
-
 
 /// The inductions of a chunk: each affine slot's value at iteration 0 and its step, and the
 /// chunk's first iteration.
@@ -77,8 +78,13 @@ impl Code {
             (NodeOp::Arith(NumberArithmetic::Subtract), false) => Self::SubtractFrom,
             (NodeOp::Arith(NumberArithmetic::Divide), true) => Self::Divide,
             (NodeOp::Arith(NumberArithmetic::Divide), false) => Self::DivideInto,
-            (NodeOp::Bits(op), left) => Self::Bits { op, reversed: !left },
-            (NodeOp::Load { .. } | NodeOp::Iota { .. } | NodeOp::Cmp(_), _) => unreachable!("a recurrence's nodes are arithmetic or bitwise"),
+            (NodeOp::Bits(op), left) => Self::Bits {
+                op,
+                reversed: !left,
+            },
+            (NodeOp::Load { .. } | NodeOp::Iota { .. } | NodeOp::Cmp(_), _) => {
+                unreachable!("a recurrence's nodes are arithmetic or bitwise")
+            }
         }
     }
 
@@ -91,7 +97,10 @@ impl Code {
             Self::SubtractFrom => x - v,
             Self::Divide => v / x,
             Self::DivideInto => x / v,
-            Self::Bits { op, reversed: false } => apply(NodeOp::Bits(op), v, x),
+            Self::Bits {
+                op,
+                reversed: false,
+            } => apply(NodeOp::Bits(op), v, x),
             Self::Bits { op, reversed: true } => apply(NodeOp::Bits(op), x, v),
         }
     }
@@ -115,7 +124,9 @@ pub struct Recurrence {
 fn read_as_column(shape: &Shape, side: &[u16], id: u16) -> bool {
     let read = Arg::Col(id);
     shape.stores.iter().any(|store| store.value == read)
-        || side.iter().any(|&n| shape.nodes[usize::from(n)].a == read || shape.nodes[usize::from(n)].b == read)
+        || side.iter().any(|&n| {
+            shape.nodes[usize::from(n)].a == read || shape.nodes[usize::from(n)].b == read
+        })
 }
 
 /// Whether node `id`'s column is read by a store, a side node or a written register's final
@@ -133,7 +144,9 @@ fn feeds_none(shape: &Shape) -> Vec<u16> {
         let node = shape.nodes[usize::from(id)];
         let column = |arg: Arg| match arg {
             Arg::Phi(_) => false,
-            Arg::Col(m) => !shape.nodes[usize::from(m)].seq || needed[usize::from(m)] || side.contains(&m),
+            Arg::Col(m) => {
+                !shape.nodes[usize::from(m)].seq || needed[usize::from(m)] || side.contains(&m)
+            }
             _ => true,
         };
         if !needed[usize::from(id)] && column(node.a) && column(node.b) {
@@ -147,13 +160,21 @@ fn feeds_none(shape: &Shape) -> Vec<u16> {
 /// (`feeds_none`).
 fn recurrence_inputs(shape: &Shape) -> Vec<bool> {
     let mut needed = vec![false; shape.nodes.len()];
-    let mut work: Vec<u16> = shape.phis.iter().filter_map(|&(_, arg)| if let Arg::Col(n) = arg { Some(n) } else { None }).collect();
+    let mut work: Vec<u16> = shape
+        .phis
+        .iter()
+        .filter_map(|&(_, arg)| if let Arg::Col(n) = arg { Some(n) } else { None })
+        .collect();
     while let Some(n) = work.pop() {
         let node = shape.nodes[usize::from(n)];
         if !node.seq || std::mem::replace(&mut needed[usize::from(n)], true) {
             continue;
         }
-        work.extend([node.a, node.b].into_iter().filter_map(|arg| if let Arg::Col(m) = arg { Some(m) } else { None }));
+        work.extend(
+            [node.a, node.b]
+                .into_iter()
+                .filter_map(|arg| if let Arg::Col(m) = arg { Some(m) } else { None }),
+        );
     }
     needed
 }
@@ -171,16 +192,26 @@ fn recurrent(shape: &Shape, arg: Arg) -> bool {
 impl Recurrence {
     pub(crate) fn of(shape: &Shape) -> Option<Self> {
         if shape.phis.is_empty() {
-            return Some(Self { pass: Pass::None, side: Vec::new() });
+            return Some(Self {
+                pass: Pass::None,
+                side: Vec::new(),
+            });
         }
         // A branch whose condition reads a recurrence has no pass (`if (s < k) s++`).
-        if shape.seq.iter().any(|&n| matches!(shape.nodes[usize::from(n)].op, NodeOp::Cmp(_))) {
+        if shape
+            .seq
+            .iter()
+            .any(|&n| matches!(shape.nodes[usize::from(n)].op, NodeOp::Cmp(_)))
+        {
             return None;
         }
         Self::single(shape)
             .or_else(|| {
                 let side = feeds_none(shape);
-                Some(Self { pass: Pass::Machine(super::machine::Machine::of(shape, &side)?), side })
+                Some(Self {
+                    pass: Pass::Machine(super::machine::Machine::of(shape, &side)?),
+                    side,
+                })
             })
             .filter(|recurrence| !recurrence.slower_than_records())
     }
@@ -195,8 +226,13 @@ impl Recurrence {
             // the records only where they run a multiply or divide out of line (int_mul 171 →
             // 113, ushr 87 → 149).
             Pass::Chain(chain) if !chain.int32 && !chain.masks && !chain.wrap => {
-                chain.links.iter().any(|link| matches!(link.code, Code::Bits { .. }))
-                    && !chain.links.iter().any(|link| matches!(link.code, Code::Multiply | Code::Divide | Code::DivideInto))
+                chain
+                    .links
+                    .iter()
+                    .any(|link| matches!(link.code, Code::Bits { .. }))
+                    && !chain.links.iter().any(|link| {
+                        matches!(link.code, Code::Multiply | Code::Divide | Code::DivideInto)
+                    })
             }
             _ => false,
         }
@@ -220,16 +256,42 @@ impl Recurrence {
     pub(crate) fn interprets(&self) -> bool {
         matches!(self.pass, Pass::Machine(_))
     }
-    pub(crate) fn beats_rows(&self) -> bool { const MAX_CHEAP_LINKS: usize = 3; match &self.pass { Pass::None => true, Pass::Fold(fold) => matches!(fold.operand, Arg::Scalar(_)) || fold.words.is_some() || fold.exact.is_some(), Pass::Chain(chain) => (chain.int32 || chain.masks || chain.wrap) && chain.links.len() <= MAX_CHEAP_LINKS, Pass::Machine(_) => false } } // fewer instructions than a tier's rows: no recurrence, a fold of a loop-invariant operand, of int32 induction words or exact on integers, or an integer chain of at most `MAX_CHEAP_LINKS` links; a float fold or chain over a per-iteration column, or a longer chain, costs more (v_int_to_double 224 against the stencil rows' 22, v_obj_literal's 7-link chain 61 against 16)
-    pub(crate) fn word_fold(&self) -> bool { matches!(&self.pass, Pass::Fold(fold) if fold.exact.is_some()) } // the exact fold sums integer words
-    pub(crate) fn closed_form(&self) -> bool { matches!(&self.pass, Pass::Fold(fold) if fold.exact.is_some() || (fold.int32 && (fold.words.is_some() || matches!(fold.operand, Arg::Scalar(_))))) } // a chunk in closed form or on integer words
+    pub(crate) fn beats_rows(&self) -> bool {
+        const MAX_CHEAP_LINKS: usize = 3;
+        match &self.pass {
+            Pass::None => true,
+            Pass::Fold(fold) => {
+                matches!(fold.operand, Arg::Scalar(_))
+                    || fold.words.is_some()
+                    || fold.exact.is_some()
+            }
+            Pass::Chain(chain) => {
+                (chain.int32 || chain.masks || chain.wrap) && chain.links.len() <= MAX_CHEAP_LINKS
+            }
+            Pass::Machine(_) => false,
+        }
+    } // fewer instructions than a tier's rows: no recurrence, a fold of a loop-invariant operand, of int32 induction words or exact on integers, or an integer chain of at most `MAX_CHEAP_LINKS` links; a float fold or chain over a per-iteration column, or a longer chain, costs more (v_int_to_double 224 against the stencil rows' 22, v_obj_literal's 7-link chain 61 against 16)
+    pub(crate) fn word_fold(&self) -> bool {
+        matches!(&self.pass, Pass::Fold(fold) if fold.exact.is_some())
+    } // the exact fold sums integer words
+    pub(crate) fn closed_form(&self) -> bool {
+        matches!(&self.pass, Pass::Fold(fold) if fold.exact.is_some() || (fold.int32 && (fold.words.is_some() || matches!(fold.operand, Arg::Scalar(_)))))
+    } // a chunk in closed form or on integer words
     /// The pass of a single recurrence whose cycle is a chain (`cycle`), whose other nodes
     /// read columns only.
     fn single(shape: &Shape) -> Option<Self> {
         let cycle = cycle(shape)?;
-        let side: Vec<u16> = shape.seq.iter().copied().filter(|id| !cycle.contains(id)).collect();
+        let side: Vec<u16> = shape
+            .seq
+            .iter()
+            .copied()
+            .filter(|id| !cycle.contains(id))
+            .collect();
         // A side node reads columns only: the recurrence's value before an iteration has none.
-        if side.iter().any(|&n| matches!(shape.nodes[usize::from(n)].a, Arg::Phi(_)) || matches!(shape.nodes[usize::from(n)].b, Arg::Phi(_))) {
+        if side.iter().any(|&n| {
+            matches!(shape.nodes[usize::from(n)].a, Arg::Phi(_))
+                || matches!(shape.nodes[usize::from(n)].b, Arg::Phi(_))
+        }) {
             return None;
         }
         let pass = match Self::fold(shape, &cycle, &side) {
@@ -243,24 +305,46 @@ impl Recurrence {
     fn fold(shape: &Shape, cycle: &[u16], side: &[u16]) -> Option<Fold> {
         let (&first, &last) = (cycle.first()?, cycle.last()?);
         let node = shape.nodes[usize::from(first)];
-        let NodeOp::Arith(op) = node.op else { return None };
-        let (left, operand) = if node.a == Arg::Phi(0) { (true, node.b) } else { (false, node.a) };
+        let NodeOp::Arith(op) = node.op else {
+            return None;
+        };
+        let (left, operand) = if node.a == Arg::Phi(0) {
+            (true, node.b)
+        } else {
+            (false, node.a)
+        };
         let int32 = match cycle.len() {
             1 => false,
             TRUNCATED_CYCLE if is_int32_truncation(shape, first, last) => true,
             _ => return None,
         };
         let outs = [first, last].map(|id| read_as_column(shape, side, id).then_some(id));
-        let lasts = [first, last].map(|id| shape.temps.iter().any(|&(_, arg)| arg == Arg::Col(id)).then_some(id));
+        let lasts = [first, last].map(|id| {
+            shape
+                .temps
+                .iter()
+                .any(|&(_, arg)| arg == Arg::Col(id))
+                .then_some(id)
+        });
         // `(s ± i) | 0` of int32s is the int32 wrapping sum: the binary64 sum of two int32s is
         // exact, and its ToInt32 is that sum modulo 2^32.
-        let additive = matches!(op, NumberArithmetic::Add | NumberArithmetic::Subtract) && outs == [None, None];
+        let additive = matches!(op, NumberArithmetic::Add | NumberArithmetic::Subtract)
+            && outs == [None, None];
         let (words, exact) = match operand {
             Arg::Col(n) if int32 && additive => (induction_words(shape, side, first, n), None),
             Arg::Col(n) if !int32 && left && additive => (None, Words::of(shape, side, first, n)),
             _ => (None, None),
         };
-        Some(Fold { op, left, operand, int32, outs, lasts, words, exact })
+        Some(Fold {
+            op,
+            left,
+            operand,
+            int32,
+            outs,
+            lasts,
+            words,
+            exact,
+        })
     }
 
     /// The scratch columns a run needs.
@@ -282,14 +366,26 @@ impl Recurrence {
     /// Whether node `id`'s column is never read: the pass reads it as an induction in a register.
     pub(crate) fn unread_column(&self, id: usize) -> bool {
         match &self.pass {
-            Pass::Fold(Fold { words: Some((_, n)), .. }) => usize::from(*n) == id,
-            Pass::Fold(Fold { exact: Some(words), .. }) => words.contains(id),
+            Pass::Fold(Fold {
+                words: Some((_, n)),
+                ..
+            }) => usize::from(*n) == id,
+            Pass::Fold(Fold {
+                exact: Some(words), ..
+            }) => words.contains(id),
             Pass::Chain(chain) => chain.fusion.contains(id),
             _ => false,
         }
     }
 
-    pub(crate) fn run(&self, phis: &mut [f64], scalars: &[f64], scratch: &mut [f64], len: usize, iotas: Iotas) {
+    pub(crate) fn run(
+        &self,
+        phis: &mut [f64],
+        scalars: &[f64],
+        scratch: &mut [f64],
+        len: usize,
+        iotas: Iotas,
+    ) {
         match &self.pass {
             Pass::None => {}
             Pass::Fold(fold) => run_fold(fold, phis, scalars, scratch, len, iotas),
@@ -300,14 +396,27 @@ impl Recurrence {
 }
 
 /// A fold's pass over a chunk: its words when they apply, else its exact sum, else the fold.
-fn run_fold(fold: &Fold, phis: &mut [f64], scalars: &[f64], scratch: &mut [f64], len: usize, iotas: Iotas) {
+fn run_fold(
+    fold: &Fold,
+    phis: &mut [f64],
+    scalars: &[f64],
+    scratch: &mut [f64],
+    len: usize,
+    iotas: Iotas,
+) {
     if let Some((slot, n)) = fold.words {
         if fold.run_words(phis, scratch, len, iotas, slot) {
             return;
         }
         // The words do not apply to this chunk: its iota's column, then the fold.
-        let (first, step) = (iotas.firsts[usize::from(slot)], iotas.steps[usize::from(slot)]);
-        for (k, out) in scratch[usize::from(n) * CHUNK..][..len].iter_mut().enumerate() {
+        let (first, step) = (
+            iotas.firsts[usize::from(slot)],
+            iotas.steps[usize::from(slot)],
+        );
+        for (k, out) in scratch[usize::from(n) * CHUNK..][..len]
+            .iter_mut()
+            .enumerate()
+        {
             *out = (first + step * (iotas.done + k as u64) as i64) as f64;
         }
     }
@@ -321,7 +430,14 @@ fn run_fold(fold: &Fold, phis: &mut [f64], scalars: &[f64], scratch: &mut [f64],
 }
 
 /// A chain's pass over a chunk: its masks or integer pairs when they apply, else the chain.
-fn run_chain(chain: &Chain, phis: &mut [f64], scalars: &[f64], scratch: &mut [f64], len: usize, iotas: Iotas) {
+fn run_chain(
+    chain: &Chain,
+    phis: &mut [f64],
+    scalars: &[f64],
+    scratch: &mut [f64],
+    len: usize,
+    iotas: Iotas,
+) {
     if chain.masks {
         return chain.run_masks(phis, scalars, scratch, len, iotas);
     }
@@ -336,16 +452,22 @@ fn run_chain(chain: &Chain, phis: &mut [f64], scalars: &[f64], scratch: &mut [f6
 /// The affine slot and node of a fold's operand `n` when it is an induction no other node but the
 /// fold reads (`Fold::words`): the fold then runs on the induction's words.
 fn induction_words(shape: &Shape, side: &[u16], first: u16, n: u16) -> Option<(u8, u16)> {
-    let NodeOp::Iota { index } = shape.nodes[usize::from(n)].op else { return None };
+    let NodeOp::Iota { index } = shape.nodes[usize::from(n)].op else {
+        return None;
+    };
     let read_elsewhere = read_later(shape, side, n)
-        || shape.nodes.iter().enumerate().any(|(id, other)| id != usize::from(first) && (other.a == Arg::Col(n) || other.b == Arg::Col(n)));
+        || shape.nodes.iter().enumerate().any(|(id, other)| {
+            id != usize::from(first) && (other.a == Arg::Col(n) || other.b == Arg::Col(n))
+        });
     (!read_elsewhere).then_some((index, n))
 }
 
 /// The nodes from the single recurrence to its value at the iteration's end, in order, where
 /// each reads the one before (the first, the recurrence) and otherwise a column or scalar.
 fn cycle(shape: &Shape) -> Option<Vec<u16>> {
-    let [(_, Arg::Col(last))] = shape.phis.as_slice() else { return None };
+    let [(_, Arg::Col(last))] = shape.phis.as_slice() else {
+        return None;
+    };
     let mut cycle = Vec::new();
     let mut at = Arg::Col(*last);
     while let Arg::Col(id) = at {
@@ -362,13 +484,19 @@ fn cycle(shape: &Shape) -> Option<Vec<u16>> {
     }
     let column_or_scalar = |id: &u16| {
         let node = shape.nodes[usize::from(*id)];
-        let other = if recurrent(shape, node.a) { node.b } else { node.a };
+        let other = if recurrent(shape, node.a) {
+            node.b
+        } else {
+            node.a
+        };
         matches!(other, Arg::Col(_) | Arg::Scalar(_))
     };
-    (at == Arg::Phi(0) && cycle.len() <= MAX_LINKS && cycle.iter().all(column_or_scalar)).then(|| {
-        cycle.reverse();
-        cycle
-    })
+    (at == Arg::Phi(0) && cycle.len() <= MAX_LINKS && cycle.iter().all(column_or_scalar)).then(
+        || {
+            cycle.reverse();
+            cycle
+        },
+    )
 }
 
 /// Whether node `last` is `node(first) | c` for a constant `c` whose ToInt32 is zero (`| 0`): the
@@ -376,12 +504,15 @@ fn cycle(shape: &Shape) -> Option<Vec<u16>> {
 fn is_int32_truncation(shape: &Shape, first: u16, last: u16) -> bool {
     use quench_runtime::staged::NumericStage;
     let node = shape.nodes[usize::from(last)];
-    let zero = |arg: Arg| matches!(arg, Arg::Scalar(s) if shape.scalar_constant(s).is_some_and(|value| {
-        let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
-        NumericStage::to_int32(&mut stage, value.to_bits(), ()) == Some(0)
-    }));
+    let zero = |arg: Arg| {
+        matches!(arg, Arg::Scalar(s) if shape.scalar_constant(s).is_some_and(|value| {
+            let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
+            NumericStage::to_int32(&mut stage, value.to_bits(), ()) == Some(0)
+        }))
+    };
     matches!(node.op, NodeOp::Bits(NumberBitwise::Or))
-        && ((node.a == Arg::Col(first) && zero(node.b)) || (node.b == Arg::Col(first) && zero(node.a)))
+        && ((node.a == Arg::Col(first) && zero(node.b))
+            || (node.b == Arg::Col(first) && zero(node.a)))
 }
 
 /// ToInt32 of a Number: the Number itself for an int32 (one conversion and compare).

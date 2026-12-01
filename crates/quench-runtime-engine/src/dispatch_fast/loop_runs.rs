@@ -55,7 +55,9 @@ impl super::LoopSite {
     #[inline(always)]
     pub(crate) fn skips_entry(&self) -> bool {
         let skipped = self.skipped_entries.get();
-        if skipped == 0 { return false; }
+        if skipped == 0 {
+            return false;
+        }
         self.skipped_entries.set(skipped - 1);
         true
     }
@@ -66,11 +68,15 @@ impl super::LoopSite {
     /// that cannot change the decision costs one compare.
     fn settle(&self, tier: &mut super::loop_tier::LoopTier) {
         let entries = tier.entries();
-        if entries <= tier.settle_at { return; }
+        if entries <= tier.settle_at {
+            return;
+        }
         // Past the prior's weight in entries, a site whose mean run does not repay its entry
         // (`loop_model::trip_repays_entry`) leaves the loop to the interpreter.
         if entries >= self.tiers.loops.prior_runs
-            && tier.mean_trip().is_some_and(|trip| !loop_model::trip_repays_entry(self.tiers, self.span(), trip))
+            && tier
+                .mean_trip()
+                .is_some_and(|trip| !loop_model::trip_repays_entry(self.tiers, self.span(), trip))
         {
             self.entering.set(false);
             return;
@@ -88,7 +94,9 @@ impl super::LoopSite {
     pub(crate) fn inside_admitted_loop(&self) -> bool {
         // An enclosing site that stops entering never enters again (`entering` only falls, and
         // `is_admitted` is fixed at install), so a walk that finds none stays none.
-        if !self.enclosed.get() { return false; }
+        if !self.enclosed.get() {
+            return false;
+        }
         let inside = self.enclosing.get().is_some_and(|enclosing| {
             enclosing.iter().any(|outer| {
                 // SAFETY: the sites are boxed with the lane view, which outlives the lane run that reads them
@@ -106,7 +114,9 @@ impl super::LoopSite {
     pub(crate) fn body_waits(&self) -> bool {
         self.body_seen.set(self.body_seen.get().saturating_add(1));
         let wait = self.body_wait.get();
-        if wait == 0 { return false; }
+        if wait == 0 {
+            return false;
+        }
         self.body_wait.set(wait - 1);
         true
     }
@@ -143,7 +153,9 @@ impl super::LoopSite {
         let taken = self.taken.get();
         self.taken.set(taken.saturating_add(1));
         let required = loop_model::admission_taken(self.tiers, self.span());
-        if required <= taken { return false; }
+        if required <= taken {
+            return false;
+        }
         self.needed.set(required);
         true
     }
@@ -154,7 +166,14 @@ impl super::LoopSite {
     pub(crate) fn refuse_warming(&self, own: &super::LaneView, warmup: u32) {
         let epoch = own.body_epoch();
         let same = self.refused_epoch.get() == epoch;
-        let span = if same { self.refused_span.get().saturating_mul(REASK_GROWTH).min(MAX_REASK_WAIT) } else { warmup.max(1) };
+        let span = if same {
+            self.refused_span
+                .get()
+                .saturating_mul(REASK_GROWTH)
+                .min(MAX_REASK_WAIT)
+        } else {
+            warmup.max(1)
+        };
         self.refused_view.set(std::ptr::from_ref(own));
         self.refused_epoch.set(epoch);
         self.refused_span.set(span);
@@ -167,9 +186,13 @@ impl super::LoopSite {
     pub(crate) fn refused_now(&self) -> bool {
         let refused = self.refused_epoch.get();
         // SAFETY: a refused site lies in the view that refused it, which outlives the site's runs.
-        if refused == NO_REFUSAL || refused != unsafe { (*self.refused_view.get()).body_epoch() } { return false; }
+        if refused == NO_REFUSAL || refused != unsafe { (*self.refused_view.get()).body_epoch() } {
+            return false;
+        }
         let wait = self.refused_wait.get();
-        if wait == 0 { return false; }
+        if wait == 0 {
+            return false;
+        }
         self.refused_wait.set(wait - 1);
         true
     }

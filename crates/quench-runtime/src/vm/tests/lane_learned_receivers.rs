@@ -31,7 +31,10 @@ fn hot_loops_keep_planned_receivers_as_their_fields_and_allocate_them_where_need
     let program = Engine::specialize(source, "kept-receivers.js").unwrap();
     vm.execute(&program).unwrap();
     let round = "200050000;200010000,207,291,292,true,x,y;200010000;200130000;200090000;19999000060000;200010050";
-    assert_eq!(output.borrow().as_slice(), [[round, round, round].join(";")]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        [[round, round, round].join(";")]
+    );
 }
 
 #[test]
@@ -63,7 +66,10 @@ fn hot_loops_keep_function_constructed_receivers_as_their_fields() {
     let program = Engine::specialize(source, "function-receivers.js").unwrap();
     vm.execute(&program).unwrap();
     let round = "200050000;200010000,207,291,292,true,x,y;200010000;200130000;200090000;19999000060000;200010050";
-    assert_eq!(output.borrow().as_slice(), [[round, round, round].join(";")]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        [[round, round, round].join(";")]
+    );
 }
 
 #[test]
@@ -176,9 +182,9 @@ const LEARNED_RECEIVERS_AFTER: &str = r#"
     "#;
 
 const LEARNED_RECEIVERS_EXPECTED: &str = concat!(
-        "abcdef 6001.5 abcdf proto e false abd ro true abc 0 abc abcd abcd abcde true 2999 ",
-        "{\"other\":1} {\"a\":\"number\",\"b\":2,\"c\":3,\"d\":4} abz 28 acgef 18 false abc ",
-        "abcdef 5998 true a abcd o abc false new abc 12 8997.25",
+    "abcdef 6001.5 abcdf proto e false abd ro true abc 0 abc abcd abcd abcde true 2999 ",
+    "{\"other\":1} {\"a\":\"number\",\"b\":2,\"c\":3,\"d\":4} abz 28 acgef 18 false abc ",
+    "abcdef 5998 true a abcd o abc false new abc 12 8997.25",
 );
 
 #[test]
@@ -200,7 +206,10 @@ fn learned_receivers_keep_construction_semantics() {
     let program = Engine::specialize(source, "learned-receivers.js").unwrap();
     let others = Engine::specialize(others, "learned-receivers-others.js").unwrap();
     let rest = Engine::specialize(after, "learned-receivers-after.js").unwrap();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         vm.set_execution_mode(mode);
@@ -215,6 +224,9 @@ fn learned_receivers_keep_construction_semantics() {
         vm.collect_slow(&program, false);
         vm.collect_slow(&program, true);
         vm.execute(&rest).unwrap();
-        assert_eq!(output.borrow().as_slice(), [expected, "true true abcdf 3001"]);
+        assert_eq!(
+            output.borrow().as_slice(),
+            [expected, "true true abcdf 3001"]
+        );
     }
 }

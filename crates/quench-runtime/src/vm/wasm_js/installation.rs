@@ -3,7 +3,10 @@
 use super::*;
 
 impl Vm {
-    pub(in crate::vm) fn install_webassembly(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_webassembly(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let namespace = self.object();
         self.install_builtin_to_string_tag(namespace, "WebAssembly")?;
         for &(name, native) in NAMESPACE_FUNCTIONS {
@@ -20,16 +23,18 @@ impl Vm {
 
     /// One interface of the namespace: its constructor, with its statics, and its prototype, with
     /// its methods and accessors, bound under the namespace by the interface's name.
-    fn install_wasm_interface(&mut self, program: &ResidualProgram, namespace: Value, interface: &Interface) -> Result<(), JsError> {
+    fn install_wasm_interface(
+        &mut self,
+        program: &ResidualProgram,
+        namespace: Value,
+        interface: &Interface,
+    ) -> Result<(), JsError> {
         let constructor = self.native_value(interface.constructor);
         self.set_builtin_function_name(constructor, interface.name)?;
         let prototype = self.object();
         self.set_named_constant(program, constructor, "prototype", prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.install_builtin_to_string_tag(
-            prototype,
-            &format!("WebAssembly.{}", interface.name),
-        )?;
+        self.install_builtin_to_string_tag(prototype, &format!("WebAssembly.{}", interface.name))?;
         for &(name, native) in interface.statics {
             self.set_builtin_named(program, constructor, name, native)?;
             self.set_enumerable(constructor, name);
@@ -47,7 +52,11 @@ impl Vm {
 
     /// The accessor properties of a prototype: each `(name, getter, setter)` of `accessors`, its
     /// getter and setter named `get name` and `set name`.
-    fn install_wasm_accessors(&mut self, prototype: Value, accessors: &[(&str, Native, Option<Native>)]) -> Result<(), JsError> {
+    fn install_wasm_accessors(
+        &mut self,
+        prototype: Value,
+        accessors: &[(&str, Native, Option<Native>)],
+    ) -> Result<(), JsError> {
         for &(name, getter, setter) in accessors {
             let getter = self.native_value(getter);
             self.set_builtin_function_name(getter, &format!("get {name}"))?;
@@ -75,7 +84,9 @@ impl Vm {
 
     /// The namespace's `JSTag`: the tag of JavaScript exceptions, a non-writable, configurable value.
     fn install_wasm_js_tag(&mut self, namespace: Value) -> Result<(), JsError> {
-        let js_tag = self.heap.alloc(js_tag_cell(Box::new(Self::empty_object(self.wasm_js.tag))));
+        let js_tag = self
+            .heap
+            .alloc(js_tag_cell(Box::new(Self::empty_object(self.wasm_js.tag))));
         self.wasm_js.js_tag = js_tag;
         let atom = self.intern_atom("JSTag");
         self.set_property_with_attributes(
@@ -103,9 +114,7 @@ impl Vm {
         let error_prototype =
             self.realm.intrinsics.builtin_prototypes[&(self.realm.globals, Native::Error)];
         for &(name, native) in WASM_ERRORS {
-            let prototype = self
-                .heap
-                .alloc_object(Self::empty_object(error_prototype));
+            let prototype = self.heap.alloc_object(Self::empty_object(error_prototype));
             self.install_error_class(program, native, name, prototype)?;
             let native_function = self.native_value(native);
             self.set_builtin_value_named(namespace, name, native_function)?;

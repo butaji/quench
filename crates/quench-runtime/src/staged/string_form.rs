@@ -40,9 +40,11 @@ pub(crate) type ShortFormWords = ShortFormHead<ShortAsciiHead<u8>>;
 pub const RECORD_SIZE: usize = size_of::<SharedFormWords>();
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// Where a `Short` record keeps its unit count, and its units.
-pub(crate) const SHORT_LENGTH_OFFSET: i32 = (offset_of!(ShortFormWords, text) + offset_of!(ShortAsciiHead<u8>, length)) as i32;
+pub(crate) const SHORT_LENGTH_OFFSET: i32 =
+    (offset_of!(ShortFormWords, text) + offset_of!(ShortAsciiHead<u8>, length)) as i32;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
-pub(crate) const SHORT_UNITS_OFFSET: u64 = (offset_of!(ShortFormWords, text) + offset_of!(ShortAsciiHead<u8>, bytes)) as u64;
+pub(crate) const SHORT_UNITS_OFFSET: u64 =
+    (offset_of!(ShortFormWords, text) + offset_of!(ShortAsciiHead<u8>, bytes)) as u64;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// Where an `Ascii` or `Wide` record keeps the address of its shared allocation and its unit
 /// count (the pointer of a `Rc<str>` or `Rc<[u16]>`, then its length).

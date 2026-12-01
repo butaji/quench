@@ -1,5 +1,5 @@
 //! Measurement-only orchestration of the pinned upstream HTTP framework suite.
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     env,
@@ -76,7 +76,12 @@ impl Mode {
                 Ok(proof)
             }
             "bun" => {
-                let proof = output(bin, &["-e", "0"], suite, &[env, &[("BUN_JSC_dumpOptions", "1")]].concat())?;
+                let proof = output(
+                    bin,
+                    &["-e", "0"],
+                    suite,
+                    &[env, &[("BUN_JSC_dumpOptions", "1")]].concat(),
+                )?;
                 let expected = format!("useJIT={}", self == Self::Jit);
                 if !proof.contains(&expected) {
                     return Err(format!("Bun {} proof missing {expected}", self.name()).into());
@@ -467,7 +472,9 @@ fn run() -> Result<()> {
             let bin = binary.to_str().ok_or("binary path not UTF8")?;
             let version = output(bin, &["--version"], &suite, &[])?;
             let proof = mode.proof(runtime, bin, &suite)?;
-            Ok(json!({"binary":binary,"sha256":hash(&binary)?,"version":version,"jit_proof":proof,"server_args":mode.server_args(runtime),"server_env":mode.server_env(runtime).iter().copied().collect::<BTreeMap<_, _>>()}))
+            Ok(
+                json!({"binary":binary,"sha256":hash(&binary)?,"version":version,"jit_proof":proof,"server_args":mode.server_args(runtime),"server_env":mode.server_env(runtime).iter().copied().collect::<BTreeMap<_, _>>()}),
+            )
         })();
         engines.insert(
             runtime,

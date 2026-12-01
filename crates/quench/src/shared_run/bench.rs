@@ -68,7 +68,8 @@ fn bench_option_error(args: &[String]) -> Option<ExitCode> {
 
 fn bench_isolation_error(args: &[String]) -> Option<ExitCode> {
     let value = cli_option_value(args, "--bench-isolation")?;
-    (!matches!(value, "process" | "none")).then(|| cli_usage_error("invalid value for --bench-isolation"))
+    (!matches!(value, "process" | "none"))
+        .then(|| cli_usage_error("invalid value for --bench-isolation"))
 }
 
 fn bench_samples_error(args: &[String]) -> Option<ExitCode> {
@@ -90,16 +91,18 @@ fn bench_warmup_error(args: &[String]) -> Option<ExitCode> {
     let value = cli_option_value(args, "--bench-warmup")?;
     match value.parse::<u64>() {
         Err(_) => Some(cli_usage_error("invalid value for --bench-warmup")),
-        Ok(value) if value > u32::MAX as u64 => Some(cli_usage_error("--bench-warmup is out of range")),
+        Ok(value) if value > u32::MAX as u64 => {
+            Some(cli_usage_error("--bench-warmup is out of range"))
+        }
         Ok(_) => None,
     }
 }
 
 fn bench_name_pattern_error(args: &[String]) -> Option<ExitCode> {
     let value = cli_option_value(args, "--bench-name-pattern")?;
-    regex::Regex::new(value).is_err().then(|| {
-        cli_usage_error("invalid regular expression for --bench-name-pattern")
-    })
+    regex::Regex::new(value)
+        .is_err()
+        .then(|| cli_usage_error("invalid regular expression for --bench-name-pattern"))
 }
 
 /// The file and glob patterns after `--bench`: the arguments that are neither options nor their
@@ -205,7 +208,10 @@ fn glob_roots(path: &Path, cwd: Option<&Path>) -> Option<Vec<PathBuf>> {
 
 /// Expands `candidates` by one component of a pattern. `Err` carries the answer when the
 /// component decides it.
-fn expand_component(candidates: Vec<PathBuf>, component: Component<'_>) -> Result<Vec<PathBuf>, bool> {
+fn expand_component(
+    candidates: Vec<PathBuf>,
+    component: Component<'_>,
+) -> Result<Vec<PathBuf>, bool> {
     match component {
         Component::Normal(segment) => expand_segment(candidates, &segment.to_string_lossy()),
         Component::ParentDir => {

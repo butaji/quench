@@ -16,19 +16,31 @@ impl Vm {
         value: Value,
         stop: MaterializedStop,
     ) -> Value {
-        let generator = self.pop_host_frame().expect("a resumed generator's activation");
+        let generator = self
+            .pop_host_frame()
+            .expect("a resumed generator's activation");
         let done = match stop {
-            MaterializedStop::Yielded { destination, delegated_result } => {
+            MaterializedStop::Yielded {
+                destination,
+                delegated_result,
+            } => {
                 frame.with_objects = self.with_stack.split_off(frame.with_base);
                 if let Some(record) = self.generator_record_mut(generator) {
-                    record.suspend(Continuation::suspend(frame, Completion::Yield(value), Some(destination), Value::UNDEFINED));
+                    record.suspend(Continuation::suspend(
+                        frame,
+                        Completion::Yield(value),
+                        Some(destination),
+                        Value::UNDEFINED,
+                    ));
                 }
                 if let Some(result) = delegated_result {
                     return result;
                 }
                 false
             }
-            MaterializedStop::Awaited { .. } => unreachable!("only an async generator's frame awaits in place"),
+            MaterializedStop::Awaited { .. } => {
+                unreachable!("only an async generator's frame awaits in place")
+            }
             MaterializedStop::Returned => {
                 self.finish_frame_scopes(&frame);
                 self.pool_frame(frame);
@@ -45,7 +57,9 @@ impl Vm {
     /// `resume_generator_step` finishes it, and the native activation ends; the caller's
     /// unwind goes on with the error.
     pub(in crate::vm) fn abandon_materialized_generator_step(&mut self, _resume: GeneratorResume) {
-        let generator = self.pop_host_frame().expect("a resumed generator's activation");
+        let generator = self
+            .pop_host_frame()
+            .expect("a resumed generator's activation");
         if let Some(record) = self.generator_record_mut(generator) {
             record.complete();
         }
@@ -101,13 +115,16 @@ impl Vm {
         self.profile
             .function(self.active_program.raw(), id as usize);
         let function = &p.function(id as usize);
-        let mut frame = self.generator_activation_frame(p, id, parent, this, args, context, function)?;
+        let mut frame =
+            self.generator_activation_frame(p, id, parent, this, args, context, function)?;
         if function.parameter_end_pc != 0 {
             frame = self.run_parameter_initialization(p, frame, function)?;
         }
-        frame.with_objects = self.captured_with_objects_for_function(parent, function.inherited_with_scope, p.kind);
+        frame.with_objects =
+            self.captured_with_objects_for_function(parent, function.inherited_with_scope, p.kind);
         let function_object = context.callee();
-        let (generator_prototype, realm) = self.generator_prototype_and_realm(p, function, function_object)?;
+        let (generator_prototype, realm) =
+            self.generator_prototype_and_realm(p, function, function_object)?;
         let mut object = Self::empty_object(generator_prototype);
         if let Some(function) = function_object {
             self.capture_constructed_name(&mut object, function, true);
@@ -157,47 +174,59 @@ impl Vm {
 
     /// Runs the parameter initialization of generator `frame` to its end, returning the frame; on any
     /// outcome but completion the frame is pooled and the call fails.
-    fn run_parameter_initialization(&mut self, p: &ResidualProgram, mut frame: Box<Frame>, function: &crate::bytecode::Function) -> Result<Box<Frame>, JsError> {
-    self.frames.push(frame);
-    let result = self.run_frame_general_until::<true>(
-        p,
-        self.frames.len() - 1,
-        Some(function.parameter_end_pc as usize),
-        None,
-        None,
-    );
-    frame = self.frames.pop().expect("generator parameter frame exists");
-    match result {
-        Ok(FrameOutcome::ParameterInitializationComplete) => {}
-        Ok(_) => {
-            self.pool_frame(frame);
-            return Err(JsError(
-                "generator parameter initialization suspended unexpectedly".into(),
-            ));
+    fn run_parameter_initialization(
+        &mut self,
+        p: &ResidualProgram,
+        mut frame: Box<Frame>,
+        function: &crate::bytecode::Function,
+    ) -> Result<Box<Frame>, JsError> {
+        self.frames.push(frame);
+        let result = self.run_frame_general_until::<true>(
+            p,
+            self.frames.len() - 1,
+            Some(function.parameter_end_pc as usize),
+            None,
+            None,
+        );
+        frame = self.frames.pop().expect("generator parameter frame exists");
+        match result {
+            Ok(FrameOutcome::ParameterInitializationComplete) => {}
+            Ok(_) => {
+                self.pool_frame(frame);
+                return Err(JsError(
+                    "generator parameter initialization suspended unexpectedly".into(),
+                ));
+            }
+            Err(error) => {
+                self.pool_frame(frame);
+                return Err(error);
+            }
         }
-        Err(error) => {
-            self.pool_frame(frame);
-            return Err(error);
-        }
-    }
         Ok(frame)
     }
 
     /// Fills the locals of generator activation `frame`: every local undefined, then the fixed parameters
     /// from `args`, and the rest parameter's array.
-    fn fill_generator_locals(&mut self, frame: &mut Box<Frame>, function: &crate::bytecode::Function, args: &[Value]) {
+    fn fill_generator_locals(
+        &mut self,
+        frame: &mut Box<Frame>,
+        function: &crate::bytecode::Function,
+        args: &[Value],
+    ) {
         // Every local starts undefined, written once, a pooled frame's old values included.
         frame.locals.clear();
-        frame.locals.resize(function.locals as usize, Value::UNDEFINED);
+        frame
+            .locals
+            .resize(function.locals as usize, Value::UNDEFINED);
         let fixed = usize::from(function.params) - usize::from(function.rest);
         for index in 0..fixed {
             frame.locals[index] = args.get(index).copied().unwrap_or(Value::UNDEFINED);
         }
         if function.rest {
             frame.locals[fixed] = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(self.array_proto),
-                    args.get(fixed..).unwrap_or_default().to_vec(),
-                ));
+                Self::empty_object(self.array_proto),
+                args.get(fixed..).unwrap_or_default().to_vec(),
+            ));
         }
     }
 
@@ -213,21 +242,28 @@ impl Vm {
     ) -> Result<(), JsError> {
         let mapped = function.arguments_are_mapped();
         let arguments = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.object_proto),
-                args.to_vec(),
-            ));
+            Self::empty_object(self.object_proto),
+            args.to_vec(),
+        ));
         frame.locals[usize::from(slot)] = arguments;
         self.initialize_arguments_object(arguments, context.callee(), args, mapped)?;
         if function.arguments_alias_parameters()
-            && let Some(object) = self.object_data_mut(arguments) {
-                object.set_arguments_map((0..function.params.min(args.len() as u16)).collect());
-            }
+            && let Some(object) = self.object_data_mut(arguments)
+        {
+            object.set_arguments_map((0..function.params.min(args.len() as u16)).collect());
+        }
         Ok(())
     }
 
     /// Allocates the generator object `object` of a generator function's activation `frame`, suspended at
     /// its start in `realm`.
-    fn allocate_generator(&mut self, object: Object, is_async: bool, frame: Box<Frame>, realm: Value) -> Result<Value, JsError> {
+    fn allocate_generator(
+        &mut self,
+        object: Object,
+        is_async: bool,
+        frame: Box<Frame>,
+        realm: Value,
+    ) -> Result<Value, JsError> {
         let generator = self.heap.alloc_iterator(IteratorRecord {
             object,
             source: Value::NULL,
@@ -256,7 +292,12 @@ impl Vm {
 
     /// The realm a generator function's object is created in, and the prototype it inherits: the
     /// function's own `prototype` object when it has one, else the realm's default generator prototype.
-    fn generator_prototype_and_realm(&mut self, p: &ResidualProgram, function: &crate::bytecode::Function, function_object: Option<Value>) -> Result<(Value, Value), JsError> {
+    fn generator_prototype_and_realm(
+        &mut self,
+        p: &ResidualProgram,
+        function: &crate::bytecode::Function,
+        function_object: Option<Value>,
+    ) -> Result<(Value, Value), JsError> {
         let realm = function_object
             .map(|function| self.function_realm(p, function))
             .transpose()?
@@ -321,7 +362,12 @@ impl Vm {
 
     /// Queues a `throw` request on an async generator that delegates to no iterator: its promise is
     /// rejected when the generator is done, else the request waits or runs as its state allows.
-    fn async_generator_throw_request(&mut self, p: &ResidualProgram, generator: Value, value: Value) -> Result<Value, JsError> {
+    fn async_generator_throw_request(
+        &mut self,
+        p: &ResidualProgram,
+        generator: Value,
+        value: Value,
+    ) -> Result<Value, JsError> {
         let promise = self.promise_object()?;
         let (running, done) = self
             .generator_record_mut(generator)
@@ -423,23 +469,32 @@ impl Vm {
 
     /// What a resumption of `generator` finds: its realm, whether it has completed and whether
     /// it has not started; an error where it is no generator or is running.
-    pub(super) fn generator_resumption(&mut self, generator: Value) -> Result<(Value, bool, bool), JsError> {
+    pub(super) fn generator_resumption(
+        &mut self,
+        generator: Value,
+    ) -> Result<(Value, bool, bool), JsError> {
         let Some(record) = self.generator_record_mut(generator) else {
             return Err(JsError("generator receiver is invalid".into()));
         };
         if record.is_executing() {
             return Err(JsError("generator is already running".into()));
         }
-        let unstarted = record
-            .suspended_continuation()
-            .is_some_and(|continuation| matches!(continuation.completion, Completion::GeneratorStart));
+        let unstarted = record.suspended_continuation().is_some_and(|continuation| {
+            matches!(continuation.completion, Completion::GeneratorStart)
+        });
         Ok((record.realm, record.is_completed(), unstarted))
     }
 
     /// An abrupt completion `error` of a generator that has not started: it closes without
     /// running, leaving no frame, and the caller raises the error.
-    pub(super) fn close_unstarted_generator(&mut self, generator: Value, error: JsError) -> Result<GeneratorStep, JsError> {
-        let continuation = self.generator_record_mut(generator).and_then(GeneratorRecord::take_suspended);
+    pub(super) fn close_unstarted_generator(
+        &mut self,
+        generator: Value,
+        error: JsError,
+    ) -> Result<GeneratorStep, JsError> {
+        let continuation = self
+            .generator_record_mut(generator)
+            .and_then(GeneratorRecord::take_suspended);
         if let Some(continuation) = continuation {
             self.pool_frame(continuation.frame.into_frame(self.with_stack.len()));
         }
@@ -457,7 +512,12 @@ impl Vm {
         (value, destination): (Value, crate::bytecode::Register),
         delegated_result: Option<Value>,
     ) -> GeneratorStep {
-        let continuation = self.suspend_activation(frame, Completion::Yield(value), Some(destination), Value::UNDEFINED);
+        let continuation = self.suspend_activation(
+            frame,
+            Completion::Yield(value),
+            Some(destination),
+            Value::UNDEFINED,
+        );
         if let Some(record) = self.generator_record_mut(generator) {
             record.suspend(continuation);
         }

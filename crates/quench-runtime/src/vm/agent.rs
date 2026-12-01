@@ -49,9 +49,9 @@ impl Vm {
         let agent = self.object();
         for (method, name, length) in AGENT_METHODS {
             let state = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(self.array_proto),
-                    vec![Value::number(*method as u8 as f64)],
-                ));
+                Self::empty_object(self.array_proto),
+                vec![Value::number(*method as u8 as f64)],
+            ));
             let function = self.native_with_env(Native::Test262Agent, state);
             self.set_builtin_function_name(function, name)?;
             self.set_agent_function_length(function, *length);
@@ -285,7 +285,9 @@ impl Vm {
 
     fn agent_report_is_number(&self, index: usize) -> bool {
         self.test262_agent.reports.get(index).is_some_and(|report| {
-            self.heap.string(*report).is_some_and(|value| value.host_string().parse::<f64>().is_ok())
+            self.heap
+                .string(*report)
+                .is_some_and(|value| value.host_string().parse::<f64>().is_ok())
         })
     }
 

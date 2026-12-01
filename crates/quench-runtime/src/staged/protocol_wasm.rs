@@ -20,7 +20,13 @@ pub(crate) struct WasmHostFields {
 impl WasmHostFields {
     #[inline(always)]
     fn of(instruction: WideInstruction) -> Self {
-        Self { op: instruction.op(), a: instruction.a(), b: instruction.b(), c: instruction.c(), imm: instruction.imm() }
+        Self {
+            op: instruction.op(),
+            a: instruction.a(),
+            b: instruction.b(),
+            c: instruction.c(),
+            imm: instruction.imm(),
+        }
     }
 
     /// The instruction these fields are.
@@ -84,16 +90,46 @@ host_steps! {
 pub(crate) fn operands(instruction: WideInstruction) -> [Option<Register>; 2] {
     let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
     match instruction.op() {
-        Op::WasmArrayCopy | Op::WasmArrayFill | Op::WasmArrayInitData | Op::WasmArrayInitElem
-        | Op::WasmArraySet | Op::WasmStructSet | Op::WasmArraySetRaw | Op::WasmStructSetRaw | Op::WasmTableFill | Op::WasmTableCopy
-        | Op::WasmTableInit | Op::WasmMemoryInit => [Some(a), Some(b)],
-        Op::WasmArrayGet | Op::WasmArrayGetRaw | Op::WasmArrayGetS | Op::WasmArrayGetU | Op::WasmArrayNew
-        | Op::WasmDescriptorCast | Op::WasmDescriptorTest | Op::WasmExceptionMatch | Op::WasmRefEq
-        | Op::WasmTableGet | Op::WasmTableSet | Op::WasmTableGrow | Op::WasmIndirectTarget => [Some(b), Some(c)],
+        Op::WasmArrayCopy
+        | Op::WasmArrayFill
+        | Op::WasmArrayInitData
+        | Op::WasmArrayInitElem
+        | Op::WasmArraySet
+        | Op::WasmStructSet
+        | Op::WasmArraySetRaw
+        | Op::WasmStructSetRaw
+        | Op::WasmTableFill
+        | Op::WasmTableCopy
+        | Op::WasmTableInit
+        | Op::WasmMemoryInit => [Some(a), Some(b)],
+        Op::WasmArrayGet
+        | Op::WasmArrayGetRaw
+        | Op::WasmArrayGetS
+        | Op::WasmArrayGetU
+        | Op::WasmArrayNew
+        | Op::WasmDescriptorCast
+        | Op::WasmDescriptorTest
+        | Op::WasmExceptionMatch
+        | Op::WasmRefEq
+        | Op::WasmTableGet
+        | Op::WasmTableSet
+        | Op::WasmTableGrow
+        | Op::WasmIndirectTarget => [Some(b), Some(c)],
         Op::WasmThrowRef => [Some(a), None],
-        Op::WasmArrayLen | Op::WasmArrayNewDefault | Op::WasmExceptionPayload | Op::WasmExternalConversion
-        | Op::WasmI31 | Op::WasmRefAsNonNull | Op::WasmRefCast | Op::WasmRefGetDesc | Op::WasmRefIsNull
-        | Op::WasmRefTest | Op::WasmStructGet | Op::WasmStructGetRaw | Op::WasmStructGetS | Op::WasmStructGetU
+        Op::WasmArrayLen
+        | Op::WasmArrayNewDefault
+        | Op::WasmExceptionPayload
+        | Op::WasmExternalConversion
+        | Op::WasmI31
+        | Op::WasmRefAsNonNull
+        | Op::WasmRefCast
+        | Op::WasmRefGetDesc
+        | Op::WasmRefIsNull
+        | Op::WasmRefTest
+        | Op::WasmStructGet
+        | Op::WasmStructGetRaw
+        | Op::WasmStructGetS
+        | Op::WasmStructGetU
         | Op::WasmTableSize => [Some(b), None],
         _ => [None, None],
     }
@@ -110,7 +146,9 @@ const fn defines_nothing(op: Op) -> bool {
 /// The step `instruction` denotes among these opcodes, with the register it defines and its (at
 /// most two) operand registers, which `Vm::call_out` reads; `None` for any other opcode.
 #[inline(always)]
-pub(super) fn decode(instruction: WideInstruction) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
+pub(super) fn decode(
+    instruction: WideInstruction,
+) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
     let step = WasmHostStep::of(instruction)?;
     let destination = (!defines_nothing(instruction.op())).then(|| instruction.result_register());
     Some((Protocol::Wasm(step), destination, operands(instruction)))

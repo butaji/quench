@@ -1,8 +1,8 @@
 //! `X509Certificate`.
 
 use super::errors::{self, CryptoError};
-use super::{attach, define_methods, with_native, Class, Members, Native};
-use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
+use super::{Class, Members, Native, attach, define_methods, with_native};
+use crate::modules::js::{Context, Outcome, arg, get, is_undefined};
 use crate::modules::tls_shared_vm::certificate;
 use foreign_types::ForeignTypeRef;
 use openssl::hash::MessageDigest;
@@ -10,7 +10,10 @@ use openssl::x509::{X509, X509Ref};
 use quench_runtime::{RootId, RootedError};
 
 unsafe extern "C" {
-    fn X509_check_private_key(certificate: *const openssl_sys::X509, key: *const openssl_sys::EVP_PKEY) -> std::ffi::c_int;
+    fn X509_check_private_key(
+        certificate: *const openssl_sys::X509,
+        key: *const openssl_sys::EVP_PKEY,
+    ) -> std::ffi::c_int;
 }
 
 /// Room for one dotted OID's text.
@@ -36,9 +39,18 @@ pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
     } else if super::is_view(c, buffer)? {
         super::buffer_bytes(c, buffer).unwrap_or_default()
     } else {
-        return Err(errors::invalid_type(c, buffer, "buffer", super::accepts::DATA));
+        return Err(errors::invalid_type(
+            c,
+            buffer,
+            "buffer",
+            super::accepts::DATA,
+        ));
     };
-    let parsed = if bytes.trim_ascii_start().starts_with(b"-----") { X509::from_pem(&bytes) } else { X509::from_der(&bytes).or_else(|_| X509::from_pem(&bytes)) };
+    let parsed = if bytes.trim_ascii_start().starts_with(b"-----") {
+        X509::from_pem(&bytes)
+    } else {
+        X509::from_der(&bytes).or_else(|_| X509::from_pem(&bytes))
+    };
     let certificate = parsed.map_err(|stack| errors::openssl(c, stack))?;
     attach(c, this, Native::Certificate(Certificate(certificate)))?;
     Ok(c.undefined())
@@ -46,11 +58,17 @@ pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
 
 /// The private slot holding a peer certificate's issuer, which only a TLS chain knows.
 fn issuer_slot(c: &mut Context<'_>) -> Outcome {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0x509:issuer", |c| Ok(c.private_symbol_rooted(Some("issuerCertificate"))))
+    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0x509:issuer", |c| {
+        Ok(c.private_symbol_rooted(Some("issuerCertificate")))
+    })
 }
 
 /// Link `certificate` to the `X509Certificate` of its issuer (`issuerCertificate`).
-pub(crate) fn set_issuer(c: &mut Context<'_>, certificate: RootId, issuer: RootId) -> Result<(), RootedError> {
+pub(crate) fn set_issuer(
+    c: &mut Context<'_>,
+    certificate: RootId,
+    issuer: RootId,
+) -> Result<(), RootedError> {
     let slot = issuer_slot(c)?;
     c.define_data_property_rooted(certificate, slot, issuer, false, false, false)?;
     Ok(())
@@ -61,7 +79,9 @@ fn certificate(c: &mut Context<'_>, this: RootId) -> Result<X509, RootedError> {
         Native::Certificate(Certificate(certificate)) => Some(certificate.clone()),
         _ => None,
     })?;
-    found.flatten().ok_or_else(|| errors::throw(c, CryptoError::InvalidThis("X509Certificate")))
+    found
+        .flatten()
+        .ok_or_else(|| errors::throw(c, CryptoError::InvalidThis("X509Certificate")))
 }
 
 fn text(c: &mut Context<'_>, value: Result<String, openssl::error::ErrorStack>) -> Outcome {
@@ -71,9 +91,16 @@ fn text(c: &mut Context<'_>, value: Result<String, openssl::error::ErrorStack>) 
     }
 }
 
-fn fingerprint(certificate: &X509Ref, digest: MessageDigest) -> Result<String, openssl::error::ErrorStack> {
+fn fingerprint(
+    certificate: &X509Ref,
+    digest: MessageDigest,
+) -> Result<String, openssl::error::ErrorStack> {
     let bytes = certificate.digest(digest)?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(":"))
+    Ok(bytes
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(":"))
 }
 
 /// A member of the legacy object (`subjectaltname`, `infoaccess`, `ca`).
@@ -162,13 +189,20 @@ pub(crate) fn field(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome 
         Field::Fingerprint256 => text(c, fingerprint(&cert, MessageDigest::sha256())),
         Field::Fingerprint512 => text(c, fingerprint(&cert, MessageDigest::sha512())),
         Field::KeyUsage => key_usage(c, &cert),
-        Field::SerialNumber => text(c, cert.serial_number().to_bn().and_then(|number| number.to_hex_str().map(|text| text.to_string()))),
+        Field::SerialNumber => text(
+            c,
+            cert.serial_number()
+                .to_bn()
+                .and_then(|number| number.to_hex_str().map(|text| text.to_string())),
+        ),
         Field::Raw => {
             let der = cert.to_der().map_err(|stack| errors::openssl(c, stack))?;
             super::buffer(c, der)
         }
         Field::PublicKey => {
-            let key = cert.public_key().map_err(|stack| errors::openssl(c, stack))?;
+            let key = cert
+                .public_key()
+                .map_err(|stack| errors::openssl(c, stack))?;
             let key = crate::modules::crypto_asymmetric::OwnedKey::Public(key);
             super::keys::key_object(c, std::sync::Arc::new(super::keys::Key::Asymmetric(key)))
         }
@@ -179,7 +213,12 @@ pub(crate) fn field(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome 
 fn key_usage(c: &mut Context<'_>, cert: &X509Ref) -> Outcome {
     // SAFETY: X509_get_ext_d2i returns a fresh owned stack of ASN1_OBJECTs, or null.
     let usages = unsafe {
-        openssl_sys::X509_get_ext_d2i(cert.as_ptr(), openssl_sys::NID_ext_key_usage, std::ptr::null_mut(), std::ptr::null_mut())
+        openssl_sys::X509_get_ext_d2i(
+            cert.as_ptr(),
+            openssl_sys::NID_ext_key_usage,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
     } as *mut openssl_sys::stack_st_ASN1_OBJECT;
     if usages.is_null() {
         return Ok(c.undefined());
@@ -189,15 +228,25 @@ fn key_usage(c: &mut Context<'_>, cert: &X509Ref) -> Outcome {
     unsafe {
         let count = openssl_sys::OPENSSL_sk_num(usages.cast());
         for index in 0..count {
-            let object = openssl_sys::OPENSSL_sk_value(usages.cast(), index) as *const openssl_sys::ASN1_OBJECT;
+            let object = openssl_sys::OPENSSL_sk_value(usages.cast(), index)
+                as *const openssl_sys::ASN1_OBJECT;
             let mut buffer = [0 as std::ffi::c_char; OID_TEXT_BYTES];
-            let length = openssl_sys::OBJ_obj2txt(buffer.as_mut_ptr(), buffer.len() as i32, object, 1);
+            let length =
+                openssl_sys::OBJ_obj2txt(buffer.as_mut_ptr(), buffer.len() as i32, object, 1);
             if length > 0 {
-                let text = std::ffi::CStr::from_ptr(buffer.as_ptr()).to_string_lossy().into_owned();
+                let text = std::ffi::CStr::from_ptr(buffer.as_ptr())
+                    .to_string_lossy()
+                    .into_owned();
                 values.push(text);
             }
         }
-        openssl_sys::OPENSSL_sk_pop_free(usages.cast(), Some(std::mem::transmute::<unsafe extern "C" fn(*mut openssl_sys::ASN1_OBJECT), unsafe extern "C" fn(*mut std::ffi::c_void)>(openssl_sys::ASN1_OBJECT_free)));
+        openssl_sys::OPENSSL_sk_pop_free(
+            usages.cast(),
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut openssl_sys::ASN1_OBJECT),
+                unsafe extern "C" fn(*mut std::ffi::c_void),
+            >(openssl_sys::ASN1_OBJECT_free)),
+        );
     }
     super::string_array(c, &values)
 }
@@ -227,20 +276,40 @@ fn check_flags(c: &mut Context<'_>, options: RootId) -> Result<u32, RootedError>
         Some("default") => 0,
         Some("always") => CHECK_FLAG_ALWAYS_CHECK_SUBJECT,
         Some("never") => CHECK_FLAG_NEVER_CHECK_SUBJECT,
-        _ => return Err(errors::invalid_value(c, subject, "options.subject", "must be one of: 'default', 'always', 'never'")),
+        _ => {
+            return Err(errors::invalid_value(
+                c,
+                subject,
+                "options.subject",
+                "must be one of: 'default', 'always', 'never'",
+            ));
+        }
     };
     for (name, flag, when) in [
         ("wildcards", CHECK_FLAG_NO_WILDCARDS, false),
         ("partialWildcards", CHECK_FLAG_NO_PARTIAL_WILDCARDS, false),
-        ("multiLabelWildcards", CHECK_FLAG_MULTI_LABEL_WILDCARDS, true),
-        ("singleLabelSubdomains", CHECK_FLAG_SINGLE_LABEL_SUBDOMAINS, true),
+        (
+            "multiLabelWildcards",
+            CHECK_FLAG_MULTI_LABEL_WILDCARDS,
+            true,
+        ),
+        (
+            "singleLabelSubdomains",
+            CHECK_FLAG_SINGLE_LABEL_SUBDOMAINS,
+            true,
+        ),
     ] {
         let value = get(c, options, name)?;
         if is_undefined(c, value) {
             continue;
         }
         if c.value_type_rooted(value) != Some(quench_runtime::ValueType::Boolean) {
-            return Err(errors::invalid_type(c, value, &format!("options.{name}"), "of type boolean"));
+            return Err(errors::invalid_type(
+                c,
+                value,
+                &format!("options.{name}"),
+                "of type boolean",
+            ));
         }
         if c.truthy_rooted(value)? == when {
             flags |= flag;
@@ -275,17 +344,34 @@ fn check(c: &mut Context<'_>, this: RootId, args: &[RootId], kind: Check) -> Out
         match kind {
             Check::Host => {
                 let mut peer = std::ptr::null_mut();
-                let result = openssl_sys::X509_check_host(cert.as_ptr(), text.as_ptr().cast(), text.len(), flags, &mut peer);
-                let peer_name = (!peer.is_null()).then(|| std::ffi::CStr::from_ptr(peer).to_string_lossy().into_owned());
+                let result = openssl_sys::X509_check_host(
+                    cert.as_ptr(),
+                    text.as_ptr().cast(),
+                    text.len(),
+                    flags,
+                    &mut peer,
+                );
+                let peer_name = (!peer.is_null()).then(|| {
+                    std::ffi::CStr::from_ptr(peer)
+                        .to_string_lossy()
+                        .into_owned()
+                });
                 if !peer.is_null() {
                     openssl_sys::OPENSSL_free(peer.cast());
                 }
                 (result == 1).then(|| peer_name.unwrap_or_else(|| text.clone()))
             }
-            Check::Email => (openssl_sys::X509_check_email(cert.as_ptr(), text.as_ptr().cast(), text.len(), flags) == 1).then(|| text.clone()),
+            Check::Email => (openssl_sys::X509_check_email(
+                cert.as_ptr(),
+                text.as_ptr().cast(),
+                text.len(),
+                flags,
+            ) == 1)
+                .then(|| text.clone()),
             Check::Ip => {
                 let address = std::ffi::CString::new(text.clone()).unwrap_or_default();
-                (openssl_sys::X509_check_ip_asc(cert.as_ptr(), address.as_ptr(), flags) == 1).then(|| text.clone())
+                (openssl_sys::X509_check_ip_asc(cert.as_ptr(), address.as_ptr(), flags) == 1)
+                    .then(|| text.clone())
             }
         }
     };
@@ -319,19 +405,40 @@ pub(crate) fn check_issued(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
         _ => None,
     })?
     .flatten() else {
-        return Err(errors::invalid_type(c, other, "otherCert", "an instance of X509Certificate"));
+        return Err(errors::invalid_type(
+            c,
+            other,
+            "otherCert",
+            "an instance of X509Certificate",
+        ));
     };
     let issued = issuer.issued(&cert) == openssl::x509::X509VerifyResult::OK;
     Ok(c.boolean(issued))
 }
 
-fn asymmetric(c: &mut Context<'_>, value: RootId, expected: &'static str) -> Result<crate::modules::crypto_asymmetric::OwnedKey, RootedError> {
+fn asymmetric(
+    c: &mut Context<'_>,
+    value: RootId,
+    expected: &'static str,
+) -> Result<crate::modules::crypto_asymmetric::OwnedKey, RootedError> {
     let key = super::keys::key_object_key(c, value)?;
-    match key.as_ref().and_then(|key| key.asymmetric()).filter(|_| key.as_ref().is_some_and(|key| key.type_name() == expected)) {
+    match key
+        .as_ref()
+        .and_then(|key| key.asymmetric())
+        .filter(|_| key.as_ref().is_some_and(|key| key.type_name() == expected))
+    {
         Some(owned) => Ok(owned.clone()),
         None => match key {
-            Some(key) => Err(errors::throw(c, CryptoError::InvalidKeyObjectType(key.type_name(), expected))),
-            None => Err(errors::invalid_type(c, value, "pkey", "an instance of KeyObject")),
+            Some(key) => Err(errors::throw(
+                c,
+                CryptoError::InvalidKeyObjectType(key.type_name(), expected),
+            )),
+            None => Err(errors::invalid_type(
+                c,
+                value,
+                "pkey",
+                "an instance of KeyObject",
+            )),
         },
     }
 }
@@ -361,12 +468,19 @@ pub(crate) fn verify(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 }
 
 pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedError> {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("cryptoX509Constructor"), "X509Certificate")?;
+    let constructor = c.host_constructor_named(
+        crate::host::shared_vm::operation!("cryptoX509Constructor"),
+        "X509Certificate",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     let define_field = |c: &mut Context<'_>, index: usize| -> Result<(), RootedError> {
         let name = FIELDS[index].0;
         let data = c.number(index as f64);
-        let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("cryptoX509Field"), &format!("get {name}"), data)?;
+        let getter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("cryptoX509Field"),
+            &format!("get {name}"),
+            data,
+        )?;
         let key = c.string_rooted(name);
         let fields = quench_runtime::DescriptorFields {
             get: Some(getter),
@@ -381,34 +495,84 @@ pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedE
     for index in 0..CA_FIELD {
         define_field(c, index)?;
     }
-    define_methods(c, prototype, &[("toString", crate::host::shared_vm::marked_operation!("cryptoX509ToString")), ("toJSON", crate::host::shared_vm::marked_operation!("cryptoX509ToString"))], Members::Declared)?;
+    define_methods(
+        c,
+        prototype,
+        &[
+            (
+                "toString",
+                crate::host::shared_vm::marked_operation!("cryptoX509ToString"),
+            ),
+            (
+                "toJSON",
+                crate::host::shared_vm::marked_operation!("cryptoX509ToString"),
+            ),
+        ],
+        Members::Declared,
+    )?;
     define_field(c, CA_FIELD)?;
     define_methods(
         c,
         prototype,
         &[
-            ("checkHost", crate::host::shared_vm::marked_operation!("cryptoX509CheckHostApi")),
-            ("checkEmail", crate::host::shared_vm::marked_operation!("cryptoX509CheckEmail")),
-            ("checkIP", crate::host::shared_vm::marked_operation!("cryptoX509CheckIp")),
-            ("checkIssued", crate::host::shared_vm::marked_operation!("cryptoX509CheckIssued")),
-            ("checkPrivateKey", crate::host::shared_vm::marked_operation!("cryptoX509CheckPrivateKey")),
-            ("verify", crate::host::shared_vm::marked_operation!("cryptoX509Verify")),
-            ("toLegacyObject", crate::host::shared_vm::marked_operation!("cryptoX509ToLegacyObject")),
+            (
+                "checkHost",
+                crate::host::shared_vm::marked_operation!("cryptoX509CheckHostApi"),
+            ),
+            (
+                "checkEmail",
+                crate::host::shared_vm::marked_operation!("cryptoX509CheckEmail"),
+            ),
+            (
+                "checkIP",
+                crate::host::shared_vm::marked_operation!("cryptoX509CheckIp"),
+            ),
+            (
+                "checkIssued",
+                crate::host::shared_vm::marked_operation!("cryptoX509CheckIssued"),
+            ),
+            (
+                "checkPrivateKey",
+                crate::host::shared_vm::marked_operation!("cryptoX509CheckPrivateKey"),
+            ),
+            (
+                "verify",
+                crate::host::shared_vm::marked_operation!("cryptoX509Verify"),
+            ),
+            (
+                "toLegacyObject",
+                crate::host::shared_vm::marked_operation!("cryptoX509ToLegacyObject"),
+            ),
         ],
         Members::Declared,
     )?;
-    let certificate = c.host_constructor_named(crate::host::shared_vm::operation!("cryptoCertificate"), "Certificate")?;
+    let certificate = c.host_constructor_named(
+        crate::host::shared_vm::operation!("cryptoCertificate"),
+        "Certificate",
+    )?;
     let prototype = get(c, certificate, "prototype")?;
     let spkac = [
-        ("verifySpkac", crate::host::shared_vm::marked_operation!("cryptoSpkacVerify")),
-        ("exportPublicKey", crate::host::shared_vm::marked_operation!("cryptoSpkacExportPublicKey")),
-        ("exportChallenge", crate::host::shared_vm::marked_operation!("cryptoSpkacExportChallenge")),
+        (
+            "verifySpkac",
+            crate::host::shared_vm::marked_operation!("cryptoSpkacVerify"),
+        ),
+        (
+            "exportPublicKey",
+            crate::host::shared_vm::marked_operation!("cryptoSpkacExportPublicKey"),
+        ),
+        (
+            "exportChallenge",
+            crate::host::shared_vm::marked_operation!("cryptoSpkacExportChallenge"),
+        ),
     ];
     define_methods(c, prototype, &spkac, Members::Assigned)?;
     let mut statics = spkac;
     statics.reverse();
     define_methods(c, certificate, &statics, Members::Assigned)?;
-    Ok(vec![(Class::X509Certificate, constructor), (Class::Certificate, certificate)])
+    Ok(vec![
+        (Class::X509Certificate, constructor),
+        (Class::Certificate, certificate),
+    ])
 }
 
 // ---- Certificate (SPKAC) -------------------------------------------------------------
@@ -426,7 +590,10 @@ struct Spkac {
 }
 
 unsafe extern "C" {
-    fn NETSCAPE_SPKI_b64_decode(text: *const std::ffi::c_char, length: std::ffi::c_int) -> *mut Spki;
+    fn NETSCAPE_SPKI_b64_decode(
+        text: *const std::ffi::c_char,
+        length: std::ffi::c_int,
+    ) -> *mut Spki;
     fn NETSCAPE_SPKI_free(spki: *mut Spki);
     fn NETSCAPE_SPKI_get_pubkey(spki: *mut Spki) -> *mut openssl_sys::EVP_PKEY;
     fn NETSCAPE_SPKI_verify(spki: *mut Spki, key: *mut openssl_sys::EVP_PKEY) -> std::ffi::c_int;
@@ -458,11 +625,17 @@ fn decode_spkac(c: &mut Context<'_>, args: &[RootId]) -> Result<Option<DecodedSp
 fn spkac_public_key(spkac: &DecodedSpkac) -> Option<openssl::pkey::PKey<openssl::pkey::Public>> {
     // SAFETY: the SPKI is live; the returned key is a new reference the PKey owns.
     let key = unsafe { NETSCAPE_SPKI_get_pubkey(spkac.0) };
-    (!key.is_null()).then(|| unsafe { <openssl::pkey::PKey<openssl::pkey::Public> as foreign_types::ForeignType>::from_ptr(key) })
+    (!key.is_null()).then(|| unsafe {
+        <openssl::pkey::PKey<openssl::pkey::Public> as foreign_types::ForeignType>::from_ptr(key)
+    })
 }
 
 /// `new Certificate()` (callable without `new`).
-pub(crate) fn certificate_constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn certificate_constructor(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     if let Some(instance) = super::construct_if_called(c, this, Class::Certificate, args)? {
         return Ok(instance);
     }
@@ -482,7 +655,9 @@ pub(crate) fn verify_spkac(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
 
 /// `Certificate.exportPublicKey(spkac[, encoding])`: the key as PEM, or `''`.
 pub(crate) fn spkac_public_key_pem(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let pem = decode_spkac(c, args)?.and_then(|spkac| spkac_public_key(&spkac)).and_then(|key| key.public_key_to_pem().ok());
+    let pem = decode_spkac(c, args)?
+        .and_then(|spkac| spkac_public_key(&spkac))
+        .and_then(|key| key.public_key_to_pem().ok());
     match pem {
         Some(pem) => super::buffer(c, pem),
         None => Ok(c.string_rooted("")),
@@ -509,4 +684,3 @@ pub(crate) fn spkac_challenge(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
         None => Ok(c.string_rooted("")),
     }
 }
-

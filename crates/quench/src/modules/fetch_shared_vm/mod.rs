@@ -56,11 +56,20 @@ pub(crate) mod private_slot {
     use crate::modules::js::Context;
     use quench_runtime::{RootId, RootedError};
 
-    pub(crate) fn read(c: &mut Context<'_>, object: RootId, slot: Slot) -> Result<Option<RootId>, RootedError> {
+    pub(crate) fn read(
+        c: &mut Context<'_>,
+        object: RootId,
+        slot: Slot,
+    ) -> Result<Option<RootId>, RootedError> {
         crate::modules::private_slots::read(c, object, slot.name())
     }
 
-    pub(crate) fn write(c: &mut Context<'_>, object: RootId, slot: Slot, value: RootId) -> Result<(), RootedError> {
+    pub(crate) fn write(
+        c: &mut Context<'_>,
+        object: RootId,
+        slot: Slot,
+        value: RootId,
+    ) -> Result<(), RootedError> {
         crate::modules::private_slots::write(c, object, slot.name(), value)
     }
 }
@@ -76,7 +85,11 @@ pub(crate) fn type_error(c: &mut Context<'_>, message: &str) -> RootedError {
 /// `TypeError [ERR_INVALID_THIS]: Illegal invocation`, undici's brand check failure.
 pub(crate) fn illegal_invocation(c: &mut Context<'_>) -> RootedError {
     let built = c.type_error_rooted("Illegal invocation").and_then(|error| {
-        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
+        crate::modules::node_errors_shared_vm::decorate_type_error(
+            c,
+            error,
+            crate::modules::codes::INVALID_THIS,
+        )?;
         Ok(error)
     });
     match built {
@@ -86,22 +99,43 @@ pub(crate) fn illegal_invocation(c: &mut Context<'_>) -> RootedError {
 }
 
 /// `webidl.argumentLengthCheck(args, count, context)`.
-pub(crate) fn required(c: &mut Context<'_>, args: &[RootId], count: usize, context: &str) -> Result<(), RootedError> {
+pub(crate) fn required(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    count: usize,
+    context: &str,
+) -> Result<(), RootedError> {
     if args.len() >= count {
         return Ok(());
     }
     let plural = if count == 1 { "" } else { "s" };
-    let found = if args.is_empty() { format!("{} found", args.len()) } else { format!("only {} found", args.len()) };
-    Err(type_error(c, &format!("{context}: {count} argument{plural} required, but {found}.")))
+    let found = if args.is_empty() {
+        format!("{} found", args.len())
+    } else {
+        format!("only {} found", args.len())
+    };
+    Err(type_error(
+        c,
+        &format!("{context}: {count} argument{plural} required, but {found}."),
+    ))
 }
 
 /// Web IDL's `ByteString` conversion: every code unit must fit a byte.
-pub(crate) fn usv_or_byte_string(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
+pub(crate) fn usv_or_byte_string(
+    c: &mut Context<'_>,
+    value: RootId,
+) -> Result<String, RootedError> {
     let units = c.to_string_code_units(value)?;
-    if let Some((index, unit)) = units.iter().enumerate().find(|(_, unit)| **unit > u16::from(u8::MAX)) {
+    if let Some((index, unit)) = units
+        .iter()
+        .enumerate()
+        .find(|(_, unit)| **unit > u16::from(u8::MAX))
+    {
         return Err(type_error(
             c,
-            &format!("Cannot convert argument to a ByteString because the character at index {index} has a value of {unit} which is greater than 255."),
+            &format!(
+                "Cannot convert argument to a ByteString because the character at index {index} has a value of {unit} which is greater than 255."
+            ),
         ));
     }
     Ok(units.iter().map(|&unit| char::from(unit as u8)).collect())
@@ -115,7 +149,13 @@ pub(crate) fn usv_string(c: &mut Context<'_>, value: RootId) -> Result<String, R
 
 /// A class named `name` constructed by `member`, with `Symbol.toStringTag` and custom
 /// inspection.
-pub(crate) fn class<M: Members>(c: &mut Context<'_>, member: M, name: &str, length: u32, inspect: M) -> Outcome {
+pub(crate) fn class<M: Members>(
+    c: &mut Context<'_>,
+    member: M,
+    name: &str,
+    length: u32,
+    inspect: M,
+) -> Outcome {
     let constructor = crate::modules::host_members::constructor(c, member, name)?;
     web::set_length(c, constructor, length)?;
     let prototype = get(c, constructor, "prototype")?;
@@ -167,7 +207,10 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Outcome {
     let table = c.with_startup_intrinsics(|c| {
         let table = record(c, &[], &[])?;
         let retained = c.retain(table)?;
-        node_state(c).borrow_mut().builtin_cache.insert(CLASSES.to_owned(), retained);
+        node_state(c)
+            .borrow_mut()
+            .builtin_cache
+            .insert(CLASSES.to_owned(), retained);
         let built = (|| {
             let headers = headers::build(c, table)?;
             put(c, table, table::HEADERS, headers)?;
@@ -202,7 +245,12 @@ pub(crate) fn bare_instance(c: &mut Context<'_>, name: &str) -> Outcome {
 }
 
 /// The globals `initialize_globals` defines.
-pub(crate) const GLOBALS: [&str; 4] = [table::FORM_DATA, table::HEADERS, table::REQUEST, table::RESPONSE];
+pub(crate) const GLOBALS: [&str; 4] = [
+    table::FORM_DATA,
+    table::HEADERS,
+    table::REQUEST,
+    table::RESPONSE,
+];
 
 /// The fetch globals' lazy initializer.
 pub(crate) fn initialize_globals(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {

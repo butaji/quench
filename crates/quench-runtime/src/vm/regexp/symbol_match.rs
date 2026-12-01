@@ -75,7 +75,10 @@ impl Vm {
             std::iter::once(receiver).chain(args.iter().copied()),
             |vm| {
                 if !vm.is_object_like(receiver) {
-                    return Err(vm.type_error(p, "RegExp.prototype[@@matchAll] receiver is not an object".into()));
+                    return Err(vm.type_error(
+                        p,
+                        "RegExp.prototype[@@matchAll] receiver is not an object".into(),
+                    ));
                 }
                 let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
                 let text = vm.coerce_js_string(p, argument)?;
@@ -144,7 +147,9 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<usize, JsError> {
-        Ok(crate::units::to_length(self.regexp_to_number_value(p, value)?))
+        Ok(crate::units::to_length(
+            self.regexp_to_number_value(p, value)?,
+        ))
     }
 
     /// `ToNumber(ToPrimitive(value))` of a RegExp's `lastIndex`, the Number that `exec_start`
@@ -201,7 +206,9 @@ impl Vm {
                     vm.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
                 let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
                 if let Some((matcher, flags)) = vm.regexp_builtin_receiver_matcher(receiver) {
-                    return vm.regexp_symbol_match_builtin(p, receiver, argument, input, &matcher, flags);
+                    return vm.regexp_symbol_match_builtin(
+                        p, receiver, argument, input, &matcher, flags,
+                    );
                 }
                 let flags = vm.regexp_flags_text(p, receiver)?;
                 if !flags.host_string().contains('g') {
@@ -223,8 +230,7 @@ impl Vm {
         input: &JsString,
         flags: &JsString,
     ) -> Result<Value, JsError> {
-        let unicode =
-            flags.host_string().contains('u') || flags.host_string().contains('v');
+        let unicode = flags.host_string().contains('u') || flags.host_string().contains('v');
         let last_index = self.intern_atom("lastIndex");
         self.set_property_with_program_mode(p, receiver, last_index, Value::number(0.0), true)?;
         let array = self.new_array(Vec::new());
@@ -242,7 +248,8 @@ impl Vm {
                         array
                     });
                 }
-                let empty = vm.with_call_roots([result], |vm| vm.push_match_text(p, result, array))?;
+                let empty =
+                    vm.with_call_roots([result], |vm| vm.push_match_text(p, result, array))?;
                 if empty {
                     vm.advance_empty_match(p, receiver, input, unicode, last_index)?;
                 }
@@ -252,7 +259,12 @@ impl Vm {
 
     /// Appends the matched text of a global match's `result` to `array`, and whether it is
     /// empty.
-    fn push_match_text(&mut self, p: &ResidualProgram, result: Value, array: Value) -> Result<bool, JsError> {
+    fn push_match_text(
+        &mut self,
+        p: &ResidualProgram,
+        result: Value,
+        array: Value,
+    ) -> Result<bool, JsError> {
         let zero = self.intern_atom("0");
         let value = self.get_property(p, result, zero)?;
         let matched = self.coerce_js_string(p, value)?;
@@ -320,17 +332,29 @@ impl Vm {
         // Only the last match's captures are observable (the legacy statics), so every match
         // is found as its range alone; the statics find the last again from its start if read.
         let searcher = matcher.range_searcher(&subject);
-        if !flags.contains(RegExpFlags::STICKY) && let Some(found) = searcher.literal_matches() {
+        if !flags.contains(RegExpFlags::STICKY)
+            && let Some(found) = searcher.literal_matches()
+        {
             return self.regexp_literal_matches(p, receiver, input, matcher, found);
         }
-        let ranges = self.regexp_global_matches(p, receiver, input, flags, |start| searcher.find(start), Range::clone)?;
+        let ranges = self.regexp_global_matches(
+            p,
+            receiver,
+            input,
+            flags,
+            |start| searcher.find(start),
+            Range::clone,
+        )?;
         let Some(last) = ranges.last() else {
             return Ok(Value::NULL);
         };
         let owner = self.regexp_legacy_owner(receiver)?;
         self.record_regexp_legacy_pending(owner, input.clone(), Rc::clone(matcher), last.start);
         let units = input.units();
-        let matched = ranges.into_iter().map(|range| self.heap.alloc_unit_run(units.slice(range))).collect();
+        let matched = ranges
+            .into_iter()
+            .map(|range| self.heap.alloc_unit_run(units.slice(range)))
+            .collect();
         Ok(self.new_array(matched))
     }
 

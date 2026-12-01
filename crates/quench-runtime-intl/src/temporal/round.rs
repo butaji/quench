@@ -39,8 +39,18 @@ impl Vm {
         }
         let largest = round_largest_unit(&fields, round.largest, smallest);
         let increment = round.increment;
-        self.validate_round_units(p, &fields, largest, smallest, increment, round.relative_to.as_ref())?;
-        let zoned = round.relative_to.as_ref().is_some_and(|relative| relative.zoned.is_some());
+        self.validate_round_units(
+            p,
+            &fields,
+            largest,
+            smallest,
+            increment,
+            round.relative_to.as_ref(),
+        )?;
+        let zoned = round
+            .relative_to
+            .as_ref()
+            .is_some_and(|relative| relative.zoned.is_some());
         let needs_calendar = needs_calendar_units(largest, smallest, &fields);
         if needs_calendar && round.relative_to.is_none() {
             return Err(self.range_error(p, "relativeTo required for calendar units".into()));
@@ -90,7 +100,9 @@ impl Vm {
         {
             self.validate_zoned_relative_next_day(p, zoned)?;
         }
-        if relative_to.is_some_and(|relative| self.relative_duration_is_out_of_range(relative, fields)) {
+        if relative_to
+            .is_some_and(|relative| self.relative_duration_is_out_of_range(relative, fields))
+        {
             return Err(self.range_error(p, "Invalid relativeTo range".into()));
         }
         Ok(())
@@ -249,10 +261,9 @@ impl Vm {
         largest: Option<usize>,
     ) -> Result<Option<usize>, JsError> {
         if let Some(text) = smallest_text {
-            return Ok(Some(
-                parse_duration_unit(text)
-                    .ok_or_else(|| self.range_error(p, "Invalid smallestUnit".into()))?,
-            ));
+            return Ok(Some(parse_duration_unit(text).ok_or_else(|| {
+                self.range_error(p, "Invalid smallestUnit".into())
+            })?));
         }
         if largest.is_some_and(|index| index <= DURATION_WEEKS_FIELD) {
             return Ok(largest);
@@ -266,7 +277,10 @@ impl Vm {
         increment: f64,
         smallest: Option<usize>,
     ) -> Result<(), JsError> {
-        if !increment.is_finite() || increment <= 0.0 || increment > DURATION_ROUNDING_INCREMENT_LIMIT {
+        if !increment.is_finite()
+            || increment <= 0.0
+            || increment > DURATION_ROUNDING_INCREMENT_LIMIT
+        {
             return Err(self.range_error(p, "Invalid roundingIncrement".into()));
         }
         if let Some(index) = smallest.filter(|index| *index >= DURATION_HOURS_FIELD) {
@@ -280,10 +294,16 @@ impl Vm {
 }
 
 /// Whether a rounding needs calendar arithmetic: a calendar unit is involved.
-fn needs_calendar_units(largest: usize, smallest: usize, fields: &[f64; TEMPORAL_DURATION_FIELDS]) -> bool {
+fn needs_calendar_units(
+    largest: usize,
+    smallest: usize,
+    fields: &[f64; TEMPORAL_DURATION_FIELDS],
+) -> bool {
     smallest < DURATION_DAYS_FIELD
         || largest < DURATION_DAYS_FIELD
-        || fields[..DURATION_DAYS_FIELD].iter().any(|value| *value != 0.0)
+        || fields[..DURATION_DAYS_FIELD]
+            .iter()
+            .any(|value| *value != 0.0)
 }
 
 /// Whether a zoned rounding must go by whole days, rather than by time alone.
@@ -294,7 +314,11 @@ fn needs_zoned_day_rounding(largest: usize, smallest: usize, zoned: bool) -> boo
 }
 
 /// The largest unit of a rounding: the request's, or else the first nonzero unit capped at `smallest`.
-fn round_largest_unit(fields: &[f64; TEMPORAL_DURATION_FIELDS], largest: Option<usize>, smallest: usize) -> usize {
+fn round_largest_unit(
+    fields: &[f64; TEMPORAL_DURATION_FIELDS],
+    largest: Option<usize>,
+    smallest: usize,
+) -> usize {
     largest.unwrap_or_else(|| {
         (0..TEMPORAL_DURATION_FIELDS)
             .find(|index| fields[*index] != 0.0)

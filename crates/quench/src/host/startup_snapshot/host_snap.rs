@@ -87,7 +87,11 @@ impl<T: HostSnap> HostSnap for Option<T> {
         self.as_ref().map_or(Ok(()), |value| value.write(writer))
     }
     fn read(reader: &mut SnapshotReader<'_, '_>) -> Result<Self, String> {
-        if reader.bool()? { T::read(reader).map(Some) } else { Ok(None) }
+        if reader.bool()? {
+            T::read(reader).map(Some)
+        } else {
+            Ok(None)
+        }
     }
 }
 
@@ -106,8 +110,12 @@ impl<T: HostSnap, const N: usize> HostSnap for [T; N] {
         self.iter().try_for_each(|value| value.write(writer))
     }
     fn read(reader: &mut SnapshotReader<'_, '_>) -> Result<Self, String> {
-        let values = (0..N).map(|_| T::read(reader)).collect::<Result<Vec<_>, _>>()?;
-        values.try_into().map_err(|_| "snapshot array length".to_owned())
+        let values = (0..N)
+            .map(|_| T::read(reader))
+            .collect::<Result<Vec<_>, _>>()?;
+        values
+            .try_into()
+            .map_err(|_| "snapshot array length".to_owned())
     }
 }
 
@@ -121,7 +129,9 @@ impl<A: HostSnap, B: HostSnap> HostSnap for (A, B) {
     }
 }
 
-impl<K: HostSnap + Eq + Hash, V: HostSnap, S: std::hash::BuildHasher + Default> HostSnap for HashMap<K, V, S> {
+impl<K: HostSnap + Eq + Hash, V: HostSnap, S: std::hash::BuildHasher + Default> HostSnap
+    for HashMap<K, V, S>
+{
     fn write(&self, writer: &mut SnapshotWriter<'_>) -> Result<(), String> {
         writer.len(self.len());
         self.iter().try_for_each(|(key, value)| {

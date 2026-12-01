@@ -6,21 +6,47 @@ use std::{fs, path::Path, process::Command, sync::Mutex};
 /// Images of one workspace share the support build Cargo produces; one compile at a time.
 static BUILD: Mutex<()> = Mutex::new(());
 
-fn compile(directory: &Path, source: &str, name: &str, keep_symbols: bool) -> (std::path::PathBuf, serde_json::Value) {
+fn compile(
+    directory: &Path,
+    source: &str,
+    name: &str,
+    keep_symbols: bool,
+) -> (std::path::PathBuf, serde_json::Value) {
     compile_with_profile(directory, source, name, keep_symbols, "experiment")
 }
 
-fn compile_with_profile(directory: &Path, source: &str, name: &str, keep_symbols: bool, profile: &str) -> (std::path::PathBuf, serde_json::Value) {
-    let _guard = BUILD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+fn compile_with_profile(
+    directory: &Path,
+    source: &str,
+    name: &str,
+    keep_symbols: bool,
+    profile: &str,
+) -> (std::path::PathBuf, serde_json::Value) {
+    let _guard = BUILD
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let entry = directory.join(format!("{name}.js"));
     fs::write(&entry, source).unwrap();
     let binary = directory.join(name);
     let report = directory.join(format!("{name}.json"));
     let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
-    if keep_symbols { command.env("QUENCH_KEEP_SYMBOLS", "1"); }
-    let output = command.args(["compile"]).arg(&entry).arg("-o").arg(&binary)
-        .args(["--profile", profile, "--report"]).arg(&report).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    if keep_symbols {
+        command.env("QUENCH_KEEP_SYMBOLS", "1");
+    }
+    let output = command
+        .args(["compile"])
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", profile, "--report"])
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
     (binary, report)
 }
@@ -36,13 +62,23 @@ fn symbols(binary: &Path) -> String {
 }
 
 fn links(binary: &Path) -> String {
-    let output = Command::new("otool").arg("-L").arg(binary).output().unwrap();
+    let output = Command::new("otool")
+        .arg("-L")
+        .arg(binary)
+        .output()
+        .unwrap();
     assert!(output.status.success());
-    String::from_utf8_lossy(&output.stdout).lines().skip(1).map(str::trim).collect::<Vec<_>>().join("\n")
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .skip(1)
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn workspace(name: &str) -> std::path::PathBuf {
-    let directory = std::env::temp_dir().join(format!("quench-aot-seams-{}-{name}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("quench-aot-seams-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory).unwrap();
     directory
@@ -51,20 +87,46 @@ fn workspace(name: &str) -> std::path::PathBuf {
 #[test]
 fn core_intl_program_enables_the_intl_layer() {
     let directory = workspace("intl");
-    let (binary, report) = compile(&directory, "console.log(new Intl.NumberFormat('en-US').format(1234));\n", "core-intl", false);
+    let (binary, report) = compile(
+        &directory,
+        "console.log(new Intl.NumberFormat('en-US').format(1234));\n",
+        "core-intl",
+        false,
+    );
     assert_eq!(report["support_variant"], "core");
-    assert!(report["support_features"].as_str().unwrap().split(',').any(|feature| feature == "intl"), "{}", report["support_features"]);
+    assert!(
+        report["support_features"]
+            .as_str()
+            .unwrap()
+            .split(',')
+            .any(|feature| feature == "intl"),
+        "{}",
+        report["support_features"]
+    );
     assert_eq!(String::from_utf8_lossy(&run(&binary).stdout), "1,234\n");
 }
 
 #[test]
 fn core_date_runs_without_the_time_zone_database() {
     let directory = workspace("date");
-    let (binary, report) = compile(&directory, "console.log(new Date(0).toISOString(), new Date(0).getTime());\n", "core-date", false);
+    let (binary, report) = compile(
+        &directory,
+        "console.log(new Date(0).toISOString(), new Date(0).getTime());\n",
+        "core-date",
+        false,
+    );
     assert_eq!(report["support_variant"], "core");
     let features = report["support_features"].as_str().unwrap();
-    assert!(!features.split(',').any(|feature| matches!(feature, "tzdb" | "intl")), "{features}");
-    assert_eq!(String::from_utf8_lossy(&run(&binary).stdout), "1970-01-01T00:00:00.000Z 0\n");
+    assert!(
+        !features
+            .split(',')
+            .any(|feature| matches!(feature, "tzdb" | "intl")),
+        "{features}"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&run(&binary).stdout),
+        "1970-01-01T00:00:00.000Z 0\n"
+    );
 }
 
 #[test]
@@ -74,11 +136,22 @@ fn core_links_runtime_alone_with_the_quench_allocator() {
     assert_eq!(report["support_variant"], "core");
     assert_eq!(report["self_contained"], true);
     let symbols = symbols(&binary);
-    for absent in ["quench_stencils", "quench_intl", "chrono_tz", "oxc_semantic"] {
+    for absent in [
+        "quench_stencils",
+        "quench_intl",
+        "chrono_tz",
+        "oxc_semantic",
+    ] {
         assert!(!symbols.contains(absent), "{absent} reached the core image");
     }
-    assert!(symbols.contains("QuenchAlloc") || symbols.contains("quench_alloc"), "the core image has no Quench allocator");
-    assert_eq!(links(&binary), "/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)");
+    assert!(
+        symbols.contains("QuenchAlloc") || symbols.contains("quench_alloc"),
+        "the core image has no Quench allocator"
+    );
+    assert_eq!(
+        links(&binary),
+        "/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)"
+    );
     assert_eq!(String::from_utf8_lossy(&run(&binary).stdout), "hello\n");
 }
 
@@ -90,7 +163,13 @@ fn core_links_runtime_alone_with_the_quench_allocator() {
 #[test]
 fn core_installs_only_reachable_intrinsic_families() {
     let directory = workspace("families");
-    let (hello, report) = compile_with_profile(&directory, "console.log('hello');\n", "core-families-none", false, "aot-compact");
+    let (hello, report) = compile_with_profile(
+        &directory,
+        "console.log('hello');\n",
+        "core-families-none",
+        false,
+        "aot-compact",
+    );
     assert_eq!(report["support_variant"], "core");
     assert_eq!(report["builtin_families"], 0);
     assert_eq!(String::from_utf8_lossy(&run(&hello).stdout), "hello\n");
@@ -104,20 +183,42 @@ fn core_installs_only_reachable_intrinsic_families() {
         "console.log(new RegExp('a').test('cat'));\n",
         "console.log(typeof Promise.resolve(3).then);\n",
     );
-    let (binary, report) = compile_with_profile(&directory, source, "core-families-all", false, "aot-compact");
+    let (binary, report) = compile_with_profile(
+        &directory,
+        source,
+        "core-families-all",
+        false,
+        "aot-compact",
+    );
     assert_eq!(report["support_variant"], "core");
     assert_ne!(report["builtin_families"], 0);
     let output = run(&binary);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let interpreted = Command::new(env!("CARGO_BIN_EXE_quench")).arg(directory.join("core-families-all.js")).output().unwrap();
-    assert!(interpreted.status.success(), "{}", String::from_utf8_lossy(&interpreted.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let interpreted = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg(directory.join("core-families-all.js"))
+        .output()
+        .unwrap();
+    assert!(
+        interpreted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&interpreted.stderr)
+    );
     assert_eq!(output.stdout, interpreted.stdout);
 }
 
 #[test]
 fn core_has_no_cranelift_symbols() {
     let directory = workspace("cranelift");
-    let (binary, _) = compile(&directory, "console.log('hello');\n", "core-cranelift", true);
+    let (binary, _) = compile(
+        &directory,
+        "console.log('hello');\n",
+        "core-cranelift",
+        true,
+    );
     assert_eq!(symbols(&binary).matches("cranelift").count(), 0);
 }
 
@@ -135,7 +236,11 @@ fn core_body_calls_keep_result_registers_and_arguments() {
     let (binary, report) = compile(&directory, source, "core-body-calls", false);
     assert_eq!(report["support_variant"], "core");
     let output = run(&binary);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "42\n");
 }
 
@@ -152,8 +257,15 @@ fn static_multifamily_smoke_runs_like_the_interpreter() {
     let (binary, report) = compile(&directory, source, "static-multifamily", false);
     assert_eq!(report["support_variant"], "static");
     let output = run(&binary);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let interpreted = Command::new(env!("CARGO_BIN_EXE_quench")).arg(directory.join("static-multifamily.js")).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let interpreted = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg(directory.join("static-multifamily.js"))
+        .output()
+        .unwrap();
     assert!(interpreted.status.success());
     assert_eq!(output.stdout, interpreted.stdout);
 }
@@ -163,11 +275,20 @@ fn static_multifamily_smoke_runs_like_the_interpreter() {
 #[test]
 fn static_argv_links_no_openssl_or_iconv() {
     let directory = workspace("argv");
-    let (binary, report) = compile_with_profile(&directory, "console.log(process.argv.length);\n", "static-argv", false, "aot-compact");
+    let (binary, report) = compile_with_profile(
+        &directory,
+        "console.log(process.argv.length);\n",
+        "static-argv",
+        false,
+        "aot-compact",
+    );
     assert_eq!(report["support_variant"], "static");
     let links = links(&binary);
     for absent in ["libssl", "libcrypto", "libiconv"] {
-        assert!(!links.contains(absent), "{absent} reached the argv image: {links}");
+        assert!(
+            !links.contains(absent),
+            "{absent} reached the argv image: {links}"
+        );
     }
     assert_eq!(String::from_utf8_lossy(&run(&binary).stdout), "2\n");
 }

@@ -1,15 +1,17 @@
 //! The Wasm tier's registers, constants, bindings and globals (`staged::wasm_instance`): the
 //! instance primitives as Cranelift code, and the lowering and analysis of each `Instance` step.
 
+use super::{Analysis, AnalysisState, Emitter, Kind, Region, Slot};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{Analysis, AnalysisState, Emitter, Kind, Region, Slot};
+use cranelift_codegen::ir;
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::{MachineAccess, MachineStage, MachineVector};
 use quench_runtime::staged::wasm::Width;
-use quench_runtime::staged::wasm_instance::{Instance, Storage, WasmInstance, global_get, global_set, local_register};
+use quench_runtime::staged::wasm_instance::{
+    Instance, Storage, WasmInstance, global_get, global_set, local_register,
+};
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
-use cranelift_codegen::ir;
 
 /// The width of a word held as `storage`.
 const fn storage_width(storage: Storage) -> Width {
@@ -165,7 +167,9 @@ impl Analysis<'_> {
             Instance::GlobalGet | Instance::GlobalSet => {
                 self.transfer_global(state, registers, instruction, step)
             }
-            Instance::LoadLocal | Instance::StoreLocal => self.transfer_local(function, instruction, state, step),
+            Instance::LoadLocal | Instance::StoreLocal => {
+                self.transfer_local(function, instruction, state, step)
+            }
             Instance::Constant | Instance::Fill => unreachable!("defined by their registers"),
         }
     }
@@ -173,7 +177,13 @@ impl Analysis<'_> {
     /// A frame local's access: a load gives `a` the kind the local holds, a store gives the local
     /// the kind of `a`. A local lies past the function's registers, so its state is bounded by them
     /// and its locals.
-    fn transfer_local(&self, function: &Function, instruction: WideInstruction, state: &mut AnalysisState, step: Instance) -> Option<()> {
+    fn transfer_local(
+        &self,
+        function: &Function,
+        instruction: WideInstruction,
+        state: &mut AnalysisState,
+        step: Instance,
+    ) -> Option<()> {
         let registers = function.registers;
         let bound = registers.checked_add(function.locals)?;
         let local = local_register(registers, instruction.imm());

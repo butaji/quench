@@ -55,7 +55,16 @@ pub(super) fn activate_in_lane(
     }
     // SAFETY: the call's window of `r` holds its `argc` values.
     let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
-    Ok(push_passed_in_lane::<true, false>(cx, r, ip, target, passed, argc.min(target.params), this, constructs))
+    Ok(push_passed_in_lane::<true, false>(
+        cx,
+        r,
+        ip,
+        target,
+        passed,
+        argc.min(target.params),
+        this,
+        constructs,
+    ))
 }
 
 /// Whether the lane stack takes `target`'s activation: capacity, the guest-call budget and
@@ -63,32 +72,62 @@ pub(super) fn activate_in_lane(
 #[inline(always)]
 pub(super) fn activation_room_in_lane(vm: &Vm, target: &ScriptCallTarget) -> bool {
     vm.lane_stack.admits_activations(1)
-        && quench_runtime::staged::call::concrete_fits(vm.lane_stack.values.room() as u64, u64::from(target.room))
+        && quench_runtime::staged::call::concrete_fits(
+            vm.lane_stack.values.room() as u64,
+            u64::from(target.room),
+        )
 }
 
 /// Whether `target` takes `argc` arguments and the lane stack holds it: `staged::call::admit_room` run on words.
 #[inline(always)]
 pub(super) fn admits_window_in_lane(vm: &Vm, target: &ScriptCallTarget, argc: u16) -> bool {
-    quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc)) && activation_room_in_lane(vm, target)
+    quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc))
+        && activation_room_in_lane(vm, target)
 }
 
 /// Where the lane continues after a frameless activation's tier prologue (`tier_prologue_in_lane`): at the record
 /// a compiled body's result completes (`Vm::js_tier_activation_entry`), result in its register, else at its first
 /// record. Shared by the prologue's staged row (`EntryHost`) and its hand body.
 #[inline(always)]
-pub(super) fn tier_prologue_resumed(cx: *mut LaneContext, r: Registers, view: Carried, function: u32, params: usize) -> Resumed {
+pub(super) fn tier_prologue_resumed(
+    cx: *mut LaneContext,
+    r: Registers,
+    view: Carried,
+    function: u32,
+    params: usize,
+) -> Resumed {
     let vm = unsafe { vm(cx) };
     // SAFETY: the activation just set the context to its own function's.
     let base = unsafe { (*cx).base };
     // SAFETY: the program's views outlive the lane run.
-    let own = unsafe { &*(*cx).views }.get(function as usize).and_then(quench_runtime::vm::program_store::derived_lane_view);
+    let own = unsafe { &*(*cx).views }
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view);
     // A body warming between attempts has nothing to enter: the entry is counted and its first record runs.
-    if let Some(own) = own && vm.programs.js_jit_lane_methods_enabled() && own.counted_between_attempts(false) { return Resumed::At(r, base, Carried::script_in(cx, view)); }
+    if let Some(own) = own
+        && vm.programs.js_jit_lane_methods_enabled()
+        && own.counted_between_attempts(false)
+    {
+        return Resumed::At(r, base, Carried::script_in(cx, view));
+    }
     // A function of a program with a loaded AOT image enters the image's body at its first entry.
     // SAFETY: the prologue is this record, written when the tier claimed the function (`claim_for_tier`).
-    if let Some(own) = own && vm.images_run_in_lane() && vm.programs.ahead_images(unsafe { (*cx).program }, unsafe { &*(*cx).code }).is_some() {
+    if let Some(own) = own
+        && vm.images_run_in_lane()
+        && vm
+            .programs
+            .ahead_images(unsafe { (*cx).program }, unsafe { &*(*cx).code })
+            .is_some()
+    {
         let prologue = own.prologue.get().cast_const();
-        return body_calls::enter_published_body(cx, prologue, r, view, function, unsafe { (*prologue).b } != 0);
+        return body_calls::enter_published_body(
+            cx,
+            prologue,
+            r,
+            view,
+            function,
+            unsafe { (*prologue).b } != 0,
+        );
     }
     // SAFETY: the activation's registers hold its parameters from its first.
     let parameters = unsafe { std::slice::from_raw_parts(r.0, params) };
@@ -106,13 +145,19 @@ pub(super) fn tier_prologue_resumed(cx: *mut LaneContext, r: Registers, view: Ca
 /// The protocol row of a frameless activation's tier prologue record (`TierPrologue`): the staged prologue
 /// row (`PrologueFrame::tier_prologue`), with `tier_prologue_in_lane` as the body it completes where it leaves.
 pub(super) const fn tier_prologue_row() -> Handler {
-    protocol_row!({ quench_runtime::bytecode::TIER_PROLOGUE as u16 }, ACC_NONE, { protocol_family::ENTRY | protocol_misses::entry::TIER_PROLOGUE as u16 })
+    protocol_row!(
+        { quench_runtime::bytecode::TIER_PROLOGUE as u16 },
+        ACC_NONE,
+        { protocol_family::ENTRY | protocol_misses::entry::TIER_PROLOGUE as u16 }
+    )
 }
 
 /// The protocol row of a specialized body's prologue record (`BodyEntry`): the staged prologue row
 /// (`PrologueFrame::body_entry`), with `body_entry_in_lane` as the body it completes where it leaves.
 pub(super) const fn body_entry_row() -> Handler {
-    protocol_row!({ quench_runtime::bytecode::BODY_ENTRY as u16 }, ACC_NONE, { protocol_family::ENTRY | protocol_misses::entry::BODY_ENTRY as u16 })
+    protocol_row!({ quench_runtime::bytecode::BODY_ENTRY as u16 }, ACC_NONE, {
+        protocol_family::ENTRY | protocol_misses::entry::BODY_ENTRY as u16
+    })
 }
 
 /// Whether an activation of the function whose records start at `records` calls the newest
@@ -120,7 +165,12 @@ pub(super) const fn body_entry_row() -> Handler {
 /// looked at): each activation's caller base is its caller's records.
 pub(super) fn activation_reentered(vm: &Vm, records: Ip, nearer: usize) -> bool {
     use crate::compiled::tier_policy::RECURSION_DEPTH;
-    vm.lane_stack.activations().iter().rev().take(RECURSION_DEPTH - nearer).any(|activation| activation.caller_base() == records)
+    vm.lane_stack
+        .activations()
+        .iter()
+        .rev()
+        .take(RECURSION_DEPTH - nearer)
+        .any(|activation| activation.caller_base() == records)
 }
 
 /// The receiver word a body is entered with: the activation's `this` (bound by `direct_call_this_in_lane`)
@@ -128,7 +178,11 @@ pub(super) fn activation_reentered(vm: &Vm, records: Ip, nearer: usize) -> bool 
 #[inline(always)]
 pub(super) fn entry_receiver_in_lane(cx: *mut LaneContext, binds_this: bool) -> Value {
     // SAFETY: the context is the running activation's, or the leaf's callee.
-    if binds_this { unsafe { this_in_lane(cx, (*cx).registers) }.unwrap_or(Value::DELETED) } else { Value::DELETED }
+    if binds_this {
+        unsafe { this_in_lane(cx, (*cx).registers) }.unwrap_or(Value::DELETED)
+    } else {
+        Value::DELETED
+    }
 }
 
 /// Where the lane continues after a run of `method`, `own`'s body, that ran on the
@@ -137,7 +191,15 @@ pub(super) fn entry_receiver_in_lane(cx: *mut LaneContext, binds_this: bool) -> 
 /// where it names (`body_left_in_lane`); `started` is the audit's clock for this entry, read once
 /// the run's leave is resolved.
 #[inline(always)]
-pub(super) fn body_concluded_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip, own: &LaneView, method: &crate::compiled::LaneMethod, left: crate::compiled::LaneExit, function: u32) -> Resumed {
+pub(super) fn body_concluded_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    own: &LaneView,
+    method: &crate::compiled::LaneMethod,
+    left: crate::compiled::LaneExit,
+    function: u32,
+) -> Resumed {
     let base = unsafe { (*cx).base };
     if let crate::compiled::LaneExit::Returned { pc, value } = left {
         record_end_in_lane(cx, own, method, left);
@@ -150,7 +212,13 @@ pub(super) fn body_concluded_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip,
     let counts = leave_counts_in_lane(cx, left);
     let (resumed, feedback) = body_left_in_lane(cx, r, own, method, left);
     // Counted once the leave is resolved: a retirement or reoptimization moves the body.
-    if counts { note_body_end_in_lane(cx, own, feedback, |left| note_leave_in_lane(cx, function, left)) } else { note_warming_leave_in_lane(cx, own) }
+    if counts {
+        note_body_end_in_lane(cx, own, feedback, |left| {
+            note_leave_in_lane(cx, function, left)
+        })
+    } else {
+        note_warming_leave_in_lane(cx, own)
+    }
     body_resumed_in_lane(cx, ip, resumed)
 }
 
@@ -159,7 +227,9 @@ pub(super) fn body_concluded_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip,
 pub(super) fn body_resumed_in_lane(cx: *mut LaneContext, ip: Ip, resumed: LaneBodyLeft) -> Resumed {
     match resumed {
         LaneBodyLeft::Terminated => Resumed::Exit(exit(ip)),
-        LaneBodyLeft::Resume(_, resume, _) if body_calls::left_lane(resume) => Resumed::Exit(resume),
+        LaneBodyLeft::Resume(_, resume, _) if body_calls::left_lane(resume) => {
+            Resumed::Exit(resume)
+        }
         LaneBodyLeft::Resume(registers, resume, carried) => Resumed::At(registers, resume, carried),
         LaneBodyLeft::Raised(record) => Resumed::Exit(raised_exit_in_lane(cx, record)),
         LaneBodyLeft::Completed(record, value) => returned_in_lane(cx, record, value),
@@ -169,16 +239,23 @@ pub(super) fn body_resumed_in_lane(cx: *mut LaneContext, ip: Ip, resumed: LaneBo
 /// `lane_return_value!` as the resumption it continues at.
 #[inline(always)]
 pub(super) fn returned_in_lane(cx: *mut LaneContext, record: Ip, value: Value) -> Resumed {
-    complete_plain_activation_in_lane::<NOT_LEAF>(cx, value).unwrap_or_else(|| return_value_general_in_lane(cx, record, value))
+    complete_plain_activation_in_lane::<NOT_LEAF>(cx, value)
+        .unwrap_or_else(|| return_value_general_in_lane(cx, record, value))
 }
 
 /// The tier prologue's run of the compiled body `own` keeps for a body that reads only its
 /// parameters (`LaneView::tier_direct`): the `Return` to continue at, its register and the result.
 #[inline(always)]
-pub(super) fn tier_direct_in_lane(vm: &mut Vm, own: &LaneView, parameters: &[Value]) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
+pub(super) fn tier_direct_in_lane(
+    vm: &mut Vm,
+    own: &LaneView,
+    parameters: &[Value],
+) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
     let direct = own.tier_direct.take()?;
     let entered = vm.run_direct_tier_entry(&direct, parameters);
-    if !direct.retired() { own.tier_direct.set(Some(direct)); }
+    if !direct.retired() {
+        own.tier_direct.set(Some(direct));
+    }
     entered
 }
 
@@ -189,20 +266,39 @@ pub(super) fn tier_direct_in_lane(vm: &mut Vm, own: &LaneView, parameters: &[Val
 /// tier; a program with a loaded AOT image entered its body already (`tier_prologue_resumed`).
 #[cold]
 #[inline(never)]
-pub(super) fn tier_enter_in_lane(cx: *mut LaneContext, function: u32, own: Option<&LaneView>, parameters: &[Value]) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
+pub(super) fn tier_enter_in_lane(
+    cx: *mut LaneContext,
+    function: u32,
+    own: Option<&LaneView>,
+    parameters: &[Value],
+) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
     let vm = unsafe { vm(cx) };
     // SAFETY: the activation just set the context to its own function's.
     let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
-    if vm.programs.js_jit_lane_methods_enabled() && let Some(own) = own {
-        if !specialize_in_lane(cx, own, function, false, parameters, None) { own.release_from_tier(); }
+    if vm.programs.js_jit_lane_methods_enabled()
+        && let Some(own) = own
+    {
+        if !specialize_in_lane(cx, own, function, false, parameters, None) {
+            own.release_from_tier();
+        }
         return None;
     }
     // A function only lane bodies claimed (`claim_for_tier`) has no JS-tier entry to try.
     let may_claim = vm.js_tier_may_claim(code, program, function);
-    if may_claim && let Some(entered) = vm.js_tier_activation_entry(code, program, function, parameters) {
-        if let Some(own) = own && let Some(direct) = vm.direct_tier_entry(code, program, function) { own.tier_direct.set(Some(direct)); }
+    if may_claim
+        && let Some(entered) = vm.js_tier_activation_entry(code, program, function, parameters)
+    {
+        if let Some(own) = own
+            && let Some(direct) = vm.direct_tier_entry(code, program, function)
+        {
+            own.tier_direct.set(Some(direct));
+        }
         return Some(entered);
     }
-    if let Some(own) = own && !may_claim { own.release_from_tier(); }
+    if let Some(own) = own
+        && !may_claim
+    {
+        own.release_from_tier();
+    }
     None
 }

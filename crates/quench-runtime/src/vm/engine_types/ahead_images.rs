@@ -21,7 +21,10 @@ pub type PublishedLaneMethod = crate::code_dependencies::PublishedCode<LaneMetho
 impl AheadImages {
     /// Whether the image's value table names the closure of `function` (`HeapValueRecipe::ClosureOf`).
     pub fn names_closure(&self, function: u32) -> bool {
-        self.image.heap_values.iter().any(|recipe| matches!(recipe, HeapValueRecipe::ClosureOf(found) if *found == function))
+        self.image
+            .heap_values
+            .iter()
+            .any(|recipe| matches!(recipe, HeapValueRecipe::ClosureOf(found) if *found == function))
     }
 }
 
@@ -236,7 +239,8 @@ pub enum NativeJsCode {
     Eager(Vec<u8>),
 }
 
-pub type NativeProgramResolver = dyn Fn(&str, &[&str]) -> Result<Option<NativeJsProgram>, crate::NativeSourceError>;
+pub type NativeProgramResolver =
+    dyn Fn(&str, &[&str]) -> Result<Option<NativeJsProgram>, crate::NativeSourceError>;
 
 /// A program bound to native entries compiled for the same host and semantic ABI.
 pub struct NativeJsProgram {
@@ -247,7 +251,10 @@ pub struct NativeJsProgram {
 }
 
 unsafe extern "Rust" {
-    fn quench_engine_native_from_linked_image(program: ResidualProgram, image: *const u8) -> Result<NativeJsProgram, String>;
+    fn quench_engine_native_from_linked_image(
+        program: ResidualProgram,
+        image: *const u8,
+    ) -> Result<NativeJsProgram, String>;
 }
 
 impl NativeJsProgram {
@@ -259,7 +266,10 @@ impl NativeJsProgram {
     /// `image` must be the aligned entry-table symbol for this exact program, emitted by this
     /// build's object linker; its code, image file and records must live for the process's lifetime.
     #[cfg(feature = "native-execution")]
-    pub unsafe fn from_linked_image(program: ResidualProgram, image: *const u8) -> Result<Self, String> {
+    pub unsafe fn from_linked_image(
+        program: ResidualProgram,
+        image: *const u8,
+    ) -> Result<Self, String> {
         // SAFETY: the caller's contract is the hook's.
         unsafe { quench_engine_native_from_linked_image(program, image) }
     }
@@ -289,25 +299,31 @@ pub struct NativeJsPublicationCounts {
 
 /// A statically selected semantic helper's C ABI. Operands use `NativeJsOperands`.
 #[cfg(feature = "native-execution")]
-pub type NativeJsOperationEntry = unsafe extern "C" fn(
-    *mut std::ffi::c_void, u64, *const u64, *mut u64,
-) -> i64;
+pub type NativeJsOperationEntry =
+    unsafe extern "C" fn(*mut std::ffi::c_void, u64, *const u64, *mut u64) -> i64;
 
 #[cfg(feature = "native-execution")]
 pub struct StaticJsOperation {
     pub opcode: Op,
-    pub execute: fn(&mut Vm, &ResidualProgram, usize, WideInstruction, &mut usize, bool)
-        -> Result<StepResult, JsError>,
+    pub execute: fn(
+        &mut Vm,
+        &ResidualProgram,
+        usize,
+        WideInstruction,
+        &mut usize,
+        bool,
+    ) -> Result<StepResult, JsError>,
 }
 
 impl AheadImages {
-
     /// Whether this is the image of `program`, the program numbered `id`; each program is
     /// fingerprinted once.
     #[inline]
     pub fn is_of(&self, id: u32, program: &ResidualProgram) -> bool {
         let mut known = self.known.borrow_mut();
-        if let Some((_, of)) = known.iter().find(|(known, _)| *known == id) { return *of; }
+        if let Some((_, of)) = known.iter().find(|(known, _)| *known == id) {
+            return *of;
+        }
         let of = ahead_program_fingerprint(program) == self.image.fingerprint;
         known.push((id, of));
         of
@@ -322,14 +338,23 @@ impl AheadImages {
     /// Adds `program`'s image while recording; a program that does not lower adds none.
     #[inline]
     pub fn record(program: &ResidualProgram) {
-        let Some(lower) = recorded().as_ref().map(|recording| recording.lower) else { return };
+        let Some(lower) = recorded().as_ref().map(|recording| recording.lower) else {
+            return;
+        };
         Self::keep(program, lower(program));
     }
 
     /// Adds Wasm program `id`'s image while recording, planned from its module's binding types.
     #[inline]
-    pub fn record_wasm(vm: &Vm, id: ProgramId, program: &ResidualProgram, bindings: &[crate::WasmBindingType]) {
-        let Some(lower) = recorded().as_ref().map(|recording| recording.lower_wasm) else { return };
+    pub fn record_wasm(
+        vm: &Vm,
+        id: ProgramId,
+        program: &ResidualProgram,
+        bindings: &[crate::WasmBindingType],
+    ) {
+        let Some(lower) = recorded().as_ref().map(|recording| recording.lower_wasm) else {
+            return;
+        };
         Self::keep(program, lower(vm, id, program, bindings));
     }
 
@@ -338,18 +363,21 @@ impl AheadImages {
         let images = match compiled {
             Ok(images) => images,
             Err(why) => {
-                if crate::trace::Channel::AotLanes.on() { eprintln!("aot-lanes: {} records no image: {why}", program.source_name); }
+                if crate::trace::Channel::AotLanes.on() {
+                    eprintln!("aot-lanes: {} records no image: {why}", program.source_name);
+                }
                 return;
             }
         };
-        if !images.is_empty() { if let Some(recording) = recorded().as_mut() { recording.images.push(images.image); } }
+        if !images.is_empty() {
+            if let Some(recording) = recorded().as_mut() {
+                recording.images.push(images.image);
+            }
+        }
     }
 }
 
 impl NativeJsProgram {
-
-
-
     /// The canonical metadata used by host job checkpoints and source reporting.
     #[inline]
     pub fn residual(&self) -> &ResidualProgram {
@@ -357,29 +385,44 @@ impl NativeJsProgram {
     }
 }
 
-impl AheadImages {
-}
+impl AheadImages {}
 
 impl AheadImages {
-
     #[inline]
 
     pub fn of(image: AotImage) -> Self {
-        Self { image, known: Default::default(), linked: None, placed: None, facts: std::cell::OnceCell::new() }
+        Self {
+            image,
+            known: Default::default(),
+            linked: None,
+            placed: None,
+            facts: std::cell::OnceCell::new(),
+        }
     }
 
     /// Whether the image has no functions.
     #[inline]
-    pub fn is_empty(&self) -> bool { self.image.functions.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.image.functions.is_empty()
+    }
 }
 
 impl Clone for NativeJsProgram {
     fn clone(&self) -> Self {
-        Self { program: self.program.clone(), code: self.code.clone(), counts: self.counts, frozen: self.frozen.clone() }
+        Self {
+            program: self.program.clone(),
+            code: self.code.clone(),
+            counts: self.counts,
+            frozen: self.frozen.clone(),
+        }
     }
 }
 
 impl RootedCode for Held {
-    fn is_published(&self) -> bool { true }
-    fn extend_roots(&self, roots: &mut Vec<crate::Value>) { self.callees.borrow().extend_roots(roots) }
+    fn is_published(&self) -> bool {
+        true
+    }
+    fn extend_roots(&self, roots: &mut Vec<crate::Value>) {
+        self.callees.borrow().extend_roots(roots)
+    }
 }

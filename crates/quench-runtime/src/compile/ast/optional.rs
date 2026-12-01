@@ -71,10 +71,25 @@ impl FunctionCompiler<'_, '_> {
     /// One fused test of `value` against `constant` by strict identity (`JumpBinaryFalse`,
     /// which the lane runs as `lane_jump_nullish_false` for `null` and `undefined`): the jump
     /// is taken when they are identical (`when_identical`), else when they differ.
-    pub(in crate::compile) fn jump_strictly(&mut self, value: Register, constant: Constant, when_identical: bool) -> usize {
-        let operator = if when_identical { BinaryOperator::StrictInequality } else { BinaryOperator::StrictEquality };
+    pub(in crate::compile) fn jump_strictly(
+        &mut self,
+        value: Register,
+        constant: Constant,
+        when_identical: bool,
+    ) -> usize {
+        let operator = if when_identical {
+            BinaryOperator::StrictInequality
+        } else {
+            BinaryOperator::StrictEquality
+        };
         let constant = self.constant_operand(constant);
-        self.emit(Op::JumpBinaryFalse, operator as u16, Operand::register(value).0, constant.0, 0)
+        self.emit(
+            Op::JumpBinaryFalse,
+            operator as u16,
+            Operand::register(value).0,
+            constant.0,
+            0,
+        )
     }
 
     pub(super) fn emit_optional_prefix(
@@ -216,7 +231,9 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn optional_call(&mut self, value: &CallExpression<'_>) -> Register {
-        let previous = self.current_source_position.replace(self.owner.source_offset(self.call_source_offset(value)));
+        let previous = self
+            .current_source_position
+            .replace(self.owner.source_offset(self.call_source_offset(value)));
         let result = self.optional_call_at_current_position(value);
         self.current_source_position = previous;
         result

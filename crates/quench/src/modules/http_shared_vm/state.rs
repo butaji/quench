@@ -1,8 +1,8 @@
 //! The host side of `http`: the message parsers its connections read with, by id, and the
 //! module's intrinsics.
 
-use super::parser::Parser;
 use super::Intrinsics;
+use super::parser::Parser;
 use rustc_hash::FxHashMap;
 
 #[derive(Default)]
@@ -24,15 +24,25 @@ impl State {
         id
     }
 
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-        let Self { next_parser, parsers, intrinsics } = self;
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        let Self {
+            next_parser,
+            parsers,
+            intrinsics,
+        } = self;
         require_quiescent(parsers.is_empty(), "an HTTP connection")?;
         next_parser.write(writer)?;
         intrinsics.write(writer)
     }
 
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::HostSnap;
         self.next_parser = HostSnap::read(reader)?;
         self.parsers.clear();

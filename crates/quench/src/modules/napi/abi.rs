@@ -1,8 +1,8 @@
 //! C layouts and constants of the Node-API ABI (`js_native_api_types.h`, `node_api_types.h`),
 //! plus the environment-level queries that need no JavaScript.
 
-use super::{api, out, Env};
-use std::ffi::{c_char, c_void, CStr};
+use super::{Env, api, out};
+use std::ffi::{CStr, c_char, c_void};
 
 /// `napi_value`: a 1-based handle index; null means "no value".
 pub(crate) type NapiValue = *mut c_void;

@@ -29,8 +29,11 @@ fn emit(
         }
     }
     let object = root.join(format!("unit_{index}.o"));
-    fs::write(&object, quench_layers::engine::emit_native_module(&label, module.functions, module.data)?)
-        .map_err(|e| e.to_string())?;
+    fs::write(
+        &object,
+        quench_layers::engine::emit_native_module(&label, module.functions, module.data)?,
+    )
+    .map_err(|e| e.to_string())?;
     objects.push(object);
     let metadata = root.join(format!("unit_{index}.bin"));
     if let Some(namespace) = namespace {
@@ -63,14 +66,20 @@ fn main() -> Result<(), String> {
 }
 
 /// The explicit support choice and the Cargo artifact report of the SDK to link.
-fn options(trailing: &[String]) -> Option<(Option<quench_runtime::NativeImageSupport>, Option<PathBuf>)> {
+fn options(
+    trailing: &[String],
+) -> Option<(Option<quench_runtime::NativeImageSupport>, Option<PathBuf>)> {
     let (mut explicit, mut sdk_report) = (None, None);
     let mut options = trailing.iter();
     while let Some(option) = options.next() {
         match option.as_str() {
-            "--dynamic-source" => explicit = Some(quench_runtime::NativeImageSupport::DynamicSource),
+            "--dynamic-source" => {
+                explicit = Some(quench_runtime::NativeImageSupport::DynamicSource)
+            }
             "--static" => explicit = Some(quench_runtime::NativeImageSupport::Static),
-            "--sdk-report" if sdk_report.is_none() => sdk_report = Some(PathBuf::from(options.next()?)),
+            "--sdk-report" if sdk_report.is_none() => {
+                sdk_report = Some(PathBuf::from(options.next()?))
+            }
             _ => return None,
         }
     }
@@ -79,10 +88,18 @@ fn options(trailing: &[String]) -> Option<(Option<quench_runtime::NativeImageSup
 
 fn run() -> Result<(), String> {
     let args = std::env::args().collect::<Vec<_>>();
-    const USAGE: &str =
-        "usage: emit-native CASE OUTPUT_DIRECTORY VARIANT HARNESS_DIRECTORY [--dynamic-source|--static] [--sdk-report CARGO_REPORT]";
-    let [_, case_path, output_directory, variant_name, harness_directory, trailing @ ..] = args.as_slice()
-        else { return Err(USAGE.into()); };
+    const USAGE: &str = "usage: emit-native CASE OUTPUT_DIRECTORY VARIANT HARNESS_DIRECTORY [--dynamic-source|--static] [--sdk-report CARGO_REPORT]";
+    let [
+        _,
+        case_path,
+        output_directory,
+        variant_name,
+        harness_directory,
+        trailing @ ..,
+    ] = args.as_slice()
+    else {
+        return Err(USAGE.into());
+    };
     let (explicit, sdk_report) = options(trailing).ok_or(USAGE)?;
     let path = PathBuf::from(case_path);
     let root = PathBuf::from(output_directory);
@@ -114,23 +131,40 @@ fn run() -> Result<(), String> {
     );
     let prepared = match prepared {
         Err(error) if error.expected_syntax_negative(&metadata) => {
-            let report=serde_json::json!({"schema_version":quench_test262::NATIVE_COMPILE_REPORT_SCHEMA,"outcome":quench_test262::EXPECTED_COMPILER_NEGATIVE,
+            let report = serde_json::json!({"schema_version":quench_test262::NATIVE_COMPILE_REPORT_SCHEMA,"outcome":quench_test262::EXPECTED_COMPILER_NEGATIVE,
                 "test":path,"variant":variant.name(),"expected_phase":metadata.negative_phase,"expected_type":metadata.negative_type,
                 "observed_type":"SyntaxError","observed_site":match &error {quench_test262::runtime_host::NativePreparationError::Source {site,..}=>format!("{site:?}"),_=>unreachable!()},
                 "diagnostic":error.to_string(),"native_objects":0});
-            fs::write(root.join(quench_test262::NATIVE_COMPILE_REPORT_FILENAME),serde_json::to_vec_pretty(&report).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
-            println!("compiled expected negative {} {:?}",path.display(),variant);
+            fs::write(
+                root.join(quench_test262::NATIVE_COMPILE_REPORT_FILENAME),
+                serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            println!(
+                "compiled expected negative {} {:?}",
+                path.display(),
+                variant
+            );
             return Ok(());
-        },
-        Err(error)=>return Err(error.to_string()),
-        Ok(_) if matches!(metadata.negative_phase.as_deref(),Some("parse"|"early"))=>return Err("expected frontend rejection was not produced".into()),
-        Ok(prepared)=>prepared,
+        }
+        Err(error) => return Err(error.to_string()),
+        Ok(_) if matches!(metadata.negative_phase.as_deref(), Some("parse" | "early")) => {
+            return Err("expected frontend rejection was not produced".into());
+        }
+        Ok(prepared) => prepared,
     };
-    let support = quench_runtime::NativeImageSupport::select(explicit, prepared.requires_dynamic_source);
-    let sdk = sdk_report.map(|path| {
-        let report = fs::read_to_string(path).map_err(|error|error.to_string())?;
-        quench_runtime::native_link::NativeSupport::from_cargo_report(&report,"quench_test262",support)
-    }).transpose()?;
+    let support =
+        quench_runtime::NativeImageSupport::select(explicit, prepared.requires_dynamic_source);
+    let sdk = sdk_report
+        .map(|path| {
+            let report = fs::read_to_string(path).map_err(|error| error.to_string())?;
+            quench_runtime::native_link::NativeSupport::from_cargo_report(
+                &report,
+                "quench_test262",
+                support,
+            )
+        })
+        .transpose()?;
     let quench_test262::NativeCasePrograms {
         harness: scripts,
         modules,
@@ -142,12 +176,22 @@ fn run() -> Result<(), String> {
     let namespace = NativeProgramNamespace::from_entry(&entry)?;
     let mut exports = BTreeSet::new();
     let mut objects = Vec::new();
-    let (entry_metadata, entry_symbol, _) = emit(&entry, 0, &root, None, &mut exports, &mut objects)?;
-    let mut catalog=format!("quench_runtime::linked_native_sources!{{host quench_test262::Test262RuntimeHost; entry bind_entry: entry_table => ({entry_symbol:?},{entry_metadata:?}); resolver resolve {{\n");
+    let (entry_metadata, entry_symbol, _) =
+        emit(&entry, 0, &root, None, &mut exports, &mut objects)?;
+    let mut catalog = format!(
+        "quench_runtime::linked_native_sources!{{host quench_test262::Test262RuntimeHost; entry bind_entry: entry_table => ({entry_symbol:?},{entry_metadata:?}); resolver resolve {{\n"
+    );
     let mut binders = String::new();
     let mut count = 1;
     for (i, script) in scripts.iter().enumerate() {
-        let (meta, symbol, source) = emit(script, count, &root, Some(&namespace), &mut exports, &mut objects)?;
+        let (meta, symbol, source) = emit(
+            script,
+            count,
+            &root,
+            Some(&namespace),
+            &mut exports,
+            &mut objects,
+        )?;
         let key = format!("<linked-harness:{i}>");
         writeln!(
             catalog,
@@ -160,7 +204,14 @@ fn run() -> Result<(), String> {
     let mut module_binders = String::new();
     let mut source_binders = String::new();
     for (i, (module, program)) in modules.iter().enumerate() {
-        let (meta, symbol, source) = emit(program, count, &root, Some(&namespace), &mut exports, &mut objects)?;
+        let (meta, symbol, source) = emit(
+            program,
+            count,
+            &root,
+            Some(&namespace),
+            &mut exports,
+            &mut objects,
+        )?;
         let key = format!("<linked-module:{i}>");
         writeln!(
             catalog,
@@ -199,8 +250,14 @@ fn run() -> Result<(), String> {
             .join(",");
         match compilation {
             NativeSourceCompilation::Program(program) => {
-                let (meta, symbol, source) =
-                    emit(&program, count, &root, Some(&namespace), &mut exports, &mut objects)?;
+                let (meta, symbol, source) = emit(
+                    &program,
+                    count,
+                    &root,
+                    Some(&namespace),
+                    &mut exports,
+                    &mut objects,
+                )?;
                 writeln!(
                     catalog,
                     "unit_{count}_table => ({symbol:?},{meta:?},{:?},[{parts}],source {source}),",
@@ -226,7 +283,10 @@ fn run() -> Result<(), String> {
         .map(|name| format!("{name:?}"))
         .collect::<Vec<_>>()
         .join(",");
-    if !sdk.as_ref().is_some_and(|sdk|sdk.provides_semantic_exports()) {
+    if !sdk
+        .as_ref()
+        .is_some_and(|sdk| sdk.provides_semantic_exports())
+    {
         writeln!(catalog,"quench_runtime::export_native_js_operations!(quench_test262::Test262RuntimeHost,semantic_exports,[{operations}]);").unwrap();
     }
     fs::write(root.join(CATALOG_FILENAME), catalog).map_err(|e| e.to_string())?;
@@ -293,8 +353,11 @@ fn main()->std::process::ExitCode{{match run(){{Ok(())=>std::process::ExitCode::
             "payload_minimal": false, "support_artifacts": sdk.report(),
             "dynamic_interface": audit.dynamic_interface, "payload_reduction": payload,
         });
-        fs::write(root.join("link-report.json"), serde_json::to_vec_pretty(&report).map_err(|error| error.to_string())?)
-            .map_err(|error| error.to_string())?;
+        fs::write(
+            root.join("link-report.json"),
+            serde_json::to_vec_pretty(&report).map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?;
         fs::rename(staged, executable).map_err(|error| error.to_string())?;
     }
     println!(

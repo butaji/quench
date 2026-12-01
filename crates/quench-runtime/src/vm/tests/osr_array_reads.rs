@@ -23,7 +23,12 @@ fn shared_osr_reads_fields_in_a_loop_that_stores_elements() {
     let function_id = program
         .functions
         .iter()
-        .position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "fill"))
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "fill")
+        })
         .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
@@ -32,13 +37,25 @@ fn shared_osr_reads_fields_in_a_loop_that_stores_elements() {
         compiled.set_execution_mode(crate::ExecutionMode::Compiled);
         compiled.execute(&program).unwrap();
 
-        assert_eq!(compiled_output.borrow().as_slice(), ["1201100"], "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            ["1201100"],
+            "{policy:?}"
+        );
         let osr = main_osr(&compiled, function_id);
         // Loop sites are analyzed only where the JavaScript tiers run (`PolicyTiers::js_function_tiers`).
         let analyzes = crate::vm::tier_policy::tier_may_run(policy, crate::jit_mode::Tier::ANY);
-        assert_eq!(osr.admitted_sites, usize::from(analyzes), "field-reading store loop admission under {policy:?}");
+        assert_eq!(
+            osr.admitted_sites,
+            usize::from(analyzes),
+            "field-reading store loop admission under {policy:?}"
+        );
         let compiles = super::super::compiled::loop_tier_compiles(policy);
-        assert_eq!(osr.currently_compiled_sites, usize::from(compiles), "store loop native code under {policy:?}");
+        assert_eq!(
+            osr.currently_compiled_sites,
+            usize::from(compiles),
+            "store loop native code under {policy:?}"
+        );
     }
 }
 
@@ -89,9 +106,16 @@ fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
       globalThis.nestedRows = [nestedSeed, [7]];
     "#;
     let program = Engine::specialize(source, "osr-nested-array-read.js").unwrap();
-    let function_id = program.functions.iter().position(|function| {
-        function.header().name.is_some_and(|name| &program.atoms[name as usize] == "nestedGrow")
-    }).unwrap();
+    let function_id = program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "nestedGrow")
+        })
+        .unwrap();
     let expected = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()).with_test262());
     interpreter.execute(&program).unwrap();
@@ -102,17 +126,45 @@ fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
     vm.execute(&program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
     let native_runs = |vm: &Vm| {
-        vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap()
-            .get(function_id).and_then(super::super::program_store::derived_lane_view).unwrap()
-            .osr_diagnostics().native_region_runs
+        vm.programs
+            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .unwrap()
+            .get(function_id)
+            .and_then(super::super::program_store::derived_lane_view)
+            .unwrap()
+            .osr_diagnostics()
+            .native_region_runs
     };
     let before = native_runs(&vm);
     assert!(before > 0, "nested reads must execute in the native body");
-    let diagnostics = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap()
-        .get(function_id).and_then(super::super::program_store::derived_lane_view).unwrap().osr_diagnostics();
-    assert!(diagnostics.native_region_runs > diagnostics.exits + 10,
-        "nested probe must complete native bodies, not merely enter and exit: {diagnostics:?}");
-    assert_eq!(output.borrow().as_slice(), ["108737796", "23", "3", "1", "true", "31", "2", "0", "0", "23", "0"]);
+    let diagnostics = vm
+        .programs
+        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .unwrap()
+        .get(function_id)
+        .and_then(super::super::program_store::derived_lane_view)
+        .unwrap()
+        .osr_diagnostics();
+    assert!(
+        diagnostics.native_region_runs > diagnostics.exits + 10,
+        "nested probe must complete native bodies, not merely enter and exit: {diagnostics:?}"
+    );
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            "108737796",
+            "23",
+            "3",
+            "1",
+            "true",
+            "31",
+            "2",
+            "0",
+            "0",
+            "23",
+            "0"
+        ]
+    );
     vm.collect_now(&program);
     let function_atom = vm.intern_atom("nestedGrow");
     let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
@@ -122,12 +174,21 @@ fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
     let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
     let epoch = vm.heap.collection_epoch();
     vm.heap.make_collection_due_after_growth_for_test();
-    let result = vm.call_value(&program, function, Value::UNDEFINED,
-        &[rows, seed, Value::integer(6000), Value::integer(0)]).unwrap();
+    let result = vm
+        .call_value(
+            &program,
+            function,
+            Value::UNDEFINED,
+            &[rows, seed, Value::integer(6000), Value::integer(0)],
+        )
+        .unwrap();
     let expected_sum: i32 = (1..6000).map(|i| i + if i % 2 == 1 { 7 } else { 3 }).sum();
     assert_eq!(result, Value::integer(expected_sum));
     assert!(native_runs(&vm) > before);
-    assert!(vm.heap.collection_epoch() > epoch, "nested receivers survive rooted debt exit");
+    assert!(
+        vm.heap.collection_epoch() > epoch,
+        "nested receivers survive rooted debt exit"
+    );
 }
 
 #[test]
@@ -176,7 +237,10 @@ fn shared_osr_moves_tagged_array_values_before_effectful_calls() {
     compiled.set_execution_mode(crate::ExecutionMode::Compiled);
     compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
-    assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice());
+    assert_eq!(
+        compiled_output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
     assert_eq!(compiled_output.borrow().as_slice(), ["100 50000"]);
 
     let view = compiled
@@ -187,11 +251,25 @@ fn shared_osr_moves_tagged_array_values_before_effectful_calls() {
         .and_then(super::super::program_store::derived_lane_view)
         .expect("hot tagged-Move callback loop lane view");
     let osr = view.osr_diagnostics();
-    assert_eq!(osr.sites.len(), 1, "one loop must have one OSR site: {osr:?}");
+    assert_eq!(
+        osr.sites.len(),
+        1,
+        "one loop must have one OSR site: {osr:?}"
+    );
     let site = &osr.sites[0];
-    assert!(site.admitted && site.deferred_call, "the call is a resumable exact-PC boundary: {site:?}");
-    assert!(site.compile_attempts > 0 && site.native_region_runs > 0 && site.exits == 0, "tagged Move and its call run natively, the call as a step in place: {site:?}");
-    assert_eq!(site.call_boundary_pcs.len(), 1, "one dynamic callback site: {site:?}");
+    assert!(
+        site.admitted && site.deferred_call,
+        "the call is a resumable exact-PC boundary: {site:?}"
+    );
+    assert!(
+        site.compile_attempts > 0 && site.native_region_runs > 0 && site.exits == 0,
+        "tagged Move and its call run natively, the call as a step in place: {site:?}"
+    );
+    assert_eq!(
+        site.call_boundary_pcs.len(),
+        1,
+        "one dynamic callback site: {site:?}"
+    );
 }
 
 #[test]
@@ -217,7 +295,8 @@ fn shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes() {
       for (let repeat = 0; repeat < 25; repeat++) run(values, effect);
       print(sawHole + " " + calls);
     "#;
-    let program = Engine::specialize(source, "osr-tagged-array-read-hole-call-boundary.js").unwrap();
+    let program =
+        Engine::specialize(source, "osr-tagged-array-read-hole-call-boundary.js").unwrap();
     let function_id = program
         .functions
         .iter()
@@ -240,7 +319,10 @@ fn shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes() {
     compiled.set_execution_mode(crate::ExecutionMode::Compiled);
     compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
-    assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice());
+    assert_eq!(
+        compiled_output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
     assert_eq!(compiled_output.borrow().as_slice(), ["true 50000"]);
 
     let view = compiled
@@ -251,12 +333,29 @@ fn shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes() {
         .and_then(super::super::program_store::derived_lane_view)
         .expect("hot tagged-index callback loop lane view");
     let osr = view.osr_diagnostics();
-    assert_eq!(osr.sites.len(), 1, "one loop must have one OSR site: {osr:?}");
+    assert_eq!(
+        osr.sites.len(),
+        1,
+        "one loop must have one OSR site: {osr:?}"
+    );
     let site = &osr.sites[0];
-    assert!(site.admitted && site.deferred_call, "the callback remains an exact-PC boundary: {site:?}");
-    assert!(site.compile_attempts > 0 && site.native_region_runs > 0, "tagged indexed reads should execute natively: {site:?}");
-    assert_eq!(site.exits, 0, "the dynamic call and a hole's prototype lookup are steps in place, not leaves: {site:?}");
-    assert_eq!(site.call_boundary_pcs.len(), 1, "one dynamic callback site: {site:?}");
+    assert!(
+        site.admitted && site.deferred_call,
+        "the callback remains an exact-PC boundary: {site:?}"
+    );
+    assert!(
+        site.compile_attempts > 0 && site.native_region_runs > 0,
+        "tagged indexed reads should execute natively: {site:?}"
+    );
+    assert_eq!(
+        site.exits, 0,
+        "the dynamic call and a hole's prototype lookup are steps in place, not leaves: {site:?}"
+    );
+    assert_eq!(
+        site.call_boundary_pcs.len(),
+        1,
+        "one dynamic callback site: {site:?}"
+    );
 }
 
 const REPLACED_ARRAY_RECEIVERS_SOURCE: &str = r#"

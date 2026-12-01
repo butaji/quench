@@ -298,9 +298,9 @@ class Invalid extends Base {constructor(){
 }}new Invalid();
 "#,
         &[
-            "true", "true", "true", "4", "7", "1", "true", "true", "5", "7", "2", "true",
-            "true", "6", "7", "3", "true", "true", "7", "7", "4", "true", "true", "8", "5",
-            "true", "5", "6", "true", "true", "true", "true", "true",
+            "true", "true", "true", "4", "7", "1", "true", "true", "5", "7", "2", "true", "true",
+            "6", "7", "3", "true", "true", "7", "7", "4", "true", "true", "8", "5", "true", "5",
+            "6", "true", "true", "true", "true", "true",
         ],
     );
 }

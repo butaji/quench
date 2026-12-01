@@ -1,7 +1,7 @@
 //! Runtime-neutral identity and rooted state shared by async-hooks adapters.
 
-use std::cell::Cell;
 use rustc_hash::FxHashMap;
+use std::cell::Cell;
 use std::rc::Rc;
 
 use quench_runtime::RootId;
@@ -206,7 +206,10 @@ impl SharedAsyncHooksState {
     /// Whether an AsyncLocalStorage store is visible in the current context: what Node's
     /// `AsyncContextFrame.current()` finds, which a captured job or microtask must carry.
     pub(crate) fn has_visible_store(&self) -> bool {
-        !self.local_stores.is_empty() && self.local_stores.contains_key(&self.identity.store_context())
+        !self.local_stores.is_empty()
+            && self
+                .local_stores
+                .contains_key(&self.identity.store_context())
     }
 
     /// Whether a Promise job boundary has work: Promise resources to prune or hooks that
@@ -244,8 +247,11 @@ impl SharedAsyncHooksState {
 impl SharedAsyncHooksState {
     /// The identity counters and cached module of a process at rest that holds no async resource:
     /// a restored process continues numbering where the snapshot's left off.
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
         let Self {
             identity,
             module,
@@ -269,7 +275,10 @@ impl SharedAsyncHooksState {
         // The top level's context, or the native one the event loop polls in, which a restored
         // process's event loop enters again (`process_shared_vm`): a snapshot at the first wait
         // for input is taken there.
-        let at_rest = |id: u64| cells.current_async_id.get() == id && cells.current_store.get() == StoreContext::Resource(id);
+        let at_rest = |id: u64| {
+            cells.current_async_id.get() == id
+                && cells.current_store.get() == StoreContext::Resource(id)
+        };
         require_quiescent(
             (at_rest(ROOT_ASYNC_ID) || at_rest(NATIVE_ASYNC_ID))
                 && cells.current_trigger_id.get() == ROOT_TRIGGER_ASYNC_ID
@@ -297,10 +306,16 @@ impl SharedAsyncHooksState {
         registry.write_snapshot(writer)
     }
 
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::HostSnap;
         self.identity.0.next_async_id.set(HostSnap::read(reader)?);
-        self.identity.0.next_local_storage_id.set(HostSnap::read(reader)?);
+        self.identity
+            .0
+            .next_local_storage_id
+            .set(HostSnap::read(reader)?);
         self.next_job_id = HostSnap::read(reader)?;
         self.module = HostSnap::read(reader)?;
         self.registry.read_snapshot(reader)

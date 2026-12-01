@@ -68,9 +68,16 @@ impl PrototypeHints {
     /// Retires the watch of every hint whose prototype `live` no longer holds: a hint names its
     /// prototype by record id, which an allocation may give another object once it is swept.
     pub(super) fn retire_dead(&mut self, live: impl Fn(Value) -> bool) {
-        let holders = self.holder.iter().chain(&self.own).map(|hint| (hint.holder, &hint.watch));
+        let holders = self
+            .holder
+            .iter()
+            .chain(&self.own)
+            .map(|hint| (hint.holder, &hint.watch));
         let getters = self.getter.iter().map(|hint| (hint.holder, &hint.watch));
-        holders.chain(getters).filter(|(holder, _)| !live(*holder)).for_each(|(_, watch)| watch.retire());
+        holders
+            .chain(getters)
+            .filter(|(holder, _)| !live(*holder))
+            .for_each(|(_, watch)| watch.retire());
     }
 }
 
@@ -82,7 +89,13 @@ impl Vm {
     #[inline(always)]
     pub fn getter_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64, u16)> {
         let hint = self.holder_hints.getter.get(usize::from(index))?;
-        (hint.atom == atom).then(|| (hint.guard, std::rc::Rc::as_ptr(&hint.watch) as u64, hint.slot))
+        (hint.atom == atom).then(|| {
+            (
+                hint.guard,
+                std::rc::Rc::as_ptr(&hint.watch) as u64,
+                hint.slot,
+            )
+        })
     }
 
     /// Makes the own field `slot` of the direct object `object`, which its immediate prototype's
@@ -90,22 +103,41 @@ impl Vm {
     /// record holds, else as a new one, its index below `limit`. `None` once the record has made
     /// its hint again too often, or for another receiver. The prototype is marked first, so a
     /// change to its values retires the hint's watch.
-    pub fn hold_getter_hint(&mut self, owned: Option<u16>, atom: Atom, object: Value, slot: u16, limit: u16) -> Option<u16> {
+    pub fn hold_getter_hint(
+        &mut self,
+        owned: Option<u16>,
+        atom: Atom,
+        object: Value,
+        slot: u16,
+        limit: u16,
+    ) -> Option<u16> {
         let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
         let (guard, prototype) = (receiver.guard_word(), receiver.proto());
         let owned = owned.filter(|&index| usize::from(index) < self.holder_hints.getter.len());
-        let remakes = owned.map_or(0, |index| self.holder_hints.getter[usize::from(index)].remakes + 1);
+        let remakes = owned.map_or(0, |index| {
+            self.holder_hints.getter[usize::from(index)].remakes + 1
+        });
         if remakes > GETTER_HINT_REMAKES {
             return None;
         }
         self.heap.mark_prototype(prototype);
-        let watch = crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
-        let hint = GetterHint { guard, atom, holder: prototype, slot, remakes, watch };
+        let watch =
+            crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
+        let hint = GetterHint {
+            guard,
+            atom,
+            holder: prototype,
+            slot,
+            remakes,
+            watch,
+        };
         if let Some(index) = owned {
             self.holder_hints.getter[usize::from(index)] = hint;
             return Some(index);
         }
-        let index = u16::try_from(self.holder_hints.getter.len()).ok().filter(|&index| index < limit)?;
+        let index = u16::try_from(self.holder_hints.getter.len())
+            .ok()
+            .filter(|&index| index < limit)?;
         self.holder_hints.getter.push(hint);
         Some(index)
     }
@@ -117,12 +149,22 @@ impl Vm {
     /// written its values or changed its layout. `None` for any other receiver or name.
     #[inline(always)]
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(super) fn own_constant_hint_hit(&self, index: u16, atom: Atom, object: Value) -> Option<Value> {
+    pub(super) fn own_constant_hint_hit(
+        &self,
+        index: u16,
+        atom: Atom,
+        object: Value,
+    ) -> Option<Value> {
         let hint = self.holder_hints.own.get(usize::from(index))?;
         let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
         // SAFETY: the hint's watch is live as long as the hint.
         (hint.atom == atom).then(|| unsafe {
-            concrete_own_constant_read(receiver, hint.guard, std::rc::Rc::as_ptr(&hint.watch), hint.value)
+            concrete_own_constant_read(
+                receiver,
+                hint.guard,
+                std::rc::Rc::as_ptr(&hint.watch),
+                hint.value,
+            )
         })?
     }
 
@@ -132,17 +174,36 @@ impl Vm {
     /// any of its values or a change of its layout retires the watch and clears the mark; a
     /// site whose hint retired should not make one again (the object is written after all).
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(super) fn hold_own_constant_hint(&mut self, owned: Option<u16>, atom: Atom, object: Value, value: Value, limit: u16) -> Option<u16> {
+    pub(super) fn hold_own_constant_hint(
+        &mut self,
+        owned: Option<u16>,
+        atom: Atom,
+        object: Value,
+        value: Value,
+        limit: u16,
+    ) -> Option<u16> {
         self.heap.mark_own_constant(object)?;
         let record = self.heap.object_record_by_id(object.direct_object_index()?);
-        let (guard, shape) = (record as *const crate::heap::Object as u64, record.exact_shape());
+        let (guard, shape) = (
+            record as *const crate::heap::Object as u64,
+            record.exact_shape(),
+        );
         let watch = crate::heap::watch_prototype_values(shape)?;
-        let hint = HolderHint { guard, atom, holder: object, value, watch };
-        if let Some(index) = owned.filter(|&index| usize::from(index) < self.holder_hints.own.len()) {
+        let hint = HolderHint {
+            guard,
+            atom,
+            holder: object,
+            value,
+            watch,
+        };
+        if let Some(index) = owned.filter(|&index| usize::from(index) < self.holder_hints.own.len())
+        {
             self.holder_hints.own[usize::from(index)] = hint;
             return Some(index);
         }
-        let index = u16::try_from(self.holder_hints.own.len()).ok().filter(|&index| index < limit)?;
+        let index = u16::try_from(self.holder_hints.own.len())
+            .ok()
+            .filter(|&index| index < limit)?;
         self.holder_hints.own.push(hint);
         Some(index)
     }
@@ -156,7 +217,11 @@ impl Vm {
     #[inline(always)]
     pub fn own_constant_word_operands(&self, index: u16) -> Option<(u64, u64, u64)> {
         let hint = self.holder_hints.own.get(usize::from(index))?;
-        Some((hint.holder.to_bits(), std::rc::Rc::as_ptr(&hint.watch) as u64, hint.value.to_bits()))
+        Some((
+            hint.holder.to_bits(),
+            std::rc::Rc::as_ptr(&hint.watch) as u64,
+            hint.value.to_bits(),
+        ))
     }
 
     /// The own read of the record at `site` probing for an own-constant hint, which met the
@@ -164,21 +229,37 @@ impl Vm {
     /// the same object twice; `None` the first time, and for a site that met another object or
     /// was refused (`refuse_own_constant`), which never probes again.
     #[cold]
-    pub fn probe_own_constant(&mut self, site: usize, atom: Atom, object: Value, value: Value, limit: u16) -> Option<u16> {
+    pub fn probe_own_constant(
+        &mut self,
+        site: usize,
+        atom: Atom,
+        object: Value,
+        value: Value,
+        limit: u16,
+    ) -> Option<u16> {
         let bits = object.to_bits();
         match self.holder_hints.probes.get(&site).copied() {
-            None => { self.holder_hints.probes.insert(site, bits); None }
+            None => {
+                self.holder_hints.probes.insert(site, bits);
+                None
+            }
             Some(seen) if seen == bits => {
                 self.holder_hints.probes.insert(site, OWN_CONSTANT_REFUSED);
                 // Only an object already watched as a prototype: admitting any direct object (the
                 // CONSTANT_FORM mark) still sends a read-and-written object's stores to the slow
                 // path (`st.count = st.count + st.step`: 219 -> 931 Ir per iteration).
-                let watched = self.heap.object_record(object)
-                    .is_some_and(|record| record.was_used_as_prototype() && record.watched_subject().is_some());
-                if !watched { return None; }
+                let watched = self.heap.object_record(object).is_some_and(|record| {
+                    record.was_used_as_prototype() && record.watched_subject().is_some()
+                });
+                if !watched {
+                    return None;
+                }
                 self.hold_own_constant_hint(None, atom, object, value, limit)
             }
-            Some(_) => { self.holder_hints.probes.insert(site, OWN_CONSTANT_REFUSED); None }
+            Some(_) => {
+                self.holder_hints.probes.insert(site, OWN_CONSTANT_REFUSED);
+                None
+            }
         }
     }
 
@@ -204,7 +285,10 @@ impl Vm {
     /// Whether own-constant hint `index` is held and its watch still published.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn own_constant_hint_live(&self, index: u16) -> bool {
-        self.holder_hints.own.get(usize::from(index)).is_some_and(|hint| hint.watch.is_published())
+        self.holder_hints
+            .own
+            .get(usize::from(index))
+            .is_some_and(|hint| hint.watch.is_published())
     }
 
     /// The first live own-constant hint for a read of `atom` (`own_constant_hint_live`): the
@@ -213,20 +297,40 @@ impl Vm {
     /// under an identity guard on the object, so a hint for another object only costs the guard.
     /// Every atom's answer from `own_constant_of` that holds now, by atom: what a lowering off
     /// the program's thread may fold (`FactTables`).
-    pub fn own_constants(&self) -> std::collections::BTreeMap<Atom, crate::vm::engine_types::OwnConstant> {
+    pub fn own_constants(
+        &self,
+    ) -> std::collections::BTreeMap<Atom, crate::vm::engine_types::OwnConstant> {
         let mut constants = std::collections::BTreeMap::new();
-        for hint in self.holder_hints.own.iter().filter(|hint| hint.watch.is_published()) {
-            if !constants.contains_key(&hint.atom) && let Some(constant) = self.own_constant_of(hint.atom) {
+        for hint in self
+            .holder_hints
+            .own
+            .iter()
+            .filter(|hint| hint.watch.is_published())
+        {
+            if !constants.contains_key(&hint.atom)
+                && let Some(constant) = self.own_constant_of(hint.atom)
+            {
                 constants.insert(hint.atom, constant);
             }
         }
         constants
     }
 
-    pub(super) fn own_constant_of(&self, atom: Atom) -> Option<crate::vm::engine_types::OwnConstant> {
-        let hint = self.holder_hints.own.iter().find(|hint| hint.atom == atom && hint.watch.is_published())?;
+    pub(super) fn own_constant_of(
+        &self,
+        atom: Atom,
+    ) -> Option<crate::vm::engine_types::OwnConstant> {
+        let hint = self
+            .holder_hints
+            .own
+            .iter()
+            .find(|hint| hint.atom == atom && hint.watch.is_published())?;
         let shape = self.heap.object(hint.holder)?.exact_shape();
-        Some(crate::vm::engine_types::OwnConstant { object: hint.holder, shape, value: hint.value })
+        Some(crate::vm::engine_types::OwnConstant {
+            object: hint.holder,
+            shape,
+            value: hint.value,
+        })
     }
 }
 

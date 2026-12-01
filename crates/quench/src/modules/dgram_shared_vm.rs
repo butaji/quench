@@ -3,7 +3,9 @@
 //! before the socket is bound wait in its queue until it is listening.
 
 use crate::modules::js::node_state;
-use crate::modules::js::{arg, call_method, emit, get, is_nullish, is_undefined, methods, put, Context, Outcome};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, emit, get, is_nullish, is_undefined, methods, put,
+};
 use quench_runtime::{RootId, RootedError};
 
 /// A socket's bind phase.
@@ -110,7 +112,11 @@ fn number(c: &Context<'_>, value: RootId) -> Option<f64> {
     c.rooted_value(value).and_then(|value| value.as_number())
 }
 
-fn closure(c: &mut Context<'_>, operation: quench_runtime::HostFunctionId, captures: &[RootId]) -> Outcome {
+fn closure(
+    c: &mut Context<'_>,
+    operation: quench_runtime::HostFunctionId,
+    captures: &[RootId],
+) -> Outcome {
     let data = c.array_rooted(captures)?;
     c.host_function_with_data(operation, data)
 }
@@ -132,10 +138,20 @@ fn errno_exception(c: &mut Context<'_>, status: RootId, syscall: &str) -> Outcom
 }
 
 /// Node's `ExceptionWithHostPort(err, syscall, address, port)`.
-fn host_port_exception(c: &mut Context<'_>, status: RootId, syscall: &str, address: RootId, port: RootId) -> Outcome {
+fn host_port_exception(
+    c: &mut Context<'_>,
+    status: RootId,
+    syscall: &str,
+    address: RootId,
+    port: RootId,
+) -> Outcome {
     let syscall = c.string_rooted(syscall);
     let undefined = c.undefined();
-    super::util_module_shared_vm::exception_with_host_port(c, undefined, &[status, syscall, address, port])
+    super::util_module_shared_vm::exception_with_host_port(
+        c,
+        undefined,
+        &[status, syscall, address, port],
+    )
 }
 
 /// Throw `ErrnoException(status, syscall)` for a failed handle call.
@@ -156,7 +172,8 @@ struct Intrinsics {
 }
 
 fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
-    let holder = crate::host::shared_vm::commonjs::cached_native_binding(c, "\0dgram:intrinsics", build)?;
+    let holder =
+        crate::host::shared_vm::commonjs::cached_native_binding(c, "\0dgram:intrinsics", build)?;
     Ok(Intrinsics {
         state_slot: get(c, holder, "stateSlot")?,
         owner: get(c, holder, "owner")?,
@@ -166,32 +183,107 @@ fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
 }
 
 const PROTOTYPE_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 26] = [
-    ("bind", crate::host::shared_vm::marked_operation!("dgramBind")),
-    ("connect", crate::host::shared_vm::marked_operation!("dgramConnect")),
-    ("disconnect", crate::host::shared_vm::marked_operation!("dgramDisconnect")),
-    ("send", crate::host::shared_vm::marked_operation!("dgramSend")),
-    ("sendto", crate::host::shared_vm::marked_operation!("dgramSendTo")),
-    ("close", crate::host::shared_vm::marked_operation!("dgramClose")),
-    ("address", crate::host::shared_vm::marked_operation!("dgramAddress")),
-    ("remoteAddress", crate::host::shared_vm::marked_operation!("dgramRemoteAddress")),
-    ("setBroadcast", crate::host::shared_vm::marked_operation!("dgramSetBroadcast")),
-    ("setTTL", crate::host::shared_vm::marked_operation!("dgramSetTtl")),
-    ("setMulticastTTL", crate::host::shared_vm::marked_operation!("dgramSetMulticastTtl")),
-    ("setMulticastLoopback", crate::host::shared_vm::marked_operation!("dgramSetMulticastLoopback")),
-    ("setMulticastInterface", crate::host::shared_vm::marked_operation!("dgramSetMulticastInterface")),
-    ("addMembership", crate::host::shared_vm::marked_operation!("dgramAddMembership")),
-    ("dropMembership", crate::host::shared_vm::marked_operation!("dgramDropMembership")),
-    ("addSourceSpecificMembership", crate::host::shared_vm::marked_operation!("dgramAddSourceMembership")),
-    ("dropSourceSpecificMembership", crate::host::shared_vm::marked_operation!("dgramDropSourceMembership")),
+    (
+        "bind",
+        crate::host::shared_vm::marked_operation!("dgramBind"),
+    ),
+    (
+        "connect",
+        crate::host::shared_vm::marked_operation!("dgramConnect"),
+    ),
+    (
+        "disconnect",
+        crate::host::shared_vm::marked_operation!("dgramDisconnect"),
+    ),
+    (
+        "send",
+        crate::host::shared_vm::marked_operation!("dgramSend"),
+    ),
+    (
+        "sendto",
+        crate::host::shared_vm::marked_operation!("dgramSendTo"),
+    ),
+    (
+        "close",
+        crate::host::shared_vm::marked_operation!("dgramClose"),
+    ),
+    (
+        "address",
+        crate::host::shared_vm::marked_operation!("dgramAddress"),
+    ),
+    (
+        "remoteAddress",
+        crate::host::shared_vm::marked_operation!("dgramRemoteAddress"),
+    ),
+    (
+        "setBroadcast",
+        crate::host::shared_vm::marked_operation!("dgramSetBroadcast"),
+    ),
+    (
+        "setTTL",
+        crate::host::shared_vm::marked_operation!("dgramSetTtl"),
+    ),
+    (
+        "setMulticastTTL",
+        crate::host::shared_vm::marked_operation!("dgramSetMulticastTtl"),
+    ),
+    (
+        "setMulticastLoopback",
+        crate::host::shared_vm::marked_operation!("dgramSetMulticastLoopback"),
+    ),
+    (
+        "setMulticastInterface",
+        crate::host::shared_vm::marked_operation!("dgramSetMulticastInterface"),
+    ),
+    (
+        "addMembership",
+        crate::host::shared_vm::marked_operation!("dgramAddMembership"),
+    ),
+    (
+        "dropMembership",
+        crate::host::shared_vm::marked_operation!("dgramDropMembership"),
+    ),
+    (
+        "addSourceSpecificMembership",
+        crate::host::shared_vm::marked_operation!("dgramAddSourceMembership"),
+    ),
+    (
+        "dropSourceSpecificMembership",
+        crate::host::shared_vm::marked_operation!("dgramDropSourceMembership"),
+    ),
     ("ref", crate::host::shared_vm::marked_operation!("dgramRef")),
-    ("unref", crate::host::shared_vm::marked_operation!("dgramUnref")),
-    ("setRecvBufferSize", crate::host::shared_vm::marked_operation!("dgramSetRecvBufferSize")),
-    ("setSendBufferSize", crate::host::shared_vm::marked_operation!("dgramSetSendBufferSize")),
-    ("getRecvBufferSize", crate::host::shared_vm::marked_operation!("dgramGetRecvBufferSize")),
-    ("getSendBufferSize", crate::host::shared_vm::marked_operation!("dgramGetSendBufferSize")),
-    ("getSendQueueSize", crate::host::shared_vm::marked_operation!("dgramGetSendQueueSize")),
-    ("getSendQueueCount", crate::host::shared_vm::marked_operation!("dgramGetSendQueueCount")),
-    ("_healthCheck", crate::host::shared_vm::marked_operation!("dgramHealthCheck")),
+    (
+        "unref",
+        crate::host::shared_vm::marked_operation!("dgramUnref"),
+    ),
+    (
+        "setRecvBufferSize",
+        crate::host::shared_vm::marked_operation!("dgramSetRecvBufferSize"),
+    ),
+    (
+        "setSendBufferSize",
+        crate::host::shared_vm::marked_operation!("dgramSetSendBufferSize"),
+    ),
+    (
+        "getRecvBufferSize",
+        crate::host::shared_vm::marked_operation!("dgramGetRecvBufferSize"),
+    ),
+    (
+        "getSendBufferSize",
+        crate::host::shared_vm::marked_operation!("dgramGetSendBufferSize"),
+    ),
+    (
+        "getSendQueueSize",
+        crate::host::shared_vm::marked_operation!("dgramGetSendQueueSize"),
+    ),
+    (
+        "getSendQueueCount",
+        crate::host::shared_vm::marked_operation!("dgramGetSendQueueCount"),
+    ),
+    (
+        "_healthCheck",
+        crate::host::shared_vm::marked_operation!("dgramHealthCheck"),
+    ),
 ];
 
 fn build(c: &mut Context<'_>) -> Outcome {
@@ -208,14 +300,22 @@ fn build(c: &mut Context<'_>) -> Outcome {
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     let emitter = get(c, emitter_api, "emitterCtor")?;
-    let socket = c.host_constructor_named_with_data(crate::host::shared_vm::operation!("dgramSocketConstruct"), "Socket", emitter)?;
+    let socket = c.host_constructor_named_with_data(
+        crate::host::shared_vm::operation!("dgramSocketConstruct"),
+        "Socket",
+        emitter,
+    )?;
     let prototype = get(c, socket, "prototype")?;
     let emitter_prototype = get(c, emitter, "prototype")?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
     c.set_prototype_rooted(socket, emitter)?;
     methods(c, prototype, &PROTOTYPE_METHODS)?;
-    let dispose = c.host_function_named(crate::host::shared_vm::operation!("dgramAsyncDispose"), "[Symbol.asyncDispose]")?;
-    let key = super::fs_shared_vm::classes::well_known_symbol(c, "asyncDispose", "nodejs.asyncDispose")?;
+    let dispose = c.host_function_named(
+        crate::host::shared_vm::operation!("dgramAsyncDispose"),
+        "[Symbol.asyncDispose]",
+    )?;
+    let key =
+        super::fs_shared_vm::classes::well_known_symbol(c, "asyncDispose", "nodejs.asyncDispose")?;
     c.define_data_property_rooted(prototype, key, dispose, true, false, true)?;
     put(c, holder, "Socket", socket)?;
     Ok(holder)
@@ -223,7 +323,10 @@ fn build(c: &mut Context<'_>) -> Outcome {
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.object_rooted()?;
-    let create = c.host_function_named(crate::host::shared_vm::operation!("dgramCreateSocket"), "createSocket")?;
+    let create = c.host_function_named(
+        crate::host::shared_vm::operation!("dgramCreateSocket"),
+        "createSocket",
+    )?;
     put(c, module, "createSocket", create)?;
     let socket = intrinsics(c)?.socket;
     put(c, module, "Socket", socket)?;
@@ -255,7 +358,10 @@ fn phase<P: Phase>(c: &mut Context<'_>, state: RootId) -> Result<P, RootedError>
 }
 
 fn set_phase<P: Phase>(c: &mut Context<'_>, state: RootId, phase: P) -> Result<(), RootedError> {
-    let index = P::ALL.iter().position(|candidate| *candidate == phase).expect("listed phase");
+    let index = P::ALL
+        .iter()
+        .position(|candidate| *candidate == phase)
+        .expect("listed phase");
     let value = c.number(index as f64);
     put(c, state, P::FIELD, value)
 }
@@ -269,7 +375,11 @@ fn running_handle(c: &mut Context<'_>, socket: RootId) -> Outcome {
     let state = state(c, socket)?;
     let handle = handle(c, state)?;
     if is_nullish(c, handle) {
-        return Err(super::node_errors_shared_vm::throw_coded_error(c, crate::modules::codes::SOCKET_DGRAM_NOT_RUNNING, "Not running"));
+        return Err(super::node_errors_shared_vm::throw_coded_error(
+            c,
+            crate::modules::codes::SOCKET_DGRAM_NOT_RUNNING,
+            "Not running",
+        ));
     }
     Ok(handle)
 }
@@ -281,18 +391,26 @@ pub(crate) fn health_check(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
 
 /// A UDP handle of `type`, its methods and lookup bound to the family.
 fn new_handle(c: &mut Context<'_>, kind: RootId, lookup: RootId) -> Outcome {
-    let Some(family) = c
-        .string_text(kind)?
-        .and_then(|text| TYPES.iter().find(|(name, _)| *name == text).map(|(_, family)| *family))
-    else {
-        return Err(super::node_errors_shared_vm::throw_coded_type_error(c, crate::modules::codes::SOCKET_BAD_TYPE, "Bad socket type specified. Valid types are: udp4, udp6"));
+    let Some(family) = c.string_text(kind)?.and_then(|text| {
+        TYPES
+            .iter()
+            .find(|(name, _)| *name == text)
+            .map(|(_, family)| *family)
+    }) else {
+        return Err(super::node_errors_shared_vm::throw_coded_type_error(
+            c,
+            crate::modules::codes::SOCKET_BAD_TYPE,
+            "Bad socket type specified. Valid types are: udp4, udp6",
+        ));
     };
     let lookup = if is_undefined(c, lookup) {
         let dns = crate::host::shared_vm::commonjs::dns_module(c)?;
         get(c, dns, "lookup")?
     } else {
         if !c.is_callable_rooted(lookup)? {
-            return Err(super::util_shared_vm::argument_type_error(c, lookup, "lookup", "function")?);
+            return Err(super::util_shared_vm::argument_type_error(
+                c, lookup, "lookup", "function",
+            )?);
         }
         lookup
     };
@@ -301,9 +419,16 @@ fn new_handle(c: &mut Context<'_>, kind: RootId, lookup: RootId) -> Outcome {
     let handle = c.construct_rooted(udp, udp, &[])?;
     let family_number = c.number(family.number());
     let loopback = c.string_rooted(family.loopback());
-    let resolve = closure(c, crate::host::shared_vm::operation!("dgramHandleLookup"), &[lookup, family_number, loopback])?;
+    let resolve = closure(
+        c,
+        crate::host::shared_vm::operation!("dgramHandleLookup"),
+        &[lookup, family_number, loopback],
+    )?;
     put(c, handle, "lookup", resolve)?;
-    for (name, method) in ["bind", "connect", "send"].into_iter().zip(family.methods()) {
+    for (name, method) in ["bind", "connect", "send"]
+        .into_iter()
+        .zip(family.methods())
+    {
         let function = get(c, handle, method)?;
         put(c, handle, name, function)?;
     }
@@ -316,7 +441,11 @@ pub(crate) fn handle_lookup(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
     let family = capture(c, 1)?;
     let loopback = capture(c, 2)?;
     let (address, callback) = (arg(c, args, 0), arg(c, args, 1));
-    let address = if c.truthy_rooted(address)? { address } else { loopback };
+    let address = if c.truthy_rooted(address)? {
+        address
+    } else {
+        loopback
+    };
     let undefined = c.undefined();
     c.call_rooted(lookup, undefined, &[address, family, callback])
 }
@@ -337,11 +466,23 @@ pub(crate) fn socket_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
         options = kind;
         kind = get(c, options, "type")?;
         lookup = get(c, options, "lookup")?;
-        for name in ["recvBufferSize", "sendBufferSize", "reuseAddr", "reusePort", "ipv6Only"] {
+        for name in [
+            "recvBufferSize",
+            "sendBufferSize",
+            "reuseAddr",
+            "reusePort",
+            "ipv6Only",
+        ] {
             let value = get(c, options, name)?;
             if BUFFER_SIZE_OPTIONS.contains(&name) && c.truthy_rooted(value)? {
                 let maximum = c.number(f64::from(u32::MAX));
-                super::util_shared_vm::validate_integer(c, value, &format!("options.{name}"), 0.0, maximum)?;
+                super::util_shared_vm::validate_integer(
+                    c,
+                    value,
+                    &format!("options.{name}"),
+                    0.0,
+                    maximum,
+                )?;
             }
             put(c, state, name, value)?;
         }
@@ -353,7 +494,12 @@ pub(crate) fn socket_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
                 let valid = call_method(c, class, "isBlockList", &[list])?;
                 if !c.truthy_rooted(valid)? {
                     let name = format!("options.{}", option.name());
-                    return Err(super::util_shared_vm::argument_type_error_with_expected(c, list, &name, "an net.BlockList")?);
+                    return Err(super::util_shared_vm::argument_type_error_with_expected(
+                        c,
+                        list,
+                        &name,
+                        "an net.BlockList",
+                    )?);
                 }
                 put(c, state, option.name(), list)?;
             }
@@ -377,7 +523,11 @@ pub(crate) fn socket_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
         let signal = get(c, options, "signal")?;
         if !is_undefined(c, signal) {
             super::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
-            let close = closure(c, crate::host::shared_vm::operation!("dgramCloseOnAbort"), &[this])?;
+            let close = closure(
+                c,
+                crate::host::shared_vm::operation!("dgramCloseOnAbort"),
+                &[this],
+            )?;
             let aborted = get(c, signal, "aborted")?;
             if c.truthy_rooted(aborted)? {
                 next_tick(c, close, &[])?;
@@ -410,9 +560,14 @@ pub(crate) fn create_socket(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 }
 
 fn buffer_size(c: &mut Context<'_>, socket: RootId, size: RootId, receive: bool) -> Outcome {
-    let valid = number(c, size).is_some_and(|value| value >= 0.0 && value.fract() == 0.0 && value <= f64::from(u32::MAX));
+    let valid = number(c, size)
+        .is_some_and(|value| value >= 0.0 && value.fract() == 0.0 && value <= f64::from(u32::MAX));
     if !valid {
-        return Err(super::node_errors_shared_vm::throw_coded_type_error(c, crate::modules::codes::SOCKET_BAD_BUFFER_SIZE, "Buffer size must be a positive integer"));
+        return Err(super::node_errors_shared_vm::throw_coded_type_error(
+            c,
+            crate::modules::codes::SOCKET_BAD_BUFFER_SIZE,
+            "Buffer size must be a positive integer",
+        ));
     }
     let state = state(c, socket)?;
     let handle = handle(c, state)?;
@@ -433,9 +588,15 @@ fn buffer_size(c: &mut Context<'_>, socket: RootId, size: RootId, receive: bool)
 fn start_listening(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedError> {
     let state = state(c, socket)?;
     let handle = handle(c, state)?;
-    let on_message = c.host_function_named(crate::host::shared_vm::operation!("dgramOnMessage"), "onMessage")?;
+    let on_message = c.host_function_named(
+        crate::host::shared_vm::operation!("dgramOnMessage"),
+        "onMessage",
+    )?;
     put(c, handle, "onmessage", on_message)?;
-    let on_error = c.host_function_named(crate::host::shared_vm::operation!("dgramOnError"), "onError")?;
+    let on_error = c.host_function_named(
+        crate::host::shared_vm::operation!("dgramOnError"),
+        "onError",
+    )?;
     put(c, handle, "onerror", on_error)?;
     call_method(c, handle, "recvStart", &[])?;
     let yes = c.boolean(true);
@@ -457,7 +618,12 @@ fn owner(c: &mut Context<'_>, handle: RootId) -> Outcome {
 
 /// `onmessage(nread, handle, buf, rinfo)`.
 pub(crate) fn on_message(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (nread, handle, buffer, rinfo) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+    let (nread, handle, buffer, rinfo) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+    );
     let socket = owner(c, handle)?;
     if number(c, nread).is_some_and(|nread| nread < 0.0) {
         let error = errno_exception(c, nread, "recvmsg")?;
@@ -497,8 +663,16 @@ fn enqueue(c: &mut Context<'_>, socket: RootId, entry: RootId) -> Result<(), Roo
             .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
         let emitter = get(c, emitter_api, "emitterCtor")?;
         let monitor = get(c, emitter, "errorMonitor")?;
-        let success = closure(c, crate::host::shared_vm::operation!("dgramListenSuccess"), &[socket, monitor])?;
-        let failure = closure(c, crate::host::shared_vm::operation!("dgramListenError"), &[socket, success])?;
+        let success = closure(
+            c,
+            crate::host::shared_vm::operation!("dgramListenSuccess"),
+            &[socket, monitor],
+        )?;
+        let failure = closure(
+            c,
+            crate::host::shared_vm::operation!("dgramListenError"),
+            &[socket, success],
+        )?;
         put(c, state, "queueFailure", failure)?;
         if c.is_symbol_rooted(monitor)? {
             call_method(c, socket, "once", &[monitor, failure])?;
@@ -548,14 +722,26 @@ pub(crate) fn bind(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     let handle = running_handle(c, this)?;
     let state = state(c, this)?;
     if phase::<BindState>(c, state)? != BindState::Unbound {
-        return Err(super::node_errors_shared_vm::throw_coded_error(c, crate::modules::codes::SOCKET_ALREADY_BOUND, "Socket is already bound"));
+        return Err(super::node_errors_shared_vm::throw_coded_error(
+            c,
+            crate::modules::codes::SOCKET_ALREADY_BOUND,
+            "Socket is already bound",
+        ));
     }
     set_phase(c, state, BindState::Binding)?;
     if let Some(&callback) = args.last() {
         if c.is_callable_rooted(callback)? {
             let pair = c.array_rooted(&[])?;
-            let remove = closure(c, crate::host::shared_vm::operation!("dgramBindRemove"), &[this, pair])?;
-            let listening = closure(c, crate::host::shared_vm::operation!("dgramBindListening"), &[this, pair, callback])?;
+            let remove = closure(
+                c,
+                crate::host::shared_vm::operation!("dgramBindRemove"),
+                &[this, pair],
+            )?;
+            let listening = closure(
+                c,
+                crate::host::shared_vm::operation!("dgramBindListening"),
+                &[this, pair, callback],
+            )?;
             put(c, pair, "0", remove)?;
             put(c, pair, "1", listening)?;
             let error_event = c.string_rooted("error");
@@ -570,17 +756,29 @@ pub(crate) fn bind(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
         (get(c, first, "port")?, address)
     } else {
         let address = arg(c, args, 1);
-        let address = if c.is_callable_rooted(address)? { c.undefined() } else { address };
+        let address = if c.is_callable_rooted(address)? {
+            c.undefined()
+        } else {
+            address
+        };
         (first, address)
     };
     let address = if c.truthy_rooted(address)? {
         address
     } else {
         let kind = get(c, this, "type")?;
-        let family = if c.string_text(kind)?.as_deref() == Some("udp6") { TYPES[1].1 } else { TYPES[0].1 };
+        let family = if c.string_text(kind)?.as_deref() == Some("udp6") {
+            TYPES[1].1
+        } else {
+            TYPES[0].1
+        };
         c.string_rooted(family.any())
     };
-    let bound = closure(c, crate::host::shared_vm::operation!("dgramAfterBindLookup"), &[this, port])?;
+    let bound = closure(
+        c,
+        crate::host::shared_vm::operation!("dgramAfterBindLookup"),
+        &[this, port],
+    )?;
     call_method(c, handle, "lookup", &[address, bound])?;
     Ok(this)
 }
@@ -632,7 +830,11 @@ pub(crate) fn after_bind_lookup(c: &mut Context<'_>, _: RootId, args: &[RootId])
         }
     }
     let flags = c.number(f64::from(flags));
-    let bound_port = if c.truthy_rooted(port)? { port } else { c.number(0.0) };
+    let bound_port = if c.truthy_rooted(port)? {
+        port
+    } else {
+        c.number(0.0)
+    };
     let status = call_method(c, handle, "bind", &[ip, bound_port, flags])?;
     if c.truthy_rooted(status)? {
         let error = host_port_exception(c, status, "bind", ip, port)?;
@@ -645,7 +847,11 @@ pub(crate) fn after_bind_lookup(c: &mut Context<'_>, _: RootId, args: &[RootId])
 }
 
 /// Node's `validatePort(port, 'Port', allowZero)`.
-fn validate_port(c: &mut Context<'_>, port: RootId, allow_zero: bool) -> Result<RootId, RootedError> {
+fn validate_port(
+    c: &mut Context<'_>,
+    port: RootId,
+    allow_zero: bool,
+) -> Result<RootId, RootedError> {
     let candidate = match number(c, port) {
         Some(value) => Some(value),
         None => match c.string_text(port)? {
@@ -654,15 +860,25 @@ fn validate_port(c: &mut Context<'_>, port: RootId, allow_zero: bool) -> Result<
         },
     };
     match candidate {
-        Some(value) if value.fract() == 0.0 && (0.0..=MAX_PORT).contains(&value) && (allow_zero || value != 0.0) => {
+        Some(value)
+            if value.fract() == 0.0
+                && (0.0..=MAX_PORT).contains(&value)
+                && (allow_zero || value != 0.0) =>
+        {
             Ok(c.number(value))
         }
         _ => {
             let received = super::util_shared_vm::argument_type_description(c, port)?;
             let relation = if allow_zero { ">=" } else { ">" };
             let limit = u32::from(u16::MAX) + 1;
-            let error = c.range_error_rooted(&format!("Port should be {relation} 0 and < {limit}. Received {received}."))?;
-            super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::SOCKET_BAD_PORT)?;
+            let error = c.range_error_rooted(&format!(
+                "Port should be {relation} 0 and < {limit}. Received {received}."
+            ))?;
+            super::node_errors_shared_vm::decorate_range_error(
+                c,
+                error,
+                crate::modules::codes::SOCKET_BAD_PORT,
+            )?;
             Err(c.throw(error))
         }
     }
@@ -693,15 +909,25 @@ pub(crate) fn connect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
         address = c.string_rooted("");
     }
     if c.string_text(address)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(c, address, "address", "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, address, "address", "string",
+        )?);
     }
     let state = state(c, this)?;
     if phase::<ConnectState>(c, state)? != ConnectState::Disconnected {
-        return Err(super::node_errors_shared_vm::throw_coded_error(c, crate::modules::codes::SOCKET_DGRAM_IS_CONNECTED, "Already connected"));
+        return Err(super::node_errors_shared_vm::throw_coded_error(
+            c,
+            crate::modules::codes::SOCKET_DGRAM_IS_CONNECTED,
+            "Already connected",
+        ));
     }
     set_phase(c, state, ConnectState::Connecting)?;
     bind_implicitly(c, this, state)?;
-    let pending = closure(c, crate::host::shared_vm::operation!("dgramConnectNow"), &[this, port, address, callback])?;
+    let pending = closure(
+        c,
+        crate::host::shared_vm::operation!("dgramConnectNow"),
+        &[this, port, address, callback],
+    )?;
     if phase::<BindState>(c, state)? != BindState::Bound {
         enqueue(c, this, pending)?;
     } else {
@@ -723,7 +949,11 @@ pub(crate) fn connect_now(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outco
     }
     let state = state(c, socket)?;
     let handle = handle(c, state)?;
-    let resolved = closure(c, crate::host::shared_vm::operation!("dgramAfterConnectLookup"), &[socket, port, address, callback])?;
+    let resolved = closure(
+        c,
+        crate::host::shared_vm::operation!("dgramAfterConnectLookup"),
+        &[socket, port, address, callback],
+    )?;
     call_method(c, handle, "lookup", &[address, resolved])?;
     Ok(c.undefined())
 }
@@ -750,13 +980,21 @@ pub(crate) fn after_connect_lookup(c: &mut Context<'_>, _: RootId, args: &[RootI
     }
     if c.truthy_rooted(error)? {
         set_phase(c, state, ConnectState::Disconnected)?;
-        let report = closure(c, crate::host::shared_vm::operation!("dgramConnectFailed"), &[socket, callback, error])?;
+        let report = closure(
+            c,
+            crate::host::shared_vm::operation!("dgramConnectFailed"),
+            &[socket, callback, error],
+        )?;
         next_tick(c, report, &[])?;
         return Ok(c.undefined());
     }
     set_phase(c, state, ConnectState::Connected)?;
     let event = c.string_rooted("connect");
-    let announce = closure(c, crate::host::shared_vm::operation!("dgramEmitEvent"), &[socket, event])?;
+    let announce = closure(
+        c,
+        crate::host::shared_vm::operation!("dgramEmitEvent"),
+        &[socket, event],
+    )?;
     next_tick(c, announce, &[])?;
     Ok(c.undefined())
 }
@@ -787,7 +1025,11 @@ pub(crate) fn emit_event(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcom
 pub(crate) fn disconnect(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let state = state(c, this)?;
     if phase::<ConnectState>(c, state)? != ConnectState::Connected {
-        return Err(super::node_errors_shared_vm::throw_coded_error(c, crate::modules::codes::SOCKET_DGRAM_NOT_CONNECTED, "Not connected"));
+        return Err(super::node_errors_shared_vm::throw_coded_error(
+            c,
+            crate::modules::codes::SOCKET_DGRAM_NOT_CONNECTED,
+            "Not connected",
+        ));
     }
     let handle = handle(c, state)?;
     let status = call_method(c, handle, "disconnect", &[])?;
@@ -826,7 +1068,12 @@ fn slice_buffer(c: &mut Context<'_>, buffer: RootId, offset: RootId, length: Roo
     } else if is_view(c, buffer) {
         buffer
     } else {
-        return Err(super::util_shared_vm::argument_type_error_with_expected(c, buffer, "buffer", BUFFER_TYPES)?);
+        return Err(super::util_shared_vm::argument_type_error_with_expected(
+            c,
+            buffer,
+            "buffer",
+            BUFFER_TYPES,
+        )?);
     };
     let offset = f64::from(quench_runtime::units::to_uint32(c.to_number(offset)?));
     let length = f64::from(quench_runtime::units::to_uint32(c.to_number(length)?));
@@ -835,7 +1082,11 @@ fn slice_buffer(c: &mut Context<'_>, buffer: RootId, offset: RootId, length: Roo
     for (name, end) in [("offset", offset), ("length", offset + length)] {
         if end > size {
             let error = c.range_error_rooted(&format!("\"{name}\" is outside of buffer bounds"))?;
-            super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::BUFFER_OUT_OF_BOUNDS)?;
+            super::node_errors_shared_vm::decorate_range_error(
+                c,
+                error,
+                crate::modules::codes::BUFFER_OUT_OF_BOUNDS,
+            )?;
             return Err(c.throw(error));
         }
     }
@@ -856,7 +1107,12 @@ fn buffer_list(c: &mut Context<'_>, buffer: RootId) -> Result<Option<Vec<RootId>
             return Ok(Some(vec![call_method(c, class, "from", &[buffer])?]));
         }
         if !is_view(c, buffer) {
-            return Err(super::util_shared_vm::argument_type_error_with_expected(c, buffer, "buffer", BUFFER_TYPES)?);
+            return Err(super::util_shared_vm::argument_type_error_with_expected(
+                c,
+                buffer,
+                "buffer",
+                BUFFER_TYPES,
+            )?);
         }
         return Ok(Some(vec![buffer]));
     }
@@ -905,11 +1161,20 @@ pub(crate) fn send(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
             callback = offset;
         }
         if c.truthy_rooted(port)? || c.truthy_rooted(address)? {
-            return Err(super::node_errors_shared_vm::throw_coded_error(c, crate::modules::codes::SOCKET_DGRAM_IS_CONNECTED, "Already connected"));
+            return Err(super::node_errors_shared_vm::throw_coded_error(
+                c,
+                crate::modules::codes::SOCKET_DGRAM_IS_CONNECTED,
+                "Already connected",
+            ));
         }
     }
     let Some(mut list) = buffer_list(c, buffer)? else {
-        return Err(super::util_shared_vm::argument_type_error_with_expected(c, buffer, "buffer list arguments", BUFFER_TYPES)?);
+        return Err(super::util_shared_vm::argument_type_error_with_expected(
+            c,
+            buffer,
+            "buffer list arguments",
+            BUFFER_TYPES,
+        )?);
     };
     if !connected {
         port = validate_port(c, port, false)?;
@@ -921,7 +1186,9 @@ pub(crate) fn send(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
         callback = address;
         address = c.undefined();
     } else if !is_nullish(c, address) && c.string_text(address)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(c, address, "address", "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, address, "address", "string",
+        )?);
     }
     running_handle(c, this)?;
     bind_implicitly(c, this, state)?;
@@ -932,11 +1199,19 @@ pub(crate) fn send(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     }
     let list = c.array_rooted(&list)?;
     if phase::<BindState>(c, state)? != BindState::Bound {
-        let pending = closure(c, crate::host::shared_vm::operation!("dgramQueuedSend"), &[this, list, port, address, callback])?;
+        let pending = closure(
+            c,
+            crate::host::shared_vm::operation!("dgramQueuedSend"),
+            &[this, list, port, address, callback],
+        )?;
         enqueue(c, this, pending)?;
         return Ok(c.undefined());
     }
-    let resolved = closure(c, crate::host::shared_vm::operation!("dgramAfterSendLookup"), &[this, list, address, port, callback])?;
+    let resolved = closure(
+        c,
+        crate::host::shared_vm::operation!("dgramAfterSendLookup"),
+        &[this, list, address, port, callback],
+    )?;
     if connected {
         let null = c.null();
         let undefined = c.undefined();
@@ -950,7 +1225,13 @@ pub(crate) fn send(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
 
 /// Whether the socket's `option` list blocks `ip`, in `family` (`ipv4`/`ipv6`) or the
 /// family `isIP` reads from it.
-fn blocked(c: &mut Context<'_>, state: RootId, option: BlockListOption, ip: RootId, family: Option<String>) -> Result<bool, RootedError> {
+fn blocked(
+    c: &mut Context<'_>,
+    state: RootId,
+    option: BlockListOption,
+    ip: RootId,
+    family: Option<String>,
+) -> Result<bool, RootedError> {
     let list = get(c, state, option.name())?;
     if !c.truthy_rooted(list)? {
         return Ok(false);
@@ -979,12 +1260,16 @@ pub(crate) fn send_to(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
     for (index, name) in [(1, "offset"), (2, "length"), (3, "port")] {
         let value = arg(c, args, index);
         if number(c, value).is_none() {
-            return Err(super::util_shared_vm::argument_type_error(c, value, name, "number")?);
+            return Err(super::util_shared_vm::argument_type_error(
+                c, value, name, "number",
+            )?);
         }
     }
     let address = arg(c, args, 4);
     if c.string_text(address)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(c, address, "address", "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, address, "address", "string",
+        )?);
     }
     send(c, this, args)
 }
@@ -1021,7 +1306,11 @@ pub(crate) fn after_send_lookup(c: &mut Context<'_>, _: RootId, args: &[RootId])
         if has_callback {
             next_tick(c, callback, &[error])?;
         } else {
-            let report = closure(c, crate::host::shared_vm::operation!("dgramEmitError"), &[socket, error])?;
+            let report = closure(
+                c,
+                crate::host::shared_vm::operation!("dgramEmitError"),
+                &[socket, error],
+            )?;
             next_tick(c, report, &[])?;
         }
         return Ok(c.undefined());
@@ -1046,7 +1335,10 @@ pub(crate) fn after_send_lookup(c: &mut Context<'_>, _: RootId, args: &[RootId])
     put(c, request, "port", port)?;
     if has_callback {
         put(c, request, "callback", callback)?;
-        let complete = c.host_function_named(crate::host::shared_vm::operation!("dgramAfterSend"), "afterSend")?;
+        let complete = c.host_function_named(
+            crate::host::shared_vm::operation!("dgramAfterSend"),
+            "afterSend",
+        )?;
         put(c, request, "oncomplete", complete)?;
     }
     let count = get(c, list, "length")?;
@@ -1101,7 +1393,11 @@ pub(crate) fn close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
     }
     let queue = get(c, state, "queue")?;
     if !is_undefined(c, queue) {
-        let pending = closure(c, crate::host::shared_vm::operation!("dgramQueuedClose"), &[this])?;
+        let pending = closure(
+            c,
+            crate::host::shared_vm::operation!("dgramQueuedClose"),
+            &[this],
+        )?;
         call_method(c, queue, "push", &[pending])?;
         return Ok(this);
     }
@@ -1115,7 +1411,11 @@ pub(crate) fn close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
     let null = c.null();
     put(c, state, "handle", null)?;
     let event = c.string_rooted("close");
-    let announce = closure(c, crate::host::shared_vm::operation!("dgramEmitEvent"), &[this, event])?;
+    let announce = closure(
+        c,
+        crate::host::shared_vm::operation!("dgramEmitEvent"),
+        &[this, event],
+    )?;
     next_tick(c, announce, &[])?;
     Ok(this)
 }
@@ -1146,13 +1446,22 @@ pub(crate) fn remote_address(c: &mut Context<'_>, this: RootId, _: &[RootId]) ->
     running_handle(c, this)?;
     let state = state(c, this)?;
     if phase::<ConnectState>(c, state)? != ConnectState::Connected {
-        return Err(super::node_errors_shared_vm::throw_coded_error(c, crate::modules::codes::SOCKET_DGRAM_NOT_CONNECTED, "Not connected"));
+        return Err(super::node_errors_shared_vm::throw_coded_error(
+            c,
+            crate::modules::codes::SOCKET_DGRAM_NOT_CONNECTED,
+            "Not connected",
+        ));
     }
     name(c, this, "getpeername")
 }
 
 /// A boolean option: `handle[method](arg ? 1 : 0)`, returning `result`.
-fn flag(c: &mut Context<'_>, socket: RootId, method: &str, value: RootId) -> Result<(), RootedError> {
+fn flag(
+    c: &mut Context<'_>,
+    socket: RootId,
+    method: &str,
+    value: RootId,
+) -> Result<(), RootedError> {
     let state = state(c, socket)?;
     let handle = handle(c, state)?;
     let enabled = c.truthy_rooted(value)?;
@@ -1167,7 +1476,11 @@ pub(crate) fn set_broadcast(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
     Ok(c.undefined())
 }
 
-pub(crate) fn set_multicast_loopback(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn set_multicast_loopback(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     let value = arg(c, args, 0);
     flag(c, this, "setMulticastLoopback", value)?;
     Ok(value)
@@ -1176,7 +1489,9 @@ pub(crate) fn set_multicast_loopback(c: &mut Context<'_>, this: RootId, args: &[
 fn ttl(c: &mut Context<'_>, socket: RootId, method: &str, args: &[RootId]) -> Outcome {
     let value = arg(c, args, 0);
     if number(c, value).is_none() {
-        return Err(super::util_shared_vm::argument_type_error(c, value, "ttl", "number")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, value, "ttl", "number",
+        )?);
     }
     let state = state(c, socket)?;
     let handle = handle(c, state)?;
@@ -1193,11 +1508,20 @@ pub(crate) fn set_multicast_ttl(c: &mut Context<'_>, this: RootId, args: &[RootI
     ttl(c, this, "setMulticastTTL", args)
 }
 
-pub(crate) fn set_multicast_interface(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn set_multicast_interface(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     let handle = running_handle(c, this)?;
     let address = arg(c, args, 0);
     if c.string_text(address)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(c, address, "interfaceAddress", "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c,
+            address,
+            "interfaceAddress",
+            "string",
+        )?);
     }
     let status = call_method(c, handle, "setMulticastInterface", &[address])?;
     check(c, status, "setMulticastInterface")?;
@@ -1208,7 +1532,11 @@ fn membership(c: &mut Context<'_>, socket: RootId, method: &str, args: &[RootId]
     let handle = running_handle(c, socket)?;
     let (group, interface) = (arg(c, args, 0), arg(c, args, 1));
     if !c.truthy_rooted(group)? {
-        return Err(super::node_errors_shared_vm::throw_coded_type_error(c, crate::modules::codes::MISSING_ARGS, "The \"multicastAddress\" argument must be specified"));
+        return Err(super::node_errors_shared_vm::throw_coded_type_error(
+            c,
+            crate::modules::codes::MISSING_ARGS,
+            "The \"multicastAddress\" argument must be specified",
+        ));
     }
     let status = call_method(c, handle, method, &[group, interface])?;
     check(c, status, method)?;
@@ -1223,12 +1551,19 @@ pub(crate) fn drop_membership(c: &mut Context<'_>, this: RootId, args: &[RootId]
     membership(c, this, "dropMembership", args)
 }
 
-fn source_membership(c: &mut Context<'_>, socket: RootId, method: &str, args: &[RootId]) -> Outcome {
+fn source_membership(
+    c: &mut Context<'_>,
+    socket: RootId,
+    method: &str,
+    args: &[RootId],
+) -> Outcome {
     let handle = running_handle(c, socket)?;
     let (source, group, interface) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     for (value, name) in [(source, "sourceAddress"), (group, "groupAddress")] {
         if c.string_text(value)?.is_none() {
-            return Err(super::util_shared_vm::argument_type_error(c, value, name, "string")?);
+            return Err(super::util_shared_vm::argument_type_error(
+                c, value, name, "string",
+            )?);
         }
     }
     let status = call_method(c, handle, method, &[source, group, interface])?;
@@ -1240,7 +1575,11 @@ pub(crate) fn add_source_membership(c: &mut Context<'_>, this: RootId, args: &[R
     source_membership(c, this, "addSourceSpecificMembership", args)
 }
 
-pub(crate) fn drop_source_membership(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn drop_source_membership(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     source_membership(c, this, "dropSourceSpecificMembership", args)
 }
 

@@ -28,9 +28,32 @@ const HOT_MODULES: &[&str] = &[
     "crates/quench-runtime/src/vm/shape_transitions.rs",
 ];
 
-const HASHED: &[&str] = &["HashMap", "HashTable", "HashSet", "BTreeMap", "BTreeSet", "FxHashMap", "FxHashSet", "IndexMap"];
-const SCANS: &[&str] = &["find", "find_map", "position", "rposition", "rfind", "any", "all"];
-const ALLOCATING_METHODS: &[&str] = &["to_string", "to_owned", "to_vec", "collect", "into_boxed_slice"];
+const HASHED: &[&str] = &[
+    "HashMap",
+    "HashTable",
+    "HashSet",
+    "BTreeMap",
+    "BTreeSet",
+    "FxHashMap",
+    "FxHashSet",
+    "IndexMap",
+];
+const SCANS: &[&str] = &[
+    "find",
+    "find_map",
+    "position",
+    "rposition",
+    "rfind",
+    "any",
+    "all",
+];
+const ALLOCATING_METHODS: &[&str] = &[
+    "to_string",
+    "to_owned",
+    "to_vec",
+    "collect",
+    "into_boxed_slice",
+];
 const ALLOCATING_MACROS: &[&str] = &["format", "vec"];
 const ALLOCATING_TYPES: &[&str] = &["Vec", "Box", "String", "Rc", "Arc"];
 const CONSTRUCTORS: &[&str] = &["new", "with_capacity", "from"];
@@ -43,7 +66,11 @@ pub fn is_hot(file: &str) -> bool {
 pub fn scan(subject: &str, body: &syn::Block, measures: &mut Measures) {
     let mut costs = Costs::default();
     costs.visit_block(body);
-    for (rule, count) in [("hot-hash", costs.hash), ("hot-scan", costs.scan), ("hot-alloc", costs.alloc)] {
+    for (rule, count) in [
+        ("hot-hash", costs.hash),
+        ("hot-scan", costs.scan),
+        ("hot-alloc", costs.alloc),
+    ] {
         if count > 0 {
             measures.insert(format!("{rule} {subject}"), count);
         }
@@ -66,7 +93,8 @@ impl<'ast> Visit<'ast> for Costs {
         let segments: Vec<_> = path.segments.iter().map(|segment| &segment.ident).collect();
         self.hash += segments.iter().filter(|ident| named(HASHED, ident)).count();
         if let [.., owner, constructor] = segments[..] {
-            self.alloc += usize::from(named(ALLOCATING_TYPES, owner) && named(CONSTRUCTORS, constructor));
+            self.alloc +=
+                usize::from(named(ALLOCATING_TYPES, owner) && named(CONSTRUCTORS, constructor));
         }
         syn::visit::visit_path(self, path);
     }
@@ -78,7 +106,11 @@ impl<'ast> Visit<'ast> for Costs {
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
-        self.alloc += usize::from(mac.path.get_ident().is_some_and(|ident| named(ALLOCATING_MACROS, ident)));
+        self.alloc += usize::from(
+            mac.path
+                .get_ident()
+                .is_some_and(|ident| named(ALLOCATING_MACROS, ident)),
+        );
     }
 
     /// A nested function is its own subject.

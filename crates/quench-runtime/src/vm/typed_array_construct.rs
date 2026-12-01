@@ -191,16 +191,23 @@ impl Vm {
             *initialization = Some(self.typed_array_initialization(p, source_root)?);
         }
         let length = initialization_length(initialization.as_ref().unwrap());
-        let byte_length = length.checked_mul(width).ok_or_else(|| {
-            self.range_error(p, "typed array byte length is out of range".into())
-        })?;
+        let byte_length = length
+            .checked_mul(width)
+            .ok_or_else(|| self.range_error(p, "typed array byte length is out of range".into()))?;
         let copied = self.same_kind_source_bytes(source_root, kind, byte_length, initialization);
         let source_copied = copied.is_some();
         let (buffer_root, target_root) =
             self.new_constructed_view(p, kind, prototype_root, length, byte_length, copied)?;
         *backing = Some(buffer_root);
         *target = Some(target_root);
-        self.fill_constructed_elements(p, source_root, target_root, length, source_copied, initialization)?;
+        self.fill_constructed_elements(
+            p,
+            source_root,
+            target_root,
+            length,
+            source_copied,
+            initialization,
+        )?;
         Ok(self.heap.root_value(target_root).unwrap())
     }
 
@@ -240,9 +247,7 @@ impl Vm {
         let typed_array = self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),
-                object: Self::empty_object(
-                    self.heap.root_value(prototype_root).unwrap(),
-                ),
+                object: Self::empty_object(self.heap.root_value(prototype_root).unwrap()),
                 offset: 0,
             }),
             buffer: self.heap.root_value(buffer_root).unwrap(),
@@ -262,7 +267,10 @@ impl Vm {
         source_copied: bool,
         initialization: &Option<TypedArrayInitialization>,
     ) -> Result<(), JsError> {
-        if matches!(initialization, Some(TypedArrayInitialization::TypedArray(_))) {
+        if matches!(
+            initialization,
+            Some(TypedArrayInitialization::TypedArray(_))
+        ) {
             if !source_copied {
                 let source = self.heap.root_value(source_root).unwrap();
                 let target = self.heap.root_value(target_root).unwrap();
@@ -290,7 +298,6 @@ impl Vm {
         Ok(())
     }
 
-
     pub(super) fn typed_array_proto(&self, kind: TypedArrayKind) -> Value {
         let native = kind.native();
         if let Some(prototype) = self
@@ -313,7 +320,10 @@ impl Vm {
         let to_string_tag =
             self.native_with_realm(Native::TypedArrayToStringTag, Value::NULL, realm);
         self.set_builtin_function_name(to_string_tag, "get [Symbol.toStringTag]")?;
-        let tag_symbol = self.well_known_symbols.get(WellKnownSymbol::ToStringTag).unwrap();
+        let tag_symbol = self
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+            .unwrap();
         self.set_symbol_property(prototype, tag_symbol, Value::UNDEFINED)?;
         self.set_property_attributes(
             prototype,
@@ -327,8 +337,14 @@ impl Vm {
                 setter: None,
             },
         );
-        self.install_species(constructor, |vm| vm.native_with_realm(Native::ArraySpecies, realm, realm))?;
-        self.install_realm_native_rows(constructor, super::native_rows::Holder::TypedArrayConstructor, realm)?;
+        self.install_species(constructor, |vm| {
+            vm.native_with_realm(Native::ArraySpecies, realm, realm)
+        })?;
+        self.install_realm_native_rows(
+            constructor,
+            super::native_rows::Holder::TypedArrayConstructor,
+            realm,
+        )?;
         Ok(())
     }
 

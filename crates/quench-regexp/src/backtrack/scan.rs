@@ -21,9 +21,15 @@ impl StartRanges {
         use std::arch::x86_64::_mm_set1_epi8;
         // SAFETY: SSE2 is part of the x86-64 baseline.
         let pairs = std::array::from_fn(|range| unsafe {
-            (_mm_set1_epi8(self.low[range] as i8), _mm_set1_epi8(self.high[range] as i8))
+            (
+                _mm_set1_epi8(self.low[range] as i8),
+                _mm_set1_epi8(self.high[range] as i8),
+            )
         });
-        BlockBounds { pairs, count: self.count }
+        BlockBounds {
+            pairs,
+            count: self.count,
+        }
     }
 
     /// The units of the block of `haystack` at `offset` that are in a range, one bit each.
@@ -31,8 +37,8 @@ impl StartRanges {
     #[inline(always)]
     fn block_hits(bounds: &BlockBounds, haystack: &[u8], offset: usize) -> u32 {
         use std::arch::x86_64::{
-            _mm_cmpeq_epi8, _mm_loadu_si128, _mm_max_epu8, _mm_min_epu8, _mm_movemask_epi8, _mm_or_si128,
-            _mm_setzero_si128,
+            _mm_cmpeq_epi8, _mm_loadu_si128, _mm_max_epu8, _mm_min_epu8, _mm_movemask_epi8,
+            _mm_or_si128, _mm_setzero_si128,
         };
         assert!(offset + SCAN_BLOCK <= haystack.len());
         // SAFETY: SSE2 is part of the x86-64 baseline, and the load reads a whole block

@@ -1,21 +1,21 @@
 //! Running a loop kernel: entry facts, the trip count, chunks of columns, the scalar pass
 //! over recurrences, the chunk's stores, and the registers written back.
+use super::shape::{Arg, NodeOp, Scalar, Store, Stride};
+use super::typed;
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
-use super::shape::{Arg, NodeOp, Scalar, Stride, Store};
-use super::typed;
 use quench_runtime::tier_surface::TypedArrayKind;
-use super::*;
+use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
 mod ops;
 pub(crate) mod state;
 mod trips;
 
-pub(crate) use ops::{apply, arith, exact_int32};
 use ops::{Column, operate};
-pub(crate) use state::State;
+pub(crate) use ops::{apply, arith, exact_int32};
 use state::Span;
+pub(crate) use state::State;
 pub use state::StateOps1;
 use trips::{fits, hazard, trip_count};
 
@@ -29,8 +29,6 @@ const MAX_BASES: usize = 8;
 /// Slots of scalars, affine values and recurrences a run keeps on the stack.
 const SLOTS: usize = 32;
 
-
-
 /// `State::chunk` of an entry `enter` declined and counted itself (a short trip).
 const DECLINE_COUNTED: usize = usize::MAX;
 
@@ -42,7 +40,8 @@ impl LoopKernel {
     /// Runs the loop from the registers' current state (module documentation): whether it ran any iteration.
     pub(crate) unsafe fn run(&self, cx: *mut LaneContext, r: Registers, ip: Ip) -> bool {
         // SAFETY: the kernel's state, used by one run at a time (the body calls nothing).
-        let state: &mut State = unsafe { &mut **(*self.state.get()).get_or_insert_with(|| Box::new(State::EMPTY)) };
+        let state: &mut State =
+            unsafe { &mut **(*self.state.get()).get_or_insert_with(|| Box::new(State::EMPTY)) };
         let Some(()) = self.enter(cx, r, state) else {
             // Every declined entry counts, whatever declined it: a loop whose kernel never enters
             // stands down (`KERNEL_SHORT_DECLINES`) rather than trying again at each iteration's head.
@@ -50,7 +49,10 @@ impl LoopKernel {
                 self.declines.set(self.declines.get() + 1);
             }
             if quench_runtime::trace::Channel::LoopKernel.on() {
-                eprintln!("loop-kernel: entry declined ({} declines)", self.declines.get());
+                eprintln!(
+                    "loop-kernel: entry declined ({} declines)",
+                    self.declines.get()
+                );
             }
             return false;
         };
@@ -61,7 +63,9 @@ impl LoopKernel {
             scratch.resize(columns, 0.0);
         }
         let done = self.chunks(state, scratch, cx, ip);
-        if done == 0 { return false; }
+        if done == 0 {
+            return false;
+        }
         // The work clock counts the iterations the kernel ran in place of the records.
         quench_runtime::clock::charge_work(done * WORK_PER_ITERATION);
         self.write_back(state, r, done);
@@ -79,7 +83,9 @@ impl LoopKernel {
                 // A chunk met a value the kernel does not compute: the loop's own records
                 // run from its first iteration, now and at every later entry.
                 if quench_runtime::trace::Channel::LoopKernel.on() {
-                    eprintln!("loop-kernel: a chunk met a value the kernel does not compute; standing down");
+                    eprintln!(
+                        "loop-kernel: a chunk met a value the kernel does not compute; standing down"
+                    );
                 }
                 self.stand_down(ip);
                 break;
@@ -99,7 +105,8 @@ impl LoopKernel {
         let shape = &self.shape;
         state.chunk = CHUNK;
         for (slot, affine) in shape.affines.iter().enumerate() {
-            state.firsts[slot] = i64::from(r.get(affine.register).as_int()?) + i64::from(affine.offset);
+            state.firsts[slot] =
+                i64::from(r.get(affine.register).as_int()?) + i64::from(affine.offset);
             state.steps[slot] = stride(affine.step, r)?;
         }
         // Every induction steps an int32 by an int32 (`i += 1`, `i -= h`), including one no
@@ -111,7 +118,12 @@ impl LoopKernel {
         let start = state.firsts[usize::from(shape.counter)];
         self.scalars(cx, state, r)?;
         let step = state.steps[usize::from(shape.counter)];
-        state.trip = trip_count(start as f64, step as f64, shape.relation, state.scalars[usize::from(shape.bound)]);
+        state.trip = trip_count(
+            start as f64,
+            step as f64,
+            shape.relation,
+            state.scalars[usize::from(shape.bound)],
+        );
         if state.trip < KERNEL_MIN_TRIP {
             self.declines.set(self.declines.get() + 1);
             state.chunk = DECLINE_COUNTED;
@@ -138,7 +150,10 @@ impl LoopKernel {
                 Scalar::Const(value) => value,
                 Scalar::Register(register) => r.get(register).as_number()?,
                 Scalar::Capture(imm) => {
-                    let (depth, slot) = (ImmediateLayout::capture_depth(imm), ImmediateLayout::capture_slot(imm));
+                    let (depth, slot) = (
+                        ImmediateLayout::capture_depth(imm),
+                        ImmediateLayout::capture_slot(imm),
+                    );
                     super::super::capture_read_value(cx, depth, slot)?.as_number()?
                 }
                 Scalar::Length { register, atom } => {
@@ -148,7 +163,8 @@ impl LoopKernel {
                     // Another name is an own data field of a plain object, read once: the body calls
                     // nothing and stores only elements, so the field holds for the whole run.
                     let length = if atom == vm.length_atom {
-                        super::super::own_length(vm, base).or_else(|| vm.typed_array_geometry_read(base, atom))
+                        super::super::own_length(vm, base)
+                            .or_else(|| vm.typed_array_geometry_read(base, atom))
                     } else {
                         None
                     };
@@ -160,7 +176,11 @@ impl LoopKernel {
                         }
                     }
                 }
-                Scalar::Computed { op, a, b } => apply(op, state.scalars[usize::from(a)], state.scalars[usize::from(b)]),
+                Scalar::Computed { op, a, b } => apply(
+                    op,
+                    state.scalars[usize::from(a)],
+                    state.scalars[usize::from(b)],
+                ),
             };
         }
         Some(())
@@ -173,12 +193,20 @@ impl LoopKernel {
         for node in &shape.nodes {
             if let NodeOp::Load { base, index } = node.op {
                 let step = state.steps[usize::from(index)];
-                limit = limit.min(fits(state.firsts[usize::from(index)], step, state.spans[usize::from(base)].readable));
+                limit = limit.min(fits(
+                    state.firsts[usize::from(index)],
+                    step,
+                    state.spans[usize::from(base)].readable,
+                ));
             }
         }
         for store in &shape.stores {
             let step = state.steps[usize::from(store.index)];
-            limit = limit.min(fits(state.firsts[usize::from(store.index)], step, state.spans[usize::from(store.base)].writable));
+            limit = limit.min(fits(
+                state.firsts[usize::from(store.index)],
+                step,
+                state.spans[usize::from(store.base)].writable,
+            ));
         }
         (limit >= KERNEL_MIN_TRIP).then_some(limit)
     }
@@ -192,26 +220,34 @@ impl LoopKernel {
             let stored = state.spans[usize::from(store.base)].base;
             // Two stores into one array through two registers would commit out of order.
             // Stores through one register were proved disjoint (`disjoint_stores`).
-            if shape.stores[..n].iter().any(|other| other.base != store.base && state.spans[usize::from(other.base)].base == stored) {
+            if shape.stores[..n].iter().any(|other| {
+                other.base != store.base && state.spans[usize::from(other.base)].base == stored
+            }) {
                 return None;
             }
             // A typed array's buffer may be another view's: only its own view reads it.
             if let Some((_, bytes)) = state.spans[usize::from(store.base)].typed {
-                let shared = |span: &Span| span.base != stored && span.typed.is_some_and(|(_, other)| overlaps(bytes, other));
+                let shared = |span: &Span| {
+                    span.base != stored
+                        && span.typed.is_some_and(|(_, other)| overlaps(bytes, other))
+                };
                 if state.spans[..shape.bases.len()].iter().any(shared) {
                     return None;
                 }
             }
             let step = state.steps[usize::from(store.index)];
             for &(node, order) in &shape.loads {
-                let NodeOp::Load { base, index } = shape.nodes[usize::from(node)].op else { continue };
+                let NodeOp::Load { base, index } = shape.nodes[usize::from(node)].op else {
+                    continue;
+                };
                 if state.spans[usize::from(base)].base != stored {
                     continue;
                 }
                 if state.steps[usize::from(index)] != step {
                     return None;
                 }
-                let distance = state.firsts[usize::from(index)] - state.firsts[usize::from(store.index)];
+                let distance =
+                    state.firsts[usize::from(index)] - state.firsts[usize::from(store.index)];
                 chunk = chunk.min(hazard(distance, step, order < store.order)?);
             }
         }
@@ -224,8 +260,13 @@ impl LoopKernel {
             return false;
         }
         let phis = self.shape.phis.len();
-        let iotas = super::recur::Iotas { firsts: &state.firsts, steps: &state.steps, done };
-        self.recurrence.run(&mut state.phis[..phis], &state.scalars, scratch, len, iotas);
+        let iotas = super::recur::Iotas {
+            firsts: &state.firsts,
+            steps: &state.steps,
+            done,
+        };
+        self.recurrence
+            .run(&mut state.phis[..phis], &state.scalars, scratch, len, iotas);
         for &id in self.recurrence.side() {
             self.operator_column(state, scratch, usize::from(id), len);
         }
@@ -261,7 +302,8 @@ impl LoopKernel {
         for (id, node) in self.shape.nodes.iter().enumerate() {
             match node.op {
                 NodeOp::Load { base, index } => {
-                    numbers &= self.load(state, &mut scratch[id * CHUNK..][..len], base, index, done);
+                    numbers &=
+                        self.load(state, &mut scratch[id * CHUNK..][..len], base, index, done);
                 }
                 NodeOp::Iota { .. } if node.dead || self.recurrence.unread_column(id) => {}
                 NodeOp::Iota { index } => scratch[id * CHUNK..][..len]
@@ -278,7 +320,10 @@ impl LoopKernel {
     /// The operators that read no recurrence, in node order: each a column of its own (`columns`).
     fn operators(&self, state: &State, scratch: &mut [f64], len: usize) {
         for (id, node) in self.shape.nodes.iter().enumerate() {
-            if matches!(node.op, NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_)) && !node.seq && !node.hoisted && !node.dead
+            if matches!(node.op, NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_))
+                && !node.seq
+                && !node.hoisted
+                && !node.dead
                 && !self.recurrence.unread_column(id)
             {
                 self.operator_column(state, scratch, id, len);
@@ -294,24 +339,44 @@ impl LoopKernel {
         let base = scratch.as_mut_ptr();
         // SAFETY: a column `n` of the node's operands (or a lagged recurrence's) is another
         // node's, so it does not overlap the node's own; both lie inside `scratch`.
-        let read = |n: usize, from: usize, to: usize| unsafe { std::slice::from_raw_parts(base.add(n * CHUNK + from), to - from) };
+        let read = |n: usize, from: usize, to: usize| unsafe {
+            std::slice::from_raw_parts(base.add(n * CHUNK + from), to - from)
+        };
         let column = |arg: Arg, from: usize, to: usize| match arg {
             Arg::Col(n) => Column::Col(read(usize::from(n), from, to)),
             Arg::Scalar(slot) => Column::Scalar(state.scalars[usize::from(slot)]),
             Arg::Phi(p) => match self.lagged(p) {
-                (_, depth) if from < depth => Column::Scalar(state.phis[self.lagged_entry(p, from)]),
+                (_, depth) if from < depth => {
+                    Column::Scalar(state.phis[self.lagged_entry(p, from)])
+                }
                 (n, depth) => Column::Col(read(n, from - depth, to - depth)),
             },
             Arg::Affine(_) => unreachable!("a column operation reads no affine value"),
         };
-        let depth = |arg: Arg| if let Arg::Phi(p) = arg { self.lagged(p).1 } else { 0 };
+        let depth = |arg: Arg| {
+            if let Arg::Phi(p) = arg {
+                self.lagged(p).1
+            } else {
+                0
+            }
+        };
         let head = depth(node.a).max(depth(node.b)).min(len);
         // SAFETY: as above.
         let out = unsafe { std::slice::from_raw_parts_mut(base.add(id * CHUNK), len) };
         for k in 0..head {
-            operate(node.op, &mut out[k..k + 1], column(node.a, k, k + 1), column(node.b, k, k + 1));
+            operate(
+                node.op,
+                &mut out[k..k + 1],
+                column(node.a, k, k + 1),
+                column(node.b, k, k + 1),
+            );
         }
-        operate(node.op, &mut out[head..], column(node.a, head, len), column(node.b, head, len));
+        operate(
+            node.op,
+            &mut out[head..],
+            column(node.a, head, len),
+            column(node.b, head, len),
+        );
     }
 
     /// A lagged recurrence's column and how many iterations late it reads it.
@@ -330,7 +395,9 @@ impl LoopKernel {
     fn lagged_entry(&self, p: u8, k: usize) -> usize {
         let mut at = p;
         for _ in 0..k {
-            let Arg::Phi(q) = self.shape.phis[usize::from(at)].1 else { unreachable!("within the lag") };
+            let Arg::Phi(q) = self.shape.phis[usize::from(at)].1 else {
+                unreachable!("within the lag")
+            };
             at = q;
         }
         usize::from(at)
@@ -348,7 +415,9 @@ impl LoopKernel {
             return true;
         }
         // SAFETY: `limit` keeps every index of the run below the span's readable length.
-        if span.double { return unsafe { quench_runtime::double_read_run(values.cast(), (first, step), out) }; }
+        if span.double {
+            return unsafe { quench_runtime::double_read_run(values.cast(), (first, step), out) };
+        }
         unsafe { quench_runtime::word_read_run(values, (first, step), out) }
     }
 
@@ -362,7 +431,11 @@ impl LoopKernel {
             let first = self.index(state, store.index, done);
             let step = state.steps[usize::from(store.index)];
             // SAFETY: `limit` keeps every index below the span's writable length.
-            if span.double { return unsafe { quench_runtime::double_stores_present(span.values.cast(), (first, step), len) }; }
+            if span.double {
+                return unsafe {
+                    quench_runtime::double_stores_present(span.values.cast(), (first, step), len)
+                };
+            }
             unsafe { quench_runtime::word_stores_present(span.values, (first, step), len) }
         })
     }
@@ -388,7 +461,14 @@ impl LoopKernel {
         }
         // SAFETY: `limit` keeps every index below the span's writable length.
         if span.double {
-            unsafe { quench_runtime::double_write_run(values.cast(), (first as i64, step as i64), len, |k| self.value(state, scratch, store.value, k, done)) };
+            unsafe {
+                quench_runtime::double_write_run(
+                    values.cast(),
+                    (first as i64, step as i64),
+                    len,
+                    |k| self.value(state, scratch, store.value, k, done),
+                )
+            };
             return;
         }
         // SAFETY: as in `stores_present`; a Number needs no write barrier.
@@ -400,15 +480,27 @@ impl LoopKernel {
                     for (bits, &x) in bits.iter_mut().zip(column) {
                         *bits = Value::number_unpredictable(x).to_bits();
                     }
-                    quench_runtime::staged::elements::concrete_replace_run(values, first as usize, &bits[..len])
+                    quench_runtime::staged::elements::concrete_replace_run(
+                        values,
+                        first as usize,
+                        &bits[..len],
+                    )
                 }
                 Arg::Col(node) => {
-                    let column = scratch[usize::from(node) * CHUNK..][..len].iter().map(|&x| Value::number_unpredictable(x));
-                    quench_runtime::staged::elements::concrete_replace_elements(values, first, step, column)
+                    let column = scratch[usize::from(node) * CHUNK..][..len]
+                        .iter()
+                        .map(|&x| Value::number_unpredictable(x));
+                    quench_runtime::staged::elements::concrete_replace_elements(
+                        values, first, step, column,
+                    )
                 }
                 value => {
-                    let numbers = (0..len).map(|k| Value::number_unpredictable(self.value(state, scratch, value, k, done)));
-                    quench_runtime::staged::elements::concrete_replace_elements(values, first, step, numbers)
+                    let numbers = (0..len).map(|k| {
+                        Value::number_unpredictable(self.value(state, scratch, value, k, done))
+                    });
+                    quench_runtime::staged::elements::concrete_replace_elements(
+                        values, first, step, numbers,
+                    )
                 }
             }
         };
@@ -460,13 +552,33 @@ fn span(vm: &mut Vm, base: Value) -> Option<Span> {
     // A double backing first: `array_storage_span` treats it as no span, and reads one only by
     // widening it for good.
     if let Some((words, readable, writable)) = vm.array_double_span(base) {
-        return Some(Span { base, values: words.as_ptr().cast(), readable, writable, typed: None, double: true });
+        return Some(Span {
+            base,
+            values: words.as_ptr().cast(),
+            readable,
+            writable,
+            typed: None,
+            double: true,
+        });
     }
     if let Some((values, readable, writable)) = vm.array_storage_span(base) {
-        return Some(Span { base, values: values.as_ptr(), readable, writable, typed: None, double: false });
+        return Some(Span {
+            base,
+            values: values.as_ptr(),
+            readable,
+            writable,
+            typed: None,
+            double: false,
+        });
     }
     let typed = vm.typed_array_span(base)?;
     let writable = if typed.writable { typed.length } else { 0 };
-    Some(Span { base, values: typed.first.cast(), readable: typed.length, writable, typed: Some((typed.kind, typed.store)), double: false })
+    Some(Span {
+        base,
+        values: typed.first.cast(),
+        readable: typed.length,
+        writable,
+        typed: Some((typed.kind, typed.store)),
+        double: false,
+    })
 }
-

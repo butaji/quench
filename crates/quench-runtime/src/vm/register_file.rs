@@ -22,7 +22,9 @@ pub struct RegisterFile {
 }
 
 impl Default for RegisterFile {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl RegisterFile {
@@ -42,13 +44,31 @@ impl RegisterFile {
     }
 
     #[quench_macros::test_visible]
-    #[inline(always)] pub(in crate::vm) fn clear(&mut self) { self.words.truncate(FRAME_CONTEXT); }
-    #[inline(always)] pub(in crate::vm) fn reserve(&mut self, additional: usize) { self.words.reserve(additional); }
-    #[inline(always)] pub fn capacity(&self) -> usize { self.words.capacity() - FRAME_CONTEXT }
-    #[inline(always)] pub(in crate::vm) fn shrink_to(&mut self, capacity: usize) { self.words.shrink_to(FRAME_CONTEXT + capacity); }
+    #[inline(always)]
+    pub(in crate::vm) fn clear(&mut self) {
+        self.words.truncate(FRAME_CONTEXT);
+    }
+    #[inline(always)]
+    pub(in crate::vm) fn reserve(&mut self, additional: usize) {
+        self.words.reserve(additional);
+    }
+    #[inline(always)]
+    pub fn capacity(&self) -> usize {
+        self.words.capacity() - FRAME_CONTEXT
+    }
+    #[inline(always)]
+    pub(in crate::vm) fn shrink_to(&mut self, capacity: usize) {
+        self.words.shrink_to(FRAME_CONTEXT + capacity);
+    }
     #[quench_macros::test_visible]
-    #[inline(always)] pub(in crate::vm) fn resize(&mut self, len: usize, value: Value) { self.words.resize(FRAME_CONTEXT + len, value); }
-    #[inline(always)] pub(in crate::vm) fn extend_from_slice(&mut self, values: &[Value]) { self.words.extend_from_slice(values); }
+    #[inline(always)]
+    pub(in crate::vm) fn resize(&mut self, len: usize, value: Value) {
+        self.words.resize(FRAME_CONTEXT + len, value);
+    }
+    #[inline(always)]
+    pub(in crate::vm) fn extend_from_slice(&mut self, values: &[Value]) {
+        self.words.extend_from_slice(values);
+    }
 
     /// # Safety
     /// As `Vec::set_len`, for the registers.
@@ -102,10 +122,14 @@ impl Snap for RegisterFile {
 }
 
 impl std::fmt::Debug for RegisterFile {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { (**self).fmt(f) }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (**self).fmt(f)
+    }
 }
 
 #[cfg(test)]
 impl<const N: usize> PartialEq<[Value; N]> for RegisterFile {
-    fn eq(&self, other: &[Value; N]) -> bool { **self == *other }
+    fn eq(&self, other: &[Value; N]) -> bool {
+        **self == *other
+    }
 }

@@ -55,7 +55,11 @@ impl Plan {
     }
 }
 
-pub(super) fn successors(function: &Function, pc: usize, instruction: WideInstruction) -> Vec<usize> {
+pub(super) fn successors(
+    function: &Function,
+    pc: usize,
+    instruction: WideInstruction,
+) -> Vec<usize> {
     let mut successors = Vec::with_capacity(BRANCH_SUCCESSORS);
     quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |successor| {
         if successor < function.code.len() {
@@ -96,10 +100,24 @@ pub(super) struct Analysis<'a> {
 impl<'a> Analysis<'a> {
     /// The plan of program `program` (`code`) over the instance environment `env`: callouts compile, no
     /// root experiment, no diagnostics, no unrolling, growth unknown, bindings read from `env`.
-    pub(super) fn new(vm: &'a Vm, program: ProgramId, code: &'a ResidualProgram, env: Value) -> Self {
+    pub(super) fn new(
+        vm: &'a Vm,
+        program: ProgramId,
+        code: &'a ResidualProgram,
+        env: Value,
+    ) -> Self {
         Self {
-            vm, program, code, env, callouts: true, experimental_root_compilation: false, root_only: false,
-            compile_rejections: None, unrolls: false, grows_memory: quench_runtime::bitset::BitSet::default(), declared: None,
+            vm,
+            program,
+            code,
+            env,
+            callouts: true,
+            experimental_root_compilation: false,
+            root_only: false,
+            compile_rejections: None,
+            unrolls: false,
+            grows_memory: quench_runtime::bitset::BitSet::default(),
+            declared: None,
         }
     }
 }
@@ -114,19 +132,22 @@ pub(super) fn admitted(
 ) -> Option<()> {
     let fits = crate::dispatch_fast::fields_fit_in_lane(instruction, function);
     let leaves = instruction.returns_from_frame() && !step.returns();
-    let reads = memory_register
-        .is_some_and(|register| !step.reads_memory() && reads_register(instruction, register, step));
+    let reads = memory_register.is_some_and(|register| {
+        !step.reads_memory() && reads_register(instruction, register, step)
+    });
     (fits && !leaves && !reads).then_some(())
 }
 
 /// Whether `instruction` reads `register` through a field `step` does not leave unread.
 fn reads_register(instruction: WideInstruction, register: u16, step: Step) -> bool {
     let op = instruction.op();
-    quench_runtime::bytecode::InstructionField::ALL.iter().any(|field| {
-        op.field_layout(*field).reads_register()
-            && instruction.field_value(*field) == register
-            && !step.leaves_unread(*field)
-    })
+    quench_runtime::bytecode::InstructionField::ALL
+        .iter()
+        .any(|field| {
+            op.field_layout(*field).reads_register()
+                && instruction.field_value(*field) == register
+                && !step.leaves_unread(*field)
+        })
 }
 
 /// Disjoint state compiled code accesses: an access to one never aliases an
@@ -169,7 +190,11 @@ impl MemoryArguments {
     }
 
     /// The passed ones of `base` and `length`, in parameter order.
-    pub(super) fn select(self, base: ir::Value, length: ir::Value) -> impl Iterator<Item = ir::Value> {
+    pub(super) fn select(
+        self,
+        base: ir::Value,
+        length: ir::Value,
+    ) -> impl Iterator<Item = ir::Value> {
         [self.base.then_some(base), self.length.then_some(length)]
             .into_iter()
             .flatten()
@@ -186,7 +211,8 @@ impl MemoryArguments {
 /// (`build_entry`) keeps the default convention and calls its body with this one; the callouts
 /// into the VM keep the default, as they call Rust. With `unwind_info` on (the u-jit's setting),
 /// `Tail` saves the SystemV callee-saved registers, so a SystemV caller of a body is unaffected.
-pub(super) const BODY_CALL_CONV: cranelift_codegen::isa::CallConv = cranelift_codegen::isa::CallConv::Tail;
+pub(super) const BODY_CALL_CONV: cranelift_codegen::isa::CallConv =
+    cranelift_codegen::isa::CallConv::Tail;
 
 /// The internal signature of a compiled function: the context, the memory
 /// arguments, then the Wasm parameters.
@@ -198,7 +224,11 @@ pub(super) fn internal_signature(
 ) -> Signature {
     let params = (0..1 + memory.count())
         .map(|_| types::I64)
-        .chain(plan_params.iter().map(|ty| Kind::of(*ty).expect("planned").ir()))
+        .chain(
+            plan_params
+                .iter()
+                .map(|ty| Kind::of(*ty).expect("planned").ir()),
+        )
         .collect::<Vec<_>>();
     let returns = std::iter::once(types::I64)
         .chain(result.map(|ty| Kind::of(ty).expect("planned").ir()))

@@ -4,28 +4,32 @@
 
 use crate::modules::host_members::{captured, constructor, current, function, members, methods};
 use crate::modules::http_shared_vm::server;
-use crate::modules::js::{call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, is_undefined, put};
 use crate::modules::stream_shared_vm::{on, once, put_number};
 use quench_runtime::{RootId, RootedError};
 
-members!(Https, "httpsMembers", [
-    Server,
-    CreateServer,
-    TlsClientError,
-    Close,
-    Agent,
-    CreateConnection,
-    GetName,
-    GetSession,
-    KeepSocketAlive,
-    CacheSession,
-    EvictSession,
-    Request,
-    Get,
-    /// The session cache's listeners on an agent's socket.
-    SessionArrived,
-    SessionClosed,
-]);
+members!(
+    Https,
+    "httpsMembers",
+    [
+        Server,
+        CreateServer,
+        TlsClientError,
+        Close,
+        Agent,
+        CreateConnection,
+        GetName,
+        GetSession,
+        KeepSocketAlive,
+        CacheSession,
+        EvictSession,
+        Request,
+        Get,
+        /// The session cache's listeners on an agent's socket.
+        SessionArrived,
+        SessionClosed,
+    ]
+);
 
 /// The port and scheme an HTTPS agent defaults to.
 const DEFAULT_PORT: f64 = 443.0;
@@ -45,9 +49,11 @@ static PER_REQUEST_CHECK_INDEX: std::sync::atomic::AtomicU64 = std::sync::atomic
 /// number (`kPerRequestCheckServerIdentity`): such sockets neither share sessions nor
 /// stay alive for reuse.
 fn per_request_check_slot(c: &mut Context<'_>) -> Outcome {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0https:perRequestCheckServerIdentity", |c| {
-        Ok(c.symbol_rooted(Some("per-request checkServerIdentity")))
-    })
+    crate::host::shared_vm::commonjs::cached_native_binding(
+        c,
+        "\0https:perRequestCheckServerIdentity",
+        |c| Ok(c.symbol_rooted(Some("per-request checkServerIdentity"))),
+    )
 }
 
 fn per_request_check(c: &mut Context<'_>, holder: RootId) -> Outcome {
@@ -106,14 +112,18 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let agent = constructor(c, Https::Agent, "Agent")?;
     crate::modules::stream_shared_vm::inherit(c, agent, http_agent)?;
     let prototype = get(c, agent, "prototype")?;
-    methods(c, prototype, &[
-        ("createConnection", Https::CreateConnection),
-        ("getName", Https::GetName),
-        ("_getSession", Https::GetSession),
-        ("keepSocketAlive", Https::KeepSocketAlive),
-        ("_cacheSession", Https::CacheSession),
-        ("_evictSession", Https::EvictSession),
-    ])?;
+    methods(
+        c,
+        prototype,
+        &[
+            ("createConnection", Https::CreateConnection),
+            ("getName", Https::GetName),
+            ("_getSession", Https::GetSession),
+            ("keepSocketAlive", Https::KeepSocketAlive),
+            ("_cacheSession", Https::CacheSession),
+            ("_evictSession", Https::EvictSession),
+        ],
+    )?;
     let module = c.object_rooted()?;
     put(c, module, "Agent", agent)?;
     let options = c.object_rooted()?;
@@ -125,7 +135,11 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let global_agent = c.construct_rooted(agent, agent, &[options])?;
     put(c, module, "globalAgent", global_agent)?;
     put(c, module, "Server", server)?;
-    for (name, member) in [("createServer", Https::CreateServer), ("get", Https::Get), ("request", Https::Request)] {
+    for (name, member) in [
+        ("createServer", Https::CreateServer),
+        ("get", Https::Get),
+        ("request", Https::Request),
+    ] {
         let value = function(c, member, name, &[module])?;
         put(c, module, name, value)?;
     }
@@ -142,7 +156,11 @@ fn https_class(c: &mut Context<'_>, name: &str) -> Outcome {
 }
 
 /// The class a call without `new` constructs, unless it initializes an instance.
-fn construct_without_new(c: &mut Context<'_>, this: RootId, name: &str) -> Result<Option<RootId>, RootedError> {
+fn construct_without_new(
+    c: &mut Context<'_>,
+    this: RootId,
+    name: &str,
+) -> Result<Option<RootId>, RootedError> {
     if c.new_target_rooted().is_some() {
         return Ok(None);
     }
@@ -235,7 +253,12 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     }
 }
 
-fn construct_server(c: &mut Context<'_>, this: RootId, options: RootId, listener: RootId) -> Outcome {
+fn construct_server(
+    c: &mut Context<'_>,
+    this: RootId,
+    options: RootId,
+    listener: RootId,
+) -> Outcome {
     if let Some(class) = construct_without_new(c, this, "Server")? {
         return c.construct_rooted(class, class, &[options, listener]);
     }
@@ -284,7 +307,11 @@ fn construct_agent(c: &mut Context<'_>, this: RootId, options: RootId) -> Outcom
     put(c, this, "protocol", protocol)?;
     let own = get(c, this, "options")?;
     let cached = get(c, own, "maxCachedSessions")?;
-    let cached = if is_undefined(c, cached) { c.number(DEFAULT_MAX_CACHED_SESSIONS) } else { cached };
+    let cached = if is_undefined(c, cached) {
+        c.number(DEFAULT_MAX_CACHED_SESSIONS)
+    } else {
+        cached
+    };
     put(c, this, "maxCachedSessions", cached)?;
     let cache = c.object_rooted()?;
     let map = c.object_rooted()?;
@@ -305,7 +332,13 @@ fn copy_into(c: &mut Context<'_>, target: RootId, source: RootId) -> Result<(), 
 
 /// `createConnection(port, host, options)`: a `tls.connect` socket resuming, then caching,
 /// its origin's session.
-fn create_connection(c: &mut Context<'_>, this: RootId, port: RootId, host: RootId, options: RootId) -> Outcome {
+fn create_connection(
+    c: &mut Context<'_>,
+    this: RootId,
+    port: RootId,
+    host: RootId,
+    options: RootId,
+) -> Outcome {
     let mut options = if c.is_object_rooted(port)? {
         port
     } else if c.is_object_rooted(host)? {
@@ -319,7 +352,10 @@ fn create_connection(c: &mut Context<'_>, this: RootId, port: RootId, host: Root
         }
         copy
     };
-    if c.rooted_value(port).and_then(|value| value.as_number()).is_some() {
+    if c.rooted_value(port)
+        .and_then(|value| value.as_number())
+        .is_some()
+    {
         put(c, options, "port", port)?;
     }
     if c.string_text(host)?.is_some() {
@@ -354,7 +390,11 @@ fn create_connection(c: &mut Context<'_>, this: RootId, port: RootId, host: Root
 }
 
 fn name_of(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<String, RootedError> {
-    let options = if is_nullish(c, options) { c.object_rooted()? } else { options };
+    let options = if is_nullish(c, options) {
+        c.object_rooted()?
+    } else {
+        options
+    };
     let http = crate::modules::http_shared_vm::module(c)?;
     let http_agent = get(c, http, "Agent")?;
     let prototype = get(c, http_agent, "prototype")?;
@@ -372,7 +412,11 @@ fn name_of(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<String,
                     let buf = get(c, entry, "buf")?;
                     raw = if c.truthy_rooted(buf)? { buf } else { entry };
                     let own = get(c, entry, "passphrase")?;
-                    pass = if c.truthy_rooted(own)? { own } else { passphrase };
+                    pass = if c.truthy_rooted(own)? {
+                        own
+                    } else {
+                        passphrase
+                    };
                 }
                 name.push_str(&format!(":{}:{}", c.to_string(raw)?, c.to_string(pass)?));
             }
@@ -388,7 +432,11 @@ fn name_of(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<String,
             }
         };
         if shown {
-            let value = if matches!(part, NamePart::Json) { c.stringify_json_rooted(value)? } else { value };
+            let value = if matches!(part, NamePart::Json) {
+                c.stringify_json_rooted(value)?
+            } else {
+                value
+            };
             name.push_str(&c.to_string(value)?);
         }
     }
@@ -401,9 +449,15 @@ fn name_of(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<String,
 
 /// `hasAgentCheckServerIdentity(options)`: whether the request's agent (the global one by
 /// default) brings its own `checkServerIdentity`.
-fn agent_checks_identity(c: &mut Context<'_>, options: RootId, global_agent: RootId) -> Result<bool, RootedError> {
+fn agent_checks_identity(
+    c: &mut Context<'_>,
+    options: RootId,
+    global_agent: RootId,
+) -> Result<bool, RootedError> {
     let agent = get(c, options, "agent")?;
-    if c.rooted_value(agent).is_some_and(|value| value.as_bool() == Some(false)) {
+    if c.rooted_value(agent)
+        .is_some_and(|value| value.as_bool() == Some(false))
+    {
         return Ok(false);
     }
     let agent = if is_nullish(c, agent) {
@@ -426,7 +480,12 @@ fn agent_checks_identity(c: &mut Context<'_>, options: RootId, global_agent: Roo
     Ok(!is_undefined(c, check))
 }
 
-fn cache_session(c: &mut Context<'_>, this: RootId, key: RootId, session: RootId) -> Result<(), RootedError> {
+fn cache_session(
+    c: &mut Context<'_>,
+    this: RootId,
+    key: RootId,
+    session: RootId,
+) -> Result<(), RootedError> {
     let maximum = get(c, this, "maxCachedSessions")?;
     let maximum = c.to_number(maximum)?;
     if maximum == 0.0 {
@@ -496,8 +555,11 @@ fn request(c: &mut Context<'_>, module: RootId, args: &[RootId]) -> Outcome {
     if !is_undefined(c, check) {
         let tls = tls_module(c)?;
         let default_check = get(c, tls, "checkServerIdentity")?;
-        if !c.strict_equal_rooted(check, default_check)? && !agent_checks_identity(c, options, default_agent)? {
-            let index = PER_REQUEST_CHECK_INDEX.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        if !c.strict_equal_rooted(check, default_check)?
+            && !agent_checks_identity(c, options, default_agent)?
+        {
+            let index =
+                PER_REQUEST_CHECK_INDEX.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             let slot = per_request_check_slot(c)?;
             let index = c.number(index as f64);
             c.set_property_rooted(options, slot, index, options)?;

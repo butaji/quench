@@ -38,16 +38,20 @@ impl Vm {
             },
             Some(_) => None,
             // A call-only closure of the running program (`Value::known_closure`).
-            None => callee.as_known_closure().map(|(id, env)| (self.active_program, id, env)),
+            None => callee
+                .as_known_closure()
+                .map(|(id, env)| (self.active_program, id, env)),
         }
     }
 
     /// `same_realm_user_target`, and whether its body is numeric (`DispatchClass::Numeric`).
-    #[inline(always)] pub fn same_realm_script_target(
+    #[inline(always)]
+    pub fn same_realm_script_target(
         &self,
         callee: Value,
     ) -> Option<(super::super::ProgramId, u32, Value, bool)> {
-        self.same_realm_user_target(callee).map(|(program, id, env)| (program, id, env, self.numeric_body(program, id)))
+        self.same_realm_user_target(callee)
+            .map(|(program, id, env)| (program, id, env, self.numeric_body(program, id)))
     }
 
     pub(in crate::vm) fn non_callable_target(
@@ -55,6 +59,8 @@ impl Vm {
         _callee: Value,
         _cell: Option<&Cell>,
     ) -> Result<CallTarget, JsError> {
-        Err(JsError(super::super::call_printer::NOT_CALLABLE_MESSAGE.into()))
+        Err(JsError(
+            super::super::call_printer::NOT_CALLABLE_MESSAGE.into(),
+        ))
     }
 }

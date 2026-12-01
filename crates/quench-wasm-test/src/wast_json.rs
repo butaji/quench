@@ -3,7 +3,7 @@
 //! `wast2json`: one command per directive, each module as its encoded binary (hex), each
 //! value as its bit pattern in decimal so 64-bit integers and NaN payloads survive JSON.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use wast::core::{AbstractHeapType, HeapType, NanPattern, V128Pattern, WastArgCore, WastRetCore};
 use wast::lexer::Lexer;
 use wast::parser::{self, ParseBuffer};
@@ -96,11 +96,15 @@ fn quote_name(module: &QuoteWat<'_>) -> Option<String> {
 
 /// The module's binary as hex; `null` when it does not encode (text-level malformation).
 fn quote_binary(module: &mut QuoteWat<'_>) -> Value {
-    module.encode().map_or(Value::Null, |bytes| json!(hex(&bytes)))
+    module
+        .encode()
+        .map_or(Value::Null, |bytes| json!(hex(&bytes)))
 }
 
 fn wat_binary(module: &mut Wat<'_>) -> Value {
-    module.encode().map_or(Value::Null, |bytes| json!(hex(&bytes)))
+    module
+        .encode()
+        .map_or(Value::Null, |bytes| json!(hex(&bytes)))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -153,7 +157,9 @@ fn ret_core_json(ret: &WastRetCore<'_>) -> Value {
     match ret {
         WastRetCore::I32(value) => bits("i32", u64::from(*value as u32)),
         WastRetCore::I64(value) => bits("i64", *value as u64),
-        WastRetCore::F32(pattern) => float_pattern("f32", pattern, |value: &F32| u64::from(value.bits)),
+        WastRetCore::F32(pattern) => {
+            float_pattern("f32", pattern, |value: &F32| u64::from(value.bits))
+        }
         WastRetCore::F64(pattern) => float_pattern("f64", pattern, |value: &F64| value.bits),
         WastRetCore::V128(pattern) => v128_pattern(pattern),
         WastRetCore::RefNull(_) => json!({"type": "null"}),
@@ -185,17 +191,44 @@ fn float_pattern<T>(ty: &str, pattern: &NanPattern<T>, bits_of: impl Fn(&T) -> u
 
 fn v128_pattern(pattern: &V128Pattern) -> Value {
     let (lanes, values): (&str, Vec<Value>) = match pattern {
-        V128Pattern::I8x16(lanes) => ("i8", lanes.iter().map(|v| bits("i8", u64::from(*v as u8))).collect()),
-        V128Pattern::I16x8(lanes) => ("i16", lanes.iter().map(|v| bits("i16", u64::from(*v as u16))).collect()),
-        V128Pattern::I32x4(lanes) => ("i32", lanes.iter().map(|v| bits("i32", u64::from(*v as u32))).collect()),
-        V128Pattern::I64x2(lanes) => ("i64", lanes.iter().map(|v| bits("i64", *v as u64)).collect()),
+        V128Pattern::I8x16(lanes) => (
+            "i8",
+            lanes
+                .iter()
+                .map(|v| bits("i8", u64::from(*v as u8)))
+                .collect(),
+        ),
+        V128Pattern::I16x8(lanes) => (
+            "i16",
+            lanes
+                .iter()
+                .map(|v| bits("i16", u64::from(*v as u16)))
+                .collect(),
+        ),
+        V128Pattern::I32x4(lanes) => (
+            "i32",
+            lanes
+                .iter()
+                .map(|v| bits("i32", u64::from(*v as u32)))
+                .collect(),
+        ),
+        V128Pattern::I64x2(lanes) => (
+            "i64",
+            lanes.iter().map(|v| bits("i64", *v as u64)).collect(),
+        ),
         V128Pattern::F32x4(lanes) => (
             "f32",
-            lanes.iter().map(|lane| float_pattern("f32", lane, |value: &F32| u64::from(value.bits))).collect(),
+            lanes
+                .iter()
+                .map(|lane| float_pattern("f32", lane, |value: &F32| u64::from(value.bits)))
+                .collect(),
         ),
         V128Pattern::F64x2(lanes) => (
             "f64",
-            lanes.iter().map(|lane| float_pattern("f64", lane, |value: &F64| value.bits)).collect(),
+            lanes
+                .iter()
+                .map(|lane| float_pattern("f64", lane, |value: &F64| value.bits))
+                .collect(),
         ),
     };
     json!({"type": "v128", "lanes": lanes, "values": values})
@@ -215,7 +248,6 @@ fn heap_name(heap: &HeapType<'_>) -> &'static str {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::wast_to_json;
@@ -231,8 +263,16 @@ mod tests {
         .unwrap();
         let commands = json["commands"].as_array().unwrap();
         assert_eq!(commands[0]["cmd"], "module");
-        assert!(commands[0]["binary"].as_str().unwrap().starts_with("0061736d"));
-        assert_eq!(commands[1]["action"]["args"][0]["bits"], u64::MAX.to_string());
+        assert!(
+            commands[0]["binary"]
+                .as_str()
+                .unwrap()
+                .starts_with("0061736d")
+        );
+        assert_eq!(
+            commands[1]["action"]["args"][0]["bits"],
+            u64::MAX.to_string()
+        );
         assert_eq!(commands[1]["expected"][0]["nan"], "canonical");
         assert_eq!(commands[2]["cmd"], "assert_malformed");
         assert!(commands[2]["binary"].is_null());

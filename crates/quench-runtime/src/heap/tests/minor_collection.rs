@@ -15,14 +15,20 @@ fn aged_survivors_die_at_the_next_minor_collection_or_become_old() {
     let surviving = allocate(&mut heap);
     collect_minor(&mut heap, dying.into_iter().chain(surviving));
     for value in dying.into_iter().chain(surviving) {
-        assert!(heap.is_live(value) && !heap.is_old(value), "{value:?} survives young");
+        assert!(
+            heap.is_live(value) && !heap.is_old(value),
+            "{value:?} survives young"
+        );
     }
     collect_minor(&mut heap, surviving);
     for value in dying {
         assert!(!heap.is_live(value), "{value:?} dies young");
     }
     for value in surviving {
-        assert!(heap.is_live(value) && heap.is_old(value), "{value:?} survives old");
+        assert!(
+            heap.is_live(value) && heap.is_old(value),
+            "{value:?} survives old"
+        );
     }
     // Old, they outlive minor collections.
     collect_minor(&mut heap, []);
@@ -41,12 +47,18 @@ fn full_collection_promotes_aged_survivors() {
     assert!(heap.is_old(cell) && heap.is_old(object));
     assert!(heap.young.count() == 0 && heap.aged.iter().all(|ages| *ages == 0));
     collect_minor(&mut heap, []);
-    assert!(heap.is_live(cell) && heap.is_live(object), "old survivors outlive minor collections");
+    assert!(
+        heap.is_live(cell) && heap.is_live(object),
+        "old survivors outlive minor collections"
+    );
 }
 
 #[test]
 fn promotion_age_may_change_between_minor_collections() {
-    for (first, second) in [(PromotionAge::Second, PromotionAge::First), (PromotionAge::First, PromotionAge::Second)] {
+    for (first, second) in [
+        (PromotionAge::Second, PromotionAge::First),
+        (PromotionAge::First, PromotionAge::Second),
+    ] {
         let mut heap = heap_at(first);
         let [dying, surviving] = [(); 2].map(|()| heap.alloc_object(plain_object()));
         let cell = heap.alloc(Cell::Error("survivor".into()));
@@ -61,9 +73,17 @@ fn promotion_age_may_change_between_minor_collections() {
 
 #[test]
 fn restored_sparse_slot_marks_survive_minor_and_full_collection() {
-    for count in [0, 1, u64::BITS as usize, u64::BITS as usize + 1, SLOTS_PER_SLAB + 1] {
+    for count in [
+        0,
+        1,
+        u64::BITS as usize,
+        u64::BITS as usize + 1,
+        SLOTS_PER_SLAB + 1,
+    ] {
         let mut heap = Heap::new();
-        let cells: Vec<_> = (0..count).map(|index| heap.alloc(Cell::Error(index.to_string()))).collect();
+        let cells: Vec<_> = (0..count)
+            .map(|index| heap.alloc(Cell::Error(index.to_string())))
+            .collect();
         // Alternating retained slots exercise both bits at word/slab boundaries.
         let retained: Vec<_> = cells.iter().step_by(2).copied().collect();
         heap.collect(retained.iter().copied());
@@ -75,7 +95,9 @@ fn restored_sparse_slot_marks_survive_minor_and_full_collection() {
         reader.finish().unwrap();
         for (index, &cell) in cells.iter().enumerate() {
             assert_eq!(restored.is_live(cell), index % 2 == 0);
-            if index % 2 == 0 { assert!(restored.is_old(cell)); }
+            if index % 2 == 0 {
+                assert!(restored.is_old(cell));
+            }
         }
         collect_minor(&mut restored, []);
         assert!(retained.iter().all(|&cell| restored.is_live(cell)));

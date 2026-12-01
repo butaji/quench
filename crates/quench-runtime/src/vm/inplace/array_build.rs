@@ -24,7 +24,8 @@ impl Vm {
         let value = operands.next().unwrap_or(Value::UNDEFINED);
         let start = fill_bound(operands.next(), 0, length)?;
         let end = fill_bound(operands.next(), length, length)?.max(start);
-        self.fill_plain_array_elements(receiver, start..end, value).then_some(receiver)
+        self.fill_plain_array_elements(receiver, start..end, value)
+            .then_some(receiver)
     }
 
     /// `Array.from(items)` with no mapping function, where `this` is this realm's `Array` and
@@ -68,8 +69,15 @@ impl Vm {
     /// a Boolean, `undefined`, `null`, or a hole no prototype holds. Returns that text and the first
     /// index it does not cover, where the general algorithm continues (`length` when it covers all).
     /// The elements are read from the heap, which is not written while the text is made.
-    pub(in crate::vm) fn plain_join_prefix(&self, array: Value, length: usize, separator: &JsString) -> (JsString, usize) {
-        let (Some(elements), Some(separator)) = (self.array_search_elements(array), ascii_bytes(separator)) else {
+    pub(in crate::vm) fn plain_join_prefix(
+        &self,
+        array: Value,
+        length: usize,
+        separator: &JsString,
+    ) -> (JsString, usize) {
+        let (Some(elements), Some(separator)) =
+            (self.array_search_elements(array), ascii_bytes(separator))
+        else {
             return (JsString::short_ascii(b""), 0);
         };
         let covered = length.min(elements.len());
@@ -84,7 +92,13 @@ impl Vm {
     /// `separator_len` bytes between them, and the index where that text stops: the first element
     /// not decided as text, or whose text would pass `MAX_STRING_UNITS` (the general algorithm then
     /// raises the error).
-    fn join_prefix_extent(&self, array: Value, elements: &crate::heap::ArrayElements, covered: usize, separator_len: usize) -> (usize, usize) {
+    fn join_prefix_extent(
+        &self,
+        array: Value,
+        elements: &crate::heap::ArrayElements,
+        covered: usize,
+        separator_len: usize,
+    ) -> (usize, usize) {
         let mut length = 0;
         for (index, value) in elements.range(0..covered).enumerate() {
             let separator = if index > 0 { separator_len } else { 0 };
@@ -102,7 +116,14 @@ impl Vm {
     /// Writes the join text of the first `stop` elements of `array` with `separator` between them
     /// into `out`, which `join_prefix_extent` sized over the same elements. Every byte of `out` is
     /// written, as the final assertion checks.
-    fn write_join_prefix(&self, array: Value, elements: &crate::heap::ArrayElements, stop: usize, separator: &[u8], out: &mut [MaybeUninit<u8>]) {
+    fn write_join_prefix(
+        &self,
+        array: Value,
+        elements: &crate::heap::ArrayElements,
+        stop: usize,
+        separator: &[u8],
+        out: &mut [MaybeUninit<u8>],
+    ) {
         let mut at = 0;
         for (index, value) in elements.range(0..stop).enumerate() {
             if index > 0 {
@@ -111,13 +132,23 @@ impl Vm {
             let next = self.join_piece(array, index, value, |bytes| put(out, at, bytes));
             at = next.unwrap_or(at);
         }
-        assert_eq!(at, out.len(), "the elements fill the length `join_prefix_extent` counted");
+        assert_eq!(
+            at,
+            out.len(),
+            "the elements fill the length `join_prefix_extent` counted"
+        );
     }
 
     /// Applies `f` to the bytes of the join piece of element `index` of `array` (`value`, its slot):
     /// a hole no prototype holds is empty. `None` for an element whose text needs guest code or is
     /// not ASCII.
-    fn join_piece<R>(&self, array: Value, index: usize, value: Value, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
+    fn join_piece<R>(
+        &self,
+        array: Value,
+        index: usize,
+        value: Value,
+        f: impl FnOnce(&[u8]) -> R,
+    ) -> Option<R> {
         if value.is_deleted() {
             return self.inherited_index_absent(array, index).then(|| f(&[]));
         }
@@ -165,7 +196,13 @@ fn put(out: &mut [MaybeUninit<u8>], at: usize, bytes: &[u8]) -> usize {
     // SAFETY: `target` has exactly `bytes.len()` slots, which `bytes` cannot overlap (it is a
     // borrow of the heap or of a formatting buffer, never of `out`); `u8` and `MaybeUninit<u8>`
     // share a layout, so the copy initializes the slots.
-    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), target.as_mut_ptr().cast::<u8>(), bytes.len()) };
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            bytes.as_ptr(),
+            target.as_mut_ptr().cast::<u8>(),
+            bytes.len(),
+        )
+    };
     at + bytes.len()
 }
 
@@ -177,5 +214,8 @@ fn fill_bound(value: Option<Value>, default: usize, length: usize) -> Option<usi
     let Some(value) = value.filter(|value| !value.is_undefined()) else {
         return Some(default);
     };
-    Some(crate::staged::string_search::relative_bound(i64::from(value.as_int()?), length))
+    Some(crate::staged::string_search::relative_bound(
+        i64::from(value.as_int()?),
+        length,
+    ))
 }

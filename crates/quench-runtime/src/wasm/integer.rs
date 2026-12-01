@@ -167,7 +167,9 @@ impl super::Lowering<'_> {
                 carry,
                 super::conversion::ScalarConversionOperator::ExtendI32Unsigned,
             ))?;
-            self.emit_emission(wasm_emit::i64_binary(arithmetic, high, left_high, right_high))?;
+            self.emit_emission(wasm_emit::i64_binary(
+                arithmetic, high, left_high, right_high,
+            ))?;
             self.emit_emission(wasm_emit::i64_binary(arithmetic, high, high, carry))?;
             self.emit_emission(wasm_emit::move_register(left_low, low))?;
             self.emit_emission(wasm_emit::move_register(left_high, high))?;

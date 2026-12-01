@@ -3,9 +3,9 @@
 
 use super::errors;
 use super::state::{self, bits, change, writable as w};
-use super::{define_accessor, intrinsic, Slot};
+use super::{Slot, define_accessor, intrinsic};
 use crate::modules::js::{
-    arg, call_method, captures, closure, get, is_nullish, is_undefined, put, Context, Outcome,
+    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, is_undefined, put,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -19,7 +19,11 @@ fn has_function(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bool,
 
 /// `object?.[name]`.
 fn optional(c: &mut Context<'_>, object: RootId, name: &str) -> Outcome {
-    if is_nullish(c, object) { Ok(c.undefined()) } else { get(c, object, name) }
+    if is_nullish(c, object) {
+        Ok(c.undefined())
+    } else {
+        get(c, object, name)
+    }
 }
 
 fn is_false(c: &mut Context<'_>, value: RootId) -> bool {
@@ -30,8 +34,15 @@ fn as_bool(c: &Context<'_>, value: RootId) -> Option<bool> {
     c.rooted_value(value).and_then(|value| value.as_bool())
 }
 
-pub(crate) fn is_readable_node_stream(c: &mut Context<'_>, object: RootId, strict: bool) -> Result<bool, RootedError> {
-    if !c.truthy_rooted(object)? || !has_function(c, object, "pipe")? || !has_function(c, object, "on")? {
+pub(crate) fn is_readable_node_stream(
+    c: &mut Context<'_>,
+    object: RootId,
+    strict: bool,
+) -> Result<bool, RootedError> {
+    if !c.truthy_rooted(object)?
+        || !has_function(c, object, "pipe")?
+        || !has_function(c, object, "on")?
+    {
         return Ok(false);
     }
     if strict && (!has_function(c, object, "pause")? || !has_function(c, object, "resume")?) {
@@ -47,8 +58,14 @@ pub(crate) fn is_readable_node_stream(c: &mut Context<'_>, object: RootId, stric
     Ok(true)
 }
 
-pub(crate) fn is_writable_node_stream(c: &mut Context<'_>, object: RootId) -> Result<bool, RootedError> {
-    if !c.truthy_rooted(object)? || !has_function(c, object, "write")? || !has_function(c, object, "on")? {
+pub(crate) fn is_writable_node_stream(
+    c: &mut Context<'_>,
+    object: RootId,
+) -> Result<bool, RootedError> {
+    if !c.truthy_rooted(object)?
+        || !has_function(c, object, "write")?
+        || !has_function(c, object, "on")?
+    {
         return Ok(false);
     }
     if super::truthy_member(c, object, "_readableState")? {
@@ -59,7 +76,10 @@ pub(crate) fn is_writable_node_stream(c: &mut Context<'_>, object: RootId) -> Re
     Ok(true)
 }
 
-pub(crate) fn is_duplex_node_stream(c: &mut Context<'_>, object: RootId) -> Result<bool, RootedError> {
+pub(crate) fn is_duplex_node_stream(
+    c: &mut Context<'_>,
+    object: RootId,
+) -> Result<bool, RootedError> {
     Ok(c.truthy_rooted(object)?
         && has_function(c, object, "pipe")?
         && super::truthy_member(c, object, "_readableState")?
@@ -99,7 +119,10 @@ fn is_object_typed(c: &mut Context<'_>, value: RootId) -> bool {
     )
 }
 
-pub(crate) fn is_transform_stream(c: &mut Context<'_>, object: RootId) -> Result<bool, RootedError> {
+pub(crate) fn is_transform_stream(
+    c: &mut Context<'_>,
+    object: RootId,
+) -> Result<bool, RootedError> {
     if !c.truthy_rooted(object)? || is_node_stream(c, object)? {
         return Ok(false);
     }
@@ -109,11 +132,17 @@ pub(crate) fn is_transform_stream(c: &mut Context<'_>, object: RootId) -> Result
 }
 
 pub(crate) fn is_web_stream(c: &mut Context<'_>, object: RootId) -> Result<bool, RootedError> {
-    Ok(is_readable_stream(c, object)? || is_writable_stream(c, object)? || is_transform_stream(c, object)?)
+    Ok(is_readable_stream(c, object)?
+        || is_writable_stream(c, object)?
+        || is_transform_stream(c, object)?)
 }
 
 /// `isIterable(obj, isAsync)`: `None` accepts either protocol.
-pub(crate) fn is_iterable(c: &mut Context<'_>, object: RootId, asynchronous: Option<bool>) -> Result<bool, RootedError> {
+pub(crate) fn is_iterable(
+    c: &mut Context<'_>,
+    object: RootId,
+    asynchronous: Option<bool>,
+) -> Result<bool, RootedError> {
     if is_nullish(c, object) {
         return Ok(false);
     }
@@ -132,7 +161,11 @@ pub(crate) fn is_iterable(c: &mut Context<'_>, object: RootId, asynchronous: Opt
 /// `w || r` of a stream.
 fn primary_state(c: &mut Context<'_>, stream: RootId) -> Outcome {
     let writable = get(c, stream, "_writableState")?;
-    if c.truthy_rooted(writable)? { Ok(writable) } else { get(c, stream, "_readableState") }
+    if c.truthy_rooted(writable)? {
+        Ok(writable)
+    } else {
+        get(c, stream, "_readableState")
+    }
 }
 
 pub(crate) fn is_destroyed(c: &mut Context<'_>, stream: RootId) -> Result<Tri, RootedError> {
@@ -143,7 +176,11 @@ pub(crate) fn is_destroyed(c: &mut Context<'_>, stream: RootId) -> Result<Tri, R
     let key = intrinsic(c, |i| i.slot(Slot::IsDestroyed))?;
     let marked = c.get_property_rooted(stream, key)?;
     let state_destroyed = optional(c, state, "destroyed")?;
-    Ok(Some(super::truthy_member(c, stream, "destroyed")? || c.truthy_rooted(marked)? || c.truthy_rooted(state_destroyed)?))
+    Ok(Some(
+        super::truthy_member(c, stream, "destroyed")?
+            || c.truthy_rooted(marked)?
+            || c.truthy_rooted(state_destroyed)?,
+    ))
 }
 
 pub(crate) fn is_writable_ended(c: &mut Context<'_>, stream: RootId) -> Result<Tri, RootedError> {
@@ -163,7 +200,11 @@ pub(crate) fn is_writable_ended(c: &mut Context<'_>, stream: RootId) -> Result<T
     Ok(as_bool(c, ended))
 }
 
-pub(crate) fn is_writable_finished(c: &mut Context<'_>, stream: RootId, strict: Option<bool>) -> Result<Tri, RootedError> {
+pub(crate) fn is_writable_finished(
+    c: &mut Context<'_>,
+    stream: RootId,
+    strict: Option<bool>,
+) -> Result<Tri, RootedError> {
     if !is_writable_node_stream(c, stream)? {
         return Ok(None);
     }
@@ -177,14 +218,18 @@ pub(crate) fn is_writable_finished(c: &mut Context<'_>, stream: RootId, strict: 
         return Ok(Some(false));
     }
     let finished = optional(c, state, "finished")?;
-    let Some(finished) = as_bool(c, finished) else { return Ok(None) };
+    let Some(finished) = as_bool(c, finished) else {
+        return Ok(None);
+    };
     if finished {
         return Ok(Some(true));
     }
     let ended = get(c, state, "ended")?;
     let length = get(c, state, "length")?;
     Ok(Some(
-        strict == Some(false) && as_bool(c, ended) == Some(true) && c.rooted_value(length).and_then(|v| v.as_number()) == Some(0.0),
+        strict == Some(false)
+            && as_bool(c, ended) == Some(true)
+            && c.rooted_value(length).and_then(|v| v.as_number()) == Some(0.0),
     ))
 }
 
@@ -204,7 +249,11 @@ pub(crate) fn is_readable_ended(c: &mut Context<'_>, stream: RootId) -> Result<T
     Ok(as_bool(c, ended))
 }
 
-pub(crate) fn is_readable_finished(c: &mut Context<'_>, stream: RootId, strict: Option<bool>) -> Result<Tri, RootedError> {
+pub(crate) fn is_readable_finished(
+    c: &mut Context<'_>,
+    stream: RootId,
+    strict: Option<bool>,
+) -> Result<Tri, RootedError> {
     if !is_readable_node_stream(c, stream, false)? {
         return Ok(None);
     }
@@ -214,14 +263,18 @@ pub(crate) fn is_readable_finished(c: &mut Context<'_>, stream: RootId, strict: 
         return Ok(Some(false));
     }
     let emitted = optional(c, state, "endEmitted")?;
-    let Some(emitted) = as_bool(c, emitted) else { return Ok(None) };
+    let Some(emitted) = as_bool(c, emitted) else {
+        return Ok(None);
+    };
     if emitted {
         return Ok(Some(true));
     }
     let ended = get(c, state, "ended")?;
     let length = get(c, state, "length")?;
     Ok(Some(
-        strict == Some(false) && as_bool(c, ended) == Some(true) && c.rooted_value(length).and_then(|v| v.as_number()) == Some(0.0),
+        strict == Some(false)
+            && as_bool(c, ended) == Some(true)
+            && c.rooted_value(length).and_then(|v| v.as_number()) == Some(0.0),
     ))
 }
 
@@ -273,7 +326,11 @@ pub(crate) fn is_writable(c: &mut Context<'_>, stream: RootId) -> Result<Tri, Ro
 }
 
 /// `isFinished(stream, opts)`; `options` gives `readable`/`writable` `false` to skip a half.
-pub(crate) fn is_finished(c: &mut Context<'_>, stream: RootId, options: Option<RootId>) -> Result<Tri, RootedError> {
+pub(crate) fn is_finished(
+    c: &mut Context<'_>,
+    stream: RootId,
+    options: Option<RootId>,
+) -> Result<Tri, RootedError> {
     if !is_node_stream(c, stream)? {
         return Ok(None);
     }
@@ -317,7 +374,11 @@ fn half_errored(c: &mut Context<'_>, stream: RootId, own: &str, state: &str) -> 
     }
     let state = get(c, stream, state)?;
     let errored = optional(c, state, "errored")?;
-    if is_nullish(c, errored) { Ok(c.null()) } else { Ok(errored) }
+    if is_nullish(c, errored) {
+        Ok(c.null())
+    } else {
+        Ok(errored)
+    }
 }
 
 /// `isClosed(stream)`: a boolean, or `null` when the stream does not say.
@@ -334,7 +395,11 @@ pub(crate) fn is_closed(c: &mut Context<'_>, stream: RootId) -> Outcome {
     let writable_closed = optional(c, writable_state, "closed")?;
     let readable_closed = optional(c, readable_state, "closed")?;
     if as_bool(c, writable_closed).is_some() || as_bool(c, readable_closed).is_some() {
-        return Ok(if c.truthy_rooted(writable_closed)? { writable_closed } else { readable_closed });
+        return Ok(if c.truthy_rooted(writable_closed)? {
+            writable_closed
+        } else {
+            readable_closed
+        });
     }
     let own = get(c, stream, "_closed")?;
     if as_bool(c, own).is_some() && is_outgoing_message(c, stream)? {
@@ -349,7 +414,12 @@ fn is_boolean_member(c: &mut Context<'_>, object: RootId, name: &str) -> Result<
 }
 
 fn is_outgoing_message(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {
-    for name in ["_closed", "_defaultKeepAlive", "_removedConnection", "_removedContLen"] {
+    for name in [
+        "_closed",
+        "_defaultKeepAlive",
+        "_removedConnection",
+        "_removedContLen",
+    ] {
         if !is_boolean_member(c, stream, name)? {
             return Ok(false);
         }
@@ -387,11 +457,19 @@ pub(crate) fn will_emit_close(c: &mut Context<'_>, stream: RootId) -> Result<Tri
         return Ok(Some(is_server_response(c, stream)?));
     }
     let closed = get(c, state, "closed")?;
-    Ok(Some(super::truthy_member(c, state, "autoDestroy")? && super::truthy_member(c, state, "emitClose")? && is_false(c, closed)))
+    Ok(Some(
+        super::truthy_member(c, state, "autoDestroy")?
+            && super::truthy_member(c, state, "emitClose")?
+            && is_false(c, closed),
+    ))
 }
 
 /// The first of `candidates` that is not nullish, as `a ?? b ?? ...` reads them.
-fn first_defined(c: &mut Context<'_>, stream: RootId, candidates: &[(Option<&str>, &str)]) -> Outcome {
+fn first_defined(
+    c: &mut Context<'_>,
+    stream: RootId,
+    candidates: &[(Option<&str>, &str)],
+) -> Outcome {
     for &(state, name) in candidates {
         let holder = match state {
             Some(state) => get(c, stream, state)?,
@@ -414,7 +492,8 @@ pub(crate) fn is_disturbed(c: &mut Context<'_>, stream: RootId) -> Result<bool, 
     if !is_nullish(c, marked) {
         return c.truthy_rooted(marked);
     }
-    Ok(super::truthy_member(c, stream, "readableDidRead")? || super::truthy_member(c, stream, "readableAborted")?)
+    Ok(super::truthy_member(c, stream, "readableDidRead")?
+        || super::truthy_member(c, stream, "readableAborted")?)
 }
 
 pub(crate) fn is_errored(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {
@@ -500,14 +579,31 @@ const PREDICATES: &[(&str, Predicate)] = &[
 ];
 
 /// The predicates `stream` itself exports.
-pub(crate) const PUBLIC_PREDICATES: &[&str] = &["isDestroyed", "isDisturbed", "isErrored", "isReadable", "isWritable"];
+pub(crate) const PUBLIC_PREDICATES: &[&str] = &[
+    "isDestroyed",
+    "isDisturbed",
+    "isErrored",
+    "isReadable",
+    "isWritable",
+];
 
 /// Installs predicates by name, each a function over `streamPredicate`.
-pub(crate) fn define_predicates(c: &mut Context<'_>, target: RootId, names: &[&str]) -> Result<(), RootedError> {
+pub(crate) fn define_predicates(
+    c: &mut Context<'_>,
+    target: RootId,
+    names: &[&str],
+) -> Result<(), RootedError> {
     for name in names {
-        let index = PREDICATES.iter().position(|(candidate, _)| candidate == name).expect("listed predicate");
+        let index = PREDICATES
+            .iter()
+            .position(|(candidate, _)| candidate == name)
+            .expect("listed predicate");
         let data = c.number(index as f64);
-        let function = c.host_function_named_with_data(crate::host::shared_vm::operation!("streamPredicate"), name, data)?;
+        let function = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("streamPredicate"),
+            name,
+            data,
+        )?;
         let key = c.string_rooted(name);
         c.define_data_property_rooted(target, key, function, true, true, true)?;
     }
@@ -666,10 +762,20 @@ fn is_signal_shaped(c: &mut Context<'_>, signal: RootId) -> Result<bool, RootedE
 /// `addAbortSignal(signal, stream)`, validated.
 pub(crate) fn add_abort_signal(c: &mut Context<'_>, signal: RootId, stream: RootId) -> Outcome {
     if !is_signal_shaped(c, signal)? {
-        return Err(super::super::util_shared_vm::argument_type_error(c, signal, "signal", "AbortSignal")?);
+        return Err(super::super::util_shared_vm::argument_type_error(
+            c,
+            signal,
+            "signal",
+            "AbortSignal",
+        )?);
     }
     if !is_node_stream(c, stream)? && !is_web_stream(c, stream)? {
-        let error = errors::invalid_argument_type(c, stream, "stream", "an instance of ReadableStream, WritableStream, or Stream")?;
+        let error = errors::invalid_argument_type(
+            c,
+            stream,
+            "stream",
+            "an instance of ReadableStream, WritableStream, or Stream",
+        )?;
         return Err(c.throw(error));
     }
     add_abort_signal_unchecked(c, signal, stream)
@@ -682,7 +788,12 @@ fn add_abort_signal_unchecked(c: &mut Context<'_>, signal: RootId, stream: RootI
     }
     let node = is_node_stream(c, stream)?;
     let node = c.boolean(node);
-    let on_abort = closure(c, crate::host::shared_vm::operation!("streamOnSignalAbort"), "", &[stream, signal, node])?;
+    let on_abort = closure(
+        c,
+        crate::host::shared_vm::operation!("streamOnSignalAbort"),
+        "",
+        &[stream, signal, node],
+    )?;
     let aborted = get(c, signal, "aborted")?;
     let undefined = c.undefined();
     if c.truthy_rooted(aborted)? {
@@ -701,7 +812,11 @@ pub(crate) fn add_abort_signal_export(c: &mut Context<'_>, _: RootId, args: &[Ro
     add_abort_signal(c, signal, stream)
 }
 
-pub(crate) fn add_abort_signal_unchecked_export(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn add_abort_signal_unchecked_export(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Outcome {
     let (signal, stream) = (arg(c, args, 0), arg(c, args, 1));
     add_abort_signal_unchecked(c, signal, stream)
 }
@@ -760,7 +875,11 @@ const ACCESSORS: [AccessorRow; 27] = [
     ("readable", Accessor::Readable, true),
     ("readableDidRead", Accessor::ReadableDidRead, false),
     ("readableAborted", Accessor::ReadableAborted, false),
-    ("readableHighWaterMark", Accessor::ReadableHighWaterMark, false),
+    (
+        "readableHighWaterMark",
+        Accessor::ReadableHighWaterMark,
+        false,
+    ),
     ("readableBuffer", Accessor::ReadableBuffer, false),
     ("readableFlowing", Accessor::ReadableFlowing, true),
     ("readableLength", Accessor::ReadableLength, false),
@@ -778,7 +897,11 @@ const ACCESSORS: [AccessorRow; 27] = [
     ("writableBuffer", Accessor::WritableBuffer, false),
     ("writableEnded", Accessor::WritableEnded, false),
     ("writableNeedDrain", Accessor::WritableNeedDrain, false),
-    ("writableHighWaterMark", Accessor::WritableHighWaterMark, false),
+    (
+        "writableHighWaterMark",
+        Accessor::WritableHighWaterMark,
+        false,
+    ),
     ("writableCorked", Accessor::WritableCorked, false),
     ("writableLength", Accessor::WritableLength, false),
     ("errored", Accessor::WritableErrored, false),
@@ -794,17 +917,34 @@ const _: () = {
     }
 };
 
-pub(crate) const READABLE_ACCESSORS: &[AccessorRow] = ACCESSORS.split_at(Accessor::WritableClosed as usize).0;
-pub(crate) const WRITABLE_ACCESSORS: &[AccessorRow] =
-    ACCESSORS.split_at(Accessor::DuplexDestroyed as usize).0.split_at(Accessor::WritableClosed as usize).1;
-pub(crate) const DUPLEX_ACCESSORS: &[AccessorRow] = ACCESSORS.split_at(Accessor::DuplexDestroyed as usize).1;
+pub(crate) const READABLE_ACCESSORS: &[AccessorRow] =
+    ACCESSORS.split_at(Accessor::WritableClosed as usize).0;
+pub(crate) const WRITABLE_ACCESSORS: &[AccessorRow] = ACCESSORS
+    .split_at(Accessor::DuplexDestroyed as usize)
+    .0
+    .split_at(Accessor::WritableClosed as usize)
+    .1;
+pub(crate) const DUPLEX_ACCESSORS: &[AccessorRow] =
+    ACCESSORS.split_at(Accessor::DuplexDestroyed as usize).1;
 
-pub(crate) fn define_stream_accessors(c: &mut Context<'_>, prototype: RootId, rows: &[AccessorRow]) -> Result<(), RootedError> {
+pub(crate) fn define_stream_accessors(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    rows: &[AccessorRow],
+) -> Result<(), RootedError> {
     for &(name, accessor, settable) in rows {
         let data = c.number(accessor as usize as f64);
-        let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("streamAccessorGet"), "get", data)?;
+        let getter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("streamAccessorGet"),
+            "get",
+            data,
+        )?;
         let setter = if settable {
-            Some(c.host_function_named_with_data(crate::host::shared_vm::operation!("streamAccessorSet"), "set", data)?)
+            Some(c.host_function_named_with_data(
+                crate::host::shared_vm::operation!("streamAccessorSet"),
+                "set",
+                data,
+            )?)
         } else {
             None
         };
@@ -821,7 +961,11 @@ fn accessor(c: &mut Context<'_>) -> Result<Accessor, RootedError> {
 
 /// `state ? state[name] : absent`.
 fn state_member(c: &mut Context<'_>, state: RootId, name: &str, absent: RootId) -> Outcome {
-    if c.truthy_rooted(state)? { get(c, state, name) } else { Ok(absent) }
+    if c.truthy_rooted(state)? {
+        get(c, state, name)
+    } else {
+        Ok(absent)
+    }
 }
 
 pub(crate) fn accessor_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
@@ -832,7 +976,11 @@ pub(crate) fn accessor_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
     let w_state = || "_writableState";
     let writable_bits = |c: &mut Context<'_>| -> Result<Option<u32>, RootedError> {
         let state = get(c, this, w_state())?;
-        if c.truthy_rooted(state)? { Ok(Some(bits(c, state)?)) } else { Ok(None) }
+        if c.truthy_rooted(state)? {
+            Ok(Some(bits(c, state)?))
+        } else {
+            Ok(None)
+        }
     };
     let flag = |c: &mut Context<'_>, mask: u32| -> Outcome {
         let value = writable_bits(c)?.is_some_and(|field| field & mask != 0);
@@ -855,7 +1003,8 @@ pub(crate) fn accessor_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
         Accessor::ReadableAborted => {
             let flag = get(c, r, "readable")?;
             let aborted = !c.strict_equal_rooted(flag, no)?
-                && (super::truthy_member(c, r, "destroyed")? || super::truthy_member(c, r, "errored")?)
+                && (super::truthy_member(c, r, "destroyed")?
+                    || super::truthy_member(c, r, "errored")?)
                 && !super::truthy_member(c, r, "endEmitted")?;
             Ok(c.boolean(aborted))
         }
@@ -875,7 +1024,9 @@ pub(crate) fn accessor_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
             let state = get(c, this, w_state())?;
             let writable = if c.truthy_rooted(state)? {
                 let flag = get(c, state, "writable")?;
-                !c.strict_equal_rooted(flag, no)? && bits(c, state)? & (w::ENDING | w::ENDED | state::DESTROYED | state::ERRORED) == 0
+                !c.strict_equal_rooted(flag, no)?
+                    && bits(c, state)? & (w::ENDING | w::ENDED | state::DESTROYED | state::ERRORED)
+                        == 0
             } else {
                 false
             };
@@ -885,11 +1036,17 @@ pub(crate) fn accessor_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
         Accessor::WritableObjectMode => flag(c, state::OBJECT_MODE),
         Accessor::WritableBuffer => {
             let state = get(c, this, w_state())?;
-            if c.truthy_rooted(state)? { call_method(c, state, "getBuffer", &[]) } else { Ok(state) }
+            if c.truthy_rooted(state)? {
+                call_method(c, state, "getBuffer", &[])
+            } else {
+                Ok(state)
+            }
         }
         Accessor::WritableEnded => flag(c, w::ENDING),
         Accessor::WritableNeedDrain => {
-            let value = writable_bits(c)?.is_some_and(|field| field & (state::DESTROYED | w::ENDING | w::NEED_DRAIN) == w::NEED_DRAIN);
+            let value = writable_bits(c)?.is_some_and(|field| {
+                field & (state::DESTROYED | w::ENDING | w::NEED_DRAIN) == w::NEED_DRAIN
+            });
             Ok(c.boolean(value))
         }
         Accessor::WritableHighWaterMark => {
@@ -923,7 +1080,11 @@ pub(crate) fn accessor_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
                 return Ok(no);
             }
             let readable_destroyed = get(c, r, "destroyed")?;
-            if c.truthy_rooted(readable_destroyed)? { get(c, state, "destroyed") } else { Ok(readable_destroyed) }
+            if c.truthy_rooted(readable_destroyed)? {
+                get(c, state, "destroyed")
+            } else {
+                Ok(readable_destroyed)
+            }
         }
     }
 }
@@ -941,7 +1102,11 @@ pub(crate) fn accessor_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
         Accessor::ReadableFlowing if c.truthy_rooted(r)? => put(c, r, "flowing", value)?,
         Accessor::ReadableDestroyed if c.truthy_rooted(r)? => put(c, r, "destroyed", value)?,
         Accessor::WritableDestroyed if c.truthy_rooted(state)? => {
-            if c.truthy_rooted(value)? { change(c, state, state::DESTROYED, 0)? } else { change(c, state, 0, state::DESTROYED)? };
+            if c.truthy_rooted(value)? {
+                change(c, state, state::DESTROYED, 0)?
+            } else {
+                change(c, state, 0, state::DESTROYED)?
+            };
         }
         Accessor::Writable if c.truthy_rooted(state)? => {
             let flag = c.truthy_rooted(value)?;

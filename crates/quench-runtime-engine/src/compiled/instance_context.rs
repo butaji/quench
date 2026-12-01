@@ -6,16 +6,16 @@
 //! same copy; a mirror row names its function's instance by the record's address, which lives as
 //! long as the environment the function keeps alive.
 
+use super::{
+    CallContext, CompiledProgram, DiagnosticReferenceCallout, MemoryArguments, ProgramId, Vm,
+    diagnostic_reference_callout, displacement_base,
+};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{
-    CallContext, CompiledProgram, DiagnosticReferenceCallout, MemoryArguments,
-    ProgramId, Vm, diagnostic_reference_callout, displacement_base,
-};
+use cranelift_codegen::ir::{self, types};
 use quench_runtime::Value;
 use quench_runtime::tier_surface::{Cell, TableWords};
 use quench_runtime::vm::tier_queries::WasmBindingArea;
-use cranelift_codegen::ir::{self, types};
 use std::rc::Rc;
 
 pub(crate) use quench_runtime::vm::engine_types::ABI_NOT_DIRECT;
@@ -113,7 +113,11 @@ impl InstanceContext {
     /// the artifact's words are written when it differs from the last, the memory's each time,
     /// as it may have grown.
     /// Returns whether the artifact changed, so the rows that name this instance take its bodies.
-    pub(crate) fn publish(&mut self, compiled: &Rc<CompiledProgram>, memory: &MemoryBinding) -> bool {
+    pub(crate) fn publish(
+        &mut self,
+        compiled: &Rc<CompiledProgram>,
+        memory: &MemoryBinding,
+    ) -> bool {
         let changed = !std::ptr::eq(self.compiled, Rc::as_ptr(compiled));
         if changed {
             self.compiled = Rc::as_ptr(compiled);
@@ -123,15 +127,22 @@ impl InstanceContext {
             self.call_reference_diagnostic = stats.map_or(0, |_| {
                 diagnostic_reference_callout as DiagnosticReferenceCallout as usize
             });
-            self.reference_call_sites = stats.map_or(std::ptr::null(), |stats| stats.reference_call_sites.as_ptr());
-            self.reference_call_site_count = stats.map_or(0, |stats| stats.reference_call_sites.len());
-            self.import_callout_counts = stats.map_or(std::ptr::null(), |stats| stats.import_callout_counts.as_ptr());
+            self.reference_call_sites = stats.map_or(std::ptr::null(), |stats| {
+                stats.reference_call_sites.as_ptr()
+            });
+            self.reference_call_site_count =
+                stats.map_or(0, |stats| stats.reference_call_sites.len());
+            self.import_callout_counts = stats.map_or(std::ptr::null(), |stats| {
+                stats.import_callout_counts.as_ptr()
+            });
             self.import_callout_count = stats.map_or(0, |stats| stats.import_callout_counts.len());
             if !self.retained.iter().any(|kept| Rc::ptr_eq(kept, compiled)) {
                 self.retained.push(Rc::clone(compiled));
             }
         }
-        let (start, end) = memory.guard.map_or((0, 0), |(start, size)| (start as usize, start as usize + size));
+        let (start, end) = memory.guard.map_or((0, 0), |(start, size)| {
+            (start as usize, start as usize + size)
+        });
         self.memory = memory.binding;
         self.memory_base = memory.base;
         self.memory_length = memory.length;
@@ -148,14 +159,6 @@ impl InstanceRecord {
         Self(InstanceContext::new(env, program, slots))
     }
 }
-
-
-
-
-
-
-
-
 
 impl MemoryArguments {
     const BASE: u64 = 1;
@@ -184,7 +187,9 @@ impl Vm {
     /// The environment slot of `env`'s instance record: the last before the imported functions,
     /// which end the layout (`wasm_function_reference` derives their base from the end).
     pub(crate) fn wasm_context_slot(&self, env: Value, program: ProgramId) -> Option<usize> {
-        let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) = self.heap_reads().environment(env) else {
+        let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
+            self.heap_reads().environment(env)
+        else {
             return None;
         };
         let imports = self.programs.wasm_signatures(program)?.imports().len();
@@ -192,9 +197,16 @@ impl Vm {
     }
 
     /// The record of the instance `env` of `program`.
-    pub(crate) fn wasm_instance_record(&self, env: Value, program: ProgramId) -> Option<&InstanceContext> {
+    pub(crate) fn wasm_instance_record(
+        &self,
+        env: Value,
+        program: ProgramId,
+    ) -> Option<&InstanceContext> {
         let slot = self.wasm_context_slot(env, program)?;
-        match self.heap_reads().get(self.heap_reads().environment_slot(env, slot)?)? {
+        match self
+            .heap_reads()
+            .get(self.heap_reads().environment_slot(env, slot)?)?
+        {
             Cell::WasmInstance(record) => Some(&**record),
             _ => None,
         }
@@ -202,14 +214,17 @@ impl Vm {
 
     /// The address a mirror row names `env`'s instance by; none where it has no record.
     pub(crate) fn wasm_instance_address(&self, env: Value, program: ProgramId) -> Option<usize> {
-        self.wasm_instance_record(env, program).map(InstanceContext::address)
+        self.wasm_instance_record(env, program)
+            .map(InstanceContext::address)
     }
 
     /// Allocates the record of the instance `env` into its slot, before anything creates a
     /// function of the instance.
     pub(crate) fn install_wasm_instance(&mut self, env: Value, program: ProgramId) -> Option<()> {
         let slot = self.wasm_context_slot(env, program)?;
-        let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) = self.heap_reads().environment(env) else {
+        let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
+            self.heap_reads().environment(env)
+        else {
             return None;
         };
         let record = InstanceRecord::new(env, program, slots.len());
@@ -243,9 +258,18 @@ impl Vm {
     /// The memory `compiled` is entered with in the instance `env`: its binding, base, length
     /// and guard reservation, none where the memory cannot be entered with this artifact (its
     /// code relies on a guard or a base the memory does not have).
-    pub(crate) fn memory_binding(&self, compiled: &CompiledProgram, env: Value) -> Option<MemoryBinding> {
+    pub(crate) fn memory_binding(
+        &self,
+        compiled: &CompiledProgram,
+        env: Value,
+    ) -> Option<MemoryBinding> {
         let Some(slot) = compiled.memory_slot else {
-            return Some(MemoryBinding { binding: Value::UNDEFINED, base: 0, length: 0, guard: None });
+            return Some(MemoryBinding {
+                binding: Value::UNDEFINED,
+                base: 0,
+                length: 0,
+                guard: None,
+            });
         };
         let binding = self.heap_reads().environment_slot(env, slot as usize)?;
         let ((base, length), guard) = super::dispatch_fast::direct_memory_and_guard(self, binding)?;
@@ -258,7 +282,12 @@ impl Vm {
         {
             return None;
         }
-        Some(MemoryBinding { binding, base: base as u64, length: length as u64, guard })
+        Some(MemoryBinding {
+            binding,
+            base: base as u64,
+            length: length as u64,
+            guard,
+        })
     }
 
     /// Publishes `compiled` in the record of the instance `env` of `program` and refreshes its
@@ -278,7 +307,10 @@ impl Vm {
         if changed {
             self.refresh_wasm_bodies(address, compiled);
         }
-        Some((address as *const InstanceContext, (memory.base, memory.length)))
+        Some((
+            address as *const InstanceContext,
+            (memory.base, memory.length),
+        ))
     }
 
     /// Rewrites the body of each row, in every Wasm table of the heap, that names the instance at
@@ -299,7 +331,6 @@ pub use quench_runtime::vm::engine_types::NativeRoots;
 // SAFETY: the record owns its buffer outright and no other holder reads or writes it, so moving the
 // record to another thread moves the buffer with it.
 
-
 #[quench_macros::ext(NativeRootsOps1)]
 impl NativeRoots {
     pub(crate) const DEPTH: i32 = std::mem::offset_of!(Self, depth) as i32;
@@ -316,8 +347,6 @@ impl NativeRoots {
         self.depth = depth;
     }
 }
-
-
 
 #[cfg(test)]
 mod tests {
@@ -341,7 +370,12 @@ mod tests {
     /// The bytes of `length` at `offset` into `value`.
     fn bytes<T>(value: &T, offset: i32, length: usize) -> &[u8] {
         // SAFETY: the offsets are those of fields of `T`, which are initialized.
-        unsafe { std::slice::from_raw_parts((value as *const T).cast::<u8>().add(offset as usize), length) }
+        unsafe {
+            std::slice::from_raw_parts(
+                (value as *const T).cast::<u8>().add(offset as usize),
+                length,
+            )
+        }
     }
 
     #[test]
@@ -351,7 +385,11 @@ mod tests {
         context.enter(&record);
         for (at, from, ty) in SWITCHED {
             let length = ty.bytes() as usize;
-            assert_eq!(bytes(&context, *at, length), bytes(&*record, *from, length), "{at} {from}");
+            assert_eq!(
+                bytes(&context, *at, length),
+                bytes(&*record, *from, length),
+                "{at} {from}"
+            );
         }
         assert_eq!(context.instance as usize, record.address());
         assert_eq!(context.table as usize, WORDS[3]);
@@ -361,7 +399,10 @@ mod tests {
     fn a_record_names_itself_and_so_does_a_copy_of_it() {
         let record = record();
         let copy = record.clone();
-        assert_eq!(record.address(), &*record as *const InstanceContext as usize);
+        assert_eq!(
+            record.address(),
+            &*record as *const InstanceContext as usize
+        );
         assert_eq!(copy.address(), &*copy as *const InstanceContext as usize);
         assert_ne!(copy.address(), record.address());
         assert_eq!(copy.globals, copy.global_area.as_ptr());
@@ -371,7 +412,10 @@ mod tests {
     fn a_record_is_unpublished_until_an_artifact_is() {
         let record = record();
         assert!(record.table != std::ptr::null() && record.abi == ABI_NOT_DIRECT);
-        let arguments = MemoryArguments { base: true, length: false };
+        let arguments = MemoryArguments {
+            base: true,
+            length: false,
+        };
         assert_eq!(arguments.word(), MemoryArguments::BASE);
         assert_ne!(arguments.word(), ABI_NOT_DIRECT);
     }

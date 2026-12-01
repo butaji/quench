@@ -8,9 +8,11 @@ const DEFAULT_HANDSHAKE_TIMEOUT: f64 = 120_000.0;
 
 /// The private slot holding a server's effective handshake timeout (`kHandshakeTimeout`).
 fn handshake_timeout_slot(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(context, "\0tls:handshakeTimeout", |context| {
-        Ok(context.private_symbol_rooted(Some("kHandshakeTimeout")))
-    })
+    crate::host::shared_vm::commonjs::cached_native_binding(
+        context,
+        "\0tls:handshakeTimeout",
+        |context| Ok(context.private_symbol_rooted(Some("kHandshakeTimeout"))),
+    )
 }
 
 pub(crate) fn create(
@@ -171,8 +173,10 @@ pub(crate) fn connection(
     for (event, controlled) in [("_tlsError", true), ("error", false)] {
         let event = context.string_rooted(event);
         let controlled = context.boolean(controlled);
-        let callback = context
-            .host_function_with_data(crate::host::shared_vm::operation!("tlsServerSocketError"), controlled)?;
+        let callback = context.host_function_with_data(
+            crate::host::shared_vm::operation!("tlsServerSocketError"),
+            controlled,
+        )?;
         call_method(context, socket, "on", &[event, callback])?;
     }
     let event = context.string_rooted("keylog");

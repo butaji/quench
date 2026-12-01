@@ -28,12 +28,11 @@ pub use record::PropertyDescriptorRecord;
 
 mod descriptor_conversion;
 mod descriptor_lookup;
-mod typed_array_definition;
 mod own_property_lookup;
 mod proxy_descriptor;
+mod typed_array_definition;
 
 impl Vm {
-
     pub(super) fn object_get_own_property_descriptor(
         &mut self,
         p: &ResidualProgram,

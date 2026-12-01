@@ -6,17 +6,22 @@
 //! the shapes of the objects alone do not decide, or that no `with` object, dynamic binding or
 //! global read past every scope (`Vm::read_past_scopes`) answers, leaves the instruction to the
 //! general path before any effect.
-#[allow(unused_imports)]
-use crate::ext_traits::*;
-use super::*;
 use super::window_owner::WindowScope;
 use super::with_scopes::WithChain;
+use super::*;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 use quench_runtime::bytecode::Atom;
 
 /// The scope of the innermost activation, when it is an environment window: registers `r` and
 /// the record at `ip` of its function are the access's. `at_site` where the access is an
 /// instruction a binding site scopes (`Frame::binding_site_pc`). `None` in a frame's run.
-pub(crate) fn window_scope(cx: *mut LaneContext, r: Registers, ip: Ip, at_site: bool) -> Option<WindowScope> {
+pub(crate) fn window_scope(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    at_site: bool,
+) -> Option<WindowScope> {
     let vm = unsafe { vm(cx) };
     let depth = vm.lane_stack.activation_count().checked_sub(1)?;
     let activation = vm.lane_stack.top_frame()?;
@@ -33,11 +38,19 @@ pub(crate) fn window_scope(cx: *mut LaneContext, r: Registers, ip: Ip, at_site: 
         function: activation.function(),
         program: unsafe { (*cx).program },
         this: unsafe { (*cx).registers }.this(),
-        env: if captured { own } else { unsafe { (*cx).registers }.env() },
+        env: if captured {
+            own
+        } else {
+            unsafe { (*cx).registers }.env()
+        },
         captured,
         record: script.record,
         site: at_site.then_some(pc as u32 + 1),
-        chain: if vm.with_scope_entered { WithChain::from_iter(vm.lane_stack.with_chain(depth)) } else { WithChain::new() },
+        chain: if vm.with_scope_entered {
+            WithChain::from_iter(vm.lane_stack.with_chain(depth))
+        } else {
+            WithChain::new()
+        },
         registers: r,
         locals: unsafe { entries.add(usize::from(WINDOW_LOCALS)) },
         local_count: usize::from(body.locals),
@@ -72,7 +85,11 @@ impl Vm {
     /// `find_with_binding` finds it for a frame: `Some(None)` where none does, `None` where the
     /// objects' shapes alone do not decide. The lookup reads the scope as a frame's and runs
     /// no guest code.
-    fn window_with_binding(&self, scope: &WindowScope, atom: Atom) -> Option<Option<(Value, Value)>> {
+    fn window_with_binding(
+        &self,
+        scope: &WindowScope,
+        atom: Atom,
+    ) -> Option<Option<(Value, Value)>> {
         if scope.chain.is_empty() || self.atom_class(atom).contains(AtomClass::INTERNAL) {
             return Some(None);
         }
@@ -87,7 +104,13 @@ impl Vm {
 /// environment, or an enclosing activation's; else, where no scope binds it, the global read
 /// (`Vm::read_past_scopes`, its cached field at `site`), as a direct eval's `eval` or a global's
 /// name is read. `None`, before any effect, leaves it to the general path.
-fn scoped_name_read(cx: *mut LaneContext, r: Registers, ip: Ip, atom: Atom, site: u16) -> Option<(Value, Value)> {
+fn scoped_name_read(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    atom: Atom,
+    site: u16,
+) -> Option<(Value, Value)> {
     let vm = unsafe { vm(cx) };
     if vm.atom_class(atom).contains(AtomClass::INTERNAL) {
         return None;
@@ -101,7 +124,8 @@ fn scoped_name_read(cx: *mut LaneContext, r: Registers, ip: Ip, atom: Atom, site
     }
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    vm.read_past_scopes(code, &scope, atom, site).map(|value| (value, Value::UNDEFINED))
+    vm.read_past_scopes(code, &scope, atom, site)
+        .map(|value| (value, Value::UNDEFINED))
 }
 
 /// How a store by name of a window activation went among its `with` objects.
@@ -120,7 +144,9 @@ fn scoped_store(vm: &mut Vm, scope: &WindowScope, atom: Atom, value: Value) -> S
     match vm.window_with_binding(scope, atom) {
         None => ScopedStore::Undecided,
         Some(None) => ScopedStore::Unscoped,
-        Some(Some((object, _))) if vm.set_plain_named_property(object, atom, value).is_some() => ScopedStore::Stored,
+        Some(Some((object, _))) if vm.set_plain_named_property(object, atom, value).is_some() => {
+            ScopedStore::Stored
+        }
         Some(Some(_)) => ScopedStore::Undecided,
     }
 }
@@ -147,12 +173,25 @@ fn scoped_closure_value(
     // SAFETY: the running window activation's entries start at `registers`, and its
     // environment's parent is the context's.
     let environment = unsafe {
-        window_environment(vm, code, r.0.add(usize::from(registers)), scope.function, (*cx).registers.env(), scope.program, (*cx).registers.this(), bindings)
+        window_environment(
+            vm,
+            code,
+            r.0.add(usize::from(registers)),
+            scope.function,
+            (*cx).registers.env(),
+            scope.program,
+            (*cx).registers.this(),
+            bindings,
+        )
     };
-    let site = scope.site.filter(|pc| vm.site_has_bindings(scope.program, scope.function, *pc));
+    let site = scope
+        .site
+        .filter(|pc| vm.site_has_bindings(scope.program, scope.function, *pc));
     let value = vm
         .site_environment(environment, site)
-        .and_then(|environment| vm.closure_over_scope(code, function, environment, vm.realm.globals, &scope.chain))
+        .and_then(|environment| {
+            vm.closure_over_scope(code, function, environment, vm.realm.globals, &scope.chain)
+        })
         .ok();
     note_allocation(vm);
     value
@@ -164,9 +203,18 @@ fn scoped_closure_value(
 ///
 /// # Safety
 /// `cx` is the running lane's context, and `r` its register file, live for the row's step.
-pub(crate) unsafe fn scoped_name_into(cx: *mut (), r: Registers, ip: Ip, atom: u32,
-    destination: Register, receiver: Option<Register>, site: u16) -> bool {
-    let Some((value, receiver_value)) = scoped_name_read(cx.cast::<LaneContext>(), r, ip, atom, site) else {
+pub(crate) unsafe fn scoped_name_into(
+    cx: *mut (),
+    r: Registers,
+    ip: Ip,
+    atom: u32,
+    destination: Register,
+    receiver: Option<Register>,
+    site: u16,
+) -> bool {
+    let Some((value, receiver_value)) =
+        scoped_name_read(cx.cast::<LaneContext>(), r, ip, atom, site)
+    else {
         return false;
     };
     r.set(destination, value);
@@ -180,20 +228,35 @@ pub(crate) unsafe fn scoped_name_into(cx: *mut (), r: Registers, ip: Ip, atom: u
 ///
 /// # Safety
 /// As `scoped_name_into`.
-pub(crate) unsafe fn scoped_store_into(cx: *mut (), r: Registers, ip: Ip, atom: u32, value: u64) -> bool {
+pub(crate) unsafe fn scoped_store_into(
+    cx: *mut (),
+    r: Registers,
+    ip: Ip,
+    atom: u32,
+    value: u64,
+) -> bool {
     let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     let Some(scope) = window_scope(cx, r, ip, true) else {
         return false;
     };
-    matches!(scoped_store(vm, &scope, atom, Value::from_bits(value)), ScopedStore::Stored)
+    matches!(
+        scoped_store(vm, &scope, atom, Value::from_bits(value)),
+        ScopedStore::Stored
+    )
 }
 
 /// `ScopeReads::local` of the lane: `value` stored to local `slot` in the `with` object that has the local's name.
 ///
 /// # Safety
 /// As `scoped_name_into`.
-pub(crate) unsafe fn scoped_local_store_into(cx: *mut (), r: Registers, ip: Ip, slot: u16, value: u64) -> bool {
+pub(crate) unsafe fn scoped_local_store_into(
+    cx: *mut (),
+    r: Registers,
+    ip: Ip,
+    slot: u16,
+    value: u64,
+) -> bool {
     let cx = cx.cast::<LaneContext>();
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
@@ -201,10 +264,17 @@ pub(crate) unsafe fn scoped_local_store_into(cx: *mut (), r: Registers, ip: Ip, 
     let Some(scope) = window_scope(cx, r, ip, false) else {
         return false;
     };
-    let Some(&atom) = code.function(scope.function as usize).local_atoms.get(usize::from(slot)) else {
+    let Some(&atom) = code
+        .function(scope.function as usize)
+        .local_atoms
+        .get(usize::from(slot))
+    else {
         return false;
     };
-    matches!(scoped_store(vm, &scope, atom, Value::from_bits(value)), ScopedStore::Stored)
+    matches!(
+        scoped_store(vm, &scope, atom, Value::from_bits(value)),
+        ScopedStore::Stored
+    )
 }
 
 /// `ScopeReads::closure` of the lane: the closure of `function` over the window's scope, as a frame's
@@ -212,7 +282,13 @@ pub(crate) unsafe fn scoped_local_store_into(cx: *mut (), r: Registers, ip: Ip, 
 ///
 /// # Safety
 /// As `scoped_name_into`.
-pub(crate) unsafe fn scoped_closure_into(cx: *mut (), r: Registers, ip: Ip, function: u32, window: u16) -> Option<Value> {
+pub(crate) unsafe fn scoped_closure_into(
+    cx: *mut (),
+    r: Registers,
+    ip: Ip,
+    function: u32,
+    window: u16,
+) -> Option<Value> {
     let cx = cx.cast::<LaneContext>();
     if unsafe { (*cx).registers }.env().is_deleted() {
         return closure_value_of_in_lane(cx, function);

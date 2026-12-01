@@ -253,9 +253,13 @@ impl Cell {
             Self::Error(_) => "error",
             Self::PromiseResolvingState { .. } => "promise_resolving_state",
             Self::Promise(_) => "promise",
-            Self::TemporalDuration { .. } | Self::TemporalPlainDate { .. } | Self::TemporalPlainDateTime { .. }
-            | Self::TemporalPlainMonthDay { .. } | Self::TemporalPlainYearMonth { .. }
-            | Self::TemporalZonedDateTime { .. } | Self::TemporalInstant { .. } => self.temporal_variant_name(),
+            Self::TemporalDuration { .. }
+            | Self::TemporalPlainDate { .. }
+            | Self::TemporalPlainDateTime { .. }
+            | Self::TemporalPlainMonthDay { .. }
+            | Self::TemporalPlainYearMonth { .. }
+            | Self::TemporalZonedDateTime { .. }
+            | Self::TemporalInstant { .. } => self.temporal_variant_name(),
         }
     }
 

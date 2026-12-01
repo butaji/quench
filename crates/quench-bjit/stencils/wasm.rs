@@ -3,16 +3,16 @@
 //! the operators the interpreter decodes. Their interpreter-only parts (decoding from
 //! `wasmparser`, bytecode op tables, `WasmValue` execution) are `cfg(not(stencil_build))`.
 
-#[path = "../../quench-runtime/src/wasm/trap.rs"]
-mod trap;
-#[path = "../../quench-runtime/src/wasm/numeric.rs"]
-pub(crate) mod numeric;
-#[path = "../../quench-runtime/src/wasm/integer.rs"]
-pub(crate) mod integer;
-#[path = "../../quench-runtime/src/wasm/float.rs"]
-pub(crate) mod float;
 #[path = "../../quench-runtime/src/wasm/conversion.rs"]
 pub(crate) mod conversion;
+#[path = "../../quench-runtime/src/wasm/float.rs"]
+pub(crate) mod float;
+#[path = "../../quench-runtime/src/wasm/integer.rs"]
+pub(crate) mod integer;
+#[path = "../../quench-runtime/src/wasm/numeric.rs"]
+pub(crate) mod numeric;
+#[path = "../../quench-runtime/src/wasm/trap.rs"]
+mod trap;
 
 pub(crate) use trap::WasmTrap;
 

@@ -16,8 +16,17 @@ pub(super) unsafe fn call_window_in_lane<'a>(r: Registers, i: &LaneInstruction) 
 /// # Safety
 /// As `call_window_in_lane`.
 #[inline(always)]
-pub(super) unsafe fn window_in_lane<'a>(r: Registers, window: u16, i: &LaneInstruction) -> &'a [Value] {
-    unsafe { std::slice::from_raw_parts(r.0.add(usize::from(window)), usize::from(ImmediateLayout::argument_count(i.imm()))) }
+pub(super) unsafe fn window_in_lane<'a>(
+    r: Registers,
+    window: u16,
+    i: &LaneInstruction,
+) -> &'a [Value] {
+    unsafe {
+        std::slice::from_raw_parts(
+            r.0.add(usize::from(window)),
+            usize::from(ImmediateLayout::argument_count(i.imm())),
+        )
+    }
 }
 
 /// The value of the lane `Call` record `i` of the native `callee`, of `kind`, with
@@ -49,7 +58,8 @@ pub(super) fn native_value_in_lane(
             };
             if value.is_some() {
                 if vm.execution_mode == quench_runtime::vm::ExecutionMode::Compiled {
-                    vm.programs.note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
+                    vm.programs
+                        .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
                 }
                 return value;
             }
@@ -59,7 +69,10 @@ pub(super) fn native_value_in_lane(
         }
         // A generator's resumption runs its body, and a Wasm export its function: guest code
         // that no in-place shortcut of `string_or_native_call_in_lane` makes.
-        Native::GeneratorNext | Native::GeneratorReturn | Native::GeneratorThrow | Native::WasmExportedFunction => {
+        Native::GeneratorNext
+        | Native::GeneratorReturn
+        | Native::GeneratorThrow
+        | Native::WasmExportedFunction => {
             return call_native_in_lane(cx, ip, native, callee, receiver, args);
         }
         // `with (object)` and its exit, in a frameless activation: its scope chain is the lane stack's.
@@ -78,7 +91,14 @@ pub(super) fn native_value_in_lane(
 }
 
 /// The value of a promise native call: the lane's shortcut where it makes one, else the native.
-pub(super) fn promise_native_call_in_lane(cx: *mut LaneContext, ip: Ip, native: Native, callee: Value, receiver: Value, args: &[Value]) -> Option<Value> {
+pub(super) fn promise_native_call_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    native: Native,
+    callee: Value,
+    receiver: Value,
+    args: &[Value],
+) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
@@ -90,7 +110,9 @@ pub(super) fn promise_native_call_in_lane(cx: *mut LaneContext, ip: Ip, native: 
 }
 
 /// Whether a compiled loop may call `native` in place and go on (`in_place_natives::in_place_in_loop`).
-pub(crate) const fn in_place_in_loop(native: Native) -> bool { in_place_natives::in_place_in_loop(native) }
+pub(crate) const fn in_place_in_loop(native: Native) -> bool {
+    in_place_natives::in_place_in_loop(native)
+}
 
 /// Whether liveness proves the result register of the running function's call record `i`
 /// at `ip` dead once the call completes (`liveness::register_dead` before the next PC), so
@@ -105,7 +127,12 @@ pub(super) fn call_result_dead_in_lane(cx: *mut LaneContext, ip: Ip, i: &LaneIns
     let pc = unsafe { record_pc(cx, ip) } as usize;
     code.register_root_masks(function)
         .and_then(|masks| masks.get(pc + 1))
-        .is_some_and(|after| quench_runtime::compile::liveness::register_dead(after, usize::from(i.a & quench_runtime::bytecode::REGISTER_MASK)))
+        .is_some_and(|after| {
+            quench_runtime::compile::liveness::register_dead(
+                after,
+                usize::from(i.a & quench_runtime::bytecode::REGISTER_MASK),
+            )
+        })
 }
 
 /// Whether `callee` is a function whose behavior is the native `native`'s.
@@ -180,8 +207,12 @@ pub(super) fn promise_native_in_lane(
     receiver: Value,
     args: &[Value],
 ) -> Option<Value> {
-    if !matches!(native, Native::PromiseThen | Native::PromiseCatch | Native::PromiseResolve)
-        || !vm.function_record(callee).is_some_and(|function| function.env.is_null())
+    if !matches!(
+        native,
+        Native::PromiseThen | Native::PromiseCatch | Native::PromiseResolve
+    ) || !vm
+        .function_record(callee)
+        .is_some_and(|function| function.env.is_null())
     {
         return None;
     }
@@ -199,7 +230,10 @@ pub(super) fn promise_native_in_lane(
             let then = vm.plain_named_load(receiver, then_atom)?;
             if !matches!(
                 vm.function_record(then),
-                Some(FunctionRecord { kind: FunctionKind::Native(Native::PromiseThen), .. })
+                Some(FunctionRecord {
+                    kind: FunctionKind::Native(Native::PromiseThen),
+                    ..
+                })
             ) {
                 return None;
             }
@@ -276,7 +310,13 @@ pub(super) fn call_native_out_in_lane(
     let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(args);
     let call = |vm: &mut Vm, code: &ResidualProgram| {
         if held {
-            vm.call_native_from_lane_arguments_held(code, native, receiver, arguments.as_slice(), callee)
+            vm.call_native_from_lane_arguments_held(
+                code,
+                native,
+                receiver,
+                arguments.as_slice(),
+                callee,
+            )
         } else {
             vm.call_native_from_lane(code, native, receiver, arguments.as_slice(), callee)
         }
@@ -285,14 +325,18 @@ pub(super) fn call_native_out_in_lane(
     // guards runs beside the activations; the first such point makes them frames, and a
     // collection takes that point before it scans (`Vm::collect_inner`).
     if vm.lane_stack.has_frames()
-        && (vm.runs_beside_activations(native, callee) || vm.steps_beside_activations(native, receiver))
+        && (vm.runs_beside_activations(native, callee)
+            || vm.steps_beside_activations(native, receiver))
     {
         return call_deferred_native_in_lane(cx, call_pc, call);
     }
     #[cfg(feature = "profile-lane-exits")]
     if vm.lane_stack.has_frames() {
         quench_runtime::vm::lane_exits::record_detail(match native {
-            Native::HostFunction => format!("materializes for host {}", vm.host_function_name(callee).unwrap_or_default()),
+            Native::HostFunction => format!(
+                "materializes for host {}",
+                vm.host_function_name(callee).unwrap_or_default()
+            ),
             native => format!("materializes for native {native:?}"),
         });
     }
@@ -310,7 +354,11 @@ pub(super) fn call_deferred_native_in_lane(
     call: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<Value, JsError>,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    vm.lane_deferred = Some(DeferredLaneCall { cx: cx.cast(), call_pc, frames: vm.frames.len() });
+    vm.lane_deferred = Some(DeferredLaneCall {
+        cx: cx.cast(),
+        call_pc,
+        frames: vm.frames.len(),
+    });
     let result = call(vm, unsafe { &*(*cx).code });
     note_allocation(vm);
     vm.lane_stack.refresh_activation_limit();
@@ -320,7 +368,11 @@ pub(super) fn call_deferred_native_in_lane(
         Err(error) => {
             // The general path raises it from the frames its activations become.
             if unobserved {
-                vm.lane_deferred = Some(DeferredLaneCall { cx: cx.cast(), call_pc, frames: vm.frames.len() });
+                vm.lane_deferred = Some(DeferredLaneCall {
+                    cx: cx.cast(),
+                    call_pc,
+                    frames: vm.frames.len(),
+                });
                 vm.materialize_deferred_lane();
             }
             vm.lane_completion.raise(error);

@@ -73,7 +73,9 @@ for (var r = 0; r < 300; r++) {
 }
 print(out.slice(-3).join(" ") + " | " + out[100] + " " + out[200] + " " + out[210] + " " + out[220] + " " + out[230] + " " + out[240]);
     "#;
-    let expected = ["550356:5,290,546,248 550356:5,290,546,248 550356:5,290,546,248 | 550356:5,290,546,248 550356:5,290,546,248 417687:5,290,2,248 552156:5,290,546,254 550656:5,290,546,248 495609:5,773,546,248"];
+    let expected = [
+        "550356:5,290,546,248 550356:5,290,546,248 550356:5,290,546,248 | 550356:5,290,546,248 550356:5,290,546,248 417687:5,290,2,248 552156:5,290,546,254 550656:5,290,546,248 495609:5,773,546,248",
+    ];
     let program = Engine::specialize(source, "osr-dynamic-arrays.js").unwrap();
     for mode in [None, Some(crate::ExecutionMode::Compiled)] {
         let output = Rc::new(RefCell::new(Vec::new()));
@@ -146,7 +148,12 @@ fn shared_osr_indexes_arrays_that_field_reads_give() {
     let function_id = program
         .functions
         .iter()
-        .position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "mix"))
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "mix")
+        })
         .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
@@ -155,13 +162,25 @@ fn shared_osr_indexes_arrays_that_field_reads_give() {
         compiled.set_execution_mode(crate::ExecutionMode::Compiled);
         compiled.execute(&program).unwrap();
 
-        assert_eq!(compiled_output.borrow().as_slice(), ["804092460 34 110"], "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            ["804092460 34 110"],
+            "{policy:?}"
+        );
         let osr = main_osr(&compiled, function_id);
         // Loop sites are analyzed only where the JavaScript tiers run (`PolicyTiers::js_function_tiers`).
         let analyzes = crate::vm::tier_policy::tier_may_run(policy, crate::jit_mode::Tier::ANY);
-        assert_eq!(osr.admitted_sites, usize::from(analyzes), "field-array loop admission under {policy:?}");
+        assert_eq!(
+            osr.admitted_sites,
+            usize::from(analyzes),
+            "field-array loop admission under {policy:?}"
+        );
         let compiles = super::super::compiled::loop_tier_compiles(policy);
-        assert_eq!(osr.currently_compiled_sites, usize::from(compiles), "field-array loop native code under {policy:?}");
+        assert_eq!(
+            osr.currently_compiled_sites,
+            usize::from(compiles),
+            "field-array loop native code under {policy:?}"
+        );
     }
 }
 
@@ -189,13 +208,19 @@ print(out.slice(290).join(" "));
 "#;
     let program = Engine::specialize(source, "osr-negative-roots.js").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(crate::ExecutionMode::Compiled);
         compiled.execute(&program).unwrap();
-        assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice(), "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            interpreted_output.borrow().as_slice(),
+            "{policy:?}"
+        );
     }
 }

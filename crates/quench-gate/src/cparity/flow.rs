@@ -34,11 +34,14 @@ impl Visited {
 }
 
 fn index_of(code: &[Instruction], address: u64) -> Option<usize> {
-    code.binary_search_by_key(&address, |instruction| instruction.address).ok()
+    code.binary_search_by_key(&address, |instruction| instruction.address)
+        .ok()
 }
 
 fn target_index(code: &[Instruction], at: usize) -> Option<usize> {
-    code[at].target().and_then(|address| index_of(code, address))
+    code[at]
+        .target()
+        .and_then(|address| index_of(code, address))
 }
 
 fn successors(code: &[Instruction], at: usize) -> impl Iterator<Item = usize> {
@@ -55,7 +58,9 @@ fn reaches_within(code: &[Instruction], from: usize, to: usize) -> bool {
         if at == to {
             return true;
         }
-        pending.extend(successors(code, at).filter(|next| (from..=to).contains(next) && visited.insert(*next)));
+        pending.extend(
+            successors(code, at).filter(|next| (from..=to).contains(next) && visited.insert(*next)),
+        );
     }
     false
 }
@@ -68,14 +73,19 @@ pub fn loops(code: &[Instruction]) -> Vec<Loop> {
     (0..code.len())
         .filter_map(|branch| {
             let header = target_index(code, branch)?;
-            (header <= branch && reaches_within(code, header, branch)).then_some(Loop { header, branch })
+            (header <= branch && reaches_within(code, header, branch))
+                .then_some(Loop { header, branch })
         })
         .collect()
 }
 
 /// The loops that hold no other loop.
 fn innermost(loops: &[Loop]) -> impl Iterator<Item = &Loop> {
-    loops.iter().filter(|inner| !loops.iter().any(|other| other != *inner && inner.header <= other.header && other.branch <= inner.branch))
+    loops.iter().filter(|inner| {
+        !loops.iter().any(|other| {
+            other != *inner && inner.header <= other.header && other.branch <= inner.branch
+        })
+    })
 }
 
 /// The instructions of an iteration of the hottest loop of `code`: the smallest innermost loop
@@ -85,7 +95,11 @@ pub fn hottest(code: &[Instruction]) -> Option<&[Instruction]> {
     let all = loops(code);
     innermost(&all)
         .map(|found| &code[found.header..=found.branch])
-        .min_by_key(|body| body.iter().filter(|instruction| !instruction.is_nop()).count())
+        .min_by_key(|body| {
+            body.iter()
+                .filter(|instruction| !instruction.is_nop())
+                .count()
+        })
 }
 
 /// The instructions one call runs through a scalar entry at `entry` (a byte offset): from the
@@ -124,7 +138,13 @@ mod tests {
             "  0:\tmov    %rax,%rbx\n  3:\tadd    $0x1,%rax\n  7:\tcmp    %rax,%rcx\n  a:\tjl     0x3\n  c:\tjmp    0x20\n 11:\tmov    $0x9,%edx\n 16:\tjmp    0x20\n 1b:\tjmp    0x11\n 20:\tret\n",
         );
         let found = loops(&code);
-        assert_eq!(found, [Loop { header: 1, branch: 3 }]);
+        assert_eq!(
+            found,
+            [Loop {
+                header: 1,
+                branch: 3
+            }]
+        );
         let body = hottest(&code).expect("one loop");
         assert_eq!(body.len(), 3);
     }
@@ -135,7 +155,13 @@ mod tests {
         let code = parse(
             "  0:\tmov    %rax,%rbx\n  3:\tadd    $0x1,%rax\n  7:\tje     0x20\n  9:\tnop\n  b:\tsub    $0x1,%rcx\n  f:\tjne    0x3\n 11:\tret\n 20:\tcvttsd2si %xmm0,%ecx\n 24:\tjmp    0xb\n",
         );
-        assert_eq!(loops(&code), [Loop { header: 1, branch: 5 }]);
+        assert_eq!(
+            loops(&code),
+            [Loop {
+                header: 1,
+                branch: 5
+            }]
+        );
     }
 
     #[test]

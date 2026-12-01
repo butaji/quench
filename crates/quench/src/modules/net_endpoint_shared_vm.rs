@@ -1,6 +1,6 @@
 //! Net endpoint overloads select TCP ports or local paths before OS effects.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::modules::js::get;
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn normalize(
@@ -184,9 +184,12 @@ fn port_error(
     let detail = super::util_shared_vm::argument_type_description(context, value)?;
     let name = if connecting { "Port" } else { "options.port" };
     let limit = u32::from(u16::MAX) + 1;
-    Ok(throw_plain_coded(context, Plain::RangeError, crate::modules::codes::SOCKET_BAD_PORT, &format!(
-        "{name} should be >= 0 and < {limit}. Received {detail}."
-    )))
+    Ok(throw_plain_coded(
+        context,
+        Plain::RangeError,
+        crate::modules::codes::SOCKET_BAD_PORT,
+        &format!("{name} should be >= 0 and < {limit}. Received {detail}."),
+    ))
 }
 fn invalid_options(
     context: &mut NativeContext<'_>,
@@ -219,7 +222,10 @@ fn invalid_options(
     } else {
         "is invalid"
     };
-    Ok(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, &format!(
-        "The argument 'options' {condition}. Received {detail}"
-    )))
+    Ok(throw_plain_coded(
+        context,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_ARG_VALUE,
+        &format!("The argument 'options' {condition}. Received {detail}"),
+    ))
 }

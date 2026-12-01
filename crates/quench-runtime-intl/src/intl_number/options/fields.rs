@@ -30,7 +30,10 @@ impl NumberFormatOptions {
 }
 
 /// The string option `key` stores into, if it stores one.
-pub(super) fn enum_option_field<'a>(options: &'a mut NumberFormatOptions, key: &str) -> Option<&'a mut String> {
+pub(super) fn enum_option_field<'a>(
+    options: &'a mut NumberFormatOptions,
+    key: &str,
+) -> Option<&'a mut String> {
     match key {
         "style" => Some(&mut options.style),
         "currencyDisplay" => Some(&mut options.currency_display),
@@ -41,7 +44,10 @@ pub(super) fn enum_option_field<'a>(options: &'a mut NumberFormatOptions, key: &
     }
 }
 
-pub(super) fn display_option_field<'a>(options: &'a mut NumberFormatOptions, key: &str) -> Option<&'a mut String> {
+pub(super) fn display_option_field<'a>(
+    options: &'a mut NumberFormatOptions,
+    key: &str,
+) -> Option<&'a mut String> {
     match key {
         "unitDisplay" => Some(&mut options.unit_display),
         "signDisplay" => Some(&mut options.sign_display),

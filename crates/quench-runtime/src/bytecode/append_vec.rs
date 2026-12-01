@@ -20,7 +20,11 @@ const MAX_MAPPED_ALIGN: usize = 4096;
 enum Storage<T> {
     Heap(Vec<T>),
     /// `len` entries of `cap` at `ptr`, in a private anonymous mapping of `cap` entries.
-    Mapped { ptr: std::ptr::NonNull<T>, len: usize, cap: usize },
+    Mapped {
+        ptr: std::ptr::NonNull<T>,
+        len: usize,
+        cap: usize,
+    },
 }
 
 impl<T> Storage<T> {
@@ -29,7 +33,9 @@ impl<T> Storage<T> {
         match self {
             Self::Heap(entries) => entries,
             // SAFETY: the first `len` entries of the mapping are initialized.
-            Self::Mapped { ptr, len, .. } => unsafe { std::slice::from_raw_parts(ptr.as_ptr(), *len) },
+            Self::Mapped { ptr, len, .. } => unsafe {
+                std::slice::from_raw_parts(ptr.as_ptr(), *len)
+            },
         }
     }
 
@@ -37,7 +43,9 @@ impl<T> Storage<T> {
         match self {
             Self::Heap(entries) => entries,
             // SAFETY: as `as_slice`, through the unique borrow.
-            Self::Mapped { ptr, len, .. } => unsafe { std::slice::from_raw_parts_mut(ptr.as_ptr(), *len) },
+            Self::Mapped { ptr, len, .. } => unsafe {
+                std::slice::from_raw_parts_mut(ptr.as_ptr(), *len)
+            },
         }
     }
 
@@ -51,13 +59,19 @@ impl<T> Storage<T> {
     /// `entries` moved into a mapping of `cap` entries, when one can be had.
     #[cfg(unix)]
     fn mapped(entries: Vec<T>, cap: usize) -> Result<Self, Vec<T>> {
-        let Some(bytes) = cap.checked_mul(size_of::<T>()).filter(|bytes| *bytes != 0) else { return Err(entries) };
+        let Some(bytes) = cap.checked_mul(size_of::<T>()).filter(|bytes| *bytes != 0) else {
+            return Err(entries);
+        };
         if align_of::<T>() > MAX_MAPPED_ALIGN {
             return Err(entries);
         }
         // SAFETY: a fresh private anonymous mapping, owned by the storage until `Drop`.
         let raw = unsafe {
-            quench_alloc::map_anonymous(bytes, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_NORESERVE)
+            quench_alloc::map_anonymous(
+                bytes,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_NORESERVE,
+            )
         };
         if raw == libc::MAP_FAILED {
             return Err(entries);
@@ -119,12 +133,18 @@ impl<T> AppendVec<T> {
         // within capacity writes only past the entries any slice covers, leaving the buffer
         // where it is.
         let storage = unsafe { &mut *self.0.get() };
-        assert!(storage.capacity() - storage.as_slice().len() >= entries.len(), "an appended table outgrew its reserved capacity");
+        assert!(
+            storage.capacity() - storage.as_slice().len() >= entries.len(),
+            "an appended table outgrew its reserved capacity"
+        );
         match storage {
             Storage::Heap(vec) => vec.extend(entries),
             Storage::Mapped { ptr, len, cap } => {
                 for entry in entries {
-                    assert!(*len < *cap, "an appended table outgrew its reserved capacity");
+                    assert!(
+                        *len < *cap,
+                        "an appended table outgrew its reserved capacity"
+                    );
                     // SAFETY: entry `len` lies within the mapping and is uninitialized.
                     unsafe { ptr.as_ptr().add(*len).write(entry) };
                     *len += 1;

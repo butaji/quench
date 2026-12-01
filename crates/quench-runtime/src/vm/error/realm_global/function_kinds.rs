@@ -33,9 +33,17 @@ impl Vm {
                     .alloc_object(Self::empty_object(self.function_proto)),
             ),
         ] {
-            self.install_function_kind_constructor(global, function, name, native, prototype, generator_protos)?;
+            self.install_function_kind_constructor(
+                global,
+                function,
+                name,
+                native,
+                prototype,
+                generator_protos,
+            )?;
         }
-        let async_generator_function_prototype = self.realm.intrinsics.builtin_prototypes[&(global, Native::AsyncGeneratorFunction)];
+        let async_generator_function_prototype =
+            self.realm.intrinsics.builtin_prototypes[&(global, Native::AsyncGeneratorFunction)];
         self.install_async_generator_prototype(
             realm_async_generator_proto,
             async_generator_function_prototype,
@@ -70,7 +78,10 @@ impl Vm {
             );
         }
         if native == Native::AsyncGeneratorFunction {
-            self.install_async_generator_function_prototype(prototype, realm_async_generator_proto)?;
+            self.install_async_generator_function_prototype(
+                prototype,
+                realm_async_generator_proto,
+            )?;
         }
         self.install_builtin_to_string_tag(prototype, name)
     }

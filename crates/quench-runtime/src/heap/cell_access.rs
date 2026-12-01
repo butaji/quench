@@ -103,9 +103,19 @@ impl super::Heap {
         // A DataView's and a buffer's geometry is accessors of their prototypes, so their own
         // names are their shape's too. A typed array is not here: every canonical numeric
         // string, not only an index, is its own element.
-        matches!(cell, Cell::WeakMap { .. } | Cell::WeakSet { .. }
-            | Cell::Date { .. } | Cell::RegExp { .. } | Cell::Promise(_)
-            | Cell::DataView { .. } | Cell::ArrayBuffer { .. } | Cell::WeakRef { .. } | Cell::FinalizationRegistry { .. })
-            .then(|| cell.object()).flatten()
+        matches!(
+            cell,
+            Cell::WeakMap { .. }
+                | Cell::WeakSet { .. }
+                | Cell::Date { .. }
+                | Cell::RegExp { .. }
+                | Cell::Promise(_)
+                | Cell::DataView { .. }
+                | Cell::ArrayBuffer { .. }
+                | Cell::WeakRef { .. }
+                | Cell::FinalizationRegistry { .. }
+        )
+        .then(|| cell.object())
+        .flatten()
     }
 }

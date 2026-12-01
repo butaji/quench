@@ -21,7 +21,10 @@ fn declared_number_fields_seed_their_slot_type_at_the_first_add() {
     let x = vm.intern_atom("x");
     let shape = vm.heap.object(v).unwrap().shape();
     let slot = vm.shape_slot(shape, x).unwrap();
-    assert_eq!(vm.heap.slot_type(shape, slot), crate::typed_ir::Type::NUMBER);
+    assert_eq!(
+        vm.heap.slot_type(shape, slot),
+        crate::typed_ir::Type::NUMBER
+    );
 
     // The seed is not a proof: a string store widens the slot through the ordinary join, and reads
     // of both fields stay correct.
@@ -53,7 +56,10 @@ fn declared_null_fields_seed_their_slot_type_at_the_first_add() {
     let next = vm.intern_atom("next");
     let shape = vm.heap.object(v).unwrap().shape();
     let slot = vm.shape_slot(shape, next).unwrap();
-    assert_eq!(vm.heap.slot_type(shape, slot), crate::typed_ir::Type::language(crate::ValueType::Null));
+    assert_eq!(
+        vm.heap.slot_type(shape, slot),
+        crate::typed_ir::Type::language(crate::ValueType::Null)
+    );
 
     // The declared null is a seed, not a proof: a number store widens the slot through the join.
     let widen = Engine::specialize_typescript(
@@ -85,13 +91,29 @@ fn declared_class_layouts_allocate_receivers_without_showing_fields_early() {
     // initializer observes the receiver, so its layout is `a` alone and `c` is defined after it.
     let source = DECLARED_LAYOUTS_SOURCE;
     let program = Engine::specialize_typescript(source, "declared-layouts.ts").unwrap();
-    let declared = program.declared_types.as_deref().expect("a typed program keeps its declarations");
+    let declared = program
+        .declared_types
+        .as_deref()
+        .expect("a typed program keeps its declarations");
     let start = |name: &str| source.find(name).unwrap() as u32;
-    let names = |class: &str| declared.declared_layout(start(class)).map(|names| names.iter().map(|name| name.to_string()).collect::<Vec<_>>());
-    assert_eq!(names("class P"), Some(vec!["x".to_string(), "y".to_string()]));
+    let names = |class: &str| {
+        declared.declared_layout(start(class)).map(|names| {
+            names
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(
+        names("class P"),
+        Some(vec!["x".to_string(), "y".to_string()])
+    );
     assert_eq!(names("class Q"), Some(vec!["a".to_string()]));
     assert_eq!(names("class R"), None);
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
@@ -176,9 +198,9 @@ const CONSTANT_FIELDS_AFTER: &str = r#"
     "#;
 
 const CONSTANT_FIELDS_EXPECTED: &str = concat!(
-        "abcdefg 1snullundefined-2.5true199 0 1 true abcdefghi true 20 o abcdefg true false ",
-        "prototype abcdefg o 9 50 abfalse ab 2 true true true 0,x __proto__,y 5 true a,b 2 ",
-        "my-key,plain 1 a 1 ab 4 ab 3 abcdefgh 3000.5",
+    "abcdefg 1snullundefined-2.5true199 0 1 true abcdefghi true 20 o abcdefg true false ",
+    "prototype abcdefg o 9 50 abfalse ab 2 true true true 0,x __proto__,y 5 true a,b 2 ",
+    "my-key,plain 1 a 1 ab 4 ab 3 abcdefgh 3000.5",
 );
 
 #[test]
@@ -202,9 +224,17 @@ fn constant_class_fields_allocate_receivers_in_their_layout() {
     // initializer outside it; a derived class has none. They survive the encoding.
     let kept = constant_field_layouts(&program);
     for layout in ["a,b,c,d,e,f", "a,b", "a", "my-key,plain", "a,b,c"] {
-        assert!(kept.iter().any(|kept| kept == layout), "{layout} in {kept:?}");
+        assert!(
+            kept.iter().any(|kept| kept == layout),
+            "{layout} in {kept:?}"
+        );
     }
-    assert!(!kept.iter().any(|kept| kept.contains('h') || kept.contains('0') || kept.contains("__proto__")), "{kept:?}");
+    assert!(
+        !kept
+            .iter()
+            .any(|kept| kept.contains('h') || kept.contains('0') || kept.contains("__proto__")),
+        "{kept:?}"
+    );
     assert_constant_field_values(&program);
     let bytes: crate::KeptBytes = Rc::new(program.encode_trusted());
     let decoded = crate::ResidualProgram::decode_trusted(bytes).unwrap();
@@ -214,7 +244,10 @@ fn constant_class_fields_allocate_receivers_in_their_layout() {
     original.sort();
     assert_eq!(round, original);
 
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         assert_constant_fields_in_mode(&program, &rest, expected, mode);
     }
 }
@@ -225,7 +258,14 @@ fn constant_field_layouts(program: &crate::ResidualProgram) -> Vec<String> {
     (0..program.function_count())
         .filter_map(|index| program.function_get(index))
         .filter(|function| !function.constant_fields.is_empty())
-        .map(|function| function.constant_fields.iter().map(|field| program.atoms[field.atom as usize].to_string()).collect::<Vec<_>>().join(","))
+        .map(|function| {
+            function
+                .constant_fields
+                .iter()
+                .map(|field| program.atoms[field.atom as usize].to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        })
         .collect::<Vec<_>>()
 }
 
@@ -235,21 +275,34 @@ fn assert_constant_field_values(program: &crate::ResidualProgram) {
         .filter_map(|index| program.function_get(index))
         .find(|function| function.constant_fields.len() == 6)
         .unwrap();
-    let values = p.constant_fields.iter().map(|field| field.value).collect::<Vec<_>>();
+    let values = p
+        .constant_fields
+        .iter()
+        .map(|field| field.value)
+        .collect::<Vec<_>>();
     let s = values[1];
-    assert!(matches!(s, crate::bytecode::FieldConstant::String(atom) if &program.atoms[atom as usize] == "s"));
+    assert!(
+        matches!(s, crate::bytecode::FieldConstant::String(atom) if &program.atoms[atom as usize] == "s")
+    );
     assert_eq!(values[0], crate::bytecode::FieldConstant::Number(1.0));
-    assert_eq!(values[2..], [
-        crate::bytecode::FieldConstant::Null,
-        crate::bytecode::FieldConstant::Undefined,
-        crate::bytecode::FieldConstant::Number(-2.5),
-        crate::bytecode::FieldConstant::Boolean(true),
-    ]);
+    assert_eq!(
+        values[2..],
+        [
+            crate::bytecode::FieldConstant::Null,
+            crate::bytecode::FieldConstant::Undefined,
+            crate::bytecode::FieldConstant::Number(-2.5),
+            crate::bytecode::FieldConstant::Boolean(true),
+        ]
+    );
 }
 
 /// One run of the program and its follow-up in `mode`: the values, layouts and output it must give.
-fn assert_constant_fields_in_mode(program: &crate::ResidualProgram, rest: &crate::ResidualProgram, expected: &str,
-    mode: crate::ExecutionMode) {
+fn assert_constant_fields_in_mode(
+    program: &crate::ResidualProgram,
+    rest: &crate::ResidualProgram,
+    expected: &str,
+    mode: crate::ExecutionMode,
+) {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(mode);
@@ -272,5 +325,8 @@ fn assert_constant_fields_in_mode(program: &crate::ResidualProgram, rest: &crate
     vm.collect_slow(&program, false);
     vm.collect_slow(&program, true);
     vm.execute(rest).unwrap();
-    assert_eq!(output.borrow().as_slice(), [expected, "true s-2.5 abcdefg 1 4"]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        [expected, "true s-2.5 abcdefg 1 4"]
+    );
 }

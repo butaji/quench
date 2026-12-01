@@ -119,11 +119,7 @@ impl Lowering<'_> {
                     let table = self.table_binding(table)?;
                     let elements = self.instance_binding(usize::from(slot))?;
                     self.emit_emission(wasm_emit::table_init(
-                        table,
-                        elements,
-                        length,
-                        output,
-                        input,
+                        table, elements, length, output, input,
                     ))?;
                     self.depth = depth;
                 }

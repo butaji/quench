@@ -35,7 +35,10 @@ function scope() {
 scope();
 "#);
     let atom = vm.lookup_atom("gx").unwrap();
-    assert!(vm.scope_names.declared(atom), "the dynamic declaration is recorded");
+    assert!(
+        vm.scope_names.declared(atom),
+        "the dynamic declaration is recorded"
+    );
 }
 
 #[test]
@@ -85,8 +88,15 @@ function scope() { return function () { return eval('lx'); }; }
 var read = scope();
 check(hot(read), 'G', 'before');
 "#);
-    vm.eval_script_source(&program, "let lx = 'L'; check(hot(read), 'L', 'lexical shadows');", "later.js").unwrap();
-    let error = vm.eval_script_source(&program, "let lx = 'L2';", "later2.js").unwrap_err();
+    vm.eval_script_source(
+        &program,
+        "let lx = 'L'; check(hot(read), 'L', 'lexical shadows');",
+        "later.js",
+    )
+    .unwrap();
+    let error = vm
+        .eval_script_source(&program, "let lx = 'L2';", "later2.js")
+        .unwrap_err();
     assert!(vm.format_error(&program, &error).contains("SyntaxError"));
 }
 
@@ -94,8 +104,11 @@ check(hot(read), 'G', 'before');
 fn a_compiled_script_may_not_redeclare_a_global_lexical_binding() {
     let (mut vm, program) = run("");
     let mut declare = |source: &str| {
-        let script = vm.compile_embedding_host_script(source, "declare.js", (0, 0)).unwrap();
-        vm.evaluate_embedding_compiled_script(&script).map_err(|error| vm.format_error(&program, &error))
+        let script = vm
+            .compile_embedding_host_script(source, "declare.js", (0, 0))
+            .unwrap();
+        vm.evaluate_embedding_compiled_script(&script)
+            .map_err(|error| vm.format_error(&program, &error))
     };
     declare("let a = 1;").unwrap();
     assert!(declare("let a = 2;").unwrap_err().contains("SyntaxError"));

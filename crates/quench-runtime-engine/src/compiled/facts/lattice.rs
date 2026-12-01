@@ -8,8 +8,14 @@ use super::*;
 pub(super) fn join_types(known: &mut [Type], incoming: &[Type], widening: bool) -> bool {
     let mut changed = false;
     for (known, incoming) in known.iter_mut().zip(incoming) {
-        if *known == *incoming { continue; }
-        let joined = if widening { known.widen(*incoming) } else { known.join(*incoming) };
+        if *known == *incoming {
+            continue;
+        }
+        let joined = if widening {
+            known.widen(*incoming)
+        } else {
+            known.join(*incoming)
+        };
         changed |= joined != *known;
         *known = joined;
     }
@@ -18,11 +24,18 @@ pub(super) fn join_types(known: &mut [Type], incoming: &[Type], widening: bool) 
 
 /// Meets the relation rows `known` with `theirs`, those of an incoming state, where both hold
 /// rows: a relation the incoming state does not keep is lost; whether one was.
-pub(super) fn meet_relations(known: [&mut Vec<Option<Register>>; 5], theirs: [&[Option<Register>]; 5]) -> bool {
+pub(super) fn meet_relations(
+    known: [&mut Vec<Option<Register>>; 5],
+    theirs: [&[Option<Register>]; 5],
+) -> bool {
     let mut changed = false;
     for (rows, theirs) in known.into_iter().zip(theirs) {
-        let Some(known) = rows.get_mut(..theirs.len()) else { continue };
-        if known == theirs { continue; }
+        let Some(known) = rows.get_mut(..theirs.len()) else {
+            continue;
+        };
+        if known == theirs {
+            continue;
+        }
         for (known, theirs) in known.iter_mut().zip(theirs) {
             changed |= lengths::meet(known, *theirs);
         }
@@ -56,14 +69,22 @@ pub(super) enum Flow {
 }
 
 pub(super) fn register(operand: Operand) -> Option<Register> {
-    (operand.kind()? == OperandKind::Register).then(|| operand.register_index()).flatten()
+    (operand.kind()? == OperandKind::Register)
+        .then(|| operand.register_index())
+        .flatten()
 }
 
 /// The semantic type of an operand, independent of its selected machine view.
-pub(crate) fn operand_type(constants: &[Constant], operand: Operand, register_type: impl Fn(Register) -> Type) -> Type {
+pub(crate) fn operand_type(
+    constants: &[Constant],
+    operand: Operand,
+    register_type: impl Fn(Register) -> Type,
+) -> Type {
     match operand.kind() {
         Some(OperandKind::Register) => register_type(operand.payload()),
-        Some(OperandKind::Constant) => constants.get(usize::from(operand.payload())).map_or(Type::ANY, constant_type),
+        Some(OperandKind::Constant) => constants
+            .get(usize::from(operand.payload()))
+            .map_or(Type::ANY, constant_type),
         _ => Type::ANY,
     }
 }
@@ -76,7 +97,10 @@ pub(crate) fn numberless(ty: Type) -> bool {
 
 pub(crate) fn prove_number(types: &mut [Type], operands: [Operand; 2]) {
     for register in operands.into_iter().filter_map(register) {
-        if !types.get(usize::from(register)).is_some_and(|ty| ty.is_subtype(Type::NUMBER)) {
+        if !types
+            .get(usize::from(register))
+            .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
+        {
             set(types, register, Type::NUMBER);
         }
     }
@@ -94,5 +118,7 @@ pub(crate) fn boolean_binary(operator: u32) -> bool {
     use oxc_ast::ast::BinaryOperator;
     quench_runtime::vm::operations::equality_operator(operator).is_some()
         || quench_runtime::vm::operations::NumberRelation::from_operator(operator).is_some()
-        || [BinaryOperator::Instanceof, BinaryOperator::In].iter().any(|relation| *relation as u32 == operator)
+        || [BinaryOperator::Instanceof, BinaryOperator::In]
+            .iter()
+            .any(|relation| *relation as u32 == operator)
 }

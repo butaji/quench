@@ -106,7 +106,12 @@ impl Vm {
 
     /// SerializeJSONProperty of the root value under the key "" of its wrapper object, which
     /// is made only for a replacer: only a replacer receives it (as `this`).
-    fn json_write_root(&mut self, p: Option<&ResidualProgram>, value: Value, w: &mut JsonWriter) -> JsonStep {
+    fn json_write_root(
+        &mut self,
+        p: Option<&ResidualProgram>,
+        value: Value,
+        w: &mut JsonWriter,
+    ) -> JsonStep {
         let key = JsonKey::Name(w.empty);
         if w.options.replacer.is_none() {
             return self.json_write_member(p, Value::UNDEFINED, key, Some(value), w);
@@ -190,7 +195,9 @@ impl Vm {
             None => {}
         }
         match self.json_plain_plan(value, w) {
-            Some(plan) => self.json_write_object(p, value, Some(plan), w).map(|()| Some(true)),
+            Some(plan) => self
+                .json_write_object(p, value, Some(plan), w)
+                .map(|()| Some(true)),
             None => Ok(None),
         }
     }
@@ -205,7 +212,9 @@ impl Vm {
             return Some(false);
         }
         let key = (array.shape(), array.proto());
-        if w.array_lacks_to_json.is_some_and(|(proved, cell)| proved == key && cell.holds()) {
+        if w.array_lacks_to_json
+            .is_some_and(|(proved, cell)| proved == key && cell.holds())
+        {
             return Some(true);
         }
         if !self.json_lacks_to_json(value, w.to_json) {
@@ -224,7 +233,9 @@ impl Vm {
         w: &mut JsonWriter,
     ) -> Result<(), JsonStop> {
         self.json_container(p, array, w, |vm, w| {
-            let dense = vm.array_search_elements(array).map(|elements| elements.len());
+            let dense = vm
+                .array_search_elements(array)
+                .map(|elements| elements.len());
             let length = match dense {
                 Some(length) => length,
                 None => vm.json_array_length(p.ok_or(JsonStop::Plain)?, array, w)?,
@@ -245,7 +256,12 @@ impl Vm {
 
     /// LengthOfArrayLike of an array without a dense backing (a Proxy's, or one of sparse
     /// storage or indexed descriptors), which may run guest code.
-    fn json_array_length(&mut self, p: &ResidualProgram, array: Value, w: &mut JsonWriter) -> Result<usize, JsonStop> {
+    fn json_array_length(
+        &mut self,
+        p: &ResidualProgram,
+        array: Value,
+        w: &mut JsonWriter,
+    ) -> Result<usize, JsonStop> {
         let length = self.array_like_length(p, array)?;
         w.after_guest_code(self.json_epoch());
         Ok(length)
@@ -273,7 +289,10 @@ impl Vm {
     ) -> Result<(), JsonStop> {
         self.json_container(p, object, w, |vm, w| {
             let members = match plan {
-                Some(plan) => JsonMembers::Planned { plan, steps: w.steps },
+                Some(plan) => JsonMembers::Planned {
+                    plan,
+                    steps: w.steps,
+                },
                 None => JsonMembers::Keys(vm.json_member_keys(p, object, w)?),
             };
             vm.json_write_members(p, object, &members, w)
@@ -342,7 +361,8 @@ impl Vm {
         let data = self.heap.object_record(object)?;
         // SAFETY: the plan's slots are its shape's, which the object keeps while no guest code
         // runs.
-        unsafe { self.heap.property_get_shaped(data, slot as usize) }.filter(|value| !value.is_deleted())
+        unsafe { self.heap.property_get_shaped(data, slot as usize) }
+            .filter(|value| !value.is_deleted())
     }
 
     /// Writes the container `value` by `body`: SerializeJSONObject's and SerializeJSONArray's
@@ -384,7 +404,9 @@ impl Vm {
         }
         match crate::stack::StackGuard::enter() {
             Ok(guard) => Ok(Some(guard)),
-            Err(crate::stack::StackExhausted) if p.is_some() => Err(self.stack_exhaustion_error().into()),
+            Err(crate::stack::StackExhausted) if p.is_some() => {
+                Err(self.stack_exhaustion_error().into())
+            }
             Err(crate::stack::StackExhausted) => Err(JsonStop::Plain),
         }
     }
@@ -392,13 +414,20 @@ impl Vm {
     /// The member plan of `value`, an ordinary object of non-dictionary shape whose own
     /// record holds no side-table descriptors, raw JSON or boxed primitive, when no replacer
     /// property list names its keys (`json_plain_members`).
-    fn json_plain_plan(&mut self, value: Value, w: &mut JsonWriter) -> Option<std::rc::Rc<[JsonMember]>> {
+    fn json_plain_plan(
+        &mut self,
+        value: Value,
+        w: &mut JsonWriter,
+    ) -> Option<std::rc::Rc<[JsonMember]>> {
         if w.options.property_list.is_some() {
             return None;
         }
         let data = self.heap.object_record(value)?;
         // Shape facts decide the plan; these per-object facts do not.
-        if data.is_raw_json() || data.has_side_descriptors() || self.boxed_primitive_data(value).is_some() {
+        if data.is_raw_json()
+            || data.has_side_descriptors()
+            || self.boxed_primitive_data(value).is_some()
+        {
             return None;
         }
         let key = (data.shape(), data.proto());
@@ -424,28 +453,39 @@ impl Vm {
             return proof.plan.clone();
         }
         // `json_plain_plan` decided that `value` is not a boxed primitive.
-        let plan = (!self.shape_may_have_accessors(key.0) && self.json_chain_lacks_to_json(value, w.to_json))
-            .then(|| self.shape_enumerable_slots(value))
-            .flatten()
-            .and_then(|slots| {
-                slots
-                    .iter()
-                    .map(|&(atom, slot)| {
-                        self.plain_named_key(atom).then(|| {
-                            let start = w.key_text.len() as u32;
-                            w.key_text.push(b',');
-                            self.write_json_key(atom, &mut w.key_text);
-                            w.key_text.push(b':');
-                            JsonMember { atom, slot, key: (start, w.key_text.len() as u32) }
-                        })
+        let plan = (!self.shape_may_have_accessors(key.0)
+            && self.json_chain_lacks_to_json(value, w.to_json))
+        .then(|| self.shape_enumerable_slots(value))
+        .flatten()
+        .and_then(|slots| {
+            slots
+                .iter()
+                .map(|&(atom, slot)| {
+                    self.plain_named_key(atom).then(|| {
+                        let start = w.key_text.len() as u32;
+                        w.key_text.push(b',');
+                        self.write_json_key(atom, &mut w.key_text);
+                        w.key_text.push(b':');
+                        JsonMember {
+                            atom,
+                            slot,
+                            key: (start, w.key_text.len() as u32),
+                        }
                     })
-                    .collect::<Option<std::rc::Rc<[JsonMember]>>>()
-            });
+                })
+                .collect::<Option<std::rc::Rc<[JsonMember]>>>()
+        });
         if let Some(cell) = self.json_chain_cell(key.1) {
             if w.plans.len() <= shape {
                 w.plans.resize(shape + 1, None);
             }
-            w.plans[shape] = Some((key.1, JsonPlanProof { cell, plan: plan.clone() }));
+            w.plans[shape] = Some((
+                key.1,
+                JsonPlanProof {
+                    cell,
+                    plan: plan.clone(),
+                },
+            ));
         }
         plan
     }
@@ -453,9 +493,9 @@ impl Vm {
 
 #[cfg(test)]
 mod tests {
+    use crate::Engine;
     use crate::test_host::TestHost;
     use crate::vm::Vm;
-    use crate::Engine;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -479,7 +519,15 @@ print(JSON.stringify(out));
 "#;
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        vm.execute(&Engine::specialize(source, "json_stringify_plans_kept_between_calls.js").unwrap()).unwrap();
-        assert_eq!(output.borrow().as_slice(), [r#"["{\"c\":{\"a\":1,\"b\":[2]}}","{\"c\":{\"a\":1,\"b\":[2]}}","{\"c\":\"P\"}","{\"c\":{\"a\":1,\"b\":[2]}}","\"O\"","[{\"c\":{\"a\":1,\"b\":[2]}},[1]]","\"A\"","{\"c\":\"own\"}","{\"c\":{\"a\":1,\"b\":[2]}}","{\"c\":\"swapped\"}"]"#]);
+        vm.execute(
+            &Engine::specialize(source, "json_stringify_plans_kept_between_calls.js").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            output.borrow().as_slice(),
+            [
+                r#"["{\"c\":{\"a\":1,\"b\":[2]}}","{\"c\":{\"a\":1,\"b\":[2]}}","{\"c\":\"P\"}","{\"c\":{\"a\":1,\"b\":[2]}}","\"O\"","[{\"c\":{\"a\":1,\"b\":[2]}},[1]]","\"A\"","{\"c\":\"own\"}","{\"c\":{\"a\":1,\"b\":[2]}}","{\"c\":\"swapped\"}"]"#
+            ]
+        );
     }
 }

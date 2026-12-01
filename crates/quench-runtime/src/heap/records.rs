@@ -1,18 +1,20 @@
-use super::{ArrayObject, AwaitState, CollectionRecord, FunctionRecord, IteratorRecord, Object, PromiseCell};
 use super::pacing::{AgedFates, PromotionAge};
+use super::{
+    ArrayObject, AwaitState, CollectionRecord, FunctionRecord, IteratorRecord, Object, PromiseCell,
+};
 
-#[cfg(all(test, feature = "bench-primitives"))]
-mod primitive_bench;
-#[cfg(test)]
-mod vacancy_tests;
 #[cfg(feature = "profile-memory")]
 mod memory_profile;
 mod prefetch;
+#[cfg(all(test, feature = "bench-primitives"))]
+mod primitive_bench;
 mod reservation;
 pub(super) mod sweep_support;
-use reservation::{Reservation, page_bytes, return_pages};
-use crate::vm::wtf16::JsString;
+#[cfg(test)]
+mod vacancy_tests;
 use crate::value::Value;
+use crate::vm::wtf16::JsString;
+use reservation::{Reservation, page_bytes, return_pages};
 use std::mem::MaybeUninit;
 #[cfg(feature = "profile-memory")]
 use std::mem::size_of;
@@ -48,7 +50,8 @@ pub(super) type IteratorRecordSpace = RecordSpace<IteratorRecord, ITERATOR_RECOR
 pub(super) type CollectionRecordSpace = RecordSpace<CollectionRecord, COLLECTION_RECORD_CAPACITY>;
 /// Environments have no legacy-slot fallback, so their space holds as many records as the
 /// legacy slots do (`MAX_HEAP_CELLS`).
-pub(super) type EnvironmentRecordSpace = RecordSpace<super::EnvironmentRecord, { super::MAX_HEAP_CELLS }>;
+pub(super) type EnvironmentRecordSpace =
+    RecordSpace<super::EnvironmentRecord, { super::MAX_HEAP_CELLS }>;
 /// Symbols are immutable and have no legacy-slot fallback, so their space holds as many records
 /// as the legacy slots do (`MAX_HEAP_CELLS`).
 pub(super) type SymbolRecordSpace = RecordSpace<super::SymbolData, { super::MAX_HEAP_CELLS }>;
@@ -60,10 +63,15 @@ pub(super) type WasmGcRecordSpace = RecordSpace<super::WasmGcRecord, WASM_GC_REC
 /// slots do (`MAX_HEAP_CELLS`).
 /// The ids `[STRING_RECORD_HOLE, 2 * STRING_RECORD_HOLE)` are never this space's: they name the
 /// records of small strings (`super::small_strings`), which stay below the narrow index limit.
-pub(super) type StringRecordSpace = RecordSpace<JsString, STRING_RECORD_CAPACITY, STRING_RECORD_HOLE>;
+pub(super) type StringRecordSpace =
+    RecordSpace<JsString, STRING_RECORD_CAPACITY, STRING_RECORD_HOLE>;
 pub(super) const STRING_RECORD_CAPACITY: usize = super::MAX_HEAP_CELLS;
-pub(super) const STRING_RECORD_HOLE: usize = crate::staged::layout_offsets::STRING_RECORD_HOLE as usize;
-const _: () = assert!(STRING_RECORD_HOLE.is_multiple_of(RECORDS_PER_BLOCK) && 2 * STRING_RECORD_HOLE <= STRING_RECORD_CAPACITY);
+pub(super) const STRING_RECORD_HOLE: usize =
+    crate::staged::layout_offsets::STRING_RECORD_HOLE as usize;
+const _: () = assert!(
+    STRING_RECORD_HOLE.is_multiple_of(RECORDS_PER_BLOCK)
+        && 2 * STRING_RECORD_HOLE <= STRING_RECORD_CAPACITY
+);
 const _: () = assert!(STRING_RECORD_CAPACITY.is_power_of_two());
 const _: () = assert!(STRING_RECORD_CAPACITY.is_multiple_of(RECORDS_PER_BLOCK));
 const _: () = assert!(STRING_RECORD_CAPACITY <= u32::MAX as usize);
@@ -173,22 +181,38 @@ const BLOCK_WORDS: usize = RECORDS_PER_BLOCK / OCCUPANCY_WORD_BITS;
 /// Every capacity is a power of two and a multiple of `RECORDS_PER_BLOCK`.
 /// The capacities live in `staged::object_encoding`, beside the link layout they fit in.
 pub(super) use crate::staged::object_encoding::{
-    ARRAY_RECORD_CAPACITY, AWAIT_RECORD_CAPACITY, COLLECTION_RECORD_CAPACITY, FUNCTION_RECORD_CAPACITY,
-    ITERATOR_RECORD_CAPACITY, OBJECT_RECORD_CAPACITY, PROMISE_RECORD_CAPACITY, V128_RECORD_CAPACITY,
-    WASM_GC_RECORD_CAPACITY,
+    ARRAY_RECORD_CAPACITY, AWAIT_RECORD_CAPACITY, COLLECTION_RECORD_CAPACITY,
+    FUNCTION_RECORD_CAPACITY, ITERATOR_RECORD_CAPACITY, OBJECT_RECORD_CAPACITY,
+    PROMISE_RECORD_CAPACITY, V128_RECORD_CAPACITY, WASM_GC_RECORD_CAPACITY,
 };
 
 #[cfg(test)]
 pub(super) const TEST_RECORD_CAPACITY: usize = 1 << 24;
 
-const _: () = assert!(OBJECT_RECORD_CAPACITY.is_power_of_two() && ARRAY_RECORD_CAPACITY.is_power_of_two());
-const _: () = assert!(FUNCTION_RECORD_CAPACITY.is_power_of_two() && PROMISE_RECORD_CAPACITY.is_power_of_two());
-const _: () = assert!(ITERATOR_RECORD_CAPACITY.is_power_of_two() && COLLECTION_RECORD_CAPACITY.is_power_of_two());
-const _: () = assert!(OBJECT_RECORD_CAPACITY.is_multiple_of(RECORDS_PER_BLOCK) && ARRAY_RECORD_CAPACITY.is_multiple_of(RECORDS_PER_BLOCK));
-const _: () = assert!(AWAIT_RECORD_CAPACITY.is_multiple_of(RECORDS_PER_BLOCK) && V128_RECORD_CAPACITY.is_multiple_of(RECORDS_PER_BLOCK));
-const _: () = assert!(WASM_GC_RECORD_CAPACITY.is_power_of_two() && WASM_GC_RECORD_CAPACITY.is_multiple_of(RECORDS_PER_BLOCK));
+const _: () =
+    assert!(OBJECT_RECORD_CAPACITY.is_power_of_two() && ARRAY_RECORD_CAPACITY.is_power_of_two());
+const _: () = assert!(
+    FUNCTION_RECORD_CAPACITY.is_power_of_two() && PROMISE_RECORD_CAPACITY.is_power_of_two()
+);
+const _: () = assert!(
+    ITERATOR_RECORD_CAPACITY.is_power_of_two() && COLLECTION_RECORD_CAPACITY.is_power_of_two()
+);
+const _: () = assert!(
+    OBJECT_RECORD_CAPACITY.is_multiple_of(RECORDS_PER_BLOCK)
+        && ARRAY_RECORD_CAPACITY.is_multiple_of(RECORDS_PER_BLOCK)
+);
+const _: () = assert!(
+    AWAIT_RECORD_CAPACITY.is_multiple_of(RECORDS_PER_BLOCK)
+        && V128_RECORD_CAPACITY.is_multiple_of(RECORDS_PER_BLOCK)
+);
+const _: () = assert!(
+    WASM_GC_RECORD_CAPACITY.is_power_of_two()
+        && WASM_GC_RECORD_CAPACITY.is_multiple_of(RECORDS_PER_BLOCK)
+);
 // Ids are `u32`, and the id after a space's last one must still fit.
-const _: () = assert!(OBJECT_RECORD_CAPACITY < u32::MAX as usize && FUNCTION_RECORD_CAPACITY < u32::MAX as usize);
+const _: () = assert!(
+    OBJECT_RECORD_CAPACITY < u32::MAX as usize && FUNCTION_RECORD_CAPACITY < u32::MAX as usize
+);
 
 const _: () = assert!(RECORDS_PER_BLOCK.is_power_of_two());
 const _: () = assert!(OCCUPANCY_WORD_BITS.is_power_of_two());
@@ -369,7 +393,9 @@ pub(super) const NATIVE_RECORDS_PER_BLOCK: usize = RECORDS_PER_BLOCK;
 pub(super) const NATIVE_RECORD_MARK_WORD_BITS: usize = OCCUPANCY_WORD_BITS;
 pub(super) const NATIVE_RECORD_BLOCK_SIZE: usize = size_of::<RecordBlock>();
 pub(super) const NATIVE_RECORD_MARK_OFFSET: usize = std::mem::offset_of!(RecordBlock, marked);
-const _: () = assert!(NATIVE_RECORD_MARK_OFFSET + size_of::<[u64; BLOCK_WORDS]>() <= NATIVE_RECORD_BLOCK_SIZE);
+const _: () = assert!(
+    NATIVE_RECORD_MARK_OFFSET + size_of::<[u64; BLOCK_WORDS]>() <= NATIVE_RECORD_BLOCK_SIZE
+);
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     /// The blocks never move once the range is reserved (`ensure_reserved`); the count grows
@@ -414,7 +440,10 @@ impl<'space, T> ParallelRecordMarks<'space, T> {
     /// for the one caller that set it, as `RecordSpace::mark` answers serially.
     #[inline(always)]
     pub(super) fn mark_if_new(&self, id: RecordId) -> bool {
-        let (block_index, record_index) = (id as usize / RECORDS_PER_BLOCK, id as usize % RECORDS_PER_BLOCK);
+        let (block_index, record_index) = (
+            id as usize / RECORDS_PER_BLOCK,
+            id as usize % RECORDS_PER_BLOCK,
+        );
         if block_index >= self.block_count {
             return false;
         }
@@ -423,7 +452,10 @@ impl<'space, T> ParallelRecordMarks<'space, T> {
         // SAFETY: the block is in bounds, and no occupancy word is written while marking.
         let occupied = unsafe {
             let block = self.blocks.add(block_index);
-            std::ptr::addr_of!((*block).occupied).cast::<u64>().add(word_index).read()
+            std::ptr::addr_of!((*block).occupied)
+                .cast::<u64>()
+                .add(word_index)
+                .read()
         };
         if occupied & mask == 0 {
             return false;
@@ -432,7 +464,11 @@ impl<'space, T> ParallelRecordMarks<'space, T> {
         // while the view lives every access to mark words goes through atomics.
         let word = unsafe {
             let block = self.blocks.add(block_index);
-            AtomicU64::from_ptr(std::ptr::addr_of_mut!((*block).marked).cast::<u64>().add(word_index))
+            AtomicU64::from_ptr(
+                std::ptr::addr_of_mut!((*block).marked)
+                    .cast::<u64>()
+                    .add(word_index),
+            )
         };
         super::mark_word_if_new(word, mask)
     }
@@ -440,12 +476,18 @@ impl<'space, T> ParallelRecordMarks<'space, T> {
     /// Whether record `id` is occupied.
     #[inline(always)]
     pub(super) fn occupied(&self, id: RecordId) -> bool {
-        let (block_index, record_index) = (id as usize / RECORDS_PER_BLOCK, id as usize % RECORDS_PER_BLOCK);
+        let (block_index, record_index) = (
+            id as usize / RECORDS_PER_BLOCK,
+            id as usize % RECORDS_PER_BLOCK,
+        );
         // SAFETY: the block is in bounds, and no occupancy word is written while marking.
         block_index < self.block_count
             && unsafe {
                 let block = self.blocks.add(block_index);
-                std::ptr::addr_of!((*block).occupied).cast::<u64>().add(record_index / OCCUPANCY_WORD_BITS).read()
+                std::ptr::addr_of!((*block).occupied)
+                    .cast::<u64>()
+                    .add(record_index / OCCUPANCY_WORD_BITS)
+                    .read()
             } & (1_u64 << (record_index % OCCUPANCY_WORD_BITS))
                 != 0
     }
@@ -462,7 +504,6 @@ impl<'space, T> ParallelRecordMarks<'space, T> {
         unsafe { &*self.records.add(id as usize) }
     }
 }
-
 
 pub(super) enum RecordSweep<'a, T> {
     Keep(RecordId, &'a T),
@@ -488,10 +529,14 @@ impl RecordBlock {
 
     /// Whether any id of this block is occupied or withheld.
     fn in_use(&self) -> bool {
-        self.occupied.iter().chain(self.withheld.iter()).any(|&word| word != 0)
+        self.occupied
+            .iter()
+            .chain(self.withheld.iter())
+            .any(|&word| word != 0)
     }
 
-    #[inline(always)] fn claim(&mut self, index: usize) -> bool {
+    #[inline(always)]
+    fn claim(&mut self, index: usize) -> bool {
         let word_index = index / OCCUPANCY_WORD_BITS;
         let bit = index % OCCUPANCY_WORD_BITS;
         let mask = 1_u64 << bit;
@@ -503,7 +548,8 @@ impl RecordBlock {
         true
     }
 
-    #[inline(always)] fn is_occupied(&self, index: usize) -> bool {
+    #[inline(always)]
+    fn is_occupied(&self, index: usize) -> bool {
         let word_index = index / OCCUPANCY_WORD_BITS;
         let bit = index % OCCUPANCY_WORD_BITS;
         self.occupied[word_index] & (1_u64 << bit) != 0
@@ -537,7 +583,8 @@ impl RecordBlock {
         self.occupied[word_index] &= !(1_u64 << bit);
     }
 
-    #[inline(always)] fn mark(&mut self, index: usize) -> bool {
+    #[inline(always)]
+    fn mark(&mut self, index: usize) -> bool {
         let word_index = index / OCCUPANCY_WORD_BITS;
         let bit = index % OCCUPANCY_WORD_BITS;
         let mask = 1_u64 << bit;
@@ -609,11 +656,15 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     #[inline(always)]
-    pub(super) fn record_ptr(&mut self, id: RecordId) -> *mut T { unsafe { self.base.as_ptr().add(id as usize).cast::<T>() } }
+    pub(super) fn record_ptr(&mut self, id: RecordId) -> *mut T {
+        unsafe { self.base.as_ptr().add(id as usize).cast::<T>() }
+    }
 
     #[inline(always)]
     pub(super) fn try_insert(&mut self, value: T) -> Result<RecordId, T> {
-        let Some(id) = self.claim_uninit() else { return Err(value) };
+        let Some(id) = self.claim_uninit() else {
+            return Err(value);
+        };
         // SAFETY: the occupancy bit claims this previously uninitialized id, in the reserved
         // range (a free word and a block exist only after reservation).
         unsafe {
@@ -630,7 +681,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[inline(always)]
     pub(super) fn cursor_take(&mut self) -> Option<RecordId> {
         let mut stage = crate::staged::Concrete::new(core::ptr::null());
-        crate::staged::bump::cursor_take(&mut stage, (&raw mut self.cursor) as u64, ()).map(|id| id as RecordId)
+        crate::staged::bump::cursor_take(&mut stage, (&raw mut self.cursor) as u64, ())
+            .map(|id| id as RecordId)
     }
 
     /// Claims the rest of the block the high water mark is in as the cursor's run, occupying
@@ -640,7 +692,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[cold]
     #[inline(never)]
     pub(super) fn cursor_refill(&mut self) -> Option<usize> {
-        debug_assert!(self.cursor.next == self.cursor.limit, "a run is refilled once spent");
+        debug_assert!(
+            self.cursor.next == self.cursor.limit,
+            "a run is refilled once spent"
+        );
         if HOLE != 0 || self.free_word != 0 || self.free_cursor != 0 || !self.ensure_reserved() {
             return None;
         }
@@ -654,7 +709,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let run = end - start;
         self.blocks[block_index].set_occupancy_range(first, first + run, true);
         self.dirty[block_index] = true;
-        self.cursor = RecordCursor { next: start as RecordId, limit: end as RecordId };
+        self.cursor = RecordCursor {
+            next: start as RecordId,
+            limit: end as RecordId,
+        };
         self.next_id = end as RecordId;
         self.live += run;
         Some(run)
@@ -800,7 +858,11 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// increasing order, each marked (old), as after a full collection; the ids skipped are
     /// reusable once `finish_snapshot_inserts` runs. `false` when the id cannot be placed.
     pub(super) fn insert_snapshot(&mut self, id: RecordId, value: T) -> bool {
-        if !self.ensure_reserved() || id as usize >= self.reserved || id < self.next_id || Self::in_hole(id) {
+        if !self.ensure_reserved()
+            || id as usize >= self.reserved
+            || id < self.next_id
+            || Self::in_hole(id)
+        {
             return false;
         }
         let (block_index, record_index) = Self::split_id(id);
@@ -809,7 +871,12 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             return false;
         }
         // SAFETY: the occupancy bit claims this previously uninitialized id.
-        unsafe { self.base.as_ptr().add(id as usize).write(MaybeUninit::new(value)) };
+        unsafe {
+            self.base
+                .as_ptr()
+                .add(id as usize)
+                .write(MaybeUninit::new(value))
+        };
         self.blocks[block_index].mark(record_index);
         self.next_id = id + 1;
         self.live += 1;
@@ -856,7 +923,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         // SAFETY: a prefetch reads nothing; the address is within the space's reservation.
         #[cfg(target_arch = "x86_64")]
         unsafe {
-            use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+            use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
             _mm_prefetch::<_MM_HINT_T0>(self.base.as_ptr().add(id as usize).cast::<i8>());
         }
         #[cfg(not(target_arch = "x86_64"))]
@@ -885,7 +952,11 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// # Safety
     /// As for `get_live_mut_unbarriered`.
     #[inline(always)]
-    pub(super) unsafe fn get_live_mut(&mut self, id: RecordId, properties: &crate::value_vec::ValueArena) -> &mut T
+    pub(super) unsafe fn get_live_mut(
+        &mut self,
+        id: RecordId,
+        properties: &crate::value_vec::ValueArena,
+    ) -> &mut T
     where
         T: TraceRecord,
     {
@@ -958,7 +1029,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         record.extend_children(properties, &mut self.rc_decrements);
     }
 
-
     /// Mutable access that writes no reference into the record (the collector's own
     /// compaction and remapping). It does not pass the write barrier.
     ///
@@ -993,7 +1063,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     fn barrier_marked(&self, id: RecordId) -> bool {
         // A live id belongs to an initialized block, so the staged bit test reads within the table.
         let mut stage = crate::staged::Concrete::new(core::ptr::null());
-        crate::staged::barrier::mark_bit(&mut stage, self.blocks.as_ptr() as u64, u64::from(id)) != 0
+        crate::staged::barrier::mark_bit(&mut stage, self.blocks.as_ptr() as u64, u64::from(id))
+            != 0
     }
 
     #[inline(always)]
@@ -1009,7 +1080,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let (block_index, record_index) = Self::split_id(id);
         // SAFETY: a live id belongs to an initialized block.
         let block = unsafe { self.blocks.get_unchecked_mut(block_index) };
-        block.marked[record_index / OCCUPANCY_WORD_BITS] &= !(1_u64 << (record_index % OCCUPANCY_WORD_BITS));
+        block.marked[record_index / OCCUPANCY_WORD_BITS] &=
+            !(1_u64 << (record_index % OCCUPANCY_WORD_BITS));
         self.log_remembered(id);
     }
 
@@ -1045,7 +1117,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         unsafe { self.base.as_ptr().add(id as usize).read().assume_init() }
     }
 
-    #[inline(always)] pub(super) fn mark(&mut self, id: RecordId) -> bool {
+    #[inline(always)]
+    pub(super) fn mark(&mut self, id: RecordId) -> bool {
         let (block_index, record_index) = Self::split_id(id);
         self.blocks
             .get_mut(block_index)
@@ -1058,7 +1131,9 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[inline(always)]
     pub(super) fn is_aged(&self, id: RecordId) -> bool {
         let (block_index, record_index) = Self::split_id(id);
-        self.blocks[block_index].aged[record_index / OCCUPANCY_WORD_BITS] & (1_u64 << (record_index % OCCUPANCY_WORD_BITS)) != 0
+        self.blocks[block_index].aged[record_index / OCCUPANCY_WORD_BITS]
+            & (1_u64 << (record_index % OCCUPANCY_WORD_BITS))
+            != 0
     }
 
     pub(super) fn is_marked(&self, id: RecordId) -> bool {
@@ -1184,7 +1259,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         self.minor_words.extend(bases.into_iter().map(|base| {
             let (block_index, word_index) = Self::word_position(base);
             let block = &self.blocks[block_index];
-            (base, block.occupied[word_index] & !block.marked[word_index] & !block.aged[word_index])
+            (
+                base,
+                block.occupied[word_index] & !block.marked[word_index] & !block.aged[word_index],
+            )
         }));
         self.set_logged_marks(logged, false);
     }
@@ -1199,7 +1277,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         }
         for &id in logged {
             let (block_index, word_index) = Self::word_position(id);
-            self.blocks[block_index].aged[word_index] &= !(1_u64 << (id as usize % OCCUPANCY_WORD_BITS));
+            self.blocks[block_index].aged[word_index] &=
+                !(1_u64 << (id as usize % OCCUPANCY_WORD_BITS));
         }
     }
 
@@ -1209,8 +1288,15 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             let (block_index, word_index) = Self::word_position(id);
             let mask = 1_u64 << (id as usize % OCCUPANCY_WORD_BITS);
             let word = &mut self.blocks[block_index].marked[word_index];
-            debug_assert!(!marked || *word & mask == 0, "the barrier unmarked each logged record");
-            if marked { *word |= mask } else { *word &= !mask }
+            debug_assert!(
+                !marked || *word & mask == 0,
+                "the barrier unmarked each logged record"
+            );
+            if marked {
+                *word |= mask
+            } else {
+                *word &= !mask
+            }
         }
     }
 
@@ -1256,7 +1342,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     ) -> (usize, usize) {
         // The sweep frees each occupied, unmarked record: an unallocated run id is not a record.
         self.retire_cursor();
-        let mut visit = Sweeper { dispose, visit: &mut visit };
+        let mut visit = Sweeper {
+            dispose,
+            visit: &mut visit,
+        };
         let (live_count, freed_count) = if full {
             self.sweep_full_blocks(visit_live, &mut visit)
         } else if age.ages() {
@@ -1287,12 +1376,20 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         visit_live: bool,
         visit: &mut Sweeper<impl FnMut(RecordId, &T) -> bool, impl FnMut(RecordSweep<'_, T>)>,
     ) -> (usize, usize) {
-        debug_assert!(self.aged_words.is_empty(), "a full collection forgets ages first");
+        debug_assert!(
+            self.aged_words.is_empty(),
+            "a full collection forgets ages first"
+        );
         let (mut live_count, mut freed_count) = (0, 0);
         for block_index in 0..self.blocks.len() {
             for word_index in 0..BLOCK_WORDS {
                 self.warm_ahead(block_index, word_index);
-                let (live, freed) = self.sweep_word(block_index, word_index, if visit_live { u64::MAX } else { 0 }, visit);
+                let (live, freed) = self.sweep_word(
+                    block_index,
+                    word_index,
+                    if visit_live { u64::MAX } else { 0 },
+                    visit,
+                );
                 (live_count, freed_count) = (live_count + live, freed_count + freed);
             }
         }
@@ -1332,7 +1429,11 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             .chain(aged_words.drain(..))
         {
             let (block_index, word_index) = Self::word_position(base);
-            let young = if visit_live { self.blocks[block_index].aged[word_index] } else { 0 };
+            let young = if visit_live {
+                self.blocks[block_index].aged[word_index]
+            } else {
+                0
+            };
             freed_count += self.sweep_word(block_index, word_index, young, visit).1;
             self.blocks[block_index].aged[word_index] = 0;
         }
@@ -1356,7 +1457,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let marked = block.marked[word_index];
         debug_assert_eq!(marked & !occupied, 0);
         let dead = occupied & !marked;
-        let id_base = (block_index * RECORDS_PER_BLOCK + word_index * OCCUPANCY_WORD_BITS) as RecordId;
+        let id_base =
+            (block_index * RECORDS_PER_BLOCK + word_index * OCCUPANCY_WORD_BITS) as RecordId;
         let mut live = marked & shown;
         while live != 0 {
             let id = id_base + live.trailing_zeros();
@@ -1370,7 +1472,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         if self.rc {
             self.rc_keep(block_index, word_index, marked);
         }
-        (marked.count_ones() as usize, self.release(id_base, dead, visit))
+        (
+            marked.count_ones() as usize,
+            self.release(id_base, dead, visit),
+        )
     }
 
     /// Sweeps one word a minor collection under `PromotionAge::Second` visits, whose `newborn`
@@ -1432,7 +1537,9 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         while kept != 0 {
             let id = base + kept.trailing_zeros();
             // SAFETY: a kept record is marked or aged, so occupied.
-            (visit.visit)(RecordSweep::Keep(id, unsafe { (*self.base.as_ptr().add(id as usize)).assume_init_ref() }));
+            (visit.visit)(RecordSweep::Keep(id, unsafe {
+                (*self.base.as_ptr().add(id as usize)).assume_init_ref()
+            }));
             kept &= kept - 1;
         }
     }
@@ -1554,7 +1661,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// is a high-water mark that a full collection never lowers.
     pub(super) fn allocated_bytes(&self) -> usize {
         let resident_blocks = self.dirty.iter().filter(|&&dirty| dirty).count();
-        self.blocks.len() * size_of::<RecordBlock>() + resident_blocks * RECORDS_PER_BLOCK * size_of::<T>()
+        self.blocks.len() * size_of::<RecordBlock>()
+            + resident_blocks * RECORDS_PER_BLOCK * size_of::<T>()
     }
 
     /// Keeps the freed `id` from reuse until `release_withheld`, so a Value naming the
@@ -1564,7 +1672,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let Some(block) = self.blocks.get_mut(block_index) else {
             return self.withheld;
         };
-        debug_assert!(!block.is_occupied(record_index), "only a freed id is withheld");
+        debug_assert!(
+            !block.is_occupied(record_index),
+            "only a freed id is withheld"
+        );
         let word_index = record_index / OCCUPANCY_WORD_BITS;
         let mask = 1_u64 << (record_index % OCCUPANCY_WORD_BITS);
         if block.withheld[word_index] & mask == 0 {
@@ -1605,7 +1716,11 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         if !self.is_reserved() || self.cursor.next < self.cursor.limit || self.free_word != 0 {
             return 0;
         }
-        let end_block = self.blocks.iter().rposition(RecordBlock::in_use).map_or(0, |index| index + 1);
+        let end_block = self
+            .blocks
+            .iter()
+            .rposition(RecordBlock::in_use)
+            .map_or(0, |index| index + 1);
         let lowered = (end_block * RECORDS_PER_BLOCK).min(self.next_id as usize) as RecordId;
         self.next_id = lowered;
         // The sweep set `young_floor` to the old high water mark; the ids between are free now.
@@ -1613,14 +1728,19 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let pivot = self.next_id as usize / RECORDS_PER_BLOCK;
         let released = self.releasable_blocks(pivot);
         let returned = self.return_block_runs(&released);
-        self.free_cursor = if self.live < self.next_id as usize { self.next_id } else { 0 };
+        self.free_cursor = if self.live < self.next_id as usize {
+            self.next_id
+        } else {
+            0
+        };
         returned
     }
 
     /// The blocks `return_free_pages` releases, in order: the returnable ones beyond the reserve
     /// on each side of `pivot`, the block the high water mark is in.
     fn releasable_blocks(&mut self, pivot: usize) -> Vec<usize> {
-        let reserve = (self.live.div_ceil(RECORDS_PER_BLOCK) / RESERVE_SHARE_DIVISOR).max(RESERVE_MIN_BLOCKS);
+        let reserve =
+            (self.live.div_ceil(RECORDS_PER_BLOCK) / RESERVE_SHARE_DIVISOR).max(RESERVE_MIN_BLOCKS);
         let mut released = Vec::new();
         let mut kept = 0;
         for index in pivot..self.blocks.len() {
@@ -1709,7 +1829,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     pub(super) fn rc_count(&self, id: RecordId) -> u8 {
         let (block_index, record_index) = Self::split_id(id);
         let block = &self.rc_blocks[block_index];
-        let (word, bit) = (record_index / OCCUPANCY_WORD_BITS, record_index % OCCUPANCY_WORD_BITS);
+        let (word, bit) = (
+            record_index / OCCUPANCY_WORD_BITS,
+            record_index % OCCUPANCY_WORD_BITS,
+        );
         let lo = (block.lo[word].load(Ordering::Relaxed) >> bit) & 1;
         let hi = (block.hi[word].load(Ordering::Relaxed) >> bit) & 1;
         (hi << 1 | lo) as u8
@@ -1722,8 +1845,16 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             return u32::MAX;
         }
         let count = self.rc_count(id) as u32;
-        let overflow = self.rc_overflow.lock().unwrap_or_else(|poison| poison.into_inner());
-        count + if count == RC_STUCK as u32 { overflow.get(&id).copied().unwrap_or(0) } else { 0 }
+        let overflow = self
+            .rc_overflow
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        count
+            + if count == RC_STUCK as u32 {
+                overflow.get(&id).copied().unwrap_or(0)
+            } else {
+                0
+            }
     }
 
     /// Adds a reference to live record `id`; past `RC_STUCK`, in the overflow table. The
@@ -1732,7 +1863,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     pub(super) fn rc_increment(&self, id: RecordId) {
         let (block_index, record_index) = Self::split_id(id);
         let block = &self.rc_blocks[block_index];
-        let (word, mask) = (record_index / OCCUPANCY_WORD_BITS, 1_u64 << (record_index % OCCUPANCY_WORD_BITS));
+        let (word, mask) = (
+            record_index / OCCUPANCY_WORD_BITS,
+            1_u64 << (record_index % OCCUPANCY_WORD_BITS),
+        );
         let lo = block.lo[word].load(Ordering::Relaxed);
         if lo & mask == 0 {
             block.lo[word].store(lo | mask, Ordering::Relaxed);
@@ -1751,12 +1885,20 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     pub(super) fn rc_pin(&self, id: RecordId) {
         let (block_index, record_index) = Self::split_id(id);
         let block = &self.rc_blocks[block_index];
-        let (word, mask) = (record_index / OCCUPANCY_WORD_BITS, 1_u64 << (record_index % OCCUPANCY_WORD_BITS));
+        let (word, mask) = (
+            record_index / OCCUPANCY_WORD_BITS,
+            1_u64 << (record_index % OCCUPANCY_WORD_BITS),
+        );
         if block.stuck[word].load(Ordering::Relaxed) & mask != 0 {
             return;
         }
-        if block.lo[word].load(Ordering::Relaxed) & block.hi[word].load(Ordering::Relaxed) & mask != 0 {
-            self.rc_overflow.lock().unwrap_or_else(|poison| poison.into_inner()).remove(&id);
+        if block.lo[word].load(Ordering::Relaxed) & block.hi[word].load(Ordering::Relaxed) & mask
+            != 0
+        {
+            self.rc_overflow
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .remove(&id);
         }
         block.lo[word].fetch_or(mask, Ordering::Relaxed);
         block.hi[word].fetch_or(mask, Ordering::Relaxed);
@@ -1774,14 +1916,20 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[cold]
     #[inline(never)]
     fn rc_overflow_add(&self, id: RecordId) {
-        let mut overflow = self.rc_overflow.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut overflow = self
+            .rc_overflow
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let extra = overflow.entry(id).or_default();
         *extra += 1;
         if *extra > RC_OVERFLOW_LIMIT {
             overflow.remove(&id);
             let (block_index, record_index) = Self::split_id(id);
             let word = &self.rc_blocks[block_index].stuck[record_index / OCCUPANCY_WORD_BITS];
-            word.fetch_or(1_u64 << (record_index % OCCUPANCY_WORD_BITS), Ordering::Relaxed);
+            word.fetch_or(
+                1_u64 << (record_index % OCCUPANCY_WORD_BITS),
+                Ordering::Relaxed,
+            );
         }
     }
 
@@ -1792,7 +1940,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     pub(super) fn rc_decrement(&self, id: RecordId) -> bool {
         let (block_index, record_index) = Self::split_id(id);
         let block = &self.rc_blocks[block_index];
-        let (word, mask) = (record_index / OCCUPANCY_WORD_BITS, 1_u64 << (record_index % OCCUPANCY_WORD_BITS));
+        let (word, mask) = (
+            record_index / OCCUPANCY_WORD_BITS,
+            1_u64 << (record_index % OCCUPANCY_WORD_BITS),
+        );
         let lo = block.lo[word].load(Ordering::Relaxed);
         let hi = block.hi[word].load(Ordering::Relaxed);
         match (lo & mask != 0, hi & mask != 0) {
@@ -1807,7 +1958,9 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
                 false
             }
             (true, true) => {
-                if block.stuck[word].load(Ordering::Relaxed) & mask == 0 && !self.rc_overflow_take(id) {
+                if block.stuck[word].load(Ordering::Relaxed) & mask == 0
+                    && !self.rc_overflow_take(id)
+                {
                     block.lo[word].store(lo & !mask, Ordering::Relaxed);
                 }
                 false
@@ -1819,7 +1972,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[cold]
     #[inline(never)]
     fn rc_overflow_take(&self, id: RecordId) -> bool {
-        let mut overflow = self.rc_overflow.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut overflow = self
+            .rc_overflow
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         match overflow.get_mut(&id) {
             Some(extra) => {
                 *extra -= 1;
@@ -1838,7 +1994,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// marked: logged by the barrier this epoch, young, or a candidate already.
     pub(super) fn rc_unmark(&mut self, id: RecordId) -> bool {
         let (block_index, record_index) = Self::split_id(id);
-        let (word_index, mask) = (record_index / OCCUPANCY_WORD_BITS, 1_u64 << (record_index % OCCUPANCY_WORD_BITS));
+        let (word_index, mask) = (
+            record_index / OCCUPANCY_WORD_BITS,
+            1_u64 << (record_index % OCCUPANCY_WORD_BITS),
+        );
         let word = &mut self.blocks[block_index].marked[word_index];
         if *word & mask == 0 {
             return false;
@@ -1848,7 +2007,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         // word aged already is listed already, among the young words or `aged_words`.
         let aged = &mut self.blocks[block_index].aged[word_index];
         if *aged == 0 {
-            self.aged_words.push(id - (record_index % OCCUPANCY_WORD_BITS) as RecordId);
+            self.aged_words
+                .push(id - (record_index % OCCUPANCY_WORD_BITS) as RecordId);
         }
         *aged |= mask;
         true
@@ -1858,14 +2018,22 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// them, with their overflow entries.
     #[inline(never)]
     fn rc_keep(&mut self, block_index: usize, word_index: usize, kept: u64) {
-        let Some(counts) = self.rc_blocks.get_mut(block_index) else { return };
-        let mut overflowed = *counts.lo[word_index].get_mut() & *counts.hi[word_index].get_mut()
-            & !*counts.stuck[word_index].get_mut() & !kept;
+        let Some(counts) = self.rc_blocks.get_mut(block_index) else {
+            return;
+        };
+        let mut overflowed = *counts.lo[word_index].get_mut()
+            & *counts.hi[word_index].get_mut()
+            & !*counts.stuck[word_index].get_mut()
+            & !kept;
         counts.keep(word_index, kept);
         if overflowed != 0 {
-            let overflow = self.rc_overflow.get_mut().unwrap_or_else(|poison| poison.into_inner());
+            let overflow = self
+                .rc_overflow
+                .get_mut()
+                .unwrap_or_else(|poison| poison.into_inner());
             if !overflow.is_empty() {
-                let base = (block_index * RECORDS_PER_BLOCK + word_index * OCCUPANCY_WORD_BITS) as RecordId;
+                let base = (block_index * RECORDS_PER_BLOCK + word_index * OCCUPANCY_WORD_BITS)
+                    as RecordId;
                 while overflowed != 0 {
                     overflow.remove(&(base + overflowed.trailing_zeros()));
                     overflowed &= overflowed - 1;
@@ -1876,7 +2044,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// Every count becomes 0, as a recount starts.
     pub(super) fn rc_clear(&mut self) {
-        self.rc_overflow.get_mut().unwrap_or_else(|poison| poison.into_inner()).clear();
+        self.rc_overflow
+            .get_mut()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clear();
         self.rc_ensure();
         for block in &mut self.rc_blocks {
             for word in 0..BLOCK_WORDS {
@@ -1894,7 +2065,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         }
         for &id in logged {
             let (block_index, record_index) = Self::split_id(id);
-            bits[block_index * BLOCK_WORDS + record_index / OCCUPANCY_WORD_BITS] |= 1 << (record_index % OCCUPANCY_WORD_BITS);
+            bits[block_index * BLOCK_WORDS + record_index / OCCUPANCY_WORD_BITS] |=
+                1 << (record_index % OCCUPANCY_WORD_BITS);
         }
         bits
     }
@@ -1905,9 +2077,13 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     pub(super) fn rc_full_changes(&self, old: &[u64], mut visit: impl FnMut(RecordId, bool)) {
         for (block_index, block) in self.blocks.iter().enumerate() {
             for word_index in 0..BLOCK_WORDS {
-                let was = old.get(block_index * BLOCK_WORDS + word_index).copied().unwrap_or(0);
+                let was = old
+                    .get(block_index * BLOCK_WORDS + word_index)
+                    .copied()
+                    .unwrap_or(0);
                 let (occupied, marked) = (block.occupied[word_index], block.marked[word_index]);
-                let base = (block_index * RECORDS_PER_BLOCK + word_index * OCCUPANCY_WORD_BITS) as RecordId;
+                let base = (block_index * RECORDS_PER_BLOCK + word_index * OCCUPANCY_WORD_BITS)
+                    as RecordId;
                 let mut changed = occupied & (was ^ marked);
                 while changed != 0 {
                     let bit = changed.trailing_zeros();
@@ -1921,7 +2097,10 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// The children the barrier copied and the records it logged this epoch, emptied.
     pub(super) fn take_rc_epoch(&mut self) -> (Vec<Value>, Vec<RecordId>) {
         self.rc_ensure();
-        (std::mem::take(&mut self.rc_decrements), std::mem::take(&mut self.rc_logged))
+        (
+            std::mem::take(&mut self.rc_decrements),
+            std::mem::take(&mut self.rc_logged),
+        )
     }
 
     /// Under `PromotionAge::First`, after a minor collection's mark and before its sweep: the
@@ -1941,7 +2120,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     fn for_each_young_survivor_word(&self, mut visit: impl FnMut(RecordId, usize, usize, u64)) {
         // A word reloaded for allocation is listed once per load; a candidate's word is in
         // `aged_words`.
-        let mut bases: Vec<RecordId> = Self::young_word_bases(&self.young_words, self.young_floor, self.next_id).collect();
+        let mut bases: Vec<RecordId> =
+            Self::young_word_bases(&self.young_words, self.young_floor, self.next_id).collect();
         bases.extend_from_slice(&self.aged_words);
         bases.sort_unstable();
         bases.dedup();
@@ -1961,7 +2141,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         self.for_each_young_survivor_word(|base, block_index, word_index, survivors| {
             let counts = &self.rc_blocks[block_index];
             let mut zero = survivors
-                & !(counts.lo[word_index].load(Ordering::Relaxed) | counts.hi[word_index].load(Ordering::Relaxed));
+                & !(counts.lo[word_index].load(Ordering::Relaxed)
+                    | counts.hi[word_index].load(Ordering::Relaxed));
             while zero != 0 {
                 visit(base + zero.trailing_zeros());
                 zero &= zero - 1;

@@ -1,9 +1,9 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::{Engine, JitMode};
+use crate::test_oracle::{Expect, Tier, assert_tier_agrees_after};
 use quench_runtime::test_host::TestHost;
-use crate::test_oracle::{assert_tier_agrees_after, Expect, Tier};
 use quench_runtime::vm::tier_events::Event;
+use quench_runtime::{Engine, JitMode};
 
 #[path = "tests/inlined.rs"]
 pub(crate) mod inlined;
@@ -24,8 +24,16 @@ pub(crate) fn run_in(mode: JitMode, source: &str) -> (Vec<String>, Vec<String>, 
 /// `run_in` of `source` after the global scripts `scripts` (source and name) ran in the same realm: what they declare
 /// is retained in the realm's records when `source` runs. The oracle has the tiers agree and engage; the printed lines
 /// come twice, as the two runs share them.
-pub(crate) fn run_after(mode: JitMode, scripts: &[(&str, &str)], source: &str) -> (Vec<String>, Vec<String>, [usize; 2]) {
-    let tier = if mode == JitMode::UltraOnly { Tier::UJit } else { Tier::BJit };
+pub(crate) fn run_after(
+    mode: JitMode,
+    scripts: &[(&str, &str)],
+    source: &str,
+) -> (Vec<String>, Vec<String>, [usize; 2]) {
+    let tier = if mode == JitMode::UltraOnly {
+        Tier::UJit
+    } else {
+        Tier::BJit
+    };
     let run = assert_tier_agrees_after(scripts, source, tier, Expect::ENGAGED);
     let runs = [Event::Entered, Event::Returned].map(|event| run.events.count(event) as usize);
     (run.outcome.printed.clone(), run.outcome.printed, runs)
@@ -41,7 +49,10 @@ fn a_loop_function_runs_as_a_body() {
          print(t); print(f(3, 5)); print(f(0.5, 8)); print(f(2147483647, 3)); print(f('3', 4));",
     );
     assert_eq!(interpreted, compiled);
-    assert!(runs > 100 && returns > 100, "the body ran {runs} times and completed {returns}");
+    assert!(
+        runs > 100 && returns > 100,
+        "the body ran {runs} times and completed {returns}"
+    );
 }
 
 /// An instruction the interpreter runs in the middle of the function (a native call through the
@@ -100,7 +111,10 @@ fn recursion_prints_what_the_interpreter_prints() {
 fn assert_bodies_never_leave(source: &str) {
     let (interpreted, compiled, [runs, returns]) = run_both(source);
     assert_eq!(interpreted, compiled);
-    assert!(runs > 100 && returns == runs, "the body ran {runs} times and completed {returns}");
+    assert!(
+        runs > 100 && returns == runs,
+        "the body ran {runs} times and completed {returns}"
+    );
 }
 
 /// A field read through the site's cache entry runs in the body.
@@ -446,13 +460,25 @@ fn a_callee_of_another_realm_is_not_inlinable() {
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     let atom = vm.lookup_atom("g").unwrap();
     let callee = vm.own_property(vm.realm.globals, atom).unwrap();
-    let Some(quench_runtime::tier_surface::FunctionRecord { kind: quench_runtime::tier_surface::FunctionKind::User(_, function), .. }) = vm.function_record(callee) else { panic!("a script function") };
+    let Some(quench_runtime::tier_surface::FunctionRecord {
+        kind: quench_runtime::tier_surface::FunctionKind::User(_, function),
+        ..
+    }) = vm.function_record(callee)
+    else {
+        panic!("a script function")
+    };
     let function = *function;
     let residual = vm.programs.get(vm.active_program).unwrap();
-    assert!(vm.same_realm_user_target(callee).is_some(), "the function belongs to the active realm");
+    assert!(
+        vm.same_realm_user_target(callee).is_some(),
+        "the function belongs to the active realm"
+    );
     let foreign = vm.create_realm_global(&program).unwrap();
     vm.switch_realm_global(foreign);
-    assert!(vm.inlinable_callee(&residual, callee, function).is_none(), "a callee of another realm is not folded");
+    assert!(
+        vm.inlinable_callee(&residual, callee, function).is_none(),
+        "a callee of another realm is not folded"
+    );
 }
 
 /// A global counter read and written by name, and the `typeof` of a global, run as rows over the
@@ -485,4 +511,3 @@ fn a_global_redefined_as_an_accessor_retires_the_bodies_that_held_it() {
     assert_eq!(interpreted, compiled);
     assert!(runs > 100, "the body ran {runs} times");
 }
-

@@ -39,24 +39,87 @@ pub struct TypedArrayRow {
 
 /// The typed-array kinds, one row each, in [`TypedArrayKind`] order.
 pub const TYPED_ARRAYS: [TypedArrayRow; TypedArrayKind::COUNT] = [
-    TypedArrayRow { kind: TypedArrayKind::Uint8, native: Native::Uint8Array, name: "Uint8Array", width: TypedArrayKind::Uint8.width() },
-    TypedArrayRow { kind: TypedArrayKind::Uint8Clamped, native: Native::Uint8ClampedArray, name: "Uint8ClampedArray", width: TypedArrayKind::Uint8Clamped.width() },
-    TypedArrayRow { kind: TypedArrayKind::Uint16, native: Native::Uint16Array, name: "Uint16Array", width: TypedArrayKind::Uint16.width() },
-    TypedArrayRow { kind: TypedArrayKind::Uint32, native: Native::Uint32Array, name: "Uint32Array", width: TypedArrayKind::Uint32.width() },
-    TypedArrayRow { kind: TypedArrayKind::Int8, native: Native::Int8Array, name: "Int8Array", width: TypedArrayKind::Int8.width() },
-    TypedArrayRow { kind: TypedArrayKind::Int16, native: Native::Int16Array, name: "Int16Array", width: TypedArrayKind::Int16.width() },
-    TypedArrayRow { kind: TypedArrayKind::Int32, native: Native::Int32Array, name: "Int32Array", width: TypedArrayKind::Int32.width() },
-    TypedArrayRow { kind: TypedArrayKind::BigInt64, native: Native::BigInt64Array, name: "BigInt64Array", width: TypedArrayKind::BigInt64.width() },
-    TypedArrayRow { kind: TypedArrayKind::BigUint64, native: Native::BigUint64Array, name: "BigUint64Array", width: TypedArrayKind::BigUint64.width() },
-    TypedArrayRow { kind: TypedArrayKind::Float16, native: Native::Float16Array, name: "Float16Array", width: TypedArrayKind::Float16.width() },
-    TypedArrayRow { kind: TypedArrayKind::Float32, native: Native::Float32Array, name: "Float32Array", width: TypedArrayKind::Float32.width() },
-    TypedArrayRow { kind: TypedArrayKind::Float64, native: Native::Float64Array, name: "Float64Array", width: TypedArrayKind::Float64.width() },
+    TypedArrayRow {
+        kind: TypedArrayKind::Uint8,
+        native: Native::Uint8Array,
+        name: "Uint8Array",
+        width: TypedArrayKind::Uint8.width(),
+    },
+    TypedArrayRow {
+        kind: TypedArrayKind::Uint8Clamped,
+        native: Native::Uint8ClampedArray,
+        name: "Uint8ClampedArray",
+        width: TypedArrayKind::Uint8Clamped.width(),
+    },
+    TypedArrayRow {
+        kind: TypedArrayKind::Uint16,
+        native: Native::Uint16Array,
+        name: "Uint16Array",
+        width: TypedArrayKind::Uint16.width(),
+    },
+    TypedArrayRow {
+        kind: TypedArrayKind::Uint32,
+        native: Native::Uint32Array,
+        name: "Uint32Array",
+        width: TypedArrayKind::Uint32.width(),
+    },
+    TypedArrayRow {
+        kind: TypedArrayKind::Int8,
+        native: Native::Int8Array,
+        name: "Int8Array",
+        width: TypedArrayKind::Int8.width(),
+    },
+    TypedArrayRow {
+        kind: TypedArrayKind::Int16,
+        native: Native::Int16Array,
+        name: "Int16Array",
+        width: TypedArrayKind::Int16.width(),
+    },
+    TypedArrayRow {
+        kind: TypedArrayKind::Int32,
+        native: Native::Int32Array,
+        name: "Int32Array",
+        width: TypedArrayKind::Int32.width(),
+    },
+    TypedArrayRow {
+        kind: TypedArrayKind::BigInt64,
+        native: Native::BigInt64Array,
+        name: "BigInt64Array",
+        width: TypedArrayKind::BigInt64.width(),
+    },
+    TypedArrayRow {
+        kind: TypedArrayKind::BigUint64,
+        native: Native::BigUint64Array,
+        name: "BigUint64Array",
+        width: TypedArrayKind::BigUint64.width(),
+    },
+    TypedArrayRow {
+        kind: TypedArrayKind::Float16,
+        native: Native::Float16Array,
+        name: "Float16Array",
+        width: TypedArrayKind::Float16.width(),
+    },
+    TypedArrayRow {
+        kind: TypedArrayKind::Float32,
+        native: Native::Float32Array,
+        name: "Float32Array",
+        width: TypedArrayKind::Float32.width(),
+    },
+    TypedArrayRow {
+        kind: TypedArrayKind::Float64,
+        native: Native::Float64Array,
+        name: "Float64Array",
+        width: TypedArrayKind::Float64.width(),
+    },
 ];
 
 const _: () = {
     let mut index = 0;
     while index < TypedArrayKind::COUNT {
-        assert!(TYPED_ARRAYS[index].kind as usize == index, "typed-array rows follow kind order");
+        assert!(
+            TYPED_ARRAYS[index].kind as usize == index,
+            "typed-array rows follow kind order"
+        );
         index += 1;
     }
 };
@@ -74,7 +137,9 @@ impl TypedArrayKind {
         match self {
             Self::Uint8 | Self::Uint8Clamped | Self::Uint16 | Self::Uint32 => Some(false),
             Self::Int8 | Self::Int16 | Self::Int32 => Some(true),
-            Self::BigInt64 | Self::BigUint64 | Self::Float16 | Self::Float32 | Self::Float64 => None,
+            Self::BigInt64 | Self::BigUint64 | Self::Float16 | Self::Float32 | Self::Float64 => {
+                None
+            }
         }
     }
 
@@ -95,6 +160,9 @@ impl TypedArrayKind {
 
     /// The kind whose constructor intrinsic is `native`.
     pub(crate) fn of_constructor(native: Native) -> Option<Self> {
-        TYPED_ARRAYS.iter().find(|row| row.native == native).map(|row| row.kind)
+        TYPED_ARRAYS
+            .iter()
+            .find(|row| row.native == native)
+            .map(|row| row.kind)
     }
 }

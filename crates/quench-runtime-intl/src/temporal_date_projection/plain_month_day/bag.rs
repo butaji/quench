@@ -21,13 +21,18 @@ struct MonthDayBag {
 
 /// The monthCode whose length a month-code bag reads, with that length: the code itself, or, for a
 /// constrained leap-month code the calendar has no length for, its regular month.
-fn month_code_days<'a>(fields: &MonthDayBag, code: &'a str, constrain: bool) -> Option<(&'a str, u32)> {
+fn month_code_days<'a>(
+    fields: &MonthDayBag,
+    code: &'a str,
+    constrain: bool,
+) -> Option<(&'a str, u32)> {
     let calendar = fields.calendar.as_str();
     match quench_intl::calendar_days_in_month_for_code(fields.year, code, calendar) {
         Some(days) => Some((code, days)),
         None => {
             let regular = code.strip_suffix('L').filter(|_| constrain)?;
-            let days = quench_intl::calendar_days_in_month_for_code(fields.year, regular, calendar)?;
+            let days =
+                quench_intl::calendar_days_in_month_for_code(fields.year, regular, calendar)?;
             Some((regular, days))
         }
     }
@@ -54,7 +59,9 @@ impl Vm {
             MonthDaySource::BareMonthCode(code) => {
                 self.month_day_from_bare_month_code(p, constructor, fields, &code, constrain)
             }
-            MonthDaySource::Iso => self.month_day_from_iso_fields(p, constructor, fields, constrain),
+            MonthDaySource::Iso => {
+                self.month_day_from_iso_fields(p, constructor, fields, constrain)
+            }
         }
     }
 
@@ -79,7 +86,11 @@ impl Vm {
     }
 
     /// Reads the fields of a PlainMonthDay property bag in the order the spec reads them.
-    fn read_month_day_bag(&mut self, p: &ResidualProgram, bag: Value) -> Result<MonthDayBag, JsError> {
+    fn read_month_day_bag(
+        &mut self,
+        p: &ResidualProgram,
+        bag: Value,
+    ) -> Result<MonthDayBag, JsError> {
         let calendar_atom = self.intern_atom("calendar");
         let calendar_value = self.get_property(p, bag, calendar_atom)?;
         let calendar = self.temporal_calendar_property(p, calendar_value)?;
@@ -117,7 +128,11 @@ impl Vm {
     }
 
     /// The ISO month code that a bag's monthCode text names, where it names one.
-    fn parse_bag_month_code(&mut self, p: &ResidualProgram, text: Option<&str>) -> Result<Option<i32>, JsError> {
+    fn parse_bag_month_code(
+        &mut self,
+        p: &ResidualProgram,
+        text: Option<&str>,
+    ) -> Result<Option<i32>, JsError> {
         text.map(|text| {
             crate::temporal_date::parse_iso_month_code_syntax(text)
                 .ok_or_else(|| self.range_error(p, "Invalid monthCode".into()))
@@ -221,11 +236,18 @@ impl Vm {
             .or_else(|| {
                 (constrain && code.ends_with('L'))
                     .then(|| &code[..code.len() - 1])
-                    .and_then(|code| quench_intl::calendar_month_from_code(fields.year, code, calendar))
+                    .and_then(|code| {
+                        quench_intl::calendar_month_from_code(fields.year, code, calendar)
+                    })
             })
             .or_else(|| {
                 (constrain && matches!(calendar, "chinese" | "dangi") && code.ends_with('L'))
-                    .then(|| code.strip_prefix('M')?.strip_suffix('L')?.parse::<u32>().ok())
+                    .then(|| {
+                        code.strip_prefix('M')?
+                            .strip_suffix('L')?
+                            .parse::<u32>()
+                            .ok()
+                    })
                     .flatten()
             })
             .ok_or_else(|| self.range_error(p, "Invalid monthCode".into()))
@@ -248,13 +270,9 @@ impl Vm {
             return Err(self.range_error(p, "Invalid PlainMonthDay".into()));
         }
         let day = (fields.day as u32).min(maximum_day);
-        let reference = quench_intl::calendar_reference_date_from_code(
-            &code,
-            day,
-            &fields.calendar,
-            constrain,
-        )
-        .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
+        let reference =
+            quench_intl::calendar_reference_date_from_code(&code, day, &fields.calendar, constrain)
+                .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
         self.make_plain_month_day(
             p,
             constructor,
@@ -284,9 +302,11 @@ impl Vm {
             let Some(candidate) = resolved_ordinal else {
                 return Err(self.range_error(p, "Invalid PlainMonthDay".into()));
             };
-            if let Some(code) =
-                quench_intl::calendar_month_code_for_ordinal(fields.year, candidate, &fields.calendar)
-            {
+            if let Some(code) = quench_intl::calendar_month_code_for_ordinal(
+                fields.year,
+                candidate,
+                &fields.calendar,
+            ) {
                 return Ok(code);
             }
             if !constrain || candidate <= 1 {
@@ -333,7 +353,11 @@ impl Vm {
     }
 
     /// The ISO month of a bag, from its month and monthCode, which must agree when both are given.
-    fn iso_month_of_bag(&mut self, p: &ResidualProgram, fields: &MonthDayBag) -> Result<i32, JsError> {
+    fn iso_month_of_bag(
+        &mut self,
+        p: &ResidualProgram,
+        fields: &MonthDayBag,
+    ) -> Result<i32, JsError> {
         let month_code = fields
             .month_code
             .map(|month| {

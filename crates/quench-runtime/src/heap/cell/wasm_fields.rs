@@ -30,7 +30,11 @@ fn write_word(bytes: &mut [u8], at: usize, bits: u64) {
 impl WasmGcFields {
     /// A zeroed payload for an object of `layout`: `length` elements for an array, and for a struct
     /// its `descriptor` (`Some`) in the last word, marked. `None` where no room is left for it.
-    pub(crate) fn new(layout: &ObjectLayout, length: usize, descriptor: Option<Value>) -> Option<Self> {
+    pub(crate) fn new(
+        layout: &ObjectLayout,
+        length: usize,
+        descriptor: Option<Value>,
+    ) -> Option<Self> {
         let bytes = layout.bytes(length)?;
         let mut payload = crate::heap::thin_slice::ThinBoxSlice::<u8>::try_zeroed(bytes)?;
         if let ObjectLayout::Array { .. } = layout {
@@ -45,7 +49,9 @@ impl WasmGcFields {
 
     /// The descriptor of a struct that has one: its last word.
     pub(crate) fn descriptor(&self) -> Option<Value> {
-        self.0.marked().then(|| Value::from_bits(read_word(&self.0, self.0.len() - WORD)))
+        self.0
+            .marked()
+            .then(|| Value::from_bits(read_word(&self.0, self.0.len() - WORD)))
     }
 
     /// The number of fields of a struct, or the length of an array.
@@ -74,7 +80,14 @@ impl WasmGcFields {
     }
 
     /// Stores `bits` in `extent` elements of the array `layout` from element `start`.
-    pub(crate) fn fill(&mut self, layout: &ObjectLayout, field: GcField, start: usize, extent: usize, bits: u64) {
+    pub(crate) fn fill(
+        &mut self,
+        layout: &ObjectLayout,
+        field: GcField,
+        start: usize,
+        extent: usize,
+        bits: u64,
+    ) {
         for index in start..start + extent {
             self.put(layout, index, field, bits);
         }
@@ -99,13 +112,17 @@ impl WasmGcFields {
                     visit(Value::from_bits(read_word(&self.0, at)));
                 }
             }
-            ObjectLayout::Array { reference: true, .. } => {
+            ObjectLayout::Array {
+                reference: true, ..
+            } => {
                 for index in 0..self.count(layout) {
                     let at = layout.offset(index).expect("an element of the array");
                     visit(Value::from_bits(read_word(&self.0, at)));
                 }
             }
-            ObjectLayout::Array { reference: false, .. } => {}
+            ObjectLayout::Array {
+                reference: false, ..
+            } => {}
         }
     }
 
@@ -140,7 +157,11 @@ impl WasmGcRecord {
     /// The record of an object of type `ty` of `declarations`, with payload `fields`.
     pub(crate) fn new(declarations: crate::WasmTypes, ty: u32, fields: WasmGcFields) -> Self {
         let mut record = Self {
-            head: WasmGcHead { payload: 0, length: 0, ty },
+            head: WasmGcHead {
+                payload: 0,
+                length: 0,
+                ty,
+            },
             declarations,
             fields,
         };
@@ -196,7 +217,8 @@ impl WasmGcRecord {
     /// Pushes each reference word the object holds, which the collector follows.
     pub(crate) fn trace_children(&self, work: &mut Vec<Value>) {
         if let Some(layout) = self.layout() {
-            self.fields.for_each_reference(layout, |value| work.push(value));
+            self.fields
+                .for_each_reference(layout, |value| work.push(value));
         }
     }
 }
@@ -489,7 +511,12 @@ mod tests {
     fn a_row_is_laid_out_as_compiled_code_reads_it() {
         assert_eq!(TableTarget::SIZE, 24);
         assert_eq!(
-            [TableTarget::SIGNATURE, TableTarget::ENTRY, TableTarget::INSTANCE, TableTarget::BODY],
+            [
+                TableTarget::SIGNATURE,
+                TableTarget::ENTRY,
+                TableTarget::INSTANCE,
+                TableTarget::BODY
+            ],
             [0, 4, 8, 16]
         );
         assert_eq!([TableWords::BASE, TableWords::LENGTH], [0, 8]);

@@ -28,13 +28,17 @@ impl CallArguments {
         for (slot, value) in buffer.iter_mut().zip(values) {
             *slot = *value;
         }
-        Self { values: SmallVec::from_buf_and_len(buffer, values.len()) }
+        Self {
+            values: SmallVec::from_buf_and_len(buffer, values.len()),
+        }
     }
 
     #[cold]
     #[inline(never)]
     fn spilled(values: &[Value]) -> Self {
-        Self { values: SmallVec::from_slice(values) }
+        Self {
+            values: SmallVec::from_slice(values),
+        }
     }
 
     #[inline]

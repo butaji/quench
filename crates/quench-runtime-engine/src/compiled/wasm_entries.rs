@@ -8,7 +8,11 @@ pub(crate) fn native_entry_signature(
     pointer: ir::Type,
     call_conv: cranelift_codegen::isa::CallConv,
 ) -> Signature {
-    call_signature::typed_signature(call_conv, &[pointer, types::I64, types::I64, pointer, pointer], &[types::I32])
+    call_signature::typed_signature(
+        call_conv,
+        &[pointer, types::I64, types::I64, pointer, pointer],
+        &[types::I32],
+    )
 }
 
 pub(super) enum CompiledArgs<'a> {
@@ -44,20 +48,47 @@ pub(super) fn stitched_entry(
     // A callee has an entry cell while it is `callable` (it has a plan and its stitch succeeded);
     // the cell holds the entry once placed. A callee that is not callable is called through the
     // VM (`CALL_VM`), so its callers stitch all the same.
-    let callee = |callee: usize| callable.get(callee).copied()?.then(|| cells[callee].as_ptr() as u64);
-    let canonical = |index: u32| vm.programs.wasm_signatures(program)?.type_canonical(index).map(|canonical| canonical.word());
+    let callee = |callee: usize| {
+        callable
+            .get(callee)
+            .copied()?
+            .then(|| cells[callee].as_ptr() as u64)
+    };
+    let canonical = |index: u32| {
+        vm.programs
+            .wasm_signatures(program)?
+            .type_canonical(index)
+            .map(|canonical| canonical.word())
+    };
     let indirect = |pc: usize| wasm_stitch::indirect::site(full_plan, sites, &canonical, pc);
     // A growth leaves the base in place only for a reserved (guarded) memory.
     let memory_stable = memory_slot.is_none_or(|slot| {
-        vm.heap_reads().environment_slot(env, slot as usize).and_then(|binding| guarded_memory(vm, binding)).is_some()
+        vm.heap_reads()
+            .environment_slot(env, slot as usize)
+            .and_then(|binding| guarded_memory(vm, binding))
+            .is_some()
     });
-    let naming = wasm_world::Naming { constant: &|_| true, callee: &callee, indirect: &indirect, memory_stable, callouts: wasm_world::Callouts::live() };
+    let naming = wasm_world::Naming {
+        constant: &|_| true,
+        callee: &callee,
+        indirect: &indirect,
+        memory_stable,
+        callouts: wasm_world::Callouts::live(),
+    };
     let returns = plans[index].as_ref()?.result.is_some();
-    analysis.with_world(function, full_plan, memory_slot, naming, |world| wasm_stitch::stitch(function, usize::from(function.params), returns, world))
+    analysis.with_world(function, full_plan, memory_slot, naming, |world| {
+        wasm_stitch::stitch(function, usize::from(function.params), returns, world)
+    })
 }
 
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-pub(super) fn stitched_entry(_: &Analysis<'_>, _: usize, _: (&[Option<Plan>], &[std::cell::Cell<usize>], &[bool]), _: Option<u32>, _: (&Plan, &[(usize, usize)])) -> Option<Vec<u8>> {
+pub(super) fn stitched_entry(
+    _: &Analysis<'_>,
+    _: usize,
+    _: (&[Option<Plan>], &[std::cell::Cell<usize>], &[bool]),
+    _: Option<u32>,
+    _: (&Plan, &[(usize, usize)]),
+) -> Option<Vec<u8>> {
     None
 }
 
@@ -81,7 +112,10 @@ pub(super) fn direct_reference_entry(
     function: usize,
     (env, program): (Value, ProgramId),
     context_memory: Value,
-    signature: Option<(&[quench_runtime::WasmType], Option<quench_runtime::WasmType>)>,
+    signature: Option<(
+        &[quench_runtime::WasmType],
+        Option<quench_runtime::WasmType>,
+    )>,
 ) -> Option<DirectReferenceEntry> {
     let native = compiled.function(function)?;
     if signature.is_some_and(|(params, result)| {

@@ -14,14 +14,36 @@ fn a_replay_short_of_reserved_site_room_runs_unrewritten_code_and_later_replays_
     // replay may add.
     short.field_sites = AppendVec::with_headroom(short.field_sites.to_vec(), 0);
     short.superinstructions = AppendVec::with_headroom(short.superinstructions.to_vec(), 0);
-    let id = short.functions.iter().position(|slot| slot.is_released()).expect("a released function") as u32;
+    let id = short
+        .functions
+        .iter()
+        .position(|slot| slot.is_released())
+        .expect("a released function") as u32;
     assert!(normal.functions[id as usize].is_released());
     let (fields, supers) = (short.field_sites.len(), short.superinstructions.len());
-    let first = crate::compile::replay::recompile(&short, id).unwrap().function;
-    let second = crate::compile::replay::recompile(&short, id).unwrap().function;
-    assert!(matches!(short.rewrite_ranges.settled.borrow()[id as usize].get(), Some(None)), "the skip is recorded");
-    assert_eq!((short.field_sites.len(), short.superinstructions.len()), (fields, supers), "no site was added");
-    assert_eq!(format!("{first:?}"), format!("{second:?}"), "later replays agree");
+    let first = crate::compile::replay::recompile(&short, id)
+        .unwrap()
+        .function;
+    let second = crate::compile::replay::recompile(&short, id)
+        .unwrap()
+        .function;
+    assert!(
+        matches!(
+            short.rewrite_ranges.settled.borrow()[id as usize].get(),
+            Some(None)
+        ),
+        "the skip is recorded"
+    );
+    assert_eq!(
+        (short.field_sites.len(), short.superinstructions.len()),
+        (fields, supers),
+        "no site was added"
+    );
+    assert_eq!(
+        format!("{first:?}"),
+        format!("{second:?}"),
+        "later replays agree"
+    );
     let run = |program: &crate::bytecode::ResidualProgram| {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -54,8 +76,21 @@ impl crate::compile::AtomPrefix for SpecializedAtoms {
 
 fn eval_program(source: &str) -> crate::bytecode::ResidualProgram {
     // A caller's context makes the eval's functions keep their records.
-    let context = crate::compile::EvalContext { in_function: true, ..Default::default() };
-    Engine::specialize_eval_with_context(source, "eval-rewrites.js", &SpecializedAtoms, false, context, &[], &[], None).unwrap()
+    let context = crate::compile::EvalContext {
+        in_function: true,
+        ..Default::default()
+    };
+    Engine::specialize_eval_with_context(
+        source,
+        "eval-rewrites.js",
+        &SpecializedAtoms,
+        false,
+        context,
+        &[],
+        &[],
+        None,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -74,13 +109,29 @@ fn an_evals_kept_records_take_their_rewrites_on_first_read_as_the_load_would_hav
         assert!(!at_load.rewrite_ranges.kept_pending, "{source}");
         at_load.prime_loop_decoding();
         for index in 0..deferred.functions.len() {
-            assert_eq!(deferred.functions[index].record().is_some(), index == 0, "function {index} of {source}");
+            assert_eq!(
+                deferred.functions[index].record().is_some(),
+                index == 0,
+                "function {index} of {source}"
+            );
         }
         for index in 0..deferred.functions.len() {
-            assert_eq!(format!("{:?}", deferred.lowered_function(index)), format!("{:?}", at_load.function(index)), "function {index} of {source}");
+            assert_eq!(
+                format!("{:?}", deferred.lowered_function(index)),
+                format!("{:?}", at_load.function(index)),
+                "function {index} of {source}"
+            );
         }
-        assert_eq!(deferred.field_sites.len(), at_load.field_sites.len(), "{source}");
-        assert_eq!(deferred.superinstructions.len(), at_load.superinstructions.len(), "{source}");
+        assert_eq!(
+            deferred.field_sites.len(),
+            at_load.field_sites.len(),
+            "{source}"
+        );
+        assert_eq!(
+            deferred.superinstructions.len(),
+            at_load.superinstructions.len(),
+            "{source}"
+        );
     }
 }
 
@@ -93,8 +144,15 @@ fn an_evals_deferred_rewrites_stay_unrun_in_a_table_with_no_room() {
     short.superinstructions = AppendVec::with_headroom(short.superinstructions.to_vec(), 0);
     let (fields, supers) = (short.field_sites.len(), short.superinstructions.len());
     short.function(1);
-    assert_eq!((short.field_sites.len(), short.superinstructions.len()), (fields, supers), "no site was added");
-    assert!(matches!(short.rewrite_ranges.settled.borrow()[1].get(), Some(None)), "the skip is recorded");
+    assert_eq!(
+        (short.field_sites.len(), short.superinstructions.len()),
+        (fields, supers),
+        "no site was added"
+    );
+    assert!(
+        matches!(short.rewrite_ranges.settled.borrow()[1].get(), Some(None)),
+        "the skip is recorded"
+    );
 }
 
 #[test]

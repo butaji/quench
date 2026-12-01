@@ -56,11 +56,12 @@ impl Vm {
         Ok(())
     }
 
-    pub(super) fn install_generator_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
+    pub(super) fn install_generator_to_string_tag(
+        &mut self,
+        prototype: Value,
+    ) -> Result<(), JsError> {
         if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let tag = self
-                .heap
-                .alloc_string(JsString::from_str("Generator"));
+            let tag = self.heap.alloc_string(JsString::from_str("Generator"));
             self.set_symbol_property(prototype, symbol, tag)?;
             self.set_property_attributes(
                 prototype,

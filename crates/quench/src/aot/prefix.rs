@@ -55,7 +55,15 @@ const STATIC_OPERATIONS: &[&str] = &[
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Whether the entry's own code runs (`arm`): the host's start-up before it is the realm's.
 static ARMED: AtomicBool = AtomicBool::new(false);
-static STATE: Mutex<State> = Mutex::new(State { effects: Vec::new(), refusal: None, answers: Vec::new(), choice: None, unasked: None, rest: None, held: (Vec::new(), Vec::new(), Vec::new()) });
+static STATE: Mutex<State> = Mutex::new(State {
+    effects: Vec::new(),
+    refusal: None,
+    answers: Vec::new(),
+    choice: None,
+    unasked: None,
+    rest: None,
+    held: (Vec::new(), Vec::new(), Vec::new()),
+});
 
 struct State {
     effects: Vec<(i32, Vec<u8>)>,
@@ -107,9 +115,15 @@ impl Question {
         match self {
             // SAFETY: `isatty` reads only the descriptor number.
             Self::Terminal(fd) => unsafe { libc::isatty(*fd) == 1 },
-            Self::Environment(name, value) => std::env::var_os(name).is_some_and(|set| set == value.as_str()),
+            Self::Environment(name, value) => {
+                std::env::var_os(name).is_some_and(|set| set == value.as_str())
+            }
             // SAFETY: as above.
-            Self::Colorize(fd) => crate::modules::color_depth::should_colorize(&ProcessEnvironment, unsafe { libc::isatty(*fd) == 1 }),
+            Self::Colorize(fd) => {
+                crate::modules::color_depth::should_colorize(&ProcessEnvironment, unsafe {
+                    libc::isatty(*fd) == 1
+                })
+            }
         }
     }
 
@@ -155,7 +169,10 @@ pub(crate) enum Residual {
 
 /// Makes this process's entry run a build-time evaluation, which assumes each of `answers`.
 pub(crate) fn begin(answers: Vec<(Question, bool)>) {
-    STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).answers = answers;
+    STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .answers = answers;
     ACTIVE.store(true, Ordering::Relaxed);
 }
 
@@ -163,20 +180,34 @@ pub(crate) fn begin(answers: Vec<(Question, bool)>) {
 /// no to every other question it asks, which `unasked` lists: one run makes the variant of
 /// all those noes, where a run that ended at each new question took one run per question more.
 pub(crate) fn begin_spine(answers: Vec<(Question, bool)>) {
-    STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).unasked = Some(Vec::new());
+    STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .unasked = Some(Vec::new());
     begin(answers);
 }
 
 /// The questions a `begin_spine` run answered no to without an assumed answer, in the order asked.
 pub(crate) fn unasked() -> Vec<Question> {
-    STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).unasked.take().unwrap_or_default()
+    STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .unasked
+        .take()
+        .unwrap_or_default()
 }
 
 /// The answer to `question` the run assumes; with none, no under `begin_spine`, or else notes
 /// the question and asks the caller to end the run (`stop`) with `None`.
 pub(crate) fn answer(question: Question) -> Option<bool> {
-    let mut state = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let assumed = state.answers.iter().find(|(assumed, _)| *assumed == question).map(|(_, value)| *value);
+    let mut state = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let assumed = state
+        .answers
+        .iter()
+        .find(|(assumed, _)| *assumed == question)
+        .map(|(_, value)| *value);
     if assumed.is_some() {
         return assumed;
     }
@@ -200,11 +231,16 @@ pub(crate) fn environment_unread(context: &mut NativeContext<'_>) -> Result<bool
 /// Whether the console colorizes what it writes to descriptor `fd`, asked as a question
 /// (`Question::Colorize`) while a build-time run holds `process.env` unread; `None` otherwise,
 /// when the caller reads the environment itself.
-pub(crate) fn colorize(context: &mut NativeContext<'_>, fd: i32) -> Result<Option<bool>, RootedError> {
+pub(crate) fn colorize(
+    context: &mut NativeContext<'_>,
+    fd: i32,
+) -> Result<Option<bool>, RootedError> {
     if !armed() || !environment_unread(context)? {
         return Ok(None);
     }
-    answer(Question::Colorize(fd)).map(Some).ok_or_else(|| stop(context))
+    answer(Question::Colorize(fd))
+        .map(Some)
+        .ok_or_else(|| stop(context))
 }
 
 /// Ends the run, before whatever it was about to do: a guest `try` cannot catch it.
@@ -263,7 +299,9 @@ const WORK_BUDGET: u64 = 100_000_000;
 /// Ends the run once its work passes `WORK_BUDGET`.
 fn bound(interrupt: quench_runtime::ExecutionInterrupt) {
     quench_runtime::clock::bound_work(WORK_BUDGET, move || {
-        refuse(format!("more build-time work than its budget ({WORK_BUDGET} work units)"));
+        refuse(format!(
+            "more build-time work than its budget ({WORK_BUDGET} work units)"
+        ));
         interrupt.request_termination();
     });
 }
@@ -276,7 +314,8 @@ const STATIC_MODULES: &[&str] = &["emitter", "readline", "stream"];
 
 /// Whether the gate lets host operation `name` run.
 pub(crate) fn admits(name: &str) -> bool {
-    STATIC_OPERATIONS.contains(&name) || STATIC_MODULES.iter().any(|module| name.starts_with(module))
+    STATIC_OPERATIONS.contains(&name)
+        || STATIC_MODULES.iter().any(|module| name.starts_with(module))
 }
 
 /// The dynamic input host operation `name` reads, as a diagnostic names it.
@@ -292,12 +331,20 @@ pub(crate) fn input_of(name: &str) -> String {
 /// clock, `quench_runtime::clock::note_input`) came first.
 pub(crate) fn refuse(what: String) {
     let first = quench_runtime::clock::first_input().map_or(what, str::to_owned);
-    STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).refusal.get_or_insert(first);
+    STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .refusal
+        .get_or_insert(first);
 }
 
 /// The callback the gate runs in place of a refused operation: it ends the run, which a
 /// guest `try` cannot catch, before the operation has any effect.
-pub(crate) fn refused(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn refused(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     Err(stop(context))
 }
 
@@ -308,7 +355,8 @@ pub(crate) fn replay(fd: i32, bytes: &[u8]) {
     let mut written = 0;
     while written < bytes.len() {
         // SAFETY: the range lies inside `bytes`.
-        let count = unsafe { libc::write(fd, bytes[written..].as_ptr().cast(), bytes.len() - written) };
+        let count =
+            unsafe { libc::write(fd, bytes[written..].as_ptr().cast(), bytes.len() - written) };
         if count <= 0 {
             return;
         }
@@ -317,12 +365,18 @@ pub(crate) fn replay(fd: i32, bytes: &[u8]) {
 }
 
 pub(crate) fn record(fd: i32, bytes: Vec<u8>) {
-    STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).effects.push((fd, bytes));
+    STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .effects
+        .push((fd, bytes));
 }
 
 /// What the run left once it ended.
 pub(crate) fn finish() -> Residual {
-    let mut state = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut state = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(refusal) = state.refusal.take() {
         return Residual::Dynamic(refusal);
     }
@@ -345,17 +399,24 @@ pub(crate) const REACHED_WAIT: &str = "build-time evaluation reached its first w
 /// The event loop is about to wait for input, with nothing running and no job pending: the
 /// run ends here, keeping the runtime as a snapshot (`Residual::Waiting`), which an image
 /// restores to wait for the same input.
-pub(crate) fn reach_wait(runtime: &mut quench_runtime::Runtime<crate::NodeHost>, program: &quench_runtime::ResidualProgram) -> String {
+pub(crate) fn reach_wait(
+    runtime: &mut quench_runtime::Runtime<crate::NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+) -> String {
     match runtime.snapshot_at_rest(program, |host, writer| host.write_snapshot(writer, true)) {
         Ok(rest) => {
-            let mut state = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = STATE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.rest = Some(rest);
             let (operations, lazy) = runtime.held_host_operations();
             state.held = (operations, lazy, runtime.held_opcodes());
             REACHED_WAIT.to_owned()
         }
         Err(error) => {
-            refuse(format!("a wait for input whose state cannot be saved ({error})"));
+            refuse(format!(
+                "a wait for input whose state cannot be saved ({error})"
+            ));
             error
         }
     }

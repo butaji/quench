@@ -12,7 +12,8 @@ impl WideInstruction {
         match self.op() {
             Op::ResolveName => self.boolean_field(InstructionField::B) != Some(true),
             op if op.is_call_with_eval_flags() => {
-                ImmediateLayout::direct_eval(self.imm()) || ImmediateLayout::parameter_eval(self.imm())
+                ImmediateLayout::direct_eval(self.imm())
+                    || ImmediateLayout::parameter_eval(self.imm())
             }
             _ => false,
         }
@@ -29,7 +30,8 @@ impl WideInstruction {
             .copied()
             .filter_map(move |field| {
                 let operand = Operand(self.field_value(field));
-                (self.op().field_layout(field).holds_operand() && operand.kind() == Some(super::super::OperandKind::Local))
+                (self.op().field_layout(field).holds_operand()
+                    && operand.kind() == Some(super::super::OperandKind::Local))
                 .then(|| operand.payload())
             });
         immediate

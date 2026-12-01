@@ -28,12 +28,18 @@ impl Random {
 
     fn integer(&mut self, max_digits: u64) -> BigInt {
         let len = self.next() % (max_digits + 1);
-        let digits: Vec<u32> = (0..len).flat_map(|_| {
-            let digit = self.digit();
-            [digit as u32, (digit >> 32) as u32]
-        }).collect();
+        let digits: Vec<u32> = (0..len)
+            .flat_map(|_| {
+                let digit = self.digit();
+                [digit as u32, (digit >> 32) as u32]
+            })
+            .collect();
         let magnitude = num_bigint::BigUint::from_slice(&digits);
-        let sign = if self.next().is_multiple_of(2) { num_bigint::Sign::Plus } else { num_bigint::Sign::Minus };
+        let sign = if self.next().is_multiple_of(2) {
+            num_bigint::Sign::Plus
+        } else {
+            num_bigint::Sign::Minus
+        };
         BigInt::from_biguint(sign, magnitude)
     }
 }
@@ -73,11 +79,27 @@ fn bigint_operations_match_num_bigint() {
         assert_eq!(x == y, a == b);
         let count = BigInt::from(random.next() % 300) - 150;
         let c = js(&count);
-        let shifted_left = if count < BigInt::ZERO { &a >> (-&count).to_u64_digits().1[0] } else { &a << count.to_u64_digits().1.first().copied().unwrap_or(0) };
-        check(shifted_left.clone(), x.shift(&c, true).unwrap(), "left shift", &a, &count);
+        let shifted_left = if count < BigInt::ZERO {
+            &a >> (-&count).to_u64_digits().1[0]
+        } else {
+            &a << count.to_u64_digits().1.first().copied().unwrap_or(0)
+        };
+        check(
+            shifted_left.clone(),
+            x.shift(&c, true).unwrap(),
+            "left shift",
+            &a,
+            &count,
+        );
         check(-&count, js(&count).negate(), "count negation", &a, &count);
         let shifted_right = x.shift(&c.negate(), false).unwrap();
-        check(shifted_left, shifted_right, "right shift by the negated count", &a, &count);
+        check(
+            shifted_left,
+            shifted_right,
+            "right shift by the negated count",
+            &a,
+            &count,
+        );
         assert_eq!(x.to_f64(), super::to_f64(&a), "{a} as a Number");
     }
 }
@@ -88,18 +110,47 @@ fn bigint_powers_and_limits_match_num_bigint() {
     for _ in 0..500 {
         let a = random.integer(3);
         let exponent = random.next() % 40;
-        check(a.pow(exponent as u32), js(&a).pow(&JsBigInt::from(exponent as u8)).unwrap(), "power", &a, &BigInt::from(exponent));
+        check(
+            a.pow(exponent as u32),
+            js(&a).pow(&JsBigInt::from(exponent as u8)).unwrap(),
+            "power",
+            &a,
+            &BigInt::from(exponent),
+        );
     }
     let huge = js(&(BigInt::from(1) << 70));
     assert_eq!(js(&BigInt::from(2)).pow(&huge).err(), Some(Error::TooLarge));
-    assert_eq!(js(&BigInt::from(-1)).pow(&huge).unwrap(), JsBigInt::from(1_u8));
-    assert_eq!(js(&BigInt::from(-1)).pow(&js(&((BigInt::from(1) << 70) + 1))).unwrap(), js(&BigInt::from(-1)));
-    assert_eq!(js(&BigInt::from(2)).pow(&JsBigInt::from(0)).unwrap(), JsBigInt::from(1_u8));
-    assert_eq!(js(&BigInt::from(-2)).pow(&js(&BigInt::from(-1))).err(), Some(Error::NegativeExponent));
+    assert_eq!(
+        js(&BigInt::from(-1)).pow(&huge).unwrap(),
+        JsBigInt::from(1_u8)
+    );
+    assert_eq!(
+        js(&BigInt::from(-1))
+            .pow(&js(&((BigInt::from(1) << 70) + 1)))
+            .unwrap(),
+        js(&BigInt::from(-1))
+    );
+    assert_eq!(
+        js(&BigInt::from(2)).pow(&JsBigInt::from(0)).unwrap(),
+        JsBigInt::from(1_u8)
+    );
+    assert_eq!(
+        js(&BigInt::from(-2)).pow(&js(&BigInt::from(-1))).err(),
+        Some(Error::NegativeExponent)
+    );
     let max_shift = js(&BigInt::from(super::value::MAX_BITS));
-    assert_eq!(JsBigInt::from(1).shift(&max_shift, true).err(), Some(Error::TooLarge));
-    assert_eq!(js(&BigInt::from(-5)).shift(&huge, false).unwrap(), js(&BigInt::from(-1)));
-    assert_eq!(js(&BigInt::from(5)).shift(&huge, false).unwrap(), JsBigInt::ZERO);
+    assert_eq!(
+        JsBigInt::from(1).shift(&max_shift, true).err(),
+        Some(Error::TooLarge)
+    );
+    assert_eq!(
+        js(&BigInt::from(-5)).shift(&huge, false).unwrap(),
+        js(&BigInt::from(-1))
+    );
+    assert_eq!(
+        js(&BigInt::from(5)).shift(&huge, false).unwrap(),
+        JsBigInt::ZERO
+    );
     assert_eq!(JsBigInt::ZERO.shift(&huge, true).unwrap(), JsBigInt::ZERO);
 }
 
@@ -110,6 +161,12 @@ fn bigint_reduction_modulo_the_ed25519_prime() {
     for _ in 0..5_000 {
         let (a, b) = (random.integer(4) % &p, random.integer(4) % &p);
         let product = js(&a).mul(&js(&b)).unwrap();
-        check((&a * &b) % &p, product.div_rem(&js(&p), false).unwrap(), "field product", &a, &b);
+        check(
+            (&a * &b) % &p,
+            product.div_rem(&js(&p), false).unwrap(),
+            "field product",
+            &a,
+            &b,
+        );
     }
 }

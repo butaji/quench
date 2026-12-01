@@ -2,8 +2,8 @@ use super::*;
 use crate::staged::string_replace::{self, Piece};
 use crate::staged::strings::{ConcreteString, concrete_char_at, concrete_char_code_at};
 
-mod installation;
 mod html_and_raw;
+mod installation;
 mod regexp_dispatch;
 
 enum StringReplacement {
@@ -268,8 +268,10 @@ impl Vm {
                 );
                 // Without locale tailoring, only a capital sigma's lowercase needs the
                 // run-wise host mapping; an unchanged string is its own result.
-                if matches!(native, Native::StringToUpperCase | Native::StringToLowerCase)
-                    && let Some(mapped) = receiver.default_case(upper)
+                if matches!(
+                    native,
+                    Native::StringToUpperCase | Native::StringToLowerCase
+                ) && let Some(mapped) = receiver.default_case(upper)
                 {
                     return Ok(match mapped {
                         std::borrow::Cow::Borrowed(_) => this,
@@ -280,17 +282,27 @@ impl Vm {
                     native,
                     Native::StringToLocaleUpperCase | Native::StringToLocaleLowerCase
                 ) {
-                    let locale = layer_hooks::canonical_locale_list(self, p, args.first().copied())?
-                        .into_iter()
-                        .next()
-                        .unwrap_or_else(|| "en-US".into());
+                    let locale =
+                        layer_hooks::canonical_locale_list(self, p, args.first().copied())?
+                            .into_iter()
+                            .next()
+                            .unwrap_or_else(|| "en-US".into());
                     #[cfg(feature = "intl")]
-                    let text = map_case(receiver.units(), |text| quench_intl::locale_case(text, &locale, upper));
+                    let text = map_case(receiver.units(), |text| {
+                        quench_intl::locale_case(text, &locale, upper)
+                    });
                     // Without Intl's locale tailoring, a locale case mapping is the default one.
                     #[cfg(not(feature = "intl"))]
                     let text = {
                         let _ = &locale;
-                        map_case(receiver.units(), if upper { str::to_uppercase } else { str::to_lowercase })
+                        map_case(
+                            receiver.units(),
+                            if upper {
+                                str::to_uppercase
+                            } else {
+                                str::to_lowercase
+                            },
+                        )
                     };
                     text
                 } else {
@@ -299,18 +311,25 @@ impl Vm {
                 Ok(self.heap.alloc_string(text))
             }
             Native::StringLocaleCompare => {
-                let other = self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+                let other =
+                    self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
                 let collation = layer_hooks::locale_compare_collation(
                     self,
                     p,
                     args.get(1).copied().unwrap_or(Value::UNDEFINED),
-                    args.get(LOCALE_COMPARE_OPTIONS_ARGUMENT).copied().unwrap_or(Value::UNDEFINED),
+                    args.get(LOCALE_COMPARE_OPTIONS_ARGUMENT)
+                        .copied()
+                        .unwrap_or(Value::UNDEFINED),
                 )?;
-                Ok(Value::number(collation.compare(receiver.host_string(), other.host_string())))
+                Ok(Value::number(
+                    collation.compare(receiver.host_string(), other.host_string()),
+                ))
             }
             // The receiver then each argument, converted in order: the one StringConcat step of
             // `+` and template literals (`string_concat`).
-            Native::StringConcat => self.string_concat(p, 1 + args.len(), |_, part| if part == 0 { this } else { args[part - 1] }),
+            Native::StringConcat => self.string_concat(p, 1 + args.len(), |_, part| {
+                if part == 0 { this } else { args[part - 1] }
+            }),
             Native::StringNormalize => {
                 use unicode_normalization::UnicodeNormalization;
                 let form = self.to_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
@@ -334,7 +353,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.require_object_coercible(p, this)?;
         let source = match self.heap.get(this) {
-            _ if self.heap.is_string(this)  => this,
+            _ if self.heap.is_string(this) => this,
             _ => {
                 let text = self.to_string(p, this)?;
                 self.heap.alloc_string(text.into())
@@ -349,7 +368,6 @@ impl Vm {
             ext: crate::heap::IteratorExt::default(),
         }))
     }
-
 }
 
 /// Applies a full case mapping to each well-formed run of `units`. A lone
@@ -401,7 +419,11 @@ fn string_unit_index(index: Value) -> Option<i64> {
         return Some(i64::from(index));
     }
     let number = index.as_number()?;
-    Some(if number.is_nan() { 0 } else { number.trunc() as i64 })
+    Some(if number.is_nan() {
+        0
+    } else {
+        number.trunc() as i64
+    })
 }
 
 impl Vm {
@@ -411,17 +433,32 @@ impl Vm {
     #[inline(always)]
     pub fn string_char_code_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
         let records = self.heap.string_record_base().unwrap_or(std::ptr::null());
-        if let Some(code) = concrete_char_code_at(ConcreteString::Record { records, value: receiver }, index) {
+        if let Some(code) = concrete_char_code_at(
+            ConcreteString::Record {
+                records,
+                value: receiver,
+            },
+            index,
+        ) {
             return Some(code);
         }
         // Any other flat text: the same row over its units, the semantics the tiers share.
-        if let Some(code) = self.heap.flat_text(receiver).and_then(|text| concrete_char_code_at(ConcreteString::Units(text.units()), index)) {
+        if let Some(code) = self
+            .heap
+            .flat_text(receiver)
+            .and_then(|text| concrete_char_code_at(ConcreteString::Units(text.units()), index))
+        {
             return Some(code);
         }
         let position = string_unit_index(index)?;
         let text = self.heap.string(receiver)?;
-        let unit = usize::try_from(position).ok().and_then(|position| text.units().get(position));
-        Some(unit.map_or_else(|| Value::number(f64::NAN), |unit| Value::number(unit.into())))
+        let unit = usize::try_from(position)
+            .ok()
+            .and_then(|position| text.units().get(position));
+        Some(unit.map_or_else(
+            || Value::number(f64::NAN),
+            |unit| Value::number(unit.into()),
+        ))
     }
 
     /// The one body of `String.prototype.charAt`: the one-unit string of `receiver` at `index`,
@@ -430,19 +467,35 @@ impl Vm {
     #[inline(always)]
     pub fn string_char_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
         let records = self.heap.string_record_base().unwrap_or(std::ptr::null());
-        let table = self.heap.ascii_unit_strings_base().unwrap_or(std::ptr::null());
-        if let Some(character) = concrete_char_at(ConcreteString::Record { records, value: receiver }, table, index) {
+        let table = self
+            .heap
+            .ascii_unit_strings_base()
+            .unwrap_or(std::ptr::null());
+        if let Some(character) = concrete_char_at(
+            ConcreteString::Record {
+                records,
+                value: receiver,
+            },
+            table,
+            index,
+        ) {
             return Some(character);
         }
         // Any other flat text: the same row over its units; a unit with no shared string yet
         // is made by the general steps below.
-        if let Some(character) = self.heap.flat_text(receiver).and_then(|text| concrete_char_at(ConcreteString::Units(text.units()), table, index)) {
+        if let Some(character) = self
+            .heap
+            .flat_text(receiver)
+            .and_then(|text| concrete_char_at(ConcreteString::Units(text.units()), table, index))
+        {
             return Some(character);
         }
         let position = string_unit_index(index)?;
         let unit = {
             let text = self.heap.string(receiver)?;
-            usize::try_from(position).ok().and_then(|position| text.units().get(position))
+            usize::try_from(position)
+                .ok()
+                .and_then(|position| text.units().get(position))
         };
         Some(match unit {
             None => self.heap.alloc_string(JsString::from_units(&[])),

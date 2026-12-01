@@ -30,13 +30,19 @@ pub(crate) fn define_lazy_properties(
 
 /// `property` on `target` reads export `export` of library module `id` on first access.
 fn define_lazy_export(
-    context: &mut NativeContext<'_>, target: RootId, id: RootId, property: RootId, export: RootId, enumerable: bool,
+    context: &mut NativeContext<'_>,
+    target: RootId,
+    id: RootId,
+    property: RootId,
+    export: RootId,
+    enumerable: bool,
 ) -> Result<(), RootedError> {
     let name = context.to_string(property)?;
     let flag = context.boolean(enumerable);
     let data = context.array_rooted(&[target, id, property, flag, export])?;
     let initializer = context.host_function_with_data(
-        crate::host::shared_vm::operation!("utilLazyPropertyInitialize"), data,
+        crate::host::shared_vm::operation!("utilLazyPropertyInitialize"),
+        data,
     )?;
     context.define_lazy_data_properties_rooted(target, &[&name], enumerable, initializer)
 }
@@ -51,7 +57,12 @@ const LAZY_GLOBALS: &[(&str, &str, &str, bool)] = &[
     ("URL", "internal/url", "URL", false),
     ("URLSearchParams", "internal/url", "URLSearchParams", false),
     ("__nodeURL", "internal/url", "URL", false),
-    ("__nodeURLSearchParams", "internal/url", "URLSearchParams", false),
+    (
+        "__nodeURLSearchParams",
+        "internal/url",
+        "URLSearchParams",
+        false,
+    ),
 ];
 
 pub(crate) fn lazy_global_names() -> impl Iterator<Item = &'static str> {
@@ -85,7 +96,14 @@ pub(crate) fn initialize_lazy_property(
     let key = get(context, data, "2")?;
     let flag = get(context, data, "3")?;
     let export = get(context, data, "4")?;
-    let export = if context.rooted_value(export).is_some_and(|value| value.is_undefined()) { key } else { export };
+    let export = if context
+        .rooted_value(export)
+        .is_some_and(|value| value.is_undefined())
+    {
+        key
+    } else {
+        export
+    };
     let enumerable = context.truthy_rooted(flag)?;
     let id = context.to_string(id)?;
     let module = crate::host::shared_vm::commonjs::builtin_require(context, &id)?;
@@ -93,4 +111,3 @@ pub(crate) fn initialize_lazy_property(
     context.define_data_property_rooted(target, key, value, true, enumerable, true)?;
     Ok(context.undefined())
 }
-

@@ -4,7 +4,7 @@
 //! `cargo test -p quench-runtime --lib forced_deopt_corpus`.
 
 use super::forced_deopt_tests::forced_everywhere;
-use quench_tier_corpus::{generate, program_seed, Options, Sink};
+use quench_tier_corpus::{Options, Sink, generate, program_seed};
 
 const RUN_SEED: u64 = 0x5EED;
 const PROGRAMS: u64 = 12;
@@ -14,13 +14,19 @@ const GUARDS_PER_PROGRAM: usize = 120;
 
 #[test]
 fn forced_deopt_corpus_matches_the_interpreter() {
-    let options = Options { iterations: ITERATIONS, sink: Sink::Answer };
+    let options = Options {
+        iterations: ITERATIONS,
+        sink: Sink::Answer,
+    };
     let mut guards_total = 0;
     for index in 0..PROGRAMS {
         let program = generate(program_seed(RUN_SEED, index), options);
         let name = format!("tier-corpus-{:016x}.js", program.seed);
         let guards = forced_everywhere(&program.source, GUARDS_PER_PROGRAM);
-        eprintln!("forced deopt {name} [{}]: {guards} guards", program.features.join(","));
+        eprintln!(
+            "forced deopt {name} [{}]: {guards} guards",
+            program.features.join(",")
+        );
         guards_total += guards;
     }
     assert!(guards_total > 0, "the corpus compiled no guard");
@@ -32,6 +38,12 @@ const STENCIL_LEAVE_SEED: u64 = 0xf9d8_02c6_6f7c_6717;
 
 #[test]
 fn forced_stencil_region_leaves_match_the_interpreter() {
-    let program = generate(STENCIL_LEAVE_SEED, Options { iterations: ITERATIONS, sink: Sink::Answer });
+    let program = generate(
+        STENCIL_LEAVE_SEED,
+        Options {
+            iterations: ITERATIONS,
+            sink: Sink::Answer,
+        },
+    );
     forced_everywhere(&program.source, GUARDS_PER_PROGRAM);
 }

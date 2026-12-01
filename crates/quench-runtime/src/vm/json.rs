@@ -1,30 +1,33 @@
-use super::object_descriptors::PropertyDescriptorRecord;
 use super::atom_keys::AtomText;
-use super::wtf16::{JsString, Units};
 use super::number_parse::{decimal_value, exact_integer, scan_decimal};
+use super::object_descriptors::PropertyDescriptorRecord;
+use super::wtf16::{JsString, Units};
 use super::*;
 use crate::{number_to_string::AppendBytes as _, unicode};
 use std::hash::BuildHasher as _;
 use std::io::Write as _;
 use std::ops::Range;
 
-mod heap_builder;
-mod error_message;
-mod plain_write;
-mod parse_stacks;
 mod byte_class;
-use byte_class::{byte_class, byte_class_of, exponent_mark, JsonByteClass};
+mod error_message;
+mod heap_builder;
+mod parse_stacks;
+mod plain_write;
 #[cfg(target_arch = "x86_64")]
 use byte_class::WHITESPACE_BYTES;
+use byte_class::{JsonByteClass, byte_class, byte_class_of, exponent_mark};
+use error_message::json_syntax_message;
+pub(super) use heap_builder::parse_cache::JsonParseCache;
+use heap_builder::{
+    JsonBuildError, JsonHeapBuilder, JsonRevivalBuilder, JsonSnapshot, short_run_ends,
+};
+use parse_stacks::{JsonFrame, JsonStacks};
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::{
-    __m128i, _mm_and_si128, _mm_cmpeq_epi16, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_min_epu8, _mm_movemask_epi8,
-    _mm_or_si128, _mm_packs_epi16, _mm_set1_epi16, _mm_set1_epi8, _mm_setzero_si128,
+    __m128i, _mm_and_si128, _mm_cmpeq_epi8, _mm_cmpeq_epi16, _mm_loadu_si128, _mm_min_epu8,
+    _mm_movemask_epi8, _mm_or_si128, _mm_packs_epi16, _mm_set1_epi8, _mm_set1_epi16,
+    _mm_setzero_si128,
 };
-use error_message::json_syntax_message;
-use heap_builder::{short_run_ends, JsonBuildError, JsonHeapBuilder, JsonRevivalBuilder, JsonSnapshot};
-use parse_stacks::{JsonFrame, JsonStacks};
-pub(super) use heap_builder::parse_cache::JsonParseCache;
 
 const JSON_NULL_INITIAL: u16 = b'n' as u16;
 const JSON_TRUE_INITIAL: u16 = b't' as u16;
@@ -66,7 +69,10 @@ fn same_ascii(a: &[u8], b: &[u8]) -> bool {
     let (b_words, _) = b.as_chunks::<WORD_BYTES>();
     // A partial last word is compared as the word that ends the text, overlapping the one
     // before it.
-    a_words.iter().zip(b_words).all(|(a_word, b_word)| a_word == b_word)
+    a_words
+        .iter()
+        .zip(b_words)
+        .all(|(a_word, b_word)| a_word == b_word)
         && (a_tail.is_empty() || a.last_chunk::<WORD_BYTES>() == b.last_chunk::<WORD_BYTES>())
 }
 
@@ -89,7 +95,10 @@ fn sse2_run_end_mask(block: __m128i) -> u32 {
     // SAFETY: SSE2 is part of the x86_64 baseline, and these intrinsics touch no memory.
     unsafe {
         // A byte is a control byte exactly when its unsigned minimum with the last one is itself.
-        let control = _mm_cmpeq_epi8(_mm_min_epu8(block, _mm_set1_epi8(LAST_CONTROL_CHARACTER as i8)), block);
+        let control = _mm_cmpeq_epi8(
+            _mm_min_epu8(block, _mm_set1_epi8(LAST_CONTROL_CHARACTER as i8)),
+            block,
+        );
         let quote = _mm_cmpeq_epi8(block, _mm_set1_epi8(JSON_QUOTE as i8));
         let escape = _mm_cmpeq_epi8(block, _mm_set1_epi8(JSON_ESCAPE as i8));
         _mm_movemask_epi8(_mm_or_si128(_mm_or_si128(quote, escape), control)) as u32
@@ -209,7 +218,10 @@ fn sse2_whitespace_blocks(units: &[u8]) -> usize {
 /// The whitespace bytes at the start of `units`, one table load per byte.
 #[inline(always)]
 fn scalar_whitespace_run(units: &[u8]) -> usize {
-    units.iter().take_while(|&&byte| byte_class_of(byte) == JsonByteClass::Whitespace).count()
+    units
+        .iter()
+        .take_while(|&&byte| byte_class_of(byte) == JsonByteClass::Whitespace)
+        .count()
 }
 
 /// `string_run_length` of bytes a word at a time, for targets without SSE2 blocks. The tail is
@@ -225,7 +237,8 @@ fn word_run_length(units: &[u8]) -> Option<usize> {
     }
     let mut padded = [JSON_QUOTE as u8; WORD_BYTES];
     padded[..tail.len()].copy_from_slice(tail);
-    let position = (json_escape_bytes(u64::from_le_bytes(padded)).trailing_zeros() / u8::BITS) as usize;
+    let position =
+        (json_escape_bytes(u64::from_le_bytes(padded)).trailing_zeros() / u8::BITS) as usize;
     (position < tail.len()).then_some(words.len() * WORD_BYTES + position)
 }
 
@@ -304,7 +317,10 @@ struct JsonMember {
 /// its plan's, whose slots hold their values while `steps` holds, or keys whose values are
 /// read by key.
 enum JsonMembers {
-    Planned { plan: std::rc::Rc<[JsonMember]>, steps: u64 },
+    Planned {
+        plan: std::rc::Rc<[JsonMember]>,
+        steps: u64,
+    },
     Keys(super::object_keys::EnumerableKeys<Atom>),
 }
 
@@ -404,21 +420,31 @@ impl JsonWriter {
             self.output.extend_from_slice(&self.key_text[start..end]);
         } else {
             self.begin_member(written);
-            self.output.extend_from_slice(&self.key_text[start + JSON_KEY_TEXT_COMMA..end]);
+            self.output
+                .extend_from_slice(&self.key_text[start + JSON_KEY_TEXT_COMMA..end]);
             self.output.push(b' ');
         }
     }
 
     /// The text between a member's key and its value.
     fn write_colon(&mut self) {
-        self.output.extend_from_slice(if self.options.gap.is_empty() { b":" } else { b": " });
+        self.output
+            .extend_from_slice(if self.options.gap.is_empty() {
+                b":"
+            } else {
+                b": "
+            });
     }
 
     /// Closes the innermost container of `written` members with `close`.
     fn end_container(&mut self, written: usize, close: u8) {
         if written != 0 && !self.options.gap.is_empty() {
             self.output.push(b'\n');
-            write_indent(&mut self.output, &self.options.gap, self.ancestors.len() - 1);
+            write_indent(
+                &mut self.output,
+                &self.options.gap,
+                self.ancestors.len() - 1,
+            );
         }
         self.output.push(close);
     }
@@ -451,7 +477,10 @@ type JsonText = Vec<u8>;
 /// literals and numbers, host strings, and JavaScript strings whose lone surrogates it
 /// escapes (`write_json_string`).
 fn json_text_str(text: &[u8]) -> &str {
-    debug_assert!(std::str::from_utf8(text).is_ok(), "JSON text is written as UTF-8");
+    debug_assert!(
+        std::str::from_utf8(text).is_ok(),
+        "JSON text is written as UTF-8"
+    );
     // SAFETY: as above, every byte sequence written is UTF-8.
     unsafe { std::str::from_utf8_unchecked(text) }
 }
@@ -666,7 +695,9 @@ impl JsonSyntax {
             Self::ExpectedPropertyNameOrBrace => "Expected property name or '}' in JSON",
             Self::ExpectedCommaOrBracket => "Expected ',' or ']' after array element in JSON",
             Self::ExpectedCommaOrBrace => "Expected ',' or '}' after property value in JSON",
-            Self::ExpectedDoubleQuotedPropertyName => "Expected double-quoted property name in JSON",
+            Self::ExpectedDoubleQuotedPropertyName => {
+                "Expected double-quoted property name in JSON"
+            }
             Self::ExpectedColon => "Expected ':' after property name in JSON",
             Self::ExponentMissingNumber => "Exponent part is missing a number in JSON",
             Self::UnterminatedFraction => "Unterminated fractional number in JSON",
@@ -685,9 +716,9 @@ const JSON_INVALID_RAW_TEXT: &str = "Invalid value for JSON.rawJSON";
 
 use crate::units::{CARRIAGE_RETURN, DECIMAL_RADIX, LINE_FEED};
 
+mod json_keys;
 mod json_parse_revive;
 mod json_serialization;
-mod json_keys;
 
 /// Number literals at most this long parse from a stack buffer.
 const JSON_INLINE_NUMBER_LENGTH: usize = 64;
@@ -743,18 +774,28 @@ trait JsonUnit: Copy {
     /// The units of `units` at its start that are JSON whitespace.
     #[inline(always)]
     fn whitespace_run_length(units: &[Self]) -> usize {
-        units.iter().take_while(|unit| byte_class(unit.unit()) == JsonByteClass::Whitespace).count()
+        units
+            .iter()
+            .take_while(|unit| byte_class(unit.unit()) == JsonByteClass::Whitespace)
+            .count()
     }
     /// Whether `units` start with the ASCII `text`.
     #[inline(always)]
     fn starts_with_ascii(units: &[Self], text: &[u8]) -> bool {
-        units.len() >= text.len() && units.iter().zip(text).all(|(unit, &byte)| unit.unit() == u16::from(byte))
+        units.len() >= text.len()
+            && units
+                .iter()
+                .zip(text)
+                .all(|(unit, &byte)| unit.unit() == u16::from(byte))
     }
     /// Whether `units` start with `key`, an ASCII key whose text needs no escape, and then
     /// the quote that closes it: the source of a string whose units are `key`.
     #[inline(always)]
     fn starts_key(units: &[Self], key: &[u8]) -> bool {
-        units.get(key.len()).is_some_and(|unit| unit.unit() == JSON_QUOTE) && Self::starts_with_ascii(units, key)
+        units
+            .get(key.len())
+            .is_some_and(|unit| unit.unit() == JSON_QUOTE)
+            && Self::starts_with_ascii(units, key)
     }
     /// `units` as ASCII bytes borrowed in place, when the form already holds one byte per unit;
     /// `None` where a unit is wider than a byte and the caller narrows it.
@@ -769,7 +810,8 @@ trait JsonUnit: Copy {
 }
 
 impl JsonUnit for u8 {
-    #[inline(always)] fn unit(self) -> u16 {
+    #[inline(always)]
+    fn unit(self) -> u16 {
         u16::from(self)
     }
     #[inline(always)]
@@ -830,7 +872,8 @@ impl JsonUnit for u8 {
 }
 
 impl JsonUnit for u16 {
-    #[inline(always)] fn unit(self) -> u16 {
+    #[inline(always)]
+    fn unit(self) -> u16 {
         self
     }
     /// Eight units at a time where SSE2 is the baseline (`sse2_wide_run_blocks`), with the
@@ -885,7 +928,10 @@ impl Utf8Byte {
     /// The text of a run of whole UTF-8 characters.
     fn text(units: &[Self]) -> &str {
         let bytes = Self::bytes(units);
-        debug_assert!(std::str::from_utf8(bytes).is_ok(), "a run bounded by ASCII terminators is whole UTF-8 text");
+        debug_assert!(
+            std::str::from_utf8(bytes).is_ok(),
+            "a run bounded by ASCII terminators is whole UTF-8 text"
+        );
         // SAFETY: the units are a `str`'s (`Utf8Byte::of`), and a run bounded by ASCII
         // terminators, which no UTF-8 sequence holds, is whole characters of it.
         unsafe { std::str::from_utf8_unchecked(bytes) }
@@ -893,7 +939,8 @@ impl Utf8Byte {
 }
 
 impl JsonUnit for Utf8Byte {
-    #[inline(always)] fn unit(self) -> u16 {
+    #[inline(always)]
+    fn unit(self) -> u16 {
         u16::from(self.0)
     }
     #[inline(always)]
@@ -953,7 +1000,8 @@ impl Latin1 {
 }
 
 impl JsonUnit for Latin1 {
-    #[inline(always)] fn unit(self) -> u16 {
+    #[inline(always)]
+    fn unit(self) -> u16 {
         u16::from(self.0)
     }
     #[inline(always)]
@@ -1011,12 +1059,19 @@ impl JsonStringUnits<'_> {
 /// Parses `text` with `builder`, in the form the string holds: an ASCII or Latin-1 string's
 /// bytes need no widening, and decoded text whose units are not made parses from its UTF-8,
 /// whose error positions are then counted in UTF-16 units.
-fn parse_json_text<B: JsonBuilder>(text: &JsString, builder: &mut B) -> Result<B::Value, JsonParseError> {
+fn parse_json_text<B: JsonBuilder>(
+    text: &JsString,
+    builder: &mut B,
+) -> Result<B::Value, JsonParseError> {
     if let Some(host) = text.unflattened_host() {
-        return JsonParser::new(Utf8Byte::of(host), builder).parse().map_err(|error| JsonParseError {
-            position: String::from_utf8_lossy(&host.as_bytes()[..error.position]).encode_utf16().count(),
-            ..error
-        });
+        return JsonParser::new(Utf8Byte::of(host), builder)
+            .parse()
+            .map_err(|error| JsonParseError {
+                position: String::from_utf8_lossy(&host.as_bytes()[..error.position])
+                    .encode_utf16()
+                    .count(),
+                ..error
+            });
     }
     match text.units() {
         Units::Ascii(bytes) => JsonParser::new(bytes, builder).parse(),
@@ -1055,7 +1110,11 @@ trait JsonBuilder {
     fn layout(&mut self, parent: Option<&Self::Layout>) -> Self::Layout;
     /// The key `layout` expects next, when `matches` its text, an ASCII key that needs no
     /// escape, with its text's length; `layout` then takes the key.
-    fn expected_key(&mut self, layout: &mut Self::Layout, matches: impl Fn(&[u8]) -> bool) -> Option<(Self::Key, usize)>;
+    fn expected_key(
+        &mut self,
+        layout: &mut Self::Layout,
+        matches: impl Fn(&[u8]) -> bool,
+    ) -> Option<(Self::Key, usize)>;
     /// The key of `units`, which extends `layout`.
     fn key(&mut self, layout: &mut Self::Layout, units: Units<'_>) -> Self::Key;
     fn array(&mut self, values: std::vec::Drain<'_, Self::Value>) -> Self::Value;
@@ -1105,14 +1164,25 @@ impl JsonBuilder for JsonLiteralCheck {
     fn integer(&mut self, _value: i32) {}
     fn string(&mut self, _units: JsonStringUnits<'_>) {}
     fn layout(&mut self, _parent: Option<&()>) {}
-    fn expected_key(&mut self, _layout: &mut (), _matches: impl Fn(&[u8]) -> bool) -> Option<((), usize)> {
+    fn expected_key(
+        &mut self,
+        _layout: &mut (),
+        _matches: impl Fn(&[u8]) -> bool,
+    ) -> Option<((), usize)> {
         None
     }
     fn key(&mut self, _layout: &mut (), units: Units<'_>) {
-        self.proto_key |= units.len() == PROTO_KEY.len() && units.iter().eq(PROTO_KEY.encode_utf16());
+        self.proto_key |=
+            units.len() == PROTO_KEY.len() && units.iter().eq(PROTO_KEY.encode_utf16());
     }
     fn array(&mut self, _values: std::vec::Drain<'_, ()>) {}
-    fn object(&mut self, _layout: (), _keys: std::vec::Drain<'_, ()>, _values: std::vec::Drain<'_, ()>) {}
+    fn object(
+        &mut self,
+        _layout: (),
+        _keys: std::vec::Drain<'_, ()>,
+        _values: std::vec::Drain<'_, ()>,
+    ) {
+    }
     fn primitive(&mut self, _value: (), _source: Range<usize>) {}
 }
 
@@ -1123,7 +1193,9 @@ pub fn json_literal_length(text: &str) -> Option<usize> {
         return None;
     }
     let mut check = JsonLiteralCheck { proto_key: false };
-    let (_, length) = JsonParser::new(Utf8Byte::of(text), &mut check).parse_prefix().ok()?;
+    let (_, length) = JsonParser::new(Utf8Byte::of(text), &mut check)
+        .parse_prefix()
+        .ok()?;
     (!check.proto_key).then_some(length)
 }
 
@@ -1154,8 +1226,19 @@ impl<T, B: JsonBuilder> Drop for JsonParser<'_, '_, T, B> {
 
 impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     fn new(units: &'a [T], builder: &'b mut B) -> Self {
-        let JsonStacks { values, keys, frames } = builder.stacks();
-        Self { units, index: 0, builder, values, keys, frames }
+        let JsonStacks {
+            values,
+            keys,
+            frames,
+        } = builder.stacks();
+        Self {
+            units,
+            index: 0,
+            builder,
+            values,
+            keys,
+            frames,
+        }
     }
 
     /// The JSON text that is all of the units.
@@ -1184,7 +1267,10 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// `root_value`, gathering containers on `frames`: each value opened is completed, and the
     /// completed value that is the root's ends the parse.
-    fn value(&mut self, frames: &mut Vec<JsonFrame<B::Layout>>) -> Result<B::Value, JsonParseError> {
+    fn value(
+        &mut self,
+        frames: &mut Vec<JsonFrame<B::Layout>>,
+    ) -> Result<B::Value, JsonParseError> {
         loop {
             let value = match self.open(frames)? {
                 JsonOpened::Container => continue,
@@ -1198,7 +1284,10 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// Starts the value at the current unit, which the parse moves past: a primitive or an
     /// empty container is complete, and a container with members is opened on `frames`.
-    fn open(&mut self, frames: &mut Vec<JsonFrame<B::Layout>>) -> Result<JsonOpened<B::Value>, JsonParseError> {
+    fn open(
+        &mut self,
+        frames: &mut Vec<JsonFrame<B::Layout>>,
+    ) -> Result<JsonOpened<B::Value>, JsonParseError> {
         let class = self.token().map(byte_class);
         let start = self.index;
         let value = match class {
@@ -1233,7 +1322,10 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// Opens the object at the current unit: an empty object is complete, and an object with
     /// members is opened on `frames`, its first key read.
-    fn open_object(&mut self, frames: &mut Vec<JsonFrame<B::Layout>>) -> Result<JsonOpened<B::Value>, JsonParseError> {
+    fn open_object(
+        &mut self,
+        frames: &mut Vec<JsonFrame<B::Layout>>,
+    ) -> Result<JsonOpened<B::Value>, JsonParseError> {
         self.index += 1;
         let parent = frames.iter().rev().find_map(|frame| match frame {
             JsonFrame::Object { layout, .. } => Some(layout),
@@ -1246,7 +1338,11 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         match self.token() {
             Some(JSON_OBJECT_END) => {
                 self.index += 1;
-                let value = self.builder.object(layout, self.keys.drain(keys..), self.values.drain(values..));
+                let value = self.builder.object(
+                    layout,
+                    self.keys.drain(keys..),
+                    self.values.drain(values..),
+                );
                 return Ok(JsonOpened::Value(value));
             }
             Some(JSON_QUOTE) => {}
@@ -1254,7 +1350,11 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         }
         // The frame holds the layout its keys advance in place: a copy made right after
         // their stores would read them back through memory.
-        frames.push(JsonFrame::Object { values, keys, layout });
+        frames.push(JsonFrame::Object {
+            values,
+            keys,
+            layout,
+        });
         let Some(JsonFrame::Object { layout, .. }) = frames.last_mut() else {
             unreachable!("the frame is an object's")
         };
@@ -1264,7 +1364,10 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// Opens the array at the current unit: an empty array is complete, and an array with
     /// members is opened on `frames`.
-    fn open_array(&mut self, frames: &mut Vec<JsonFrame<B::Layout>>) -> Result<JsonOpened<B::Value>, JsonParseError> {
+    fn open_array(
+        &mut self,
+        frames: &mut Vec<JsonFrame<B::Layout>>,
+    ) -> Result<JsonOpened<B::Value>, JsonParseError> {
         self.index += 1;
         let values = self.values.len();
         if self.token() == Some(JSON_ARRAY_END) {
@@ -1301,14 +1404,18 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
                     frames.pop();
                     self.builder.array(self.values.drain(values..))
                 }
-                (JsonFrame::Array { .. }, _) => return Err(self.error(JsonSyntax::ExpectedCommaOrBracket)),
+                (JsonFrame::Array { .. }, _) => {
+                    return Err(self.error(JsonSyntax::ExpectedCommaOrBracket));
+                }
                 (JsonFrame::Object { layout, .. }, Some(JSON_COMMA)) => {
                     self.index += 1;
                     self.member_key(layout, JsonSyntax::ExpectedDoubleQuotedPropertyName)?;
                     return Ok(JsonCompleted::Member);
                 }
                 (JsonFrame::Object { .. }, Some(JSON_OBJECT_END)) => self.close_object(frames),
-                (JsonFrame::Object { .. }, _) => return Err(self.error(JsonSyntax::ExpectedCommaOrBrace)),
+                (JsonFrame::Object { .. }, _) => {
+                    return Err(self.error(JsonSyntax::ExpectedCommaOrBrace));
+                }
             };
         }
     }
@@ -1317,10 +1424,16 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     /// object of its gathered keys and values.
     fn close_object(&mut self, frames: &mut Vec<JsonFrame<B::Layout>>) -> B::Value {
         self.index += 1;
-        let Some(JsonFrame::Object { values, keys, layout }) = frames.pop() else {
+        let Some(JsonFrame::Object {
+            values,
+            keys,
+            layout,
+        }) = frames.pop()
+        else {
             unreachable!("the frame is an object's")
         };
-        self.builder.object(layout, self.keys.drain(keys..), self.values.drain(values..))
+        self.builder
+            .object(layout, self.keys.drain(keys..), self.values.drain(values..))
     }
 
     /// `syntax` at the current unit.
@@ -1334,7 +1447,11 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
 
     /// A member's key and its colon, which extend `layout`; `missing` when no key starts here.
     #[inline(always)]
-    fn member_key(&mut self, layout: &mut B::Layout, missing: JsonSyntax) -> Result<(), JsonParseError> {
+    fn member_key(
+        &mut self,
+        layout: &mut B::Layout,
+        missing: JsonSyntax,
+    ) -> Result<(), JsonParseError> {
         if self.token() != Some(JSON_QUOTE) {
             return Err(self.error(missing));
         }
@@ -1345,7 +1462,10 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     #[inline(always)]
     fn quoted_key(&mut self, layout: &mut B::Layout) -> Result<(), JsonParseError> {
         let text = &self.units[self.index + 1..];
-        let key = match self.builder.expected_key(layout, |key| T::starts_key(text, key)) {
+        let key = match self
+            .builder
+            .expected_key(layout, |key| T::starts_key(text, key))
+        {
             Some((key, length)) => {
                 self.index += length + QUOTE_UNITS;
                 key
@@ -1499,7 +1619,9 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     #[inline(always)]
     fn short_number(&self, negative: bool, digits: usize) -> Option<JsonNumber> {
         let literal = &self.units[digits..self.index];
-        let point = literal.iter().position(|unit| unit.unit() == u16::from(b'.'));
+        let point = literal
+            .iter()
+            .position(|unit| unit.unit() == u16::from(b'.'));
         let (integer, fraction) = match point {
             Some(point) => (&literal[..point], &literal[point + 1..]),
             None => (literal, &literal[literal.len()..]),
@@ -1572,7 +1694,10 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
             }
             &inline[..literal.len()]
         } else {
-            long = literal.iter().map(|unit| unit.unit() as u8).collect::<Vec<_>>();
+            long = literal
+                .iter()
+                .map(|unit| unit.unit() as u8)
+                .collect::<Vec<_>>();
             &long
         };
         // The grammar admitted at least one digit, which `scan_decimal` reads.
@@ -1582,7 +1707,11 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
             && let Ok(magnitude) = i32::try_from(magnitude)
             && !(decimal.negative && magnitude == 0)
         {
-            return JsonNumber::Integer(if decimal.negative { -magnitude } else { magnitude });
+            return JsonNumber::Integer(if decimal.negative {
+                -magnitude
+            } else {
+                magnitude
+            });
         }
         JsonNumber::Float(decimal_value(&decimal))
     }
@@ -1592,7 +1721,10 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     fn skip_digits(&mut self) {
         let units = self.units;
         let mut at = self.index;
-        while units.get(at).is_some_and(|unit| decimal_digit(unit.unit()).is_some()) {
+        while units
+            .get(at)
+            .is_some_and(|unit| decimal_digit(unit.unit()).is_some())
+        {
             at += 1;
         }
         self.index = at;
@@ -1608,7 +1740,9 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     #[inline(always)]
     fn token(&mut self) -> Option<u16> {
         match self.peek() {
-            Some(unit) if byte_class(unit) == JsonByteClass::Whitespace => self.token_after_whitespace(),
+            Some(unit) if byte_class(unit) == JsonByteClass::Whitespace => {
+                self.token_after_whitespace()
+            }
             unit => unit,
         }
     }
@@ -1673,20 +1807,45 @@ fn json_cell_form(cell: Option<&Cell>) -> JsonForm {
     match cell {
         Some(C::BigInt(_)) => JsonForm::BigInt,
         Some(
-            C::Promise(_) | C::Proxy { .. } | C::Date { .. } | C::Error(_)
-            | C::ShadowRealm { .. } | C::WeakMap { .. } | C::WeakSet { .. }
-            | C::WeakRef { .. } | C::FinalizationRegistry { .. } | C::RegExp { .. } | C::TypedArray { .. }
-            | C::ArrayBuffer { .. } | C::DataView { .. } | C::TemporalDuration { .. }
-            | C::TemporalPlainDate { .. } | C::TemporalPlainDateTime { .. } | C::TemporalPlainMonthDay { .. }
-            | C::TemporalPlainYearMonth { .. } | C::TemporalZonedDateTime { .. } | C::TemporalInstant { .. }
-            | C::WasmObject { .. } | C::WasmGlobal { .. } | C::WasmMemory { .. } | C::WasmTable { .. },
+            C::Promise(_)
+            | C::Proxy { .. }
+            | C::Date { .. }
+            | C::Error(_)
+            | C::ShadowRealm { .. }
+            | C::WeakMap { .. }
+            | C::WeakSet { .. }
+            | C::WeakRef { .. }
+            | C::FinalizationRegistry { .. }
+            | C::RegExp { .. }
+            | C::TypedArray { .. }
+            | C::ArrayBuffer { .. }
+            | C::DataView { .. }
+            | C::TemporalDuration { .. }
+            | C::TemporalPlainDate { .. }
+            | C::TemporalPlainDateTime { .. }
+            | C::TemporalPlainMonthDay { .. }
+            | C::TemporalPlainYearMonth { .. }
+            | C::TemporalZonedDateTime { .. }
+            | C::TemporalInstant { .. }
+            | C::WasmObject { .. }
+            | C::WasmGlobal { .. }
+            | C::WasmMemory { .. }
+            | C::WasmTable { .. },
         ) => JsonForm::Object,
         None
         | Some(
-            C::ArrayFromAsyncState(_) | C::AwaitState(_)
-            | C::PromiseResolvingState { .. } | C::WasmElements(_) | C::WasmBits64(_) | C::WasmInstance(_)
-            | C::WasmExtern(_) | C::AccessorPair { .. } | C::WasmTag { .. }
-            | C::WasmException { .. } | C::WasmV128(_) | C::BindingReference { .. }
+            C::ArrayFromAsyncState(_)
+            | C::AwaitState(_)
+            | C::PromiseResolvingState { .. }
+            | C::WasmElements(_)
+            | C::WasmBits64(_)
+            | C::WasmInstance(_)
+            | C::WasmExtern(_)
+            | C::AccessorPair { .. }
+            | C::WasmTag { .. }
+            | C::WasmException { .. }
+            | C::WasmV128(_)
+            | C::BindingReference { .. }
             | C::WasmHostFunction { .. },
         ) => JsonForm::Omitted,
     }

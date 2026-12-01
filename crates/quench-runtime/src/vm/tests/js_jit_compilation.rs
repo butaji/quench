@@ -138,7 +138,10 @@ fn js_jit_compiles_pure_numeric_loops_with_backedge_polls() {
         program.disassemble()
     );
     assert!(
-        super::super::js_compiled::function_candidate(program.function_get(2).expect("capacity function"), &program),
+        super::super::js_compiled::function_candidate(
+            program.function_get(2).expect("capacity function"),
+            &program
+        ),
         "capacity function candidate rejected"
     );
     assert!(
@@ -178,7 +181,11 @@ fn js_jit_field_guard_observes_reassigned_parameter() {
         if (!Number.isNaN(read(object, 5))) throw Error('reassigned field receiver');
       }
     "#;
-    let program = Engine::compile(crate::ExecutionRequest::script(source, "js-jit-reassigned-receiver.js")).unwrap();
+    let program = Engine::compile(crate::ExecutionRequest::script(
+        source,
+        "js-jit-reassigned-receiver.js",
+    ))
+    .unwrap();
     let mut interpreter = Vm::new(TestHost::default());
     interpreter.execute(&program).unwrap();
     let mut compiled = Vm::new(TestHost::default());
@@ -242,7 +249,9 @@ fn js_jit_compiles_number_truthiness_branches() {
     }
 
     let mut interpreter = Vm::new(TestHost::default());
-    interpreter.execute(&program).expect("interpreted truthiness");
+    interpreter
+        .execute(&program)
+        .expect("interpreted truthiness");
     let mut compiled = Vm::new(TestHost::default());
     compiled.set_execution_mode(crate::ExecutionMode::Compiled);
     compiled.execute(&program).expect("compiled truthiness");
@@ -276,7 +285,10 @@ fn js_jit_interrupt_exits_through_the_shared_native_entry() {
     ))
     .unwrap();
     let artifact = super::super::js_compiled::compile(&program, 1).expect("numeric loop artifact");
-    assert_eq!(artifact.params, 1, "the numeric loop takes its one parameter through the lane body ABI");
+    assert_eq!(
+        artifact.params, 1,
+        "the numeric loop takes its one parameter through the lane body ABI"
+    );
     let compiled = crate::vm::engine_types::CompiledJsFunction::from_artifact(artifact)
         .expect("shared executable mapping");
     let interrupt = crate::ExecutionInterrupt::default();
@@ -284,6 +296,13 @@ fn js_jit_interrupt_exits_through_the_shared_native_entry() {
 
     let result = compiled.call(&[Value::number(1_000_000.0)], &interrupt, None);
 
-    assert!(result.is_none(), "interrupted native execution must not return a guest result");
-    assert_eq!(compiled.native_entries(), 1, "the shared adapter must enter once");
+    assert!(
+        result.is_none(),
+        "interrupted native execution must not return a guest result"
+    );
+    assert_eq!(
+        compiled.native_entries(),
+        1,
+        "the shared adapter must enter once"
+    );
 }

@@ -1,8 +1,8 @@
 //! Operations the lane answers in place that once left it: each runs often enough for the
 //! in-place path, and its output is what Node prints for the same source.
+use super::dispatch_fast::super_chain::tests::printed;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::dispatch_fast::super_chain::tests::printed;
 
 /// A number, boolean, bigint or symbol read of a name its prototype chain lacks is `undefined`;
 /// a prototype that gains the name, a getter that sees a primitive `this`, or a changed chain
@@ -89,7 +89,10 @@ for (const [name, f] of Object.entries(un)) for (let i = 0; i < vals.length; i++
 const text = parts.join("\n"); let h = 7; for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) % 1000000007;
 print(h + " " + parts.length);
 "#;
-    assert_eq!(printed(source, "primitive-comparisons.js"), ["279404947 4836"]);
+    assert_eq!(
+        printed(source, "primitive-comparisons.js"),
+        ["279404947 4836"]
+    );
 }
 
 /// `split` at short and long, one-byte and longer, ASCII, non-ASCII, empty and surrogate
@@ -107,7 +110,10 @@ parts.push(long.split(", ").length + " " + long.split(", ", 3).join("|"));
 const text = parts.join("\n"); let h = 7; for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) % 1000000007;
 print([h, parts.length, parts[7], parts[parts.length - 1]].join(" "));
 "#;
-    assert_eq!(printed(source, "split-cuts.js"), ["430364895 217 [] 501 ab|ab|ab"]);
+    assert_eq!(
+        printed(source, "split-cuts.js"),
+        ["430364895 217 [] 501 ab|ab|ab"]
+    );
 }
 
 /// Natives the lane runs in place (`Map` iterators, `toString` of strings and functions,
@@ -141,6 +147,8 @@ print(out.join(" | "));
 "#;
     assert_eq!(
         printed(source, "in-place-natives.js"),
-        ["a,b 1,2 1,a;2,b | c | TypeError | TypeError | abcx w | TypeError | function foo(a, b) { return a + b; } function max() { [native code] } function () { [native code] } | TypeError | 12ab12-abx  y ab | closed | ret | TypeError"]
+        [
+            "a,b 1,2 1,a;2,b | c | TypeError | TypeError | abcx w | TypeError | function foo(a, b) { return a + b; } function max() { [native code] } function () { [native code] } | TypeError | 12ab12-abx  y ab | closed | ret | TypeError"
+        ]
     );
 }

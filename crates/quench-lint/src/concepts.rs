@@ -48,18 +48,48 @@ const LINT_SOURCES: &str = "quench-lint/src/";
 const CONCEPTS: &[Concept] = &[
     Concept {
         name: "value-tag-test",
-        homes: &["quench-runtime/src/value.rs", "quench-runtime/src/staged/value.rs", STENCILS],
-        marks: &[Mark::Spelled("ValueLayout::INT_TAG"), Mark::Spelled("ValueLayout::TAG_MASK"), Mark::Spelled("ValueLayout::HEAP_TAG")],
+        homes: &[
+            "quench-runtime/src/value.rs",
+            "quench-runtime/src/staged/value.rs",
+            STENCILS,
+        ],
+        marks: &[
+            Mark::Spelled("ValueLayout::INT_TAG"),
+            Mark::Spelled("ValueLayout::TAG_MASK"),
+            Mark::Spelled("ValueLayout::HEAP_TAG"),
+        ],
     },
     Concept {
         name: "to-int32",
-        homes: &["quench-runtime/src/value/number_conversion.rs", "quench-runtime/src/lib.rs", "quench-runtime/src/staged/numeric.rs", "quench-runtime-engine/src/compiled/object_slots/emit.rs", STENCILS],
-        marks: &[Mark::Function("to_int32"), Mark::Function("to_uint32"), Mark::Function("number_to_u32"), Mark::Function("number_to_i32"), Mark::Function("value_to_int32")],
+        homes: &[
+            "quench-runtime/src/value/number_conversion.rs",
+            "quench-runtime/src/lib.rs",
+            "quench-runtime/src/staged/numeric.rs",
+            "quench-runtime-engine/src/compiled/object_slots/emit.rs",
+            STENCILS,
+        ],
+        marks: &[
+            Mark::Function("to_int32"),
+            Mark::Function("to_uint32"),
+            Mark::Function("number_to_u32"),
+            Mark::Function("number_to_i32"),
+            Mark::Function("value_to_int32"),
+        ],
     },
     Concept {
         name: "to-uint8-clamp",
-        homes: &["quench-runtime/src/value/number_conversion.rs", "quench-runtime/src/staged/", "quench-runtime-engine/src/compiled/object_slots/emit.rs", STENCILS],
-        marks: &[Mark::Function("clamp_u8"), Mark::Function("uint8_clamped_from_value"), Mark::Function("number_to_uint8_clamp"), Mark::Spelled("round_ties_even()asu8")],
+        homes: &[
+            "quench-runtime/src/value/number_conversion.rs",
+            "quench-runtime/src/staged/",
+            "quench-runtime-engine/src/compiled/object_slots/emit.rs",
+            STENCILS,
+        ],
+        marks: &[
+            Mark::Function("clamp_u8"),
+            Mark::Function("uint8_clamped_from_value"),
+            Mark::Function("number_to_uint8_clamp"),
+            Mark::Spelled("round_ties_even()asu8"),
+        ],
     },
     Concept {
         name: "string-order",
@@ -68,8 +98,15 @@ const CONCEPTS: &[Concept] = &[
     },
     Concept {
         name: "typeof-classifier",
-        homes: &["quench-runtime/src/staged/value.rs", "quench-runtime/src/bytecode/typeof_names.rs", STENCILS],
-        marks: &[Mark::Spelled("Value::TRUE.to_bits()&ValueLayout::TAG_MASK"), Mark::Function("typeof_name_index")],
+        homes: &[
+            "quench-runtime/src/staged/value.rs",
+            "quench-runtime/src/bytecode/typeof_names.rs",
+            STENCILS,
+        ],
+        marks: &[
+            Mark::Spelled("Value::TRUE.to_bits()&ValueLayout::TAG_MASK"),
+            Mark::Function("typeof_name_index"),
+        ],
     },
     Concept {
         name: "length-int32-guard",
@@ -79,12 +116,23 @@ const CONCEPTS: &[Concept] = &[
     Concept {
         name: "math-imul",
         homes: &["quench-runtime/src/staged/int_math.rs"],
-        marks: &[Mark::Function("int_multiply"), Mark::Spelled("asi32).wrapping_mul(")],
+        marks: &[
+            Mark::Function("int_multiply"),
+            Mark::Spelled("asi32).wrapping_mul("),
+        ],
     },
     Concept {
         name: "packed-instruction-decode",
-        homes: &["quench-runtime/src/bytecode/control_flow.rs", "quench-runtime/src/bytecode.rs"],
-        marks: &[Mark::Function("decoded_instruction"), Mark::Function("instruction_at"), Mark::Function("widened"), Mark::Spelled(".wide_index()]")],
+        homes: &[
+            "quench-runtime/src/bytecode/control_flow.rs",
+            "quench-runtime/src/bytecode.rs",
+        ],
+        marks: &[
+            Mark::Function("decoded_instruction"),
+            Mark::Function("instruction_at"),
+            Mark::Function("widened"),
+            Mark::Spelled(".wide_index()]"),
+        ],
     },
     // The projection design (Linear "Projection design: interpreter → b-jit (rustc/LLVM) → u-jit
     // (Cranelift)"): the interpreter's staged rows define WHAT, the JITs define HOW, and both JITs
@@ -94,26 +142,53 @@ const CONCEPTS: &[Concept] = &[
         // One call row: `staged::invoke` and the protocol it composes. Every other function that
         // makes an activation is a second call path.
         name: "call-row",
-        homes: &["quench-runtime/src/staged/invoke.rs", "quench-runtime/src/staged/protocol.rs", "quench-runtime/src/staged/call_body.rs"],
-        marks: &[Mark::Named(&["activate", "push_frame", "push_plain", "push_activation", "push_callback", "push_body_header", "push_native", "construct_frame", "call_user"])],
+        homes: &[
+            "quench-runtime/src/staged/invoke.rs",
+            "quench-runtime/src/staged/protocol.rs",
+            "quench-runtime/src/staged/call_body.rs",
+        ],
+        marks: &[Mark::Named(&[
+            "activate",
+            "push_frame",
+            "push_plain",
+            "push_activation",
+            "push_callback",
+            "push_body_header",
+            "push_native",
+            "construct_frame",
+            "call_user",
+        ])],
     },
     Concept {
         // One inliner, over staged `invoke` and `ret`, whose spliced unit both JITs consume.
         name: "inliner",
         homes: &["quench-runtime/src/staged/inline"],
-        marks: &[Mark::Named(&["inline_call", "inline_callee", "inline_body", "inlined_unit", "inline_unit", "splice_callee"])],
+        marks: &[Mark::Named(&[
+            "inline_call",
+            "inline_callee",
+            "inline_body",
+            "inlined_unit",
+            "inline_unit",
+            "splice_callee",
+        ])],
     },
     Concept {
         // One specializer driver over staged operations, shared by both JITs.
         name: "specializer",
-        homes: &["quench-runtime/src/vm/specializer.rs", "quench-runtime-engine/src/compiled/admission.rs"],
+        homes: &[
+            "quench-runtime/src/vm/specializer.rs",
+            "quench-runtime-engine/src/compiled/admission.rs",
+        ],
         marks: &[Mark::Named(&["specialize"])],
     },
     Concept {
         // One reading of the JIT mode: the specializer decides what each tier may do
         // (`admission::tier_runs`, `stencil_only`); a tier that reads the mode itself decides again.
         name: "mode-read",
-        homes: &["quench-runtime-engine/src/compiled/admission.rs", "quench-runtime/src/jit_mode.rs"],
+        homes: &[
+            "quench-runtime-engine/src/compiled/admission.rs",
+            "quench-runtime/src/jit_mode.rs",
+        ],
         marks: &[Mark::Spelled("jit_mode::")],
     },
     Concept {
@@ -127,15 +202,25 @@ const CONCEPTS: &[Concept] = &[
         // b-jit HOW is rustc/LLVM compiling the staged rows; a stencil entry written by hand is
         // semantics the rows do not define.
         name: "hand-stencil",
-        homes: &["quench-bjit/stencils/staged.rs", "quench-bjit/stencils/staged_rows.rs", "quench-bjit/stencils/entry"],
+        homes: &[
+            "quench-bjit/stencils/staged.rs",
+            "quench-bjit/stencils/staged_rows.rs",
+            "quench-bjit/stencils/entry",
+        ],
         marks: &[Mark::Spelled("extern\"rust-preserve-none\"fn")],
     },
     Concept {
         // One stitcher places every b-jit family's rows (JS, Wasm, RegExp): a family that copies
         // and patches stencils itself places them a second way.
         name: "stitch",
-        homes: &["quench-runtime-engine/src/compiled/stitcher.rs", "quench-bjit/src/"],
-        marks: &[Mark::Spelled("copy_patch("), Mark::Spelled("patch_successor(")],
+        homes: &[
+            "quench-runtime-engine/src/compiled/stitcher.rs",
+            "quench-bjit/src/",
+        ],
+        marks: &[
+            Mark::Spelled("copy_patch("),
+            Mark::Spelled("patch_successor("),
+        ],
     },
 ];
 
@@ -156,7 +241,12 @@ pub fn scan(files: &[PathBuf], measures: &mut Measures) {
         if crate::in_test_path(&file) || file.contains(LINT_SOURCES) {
             continue;
         }
-        let Some(syntax) = fs::read_to_string(path).ok().and_then(|source| syn::parse_file(&source).ok()) else { continue };
+        let Some(syntax) = fs::read_to_string(path)
+            .ok()
+            .and_then(|source| syn::parse_file(&source).ok())
+        else {
+            continue;
+        };
         found.read(&file, &syntax);
     }
     for (concept, count) in CONCEPTS.iter().zip(found.twins) {
@@ -175,7 +265,10 @@ struct Found {
 
 impl Default for Found {
     fn default() -> Self {
-        Self { twins: vec![0; CONCEPTS.len()], runs: vec![0; ANALYSES.len()] }
+        Self {
+            twins: vec![0; CONCEPTS.len()],
+            runs: vec![0; ANALYSES.len()],
+        }
     }
 }
 
@@ -185,11 +278,18 @@ impl Found {
         items.visit_file(syntax);
         for (concept, twins) in CONCEPTS.iter().zip(self.twins.iter_mut()) {
             if !concept.homes.iter().any(|home| file.contains(home)) {
-                *twins += concept.marks.iter().map(|mark| items.count(mark)).sum::<usize>();
+                *twins += concept
+                    .marks
+                    .iter()
+                    .map(|mark| items.count(mark))
+                    .sum::<usize>();
             }
         }
         for ((_, calls), runs) in ANALYSES.iter().zip(self.runs.iter_mut()) {
-            *runs += calls.iter().map(|call| items.text.matches(call).count()).sum::<usize>();
+            *runs += calls
+                .iter()
+                .map(|call| items.text.matches(call).count())
+                .sum::<usize>();
         }
     }
 }
@@ -204,14 +304,28 @@ struct Items {
 impl Items {
     fn count(&self, mark: &Mark) -> usize {
         match mark {
-            Mark::Function(name) => self.functions.iter().filter(|function| function == name).count(),
+            Mark::Function(name) => self
+                .functions
+                .iter()
+                .filter(|function| function == name)
+                .count(),
             Mark::Spelled(text) => self.text.matches(text).count(),
-            Mark::Named(parts) => self.functions.iter().filter(|function| parts.iter().any(|part| function.contains(part))).count(),
+            Mark::Named(parts) => self
+                .functions
+                .iter()
+                .filter(|function| parts.iter().any(|part| function.contains(part)))
+                .count(),
         }
     }
 
     fn take(&mut self, tokens: impl ToTokens) {
-        self.text.extend(tokens.to_token_stream().to_string().chars().filter(|unit| !unit.is_whitespace()));
+        self.text.extend(
+            tokens
+                .to_token_stream()
+                .to_string()
+                .chars()
+                .filter(|unit| !unit.is_whitespace()),
+        );
     }
 }
 

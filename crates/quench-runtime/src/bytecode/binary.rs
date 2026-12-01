@@ -1,15 +1,15 @@
 mod abi;
 mod closure_tables;
-use closure_tables::{read_closure_tables, write_closure_tables};
 use super::rest_alias::{REST_ALIAS_BIT, UNALIASED_ARGUMENTS_BIT};
 use super::{
-    AtomTable, BindingSite, Constant, DerivedFact, DispatchClass, FactTables, EvalBinding, EvalBindingDeclaration,
-    EvalBindingLocation, FieldBase, FieldSite, Function, FunctionSlot, Handler, InitialRegister, Instr,
-    LexicalBindingKind, LocalRegister, MethodSite, ModuleImportBinding, ModuleImportName,
-    ModuleImportNameKind, ModuleLinkPlan, ModuleReexport, ModuleReexportKind, ModuleRequest,
-    LiteralStep, ModuleRequestPhase, ObjectSite, Op, RegExpLiteralSite, SourceOffset, Superinstruction,
-    WideInstruction,
+    AtomTable, BindingSite, Constant, DerivedFact, DispatchClass, EvalBinding,
+    EvalBindingDeclaration, EvalBindingLocation, FactTables, FieldBase, FieldSite, Function,
+    FunctionSlot, Handler, InitialRegister, Instr, LexicalBindingKind, LiteralStep, LocalRegister,
+    MethodSite, ModuleImportBinding, ModuleImportName, ModuleImportNameKind, ModuleLinkPlan,
+    ModuleReexport, ModuleReexportKind, ModuleRequest, ModuleRequestPhase, ObjectSite, Op,
+    RegExpLiteralSite, SourceOffset, Superinstruction, WideInstruction,
 };
+use closure_tables::{read_closure_tables, write_closure_tables};
 
 /// The encoded kinds of `Handler::slot`: none, a frame local, or a register.
 const THROWN_VALUE_DISCARDED: u8 = 0;
@@ -101,7 +101,10 @@ fn write_eval_binding(out: &mut BinaryWriter, binding: &EvalBinding) {
     out.u8(binding.declaration as u8);
 }
 
-pub(super) fn write_program(program: &super::ResidualProgram, path: &std::path::Path) -> Result<(), String> {
+pub(super) fn write_program(
+    program: &super::ResidualProgram,
+    path: &std::path::Path,
+) -> Result<(), String> {
     crate::vm::freeze_call_sites(program);
     let (bytes, _) = encode_program(program, AtomEncoding::Program, SourceEncoding::Included);
     std::fs::write(path, bytes).map_err(|error| error.to_string())
@@ -112,7 +115,11 @@ pub(super) fn write_program(program: &super::ResidualProgram, path: &std::path::
 /// The source text is left out: whoever decodes it supplies the same text. Its reader, this
 /// build, parses call sites for a diagnostic alone (each entry's had cost mandreel 14 MB).
 pub(super) fn encode_compact_program(program: &super::ResidualProgram) -> (Vec<u8>, Vec<u32>) {
-    let (bytes, order) = encode_program(program, AtomEncoding::Compact(Default::default()), SourceEncoding::External);
+    let (bytes, order) = encode_program(
+        program,
+        AtomEncoding::Compact(Default::default()),
+        SourceEncoding::External,
+    );
     (sealed(bytes), order)
 }
 
@@ -137,14 +144,21 @@ fn sealed(mut bytes: Vec<u8>) -> Vec<u8> {
 
 /// Where the region of deferred records starts in `encoding`, which ends with its length.
 pub(super) fn region_start(encoding: &[u8]) -> Result<usize, String> {
-    let length_at = encoding.len().checked_sub(size_of::<u32>()).ok_or("truncated residual")?;
+    let length_at = encoding
+        .len()
+        .checked_sub(size_of::<u32>())
+        .ok_or("truncated residual")?;
     let length = u32::from_le_bytes(encoding[length_at..].try_into().unwrap()) as usize;
-    length_at.checked_sub(length).ok_or_else(|| "residual region exceeds its encoding".into())
+    length_at
+        .checked_sub(length)
+        .ok_or_else(|| "residual region exceeds its encoding".into())
 }
 
 /// `encode_trusted_program`'s bytes, decoded once their checksum holds; the caller proves the
 /// program valid, as this build's compiler output.
-pub(super) fn decode_trusted_program(bytes: super::KeptBytes) -> Result<super::ResidualProgram, String> {
+pub(super) fn decode_trusted_program(
+    bytes: super::KeptBytes,
+) -> Result<super::ResidualProgram, String> {
     let encoding = sealed_encoding_length(bytes.as_ref().as_ref())?;
     decode_program(&bytes, encoding, ReadAtoms::Program, None)
 }
@@ -162,7 +176,10 @@ pub(super) fn decode_trusted_program_interned(
 /// The length of a sealed encoding without its checksum, when the checksum holds over its
 /// body. The region of deferred records is left unread.
 fn sealed_encoding_length(bytes: &[u8]) -> Result<usize, String> {
-    let checksum_start = bytes.len().checked_sub(size_of::<u64>()).ok_or("truncated residual")?;
+    let checksum_start = bytes
+        .len()
+        .checked_sub(size_of::<u64>())
+        .ok_or("truncated residual")?;
     let (encoding, checksum) = bytes.split_at(checksum_start);
     let body = region_start(encoding)?;
     if u64::from_le_bytes(checksum.try_into().unwrap()) != compact_checksum(&encoding[..body]) {
@@ -203,7 +220,8 @@ pub(super) fn kept_source_range(entry: &[u8]) -> Option<std::ops::Range<usize>> 
     }
     let length = usize::try_from(u64::from_le_bytes(length.try_into().ok()?)).ok()?;
     let start = trailer.checked_sub(length)?;
-    (u64::from_le_bytes(checksum.try_into().ok()?) == compact_checksum(&entry[start..trailer])).then_some(start..trailer)
+    (u64::from_le_bytes(checksum.try_into().ok()?) == compact_checksum(&entry[start..trailer]))
+        .then_some(start..trailer)
 }
 
 /// A cached encoding ends with this checksum of the bytes before it, which a decoder checks
@@ -221,7 +239,11 @@ enum SourceEncoding {
     External,
 }
 
-fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_encoding: SourceEncoding) -> (Vec<u8>, Vec<u32>) {
+fn encode_program(
+    program: &super::ResidualProgram,
+    atoms: AtomEncoding,
+    source_encoding: SourceEncoding,
+) -> (Vec<u8>, Vec<u32>) {
     let mut out = BinaryWriter::new();
     out.bytes.extend_from_slice(RESIDUAL_MAGIC);
     out.u64(super::ResidualProgram::RUNTIME_ABI_FINGERPRINT);
@@ -229,8 +251,12 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
     out.u8(program.kind.binary_tag());
     out.string(&program.source_name);
     match &program.source {
-        Some(_) if matches!(source_encoding, SourceEncoding::External) => out.u8(OPTIONAL_STRING_ELIDED),
-        source => write_optional_string(&mut out, source.as_ref().map(|source| source.text.as_ref())),
+        Some(_) if matches!(source_encoding, SourceEncoding::External) => {
+            out.u8(OPTIONAL_STRING_ELIDED)
+        }
+        source => {
+            write_optional_string(&mut out, source.as_ref().map(|source| source.text.as_ref()))
+        }
     }
     if let Some(source) = &program.source {
         out.bool(source.typescript);
@@ -255,7 +281,12 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
     write_module_requests(&mut out, &program.module_requests);
     out.u32(program.module_imports.len() as u32);
     for import in &program.module_imports {
-        write_request_header(&mut out, &import.source, import.phase, import.module_type.as_deref());
+        write_request_header(
+            &mut out,
+            &import.source,
+            import.phase,
+            import.module_type.as_deref(),
+        );
         match &import.imported {
             ModuleImportName::Namespace => out.u8(import.imported.binary_tag()),
             ModuleImportName::Named(name) => {
@@ -269,7 +300,8 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
     write_declared_types(&mut out, program.declared_types.as_deref());
     let mut header = out;
     let mut out = BinaryWriter::with_atoms(atoms);
-    out.bytes.reserve(program.functions.len() * ESTIMATED_RECORD_BYTES);
+    out.bytes
+        .reserve(program.functions.len() * ESTIMATED_RECORD_BYTES);
     out.u32(program.constants.len() as u32);
     for value in &program.constants {
         match value {
@@ -337,7 +369,11 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
             && crate::DYNAMIC_EXECUTION_ENABLED
             && !load_records.contains_key(&(index as u32))
             && function.record.get().is_none())
-        .then(|| function.unlowered.with(|unlowered| unlowered.map(|unlowered| unlowered.function(function.header()))))
+        .then(|| {
+            function
+                .unlowered
+                .with(|unlowered| unlowered.map(|unlowered| unlowered.function(function.header())))
+        })
         .flatten();
         let rewrites_pending = program.rewrite_ranges.defers(index);
         out.u8(match (deferred, unlowered.is_some(), rewrites_pending) {
@@ -351,7 +387,9 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
             let enclosing = enclosing_names_static(program, &static_names, record.parent);
             let names_static = record.own_names_resolve_statically(program) && enclosing;
             out.unlowered = true;
-            let span = append_to(&mut out, &mut region, |out| write_function(out, &record, &program.superinstructions, 0));
+            let span = append_to(&mut out, &mut region, |out| {
+                write_function(out, &record, &program.superinstructions, 0)
+            });
             out.unlowered = false;
             write_deferred_entry(&mut out, &region, span);
             static_names.push(names_static);
@@ -361,7 +399,8 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
             Some(range) => {
                 debug_assert!(deferred, "a load never releases its root");
                 let record = range.start as usize..range.end as usize;
-                let enclosing = enclosing_names_static(program, &static_names, function.header().parent);
+                let enclosing =
+                    enclosing_names_static(program, &static_names, function.header().parent);
                 let names_static = settle_static_name_scope(&mut region[record.clone()], enclosing);
                 write_deferred_entry(&mut out, &region, record);
                 names_static
@@ -379,8 +418,10 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
                 let length_at = out.bytes.len();
                 out.u32(0);
                 let names_static = write_record(program, index, &static_names, &mut out);
-                let length = u32::try_from(out.bytes.len() - length_at - size_of::<u32>()).expect("a function record fits u32 bytes");
-                out.bytes[length_at..length_at + size_of::<u32>()].copy_from_slice(&length.to_le_bytes());
+                let length = u32::try_from(out.bytes.len() - length_at - size_of::<u32>())
+                    .expect("a function record fits u32 bytes");
+                out.bytes[length_at..length_at + size_of::<u32>()]
+                    .copy_from_slice(&length.to_le_bytes());
                 names_static
             }
         };
@@ -440,7 +481,13 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
     out.u32(program.superinstructions.len() as u32);
     for site in &program.superinstructions {
         for instruction in site.wide {
-            out.instruction(instruction.op(), instruction.a(), instruction.b(), instruction.c(), instruction.imm());
+            out.instruction(
+                instruction.op(),
+                instruction.a(),
+                instruction.b(),
+                instruction.c(),
+                instruction.imm(),
+            );
         }
     }
     write_closure_tables(&mut out, program);
@@ -468,7 +515,10 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
     // defers any keeps it; its flag says whether the decoder restores the room.
     out.bool(program.rewrite_ranges.kept_pending);
     if program.rewrite_ranges.kept_pending {
-        for spare in [program.field_sites.spare(), program.superinstructions.spare()] {
+        for spare in [
+            program.field_sites.spare(),
+            program.superinstructions.spare(),
+        ] {
             out.u32(u32::try_from(spare).expect("table headroom fits u32"));
         }
     }
@@ -485,7 +535,9 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
                 header.u32(program.atoms[atom as usize].len() as u32);
             }
             for &atom in &compact.order {
-                header.bytes.extend_from_slice(program.atoms[atom as usize].as_bytes());
+                header
+                    .bytes
+                    .extend_from_slice(program.atoms[atom as usize].as_bytes());
             }
             compact.order
         }
@@ -505,7 +557,9 @@ pub(super) fn read_program(path: &std::path::Path) -> Result<super::ResidualProg
     read_program_bytes(std::rc::Rc::new(bytes))
 }
 
-pub(super) fn read_program_bytes(bytes: super::KeptBytes) -> Result<super::ResidualProgram, String> {
+pub(super) fn read_program_bytes(
+    bytes: super::KeptBytes,
+) -> Result<super::ResidualProgram, String> {
     let length = bytes.as_ref().as_ref().len();
     let program = decode_program(&bytes, length, ReadAtoms::Program, None)?;
     program.validate()?;
@@ -559,8 +613,13 @@ pub(super) fn decode_snapshot_program(
 fn kept_residual_text(encoded: &super::KeptBytes, text: &str) -> Result<super::SourceText, String> {
     let bytes: &[u8] = encoded.as_ref().as_ref();
     let base = bytes.as_ptr() as usize;
-    let start = (text.as_ptr() as usize).checked_sub(base).ok_or("residual source text is outside its encoding")?;
-    Ok(super::SourceText::Kept(super::KeptText { bytes: encoded.clone(), range: start..start + text.len() }))
+    let start = (text.as_ptr() as usize)
+        .checked_sub(base)
+        .ok_or("residual source text is outside its encoding")?;
+    Ok(super::SourceText::Kept(super::KeptText {
+        bytes: encoded.clone(),
+        range: start..start + text.len(),
+    }))
 }
 
 /// How a decoder reads atoms (`AtomEncoding`).
@@ -584,7 +643,11 @@ fn decode_program(
     mut read_atoms: ReadAtoms<'_>,
     elided: Option<super::SourceText>,
 ) -> Result<super::ResidualProgram, String> {
-    let encoding = encoded.as_ref().as_ref().get(..length).ok_or("truncated residual")?;
+    let encoding = encoded
+        .as_ref()
+        .as_ref()
+        .get(..length)
+        .ok_or("truncated residual")?;
     let region = region_start(encoding)?;
     let region_length = encoding.len() - size_of::<u32>() - region;
     let bytes = &encoding[..region];
@@ -606,7 +669,11 @@ fn decode_program(
     let text = match input.u8()? {
         OPTIONAL_STRING_NONE => None,
         OPTIONAL_STRING_SOME => Some(kept_residual_text(encoded, input.str_ref()?)?),
-        OPTIONAL_STRING_ELIDED => Some(elided.take().ok_or("residual source text is not supplied")?),
+        OPTIONAL_STRING_ELIDED => Some(
+            elided
+                .take()
+                .ok_or("residual source text is not supplied")?,
+        ),
         _ => return Err("invalid optional residual string".into()),
     };
     let source = match text {
@@ -623,8 +690,13 @@ fn decode_program(
                         construct: input.bool()?,
                         callee: input.string()?,
                         expression: if input.bool()? {
-                            Some(super::SourceSpan { start: input.u32()?, end: input.u32()? })
-                        } else { None },
+                            Some(super::SourceSpan {
+                                start: input.u32()?,
+                                end: input.u32()?,
+                            })
+                        } else {
+                            None
+                        },
                     })
                 })?))
             } else {
@@ -636,7 +708,11 @@ fn decode_program(
     };
     let module_requests = read_module_requests(&mut input)?;
     let module_imports = input.list(|input| {
-        let ModuleRequest { source, phase, module_type } = read_module_request(input)?;
+        let ModuleRequest {
+            source,
+            phase,
+            module_type,
+        } = read_module_request(input)?;
         let imported = match ModuleImportNameKind::from_binary_tag(input.u8()?)
             .ok_or_else(|| "invalid residual module import name".to_string())?
         {
@@ -665,7 +741,8 @@ fn decode_program(
             let mut ids = Vec::with_capacity(count);
             for _ in 0..count {
                 let len = input.u32()? as usize;
-                let name = std::str::from_utf8(input.take(len)?).map_err(|_| "invalid residual string")?;
+                let name =
+                    std::str::from_utf8(input.take(len)?).map_err(|_| "invalid residual string")?;
                 ids.push(intern(name));
             }
             input.atoms = Some(ids.into());
@@ -673,14 +750,20 @@ fn decode_program(
         }
         ReadAtoms::Compact(intern) => {
             let count = input.u32()? as usize;
-            let lengths = (0..count).map(|_| input.u32().map(|len| len as usize)).collect::<Result<Vec<_>, _>>()?;
-            let total = lengths.iter().try_fold(0usize, |total, &len| total.checked_add(len));
+            let lengths = (0..count)
+                .map(|_| input.u32().map(|len| len as usize))
+                .collect::<Result<Vec<_>, _>>()?;
+            let total = lengths
+                .iter()
+                .try_fold(0usize, |total, &len| total.checked_add(len));
             let text = std::str::from_utf8(input.take(total.ok_or("invalid residual string")?)?)
                 .map_err(|_| "invalid residual string")?;
             let mut ids = Vec::with_capacity(count);
             let mut start = 0;
             for len in lengths {
-                let name = text.get(start..start + len).ok_or("invalid residual string")?;
+                let name = text
+                    .get(start..start + len)
+                    .ok_or("invalid residual string")?;
                 ids.push(intern(name));
                 start += len;
             }
@@ -696,10 +779,12 @@ fn decode_program(
         0 => Ok(Constant::Number(f64::from_bits(input.u64()?))),
         1 => Ok(Constant::String(input.string()?.into())),
         7 => Ok(Constant::StringUnits(input.u16s()?.into())),
-        6 => Ok(Constant::BigInt(Box::new(input
-            .string()?
-            .parse()
-            .map_err(|_| "invalid residual BigInt constant")?))),
+        6 => Ok(Constant::BigInt(Box::new(
+            input
+                .string()?
+                .parse()
+                .map_err(|_| "invalid residual BigInt constant")?,
+        ))),
         2 => Ok(Constant::Boolean(true)),
         3 => Ok(Constant::Boolean(false)),
         4 => Ok(Constant::Null),
@@ -724,12 +809,22 @@ fn decode_program(
         if encoded_deferred {
             let offset = input.u32()? as usize;
             let checksum = input.u64()?;
-            if offset.checked_add(length as usize).is_none_or(|end| end > region_length) {
+            if offset
+                .checked_add(length as usize)
+                .is_none_or(|end| end > region_length)
+            {
                 return Err("deferred record outside its region".into());
             }
-            let start = u32::try_from(region + offset).map_err(|_| "residual records exceed u32")?;
-            let record = super::DeferredRecord::new(start, length, checksum, entry >= DEFERRED_UNLOWERED, entry == DEFERRED_UNREWRITTEN)
-                .ok_or("deferred record exceeds the encoding's record length")?;
+            let start =
+                u32::try_from(region + offset).map_err(|_| "residual records exceed u32")?;
+            let record = super::DeferredRecord::new(
+                start,
+                length,
+                checksum,
+                entry >= DEFERRED_UNLOWERED,
+                entry == DEFERRED_UNREWRITTEN,
+            )
+            .ok_or("deferred record exceeds the encoding's record length")?;
             ranges.push(Some(record));
             functions.push(FunctionSlot::released(header));
             continue;
@@ -810,11 +905,8 @@ fn decode_program(
             // SAFETY: same contiguous repr(u16) invariant as normal code.
             let op = unsafe { std::mem::transmute::<u16, Op>(opcode) };
             let (a, b, c) = (input.u16()?, input.u16()?, input.u16()?);
-            *instruction =
-                Instr::try_new(op, a, b, c, input.immediate(op, b)?)
-                    .ok_or_else(|| {
-                        String::from("residual superinstruction exceeds packed domain")
-                    })?;
+            *instruction = Instr::try_new(op, a, b, c, input.immediate(op, b)?)
+                .ok_or_else(|| String::from("residual superinstruction exceeds packed domain"))?;
         }
         if code.map(|instruction| instruction.op())
             != [Op::MakeConstArray, Op::Binary, Op::Binary, Op::MakeObject2]
@@ -831,12 +923,23 @@ fn decode_program(
         }
         let (site_capacity, direct_stubs, next_site) = (input.u16()?, input.bool()?, input.u16()?);
         let name_shared = input.list(|input| Ok((input.bool()?, input.atom()?, input.u16()?)))?;
-        Some(super::chunk_append::KeptChunkRoom { spares, lengths, site_capacity, direct_stubs, next_site, name_shared })
+        Some(super::chunk_append::KeptChunkRoom {
+            spares,
+            lengths,
+            site_capacity,
+            direct_stubs,
+            next_site,
+            name_shared,
+        })
     } else {
         None
     };
     // The rewrite room of `encode_program`, present when the program defers rewrites.
-    let rewrite_room = if input.bool()? { Some([input.u32()? as usize, input.u32()? as usize]) } else { None };
+    let rewrite_room = if input.bool()? {
+        Some([input.u32()? as usize, input.u32()? as usize])
+    } else {
+        None
+    };
     input.finish()?;
     let mut program = super::ResidualProgram {
         specialized,
@@ -858,8 +961,12 @@ fn decode_program(
         regexp_literal_sites: regexp_literal_sites.into(),
         literal_templates: literal_templates.into(),
         superinstructions: superinstructions.into(),
-        rewrite_ranges: crate::compile::replay::RewriteRanges::new(rewrite_room.is_some(), deferred_rewrites),
-        replay: None, first_call_scopes,
+        rewrite_ranges: crate::compile::replay::RewriteRanges::new(
+            rewrite_room.is_some(),
+            deferred_rewrites,
+        ),
+        replay: None,
+        first_call_scopes,
         encoded_records,
         validated: Default::default(),
         undefined_constant: Default::default(),
@@ -882,7 +989,11 @@ fn decode_program(
 /// checksum, which a decoder checks as it decodes the record (`decode_deferred_function`).
 /// Runs `write` with `target` as `out`'s bytes, so what it writes appends to `target` where it
 /// stays; returns the span it took there. A record is encoded in place, not copied from a buffer.
-fn append_to(out: &mut BinaryWriter, target: &mut Vec<u8>, write: impl FnOnce(&mut BinaryWriter)) -> std::ops::Range<usize> {
+fn append_to(
+    out: &mut BinaryWriter,
+    target: &mut Vec<u8>,
+    write: impl FnOnce(&mut BinaryWriter),
+) -> std::ops::Range<usize> {
     std::mem::swap(&mut out.bytes, target);
     let start = out.bytes.len();
     write(out);
@@ -893,10 +1004,16 @@ fn append_to(out: &mut BinaryWriter, target: &mut Vec<u8>, write: impl FnOnce(&m
 
 /// Writes function `index`'s record (`write_function`) at the end of `out`, and returns whether
 /// its names resolve statically, given the facts of the functions encoded before it.
-fn write_record(program: &super::ResidualProgram, index: usize, static_names: &[bool], out: &mut BinaryWriter) -> bool {
+fn write_record(
+    program: &super::ResidualProgram,
+    index: usize,
+    static_names: &[bool],
+    out: &mut BinaryWriter,
+) -> bool {
     program.with_record(index, |record| {
         let names_static = record.lazy_flag(super::LazyFlag::StaticNameScope, || {
-            record.own_names_resolve_statically(program) && enclosing_names_static(program, static_names, record.parent)
+            record.own_names_resolve_statically(program)
+                && enclosing_names_static(program, static_names, record.parent)
         });
         let facts = record.derived_facts(program, names_static);
         write_function(out, record, &program.superinstructions, facts);
@@ -913,7 +1030,11 @@ fn write_deferred_entry(out: &mut BinaryWriter, region: &[u8], record: std::ops:
 /// Whether names resolve statically in a function's enclosing function `parent`
 /// (`Function::names_resolve_statically`): `settled` holds the fact of each function encoded
 /// so far, which an enclosing function is, as it is compiled first.
-fn enclosing_names_static(program: &super::ResidualProgram, settled: &[bool], parent: Option<u32>) -> bool {
+fn enclosing_names_static(
+    program: &super::ResidualProgram,
+    settled: &[bool],
+    parent: Option<u32>,
+) -> bool {
     parent.is_none_or(|parent| match settled.get(parent as usize) {
         Some(&settled) => settled,
         None => program
@@ -926,8 +1047,9 @@ fn enclosing_names_static(program: &super::ResidualProgram, settled: &[bool], pa
 /// (`LoadEncoding::add`), which holds only where it holds in the `enclosing` functions too.
 fn settle_static_name_scope(record: &mut [u8], enclosing: bool) -> bool {
     let at = record.len() - RECORD_DERIVED_FACTS_SIZE;
-    let field: &mut [u8; RECORD_DERIVED_FACTS_SIZE] =
-        (&mut record[at..]).try_into().expect("a record ends with its derived facts");
+    let field: &mut [u8; RECORD_DERIVED_FACTS_SIZE] = (&mut record[at..])
+        .try_into()
+        .expect("a record ends with its derived facts");
     let mut facts = u32::from_le_bytes(*field);
     if !enclosing {
         facts &= !DerivedFact::StaticNameScope.bit();
@@ -965,7 +1087,9 @@ impl LoadEncoding {
         let start = self.out.bytes.len();
         let facts = function.derived_facts(tables, function.own_names_resolve_statically(tables));
         write_function(&mut self.out, function, tables.superinstructions(), facts);
-        let range = u32::try_from(start).ok().zip(u32::try_from(self.out.bytes.len()).ok());
+        let range = u32::try_from(start)
+            .ok()
+            .zip(u32::try_from(self.out.bytes.len()).ok());
         let (start, end) = range.expect("encoded records fit u32 bytes");
         self.records.insert(id, start..end);
     }
@@ -1005,7 +1129,9 @@ impl Clone for LoadRecords {
 
 impl std::fmt::Debug for LoadRecords {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("LoadRecords").finish_non_exhaustive()
+        formatter
+            .debug_struct("LoadRecords")
+            .finish_non_exhaustive()
     }
 }
 
@@ -1016,9 +1142,15 @@ impl std::fmt::Debug for LoadRecords {
 pub(crate) fn pack_unlowered(function: &Function) -> Box<PackedUnlowered> {
     let mut out = BinaryWriter::new();
     out.packed = true;
-    out.bytes.reserve(PACKED_RESERVE_BYTES + PACKED_BYTES_PER_RECORD * (function.code.len() + function.wide.len()));
+    out.bytes.reserve(
+        PACKED_RESERVE_BYTES
+            + PACKED_BYTES_PER_RECORD * (function.code.len() + function.wide.len()),
+    );
     write_function(&mut out, function, &[], 0);
-    Box::new(PackedUnlowered { bytes: out.bytes.into_boxed_slice(), name_bindings: function.name_bindings.clone() })
+    Box::new(PackedUnlowered {
+        bytes: out.bytes.into_boxed_slice(),
+        name_bindings: function.name_bindings.clone(),
+    })
 }
 
 /// Whether `a` and `b` pack to the same bytes: a debug check that two records agree.
@@ -1028,10 +1160,14 @@ pub(crate) fn packs_alike(a: &Function, b: &Function) -> bool {
 
 /// `pack_unlowered`'s record, over `header`: the slot's header, which holds the fields a packed
 /// record leaves out (`write_function`).
-pub(crate) fn unpack_unlowered(packed: &PackedUnlowered, header: &super::FunctionHeader) -> Function {
+pub(crate) fn unpack_unlowered(
+    packed: &PackedUnlowered,
+    header: &super::FunctionHeader,
+) -> Function {
     let mut input = BinaryReader::new(&packed.bytes);
     input.packed = true;
-    let mut function = read_function(&mut input, Some(header)).unwrap_or_else(|error| panic!("a packed unlowered record decodes: {error}"));
+    let mut function = read_function(&mut input, Some(header))
+        .unwrap_or_else(|error| panic!("a packed unlowered record decodes: {error}"));
     function.name_bindings = packed.name_bindings.clone();
     function
 }
@@ -1046,10 +1182,12 @@ pub(crate) struct PackedUnlowered {
 
 impl std::fmt::Debug for PackedUnlowered {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("PackedUnlowered").field("bytes", &self.bytes.len()).finish_non_exhaustive()
+        formatter
+            .debug_struct("PackedUnlowered")
+            .field("bytes", &self.bytes.len())
+            .finish_non_exhaustive()
     }
 }
-
 
 /// Where `write_function` writes a record's inferred name: after its parent and its name,
 /// one u32 each.
@@ -1109,169 +1247,195 @@ const CONSTANT_FIELD_STRING: u8 = 5;
 /// slots (`Function::plain_local_slots`) that the interpreter memoizes on first call and its
 /// `derived_facts`: a decoder sets the memos instead of running the analyses again in every
 /// process.
-fn write_function(out: &mut BinaryWriter, function: &Function, superinstructions: &[Superinstruction], derived_facts: u32) {
-        let start = out.bytes.len();
-        // A packed record leaves out the fields its slot's header holds (`unpack_unlowered`).
-        if !out.packed {
-            out.option_u32(function.parent);
-            out.option_atom(function.name);
-            debug_assert!(out.bytes.len() - start == RECORD_INFERRED_NAME_AT);
-            out.option_atom(function.inferred_name);
-            out.u8(u8::from(function.is_arrow));
+fn write_function(
+    out: &mut BinaryWriter,
+    function: &Function,
+    superinstructions: &[Superinstruction],
+    derived_facts: u32,
+) {
+    let start = out.bytes.len();
+    // A packed record leaves out the fields its slot's header holds (`unpack_unlowered`).
+    if !out.packed {
+        out.option_u32(function.parent);
+        out.option_atom(function.name);
+        debug_assert!(out.bytes.len() - start == RECORD_INFERRED_NAME_AT);
+        out.option_atom(function.inferred_name);
+        out.u8(u8::from(function.is_arrow));
+    }
+    out.u16(function.self_binding_slot.unwrap_or(u16::MAX));
+    if !out.packed {
+        out.u8(u8::from(function.source_span.is_some()));
+        if let Some(span) = function.source_span {
+            out.u32(span.start);
+            out.u32(span.end);
         }
-        out.u16(function.self_binding_slot.unwrap_or(u16::MAX));
-        if !out.packed {
-            out.u8(u8::from(function.source_span.is_some()));
-            if let Some(span) = function.source_span {
-                out.u32(span.start);
-                out.u32(span.end);
-            }
+    }
+    out.u16(function.params);
+    if !out.packed {
+        out.u16(function.length);
+    }
+    out.u32(function.parameter_end_pc);
+    out.u32(function.parameter_atoms.len() as u32);
+    for atom in &function.parameter_atoms {
+        out.atom(*atom);
+    }
+    out.u32(function.declared_parameters().len() as u32);
+    for declared in function.declared_parameters() {
+        out.u16(*declared);
+    }
+    out.u8(u8::from(function.rest));
+    out.u8(u8::from(function.is_async));
+    out.u8(u8::from(function.is_generator));
+    out.u8(u8::from(function.is_class_constructor));
+    out.u8(u8::from(function.derived_constructor));
+    out.option_u32(function.instance_initializer());
+    write_constant_fields(out, &function.constant_fields);
+    out.option_atom(function.super_home_atom);
+    out.u8(u8::from(function.constructible));
+    out.u8(u8::from(function.class_initializer));
+    out.u8(u8::from(function.prototype_unobservable));
+    out.u8(u8::from(function.parameter_eval_arguments_error));
+    out.u8(
+        u8::from(function.unaliased_arguments) * UNALIASED_ARGUMENTS_BIT
+            | u8::from(function.rest_alias) * REST_ALIAS_BIT,
+    );
+    out.u8(u8::from(function.simple_parameters));
+    out.u8(u8::from(function.strict));
+    out.u16(function.arguments_slot.unwrap_or(u16::MAX));
+    out.u16(function.locals);
+    out.u32(function.local_atoms.len() as u32);
+    for atom in &function.local_atoms {
+        out.atom(*atom);
+    }
+    out.u32(function.local_registers.len() as u32);
+    for local_register in &function.local_registers {
+        out.u16(local_register.local);
+        out.u16(local_register.register);
+    }
+    out.u32(function.environment_atoms.len() as u32);
+    for atom in &function.environment_atoms {
+        out.atom(*atom);
+    }
+    // A packed record's bindings stay beside it, shared with its scope (`PackedUnlowered`).
+    let name_bindings = if out.packed {
+        Vec::new()
+    } else {
+        function.name_bindings.resolved()
+    };
+    out.u32(name_bindings.len() as u32);
+    for binding in &name_bindings {
+        write_eval_binding(out, binding);
+    }
+    function.environment_clones.write(out);
+    match &function.selective_capture_slots {
+        Some(slots) => {
+            out.u8(1);
+            out.u16s(slots);
         }
-        out.u16(function.params);
-        if !out.packed {
-            out.u16(function.length);
-        }
-        out.u32(function.parameter_end_pc);
-        out.u32(function.parameter_atoms.len() as u32);
-        for atom in &function.parameter_atoms {
-            out.atom(*atom);
-        }
-        out.u32(function.declared_parameters().len() as u32);
-        for declared in function.declared_parameters() {
-            out.u16(*declared);
-        }
-        out.u8(u8::from(function.rest));
-        out.u8(u8::from(function.is_async));
-        out.u8(u8::from(function.is_generator));
-        out.u8(u8::from(function.is_class_constructor));
-        out.u8(u8::from(function.derived_constructor));
-        out.option_u32(function.instance_initializer());
-        write_constant_fields(out, &function.constant_fields);
-        out.option_atom(function.super_home_atom);
-        out.u8(u8::from(function.constructible));
-        out.u8(u8::from(function.class_initializer));
-        out.u8(u8::from(function.prototype_unobservable));
-        out.u8(u8::from(function.parameter_eval_arguments_error));
-        out.u8(u8::from(function.unaliased_arguments) * UNALIASED_ARGUMENTS_BIT | u8::from(function.rest_alias) * REST_ALIAS_BIT);
-        out.u8(u8::from(function.simple_parameters));
-        out.u8(u8::from(function.strict));
-        out.u16(function.arguments_slot.unwrap_or(u16::MAX));
-        out.u16(function.locals);
-        out.u32(function.local_atoms.len() as u32);
-        for atom in &function.local_atoms {
-            out.atom(*atom);
-        }
-        out.u32(function.local_registers.len() as u32);
-        for local_register in &function.local_registers {
-            out.u16(local_register.local);
-            out.u16(local_register.register);
-        }
-        out.u32(function.environment_atoms.len() as u32);
-        for atom in &function.environment_atoms {
-            out.atom(*atom);
-        }
-        // A packed record's bindings stay beside it, shared with its scope (`PackedUnlowered`).
-        let name_bindings = if out.packed { Vec::new() } else { function.name_bindings.resolved() };
-        out.u32(name_bindings.len() as u32);
-        for binding in &name_bindings {
+        None => out.u8(0),
+    }
+    out.u16s(&function.declared_functions);
+    out.u16s(&function.declared_captures);
+    out.u8(u8::from(function.inherited_with_scope));
+    out.u32(function.lexical_atoms.len() as u32);
+    for atom in &function.lexical_atoms {
+        out.atom(*atom);
+    }
+    out.u32(function.global_lexical_atoms().len() as u32);
+    for atom in function.global_lexical_atoms() {
+        out.atom(*atom);
+    }
+    out.u32(function.global_var_atoms().len() as u32);
+    for atom in function.global_var_atoms() {
+        out.atom(*atom);
+    }
+    out.u32(function.global_function_atoms().len() as u32);
+    for atom in function.global_function_atoms() {
+        out.atom(*atom);
+    }
+    out.u32(function.global_annex_b_var_atoms().len() as u32);
+    for atom in function.global_annex_b_var_atoms() {
+        out.atom(*atom);
+    }
+    out.u32(function.global_immutable_atoms().len() as u32);
+    for atom in function.global_immutable_atoms() {
+        out.atom(*atom);
+    }
+    out.u32(function.binding_sites.len() as u32);
+    for site in &function.binding_sites {
+        out.u32(site.resume_pc);
+        out.u32(site.bindings.len() as u32);
+        for binding in &site.bindings {
             write_eval_binding(out, binding);
         }
-        function.environment_clones.write(out);
-        match &function.selective_capture_slots {
-            Some(slots) => {
-                out.u8(1);
-                out.u16s(slots);
-            }
-            None => out.u8(0),
-        }
-        out.u16s(&function.declared_functions);
-        out.u16s(&function.declared_captures);
-        out.u8(u8::from(function.inherited_with_scope));
-        out.u32(function.lexical_atoms.len() as u32);
-        for atom in &function.lexical_atoms {
-            out.atom(*atom);
-        }
-        out.u32(function.global_lexical_atoms().len() as u32);
-        for atom in function.global_lexical_atoms() {
-            out.atom(*atom);
-        }
-        out.u32(function.global_var_atoms().len() as u32);
-        for atom in function.global_var_atoms() {
-            out.atom(*atom);
-        }
-        out.u32(function.global_function_atoms().len() as u32);
-        for atom in function.global_function_atoms() {
-            out.atom(*atom);
-        }
-        out.u32(function.global_annex_b_var_atoms().len() as u32);
-        for atom in function.global_annex_b_var_atoms() {
-            out.atom(*atom);
-        }
-        out.u32(function.global_immutable_atoms().len() as u32);
-        for atom in function.global_immutable_atoms() {
-            out.atom(*atom);
-        }
-        out.u32(function.binding_sites.len() as u32);
-        for site in &function.binding_sites {
-            out.u32(site.resume_pc);
-            out.u32(site.bindings.len() as u32);
-            for binding in &site.bindings {
-                write_eval_binding(out, binding);
-            }
-        }
-        out.u16(function.registers);
-        if !out.packed {
-            out.u8(function.dispatch as u8);
-        }
-        out.u8(u8::from(function.register_roots.covered()));
-        out.u16(function.undefined_register.unwrap_or(NO_UNDEFINED_REGISTER));
-        out.u16(
-            function
-                .parameter_registers
-                .unwrap_or(NO_PARAMETER_REGISTERS),
+    }
+    out.u16(function.registers);
+    if !out.packed {
+        out.u8(function.dispatch as u8);
+    }
+    out.u8(u8::from(function.register_roots.covered()));
+    out.u16(function.undefined_register.unwrap_or(NO_UNDEFINED_REGISTER));
+    out.u16(
+        function
+            .parameter_registers
+            .unwrap_or(NO_PARAMETER_REGISTERS),
+    );
+    out.u8(function.initial_register as u8);
+    out.u32(function.code.len() as u32);
+    for instruction in &function.code {
+        out.instruction(
+            instruction.op(),
+            instruction.a(),
+            instruction.b(),
+            instruction.c(),
+            instruction.imm(),
         );
-        out.u8(function.initial_register as u8);
-        out.u32(function.code.len() as u32);
-        for instruction in &function.code {
-            out.instruction(instruction.op(), instruction.a(), instruction.b(), instruction.c(), instruction.imm());
-        }
-        out.u32(function.wide.len() as u32);
-        for instruction in &function.wide {
-            out.instruction(instruction.op(), instruction.a(), instruction.b(), instruction.c(), instruction.imm());
-        }
-        out.u32(function.handlers.len() as u32);
-        for handler in &function.handlers {
-            out.u32(handler.start);
-            out.u32(handler.end);
-            out.u32(handler.target);
-            let (kind, slot) = match handler.slot {
-                None => (THROWN_VALUE_DISCARDED, u16::MAX),
-                Some(super::ThrownValueSlot::Local(slot)) => (THROWN_VALUE_IN_LOCAL, slot),
-                Some(super::ThrownValueSlot::Register(register)) => (THROWN_VALUE_IN_REGISTER, register),
-            };
-            out.u8(kind);
-            out.u16(slot);
-            out.u32(handler.return_target.unwrap_or(u32::MAX));
-            out.u16(handler.return_slot.unwrap_or(u16::MAX));
-            out.u16(handler.with_depth);
-        }
-        out.source_positions(&function.source_positions);
-        // The memos below are a lowered record's, which an unlowered one derives once lowered.
-        if out.packed || out.unlowered {
-            return;
-        }
-        let computed;
-        let plain: &[u64] = match function.plain_locals.get() {
-            Some(words) => &words[..],
-            None => {
-                computed = function.plain_local_slots(superinstructions);
-                computed.words()
+    }
+    out.u32(function.wide.len() as u32);
+    for instruction in &function.wide {
+        out.instruction(
+            instruction.op(),
+            instruction.a(),
+            instruction.b(),
+            instruction.c(),
+            instruction.imm(),
+        );
+    }
+    out.u32(function.handlers.len() as u32);
+    for handler in &function.handlers {
+        out.u32(handler.start);
+        out.u32(handler.end);
+        out.u32(handler.target);
+        let (kind, slot) = match handler.slot {
+            None => (THROWN_VALUE_DISCARDED, u16::MAX),
+            Some(super::ThrownValueSlot::Local(slot)) => (THROWN_VALUE_IN_LOCAL, slot),
+            Some(super::ThrownValueSlot::Register(register)) => {
+                (THROWN_VALUE_IN_REGISTER, register)
             }
         };
-        for byte in 0..usize::from(function.locals).div_ceil(u8::BITS as usize) {
-            out.u8((plain[byte / 8] >> (byte % 8 * 8)) as u8);
+        out.u8(kind);
+        out.u16(slot);
+        out.u32(handler.return_target.unwrap_or(u32::MAX));
+        out.u16(handler.return_slot.unwrap_or(u16::MAX));
+        out.u16(handler.with_depth);
+    }
+    out.source_positions(&function.source_positions);
+    // The memos below are a lowered record's, which an unlowered one derives once lowered.
+    if out.packed || out.unlowered {
+        return;
+    }
+    let computed;
+    let plain: &[u64] = match function.plain_locals.get() {
+        Some(words) => &words[..],
+        None => {
+            computed = function.plain_local_slots(superinstructions);
+            computed.words()
         }
-        out.u32(derived_facts);
+    };
+    for byte in 0..usize::from(function.locals).div_ceil(u8::BITS as usize) {
+        out.u8((plain[byte / 8] >> (byte % 8 * 8)) as u8);
+    }
+    out.u32(derived_facts);
 }
 
 /// The header a decoder keeps for a function whose record stays encoded (`FunctionHeader`).
@@ -1302,244 +1466,269 @@ fn write_function_header(out: &mut BinaryWriter, header: &super::FunctionHeader)
 /// `write_function`'s record.
 /// `header` is a packed record's slot header, which holds the fields `write_function` leaves out
 /// of a packed record; a disk record carries them and reads with `None`.
-fn read_function(input: &mut BinaryReader<'_>, header: Option<&super::FunctionHeader>) -> Result<Function, String> {
-        debug_assert_eq!(header.is_some(), input.packed);
-        let (parent, name, inferred_name) = match header {
-            Some(header) => (header.parent, header.name, header.inferred_name),
-            None => (input.option_u32()?, input.option_atom()?, input.option_atom()?),
-        };
-        let is_arrow = match header {
-            Some(header) => header.is_arrow,
-            None => input.flag("arrow function")?,
-        };
-        let self_binding_slot = match input.u16()? {
-            u16::MAX => None,
-            slot => Some(slot),
-        };
-        let source_span = match header {
-            Some(header) => header.source_span,
-            None => match input.u8()? {
-                0 => None,
-                _ => Some(super::SourceSpan {
-                    start: input.u32()?,
-                    end: input.u32()?,
-                }),
-            },
-        };
-        let params = input.u16()?;
-        let length = match header {
-            Some(header) => header.length,
-            None => input.u16()?,
-        };
-        let parameter_end_pc = input.u32()?;
-        let parameter_atoms = input.list(|input| input.atom())?;
-        let declared_parameters = input.list(|input| input.u16())?;
-        let rest = input.flag("rest")?;
-        let is_async = input.flag("async function")?;
-        let is_generator = input.flag("generator function")?;
-        let is_class_constructor = input.flag("class constructor")?;
-        let derived_constructor = input.flag("derived constructor")?;
-        let instance_initializer = input.option_u32()?;
-        let constant_fields = read_constant_fields(input)?;
-        let super_home_atom = input.option_atom()?;
-        let constructible = input.flag("constructible function")?;
-        let class_initializer = input.flag("class field initializer")?;
-        let prototype_unobservable = input.flag("prototype observability")?;
-        let parameter_eval_arguments_error = input.flag("parameter eval")?;
-        let (unaliased_arguments, rest_alias) = match input.u8()? {
-            flags if flags & !(UNALIASED_ARGUMENTS_BIT | REST_ALIAS_BIT) == 0 => (flags & UNALIASED_ARGUMENTS_BIT != 0, flags & REST_ALIAS_BIT != 0),
-            _ => return Err("invalid unaliased arguments flags".into()),
-        };
-        let simple_parameters = input.flag("simple parameters")?;
-        let strict = input.flag("strict function")?;
-        let arguments_slot = match input.u16()? {
-            u16::MAX => None,
-            slot => Some(slot),
-        };
-        let locals = input.u16()?;
-        let local_atoms = input.list(|input| input.atom())?;
-        let local_registers = input.list(|input| {
-            Ok(LocalRegister {
-                local: input.u16()?,
-                register: input.u16()?,
-            })
-        })?;
-        let environment_atoms = input.list(|input| input.atom())?;
-        let mut name_bindings = input.list(read_eval_binding)?;
-        input.restore_atom_order(&mut name_bindings);
-        let environment_clones = crate::bytecode::EnvironmentClones::read(input)?;
-        let selective_capture_slots = match input.u8()? {
+fn read_function(
+    input: &mut BinaryReader<'_>,
+    header: Option<&super::FunctionHeader>,
+) -> Result<Function, String> {
+    debug_assert_eq!(header.is_some(), input.packed);
+    let (parent, name, inferred_name) = match header {
+        Some(header) => (header.parent, header.name, header.inferred_name),
+        None => (
+            input.option_u32()?,
+            input.option_atom()?,
+            input.option_atom()?,
+        ),
+    };
+    let is_arrow = match header {
+        Some(header) => header.is_arrow,
+        None => input.flag("arrow function")?,
+    };
+    let self_binding_slot = match input.u16()? {
+        u16::MAX => None,
+        slot => Some(slot),
+    };
+    let source_span = match header {
+        Some(header) => header.source_span,
+        None => match input.u8()? {
             0 => None,
-            1 => Some(input.u16s()?.into()),
-            _ => return Err("invalid selective capture layout".into()),
-        };
-        let declared_functions = input.u16s()?.into();
-        let declared_captures = input.u16s()?.into();
-        let inherited_with_scope = input.flag("inherited with-scope")?;
-        let lexical_atoms = input.list(|input| input.atom())?;
-        let global_lexical_atoms = input.list(|input| input.atom())?;
-        let global_var_atoms = input.list(|input| input.atom())?;
-        let global_function_atoms = input.list(|input| input.atom())?;
-        let global_annex_b_var_atoms = input.list(|input| input.atom())?;
-        let global_immutable_atoms = input.list(|input| input.atom())?;
-        let binding_sites = input.list(|input| {
-            let resume_pc = input.u32()?;
-            let mut bindings = input.list(read_eval_binding)?;
-            input.restore_atom_order(&mut bindings);
-            Ok(BindingSite {
-                resume_pc,
-                bindings,
-            })
-        })?;
-        let registers = input.u16()?;
-        let dispatch = match header {
-            Some(header) => header.dispatch,
-            None => input.dispatch_class()?,
-        };
-        let covered = input.flag("register root coverage")?;
-        let register_roots = super::RegisterRoots::new(covered);
-        let undefined_register =
-            Some(input.u16()?).filter(|register| *register != NO_UNDEFINED_REGISTER);
-        let parameter_registers = Some(input.u16()?).filter(|base| *base != NO_PARAMETER_REGISTERS);
-        let initial_register = match input.u8()? {
-            0 => InitialRegister::Undefined,
-            1 => InitialRegister::I32Zero,
-            _ => return Err("invalid residual initial register".into()),
-        };
-        // A narrow instruction naming an atom the reader's id for which no longer fits it is
-        // widened, as the compiler widens what does not fit (`Compiler::emit`).
-        let mut widened = Vec::new();
-        let mut pc = 0;
-        let mut code = input.list(|input| {
-            let at = pc;
-            pc += 1;
-            let (op, a, b, c, imm) = input.instruction()?;
-            if op.is_wide_marker() {
-                return Instr::wide_from_fields(a, b, c, imm)
-                    .ok_or_else(|| String::from("residual wide index exceeds domain"));
-            }
-            Ok(Instr::try_new(op, a, b, c, imm).unwrap_or_else(|| {
-                widened.push((at, WideInstruction::new(op, a, b, c, imm)));
-                // Replaced by the widened entry's marker below.
-                Instr::new(Op::Nop, 0, 0, 0, 0)
-            }))
-        })?;
-        let mut wide = input.list(|input| {
-            let (op, a, b, c, imm) = input.instruction()?;
-            if op.is_wide_marker() {
-                return Err("invalid residual wide opcode".into());
-            }
-            Ok(WideInstruction::new(op, a, b, c, imm))
-        })?;
-        for (at, instruction) in widened {
-            code[at] = Instr::wide(wide.len())
-                .ok_or_else(|| String::from("residual wide index exceeds domain"))?;
-            wide.push(instruction);
+            _ => Some(super::SourceSpan {
+                start: input.u32()?,
+                end: input.u32()?,
+            }),
+        },
+    };
+    let params = input.u16()?;
+    let length = match header {
+        Some(header) => header.length,
+        None => input.u16()?,
+    };
+    let parameter_end_pc = input.u32()?;
+    let parameter_atoms = input.list(|input| input.atom())?;
+    let declared_parameters = input.list(|input| input.u16())?;
+    let rest = input.flag("rest")?;
+    let is_async = input.flag("async function")?;
+    let is_generator = input.flag("generator function")?;
+    let is_class_constructor = input.flag("class constructor")?;
+    let derived_constructor = input.flag("derived constructor")?;
+    let instance_initializer = input.option_u32()?;
+    let constant_fields = read_constant_fields(input)?;
+    let super_home_atom = input.option_atom()?;
+    let constructible = input.flag("constructible function")?;
+    let class_initializer = input.flag("class field initializer")?;
+    let prototype_unobservable = input.flag("prototype observability")?;
+    let parameter_eval_arguments_error = input.flag("parameter eval")?;
+    let (unaliased_arguments, rest_alias) = match input.u8()? {
+        flags if flags & !(UNALIASED_ARGUMENTS_BIT | REST_ALIAS_BIT) == 0 => (
+            flags & UNALIASED_ARGUMENTS_BIT != 0,
+            flags & REST_ALIAS_BIT != 0,
+        ),
+        _ => return Err("invalid unaliased arguments flags".into()),
+    };
+    let simple_parameters = input.flag("simple parameters")?;
+    let strict = input.flag("strict function")?;
+    let arguments_slot = match input.u16()? {
+        u16::MAX => None,
+        slot => Some(slot),
+    };
+    let locals = input.u16()?;
+    let local_atoms = input.list(|input| input.atom())?;
+    let local_registers = input.list(|input| {
+        Ok(LocalRegister {
+            local: input.u16()?,
+            register: input.u16()?,
+        })
+    })?;
+    let environment_atoms = input.list(|input| input.atom())?;
+    let mut name_bindings = input.list(read_eval_binding)?;
+    input.restore_atom_order(&mut name_bindings);
+    let environment_clones = crate::bytecode::EnvironmentClones::read(input)?;
+    let selective_capture_slots = match input.u8()? {
+        0 => None,
+        1 => Some(input.u16s()?.into()),
+        _ => return Err("invalid selective capture layout".into()),
+    };
+    let declared_functions = input.u16s()?.into();
+    let declared_captures = input.u16s()?.into();
+    let inherited_with_scope = input.flag("inherited with-scope")?;
+    let lexical_atoms = input.list(|input| input.atom())?;
+    let global_lexical_atoms = input.list(|input| input.atom())?;
+    let global_var_atoms = input.list(|input| input.atom())?;
+    let global_function_atoms = input.list(|input| input.atom())?;
+    let global_annex_b_var_atoms = input.list(|input| input.atom())?;
+    let global_immutable_atoms = input.list(|input| input.atom())?;
+    let binding_sites = input.list(|input| {
+        let resume_pc = input.u32()?;
+        let mut bindings = input.list(read_eval_binding)?;
+        input.restore_atom_order(&mut bindings);
+        Ok(BindingSite {
+            resume_pc,
+            bindings,
+        })
+    })?;
+    let registers = input.u16()?;
+    let dispatch = match header {
+        Some(header) => header.dispatch,
+        None => input.dispatch_class()?,
+    };
+    let covered = input.flag("register root coverage")?;
+    let register_roots = super::RegisterRoots::new(covered);
+    let undefined_register =
+        Some(input.u16()?).filter(|register| *register != NO_UNDEFINED_REGISTER);
+    let parameter_registers = Some(input.u16()?).filter(|base| *base != NO_PARAMETER_REGISTERS);
+    let initial_register = match input.u8()? {
+        0 => InitialRegister::Undefined,
+        1 => InitialRegister::I32Zero,
+        _ => return Err("invalid residual initial register".into()),
+    };
+    // A narrow instruction naming an atom the reader's id for which no longer fits it is
+    // widened, as the compiler widens what does not fit (`Compiler::emit`).
+    let mut widened = Vec::new();
+    let mut pc = 0;
+    let mut code = input.list(|input| {
+        let at = pc;
+        pc += 1;
+        let (op, a, b, c, imm) = input.instruction()?;
+        if op.is_wide_marker() {
+            return Instr::wide_from_fields(a, b, c, imm)
+                .ok_or_else(|| String::from("residual wide index exceeds domain"));
         }
-        if !super::local_loads_in_bounds(&code, &wide, locals) {
-            return Err("invalid residual local load".into());
+        Ok(Instr::try_new(op, a, b, c, imm).unwrap_or_else(|| {
+            widened.push((at, WideInstruction::new(op, a, b, c, imm)));
+            // Replaced by the widened entry's marker below.
+            Instr::new(Op::Nop, 0, 0, 0, 0)
+        }))
+    })?;
+    let mut wide = input.list(|input| {
+        let (op, a, b, c, imm) = input.instruction()?;
+        if op.is_wide_marker() {
+            return Err("invalid residual wide opcode".into());
         }
-        let handlers = input.list(|input| {
-            let start = input.u32()?;
-            let end = input.u32()?;
-            let target = input.u32()?;
-            let kind = input.u8()?;
-            let slot = input.u16()?;
-            let slot = match kind {
-                THROWN_VALUE_DISCARDED => None,
-                THROWN_VALUE_IN_LOCAL => Some(super::ThrownValueSlot::Local(slot)),
-                THROWN_VALUE_IN_REGISTER => Some(super::ThrownValueSlot::Register(slot)),
-                _ => return Err("invalid residual handler slot kind".into()),
-            };
-            let return_target = input.u32()?;
-            let return_slot = input.u16()?;
-            let with_depth = input.u16()?;
-            Ok(Handler {
-                start,
-                end,
-                target,
-                slot,
-                return_target: (return_target != u32::MAX).then_some(return_target),
-                return_slot: (return_slot != u16::MAX).then_some(return_slot),
-                with_depth,
-            })
-        })?;
-        let source_positions = input.source_positions()?;
-        let packed = input.packed || input.unlowered;
-        let plain_bytes = if packed { Vec::new() } else { (0..usize::from(locals).div_ceil(u8::BITS as usize)).map(|_| input.u8()).collect::<Result<Vec<_>, _>>()? };
-        let plain_locals: crate::heap::ThinBoxSlice<u64> = if packed { Default::default() } else { crate::bitset::words_from_le_bytes(usize::from(locals), &plain_bytes).into() };
-        let derived_facts = if packed { 0 } else { input.u32()? };
-        let function = Function {
-            parent,
-            name,
-            inferred_name,
-            is_arrow,
-            self_binding_slot,
-            source_span,
-            params,
-            length,
-            parameter_end_pc,
-            parameter_atoms: parameter_atoms.into(),
-            rare: crate::bytecode::FunctionRare {
-                declared_parameters: declared_parameters.into(),
-                global_declarations: super::GlobalDeclarations::new(
-                    global_lexical_atoms,
-                    global_var_atoms,
-                    global_function_atoms,
-                    global_annex_b_var_atoms,
-                    global_immutable_atoms,
-                )
-                .boxed(),
-                instance_initializer,
-            }
+        Ok(WideInstruction::new(op, a, b, c, imm))
+    })?;
+    for (at, instruction) in widened {
+        code[at] = Instr::wide(wide.len())
+            .ok_or_else(|| String::from("residual wide index exceeds domain"))?;
+        wide.push(instruction);
+    }
+    if !super::local_loads_in_bounds(&code, &wide, locals) {
+        return Err("invalid residual local load".into());
+    }
+    let handlers = input.list(|input| {
+        let start = input.u32()?;
+        let end = input.u32()?;
+        let target = input.u32()?;
+        let kind = input.u8()?;
+        let slot = input.u16()?;
+        let slot = match kind {
+            THROWN_VALUE_DISCARDED => None,
+            THROWN_VALUE_IN_LOCAL => Some(super::ThrownValueSlot::Local(slot)),
+            THROWN_VALUE_IN_REGISTER => Some(super::ThrownValueSlot::Register(slot)),
+            _ => return Err("invalid residual handler slot kind".into()),
+        };
+        let return_target = input.u32()?;
+        let return_slot = input.u16()?;
+        let with_depth = input.u16()?;
+        Ok(Handler {
+            start,
+            end,
+            target,
+            slot,
+            return_target: (return_target != u32::MAX).then_some(return_target),
+            return_slot: (return_slot != u16::MAX).then_some(return_slot),
+            with_depth,
+        })
+    })?;
+    let source_positions = input.source_positions()?;
+    let packed = input.packed || input.unlowered;
+    let plain_bytes = if packed {
+        Vec::new()
+    } else {
+        (0..usize::from(locals).div_ceil(u8::BITS as usize))
+            .map(|_| input.u8())
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    let plain_locals: crate::heap::ThinBoxSlice<u64> = if packed {
+        Default::default()
+    } else {
+        crate::bitset::words_from_le_bytes(usize::from(locals), &plain_bytes).into()
+    };
+    let derived_facts = if packed { 0 } else { input.u32()? };
+    let function = Function {
+        parent,
+        name,
+        inferred_name,
+        is_arrow,
+        self_binding_slot,
+        source_span,
+        params,
+        length,
+        parameter_end_pc,
+        parameter_atoms: parameter_atoms.into(),
+        rare: crate::bytecode::FunctionRare {
+            declared_parameters: declared_parameters.into(),
+            global_declarations: super::GlobalDeclarations::new(
+                global_lexical_atoms,
+                global_var_atoms,
+                global_function_atoms,
+                global_annex_b_var_atoms,
+                global_immutable_atoms,
+            )
             .boxed(),
-            rest,
-            is_async,
-            is_generator,
-            is_class_constructor,
-            derived_constructor,
-            constant_fields: constant_fields.into(),
-            super_home_atom,
-            constructible,
-            prototype_unobservable,
-            class_initializer,
-            parameter_eval_arguments_error,
-            unaliased_arguments, rest_alias,
-            arguments_slot,
-            simple_parameters,
-            strict,
-            locals,
-            local_atoms: local_atoms.into(),
-            local_registers: local_registers.into(),
-            environment_atoms: environment_atoms.into(),
-            selective_capture_slots,
-            declared_functions,
-            declared_captures,
-            inherited_with_scope,
-            environment_clones,
-            name_bindings: crate::bytecode::NameBindings::flat(name_bindings),
-            lexical_atoms: lexical_atoms.into(),
-            binding_sites: binding_sites.into(),
-            source_positions,
-            code,
-            wide,
-            registers,
-            dispatch,
-            decoded: Default::default(),
-            plain_locals: if packed { std::cell::OnceCell::new() } else { std::cell::OnceCell::from(plain_locals) },
-            caches: Default::default(),
-            lazy_flags: Default::default(),
-            call_plan: Default::default(),
-            handlers: handlers.into(),
-            register_roots,
-            undefined_register,
-            parameter_registers,
-            initial_register,
-        };
-        if !packed {
-            function.seed_derived_facts(derived_facts);
+            instance_initializer,
         }
-        Ok(function)
+        .boxed(),
+        rest,
+        is_async,
+        is_generator,
+        is_class_constructor,
+        derived_constructor,
+        constant_fields: constant_fields.into(),
+        super_home_atom,
+        constructible,
+        prototype_unobservable,
+        class_initializer,
+        parameter_eval_arguments_error,
+        unaliased_arguments,
+        rest_alias,
+        arguments_slot,
+        simple_parameters,
+        strict,
+        locals,
+        local_atoms: local_atoms.into(),
+        local_registers: local_registers.into(),
+        environment_atoms: environment_atoms.into(),
+        selective_capture_slots,
+        declared_functions,
+        declared_captures,
+        inherited_with_scope,
+        environment_clones,
+        name_bindings: crate::bytecode::NameBindings::flat(name_bindings),
+        lexical_atoms: lexical_atoms.into(),
+        binding_sites: binding_sites.into(),
+        source_positions,
+        code,
+        wide,
+        registers,
+        dispatch,
+        decoded: Default::default(),
+        plain_locals: if packed {
+            std::cell::OnceCell::new()
+        } else {
+            std::cell::OnceCell::from(plain_locals)
+        },
+        caches: Default::default(),
+        lazy_flags: Default::default(),
+        call_plan: Default::default(),
+        handlers: handlers.into(),
+        register_roots,
+        undefined_register,
+        parameter_registers,
+        initial_register,
+    };
+    if !packed {
+        function.seed_derived_facts(derived_facts);
+    }
+    Ok(function)
 }
 
 /// `write_function_header`'s header.
@@ -1548,7 +1737,10 @@ fn read_function_header(input: &mut BinaryReader<'_>) -> Result<super::FunctionH
     let name = input.option_atom()?;
     let inferred_name = input.option_atom()?;
     let source_span = if input.flag("source span")? {
-        Some(super::SourceSpan { start: input.u32()?, end: input.u32()? })
+        Some(super::SourceSpan {
+            start: input.u32()?,
+            end: input.u32()?,
+        })
     } else {
         None
     };
@@ -1579,19 +1771,36 @@ pub(super) fn decode_deferred_function(
 ) -> Option<Result<Function, String>> {
     let record = (*records.ranges.get(index)?)?;
     let start = record.start as usize;
-    let bytes = records.bytes.as_ref().as_ref().get(start..start + record.length())?;
+    let bytes = records
+        .bytes
+        .as_ref()
+        .as_ref()
+        .get(start..start + record.length())?;
     if compact_checksum(bytes) != record.checksum {
         return Some(Err("deferred record checksum mismatch".into()));
     }
-    let mut reader = BinaryReader { bytes, cursor: 0, atoms: records.atoms.clone(), packed: false, unlowered: record.unlowered() };
+    let mut reader = BinaryReader {
+        bytes,
+        cursor: 0,
+        atoms: records.atoms.clone(),
+        packed: false,
+        unlowered: record.unlowered(),
+    };
     Some(read_function(&mut reader, None).and_then(|function| reader.finish().map(|()| function)))
 }
 
 /// The bytes of function `index`'s deferred record, when it has one.
-pub(super) fn deferred_record_bytes(records: &super::EncodedRecords, index: usize) -> Option<&[u8]> {
+pub(super) fn deferred_record_bytes(
+    records: &super::EncodedRecords,
+    index: usize,
+) -> Option<&[u8]> {
     let record = (*records.ranges.get(index)?)?;
     let start = record.start as usize;
-    records.bytes.as_ref().as_ref().get(start..start + record.length())
+    records
+        .bytes
+        .as_ref()
+        .as_ref()
+        .get(start..start + record.length())
 }
 
 /// A lowered instruction's fixed-width record: four `u16` fields and a `u32` immediate.
@@ -1921,13 +2130,23 @@ fn read_optional_string(input: &mut BinaryReader<'_>) -> Result<Option<String>, 
 fn write_module_requests(out: &mut BinaryWriter, requests: &[ModuleRequest]) {
     out.u32(requests.len() as u32);
     for request in requests {
-        write_request_header(out, &request.source, request.phase, request.module_type.as_deref());
+        write_request_header(
+            out,
+            &request.source,
+            request.phase,
+            request.module_type.as_deref(),
+        );
     }
 }
 
 /// A module request's header: its source, phase and module type, as a request and an import
 /// binding both begin (`read_module_request` reads it back).
-fn write_request_header(out: &mut BinaryWriter, source: &str, phase: ModuleRequestPhase, module_type: Option<&str>) {
+fn write_request_header(
+    out: &mut BinaryWriter,
+    source: &str,
+    phase: ModuleRequestPhase,
+    module_type: Option<&str>,
+) {
     out.string(source);
     out.u8(phase.binary_tag());
     write_optional_string(out, module_type);
@@ -1938,7 +2157,11 @@ fn read_module_request(input: &mut BinaryReader<'_>) -> Result<ModuleRequest, St
     let phase = ModuleRequestPhase::from_binary_tag(input.u8()?)
         .ok_or_else(|| "invalid residual module request phase".to_string())?;
     let module_type = read_optional_string(input)?;
-    Ok(ModuleRequest { source, phase, module_type })
+    Ok(ModuleRequest {
+        source,
+        phase,
+        module_type,
+    })
 }
 
 fn read_module_requests(input: &mut BinaryReader<'_>) -> Result<Vec<ModuleRequest>, String> {
@@ -2057,7 +2280,10 @@ fn write_declared_layouts(out: &mut BinaryWriter, declared: &super::DeclaredType
 }
 
 /// The declared type names, or none (0) when the environment has none (1 otherwise).
-fn write_type_names(out: &mut BinaryWriter, type_names: Option<&[super::declared_types::SavedTypeName]>) {
+fn write_type_names(
+    out: &mut BinaryWriter,
+    type_names: Option<&[super::declared_types::SavedTypeName]>,
+) {
     match type_names {
         None => out.u8(0),
         Some(names) => {
@@ -2082,8 +2308,12 @@ fn write_type_names(out: &mut BinaryWriter, type_names: Option<&[super::declared
     }
 }
 
-fn read_declared_types(input: &mut BinaryReader<'_>) -> Result<Option<Box<super::DeclaredTypes>>, String> {
-    if input.u8()? == 0 { return Ok(None); }
+fn read_declared_types(
+    input: &mut BinaryReader<'_>,
+) -> Result<Option<Box<super::DeclaredTypes>>, String> {
+    if input.u8()? == 0 {
+        return Ok(None);
+    }
     let mut declared = super::DeclaredTypes::default();
     read_declared_entries(input, &mut declared)?;
     read_declared_members(input, &mut declared)?;
@@ -2095,12 +2325,21 @@ fn read_declared_types(input: &mut BinaryReader<'_>) -> Result<Option<Box<super:
 }
 
 /// The declarations and enum constants of a declared environment (`write_declared_entries`).
-fn read_declared_entries(input: &mut BinaryReader<'_>, declared: &mut super::DeclaredTypes) -> Result<(), String> {
+fn read_declared_entries(
+    input: &mut BinaryReader<'_>,
+    declared: &mut super::DeclaredTypes,
+) -> Result<(), String> {
     declared.declared = input.list(|input| {
-        let kind = super::DeclaredKind::from_binary_tag(input.u8()?).ok_or_else(|| "invalid declared kind".to_string())?;
+        let kind = super::DeclaredKind::from_binary_tag(input.u8()?)
+            .ok_or_else(|| "invalid declared kind".to_string())?;
         let name = input.string()?;
         let named = input.bool()?;
-        Ok(super::Declared { kind, name: named.then(|| name.into_boxed_str()), start: input.u32()?, end: input.u32()? })
+        Ok(super::Declared {
+            kind,
+            name: named.then(|| name.into_boxed_str()),
+            start: input.u32()?,
+            end: input.u32()?,
+        })
     })?;
     declared.enum_constants = input.list(|input| {
         let enumeration = input.string()?.into_boxed_str();
@@ -2116,7 +2355,10 @@ fn read_declared_entries(input: &mut BinaryReader<'_>, declared: &mut super::Dec
 }
 
 /// The class fields, signatures, locals and parameter members (`write_declared_members`).
-fn read_declared_members(input: &mut BinaryReader<'_>, declared: &mut super::DeclaredTypes) -> Result<(), String> {
+fn read_declared_members(
+    input: &mut BinaryReader<'_>,
+    declared: &mut super::DeclaredTypes,
+) -> Result<(), String> {
     declared.fields = input.list(|input| {
         let class_start = input.u32()?;
         let name = input.string()?.into_boxed_str();
@@ -2127,7 +2369,13 @@ fn read_declared_members(input: &mut BinaryReader<'_>, declared: &mut super::Dec
             1 => true,
             _ => return Err("invalid declared field static flag".to_string()),
         };
-        Ok(super::declared_types::DeclaredField { class_start, name, languages, elements, is_static })
+        Ok(super::declared_types::DeclaredField {
+            class_start,
+            name,
+            languages,
+            elements,
+            is_static,
+        })
     })?;
     declared.signatures = input.list(|input| {
         Ok(super::DeclaredSignature {
@@ -2157,22 +2405,39 @@ fn read_declared_members(input: &mut BinaryReader<'_>, declared: &mut super::Dec
 }
 
 /// The parameter classes and parameter language sets (`write_declared_parameters`).
-fn read_declared_parameters(input: &mut BinaryReader<'_>, declared: &mut super::DeclaredTypes) -> Result<(), String> {
+fn read_declared_parameters(
+    input: &mut BinaryReader<'_>,
+    declared: &mut super::DeclaredTypes,
+) -> Result<(), String> {
     declared.parameter_classes = input.list(|input| {
-        Ok(super::DeclaredParameterClass { function: input.u32()?, parameter: input.u16()?, class: input.u32()? })
+        Ok(super::DeclaredParameterClass {
+            function: input.u32()?,
+            parameter: input.u16()?,
+            class: input.u32()?,
+        })
     })?;
     declared.parameters = input.list(|input| {
-        Ok(super::DeclaredParameter { function: input.u32()?, parameter: input.u16()?, languages: input.u16()? })
+        Ok(super::DeclaredParameter {
+            function: input.u32()?,
+            parameter: input.u16()?,
+            languages: input.u16()?,
+        })
     })?;
     Ok(())
 }
 
 /// The receiver layouts and local members (`write_declared_layouts`).
-fn read_declared_layouts(input: &mut BinaryReader<'_>, declared: &mut super::DeclaredTypes) -> Result<(), String> {
+fn read_declared_layouts(
+    input: &mut BinaryReader<'_>,
+    declared: &mut super::DeclaredTypes,
+) -> Result<(), String> {
     declared.layouts = input.list(|input| {
         let class_start = input.u32()?;
         let names = input.list(|input| Ok(input.string()?.into_boxed_str()))?;
-        Ok(super::declared_types::DeclaredLayout { class_start, names: names.into_boxed_slice() })
+        Ok(super::declared_types::DeclaredLayout {
+            class_start,
+            names: names.into_boxed_slice(),
+        })
     })?;
     declared.local_members = input.list(|input| {
         Ok(super::DeclaredLocalMember {
@@ -2186,7 +2451,9 @@ fn read_declared_layouts(input: &mut BinaryReader<'_>, declared: &mut super::Dec
 }
 
 /// The declared type names, if the environment has any (`write_type_names`).
-fn read_type_names(input: &mut BinaryReader<'_>) -> Result<Option<std::rc::Rc<[super::SavedTypeName]>>, String> {
+fn read_type_names(
+    input: &mut BinaryReader<'_>,
+) -> Result<Option<std::rc::Rc<[super::SavedTypeName]>>, String> {
     match input.u8()? {
         0 => Ok(None),
         1 => {
@@ -2197,11 +2464,21 @@ fn read_type_names(input: &mut BinaryReader<'_>) -> Result<Option<std::rc::Rc<[s
                 let has_class = input.bool()?;
                 let class = input.u32()?;
                 let members = if input.bool()? {
-                    Some(input.list(|input| Ok((input.string()?.into_boxed_str(), input.u16()?)))?.into_boxed_slice())
+                    Some(
+                        input
+                            .list(|input| Ok((input.string()?.into_boxed_str(), input.u16()?)))?
+                            .into_boxed_slice(),
+                    )
                 } else {
                     None
                 };
-                Ok(super::SavedTypeName { name, languages, alias, class: has_class.then_some(class), members })
+                Ok(super::SavedTypeName {
+                    name,
+                    languages,
+                    alias,
+                    class: has_class.then_some(class),
+                    members,
+                })
             })?;
             Ok(Some(names.into()))
         }
@@ -2219,8 +2496,16 @@ fn write_declared_docs(out: &mut BinaryWriter, docs: &[super::declared_types::De
     }
 }
 
-fn read_declared_docs(input: &mut BinaryReader<'_>) -> Result<Vec<super::declared_types::DeclaredDoc>, String> {
-    input.list(|input| Ok(super::declared_types::DeclaredDoc { function: input.u32()?, start: input.u32()?, end: input.u32()? }))
+fn read_declared_docs(
+    input: &mut BinaryReader<'_>,
+) -> Result<Vec<super::declared_types::DeclaredDoc>, String> {
+    input.list(|input| {
+        Ok(super::declared_types::DeclaredDoc {
+            function: input.u32()?,
+            start: input.u32()?,
+            end: input.u32()?,
+        })
+    })
 }
 
 fn write_module_link_plan(out: &mut BinaryWriter, plan: Option<&ModuleLinkPlan>) {
@@ -2243,7 +2528,11 @@ fn write_module_link_plan(out: &mut BinaryWriter, plan: Option<&ModuleLinkPlan>)
     for reexport in &plan.reexports {
         out.u8(reexport.kind().binary_tag());
         match reexport {
-            ModuleReexport::Named { source, imported, exported } => {
+            ModuleReexport::Named {
+                source,
+                imported,
+                exported,
+            } => {
                 out.string(source);
                 out.string(imported);
                 out.string(exported);
@@ -2272,7 +2561,9 @@ fn read_module_link_plan(input: &mut BinaryReader<'_>) -> Result<Option<ModuleLi
                         imported: input.string()?,
                         exported: input.string()?,
                     },
-                    ModuleReexportKind::Star => ModuleReexport::Star { source: input.string()? },
+                    ModuleReexportKind::Star => ModuleReexport::Star {
+                        source: input.string()?,
+                    },
                     ModuleReexportKind::Namespace => ModuleReexport::Namespace {
                         source: input.string()?,
                         exported: input.string()?,
@@ -2290,36 +2581,59 @@ const ANALYSIS_EARLY_ERROR: u8 = 1;
 const ANALYSIS_PLAN: u8 = 2;
 
 /// A static module analysis as bytes, which the host's compile cache keeps for its text.
-pub(crate) fn encode_static_module_analysis(analysis: &crate::compile::StaticModuleAnalysis) -> Vec<u8> {
+pub(crate) fn encode_static_module_analysis(
+    analysis: &crate::compile::StaticModuleAnalysis,
+) -> Vec<u8> {
     let mut out = BinaryWriter::new();
     match analysis {
-        crate::compile::StaticModuleAnalysis { early_error: Some(message), .. } => {
+        crate::compile::StaticModuleAnalysis {
+            early_error: Some(message),
+            ..
+        } => {
             out.u8(ANALYSIS_EARLY_ERROR);
             out.string(message);
         }
-        crate::compile::StaticModuleAnalysis { early_error: None, plan: Some(plan) } => {
+        crate::compile::StaticModuleAnalysis {
+            early_error: None,
+            plan: Some(plan),
+        } => {
             out.u8(ANALYSIS_PLAN);
             write_module_requests(&mut out, &plan.requests);
             write_module_link_plan(&mut out, plan.link_plan.as_ref());
             out.u8(u8::from(plan.has_top_level_await));
         }
-        crate::compile::StaticModuleAnalysis { early_error: None, plan: None } => out.u8(ANALYSIS_UNBOUNDED),
+        crate::compile::StaticModuleAnalysis {
+            early_error: None,
+            plan: None,
+        } => out.u8(ANALYSIS_UNBOUNDED),
     }
     out.bytes
 }
 
-pub(crate) fn decode_static_module_analysis(bytes: &[u8]) -> Result<crate::compile::StaticModuleAnalysis, String> {
+pub(crate) fn decode_static_module_analysis(
+    bytes: &[u8],
+) -> Result<crate::compile::StaticModuleAnalysis, String> {
     let mut input = BinaryReader::new(bytes);
     let analysis = match input.u8()? {
-        ANALYSIS_UNBOUNDED => crate::compile::StaticModuleAnalysis { early_error: None, plan: None },
-        ANALYSIS_EARLY_ERROR => crate::compile::StaticModuleAnalysis { early_error: Some(input.string()?), plan: None },
+        ANALYSIS_UNBOUNDED => crate::compile::StaticModuleAnalysis {
+            early_error: None,
+            plan: None,
+        },
+        ANALYSIS_EARLY_ERROR => crate::compile::StaticModuleAnalysis {
+            early_error: Some(input.string()?),
+            plan: None,
+        },
         ANALYSIS_PLAN => {
             let requests = read_module_requests(&mut input)?;
             let link_plan = read_module_link_plan(&mut input)?;
             let has_top_level_await = input.flag("top-level await")?;
             crate::compile::StaticModuleAnalysis {
                 early_error: None,
-                plan: Some(crate::compile::StaticModulePlan { link_plan, requests, has_top_level_await }),
+                plan: Some(crate::compile::StaticModulePlan {
+                    link_plan,
+                    requests,
+                    has_top_level_await,
+                }),
             }
         }
         _ => return Err("invalid static module analysis tag".into()),

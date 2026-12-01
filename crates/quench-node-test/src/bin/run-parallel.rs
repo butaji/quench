@@ -22,8 +22,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use quench_node_test::case_process::{
-    cleanup_adopted_children, observe_parallel_case, worker_entry, RunResult,
-    DEFAULT_CASE_TIMEOUT_SECS,
+    DEFAULT_CASE_TIMEOUT_SECS, RunResult, cleanup_adopted_children, observe_parallel_case,
+    worker_entry,
 };
 
 const PARALLEL_DIR: &str = "tests/node/test/parallel";
@@ -142,7 +142,9 @@ fn print_help() {
     println!("  --parallel-dir PATH use another unchanged Node parallel checkout");
     println!("  --filter NAME       restrict fixtures by filename");
     println!("  --timeout-secs N    isolate each fixture with an N-second timeout (default 30)");
-    println!("  --jobs N            run up to N isolated fixtures concurrently (default: available CPUs)");
+    println!(
+        "  --jobs N            run up to N isolated fixtures concurrently (default: available CPUs)"
+    );
     println!("  --results PATH      write machine-readable results and inventory hash");
     println!("  --checkpoint PATH   persist each completed fixture as JSONL");
     println!("  --resume            continue completed fixtures from --checkpoint");
@@ -315,16 +317,18 @@ fn run_all(
             let pending_indices = &pending_indices;
             let exe = &exe;
             let next_entry = &next_entry;
-            scope.spawn(move || loop {
-                let pending_index = next_entry.fetch_add(1, Ordering::Relaxed);
-                let Some(&index) = pending_indices.get(pending_index) else {
-                    break;
-                };
-                let path = &entries[index];
-                let observation =
-                    observe_parallel_case(exe, path, Duration::from_secs(timeout_secs));
-                if sender.send((index, observation)).is_err() {
-                    break;
+            scope.spawn(move || {
+                loop {
+                    let pending_index = next_entry.fetch_add(1, Ordering::Relaxed);
+                    let Some(&index) = pending_indices.get(pending_index) else {
+                        break;
+                    };
+                    let path = &entries[index];
+                    let observation =
+                        observe_parallel_case(exe, path, Duration::from_secs(timeout_secs));
+                    if sender.send((index, observation)).is_err() {
+                        break;
+                    }
                 }
             });
         }

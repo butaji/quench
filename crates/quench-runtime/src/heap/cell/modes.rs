@@ -18,9 +18,15 @@ pub(crate) enum ObjectBrand {
 
 impl ObjectBrand {
     pub(crate) fn from_u8(byte: u8) -> Option<Self> {
-        [Self::Ordinary, Self::Arguments, Self::ModuleNamespace, Self::RawJson, Self::Error]
-            .get(usize::from(byte))
-            .copied()
+        [
+            Self::Ordinary,
+            Self::Arguments,
+            Self::ModuleNamespace,
+            Self::RawJson,
+            Self::Error,
+        ]
+        .get(usize::from(byte))
+        .copied()
     }
 }
 
@@ -40,7 +46,8 @@ impl ElementFacts {
     /// dense elements'. An array without extras has its dense length.
     pub(crate) const SPARSE_ELEMENTS: u8 = 1 << 3;
     /// The facts that keep elements from being ordinary and dense.
-    pub(crate) const NOT_ORDINARY: u8 = Self::INDEXED_DESCRIPTORS | Self::LENGTH_DESCRIPTOR | Self::SPARSE_ELEMENTS;
+    pub(crate) const NOT_ORDINARY: u8 =
+        Self::INDEXED_DESCRIPTORS | Self::LENGTH_DESCRIPTOR | Self::SPARSE_ELEMENTS;
     /// Every defined bit.
     pub(crate) const ALL: u8 = Self::NOT_ORDINARY | Self::SIDE_DESCRIPTORS;
 
@@ -66,7 +73,11 @@ impl ViewLength {
 
     /// `length` fixed, or tracking when `tracking` (which ignores `length`).
     pub(crate) fn new(length: usize, tracking: bool) -> Self {
-        if tracking { Self::TRACKING } else { Self::fixed(length) }
+        if tracking {
+            Self::TRACKING
+        } else {
+            Self::fixed(length)
+        }
     }
 
     /// The fixed length, or `None` while it tracks the buffer.
@@ -87,7 +98,8 @@ impl ViewLength {
     pub(crate) fn within(self, offset: usize, width: usize, byte_length: usize) -> Option<usize> {
         match self.get() {
             None => (offset <= byte_length).then(|| (byte_length - offset) / width),
-            Some(length) => (offset.saturating_add(length.saturating_mul(width)) <= byte_length).then_some(length),
+            Some(length) => (offset.saturating_add(length.saturating_mul(width)) <= byte_length)
+                .then_some(length),
         }
     }
 }

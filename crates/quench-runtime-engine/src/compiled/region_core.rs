@@ -15,7 +15,11 @@ pub(crate) struct RegionCore<'b> {
 }
 
 impl<'b> RegionCore<'b> {
-    pub(super) fn new(mut builder: FunctionBuilder<'b>, context: ir::Value, poll: Option<i64>) -> Self {
+    pub(super) fn new(
+        mut builder: FunctionBuilder<'b>,
+        context: ir::Value,
+        poll: Option<i64>,
+    ) -> Self {
         let poll = poll.map(|_| native_interrupt_pointer(&mut builder, context, true));
         Self {
             builder,
@@ -36,14 +40,27 @@ impl<'b> RegionCore<'b> {
         if let Some(poll) = self.poll {
             // The read faults once termination is requested, and the fault resumes as the
             // termination (`guard_fault`). Atomic, so it is neither merged nor dropped.
-            self.raw_atomic_load(quench_runtime::staged::machine::Lane::I8, MemFlagsData::trusted(), poll);
+            self.raw_atomic_load(
+                quench_runtime::staged::machine::Lane::I8,
+                MemFlagsData::trusted(),
+                poll,
+            );
             return;
         }
         let context = self.context;
         let flag = native_interrupt_pointer(&mut self.builder, context, false);
-        let termination = *self.termination_block.get_or_insert_with(|| self.builder.create_block());
+        let termination = *self
+            .termination_block
+            .get_or_insert_with(|| self.builder.create_block());
         // The poll is no speculation: the forced-deopt switch leaves it alone (`unforced`).
-        unforced(|| quench_runtime::staged::poll::back_edge_poll(&mut object_slots::emit(&mut self.builder), flag, termination)).expect("a guard always emits");
+        unforced(|| {
+            quench_runtime::staged::poll::back_edge_poll(
+                &mut object_slots::emit(&mut self.builder),
+                flag,
+                termination,
+            )
+        })
+        .expect("a guard always emits");
     }
 }
 
@@ -87,7 +104,12 @@ pub(super) enum Int32Extension {
 }
 
 impl<'b> Body<'b> {
-    pub(super) fn new(builder: FunctionBuilder<'b>, context: ir::Value, poll: Option<i64>, int32_extension: Int32Extension) -> Self {
+    pub(super) fn new(
+        builder: FunctionBuilder<'b>,
+        context: ir::Value,
+        poll: Option<i64>,
+        int32_extension: Int32Extension,
+    ) -> Self {
         Self {
             core: RegionCore::new(builder, context, poll),
             variables: Vec::new(),
@@ -147,9 +169,15 @@ impl<'b> Body<'b> {
     }
 
     /// The stored form of `value` in the register's view as `ty` (`view_ir`).
-    pub(super) fn view_value(&mut self, ty: quench_runtime::WasmType, value: ir::Value) -> ir::Value {
+    pub(super) fn view_value(
+        &mut self,
+        ty: quench_runtime::WasmType,
+        value: ir::Value,
+    ) -> ir::Value {
         match ty {
-            quench_runtime::WasmType::I32 if self.int32_extension == Int32Extension::Zero => self.zero_extend(value),
+            quench_runtime::WasmType::I32 if self.int32_extension == Int32Extension::Zero => {
+                self.zero_extend(value)
+            }
             _ => value,
         }
     }
@@ -158,7 +186,10 @@ impl<'b> Body<'b> {
     pub(super) fn write(&mut self, register: u16, ty: quench_runtime::WasmType, value: ir::Value) {
         use quench_runtime::staged::machine::Unary;
         let other = counterpart(ty);
-        let converted = self.raw_unary(Unary::Bitcast(emit_machine::of_in_lane(scalar_ir(other))), value);
+        let converted = self.raw_unary(
+            Unary::Bitcast(emit_machine::of_in_lane(scalar_ir(other))),
+            value,
+        );
         let stored = self.view_value(ty, value);
         let converted = self.view_value(other, converted);
         let variables = self.views(register);

@@ -28,21 +28,25 @@
 //! own beyond the interpreter's (the environment is young, or a resumed generator's, which joined the remembered
 //! set when its window opened). A body that runs in a frame holds storage with no slots, which every such row
 //! misses at; a loop region has no such storage and makes no such row.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::bytecode::{Function, InstructionField};
 
 /// Whether `slot` of `function` (the function with index `id`) is a local only its frame owns.
 fn frame_owned(function: &Function, id: u32, slot: usize) -> bool {
-    id != quench_runtime::vm::ROOT_FUNCTION_ID && function.plain_local_slot_is_safe(slot) && !function.local_slot_uses_environment(slot)
+    id != quench_runtime::vm::ROOT_FUNCTION_ID
+        && function.plain_local_slot_is_safe(slot)
+        && !function.local_slot_uses_environment(slot)
 }
 
 /// Whether `slot` of `function` (index `id`) lives in the storage of an activation's environment window, as the
 /// window handlers' `ENVIRONMENT` flavor reads it (`specialize_environment_window`): the function resolves no names at
 /// run time and no mapped `arguments` aliases the slot.
 pub(crate) fn env_owned(function: &Function, id: u32, slot: usize) -> bool {
-    id != quench_runtime::vm::ROOT_FUNCTION_ID && function.local_slot_uses_environment(slot) && !function.has_dynamic_scope_access()
+    id != quench_runtime::vm::ROOT_FUNCTION_ID
+        && function.local_slot_uses_environment(slot)
+        && !function.has_dynamic_scope_access()
         && quench_runtime::vm::arguments::mapped_arguments_slot(function, slot).is_none()
 }
 
@@ -51,55 +55,120 @@ pub(crate) fn env_owned(function: &Function, id: u32, slot: usize) -> bool {
 /// `environment_slot_define`), or the opening of its dead zone (`InitializeTdz`, the hole defined). A store copies its
 /// value to no register, is no self binding's and has no result flag.
 fn env_row(function: &Function, id: u32, instruction: WideInstruction) -> Option<Decoded> {
-    let owned = || u16::try_from(instruction.local_slot()).ok().filter(|slot| env_owned(function, id, usize::from(*slot)));
-    let plain_store = || instruction.optional_register_b().is_none() && instruction.result_flags() == 0
-        && !function.is_self_binding_slot(instruction.local_slot());
-    let define = |slot: u16, value: Source| Decoded { a: Some(value), ..Decoded::step(Step::Fast(Heap::EnvDefine(slot)), None) };
-    use quench_runtime::staged::{protocol_owned::OwnedVarStep, Operation, Protocol};
+    let owned = || {
+        u16::try_from(instruction.local_slot())
+            .ok()
+            .filter(|slot| env_owned(function, id, usize::from(*slot)))
+    };
+    let plain_store = || {
+        instruction.optional_register_b().is_none()
+            && instruction.result_flags() == 0
+            && !function.is_self_binding_slot(instruction.local_slot())
+    };
+    let define = |slot: u16, value: Source| Decoded {
+        a: Some(value),
+        ..Decoded::step(Step::Fast(Heap::EnvDefine(slot)), None)
+    };
+    use quench_runtime::staged::{Operation, Protocol, protocol_owned::OwnedVarStep};
     match crate::compiled::decoded(instruction) {
-        Some(Operation::Protocol { step: Protocol::Owned(OwnedVarStep::LoadLocal { .. }), .. }) | Some(Operation::LoadEnvLocal { .. })
-            if !instruction.writes_numeric_local() => {
-            owned().map(|slot| Decoded::step(Step::Fast(Heap::EnvLocal(slot)), Some(instruction.result_register())))
+        Some(Operation::Protocol {
+            step: Protocol::Owned(OwnedVarStep::LoadLocal { .. }),
+            ..
+        })
+        | Some(Operation::LoadEnvLocal { .. })
+            if !instruction.writes_numeric_local() =>
+        {
+            owned().map(|slot| {
+                Decoded::step(
+                    Step::Fast(Heap::EnvLocal(slot)),
+                    Some(instruction.result_register()),
+                )
+            })
         }
-        Some(Operation::Protocol { step: Protocol::Owned(OwnedVarStep::StoreLocal { .. }), .. }) | Some(Operation::StoreEnvLocal { .. })
-            if plain_store() => {
+        Some(Operation::Protocol {
+            step: Protocol::Owned(OwnedVarStep::StoreLocal { .. }),
+            ..
+        })
+        | Some(Operation::StoreEnvLocal { .. })
+            if plain_store() =>
+        {
             let value = Source::Register(instruction.register_a());
             match instruction.boolean_field(InstructionField::C)? {
-                false => owned().map(|slot| Decoded { a: Some(value), ..Decoded::step(Step::Fast(Heap::EnvStore(slot)), None) }),
+                false => owned().map(|slot| Decoded {
+                    a: Some(value),
+                    ..Decoded::step(Step::Fast(Heap::EnvStore(slot)), None)
+                }),
                 true => owned().map(|slot| define(slot, value)),
             }
         }
-        Some(Operation::Protocol { step: Protocol::Owned(OwnedVarStep::InitializeTdz { .. }), .. }) =>
-            owned().map(|slot| define(slot, Source::Value(Value::DELETED.to_bits()))),
+        Some(Operation::Protocol {
+            step: Protocol::Owned(OwnedVarStep::InitializeTdz { .. }),
+            ..
+        }) => owned().map(|slot| define(slot, Source::Value(Value::DELETED.to_bits()))),
         _ => None,
     }
 }
 
 /// The fast row of the local instruction `instruction` of `function` (index `id`), if it has one: a frame-owned
 /// slot's, or in a body an environment window's (`env_row`).
-pub(crate) fn fast_row(function: &Function, id: u32, instruction: WideInstruction, ending: Ending) -> Option<Decoded> {
-    frame_row(function, id, instruction).or_else(|| env_row(function, id, instruction).filter(|_| ending == Ending::Body))
+pub(crate) fn fast_row(
+    function: &Function,
+    id: u32,
+    instruction: WideInstruction,
+    ending: Ending,
+) -> Option<Decoded> {
+    frame_row(function, id, instruction)
+        .or_else(|| env_row(function, id, instruction).filter(|_| ending == Ending::Body))
 }
 
 /// The fast row of a frame-owned slot's access by `instruction` of `function` (index `id`), if it has one.
 fn frame_row(function: &Function, id: u32, instruction: WideInstruction) -> Option<Decoded> {
-    let owned = |slot: usize| u16::try_from(slot).ok().filter(|_| frame_owned(function, id, slot));
-    let store = |slot: u16, value: Source| Decoded { a: Some(value), ..Decoded::step(Step::Fast(Heap::StoreLocal(slot)), None) };
-    let checked = |slot: u16, value: Source| Decoded { a: Some(value), ..Decoded::step(Step::Fast(Heap::StoreChecked(slot)), None) };
-    use quench_runtime::staged::{protocol_owned::OwnedVarStep, Operation, Protocol};
+    let owned = |slot: usize| {
+        u16::try_from(slot)
+            .ok()
+            .filter(|_| frame_owned(function, id, slot))
+    };
+    let store = |slot: u16, value: Source| Decoded {
+        a: Some(value),
+        ..Decoded::step(Step::Fast(Heap::StoreLocal(slot)), None)
+    };
+    let checked = |slot: u16, value: Source| Decoded {
+        a: Some(value),
+        ..Decoded::step(Step::Fast(Heap::StoreChecked(slot)), None)
+    };
+    use quench_runtime::staged::{Operation, Protocol, protocol_owned::OwnedVarStep};
     match crate::compiled::decoded(instruction) {
-        Some(Operation::Protocol { step: Protocol::Owned(OwnedVarStep::LoadLocal { .. }), .. }) if !instruction.writes_numeric_local() => {
-            owned(instruction.local_slot()).map(|slot| Decoded::step(Step::Fast(Heap::LoadChecked(slot)), Some(instruction.result_register())))
+        Some(Operation::Protocol {
+            step: Protocol::Owned(OwnedVarStep::LoadLocal { .. }),
+            ..
+        }) if !instruction.writes_numeric_local() => owned(instruction.local_slot()).map(|slot| {
+            Decoded::step(
+                Step::Fast(Heap::LoadChecked(slot)),
+                Some(instruction.result_register()),
+            )
+        }),
+        Some(Operation::Protocol {
+            step: Protocol::Owned(OwnedVarStep::StoreLocal { .. }),
+            ..
+        }) if instruction.optional_register_b().is_none()
+            && instruction.boolean_field(InstructionField::C) == Some(false) =>
+        {
+            owned(instruction.local_slot())
+                .map(|slot| checked(slot, Source::Register(instruction.register_a())))
         }
-        Some(Operation::Protocol { step: Protocol::Owned(OwnedVarStep::StoreLocal { .. }), .. })
-            if instruction.optional_register_b().is_none() && instruction.boolean_field(InstructionField::C) == Some(false) => {
-            owned(instruction.local_slot()).map(|slot| checked(slot, Source::Register(instruction.register_a())))
-        }
-        Some(Operation::Protocol { step: Protocol::Owned(OwnedVarStep::InitializeTdz { .. }), .. }) =>
-            owned(instruction.local_slot()).map(|slot| store(slot, Source::Value(Value::DELETED.to_bits()))),
-        Some(Operation::Protocol { step: Protocol::Owned(OwnedVarStep::StoreLocal { .. }), .. })
-            if instruction.optional_register_b().is_none() && instruction.boolean_field(InstructionField::C) == Some(true) => {
-            owned(instruction.local_slot()).map(|slot| store(slot, Source::Register(instruction.register_a())))
+        Some(Operation::Protocol {
+            step: Protocol::Owned(OwnedVarStep::InitializeTdz { .. }),
+            ..
+        }) => owned(instruction.local_slot())
+            .map(|slot| store(slot, Source::Value(Value::DELETED.to_bits()))),
+        Some(Operation::Protocol {
+            step: Protocol::Owned(OwnedVarStep::StoreLocal { .. }),
+            ..
+        }) if instruction.optional_register_b().is_none()
+            && instruction.boolean_field(InstructionField::C) == Some(true) =>
+        {
+            owned(instruction.local_slot())
+                .map(|slot| store(slot, Source::Register(instruction.register_a())))
         }
         _ => None,
     }

@@ -99,16 +99,23 @@ impl Vm {
         let Some(array) = self.heap.array(source) else {
             return false;
         };
-        if array.is_arguments_object() || array.has_side_descriptors() || array.proto() != prototype {
+        if array.is_arguments_object() || array.has_side_descriptors() || array.proto() != prototype
+        {
             return false;
         }
         let shape = array.shape();
-        if let Some(ArraySpeciesProof { shape: proved, prototype: holder, constructor: Some(constructor) }) = self.array_species_proof
+        if let Some(ArraySpeciesProof {
+            shape: proved,
+            prototype: holder,
+            constructor: Some(constructor),
+        }) = self.array_species_proof
             && proved == shape
             && holder == prototype
         {
             let fuses = self.heap.dependencies().fuses();
-            if fuses.intact(IntactFuse::ArrayConstructor, prototype) == Some(true) && fuses.intact(IntactFuse::ArraySpecies, constructor) == Some(true) {
+            if fuses.intact(IntactFuse::ArrayConstructor, prototype) == Some(true)
+                && fuses.intact(IntactFuse::ArraySpecies, constructor) == Some(true)
+            {
                 return true;
             }
         }
@@ -118,7 +125,11 @@ impl Vm {
     /// `array_species_is_array_create` past its recorded proof: the shape's lack of an own
     /// `constructor`, then both fuses, proved where unproved, and the proof recorded.
     #[inline(never)]
-    pub(super) fn array_species_is_array_create_slow(&mut self, shape: u32, prototype: Value) -> bool {
+    pub(super) fn array_species_is_array_create_slow(
+        &mut self,
+        shape: u32,
+        prototype: Value,
+    ) -> bool {
         use crate::code_dependencies::IntactFuse;
         let proved = matches!(self.array_species_proof, Some(proof) if proof.shape == shape && proof.prototype == prototype);
         if !proved && !self.array_shape_lacks_constructor(shape, prototype) {
@@ -127,14 +138,25 @@ impl Vm {
         if !self.fuse_intact_at(IntactFuse::ArrayConstructor, prototype) {
             return false;
         }
-        let slot = self.heap.dependencies().fuses().slot(IntactFuse::ArrayConstructor);
-        let Some(constructor) = self.object_data(prototype).and_then(|data| self.heap.property_get(data, slot)) else {
+        let slot = self
+            .heap
+            .dependencies()
+            .fuses()
+            .slot(IntactFuse::ArrayConstructor);
+        let Some(constructor) = self
+            .object_data(prototype)
+            .and_then(|data| self.heap.property_get(data, slot))
+        else {
             return false;
         };
         if !self.fuse_intact_at(IntactFuse::ArraySpecies, constructor) {
             return false;
         }
-        if let Some(proof) = self.array_species_proof.as_mut().filter(|proof| proof.shape == shape && proof.prototype == prototype) {
+        if let Some(proof) = self
+            .array_species_proof
+            .as_mut()
+            .filter(|proof| proof.shape == shape && proof.prototype == prototype)
+        {
             proof.constructor = Some(constructor);
         }
         true
@@ -145,9 +167,15 @@ impl Vm {
     #[cold]
     #[inline(never)]
     pub(super) fn array_shape_lacks_constructor(&mut self, shape: u32, prototype: Value) -> bool {
-        let lacks = self.property_shape_slot(shape, PropertyKey::string(self.runtime_atoms.constructor)).is_none();
+        let lacks = self
+            .property_shape_slot(shape, PropertyKey::string(self.runtime_atoms.constructor))
+            .is_none();
         if lacks && !self.shape_is_dictionary(shape) {
-            self.array_species_proof = Some(ArraySpeciesProof { shape, prototype, constructor: None });
+            self.array_species_proof = Some(ArraySpeciesProof {
+                shape,
+                prototype,
+                constructor: None,
+            });
         }
         lacks
     }

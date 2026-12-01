@@ -22,7 +22,9 @@ impl Vm {
             crate::WasmType::I32 => match value.as_int() {
                 Some(bits) => u64::from(bits as u32),
                 None => {
-                    let crate::WasmValue::I32(bits) = self.decode_wasm_value_slow(value, ty, None)? else {
+                    let crate::WasmValue::I32(bits) =
+                        self.decode_wasm_value_slow(value, ty, None)?
+                    else {
                         unreachable!("decoded i32 operand")
                     };
                     u64::from(bits as u32)
@@ -92,21 +94,31 @@ impl Vm {
         let mut stage = ConcreteWasm;
         Ok(match operation {
             WasmOperation::FloatBinary { operator, float } => {
-                let right = self.wasm_word(self.read(f, i.register_c()), float.ty(), raw, nan_agnostic)?;
+                let right =
+                    self.wasm_word(self.read(f, i.register_c()), float.ty(), raw, nan_agnostic)?;
                 float_binary(&mut stage, operator, float, left, right)
             }
-            WasmOperation::FloatUnary { operator, float } => stage.operate_float_unary(operator, float, left),
+            WasmOperation::FloatUnary { operator, float } => {
+                stage.operate_float_unary(operator, float, left)
+            }
             WasmOperation::Convert { operator } => {
                 convert(&mut stage, operator, left).map_err(JsError::wasm_trap_error)?
             }
-            WasmOperation::Binary { operator, width, form } => {
+            WasmOperation::Binary {
+                operator,
+                width,
+                form,
+            } => {
                 let right = self.wasm_binary_right(f, i, &mut stage, raw, width, form)?;
-                integer_binary(&mut stage, operator, width, left, right).map_err(JsError::wasm_trap_error)?
+                integer_binary(&mut stage, operator, width, left, right)
+                    .map_err(JsError::wasm_trap_error)?
             }
             WasmOperation::Unary { operator, width } => stage.operate_unary(operator, width, left),
             WasmOperation::BitField => wasm_bit_field(&mut stage, i, left),
             WasmOperation::Test { nonzero: true } => left,
-            WasmOperation::Test { nonzero: false } => stage.operate_unary(Unary::EqualZero, Width::I32, left),
+            WasmOperation::Test { nonzero: false } => {
+                stage.operate_unary(Unary::EqualZero, Width::I32, left)
+            }
             WasmOperation::AddBranch => wasm_add_branch(&mut stage, i, left),
         })
     }
@@ -124,7 +136,9 @@ impl Vm {
     ) -> Result<u64, JsError> {
         Ok(match form.right(i) {
             Operand::Constant(value) => stage.constant(width, value),
-            Operand::Register(register) => self.wasm_word(self.read(f, register), width.ty(), raw, false)?,
+            Operand::Register(register) => {
+                self.wasm_word(self.read(f, register), width.ty(), raw, false)?
+            }
         })
     }
 }

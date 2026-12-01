@@ -1,7 +1,7 @@
 //! Native key slot ownership for the configured Node key classes.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::crypto_secret_material::Material;
 use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 // Node crypto_keys.cc's native key type and slot tuple ABI.
@@ -53,12 +53,7 @@ fn function(
 }
 
 fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(value) = node_state(c)
-        .borrow()
-        .builtin_cache
-        .get(CACHE)
-        .copied()
-    {
+    if let Some(value) = node_state(c).borrow().builtin_cache.get(CACHE).copied() {
         return Ok(value);
     }
     let state = c.null_object_rooted()?;
@@ -409,9 +404,18 @@ pub(crate) fn operation(
                 }
                 c.array_rooted(&values)
             } else {
-                let kind = if op == "keySlots" { "KeyObject" } else { "CryptoKey" };
+                let kind = if op == "keySlots" {
+                    "KeyObject"
+                } else {
+                    "CryptoKey"
+                };
                 let message = format!("Value of \"this\" must be of type {kind}");
-                Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_THIS, &message))
+                Err(throw_plain_coded(
+                    c,
+                    Plain::TypeError,
+                    crate::modules::codes::INVALID_THIS,
+                    &message,
+                ))
             }
         }
         #[cfg(quench_openssl_provider)]
@@ -636,4 +640,3 @@ pub(crate) fn generated_asymmetric(
         Ok(handle)
     }
 }
-

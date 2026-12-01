@@ -15,12 +15,16 @@ impl EnvironmentSlots {
     /// live. The returned descriptor must stay within that lifetime; its elements obey
     /// normal aliasing rules. Only the scoped read/write/bridge operations below use it.
     #[inline(always)]
-    pub(super) unsafe fn borrow_storage(storage: *const usize) -> Option<std::mem::ManuallyDrop<Self>> {
+    pub(super) unsafe fn borrow_storage(
+        storage: *const usize,
+    ) -> Option<std::mem::ManuallyDrop<Self>> {
         let header = std::ptr::NonNull::new(storage.cast_mut())?;
         // SAFETY: the caller keeps the original storage live. Rewrap the descriptor
         // immediately so neither wrapper can destroy the original owner's elements.
         let slots = unsafe { super::thin_slice::ThinBoxSlice::borrow_storage(header) };
-        Some(std::mem::ManuallyDrop::new(Self(std::mem::ManuallyDrop::into_inner(slots))))
+        Some(std::mem::ManuallyDrop::new(Self(
+            std::mem::ManuallyDrop::into_inner(slots),
+        )))
     }
 
     /// Read through a live dense-storage cache by `staged::environment::dense_capture`.
@@ -73,7 +77,10 @@ impl EnvironmentSlots {
     #[inline(always)]
     pub unsafe fn read_storage(storage: *const usize, slot: u16) -> Option<Value> {
         // SAFETY: as guaranteed by the caller; each slot is a `Value` (`repr(transparent)`).
-        unsafe { let (values, len) = Self::borrow_storage(storage)?.0.run(); crate::staged::environment::concrete_dense_capture(values.cast(), len, slot) }
+        unsafe {
+            let (values, len) = Self::borrow_storage(storage)?.0.run();
+            crate::staged::environment::concrete_dense_capture(values.cast(), len, slot)
+        }
     }
 
     /// Write through a cache whose caller has already admitted the store and taken its barrier:
@@ -86,8 +93,15 @@ impl EnvironmentSlots {
         // SAFETY: as guaranteed by the caller; the view's values are live for this write only.
         let (values, len) = unsafe { Self::native_storage_view(storage) }?;
         // SAFETY: the caller's exclusive access and authorization, over the view's `len` values.
-        unsafe { crate::staged::environment::concrete_dense_capture_store(values.cast_mut(), len, u16::try_from(slot).ok()?, value) }
-            .then_some(())
+        unsafe {
+            crate::staged::environment::concrete_dense_capture_store(
+                values.cast_mut(),
+                len,
+                u16::try_from(slot).ok()?,
+                value,
+            )
+        }
+        .then_some(())
     }
 
     /// `read_storage` and `write_storage` of one slot under one borrow and bounds test: `update`
@@ -277,7 +291,8 @@ impl EnvironmentSlots {
             SlotUse::Value => {}
             SlotUse::Unread => *slot = EnvironmentSlot::owned(Value::DELETED),
             SlotUse::Initialization => {
-                if matches!(slot.state(), EnvironmentSlotState::Owned(value) if !value.is_deleted()) {
+                if matches!(slot.state(), EnvironmentSlotState::Owned(value) if !value.is_deleted())
+                {
                     *slot = EnvironmentSlot::owned(Value::UNDEFINED);
                 }
             }
@@ -315,7 +330,9 @@ impl EnvironmentSlots {
     /// `dense` stored sparsely around the owner most of its slots share, when it reaches
     /// `SPARSE_CLONE_MIN_SLOTS` and the sparse words are fewer; a copy that owns most of its
     /// slots stays dense, whose reads need no search.
-    pub(super) fn compacted(dense: super::thin_slice::ThinBoxSlice<EnvironmentSlot, ENVIRONMENT_PREFIX_WORDS>) -> Option<Self> {
+    pub(super) fn compacted(
+        dense: super::thin_slice::ThinBoxSlice<EnvironmentSlot, ENVIRONMENT_PREFIX_WORDS>,
+    ) -> Option<Self> {
         let len = dense.len();
         if len < SPARSE_CLONE_MIN_SLOTS {
             return Some(Self(dense));
@@ -338,11 +355,15 @@ impl EnvironmentSlots {
         }
         let shared = Value::shared_environment_slot(owner);
         let mut words = Vec::with_capacity(SPARSE_ENTRIES_START + listed * SPARSE_ENTRY_WORDS);
-        words.push(EnvironmentSlot(Value::environment_index(u32::try_from(len).ok()?)));
+        words.push(EnvironmentSlot(Value::environment_index(
+            u32::try_from(len).ok()?,
+        )));
         words.push(EnvironmentSlot(shared));
         for (index, slot) in dense.iter().enumerate() {
             if slot.0 != shared {
-                words.push(EnvironmentSlot(Value::environment_index(u32::try_from(index).ok()?)));
+                words.push(EnvironmentSlot(Value::environment_index(
+                    u32::try_from(index).ok()?,
+                )));
                 words.push(*slot);
             }
         }
@@ -424,8 +445,11 @@ impl EnvironmentSlots {
         // Each list is ascending (sparse entries by position, `fresh` and `reset` sorted), so
         // their union is merged, never sorted.
         let mut indexes = merge_ascending(
-            merge_ascending(self.sparse_indexes(), fresh.iter().map(|&slot| usize::from(slot)))
-                .into_iter(),
+            merge_ascending(
+                self.sparse_indexes(),
+                fresh.iter().map(|&slot| usize::from(slot)),
+            )
+            .into_iter(),
             reset.iter().map(usize::from),
         );
         indexes.truncate(indexes.partition_point(|&index| index < len));
@@ -440,11 +464,16 @@ impl EnvironmentSlots {
         if SPARSE_ENTRIES_START + listed.len() * SPARSE_ENTRY_WORDS >= len {
             return super::thin_slice::ThinBoxSlice::try_from_fn(len, copy_slot).map(Self);
         }
-        let mut words = Vec::with_capacity(SPARSE_ENTRIES_START + listed.len() * SPARSE_ENTRY_WORDS);
-        words.push(EnvironmentSlot(Value::environment_index(u32::try_from(len).ok()?)));
+        let mut words =
+            Vec::with_capacity(SPARSE_ENTRIES_START + listed.len() * SPARSE_ENTRY_WORDS);
+        words.push(EnvironmentSlot(Value::environment_index(
+            u32::try_from(len).ok()?,
+        )));
         words.push(EnvironmentSlot(shared));
         for (index, slot) in listed {
-            words.push(EnvironmentSlot(Value::environment_index(u32::try_from(index).ok()?)));
+            words.push(EnvironmentSlot(Value::environment_index(
+                u32::try_from(index).ok()?,
+            )));
             words.push(slot);
         }
         let mut storage = super::thin_slice::ThinBoxSlice::from_exact_iter(words.into_iter());
@@ -459,7 +488,8 @@ impl EnvironmentSlots {
     /// `values` holds a readable value at every index `captured` names, each below `len`,
     /// and none of them shares a slot (`Value::shared_environment_owner`).
     pub unsafe fn from_captured(len: usize, captured: u64, values: *const Value) -> Self {
-        let mut slots = super::thin_slice::ThinBoxSlice::filled(len, EnvironmentSlot(Value::DELETED));
+        let mut slots =
+            super::thin_slice::ThinBoxSlice::filled(len, EnvironmentSlot(Value::DELETED));
         let mut remaining = captured;
         while remaining != 0 {
             let slot = remaining.trailing_zeros() as usize;

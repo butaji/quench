@@ -99,7 +99,8 @@ impl Vm {
             let Some(array_object) = self.heap.array_store_mut(array, value) else {
                 unreachable!("matched an array above");
             };
-            super::super::index::mutable_array_elements(array_object.elements_mut()).fill(in_dense, value);
+            super::super::index::mutable_array_elements(array_object.elements_mut())
+                .fill(in_dense, value);
         }
         if indices.end > dense && self.heap.fills_sparse_tail(array, &indices) {
             self.heap.fill_array_tail(array, value);
@@ -124,7 +125,9 @@ impl Vm {
         source_range: std::ops::Range<usize>,
     ) -> Result<(), JsError> {
         let (first, count) = (source_range.start, source_range.len());
-        if let Some(values) = self.present_dense_elements(source, source_range).map(|values| values.into_owned())
+        if let Some(values) = self
+            .present_dense_elements(source, source_range)
+            .map(|values| values.into_owned())
             && self.append_dense_definitions(target, dest, &values)
         {
             return Ok(());
@@ -143,8 +146,15 @@ impl Vm {
     /// OrdinarySet finds no own element there and, while no prototype claims the index
     /// (`inherited_index_unclaimed`), defines a writable, enumerable, configurable data
     /// element, which the hole's slot then holds.
-    pub(in crate::vm) fn fill_dense_hole(&mut self, this: Value, index: usize, value: Value) -> bool {
-        if self.dense_array_length(this).is_none_or(|length| index >= length)
+    pub(in crate::vm) fn fill_dense_hole(
+        &mut self,
+        this: Value,
+        index: usize,
+        value: Value,
+    ) -> bool {
+        if self
+            .dense_array_length(this)
+            .is_none_or(|length| index >= length)
             || !self
                 .heap
                 .array(this)

@@ -68,7 +68,9 @@ impl FunctionCompiler<'_, '_> {
             start: next_start,
             end: next_end,
             target: next_error_target,
-            slot: self.local_slot(error_atom).map(crate::bytecode::ThrownValueSlot::Local),
+            slot: self
+                .local_slot(error_atom)
+                .map(crate::bytecode::ThrownValueSlot::Local),
             return_target: None,
             return_slot: None,
             with_depth: self.with_depth,
@@ -108,7 +110,10 @@ impl FunctionCompiler<'_, '_> {
         self.patch(end);
     }
 
-    pub(super) fn begin_binding_iterator_protection(&mut self, iterator: BindingIterator) -> (u32, Atom) {
+    pub(super) fn begin_binding_iterator_protection(
+        &mut self,
+        iterator: BindingIterator,
+    ) -> (u32, Atom) {
         let iterator_atom = self.hidden_local("\0quench:binding-iterator");
         self.store_atom(iterator_atom, iterator.iterator);
         self.emit(
@@ -162,7 +167,9 @@ impl FunctionCompiler<'_, '_> {
             start,
             end,
             target: abrupt_target,
-            slot: self.local_slot(error_atom).map(crate::bytecode::ThrownValueSlot::Local),
+            slot: self
+                .local_slot(error_atom)
+                .map(crate::bytecode::ThrownValueSlot::Local),
             return_target,
             return_slot,
             with_depth: self.with_depth,
@@ -181,7 +188,9 @@ impl FunctionCompiler<'_, '_> {
             start: close_start,
             end: close_end,
             target: ignored_target,
-            slot: self.local_slot(ignored_atom).map(crate::bytecode::ThrownValueSlot::Local),
+            slot: self
+                .local_slot(ignored_atom)
+                .map(crate::bytecode::ThrownValueSlot::Local),
             return_target: None,
             return_slot: None,
             with_depth: self.with_depth,
@@ -198,7 +207,11 @@ impl FunctionCompiler<'_, '_> {
         self.iterator_closures.pop();
     }
 
-    pub(super) fn emit_copy_data_properties(&mut self, source: Register, excluded: &[Register]) -> Register {
+    pub(super) fn emit_copy_data_properties(
+        &mut self,
+        source: Register,
+        excluded: &[Register],
+    ) -> Register {
         let target = self.reg();
         self.emit(Op::MakeObject, target, 0, 0, 0);
         let exclusions = self.reg();

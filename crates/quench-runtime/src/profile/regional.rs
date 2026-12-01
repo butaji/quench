@@ -46,7 +46,12 @@ fn collect_regions(
     general: &mut [u64; 2],
     numeric_dispatch_binaries: &mut u64,
 ) {
-    for (id, function) in program.functions.iter().enumerate().filter_map(|(id, slot)| slot.record().map(|function| (id, function))) {
+    for (id, function) in program
+        .functions
+        .iter()
+        .enumerate()
+        .filter_map(|(id, slot)| slot.record().map(|function| (id, function)))
+    {
         let counts = profile
             .site_counts
             .get(program_id as usize)
@@ -78,7 +83,14 @@ pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgr
     let mut regions = Vec::new();
     let mut general = [0u64; 2];
     let mut numeric_dispatch_binaries = 0u64;
-    collect_regions(profile, program_id, program, &mut regions, &mut general, &mut numeric_dispatch_binaries);
+    collect_regions(
+        profile,
+        program_id,
+        program,
+        &mut regions,
+        &mut general,
+        &mut numeric_dispatch_binaries,
+    );
     regions.sort_unstable_by_key(|region| std::cmp::Reverse(region.binaries.iter().sum::<u64>()));
     eprint!(
         "{{\"kind\":\"quench-regional-numeric\",\"general_binary\":{{\"fast_integer\":{},\"fallback\":{},\"total\":{}}},\"numeric_dispatch_binary\":{numeric_dispatch_binaries},\"backward_regions\":[",
@@ -112,7 +124,14 @@ pub(super) fn report_functions(profile: &Profile, program_id: u32, program: &Res
         .get(program_id as usize)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    for (id, (function, count)) in program.functions.iter().map(crate::bytecode::FunctionSlot::record).zip(counts).enumerate().filter_map(|(id, (function, count))| function.map(|function| (id, (function, count)))) {
+    for (id, (function, count)) in program
+        .functions
+        .iter()
+        .map(crate::bytecode::FunctionSlot::record)
+        .zip(counts)
+        .enumerate()
+        .filter_map(|(id, (function, count))| function.map(|function| (id, (function, count))))
+    {
         if id != 0 {
             eprint!(",");
         }
@@ -121,7 +140,11 @@ pub(super) fn report_functions(profile: &Profile, program_id: u32, program: &Res
             .map(|atom| program.atoms[atom as usize].as_ref())
             .unwrap_or("<script>");
         let max_live = program.register_root_masks(id as u32).map(|masks| {
-            masks.iter().map(|mask| mask.count_ones()).max().unwrap_or(0)
+            masks
+                .iter()
+                .map(|mask| mask.count_ones())
+                .max()
+                .unwrap_or(0)
         });
         let executed: u64 = profile
             .site_counts
@@ -173,7 +196,12 @@ fn binary_count(function: &crate::bytecode::Function, counts: &[u64]) -> u64 {
         .code
         .iter()
         .enumerate()
-        .filter(|(_, instruction)| instruction.op().traits().has(crate::bytecode::Traits::ARITHMETIC_BINARY))
+        .filter(|(_, instruction)| {
+            instruction
+                .op()
+                .traits()
+                .has(crate::bytecode::Traits::ARITHMETIC_BINARY)
+        })
         .map(|(pc, _)| counts.get(pc).copied().unwrap_or(0))
         .sum()
 }

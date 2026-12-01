@@ -36,17 +36,32 @@ impl Vm {
 
     /// `copy_data_properties` when a plain copy (`copy_plain_properties`) answers it, or the
     /// source is null or undefined; `false`, before any effect, for any other copy.
-    pub fn copy_plain_data_properties(&mut self, target: Value, source: Value, exclusions: Value) -> bool {
+    pub fn copy_plain_data_properties(
+        &mut self,
+        target: Value,
+        source: Value,
+        exclusions: Value,
+    ) -> bool {
         if self.adopt_source_shape(target, source, exclusions) {
             return true;
         }
         if source.is_null() || source.is_undefined() {
             return true;
         }
-        let excluded = self.heap.array_elements(exclusions).map_or_else(smallvec::SmallVec::new, |elements| {
-            elements.iter().collect::<smallvec::SmallVec<[Value; PLAIN_COPY_INLINE_PROPERTIES]>>()
-        });
-        self.copy_plain_properties(target, source, &excluded, PropertyCopyKind::CreateDataProperty)
+        let excluded =
+            self.heap
+                .array_elements(exclusions)
+                .map_or_else(smallvec::SmallVec::new, |elements| {
+                    elements
+                        .iter()
+                        .collect::<smallvec::SmallVec<[Value; PLAIN_COPY_INLINE_PROPERTIES]>>()
+                });
+        self.copy_plain_properties(
+            target,
+            source,
+            &excluded,
+            PropertyCopyKind::CreateDataProperty,
+        )
     }
 
     pub(in crate::vm) fn copy_enumerable_properties(
@@ -162,8 +177,14 @@ impl Vm {
     ) -> bool {
         // `Object.assign` onto an empty target takes the source's shape when no key could meet
         // `__proto__`, an accessor or a read-only property on the target's chain.
-        let before = self.heap.object_record(target).map(|data| (data.shape(), data.proto(), data.was_used_as_prototype()));
-        if matches!(kind, PropertyCopyKind::Set) && excluded.is_empty() && self.adopt_source_shape_for_set(target, source) {
+        let before = self
+            .heap
+            .object_record(target)
+            .map(|data| (data.shape(), data.proto(), data.was_used_as_prototype()));
+        if matches!(kind, PropertyCopyKind::Set)
+            && excluded.is_empty()
+            && self.adopt_source_shape_for_set(target, source)
+        {
             self.memoize_adopted_set_copy(target, source, before);
             return true;
         }
@@ -188,7 +209,12 @@ impl Vm {
     /// shape its first copy of such a source reached takes its storage at once (`plain_copy_shapes`),
     /// because that copy proved the source shape's enumerable properties data properties, none
     /// symbol-keyed, and a spread needs no more of an empty target.
-    fn plain_copy_shapes_of(&self, target_data: &Object, source_shape: u32, excluded: &[Value]) -> PlainCopyShapes {
+    fn plain_copy_shapes_of(
+        &self,
+        target_data: &Object,
+        source_shape: u32,
+        excluded: &[Value],
+    ) -> PlainCopyShapes {
         let target_shape = target_data.shape();
         PlainCopyShapes {
             target_shape,
@@ -212,28 +238,42 @@ impl Vm {
         shapes: PlainCopyShapes,
     ) -> bool {
         let memoized = self.plain_copy_memoized_shape(kind, shapes);
-        if shapes.memoizes && let Some(shape) = memoized {
+        if shapes.memoizes
+            && let Some(shape) = memoized
+        {
             return self.initialize_memoized_copy(target, source, slots, shape);
         }
         // One shape fact, not a scan of its keys (private names count too, which only declines more).
         if self.shape_may_have_symbol_keys(shapes.source_shape) {
             return false;
         }
-        let Some(copies) = self.plain_copy_writes(target, source, slots, excluded, kind, shapes) else {
+        let Some(copies) = self.plain_copy_writes(target, source, slots, excluded, kind, shapes)
+        else {
             return false;
         };
-        if shapes.memoizes && let Some(shape) = self.plain_copy_shapes.get(shapes.target_shape, shapes.source_shape) {
+        if shapes.memoizes
+            && let Some(shape) = self
+                .plain_copy_shapes
+                .get(shapes.target_shape, shapes.source_shape)
+        {
             let values = copies
                 .iter()
                 .map(|(_, value, _)| *value)
                 .collect::<smallvec::SmallVec<[Value; PLAIN_COPY_INLINE_PROPERTIES]>>();
-            self.initialize_plain_copy(target, shape, &values, copies.iter().map(|(atom, _, _)| *atom));
+            self.initialize_plain_copy(
+                target,
+                shape,
+                &values,
+                copies.iter().map(|(atom, _, _)| *atom),
+            );
             return true;
         }
         for (atom, value, write) in copies {
             self.write_plain_copy(target, atom, value, write);
         }
-        if shapes.memoizes && let Some(shape) = self.object_data(target).map(Object::shape) {
+        if shapes.memoizes
+            && let Some(shape) = self.object_data(target).map(Object::shape)
+        {
             self.record_plain_copy_memo(shapes, kind, shape, slots);
         }
         true
@@ -252,12 +292,21 @@ impl Vm {
 
     /// The shape a plain copy of this source shape into this target shape reached before, from
     /// `plain_copy_shapes` for an add, or from `plain_assign_shapes` for a `Set` whose chain holds.
-    fn plain_copy_memoized_shape(&self, kind: PropertyCopyKind, shapes: PlainCopyShapes) -> Option<u32> {
+    fn plain_copy_memoized_shape(
+        &self,
+        kind: PropertyCopyKind,
+        shapes: PlainCopyShapes,
+    ) -> Option<u32> {
         match kind {
-            PropertyCopyKind::CreateDataProperty => self.plain_copy_shapes.get(shapes.target_shape, shapes.source_shape),
+            PropertyCopyKind::CreateDataProperty => self
+                .plain_copy_shapes
+                .get(shapes.target_shape, shapes.source_shape),
             PropertyCopyKind::Set => self
                 .plain_assign_shapes
-                .get(shapes.target_shape, (shapes.source_shape, shapes.target_proto))
+                .get(
+                    shapes.target_shape,
+                    (shapes.source_shape, shapes.target_proto),
+                )
                 .filter(|entry| entry.cell.holds())
                 .map(|entry| entry.shape),
         }
@@ -265,11 +314,20 @@ impl Vm {
 
     /// Gives the empty `target` the values of the source's `slots` under `shape`, as a memoized
     /// plain copy does; `false`, before any effect, when the storage declines a read.
-    fn initialize_memoized_copy(&mut self, target: Value, source: Value, slots: &EnumerableSlots, shape: u32) -> bool {
+    fn initialize_memoized_copy(
+        &mut self,
+        target: Value,
+        source: Value,
+        slots: &EnumerableSlots,
+        shape: u32,
+    ) -> bool {
         let Some(data) = self.object_data(source) else {
             return false;
         };
-        let mut values = smallvec::SmallVec::<[Value; PLAIN_COPY_INLINE_PROPERTIES]>::from_elem(Value::UNDEFINED, slots.len());
+        let mut values = smallvec::SmallVec::<[Value; PLAIN_COPY_INLINE_PROPERTIES]>::from_elem(
+            Value::UNDEFINED,
+            slots.len(),
+        );
         if !self.read_shaped_values(data, slots, &mut values) {
             return false;
         }
@@ -287,14 +345,20 @@ impl Vm {
         excluded: &[Value],
         kind: PropertyCopyKind,
         shapes: PlainCopyShapes,
-    ) -> Option<smallvec::SmallVec<[(Atom, Value, PlainCopyWrite); PLAIN_COPY_INLINE_PROPERTIES]>> {
+    ) -> Option<smallvec::SmallVec<[(Atom, Value, PlainCopyWrite); PLAIN_COPY_INLINE_PROPERTIES]>>
+    {
         let data = self.object_data(source)?;
         let excluded = excluded
             .iter()
-            .map(|key| self.heap.string(*key).and_then(|text| self.lookup_atom(text.host_string())))
+            .map(|key| {
+                self.heap
+                    .string(*key)
+                    .and_then(|text| self.lookup_atom(text.host_string()))
+            })
             .collect::<smallvec::SmallVec<[Option<Atom>; PLAIN_COPY_INLINE_PROPERTIES]>>();
-        let mut copies =
-            smallvec::SmallVec::<[(Atom, Value, PlainCopyWrite); PLAIN_COPY_INLINE_PROPERTIES]>::new();
+        let mut copies = smallvec::SmallVec::<
+            [(Atom, Value, PlainCopyWrite); PLAIN_COPY_INLINE_PROPERTIES],
+        >::new();
         // The target's record is one lookup for every key of the loop.
         let target_object = self.object_data(target);
         for (atom, slot) in slots.iter() {
@@ -302,7 +366,10 @@ impl Vm {
                 continue;
             }
             let slot = *slot as usize;
-            if self.slot_attributes(data, slot).is_none_or(|attributes| attributes.accessor) {
+            if self
+                .slot_attributes(data, slot)
+                .is_none_or(|attributes| attributes.accessor)
+            {
                 return None;
             }
             let value = self.heap.property_get(data, slot)?;
@@ -324,7 +391,8 @@ impl Vm {
         let key = PropertyKey::string(atom);
         match self.property_shape_slot(shapes.target_shape, key) {
             Some(slot) => {
-                let attributes = target_object.and_then(|object| self.slot_attributes(object, slot))?;
+                let attributes =
+                    target_object.and_then(|object| self.slot_attributes(object, slot))?;
                 // CreateDataProperty keeps a default data property's attributes; `Set` writes
                 // any own writable data property.
                 let writable = !attributes.accessor && attributes.writable;
@@ -336,7 +404,9 @@ impl Vm {
                 Some(PlainCopyWrite::Slot(slot))
             }
             None => {
-                if kind == PropertyCopyKind::Set && self.chain_intercepts_set(shapes.target_proto, key) {
+                if kind == PropertyCopyKind::Set
+                    && self.chain_intercepts_set(shapes.target_proto, key)
+                {
                     return None;
                 }
                 Some(PlainCopyWrite::Add)
@@ -350,7 +420,12 @@ impl Vm {
             PlainCopyWrite::Slot(slot) => self.heap.property_set(target, slot, value),
             PlainCopyWrite::Add => {
                 if self
-                    .create_shape_data_property(target, PropertyKey::string(atom), value, DEFAULT_DATA_ATTRIBUTES)
+                    .create_shape_data_property(
+                        target,
+                        PropertyKey::string(atom),
+                        value,
+                        DEFAULT_DATA_ATTRIBUTES,
+                    )
                     .is_err()
                 {
                     unreachable!("an extensible ordinary target accepts a new data property");
@@ -361,14 +436,27 @@ impl Vm {
 
     /// Records the shape a plain copy reached, for the next copy of the same source shape, in
     /// `plain_copy_shapes`, and for a `Set` also in `plain_assign_shapes` under the chain's cell.
-    fn record_plain_copy_memo(&mut self, shapes: PlainCopyShapes, kind: PropertyCopyKind, shape: u32, slots: &EnumerableSlots) {
-        self.plain_copy_shapes.record(shapes.target_shape, shapes.source_shape, shape);
+    fn record_plain_copy_memo(
+        &mut self,
+        shapes: PlainCopyShapes,
+        kind: PropertyCopyKind,
+        shape: u32,
+        slots: &EnumerableSlots,
+    ) {
+        self.plain_copy_shapes
+            .record(shapes.target_shape, shapes.source_shape, shape);
         // The target is no prototype, so its adds changed no layout of the chain the copy
         // walked, which holds under the cell made now (each link marked a prototype first).
-        if kind == PropertyCopyKind::Set && let Some(cell) = self.chain_cell_to_end(shapes.target_proto) {
+        if kind == PropertyCopyKind::Set
+            && let Some(cell) = self.chain_cell_to_end(shapes.target_proto)
+        {
             let words = self.plain_copy_words_epoch(shapes.source_shape, shape, slots);
             let entry = super::super::shape_memo::PlainAssignShape { shape, cell, words };
-            self.plain_assign_shapes.record(shapes.target_shape, (shapes.source_shape, shapes.target_proto), entry);
+            self.plain_assign_shapes.record(
+                shapes.target_shape,
+                (shapes.source_shape, shapes.target_proto),
+                entry,
+            );
         }
     }
 
@@ -376,7 +464,12 @@ impl Vm {
     /// is the target's shape, prototype and prototype flag first), the memo the next copy of that
     /// source shape takes (`copy_into_fresh_empty`) rather than walking the chain for each key again:
     /// the adoption proved the chain's keys plain, which holds under the cell made now.
-    fn memoize_adopted_set_copy(&mut self, target: Value, source: Value, before: Option<(u32, Value, bool)>) {
+    fn memoize_adopted_set_copy(
+        &mut self,
+        target: Value,
+        source: Value,
+        before: Option<(u32, Value, bool)>,
+    ) {
         if let Some((target_shape, target_proto, false)) = before
             && let Some(shape) = self.object_data(target).map(Object::shape)
             && let Some(slots) = self.shape_enumerable_slots(source)
@@ -384,19 +477,31 @@ impl Vm {
         {
             let words = self.plain_copy_words_epoch(shape, shape, &slots);
             let entry = super::super::shape_memo::PlainAssignShape { shape, cell, words };
-            self.plain_assign_shapes.record(target_shape, (shape, target_proto), entry);
+            self.plain_assign_shapes
+                .record(target_shape, (shape, target_proto), entry);
         }
     }
 
     /// Gives an empty `target` the properties `values` of `atoms` under `shape`, the shape their
     /// adds in order reach (`plain_copy_shapes`).
-    pub(in crate::vm) fn initialize_plain_copy(&mut self, target: Value, shape: u32, values: &[Value], atoms: impl Iterator<Item = Atom>) {
-        self.heap.initialize_object_properties(target, shape, values);
+    pub(in crate::vm) fn initialize_plain_copy(
+        &mut self,
+        target: Value,
+        shape: u32,
+        values: &[Value],
+        atoms: impl Iterator<Item = Atom>,
+    ) {
+        self.heap
+            .initialize_object_properties(target, shape, values);
         self.note_plain_copy_atoms(target, atoms);
     }
 
     /// Invalidates the method caches that a plain copy's adds of `atoms` to `target` may name.
-    pub(in crate::vm) fn note_plain_copy_atoms(&mut self, target: Value, atoms: impl Iterator<Item = Atom>) {
+    pub(in crate::vm) fn note_plain_copy_atoms(
+        &mut self,
+        target: Value,
+        atoms: impl Iterator<Item = Atom>,
+    ) {
         for atom in atoms {
             if self.method_caches_may_name(atom) {
                 self.invalidate_method_caches_for_prototype_add(target, atom);
@@ -407,9 +512,17 @@ impl Vm {
     /// The owner epoch under which the source's `slots`, a shape's whole storage in order, encode as
     /// the words of `shape` (`Heap::slot_encodings_match`); `None` where the slots are not contiguous
     /// or some slot's encoding differs.
-    pub(super) fn plain_copy_words_epoch(&self, source_shape: u32, shape: u32, slots: &EnumerableSlots) -> Option<u64> {
-        (slots.contiguous() && self.heap.slot_encodings_match(source_shape, shape, slots.len()))
-            .then(|| self.heap.slot_encoding_epoch())
+    pub(super) fn plain_copy_words_epoch(
+        &self,
+        source_shape: u32,
+        shape: u32,
+        slots: &EnumerableSlots,
+    ) -> Option<u64> {
+        (slots.contiguous()
+            && self
+                .heap
+                .slot_encodings_match(source_shape, shape, slots.len()))
+        .then(|| self.heap.slot_encoding_epoch())
     }
 
     /// Reads the values of `slots` of `data` into `values`, one per slot in order (`values` holds
@@ -417,9 +530,18 @@ impl Vm {
     /// object outside dictionary storage whose listed slots all exist and none is deleted; a
     /// contiguous `slots` reads the storage's first values in order. `false` for a read the
     /// storage declines, before any value is used.
-    pub(in crate::vm) fn read_shaped_values(&self, data: &Object, slots: &EnumerableSlots, values: &mut [Value]) -> bool {
+    pub(in crate::vm) fn read_shaped_values(
+        &self,
+        data: &Object,
+        slots: &EnumerableSlots,
+        values: &mut [Value],
+    ) -> bool {
         values.iter_mut().enumerate().all(|(index, value)| {
-            let slot = if slots.contiguous() { index } else { slots[index].1 as usize };
+            let slot = if slots.contiguous() {
+                index
+            } else {
+                slots[index].1 as usize
+            };
             // SAFETY: `slots` lists slots of `data`'s non-dictionary shape, which the shape
             // guarantees exist, so the shaped read is in bounds and undeleted.
             match unsafe { self.heap.property_get_shaped(data, slot) } {

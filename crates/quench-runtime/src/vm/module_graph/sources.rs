@@ -4,10 +4,15 @@ use super::*;
 
 impl Vm {
     #[cfg(feature = "native-execution")]
-    pub fn register_native_module(&mut self, native: crate::NativeJsProgram) -> Result<(), JsError> {
+    pub fn register_native_module(
+        &mut self,
+        native: crate::NativeJsProgram,
+    ) -> Result<(), JsError> {
         let key = module_cache_key(&native.residual().source_name, "javascript");
         if self.realm.promise.modules.contains_key(&key) {
-            return Err(JsError::validation("duplicate native module identity".into()));
+            return Err(JsError::validation(
+                "duplicate native module identity".into(),
+            ));
         }
         let program = self.store_native_module_program(native)?;
         let mut record = ModuleRecord::loading_static();

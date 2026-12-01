@@ -1,7 +1,11 @@
 use super::*;
 
 impl NativeSupport {
-    pub fn from_cargo_report(report: &str, host_crate: &str, support: NativeImageSupport) -> Result<Self, String> {
+    pub fn from_cargo_report(
+        report: &str,
+        host_crate: &str,
+        support: NativeImageSupport,
+    ) -> Result<Self, String> {
         let mut host = None;
         let mut runtime = None;
         let mut engine = None;
@@ -38,13 +42,19 @@ impl NativeSupport {
                     }
                     if name == host_crate || name == "quench_runtime" {
                         if !features.iter().any(|feature| feature == "native-execution")
-                            || (!support.allows_dynamic_source() && features.iter().any(|feature| {
-                                matches!(feature.as_str(), Some("aot" | "bundled-sources" | "jit"))
-                            }))
+                            || (!support.allows_dynamic_source()
+                                && features.iter().any(|feature| {
+                                    matches!(
+                                        feature.as_str(),
+                                        Some("aot" | "bundled-sources" | "jit")
+                                    )
+                                }))
                         {
                             return Err(format!("{name} is not valid {support:?} native support"));
                         }
-                        if support.allows_dynamic_source() && !features.iter().any(|feature| feature == "jit") {
+                        if support.allows_dynamic_source()
+                            && !features.iter().any(|feature| feature == "jit")
+                        {
                             return Err(format!("{name} has no JIT support for dynamic source"));
                         }
                         let files = artifact["filenames"]
@@ -61,7 +71,8 @@ impl NativeSupport {
                             .ok_or_else(|| format!("Cargo did not emit {name}'s rlib"))?;
                         let file = exact_dependency(Path::new(file), name, files)?;
                         if name == host_crate {
-                            host_semantic_exports = features.iter().any(|feature|feature == NATIVE_SDK_FEATURE);
+                            host_semantic_exports =
+                                features.iter().any(|feature| feature == NATIVE_SDK_FEATURE);
                             if host.replace(file).is_some() {
                                 return Err("ambiguous host support artifacts".into());
                             }
@@ -98,7 +109,8 @@ impl NativeSupport {
         if !completed {
             return Err("Cargo support report is incomplete".into());
         }
-        let host = host.ok_or_else(|| format!("Cargo report has no {host_crate} support library"))?;
+        let host =
+            host.ok_or_else(|| format!("Cargo report has no {host_crate} support library"))?;
         let rust_lto = requires_rust_lto(&host)?;
         Ok(Self {
             host,
@@ -111,7 +123,8 @@ impl NativeSupport {
             layers,
             alloc,
             native_paths,
-            optimization: optimization.ok_or("Cargo report has no support optimization level")?, executable_link_args: &[],
+            optimization: optimization.ok_or("Cargo report has no support optimization level")?,
+            executable_link_args: &[],
         })
     }
 }

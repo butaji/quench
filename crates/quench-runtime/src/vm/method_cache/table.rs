@@ -41,7 +41,10 @@ impl MethodCacheTable {
 
     /// A table of `len` sites, none recorded.
     pub(in crate::vm) fn with_empty(len: usize) -> Self {
-        Self { slots: CacheSiteTable::with_empty(len), ..Self::default() }
+        Self {
+            slots: CacheSiteTable::with_empty(len),
+            ..Self::default()
+        }
     }
 
     /// Appends `additional` sites, none recorded.
@@ -84,7 +87,11 @@ impl MethodCacheTable {
     /// sees the index of the set made for this site, or none.
     #[inline(always)]
     pub(in crate::vm) fn megamorphic_index(&self, site: usize) -> Option<usize> {
-        let slot = if site < self.len() { self.slots.get(site) } else { NO_SLOT };
+        let slot = if site < self.len() {
+            self.slots.get(site)
+        } else {
+            NO_SLOT
+        };
         (slot != NO_SLOT)
             .then(|| self.entry_sets[slot as usize])
             .filter(|index| *index != NO_SET)
@@ -103,12 +110,18 @@ impl MethodCacheTable {
 
     /// The ways of `site`, when it recorded a cache, mutably.
     pub(in crate::vm) fn recorded_ways_mut(&mut self, site: usize) -> Option<&mut MethodWays> {
-        let slot = if site < self.len() { self.slots.get(site) } else { NO_SLOT };
+        let slot = if site < self.len() {
+            self.slots.get(site)
+        } else {
+            NO_SLOT
+        };
         (slot != NO_SLOT).then(|| &mut self.entries[slot as usize])
     }
 
     /// Every recorded site with its ways, mutably, in no particular order.
-    pub(in crate::vm) fn recorded_sites_mut(&mut self) -> impl Iterator<Item = (usize, &mut MethodWays)> {
+    pub(in crate::vm) fn recorded_sites_mut(
+        &mut self,
+    ) -> impl Iterator<Item = (usize, &mut MethodWays)> {
         self.entry_sites
             .iter()
             .zip(self.entries.iter_mut())

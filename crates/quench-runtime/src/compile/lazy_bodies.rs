@@ -16,22 +16,25 @@ pub(super) use arrow::is_released_arrow;
 mod method;
 pub(super) use method::{MethodPlace, is_released_method};
 mod reparse;
-pub(super) use reparse::{Nesting, ReparseFailure, parse_chunk, reparse};
 use oxc_allocator::Allocator;
+pub(super) use reparse::{Nesting, ReparseFailure, parse_chunk, reparse};
 mod parse_arena;
-pub(super) use parse_arena::{arena, release_after, release_parsed_free_pages};
-pub(crate) use parse_arena::sized_arena;
-pub(crate) use parse_arena::{expire_warm_arena, release_warm_arena};
 use oxc_ast::ast::{
     Argument, CallExpression, Expression, ExpressionStatement, Function, FunctionBody,
     IdentifierReference, Program, Statement,
 };
 use oxc_ast_visit::{VisitMut, walk_mut};
 use oxc_span::SourceType;
+pub(crate) use parse_arena::sized_arena;
+pub(super) use parse_arena::{arena, release_after, release_parsed_free_pages};
+pub(crate) use parse_arena::{expire_warm_arena, release_warm_arena};
 use rustc_hash::FxHashSet;
 #[cfg(feature = "verify-replay")]
 use {
-    oxc_ast::ast::{Class, FunctionType, MethodDefinition, ObjectProperty, ParenthesizedExpression, PropertyKind},
+    oxc_ast::ast::{
+        Class, FunctionType, MethodDefinition, ObjectProperty, ParenthesizedExpression,
+        PropertyKind,
+    },
     oxc_ast_visit::{Visit, walk},
     oxc_syntax::scope::ScopeFlags,
 };
@@ -63,7 +66,6 @@ pub(super) fn candidates(program: &Program<'_>) -> Vec<Candidate> {
     finder.visit_program(program);
     finder.found
 }
-
 
 #[cfg(feature = "verify-replay")]
 struct Candidates {
@@ -173,7 +175,11 @@ pub(super) fn validates_alone(source: &str, source_type: SourceType, candidate: 
     } else {
         ""
     };
-    let (prefix, suffix) = if candidate.expression { ("(", ")") } else { ("", "") };
+    let (prefix, suffix) = if candidate.expression {
+        ("(", ")")
+    } else {
+        ("", "")
+    };
     passes_early_checks(&format!("{strict}{prefix}{snippet}{suffix}"), source_type)
 }
 
@@ -192,7 +198,9 @@ pub(super) fn verify(name: &str, source: &str, program: &Program<'_>) {
     for candidate in &candidates {
         if validates_alone(source, source_type, *candidate) {
             alone += 1;
-            for byte in &mut emptied[candidate.statements_start as usize..candidate.statements_end as usize] {
+            for byte in
+                &mut emptied[candidate.statements_start as usize..candidate.statements_end as usize]
+            {
                 if !matches!(*byte, b'\n' | b'\r') {
                     *byte = b' ';
                 }
@@ -238,7 +246,19 @@ pub(super) fn parse<'a>(
     skip: Option<oxc_parser::LazyBodySkip>,
     declared: Option<&mut crate::bytecode::DeclaredTypes>,
 ) -> oxc_parser::ParserReturn<'a> {
-    let mut parsed = super::annex_b_targets::parse_program_with(allocator, source, source_type, lazy_from, check, skim, inherited_strict, nested, recognize, skip, declared);
+    let mut parsed = super::annex_b_targets::parse_program_with(
+        allocator,
+        source,
+        source_type,
+        lazy_from,
+        check,
+        skim,
+        inherited_strict,
+        nested,
+        recognize,
+        skip,
+        declared,
+    );
     if !parsed.lazy_function_bodies.is_empty() {
         let starts: FxHashSet<u32> = parsed.lazy_function_bodies.iter().copied().collect();
         stand_in(allocator, &mut parsed.program, &starts);
@@ -248,7 +268,11 @@ pub(super) fn parse<'a>(
 
 /// Replaces the statements of each function body of `program` starting at one of `starts`
 /// with the stand-in (see the module documentation).
-pub(super) fn stand_in<'a>(allocator: &'a Allocator, program: &mut Program<'a>, starts: &FxHashSet<u32>) {
+pub(super) fn stand_in<'a>(
+    allocator: &'a Allocator,
+    program: &mut Program<'a>,
+    starts: &FxHashSet<u32>,
+) {
     StandIns { allocator, starts }.visit_program(program);
 }
 
@@ -270,7 +294,8 @@ impl<'a> VisitMut<'a> for StandIns<'_, 'a> {
         if self.starts.contains(&body.span.start) {
             let builder = oxc_ast::builder::AstBuilder::new(self.allocator);
             let span = oxc_span::Span::empty(body.span.start);
-            let callee = Expression::Identifier(IdentifierReference::boxed(span, STAND_IN_CALLEE, &builder));
+            let callee =
+                Expression::Identifier(IdentifierReference::boxed(span, STAND_IN_CALLEE, &builder));
             let call = CallExpression::boxed(
                 span,
                 callee,
@@ -279,9 +304,11 @@ impl<'a> VisitMut<'a> for StandIns<'_, 'a> {
                 false,
                 &builder,
             );
-            let statement = ExpressionStatement::boxed(span, Expression::CallExpression(call), &builder);
+            let statement =
+                ExpressionStatement::boxed(span, Expression::CallExpression(call), &builder);
             body.statements.clear();
-            body.statements.push(Statement::ExpressionStatement(statement));
+            body.statements
+                .push(Statement::ExpressionStatement(statement));
             return;
         }
         walk_mut::walk_function_body(self, body);
@@ -299,10 +326,17 @@ pub(super) fn text_alone(
     inherited_strict: bool,
     source_type: SourceType,
 ) -> (String, u32) {
-    let strict = if inherited_strict && !source_type.is_module() { "\"use strict\";" } else { "" };
+    let strict = if inherited_strict && !source_type.is_module() {
+        "\"use strict\";"
+    } else {
+        ""
+    };
     let gap = if doc.is_empty() { "" } else { " " };
     let text = format!("{strict}{prefix}{doc}{gap}{snippet}{suffix}");
-    (text, (strict.len() + prefix.len() + doc.len() + gap.len()) as u32)
+    (
+        text,
+        (strict.len() + prefix.len() + doc.len() + gap.len()) as u32,
+    )
 }
 
 /// The wrapper of a plain function parsed alone: an expression parses parenthesized.
@@ -377,14 +411,25 @@ fn syntax_verdict(text: &str, source_type: SourceType, lazy_from: u32) -> Verdic
     drop(allocator);
     let body_valid = |function: LazyFunction| {
         let snippet = &text[function.start as usize..function.end as usize];
-        let (alone, offset) = text_alone(("", snippet), plain_wrapper(function.expression), function.inherited_strict, source_type);
+        let (alone, offset) = text_alone(
+            ("", snippet),
+            plain_wrapper(function.expression),
+            function.inherited_strict,
+            source_type,
+        );
         syntax_verdict(&alone, source_type, offset + 1) == Verdict::Valid
     };
-    if found.into_iter().all(body_valid) { Verdict::Valid } else { Verdict::BodyFailed }
+    if found.into_iter().all(body_valid) {
+        Verdict::Valid
+    } else {
+        Verdict::BodyFailed
+    }
 }
 
 fn has_use_strict(directives: &[oxc_ast::ast::Directive<'_>]) -> bool {
-    directives.iter().any(|directive| directive.directive == "use strict")
+    directives
+        .iter()
+        .any(|directive| directive.directive == "use strict")
 }
 
 /// A function whose body was parsed lazily, as it parses alone.

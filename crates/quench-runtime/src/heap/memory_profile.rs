@@ -1,7 +1,7 @@
 mod lifetimes;
 use super::{
-    ArrayObject, Cell, CellKind, CollectionRecord, CollectionStorage, FreeSlotBitmap, FunctionRecord, Heap,
-    IteratorRecord, Object, PromiseCell, SymbolData, WasmGcRecord,
+    ArrayObject, Cell, CellKind, CollectionRecord, CollectionStorage, FreeSlotBitmap,
+    FunctionRecord, Heap, IteratorRecord, Object, PromiseCell, SymbolData, WasmGcRecord,
 };
 use crate::value::Value;
 use rustc_hash::FxHashMap;
@@ -227,7 +227,10 @@ impl MemoryProfile {
         self.allocated_record(
             identity,
             CellKind::Symbol as usize,
-            symbol.description.as_ref().map_or(0, |description| description.len()),
+            symbol
+                .description
+                .as_ref()
+                .map_or(0, |description| description.len()),
             "symbol",
             None,
         );
@@ -235,7 +238,13 @@ impl MemoryProfile {
 
     /// A Wasm GC object record: it owns no object slots, and its payload's bytes.
     pub(super) fn allocated_wasm_gc(&mut self, identity: Value, record: &WasmGcRecord) {
-        self.allocated_record(identity, CellKind::WasmGc as usize, record.allocated_bytes(), "wasm_gc", None);
+        self.allocated_record(
+            identity,
+            CellKind::WasmGc as usize,
+            record.allocated_bytes(),
+            "wasm_gc",
+            None,
+        );
     }
 
     /// A collected symbol record (`freed_record_cell`, without object slots).
@@ -272,7 +281,13 @@ impl MemoryProfile {
             CollectionStorage::Map(_) => (CellKind::Map, "map"),
             CollectionStorage::Set(_) => (CellKind::Set, "set"),
         };
-        self.allocated_record(identity, kind as usize, collection.object.allocated_extra_bytes(), name, Some(object_slots));
+        self.allocated_record(
+            identity,
+            kind as usize,
+            collection.object.allocated_extra_bytes(),
+            name,
+            Some(object_slots),
+        );
     }
 
     pub(super) fn freed_record_cell(&mut self, identity: Value, object_slots: usize) {
@@ -409,7 +424,6 @@ impl MemoryProfile {
         id
     }
 
-
     pub(crate) fn memory_bytes(&self) -> usize {
         size_of::<Self>()
             + self.births.capacity() * size_of::<u64>()
@@ -445,8 +459,10 @@ impl Heap {
         counts[CellKind::Iterator as usize] = self.iterator_records.live_count();
         counts[CellKind::Symbol as usize] = self.symbol_records.live_count();
         counts[CellKind::WasmGc as usize] = self.wasm_gc_records.live_count();
-        self.collection_records.for_each_live(|_, collection| counts[collection.cell_kind() as usize] += 1);
-        counts[CellKind::String as usize] = self.string_records.live_count() + self.small_strings.live_count();
+        self.collection_records
+            .for_each_live(|_, collection| counts[collection.cell_kind() as usize] += 1);
+        counts[CellKind::String as usize] =
+            self.string_records.live_count() + self.small_strings.live_count();
         counts[CellKind::WasmV128 as usize] = self.v128_records.live_count();
         self.for_each_live_value(|identity| {
             // Every record family is counted above; only legacy slots hold a `Cell`.
@@ -482,7 +498,10 @@ impl Heap {
             } else if let Some(string) = self.string(identity) {
                 bytes[CellKind::String as usize] += string.flat_unit_bytes();
             } else if let Some(symbol) = self.symbol_data(identity) {
-                bytes[CellKind::Symbol as usize] += symbol.description.as_ref().map_or(0, |description| description.len());
+                bytes[CellKind::Symbol as usize] += symbol
+                    .description
+                    .as_ref()
+                    .map_or(0, |description| description.len());
             } else if let Some(cell) = self.get(identity) {
                 bytes[Self::cell_kind(cell) as usize] += Self::cell_payload_bytes(cell);
             }
@@ -494,27 +513,27 @@ impl Heap {
     /// outside the heap and the sparse elements.
     fn dynamic_bytes(&self) -> usize {
         self.properties.memory_bytes()
-        + self.object_records.allocated_bytes()
-        + self.array_records.allocated_bytes()
-        + self.function_records.allocated_bytes()
-        + self.promise_records.allocated_bytes()
-        + self.await_records.allocated_bytes()
-        + self.iterator_records.allocated_bytes()
-        + self.collection_records.allocated_bytes()
-        + self.string_records.allocated_bytes()
-        + self.small_string_bytes()
-        + self.v128_records.allocated_bytes()
-        + self.symbol_records.allocated_bytes()
-        + self.wasm_gc_records.allocated_bytes()
-        + self.live_value_payload_bytes()
-        + self
-            .sparse_arrays
-            .iter()
-            .flat_map(|arrays| arrays.values())
-            .map(|elements| {
-                elements.values.capacity() * (size_of::<usize>() + size_of::<Value>())
-            })
-            .sum::<usize>()
+            + self.object_records.allocated_bytes()
+            + self.array_records.allocated_bytes()
+            + self.function_records.allocated_bytes()
+            + self.promise_records.allocated_bytes()
+            + self.await_records.allocated_bytes()
+            + self.iterator_records.allocated_bytes()
+            + self.collection_records.allocated_bytes()
+            + self.string_records.allocated_bytes()
+            + self.small_string_bytes()
+            + self.v128_records.allocated_bytes()
+            + self.symbol_records.allocated_bytes()
+            + self.wasm_gc_records.allocated_bytes()
+            + self.live_value_payload_bytes()
+            + self
+                .sparse_arrays
+                .iter()
+                .flat_map(|arrays| arrays.values())
+                .map(|elements| {
+                    elements.values.capacity() * (size_of::<usize>() + size_of::<Value>())
+                })
+                .sum::<usize>()
     }
 
     pub fn memory_stats(&self) -> (usize, usize, usize, usize, usize, usize, usize) {
@@ -600,7 +619,10 @@ impl Heap {
                     {
                         promise.object.allocated_extra_bytes()
                     } else if let Some(symbol) = self.symbol_data(identity) {
-                        symbol.description.as_ref().map_or(0, |description| description.len())
+                        symbol
+                            .description
+                            .as_ref()
+                            .map_or(0, |description| description.len())
                     } else {
                         self.get(identity).map_or(0, cell_bytes)
                     }
@@ -676,7 +698,9 @@ fn cell_bytes(cell: &Cell) -> usize {
             Cell::WeakSet { entries, .. } => entries.allocated_bytes(),
             Cell::BigInt(value) => value.spilled_bytes(),
             Cell::Error(value) => value.capacity(),
-            Cell::Promise(promise) => size_of::<super::PromiseCell>() + promise.record.reaction_heap_bytes(),
+            Cell::Promise(promise) => {
+                size_of::<super::PromiseCell>() + promise.record.reaction_heap_bytes()
+            }
             Cell::Date { .. } => 0,
             Cell::RegExp { meta, .. } => meta.source.capacity(),
         }

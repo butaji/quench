@@ -13,10 +13,7 @@ mod ratios;
 mod row;
 mod suites;
 
-use std::{
-    fs, io,
-    path::Path,
-};
+use std::{fs, io, path::Path};
 
 use crate::{build::NODE, config::Config, step::Verdict};
 use ratios::{PRECISION, Settled, Table};
@@ -28,7 +25,9 @@ const TARGET: f64 = 5.0;
 /// Empties `path` and creates it, so a run's outputs are its own.
 fn fresh(path: &Path) -> Result<(), String> {
     match fs::remove_dir_all(path) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(format!("{}: {error}", path.display())),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            return Err(format!("{}: {error}", path.display()));
+        }
         _ => {}
     }
     fs::create_dir_all(path).map_err(|error| format!("{}: {error}", path.display()))
@@ -54,7 +53,9 @@ impl Report {
         }
         match table.settle(row, ratio, record) {
             Settled::Held => {}
-            Settled::Grew { limit } => self.failures.push(format!("{row}: ratio {ratio:.PRECISION$} exceeds its ceiling {limit:.PRECISION$}")),
+            Settled::Grew { limit } => self.failures.push(format!(
+                "{row}: ratio {ratio:.PRECISION$} exceeds its ceiling {limit:.PRECISION$}"
+            )),
             Settled::Lowered => self.lowered += 1,
             Settled::Recorded => self.recorded += 1,
             Settled::Unrecorded => self.unrecorded += 1,
@@ -64,7 +65,8 @@ impl Report {
     /// The step's verdict: failures, then over-target rows under `--strict`.
     fn verdict(mut self, strict: bool, rows: usize) -> Verdict {
         if strict && !self.over.is_empty() {
-            self.failures.push(format!("over target {TARGET:.1}: {}", self.over.join(", ")));
+            self.failures
+                .push(format!("over target {TARGET:.1}: {}", self.over.join(", ")));
         }
         if !self.failures.is_empty() {
             return Err(self.failures.join("\n"));
@@ -76,7 +78,10 @@ impl Report {
             self.unrecorded,
             self.over.len()
         );
-        Ok(std::iter::once(summary).chain(self.lines).collect::<Vec<_>>().join("\n"))
+        Ok(std::iter::once(summary)
+            .chain(self.lines)
+            .collect::<Vec<_>>()
+            .join("\n"))
     }
 }
 
@@ -96,7 +101,8 @@ pub fn run(config: &Config) -> Verdict {
     let host = config.binary(NODE)?;
     let compiler = config.aot_binary(NODE)?;
     let path = config.root.join(RATIOS);
-    let before = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let before =
+        fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut table = Table::parse(&before)?;
     let mut report = Report::default();
     for analogue in &analogues {

@@ -3,7 +3,10 @@
 use super::*;
 
 impl FunctionCompiler<'_, '_> {
-    pub(in crate::compile::ast) fn load_assignment_reference(&mut self, reference: AssignmentReference) -> Register {
+    pub(in crate::compile::ast) fn load_assignment_reference(
+        &mut self,
+        reference: AssignmentReference,
+    ) -> Register {
         match reference {
             AssignmentReference::Abrupt(result) => result,
             AssignmentReference::Name { atom, environment } => {
@@ -76,7 +79,10 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
-    pub(super) fn assignment_identifier_name(&mut self, target: &AssignmentTarget<'_>) -> Option<Atom> {
+    pub(super) fn assignment_identifier_name(
+        &mut self,
+        target: &AssignmentTarget<'_>,
+    ) -> Option<Atom> {
         let SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) =
             target.as_simple_assignment_target()?
         else {
@@ -159,7 +165,9 @@ impl FunctionCompiler<'_, '_> {
                 let atom = self.owner.atom(identifier.name.as_str());
                 self.prepare_assignment_name_settled(atom, settled)
             }
-            SimpleAssignmentTarget::StaticMemberExpression(member) => self.static_member_reference(member),
+            SimpleAssignmentTarget::StaticMemberExpression(member) => {
+                self.static_member_reference(member)
+            }
             SimpleAssignmentTarget::PrivateFieldExpression(member) => {
                 let atom = self.owner.private_name_atom(member.field.span);
                 let object = self.expression(&member.object);
@@ -173,7 +181,8 @@ impl FunctionCompiler<'_, '_> {
                 }
             }
             _ => {
-                self.owner.reject(target.span(), ASSIGNMENT_TARGET_UNSUPPORTED);
+                self.owner
+                    .reject(target.span(), ASSIGNMENT_TARGET_UNSUPPORTED);
                 AssignmentReference::Name {
                     atom: self.owner.atom("undefined"),
                     environment: None,
@@ -184,7 +193,10 @@ impl FunctionCompiler<'_, '_> {
 
     /// The reference of a static member `object.name`: a `super` base, a `this` receiver, or an
     /// object read before the field's store.
-    fn static_member_reference(&mut self, member: &StaticMemberExpression<'_>) -> AssignmentReference {
+    fn static_member_reference(
+        &mut self,
+        member: &StaticMemberExpression<'_>,
+    ) -> AssignmentReference {
         let atom = self.owner.atom(member.property.name.as_str());
         if matches!(&member.object, Expression::Super(_)) {
             let base = self.expression(&member.object);
@@ -205,7 +217,10 @@ impl FunctionCompiler<'_, '_> {
 
     /// The reference of a `super[key]` member: the key is evaluated before the base, which is
     /// retained before its property key is converted (when the reference is consumed).
-    fn super_index_reference(&mut self, member: &ComputedMemberExpression<'_>) -> AssignmentReference {
+    fn super_index_reference(
+        &mut self,
+        member: &ComputedMemberExpression<'_>,
+    ) -> AssignmentReference {
         let receiver = self.load_this_value();
         let key = self.expression(&member.expression);
         // Evaluate the key expression before GetSuperBase, but
@@ -275,12 +290,16 @@ impl FunctionCompiler<'_, '_> {
         self.prepare_assignment_name_settled(atom, false)
     }
 
-    pub(super) fn prepare_assignment_name_settled(&mut self, atom: Atom, settled: bool) -> AssignmentReference {
+    pub(super) fn prepare_assignment_name_settled(
+        &mut self,
+        atom: Atom,
+        settled: bool,
+    ) -> AssignmentReference {
         let capture_global_reference = !settled && self.needs_strict_global_reference_capture(atom);
         // RHS eval can introduce a nearer binding, but PutValue must retain
         // the environment selected by the LHS. Own local slots are stable.
-        let capture_eval_reference = self.dynamic_eval
-            && !self.local_slots.contains_key(&self.resolve_lexical(atom));
+        let capture_eval_reference =
+            self.dynamic_eval && !self.local_slots.contains_key(&self.resolve_lexical(atom));
         let resolve_reference =
             self.with_depth != 0 || capture_global_reference || capture_eval_reference;
         let environment = if resolve_reference {

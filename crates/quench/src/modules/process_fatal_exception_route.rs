@@ -85,7 +85,11 @@ pub(crate) fn dispatch(
 /// Node's default `process._fatalException`: route to the exception listeners, else mark
 /// the process exiting and emit 'exit'. A worker's fatal exception then reaches its parent
 /// through the uncaught-error report (`worker_shared_vm::capture_fatal`).
-pub(crate) fn default_handler(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn default_handler(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let exception = args.first().copied().unwrap_or_else(|| c.undefined());
     let from_promise = args.get(1).copied().unwrap_or_else(|| c.boolean(false));
     let origin = if c.truthy_rooted(from_promise)? {
@@ -118,4 +122,3 @@ pub(crate) fn default_handler(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     }
     Ok(c.boolean(false))
 }
-

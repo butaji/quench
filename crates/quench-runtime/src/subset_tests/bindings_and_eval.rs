@@ -82,10 +82,18 @@ fn strict_global_assignment_keeps_enclosing_locals_in_registers() {
     let layout = "(function () { 'use strict'; for (var i = 0; i < 3; ++i) {} function g() { undeclared = 1; } return g; })";
     let program = Engine::specialize(layout, "strict-global.js").unwrap();
     let outer = program.disassemble();
-    let outer = outer.split("\nfunction 2 ").next().unwrap().split("\nfunction 1 ").nth(1).unwrap();
+    let outer = outer
+        .split("\nfunction 2 ")
+        .next()
+        .unwrap()
+        .split("\nfunction 1 ")
+        .nth(1)
+        .unwrap();
     assert!(!outer.contains("EnvLocal"), "{outer}");
     assert_eq!(
-        output("(function () { 'use strict'; for (var i = 0; i < 3; ++i) {} function g() { undeclared = 1; } try { g(); } catch (e) { print(e.constructor.name + ':' + i); } })();"),
+        output(
+            "(function () { 'use strict'; for (var i = 0; i < 3; ++i) {} function g() { undeclared = 1; } try { g(); } catch (e) { print(e.constructor.name + ':' + i); } })();"
+        ),
         ["ReferenceError:3"]
     );
     assert_eq!(
@@ -132,7 +140,11 @@ print(out.join("|"));
     let from = program
         .functions
         .iter()
-        .find(|function| function.name.is_some_and(|atom| &program.atoms[atom as usize][..] == "from"))
+        .find(|function| {
+            function
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize][..] == "from")
+        })
         .unwrap();
     assert!(from.self_binding_slot.is_none());
     assert!(from.call_plan(&program).registers_only);
@@ -164,5 +176,8 @@ out.push(viaObj.name, Object.create(Object.create(Object.create(foo))).name);
 print(out.join(" "));
 })();
 "#;
-    assert_eq!(output(source), ["undefinedundefined foo2 foo2 p3 undefinedundefined K m 0 renamed renamed"]);
+    assert_eq!(
+        output(source),
+        ["undefinedundefined foo2 foo2 p3 undefinedundefined K m 0 renamed renamed"]
+    );
 }

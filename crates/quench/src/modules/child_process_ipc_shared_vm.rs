@@ -1,8 +1,8 @@
 //! Node IPC serialization (`json` and `advanced`) and duplex channel lifecycle.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
 use crate::host::shared_vm::marked_operation;
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::js::{get, node_state, set};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use std::collections::VecDeque;
 #[cfg(unix)]
@@ -36,7 +36,9 @@ pub(crate) enum Serialization {
 
 impl Serialization {
     pub(crate) fn from_mode(mode: &str) -> Option<Self> {
-        [Self::Json, Self::Advanced].into_iter().find(|serialization| serialization.mode() == mode)
+        [Self::Json, Self::Advanced]
+            .into_iter()
+            .find(|serialization| serialization.mode() == mode)
     }
 
     pub(crate) fn mode(self) -> &'static str {
@@ -57,7 +59,8 @@ impl Serialization {
                 let header = input.get(..super::ipc_serdes_shared_vm::FRAME_HEADER_BYTES)?;
                 let payload = u32::from_be_bytes(header.try_into().ok()?) as usize;
                 let size = super::ipc_serdes_shared_vm::FRAME_HEADER_BYTES + payload;
-                (input.len() >= size).then_some((size, super::ipc_serdes_shared_vm::FRAME_HEADER_BYTES..size))
+                (input.len() >= size)
+                    .then_some((size, super::ipc_serdes_shared_vm::FRAME_HEADER_BYTES..size))
             }
         }
     }
@@ -191,7 +194,10 @@ impl IpcChannel {
     }
 
     #[cfg(unix)]
-    pub(crate) fn new(socket: std::os::unix::net::UnixStream, serialization: Serialization) -> Self {
+    pub(crate) fn new(
+        socket: std::os::unix::net::UnixStream,
+        serialization: Serialization,
+    ) -> Self {
         Self {
             phase: Phase::Open(Transport { socket }),
             serialization,
@@ -358,7 +364,11 @@ impl IpcChannel {
                 .input_descriptors
                 .front()
                 .is_some_and(|(offset, _)| *offset >= start && *offset < start + size)
-                .then(|| self.input_descriptors.pop_front().map(|(_, descriptor)| descriptor))
+                .then(|| {
+                    self.input_descriptors
+                        .pop_front()
+                        .map(|(_, descriptor)| descriptor)
+                })
                 .flatten();
             result.frames.push(Frame {
                 bytes: self.input[start + payload.start..start + payload.end].to_vec(),
@@ -500,14 +510,21 @@ pub(crate) fn fork_child(
 /// Give `target` (a ChildProcess, or `process` in a forked child) the channel's surface:
 /// `send`, `disconnect`, `connected`, and `channel`, an EventEmitter whose reference
 /// methods and `fd` project the host channel.
-pub(crate) fn install(context: &mut NativeContext<'_>, owner: u64, target: RootId) -> Result<(), RootedError> {
+pub(crate) fn install(
+    context: &mut NativeContext<'_>,
+    owner: u64,
+    target: RootId,
+) -> Result<(), RootedError> {
     let state = node_state(context);
     if channel(&mut state.borrow_mut(), owner).is_none() {
         return Ok(());
     }
     let owner = context.number(owner as f64);
     let data = context.array_rooted(&[owner, target])?;
-    for (name, operation) in [("send", marked_operation!("ipcSend")), ("disconnect", marked_operation!("ipcDisconnect"))] {
+    for (name, operation) in [
+        ("send", marked_operation!("ipcSend")),
+        ("disconnect", marked_operation!("ipcDisconnect")),
+    ] {
         let function = context.host_function_named_with_data(operation.id(), name, data)?;
         set(context, target, name, function)?;
     }
@@ -521,7 +538,11 @@ pub(crate) fn install(context: &mut NativeContext<'_>, owner: u64, target: RootI
         ("ref", marked_operation!("ipcReference"), true),
         ("unref", marked_operation!("ipcReference"), false),
         ("refCounted", marked_operation!("ipcReferenceCounted"), true),
-        ("unrefCounted", marked_operation!("ipcReferenceCounted"), false),
+        (
+            "unrefCounted",
+            marked_operation!("ipcReferenceCounted"),
+            false,
+        ),
     ] {
         let refed = context.boolean(refed);
         let data = context.array_rooted(&[owner, target, refed])?;
@@ -529,7 +550,11 @@ pub(crate) fn install(context: &mut NativeContext<'_>, owner: u64, target: RootI
         let key = context.string_rooted(name);
         context.define_data_property_rooted(control, key, function, true, false, true)?;
     }
-    let descriptor = context.host_function_named_with_data(crate::host::shared_vm::operation!("ipcDescriptor"), "get fd", data)?;
+    let descriptor = context.host_function_named_with_data(
+        crate::host::shared_vm::operation!("ipcDescriptor"),
+        "get fd",
+        data,
+    )?;
     let fields = quench_runtime::DescriptorFields {
         get: Some(descriptor),
         enumerable: Some(true),
@@ -549,17 +574,33 @@ pub(crate) fn activate_process(context: &mut NativeContext<'_>) -> Result<(), Ro
     let (process, open) = {
         let shared = node_state(context);
         let state = shared.borrow();
-        (state.process_module, state.process_ipc.channel.as_ref().is_some_and(|channel| !channel.closed()))
+        (
+            state.process_module,
+            state
+                .process_ipc
+                .channel
+                .as_ref()
+                .is_some_and(|channel| !channel.closed()),
+        )
     };
-    let (Some(process), true) = (process, open) else { return Ok(()) };
+    let (Some(process), true) = (process, open) else {
+        return Ok(());
+    };
     install(context, PROCESS_OWNER, process)?;
     let control = get(context, process, "channel")?;
     let on = get(context, process, "on")?;
-    for (event, name, add) in [("newListener", "onNewListener", true), ("removeListener", "onRemoveListener", false)] {
+    for (event, name, add) in [
+        ("newListener", "onNewListener", true),
+        ("removeListener", "onRemoveListener", false),
+    ] {
         let event = context.string_rooted(event);
         let add = context.boolean(add);
         let data = context.array_rooted(&[control, add])?;
-        let callback = context.host_function_named_with_data(crate::host::shared_vm::operation!("processIpcListenerReference"), name, data)?;
+        let callback = context.host_function_named_with_data(
+            crate::host::shared_vm::operation!("processIpcListenerReference"),
+            name,
+            data,
+        )?;
         context.call_rooted(on, process, &[event, callback])?;
     }
     Ok(())
@@ -639,7 +680,11 @@ pub(crate) fn send(
     let callback = callback.filter(|value| context.is_callable_rooted(*value).unwrap_or(false));
     let state = node_state(context);
     if !channel(&mut state.borrow_mut(), owner).is_some_and(|channel| channel.connected()) {
-        let error = coded_error(context, crate::modules::codes::IPC_CHANNEL_CLOSED, "Channel closed")?;
+        let error = coded_error(
+            context,
+            crate::modules::codes::IPC_CHANNEL_CLOSED,
+            "Channel closed",
+        )?;
         if let Some(callback) = callback {
             let undefined = context.undefined();
             super::shared_event_loop::queue_next_tick(context, callback, undefined, &[error])?;
@@ -661,7 +706,12 @@ pub(crate) fn send(
         .rooted_value(message)
         .ok_or_else(|| RootedError::host("IPC message is missing"))?;
     if value.is_undefined() {
-        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::MISSING_ARGS, "The \"message\" argument must be specified"));
+        return Err(throw_plain_coded(
+            context,
+            Plain::TypeError,
+            crate::modules::codes::MISSING_ARGS,
+            "The \"message\" argument must be specified",
+        ));
     }
     if !(value.as_number().is_some()
         || value.as_bool().is_some()
@@ -720,7 +770,8 @@ pub(crate) fn send(
             let undefined = context.undefined();
             let serialized = context.call_rooted(stringify, undefined, &[message])?;
             let text = context.to_string(serialized)?;
-            let immediate = (text.encode_utf16().count() + 1).saturating_mul(UTF8_BYTES_PER_UTF16_UNIT)
+            let immediate = (text.encode_utf16().count() + 1)
+                .saturating_mul(UTF8_BYTES_PER_UTF16_UNIT)
                 <= IMMEDIATE_STRING_STORAGE_BYTES;
             let mut bytes = Vec::new();
             // A JSON frame marks the handle its descriptor carries; an advanced frame's
@@ -734,9 +785,10 @@ pub(crate) fn send(
             (bytes, immediate)
         }
         // Buffer writes always attempt a synchronous write first.
-        Serialization::Advanced => {
-            (super::ipc_serdes_shared_vm::serialize(context, message)?, true)
-        }
+        Serialization::Advanced => (
+            super::ipc_serdes_shared_vm::serialize(context, message)?,
+            true,
+        ),
     };
     // Node closes a sent handle once its frame is written unless `options.keepOpen`.
     #[cfg(unix)]
@@ -1003,13 +1055,14 @@ pub(crate) fn poll(
                 #[cfg(unix)]
                 descriptor: frame.descriptor.filter(|_| carries_handle),
             });
-            state.scheduler.queue_shared_next_tick(
-                super::shared_event_loop::SharedCallback { execution: None,
+            state
+                .scheduler
+                .queue_shared_next_tick(super::shared_event_loop::SharedCallback {
+                    execution: None,
                     callback: decode,
                     receiver,
                     args: vec![target],
-                },
-            );
+                });
         }
         if progress.disconnected {
             for (name, value) in [("connected", Value::FALSE), ("channel", Value::NULL)] {
@@ -1071,7 +1124,11 @@ pub(crate) fn complete(
         .copied()
         .is_some_and(|value| context.truthy_rooted(value).unwrap_or(false));
     let error = if failed {
-        coded_error(context, crate::modules::codes::IPC_CHANNEL_CLOSED, "Channel closed")?
+        coded_error(
+            context,
+            crate::modules::codes::IPC_CHANNEL_CLOSED,
+            "Channel closed",
+        )?
     } else {
         context.null()
     };
@@ -1293,7 +1350,9 @@ pub(crate) fn decode(
         // transferred native TCP handle: net.Server adopts it with listen(),
         // while net.Socket wraps it in a public Socket. Keep the descriptor's
         // listener/stream kind and TCP identity when importing it.
-        Some(super::tcp_binding::from_owned_descriptor(context, descriptor)?)
+        Some(super::tcp_binding::from_owned_descriptor(
+            context, descriptor,
+        )?)
     } else {
         None
     };
@@ -1348,14 +1407,25 @@ pub(crate) fn listener_reference(
 }
 
 impl State {
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-        let Self { channel, parse, stringify, received } = self;
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        let Self {
+            channel,
+            parse,
+            stringify,
+            received,
+        } = self;
         require_quiescent(channel.is_none() && received.is_empty(), "an IPC channel")?;
         parse.write(writer)?;
         stringify.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::HostSnap;
         self.parse = HostSnap::read(reader)?;
         self.stringify = HostSnap::read(reader)?;

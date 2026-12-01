@@ -1,5 +1,7 @@
 use super::*;
-use crate::bytecode::{CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, REGISTER_MOVE, Traits, the_op};
+use crate::bytecode::{
+    CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, REGISTER_MOVE, Traits, the_op,
+};
 
 /// The op that reads a template site cache.
 const TEMPLATE_CACHE_LOAD: Op = the_op(Traits::TEMPLATE_CACHE_LOAD);
@@ -32,13 +34,7 @@ impl FunctionCompiler<'_, '_> {
             Operand::register(undefined),
         );
         let cached_template = self.emit(JUMP_IF_FALSE, missing, 0, 0, 0);
-        self.emit(
-            ARRAY_MAKE,
-            strings,
-            0,
-            0,
-            value.quasi.quasis.len() as u32,
-        );
+        self.emit(ARRAY_MAKE, strings, 0, 0, value.quasi.quasis.len() as u32);
         let raw_strings = self.reg();
         self.emit(
             ARRAY_MAKE,
@@ -124,7 +120,9 @@ impl FunctionCompiler<'_, '_> {
         };
         let mut parts = vec![(None, Some(super::string::constant(leading)))];
         for part in rights {
-            let text = self.static_value(part).filter(|constant| matches!(constant, Constant::String(_)));
+            let text = self
+                .static_value(part)
+                .filter(|constant| matches!(constant, Constant::String(_)));
             parts.push((Some(part), text));
         }
         let dynamic = parts.iter().filter(|(_, text)| text.is_none()).count();
@@ -137,7 +135,10 @@ impl FunctionCompiler<'_, '_> {
 
     /// Joins `(operand, constant)` parts into one window; an operand without a constant is
     /// evaluated and converted as the right side of `+`.
-    fn concat_parts(&mut self, parts: Vec<(Option<&Expression<'_>>, Option<Constant>)>) -> Register {
+    fn concat_parts(
+        &mut self,
+        parts: Vec<(Option<&Expression<'_>>, Option<Constant>)>,
+    ) -> Register {
         let base = self.next_reg;
         for _ in &parts {
             self.reg();
@@ -150,7 +151,13 @@ impl FunctionCompiler<'_, '_> {
                 }
                 (None, Some(operand)) => {
                     let value = self.expression(operand);
-                    self.emit(UNARY_OP, slot, value, 0, crate::bytecode::UNARY_ADD_OPERAND_STRING);
+                    self.emit(
+                        UNARY_OP,
+                        slot,
+                        value,
+                        0,
+                        crate::bytecode::UNARY_ADD_OPERAND_STRING,
+                    );
                 }
                 (None, None) => unreachable!("a part is a constant or an operand"),
             }
@@ -194,24 +201,38 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn bigint_literal(&mut self, value: &oxc_ast::ast::BigIntLiteral<'_>) -> Register {
-        self.literal(Constant::BigInt(Box::new(crate::bigint::decimal_literal(&value.value))))
+        self.literal(Constant::BigInt(Box::new(crate::bigint::decimal_literal(
+            &value.value,
+        ))))
     }
 
     pub(super) fn template_literal(
         &mut self,
         template: &oxc_ast::ast::TemplateLiteral<'_>,
     ) -> Register {
-        if let Some(invalid) = template.quasis.iter().find(|quasi| quasi.value.cooked.is_none()) {
-            self.owner.reject(invalid.span, "invalid template escape sequence");
+        if let Some(invalid) = template
+            .quasis
+            .iter()
+            .find(|quasi| quasi.value.cooked.is_none())
+        {
+            self.owner
+                .reject(invalid.span, "invalid template escape sequence");
             return self.literal(Constant::Undefined);
         }
         let Some(last) = template.expressions.len().checked_sub(1) else {
-            let text = template.quasis.first().map(|quasi| super::string::template_constant(&quasi.value));
+            let text = template
+                .quasis
+                .first()
+                .map(|quasi| super::string::template_constant(&quasi.value));
             return self.literal(text.unwrap_or_else(|| Constant::String("".into())));
         };
         // Every part becomes a string before the parts are joined, so an empty text adds
         // nothing (`"" + s` is `s`) and is left out of the window.
-        let texts = template.quasis.iter().map(|quasi| &quasi.value).filter(|text| text.cooked.as_ref().is_some_and(|text| !text.is_empty()));
+        let texts = template
+            .quasis
+            .iter()
+            .map(|quasi| &quasi.value)
+            .filter(|text| text.cooked.as_ref().is_some_and(|text| !text.is_empty()));
         let parts = texts.count() + template.expressions.len();
         let base = self.next_reg;
         for _ in 0..parts {
@@ -233,7 +254,13 @@ impl FunctionCompiler<'_, '_> {
             if index == last {
                 self.emit(REGISTER_MOVE, slot, value, 0, 0);
             } else {
-                self.emit(UNARY_OP, slot, value, 0, crate::bytecode::UNARY_TO_STRING_PRIMITIVE);
+                self.emit(
+                    UNARY_OP,
+                    slot,
+                    value,
+                    0,
+                    crate::bytecode::UNARY_TO_STRING_PRIMITIVE,
+                );
             }
             slot += 1;
         }

@@ -4,7 +4,10 @@ use std::mem::size_of;
 #[test]
 fn a_reference_narrowing_of_null_is_the_general_one() {
     assert_eq!(Value::NULL.to_narrow_reference(), Value::NULL.to_narrow());
-    assert_eq!(Value::from_narrow(Value::NULL.to_narrow_reference().unwrap()), Value::NULL);
+    assert_eq!(
+        Value::from_narrow(Value::NULL.to_narrow_reference().unwrap()),
+        Value::NULL
+    );
 }
 
 #[test]
@@ -21,7 +24,15 @@ fn to_uint32_of_large_magnitudes_is_the_value_modulo_two_to_the_32() {
             assert_eq!(super::number_to_u32(value), reference(value), "{value:e}");
         }
     }
-    for value in [9.223372036854776e18, -9.223372036854776e18, 1.8446744073709552e19, 3e19, -3e19, f64::MAX, -f64::MAX] {
+    for value in [
+        9.223372036854776e18,
+        -9.223372036854776e18,
+        1.8446744073709552e19,
+        3e19,
+        -3e19,
+        f64::MAX,
+        -f64::MAX,
+    ] {
         assert_eq!(super::number_to_u32(value), reference(value), "{value:e}");
     }
     for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
@@ -49,7 +60,10 @@ fn narrow_values_round_trip_exactly() {
     for value in narrow {
         let packed = value.to_narrow().expect("narrow");
         assert_eq!(Value::from_narrow(packed), value);
-        assert!(packed >> 30 == 0 || packed >> 30 == 3, "top bits copy each other");
+        assert!(
+            packed >> 30 == 0 || packed >> 30 == 3,
+            "top bits copy each other"
+        );
     }
     let wide = [
         Value::integer(1 << 30),

@@ -1,5 +1,8 @@
 //! The registers and stack a search runs in, shared by every program on a thread.
-use super::{EXHAUSTED, MAXIMUM_STACK_FRAMES, ascii_table, AssertionTest, StartRanges, AsciiTable, Frame, Found, Inst, MatchSet, ASCII_UNITS, Program, Search, Text, UnitTest, UNBOUNDED, UNSET};
+use super::{
+    ASCII_UNITS, AsciiTable, AssertionTest, EXHAUSTED, Found, Frame, Inst, MAXIMUM_STACK_FRAMES,
+    MatchSet, Program, Search, StartRanges, Text, UNBOUNDED, UNSET, UnitTest, ascii_table,
+};
 use crate::Assertion;
 use std::cell::Cell;
 use std::ops::Range;
@@ -89,7 +92,12 @@ impl Program {
         search: Search,
         captures: impl FnOnce(&[usize], &mut Vec<Option<Range<usize>>>) -> Vec<Option<Range<usize>>>,
     ) -> Option<Found> {
-        let Workspace { registers, stack, native_stack, spare } = workspace;
+        let Workspace {
+            registers,
+            stack,
+            native_stack,
+            spare,
+        } = workspace;
         if registers.len() < self.register_count {
             registers.resize(self.register_count, UNSET);
         }
@@ -110,7 +118,11 @@ impl Program {
                 ran
             }
         };
-        let found = ran.map(|(start, end)| Found { start, end, captures: captures(registers, spare) });
+        let found = ran.map(|(start, end)| Found {
+            start,
+            end,
+            captures: captures(registers, spare),
+        });
         registers.fill(UNSET);
         found
     }
@@ -123,23 +135,35 @@ impl Program {
     /// search starts where the one before ended, one unit on from an empty match. Every
     /// search runs in one workspace, taken once; a literal or class-run pattern needs none.
 
-    pub(crate) fn find_all_bounds<T: Text + ?Sized>(&self, text: &T, first: usize, mut found: impl FnMut(Range<usize>)) {
+    pub(crate) fn find_all_bounds<T: Text + ?Sized>(
+        &self,
+        text: &T,
+        first: usize,
+        mut found: impl FnMut(Range<usize>),
+    ) {
         if let (Some(run), Some(bytes)) = (self.class_run.as_deref(), text.bytes()) {
             if bytes.len() < SHORT_RUN_SUBJECT {
                 return run.each_run(bytes, first, found);
             }
         }
-        let mut workspace = ((self.literal_length.is_none() && !self.is_class_run()) || text.bytes().is_none()).then(take_workspace);
+        let mut workspace = ((self.literal_length.is_none() && !self.is_class_run())
+            || text.bytes().is_none())
+        .then(take_workspace);
         let mut at = first;
         loop {
             let range = match &mut workspace {
                 Some(workspace) => self.run_start(text, at, false).and_then(|(start, search)| {
-                    self.run_in(workspace, text, start, search, |_, _| Vec::new()).map(|found| found.start..found.end)
+                    self.run_in(workspace, text, start, search, |_, _| Vec::new())
+                        .map(|found| found.start..found.end)
                 }),
                 None => self.find_bounds(text, at, false),
             };
             let Some(range) = range else { break };
-            at = if range.is_empty() { range.end + 1 } else { range.end };
+            at = if range.is_empty() {
+                range.end + 1
+            } else {
+                range.end
+            };
             found(range);
         }
         if let Some(workspace) = workspace {
@@ -173,17 +197,51 @@ pub(super) struct AnchoredRun {
 }
 
 pub(super) fn anchored_run_of(instructions: &[Inst], capture_count: usize) -> Option<AnchoredRun> {
-    let [Inst::Assert(start), Inst::UnitRepeat { test, min, max: UNBOUNDED, .. }, Inst::Assert(end), Inst::Match] = instructions else {
+    let [
+        Inst::Assert(start),
+        Inst::UnitRepeat {
+            test,
+            min,
+            max: UNBOUNDED,
+            ..
+        },
+        Inst::Assert(end),
+        Inst::Match,
+    ] = instructions
+    else {
         return None;
     };
-    let fixed = |test: &AssertionTest| !test.multiline || matches!(test.assertion, Assertion::StartBuffer | Assertion::EndBuffer);
+    let fixed = |test: &AssertionTest| {
+        !test.multiline
+            || matches!(
+                test.assertion,
+                Assertion::StartBuffer | Assertion::EndBuffer
+            )
+    };
     let anchors = matches!(start.assertion, Assertion::Start | Assertion::StartBuffer)
         && matches!(end.assertion, Assertion::End | Assertion::EndBuffer);
-    (capture_count == 0 && anchors && fixed(start) && fixed(end)).then_some(AnchoredRun { test: *test, min: *min })
+    (capture_count == 0 && anchors && fixed(start) && fixed(end)).then_some(AnchoredRun {
+        test: *test,
+        min: *min,
+    })
 }
 
-pub(super) fn class_run_of(instructions: &[Inst], sets: &[MatchSet], capture_count: usize) -> Option<Box<ClassRun>> {
-    let [Inst::UnitRepeat { test, min: 1, max: UNBOUNDED, greedy: true, .. }, Inst::Match] = instructions else {
+pub(super) fn class_run_of(
+    instructions: &[Inst],
+    sets: &[MatchSet],
+    capture_count: usize,
+) -> Option<Box<ClassRun>> {
+    let [
+        Inst::UnitRepeat {
+            test,
+            min: 1,
+            max: UNBOUNDED,
+            greedy: true,
+            ..
+        },
+        Inst::Match,
+    ] = instructions
+    else {
         return None;
     };
     if capture_count != 0 {
@@ -194,7 +252,11 @@ pub(super) fn class_run_of(instructions: &[Inst], sets: &[MatchSet], capture_cou
         UnitTest::Set(set) => sets[set as usize].contains(unit),
     };
     let mask = (0..ASCII_UNITS).fold(0u128, |mask, unit| mask | u128::from(passes(unit)) << unit);
-    Some(Box::new(ClassRun { test: *test, table: ascii_table(mask), ranges: StartRanges::of(mask) }))
+    Some(Box::new(ClassRun {
+        test: *test,
+        table: ascii_table(mask),
+        ranges: StartRanges::of(mask),
+    }))
 }
 
 impl Program {
@@ -202,20 +264,35 @@ impl Program {
     /// every unit passes and there are at least `min`, from the start only, else none.
     /// `None` where the pattern or subject is another kind.
     #[inline(always)]
-    pub(super) fn anchored_run_found<T: Text + ?Sized>(&self, text: &T, first: usize) -> Option<Option<Found>> {
+    pub(super) fn anchored_run_found<T: Text + ?Sized>(
+        &self,
+        text: &T,
+        first: usize,
+    ) -> Option<Option<Found>> {
         let (run, Some(_)) = (self.anchored_run.as_ref()?, text.bytes()) else {
             return None;
         };
         let length = text.len();
-        let whole = first == 0 && length >= run.min as usize && self.run_end(run.test, text, 0, length) == length;
-        Some(whole.then(|| Found { start: 0, end: length, captures: Vec::new() }))
+        let whole = first == 0
+            && length >= run.min as usize
+            && self.run_end(run.test, text, 0, length) == length;
+        Some(whole.then(|| Found {
+            start: 0,
+            end: length,
+            captures: Vec::new(),
+        }))
     }
 
     /// The match of a `class_run` pattern over an ASCII subject: `Some(None)` where no
     /// unit can start one, `Some(Some(found))` for the run of units from the first start, and
     /// `None` where the pattern or subject is another kind, or the start scan was wrong.
     #[inline(always)]
-    pub(super) fn class_run_found<T: Text + ?Sized>(&self, text: &T, first: usize, sticky: bool) -> Option<Option<Found>> {
+    pub(super) fn class_run_found<T: Text + ?Sized>(
+        &self,
+        text: &T,
+        first: usize,
+        sticky: bool,
+    ) -> Option<Option<Found>> {
         let (test, Some(_)) = (self.class_run.as_deref()?.test, text.bytes()) else {
             return None;
         };
@@ -224,21 +301,34 @@ impl Program {
             return Some(None);
         };
         let end = self.run_end(test, text, start, text.len());
-        (end > start).then(|| Some(Found { start, end, captures: Vec::new() }))
+        (end > start).then(|| {
+            Some(Found {
+                start,
+                end,
+                captures: Vec::new(),
+            })
+        })
     }
 }
 
 impl ClassRun {
     /// The maximal runs of passing units of `bytes` from `first`, in order, in one pass.
     fn each_run(&self, bytes: &[u8], first: usize, mut found: impl FnMut(Range<usize>)) {
-        if let Some(mask) = self.ranges.filter(|_| first == 0).and_then(|ranges| ranges.class_mask(bytes)) {
+        if let Some(mask) = self
+            .ranges
+            .filter(|_| first == 0)
+            .and_then(|ranges| ranges.class_mask(bytes))
+        {
             return Self::runs_of_mask(mask, found);
         }
         let passes = |unit: &u8| self.table.contains(*unit);
         let mut at = first;
         while let Some(skipped) = bytes[at..].iter().position(passes) {
             let start = at + skipped;
-            let end = bytes[start..].iter().position(|unit| !passes(unit)).map_or(bytes.len(), |taken| start + taken);
+            let end = bytes[start..]
+                .iter()
+                .position(|unit| !passes(unit))
+                .map_or(bytes.len(), |taken| start + taken);
             found(start..end);
             at = end;
         }

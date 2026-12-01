@@ -57,10 +57,11 @@ pub const NATIVE_FUNCTION_LAYOUT: NativeFunctionLayout = NativeFunctionLayout {
 
 /// A Map or Set record (`CollectionRecord`): its ordinary object part at `object_offset`, whose
 /// shape and prototype link a method read by name of it tests (`staged::elements::plain_collection_link`).
-pub const NATIVE_COLLECTION_LAYOUT: crate::staged::elements::CollectionLayout = crate::staged::elements::CollectionLayout {
-    record_size: cell::NATIVE_COLLECTION_RECORD_SIZE,
-    object_offset: cell::NATIVE_COLLECTION_OBJECT_OFFSET,
-};
+pub const NATIVE_COLLECTION_LAYOUT: crate::staged::elements::CollectionLayout =
+    crate::staged::elements::CollectionLayout {
+        record_size: cell::NATIVE_COLLECTION_RECORD_SIZE,
+        object_offset: cell::NATIVE_COLLECTION_OBJECT_OFFSET,
+    };
 
 /// Layout facts for code generators which emit read-only ordinary-array accesses.
 pub const NATIVE_ARRAY_LAYOUT: NativeArrayLayout = NativeArrayLayout {
@@ -99,7 +100,8 @@ pub const NATIVE_RECORD_CURSOR_LAYOUT: NativeRecordCursorLayout = NativeRecordCu
 };
 
 const _: () = assert!(
-    std::mem::size_of::<records::RecordCursor>() == 8 && std::mem::align_of::<records::RecordCursor>() == 4,
+    std::mem::size_of::<records::RecordCursor>() == 8
+        && std::mem::align_of::<records::RecordCursor>() == 4,
     "generated code reads a record cursor as two u32 words"
 );
 
@@ -226,12 +228,13 @@ pub fn absent_environment_storage() -> u64 {
     std::ptr::from_ref(&ABSENT_ENVIRONMENT_STORAGE).addr() as u64
 }
 
-const _: () =
-    assert!(NATIVE_OBJECT_LAYOUT.record_size.is_multiple_of(NATIVE_OBJECT_LAYOUT.record_align));
-const _: () =
-    assert!(NATIVE_OBJECT_LAYOUT.property_value_size == std::mem::size_of::<Value>());
-const _: () =
-    assert!(NATIVE_OBJECT_LAYOUT.property_value_align == std::mem::align_of::<Value>());
+const _: () = assert!(
+    NATIVE_OBJECT_LAYOUT
+        .record_size
+        .is_multiple_of(NATIVE_OBJECT_LAYOUT.record_align)
+);
+const _: () = assert!(NATIVE_OBJECT_LAYOUT.property_value_size == std::mem::size_of::<Value>());
+const _: () = assert!(NATIVE_OBJECT_LAYOUT.property_value_align == std::mem::align_of::<Value>());
 const _: () = assert!(NATIVE_OBJECT_LAYOUT.inline_property_count > 0);
 const _: () =
     assert!(NATIVE_OBJECT_LAYOUT.storage_start_mask & NATIVE_OBJECT_LAYOUT.dictionary_mask == 0);

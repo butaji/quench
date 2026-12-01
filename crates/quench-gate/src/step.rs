@@ -30,7 +30,12 @@ impl Step {
         let elapsed = started.elapsed();
         let passed = verdict.is_ok();
         let (Ok(detail) | Err(detail)) = verdict;
-        Outcome { name: self.name, passed, detail, elapsed }
+        Outcome {
+            name: self.name,
+            passed,
+            detail,
+            elapsed,
+        }
     }
 }
 
@@ -40,9 +45,17 @@ pub fn print(outcomes: &[Outcome]) {
     for outcome in outcomes {
         let result = if outcome.passed { "ok" } else { "FAIL" };
         let first = outcome.detail.lines().next().unwrap_or_default();
-        println!("{:<14}{:<7}{:>8.1}  {first}", outcome.name, result, outcome.elapsed.as_secs_f64());
+        println!(
+            "{:<14}{:<7}{:>8.1}  {first}",
+            outcome.name,
+            result,
+            outcome.elapsed.as_secs_f64()
+        );
     }
-    for outcome in outcomes.iter().filter(|outcome| !outcome.passed || outcome.detail.contains('\n')) {
+    for outcome in outcomes
+        .iter()
+        .filter(|outcome| !outcome.passed || outcome.detail.contains('\n'))
+    {
         println!("\n--- {} ---\n{}", outcome.name, outcome.detail);
     }
 }

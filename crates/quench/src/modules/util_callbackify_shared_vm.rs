@@ -1,10 +1,13 @@
 //! Native callbackify lifecycle: call original, settle, queue, invoke.
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::js::{get, set};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn function(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    context.host_function_named(crate::host::shared_vm::operation!("callbackify"), "callbackify")
+    context.host_function_named(
+        crate::host::shared_vm::operation!("callbackify"),
+        "callbackify",
+    )
 }
 
 pub(crate) fn callbackify(
@@ -107,7 +110,12 @@ pub(crate) fn invoke(
         let error = if context.truthy_rooted(value)? {
             value
         } else {
-            let error = plain_coded(context, Plain::Error, crate::modules::codes::FALSY_VALUE_REJECTION, "Promise was rejected with falsy value")?;
+            let error = plain_coded(
+                context,
+                Plain::Error,
+                crate::modules::codes::FALSY_VALUE_REJECTION,
+                "Promise was rejected with falsy value",
+            )?;
             set(context, error, "reason", value)?;
             error
         };

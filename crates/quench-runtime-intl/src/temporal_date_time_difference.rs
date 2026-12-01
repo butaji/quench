@@ -1,5 +1,5 @@
-use crate::temporal_date::{self, IsoDate};
 use crate::intl_prelude::*;
+use crate::temporal_date::{self, IsoDate};
 
 pub(super) const MAX_CALENDAR_DIFFERENCE_ROUNDING_INCREMENT: i128 = 100_000_000;
 const MAX_PLAIN_DATE_TIME_ROUNDING_INCREMENT: f64 = 1_000_000_000.0;
@@ -144,7 +144,11 @@ impl Vm {
         if left_calendar != right_calendar {
             return Err(self.range_error(p, "Calendar mismatch".into()));
         }
-        Ok(((left_date, left_time), (right_date, right_time), left_calendar))
+        Ok((
+            (left_date, left_time),
+            (right_date, right_time),
+            left_calendar,
+        ))
     }
 
     /// A whole-month or whole-year difference of two dates in a non-ISO calendar.

@@ -3,7 +3,10 @@
 use super::*;
 
 impl Vm {
-    pub(in crate::vm) fn install_iterators(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_iterators(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         self.install_iterator_objects(program)?;
         let (generator_function_proto, async_generator_function_proto, async_function_proto) =
             self.install_function_prototypes(program)?;
@@ -114,11 +117,7 @@ impl Vm {
         async_generator_function_proto: Value,
     ) -> Result<(), JsError> {
         let native_async_function = self.native_value(Native::AsyncFunction);
-        self.set_builtin_value_named(
-            async_function_proto,
-            "constructor",
-            native_async_function,
-        )?;
+        self.set_builtin_value_named(async_function_proto, "constructor", native_async_function)?;
         let native_async_generator_function = self.native_value(Native::AsyncGeneratorFunction);
         self.set_builtin_value_named(
             async_generator_function_proto,
@@ -199,7 +198,10 @@ impl Vm {
         Ok(())
     }
 
-    pub(in crate::vm) fn install_iterator_self(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_iterator_self(
+        &mut self,
+        p: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let prototype_atom = self.prototype_atom();
         self.install_iterator_helper_protos()?;
         self.install_function_iterator_tags(prototype_atom)?;
@@ -256,11 +258,7 @@ impl Vm {
 
     /// The async iterator and async generator prototypes.
     fn install_async_iterator_protos(&mut self, prototype_atom: Atom) -> Result<(), JsError> {
-        self.install_async_iterator_prototype(
-            self.async_iterator_proto,
-            self.object_proto,
-            None,
-        )?;
+        self.install_async_iterator_prototype(self.async_iterator_proto, self.object_proto, None)?;
         let native_async_generator_function = self.native_value(Native::AsyncGeneratorFunction);
         let async_generator_function_prototype = self
             .own_property(native_async_generator_function, prototype_atom)
@@ -284,11 +282,7 @@ impl Vm {
             Native::ArrayIteratorNext,
         )?;
         let native_array = self.native_value(Native::Array);
-        self.set_builtin_value_named(
-            self.array_iterator_proto,
-            "constructor",
-            native_array,
-        )?;
+        self.set_builtin_value_named(self.array_iterator_proto, "constructor", native_array)?;
         self.install_builtin_to_string_tag(self.array_iterator_proto, "Array Iterator")?;
         self.install_collection_iterators(p)
     }
@@ -300,12 +294,7 @@ impl Vm {
             return Ok(());
         };
         let native_iterator_self = self.native_value(Native::IteratorSelf);
-        self.set_index(
-            p,
-            self.iterator_proto,
-            iterator,
-            native_iterator_self,
-        )?;
+        self.set_index(p, self.iterator_proto, iterator, native_iterator_self)?;
         let native_iterator_self = self.native_value(Native::IteratorSelf);
         self.set_index(
             p,
@@ -314,17 +303,9 @@ impl Vm {
             native_iterator_self,
         )?;
         let native_array_values = self.native_value(Native::ArrayValues);
-        self.set_symbol_property(
-            self.array_proto,
-            iterator,
-            native_array_values,
-        )?;
+        self.set_symbol_property(self.array_proto, iterator, native_array_values)?;
         let native_string_values = self.native_value(Native::StringValues);
-        self.set_symbol_property(
-            self.string_proto,
-            iterator,
-            native_string_values,
-        )?;
+        self.set_symbol_property(self.string_proto, iterator, native_string_values)?;
         self.set_builtin_method_attributes(self.array_proto, PropertyKey::symbol(iterator));
         self.set_builtin_method_attributes(self.string_proto, PropertyKey::symbol(iterator));
         Ok(())

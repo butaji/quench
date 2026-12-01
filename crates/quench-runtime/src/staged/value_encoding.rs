@@ -46,7 +46,14 @@ pub(crate) const FIRST_TAG_FIELD: u64 = FIRST_TAG >> TAG_SHIFT;
 pub(crate) const TAG_FIELD_SPAN: u64 = (LAST_TAG - FIRST_TAG) >> TAG_SHIFT;
 
 const _: () = {
-    let tags = [TAG_UNDEFINED, TAG_NULL, TAG_BOOL, TAG_HEAP, TAG_INT, TAG_DELETED];
+    let tags = [
+        TAG_UNDEFINED,
+        TAG_NULL,
+        TAG_BOOL,
+        TAG_HEAP,
+        TAG_INT,
+        TAG_DELETED,
+    ];
     let step = 1 << TAG_SHIFT;
     let mut index = 1;
     while index < tags.len() {
@@ -62,7 +69,8 @@ const _: () = {
 #[inline(always)]
 pub(crate) fn tag_field_is_tagged(field: u16) -> bool {
     const { assert!(TAG_SHIFT == 48) };
-    u32::from(field).wrapping_sub((FIRST_TAG >> TAG_SHIFT) as u32) <= ((LAST_TAG - FIRST_TAG) >> TAG_SHIFT) as u32
+    u32::from(field).wrapping_sub((FIRST_TAG >> TAG_SHIFT) as u32)
+        <= ((LAST_TAG - FIRST_TAG) >> TAG_SHIFT) as u32
 }
 
 // The handle bits: the payload bits a heap reference's family code takes, above the record index.
@@ -84,28 +92,34 @@ pub(crate) const SHARED_ENVIRONMENT_SLOT_BIT: u64 = DIRECT_OBJECT_HANDLE_BIT;
 pub(crate) const ENVIRONMENT_INDEX_BIT: u64 = DIRECT_ARRAY_HANDLE_BIT;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// Both direct-handle bits: the function record family's code.
-pub(crate) const DIRECT_FUNCTION_HANDLE_BITS: u64 = DIRECT_OBJECT_HANDLE_BIT | DIRECT_ARRAY_HANDLE_BIT;
+pub(crate) const DIRECT_FUNCTION_HANDLE_BITS: u64 =
+    DIRECT_OBJECT_HANDLE_BIT | DIRECT_ARRAY_HANDLE_BIT;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// The await-state record family's code.
-pub(crate) const DIRECT_AWAIT_HANDLE_BITS: u64 = DIRECT_PROMISE_HANDLE_BIT | DIRECT_ARRAY_HANDLE_BIT;
+pub(crate) const DIRECT_AWAIT_HANDLE_BITS: u64 =
+    DIRECT_PROMISE_HANDLE_BIT | DIRECT_ARRAY_HANDLE_BIT;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// The iterator record family's code.
-pub(crate) const DIRECT_ITERATOR_HANDLE_BITS: u64 = DIRECT_PROMISE_HANDLE_BIT | DIRECT_OBJECT_HANDLE_BIT;
+pub(crate) const DIRECT_ITERATOR_HANDLE_BITS: u64 =
+    DIRECT_PROMISE_HANDLE_BIT | DIRECT_OBJECT_HANDLE_BIT;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// The string record family's code: every family bit.
-pub(crate) const DIRECT_STRING_HANDLE_BITS: u64 = DIRECT_PROMISE_HANDLE_BIT | DIRECT_OBJECT_HANDLE_BIT | DIRECT_ARRAY_HANDLE_BIT;
+pub(crate) const DIRECT_STRING_HANDLE_BITS: u64 =
+    DIRECT_PROMISE_HANDLE_BIT | DIRECT_OBJECT_HANDLE_BIT | DIRECT_ARRAY_HANDLE_BIT;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// The payload bits that code the reference families a narrow value packs.
 pub(crate) const HEAP_FAMILY_BITS: u64 = DIRECT_FUNCTION_HANDLE_BITS | DIRECT_PROMISE_HANDLE_BIT;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// The environment record family's code: the vector bit with the promise bit.
-pub(crate) const DIRECT_ENVIRONMENT_HANDLE_BITS: u64 = DIRECT_V128_HANDLE_BIT | DIRECT_PROMISE_HANDLE_BIT;
+pub(crate) const DIRECT_ENVIRONMENT_HANDLE_BITS: u64 =
+    DIRECT_V128_HANDLE_BIT | DIRECT_PROMISE_HANDLE_BIT;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// The symbol record family's code: the vector bit with the object bit.
 pub(crate) const DIRECT_SYMBOL_HANDLE_BITS: u64 = DIRECT_V128_HANDLE_BIT | DIRECT_OBJECT_HANDLE_BIT;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// The Map and Set record family's code: the vector, promise and object bits.
-pub(crate) const DIRECT_COLLECTION_HANDLE_BITS: u64 = DIRECT_V128_HANDLE_BIT | DIRECT_PROMISE_HANDLE_BIT | DIRECT_OBJECT_HANDLE_BIT;
+pub(crate) const DIRECT_COLLECTION_HANDLE_BITS: u64 =
+    DIRECT_V128_HANDLE_BIT | DIRECT_PROMISE_HANDLE_BIT | DIRECT_OBJECT_HANDLE_BIT;
 /// The Wasm GC object record family's code: the vector bit with the array bit (no narrow word sets
 /// the vector bit, so it names no narrow family; `family_is` compares every family bit exactly).
 pub const DIRECT_WASM_GC_HANDLE_BITS: u64 = DIRECT_V128_HANDLE_BIT | DIRECT_ARRAY_HANDLE_BIT;
@@ -117,9 +131,11 @@ pub(crate) const HEAP_REFERENCE_BITS: u64 = HEAP_FAMILY_BITS | DIRECT_V128_HANDL
 /// `HEAP_REFERENCE_BITS`.
 pub(crate) const KNOWN_CLOSURE_FUNCTION_SHIFT: u32 = u32::BITS;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
-pub(crate) const KNOWN_CLOSURE_FUNCTION_MASK: u64 = (1 << (DIRECT_V128_HANDLE_BIT.trailing_zeros() - KNOWN_CLOSURE_FUNCTION_SHIFT)) - 1;
+pub(crate) const KNOWN_CLOSURE_FUNCTION_MASK: u64 =
+    (1 << (DIRECT_V128_HANDLE_BIT.trailing_zeros() - KNOWN_CLOSURE_FUNCTION_SHIFT)) - 1;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
-pub(crate) const KNOWN_CLOSURE_FUNCTION_BITS: u64 = KNOWN_CLOSURE_FUNCTION_MASK << KNOWN_CLOSURE_FUNCTION_SHIFT;
+pub(crate) const KNOWN_CLOSURE_FUNCTION_BITS: u64 =
+    KNOWN_CLOSURE_FUNCTION_MASK << KNOWN_CLOSURE_FUNCTION_SHIFT;
 /// The bits that name a heap value's reference family.
 pub const HEAP_FAMILY_MASK: u64 = TAG_MASK | HEAP_REFERENCE_BITS;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
@@ -223,14 +239,16 @@ pub(crate) const NARROW_TAG_CODES: [usize; ((LAST_TAG - FIRST_TAG) >> TAG_SHIFT)
 pub(crate) const NULL_NARROW: u32 = ((NARROW_HEAP_FAMILIES + 1) as u32) << NARROW_CODE_SHIFT;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// The narrow code of a direct object handle's upper word.
-pub(crate) const DIRECT_OBJECT_NARROW_CODE: u32 = ((DIRECT_OBJECT_UPPER & HEAP_FAMILY_BITS) >> HEAP_FAMILY_SHIFT) as u32;
+pub(crate) const DIRECT_OBJECT_NARROW_CODE: u32 =
+    ((DIRECT_OBJECT_UPPER & HEAP_FAMILY_BITS) >> HEAP_FAMILY_SHIFT) as u32;
 
 const _: () = assert!(NARROW_HEAP_FAMILIES == 8);
 const _: () = assert!(HEAP_FAMILY_BITS >> HEAP_FAMILY_SHIFT == NARROW_HEAP_FAMILIES as u64 - 1);
 const _: () = assert!(NARROW_HEAP_FAMILIES + 4 <= 1 << NARROW_CODE_BITS);
 const _: () = assert!(NARROW_HEAP_FAMILIES + 3 + NARROW_HEAP_FAMILIES <= NARROW_LOOKUP_CODES);
 const _: () = assert!(NARROW_UPPER_WORDS[NARROW_HEAP_FAMILIES + 1] == TAG_NULL);
-const _: () = assert!(NARROW_UPPER_WORDS[DIRECT_OBJECT_NARROW_CODE as usize] == DIRECT_OBJECT_UPPER);
+const _: () =
+    assert!(NARROW_UPPER_WORDS[DIRECT_OBJECT_NARROW_CODE as usize] == DIRECT_OBJECT_UPPER);
 
 /// The encoding facts compiled code tests and builds values with (`Value::number`, `Value::is_tagged`).
 pub struct ValueLayout;

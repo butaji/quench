@@ -30,13 +30,18 @@ fn moved_shape_lookup_index_matches_the_derived_index() {
         let derived = super::derive_shape_lookup_index(&vm.shapes, shape as u32);
         // A moved index keeps deleted entries vacant until compaction; its live entries,
         // in order, are the derived ones.
-        assert!(index.live_entries().eq(derived.live_entries()), "shape {shape} entries");
-        assert!(index.attributes == derived.attributes, "shape {shape} attributes");
+        assert!(
+            index.live_entries().eq(derived.live_entries()),
+            "shape {shape} entries"
+        );
+        assert!(
+            index.attributes == derived.attributes,
+            "shape {shape} attributes"
+        );
         compared += 1;
     }
     assert!(compared > 0, "the wide object's shapes keep an index");
 }
-
 
 #[test]
 fn a_map_like_object_keeps_key_order_and_values_through_vacated_index_entries() {
@@ -65,7 +70,6 @@ fn a_map_like_object_keeps_key_order_and_values_through_vacated_index_entries() 
     assert_eq!(output.borrow().as_slice(), ["true true 0 true"]);
 }
 
-
 #[test]
 fn objects_leaving_a_shared_dictionary_shape_reuse_its_transitions() {
     // Objects built by the same adds share one layout, which turns dictionary partway past
@@ -78,7 +82,8 @@ fn objects_leaving_a_shared_dictionary_shape_reuse_its_transitions() {
              var n = 0; for (var j = 0; j < {objects}; j++) n += make().k65999;"
         );
         let mut vm = Vm::new(TestHost::default());
-        vm.execute(&Engine::specialize(&source, "wide.js").unwrap()).unwrap();
+        vm.execute(&Engine::specialize(&source, "wide.js").unwrap())
+            .unwrap();
         vm.shapes.len()
     };
     let growth = shapes_after(3) - shapes_after(1);
@@ -95,11 +100,16 @@ fn an_object_used_as_a_map_edits_its_own_dictionary_in_place() {
              var n = 0; for (var j = 0; j < {rounds}; j++) n += f(j);"
         );
         let mut vm = Vm::new(TestHost::default());
-        vm.execute(&Engine::specialize(&source, "map.js").unwrap()).unwrap();
+        vm.execute(&Engine::specialize(&source, "map.js").unwrap())
+            .unwrap();
         vm.transitions.children().count()
     };
     let (one, three) = (shapes_after(1), shapes_after(3));
-    assert!(three - one < 16, "two more rounds cached {} transitions", three - one);
+    assert!(
+        three - one < 16,
+        "two more rounds cached {} transitions",
+        three - one
+    );
     assert!(one < 3000, "one round cached {one} transitions");
 }
 
@@ -109,10 +119,17 @@ fn an_owned_dictionary_packs_its_storage_as_keys_come_and_go() {
     let source = "var o = {}; for (var i = 0; i < 64; i++) o['k' + i] = i; for (var i = 0; i < 60; i++) delete o['k' + i];
         for (var i = 0; i < 1e5; i++) { o['x' + (i & 255)] = i; delete o['x' + ((i * 7) & 255)]; }";
     let mut vm = Vm::new(TestHost::default());
-    vm.execute(&Engine::specialize(source, "churn.js").unwrap()).unwrap();
-    let owned = vm.shapes.iter().filter(|shape| shape.dictionary_trigger() == Some(DictionaryTrigger::DeletionPattern));
+    vm.execute(&Engine::specialize(source, "churn.js").unwrap())
+        .unwrap();
+    let owned = vm
+        .shapes
+        .iter()
+        .filter(|shape| shape.dictionary_trigger() == Some(DictionaryTrigger::DeletionPattern));
     let widest = owned.map(Shape::storage_len).max().unwrap_or(0);
-    assert!(widest <= 2 * 260, "an owned dictionary grew to {widest} slots");
+    assert!(
+        widest <= 2 * 260,
+        "an owned dictionary grew to {widest} slots"
+    );
 }
 
 #[test]

@@ -270,11 +270,7 @@ fn host_byte_views_preserve_intrinsics_backing_and_gc_edges() {
             let view = vm.embedding_uint8_array(&bytes).unwrap();
             let root = vm.heap.root(view);
             let prototype = match vm.heap.get(view) {
-                Some(super::super::Cell::TypedArray {
-                    object,
-                    buffer,
-                    ..
-                }) => {
+                Some(super::super::Cell::TypedArray { object, buffer, .. }) => {
                     assert_eq!(object.native.kind(), TypedArrayKind::Uint8);
                     assert!(matches!(
                         vm.heap.get(*buffer),
@@ -314,7 +310,15 @@ fn typed_array_getter_diagnostics_do_not_observe_guest_conversion_hooks() {
       }
       if(hooks!==0)throw Error('diagnostics invoked guest conversion');
     "#;
-    for program in [Engine::compile(crate::ExecutionRequest{source,name:"typed-getter-diagnostics.js",kind:crate::SourceKind::Script}).unwrap(),Engine::specialize(source,"typed-getter-diagnostics.js").unwrap()] {
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "typed-getter-diagnostics.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(source, "typed-getter-diagnostics.js").unwrap(),
+    ] {
         Vm::new(TestHost::default()).execute(&program).unwrap();
     }
 }
@@ -333,7 +337,17 @@ fn nullish_property_diagnostics_include_original_property_names() {
       }
       if(hooks!==0)throw Error('rejected base invoked key conversion');
     "#;
-    for program in [Engine::compile(crate::ExecutionRequest{source,name:"nullish-property-errors.js",kind:crate::SourceKind::Script}).unwrap(),Engine::specialize(source,"nullish-property-errors.js").unwrap()] {Vm::new(TestHost::default()).execute(&program).unwrap();}
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "nullish-property-errors.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(source, "nullish-property-errors.js").unwrap(),
+    ] {
+        Vm::new(TestHost::default()).execute(&program).unwrap();
+    }
 }
 
 #[test]
@@ -349,9 +363,9 @@ for(const [target,source] of [[new Uint8Array(2),new BigInt64Array(1)],[new BigI
 }
 "#;
     for compile in [Engine::specialize, Engine::specialize_unspecialized] {
-        let output=Rc::new(RefCell::new(Vec::new()));
-        let mut vm=Vm::new(TestHost::writing_to(output.clone()));
-        let program=compile(source,"typed-array-offset-content-errors.js").unwrap();
+        let output = Rc::new(RefCell::new(Vec::new()));
+        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+        let program = compile(source, "typed-array-offset-content-errors.js").unwrap();
         vm.execute(&program).unwrap();
         assert_eq!(
             output.borrow().as_slice(),

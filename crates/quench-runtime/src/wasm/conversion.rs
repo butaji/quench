@@ -4,18 +4,18 @@
 #[path = "../staged/wasm_lists.rs"]
 mod wasm_lists;
 
-use super::numeric::selectors;
-use super::WasmType;
 #[cfg(not(stencil_build))]
 use super::WasmTrap;
+use super::WasmType;
 #[cfg(not(stencil_build))]
 use super::WasmValue;
+use super::numeric::selectors;
 #[cfg(not(stencil_build))]
 use crate::staged::ConcreteWasm;
 use crate::staged::wasm::Width;
-use crate::staged::wasm_float::{Float, Truncation};
 #[cfg(not(stencil_build))]
 use crate::staged::wasm_float::convert;
+use crate::staged::wasm_float::{Float, Truncation};
 
 macro_rules! scalar_conversions {
     ($value:ident; $($name:ident, $wasm:ident, $source:ident => $result:ident, $body:expr;)+) => {
@@ -51,7 +51,9 @@ impl ScalarConversionOperator {
     // it moved six Wasm conversion rows' code off what LLVM makes of the call (4 longer by 6 bytes).
     #[cfg_attr(stencil_build, rustc_no_mir_inline)]
     pub(crate) fn truncation(self) -> Option<Truncation> {
-        self.float_to_integer().filter(|&(_, saturating)| !saturating).map(|(truncation, _)| truncation)
+        self.float_to_integer()
+            .filter(|&(_, saturating)| !saturating)
+            .map(|(truncation, _)| truncation)
     }
 
     /// The integers a float-to-integer conversion produces, and whether it saturates instead of
@@ -96,23 +98,44 @@ impl ScalarConversionOperator {
 /// The declared float-to-integer conversion, trapping or saturating, written from the spec alone:
 /// the oracle the staged rules (`staged::wasm_float::convert`, `saturated`) are tested against.
 #[cfg(test)]
-fn trunc_to_integer(value: f64, bits: u32, signed: bool, saturating: bool) -> Result<i64, WasmTrap> {
+fn trunc_to_integer(
+    value: f64,
+    bits: u32,
+    signed: bool,
+    saturating: bool,
+) -> Result<i64, WasmTrap> {
     let (min, max): (i128, i128) = if signed {
         (-(1_i128 << (bits - 1)), (1_i128 << (bits - 1)) - 1)
     } else {
         (0, (1_i128 << bits) - 1)
     };
     if value.is_nan() {
-        return if saturating { Ok(0) } else { Err(WasmTrap::InvalidConversionToInteger) };
+        return if saturating {
+            Ok(0)
+        } else {
+            Err(WasmTrap::InvalidConversionToInteger)
+        };
     }
     let value = value.trunc();
     if value < min as f64 {
-        return if saturating { Ok(min as i64) } else { Err(WasmTrap::IntegerOverflow) };
+        return if saturating {
+            Ok(min as i64)
+        } else {
+            Err(WasmTrap::IntegerOverflow)
+        };
     }
     if value >= (max + 1) as f64 {
-        return if saturating { Ok(max as i64) } else { Err(WasmTrap::IntegerOverflow) };
+        return if saturating {
+            Ok(max as i64)
+        } else {
+            Err(WasmTrap::IntegerOverflow)
+        };
     }
-    Ok(if signed { value as i64 } else { value as u64 as i64 })
+    Ok(if signed {
+        value as i64
+    } else {
+        value as u64 as i64
+    })
 }
 
 scalar_conversion_list!(scalar_conversions);

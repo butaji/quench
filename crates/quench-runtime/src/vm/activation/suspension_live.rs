@@ -27,8 +27,14 @@ impl SuspensionLive {
         Some(match live {
             None => Self::Uncovered { pc },
             Some(live) => match live.as_u128() {
-                Some(bits) => Self::Half { pc, words: [bits as u64, (bits >> u64::BITS) as u64] },
-                None => Self::Wide { pc, set: Box::new(live) },
+                Some(bits) => Self::Half {
+                    pc,
+                    words: [bits as u64, (bits >> u64::BITS) as u64],
+                },
+                None => Self::Wide {
+                    pc,
+                    set: Box::new(live),
+                },
             },
         })
     }
@@ -50,7 +56,8 @@ impl SuspensionLive {
     /// Whether the suspension was at `pc`.
     #[inline(always)]
     pub(in crate::vm) fn at(&self, pc: usize) -> bool {
-        let (Self::Uncovered { pc: at } | Self::Half { pc: at, .. } | Self::Wide { pc: at, .. }) = self;
+        let (Self::Uncovered { pc: at } | Self::Half { pc: at, .. } | Self::Wide { pc: at, .. }) =
+            self;
         *at as usize == pc
     }
 
@@ -60,7 +67,11 @@ impl SuspensionLive {
     pub(in crate::vm) fn live(&self) -> Option<RegisterSet> {
         match self {
             Self::Uncovered { .. } => None,
-            Self::Half { words: [low, high], .. } => Some(RegisterSet::from(u128::from(*low) | (u128::from(*high) << u64::BITS))),
+            Self::Half {
+                words: [low, high], ..
+            } => Some(RegisterSet::from(
+                u128::from(*low) | (u128::from(*high) << u64::BITS),
+            )),
             Self::Wide { set, .. } => Some(**set),
         }
     }

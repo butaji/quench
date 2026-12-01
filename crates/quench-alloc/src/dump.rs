@@ -52,16 +52,28 @@ pub fn begin_dump() -> bool {
     }
     // SAFETY: `MAP_FIXED_NOREPLACE` maps only where nothing is mapped.
     let mapped = unsafe {
-        libc::mmap(DUMP_BASE as *mut libc::c_void, DUMP_BYTES, libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0)
+        libc::mmap(
+            DUMP_BASE as *mut libc::c_void,
+            DUMP_BYTES,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | MAP_FIXED_NOREPLACE,
+            -1,
+            0,
+        )
     };
     if mapped as usize != DUMP_BASE {
         return false;
     }
     // SAFETY: as above, beside the arena.
     let freed = unsafe {
-        libc::mmap(FREED_BASE as *mut libc::c_void, DUMP_BYTES / GRANULE / BITS_PER_BYTE, libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0)
+        libc::mmap(
+            FREED_BASE as *mut libc::c_void,
+            DUMP_BYTES / GRANULE / BITS_PER_BYTE,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | MAP_FIXED_NOREPLACE,
+            -1,
+            0,
+        )
     };
     if freed as usize != FREED_BASE {
         // SAFETY: the arena just mapped, which nothing names yet.
@@ -105,7 +117,9 @@ pub fn freed_granules(page: usize) -> [u64; PAGE_BITMAP_WORDS] {
     let first = (page - DUMP_BASE) / GRANULE / BITS_PER_BYTE;
     for (index, word) in out.iter_mut().enumerate() {
         // SAFETY: inside the bitmap `begin_dump` mapped, which stays mapped for the process.
-        *word = unsafe { std::ptr::read_unaligned((FREED_BASE + first + index * WORD_BYTES) as *const u64) };
+        *word = unsafe {
+            std::ptr::read_unaligned((FREED_BASE + first + index * WORD_BYTES) as *const u64)
+        };
     }
     out
 }

@@ -1,8 +1,10 @@
 //! Working state: `process.cwd`, `chdir`, `umask` and `hrtime`.
 
-use crate::modules::js::node_state;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, throw_with_code, Plain};
 use super::*;
+use crate::modules::js::node_state;
+use crate::modules::node_errors_shared_vm::{
+    Plain, plain_coded, throw_plain_coded, throw_with_code,
+};
 
 pub(crate) fn cwd(
     context: &mut NativeContext<'_>,
@@ -18,7 +20,10 @@ pub(crate) fn cwd(
             let message = if code == "ENOENT" {
                 "ENOENT: process.cwd failed with error no such file or directory, the current working directory was likely removed without changing the working directory, uv_cwd".to_owned()
             } else {
-                format!("{code}: {}, uv_cwd", super::super::fs_error_codes::strerror(code))
+                format!(
+                    "{code}: {}, uv_cwd",
+                    super::super::fs_error_codes::strerror(code)
+                )
             };
             let error = plain_coded(context, Plain::Error, code, &message)?;
             set_text(context, error, "syscall", "uv_cwd")?;
@@ -33,10 +38,7 @@ const NANOSECONDS_PER_SECOND: f64 = quench_runtime::units::NANOSECONDS_PER_SECON
 
 /// The monotonic clock `process.hrtime` reads, in nanoseconds.
 fn monotonic_ns(context: &mut NativeContext<'_>) -> Result<f64, RootedError> {
-    let control = node_state(context)
-        .borrow()
-        .process_control
-        .clone();
+    let control = node_state(context).borrow().process_control.clone();
     control
         .monotonic_now_ns()
         .or_else(|| {
@@ -56,30 +58,46 @@ pub(crate) fn hrtime(
     let now = monotonic_ns(context)?;
     let mut seconds = (now / NANOSECONDS_PER_SECOND).floor();
     let mut nanoseconds = now.rem_euclid(NANOSECONDS_PER_SECOND);
-    let previous = args.first().copied().filter(|root| context.rooted_value(*root).is_some_and(|value| !value.is_undefined()));
+    let previous = args.first().copied().filter(|root| {
+        context
+            .rooted_value(*root)
+            .is_some_and(|value| !value.is_undefined())
+    });
     if let Some(previous) = previous {
         if !context.is_array_rooted(previous)? {
-            return Err(super::super::util_shared_vm::argument_type_error_with_expected(
-                context,
-                previous,
-                "time",
-                "an instance of Array",
-            )?);
+            return Err(
+                super::super::util_shared_vm::argument_type_error_with_expected(
+                    context,
+                    previous,
+                    "time",
+                    "an instance of Array",
+                )?,
+            );
         }
         let length_key = context.string_rooted("length");
         let length = context.get_property_rooted(previous, length_key)?;
-        let length = context.rooted_value(length).and_then(|value| value.as_number()).unwrap_or(f64::NAN);
+        let length = context
+            .rooted_value(length)
+            .and_then(|value| value.as_number())
+            .unwrap_or(f64::NAN);
         const HRTIME_TUPLE: f64 = 2.0;
         if length != HRTIME_TUPLE {
             let error = context.range_error_rooted(&format!(
                 "The value of \"time\" is out of range. It must be 2. Received {length}"
             ))?;
-            return Err(throw_with_code(context, error, crate::modules::codes::OUT_OF_RANGE));
+            return Err(throw_with_code(
+                context,
+                error,
+                crate::modules::codes::OUT_OF_RANGE,
+            ));
         }
         let mut part = |index: &str| -> Result<f64, RootedError> {
             let key = context.string_rooted(index);
             let value = context.get_property_rooted(previous, key)?;
-            Ok(context.rooted_value(value).and_then(|value| value.as_number()).unwrap_or(f64::NAN))
+            Ok(context
+                .rooted_value(value)
+                .and_then(|value| value.as_number())
+                .unwrap_or(f64::NAN))
         };
         let (previous_seconds, previous_nanoseconds) = (part("0")?, part("1")?);
         seconds -= previous_seconds;
@@ -134,7 +152,12 @@ pub(crate) fn chdir(
 }
 
 fn chdir_type_error(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
-    Ok(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "The \"directory\" argument must be of type string"))
+    Ok(throw_plain_coded(
+        context,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_ARG_TYPE,
+        "The \"directory\" argument must be of type string",
+    ))
 }
 
 /// The process binding's raw `umask(mask)`: an explicit undefined mask reads it, as none does.
@@ -143,7 +166,11 @@ pub(crate) fn raw_umask(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let read = args.first().is_none_or(|mask| context.rooted_value(*mask).is_some_and(|value| value.is_undefined()));
+    let read = args.first().is_none_or(|mask| {
+        context
+            .rooted_value(*mask)
+            .is_some_and(|value| value.is_undefined())
+    });
     umask(context, receiver, if read { &[] } else { args })
 }
 
@@ -153,10 +180,7 @@ pub(crate) fn umask(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let Some(mask) = args.first().copied() else {
-        let current = node_state(context)
-            .borrow()
-            .process_control
-            .umask();
+        let current = node_state(context).borrow().process_control.umask();
         return Ok(context.number(current as f64));
     };
     let value = context
@@ -171,7 +195,11 @@ pub(crate) fn umask(
                 let error = context.type_error_rooted(&format!(
                     "The \"mask\" argument is invalid. Received {text}"
                 ))?;
-                return Err(throw_with_code(context, error, crate::modules::codes::INVALID_ARG_VALUE));
+                return Err(throw_with_code(
+                    context,
+                    error,
+                    crate::modules::codes::INVALID_ARG_VALUE,
+                ));
             }
         }
     } else {

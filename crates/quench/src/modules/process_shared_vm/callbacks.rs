@@ -1,7 +1,7 @@
 //! Shared callbacks and host jobs: calling a shared callback, draining shared jobs and releasing callback roots.
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::*;
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 
 pub(super) fn call_shared_callback(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
@@ -46,7 +46,9 @@ pub(super) fn call_shared_callback(
         )
     });
     let before = match &callback.execution {
-        Some(execution) if execution.id != super::super::domain_trampoline::LEGACY_CALLBACK_ASYNC_ID => {
+        Some(execution)
+            if execution.id != super::super::domain_trampoline::LEGACY_CALLBACK_ASYNC_ID =>
+        {
             super::super::async_hook_registry_shared_vm::emit_runtime(
                 runtime,
                 super::super::async_hook_registry_shared_vm::HookKind::Before,
@@ -59,8 +61,8 @@ pub(super) fn call_shared_callback(
         if callback.execution.as_ref().is_some_and(|execution| {
             execution.id == super::super::domain_trampoline::LEGACY_CALLBACK_ASYNC_ID
         }) {
-            let dispatch =
-                runtime.host_function(crate::host::shared_vm::operation!("domainTrampolineCall"))?;
+            let dispatch = runtime
+                .host_function(crate::host::shared_vm::operation!("domainTrampolineCall"))?;
             let mut arguments = Vec::with_capacity(callback.args.len() + 1);
             arguments.push(actual_callback);
             arguments.extend_from_slice(&callback.args);
@@ -86,7 +88,9 @@ pub(super) fn call_shared_callback(
         }
     };
     let result = result.and_then(|()| match &callback.execution {
-        Some(execution) if execution.id != super::super::domain_trampoline::LEGACY_CALLBACK_ASYNC_ID => {
+        Some(execution)
+            if execution.id != super::super::domain_trampoline::LEGACY_CALLBACK_ASYNC_ID =>
+        {
             match super::super::async_hook_registry_shared_vm::emit_runtime(
                 runtime,
                 super::super::async_hook_registry_shared_vm::HookKind::After,
@@ -147,7 +151,12 @@ pub(super) fn drain_shared_jobs(
         let unhandled = runtime.take_promise_rejection_unhandled_events();
         if unhandled.is_empty() {
             runtime.clear_kept_objects();
-            let hooks: Vec<_> = runtime.host_mut().shared_state().borrow().armed_hooks().collect();
+            let hooks: Vec<_> = runtime
+                .host_mut()
+                .shared_state()
+                .borrow()
+                .armed_hooks()
+                .collect();
             for hooks in hooks {
                 (hooks.prune)(runtime);
             }
@@ -157,7 +166,8 @@ pub(super) fn drain_shared_jobs(
             super::super::icu_binding_shared_vm::prune(runtime);
             super::super::net_reference_shared_vm::prune(runtime);
             super::super::contextify_shared_vm::prune(runtime);
-            super::super::serdes_shared_vm::prune(runtime).map_err(|error| rooted_error_message(runtime, program, error))?;
+            super::super::serdes_shared_vm::prune(runtime)
+                .map_err(|error| rooted_error_message(runtime, program, error))?;
             let epoch = runtime.collection_epoch();
             let prune_promises = {
                 let shared = runtime.host_mut().shared_state();
@@ -167,7 +177,8 @@ pub(super) fn drain_shared_jobs(
                     && state.async_hooks.promise_resources_pruned_epoch != epoch
             };
             if prune_promises {
-                let prune = runtime.host_function(crate::host::shared_vm::operation!("asyncPromisePrune"))
+                let prune = runtime
+                    .host_function(crate::host::shared_vm::operation!("asyncPromisePrune"))
                     .map_err(|error| rooted_error_message(runtime, program, error))?;
                 let result = runtime.call_rooted(prune, prune, &[]);
                 runtime.release_root(prune);
@@ -198,7 +209,10 @@ pub(crate) fn deliver_each(
     let result = loop {
         let delivered = match runtime.call_rooted(operation, receiver, &[]) {
             Ok(result) => {
-                let delivered = runtime.rooted_value(result).and_then(quench_runtime::Value::as_bool) == Some(true);
+                let delivered = runtime
+                    .rooted_value(result)
+                    .and_then(quench_runtime::Value::as_bool)
+                    == Some(true);
                 runtime.release_root(result);
                 if !delivered {
                     break Ok(ran);
@@ -269,7 +283,9 @@ pub(super) fn release_callback_roots(
     }
 }
 
-pub(super) fn shared_process_root(runtime: &mut quench_runtime::Runtime<NodeHost>) -> Option<RootId> {
+pub(super) fn shared_process_root(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+) -> Option<RootId> {
     runtime.host_mut().shared_state().borrow().process_module
 }
 
@@ -302,9 +318,12 @@ pub(super) fn invalid_callback(
     context: &mut NativeContext<'_>,
     received: &str,
 ) -> Result<RootId, RootedError> {
-    Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!(
-        "The \"callback\" argument must be of type function. Received {received}"
-    )))
+    Err(throw_plain_coded(
+        context,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_ARG_TYPE,
+        &format!("The \"callback\" argument must be of type function. Received {received}"),
+    ))
 }
 
 pub(super) fn received_type(

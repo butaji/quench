@@ -1,5 +1,5 @@
 use super::wtf16::JsString;
-use super::wtf16::{str_text_hash, table_hash, Units};
+use super::wtf16::{Units, str_text_hash, table_hash};
 use super::*;
 
 impl Vm {
@@ -57,7 +57,9 @@ impl Vm {
 
     pub(super) fn lookup_js_atom(&self, name: &JsString) -> Option<Atom> {
         let units = name.units();
-        self.find_atom(Self::atom_hash_units(units), |atom| self.atom_units_equal(atom, units))
+        self.find_atom(Self::atom_hash_units(units), |atom| {
+            self.atom_units_equal(atom, units)
+        })
     }
 
     /// `lookup_js_atom` of the heap string `key`, found once per string record and then
@@ -67,7 +69,9 @@ impl Vm {
         if let Some(atom) = self.heap.string_atom(key) {
             return Some(atom);
         }
-        self.heap.is_string(key).then(|| self.find_string_atom(key))?
+        self.heap
+            .is_string(key)
+            .then(|| self.find_string_atom(key))?
     }
 
     /// `lookup_string_atom` of a string with no atom recorded yet, found by its text hash.
@@ -147,8 +151,8 @@ pub(super) enum AtomText<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_host::TestHost;
     use crate::Engine;
+    use crate::test_host::TestHost;
     use std::{cell::RefCell, rc::Rc};
 
     /// Equal texts held narrow and wide (an ASCII tail sliced from wide text) are one key to an
@@ -164,7 +168,8 @@ mod tests {
         "#;
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = super::Vm::new(TestHost::writing_to(output.clone()));
-        vm.execute(&Engine::specialize(source, "string-keys.js").unwrap()).unwrap();
+        vm.execute(&Engine::specialize(source, "string-keys.js").unwrap())
+            .unwrap();
         assert_eq!(output.borrow().as_slice(), ["true,found,true,prop,"]);
     }
 
@@ -173,7 +178,8 @@ mod tests {
         // `d0`..`d255` differ only in late units; a weak hash shares their table control bits.
         let mut vm = super::Vm::new(crate::test_host::TestHost::default());
         let source = "var o = {}; for (var i = 0; i < 256; i++) o['d' + i] = i;";
-        vm.execute(&crate::Engine::specialize(source, "keys.js").unwrap()).unwrap();
+        vm.execute(&crate::Engine::specialize(source, "keys.js").unwrap())
+            .unwrap();
         let mut comparisons = 0;
         for index in 0..256 {
             let name = super::JsString::from_str(&format!("d{index}"));
@@ -184,6 +190,9 @@ mod tests {
             });
             assert!(found.is_some(), "d{index} is interned");
         }
-        assert!(comparisons < 256 * 5 / 4, "{comparisons} comparisons for 256 lookups");
+        assert!(
+            comparisons < 256 * 5 / 4,
+            "{comparisons} comparisons for 256 lookups"
+        );
     }
 }

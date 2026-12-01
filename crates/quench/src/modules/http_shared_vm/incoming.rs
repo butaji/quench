@@ -2,36 +2,44 @@
 //! parser pushes into, with the head's fields and its headers folded lazily from
 //! `rawHeaders`.
 
-use super::{captured, current, function, get_slot, put_slot, Slot};
+use super::{Slot, captured, current, function, get_slot, put_slot};
 use crate::modules::http_protocol::NON_REPEATABLE_HEADERS;
-use crate::modules::js::{arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome};
-use crate::modules::stream_shared_vm::{emit, listener_count, next_tick, number, put_bool, truthy_member};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, get, is_nullish, is_string, is_undefined, put,
+};
+use crate::modules::stream_shared_vm::{
+    emit, listener_count, next_tick, number, put_bool, truthy_member,
+};
 use quench_runtime::{RootId, RootedError};
 
-crate::modules::host_members::members!(Member, "httpIncoming", [
-    Construct,
-    Connection,
-    SetConnection,
-    Headers,
-    SetHeaders,
-    HeadersDistinct,
-    SetHeadersDistinct,
-    Trailers,
-    SetTrailers,
-    TrailersDistinct,
-    SetTrailersDistinct,
-    SetTimeout,
-    Read,
-    Destroy,
-    AddHeaderLines,
-    AddHeaderLine,
-    AddHeaderLineDistinct,
-    Dump,
-    /// `_destroy`'s wait for the socket it destroyed to finish.
-    SocketFinished,
-    /// `onError(self, error, cb)` on the next tick.
-    DestroyDone,
-]);
+crate::modules::host_members::members!(
+    Member,
+    "httpIncoming",
+    [
+        Construct,
+        Connection,
+        SetConnection,
+        Headers,
+        SetHeaders,
+        HeadersDistinct,
+        SetHeadersDistinct,
+        Trailers,
+        SetTrailers,
+        TrailersDistinct,
+        SetTrailersDistinct,
+        SetTimeout,
+        Read,
+        Destroy,
+        AddHeaderLines,
+        AddHeaderLine,
+        AddHeaderLineDistinct,
+        Dump,
+        /// `_destroy`'s wait for the socket it destroyed to finish.
+        SocketFinished,
+        /// `onError(self, error, cb)` on the next tick.
+        DestroyDone,
+    ]
+);
 
 pub(crate) fn build(c: &mut Context<'_>) -> Outcome {
     let stream_module = crate::modules::stream_shared_vm::module(c)?;
@@ -39,22 +47,42 @@ pub(crate) fn build(c: &mut Context<'_>) -> Outcome {
     let class = super::constructor(c, Member::Construct, "IncomingMessage")?;
     crate::modules::stream_shared_vm::inherit(c, class, readable)?;
     let prototype = get(c, class, "prototype")?;
-    super::accessors(c, prototype, &[
-        ("connection", Member::Connection, Some(Member::SetConnection)),
-        ("headers", Member::Headers, Some(Member::SetHeaders)),
-        ("headersDistinct", Member::HeadersDistinct, Some(Member::SetHeadersDistinct)),
-        ("trailers", Member::Trailers, Some(Member::SetTrailers)),
-        ("trailersDistinct", Member::TrailersDistinct, Some(Member::SetTrailersDistinct)),
-    ])?;
-    super::methods(c, prototype, &[
-        ("setTimeout", Member::SetTimeout),
-        ("_read", Member::Read),
-        ("_destroy", Member::Destroy),
-        ("_addHeaderLines", Member::AddHeaderLines),
-        ("_addHeaderLine", Member::AddHeaderLine),
-        ("_addHeaderLineDistinct", Member::AddHeaderLineDistinct),
-        ("_dump", Member::Dump),
-    ])?;
+    super::accessors(
+        c,
+        prototype,
+        &[
+            (
+                "connection",
+                Member::Connection,
+                Some(Member::SetConnection),
+            ),
+            ("headers", Member::Headers, Some(Member::SetHeaders)),
+            (
+                "headersDistinct",
+                Member::HeadersDistinct,
+                Some(Member::SetHeadersDistinct),
+            ),
+            ("trailers", Member::Trailers, Some(Member::SetTrailers)),
+            (
+                "trailersDistinct",
+                Member::TrailersDistinct,
+                Some(Member::SetTrailersDistinct),
+            ),
+        ],
+    )?;
+    super::methods(
+        c,
+        prototype,
+        &[
+            ("setTimeout", Member::SetTimeout),
+            ("_read", Member::Read),
+            ("_destroy", Member::Destroy),
+            ("_addHeaderLines", Member::AddHeaderLines),
+            ("_addHeaderLine", Member::AddHeaderLine),
+            ("_addHeaderLineDistinct", Member::AddHeaderLineDistinct),
+            ("_dump", Member::Dump),
+        ],
+    )?;
     Ok(class)
 }
 
@@ -129,14 +157,27 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::SocketFinished => {
             let [message, error, callback, cleanup] = captured(c)?;
             let mut failure = at(0);
-            if crate::modules::stream_shared_vm::errors::has_code(c, failure, crate::modules::codes::STREAM_PREMATURE_CLOSE)? {
+            if crate::modules::stream_shared_vm::errors::has_code(
+                c,
+                failure,
+                crate::modules::codes::STREAM_PREMATURE_CLOSE,
+            )? {
                 failure = c.null();
             }
             let cleanup = get(c, cleanup, "0")?;
             let undefined = c.undefined();
             c.call_rooted(cleanup, undefined, &[])?;
-            let error = if c.truthy_rooted(failure)? { failure } else { error };
-            let done = function(c, Member::DestroyDone, "onError", &[message, error, callback])?;
+            let error = if c.truthy_rooted(failure)? {
+                failure
+            } else {
+                error
+            };
+            let done = function(
+                c,
+                Member::DestroyDone,
+                "onError",
+                &[message, error, callback],
+            )?;
             next_tick(c, done, &[])?;
             Ok(c.undefined())
         }
@@ -154,7 +195,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 }
 
 /// `IncomingMessage.call(this, socket)`: the fields Node's constructor assigns, in order.
-pub(crate) fn initialize(c: &mut Context<'_>, this: RootId, socket: RootId) -> Result<(), RootedError> {
+pub(crate) fn initialize(
+    c: &mut Context<'_>,
+    this: RootId,
+    socket: RootId,
+) -> Result<(), RootedError> {
     let stream_module = crate::modules::stream_shared_vm::module(c)?;
     let readable = get(c, stream_module, "Readable")?;
     let options = if c.truthy_rooted(socket)? {
@@ -198,7 +243,10 @@ pub(crate) fn initialize(c: &mut Context<'_>, this: RootId, socket: RootId) -> R
 
 /// `readStart(socket)`: let a socket the parser paused flow again.
 pub(crate) fn read_start(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedError> {
-    if !is_nullish(c, socket) && !truthy_member(c, socket, "_paused")? && truthy_member(c, socket, "readable")? {
+    if !is_nullish(c, socket)
+        && !truthy_member(c, socket, "_paused")?
+        && truthy_member(c, socket, "readable")?
+    {
         call_method(c, socket, "resume", &[])?;
     }
     Ok(())
@@ -265,7 +313,12 @@ fn folded(c: &mut Context<'_>, this: RootId, fold: Fold) -> Outcome {
     Ok(destination)
 }
 
-pub(crate) fn add_header_lines(c: &mut Context<'_>, this: RootId, headers: RootId, count: RootId) -> Result<(), RootedError> {
+pub(crate) fn add_header_lines(
+    c: &mut Context<'_>,
+    this: RootId,
+    headers: RootId,
+    count: RootId,
+) -> Result<(), RootedError> {
     if is_nullish(c, headers) || number(c, headers, "length")? == 0.0 {
         return Ok(());
     }
@@ -299,8 +352,8 @@ enum Repeat {
 }
 
 fn repeat_of(field: &str) -> Repeat {
-    use crate::modules::keys::SET_COOKIE;
     use crate::modules::keys::COOKIE;
+    use crate::modules::keys::SET_COOKIE;
     if field == SET_COOKIE {
         Repeat::Array
     } else if field == COOKIE {
@@ -313,7 +366,13 @@ fn repeat_of(field: &str) -> Repeat {
 }
 
 /// `_addHeaderLine(field, value, dest)`.
-fn add_header_line(c: &mut Context<'_>, this: RootId, field: RootId, value: RootId, destination: RootId) -> Result<(), RootedError> {
+fn add_header_line(
+    c: &mut Context<'_>,
+    this: RootId,
+    field: RootId,
+    value: RootId,
+    destination: RootId,
+) -> Result<(), RootedError> {
     let field = c.to_string(field)?.to_lowercase();
     let current = get(c, destination, &field)?;
     match repeat_of(&field) {
@@ -354,7 +413,12 @@ fn join(c: &mut Context<'_>, current: RootId, separator: &str, value: RootId) ->
 }
 
 /// `_addHeaderLineDistinct(field, value, dest)`.
-fn add_header_line_distinct(c: &mut Context<'_>, field: RootId, value: RootId, destination: RootId) -> Result<(), RootedError> {
+fn add_header_line_distinct(
+    c: &mut Context<'_>,
+    field: RootId,
+    value: RootId,
+    destination: RootId,
+) -> Result<(), RootedError> {
     let field = c.to_string(field)?.to_lowercase();
     let current = get(c, destination, &field)?;
     if c.truthy_rooted(current)? {
@@ -375,16 +439,29 @@ pub(crate) fn dump(c: &mut Context<'_>, this: RootId) -> Result<(), RootedError>
     call_method(c, this, "resume", &[]).map(drop)
 }
 
-fn destroy(c: &mut Context<'_>, this: RootId, error: RootId, callback: RootId) -> Result<(), RootedError> {
+fn destroy(
+    c: &mut Context<'_>,
+    this: RootId,
+    error: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     if !truthy_member(c, this, "readableEnded")? || !truthy_member(c, this, "complete")? {
         put_bool(c, this, "aborted", true)?;
         emit(c, this, "aborted", &[])?;
     }
     let socket = get(c, this, "socket")?;
-    if !is_nullish(c, socket) && !truthy_member(c, socket, "destroyed")? && truthy_member(c, this, "aborted")? {
+    if !is_nullish(c, socket)
+        && !truthy_member(c, socket, "destroyed")?
+        && truthy_member(c, this, "aborted")?
+    {
         call_method(c, socket, "destroy", &[error])?;
         let cell = c.array_rooted(&[])?;
-        let finished = function(c, Member::SocketFinished, "", &[this, error, callback, cell])?;
+        let finished = function(
+            c,
+            Member::SocketFinished,
+            "",
+            &[this, error, callback, cell],
+        )?;
         let undefined = c.undefined();
         let cleanup = crate::modules::stream_shared_vm::eos::eos(c, socket, undefined, finished)?;
         put(c, cell, "0", cleanup)

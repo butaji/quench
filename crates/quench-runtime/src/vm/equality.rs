@@ -9,7 +9,10 @@ impl Vm {
     ) -> Result<bool, JsError> {
         // Two primitives that convert without guest code or a BigInt decide by the one primitive
         // table (`primitive_loose_equality`), which the fast path reads too.
-        if !a.is_deleted() && !b.is_deleted() && let Some(equal) = self.primitive_loose_equality(a, b) {
+        if !a.is_deleted()
+            && !b.is_deleted()
+            && let Some(equal) = self.primitive_loose_equality(a, b)
+        {
             return Ok(equal);
         }
         if a == b {

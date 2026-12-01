@@ -127,8 +127,12 @@ impl Vm {
                     record.remaining += 1;
                     index
                 };
-                let (resolve, constructor) = (self.heap.root_value(promise_resolve_root).unwrap(), self.heap.root_value(constructor_root).unwrap());
-                let resolved = match self.aggregate_element_resolve(p, resolve, constructor, value) {
+                let (resolve, constructor) = (
+                    self.heap.root_value(promise_resolve_root).unwrap(),
+                    self.heap.root_value(constructor_root).unwrap(),
+                );
+                let resolved = match self.aggregate_element_resolve(p, resolve, constructor, value)
+                {
                     Ok(value) => value,
                     Err(error) => {
                         self.reject_aggregate_input_completion(

@@ -9,7 +9,10 @@ impl Vm {
         self.object_get_prototype_of(&program, value)
     }
 
-    pub(crate) fn embedding_array_like_values(&mut self, root: RootId) -> Result<Vec<RootId>, JsError> {
+    pub(crate) fn embedding_array_like_values(
+        &mut self,
+        root: RootId,
+    ) -> Result<Vec<RootId>, JsError> {
         let value = self.embedding_value(root)?;
         let program = self.embedding_program()?;
         let values = self.create_list_from_array_like(
@@ -156,9 +159,10 @@ impl Vm {
             let property = self.root_value(*key).expect("own key root is live");
             if !include_indices
                 && let Some(text) = self.heap.string(property)
-                    && super::super::object_static::array_index(text.host_string()).is_some() {
-                        continue;
-                    }
+                && super::super::object_static::array_index(text.host_string()).is_some()
+            {
+                continue;
+            }
             if !include_symbols && self.heap.is_symbol(property) {
                 continue;
             }
@@ -197,7 +201,10 @@ impl Vm {
             return Ok(false);
         };
         Ok(self
-            .property_attributes(object, super::super::property_key::PropertyKey::string(atom))
+            .property_attributes(
+                object,
+                super::super::property_key::PropertyKey::string(atom),
+            )
             .is_some())
     }
 

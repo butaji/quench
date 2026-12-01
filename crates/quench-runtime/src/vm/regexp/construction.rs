@@ -54,7 +54,8 @@ impl Vm {
                     return Ok(pattern_value);
                 }
             }
-            let input = vm.regexp_constructor_input(p, pattern_value, flags_value, pattern_is_regexp)?;
+            let input =
+                vm.regexp_constructor_input(p, pattern_value, flags_value, pattern_is_regexp)?;
             let prototype = vm.regexp_constructor_prototype(p, new_target)?;
             vm.active_call_roots.push(prototype);
             let (pattern, flags) = vm.regexp_constructor_strings(p, input, flags_value)?;
@@ -98,7 +99,11 @@ impl Vm {
 
     /// The prototype of the object a RegExp constructor makes: from `new_target`, else the
     /// realm's RegExp prototype.
-    fn regexp_constructor_prototype(&mut self, p: &ResidualProgram, new_target: Option<Value>) -> Result<Value, JsError> {
+    fn regexp_constructor_prototype(
+        &mut self,
+        p: &ResidualProgram,
+        new_target: Option<Value>,
+    ) -> Result<Value, JsError> {
         match new_target {
             Some(new_target) => self.regexp_prototype_from_new_target(p, new_target),
             None => Ok(self
@@ -120,7 +125,10 @@ impl Vm {
         flags_value: Value,
     ) -> Result<(JsString, String), JsError> {
         match input {
-            RegExpConstructorInput::Internal { source, original_flags } => {
+            RegExpConstructorInput::Internal {
+                source,
+                original_flags,
+            } => {
                 let flags = if let Some(flags) = original_flags {
                     flags
                 } else {
@@ -128,13 +136,18 @@ impl Vm {
                 };
                 Ok((source, flags))
             }
-            RegExpConstructorInput::Observable { source, flags } => self.regexp_initialization_strings(p, source, flags),
+            RegExpConstructorInput::Observable { source, flags } => {
+                self.regexp_initialization_strings(p, source, flags)
+            }
         }
     }
 
     /// The legacy statics owner of a RegExp a constructor makes: enabled for the intrinsic
     /// constructor, disabled for a subclass's.
-    fn regexp_constructor_legacy_owner(&mut self, new_target: Option<Value>) -> crate::heap::RegExpLegacyOwner {
+    fn regexp_constructor_legacy_owner(
+        &mut self,
+        new_target: Option<Value>,
+    ) -> crate::heap::RegExpLegacyOwner {
         let intrinsic = self.regexp_intrinsic_constructor();
         if new_target.is_none_or(|target| self.same_value(target, intrinsic)) {
             crate::heap::RegExpLegacyOwner::Enabled(intrinsic)
@@ -207,14 +220,22 @@ impl Vm {
         legacy_constructor: crate::heap::RegExpLegacyOwner,
     ) -> Result<Value, JsError> {
         let matcher = crate::heap::RegExpMatcher::compiled(matcher);
-        let meta = Rc::new(crate::heap::RegExpMeta { source, flags, legacy_constructor, matcher });
+        let meta = Rc::new(crate::heap::RegExpMeta {
+            source,
+            flags,
+            legacy_constructor,
+            matcher,
+        });
         self.regexp_from_meta(prototype, meta)
     }
 
     /// The header of a new RegExp object of `prototype` once one was recorded: another
     /// prototype's (another realm's) shares its shape.
     #[inline(always)]
-    pub(super) fn regexp_object_header(&mut self, prototype: Value) -> Option<crate::heap::InlineObjectHeader> {
+    pub(super) fn regexp_object_header(
+        &mut self,
+        prototype: Value,
+    ) -> Option<crate::heap::InlineObjectHeader> {
         let (derived_for, header) = self.regexp_object_header?;
         if derived_for == prototype {
             return Some(header);
@@ -243,13 +264,23 @@ impl Vm {
         let source = empty.shape();
         let object = self.heap.alloc_regexp(empty, meta);
         let last_index_atom = self.intern_atom("lastIndex");
-        let attributes = PropertyAttributes { writable: true, enumerable: false, configurable: false, accessor: false, getter: None, setter: None };
+        let attributes = PropertyAttributes {
+            writable: true,
+            enumerable: false,
+            configurable: false,
+            accessor: false,
+            getter: None,
+            setter: None,
+        };
         self.set_property_with_attributes(object, last_index_atom, Value::number(0.0), attributes)?;
         if let Some(target) = self.object_data(object).map(Object::shape)
             && !self.shape_is_dictionary(source)
             && !self.shape_is_dictionary(target)
         {
-            self.regexp_object_header = Some((prototype, crate::heap::InlineObjectHeader::of(prototype, target)));
+            self.regexp_object_header = Some((
+                prototype,
+                crate::heap::InlineObjectHeader::of(prototype, target),
+            ));
         }
         Ok(object)
     }
@@ -270,7 +301,10 @@ impl Vm {
                     ));
                 };
                 if !vm.regexp_compile_enabled(receiver) {
-                    return Err(vm.type_error(p, "RegExp.prototype.compile called on incompatible receiver".into()));
+                    return Err(vm.type_error(
+                        p,
+                        "RegExp.prototype.compile called on incompatible receiver".into(),
+                    ));
                 }
                 let pattern = args.first().copied().unwrap_or(Value::UNDEFINED);
                 let flags = args.get(1).copied().unwrap_or(Value::UNDEFINED);
@@ -296,7 +330,12 @@ impl Vm {
 
     /// The source and flags text a `compile` stores: a RegExp pattern's own, or those of the
     /// pattern and flags values.
-    fn regexp_compile_strings(&mut self, p: &ResidualProgram, pattern: Value, flags: Value) -> Result<(JsString, String), JsError> {
+    fn regexp_compile_strings(
+        &mut self,
+        p: &ResidualProgram,
+        pattern: Value,
+        flags: Value,
+    ) -> Result<(JsString, String), JsError> {
         if let Some(Cell::RegExp { meta, .. }) = self.heap.get(pattern) {
             if !flags.is_undefined() {
                 return Err(self.type_error(
@@ -311,13 +350,22 @@ impl Vm {
 
     /// Compiles `source` and `flags` for the RegExp `receiver` and stores them, with a zero
     /// `lastIndex`; a syntax error is the result of the call.
-    fn regexp_store_compiled(&mut self, p: &ResidualProgram, receiver: Value, source: JsString, flags: String) -> Result<Value, JsError> {
-        let matcher = match self.cached_regexp_matcher(&source, &flags, PatternValidity::Unchecked) {
+    fn regexp_store_compiled(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        source: JsString,
+        flags: String,
+    ) -> Result<Value, JsError> {
+        let matcher = match self.cached_regexp_matcher(&source, &flags, PatternValidity::Unchecked)
+        {
             Ok(matcher) => matcher,
             Err(error) => {
                 let message = error.to_string();
                 let message = message.strip_prefix("SyntaxError: ").unwrap_or(&message);
-                return self.syntax_error_result(p, message).map(|_| Value::UNDEFINED);
+                return self
+                    .syntax_error_result(p, message)
+                    .map(|_| Value::UNDEFINED);
             }
         };
         let Some(Cell::RegExp { meta, .. }) = self.heap.get_mut(receiver) else {
@@ -335,29 +383,50 @@ impl Vm {
 
     /// `meta`'s matcher, compiled now if it has none (`RegExpMatcher`): the pattern compiled
     /// when the record was first made, so it compiles again.
-    pub(in crate::vm) fn regexp_matcher(meta: &crate::heap::RegExpMeta) -> Result<Rc<quench_regexp::Regex>, JsError> {
+    pub(in crate::vm) fn regexp_matcher(
+        meta: &crate::heap::RegExpMeta,
+    ) -> Result<Rc<quench_regexp::Regex>, JsError> {
         if let Some(matcher) = meta.matcher.0.get() {
             return Ok(Rc::clone(matcher));
         }
-        let matcher = match LAZY_MATCHERS.with_borrow(|matchers| matchers.find(&meta.source, meta.flags)) {
-            Some(matcher) => matcher,
-            None => {
-                let matcher = Rc::new(Self::compile_regexp(&meta.source, &meta.flags.text(), PatternValidity::EarlyChecked)?);
-                LAZY_MATCHERS.with_borrow_mut(|matchers| matchers.insert(&meta.source, meta.flags, &matcher));
-                matcher
-            }
-        };
+        let matcher =
+            match LAZY_MATCHERS.with_borrow(|matchers| matchers.find(&meta.source, meta.flags)) {
+                Some(matcher) => matcher,
+                None => {
+                    let matcher = Rc::new(Self::compile_regexp(
+                        &meta.source,
+                        &meta.flags.text(),
+                        PatternValidity::EarlyChecked,
+                    )?);
+                    LAZY_MATCHERS.with_borrow_mut(|matchers| {
+                        matchers.insert(&meta.source, meta.flags, &matcher)
+                    });
+                    matcher
+                }
+            };
         Ok(Rc::clone(meta.matcher.0.get_or_init(|| matcher)))
     }
 
     /// The matchers of `program`'s RegExp literals, compiled as a VM compiles them (`compile_regexp`),
     /// for an ahead image's native searches (`aot_image::regexps`); a literal that does not compile has none.
     pub fn regexp_literal_matchers(program: &ResidualProgram) -> Vec<quench_regexp::Regex> {
-        let text = |index: u32| match program.constants.get(index as usize)? { Constant::String(text) => Some(Rc::clone(text)), _ => None };
-        program.regexp_literal_sites.iter().filter_map(|site| {
-            let (source, flags) = (text(site.pattern_constant)?, text(site.flags_constant)?);
-            Self::compile_regexp(&JsString::from(&*source), &flags, PatternValidity::EarlyChecked).ok()
-        }).collect()
+        let text = |index: u32| match program.constants.get(index as usize)? {
+            Constant::String(text) => Some(Rc::clone(text)),
+            _ => None,
+        };
+        program
+            .regexp_literal_sites
+            .iter()
+            .filter_map(|site| {
+                let (source, flags) = (text(site.pattern_constant)?, text(site.flags_constant)?);
+                Self::compile_regexp(
+                    &JsString::from(&*source),
+                    &flags,
+                    PatternValidity::EarlyChecked,
+                )
+                .ok()
+            })
+            .collect()
     }
 
     pub(in crate::vm) fn compile_regexp(

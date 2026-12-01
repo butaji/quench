@@ -28,7 +28,12 @@ pub extern "C" fn quench_argument_count() -> i32 {
 /// # Safety
 /// `length` must be writable; `entry` must address `entry_length` bytes that outlive the run.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn quench_argument(index: f64, length: *mut usize, entry: *const u8, entry_length: usize) -> *const u8 {
+pub unsafe extern "C" fn quench_argument(
+    index: f64,
+    length: *mut usize,
+    entry: *const u8,
+    entry_length: usize,
+) -> *const u8 {
     let count = quench_argument_count() as f64;
     if !(index >= 0.0 && index < count && index == (index as u64) as f64) {
         return core::ptr::null();
@@ -75,7 +80,11 @@ fn line_append(bytes: &[u8]) {
             }
         }
         // The check above leaves room for `bytes` past the line's end.
-        core::ptr::copy_nonoverlapping(bytes.as_ptr(), line.as_mut_ptr().add(LINE_LENGTH), bytes.len());
+        core::ptr::copy_nonoverlapping(
+            bytes.as_ptr(),
+            line.as_mut_ptr().add(LINE_LENGTH),
+            bytes.len(),
+        );
         LINE_LENGTH += bytes.len();
     }
 }
@@ -87,7 +96,11 @@ fn line_append(bytes: &[u8]) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn quench_line_text(text: *const u8, length: usize) {
     // SAFETY: the caller's contract.
-    line_append(if text.is_null() { b"undefined" } else { unsafe { core::slice::from_raw_parts(text, length) } });
+    line_append(if text.is_null() {
+        b"undefined"
+    } else {
+        unsafe { core::slice::from_raw_parts(text, length) }
+    });
 }
 
 /// Appends the decimal digits of the integer `value`, as Number's `toString` writes an integer

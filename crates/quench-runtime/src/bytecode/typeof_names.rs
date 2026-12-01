@@ -3,8 +3,16 @@
 
 /// The names `typeof` yields (ECMA-262 13.5.3.1), indexed as `typeof_name_index` (vm/coercion.rs) classifies
 /// values.
-pub const TYPEOF_NAMES: [&str; 8] =
-    ["undefined", "object", "boolean", "number", "string", "bigint", "symbol", "function"];
+pub const TYPEOF_NAMES: [&str; 8] = [
+    "undefined",
+    "object",
+    "boolean",
+    "number",
+    "string",
+    "bigint",
+    "symbol",
+    "function",
+];
 
 /// The index in `TYPEOF_NAMES` of `name`, if some value's `typeof` is `name`: the one owner of
 /// the name indices, read by the compiler and, as constants, by every `typeof` row.

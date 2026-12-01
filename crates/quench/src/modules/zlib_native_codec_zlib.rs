@@ -3,14 +3,15 @@
 use super::{Failure, Step};
 use crate::modules::zlib_constants::Mode;
 use std::{
-    ffi::{c_int, c_uint, CStr},
+    ffi::{CStr, c_int, c_uint},
     ptr,
 };
 
 mod sys {
     pub(super) use libz_rs_sys::{
-        deflate, deflateEnd, deflateInit2_, deflateParams, deflateReset, deflateSetDictionary, inflate,
-        inflateEnd, inflateInit2_, inflateReset, inflateSetDictionary, z_stream, zlibVersion,
+        deflate, deflateEnd, deflateInit2_, deflateParams, deflateReset, deflateSetDictionary,
+        inflate, inflateEnd, inflateInit2_, inflateReset, inflateSetDictionary, z_stream,
+        zlibVersion,
     };
 }
 use sys::*;
@@ -116,7 +117,16 @@ impl Codec {
         let size = std::mem::size_of::<z_stream>() as c_int;
         codec.err = unsafe {
             if encoding {
-                deflateInit2_(&mut *codec.stream, level, Z_DEFLATED, window, memory, strategy, zlibVersion(), size)
+                deflateInit2_(
+                    &mut *codec.stream,
+                    level,
+                    Z_DEFLATED,
+                    window,
+                    memory,
+                    strategy,
+                    zlibVersion(),
+                    size,
+                )
             } else {
                 inflateInit2_(&mut *codec.stream, window, zlibVersion(), size)
             }
@@ -133,7 +143,9 @@ impl Codec {
         let message = if self.stream.msg.is_null() {
             message.into()
         } else {
-            unsafe { CStr::from_ptr(self.stream.msg) }.to_string_lossy().into_owned()
+            unsafe { CStr::from_ptr(self.stream.msg) }
+                .to_string_lossy()
+                .into_owned()
         };
         Failure {
             errno: self.err,
@@ -148,7 +160,9 @@ impl Codec {
         }
         let (data, length) = (self.dictionary.as_ptr(), self.dictionary.len() as c_uint);
         self.err = match self.mode {
-            Mode::Deflate | Mode::DeflateRaw => unsafe { deflateSetDictionary(&mut *self.stream, data, length) },
+            Mode::Deflate | Mode::DeflateRaw => unsafe {
+                deflateSetDictionary(&mut *self.stream, data, length)
+            },
             // Other inflate modes load the dictionary when inflate asks for it.
             Mode::InflateRaw => unsafe { inflateSetDictionary(&mut *self.stream, data, length) },
             _ => Z_OK,
@@ -169,8 +183,12 @@ impl Codec {
             });
         }
         self.err = match self.mode {
-            Mode::Deflate | Mode::DeflateRaw | Mode::Gzip => unsafe { deflateReset(&mut *self.stream) },
-            Mode::Inflate | Mode::InflateRaw | Mode::Gunzip => unsafe { inflateReset(&mut *self.stream) },
+            Mode::Deflate | Mode::DeflateRaw | Mode::Gzip => unsafe {
+                deflateReset(&mut *self.stream)
+            },
+            Mode::Inflate | Mode::InflateRaw | Mode::Gunzip => unsafe {
+                inflateReset(&mut *self.stream)
+            },
             _ => Z_OK,
         };
         if self.err != Z_OK {
@@ -204,7 +222,12 @@ impl Codec {
     }
 
     /// `DoThreadPoolWork` then `GetErrorInfo`.
-    pub(crate) fn write(&mut self, flush: i32, input: &[u8], output: &mut [u8]) -> Result<Step, Failure> {
+    pub(crate) fn write(
+        &mut self,
+        flush: i32,
+        input: &[u8],
+        output: &mut [u8],
+    ) -> Result<Step, Failure> {
         if input.len() > c_uint::MAX as usize || output.len() > c_uint::MAX as usize {
             self.err = Z_STREAM_ERROR;
             return Err(self.error("Compression buffer exceeds native range"));
@@ -260,9 +283,16 @@ impl Codec {
             }
         }
         self.err = unsafe { inflate(&mut *self.stream, self.flush) };
-        if !matches!(self.mode, Mode::InflateRaw) && self.err == Z_NEED_DICT && !self.dictionary.is_empty() {
+        if !matches!(self.mode, Mode::InflateRaw)
+            && self.err == Z_NEED_DICT
+            && !self.dictionary.is_empty()
+        {
             self.err = unsafe {
-                inflateSetDictionary(&mut *self.stream, self.dictionary.as_ptr(), self.dictionary.len() as c_uint)
+                inflateSetDictionary(
+                    &mut *self.stream,
+                    self.dictionary.as_ptr(),
+                    self.dictionary.len() as c_uint,
+                )
             };
             if self.err == Z_OK {
                 self.err = unsafe { inflate(&mut *self.stream, self.flush) };

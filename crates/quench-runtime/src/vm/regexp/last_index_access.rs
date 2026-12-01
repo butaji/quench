@@ -25,18 +25,32 @@ impl Vm {
             return None;
         };
         let shape = object.shape();
-        if let Some(&(_, slot)) = self.regexp_last_index_layouts.iter().find(|(cached, _)| *cached == shape) {
-            return Some((slot as usize, self.heap.property_get(object, slot as usize)?));
+        if let Some(&(_, slot)) = self
+            .regexp_last_index_layouts
+            .iter()
+            .find(|(cached, _)| *cached == shape)
+        {
+            return Some((
+                slot as usize,
+                self.heap.property_get(object, slot as usize)?,
+            ));
         }
         let slot = self.regexp_last_index_slot_miss(receiver, shape)?;
-        Some((slot, self.heap.property_get(self.object_data(receiver)?, slot)?))
+        Some((
+            slot,
+            self.heap.property_get(self.object_data(receiver)?, slot)?,
+        ))
     }
 
     /// `regexp_last_index_slot` of a shape the layout cache does not hold: the slot of an own
     /// writable data `lastIndex`, cached for `shape`. Out of line, so the hit saves nothing.
     #[cold]
     #[inline(never)]
-    pub(super) fn regexp_last_index_slot_miss(&mut self, receiver: Value, shape: u32) -> Option<usize> {
+    pub(super) fn regexp_last_index_slot_miss(
+        &mut self,
+        receiver: Value,
+        shape: u32,
+    ) -> Option<usize> {
         let key = PropertyKey::string(self.runtime_atoms.last_index);
         let (_, slot) = self.object_property_slot(receiver, key)?;
         let attributes = self.property_attributes(receiver, key)?;

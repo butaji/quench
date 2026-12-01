@@ -106,15 +106,36 @@ console.log('stack-source-identities');
 
 #[test]
 fn cli_print_evaluates_script_statements_and_language_completion_like_node() {
-    for source in ["const x=1; x+2", "var x=4; x*3", "'first'; const x=1;", "if(true){7}else{9}", "globalThis.eval=()=>99; 5", "const t=require('timers/promises'); t.setTimeout(1000,null,{ref:false}).then(()=>{throw Error('unreferenced timer fired')});"] {
+    for source in [
+        "const x=1; x+2",
+        "var x=4; x*3",
+        "'first'; const x=1;",
+        "if(true){7}else{9}",
+        "globalThis.eval=()=>99; 5",
+        "const t=require('timers/promises'); t.setTimeout(1000,null,{ref:false}).then(()=>{throw Error('unreferenced timer fired')});",
+    ] {
         let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-            let mut command=Command::new(executable);
-            command.args(["-pe",source]);
-            if executable!="node" { command.env(quench::shared_run::CHILD_RUNNER_ENV,"1"); }
-            quench_node_test::case_process::observe_command(command,Duration::from_secs(5)).unwrap()
+            let mut command = Command::new(executable);
+            command.args(["-pe", source]);
+            if executable != "node" {
+                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
+            }
+            quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
+                .unwrap()
         });
-        for observation in &observations { assert!(!observation.timed_out); assert_eq!(observation.exit_code,Some(0),"{}",String::from_utf8_lossy(&observation.stderr)); assert!(observation.stderr.is_empty()); }
-        if !source.contains("t.setTimeout") { assert_eq!(observations[0].stdout,observations[1].stdout); }
+        for observation in &observations {
+            assert!(!observation.timed_out);
+            assert_eq!(
+                observation.exit_code,
+                Some(0),
+                "{}",
+                String::from_utf8_lossy(&observation.stderr)
+            );
+            assert!(observation.stderr.is_empty());
+        }
+        if !source.contains("t.setTimeout") {
+            assert_eq!(observations[0].stdout, observations[1].stdout);
+        }
     }
 }
 
@@ -250,12 +271,17 @@ console.log(JSON.stringify({complete:true,out}));
 fn commonjs_cache_mutation_replacement_and_esm_reload_match_node() {
     let directory = tempfile::tempdir().unwrap();
     for (name, source) in [
-        ("value.cjs", "globalThis.loads=(globalThis.loads||0)+1;module.exports={n:loads,cache:require.cache};"),
+        (
+            "value.cjs",
+            "globalThis.loads=(globalThis.loads||0)+1;module.exports={n:loads,cache:require.cache};",
+        ),
         ("data.json", "{\"n\":1}"),
         ("failure.cjs", "throw globalThis.failure;"),
         ("default.mjs", "export default 42;"),
         ("namespace.mjs", "export const n=42;"),
-    ] { std::fs::write(directory.path().join(name), source).unwrap(); }
+    ] {
+        std::fs::write(directory.path().join(name), source).unwrap();
+    }
     let entry = directory.path().join("entry.cjs");
     std::fs::write(&entry, r#"
 const Module=require('node:module');const original=Module._cache;const out=[];
@@ -401,7 +427,10 @@ console.log(JSON.stringify({complete:true,out}));
 
 #[test]
 fn cli_version_aliases_use_the_configured_sdk_and_short_circuit_before_guest_execution() {
-    compare_node_source_with_args(include_str!("../../node-tests/test-cli-version-order.js"), &[]);
+    compare_node_source_with_args(
+        include_str!("../../node-tests/test-cli-version-order.js"),
+        &[],
+    );
 }
 
 #[test]

@@ -29,7 +29,9 @@ fn aot_build(config: &Config, packages: &[&str], bins: &[&str]) -> Command {
     for package in packages {
         command.args(["-p", *package]);
     }
-    command.args(["--features", "aot", "--target-dir"]).arg(config.target.join(AOT_TARGET));
+    command
+        .args(["--features", "aot", "--target-dir"])
+        .arg(config.target.join(AOT_TARGET));
     for bin in bins {
         command.args(["--bin", *bin]);
     }
@@ -39,7 +41,11 @@ fn aot_build(config: &Config, packages: &[&str], bins: &[&str]) -> Command {
 /// Runs `command` to success, or reports the end of its output.
 fn build(mut command: Command) -> Result<(), String> {
     let built = process::run(&mut command)?;
-    if built.success { Ok(()) } else { Err(built.excerpt()) }
+    if built.success {
+        Ok(())
+    } else {
+        Err(built.excerpt())
+    }
 }
 
 pub fn run(config: &Config) -> Verdict {
@@ -50,6 +56,10 @@ pub fn run(config: &Config) -> Verdict {
     build(plain)?;
     // One AOT build for all three packages: built apart, each resolved its own feature set for
     // quench-runtime, so the runtime compiled twice more (about 25 min each at --jobs 1).
-    build(aot_build(config, &[NODE, TEST262_PACKAGE, WASM_PACKAGE], &[NODE, TEST262_SUITE, WASM_SUITE]))?;
+    build(aot_build(
+        config,
+        &[NODE, TEST262_PACKAGE, WASM_PACKAGE],
+        &[NODE, TEST262_SUITE, WASM_SUITE],
+    ))?;
     Ok(format!("{} binaries, and the AOT builds", BINARIES.len()))
 }

@@ -2,7 +2,7 @@
 
 use super::errors::{self, CryptoError};
 use super::{callback_argument, complete};
-use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get, is_undefined};
 use openssl::bn::{BigNum, BigNumContext};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
@@ -19,16 +19,21 @@ const UUID_VERSION_MASK: u8 = 0x0f;
 use crate::modules::blob_shared_vm::UUID_VARIANT_RFC4122;
 const UUID_VARIANT_MASK: u8 = 0x3f;
 use crate::modules::blob_shared_vm::UUID_BYTES;
-use crate::modules::blob_shared_vm::UUID_VERSION_BYTE;
-use crate::modules::blob_shared_vm::UUID_VARIANT_BYTE;
 use crate::modules::blob_shared_vm::UUID_GROUP_ENDS;
+use crate::modules::blob_shared_vm::UUID_VARIANT_BYTE;
+use crate::modules::blob_shared_vm::UUID_VERSION_BYTE;
 
 pub(crate) fn fill(bytes: &mut [u8]) -> Result<(), openssl::error::ErrorStack> {
     openssl::rand::rand_bytes(bytes)
 }
 
 /// `validateNumber(value, name)` then Node's range check against `[0, maximum]`.
-fn number_in_range(c: &mut Context<'_>, value: RootId, name: &str, maximum: f64) -> Result<f64, RootedError> {
+fn number_in_range(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+    maximum: f64,
+) -> Result<f64, RootedError> {
     let Some(number) = c.rooted_value(value).and_then(|value| value.as_number()) else {
         return Err(errors::invalid_type(c, value, name, "of type number"));
     };
@@ -40,7 +45,12 @@ fn number_in_range(c: &mut Context<'_>, value: RootId, name: &str, maximum: f64)
 }
 
 /// `assertOffset`, in bytes.
-fn offset_argument(c: &mut Context<'_>, offset: RootId, element: usize, length: usize) -> Result<usize, RootedError> {
+fn offset_argument(
+    c: &mut Context<'_>,
+    offset: RootId,
+    element: usize,
+    length: usize,
+) -> Result<usize, RootedError> {
     let Some(number) = c.rooted_value(offset).and_then(|value| value.as_number()) else {
         return Err(errors::invalid_type(c, offset, "offset", "of type number"));
     };
@@ -48,24 +58,45 @@ fn offset_argument(c: &mut Context<'_>, offset: RootId, element: usize, length: 
     let maximum = (length as f64).min(MAX_LENGTH);
     if bytes.is_nan() || bytes > maximum || bytes < 0.0 {
         let bytes = c.number(bytes);
-        return Err(errors::out_of_range(c, "offset", &format!(">= 0 && <= {maximum}"), bytes));
+        return Err(errors::out_of_range(
+            c,
+            "offset",
+            &format!(">= 0 && <= {maximum}"),
+            bytes,
+        ));
     }
     Ok(bytes as usize)
 }
 
 /// `assertSize`, in bytes.
-fn size_argument(c: &mut Context<'_>, size: RootId, element: usize, offset: usize, length: f64) -> Result<usize, RootedError> {
+fn size_argument(
+    c: &mut Context<'_>,
+    size: RootId,
+    element: usize,
+    offset: usize,
+    length: f64,
+) -> Result<usize, RootedError> {
     let Some(number) = c.rooted_value(size).and_then(|value| value.as_number()) else {
         return Err(errors::invalid_type(c, size, "size", "of type number"));
     };
     let bytes = number * element as f64;
     if bytes.is_nan() || !(0.0..=MAX_LENGTH).contains(&bytes) {
         let bytes = c.number(bytes);
-        return Err(errors::out_of_range(c, "size", &format!(">= 0 && <= {MAX_LENGTH}"), bytes));
+        return Err(errors::out_of_range(
+            c,
+            "size",
+            &format!(">= 0 && <= {MAX_LENGTH}"),
+            bytes,
+        ));
     }
     if bytes + offset as f64 > length {
         let total = c.number(bytes + offset as f64);
-        return Err(errors::out_of_range(c, "size + offset", &format!("<= {length}"), total));
+        return Err(errors::out_of_range(
+            c,
+            "size + offset",
+            &format!("<= {length}"),
+            total,
+        ));
     }
     Ok(bytes as usize)
 }
@@ -74,7 +105,11 @@ fn size_argument(c: &mut Context<'_>, size: RootId, element: usize, offset: usiz
 pub(crate) fn random_bytes(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let (size, callback) = (arg(c, args, 0), arg(c, args, 1));
     let size = number_in_range(c, size, "size", MAX_LENGTH)? as usize;
-    let callback = if is_undefined(c, callback) { None } else { Some(callback_argument(c, callback, "callback")?) };
+    let callback = if is_undefined(c, callback) {
+        None
+    } else {
+        Some(callback_argument(c, callback, "callback")?)
+    };
     let mut bytes = vec![0; size];
     let filled = fill(&mut bytes).map_err(|stack| errors::openssl(c, stack));
     match callback {
@@ -83,7 +118,9 @@ pub(crate) fn random_bytes(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
             super::buffer(c, bytes)
         }
         Some(callback) => {
-            let result = filled.and_then(|()| super::buffer(c, bytes)).map(|buffer| vec![buffer]);
+            let result = filled
+                .and_then(|()| super::buffer(c, bytes))
+                .map(|buffer| vec![buffer]);
             complete(c, callback, result)
         }
     }
@@ -92,7 +129,12 @@ pub(crate) fn random_bytes(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
 /// The element size and byte length of a fill target, or the `buf` type error.
 fn fill_target(c: &mut Context<'_>, buffer: RootId) -> Result<(usize, usize), RootedError> {
     if !super::is_any_buffer(c, buffer)? && !super::is_view(c, buffer)? {
-        return Err(errors::invalid_type(c, buffer, "buf", "an instance of ArrayBuffer or ArrayBufferView"));
+        return Err(errors::invalid_type(
+            c,
+            buffer,
+            "buf",
+            "an instance of ArrayBuffer or ArrayBufferView",
+        ));
     }
     let element = if c.has_builtin_brand_rooted(buffer, BuiltinBrand::TypedArray)? {
         let size = get(c, buffer, "BYTES_PER_ELEMENT")?;
@@ -104,8 +146,14 @@ fn fill_target(c: &mut Context<'_>, buffer: RootId) -> Result<(usize, usize), Ro
     Ok((element, length))
 }
 
-fn fill_range(c: &mut Context<'_>, buffer: RootId, offset: usize, size: usize) -> Result<(), RootedError> {
-    let filled = c.with_buffer_bytes_mut_rooted(buffer, |bytes| fill(&mut bytes[offset..offset + size]));
+fn fill_range(
+    c: &mut Context<'_>,
+    buffer: RootId,
+    offset: usize,
+    size: usize,
+) -> Result<(), RootedError> {
+    let filled =
+        c.with_buffer_bytes_mut_rooted(buffer, |bytes| fill(&mut bytes[offset..offset + size]));
     match filled {
         Some(Ok(())) | None => Ok(()),
         Some(Err(stack)) => Err(errors::openssl(c, stack)),
@@ -116,15 +164,28 @@ fn fill_range(c: &mut Context<'_>, buffer: RootId, offset: usize, size: usize) -
 pub(crate) fn random_fill_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let (buffer, offset, size) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     let (element, length) = fill_target(c, buffer)?;
-    let offset = if is_undefined(c, offset) { 0 } else { offset_argument(c, offset, element, length)? };
-    let size = if is_undefined(c, size) { length - offset } else { size_argument(c, size, element, offset, length as f64)? };
+    let offset = if is_undefined(c, offset) {
+        0
+    } else {
+        offset_argument(c, offset, element, length)?
+    };
+    let size = if is_undefined(c, size) {
+        length - offset
+    } else {
+        size_argument(c, size, element, offset, length as f64)?
+    };
     fill_range(c, buffer, offset, size)?;
     Ok(buffer)
 }
 
 /// `crypto.randomFill(buf[, offset[, size]], callback)`.
 pub(crate) fn random_fill(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (buffer, offset, size, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+    let (buffer, offset, size, callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+    );
     let (element, length) = fill_target(c, buffer)?;
     let (offset, size, callback) = if c.is_callable_rooted(offset)? {
         (0, length, offset)
@@ -134,7 +195,11 @@ pub(crate) fn random_fill(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
     } else {
         let callback = callback_argument(c, callback, "callback")?;
         let offset = offset_argument(c, offset, element, length)?;
-        let size = if is_undefined(c, size) { length - offset } else { size_argument(c, size, element, offset, length as f64)? };
+        let size = if is_undefined(c, size) {
+            length - offset
+        } else {
+            size_argument(c, size, element, offset, length as f64)?
+        };
         (offset, size, callback)
     };
     let result = fill_range(c, buffer, offset, size).map(|()| vec![buffer]);
@@ -142,9 +207,13 @@ pub(crate) fn random_fill(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
 }
 
 fn safe_integer(c: &mut Context<'_>, value: RootId, name: &str) -> Result<f64, RootedError> {
-    let safe = c.rooted_value(value).and_then(|value| value.as_number()).filter(|number| {
-        number.fract() == 0.0 && number.abs() <= crate::modules::util_shared_vm::MAX_SAFE_INTEGER
-    });
+    let safe = c
+        .rooted_value(value)
+        .and_then(|value| value.as_number())
+        .filter(|number| {
+            number.fract() == 0.0
+                && number.abs() <= crate::modules::util_shared_vm::MAX_SAFE_INTEGER
+        });
     safe.ok_or_else(|| errors::invalid_type(c, value, name, "a safe integer"))
 }
 
@@ -154,7 +223,9 @@ fn uniform(range: u64) -> Result<u64, openssl::error::ErrorStack> {
     loop {
         let mut bytes = [0u8; RANDOM_INT_BYTES];
         fill(&mut bytes)?;
-        let value = bytes.iter().fold(0u64, |value, byte| (value << u8::BITS) | u64::from(*byte));
+        let value = bytes
+            .iter()
+            .fold(0u64, |value, byte| (value << u8::BITS) | u64::from(*byte));
         if value < limit {
             return Ok(value % range);
         }
@@ -170,7 +241,11 @@ pub(crate) fn random_int(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Out
         max = min;
         min = c.number(0.0);
     }
-    let callback = if is_undefined(c, callback) { None } else { Some(callback_argument(c, callback, "callback")?) };
+    let callback = if is_undefined(c, callback) {
+        None
+    } else {
+        Some(callback_argument(c, callback, "callback")?)
+    };
     let low = safe_integer(c, min, "min")?;
     let high = safe_integer(c, max, "max")?;
     if high <= low {
@@ -181,9 +256,16 @@ pub(crate) fn random_int(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Out
     if range > RANDOM_INT_MAX as f64 {
         let name = if min_unspecified { "max" } else { "max - min" };
         let value = c.number(range);
-        return Err(errors::out_of_range(c, name, &format!("<= {RANDOM_INT_MAX}"), value));
+        return Err(errors::out_of_range(
+            c,
+            name,
+            &format!("<= {RANDOM_INT_MAX}"),
+            value,
+        ));
     }
-    let value = uniform(range as u64).map(|offset| low + offset as f64).map_err(|stack| errors::openssl(c, stack));
+    let value = uniform(range as u64)
+        .map(|offset| low + offset as f64)
+        .map_err(|stack| errors::openssl(c, stack));
     match callback {
         None => Ok(c.number(value?)),
         Some(callback) => {
@@ -200,13 +282,19 @@ pub(crate) fn random_uuid(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
         super::object_argument(c, options, "options")?;
         let cache = get(c, options, "disableEntropyCache")?;
         if !is_undefined(c, cache) && c.value_type_rooted(cache) != Some(ValueType::Boolean) {
-            return Err(errors::invalid_type(c, cache, "options.disableEntropyCache", "of type boolean"));
+            return Err(errors::invalid_type(
+                c,
+                cache,
+                "options.disableEntropyCache",
+                "of type boolean",
+            ));
         }
     }
     let mut bytes = [0u8; UUID_BYTES];
     fill(&mut bytes).map_err(|stack| errors::openssl(c, stack))?;
     bytes[UUID_VERSION_BYTE] = (bytes[UUID_VERSION_BYTE] & UUID_VERSION_MASK) | UUID_VERSION_4;
-    bytes[UUID_VARIANT_BYTE] = (bytes[UUID_VARIANT_BYTE] & UUID_VARIANT_MASK) | UUID_VARIANT_RFC4122;
+    bytes[UUID_VARIANT_BYTE] =
+        (bytes[UUID_VARIANT_BYTE] & UUID_VARIANT_MASK) | UUID_VARIANT_RFC4122;
     let mut text = String::with_capacity(UUID_BYTES * 2 + UUID_GROUP_ENDS.len());
     for (index, byte) in bytes.iter().enumerate() {
         if UUID_GROUP_ENDS.contains(&index) {
@@ -237,18 +325,30 @@ pub(crate) fn random_values(c: &mut Context<'_>, array: RootId) -> Outcome {
         integer = integer || c.has_builtin_brand_rooted(array, brand)?;
     }
     if !integer {
-        return Err(errors::dom(c, "The data argument must be an integer-type TypedArray", "TypeMismatchError"));
+        return Err(errors::dom(
+            c,
+            "The data argument must be an integer-type TypedArray",
+            "TypeMismatchError",
+        ));
     }
     let length = c.with_buffer_bytes_rooted(array, <[u8]>::len).unwrap_or(0);
     if length > RANDOM_VALUES_MAX_BYTES {
-        return Err(errors::dom(c, "The requested length exceeds 65,536 bytes", "QuotaExceededError"));
+        return Err(errors::dom(
+            c,
+            "The requested length exceeds 65,536 bytes",
+            "QuotaExceededError",
+        ));
     }
     fill_range(c, array, 0, length)?;
     Ok(array)
 }
 
 /// `crypto.getRandomValues(typedArray)` as the module exports it, needing no receiver.
-pub(crate) fn get_random_values_unbound(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn get_random_values_unbound(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Outcome {
     let array = arg(c, args, 0);
     random_values(c, array)
 }
@@ -261,8 +361,13 @@ pub(crate) fn timing_safe_equal(c: &mut Context<'_>, _: RootId, args: &[RootId])
         match super::buffer_bytes(c, value) {
             Some(bytes) => inputs.push(bytes),
             None => {
-                let message = format!("The \"{name}\" argument must be an instance of ArrayBuffer, Buffer, TypedArray, or DataView.");
-                return Err(errors::throw(c, CryptoError::InvalidArgTypeMessage(message)));
+                let message = format!(
+                    "The \"{name}\" argument must be an instance of ArrayBuffer, Buffer, TypedArray, or DataView."
+                );
+                return Err(errors::throw(
+                    c,
+                    CryptoError::InvalidArgTypeMessage(message),
+                ));
             }
         }
     }
@@ -299,11 +404,14 @@ fn check_prime_value(c: &mut Context<'_>, args: &[RootId]) -> Result<bool, Roote
         super::object_argument(c, options, "options")?;
         let count = get(c, options, "checks")?;
         if !is_undefined(c, count) {
-            checks = super::integer_argument(c, count, "options.checks", 0.0, i32::MAX as f64)? as i32;
+            checks =
+                super::integer_argument(c, count, "options.checks", 0.0, i32::MAX as f64)? as i32;
         }
     }
     let mut context = BigNumContext::new().map_err(|stack| errors::openssl(c, stack))?;
-    number.is_prime(checks, &mut context).map_err(|stack| errors::openssl(c, stack))
+    number
+        .is_prime(checks, &mut context)
+        .map_err(|stack| errors::openssl(c, stack))
 }
 
 /// `crypto.checkPrimeSync(candidate[, options])`.
@@ -320,7 +428,10 @@ pub(crate) fn check_prime(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
 }
 
 /// The arguments before a trailing callback (an options argument may be omitted).
-fn trailing_callback(c: &mut Context<'_>, args: &[RootId]) -> Result<(RootId, Vec<RootId>), RootedError> {
+fn trailing_callback(
+    c: &mut Context<'_>,
+    args: &[RootId],
+) -> Result<(RootId, Vec<RootId>), RootedError> {
     let first = arg(c, args, 1);
     if c.is_callable_rooted(first)? {
         let undefined = c.undefined();
@@ -332,17 +443,25 @@ fn trailing_callback(c: &mut Context<'_>, args: &[RootId]) -> Result<(RootId, Ve
 }
 
 /// A `generatePrime` option that is a prime bound (`add`, `rem`).
-fn prime_option(c: &mut Context<'_>, options: RootId, name: &str) -> Result<Option<BigNum>, RootedError> {
+fn prime_option(
+    c: &mut Context<'_>,
+    options: RootId,
+    name: &str,
+) -> Result<Option<BigNum>, RootedError> {
     let value = super::option(c, options, name)?;
     if is_undefined(c, value) {
         return Ok(None);
     }
     if c.value_type_rooted(value) == Some(ValueType::BigInt) {
         let text = c.to_string(value)?;
-        return BigNum::from_dec_str(&text).map(Some).map_err(|stack| errors::openssl(c, stack));
+        return BigNum::from_dec_str(&text)
+            .map(Some)
+            .map_err(|stack| errors::openssl(c, stack));
     }
     match super::buffer_bytes(c, value) {
-        Some(bytes) => BigNum::from_slice(&bytes).map(Some).map_err(|stack| errors::openssl(c, stack)),
+        Some(bytes) => BigNum::from_slice(&bytes)
+            .map(Some)
+            .map_err(|stack| errors::openssl(c, stack)),
         None => Err(errors::invalid_type(
             c,
             value,
@@ -358,7 +477,12 @@ fn boolean_option(c: &mut Context<'_>, options: RootId, name: &str) -> Result<bo
         return Ok(false);
     }
     if c.value_type_rooted(value) != Some(ValueType::Boolean) {
-        return Err(errors::invalid_type(c, value, &format!("options.{name}"), "of type boolean"));
+        return Err(errors::invalid_type(
+            c,
+            value,
+            &format!("options.{name}"),
+            "of type boolean",
+        ));
     }
     c.truthy_rooted(value)
 }

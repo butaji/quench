@@ -1,15 +1,18 @@
 //! The interpreter's register frame: `staged` rows over the live file, a move or constant, a
 //! jump, an allocation, a suspension (`suspends`).
 
+use super::completions::return_record_in_lane;
+use super::lane_reads::Reads;
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-use super::lane_reads::Reads;
-use super::completions::return_record_in_lane;
-use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::typed_ir::Type;
 use quench_runtime::bytecode::RegisterWindow;
-use quench_runtime::staged::{Allocation, CallOut, Form, Comparison, NumberOperation, Concrete, Constant, Edge, Float64, Frame, Int32, IntFact, GlobalBinding, NumericFrame, Operation, Protocol, Step, WasmRep};
+use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::staged::{
+    Allocation, CallOut, Comparison, Concrete, Constant, Edge, Float64, Form, Frame, GlobalBinding,
+    Int32, IntFact, NumberOperation, NumericFrame, Operation, Protocol, Step, WasmRep,
+};
+use quench_runtime::typed_ir::Type;
 
 /// The maker of a frame's heap values: allocates in the lane context it is given and runs no
 /// guest code; `None` leaves the instruction to the general path.
@@ -135,7 +138,12 @@ impl CaptureStores {
     /// The stores of the running lane's `cx` (`store_to_capture`).
     #[inline(always)]
     fn of(cx: *mut LaneContext) -> Self {
-        Self { context: cx.cast(), store: |context, depth, slot, value| store_to_capture(context.cast::<LaneContext>(), depth, slot, value) }
+        Self {
+            context: cx.cast(),
+            store: |context, depth, slot, value| {
+                store_to_capture(context.cast::<LaneContext>(), depth, slot, value)
+            },
+        }
     }
 
     /// The running function's own initialized slot written directly through its dense slots
@@ -143,12 +151,23 @@ impl CaptureStores {
     /// (`row_miss`: the lane's walking store).
     #[inline(always)]
     fn own(r: Registers) -> Self {
-        Self { context: r.0.cast(), store: |context, depth, slot, value| depth == 0
-            && super::capture_stores(Registers(context.cast()).capture())
-                // SAFETY: the running function's dense capture slots, which admit this write
-                // (`CAPTURE_STORES`); no collection runs in the lane.
-                .and_then(|slots| unsafe { quench_runtime::tier_surface::EnvironmentSlots::write_storage(slots, usize::from(slot), value) })
-                .is_some() }
+        Self {
+            context: r.0.cast(),
+            store: |context, depth, slot, value| {
+                depth == 0
+                    && super::capture_stores(Registers(context.cast()).capture())
+                        // SAFETY: the running function's dense capture slots, which admit this write
+                        // (`CAPTURE_STORES`); no collection runs in the lane.
+                        .and_then(|slots| unsafe {
+                            quench_runtime::tier_surface::EnvironmentSlots::write_storage(
+                                slots,
+                                usize::from(slot),
+                                value,
+                            )
+                        })
+                        .is_some()
+            },
+        }
     }
 }
 
@@ -171,12 +190,29 @@ impl Decisions {
     /// The decisions of the running lane's `cx`.
     #[inline(always)]
     fn of(cx: *mut LaneContext) -> Self {
-        Self { context: cx.cast(), decide: |context, operator, left, right|
-            super::vm_steps::comparison_decision(unsafe { vm(context.cast::<LaneContext>()) }, operator, left, right),
-            prototype: |context, constructor| unsafe { vm(context.cast::<LaneContext>()) }.instanceof_fact(constructor)
-                .map(|fact| fact.link),
-            records: |context| unsafe { vm(context.cast::<LaneContext>()) }.heap_reads().object_record_base().map(|base| base as u64),
-            instance: instance_decision }
+        Self {
+            context: cx.cast(),
+            decide: |context, operator, left, right| {
+                super::vm_steps::comparison_decision(
+                    unsafe { vm(context.cast::<LaneContext>()) },
+                    operator,
+                    left,
+                    right,
+                )
+            },
+            prototype: |context, constructor| {
+                unsafe { vm(context.cast::<LaneContext>()) }
+                    .instanceof_fact(constructor)
+                    .map(|fact| fact.link)
+            },
+            records: |context| {
+                unsafe { vm(context.cast::<LaneContext>()) }
+                    .heap_reads()
+                    .object_record_base()
+                    .map(|base| base as u64)
+            },
+            instance: instance_decision,
+        }
     }
 }
 
@@ -184,7 +220,10 @@ impl Decisions {
 #[inline(always)]
 fn instance_decision(context: *mut (), value: Value, constructor: Value) -> Option<bool> {
     let machine = unsafe { vm(context.cast::<LaneContext>()) };
-    machine.record_instanceof(value, constructor).or_else(|| machine.proved_instanceof(value, constructor)).or_else(|| machine.ordinary_instanceof(value, constructor))
+    machine
+        .record_instanceof(value, constructor)
+        .or_else(|| machine.proved_instanceof(value, constructor))
+        .or_else(|| machine.ordinary_instanceof(value, constructor))
 }
 
 /// The lane context's own-field store and add hits, erased of its host so the frame names no `H`:
@@ -230,11 +269,20 @@ impl MathCalls {
     /// The Math calls of the running lane's `cx`.
     #[inline(always)]
     fn of(cx: *mut LaneContext) -> Self {
-        Self { context: cx.cast(), call: |context, callee, arguments| {
-            let vm = unsafe { vm(context.cast::<LaneContext>()) };
-            let Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) = vm.function_record(callee) else { return None };
-            super::number::math_inline_call(*native, arguments)
-        } }
+        Self {
+            context: cx.cast(),
+            call: |context, callee, arguments| {
+                let vm = unsafe { vm(context.cast::<LaneContext>()) };
+                let Some(FunctionRecord {
+                    kind: FunctionKind::Native(native),
+                    ..
+                }) = vm.function_record(callee)
+                else {
+                    return None;
+                };
+                super::number::math_inline_call(*native, arguments)
+            },
+        }
     }
 }
 
@@ -242,13 +290,21 @@ impl FieldStores {
     /// The stores and adds of the running lane's `cx`.
     #[inline(always)]
     fn of(cx: *mut LaneContext) -> Self {
-        Self { context: cx.cast(),
+        Self {
+            context: cx.cast(),
             own: |context, object, atom, site, value| {
                 let cx = context.cast::<LaneContext>();
                 let vm = unsafe { vm(cx) };
                 // SAFETY: the context's program outlives the lane run.
                 let code = unsafe { &*(*cx).code };
-                if !vm.primary_own_field_store_hit::<true>(code, object, atom, value, site, quench_runtime::tier_surface::PropertyStoreLayout::MayWiden) {
+                if !vm.primary_own_field_store_hit::<true>(
+                    code,
+                    object,
+                    atom,
+                    value,
+                    site,
+                    quench_runtime::tier_surface::PropertyStoreLayout::MayWiden,
+                ) {
                     return None;
                 }
                 Some(vm.form_hint(vm.field_cache_entry(site), object))
@@ -275,8 +331,11 @@ impl FieldStores {
             },
             hinted: |context, object, atom, value, hint, narrow| {
                 let vm = unsafe { vm(context.cast::<LaneContext>()) };
-                if narrow { vm.hinted_narrow_field_store_hit(hint, object, atom, value) }
-                else { vm.hinted_primary_field_store_hit::<true>(hint, object, atom, value) }
+                if narrow {
+                    vm.hinted_narrow_field_store_hit(hint, object, atom, value)
+                } else {
+                    vm.hinted_primary_field_store_hit::<true>(hint, object, atom, value)
+                }
             },
             hinted_own: |context, object, atom, value, hint| {
                 let vm = unsafe { vm(context.cast::<LaneContext>()) };
@@ -287,12 +346,21 @@ impl FieldStores {
                 let vm = unsafe { vm(cx) };
                 // SAFETY: the context's program outlives the lane run.
                 let code = unsafe { &*(*cx).code };
-                vm.polymorphic_own_field_store_hit(code, object, atom, value, site, quench_runtime::tier_surface::PropertyStoreLayout::MayWiden)
+                vm.polymorphic_own_field_store_hit(
+                    code,
+                    object,
+                    atom,
+                    value,
+                    site,
+                    quench_runtime::tier_surface::PropertyStoreLayout::MayWiden,
+                )
             },
             general: |context, object, atom, site, value| {
                 let cx = context.cast::<LaneContext>();
                 let vm = unsafe { vm(cx) };
-                if vm.is_private_name(atom) { return false; }
+                if vm.is_private_name(atom) {
+                    return false;
+                }
                 // SAFETY: the context's program outlives the lane run.
                 let code = unsafe { &*(*cx).code };
                 let stored = vm.cached_field_write_hit(code, object, atom, value, site);
@@ -307,7 +375,14 @@ impl FieldStores {
                 let vm = unsafe { vm(cx) };
                 // SAFETY: the context's program outlives the lane run.
                 let code = unsafe { &*(*cx).code };
-                vm.primary_own_field_store_hit::<false>(code, object, atom, value, site, quench_runtime::tier_surface::PropertyStoreLayout::Preserve)
+                vm.primary_own_field_store_hit::<false>(
+                    code,
+                    object,
+                    atom,
+                    value,
+                    site,
+                    quench_runtime::tier_surface::PropertyStoreLayout::Preserve,
+                )
             },
         }
     }
@@ -318,8 +393,15 @@ impl FieldStores {
 /// depth the room was admitted at, and the bound `this`, the callee's window filled and its plain
 /// header pushed or its leaf entered: the callee's registers and first record, the context already
 /// switched to them.
-pub(crate) type CallActivation =
-    unsafe fn(*mut (), Registers, Ip, *const LaneInstruction, *const ScriptCallTarget, usize, Value) -> Resumed;
+pub(crate) type CallActivation = unsafe fn(
+    *mut (),
+    Registers,
+    Ip,
+    *const LaneInstruction,
+    *const ScriptCallTarget,
+    usize,
+    Value,
+) -> Resumed;
 
 /// The static form of a call row (`protocol_row` of `MISS`, `call_form`): its leaf form (`NOT_LEAF`
 /// for a plain activation), its argument count (`ANY_ARGC` where the record's immediate holds it),
@@ -409,7 +491,10 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     global_store: Option<GlobalStore>,
     /// The lane's pure binary operation (`binary_values`), which answers a `Binary` or an
     /// `Equality` call-out a row makes where its words do not decide it (`vm_step`).
-    binary: Option<(*mut (), unsafe fn(*mut (), u32, Value, Value) -> Option<Value>)>,
+    binary: Option<(
+        *mut (),
+        unsafe fn(*mut (), u32, Value, Value) -> Option<Value>,
+    )>,
     /// The lane's pure unary operation (`unary_values`), which answers a `Unary` call-out a generic
     /// row makes where its words do not decide it (a template part's ToString of a Number).
     unary: Option<unsafe fn(*mut (), u32, Value) -> Option<Value>>,
@@ -468,7 +553,10 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     stored: Option<quench_runtime::vm::FieldCache>,
     /// The element kind a typed element row (`TYPED_KIND_SITES`) observed, and the typed array record
     /// pages the view proof reads (`Heap::typed_view_directory`); none elsewhere.
-    typed: Option<(quench_runtime::staged::typed_elements::NativeKind, (*const usize, usize))>,
+    typed: Option<(
+        quench_runtime::staged::typed_elements::NativeKind,
+        (*const usize, usize),
+    )>,
     /// The VM's Math calls, for a Math row (`PropertyFrame::math_call`); none elsewhere.
     math: Option<MathCalls>,
     /// The VM's entry lookups the running lane makes at the row's site, for a row whose plan takes
@@ -506,7 +594,10 @@ impl EntryReads {
     /// The entry lookups of the running lane's `cx` at the row's site `ip`.
     #[inline(always)]
     fn of(cx: *mut LaneContext, ip: Ip) -> Self {
-        Self { context: cx.cast(), site: ip }
+        Self {
+            context: cx.cast(),
+            site: ip,
+        }
     }
 }
 
@@ -525,7 +616,12 @@ impl ElementSteps {
     /// The element steps of the running lane's `cx` at the row's site `ip`.
     #[inline(always)]
     fn of(cx: *mut LaneContext, ip: Ip) -> Self {
-        Self { context: cx.cast(), site: ip, read: row_index_read, write: row_index_write }
+        Self {
+            context: cx.cast(),
+            site: ip,
+            read: row_index_read,
+            write: row_index_write,
+        }
     }
 }
 
@@ -544,15 +640,20 @@ impl GeometrySteps {
     /// The geometry steps of the running lane's `cx`.
     #[inline(always)]
     fn of(cx: *mut LaneContext) -> Self {
-        Self { context: cx.cast(),
-            geometry: |context, base, atom| geometry_read_in_lane(unsafe { vm(context.cast::<LaneContext>()) }, base, atom),
-            length: |context, base| length_read(unsafe { vm(context.cast::<LaneContext>()) }, base) }
+        Self {
+            context: cx.cast(),
+            geometry: |context, base, atom| {
+                geometry_read_in_lane(unsafe { vm(context.cast::<LaneContext>()) }, base, atom)
+            },
+            length: |context, base| length_read(unsafe { vm(context.cast::<LaneContext>()) }, base),
+        }
     }
 }
 
 /// The proof span of an array a proved element row names (`dispatch_fast::proof_span`): the lane
 /// context's bytes, the base register, its value, and whether a store writes it.
-type ElementSpan = unsafe fn(*mut u8, u16, Value, bool) -> Option<(std::ptr::NonNull<Value>, usize)>;
+type ElementSpan =
+    unsafe fn(*mut u8, u16, Value, bool) -> Option<(std::ptr::NonNull<Value>, usize)>;
 
 /// The lane context's resolver of a Wasm memory value for a generic memory row: the bytes of the
 /// memory the value names, and whether its index is an i64 (`wasm_memory_of`).
@@ -587,7 +688,8 @@ unsafe fn wasm_memory_page_bits_of(context: *mut (), value: Value) -> Option<u32
 
 /// A Wasm GC value row's step over the lane context and register file (`wasm_gc_in_lane`), one per
 /// opcode.
-type GcValueStep = unsafe fn(*mut LaneContext, Registers, WideInstruction, super::Ip) -> Option<Value>;
+type GcValueStep =
+    unsafe fn(*mut LaneContext, Registers, WideInstruction, super::Ip) -> Option<Value>;
 
 /// The lane context's Wasm global rules for a staged instance-state row: the VM's load of the
 /// global bound in a binding and its store (`wasm_global_load`, `wasm_global_store`).
@@ -641,7 +743,6 @@ struct GlobalStore {
     store: unsafe fn(*mut (), quench_runtime::vm::FieldCache, u32, Value) -> bool,
 }
 
-
 /// The ops of an own-slot plan (`RecordPlan::own`): the layout guard and the slot load.
 const OWN_PLAN_OPS: usize = 2;
 
@@ -671,7 +772,10 @@ pub(crate) struct RecordPlan {
     /// A nested read `a.b.c` of two own hops (`FieldPlan::Chain`): each hop's layout, slot and the storage
     /// form its site fixed, the first from the record's hint and the second from its site's entry, and the
     /// base the first reads (`PropertyFrame::nested_base`). `None` for every other plan.
-    nested: Option<([(quench_runtime::staged::ic::IcOp<'static>, u16, Form); 2], quench_runtime::bytecode::FieldBase)>,
+    nested: Option<(
+        [(quench_runtime::staged::ic::IcOp<'static>, u16, Form); 2],
+        quench_runtime::bytecode::FieldBase,
+    )>,
     /// A read the frame's host answers (`FieldPlan::Geometry`, `FieldPlan::Length`), which addresses
     /// no record: the receiver's word is its operand. `None` for every other plan.
     host: Option<quench_runtime::staged::property::FieldPlan<'static>>,
@@ -688,15 +792,29 @@ impl RecordPlan {
     /// the site's inline or hashed entries through the VM (`EntryKind::Polymorphic`).
     #[inline(always)]
     pub(crate) fn polymorphic(layout: u32, slot: u16, records: u64) -> Self {
-        Self { entry: Some(quench_runtime::staged::property::EntryKind::Polymorphic), ..Self::own(layout, slot, records) }
+        Self {
+            entry: Some(quench_runtime::staged::property::EntryKind::Polymorphic),
+            ..Self::own(layout, slot, records)
+        }
     }
 
     /// A read the VM's entry lookup of `kind` answers alone, over the object records the lane bound.
     #[inline(always)]
     pub(crate) fn entry(kind: quench_runtime::staged::property::EntryKind, records: u64) -> Self {
         let none = quench_runtime::staged::ic::IcOp::GuardLayout(0);
-        Self { ops: [none, none], len: 0, records, other: None, word: false, store: None, functions: false, nested: None,
-            host: None, entry: Some(kind), own: None }
+        Self {
+            ops: [none, none],
+            len: 0,
+            records,
+            other: None,
+            word: false,
+            store: None,
+            functions: false,
+            nested: None,
+            host: None,
+            entry: Some(kind),
+            own: None,
+        }
     }
 
     /// The private name's read of the record (`FieldPlan::Private`), whose atom the lookup names.
@@ -712,8 +830,19 @@ impl RecordPlan {
     #[inline(always)]
     pub(crate) fn own_word(layout: u32, slot: u16, records: u64) -> Self {
         let none = quench_runtime::staged::ic::IcOp::GuardLayout(layout);
-        Self { ops: [none, none], len: 0, records, other: None, word: false, store: None, functions: false, nested: None, host: None,
-            entry: None, own: Some((layout, slot)) }
+        Self {
+            ops: [none, none],
+            len: 0,
+            records,
+            other: None,
+            word: false,
+            store: None,
+            functions: false,
+            nested: None,
+            host: None,
+            entry: None,
+            own: Some((layout, slot)),
+        }
     }
 
     /// `own_word` as ops, which a receiver of any object part (`own_other`) or a polymorphic
@@ -721,16 +850,36 @@ impl RecordPlan {
     #[inline(always)]
     pub(crate) fn own(layout: u32, slot: u16, records: u64) -> Self {
         use quench_runtime::staged::ic::IcOp;
-        let load = IcOp::LoadSlot { slot, form: quench_runtime::staged::ic::form_of_layout(layout), storage_len: usize::from(slot) + 1,
-            rep: quench_runtime::typed_ir::Representation::Tagged };
-        Self { ops: [IcOp::GuardLayout(layout), load], len: OWN_PLAN_OPS, records, other: None, word: false, store: None, functions: false, nested: None, host: None, entry: None, own: None }
+        let load = IcOp::LoadSlot {
+            slot,
+            form: quench_runtime::staged::ic::form_of_layout(layout),
+            storage_len: usize::from(slot) + 1,
+            rep: quench_runtime::typed_ir::Representation::Tagged,
+        };
+        Self {
+            ops: [IcOp::GuardLayout(layout), load],
+            len: OWN_PLAN_OPS,
+            records,
+            other: None,
+            word: false,
+            store: None,
+            functions: false,
+            nested: None,
+            host: None,
+            entry: None,
+            own: None,
+        }
     }
 
     /// `own` of a receiver of any object part (`Heap::held_other_receiver`): a function's record
     /// takes the same layout compare.
     #[inline(always)]
     pub(crate) fn own_other(layout: u32, slot: u16, records: u64, heap: *const Vm) -> Self {
-        Self { other: Some(heap), functions: true, ..Self::own(layout, slot, records) }
+        Self {
+            other: Some(heap),
+            functions: true,
+            ..Self::own(layout, slot, records)
+        }
     }
 
     /// The read of one object's own constant (`IcOp::OwnConstant`) from the receiver's word,
@@ -738,21 +887,54 @@ impl RecordPlan {
     /// register, no record addressed.
     #[inline(always)]
     pub(crate) fn own_constant(object: u64, watch: u64, value: u64) -> Self {
-        let read = quench_runtime::staged::ic::IcOp::OwnConstant { record: object, watch, value };
-        Self { ops: [read, read], len: 1, records: 0, other: None, word: true, store: None, functions: false, nested: None, host: None, entry: None, own: None }
+        let read = quench_runtime::staged::ic::IcOp::OwnConstant {
+            record: object,
+            watch,
+            value,
+        };
+        Self {
+            ops: [read, read],
+            len: 1,
+            records: 0,
+            other: None,
+            word: true,
+            store: None,
+            functions: false,
+            nested: None,
+            host: None,
+            entry: None,
+            own: None,
+        }
     }
 
     /// The `length` of the receiver's word read by `length` (`IcOp::ArrayLength` or
     /// `IcOp::StringLength`), no record addressed before it.
     #[inline(always)]
     pub(crate) fn length(length: quench_runtime::staged::ic::IcOp<'static>) -> Self {
-        Self { ops: [length, length], len: 1, records: 0, other: None, word: true, store: None, functions: false, nested: None, host: None, entry: None, own: None }
+        Self {
+            ops: [length, length],
+            len: 1,
+            records: 0,
+            other: None,
+            word: true,
+            store: None,
+            functions: false,
+            nested: None,
+            host: None,
+            entry: None,
+            own: None,
+        }
     }
 
     /// `own_other` of a layout whose storage form `form` the row's site fixed.
     #[inline(always)]
-    pub(crate) fn own_other_formed(layout: u32, form: u32, slot: u16, records: u64,
-        heap: *const Vm) -> Self {
+    pub(crate) fn own_other_formed(
+        layout: u32,
+        form: u32,
+        slot: u16,
+        records: u64,
+        heap: *const Vm,
+    ) -> Self {
         let mut plan = Self::own_other(layout, slot, records, heap);
         plan.ops[0] = quench_runtime::staged::ic::IcOp::GuardFormed { id: layout, form };
         plan
@@ -761,11 +943,32 @@ impl RecordPlan {
     /// The read through a prototype hint whose operands are `guard`, `watch` and `value`
     /// (`IcOp::Held`).
     #[inline(always)]
-    pub(crate) fn held(guard: u64, watch: u64, value: u64, records: u64,
-        other: Option<*const Vm>) -> Self {
+    pub(crate) fn held(
+        guard: u64,
+        watch: u64,
+        value: u64,
+        records: u64,
+        other: Option<*const Vm>,
+    ) -> Self {
         use quench_runtime::staged::ic::IcOp;
-        let held = IcOp::Held { guard, watch, value };
-        Self { ops: [held, held], len: 1, records, other, word: false, store: None, functions: false, nested: None, host: None, entry: None, own: None }
+        let held = IcOp::Held {
+            guard,
+            watch,
+            value,
+        };
+        Self {
+            ops: [held, held],
+            len: 1,
+            records,
+            other,
+            word: false,
+            store: None,
+            functions: false,
+            nested: None,
+            host: None,
+            entry: None,
+            own: None,
+        }
     }
 }
 
@@ -777,8 +980,24 @@ impl RecordPlan {
         use quench_runtime::staged::ic::IcOp;
         use quench_runtime::staged::property::{StoreJoin, StorePlan};
         let none = IcOp::GuardLayout(layout);
-        let store = StorePlan::Layout { id: layout, slot, join: StoreJoin::Host };
-        Self { ops: [none, none], len: 0, records, other: None, word: false, store: Some(store), functions: false, nested: None, host: None, entry: None, own: None }
+        let store = StorePlan::Layout {
+            id: layout,
+            slot,
+            join: StoreJoin::Host,
+        };
+        Self {
+            ops: [none, none],
+            len: 0,
+            records,
+            other: None,
+            word: false,
+            store: Some(store),
+            functions: false,
+            nested: None,
+            host: None,
+            entry: None,
+            own: None,
+        }
     }
 
     /// The store the hint `(layout, slot)` proves for a tracked (`narrow` false) or narrow store
@@ -786,8 +1005,16 @@ impl RecordPlan {
     #[inline(always)]
     pub(crate) fn own_hinted(layout: u32, slot: u16, records: u64, narrow: bool) -> Self {
         use quench_runtime::staged::property::{StoreJoin, StorePlan};
-        let store = StorePlan::Hinted { id: layout, slot, narrow, join: StoreJoin::Host };
-        Self { store: Some(store), ..Self::own_store(layout, slot, records) }
+        let store = StorePlan::Hinted {
+            id: layout,
+            slot,
+            narrow,
+            join: StoreJoin::Host,
+        };
+        Self {
+            store: Some(store),
+            ..Self::own_store(layout, slot, records)
+        }
     }
 
     /// The store the hint `(layout, slot)` and the site's polymorphic entries prove
@@ -795,21 +1022,30 @@ impl RecordPlan {
     #[inline(always)]
     pub(crate) fn own_polymorphic(layout: u32, slot: u16, records: u64) -> Self {
         let store = quench_runtime::staged::property::StorePlan::Polymorphic { id: layout, slot };
-        Self { store: Some(store), ..Self::own_store(layout, slot, records) }
+        Self {
+            store: Some(store),
+            ..Self::own_store(layout, slot, records)
+        }
     }
 
     /// The general cached write of a public name (`StorePlan::Host`): the VM's cached store or
     /// add, which a refusal leaves to the lane's general store.
     #[inline(always)]
     pub(crate) fn general_store(records: u64) -> Self {
-        Self { store: Some(quench_runtime::staged::property::StorePlan::Host), ..Self::own_store(0, 0, records) }
+        Self {
+            store: Some(quench_runtime::staged::property::StorePlan::Host),
+            ..Self::own_store(0, 0, records)
+        }
     }
 
     /// The adding store of a named store record whose site may add its property (`StorePlan::Add`):
     /// the VM's proved or cached add completes it (`PropertyFrame::field_add`).
     #[inline(always)]
     pub(crate) fn own_add() -> Self {
-        Self { store: Some(quench_runtime::staged::property::StorePlan::Add), ..Self::own_store(0, 0, 0) }
+        Self {
+            store: Some(quench_runtime::staged::property::StorePlan::Add),
+            ..Self::own_store(0, 0, 0)
+        }
     }
 
     /// The read of a string receiver through a `String.prototype` hint whose operands are
@@ -818,7 +1054,19 @@ impl RecordPlan {
     pub(crate) fn held_string(watch: u64, value: u64) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let held = IcOp::HeldString { watch, value };
-        Self { ops: [held, held], len: 1, records: 0, other: None, word: true, store: None, functions: false, nested: None, host: None, entry: None, own: None }
+        Self {
+            ops: [held, held],
+            len: 1,
+            records: 0,
+            other: None,
+            word: true,
+            store: None,
+            functions: false,
+            nested: None,
+            host: None,
+            entry: None,
+            own: None,
+        }
     }
 
     /// The read of a number receiver through a `Number.prototype` hint whose operands are `watch`
@@ -827,7 +1075,19 @@ impl RecordPlan {
     pub(crate) fn held_number(watch: u64, value: u64) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let held = IcOp::HeldNumber { watch, value };
-        Self { ops: [held, held], len: 1, records: 0, other: None, word: true, store: None, functions: false, nested: None, host: None, entry: None, own: None }
+        Self {
+            ops: [held, held],
+            len: 1,
+            records: 0,
+            other: None,
+            word: true,
+            store: None,
+            functions: false,
+            nested: None,
+            host: None,
+            entry: None,
+            own: None,
+        }
     }
 
     /// The own field a getter's hint returns (`IcOp::GetterOwn`), over the object records the lane
@@ -836,7 +1096,19 @@ impl RecordPlan {
     pub(crate) fn getter(guard: u64, watch: u64, slot: u16, records: u64) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let read = IcOp::GetterOwn { guard, watch, slot };
-        Self { ops: [read, read], len: 1, records, other: None, word: false, store: None, functions: false, nested: None, host: None, entry: None, own: None }
+        Self {
+            ops: [read, read],
+            len: 1,
+            records,
+            other: None,
+            word: false,
+            store: None,
+            functions: false,
+            nested: None,
+            host: None,
+            entry: None,
+            own: None,
+        }
     }
 }
 
@@ -846,27 +1118,74 @@ impl RecordPlan {
     /// storage form its site fixed, and `base` the base the first hop reads. One shape compare and
     /// one slot load per hop.
     #[inline(always)]
-    pub(crate) fn nested(first: (u32, u16, Form), second: (u32, u16, Form), base: quench_runtime::bytecode::FieldBase,
-        records: u64) -> Self {
+    pub(crate) fn nested(
+        first: (u32, u16, Form),
+        second: (u32, u16, Form),
+        base: quench_runtime::bytecode::FieldBase,
+        records: u64,
+    ) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let none = IcOp::GuardLayout(first.0);
-        let hops = [(IcOp::GuardShape(first.0), first.1, first.2), (IcOp::GuardShape(second.0), second.1, second.2)];
-        Self { ops: [none, none], len: 0, records, other: None, word: false, store: None, functions: false,
-            nested: Some((hops, base)), host: None, entry: None, own: None }
+        let hops = [
+            (IcOp::GuardShape(first.0), first.1, first.2),
+            (IcOp::GuardShape(second.0), second.1, second.2),
+        ];
+        Self {
+            ops: [none, none],
+            len: 0,
+            records,
+            other: None,
+            word: false,
+            store: None,
+            functions: false,
+            nested: Some((hops, base)),
+            host: None,
+            entry: None,
+            own: None,
+        }
     }
 
     /// `nested` whose second hop is the intermediate object's layout id `layout` in the fixed `form`
     /// (`IcOp::GuardFormed`): one compare of the record's own word proves its shape and form, so the hop
     /// reads its slot untested (`requicken_nested` stamped the id).
     #[inline(always)]
-    pub(crate) fn nested_formed(first: (u32, u16, Form), (layout, slot, form): (u32, u16, Form),
-        base: quench_runtime::bytecode::FieldBase, records: u64) -> Self {
+    pub(crate) fn nested_formed(
+        first: (u32, u16, Form),
+        (layout, slot, form): (u32, u16, Form),
+        base: quench_runtime::bytecode::FieldBase,
+        records: u64,
+    ) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let none = IcOp::GuardLayout(first.0);
-        let bits = if matches!(form, Form::Packed) { quench_runtime::value_vec::INLINE_FORM } else { 0 };
-        let hops = [(IcOp::GuardShape(first.0), first.1, first.2), (IcOp::GuardFormed { id: layout, form: bits }, slot, form)];
-        Self { ops: [none, none], len: 0, records, other: None, word: false, store: None, functions: false,
-            nested: Some((hops, base)), host: None, entry: None, own: None }
+        let bits = if matches!(form, Form::Packed) {
+            quench_runtime::value_vec::INLINE_FORM
+        } else {
+            0
+        };
+        let hops = [
+            (IcOp::GuardShape(first.0), first.1, first.2),
+            (
+                IcOp::GuardFormed {
+                    id: layout,
+                    form: bits,
+                },
+                slot,
+                form,
+            ),
+        ];
+        Self {
+            ops: [none, none],
+            len: 0,
+            records,
+            other: None,
+            word: false,
+            store: None,
+            functions: false,
+            nested: Some((hops, base)),
+            host: None,
+            entry: None,
+            own: None,
+        }
     }
 
     /// A read the frame's host answers (`plan`, a `FieldPlan::Geometry` or `FieldPlan::Length`):
@@ -874,7 +1193,19 @@ impl RecordPlan {
     #[inline(always)]
     pub(crate) fn host_read(plan: quench_runtime::staged::property::FieldPlan<'static>) -> Self {
         let none = quench_runtime::staged::ic::IcOp::GuardShape(0);
-        Self { ops: [none, none], len: 0, records: 0, other: None, word: false, store: None, functions: false, nested: None, host: Some(plan), entry: None, own: None }
+        Self {
+            ops: [none, none],
+            len: 0,
+            records: 0,
+            other: None,
+            word: false,
+            store: None,
+            functions: false,
+            nested: None,
+            host: Some(plan),
+            entry: None,
+            own: None,
+        }
     }
 }
 
@@ -891,19 +1222,31 @@ pub(crate) struct LanePlans {
 
 impl quench_runtime::staged::property::PlanSource for LanePlans {
     #[inline(always)]
-    fn field_plan(&self, _lookup: quench_runtime::bytecode::FieldLookup) -> Option<quench_runtime::staged::property::FieldPlan<'_>> {
-        if let Some(host) = self.host { return Some(host); }
+    fn field_plan(
+        &self,
+        _lookup: quench_runtime::bytecode::FieldLookup,
+    ) -> Option<quench_runtime::staged::property::FieldPlan<'_>> {
+        if let Some(host) = self.host {
+            return Some(host);
+        }
         use quench_runtime::staged::property::FieldPlan;
-        if let Some((layout, slot)) = self.own { return Some(FieldPlan::Own { layout, slot }); }
+        if let Some((layout, slot)) = self.own {
+            return Some(FieldPlan::Own { layout, slot });
+        }
         match (self.read.as_ref(), self.entry) {
-            (Some((ops, len)), Some(entry)) if *len > 0 => Some(FieldPlan::Hinted { ops: &ops[..*len], entry }),
+            (Some((ops, len)), Some(entry)) if *len > 0 => Some(FieldPlan::Hinted {
+                ops: &ops[..*len],
+                entry,
+            }),
             (_, Some(entry)) => Some(FieldPlan::Entry(entry)),
             (read, None) => read.map(|(ops, len)| FieldPlan::Ops(&ops[..*len])),
         }
     }
     /// A nested read's two own hops, as the record holds them.
     #[inline(always)]
-    fn nested_hops(&self) -> Option<[(quench_runtime::staged::ic::IcOp<'static>, u16, Form); 2]> { self.nested }
+    fn nested_hops(&self) -> Option<[(quench_runtime::staged::ic::IcOp<'static>, u16, Form); 2]> {
+        self.nested
+    }
     #[inline(always)]
     fn store_plan(&self, _site: u16) -> Option<quench_runtime::staged::property::StorePlan<'_>> {
         // The VM's own-field hit completes what the layout store refuses (`StoreJoin::Host`), and
@@ -916,19 +1259,81 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// A frame for an operation that reads no `this`.
     #[inline(always)]
     pub(crate) fn new(registers: Registers, view: Carried) -> Self {
-        Self { registers, view, accumulated: NO_ACCUMULATOR, this: Value::DELETED, trust_this: false, locals: None, host: None, captures: None, decisions: None,
-            capture_slots: None, heap: None, frame_this: None, arguments: None, kept_binding: None, kept: 0, scope: None, environment: None, global_store: None, binary: None, unary: None, names: None, gc_values: None, clones: None, cleanups: None, string_cases: None, callee: None, globals: None, memory: None, memories: None, element_span: None, vectors: None, reads: Reads::NONE, window: None, plan: None, local_object: None, elements: None, geometry: None, stores: None, stored: None, typed: None, math: None, entries: None, wasm_return: None, raw_result: false, operands_int: false, suspends: None, entry: None, call: None, returns: None }
+        Self {
+            registers,
+            view,
+            accumulated: NO_ACCUMULATOR,
+            this: Value::DELETED,
+            trust_this: false,
+            locals: None,
+            host: None,
+            captures: None,
+            decisions: None,
+            capture_slots: None,
+            heap: None,
+            frame_this: None,
+            arguments: None,
+            kept_binding: None,
+            kept: 0,
+            scope: None,
+            environment: None,
+            global_store: None,
+            binary: None,
+            unary: None,
+            names: None,
+            gc_values: None,
+            clones: None,
+            cleanups: None,
+            string_cases: None,
+            callee: None,
+            globals: None,
+            memory: None,
+            memories: None,
+            element_span: None,
+            vectors: None,
+            reads: Reads::NONE,
+            window: None,
+            plan: None,
+            local_object: None,
+            elements: None,
+            geometry: None,
+            stores: None,
+            stored: None,
+            typed: None,
+            math: None,
+            entries: None,
+            wasm_return: None,
+            raw_result: false,
+            operands_int: false,
+            suspends: None,
+            entry: None,
+            call: None,
+            returns: None,
+        }
     }
 
     /// A frame whose allocation and deletion rows make their values in the lane context `cx`.
     #[inline(always)]
     fn hosted(registers: Registers, view: Carried, cx: *mut LaneContext) -> Self {
-        let host = LaneHost { cx: cx.cast(), allocate: lane_allocation, define: define_element_in_lane, delete: delete_value_in_lane,
-            read_name: name_value_in_lane, type_of: type_of_in_lane, typeof_name: typeof_string_in_lane,
-            set_name: set_function_name_in_lane, kept_values: kept_values, name: None,
-            object_like: object_like_in_lane, awaits: AwaitSource::of(),
-            constant_fields: constant_fields_value };
-        Self { host: Some(host), ..Self::new(registers, view) }
+        let host = LaneHost {
+            cx: cx.cast(),
+            allocate: lane_allocation,
+            define: define_element_in_lane,
+            delete: delete_value_in_lane,
+            read_name: name_value_in_lane,
+            type_of: type_of_in_lane,
+            typeof_name: typeof_string_in_lane,
+            set_name: set_function_name_in_lane,
+            kept_values: kept_values,
+            name: None,
+            object_like: object_like_in_lane,
+            awaits: AwaitSource::of(),
+            constant_fields: constant_fields_value,
+        };
+        Self {
+            host: Some(host),
+            ..Self::new(registers, view)
+        }
     }
 
     /// This frame running a by-name load whose record resolved its name to `binding`.
@@ -942,10 +1347,23 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
     /// A frame that may read and write the activation's local slots.
     #[inline(always)]
-    fn with_locals(registers: Registers, view: Carried, this: Value,
-        locals: *mut Value, len: usize) -> Self {
-        Self { registers, view, this, locals: Some((locals, len)), host: None, captures: None, decisions: None,
-            ..Self::new(registers, view) }
+    fn with_locals(
+        registers: Registers,
+        view: Carried,
+        this: Value,
+        locals: *mut Value,
+        len: usize,
+    ) -> Self {
+        Self {
+            registers,
+            view,
+            this,
+            locals: Some((locals, len)),
+            host: None,
+            captures: None,
+            decisions: None,
+            ..Self::new(registers, view)
+        }
     }
 }
 
@@ -958,8 +1376,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// row that reads several (one with heap records) reads the file, which every producer writes.
     #[inline(always)]
     fn read_value(&self, register: Register) -> Value {
-        if self.operands_int { return Value::integer(self.registers.get(register).to_bits() as u32 as i32); }
-        if self.heap.is_some() || register != self.accumulated { return self.registers.get(register); }
+        if self.operands_int {
+            return Value::integer(self.registers.get(register).to_bits() as u32 as i32);
+        }
+        if self.heap.is_some() || register != self.accumulated {
+            return self.registers.get(register);
+        }
         read::<ACC, ACC_B>(self.registers, register, self.view)
     }
 
@@ -1008,7 +1430,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
             super::object::FieldCacheProbe::Hit(value) => Some(value),
             // A proxy's handler answers its reads (`getter_activation_in_lane` runs the trap): no
             // getter entry or data lookup below holds one.
-            super::object::FieldCacheProbe::Ineligible if unsafe { vm(cx) }.proxy_parts(object).is_some() => None,
+            super::object::FieldCacheProbe::Ineligible
+                if unsafe { vm(cx) }.proxy_parts(object).is_some() =>
+            {
+                None
+            }
             // An accessor's entry answers before the data lookups, which would walk the chain to
             // reach the same accessor and decline it.
             // A getter the lane cannot answer in place is the activation's to call
@@ -1017,7 +1443,15 @@ impl<const ACC: u8> LaneFrame<ACC> {
                 Some(Some(value)) => Some(value),
                 Some(None) => unsafe { vm(cx) }.pure_virtual_field(object, atom),
                 // SAFETY: the context outlives the lane run.
-                None => Self::cached_miss(unsafe { vm(cx) }, code, object, atom, site, probe, unsafe { (*cx).registers }.env()),
+                None => Self::cached_miss(
+                    unsafe { vm(cx) },
+                    code,
+                    object,
+                    atom,
+                    site,
+                    probe,
+                    unsafe { (*cx).registers }.env(),
+                ),
             },
         }
     }
@@ -1072,8 +1506,13 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// (`PrivateSiteHomes::field_slot`). `None` for an object without the field, a private
     /// method's or accessor's brand included.
     #[inline(always)]
-    pub(crate) fn private_slot(cx: *mut LaneContext, site: usize,
-        code: &ResidualProgram, object: Value, atom: quench_runtime::bytecode::Atom) -> Option<usize> {
+    pub(crate) fn private_slot(
+        cx: *mut LaneContext,
+        site: usize,
+        code: &ResidualProgram,
+        object: Value,
+        atom: quench_runtime::bytecode::Atom,
+    ) -> Option<usize> {
         let scope = private_site_in_lane(cx)?;
         (unsafe { vm(cx) }).site_private_field_slot(code, site, scope, object, atom)
     }
@@ -1082,8 +1521,13 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// `None` for an object without the field, which the general path throws for, or a private
     /// method's or accessor's name, which it reads.
     #[inline(always)]
-    pub(crate) fn private_value(cx: *mut LaneContext, site: usize,
-        code: &ResidualProgram, object: Value, atom: quench_runtime::bytecode::Atom) -> Option<Value> {
+    pub(crate) fn private_value(
+        cx: *mut LaneContext,
+        site: usize,
+        code: &ResidualProgram,
+        object: Value,
+        atom: quench_runtime::bytecode::Atom,
+    ) -> Option<Value> {
         let slot = Self::private_slot(cx, site, code, object, atom)?;
         let vm = unsafe { vm(cx) };
         vm.heap_reads().property_get(vm.object_data(object)?, slot)
@@ -1093,8 +1537,14 @@ impl<const ACC: u8> LaneFrame<ACC> {
     /// brand there (`private_slot`). `false` leaves the store, a private accessor's or method's
     /// included, to the general path.
     #[inline(never)]
-    pub(crate) fn private_store(cx: *mut LaneContext, site: usize,
-        code: &ResidualProgram, object: Value, atom: quench_runtime::bytecode::Atom, value: Value) -> bool {
+    pub(crate) fn private_store(
+        cx: *mut LaneContext,
+        site: usize,
+        code: &ResidualProgram,
+        object: Value,
+        atom: quench_runtime::bytecode::Atom,
+        value: Value,
+    ) -> bool {
         let Some(slot) = Self::private_slot(cx, site, code, object, atom) else {
             return false;
         };
@@ -1108,9 +1558,21 @@ impl<const ACC: u8> LaneFrame<ACC> {
 #[inline(always)]
 fn binary_call(operation: CallOut) -> Option<(Operand, Operand, u32)> {
     match operation {
-        CallOut::Binary { left, right, operator } => Some((left, right, operator)),
-        CallOut::Equality { left, right, strict, negated } =>
-            Some((left, right, quench_runtime::vm::operations::equality_binary_operator(strict, negated))),
+        CallOut::Binary {
+            left,
+            right,
+            operator,
+        } => Some((left, right, operator)),
+        CallOut::Equality {
+            left,
+            right,
+            strict,
+            negated,
+        } => Some((
+            left,
+            right,
+            quench_runtime::vm::operations::equality_binary_operator(strict, negated),
+        )),
         _ => None,
     }
 }
@@ -1129,12 +1591,20 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     type Control = LaneControl;
 
     #[inline(always)]
-    fn fact(&self, _register: Register) -> Self::Fact { Boxing::Value }
+    fn fact(&self, _register: Register) -> Self::Fact {
+        Boxing::Value
+    }
 
     /// A rest view's read from the values the running function kept (`kept_values`): a keeping
     /// activation's past its registers, or a frame's `original_arguments`, read in place.
     #[inline(always)]
-    fn rest_view(&mut self, _stage: &mut Concrete, get: bool, fixed: usize, key: Option<Register>) -> Option<(u64, Self::Fact)> {
+    fn rest_view(
+        &mut self,
+        _stage: &mut Concrete,
+        get: bool,
+        fixed: usize,
+        key: Option<Register>,
+    ) -> Option<(u64, Self::Fact)> {
         let host = self.host?;
         // SAFETY: the reader was made for the lane context this frame runs in.
         let (argc, first) = unsafe { (host.kept_values)(host.cx) }?;
@@ -1145,13 +1615,23 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
             return Some((Value::integer(i32::from(length)).to_bits(), Boxing::Value));
         }
         // A negative index wraps past every length, so one unsigned compare bounds it.
-        let index = self.registers.get(key?).as_int().map(|index| index as u32).filter(|index| *index < u32::from(length))?;
+        let index = self
+            .registers
+            .get(key?)
+            .as_int()
+            .map(|index| index as u32)
+            .filter(|index| *index < u32::from(length))?;
         // SAFETY: `first` holds `argc` values, past `fixed + index`.
-        Some((unsafe { *first.add(usize::from(fixed) + index as usize) }.to_bits(), Boxing::Value))
+        Some((
+            unsafe { *first.add(usize::from(fixed) + index as usize) }.to_bits(),
+            Boxing::Value,
+        ))
     }
 
     #[inline(always)]
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 { self.read_value(register).to_bits() }
+    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
+        self.read_value(register).to_bits()
+    }
 
     #[inline(always)]
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, fact: Self::Fact) {
@@ -1160,7 +1640,9 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
             // A raw result stores its double bits as they are: the next Number row of its raw pair
             // reads them as a double, and nothing else reads the register. A NaN keeps its canonical
             // form: its raw bits could fall in the boxed values' tag space.
-            Boxing::Double if self.raw_result && !f64::from_bits(value).is_nan() => Value::from_bits(value),
+            Boxing::Double if self.raw_result && !f64::from_bits(value).is_nan() => {
+                Value::from_bits(value)
+            }
             Boxing::Double => Value::number(f64::from_bits(value)),
         };
         self.registers.set(register, value);
@@ -1168,7 +1650,9 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     #[inline(always)]
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
-        if self.this.is_deleted() && let Some((context, read)) = self.frame_this {
+        if self.this.is_deleted()
+            && let Some((context, read)) = self.frame_this
+        {
             // SAFETY: the running lane's context, live for the row's step.
             return unsafe { read(context) }.unwrap_or(Value::DELETED).to_bits();
         }
@@ -1199,13 +1683,19 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
             // A string or another cell the word leaves: its cell decides it in place, where the
             // row carries the heap (a truthiness jump's, `row_frame_of`).
             // SAFETY: the heap outlives the row's step.
-            None => self.heap.map(|heap| unsafe { &*heap }.heap_cell_truthy(value)),
+            None => self
+                .heap
+                .map(|heap| unsafe { &*heap }.heap_cell_truthy(value)),
         }
     }
 
     #[inline(always)]
     fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> LaneControl {
-        LaneControl::Edge(if condition { Edge::Target } else { Edge::Following })
+        LaneControl::Edge(if condition {
+            Edge::Target
+        } else {
+            Edge::Following
+        })
     }
 
     #[inline(always)]
@@ -1214,9 +1704,16 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    fn branch_table(&mut self, _stage: &mut Concrete, index: u64, entries: u32) -> Option<LaneControl> {
+    fn branch_table(
+        &mut self,
+        _stage: &mut Concrete,
+        index: u64,
+        entries: u32,
+    ) -> Option<LaneControl> {
         // The selector is an int32 word, zero-extended; any selector past the cases takes the default.
-        Some(LaneControl::Edge(Edge::Entry((index as u32).min(entries - 1))))
+        Some(LaneControl::Edge(Edge::Entry(
+            (index as u32).min(entries - 1),
+        )))
     }
 
     #[inline(always)]
@@ -1227,12 +1724,18 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// The local `slot` of the running activation: its window's where the run holds one
     /// (`window`), else the frame's. An uninitialized binding (the deleted marker) is the row's miss.
     #[inline(always)]
-    fn load_local(&mut self, _stage: &mut Concrete, slot: u16, _miss: Option<()>)
-        -> Option<(u64, Boxing)> {
+    fn load_local(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+        _miss: Option<()>,
+    ) -> Option<(u64, Boxing)> {
         let value = match self.window {
             // SAFETY: a window record's slot is one of its function's locals, which the window holds
             // after its environment and slots words (`activate_environment_in_lane`).
-            Some(window) => unsafe { *window.add(usize::from(super::WINDOW_LOCALS) + usize::from(slot)) },
+            Some(window) => unsafe {
+                *window.add(usize::from(super::WINDOW_LOCALS) + usize::from(slot))
+            },
             None => {
                 let (locals, len) = self.locals?;
                 if usize::from(slot) >= len {
@@ -1246,13 +1749,26 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    fn allocate_value(&mut self, _stage: &mut Concrete, destination: Register, allocation: Allocation, _proof: ()) -> Option<u64> {
+    fn allocate_value(
+        &mut self,
+        _stage: &mut Concrete,
+        destination: Register,
+        allocation: Allocation,
+        _proof: (),
+    ) -> Option<u64> {
         let host = self.host?;
         // SAFETY: the maker was made for the lane context this frame runs in; a window's closure is
         // made over the window's scope, at the record's ip (`ScopeReads::closure`).
         let value = match (self.scope, &allocation) {
-            (Some(scope), Allocation::Closure { .. }) =>
-                unsafe { (scope.closure)(scope.context, self.registers, scope.ip, scope.function, scope.window) }?,
+            (Some(scope), Allocation::Closure { .. }) => unsafe {
+                (scope.closure)(
+                    scope.context,
+                    self.registers,
+                    scope.ip,
+                    scope.function,
+                    scope.window,
+                )
+            }?,
             _ => unsafe { (host.allocate)(host.cx, self.registers, allocation) }?,
         };
         self.registers.set(destination, value);
@@ -1260,7 +1776,13 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    fn define_element(&mut self, _stage: &mut Concrete, array: u64, index: u32, value: u64) -> Option<()> {
+    fn define_element(
+        &mut self,
+        _stage: &mut Concrete,
+        array: u64,
+        index: u32,
+        value: u64,
+    ) -> Option<()> {
         let host = self.host?;
         // SAFETY: the definer was made for the lane context this frame runs in.
         unsafe { (host.define)(host.cx, array, index, value) }.then_some(())
@@ -1279,16 +1801,35 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// The window's environment is young (`window_environment`) or remembered, so a plain local
     /// needs no barrier: no collection runs in the lane.
     #[inline(always)]
-    fn case_index(&mut self, _stage: &mut Concrete, source: Register, start: u32, count: u16) -> Option<(u64, Self::Fact)> {
+    fn case_index(
+        &mut self,
+        _stage: &mut Concrete,
+        source: Register,
+        start: u32,
+        count: u16,
+    ) -> Option<(u64, Self::Fact)> {
         let cases = self.string_cases?;
         let value = self.read_value(source);
         // SAFETY: the running lane's context, and the filter the record's operand names (null where none).
-        let index = unsafe { (cases.index)(cases.context, cases.filter, value, start as usize, usize::from(count)) };
+        let index = unsafe {
+            (cases.index)(
+                cases.context,
+                cases.filter,
+                value,
+                start as usize,
+                usize::from(count),
+            )
+        };
         Some((Value::integer(index as i32).to_bits(), Boxing::Value))
     }
 
     #[inline(always)]
-    fn iterator_push(&mut self, _stage: &mut Concrete, iterator: Register, done: Register) -> Option<()> {
+    fn iterator_push(
+        &mut self,
+        _stage: &mut Concrete,
+        iterator: Register,
+        done: Register,
+    ) -> Option<()> {
         let cleanups = self.cleanups?;
         // SAFETY: the context the cleanup stack was made for is the running lane's.
         unsafe { (cleanups.push)(cleanups.context, iterator, done) };
@@ -1303,13 +1844,26 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    fn store_local(&mut self, _stage: &mut Concrete, slot: u16, value: u64, _miss: Option<()>) -> bool {
+    fn store_local(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+        value: u64,
+        _miss: Option<()>,
+    ) -> bool {
         match self.window {
             // SAFETY: as `load_local`'s read of the window's local.
-            Some(window) => unsafe { *window.add(usize::from(super::WINDOW_LOCALS) + usize::from(slot)) = Value::from_bits(value) },
+            Some(window) => unsafe {
+                *window.add(usize::from(super::WINDOW_LOCALS) + usize::from(slot)) =
+                    Value::from_bits(value)
+            },
             None => {
-                let Some((locals, len)) = self.locals else { return false };
-                if usize::from(slot) >= len { return false; }
+                let Some((locals, len)) = self.locals else {
+                    return false;
+                };
+                if usize::from(slot) >= len {
+                    return false;
+                }
                 // SAFETY: `slot` is inside the activation's live local slots.
                 unsafe { *locals.add(usize::from(slot)) = Value::from_bits(value) };
             }
@@ -1321,12 +1875,20 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     fn heap_records(&mut self, _stage: &mut Concrete) -> Option<(u64, u64, u64)> {
         // SAFETY: the running lane's heap, live for the row's step.
         let heap = unsafe { &*self.heap? }.heap_reads();
-        Some((heap.array_record_base()? as u64, heap.object_record_base()? as u64, heap.collection_epoch()))
+        Some((
+            heap.array_record_base()? as u64,
+            heap.object_record_base()? as u64,
+            heap.collection_epoch(),
+        ))
     }
 
     /// The `typeof` kind of the heap value `word` (`type_of_in_lane`), for a `typeof` row.
     #[inline(always)]
-    fn type_of(&mut self, _stage: &mut Concrete, word: u64) -> Option<quench_runtime::staged::value::TypeofKind> {
+    fn type_of(
+        &mut self,
+        _stage: &mut Concrete,
+        word: u64,
+    ) -> Option<quench_runtime::staged::value::TypeofKind> {
         let host = self.host?;
         // SAFETY: the running lane's context, live for the row's step.
         unsafe { (host.type_of)(host.cx, Value::from_bits(word)) }
@@ -1342,16 +1904,31 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     /// SetFunctionName of `function` (`set_function_name_in_lane`), for a naming row.
     #[inline(always)]
-    fn set_function_name(&mut self, _stage: &mut Concrete, function: u64, name: u32, site: u16) -> Option<()> {
+    fn set_function_name(
+        &mut self,
+        _stage: &mut Concrete,
+        function: u64,
+        name: u32,
+        site: u16,
+    ) -> Option<()> {
         let host = self.host?;
         // SAFETY: as `type_of`.
         unsafe { (host.set_name)(host.cx, Value::from_bits(function), name, site) }
     }
 
     #[inline(always)]
-    fn vm_step(&mut self, stage: &mut Concrete, operation: CallOut, _result: Option<Register>) -> Option<(u64, Boxing)> {
+    fn vm_step(
+        &mut self,
+        stage: &mut Concrete,
+        operation: CallOut,
+        _result: Option<Register>,
+    ) -> Option<(u64, Boxing)> {
         // A receiver's constant fields test reads one cache entry and the receiver's shape in place.
-        if let CallOut::Protocol { step: quench_runtime::staged::Protocol::ConstantFieldsHeld { site }, operands: [_, Some(receiver)] } = operation {
+        if let CallOut::Protocol {
+            step: quench_runtime::staged::Protocol::ConstantFieldsHeld { site },
+            operands: [_, Some(receiver)],
+        } = operation
+        {
             let host = self.host?;
             let receiver = self.read_value(receiver);
             // SAFETY: the host's context is the running lane's.
@@ -1361,61 +1938,101 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         if let Some((context, binary)) = self.binary
             && let Some((left, right, operator)) = binary_call(operation)
         {
-            let (left, right) = (self.operand_word(stage, left)?, self.operand_word(stage, right)?);
+            let (left, right) = (
+                self.operand_word(stage, left)?,
+                self.operand_word(stage, right)?,
+            );
             let (left, right) = (Value::from_bits(left), Value::from_bits(right));
             // SAFETY: the running lane's context, live for the row's step.
-            return unsafe { binary(context, operator, left, right) }.map(|value| (value.to_bits(), Boxing::Value));
+            return unsafe { binary(context, operator, left, right) }
+                .map(|value| (value.to_bits(), Boxing::Value));
         }
-        if let (CallOut::Unary { operator, value }, Some((context, _)), Some(unary)) = (operation, self.binary, self.unary) {
+        if let (CallOut::Unary { operator, value }, Some((context, _)), Some(unary)) =
+            (operation, self.binary, self.unary)
+        {
             let operand = self.read_value(value);
             // SAFETY: the running lane's context, live for the row's step.
-            return unsafe { unary(context, operator, operand) }.map(|value| (value.to_bits(), Boxing::Value));
+            return unsafe { unary(context, operator, operand) }
+                .map(|value| (value.to_bits(), Boxing::Value));
         }
         match operation {
-            CallOut::Decide { left, right, operator } => {
-                let Decisions { context, decide, .. } = self.decisions?;
+            CallOut::Decide {
+                left,
+                right,
+                operator,
+            } => {
+                let Decisions {
+                    context, decide, ..
+                } = self.decisions?;
                 let (left, right) = (self.read_value(left), self.read_value(right));
-                decide(context, operator, left, right).map(|holds| (Value::boolean(holds).to_bits(), Boxing::Value))
+                decide(context, operator, left, right)
+                    .map(|holds| (Value::boolean(holds).to_bits(), Boxing::Value))
             }
             // A Wasm GC value step: the interpreter's own (`Vm::wasm_gc_value_step`) over the running
             // frame's registers, inlined, so a row of one opcode keeps only that opcode's arm. A trap or
             // miss, which writes nothing, is the row's miss: the general step raises it.
             // The frame carries `gc_values` only for a GC value row (`row_frame_of`), whose opcode the
             // step is instantiated for, so the test folds.
-            CallOut::Protocol { step, .. } if let Some((context, next, gc_step)) = self.gc_values
-                && let Some(instruction) = step.wasm_instruction() => {
+            CallOut::Protocol { step, .. }
+                if let Some((context, next, gc_step)) = self.gc_values
+                    && let Some(instruction) = step.wasm_instruction() =>
+            {
                 // SAFETY: the running lane's context and register file, live for the row's step.
-                unsafe { gc_step(context.cast(), self.registers, instruction, next) }.map(|value| (value.to_bits(), Boxing::Value))
+                unsafe { gc_step(context.cast(), self.registers, instruction, next) }
+                    .map(|value| (value.to_bits(), Boxing::Value))
             }
             CallOut::Protocol { .. } | CallOut::ForInNext { .. } | CallOut::PropertyKey { .. } => {
                 let (context, step) = self.names?;
                 let operands = operation.operands().fixed;
                 // Element by element, not `<[_; 2]>::map`, whose closure left out of line takes the
                 // frame's address and keeps every field of the frame in memory on each row entry.
-                let first = match operands[0] { Some(operand) => self.operand_word(stage, operand).map(Value::from_bits), None => None };
-                let second = match operands[1] { Some(operand) => self.operand_word(stage, operand).map(Value::from_bits), None => None };
+                let first = match operands[0] {
+                    Some(operand) => self.operand_word(stage, operand).map(Value::from_bits),
+                    None => None,
+                };
+                let second = match operands[1] {
+                    Some(operand) => self.operand_word(stage, operand).map(Value::from_bits),
+                    None => None,
+                };
                 let operands = [first, second];
                 // SAFETY: the running lane's context, live for the row's step.
-                unsafe { step(context, operation, operands) }.map(|value| (value.to_bits(), Boxing::Value))
+                unsafe { step(context, operation, operands) }
+                    .map(|value| (value.to_bits(), Boxing::Value))
             }
             // A slot of a selectively captured environment (`environment_slot_read`).
             CallOut::LoadEnvLocal { slot } => {
-                let EnvironmentReads { context, slot_read, .. } = self.environment?;
+                let EnvironmentReads {
+                    context, slot_read, ..
+                } = self.environment?;
                 // SAFETY: the running lane's context, live for the row's step.
                 unsafe { slot_read(context, slot) }.map(|value| (value.to_bits(), Boxing::Value))
             }
             // A non-initializing store to a slot the frame's whole-storage write declines (`environment_slot_write`).
-            CallOut::StoreEnvLocal { source, slot, initialize: false } if self.scope.is_none() => {
-                let EnvironmentReads { context, slot_write, .. } = self.environment?;
+            CallOut::StoreEnvLocal {
+                source,
+                slot,
+                initialize: false,
+            } if self.scope.is_none() => {
+                let EnvironmentReads {
+                    context,
+                    slot_write,
+                    ..
+                } = self.environment?;
                 let value = self.registers.get(source);
                 // SAFETY: the running lane's context, live for the row's step.
-                unsafe { slot_write(context, slot, value) }.then_some((value.to_bits(), Boxing::Value))
+                unsafe { slot_write(context, slot, value) }
+                    .then_some((value.to_bits(), Boxing::Value))
             }
             // The clone defines no register; its word is a placeholder the row does not write.
             CallOut::CloneEnv { plan } => {
-                let EnvironmentClones { context, window, run } = self.clones?;
+                let EnvironmentClones {
+                    context,
+                    window,
+                    run,
+                } = self.clones?;
                 // SAFETY: the running lane's context and register file, live for the row's step.
-                unsafe { run(context, self.registers, window, plan) }.then_some((Value::UNDEFINED.to_bits(), Boxing::Value))
+                unsafe { run(context, self.registers, window, plan) }
+                    .then_some((Value::UNDEFINED.to_bits(), Boxing::Value))
             }
             _ => None,
         }
@@ -1435,11 +2052,16 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         let (context, count) = self.arguments?;
         // SAFETY: the running lane's context, live for the row's step.
         let count = unsafe { count(context, slot) }?.as_int()?;
-        let index = Value::from_bits(index).as_int().and_then(|index| u16::try_from(index).ok())?;
+        let index = Value::from_bits(index)
+            .as_int()
+            .and_then(|index| u16::try_from(index).ok())?;
         if i32::from(index) >= count {
             return None;
         }
-        Some((self.registers.get(self.kept + index).to_bits(), Boxing::Value))
+        Some((
+            self.registers.get(self.kept + index).to_bits(),
+            Boxing::Value,
+        ))
     }
 
     /// The keeping activation's `arguments` binding in local `slot` (`kept_binding`): the marker a forwarding
@@ -1448,30 +2070,64 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     fn arguments_binding(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, Boxing)> {
         let (context, binding) = self.kept_binding?;
         // SAFETY: the running lane's context and register file, live for the row's step.
-        Some((unsafe { binding(context, self.registers, slot) }?.to_bits(), Boxing::Value))
+        Some((
+            unsafe { binding(context, self.registers, slot) }?.to_bits(),
+            Boxing::Value,
+        ))
     }
 
     /// `value instanceof constructor` by the VM's proof of the constructor's chain, else the ordinary walk
     /// (`Decisions::instance`), which runs no guest code; `None` where only the full algorithm decides.
     #[inline(always)]
     fn instance_of(&mut self, _stage: &mut Concrete, value: u64, constructor: u64) -> Option<bool> {
-        let Decisions { context, instance, .. } = self.decisions?;
-        instance(context, Value::from_bits(value), Value::from_bits(constructor))
+        let Decisions {
+            context, instance, ..
+        } = self.decisions?;
+        instance(
+            context,
+            Value::from_bits(value),
+            Value::from_bits(constructor),
+        )
     }
 
     /// The by-name read through the window's scope (`ScopeReads::name`): the destination and the call
     /// receiver are written by the callout, which finds the binding the scope holds.
     #[inline(always)]
-    fn scoped_name(&mut self, _stage: &mut Concrete, destination: Register, receiver: Option<Register>, atom: u32) -> Option<()> {
-        let ScopeReads { context, ip, name, site, .. } = self.scope?;
+    fn scoped_name(
+        &mut self,
+        _stage: &mut Concrete,
+        destination: Register,
+        receiver: Option<Register>,
+        atom: u32,
+    ) -> Option<()> {
+        let ScopeReads {
+            context,
+            ip,
+            name,
+            site,
+            ..
+        } = self.scope?;
         // SAFETY: the running lane's context and register file, live for the row's step.
-        unsafe { name(context, self.registers, ip, atom, destination, receiver, site) }.then_some(())
+        unsafe {
+            name(
+                context,
+                self.registers,
+                ip,
+                atom,
+                destination,
+                receiver,
+                site,
+            )
+        }
+        .then_some(())
     }
 
     /// The store of `value` to the `with` object the window's scope holds the name in (`ScopeReads::store`).
     #[inline(always)]
     fn scoped_store(&mut self, _stage: &mut Concrete, atom: u32, value: u64) -> Option<()> {
-        let ScopeReads { context, ip, store, .. } = self.scope?;
+        let ScopeReads {
+            context, ip, store, ..
+        } = self.scope?;
         // SAFETY: as `scoped_name`.
         unsafe { store(context, self.registers, ip, atom, value) }.then_some(())
     }
@@ -1479,7 +2135,9 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// The store of `value` to local `slot` through the window's scope (`ScopeReads::local`).
     #[inline(always)]
     fn scoped_local_store(&mut self, _stage: &mut Concrete, slot: u16, value: u64) -> Option<()> {
-        let ScopeReads { context, ip, local, .. } = self.scope?;
+        let ScopeReads {
+            context, ip, local, ..
+        } = self.scope?;
         // SAFETY: as `scoped_name`.
         unsafe { local(context, self.registers, ip, slot, value) }.then_some(())
     }
@@ -1492,7 +2150,13 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    fn capture_slot(&mut self, _stage: &mut Concrete, depth: u16, slot: u16, root: bool) -> Option<(u64, Boxing)> {
+    fn capture_slot(
+        &mut self,
+        _stage: &mut Concrete,
+        depth: u16,
+        slot: u16,
+        root: bool,
+    ) -> Option<(u64, Boxing)> {
         // The own scope's slot first, each test its own branch: the read is the hot capture.
         if depth == 0 && !root
             && let Some(slots) = self.capture_slots
@@ -1502,11 +2166,20 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         {
             return Some((value.to_bits(), Boxing::Value));
         }
-        Some((self.reads.capture(depth, slot, root)?.to_bits(), Boxing::Value))
+        Some((
+            self.reads.capture(depth, slot, root)?.to_bits(),
+            Boxing::Value,
+        ))
     }
 
     #[inline(always)]
-    fn store_capture(&mut self, _stage: &mut Concrete, depth: u16, slot: u16, value: u64) -> Option<()> {
+    fn store_capture(
+        &mut self,
+        _stage: &mut Concrete,
+        depth: u16,
+        slot: u16,
+        value: u64,
+    ) -> Option<()> {
         let CaptureStores { context, store } = self.captures?;
         store(context, depth, slot, Value::from_bits(value)).then_some(())
     }
@@ -1520,7 +2193,13 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    fn environment_write(&mut self, _stage: &mut Concrete, slot: u16, value: u64, initialize: bool) -> Option<()> {
+    fn environment_write(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+        value: u64,
+        initialize: bool,
+    ) -> Option<()> {
         // A window whose names resolve through its scope leaves its local stores to the scope's rules (`scoped_local_store`).
         if self.scope.is_some() {
             return None;
@@ -1531,9 +2210,17 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         // An initializing store defines over the binding's dead zone; any other stores to a live binding.
         let value = Value::from_bits(value);
         let stored = if initialize {
-            unsafe { quench_runtime::staged::environment::concrete_environment_slot_define(storage, slot, value) }
+            unsafe {
+                quench_runtime::staged::environment::concrete_environment_slot_define(
+                    storage, slot, value,
+                )
+            }
         } else {
-            unsafe { quench_runtime::staged::environment::concrete_environment_slot_store(storage, slot, value) }
+            unsafe {
+                quench_runtime::staged::environment::concrete_environment_slot_store(
+                    storage, slot, value,
+                )
+            }
         };
         stored.then_some(())
     }
@@ -1542,7 +2229,12 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// stands for one operand only). An i32 or f32 is its encoded integer; a 64-bit payload is held
     /// in place where untagged; a raw f64 is its word.
     #[inline(always)]
-    fn wasm_read(&mut self, _stage: &mut Concrete, register: Register, rep: WasmRep) -> Option<u64> {
+    fn wasm_read(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+        rep: WasmRep,
+    ) -> Option<u64> {
         let value = self.registers.get(register);
         Some(match rep {
             WasmRep::Int32 => u64::from(value.as_int()? as u32),
@@ -1555,7 +2247,13 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// encoded integer, a boxed 64-bit payload only where it is untagged (else the row leaves), a
     /// raw f64 or a tagged word as it is.
     #[inline(always)]
-    fn wasm_write(&mut self, _stage: &mut Concrete, register: Register, word: u64, rep: WasmRep) -> Option<u64> {
+    fn wasm_write(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+        word: u64,
+        rep: WasmRep,
+    ) -> Option<u64> {
         let value = match rep {
             WasmRep::Int32 => self.view.integers.encode(word as u32 as i32),
             WasmRep::Bits64 => Value::from_bits64(word)?,
@@ -1631,7 +2329,13 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     fn wasm_global_store(&mut self, _stage: &mut Concrete, binding: u64, value: u64) -> Option<()> {
         let globals = self.globals?;
         // SAFETY: as for `wasm_global_load`.
-        let stored = unsafe { (globals.store)(globals.context, Value::from_bits(binding), Value::from_bits(value)) };
+        let stored = unsafe {
+            (globals.store)(
+                globals.context,
+                Value::from_bits(binding),
+                Value::from_bits(value),
+            )
+        };
         stored.then_some(())
     }
 
@@ -1664,7 +2368,12 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
     /// Define `register` with the vector `bytes` in a fresh cell, answering its word.
     #[inline(always)]
-    fn set_vector(&mut self, _stage: &mut Concrete, register: Register, bytes: [u8; 16]) -> Option<u64> {
+    fn set_vector(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+        bytes: [u8; 16],
+    ) -> Option<u64> {
         let vectors = self.vectors?;
         // SAFETY: as for `vector`.
         let value = unsafe { (vectors.alloc)(vectors.context, bytes) }?;
@@ -1687,8 +2396,14 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     /// The bytes of the Wasm memory value in `register`, resolved through the lane context
     /// (`wasm_memory_of`), and its index type. A memory the lane cannot address leaves the row.
     #[inline(always)]
-    fn wasm_memory(&mut self, _stage: &mut Concrete, register: Register) -> Option<(&mut [u8], bool)> {
-        let WasmMemories { context, resolve, .. } = self.memories?;
+    fn wasm_memory(
+        &mut self,
+        _stage: &mut Concrete,
+        register: Register,
+    ) -> Option<(&mut [u8], bool)> {
+        let WasmMemories {
+            context, resolve, ..
+        } = self.memories?;
         // SAFETY: the context is the running lane's, live for the row's step.
         let (bytes, length, wide) = unsafe { resolve(context, self.registers.get(register)) }?;
         if length == 0 {
@@ -1696,13 +2411,18 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         }
         // SAFETY: `bytes` is the memory the value names in this lane run, `length` bytes long; the
         // frame holds no other borrow of it.
-        Some((unsafe { std::slice::from_raw_parts_mut(bytes, length) }, wide))
+        Some((
+            unsafe { std::slice::from_raw_parts_mut(bytes, length) },
+            wide,
+        ))
     }
 
     /// The page size of the Wasm memory value in `register`, through the lane context.
     #[inline(always)]
     fn wasm_memory_page_bits(&mut self, _stage: &mut Concrete, register: Register) -> Option<u32> {
-        let WasmMemories { context, page_bits, .. } = self.memories?;
+        let WasmMemories {
+            context, page_bits, ..
+        } = self.memories?;
         // SAFETY: the context is the running lane's, live for the row's step.
         unsafe { page_bits(context, self.registers.get(register)) }
     }
@@ -1717,8 +2437,10 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 /// # Safety
 /// `cx` is the running lane's context.
 #[inline(always)]
-unsafe fn environment_of(cx: *mut LaneContext, store: Option<u16>)
-    -> Option<(*mut quench_runtime::tier_surface::EnvironmentSlots, Value)> {
+unsafe fn environment_of(
+    cx: *mut LaneContext,
+    store: Option<u16>,
+) -> Option<(*mut quench_runtime::tier_surface::EnvironmentSlots, Value)> {
     if !unsafe { (*cx).registers }.env().is_deleted() {
         return None;
     }
@@ -1726,8 +2448,10 @@ unsafe fn environment_of(cx: *mut LaneContext, store: Option<u16>)
     let vm = unsafe { vm(cx) };
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
-    if function.selective_capture_slots.is_some() || aliases_arguments(function)
-        || store.is_some_and(|slot| function.is_self_binding_slot(usize::from(slot))) {
+    if function.selective_capture_slots.is_some()
+        || aliases_arguments(function)
+        || store.is_some_and(|slot| function.is_self_binding_slot(usize::from(slot)))
+    {
         return None;
     }
     Some((std::ptr::from_mut(storage), frame.env))
@@ -1762,7 +2486,12 @@ unsafe fn environment_slot_read(cx: *mut (), slot: u16) -> Option<Value> {
         return None;
     }
     let mut stage = Concrete::new(std::ptr::null());
-    if let Some(value) = quench_runtime::staged::environment::environment_slot(&mut stage, std::ptr::from_mut(storage) as u64, slot, ()) {
+    if let Some(value) = quench_runtime::staged::environment::environment_slot(
+        &mut stage,
+        std::ptr::from_mut(storage) as u64,
+        slot,
+        (),
+    ) {
         return Some(Value::from_bits(value));
     }
     // A per-iteration copy shares every slot it does not renew with the slot's owner, which holds it
@@ -1794,8 +2523,10 @@ unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value) -> bool {
         return false;
     }
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
-    if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function)
-        || function.is_self_binding_slot(usize::from(slot)) {
+    if !function.local_slot_uses_environment(usize::from(slot))
+        || aliases_arguments(function)
+        || function.is_self_binding_slot(usize::from(slot))
+    {
         return false;
     }
     let env = frame.env;
@@ -1806,7 +2537,9 @@ unsafe fn environment_slot_write(cx: *mut (), slot: u16, value: Value) -> bool {
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-unsafe fn environment_read(cx: *mut ()) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
+unsafe fn environment_read(
+    cx: *mut (),
+) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
     unsafe { environment_of(cx.cast(), None) }.map(|(storage, _)| storage)
 }
 
@@ -1815,7 +2548,10 @@ unsafe fn environment_read(cx: *mut ()) -> Option<*mut quench_runtime::tier_surf
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-unsafe fn environment_write_storage(cx: *mut (), slot: u16) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
+unsafe fn environment_write_storage(
+    cx: *mut (),
+    slot: u16,
+) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
     let (storage, environment) = unsafe { environment_of(cx.cast(), Some(slot)) }?;
     unsafe { vm(cx.cast::<LaneContext>()) }.write_barrier(environment);
     Some(storage)
@@ -1833,15 +2569,30 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     }
 
     #[inline(always)]
-    fn global_constant(&mut self, _stage: &mut Concrete, destination: Register, value: Value) -> Option<()> {
+    fn global_constant(
+        &mut self,
+        _stage: &mut Concrete,
+        destination: Register,
+        value: Value,
+    ) -> Option<()> {
         self.registers.set(destination, value);
         Some(())
     }
 
     #[inline(always)]
-    fn global_read(&mut self, _stage: &mut Concrete, destination: Register, atom: u32, _site: u16, _ty: Type, _proof: ()) -> Option<()> {
+    fn global_read(
+        &mut self,
+        _stage: &mut Concrete,
+        destination: Register,
+        atom: u32,
+        _site: u16,
+        _ty: Type,
+        _proof: (),
+    ) -> Option<()> {
         let host = self.host?;
-        let Some(NameBinding::Read(read)) = host.name else { return None };
+        let Some(NameBinding::Read(read)) = host.name else {
+            return None;
+        };
         // SAFETY: the reader was made for the lane context this frame runs in.
         let value = unsafe { (host.read_name)(host.cx, read, atom) }?;
         self.registers.set(destination, value);
@@ -1851,7 +2602,13 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     /// `LoadNameTypeof`'s read of the name: the binding's value, where the binding answers it. An
     /// absent name answers nothing, which the row's miss settles (`typeof` reads it as `undefined`).
     #[inline(always)]
-    fn global_typeof(&mut self, _stage: &mut Concrete, destination: Register, atom: u32, _site: u16) -> Option<()> {
+    fn global_typeof(
+        &mut self,
+        _stage: &mut Concrete,
+        destination: Register,
+        atom: u32,
+        _site: u16,
+    ) -> Option<()> {
         let host = self.host?;
         let value = match host.name? {
             NameBinding::Undefined => Value::UNDEFINED,
@@ -1862,7 +2619,15 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
         Some(())
     }
     #[inline(always)]
-    fn global_write(&mut self, _stage: &mut Concrete, _source: Register, atom: u32, _site: u16, value: u64, _initialize: bool) -> Option<()> {
+    fn global_write(
+        &mut self,
+        _stage: &mut Concrete,
+        _source: Register,
+        atom: u32,
+        _site: u16,
+        value: u64,
+        _initialize: bool,
+    ) -> Option<()> {
         let GlobalStore { cx, hint, store } = self.global_store?;
         // SAFETY: the store was made for the lane context this frame runs in.
         unsafe { store(cx, hint, atom, Value::from_bits(value)) }.then_some(())
@@ -1874,7 +2639,12 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-unsafe fn global_name_store(cx: *mut (), hint: quench_runtime::vm::FieldCache, atom: u32, value: Value) -> bool {
+unsafe fn global_name_store(
+    cx: *mut (),
+    hint: quench_runtime::vm::FieldCache,
+    atom: u32,
+    value: Value,
+) -> bool {
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
     vm.hinted_own_field_store_hit(hint, vm.realm.globals, atom, value)
 }
@@ -1885,7 +2655,10 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     #[inline(always)]
     fn plans(&self) -> LanePlans {
         LanePlans {
-            read: self.plan.filter(|plan| plan.host.is_none() && plan.own.is_none()).map(|plan| (plan.ops, plan.len)),
+            read: self
+                .plan
+                .filter(|plan| plan.host.is_none() && plan.own.is_none())
+                .map(|plan| (plan.ops, plan.len)),
             own: self.plan.and_then(|plan| plan.own),
             store: self.plan.and_then(|plan| plan.store),
             nested: self.plan.and_then(|plan| plan.nested.map(|(hops, _)| hops)),
@@ -1907,50 +2680,106 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     /// The activation's `this` as the lane holds it: an unbound one (`Value::DELETED`) is no
     /// direct object, so the receiver's record test refuses it with no test of its own.
     #[inline(always)]
-    fn field_this(&mut self, _stage: &mut Concrete, _miss: ()) -> Option<u64> { Some(self.this.to_bits()) }
+    fn field_this(&mut self, _stage: &mut Concrete, _miss: ()) -> Option<u64> {
+        Some(self.this.to_bits())
+    }
 
     /// The plain local a `GetField` of a local slot reads (`row_frame`'s `local_object`).
     #[inline(always)]
-    fn local_base(&mut self, _stage: &mut Concrete, _slot: u16, _miss: ()) -> Option<u64> { self.local_object }
+    fn local_base(&mut self, _stage: &mut Concrete, _slot: u16, _miss: ()) -> Option<u64> {
+        self.local_object
+    }
 
     /// A direct object's record in the table, or, where the plan runs over any object part
     /// (`RecordPlan::other`), the object part of an array, function or builtin, out of line.
     #[inline(always)]
-    fn receiver_record(&mut self, stage: &mut Concrete, _owner: quench_runtime::staged::property::Owner, object: u64, _readable: bool,
-        miss: ()) -> Option<quench_runtime::staged::ic::Reached<u64, bool>> {
+    fn receiver_record(
+        &mut self,
+        stage: &mut Concrete,
+        _owner: quench_runtime::staged::property::Owner,
+        object: u64,
+        _readable: bool,
+        miss: (),
+    ) -> Option<quench_runtime::staged::ic::Reached<u64, bool>> {
         if let Some(RecordPlan { word: true, .. }) = self.plan {
             return Some(quench_runtime::staged::ic::Reached::bare(object));
         }
-        let Some(RecordPlan { records, other: Some(heap), functions, .. }) = self.plan else {
-            if self.trust_this && object == self.this.to_bits() && let Some(records) = quench_runtime::staged::PropertyFrame::object_records(self, stage) {
-                return Some(quench_runtime::staged::ic::Reached::bare(quench_runtime::staged::object::object_record_at(stage, records, object & u64::from(u32::MAX))));
+        let Some(RecordPlan {
+            records,
+            other: Some(heap),
+            functions,
+            ..
+        }) = self.plan
+        else {
+            if self.trust_this
+                && object == self.this.to_bits()
+                && let Some(records) =
+                    quench_runtime::staged::PropertyFrame::object_records(self, stage)
+            {
+                return Some(quench_runtime::staged::ic::Reached::bare(
+                    quench_runtime::staged::object::object_record_at(
+                        stage,
+                        records,
+                        object & u64::from(u32::MAX),
+                    ),
+                ));
             }
             return quench_runtime::staged::property::receiver(stage, self, object, miss);
         };
         // SAFETY: the heap is the lane's, live for the read.
-        if functions && let Some(record) = unsafe { &*heap }.heap_reads().function_receiver(Value::from_bits(object)) {
-            return Some(quench_runtime::staged::ic::Reached::bare(record as *const quench_runtime::tier_surface::Object as u64));
+        if functions
+            && let Some(record) = unsafe { &*heap }
+                .heap_reads()
+                .function_receiver(Value::from_bits(object))
+        {
+            return Some(quench_runtime::staged::ic::Reached::bare(
+                record as *const quench_runtime::tier_surface::Object as u64,
+            ));
         }
         if let Some(id) = Value::from_bits(object).direct_object_index() {
-            return Some(quench_runtime::staged::ic::Reached::bare(quench_runtime::staged::object::object_record_at(stage, records, u64::from(id))));
+            return Some(quench_runtime::staged::ic::Reached::bare(
+                quench_runtime::staged::object::object_record_at(stage, records, u64::from(id)),
+            ));
         }
         // SAFETY: as above.
-        let record = unsafe { &*heap }.heap_reads().held_other_receiver(Value::from_bits(object))?;
-        Some(quench_runtime::staged::ic::Reached::bare(record as *const quench_runtime::tier_surface::Object as u64))
+        let record = unsafe { &*heap }
+            .heap_reads()
+            .held_other_receiver(Value::from_bits(object))?;
+        Some(quench_runtime::staged::ic::Reached::bare(
+            record as *const quench_runtime::tier_surface::Object as u64,
+        ))
     }
 
     /// `base[key]` past the dense and any-backing reads: the VM's element read at the row's site
     /// (`row_index_read`), which serves a hole, a symbol or string key, a typed or string element.
     #[inline(always)]
-    fn index_get_host(&mut self, _stage: &mut Concrete, base: u64, key: u64, _miss: ()) -> Option<u64> {
+    fn index_get_host(
+        &mut self,
+        _stage: &mut Concrete,
+        base: u64,
+        key: u64,
+        _miss: (),
+    ) -> Option<u64> {
         let steps = self.elements?;
         // SAFETY: the steps were made for the lane context this frame runs in.
-        (steps.read)(steps.context, steps.site, Value::from_bits(base), Value::from_bits(key)).map(Value::to_bits)
+        (steps.read)(
+            steps.context,
+            steps.site,
+            Value::from_bits(base),
+            Value::from_bits(key),
+        )
+        .map(Value::to_bits)
     }
 
     /// The intrinsic geometry getter of `atom` on the receiver `object` (`geometry_read_in_lane`).
     #[inline(always)]
-    fn geometry_read(&mut self, _stage: &mut Concrete, object: u64, atom: u32, _miss: ()) -> Option<u64> {
+    fn geometry_read(
+        &mut self,
+        _stage: &mut Concrete,
+        object: u64,
+        atom: u32,
+        _miss: (),
+    ) -> Option<u64> {
         let steps = self.geometry?;
         // SAFETY: the steps were made for the lane context this frame runs in.
         (steps.geometry)(steps.context, Value::from_bits(object), atom).map(Value::to_bits)
@@ -1967,8 +2796,14 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     /// The VM's entry lookup of `kind` for `object` (`EntryReads`): the polymorphic, hashed, holder
     /// or inherited answer at the row's site, which the row's record keeps as its hint where it does.
     #[inline(always)]
-    fn field_entry(&mut self, _stage: &mut Concrete, _owner: quench_runtime::staged::property::Owner, object: u64,
-        kind: quench_runtime::staged::property::EntryKind, _miss: ()) -> Option<u64> {
+    fn field_entry(
+        &mut self,
+        _stage: &mut Concrete,
+        _owner: quench_runtime::staged::property::Owner,
+        object: u64,
+        kind: quench_runtime::staged::property::EntryKind,
+        _miss: (),
+    ) -> Option<u64> {
         use quench_runtime::staged::property::EntryKind;
         let entries = self.entries?;
         // The row names the lookup its own `kind` reads, so each runs as a direct call the
@@ -1988,44 +2823,86 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     /// The VM's own-field store of `value` to `atom` through `site` (`LaneHelper::FieldSet`): the
     /// form hint it leaves is the record's, which the row writes once the store completes.
     #[inline(always)]
-    fn field_store_host(&mut self, _stage: &mut Concrete, object: u64, atom: u32, site: u16, value: u64, _miss: ()) -> Option<()> {
+    fn field_store_host(
+        &mut self,
+        _stage: &mut Concrete,
+        object: u64,
+        atom: u32,
+        site: u16,
+        value: u64,
+        _miss: (),
+    ) -> Option<()> {
         let stores = self.stores?;
         let object = Value::from_bits(object);
         // An unbound `this` is no object: the store leaves to the general path.
-        if object.is_deleted() { return None; }
+        if object.is_deleted() {
+            return None;
+        }
         let value = Value::from_bits(value);
         match self.plan.and_then(|plan| plan.store)? {
-            quench_runtime::staged::property::StorePlan::Layout { .. } | quench_runtime::staged::property::StorePlan::Hinted { .. } => {
+            quench_runtime::staged::property::StorePlan::Layout { .. }
+            | quench_runtime::staged::property::StorePlan::Hinted { .. } => {
                 self.stored = Some((stores.own)(stores.context, object, atom, site, value)?);
                 Some(())
             }
-            quench_runtime::staged::property::StorePlan::Host => (stores.general)(stores.context, object, atom, site, value).then_some(()),
+            quench_runtime::staged::property::StorePlan::Host => {
+                (stores.general)(stores.context, object, atom, site, value).then_some(())
+            }
             _ => None,
         }
     }
 
     /// The store through the record's hint, tracked or narrow (`StorePlan::Hinted`).
     #[inline(always)]
-    fn field_store_hinted(&mut self, _stage: &mut Concrete, object: u64, atom: u32, _site: u16, value: u64,
-        hint: (u32, u16), narrow: bool) -> Option<()> {
+    fn field_store_hinted(
+        &mut self,
+        _stage: &mut Concrete,
+        object: u64,
+        atom: u32,
+        _site: u16,
+        value: u64,
+        hint: (u32, u16),
+        narrow: bool,
+    ) -> Option<()> {
         let stores = self.stores?;
         let object = Value::from_bits(object);
-        if object.is_deleted() { return None; }
+        if object.is_deleted() {
+            return None;
+        }
         let hint = quench_runtime::vm::FieldCache::own(hint.0, hint.1);
-        (stores.hinted)(stores.context, object, atom, Value::from_bits(value), hint, narrow).then_some(())
+        (stores.hinted)(
+            stores.context,
+            object,
+            atom,
+            Value::from_bits(value),
+            hint,
+            narrow,
+        )
+        .then_some(())
     }
 
     /// The store through the record's hint, the site's polymorphic entries, or the proved add
     /// (`StorePlan::Polymorphic`); the entry a polymorphic store hit is the record's hint.
     #[inline(always)]
-    fn field_store_polymorphic(&mut self, _stage: &mut Concrete, object: u64, atom: u32, site: u16, value: u64,
-        hint: (u32, u16)) -> Option<()> {
+    fn field_store_polymorphic(
+        &mut self,
+        _stage: &mut Concrete,
+        object: u64,
+        atom: u32,
+        site: u16,
+        value: u64,
+        hint: (u32, u16),
+    ) -> Option<()> {
         let stores = self.stores?;
         let object = Value::from_bits(object);
-        if object.is_deleted() { return None; }
+        if object.is_deleted() {
+            return None;
+        }
         let value = Value::from_bits(value);
         let hint = quench_runtime::vm::FieldCache::own(hint.0, hint.1);
-        if (stores.hinted_own)(stores.context, object, atom, value, hint) { return Some(()); }
+        if (stores.hinted_own)(stores.context, object, atom, value, hint) {
+            return Some(());
+        }
         if let Some(own) = (stores.polymorphic)(stores.context, object, atom, site, value) {
             self.stored = Some(own);
             return Some(());
@@ -2036,10 +2913,20 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     /// The VM's add of `value` to `atom` of `object` through `site` (`LaneHelper::FieldAdd`): the
     /// proved add, else the cached one; a refused add leaves to the general path.
     #[inline(always)]
-    fn field_add(&mut self, _stage: &mut Concrete, object: u64, atom: u32, site: u16, value: u64, _miss: ()) -> Option<()> {
+    fn field_add(
+        &mut self,
+        _stage: &mut Concrete,
+        object: u64,
+        atom: u32,
+        site: u16,
+        value: u64,
+        _miss: (),
+    ) -> Option<()> {
         let stores = self.stores?;
         let object = Value::from_bits(object);
-        if object.is_deleted() { return None; }
+        if object.is_deleted() {
+            return None;
+        }
         let value = Value::from_bits(value);
         let added = (stores.proved)(stores.context, object, atom, site, value)
             || (stores.primary)(stores.context, object, atom, site, value);
@@ -2050,9 +2937,18 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     /// Math row runs past its field read; a callee or argument the VM does not compute leaves
     /// the call to its record.
     #[inline(always)]
-    fn math_call(&mut self, _stage: &mut Concrete, callee: u64, arguments: [u64; 2], count: usize) -> Option<u64> {
+    fn math_call(
+        &mut self,
+        _stage: &mut Concrete,
+        callee: u64,
+        arguments: [u64; 2],
+        count: usize,
+    ) -> Option<u64> {
         let MathCalls { context, call } = self.math?;
-        let arguments = [Value::from_bits(arguments[0]), Value::from_bits(arguments[1])];
+        let arguments = [
+            Value::from_bits(arguments[0]),
+            Value::from_bits(arguments[1]),
+        ];
         call(context, Value::from_bits(callee), &arguments[..count]).map(Value::to_bits)
     }
 
@@ -2060,25 +2956,52 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     /// `sink`), the store a sinking read makes after its read; an unbound `this` leaves it to the
     /// general path.
     #[inline(always)]
-    fn sink_store(&mut self, _stage: &mut Concrete, atom: u32, site: u16, value: u64) -> Option<()> {
+    fn sink_store(
+        &mut self,
+        _stage: &mut Concrete,
+        atom: u32,
+        site: u16,
+        value: u64,
+    ) -> Option<()> {
         let stores = self.stores?;
-        if self.this.is_deleted() { return None; }
-        (stores.sink)(stores.context, self.this, atom, site, Value::from_bits(value)).then_some(())
+        if self.this.is_deleted() {
+            return None;
+        }
+        (stores.sink)(
+            stores.context,
+            self.this,
+            atom,
+            site,
+            Value::from_bits(value),
+        )
+        .then_some(())
     }
 
     #[inline(always)]
-    fn delete_property(&mut self, _stage: &mut Concrete, base: u64, key: u64, _strict: bool, _miss: ()) -> Option<(u64, Boxing)> {
+    fn delete_property(
+        &mut self,
+        _stage: &mut Concrete,
+        base: u64,
+        key: u64,
+        _strict: bool,
+        _miss: (),
+    ) -> Option<(u64, Boxing)> {
         let host = self.host?;
         // SAFETY: the deleter was made for the lane context this frame runs in.
-        let deleted = unsafe { (host.delete)(host.cx, Value::from_bits(base), Value::from_bits(key)) }?;
+        let deleted =
+            unsafe { (host.delete)(host.cx, Value::from_bits(base), Value::from_bits(key)) }?;
         Some((deleted.to_bits(), Boxing::Value))
     }
 
     /// The live object record table, which an `instanceof` walk and a planned read address.
     #[inline(always)]
     fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        if let Some(plan) = self.plan { return Some(plan.records); }
-        let Decisions { context, records, .. } = self.decisions?;
+        if let Some(plan) = self.plan {
+            return Some(plan.records);
+        }
+        let Decisions {
+            context, records, ..
+        } = self.decisions?;
         records(context)
     }
 }
@@ -2090,55 +3013,104 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
         // SAFETY: the heap is the lane's, live for the row.
         // The live table: a direct array receiver proves it reserved, and any other receiver
         // leaves at the access's family test before it is addressed.
-        self.heap.map(|heap| unsafe { &*heap }.heap_reads().live_array_records() as u64)
+        self.heap
+            .map(|heap| unsafe { &*heap }.heap_reads().live_array_records() as u64)
     }
 
     /// The VM's element store at the row's site (`row_index_write`): an added element, a hole, a
     /// typed or string-keyed store, a symbol or a plain index property. A refusal leaves to `miss`.
     #[inline(always)]
-    fn index_set_host(&mut self, _stage: &mut Concrete, base: u64, key: u64, value: u64, _miss: ()) -> Option<()> {
+    fn index_set_host(
+        &mut self,
+        _stage: &mut Concrete,
+        base: u64,
+        key: u64,
+        value: u64,
+        _miss: (),
+    ) -> Option<()> {
         let steps = self.elements?;
         // SAFETY: as `index_get_host`.
-        (steps.write)(steps.context, steps.site, Value::from_bits(base), Value::from_bits(key), Value::from_bits(value))
-            .then_some(())
+        (steps.write)(
+            steps.context,
+            steps.site,
+            Value::from_bits(base),
+            Value::from_bits(key),
+            Value::from_bits(value),
+        )
+        .then_some(())
     }
 
     /// The lane keeps no views: a read takes the element of any backing in place.
     #[inline(always)]
-    fn reads_any_backing(&self) -> bool { true }
+    fn reads_any_backing(&self) -> bool {
+        true
+    }
 
     /// The lane's registers hold values: a typed element reads as `Value::number` encodes it.
     #[inline(always)]
-    fn typed_values(&self) -> bool { true }
+    fn typed_values(&self) -> bool {
+        true
+    }
 
     /// The array a proof of the lane's span gives (`proof_span`), where the row is one a proof names;
     /// `None` where the slot does not prove the array, which proves it on the access's own check.
     #[inline(always)]
-    fn proved_view(&mut self, _stage: &mut Concrete, base: Register, writable: bool) -> Option<quench_runtime::staged::elements::DenseView<u64>> {
+    fn proved_view(
+        &mut self,
+        _stage: &mut Concrete,
+        base: Register,
+        writable: bool,
+    ) -> Option<quench_runtime::staged::elements::DenseView<u64>> {
         let (context, span) = self.element_span?;
         let object = self.read_value(base);
         // SAFETY: the context and its proofs are the running lane's, live for the row.
         let (values, length) = unsafe { span(context, base, object, writable) }?;
-        Some(quench_runtime::staged::elements::DenseView { values: values.as_ptr() as u64, length: length as u64, packed: false, within: false, double: None, uncounted: false })
+        Some(quench_runtime::staged::elements::DenseView {
+            values: values.as_ptr() as u64,
+            length: length as u64,
+            packed: false,
+            within: false,
+            double: None,
+            uncounted: false,
+        })
     }
 
     /// The typed view of `base` for the element kind the site observed (`TYPED_KIND_SITES`): the view
     /// proof's loads, which leave to the host path (`row_index_read_miss`, `row_index_write`) where
     /// they fail. A row with no typed site keeps no view, as before.
     #[inline(always)]
-    fn kept_view(&mut self, _stage: &mut Concrete, base: u64, writable: bool) -> Option<quench_runtime::staged::element_rows::ElementView<u64>> {
+    fn kept_view(
+        &mut self,
+        _stage: &mut Concrete,
+        base: u64,
+        writable: bool,
+    ) -> Option<quench_runtime::staged::element_rows::ElementView<u64>> {
         let (native, directory) = self.typed?;
-        let access = quench_runtime::staged::typed_view::ViewAccess { kind: Some(native), writable };
-        quench_runtime::staged::typed_view::concrete_typed_access(directory, Value::from_bits(base), access)
-            .map(quench_runtime::staged::element_rows::ElementView::Typed)
+        let access = quench_runtime::staged::typed_view::ViewAccess {
+            kind: Some(native),
+            writable,
+        };
+        quench_runtime::staged::typed_view::concrete_typed_access(
+            directory,
+            Value::from_bits(base),
+            access,
+        )
+        .map(quench_runtime::staged::element_rows::ElementView::Typed)
     }
 
     /// The array's write barrier admits `value` unlogged (`Heap::array_store_unlogged`).
     #[inline(always)]
-    fn array_store_gate(&mut self, _stage: &mut Concrete, base: u64, value: u64, _miss: ()) -> Option<()> {
+    fn array_store_gate(
+        &mut self,
+        _stage: &mut Concrete,
+        base: u64,
+        value: u64,
+        _miss: (),
+    ) -> Option<()> {
         // SAFETY: as `array_records`.
         let heap = unsafe { &*self.heap? }.heap_reads();
-        heap.array_store_unlogged(Value::from_bits(base), Value::from_bits(value)).then_some(())
+        heap.array_store_unlogged(Value::from_bits(base), Value::from_bits(value))
+            .then_some(())
     }
 }
 
@@ -2154,12 +3126,22 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    fn int_operand(&mut self, stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<Int32<u64>> {
+    fn int_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<Int32<u64>> {
         // A register no accumulator stands for: its tag half-word tested in memory
         // (`Registers::int`), not the whole word loaded and masked.
-        if ACC == ACC_NONE && let Some(register) = operand.register_index() {
+        if ACC == ACC_NONE
+            && let Some(register) = operand.register_index()
+        {
             if self.operands_int {
-                return Some(Int32::by_fact(u64::from(self.registers.get(register).to_bits() as u32), IntFact::int32_home())); // The operand form fixed int32 homes.
+                return Some(Int32::by_fact(
+                    u64::from(self.registers.get(register).to_bits() as u32),
+                    IntFact::int32_home(),
+                )); // The operand form fixed int32 homes.
             }
             return self.registers.int(register); // The staged guard, lowered to the register's two dwords.
         }
@@ -2170,11 +3152,20 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     /// The program constant a constant operand names (`Reads::word`), which the numeric stage folds.
     #[inline(always)]
     fn constant_operand(&mut self, operand: Operand) -> Option<Value> {
-        if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant) { self.reads.word(operand) } else { None }
+        if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant) {
+            self.reads.word(operand)
+        } else {
+            None
+        }
     }
 
     #[inline(always)]
-    fn number_operand(&mut self, stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<Float64<u64>> {
+    fn number_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<Float64<u64>> {
         let word = self.operand_word(stage, operand)?;
         Float64::checked(Value::from_bits(word))
     }
@@ -2183,14 +3174,21 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     /// interpreter reads it from the objects each time, so it needs no dependency.
     #[inline(always)]
     fn stable_prototype(&mut self, _stage: &mut Concrete, constructor: Register) -> Option<u64> {
-        let Decisions { context, prototype, .. } = self.decisions?;
+        let Decisions {
+            context, prototype, ..
+        } = self.decisions?;
         prototype(context, self.read_value(constructor)).map(u64::from)
     }
 
     /// ToInt32 of an operand, as the bitwise operators read it: the staged `Int32::guard_truncating`, so the
     /// lane computes no conversion of its own (an int32 is its own, a Boolean its 0 or 1, a Number truncates).
     #[inline(always)]
-    fn int32_operand(&mut self, stage: &mut Concrete, operand: Operand, miss: ()) -> Option<Int32<u64>> {
+    fn int32_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        miss: (),
+    ) -> Option<Int32<u64>> {
         let word = self.operand_word(stage, operand)?;
         Int32::guard_truncating(stage, word, miss)
     }
@@ -2208,16 +3206,24 @@ impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
     #[inline(always)]
     fn miss(&self) {}
     #[inline(always)]
-    fn int_fact(&self) -> Boxing { Boxing::Value }
+    fn int_fact(&self) -> Boxing {
+        Boxing::Value
+    }
     /// The lane's registers hold tagged words, so a Number is defined as its boxed word.
     #[inline(always)]
-    fn tagged_number_fact(&self) -> Option<Boxing> { Some(Boxing::Value) }
+    fn tagged_number_fact(&self) -> Option<Boxing> {
+        Some(Boxing::Value)
+    }
     #[inline(always)]
-    fn number_fact(&self) -> Boxing { Boxing::Double }
+    fn number_fact(&self) -> Boxing {
+        Boxing::Double
+    }
     /// A row that holds the lane's pure binary (`binary_values`, a generic row's) asks it where its
     /// words leave an operator, as a string key's `"k" + i`: an answer it declines stays unresolved.
     #[inline(always)]
-    fn general_operators(&self) -> bool { self.binary.is_some() }
+    fn general_operators(&self) -> bool {
+        self.binary.is_some()
+    }
 }
 
 #[path = "lane_frame/staged_ops.rs"]
@@ -2241,18 +3247,31 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
         None if OP == quench_runtime::staged::NO_LINK => quench_runtime::staged::NO_LINK_OP,
         None => panic!("no such opcode"),
     };
-    const FLAG_ROLE: bool = matches!(Self::OPCODE.immediate_role(), quench_runtime::bytecode::ImmediateRole::BooleanFlag);
-    const REGISTER_B: bool = Self::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::B).is_register_field();
-    const REGISTER_C: bool = Self::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::C).is_register_field();
-    const RESULT_A: bool = matches!(Self::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::A),
-        quench_runtime::bytecode::FieldLayout::ResultRegister);
-    const REGISTER_A: bool = Self::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::A).is_register_field();
+    const FLAG_ROLE: bool = matches!(
+        Self::OPCODE.immediate_role(),
+        quench_runtime::bytecode::ImmediateRole::BooleanFlag
+    );
+    const REGISTER_B: bool = Self::OPCODE
+        .field_layout(quench_runtime::bytecode::InstructionField::B)
+        .is_register_field();
+    const REGISTER_C: bool = Self::OPCODE
+        .field_layout(quench_runtime::bytecode::InstructionField::C)
+        .is_register_field();
+    const RESULT_A: bool = matches!(
+        Self::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::A),
+        quench_runtime::bytecode::FieldLayout::ResultRegister
+    );
+    const REGISTER_A: bool = Self::OPCODE
+        .field_layout(quench_runtime::bytecode::InstructionField::A)
+        .is_register_field();
     /// A call whose immediate carries eval flags: in a lane record those bits are the lane's own
     /// result marks (`ImmediateLayout::LANE_CALL_RESULT_UNUSED_FLAG`, `_AWAITED_FLAG`), since no
     /// eval call runs as a lane call (`call_fits_in_lane`).
-    const CALL_MARKS: bool = matches!(Self::OPCODE.immediate_layout(),
+    const CALL_MARKS: bool = matches!(
+        Self::OPCODE.immediate_layout(),
         quench_runtime::bytecode::ImmediateLayout::CallWindowWithEvalFlags
-            | quench_runtime::bytecode::ImmediateLayout::SingleArgumentCallWindowWithEvalFlags);
+            | quench_runtime::bytecode::ImmediateLayout::SingleArgumentCallWindowWithEvalFlags
+    );
 }
 
 impl<const OP: u16, const FLAG: u8> quench_runtime::staged::Fields for LaneFields<'_, OP, FLAG> {
@@ -2261,9 +3280,18 @@ impl<const OP: u16, const FLAG: u8> quench_runtime::staged::Fields for LaneField
         // A constant of the instantiation, so the decode's match folds to the one arm.
         Self::OPCODE
     }
-    #[inline(always)] fn result_register(self) -> u16 { self.0.a }
-    #[inline(always)] fn register_a(self) -> u16 { self.0.a }
-    #[inline(always)] fn register_b(self) -> u16 { self.0.b }
+    #[inline(always)]
+    fn result_register(self) -> u16 {
+        self.0.a
+    }
+    #[inline(always)]
+    fn register_a(self) -> u16 {
+        self.0.a
+    }
+    #[inline(always)]
+    fn register_b(self) -> u16 {
+        self.0.b
+    }
     #[inline(always)]
     fn constant(self, _: quench_runtime::staged::DecodeContext<'_>) -> Option<Constant> {
         Some(Constant::untyped(self.0.constant()))
@@ -2271,37 +3299,61 @@ impl<const OP: u16, const FLAG: u8> quench_runtime::staged::Fields for LaneField
     #[inline(always)]
     fn wide(self) -> WideInstruction {
         // SAFETY: registers fit (`fields_fit_in_lane`); flagged records are stripped here or missed first.
-        let a = if const { FLAG == super::SINK_SITE || FLAG == FLAG_COMPLETING || local_result_site(OP, FLAG) || (OP == super::FIELD_LEAF_READ && super::returning_field_site(FLAG)) } {
+        let a = if const {
+            FLAG == super::SINK_SITE
+                || FLAG == FLAG_COMPLETING
+                || local_result_site(OP, FLAG)
+                || (OP == super::FIELD_LEAF_READ && super::returning_field_site(FLAG))
+        } {
             self.0.a & quench_runtime::bytecode::REGISTER_MASK
-        } else { self.0.a };
+        } else {
+            self.0.a
+        };
         unsafe {
             // Past the flags its layout allows, a result is a register (a call's row decodes its return).
-            if Self::RESULT_A { std::hint::assert_unchecked(a & !Self::OPCODE.result_layout().allowed_flags() <= quench_runtime::bytecode::REGISTER_MASK) }
-            else if Self::REGISTER_A { std::hint::assert_unchecked(a <= quench_runtime::bytecode::REGISTER_MASK) }
-            if Self::REGISTER_B { std::hint::assert_unchecked(self.0.b <= quench_runtime::bytecode::REGISTER_MASK) }
-            if Self::REGISTER_C { std::hint::assert_unchecked(self.0.c <= quench_runtime::bytecode::REGISTER_MASK) }
+            if Self::RESULT_A {
+                std::hint::assert_unchecked(
+                    a & !Self::OPCODE.result_layout().allowed_flags()
+                        <= quench_runtime::bytecode::REGISTER_MASK,
+                )
+            } else if Self::REGISTER_A {
+                std::hint::assert_unchecked(a <= quench_runtime::bytecode::REGISTER_MASK)
+            }
+            if Self::REGISTER_B {
+                std::hint::assert_unchecked(self.0.b <= quench_runtime::bytecode::REGISTER_MASK)
+            }
+            if Self::REGISTER_C {
+                std::hint::assert_unchecked(self.0.c <= quench_runtime::bytecode::REGISTER_MASK)
+            }
         }
         // A flag the compiler writes is 0 or 1; any other word reads as set, so the flag's decode
         // is the one test.
-        let imm = match (Self::FLAG_ROLE, FLAG) {
-            (true, FLAG_CLEAR) => 0,
-            (true, FLAG_SET) => 1,
-            (true, _) => self.0.imm().min(1),
-            // The view proved the immediate's high half zero (`row_near`): a capture of the running
-            // function's own scope, whose depth then folds.
-            (false, FLAG_SET) => self.0.imm() & u32::from(u16::MAX),
-            // A lane call's result marks are no eval flags: the decode reads the window alone.
-            (false, _) if Self::CALL_MARKS => self.0.imm() & !(quench_runtime::bytecode::ImmediateLayout::LANE_CALL_RESULT_UNUSED_FLAG
-                | quench_runtime::bytecode::ImmediateLayout::LANE_CALL_RESULT_AWAITED_FLAG),
-            (false, _) => self.0.imm(),
-        };
+        let imm =
+            match (Self::FLAG_ROLE, FLAG) {
+                (true, FLAG_CLEAR) => 0,
+                (true, FLAG_SET) => 1,
+                (true, _) => self.0.imm().min(1),
+                // The view proved the immediate's high half zero (`row_near`): a capture of the running
+                // function's own scope, whose depth then folds.
+                (false, FLAG_SET) => self.0.imm() & u32::from(u16::MAX),
+                // A lane call's result marks are no eval flags: the decode reads the window alone.
+                (false, _) if Self::CALL_MARKS => self.0.imm()
+                    & !(quench_runtime::bytecode::ImmediateLayout::LANE_CALL_RESULT_UNUSED_FLAG
+                        | quench_runtime::bytecode::ImmediateLayout::LANE_CALL_RESULT_AWAITED_FLAG),
+                (false, _) => self.0.imm(),
+            };
         // A sinking read's flag (`SET_THIS_REGISTER`) is its row's store, not the read's, and a returning
         // record's its row's completion: each decodes by its register alone (`a` above).
         // Both operands of a two-operand arithmetic row the view proved registers (`FLAG_REGISTERS`):
         // their tags are the register tag, so the decode's operand kind tests fold.
         let (b, c) = if FLAG == FLAG_REGISTERS {
-            (self.0.b & quench_runtime::bytecode::Operand::PAYLOAD_MASK, self.0.c & quench_runtime::bytecode::Operand::PAYLOAD_MASK)
-        } else { (self.0.b, self.0.c) };
+            (
+                self.0.b & quench_runtime::bytecode::Operand::PAYLOAD_MASK,
+                self.0.c & quench_runtime::bytecode::Operand::PAYLOAD_MASK,
+            )
+        } else {
+            (self.0.b, self.0.c)
+        };
         WideInstruction::new(self.op(), a, b, c, imm)
     }
 }
@@ -2372,7 +3424,11 @@ pub(crate) const FLAG_COMPLETING: u8 = 20;
 /// frame slot: the row computes into that register number, moves the value to the slot and puts the register
 /// back (`numeric_local_slot`, as `Vm::run_row_completed`). Other rows' `FLAG`s are site facts (21 is `HELD_OTHER_THIS`).
 pub(crate) const FLAG_LOCAL_RESULT: u8 = 21;
-pub(crate) const fn local_result_site(op: u16, flag: u8) -> bool { flag == FLAG_LOCAL_RESULT && (op == quench_runtime::staged::BINARY_ROW || op == quench_runtime::staged::NUMERIC_ADD_ROW) }
+pub(crate) const fn local_result_site(op: u16, flag: u8) -> bool {
+    flag == FLAG_LOCAL_RESULT
+        && (op == quench_runtime::staged::BINARY_ROW
+            || op == quench_runtime::staged::NUMERIC_ADD_ROW)
+}
 
 /// Whether opcode `op`'s lane handler is its staged row (`generated_row`): a row that falls through,
 /// of the flow family or one the catalog marks `ROW_HANDLER`. Derived from the catalog, so a row
@@ -2382,44 +3438,68 @@ pub(crate) const fn local_result_site(op: u16, flag: u8) -> bool { flag == FLAG_
 /// (`Carried::stepped`). A capture read's miss walks the scopes and requickens its record to
 /// handlers that carry none, and a local row defines none.
 pub(crate) const fn row_produces(op: Op) -> bool {
-    matches!(op.field_layout(quench_runtime::bytecode::InstructionField::A), quench_runtime::bytecode::FieldLayout::ResultRegister)
-        && !matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Local))
-        && matches!(quench_runtime::staged::miss(op), quench_runtime::staged::Miss::General)
+    matches!(
+        op.field_layout(quench_runtime::bytecode::InstructionField::A),
+        quench_runtime::bytecode::FieldLayout::ResultRegister
+    ) && !matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Local))
+        && matches!(
+            quench_runtime::staged::miss(op),
+            quench_runtime::staged::Miss::General
+        )
 }
 
 pub(crate) const fn admits_row(op: Op) -> bool {
     // A suspension point's lane handler is its suspension row (`generator_yields::suspend_handler`),
     // which parks the activation: the general step it would miss to cannot suspend in place.
     !op.traits().has(quench_runtime::bytecode::Traits::SUSPENDS)
-    && (matches!(op.control_flow_layout(), quench_runtime::bytecode::ControlFlowLayout::Fallthrough) || returns_raw_row(op))
+        && (matches!(
+            op.control_flow_layout(),
+            quench_runtime::bytecode::ControlFlowLayout::Fallthrough
+        ) || returns_raw_row(op))
         && (matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Flow))
-            || op.traits().has(quench_runtime::bytecode::Traits::ROW_HANDLER))
+            || op
+                .traits()
+                .has(quench_runtime::bytecode::Traits::ROW_HANDLER))
 }
 
 /// Whether opcode `op` is a raw return's terminal row (`staged::raw_representation` on a `Terminal`
 /// flow): its `Return` completes the Wasm activation through `Frame::return_raw`, so the row runs in the
 /// lane with no hand handler. A JavaScript `Return` is not one: its completion is `Frame::ret`, and its miss `return_general_in_lane`.
 pub(crate) const fn returns_raw_row(op: Op) -> bool {
-    matches!(op.control_flow_layout(), quench_runtime::bytecode::ControlFlowLayout::Terminal)
-        && quench_runtime::staged::raw_representation(op)
+    matches!(
+        op.control_flow_layout(),
+        quench_runtime::bytecode::ControlFlowLayout::Terminal
+    ) && quench_runtime::staged::raw_representation(op)
 }
 
 /// The window scope `FLAG` reads through (`ScopeReads`), for a row of a window whose names resolve
 /// through its scope; `None` for any other row. The closure's function and window register count are
 /// the record's (`environment_window_fields`), which a name or store row does not read.
 #[inline(always)]
-fn scope_reads<const FLAG: u8>(cx: *mut LaneContext, ip: super::Ip, i: &LaneInstruction) -> Option<ScopeReads> {
-    if !matches!(FLAG, FLAG_SCOPE | FLAG_SCOPE_ENVIRONMENT | FLAG_WINDOW_CLOSURE) {
+fn scope_reads<const FLAG: u8>(
+    cx: *mut LaneContext,
+    ip: super::Ip,
+    i: &LaneInstruction,
+) -> Option<ScopeReads> {
+    if !matches!(
+        FLAG,
+        FLAG_SCOPE | FLAG_SCOPE_ENVIRONMENT | FLAG_WINDOW_CLOSURE
+    ) {
         return None;
     }
     let (function, window) = super::environment_window_fields(i);
-    let closure: unsafe fn(*mut (), Registers, super::Ip, u32, u16) -> Option<Value> = if FLAG == FLAG_WINDOW_CLOSURE {
-        super::window_closure_into
-    } else {
-        super::scoped_names::scoped_closure_into
-    };
+    let closure: unsafe fn(*mut (), Registers, super::Ip, u32, u16) -> Option<Value> =
+        if FLAG == FLAG_WINDOW_CLOSURE {
+            super::window_closure_into
+        } else {
+            super::scoped_names::scoped_closure_into
+        };
     Some(ScopeReads {
-        context: cx.cast(), ip, function: function as u32, window, site: i.c,
+        context: cx.cast(),
+        ip,
+        function: function as u32,
+        window,
+        site: i.c,
         name: super::scoped_names::scoped_name_into,
         store: super::scoped_names::scoped_store_into,
         local: super::scoped_names::scoped_local_store_into,
@@ -2431,47 +3511,103 @@ fn scope_reads<const FLAG: u8>(cx: *mut LaneContext, ip: super::Ip, i: &LaneInst
 /// the running frame's local slots where the row is a local one (`Decoder::Local`).
 /// The carried accumulator stands for the record's field B alone (`LaneFrame::accumulated`).
 #[inline(always)]
-fn row_frame<const OP: u16, const ACC: u8, const FLAG: u8>(cx: *mut LaneContext, r: Registers, ip: super::Ip, i: &LaneInstruction, view: Carried) -> LaneFrame<ACC> {
+fn row_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: super::Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> LaneFrame<ACC> {
     let mut frame = row_frame_of::<OP, ACC, FLAG>(cx, r, ip, i, view);
     if ACC == ACC_B {
         // Field B's register as the row decodes it: an operand or a field base names its
         // register within its encoding.
         use quench_runtime::bytecode::FieldLayout as L;
-        frame.accumulated = match LaneFields::<OP>::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::B) {
-            L::Operand | L::NumericIndexOperand => quench_runtime::bytecode::Operand(i.b).register_index(),
+        frame.accumulated = match LaneFields::<OP>::OPCODE
+            .field_layout(quench_runtime::bytecode::InstructionField::B)
+        {
+            L::Operand | L::NumericIndexOperand => {
+                quench_runtime::bytecode::Operand(i.b).register_index()
+            }
             L::FieldBase => quench_runtime::bytecode::FieldBase(i.b).register_index(),
             _ => Some(i.b),
-        }.unwrap_or(NO_ACCUMULATOR);
+        }
+        .unwrap_or(NO_ACCUMULATOR);
     }
     frame
 }
 
 /// A generic row's pure binary (`binary_values`), out of line: inlined, it grew the frame of a fused loop test's hot path.
-#[inline(never)] unsafe fn generic_binary_values(context: *mut (), operator: u32, left: Value, right: Value) -> Option<Value> { unsafe { super::binary_values(context.cast(), operator, left, right) } }
+#[inline(never)]
+unsafe fn generic_binary_values(
+    context: *mut (),
+    operator: u32,
+    left: Value,
+    right: Value,
+) -> Option<Value> {
+    unsafe { super::binary_values(context.cast(), operator, left, right) }
+}
 
 /// `row_frame` before its accumulated register.
 #[inline(always)]
-fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(cx: *mut LaneContext, r: Registers, ip: super::Ip, i: &LaneInstruction, view: Carried) -> LaneFrame<ACC> {
+fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: super::Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> LaneFrame<ACC> {
     if const { returns_raw_row(LaneFields::<OP>::OPCODE) } {
         // A raw return completes the Wasm activation it returns to (`lane_complete_wasm_activation`).
-        let complete: unsafe fn(*mut (), Value) -> Option<Resumed> = |context, value| super::lane_complete_wasm_activation(context.cast(), value);
-        return LaneFrame::<ACC> { wasm_return: Some((cx.cast(), complete)), ..LaneFrame::<ACC>::new(r, view) };
+        let complete: unsafe fn(*mut (), Value) -> Option<Resumed> =
+            |context, value| super::lane_complete_wasm_activation(context.cast(), value);
+        return LaneFrame::<ACC> {
+            wasm_return: Some((cx.cast(), complete)),
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
     if const { quench_runtime::staged::truth_jump(LaneFields::<OP>::OPCODE).is_some() } {
         // A jump on a string's (or another cell's) truth decides it from the heap (`truthiness`).
         let heap: *const Vm = unsafe { vm(cx) };
-        return LaneFrame::<ACC> { heap: Some(heap), ..LaneFrame::<ACC>::new(r, view) };
+        return LaneFrame::<ACC> {
+            heap: Some(heap),
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
-    let locals = const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Local)) };
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element)) } {
+    let locals = const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::Local)
+        )
+    };
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::Element)
+        )
+    } {
         // A JavaScript view carries its context (`script_handler!`), so no thread-local load.
         let script = view.memory.bytes.cast::<LaneContext>();
         let heap: *const Vm = unsafe { vm(script) };
         // A read's host path is its miss sibling (`row_index_read_miss`): a call inside the row
         // would cost its fast path a stack frame.
-        let reads = const { matches!(LaneFields::<OP>::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::A), quench_runtime::bytecode::FieldLayout::ResultRegister) };
-        let elements = if reads { None } else { Some(ElementSteps::of(script, ip)) };
-        return LaneFrame::<ACC> { heap: Some(heap), elements, ..LaneFrame::<ACC>::new(r, view) };
+        let reads = const {
+            matches!(
+                LaneFields::<OP>::OPCODE
+                    .field_layout(quench_runtime::bytecode::InstructionField::A),
+                quench_runtime::bytecode::FieldLayout::ResultRegister
+            )
+        };
+        let elements = if reads {
+            None
+        } else {
+            Some(ElementSteps::of(script, ip))
+        };
+        return LaneFrame::<ACC> {
+            heap: Some(heap),
+            elements,
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
     if const { quench_runtime::staged::name_load(LaneFields::<OP>::OPCODE).is_some() } {
         // A by-name load reads the binding its record's first run resolved (`FLAG`, `name_row`);
@@ -2479,12 +3615,17 @@ fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(cx: *mut LaneConte
         let binding = match FLAG {
             FLAG_NAME_NATIVE => Some(NameBinding::Read(NameRead::Native)),
             FLAG_NAME_UNDEFINED => Some(NameBinding::Undefined),
-            FLAG_NAME_GLOBAL | FLAG_NAME_GLOBAL_SCOPED => Some(NameBinding::Read(NameRead::Field(i.field_hint()))),
+            FLAG_NAME_GLOBAL | FLAG_NAME_GLOBAL_SCOPED => {
+                Some(NameBinding::Read(NameRead::Field(i.field_hint())))
+            }
             FLAG_NAME_LEXICAL => Some(NameBinding::Read(NameRead::Lexical(i.field_hint()))),
             FLAG_NAME_INTRINSIC => Some(NameBinding::Read(NameRead::Intrinsic)),
             _ => None,
         };
-        let frame = LaneFrame::<ACC> { scope: scope_reads::<FLAG>(cx, ip, i), ..LaneFrame::<ACC>::hosted(r, view, cx) };
+        let frame = LaneFrame::<ACC> {
+            scope: scope_reads::<FLAG>(cx, ip, i),
+            ..LaneFrame::<ACC>::hosted(r, view, cx)
+        };
         return match binding {
             Some(binding) => frame.named(binding),
             None => frame,
@@ -2499,9 +3640,17 @@ fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(cx: *mut LaneConte
         let next = super::following(super::following(ip));
         // The step of this row's opcode (`wasm_gc_in_lane::<OP>`), so only its arm is compiled.
         let step: GcValueStep = super::wasm_gc::wasm_gc_in_lane::<OP>;
-        return LaneFrame::<ACC> { gc_values: Some((cx.cast(), next, step)), ..LaneFrame::<ACC>::new(r, view) };
+        return LaneFrame::<ACC> {
+            gc_values: Some((cx.cast(), next, step)),
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::Names)
+        )
+    } {
         let heap: *const Vm = unsafe { vm(cx) };
         // A count the view proved to read its function's kept arguments (`FLAG_SET`) takes a
         // keeping activation's count without finding the function.
@@ -2510,48 +3659,102 @@ fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(cx: *mut LaneConte
         } else {
             |context, slot| unsafe { super::arguments_count::<false>(context.cast(), slot) }
         };
-        let environment = EnvironmentReads { context: cx.cast(), read: environment_read, write: environment_write_storage,
-            slot_read: environment_slot_read, slot_write: environment_slot_write };
+        let environment = EnvironmentReads {
+            context: cx.cast(),
+            read: environment_read,
+            write: environment_write_storage,
+            slot_read: environment_slot_read,
+            slot_write: environment_slot_write,
+        };
         // A global-name store writes through the record's own hint (`global_name_store`), which a window's
         // store does not take: its scope answers the name (`ScopeReads::store`).
-        let global_store = if const { OP == quench_runtime::staged::GLOBAL_WRITE_ROW } && FLAG != FLAG_SCOPE {
-            Some(GlobalStore { cx: cx.cast(), hint: i.field_hint(), store: global_name_store })
-        } else {
-            None
-        };
+        let global_store =
+            if const { OP == quench_runtime::staged::GLOBAL_WRITE_ROW } && FLAG != FLAG_SCOPE {
+                Some(GlobalStore {
+                    cx: cx.cast(),
+                    hint: i.field_hint(),
+                    store: global_name_store,
+                })
+            } else {
+                None
+            };
         let names: NamesStep = fast_names_step;
         // A clone names the window its record carries above its plan (`specialize_environment_window`).
         let clones = if const { OP == quench_runtime::staged::CLONE_ENV_ROW } {
-            Some(EnvironmentClones { context: cx.cast(), window: (i.imm() >> super::ENVIRONMENT_WINDOW_SHIFT) as u16,
-                run: super::clone_environment_of })
+            Some(EnvironmentClones {
+                context: cx.cast(),
+                window: (i.imm() >> super::ENVIRONMENT_WINDOW_SHIFT) as u16,
+                run: super::clone_environment_of,
+            })
         } else {
             None
         };
         // The iterator cleanup stack of the running lane (`iterator_push_in_lane`, `iterator_pop_in_lane`).
-        let cleanups = IteratorCleanups { context: cx.cast(), push: iterator_push_in_lane, pop: iterator_pop_in_lane };
+        let cleanups = IteratorCleanups {
+            context: cx.cast(),
+            push: iterator_push_in_lane,
+            pop: iterator_pop_in_lane,
+        };
         // An element read names the running function's register count, which its kept values follow.
-        let kept = if const { OP == quench_runtime::staged::ARGUMENT_GET_ROW } { i.c } else { 0 };
-        return LaneFrame::<ACC> { heap: Some(heap), arguments: Some((cx.cast(), count)), kept, environment: Some(environment), global_store, names: Some((cx.cast(), names)),
-            clones, cleanups: Some(cleanups), scope: scope_reads::<FLAG>(cx, ip, i), ..LaneFrame::<ACC>::hosted(r, view, cx) };
+        let kept = if const { OP == quench_runtime::staged::ARGUMENT_GET_ROW } {
+            i.c
+        } else {
+            0
+        };
+        return LaneFrame::<ACC> {
+            heap: Some(heap),
+            arguments: Some((cx.cast(), count)),
+            kept,
+            environment: Some(environment),
+            global_store,
+            names: Some((cx.cast(), names)),
+            clones,
+            cleanups: Some(cleanups),
+            scope: scope_reads::<FLAG>(cx, ip, i),
+            ..LaneFrame::<ACC>::hosted(r, view, cx)
+        };
     }
-    if const { OP == quench_runtime::bytecode::TIER_PROLOGUE as u16 || OP == quench_runtime::bytecode::BODY_ENTRY as u16 } {
+    if const {
+        OP == quench_runtime::bytecode::TIER_PROLOGUE as u16
+            || OP == quench_runtime::bytecode::BODY_ENTRY as u16
+    } {
         // A prologue record enters the activation's function in the lane context `cx` (`tier_prologue_resumed`,
         // `body_calls::enter_published_body`), erased of its host so the frame names no `H`.
         let entry = EntryHost {
             cx: cx.cast(),
             ip,
-            tier: |context, r, view, function, parameters| tier_prologue_resumed(context.cast(), r, view, function, parameters),
-            body: |context, ip, r, view, function, binds_this| body_calls::enter_published_body(context.cast(), ip, r, view, function, binds_this),
+            tier: |context, r, view, function, parameters| {
+                tier_prologue_resumed(context.cast(), r, view, function, parameters)
+            },
+            body: |context, ip, r, view, function, binds_this| {
+                body_calls::enter_published_body(context.cast(), ip, r, view, function, binds_this)
+            },
         };
-        return LaneFrame::<ACC> { entry: Some(entry), ..LaneFrame::<ACC>::new(r, view) };
+        return LaneFrame::<ACC> {
+            entry: Some(entry),
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Lane)) } {
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::Lane)
+        )
+    } {
         // A string-case index reads its operand from the register file (`LaneFrame::read` stands for field B),
         // and answers from the case table of the record's filter (`FLAG_CASE_FILTER`), else the VM's selector.
         let string_case = const { OP == quench_runtime::staged::STRING_CASE_INDEX_ROW };
         let string_cases = if string_case {
-            let filter = if FLAG == FLAG_CASE_FILTER { unsafe { i.operand.string_case_filter } } else { std::ptr::null() };
-            Some(StringCases { context: cx.cast(), filter, index: super::string_case_filter::case_index_in_lane })
+            let filter = if FLAG == FLAG_CASE_FILTER {
+                unsafe { i.operand.string_case_filter }
+            } else {
+                std::ptr::null()
+            };
+            Some(StringCases {
+                context: cx.cast(),
+                filter,
+                index: super::string_case_filter::case_index_in_lane,
+            })
         } else {
             None
         };
@@ -2561,22 +3764,49 @@ fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(cx: *mut LaneConte
         } else {
             None
         };
-        return LaneFrame::<ACC> { heap, string_cases, ..LaneFrame::<ACC>::new(r, view) };
+        return LaneFrame::<ACC> {
+            heap,
+            string_cases,
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element)) } {
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::Element)
+        )
+    } {
         // A JavaScript view carries its context (`script_handler!`), so no thread-local load.
         let context = view.memory.bytes;
         let heap: *const Vm = unsafe { vm(context.cast::<LaneContext>()) };
         // A row a proof names (`FLAG_SET`) reads and stores its array through the proof's span.
-        let element_span = if const { FLAG == FLAG_SET } { Some((context, proof_span as ElementSpan)) } else { None };
-        return LaneFrame::<ACC> { heap: Some(heap), element_span, ..LaneFrame::<ACC>::new(r, view) };
+        let element_span = if const { FLAG == FLAG_SET } {
+            Some((context, proof_span as ElementSpan))
+        } else {
+            None
+        };
+        return LaneFrame::<ACC> {
+            heap: Some(heap),
+            element_span,
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
     // A deletion's staged row makes the host's deleter (`LaneFrame::delete_property`), which a hosted frame carries.
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Property))
-        && OP != super::FIELD_LEAF_READ && LaneFields::<OP>::OPCODE.field_store().is_none() } {
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::Property)
+        ) && OP != super::FIELD_LEAF_READ
+            && LaneFields::<OP>::OPCODE.field_store().is_none()
+    } {
         return LaneFrame::<ACC>::hosted(r, view, cx);
     }
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Value)) } {
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::Value)
+        )
+    } {
         // A value row may read `this`: the context word, else the frame's (`this_in_lane`), read lazily.
         let read: unsafe fn(*mut ()) -> Option<Value> = |context| {
             let cx = context.cast::<LaneContext>();
@@ -2584,29 +3814,64 @@ fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(cx: *mut LaneConte
         };
         // A capture row reads the running function's dense slots (its miss walks: `row_miss`) and
         // stores through the lane's own store.
-        let (capture_slots, captures) = (Some(capture_reads(r.capture())), Some(CaptureStores::own(r)));
+        let (capture_slots, captures) = (
+            Some(capture_reads(r.capture())),
+            Some(CaptureStores::own(r)),
+        );
         // A `LoadCapture` past the running function's own scope reads through the lane's remembered
         // walks (`Reads::of_captures`) before its walk miss.
-        let reads = if const { OP == quench_runtime::staged::LOAD_CAPTURE_ROW } { Reads::of_captures(cx) } else { Reads::NONE };
-        // A `LoadCallee` row reads the running function (`running_callee`).
-        let callee: Option<(*mut (), unsafe fn(*mut ()) -> Option<Value>)> = if const { OP == quench_runtime::staged::LOAD_CALLEE_ROW } {
-            let read: unsafe fn(*mut ()) -> Option<Value> = super::running_callee;
-            Some((cx.cast(), read))
+        let reads = if const { OP == quench_runtime::staged::LOAD_CAPTURE_ROW } {
+            Reads::of_captures(cx)
         } else {
-            None
+            Reads::NONE
         };
+        // A `LoadCallee` row reads the running function (`running_callee`).
+        let callee: Option<(*mut (), unsafe fn(*mut ()) -> Option<Value>)> =
+            if const { OP == quench_runtime::staged::LOAD_CALLEE_ROW } {
+                let read: unsafe fn(*mut ()) -> Option<Value> = super::running_callee;
+                Some((cx.cast(), read))
+            } else {
+                None
+            };
         // A `Unary` row its words leave (a template part's ToString of a Number) asks the lane's pure
         // unary (`unary_values`) before the general step; no other value row holds it.
-        let (binary, unary): (Option<(*mut (), unsafe fn(*mut (), u32, Value, Value) -> Option<Value>)>, Option<unsafe fn(*mut (), u32, Value) -> Option<Value>>) =
-            if const { OP == quench_runtime::staged::UNARY_ROW } {
-                (Some((cx.cast(), |context, operator, left, right| unsafe { super::binary_values(context.cast(), operator, left, right) })),
-                 Some(|context, operator, operand| unsafe { super::unary_values(context.cast(), operator, operand) }))
-            } else { (None, None) };
+        let (binary, unary): (
+            Option<(
+                *mut (),
+                unsafe fn(*mut (), u32, Value, Value) -> Option<Value>,
+            )>,
+            Option<unsafe fn(*mut (), u32, Value) -> Option<Value>>,
+        ) = if const { OP == quench_runtime::staged::UNARY_ROW } {
+            (
+                Some((cx.cast(), |context, operator, left, right| unsafe {
+                    super::binary_values(context.cast(), operator, left, right)
+                })),
+                Some(|context, operator, operand| unsafe {
+                    super::unary_values(context.cast(), operator, operand)
+                }),
+            )
+        } else {
+            (None, None)
+        };
         // A `typeof` row answers a heap value's kind and a name's string in the lane context (`LaneHost`).
-        return LaneFrame::<ACC> { this: r.this(), frame_this: Some((cx.cast(), read)), capture_slots, captures, callee, reads, binary, unary,
-            ..LaneFrame::<ACC>::hosted(r, view, cx) };
+        return LaneFrame::<ACC> {
+            this: r.this(),
+            frame_this: Some((cx.cast(), read)),
+            capture_slots,
+            captures,
+            callee,
+            reads,
+            binary,
+            unary,
+            ..LaneFrame::<ACC>::hosted(r, view, cx)
+        };
     }
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Generic)) } {
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::Generic)
+        )
+    } {
         // A generic row's word-decided answers, and the pure binary of its call-outs (`binary_values`).
         let binary: unsafe fn(*mut (), u32, Value, Value) -> Option<Value> = generic_binary_values;
         // Its operands may name a constant, a plain local or a capture, and a comparison pair its words
@@ -2614,47 +3879,112 @@ fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(cx: *mut LaneConte
         // Its `ToPropertyKey` answers a primitive's key through the names step (`fast_names_step`).
         let names: NamesStep = fast_names_step;
         let unary: unsafe fn(*mut (), u32, Value) -> Option<Value> =
-            |context, operator, operand| unsafe { super::unary_values(context.cast(), operator, operand) };
-        return LaneFrame::<ACC> { binary: Some((cx.cast(), binary)), unary: Some(unary), decisions: Some(Decisions::of(cx)), reads: Reads::of_jump(cx, None),
-            names: Some((cx.cast(), names)), ..LaneFrame::<ACC>::new(r, view) };
+            |context, operator, operand| unsafe {
+                super::unary_values(context.cast(), operator, operand)
+            };
+        return LaneFrame::<ACC> {
+            binary: Some((cx.cast(), binary)),
+            unary: Some(unary),
+            decisions: Some(Decisions::of(cx)),
+            reads: Reads::of_jump(cx, None),
+            names: Some((cx.cast(), names)),
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Literal)) } {
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::Literal)
+        )
+    } {
         // An allocation or an element definition makes its value in the lane context, as a staged
         // allocation does (`LaneHost::allocate`, `LaneHost::define`).
         // A window's closure is made over the window's scope (`allocate_value`).
-        return LaneFrame::<ACC> { scope: scope_reads::<FLAG>(cx, ip, i), ..LaneFrame::<ACC>::hosted(r, view, cx) };
+        return LaneFrame::<ACC> {
+            scope: scope_reads::<FLAG>(cx, ip, i),
+            ..LaneFrame::<ACC>::hosted(r, view, cx)
+        };
     }
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::WasmInt)) } {
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::WasmInt)
+        )
+    } {
         // An integer row reads its operands from the register file: the carried accumulator stands for
         // one field only, and a row reads two registers (`LaneFrame::read`).
         let heap: *const Vm = unsafe { vm(cx) };
-        return LaneFrame::<ACC> { heap: Some(heap), ..LaneFrame::<ACC>::new(r, view) };
+        return LaneFrame::<ACC> {
+            heap: Some(heap),
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::WasmMemory)) } {
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::WasmMemory)
+        )
+    } {
         // A direct access addresses the memory its view resolved, as the hand handler did.
         // SAFETY: the view resolved this memory in the current lane run (`MemoryView::extent`).
         let memory = unsafe { view.memory.extent() };
         // A generic access names its memory by register, which `wasm_memory_of` resolves.
-        let memories = WasmMemories { context: cx.cast(), resolve: wasm_memory_of, page_bits: wasm_memory_page_bits_of };
-        return LaneFrame::<ACC> { memory: Some(memory), memories: Some(memories), ..LaneFrame::<ACC>::new(r, view) };
+        let memories = WasmMemories {
+            context: cx.cast(),
+            resolve: wasm_memory_of,
+            page_bits: wasm_memory_page_bits_of,
+        };
+        return LaneFrame::<ACC> {
+            memory: Some(memory),
+            memories: Some(memories),
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::WasmState)) } {
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::WasmState)
+        )
+    } {
         // An instance-state row reads and writes the VM's globals through the lane context.
-        let globals = WasmGlobals { context: cx.cast(), load: super::wasm_instance::wasm_global_load,
-            store: super::wasm_instance::wasm_global_store, instance_slot: super::wasm_instance::wasm_instance_slot };
-        return LaneFrame::<ACC> { globals: Some(globals), ..LaneFrame::<ACC>::new(r, view) };
+        let globals = WasmGlobals {
+            context: cx.cast(),
+            load: super::wasm_instance::wasm_global_load,
+            store: super::wasm_instance::wasm_global_store,
+            instance_slot: super::wasm_instance::wasm_instance_slot,
+        };
+        return LaneFrame::<ACC> {
+            globals: Some(globals),
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
-    if const { matches!(LaneFields::<OP>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::WasmVector)) } {
+    if const {
+        matches!(
+            LaneFields::<OP>::OPCODE.staged(),
+            Some(quench_runtime::bytecode::Decoder::WasmVector)
+        )
+    } {
         // A SIMD row reads and defines vector cells through the lane context's heap.
-        let vectors = WasmVectors { context: cx.cast(), read: super::wasm_instance::wasm_vector_read,
-            alloc: super::wasm_instance::wasm_vector_alloc };
-        return LaneFrame::<ACC> { vectors: Some(vectors), ..LaneFrame::<ACC>::new(r, view) };
+        let vectors = WasmVectors {
+            context: cx.cast(),
+            read: super::wasm_instance::wasm_vector_read,
+            alloc: super::wasm_instance::wasm_vector_alloc,
+        };
+        return LaneFrame::<ACC> {
+            vectors: Some(vectors),
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
     // A `GetField` of a local slot reads the plain local its record names (`plain_local_operand`), which
     // the row's base is; any other local leaves to the record's miss (`local_field_miss`).
     if const { FLAG == super::LOCAL_FIELD_SITE } {
-        let local = quench_runtime::bytecode::FieldBase(i.b).local_index().and_then(|slot| super::plain_local_operand(cx, slot));
-        return LaneFrame::<ACC> { local_object: local.map(Value::to_bits), ..LaneFrame::<ACC>::new(r, view) };
+        let local = quench_runtime::bytecode::FieldBase(i.b)
+            .local_index()
+            .and_then(|slot| super::plain_local_operand(cx, slot));
+        return LaneFrame::<ACC> {
+            local_object: local.map(Value::to_bits),
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
     if !locals {
         return LaneFrame::<ACC>::new(r, view);
@@ -2663,20 +3993,28 @@ fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(cx: *mut LaneConte
     // frame's locals hold, so the row needs no locals or window of its own: where the Vm declines it, the row
     // leaves to its miss, as the slot's read would.
     if const { FLAG == FLAG_KEPT_MARKER || FLAG == FLAG_KEPT_OBJECT } {
-        let binding: unsafe fn(*mut (), Registers, u16) -> Option<Value> = if const { FLAG == FLAG_KEPT_OBJECT } {
-            super::kept_arguments_binding::<true>
-        } else {
-            super::kept_arguments_binding::<false>
+        let binding: unsafe fn(*mut (), Registers, u16) -> Option<Value> =
+            if const { FLAG == FLAG_KEPT_OBJECT } {
+                super::kept_arguments_binding::<true>
+            } else {
+                super::kept_arguments_binding::<false>
+            };
+        return LaneFrame::<ACC> {
+            kept_binding: Some((cx.cast(), binding)),
+            ..LaneFrame::<ACC>::new(r, view)
         };
-        return LaneFrame::<ACC> { kept_binding: Some((cx.cast(), binding)), ..LaneFrame::<ACC>::new(r, view) };
     }
     // A local access holds the frame's locals only in an activation without its own environment, and
     // not a root body's frame. A window record (`FLAG_WINDOW`) in an activation that holds one reads the
     // window's locals instead. Any other leaves to its miss (`row_miss`).
     let environment_free = unsafe { (*cx).registers }.env().is_deleted();
     if FLAG == FLAG_WINDOW && !environment_free {
-        return LaneFrame::<ACC> { window: Some(r.0.wrapping_add(usize::from(quench_runtime::staged::window_base(i.imm())))),
-            ..LaneFrame::<ACC>::new(r, view) };
+        return LaneFrame::<ACC> {
+            window: Some(
+                r.0.wrapping_add(usize::from(quench_runtime::staged::window_base(i.imm()))),
+            ),
+            ..LaneFrame::<ACC>::new(r, view)
+        };
     }
     let vm = unsafe { vm(cx) };
     let frame = &mut vm.frames[unsafe { (*cx).frame() }];
@@ -2704,7 +4042,12 @@ pub(crate) const fn row_miss<const FLAG: u8>(op: Op) -> Handler {
         return general_step_in_lane;
     }
     // A `Binary` the row leaves tries the lane's pure operation before the general step.
-    if quench_runtime::staged::computes_binary(op) && matches!(quench_runtime::staged::miss(op), quench_runtime::staged::Miss::General) {
+    if quench_runtime::staged::computes_binary(op)
+        && matches!(
+            quench_runtime::staged::miss(op),
+            quench_runtime::staged::Miss::General
+        )
+    {
         return super::binary_miss_in_lane;
     }
     match quench_runtime::staged::miss(op) {
@@ -2715,7 +4058,9 @@ pub(crate) const fn row_miss<const FLAG: u8>(op: Op) -> Handler {
             _ => super::store_name_first_miss as Handler,
         },
         quench_runtime::staged::Miss::NameLoad(load) => name_load_miss::<FLAG>(load),
-        quench_runtime::staged::Miss::General | quench_runtime::staged::Miss::CompareChain => general_step_in_lane,
+        quench_runtime::staged::Miss::General | quench_runtime::staged::Miss::CompareChain => {
+            general_step_in_lane
+        }
     }
 }
 
@@ -2724,9 +4069,15 @@ pub(crate) const fn row_miss<const FLAG: u8>(op: Op) -> Handler {
 /// no accumulator).
 pub(crate) const fn name_row<const FLAG: u8>(load: quench_runtime::staged::NameLoad) -> Handler {
     match load {
-        quench_runtime::staged::NameLoad::Read => generated_row!(quench_runtime::staged::LOAD_NAME_ROW, ACC_NONE, FLAG) as Handler,
-        quench_runtime::staged::NameLoad::Call => generated_row!(quench_runtime::staged::LOAD_NAME_CALL_ROW, ACC_NONE, FLAG) as Handler,
-        quench_runtime::staged::NameLoad::Typeof => generated_row!(quench_runtime::staged::LOAD_NAME_TYPEOF_ROW, ACC_NONE, FLAG) as Handler,
+        quench_runtime::staged::NameLoad::Read => {
+            generated_row!(quench_runtime::staged::LOAD_NAME_ROW, ACC_NONE, FLAG) as Handler
+        }
+        quench_runtime::staged::NameLoad::Call => {
+            generated_row!(quench_runtime::staged::LOAD_NAME_CALL_ROW, ACC_NONE, FLAG) as Handler
+        }
+        quench_runtime::staged::NameLoad::Typeof => {
+            generated_row!(quench_runtime::staged::LOAD_NAME_TYPEOF_ROW, ACC_NONE, FLAG) as Handler
+        }
     }
 }
 
@@ -2737,15 +4088,21 @@ pub(crate) const fn name_row<const FLAG: u8>(load: quench_runtime::staged::NameL
 const fn name_load_miss<const FLAG: u8>(load: quench_runtime::staged::NameLoad) -> Handler {
     match load {
         quench_runtime::staged::NameLoad::Read => name_miss_kind::<FLAG, { super::LOAD_NAME }>(),
-        quench_runtime::staged::NameLoad::Call => name_miss_kind::<FLAG, { super::LOAD_NAME_CALL }>(),
-        quench_runtime::staged::NameLoad::Typeof => name_miss_kind::<FLAG, { super::LOAD_NAME_TYPEOF }>(),
+        quench_runtime::staged::NameLoad::Call => {
+            name_miss_kind::<FLAG, { super::LOAD_NAME_CALL }>()
+        }
+        quench_runtime::staged::NameLoad::Typeof => {
+            name_miss_kind::<FLAG, { super::LOAD_NAME_TYPEOF }>()
+        }
     }
 }
 
 /// `name_load_miss` for the by-name load of kind `KIND`.
 const fn name_miss_kind<const FLAG: u8, const KIND: u8>() -> Handler {
     match FLAG {
-        FLAG_NAME_GLOBAL | FLAG_NAME_LEXICAL => super::global_name_refresh_miss::<KIND, false> as Handler,
+        FLAG_NAME_GLOBAL | FLAG_NAME_LEXICAL => {
+            super::global_name_refresh_miss::<KIND, false> as Handler
+        }
         FLAG_NAME_GLOBAL_SCOPED => super::global_name_refresh_miss::<KIND, true> as Handler,
         FLAG_NAME_UNDEFINED | FLAG_NAME_INTRINSIC | FLAG_SCOPE => super::exit_lane as Handler,
         FLAG_PROBE => super::probe_handler::<KIND>(),
@@ -2755,7 +4112,11 @@ const fn name_miss_kind<const FLAG: u8, const KIND: u8>() -> Handler {
 
 /// The row handler of a window's by-name store (`GLOBAL_WRITE_ROW` at `FLAG_SCOPE`): the scope's store first.
 pub(crate) const fn scoped_store_row() -> Handler {
-    generated_row!(quench_runtime::staged::GLOBAL_WRITE_ROW, ACC_NONE, FLAG_SCOPE) as Handler
+    generated_row!(
+        quench_runtime::staged::GLOBAL_WRITE_ROW,
+        ACC_NONE,
+        FLAG_SCOPE
+    ) as Handler
 }
 
 /// The row handler of a window's environment-local store (`STORE_ENV_LOCAL_ROW`) at `FLAG`.
@@ -2784,24 +4145,43 @@ pub(crate) fn register_operands(i: &LaneInstruction) -> bool {
 
 /// Opcode `OP`'s row at `FLAG_REGISTERS` for `handler`, its plain row (`FLAG_UNREAD`) at any accumulator field.
 pub(crate) fn registers_row<const OP: u16>(handler: *const ()) -> Option<Handler> {
-    let plain: [Handler; ACC_POSITIONS] = [generated_row!(OP, ACC_NONE, FLAG_UNREAD), generated_row!(OP, ACC_A, FLAG_UNREAD),
-        generated_row!(OP, ACC_B, FLAG_UNREAD), generated_row!(OP, ACC_C, FLAG_UNREAD), generated_row!(OP, ACC_PAIR, FLAG_UNREAD)];
-    let registers: [Handler; ACC_POSITIONS] = [generated_row!(OP, ACC_NONE, FLAG_REGISTERS), generated_row!(OP, ACC_A, FLAG_REGISTERS),
-        generated_row!(OP, ACC_B, FLAG_REGISTERS), generated_row!(OP, ACC_C, FLAG_REGISTERS), generated_row!(OP, ACC_PAIR, FLAG_REGISTERS)];
-    plain.iter().position(|row| *row as *const () == handler).map(|at| registers[at])
+    let plain: [Handler; ACC_POSITIONS] = [
+        generated_row!(OP, ACC_NONE, FLAG_UNREAD),
+        generated_row!(OP, ACC_A, FLAG_UNREAD),
+        generated_row!(OP, ACC_B, FLAG_UNREAD),
+        generated_row!(OP, ACC_C, FLAG_UNREAD),
+        generated_row!(OP, ACC_PAIR, FLAG_UNREAD),
+    ];
+    let registers: [Handler; ACC_POSITIONS] = [
+        generated_row!(OP, ACC_NONE, FLAG_REGISTERS),
+        generated_row!(OP, ACC_A, FLAG_REGISTERS),
+        generated_row!(OP, ACC_B, FLAG_REGISTERS),
+        generated_row!(OP, ACC_C, FLAG_REGISTERS),
+        generated_row!(OP, ACC_PAIR, FLAG_REGISTERS),
+    ];
+    plain
+        .iter()
+        .position(|row| *row as *const () == handler)
+        .map(|at| registers[at])
 }
 
 /// Whether `handler` is opcode `OP`'s generated row handler (`generated_row`), at any accumulator field:
 /// the passes that fuse a record by its handler find the row whichever field the view carried.
 pub(crate) fn is_row<const OP: u16>(handler: *const ()) -> bool {
-    is_row_flagged::<OP, FLAG_UNREAD>(handler) || is_row_flagged::<OP, FLAG_CLEAR>(handler)
+    is_row_flagged::<OP, FLAG_UNREAD>(handler)
+        || is_row_flagged::<OP, FLAG_CLEAR>(handler)
         || is_row_flagged::<OP, FLAG_SET>(handler)
 }
 
 /// `is_row` at one `FLAG`.
 fn is_row_flagged<const OP: u16, const FLAG: u8>(handler: *const ()) -> bool {
-    let rows: [Handler; ACC_POSITIONS] = [generated_row!(OP, ACC_NONE, FLAG), generated_row!(OP, ACC_A, FLAG),
-        generated_row!(OP, ACC_B, FLAG), generated_row!(OP, ACC_C, FLAG), generated_row!(OP, ACC_PAIR, FLAG)];
+    let rows: [Handler; ACC_POSITIONS] = [
+        generated_row!(OP, ACC_NONE, FLAG),
+        generated_row!(OP, ACC_A, FLAG),
+        generated_row!(OP, ACC_B, FLAG),
+        generated_row!(OP, ACC_C, FLAG),
+        generated_row!(OP, ACC_PAIR, FLAG),
+    ];
     rows.iter().any(|row| *row as *const () == handler)
 }
 
@@ -2810,22 +4190,40 @@ fn is_row_flagged<const OP: u16, const FLAG: u8>(handler: *const ()) -> bool {
 /// `FLAG_KEPT_MARKER`. `None` where `handler` is no local read row. Subsumes the forwarded and kept-object loads
 /// (`lane_load_forwarded_arguments`, `lane_load_kept_arguments_object`) of the lane's hand handlers.
 pub(crate) fn kept_row(handler: *const (), object: bool) -> Option<Handler> {
-    kept_row_of::<{ quench_runtime::staged::LOCAL_LOAD_ROW }>(handler, object)
-        .or_else(|| kept_row_of::<{ quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW }>(handler, object))
+    kept_row_of::<{ quench_runtime::staged::LOCAL_LOAD_ROW }>(handler, object).or_else(|| {
+        kept_row_of::<{ quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW }>(handler, object)
+    })
 }
 
 /// `kept_row` for opcode `OP`'s rows.
 fn kept_row_of<const OP: u16>(handler: *const (), object: bool) -> Option<Handler> {
-    if object { kept_row_at::<OP, FLAG_KEPT_OBJECT>(handler) } else { kept_row_at::<OP, FLAG_KEPT_MARKER>(handler) }
+    if object {
+        kept_row_at::<OP, FLAG_KEPT_OBJECT>(handler)
+    } else {
+        kept_row_at::<OP, FLAG_KEPT_MARKER>(handler)
+    }
 }
 
 /// `kept_row_of` at one kept `FLAG`: opcode `OP`'s row at `FLAG` for the accumulator field its unread row carries.
 fn kept_row_at<const OP: u16, const FLAG: u8>(handler: *const ()) -> Option<Handler> {
-    let unread: [Handler; ACC_POSITIONS] = [generated_row!(OP, ACC_NONE, FLAG_UNREAD), generated_row!(OP, ACC_A, FLAG_UNREAD),
-        generated_row!(OP, ACC_B, FLAG_UNREAD), generated_row!(OP, ACC_C, FLAG_UNREAD), generated_row!(OP, ACC_PAIR, FLAG_UNREAD)];
-    let kept: [Handler; ACC_POSITIONS] = [generated_row!(OP, ACC_NONE, FLAG), generated_row!(OP, ACC_A, FLAG),
-        generated_row!(OP, ACC_B, FLAG), generated_row!(OP, ACC_C, FLAG), generated_row!(OP, ACC_PAIR, FLAG)];
-    unread.iter().position(|row| *row as *const () == handler).map(|position| kept[position])
+    let unread: [Handler; ACC_POSITIONS] = [
+        generated_row!(OP, ACC_NONE, FLAG_UNREAD),
+        generated_row!(OP, ACC_A, FLAG_UNREAD),
+        generated_row!(OP, ACC_B, FLAG_UNREAD),
+        generated_row!(OP, ACC_C, FLAG_UNREAD),
+        generated_row!(OP, ACC_PAIR, FLAG_UNREAD),
+    ];
+    let kept: [Handler; ACC_POSITIONS] = [
+        generated_row!(OP, ACC_NONE, FLAG),
+        generated_row!(OP, ACC_A, FLAG),
+        generated_row!(OP, ACC_B, FLAG),
+        generated_row!(OP, ACC_C, FLAG),
+        generated_row!(OP, ACC_PAIR, FLAG),
+    ];
+    unread
+        .iter()
+        .position(|row| *row as *const () == handler)
+        .map(|position| kept[position])
 }
 
 /// `staged::step` of opcode `$op`'s row, compiled as only the part the row reaches
@@ -2871,16 +4269,34 @@ const fn jump_row_miss<const BACKWARD: bool>(op: Op) -> Handler {
 pub(crate) const fn jumps_by_row(op: Op) -> bool {
     quench_runtime::staged::wasm_branch_table(op)
         || (op.control_flow_layout().jumps()
-            && (matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Flow)) || op.traits().has(quench_runtime::bytecode::Traits::LANE_LOOP_EXIT)
-                || quench_runtime::staged::compare_jump(op) || quench_runtime::staged::wasm_i32_jump(op)))
+            && (matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Flow))
+                || op
+                    .traits()
+                    .has(quench_runtime::bytecode::Traits::LANE_LOOP_EXIT)
+                || quench_runtime::staged::compare_jump(op)
+                || quench_runtime::staged::wasm_i32_jump(op)))
 }
 
 /// Opcode `OP`'s jump row in direction `backward`.
 pub(crate) const fn jump_row<const OP: u16>(backward: bool) -> Handler {
     if backward {
-        row_jump!(OP, true, FLAG_UNREAD, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK })
+        row_jump!(
+            OP,
+            true,
+            FLAG_UNREAD,
+            { quench_runtime::staged::NO_LINK },
+            { quench_runtime::staged::NO_LINK },
+            { quench_runtime::staged::NO_LINK }
+        )
     } else {
-        row_jump!(OP, false, FLAG_UNREAD, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK })
+        row_jump!(
+            OP,
+            false,
+            FLAG_UNREAD,
+            { quench_runtime::staged::NO_LINK },
+            { quench_runtime::staged::NO_LINK },
+            { quench_runtime::staged::NO_LINK }
+        )
     }
 }
 
@@ -2893,26 +4309,52 @@ macro_rules! target_prefix_row {
         // SAFETY: `$at` is a validated record of the view.
         let prefix_i = unsafe { &*$at };
         // The prefix at flag `$flag`.
-        macro_rules! prefix_at { ($flag:expr) => {{
-            let fields = LaneFields::<$prefix, { $flag }>(prefix_i);
-            let Some(operation) = row_decode!($prefix, { $flag }, fields) else { sibling!(general_step_in_lane, $r, $at, $carried) };
-            let mut stage = Concrete::new(std::ptr::null());
-            let mut frame = row_frame::<$prefix, ACC_NONE, { $flag }>($cx, $r, $at, prefix_i, $carried);
-            match row_step!(LaneFields::<$prefix>::OPCODE, &mut stage, &mut frame, operation) {
-                Step::Value(value) => {
-                    if const { !quench_runtime::staged::row_writes_result(LaneFields::<$prefix>::OPCODE) } {
-                        $r.set(prefix_i.a, Value::from_bits(value));
+        macro_rules! prefix_at {
+            ($flag:expr) => {{
+                let fields = LaneFields::<$prefix, { $flag }>(prefix_i);
+                let Some(operation) = row_decode!($prefix, { $flag }, fields) else {
+                    sibling!(general_step_in_lane, $r, $at, $carried)
+                };
+                let mut stage = Concrete::new(std::ptr::null());
+                let mut frame =
+                    row_frame::<$prefix, ACC_NONE, { $flag }>($cx, $r, $at, prefix_i, $carried);
+                match row_step!(
+                    LaneFields::<$prefix>::OPCODE,
+                    &mut stage,
+                    &mut frame,
+                    operation
+                ) {
+                    Step::Value(value) => {
+                        if const {
+                            !quench_runtime::staged::row_writes_result(
+                                LaneFields::<$prefix>::OPCODE,
+                            )
+                        } {
+                            $r.set(prefix_i.a, Value::from_bits(value));
+                        }
+                        if const { row_produces(LaneFields::<$prefix>::OPCODE) } {
+                            $carried = Carried {
+                                acc: Slot::of(Value::from_bits(value)),
+                                ..$carried
+                            };
+                        }
+                        $at = following($at);
                     }
-                    if const { row_produces(LaneFields::<$prefix>::OPCODE) } {
-                        $carried = Carried { acc: Slot::of(Value::from_bits(value)), ..$carried };
-                    }
-                    $at = following($at);
+                    Step::Control(_) | Step::Unresolved => sibling!(
+                        const { row_miss::<{ $flag }>(LaneFields::<$prefix>::OPCODE) },
+                        $r,
+                        $at,
+                        $carried
+                    ),
                 }
-                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<$prefix>::OPCODE) }, $r, $at, $carried),
-            }
-        }}; }
+            }};
+        }
         if const { LaneFields::<$prefix>::FLAG_ROLE } {
-            if prefix_i.imm() != 0 { prefix_at!(FLAG_SET) } else { prefix_at!(FLAG_CLEAR) }
+            if prefix_i.imm() != 0 {
+                prefix_at!(FLAG_SET)
+            } else {
+                prefix_at!(FLAG_CLEAR)
+            }
         } else {
             prefix_at!(FLAG_UNREAD)
         }
@@ -2921,43 +4363,95 @@ macro_rules! target_prefix_row {
 
 /// The conditional test `$test` of a target run at its record `$at` (`$test_i`) with the run's `$carried`, as `compare_jump_row`'s
 /// instance runs it: `$comparison` (`Some`) folds its row to that comparison; `$constant` states the operand kinds; `$held` as `target_run`'s.
-macro_rules! target_test { ($cx:ident, $r:ident, $at:ident, $test_i:ident, $carried:ident, $test:ident, $comparison:expr, $constant:expr, $held:expr) => {{
+macro_rules! target_test {
+    ($cx:ident, $r:ident, $at:ident, $test_i:ident, $carried:ident, $test:ident, $comparison:expr, $constant:expr, $held:expr) => {{
         // SAFETY: the arm below tested the operand kinds `$constant` states (`compare_operands`).
         if let Some(constant) = $constant {
             unsafe {
-                std::hint::assert_unchecked(Operand($test_i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register));
-                std::hint::assert_unchecked(Operand($test_i.c).kind() == Some(if constant { quench_runtime::bytecode::OperandKind::Constant } else { quench_runtime::bytecode::OperandKind::Register }));
+                std::hint::assert_unchecked(
+                    Operand($test_i.b).kind()
+                        == Some(quench_runtime::bytecode::OperandKind::Register),
+                );
+                std::hint::assert_unchecked(
+                    Operand($test_i.c).kind()
+                        == Some(if constant {
+                            quench_runtime::bytecode::OperandKind::Constant
+                        } else {
+                            quench_runtime::bytecode::OperandKind::Register
+                        }),
+                );
             }
         }
         let fields = LaneFields::<$test, { FLAG_UNREAD }>($test_i);
         let held: Option<u64> = $held;
         let decoded = match ($comparison, row_decode!($test, { FLAG_UNREAD }, fields)) {
-            (Some(comparison), Some(Operation::CompareJump { left, right, negate, .. })) => {
-                let left = if held.is_some() { Operand::constant(0).unwrap_or(left) } else { left };
-                Some(Operation::CompareJump { comparison, left, right, negate })
+            (
+                Some(comparison),
+                Some(Operation::CompareJump {
+                    left,
+                    right,
+                    negate,
+                    ..
+                }),
+            ) => {
+                let left = if held.is_some() {
+                    Operand::constant(0).unwrap_or(left)
+                } else {
+                    left
+                };
+                Some(Operation::CompareJump {
+                    comparison,
+                    left,
+                    right,
+                    negate,
+                })
             }
             (_, decoded) => decoded,
         };
-        let Some(operation) = decoded else { sibling!(general_step_in_lane, $r, $at, $carried) };
+        let Some(operation) = decoded else {
+            sibling!(general_step_in_lane, $r, $at, $carried)
+        };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = row_frame::<$test, ACC_NONE, FLAG_UNREAD>($cx, $r, $at, $test_i, $carried);
         if let Some(word) = held {
-            frame.reads = frame.reads.with_immediate(Value::integer(word as u32 as i32));
+            frame.reads = frame
+                .reads
+                .with_immediate(Value::integer(word as u32 as i32));
         }
-        match row_step!(LaneFields::<$test>::OPCODE, &mut stage, &mut frame, operation) {
+        match row_step!(
+            LaneFields::<$test>::OPCODE,
+            &mut stage,
+            &mut frame,
+            operation
+        ) {
             Step::Control(LaneControl::Edge(Edge::Target)) => {
                 // SAFETY: as the read of `$test_i` above.
                 let backward_test = unsafe { (*$at).jump() } <= 0;
-                resume!($cx, crate::dispatch_fast::take_jump($cx, $r, $at, backward_test, $carried, None))
+                resume!(
+                    $cx,
+                    crate::dispatch_fast::take_jump($cx, $r, $at, backward_test, $carried, None)
+                )
             }
-            Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => next!($cx, $r, following($at), $carried),
-            Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<FLAG_UNREAD>(LaneFields::<$test>::OPCODE) }, $r, $at, $carried),
+            Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => {
+                next!($cx, $r, following($at), $carried)
+            }
+            Step::Control(_) | Step::Unresolved => sibling!(
+                const { row_miss::<FLAG_UNREAD>(LaneFields::<$test>::OPCODE) },
+                $r,
+                $at,
+                $carried
+            ),
         }
-}}; }
+    }};
+}
 
 /// The bits of a target run's back edge record's `mode` holding its test's code (`target_comparison`; written by `target_test_word`).
 pub(crate) const TARGET_TEST_SHIFT: u32 = 2;
-const _: () = assert!(quench_runtime::staged::MODE_DEAD_FIRST | quench_runtime::staged::MODE_BACKWARD < 1 << TARGET_TEST_SHIFT && 16 << TARGET_TEST_SHIFT <= quench_runtime::staged::raw_bit(0));
+const _: () = assert!(
+    quench_runtime::staged::MODE_DEAD_FIRST | quench_runtime::staged::MODE_BACKWARD
+        < 1 << TARGET_TEST_SHIFT
+        && 16 << TARGET_TEST_SHIFT <= quench_runtime::staged::raw_bit(0)
+);
 
 /// A backward jump's target run (`FUSED_TARGET`), run in the jump's record `$ip` once the jump is taken: the
 /// back edge's fuel check (a safepoint at the target, before its run, as `take_jump` makes it), then the
@@ -3032,8 +4526,14 @@ macro_rules! target_run {
 /// The comparisons a target run's test may fix at install (`target_comparison`), in code order.
 const TARGET_COMPARISONS: [u32; 6] = {
     use oxc_ast::ast::BinaryOperator as B;
-    [B::LessThan as u32, B::LessEqualThan as u32, B::GreaterThan as u32, B::GreaterEqualThan as u32,
-        B::StrictEquality as u32, B::StrictInequality as u32]
+    [
+        B::LessThan as u32,
+        B::LessEqualThan as u32,
+        B::GreaterThan as u32,
+        B::GreaterEqualThan as u32,
+        B::StrictEquality as u32,
+        B::StrictInequality as u32,
+    ]
 };
 
 /// Whether the fixed comparison `operator` (one of `TARGET_COMPARISONS`) holds of the int32s `left` and `right`.
@@ -3053,11 +4553,16 @@ pub(crate) const fn int32_comparison_holds(operator: u32, left: i32, right: i32)
 /// The `mode` bits a proven loop step's back edge over `test` adds (`PROVEN_STEP`): none for a
 /// register-register test; a register-constant test's int32 constant from `EQUALITY_IMMEDIATE_SHIFT`,
 /// which the step compares its counter with. `None` for a test of any other constant.
-pub(crate) fn proven_step_word(test: &crate::dispatch_fast::LaneInstruction, constants: &[Value]) -> Option<u64> {
+pub(crate) fn proven_step_word(
+    test: &crate::dispatch_fast::LaneInstruction,
+    constants: &[Value],
+) -> Option<u64> {
     let right = Operand(test.c);
     match right.kind()? {
         quench_runtime::bytecode::OperandKind::Register => Some(0),
-        quench_runtime::bytecode::OperandKind::Constant => constants.get(usize::from(right.payload()))?.as_int()
+        quench_runtime::bytecode::OperandKind::Constant => constants
+            .get(usize::from(right.payload()))?
+            .as_int()
             .map(|int| u64::from(int as u32) << EQUALITY_IMMEDIATE_SHIFT),
         _ => None,
     }
@@ -3072,7 +4577,10 @@ pub(crate) const PROVEN_STEP: u8 = 0x40;
 pub(crate) const fn target_comparison_of(code: u8) -> (u32, bool) {
     // Code 0 (no fixed comparison) is evaluated too where its arm is not taken: it reads the first.
     let index = code.saturating_sub(1) as usize;
-    (TARGET_COMPARISONS[index / OPERAND_FORMS_INDEX], index % OPERAND_FORMS_INDEX == 1)
+    (
+        TARGET_COMPARISONS[index / OPERAND_FORMS_INDEX],
+        index % OPERAND_FORMS_INDEX == 1,
+    )
 }
 
 /// The fixed comparison code of the `JumpBinaryFalse` record `test` (`target_run`'s `$cmp`): its
@@ -3080,7 +4588,12 @@ pub(crate) const fn target_comparison_of(code: u8) -> (u32, bool) {
 /// `0` (the record's own comparison, switched on at run time) for any other.
 pub(crate) fn target_comparison(test: &crate::dispatch_fast::LaneInstruction) -> u8 {
     use quench_runtime::bytecode::OperandKind::{Constant, Register};
-    let Some(index) = TARGET_COMPARISONS.iter().position(|operator| *operator == u32::from(test.a)) else { return 0 };
+    let Some(index) = TARGET_COMPARISONS
+        .iter()
+        .position(|operator| *operator == u32::from(test.a))
+    else {
+        return 0;
+    };
     let constant = match (Operand(test.b).kind(), Operand(test.c).kind()) {
         (Some(Register), Some(Register)) => false,
         (Some(Register), Some(Constant)) => true,
@@ -3092,7 +4605,12 @@ pub(crate) fn target_comparison(test: &crate::dispatch_fast::LaneInstruction) ->
 /// The operators a `Binary` fused with a truth jump fixes at install (`fused::equality_fusion`), by index: `==`, `!=`, `===`, `!==`.
 const EQUALITY_OPERATORS: [u32; 4] = {
     use oxc_ast::ast::BinaryOperator as B;
-    [B::Equality as u32, B::Inequality as u32, B::StrictEquality as u32, B::StrictInequality as u32]
+    [
+        B::Equality as u32,
+        B::Inequality as u32,
+        B::StrictEquality as u32,
+        B::StrictInequality as u32,
+    ]
 };
 
 /// The right operand forms of a fixed equality: two registers (0); a register and an int32 constant (1), which
@@ -3104,13 +4622,20 @@ pub(crate) const EQUALITY_IMMEDIATE_SHIFT: u32 = 32;
 const _: () = assert!(quench_runtime::staged::MODE_RAW_OUT < 1 << EQUALITY_IMMEDIATE_SHIFT);
 
 /// The `CMP` code of a fixed equality: operator index `index` in `EQUALITY_OPERATORS`, operand form `form`. 1 to 12; 0 is none.
-pub(crate) const fn equality_code(index: u8, form: u8) -> u8 { 1 + EQUALITY_FORMS * index + form }
+pub(crate) const fn equality_code(index: u8, form: u8) -> u8 {
+    1 + EQUALITY_FORMS * index + form
+}
 
 /// The operator (a `BinaryOperator`'s value) and operand form a fixed-equality `CMP` code names (`equality_code`); `None` for 0.
 pub(crate) const fn equality_fixed(code: u8) -> Option<(u32, u8)> {
-    if code == 0 { return None; }
+    if code == 0 {
+        return None;
+    }
     let index = (code - 1) / EQUALITY_FORMS;
-    Some((EQUALITY_OPERATORS[index as usize], (code - 1) % EQUALITY_FORMS))
+    Some((
+        EQUALITY_OPERATORS[index as usize],
+        (code - 1) % EQUALITY_FORMS,
+    ))
 }
 
 /// The `FUSED_TARGET` copy slot of no row: `target_run`'s `$copy` for a target run with no copy.
@@ -3121,37 +4646,112 @@ const NO_COPY: u16 = quench_runtime::staged::NO_LINK;
 /// `match` on a constant).
 macro_rules! row_decode {
     ($op:ident, $flag:expr, $fields:ident) => {
-        if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Flow)) } {
+        if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::Flow)
+            )
+        } {
             Operation::decode_flow($fields, quench_runtime::staged::DecodeContext::EMPTY)
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Local)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::Local)
+            )
+        } {
             Operation::decode_local(quench_runtime::staged::Fields::wide($fields))
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Value)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::Value)
+            )
+        } {
             Operation::decode_value(quench_runtime::staged::Fields::wide($fields))
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Generic)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::Generic)
+            )
+        } {
             Operation::decode_generic(quench_runtime::staged::Fields::wide($fields))
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::WasmInt)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::WasmInt)
+            )
+        } {
             Operation::decode_wasm_int(quench_runtime::staged::Fields::wide($fields))
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::Names)
+            )
+        } {
             Operation::decode_names(quench_runtime::staged::Fields::wide($fields))
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::Element)
+            )
+        } {
             Operation::decode_element(quench_runtime::staged::Fields::wide($fields))
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::WasmFloat)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::WasmFloat)
+            )
+        } {
             Operation::decode_wasm_float(quench_runtime::staged::Fields::wide($fields))
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::WasmState)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::WasmState)
+            )
+        } {
             Operation::decode_wasm_state($fields, quench_runtime::staged::DecodeContext::EMPTY)
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::WasmMemory)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::WasmMemory)
+            )
+        } {
             Operation::decode_wasm_access($fields, quench_runtime::staged::DecodeContext::EMPTY)
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::WasmVector)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::WasmVector)
+            )
+        } {
             Operation::decode_wasm_vector($fields, quench_runtime::staged::DecodeContext::EMPTY)
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Property)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::Property)
+            )
+        } {
             // A named read, a named store or `delete` (`f5df21c6c1`): without it every GetField row
             // decoded to nothing and left for the general step.
             Operation::decode_property(quench_runtime::staged::Fields::wide($fields))
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Literal)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::Literal)
+            )
+        } {
             Operation::decode_literal(quench_runtime::staged::Fields::wide($fields), ())
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Lane)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::Lane)
+            )
+        } {
             Operation::decode_lane(quench_runtime::staged::Fields::wide($fields))
-        } else if const { matches!(LaneFields::<$op, $flag>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Proved)) } {
+        } else if const {
+            matches!(
+                LaneFields::<$op, $flag>::OPCODE.staged(),
+                Some(quench_runtime::bytecode::Decoder::Proved)
+            )
+        } {
             // A by-name load's proof of its global is the lane's own binding (`row_frame`), so the
             // proof is the unit.
             Operation::decode_load_name(quench_runtime::staged::Fields::wide($fields), ())
@@ -3176,24 +4776,41 @@ const INSTANCEOF_SLOT: u8 = 9;
 /// which no comparison jump tests.
 const fn compare_slot(operator: u32) -> Option<u8> {
     use oxc_ast::ast::BinaryOperator as B;
-    if operator <= B::GreaterEqualThan as u32 { Some(operator as u8) }
-    else if operator == B::In as u32 { Some(IN_SLOT) }
-    else if operator == B::Instanceof as u32 { Some(INSTANCEOF_SLOT) }
-    else { None }
+    if operator <= B::GreaterEqualThan as u32 {
+        Some(operator as u8)
+    } else if operator == B::In as u32 {
+        Some(IN_SLOT)
+    } else if operator == B::Instanceof as u32 {
+        Some(INSTANCEOF_SLOT)
+    } else {
+        None
+    }
 }
 
 /// `compare_slot`'s inverse.
 const fn slot_operator(slot: u8) -> u32 {
     use oxc_ast::ast::BinaryOperator as B;
-    match slot { IN_SLOT => B::In as u32, INSTANCEOF_SLOT => B::Instanceof as u32, slot => slot as u32 }
+    match slot {
+        IN_SLOT => B::In as u32,
+        INSTANCEOF_SLOT => B::Instanceof as u32,
+        slot => slot as u32,
+    }
 }
 
 /// The comparisons whose jumps also have instances that fix their operand kinds (`FLAG_COMPARE_FORMED`):
 /// the relations and the equalities a loop, a recursion or a state test (`this.state == STATE_X`) makes.
 const FORMED_COMPARISONS: [u32; 8] = {
     use oxc_ast::ast::BinaryOperator as B;
-    [B::LessThan as u32, B::LessEqualThan as u32, B::GreaterThan as u32, B::GreaterEqualThan as u32,
-        B::StrictEquality as u32, B::StrictInequality as u32, B::Equality as u32, B::Inequality as u32]
+    [
+        B::LessThan as u32,
+        B::LessEqualThan as u32,
+        B::GreaterThan as u32,
+        B::GreaterEqualThan as u32,
+        B::StrictEquality as u32,
+        B::StrictInequality as u32,
+        B::Equality as u32,
+        B::Inequality as u32,
+    ]
 };
 /// The first `FLAG` of a comparison jump that fixes its operator, a `FORMED_COMPARISONS` entry, and its
 /// operand kinds: `FLAG_COMPARE_FORMED + 2 * entry + form`, where form 0 is two registers and 1 a register
@@ -3204,15 +4821,23 @@ const _: () = assert!(FLAG_COMPARE_FORMED as usize + 2 * FORMED_COMPARISONS.len(
 /// The nullish tests a comparison jump's instance fixes (`FLAG_COMPARE_NULLISH + entry`): an equality of a
 /// register and a constant `null` or `undefined` (`x == null`, `v === undefined`, `??`'s two tests), as
 /// `(strict, negated, null)`. Loose equality holds for either constant alike, so its entries name `null`.
-const NULLISH_TESTS: [(bool, bool, bool); 6] =
-    [(false, false, true), (false, true, true), (true, false, false), (true, true, false), (true, false, true), (true, true, true)];
+const NULLISH_TESTS: [(bool, bool, bool); 6] = [
+    (false, false, true),
+    (false, true, true),
+    (true, false, false),
+    (true, true, false),
+    (true, false, true),
+    (true, true, true),
+];
 /// The first `FLAG` of a nullish test's instance: past the formed instances.
 const FLAG_COMPARE_NULLISH: u8 = FLAG_COMPARE_FORMED + 2 * FORMED_COMPARISONS.len() as u8;
 const _: () = assert!(FLAG_COMPARE_NULLISH as usize + NULLISH_TESTS.len() <= 256);
 
 /// The nullish test `(strict, negated, null)` a comparison jump's `flag` fixes, `None` for any other flag.
 const fn nullish_flag(flag: u8) -> Option<(bool, bool, bool)> {
-    if flag >= FLAG_COMPARE_NULLISH && ((flag - FLAG_COMPARE_NULLISH) as usize) < NULLISH_TESTS.len() {
+    if flag >= FLAG_COMPARE_NULLISH
+        && ((flag - FLAG_COMPARE_NULLISH) as usize) < NULLISH_TESTS.len()
+    {
         Some(NULLISH_TESTS[(flag - FLAG_COMPARE_NULLISH) as usize])
     } else {
         None
@@ -3222,25 +4847,47 @@ const fn nullish_flag(flag: u8) -> Option<(bool, bool, bool)> {
 /// The nullish test instance of a comparison jump of `operator` whose right operand is the constant
 /// `constant`, its left a register: `None` for any other operator or constant.
 fn nullish_jump_row<const BACKWARD: bool>(operator: u32, constant: Value) -> Option<Handler> {
-    macro_rules! row { ($flag:expr) => { row_jump!({ quench_runtime::staged::COMPARE_JUMP_ROW }, BACKWARD, { $flag }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }) as Handler } }
+    macro_rules! row {
+        ($flag:expr) => {
+            row_jump!(
+                { quench_runtime::staged::COMPARE_JUMP_ROW },
+                BACKWARD,
+                { $flag },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK }
+            ) as Handler
+        };
+    }
     macro_rules! tests { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_NULLISH + $n)),+] } }
     let (strict, negated) = quench_runtime::vm::operations::equality_operator(operator)?;
-    let null = if constant.is_null() { true } else if constant.is_undefined() { false } else { return None };
-    let entry = NULLISH_TESTS.iter().position(|&test| test == (strict, negated, null || !strict))?;
+    let null = if constant.is_null() {
+        true
+    } else if constant.is_undefined() {
+        false
+    } else {
+        return None;
+    };
+    let entry = NULLISH_TESTS
+        .iter()
+        .position(|&test| test == (strict, negated, null || !strict))?;
     let table: [Handler; NULLISH_TESTS.len()] = tests!(0 1 2 3 4 5);
     Some(table[entry])
 }
 
 /// The Boolean tests a comparison jump's instance fixes (`FLAG_COMPARE_BOOLEAN + entry`): an identity test of a
 /// register and a constant `true` or `false` (`x === true`, `x !== false`), as `(expected, negated)`.
-const BOOLEAN_TESTS: [(bool, bool); 4] = [(true, false), (true, true), (false, false), (false, true)];
+const BOOLEAN_TESTS: [(bool, bool); 4] =
+    [(true, false), (true, true), (false, false), (false, true)];
 /// The first `FLAG` of a Boolean test's instance: past the nullish instances.
 const FLAG_COMPARE_BOOLEAN: u8 = FLAG_COMPARE_NULLISH + NULLISH_TESTS.len() as u8;
 const _: () = assert!(FLAG_COMPARE_BOOLEAN as usize + BOOLEAN_TESTS.len() <= 256);
 
 /// The Boolean test `(expected, negated)` a comparison jump's `flag` fixes, `None` for any other flag.
 const fn boolean_flag(flag: u8) -> Option<(bool, bool)> {
-    if flag >= FLAG_COMPARE_BOOLEAN && ((flag - FLAG_COMPARE_BOOLEAN) as usize) < BOOLEAN_TESTS.len() {
+    if flag >= FLAG_COMPARE_BOOLEAN
+        && ((flag - FLAG_COMPARE_BOOLEAN) as usize) < BOOLEAN_TESTS.len()
+    {
         Some(BOOLEAN_TESTS[(flag - FLAG_COMPARE_BOOLEAN) as usize])
     } else {
         None
@@ -3250,12 +4897,27 @@ const fn boolean_flag(flag: u8) -> Option<(bool, bool)> {
 /// The Boolean test instance of a comparison jump of `operator` whose right operand is the constant `constant`,
 /// its left a register: `None` for any other operator (only strict equality) or constant (only a Boolean).
 fn boolean_jump_row<const BACKWARD: bool>(operator: u32, constant: Value) -> Option<Handler> {
-    macro_rules! row { ($flag:expr) => { row_jump!({ quench_runtime::staged::COMPARE_JUMP_ROW }, BACKWARD, { $flag }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }) as Handler } }
+    macro_rules! row {
+        ($flag:expr) => {
+            row_jump!(
+                { quench_runtime::staged::COMPARE_JUMP_ROW },
+                BACKWARD,
+                { $flag },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK }
+            ) as Handler
+        };
+    }
     macro_rules! tests { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_BOOLEAN + $n)),+] } }
     let (strict, negated) = quench_runtime::vm::operations::equality_operator(operator)?;
-    if !strict { return None }
+    if !strict {
+        return None;
+    }
     let expected = constant.as_bool()?;
-    let entry = BOOLEAN_TESTS.iter().position(|&test| test == (expected, negated))?;
+    let entry = BOOLEAN_TESTS
+        .iter()
+        .position(|&test| test == (expected, negated))?;
     let table: [Handler; BOOLEAN_TESTS.len()] = tests!(0 1 2 3);
     Some(table[entry])
 }
@@ -3286,7 +4948,9 @@ const fn operand_fixed_offset(flag: u8) -> Option<u8> {
 
 /// The operator a comparison jump's `flag` fixes, `None` for any other flag.
 const fn compare_flag(flag: u8) -> Option<u32> {
-    if flag >= FLAG_COMPARE && flag < FLAG_COMPARE + COMPARE_OPERATORS { return Some(slot_operator(flag - FLAG_COMPARE)) }
+    if flag >= FLAG_COMPARE && flag < FLAG_COMPARE + COMPARE_OPERATORS {
+        return Some(slot_operator(flag - FLAG_COMPARE));
+    }
     if let Some(offset) = operand_fixed_offset(flag) {
         return Some(FORMED_COMPARISONS[(offset / OPERAND_FORMS) as usize]);
     }
@@ -3304,14 +4968,27 @@ const fn compare_operands(flag: u8) -> Option<bool> {
 
 /// Whether a comparison jump's `flag` is a proven instance (`FLAG_COMPARE_PROVEN`), whose operands are int32s.
 const fn proven_compare_flag(flag: u8) -> bool {
-    flag >= FLAG_COMPARE_PROVEN && ((flag - FLAG_COMPARE_PROVEN) as usize) < OPERAND_FORMS_INDEX * FORMED_COMPARISONS.len()
+    flag >= FLAG_COMPARE_PROVEN
+        && ((flag - FLAG_COMPARE_PROVEN) as usize) < OPERAND_FORMS_INDEX * FORMED_COMPARISONS.len()
 }
 
 /// The proven instance of a comparison jump at `2 * entry + form` (`proven_compare_flag`), for the record's direction.
 fn proven_compare_row<const BACKWARD: bool>(offset: usize) -> Option<Handler> {
-    macro_rules! row { ($flag:expr) => { row_jump!({ quench_runtime::staged::COMPARE_JUMP_ROW }, BACKWARD, { $flag }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }) as Handler } }
+    macro_rules! row {
+        ($flag:expr) => {
+            row_jump!(
+                { quench_runtime::staged::COMPARE_JUMP_ROW },
+                BACKWARD,
+                { $flag },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK }
+            ) as Handler
+        };
+    }
     macro_rules! proven { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_PROVEN + $n)),+] } }
-    let table: [Handler; 2 * FORMED_COMPARISONS.len()] = proven!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15);
+    let table: [Handler; 2 * FORMED_COMPARISONS.len()] =
+        proven!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15);
     table.get(offset).copied()
 }
 
@@ -3320,7 +4997,11 @@ fn proven_compare_row<const BACKWARD: bool>(offset: usize) -> Option<Handler> {
 /// right one such a register or an int32 constant (`mode` takes the constant), and its operator a `FORMED_COMPARISONS`
 /// one that `record` decodes to. Returns the proven instance and the formed instance `compare_jump_row` chooses for
 /// the same operands, the handler the record takes back where the proof retires. `None` otherwise, the record unchanged.
-pub(crate) fn proven_compare_jump(record: &mut LaneInstruction, constants: &[Value], proven: impl Fn(Operand) -> bool + Copy) -> Option<(Handler, Handler)> {
+pub(crate) fn proven_compare_jump(
+    record: &mut LaneInstruction,
+    constants: &[Value],
+    proven: impl Fn(Operand) -> bool + Copy,
+) -> Option<(Handler, Handler)> {
     const OP: u16 = quench_runtime::staged::COMPARE_JUMP_ROW;
     if record.handler == jump_row::<OP>(true) as *const () {
         proven_compare_of::<true>(record, constants, proven)
@@ -3335,29 +5016,41 @@ pub(crate) fn proven_compare_jump(record: &mut LaneInstruction, constants: &[Val
 /// handler checked by the caller), where its operator is one of those and its record decodes to that comparison.
 fn formed_compare_of(record: &LaneInstruction) -> Option<(usize, Operand, Operand)> {
     let operator = u32::from(record.a);
-    let entry = FORMED_COMPARISONS.iter().position(|&formed| formed == operator)?;
+    let entry = FORMED_COMPARISONS
+        .iter()
+        .position(|&formed| formed == operator)?;
     let decodes_so = matches!(Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(record))),
         Some(Operation::CompareJump { comparison, .. }) if comparison == quench_runtime::staged::Comparison::of_operator(operator));
     decodes_so.then_some((entry, Operand(record.b), Operand(record.c)))
 }
 
-fn proven_compare_of<const BACKWARD: bool>(record: &mut LaneInstruction, constants: &[Value], proven: impl Fn(Operand) -> bool) -> Option<(Handler, Handler)> {
+fn proven_compare_of<const BACKWARD: bool>(
+    record: &mut LaneInstruction,
+    constants: &[Value],
+    proven: impl Fn(Operand) -> bool,
+) -> Option<(Handler, Handler)> {
     use quench_runtime::bytecode::OperandKind::{Constant, Register};
     let (entry, left, right) = formed_compare_of(record)?;
-    if left.kind() != Some(Register) || !proven(left) { return None }
+    if left.kind() != Some(Register) || !proven(left) {
+        return None;
+    }
     let operator = FORMED_COMPARISONS[entry];
     let (form, mode) = match right.kind() {
         Some(Register) if proven(right) => (0, 0),
         Some(Constant) => {
             let constant = constants.get(usize::from(right.payload()))?;
-            if constant.as_int().is_none() { return None }
+            if constant.as_int().is_none() {
+                return None;
+            }
             (1, constant.to_bits())
         }
         _ => return None,
     };
     let formed = compare_jump_row::<BACKWARD>(operator, left, right)?;
     let proven_handler = proven_compare_row::<BACKWARD>(2 * entry + form)?;
-    if form == 1 { record.mode = mode; }
+    if form == 1 {
+        record.mode = mode;
+    }
     Some((proven_handler, formed))
 }
 
@@ -3376,11 +5069,19 @@ pub(crate) fn guarded_compare_jump(record: &LaneInstruction) -> Option<Handler> 
     } else if record.handler == jump_row::<OP>(false) as *const () {
         false
     } else {
-        return None
+        return None;
     };
     let (entry, left, right) = formed_compare_of(record)?;
-    if left.kind() != Some(quench_runtime::bytecode::OperandKind::Register) || right.kind() != Some(quench_runtime::bytecode::OperandKind::Register) { return None }
-    if backward { compare_guarded_instances::<true>().get(entry).copied() } else { compare_guarded_instances::<false>().get(entry).copied() }
+    if left.kind() != Some(quench_runtime::bytecode::OperandKind::Register)
+        || right.kind() != Some(quench_runtime::bytecode::OperandKind::Register)
+    {
+        return None;
+    }
+    if backward {
+        compare_guarded_instances::<true>().get(entry).copied()
+    } else {
+        compare_guarded_instances::<false>().get(entry).copied()
+    }
 }
 
 script_handler! {
@@ -3406,26 +5107,62 @@ script_handler! {
 /// Whether `handler`, a `compare_jump_row` instance, fixes its right operand as a constant: one of the
 /// formed register-constant instances (`compare_operands`).
 fn compare_operands_of<const BACKWARD: bool>(handler: Handler) -> Option<bool> {
-    macro_rules! row { ($flag:expr) => { row_jump!({ quench_runtime::staged::COMPARE_JUMP_ROW }, BACKWARD, { $flag }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }) as Handler } }
+    macro_rules! row {
+        ($flag:expr) => {
+            row_jump!(
+                { quench_runtime::staged::COMPARE_JUMP_ROW },
+                BACKWARD,
+                { $flag },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK }
+            ) as Handler
+        };
+    }
     macro_rules! constant_formed { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_FORMED + $n)),+] } }
     let constant: [Handler; FORMED_COMPARISONS.len()] = constant_formed!(1 3 5 7 9 11 13 15);
-    Some(constant.iter().any(|row| *row as *const () == handler as *const ()))
+    Some(
+        constant
+            .iter()
+            .any(|row| *row as *const () == handler as *const ()),
+    )
 }
 
 /// The instance of the comparison jump row whose comparison is `operator`'s, and whose operand kinds are
 /// `left` and `right`'s where the operator is a `FORMED_COMPARISONS` one and those are a register and a
 /// register or a constant; `None` past the codes.
-fn compare_jump_row<const BACKWARD: bool>(operator: u32, left: Operand, right: Operand) -> Option<Handler> {
+fn compare_jump_row<const BACKWARD: bool>(
+    operator: u32,
+    left: Operand,
+    right: Operand,
+) -> Option<Handler> {
     use quench_runtime::bytecode::OperandKind::{Constant, Register};
-    macro_rules! row { ($flag:expr) => { row_jump!({ quench_runtime::staged::COMPARE_JUMP_ROW }, BACKWARD, { $flag }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }) as Handler } }
+    macro_rules! row {
+        ($flag:expr) => {
+            row_jump!(
+                { quench_runtime::staged::COMPARE_JUMP_ROW },
+                BACKWARD,
+                { $flag },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK },
+                { quench_runtime::staged::NO_LINK }
+            ) as Handler
+        };
+    }
     macro_rules! formed { ($($n:literal)+) => { [$(row!(FLAG_COMPARE_FORMED + $n)),+] } }
     let form = match (left.kind(), right.kind()) {
         (Some(Register), Some(Register)) => Some(0),
         (Some(Register), Some(Constant)) => Some(1),
         _ => None,
     };
-    if let (Some(entry), Some(form)) = (FORMED_COMPARISONS.iter().position(|&formed| formed == operator), form) {
-        let table: [Handler; 2 * FORMED_COMPARISONS.len()] = formed!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15);
+    if let (Some(entry), Some(form)) = (
+        FORMED_COMPARISONS
+            .iter()
+            .position(|&formed| formed == operator),
+        form,
+    ) {
+        let table: [Handler; 2 * FORMED_COMPARISONS.len()] =
+            formed!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15);
         return Some(table[2 * entry + form]);
     }
     macro_rules! rows { ($($n:literal)+) => { [$(row!(FLAG_COMPARE + $n)),+] } }
@@ -3437,16 +5174,65 @@ fn compare_jump_row<const BACKWARD: bool>(operator: u32, left: Operand, right: O
 /// (`compare_jump_row`, or a `compare_guarded_row` either direction); `None` for any other handler. A record moved back to its plain row
 /// takes its instance again at its next run, so the move undoes only what the run learned.
 pub(crate) fn unformed_compare_jump(handler: *const ()) -> Option<Handler> {
-    fn instances<const BACKWARD: bool>() -> [Handler; COMPARE_OPERATORS as usize + 4 * FORMED_COMPARISONS.len() + NULLISH_TESTS.len() + BOOLEAN_TESTS.len()] {
-        macro_rules! row { ($flag:expr) => { row_jump!({ quench_runtime::staged::COMPARE_JUMP_ROW }, BACKWARD, { $flag }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }) as Handler } }
+    fn instances<const BACKWARD: bool>() -> [Handler;
+        COMPARE_OPERATORS as usize
+            + 4 * FORMED_COMPARISONS.len()
+            + NULLISH_TESTS.len()
+            + BOOLEAN_TESTS.len()] {
+        macro_rules! row {
+            ($flag:expr) => {
+                row_jump!(
+                    { quench_runtime::staged::COMPARE_JUMP_ROW },
+                    BACKWARD,
+                    { $flag },
+                    { quench_runtime::staged::NO_LINK },
+                    { quench_runtime::staged::NO_LINK },
+                    { quench_runtime::staged::NO_LINK }
+                ) as Handler
+            };
+        }
         macro_rules! rows { ($($n:literal)+) => { [$(row!(FLAG_COMPARE + $n)),+] } }
         rows!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51)
     }
-    const _: () = assert!(COMPARE_OPERATORS as usize + 4 * FORMED_COMPARISONS.len() + NULLISH_TESTS.len() + BOOLEAN_TESTS.len() == 52);
-    if instances::<false>().iter().any(|row| *row as *const () == handler) { return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(false)) }
-    if instances::<true>().iter().any(|row| *row as *const () == handler) { return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(true)) }
-    if compare_guarded_instances::<false>().iter().any(|row| *row as *const () == handler) { return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(false)) }
-    if compare_guarded_instances::<true>().iter().any(|row| *row as *const () == handler) { return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(true)) }
+    const _: () = assert!(
+        COMPARE_OPERATORS as usize
+            + 4 * FORMED_COMPARISONS.len()
+            + NULLISH_TESTS.len()
+            + BOOLEAN_TESTS.len()
+            == 52
+    );
+    if instances::<false>()
+        .iter()
+        .any(|row| *row as *const () == handler)
+    {
+        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
+            false,
+        ));
+    }
+    if instances::<true>()
+        .iter()
+        .any(|row| *row as *const () == handler)
+    {
+        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
+            true,
+        ));
+    }
+    if compare_guarded_instances::<false>()
+        .iter()
+        .any(|row| *row as *const () == handler)
+    {
+        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
+            false,
+        ));
+    }
+    if compare_guarded_instances::<true>()
+        .iter()
+        .any(|row| *row as *const () == handler)
+    {
+        return Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
+            true,
+        ));
+    }
     None
 }
 
@@ -3743,15 +5529,21 @@ const GENERIC_SHARDS: usize = 16;
 /// (`numeric_row`), so an edit to the Number step recompiles only those units (its 75 rows were in all 16 beside
 /// 1,224 others); every other row keeps its module, so its unit's inlining stays as it was.
 const fn generated_row_shard(op: u16, acc: u8, flag: u8) -> usize {
-    let hash = op as usize * OP_HASH_MULTIPLIER + flag as usize * FLAG_HASH_MULTIPLIER + acc as usize;
-    if crate::dispatch_fast::numeric_row(&[op]) { NUMERIC_SHARD_BASE + hash % NUMERIC_SHARDS } else { hash % GENERIC_SHARDS }
+    let hash =
+        op as usize * OP_HASH_MULTIPLIER + flag as usize * FLAG_HASH_MULTIPLIER + acc as usize;
+    if crate::dispatch_fast::numeric_row(&[op]) {
+        NUMERIC_SHARD_BASE + hash % NUMERIC_SHARDS
+    } else {
+        hash % GENERIC_SHARDS
+    }
 }
 
 /// The lane handler of opcode `OP`'s staged row at accumulator field `ACC` and site fact `FLAG`
 /// (`generated_row!`, `generated_row.rs`). Its instances are many and large, and rustc keeps all
 /// instances of one function in its module's codegen unit, so the body lives in 20 shard modules.
 /// Only constant evaluation may call this (`generated_row!`): a compiled call would name every shard's instance.
-pub(crate) const fn generated_row_handler<const OP: u16, const ACC: u8, const FLAG: u8>() -> Handler {
+pub(crate) const fn generated_row_handler<const OP: u16, const ACC: u8, const FLAG: u8>() -> Handler
+{
     match generated_row_shard(OP, ACC, FLAG) {
         0 => generated_rows_0::generated_row::<OP, ACC, FLAG>,
         1 => generated_rows_1::generated_row::<OP, ACC, FLAG>,
@@ -3812,9 +5604,13 @@ pub(crate) mod protocol_family {
     /// Generator resumes and suspensions (`generator_miss_of`).
     pub(crate) const GENERATOR: u16 = 13 << 8;
     /// The family of `miss`.
-    pub(crate) const fn of(miss: u16) -> u16 { miss & FAMILY_MASK }
+    pub(crate) const fn of(miss: u16) -> u16 {
+        miss & FAMILY_MASK
+    }
     /// The family's static parameters in `miss`.
-    pub(crate) const fn parameters(miss: u16) -> u8 { (miss & PARAMETER_MASK) as u8 }
+    pub(crate) const fn parameters(miss: u16) -> u8 {
+        (miss & PARAMETER_MASK) as u8
+    }
 }
 
 /// The body that completes protocol record `miss` (`protocol_row`) when its row leaves the record
@@ -3852,12 +5648,25 @@ const fn later_protocol_miss(miss: u16) -> Handler {
 /// ones `row_decode!` decodes (a call's, a named read's, or no staged decoder at all), so the row
 /// decodes to nothing and leaves at its miss on every record. Keep this list in step with `row_decode!`.
 pub(crate) const fn protocol_row_declines(op: Op) -> bool {
-    !matches!(op.staged(), Some(
-        quench_runtime::bytecode::Decoder::Flow | quench_runtime::bytecode::Decoder::Local | quench_runtime::bytecode::Decoder::Value
-            | quench_runtime::bytecode::Decoder::Generic | quench_runtime::bytecode::Decoder::WasmInt | quench_runtime::bytecode::Decoder::Names
-            | quench_runtime::bytecode::Decoder::Element | quench_runtime::bytecode::Decoder::WasmFloat | quench_runtime::bytecode::Decoder::WasmState
-            | quench_runtime::bytecode::Decoder::WasmMemory | quench_runtime::bytecode::Decoder::WasmVector | quench_runtime::bytecode::Decoder::Literal
-            | quench_runtime::bytecode::Decoder::Lane | quench_runtime::bytecode::Decoder::Proved))
+    !matches!(
+        op.staged(),
+        Some(
+            quench_runtime::bytecode::Decoder::Flow
+                | quench_runtime::bytecode::Decoder::Local
+                | quench_runtime::bytecode::Decoder::Value
+                | quench_runtime::bytecode::Decoder::Generic
+                | quench_runtime::bytecode::Decoder::WasmInt
+                | quench_runtime::bytecode::Decoder::Names
+                | quench_runtime::bytecode::Decoder::Element
+                | quench_runtime::bytecode::Decoder::WasmFloat
+                | quench_runtime::bytecode::Decoder::WasmState
+                | quench_runtime::bytecode::Decoder::WasmMemory
+                | quench_runtime::bytecode::Decoder::WasmVector
+                | quench_runtime::bytecode::Decoder::Literal
+                | quench_runtime::bytecode::Decoder::Lane
+                | quench_runtime::bytecode::Decoder::Proved
+        )
+    )
 }
 
 /// The handler a protocol record of opcode `OP` at miss `MISS` is installed with: `protocol_row`, or, where
@@ -3953,11 +5762,17 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
 /// The leaf form of the `Return` record whose miss is `miss` (`returning_code(RETURN_KIND, leaf)`), which
 /// completes its activation in the lane (`Frame::ret`); `None` for any other miss, a constant return's among them.
 pub(crate) const fn return_form(miss: u16) -> Option<u8> {
-    use super::protocol_misses::returns::{returning_code, LEAF_FORMS, RETURN_KIND};
-    if protocol_family::of(miss) != protocol_family::RETURN { return None; }
+    use super::protocol_misses::returns::{LEAF_FORMS, RETURN_KIND, returning_code};
+    if protocol_family::of(miss) != protocol_family::RETURN {
+        return None;
+    }
     let parameters = protocol_family::parameters(miss);
     let leaf = parameters % LEAF_FORMS;
-    if parameters == returning_code(RETURN_KIND, leaf) { Some(leaf) } else { None }
+    if parameters == returning_code(RETURN_KIND, leaf) {
+        Some(leaf)
+    } else {
+        None
+    }
 }
 
 /// The static form of the call row whose miss is `miss` (`CallForm`): a plain script call of a
@@ -3968,16 +5783,37 @@ pub(crate) const fn call_form(miss: u16) -> Option<CallForm> {
     use super::protocol_misses::script_call as code;
     let parameters = protocol_family::parameters(miss);
     match protocol_family::of(miss) {
-        protocol_family::SCRIPT_CALL if parameters & !(code::PLAIN | code::RETURNS) <= code::ARGC_ANY => {
+        protocol_family::SCRIPT_CALL
+            if parameters & !(code::PLAIN | code::RETURNS) <= code::ARGC_ANY =>
+        {
             let argc = parameters & !(code::PLAIN | code::RETURNS);
-            let argc = if argc == code::ARGC_ANY { ANY_ARGC } else { argc as u16 };
-            Some(CallForm { leaf: NOT_LEAF, argc, plain: parameters & code::PLAIN != 0, returns: parameters & code::RETURNS != 0 })
+            let argc = if argc == code::ARGC_ANY {
+                ANY_ARGC
+            } else {
+                argc as u16
+            };
+            Some(CallForm {
+                leaf: NOT_LEAF,
+                argc,
+                plain: parameters & code::PLAIN != 0,
+                returns: parameters & code::RETURNS != 0,
+            })
         }
-        protocol_family::LEAF_CALL => match super::protocol_misses::leaf_call::leaf_of(parameters) {
-            Some((leaf, argc)) if leaf >= PLAIN_LEAF && leaf <= THIS_LEAF && argc <= FIXED_ARGUMENT_COPIES =>
-                Some(CallForm { leaf, argc, plain: false, returns: false }),
-            _ => None,
-        },
+        protocol_family::LEAF_CALL => {
+            match super::protocol_misses::leaf_call::leaf_of(parameters) {
+                Some((leaf, argc))
+                    if leaf >= PLAIN_LEAF && leaf <= THIS_LEAF && argc <= FIXED_ARGUMENT_COPIES =>
+                {
+                    Some(CallForm {
+                        leaf,
+                        argc,
+                        plain: false,
+                        returns: false,
+                    })
+                }
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -3992,7 +5828,9 @@ const LAST_FIXED_ARGC: u16 = 4;
 /// argument count (`leaf_call_activation`), else the plain activation at its argument count
 /// (`plain_call_activation`), each an instantiation whose count and form are constants.
 const fn call_activation(miss: u16) -> CallActivation {
-    let Some(form) = call_form(miss) else { return plain_call_activation::<ANY_ARGC> };
+    let Some(form) = call_form(miss) else {
+        return plain_call_activation::<ANY_ARGC>;
+    };
     macro_rules! leaf {
         ($form:ident) => {
             match form.argc {
@@ -4033,30 +5871,62 @@ const fn call_activation(miss: u16) -> CallActivation {
 /// callee, its parameters taking the arguments, a plain activation's room at `depth`), of an
 /// unpublished entry cell (its proof), and `this` the receiver it binds.
 #[inline(always)]
-unsafe fn plain_call_activation<const ARGC: u16>(context: *mut (), r: Registers, ip: Ip, record: *const LaneInstruction,
-    target: *const ScriptCallTarget, depth: usize, this: Value) -> Resumed {
+unsafe fn plain_call_activation<const ARGC: u16>(
+    context: *mut (),
+    r: Registers,
+    ip: Ip,
+    record: *const LaneInstruction,
+    target: *const ScriptCallTarget,
+    depth: usize,
+    this: Value,
+) -> Resumed {
     let cx = context.cast::<LaneContext>();
     // SAFETY: the function's contract.
     let (vm, i, target) = unsafe { (vm(cx), &*record, &*target) };
     debug_assert!(target.entry.activates() && !target.settles());
     // A leaf entry's own call form proves it published or not (`script_call_leaf_prove_miss`).
-    debug_assert!(target.entry != super::CallEntry::Activates || !unsafe { (*target.view).entry_published() }, "publishing unproves the view's entries");
+    debug_assert!(
+        target.entry != super::CallEntry::Activates || !unsafe { (*target.view).entry_published() },
+        "publishing unproves the view's entries"
+    );
     let argc = call_argument_count::<ARGC>(i);
     // SAFETY: the record's window of `r` holds its values.
-    let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
+    let passed = unsafe {
+        r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())))
+            .cast_const()
+    };
     let mut depth = depth;
     // A callee whose entry cell holds a body that pays its entry runs it before any activation exists;
     // a returning call's completion is its caller's, which no body runs before.
-    if let Some(method) = (i.a & quench_runtime::bytecode::RETURN_REGISTER == 0).then(|| unsafe { (*target.view).entered_cell_body() }).flatten() {
-        if let Some(resumed) = super::enter_cell_body_in_lane(cx, r, ip, target, method, passed, argc, this) {
+    if let Some(method) = (i.a & quench_runtime::bytecode::RETURN_REGISTER == 0)
+        .then(|| unsafe { (*target.view).entered_cell_body() })
+        .flatten()
+    {
+        if let Some(resumed) =
+            super::enter_cell_body_in_lane(cx, r, ip, target, method, passed, argc, this)
+        {
             return resumed;
         }
         // A declined body may have made the plain activations records: the push writes over the depth it left.
         depth = vm.lane_stack.plain.depth.get();
-        if depth == 0 { vm.lane_stack.refresh_plain_bound(vm.lane_stack.values.top().addr()); }
+        if depth == 0 {
+            vm.lane_stack
+                .refresh_plain_bound(vm.lane_stack.values.top().addr());
+        }
     }
     let callee_registers = fill_window_in_lane(vm, target, passed, argc);
-    let (registers, base) = enter_plain_window(cx, vm, r, ip, target, callee_registers, depth, argc, this, true);
+    let (registers, base) = enter_plain_window(
+        cx,
+        vm,
+        r,
+        ip,
+        target,
+        callee_registers,
+        depth,
+        argc,
+        this,
+        true,
+    );
     Resumed::At(registers, base, Carried::script(cx))
 }
 
@@ -4068,10 +5938,26 @@ unsafe fn plain_call_activation<const ARGC: u16>(context: *mut (), r: Registers,
 /// As `plain_call_activation`, `target` an entry of leaf form `LEAF` whose parameters take `ARGC`
 /// values.
 #[inline(always)]
-unsafe fn leaf_call_activation<const LEAF: u8, const ARGC: u16>(context: *mut (), r: Registers, ip: Ip,
-    record: *const LaneInstruction, target: *const ScriptCallTarget, _depth: usize, this: Value) -> Resumed {
+unsafe fn leaf_call_activation<const LEAF: u8, const ARGC: u16>(
+    context: *mut (),
+    r: Registers,
+    ip: Ip,
+    record: *const LaneInstruction,
+    target: *const ScriptCallTarget,
+    _depth: usize,
+    this: Value,
+) -> Resumed {
     // SAFETY: the function's contract.
-    let (registers, base) = unsafe { super::leaf_calls::lane_run_leaf::<LEAF, ARGC>(context.cast(), r, ip, &*record, &*target, this) };
+    let (registers, base) = unsafe {
+        super::leaf_calls::lane_run_leaf::<LEAF, ARGC>(
+            context.cast(),
+            r,
+            ip,
+            &*record,
+            &*target,
+            this,
+        )
+    };
     Resumed::At(registers, base, Carried::script(context.cast()))
 }
 
@@ -4079,8 +5965,13 @@ unsafe fn leaf_call_activation<const LEAF: u8, const ARGC: u16>(context: *mut ()
 /// and, for a plain or leaf script call (`call_form`), the call record its call hooks read
 /// (`LaneCall`), whose form and hand-off are constants of the instantiation.
 #[inline(always)]
-fn call_frame<const OP: u16, const ACC: u8, const MISS: u16>(cx: *mut LaneContext, r: Registers, ip: Ip,
-    i: &LaneInstruction, view: Carried) -> LaneFrame<ACC> {
+fn call_frame<const OP: u16, const ACC: u8, const MISS: u16>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> LaneFrame<ACC> {
     let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
     if let Some(form) = const { call_form(MISS) } {
         // SAFETY: the running lane's context; the addresses are taken, nothing is read.
@@ -4104,13 +5995,33 @@ fn call_frame<const OP: u16, const ACC: u8, const MISS: u16>(cx: *mut LaneContex
 /// The frame a getter's call steps over (`getters::invoke_getter`): the read's registers, and the call of
 /// the entry `target` the read resolved on `base`, handed off to `activate`.
 #[inline(always)]
-pub(crate) fn getter_frame(cx: *mut LaneContext, r: Registers, ip: Ip, target: &ScriptCallTarget, base: Value,
-    activate: CallActivation) -> LaneFrame<ACC_NONE> {
+pub(crate) fn getter_frame(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    base: Value,
+    activate: CallActivation,
+) -> LaneFrame<ACC_NONE> {
     let vm = unsafe { vm(cx) };
     let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script(cx));
-    frame.call = Some(LaneCall { context: cx.cast(), stack: &raw const *vm.lane_stack, globals: &raw const vm.realm.globals,
-        record: ip, ip, form: CallForm { leaf: NOT_LEAF, argc: 0, plain: false, returns: false }, target: std::cell::Cell::new(target),
-        depth: 0, activate, base });
+    frame.call = Some(LaneCall {
+        context: cx.cast(),
+        stack: &raw const *vm.lane_stack,
+        globals: &raw const vm.realm.globals,
+        record: ip,
+        ip,
+        form: CallForm {
+            leaf: NOT_LEAF,
+            argc: 0,
+            plain: false,
+            returns: false,
+        },
+        target: std::cell::Cell::new(target),
+        depth: 0,
+        activate,
+        base,
+    });
     frame
 }
 
@@ -4338,20 +6249,30 @@ pub(crate) const fn binary_number_kind(operator: u32) -> u8 {
 /// accumulator field, or its jump row.
 pub(crate) fn plain_row<const OP: u16>(handler: *const ()) -> bool {
     if const { jumps_by_row(LaneFields::<OP>::OPCODE) } {
-        return handler == jump_row::<OP>(false) as *const () || handler == jump_row::<OP>(true) as *const ();
+        return handler == jump_row::<OP>(false) as *const ()
+            || handler == jump_row::<OP>(true) as *const ();
     }
     is_row_flagged_plain::<OP>(handler)
 }
 
 /// Whether `handler` is opcode `OP`'s row with no accumulator field at any flag.
 fn is_row_flagged_plain<const OP: u16>(handler: *const ()) -> bool {
-    [generated_row!(OP, ACC_NONE, FLAG_UNREAD) as Handler, generated_row!(OP, ACC_NONE, FLAG_CLEAR), generated_row!(OP, ACC_NONE, FLAG_SET)]
-        .iter().any(|row| *row as *const () == handler)
+    [
+        generated_row!(OP, ACC_NONE, FLAG_UNREAD) as Handler,
+        generated_row!(OP, ACC_NONE, FLAG_CLEAR),
+        generated_row!(OP, ACC_NONE, FLAG_SET),
+    ]
+    .iter()
+    .any(|row| *row as *const () == handler)
 }
 
 /// Whether `handler` is opcode `OP`'s backward jump row.
 fn jump_row_backward<const OP: u16>(handler: *const ()) -> bool {
-    if const { jumps_by_row(LaneFields::<OP>::OPCODE) } { handler == jump_row::<OP>(true) as *const () } else { false }
+    if const { jumps_by_row(LaneFields::<OP>::OPCODE) } {
+        handler == jump_row::<OP>(true) as *const ()
+    } else {
+        false
+    }
 }
 
 /// The value `allocation` makes in the lane context `cx` (a `*mut LaneContext`): it
@@ -4363,17 +6284,38 @@ fn jump_row_backward<const OP: u16>(handler: *const ()) -> bool {
 /// `LaneHost::allocate`, a constant function pointer in the inlined frame a row builds, so the
 /// call inlines and each handler keeps only its allocation's arm.
 #[inline(always)]
-pub(crate) unsafe fn lane_allocation(cx: *mut (), r: Registers, allocation: Allocation) -> Option<Value> {
+pub(crate) unsafe fn lane_allocation(
+    cx: *mut (),
+    r: Registers,
+    allocation: Allocation,
+) -> Option<Value> {
     let cx = cx.cast::<LaneContext>();
     match allocation {
         Allocation::Empty => Some(new_object_in_lane(unsafe { vm(cx) })),
-        Allocation::Array { length, numbers } => Some(new_hole_array_in_lane(unsafe { vm(cx) }, length as usize, numbers)),
-        Allocation::ArrayOf { elements } => Some(literal_array_value_in_lane(unsafe { vm(cx) }, r, elements)),
+        Allocation::Array { length, numbers } => Some(new_hole_array_in_lane(
+            unsafe { vm(cx) },
+            length as usize,
+            numbers,
+        )),
+        Allocation::ArrayOf { elements } => {
+            Some(literal_array_value_in_lane(unsafe { vm(cx) }, r, elements))
+        }
         Allocation::RegExp { site, callee: None } => regexp_literal_value_in_lane(cx, site),
-        Allocation::RegExp { site, callee: Some(callee) } => lane_regexp_argument_value(cx, r.get(callee), site),
-        Allocation::ConstArray { constant, count } => const_array_value_in_lane(cx, constant, count),
-        Allocation::ObjectPair { site, first, second } => Some(object_pair_in_lane(cx, r, site, [first, second])),
-        Allocation::ObjectLiteral { site, window } => Some(object_literal_value_in_lane(cx, r, site, window)),
+        Allocation::RegExp {
+            site,
+            callee: Some(callee),
+        } => lane_regexp_argument_value(cx, r.get(callee), site),
+        Allocation::ConstArray { constant, count } => {
+            const_array_value_in_lane(cx, constant, count)
+        }
+        Allocation::ObjectPair {
+            site,
+            first,
+            second,
+        } => Some(object_pair_in_lane(cx, r, site, [first, second])),
+        Allocation::ObjectLiteral { site, window } => {
+            Some(object_literal_value_in_lane(cx, r, site, window))
+        }
         Allocation::Closure { function } => closure_value_of_in_lane(cx, function),
         Allocation::Template { template } => template_value_in_lane(cx, template),
         Allocation::Concat { window } => concat_value_in_lane(cx, r, window),
@@ -4388,7 +6330,11 @@ pub(crate) unsafe fn lane_allocation(cx: *mut (), r: Registers, allocation: Allo
 #[inline(always)]
 unsafe fn define_element_in_lane(cx: *mut (), array: u64, index: u32, value: u64) -> bool {
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
-    vm.define_literal_element(Value::from_bits(array), index as usize, Value::from_bits(value))
+    vm.define_literal_element(
+        Value::from_bits(array),
+        index as usize,
+        Value::from_bits(value),
+    )
 }
 
 /// The count of the values the running function kept and the first of them: a keeping
@@ -4419,7 +6365,10 @@ unsafe fn kept_values(cx: *mut ()) -> Option<(u16, *const Value)> {
     let activation = vm.lane_stack.top_frame()?;
     let script = activation.script().filter(|script| script.forwards)?;
     // SAFETY: the activation's window holds its registers, then its kept values.
-    Some((script.argc, unsafe { activation.window_ptr().add(usize::from(script.kept)) }.cast_const()))
+    Some((
+        script.argc,
+        unsafe { activation.window_ptr().add(usize::from(script.kept)) }.cast_const(),
+    ))
 }
 
 /// Whether `receiver` already holds its constructor's run of constant fields
@@ -4468,8 +6417,14 @@ unsafe fn delete_value_in_lane(cx: *mut (), base: Value, key: Value) -> Option<V
     let code = unsafe { &*(*cx).code };
     let plain = base.direct_object_index().is_some()
         && vm.heap_reads().string(key).is_some()
-        && vm.object_data(base).is_some_and(|data| !data.is_module_namespace() && !data.is_arguments_object());
-    (plain && vm.object_delete_property(code, &[base, key]).is_ok_and(|deleted| deleted == Value::TRUE)).then_some(Value::TRUE)
+        && vm
+            .object_data(base)
+            .is_some_and(|data| !data.is_module_namespace() && !data.is_arguments_object());
+    (plain
+        && vm
+            .object_delete_property(code, &[base, key])
+            .is_ok_and(|deleted| deleted == Value::TRUE))
+    .then_some(Value::TRUE)
 }
 
 /// The fast answer of a `Names` row's iteration or for-in call-out over its operands (`[first, second]`,
@@ -4480,27 +6435,43 @@ unsafe fn delete_value_in_lane(cx: *mut (), base: Value, key: Value) -> Option<V
 /// `cx` is the running lane's context. Called through `LaneFrame::names`, a constant function pointer
 /// in the inlined frame `row_frame` builds, so the call inlines.
 #[inline(always)]
-unsafe fn fast_names_step(cx: *mut (), call: CallOut, [first, second]: [Option<Value>; 2]) -> Option<Value> {
+unsafe fn fast_names_step(
+    cx: *mut (),
+    call: CallOut,
+    [first, second]: [Option<Value>; 2],
+) -> Option<Value> {
     use quench_runtime::staged::protocol_classes::ClassStep;
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
     match call {
         // A built-in iterator whose chain lacks `return` closes with `undefined`.
-        CallOut::Protocol { step: Protocol::IteratorClose, .. } => {
-            vm.iterator_close_absent(second?).then_some(Value::UNDEFINED)
-        }
+        CallOut::Protocol {
+            step: Protocol::IteratorClose,
+            ..
+        } => vm
+            .iterator_close_absent(second?)
+            .then_some(Value::UNDEFINED),
         // The intrinsic values iterator of an array whose iteration is intact, made without looking
         // up or calling `@@iterator`.
-        CallOut::Protocol { step: Protocol::GetIterator, .. } => {
+        CallOut::Protocol {
+            step: Protocol::GetIterator,
+            ..
+        } => {
             let source = second?;
             if !vm.array_iteration_intact(source) {
                 return None;
             }
-            let iterator = vm.array_iterator_of(quench_runtime::tier_surface::IteratorKind::ArrayValues, source);
+            let iterator = vm.array_iterator_of(
+                quench_runtime::tier_surface::IteratorKind::ArrayValues,
+                source,
+            );
             note_allocation(vm);
             Some(iterator)
         }
         // The loop's state over the snapshot of an object whose keys the for-in memo lists.
-        CallOut::Protocol { step: Protocol::ForInStart, .. } => {
+        CallOut::Protocol {
+            step: Protocol::ForInStart,
+            ..
+        } => {
             let source = second?;
             let keys = vm.listed_for_in_keys(source)?;
             let state = vm.for_in_state_in_lane(source, keys);
@@ -4509,7 +6480,9 @@ unsafe fn fast_names_step(cx: *mut (), call: CallOut, [first, second]: [Option<V
             Some(state)
         }
         // The next key of a listed snapshot, `Value::DELETED` once none is left (which takes the exit).
-        CallOut::ForInNext { .. } => vm.for_in_step_listed(second?).map(|key| key.unwrap_or(Value::DELETED)),
+        CallOut::ForInNext { .. } => vm
+            .for_in_step_listed(second?)
+            .map(|key| key.unwrap_or(Value::DELETED)),
         // ToPropertyKey of a primitive: the VM's conversion, which runs no guest code for one. An object's
         // conversion calls its `toString` or `valueOf`, so the general step makes it.
         CallOut::PropertyKey { .. } => {
@@ -4525,14 +6498,26 @@ unsafe fn fast_names_step(cx: *mut (), call: CallOut, [first, second]: [Option<V
         }
         // A template object's cache of the running frame (`Vm::cache_template_object`, `load_template_object`),
         // keyed as the VM keys it. A frameless activation beside the lane leaves the step to the general path.
-        CallOut::Protocol { step: Protocol::Literal(quench_runtime::staged::protocol_literals::LiteralStep::CacheTemplate { site }), .. } => {
+        CallOut::Protocol {
+            step:
+                Protocol::Literal(
+                    quench_runtime::staged::protocol_literals::LiteralStep::CacheTemplate { site },
+                ),
+            ..
+        } => {
             let frame = unsafe { (*cx.cast::<LaneContext>()).frame() };
             if vm.lane_stack.has_frames() || frame >= vm.frames.len() {
                 return None;
             }
             Some(vm.cache_template_object(frame, site, first?))
         }
-        CallOut::Protocol { step: Protocol::Literal(quench_runtime::staged::protocol_literals::LiteralStep::LoadTemplate { site }), .. } => {
+        CallOut::Protocol {
+            step:
+                Protocol::Literal(
+                    quench_runtime::staged::protocol_literals::LiteralStep::LoadTemplate { site },
+                ),
+            ..
+        } => {
             let frame = unsafe { (*cx.cast::<LaneContext>()).frame() };
             if vm.lane_stack.has_frames() || frame >= vm.frames.len() {
                 return None;
@@ -4541,7 +6526,10 @@ unsafe fn fast_names_step(cx: *mut (), call: CallOut, [first, second]: [Option<V
         }
         // `SetFunctionNameKey` (`Vm::set_function_name_key`): the function named by a key, which runs no guest
         // code (a string or symbol key names it; any other key names nothing, as the VM's helper does).
-        CallOut::Protocol { step: Protocol::Class(ClassStep::SetFunctionNameKey { prefix }), .. } => {
+        CallOut::Protocol {
+            step: Protocol::Class(ClassStep::SetFunctionNameKey { prefix }),
+            ..
+        } => {
             let (function, key) = (first?, second?);
             vm.set_function_name_key(function, key, prefix);
             note_allocation(vm);
@@ -4551,7 +6539,10 @@ unsafe fn fast_names_step(cx: *mut (), call: CallOut, [first, second]: [Option<V
         // without guest code, and an object key's `toString` or `valueOf` runs guest code, so it takes the
         // general step. A proxy target's define runs its trap, and a keeping activation beside the lane
         // holds registers that are not the frame's, so both leave to the general step too.
-        CallOut::Protocol { step: Protocol::Class(ClassStep::DefineComputedField { key: key_register }), .. } => {
+        CallOut::Protocol {
+            step: Protocol::Class(ClassStep::DefineComputedField { key: key_register }),
+            ..
+        } => {
             if vm.lane_stack.has_frames() {
                 return None;
             }
@@ -4582,7 +6573,15 @@ unsafe fn fast_names_step(cx: *mut (), call: CallOut, [first, second]: [Option<V
         // `CopyDataProperties` (`Vm::copy_plain_data_properties`): a plain copy runs no guest code and cannot
         // throw; a copy it declines leaves to the row's miss, which takes the general step. The exclusions are
         // the running frame's registers, so a keeping activation beside the lane leaves the copy to its miss.
-        CallOut::Protocol { step: Protocol::Literal(quench_runtime::staged::protocol_literals::LiteralStep::CopyDataProperties { exclusions }), .. } => {
+        CallOut::Protocol {
+            step:
+                Protocol::Literal(
+                    quench_runtime::staged::protocol_literals::LiteralStep::CopyDataProperties {
+                        exclusions,
+                    },
+                ),
+            ..
+        } => {
             if vm.lane_stack.has_frames() {
                 return None;
             }
@@ -4597,7 +6596,14 @@ unsafe fn fast_names_step(cx: *mut (), call: CallOut, [first, second]: [Option<V
         }
         // A spread onto the literal's array with no elisions before it, from a source whose
         // iteration runs no guest code: the append defines no register, so its value is unused.
-        CallOut::Protocol { step: Protocol::AppendArray { length: 0, spread: true }, .. } => {
+        CallOut::Protocol {
+            step:
+                Protocol::AppendArray {
+                    length: 0,
+                    spread: true,
+                },
+            ..
+        } => {
             let (array, source) = (first?, second?);
             if !vm.spread_intact_in_place(array, source) {
                 return None;
@@ -4615,7 +6621,11 @@ unsafe fn fast_names_step(cx: *mut (), call: CallOut, [first, second]: [Option<V
 fn const_array_value_in_lane(cx: *mut LaneContext, constant: u32, count: u16) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
-    let value = vm.const_array_value(unsafe { (*cx).program }, constant as usize, usize::from(count))?;
+    let value = vm.const_array_value(
+        unsafe { (*cx).program },
+        constant as usize,
+        usize::from(count),
+    )?;
     note_allocation(vm);
     Some(value)
 }
@@ -4638,12 +6648,19 @@ fn template_value_in_lane(cx: *mut LaneContext, template: u32) -> Option<Value> 
 /// The string of the parts in `window`, each converted without guest code
 /// (`Vm::pure_string_concat`); `None` where any part needs the general path.
 #[inline(never)]
-fn concat_value_in_lane(cx: *mut LaneContext, r: Registers, window: RegisterWindow) -> Option<Value> {
+fn concat_value_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    window: RegisterWindow,
+) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     let base = usize::from(window.base);
     // SAFETY: the context's program outlives the lane run.
-    let value = vm.pure_string_concat(unsafe { &*(*cx).code }, usize::from(window.count),
-        |_: &Vm, part: usize| r.get((base + part) as Register))?;
+    let value = vm.pure_string_concat(
+        unsafe { &*(*cx).code },
+        usize::from(window.count),
+        |_: &Vm, part: usize| r.get((base + part) as Register),
+    )?;
     note_allocation(vm);
     Some(value)
 }
@@ -4651,17 +6668,35 @@ fn concat_value_in_lane(cx: *mut LaneContext, r: Registers, window: RegisterWind
 /// `delete base[key]` into `destination` by the staged operation, in the lane context `cx`'s own
 /// run; false, writing nothing, where the general path must make it.
 #[inline(always)]
-pub(crate) fn staged_delete(cx: *mut LaneContext, r: Registers, [destination, base, key]: [u16; 3], strict: bool) -> bool {
+pub(crate) fn staged_delete(
+    cx: *mut LaneContext,
+    r: Registers,
+    [destination, base, key]: [u16; 3],
+    strict: bool,
+) -> bool {
     let mut stage = Concrete::new(std::ptr::null());
     let mut frame = LaneFrame::<ACC_NONE>::hosted(r, Carried::script(cx), cx);
-    matches!(quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::DELETE }, _, _>(&mut stage, &mut frame, Operation::Delete { destination, base, key, strict }), Step::Value(_))
+    matches!(
+        quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::DELETE }, _, _>(
+            &mut stage,
+            &mut frame,
+            Operation::Delete {
+                destination,
+                base,
+                key,
+                strict
+            }
+        ),
+        Step::Value(_)
+    )
 }
 
 // The fusion handlers and their install passes (`fuse_rows`, `fuse_chains`), in their own module.
 #[path = "lane_frame/fused.rs"]
 pub(crate) mod fused;
 pub(crate) use fused::{chain_row, fused_row, is_window_row};
-#[cfg(feature = "jit")] pub(crate) use fused::{fuse_chains, fuse_rows};
+#[cfg(feature = "jit")]
+pub(crate) use fused::{fuse_chains, fuse_rows};
 
 /// The lane context's string-case index for a `StringCaseIndex` row (`case_index_in_lane`): the record's
 /// filter, null where the record has none.
@@ -4669,7 +6704,13 @@ pub(crate) use fused::{chain_row, fused_row, is_window_row};
 struct StringCases {
     context: *mut (),
     filter: *const super::string_case_filter::StringCaseFilter,
-    index: unsafe fn(*mut (), *const super::string_case_filter::StringCaseFilter, Value, usize, usize) -> u32,
+    index: unsafe fn(
+        *mut (),
+        *const super::string_case_filter::StringCaseFilter,
+        Value,
+        usize,
+        usize,
+    ) -> u32,
 }
 
 /// The `typeof` kind of the heap value `value`, as the VM's `typeof` names it (`Vm::typeof_kind`: an
@@ -4677,10 +6718,15 @@ struct StringCases {
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-unsafe fn type_of_in_lane(cx: *mut (), value: Value) -> Option<quench_runtime::staged::value::TypeofKind> {
+unsafe fn type_of_in_lane(
+    cx: *mut (),
+    value: Value,
+) -> Option<quench_runtime::staged::value::TypeofKind> {
     let vm = unsafe { vm(cx.cast::<LaneContext>()) };
     let index = quench_runtime::vm::coercion::typeof_name_index(vm.typeof_kind(value));
-    Some(quench_runtime::staged::value::TypeofKind::of_index(index as u64))
+    Some(quench_runtime::staged::value::TypeofKind::of_index(
+        index as u64,
+    ))
 }
 
 /// The interned `typeof` result string of the name index `name` (`Vm::typeof_names`), which
@@ -4698,7 +6744,12 @@ unsafe fn typeof_string_in_lane(cx: *mut (), name: u64) -> Option<Value> {
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-unsafe fn set_function_name_in_lane(cx: *mut (), function: Value, name: u32, site: u16) -> Option<()> {
+unsafe fn set_function_name_in_lane(
+    cx: *mut (),
+    function: Value,
+    name: u32,
+    site: u16,
+) -> Option<()> {
     let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
@@ -4743,7 +6794,11 @@ unsafe fn iterator_pop_in_lane(cx: *mut ()) -> bool {
     let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     match vm.lane_stack.activations().len().checked_sub(1) {
-        Some(depth) => vm.lane_stack.iterators.pop_if(|(owner, _)| *owner == depth).is_some(),
+        Some(depth) => vm
+            .lane_stack
+            .iterators
+            .pop_if(|(owner, _)| *owner == depth)
+            .is_some(),
         None => {
             let frame = unsafe { (*cx).frame() };
             vm.frames[frame].active_iterators.pop().is_some()
@@ -4863,8 +6918,15 @@ mod generated_rows_19 {
 
 /// The Number step of a row whose binary operator `OPERATOR` is static: only the arm `binary_number_kind` names.
 #[inline(always)]
-fn step_binary_number<const OPERATOR: u8, S: quench_runtime::staged::NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F,
-    number: NumberOperation) -> Step<S::Word, F::Control> {
+fn step_binary_number<
+    const OPERATOR: u8,
+    S: quench_runtime::staged::NumericStage,
+    F: NumericFrame<S>,
+>(
+    stage: &mut S,
+    frame: &mut F,
+    number: NumberOperation,
+) -> Step<S::Word, F::Control> {
     use quench_runtime::staged::numeric::{kind, step_of};
     if const { binary_number_kind(OPERATOR as u32) == kind::ARITHMETIC } {
         step_of::<{ kind::ARITHMETIC }, S, F>(stage, frame, number)
@@ -4881,14 +6943,15 @@ fn step_binary_number<const OPERATOR: u8, S: quench_runtime::staged::NumericStag
 
 #[cfg(test)]
 mod binary_number_kind_tests {
-    use quench_runtime::staged::{numeric, NumberOperation};
     use quench_runtime::bytecode::Operand;
+    use quench_runtime::staged::{NumberOperation, numeric};
 
     /// `binary_number_kind` names the variant `binary_operation` builds, for every operator code.
     #[test]
     fn names_the_variant_binary_operation_builds() {
         for operator in 0..32u32 {
-            let built = numeric::binary_operation(operator, 0, Operand::register(1), Operand::register(2));
+            let built =
+                numeric::binary_operation(operator, 0, Operand::register(1), Operand::register(2));
             let expected = match built {
                 Some(NumberOperation::Arithmetic { .. }) => numeric::kind::ARITHMETIC,
                 Some(NumberOperation::Remainder { .. }) => numeric::kind::REMAINDER,
@@ -4897,7 +6960,11 @@ mod binary_number_kind_tests {
                 Some(_) => panic!("operator {operator}: unexpected variant"),
                 None => numeric::kind::ANY,
             };
-            assert_eq!(super::binary_number_kind(operator), expected, "operator {operator}");
+            assert_eq!(
+                super::binary_number_kind(operator),
+                expected,
+                "operator {operator}"
+            );
         }
     }
 }
@@ -4913,4 +6980,17 @@ lane_handler! {
 }
 
 /// The shared target run tests (`target_test_row`) by code, from code 1.
-const TARGET_TESTS: [Handler; 12] = [target_test_row::<1> as Handler, target_test_row::<2>, target_test_row::<3>, target_test_row::<4>, target_test_row::<5>, target_test_row::<6>, target_test_row::<7>, target_test_row::<8>, target_test_row::<9>, target_test_row::<10>, target_test_row::<11>, target_test_row::<12>];
+const TARGET_TESTS: [Handler; 12] = [
+    target_test_row::<1> as Handler,
+    target_test_row::<2>,
+    target_test_row::<3>,
+    target_test_row::<4>,
+    target_test_row::<5>,
+    target_test_row::<6>,
+    target_test_row::<7>,
+    target_test_row::<8>,
+    target_test_row::<9>,
+    target_test_row::<10>,
+    target_test_row::<11>,
+    target_test_row::<12>,
+];

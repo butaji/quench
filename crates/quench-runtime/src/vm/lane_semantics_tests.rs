@@ -28,8 +28,12 @@ print(out.join(','));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "class-field-extras.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r#"{"a":1,"b":2,"c":3,"d":4},0,E1,4,string,t,3,5,{"a":1,"b":2,"c":3}"#]);
+    vm.execute(&Engine::specialize(source, "class-field-extras.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [r#"{"a":1,"b":2,"c":3,"d":4},0,E1,4,string,t,3,5,{"a":1,"b":2,"c":3}"#]
+    );
 }
 
 #[test]
@@ -52,7 +56,8 @@ print(out.map(String).join(''));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "strict-equality-kinds.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "strict-equality-kinds.js").unwrap())
+        .unwrap();
     // Equal pairs: the diagonal (but NaN), the registered symbol, the BigInt and string pairs.
     let row = output.borrow()[0].clone();
     let width = 21;
@@ -87,8 +92,12 @@ print(JSON.stringify(out));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "symbol-accessor-shapes.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r#"[1,2,"get1","get2",1,"now-getter",2,"undefined",3]"#]);
+    vm.execute(&Engine::specialize(source, "symbol-accessor-shapes.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [r#"[1,2,"get1","get2",1,"now-getter",2,"undefined",3]"#]
+    );
 }
 
 #[test]
@@ -114,7 +123,8 @@ print(out);
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "arrow-this-fields.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "arrow-this-fields.js").unwrap())
+        .unwrap();
     assert_eq!(output.borrow().as_slice(), ["1,3,4,20;1,3,4,20;"]);
 }
 
@@ -145,6 +155,10 @@ print(out.join(','));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "typed-length-epoch.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["160000,32,0,0,64,48000,48,60000,0"]);
+    vm.execute(&Engine::specialize(source, "typed-length-epoch.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["160000,32,0,0,64,48000,48,60000,0"]
+    );
 }

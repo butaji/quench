@@ -1,7 +1,7 @@
 //! Shared-VM adapter for the canonical Node Path string algorithms.
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 #[derive(Clone, Copy)]
@@ -37,7 +37,10 @@ const METHODS: [(&str, MarkedOperation); Method::ALL.len()] = [
     ("extname", marked_operation!("pathExtname")),
     ("normalize", marked_operation!("pathNormalize")),
     ("isAbsolute", marked_operation!("pathIsAbsolute")),
-    ("toNamespacedPath", marked_operation!("pathToNamespacedPath")),
+    (
+        "toNamespacedPath",
+        marked_operation!("pathToNamespacedPath"),
+    ),
     ("parse", marked_operation!("pathParse")),
     ("format", marked_operation!("pathFormat")),
     ("matchesGlob", marked_operation!("pathMatchesGlob")),
@@ -153,10 +156,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     Ok(platform)
 }
 
-fn namespace(
-    context: &mut NativeContext<'_>,
-    flavor: Flavor,
-) -> Result<RootId, RootedError> {
+fn namespace(context: &mut NativeContext<'_>, flavor: Flavor) -> Result<RootId, RootedError> {
     let module = module(context)?;
     get(context, module, flavor.name())
 }
@@ -542,9 +542,12 @@ fn path_type_error(
     name: &str,
     received: &str,
 ) -> Result<RootedError, RootedError> {
-    Ok(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!(
-        "The \"{name}\" argument must be of type string. Received {received}"
-    )))
+    Ok(throw_plain_coded(
+        context,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_ARG_TYPE,
+        &format!("The \"{name}\" argument must be of type string. Received {received}"),
+    ))
 }
 
 fn format_operation_result(
@@ -568,9 +571,12 @@ fn format_operation_result(
         } else {
             "an instance of Object".to_owned()
         };
-        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!(
-            "The \"pathObject\" argument must be of type object. Received {received}"
-        )));
+        return Err(throw_plain_coded(
+            context,
+            Plain::TypeError,
+            crate::modules::codes::INVALID_ARG_TYPE,
+            &format!("The \"pathObject\" argument must be of type object. Received {received}"),
+        ));
     }
 
     let key = context.string_rooted("dir");

@@ -54,7 +54,9 @@ fn really_exit_coerces_int32_and_skips_guest_exit_handlers() {
         "1n",
         "({valueOf(){console.log('coerce');throw Error('marker')}})",
     ] {
-        let source = format!("process.on('exit',()=>console.log('must-not-emit'));console.log('before');process.reallyExit({value});console.log('must-not-return');");
+        let source = format!(
+            "process.on('exit',()=>console.log('must-not-emit'));console.log('before');process.reallyExit({value});console.log('must-not-return');"
+        );
         let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
             let mut command = Command::new(executable);
             command.args(["-e", &source]);
@@ -348,7 +350,9 @@ fn native_exit_listener_throw_still_abandons_owned_work_without_callbacks() {
         assert!(!observation.timed_out);
         assert_eq!(observation.exit_code, Some(1));
         assert_eq!(observation.stdout, b"native-exit-work-accepted\n");
-        assert!(String::from_utf8_lossy(&observation.stderr)
-            .contains("Error: native-exit-lifecycle-marker"));
+        assert!(
+            String::from_utf8_lossy(&observation.stderr)
+                .contains("Error: native-exit-lifecycle-marker")
+        );
     }
 }

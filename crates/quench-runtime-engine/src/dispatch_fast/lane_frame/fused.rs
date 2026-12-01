@@ -2,9 +2,9 @@
 //! install them (`fuse_rows`, `fuse_chains`). A child of `lane_frame`, so its monomorphized records
 //! land in their own codegen unit and only the lane's build instantiates them (`derive_lane_view`).
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// The word a row's double result publishes where it may stay raw (`raw_result`): its raw bits, except a
 /// NaN, which keeps the canonical form `LaneFrame::write` gives it (its raw bits could fall in the boxed
@@ -12,7 +12,11 @@ use super::*;
 #[inline(always)]
 fn raw_word(raw: bool, value: u64) -> Value {
     let double = f64::from_bits(value);
-    if raw && double.is_nan() { Value::number(double) } else { Value::from_bits(value) }
+    if raw && double.is_nan() {
+        Value::number(double)
+    } else {
+        Value::from_bits(value)
+    }
 }
 
 sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
@@ -323,7 +327,13 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
 }
 
 /// Chain `(L0, L1, L2, L3)`'s record handler: one for both jump directions of its last link, which reads its own distance.
-pub(crate) const fn chain_row<const L0: u16, const L1: u16, const L2: u16, const L3: u16, const FAMILY: u8>() -> Handler {
+pub(crate) const fn chain_row<
+    const L0: u16,
+    const L1: u16,
+    const L2: u16,
+    const L3: u16,
+    const FAMILY: u8,
+>() -> Handler {
     chain_rows!(L0, L1, L2, L3, FAMILY)
 }
 
@@ -333,37 +343,85 @@ pub(crate) fn is_window_row<const OP: u16>(handler: *const ()) -> bool {
     generated_row!(OP, ACC_NONE, FLAG_WINDOW) as Handler as *const () == handler
 }
 
-
 /// Opcode pair `(A, B)`'s fused record handler for `B`'s jump direction `backward`. Only a branch table
 /// second row reads the direction (`fused_rows`' `BACKWARD`); any other `B` takes its own distance, so
 /// both directions name one record and one instance.
 pub(crate) fn fused_row<const A: u16, const B: u16, const FAMILY: u8>(backward: bool) -> Handler {
     if const { quench_runtime::staged::wasm_branch_table(LaneFields::<B>::OPCODE) } {
-        if backward { fused_rows!(A, B, true, FAMILY, B, { quench_runtime::staged::NO_LINK }, 0) } else { fused_rows!(A, B, false, FAMILY, B, { quench_runtime::staged::NO_LINK }, 0) }
+        if backward {
+            fused_rows!(
+                A,
+                B,
+                true,
+                FAMILY,
+                B,
+                { quench_runtime::staged::NO_LINK },
+                0
+            )
+        } else {
+            fused_rows!(
+                A,
+                B,
+                false,
+                FAMILY,
+                B,
+                { quench_runtime::staged::NO_LINK },
+                0
+            )
+        }
     } else {
-        fused_rows!(A, B, false, FAMILY, B, { quench_runtime::staged::NO_LINK }, 0)
+        fused_rows!(
+            A,
+            B,
+            false,
+            FAMILY,
+            B,
+            { quench_runtime::staged::NO_LINK },
+            0
+        )
     }
 }
 
 /// `pairs!` index `pair` within `staged::FUSED_ROWS`: indices past its end repeat entry 0, so
 /// the table grows without touching the macro (a repeated entry never matches first).
-const fn fused_index(pair: usize) -> usize { if pair < quench_runtime::staged::FUSED_ROWS.len() { pair } else { 0 } }
+const fn fused_index(pair: usize) -> usize {
+    if pair < quench_runtime::staged::FUSED_ROWS.len() {
+        pair
+    } else {
+        0
+    }
+}
 
 /// The fixed equality `CMP` names in family `FAMILY` (`equality_fixed`): only a `FUSED_PLAIN` pair's `CMP` is one;
 /// a target run's `CMP` is its comparison (`target_comparison`).
 const fn plain_equality(family: u8, cmp: u8) -> Option<(u32, u8)> {
-    if family == quench_runtime::staged::FUSED_PLAIN { equality_fixed(cmp) } else { None }
+    if family == quench_runtime::staged::FUSED_PLAIN {
+        equality_fixed(cmp)
+    } else {
+        None
+    }
 }
 
 /// `plain_equality` where it names one, read in the arm that only such an instance runs: every instance
 /// evaluates the arm's constants, so any other gives a placeholder no run reads.
 const fn fixed_equality(family: u8, cmp: u8) -> (u32, u8) {
-    match plain_equality(family, cmp) { Some(fixed) => fixed, None => (0, 0) }
+    match plain_equality(family, cmp) {
+        Some(fixed) => fixed,
+        None => (0, 0),
+    }
 }
 
 /// `Binary` then the truth jump `B` as one `FUSED_PLAIN` record, its equality fixed by `CMP` (`equality_fusion`).
 const fn equality_fused<const B: u16, const CMP: u8>() -> Handler {
-    fused_rows!({ quench_runtime::staged::BINARY_ROW }, B, false, { quench_runtime::staged::FUSED_PLAIN }, B, { quench_runtime::staged::NO_LINK }, CMP)
+    fused_rows!(
+        { quench_runtime::staged::BINARY_ROW },
+        B,
+        false,
+        { quench_runtime::staged::FUSED_PLAIN },
+        B,
+        { quench_runtime::staged::NO_LINK },
+        CMP
+    )
 }
 
 macro_rules! equality_table { ($jump:expr; $($code:literal)*) => { [$(equality_fused::<{ $jump as u16 }, $code>()),*] }; }

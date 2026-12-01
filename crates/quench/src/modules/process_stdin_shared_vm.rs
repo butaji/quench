@@ -1,8 +1,8 @@
 //! Lazily created stdin and nonblocking host-loop admission of OS input.
 #[cfg(unix)]
 mod platform {
-    use crate::modules::js::node_state;
     use crate::host::NodeHost;
+    use crate::modules::js::node_state;
     use quench_runtime::{NativeContext, RootId, RootedError, Runtime, Value};
 
     const STDIN_FD: libc::c_int = 0;
@@ -22,16 +22,32 @@ mod platform {
         /// A snapshot keeps the stream and whether a read is wanted, but nothing read: a
         /// startup snapshot is taken before anything reads stdin, and a build-time evaluation
         /// stops where the event loop would first wait for it (`aot::prefix::reach_wait`).
-        pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+        pub(crate) fn write_snapshot(
+            &self,
+            writer: &mut quench_runtime::SnapshotWriter<'_>,
+        ) -> Result<(), String> {
             use crate::host::startup_snapshot::HostSnap;
-            let Self { stream, pump, requested, ended, referenced, pending } = self;
-            crate::host::startup_snapshot::require_quiescent(!ended && pending.is_none(), "stdin input")?;
+            let Self {
+                stream,
+                pump,
+                requested,
+                ended,
+                referenced,
+                pending,
+            } = self;
+            crate::host::startup_snapshot::require_quiescent(
+                !ended && pending.is_none(),
+                "stdin input",
+            )?;
             stream.write(writer)?;
             pump.write(writer)?;
             requested.write(writer)?;
             referenced.write(writer)
         }
-        pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+        pub(crate) fn read_snapshot(
+            &mut self,
+            reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+        ) -> Result<(), String> {
             use crate::host::startup_snapshot::HostSnap;
             self.stream = HostSnap::read(reader)?;
             self.pump = HostSnap::read(reader)?;
@@ -138,10 +154,7 @@ mod platform {
         _: RootId,
         _: &[RootId],
     ) -> Result<RootId, RootedError> {
-        node_state(context)
-            .borrow_mut()
-            .stdin
-            .requested = true;
+        node_state(context).borrow_mut().stdin.requested = true;
         // A build-time evaluation saves the run at its wait for this read (`aot::prefix`): the
         // Buffer constructor every chunk is delivered through is built now, into the saved
         // runtime, not on the image's first chunk.
@@ -156,10 +169,7 @@ mod platform {
         receiver: RootId,
         args: &[RootId],
     ) -> Result<RootId, RootedError> {
-        node_state(context)
-            .borrow_mut()
-            .stdin
-            .requested = false;
+        node_state(context).borrow_mut().stdin.requested = false;
         let operation = context.host_function_data()?;
         context.call_rooted(operation, receiver, args)
     }
@@ -171,10 +181,7 @@ mod platform {
     ) -> Result<RootId, RootedError> {
         let data = context.host_function_data()?;
         let referenced = context.truthy_rooted(data)?;
-        node_state(context)
-            .borrow_mut()
-            .stdin
-            .referenced = referenced;
+        node_state(context).borrow_mut().stdin.referenced = referenced;
         Ok(receiver)
     }
 
@@ -236,7 +243,8 @@ mod platform {
         let mut bytes = Vec::<u8>::with_capacity(READ_CHUNK_BYTES);
         let pending = loop {
             // SAFETY: `read` writes at most `READ_CHUNK_BYTES` into the vector's spare capacity.
-            let length = unsafe { libc::read(STDIN_FD, bytes.as_mut_ptr().cast(), READ_CHUNK_BYTES) };
+            let length =
+                unsafe { libc::read(STDIN_FD, bytes.as_mut_ptr().cast(), READ_CHUNK_BYTES) };
             if length >= 0 {
                 // SAFETY: `read` initialized the first `length` bytes.
                 unsafe { bytes.set_len(length as usize) };
@@ -363,17 +371,20 @@ mod platform {
     #[derive(Default)]
     pub(crate) struct State;
     impl State {
-        pub(crate) fn write_snapshot(&self, _: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+        pub(crate) fn write_snapshot(
+            &self,
+            _: &mut quench_runtime::SnapshotWriter<'_>,
+        ) -> Result<(), String> {
             Ok(())
         }
-        pub(crate) fn read_snapshot(&mut self, _: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+        pub(crate) fn read_snapshot(
+            &mut self,
+            _: &mut quench_runtime::SnapshotReader<'_, '_>,
+        ) -> Result<(), String> {
             Ok(())
         }
     }
-    pub(crate) fn install(
-        _: &mut NativeContext<'_>,
-        _: RootId,
-    ) -> Result<(), RootedError> {
+    pub(crate) fn install(_: &mut NativeContext<'_>, _: RootId) -> Result<(), RootedError> {
         Ok(())
     }
     pub(crate) fn has_work(_: &State) -> bool {

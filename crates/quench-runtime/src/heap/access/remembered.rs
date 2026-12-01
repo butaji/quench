@@ -10,9 +10,13 @@ impl Heap {
         match value.heap_reference() {
             Some(HeapReference::LegacySlot(index)) => self.remember(index as usize),
             // An environment record passes the record barrier: unmarked and logged once.
-            Some(HeapReference::EnvironmentRecord(record_id)) => self.environment_records.remember(record_id),
+            Some(HeapReference::EnvironmentRecord(record_id)) => {
+                self.environment_records.remember(record_id)
+            }
             // A Wasm GC object's payload is written in place: its record passes the same barrier.
-            Some(HeapReference::WasmGcRecord(record_id)) => self.wasm_gc_records.remember(record_id),
+            Some(HeapReference::WasmGcRecord(record_id)) => {
+                self.wasm_gc_records.remember(record_id)
+            }
             _ => {}
         }
     }
@@ -28,7 +32,11 @@ impl Heap {
         }
         let (word, bit) = crate::heap::slot_bit(index);
         // A cell already remembered needs nothing more: the common repeated write.
-        if self.remembered_marks.get(word).is_some_and(|marks| marks & bit != 0) {
+        if self
+            .remembered_marks
+            .get(word)
+            .is_some_and(|marks| marks & bit != 0)
+        {
             return;
         }
         self.remember_first(word, bit, index);

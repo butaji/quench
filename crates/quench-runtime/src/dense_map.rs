@@ -50,6 +50,10 @@ impl<V> DenseMap<V> {
 
     /// The ids with an entry, ascending.
     pub(crate) fn keys(&self) -> impl Iterator<Item = u32> + '_ {
-        self.slots.iter().enumerate().filter(|(_, slot)| slot.is_some()).map(|(id, _)| id as u32)
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| slot.is_some())
+            .map(|(id, _)| id as u32)
     }
 }

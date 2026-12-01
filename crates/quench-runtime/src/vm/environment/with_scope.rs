@@ -52,7 +52,8 @@ impl Vm {
                 self.outer_environment_binding(parent, atom)
                     .map(|(env, _)| env)
             });
-        let (mut objects, inherited_count) = self.with_objects_before_boundary(parent, boundary, local);
+        let (mut objects, inherited_count) =
+            self.with_objects_before_boundary(parent, boundary, local);
         let chain = caller.scope_chain(&self.with_stack);
         objects.extend_from_slice(&chain[inherited_count.min(chain.len())..]);
         // A lexical declaration inside an active with scope precedes that
@@ -76,12 +77,19 @@ impl Vm {
     /// The with objects of the environments from `parent` outward, innermost first, that come before
     /// `boundary` (a local binding's walk stops there, a non-local one's runs to the end), and the
     /// count of every with object the walk passed.
-    fn with_objects_before_boundary(&self, parent: Value, boundary: Option<Value>, local: bool) -> (Vec<Value>, usize) {
+    fn with_objects_before_boundary(
+        &self,
+        parent: Value,
+        boundary: Option<Value>,
+        local: bool,
+    ) -> (Vec<Value>, usize) {
         let mut layers = Vec::new();
         let mut inherited_count = 0;
         let mut before_binding = !local;
         let mut environment = parent;
-        while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) = self.heap.environment(environment) {
+        while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) =
+            self.heap.environment(environment)
+        {
             let with_objects = scope.with_objects();
             inherited_count += with_objects.len();
             before_binding &= boundary != Some(environment);
@@ -101,7 +109,11 @@ impl Vm {
 
     /// The `with` depth a lexical declaration of `binding` takes: the depth its binding site in
     /// `named_owner` records for the local slot the binding captures, else the binding's own.
-    fn declaration_with_depth(&self, binding: crate::bytecode::EvalBinding, named_owner: Option<Value>) -> usize {
+    fn declaration_with_depth(
+        &self,
+        binding: crate::bytecode::EvalBinding,
+        named_owner: Option<Value>,
+    ) -> usize {
         let owner_depth = named_owner.and_then(|owner| {
             let crate::heap::EnvironmentRecord { function, scope, .. } = self.heap.environment(owner)?;
             let pc = &scope.binding_site_pc()?;
@@ -158,7 +170,11 @@ impl Vm {
     /// `objects` that has `atom` and its value there, or `Some(None)` where none has it. `None`
     /// before any effect, leaves a chain the shapes alone do not decide (a Proxy, an accessor,
     /// an exotic object) to `first_with_binding`.
-    pub fn plain_first_with_binding(&self, objects: &[Value], atom: Atom) -> Option<Option<(Value, Value)>> {
+    pub fn plain_first_with_binding(
+        &self,
+        objects: &[Value],
+        atom: Atom,
+    ) -> Option<Option<(Value, Value)>> {
         for object in objects.iter().rev().copied() {
             if let Some(value) = self.plain_with_binding(object, atom)? {
                 return Some(Some((object, value)));
@@ -178,14 +194,20 @@ impl Vm {
         let Some(unscopables) = self.well_known_symbols.get(WellKnownSymbol::Unscopables) else {
             return Some(Some(value));
         };
-        let Some(exclusions) = self.plain_property_lookup(object, PropertyKey::symbol(unscopables))? else {
+        let Some(exclusions) =
+            self.plain_property_lookup(object, PropertyKey::symbol(unscopables))?
+        else {
             return Some(Some(value));
         };
         if !self.is_object_like(exclusions) {
             return Some(Some(value));
         }
         let excluded = self.plain_property_lookup(exclusions, key)?;
-        Some(excluded.is_none_or(|excluded| !self.truthy(excluded)).then_some(value))
+        Some(
+            excluded
+                .is_none_or(|excluded| !self.truthy(excluded))
+                .then_some(value),
+        )
     }
 
     pub(in crate::vm) fn store_with_binding(
@@ -212,7 +234,9 @@ impl Vm {
         atom: Atom,
     ) -> Result<Value, JsError> {
         if !self.has_property(p, object, key)? {
-            let strict = p.function(self.owner_view(owner).function() as usize).strict;
+            let strict = p
+                .function(self.owner_view(owner).function() as usize)
+                .strict;
             if strict {
                 return Err(self.name_not_defined(p, atom));
             }

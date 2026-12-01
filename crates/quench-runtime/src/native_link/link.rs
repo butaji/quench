@@ -4,8 +4,8 @@ use audit::audit;
 
 use super::NativeImageInputs;
 use crate::NativeImageSupport;
-use serde_json::Value;
 use serde::Serialize;
+use serde_json::Value;
 use std::{
     collections::BTreeSet,
     fs,
@@ -23,7 +23,12 @@ pub struct NativeLinkAudit {
 impl NativeLinkAudit {
     /// The semantic helper interface is a projection of the validated exports.
     pub fn semantic_exports(&self) -> BTreeSet<String> {
-        self.dynamic_interface.linked.iter().filter(|name| name.starts_with(crate::NATIVE_JS_OPERATION_PREFIX)).cloned().collect()
+        self.dynamic_interface
+            .linked
+            .iter()
+            .filter(|name| name.starts_with(crate::NATIVE_JS_OPERATION_PREFIX))
+            .cloned()
+            .collect()
     }
 }
 
@@ -55,11 +60,9 @@ const NATIVE_SDK_FEATURE: &str = "native-sdk";
 /// The linker script fragment that drops a self-contained image's unwind and landing-pad
 /// tables (`.eh_frame`, `.gcc_except_table`), inserted into the linker's default layout.
 #[cfg(target_os = "linux")]
-const DISCARD_UNWIND_TABLES: &str =
-    "SECTIONS { /DISCARD/ : { *(.eh_frame) *(.eh_frame.*) *(.gcc_except_table) *(.gcc_except_table.*) } } INSERT AFTER .text;\n";
+const DISCARD_UNWIND_TABLES: &str = "SECTIONS { /DISCARD/ : { *(.eh_frame) *(.eh_frame.*) *(.gcc_except_table) *(.gcc_except_table.*) } } INSERT AFTER .text;\n";
 
 impl NativeSupport {
-
     /// Fails unless the engine library is the build this compiler is (`AHEAD_BUILD_ID_MARK`, which
     /// names the engine and the core under it): an image this compiler lowers runs only on the
     /// build it was lowered for, so a library rebuilt from a changed tree would link an executable
@@ -68,23 +71,38 @@ impl NativeSupport {
         unsafe extern "Rust" {
             safe fn quench_engine_build_id() -> u64;
         }
-        let library = self.engine.as_ref().ok_or("Cargo report has no engine support library")?;
-        let bytes = std::fs::read(library).map_err(|error| format!("{}: {error}", library.display()))?;
+        let library = self
+            .engine
+            .as_ref()
+            .ok_or("Cargo report has no engine support library")?;
+        let bytes =
+            std::fs::read(library).map_err(|error| format!("{}: {error}", library.display()))?;
         let prefix = crate::vm::AHEAD_BUILD_ID_PREFIX;
-        let id = bytes.windows(prefix.len() + BUILD_ID_HEX_DIGITS).find(|window| window.starts_with(prefix) && window[prefix.len()..].iter().all(u8::is_ascii_hexdigit))
+        let id = bytes
+            .windows(prefix.len() + BUILD_ID_HEX_DIGITS)
+            .find(|window| {
+                window.starts_with(prefix)
+                    && window[prefix.len()..].iter().all(u8::is_ascii_hexdigit)
+            })
             .map(|window| String::from_utf8_lossy(&window[prefix.len()..]).into_owned())
             .ok_or_else(|| format!("{} names no quench build", library.display()))?;
         let own = format!("{:016x}", quench_engine_build_id());
         if id != own {
-            return Err(format!("the engine library {} is build {id}, but this compiler is build {own}: the tree changed \
-                after this compiler was built; rebuild it (cargo build -p quench) and compile again", library.display()));
+            return Err(format!(
+                "the engine library {} is build {id}, but this compiler is build {own}: the tree changed \
+                after this compiler was built; rebuild it (cargo build -p quench) and compile again",
+                library.display()
+            ));
         }
         Ok(())
     }
 
     /// Link images as the host binary links: no dynamic relocations dirtying pages at startup,
     /// and the trained order packing the functions a run executes.
-    pub fn with_executable_link_args(mut self, arguments: &'static [&'static str]) -> Self { self.executable_link_args = arguments; self }
+    pub fn with_executable_link_args(mut self, arguments: &'static [&'static str]) -> Self {
+        self.executable_link_args = arguments;
+        self
+    }
 
     pub fn report(&self) -> Value {
         serde_json::json!({ "host_library": self.host, "host_crate": self.host_crate, "runtime_library": self.runtime,
@@ -94,7 +112,9 @@ impl NativeSupport {
     }
 
     /// The SDK already owns the opcode-derived C ABI helpers for its host.
-    pub fn provides_semantic_exports(&self) -> bool { self.host_semantic_exports }
+    pub fn provides_semantic_exports(&self) -> bool {
+        self.host_semantic_exports
+    }
 
     pub fn link(
         &self,
@@ -102,11 +122,15 @@ impl NativeSupport {
         driver: &Path,
         executable: &Path,
     ) -> Result<BTreeSet<String>, String> {
-        self.link_audited(inputs, driver, executable).map(|audit| audit.semantic_exports())
+        self.link_audited(inputs, driver, executable)
+            .map(|audit| audit.semantic_exports())
     }
 
     pub fn link_audited(
-        &self, inputs: &NativeImageInputs, driver: &Path, executable: &Path,
+        &self,
+        inputs: &NativeImageInputs,
+        driver: &Path,
+        executable: &Path,
     ) -> Result<NativeLinkAudit, String> {
         self.link_audited_with(inputs, driver, executable, true)
     }
@@ -115,17 +139,27 @@ impl NativeSupport {
     /// name the runtime alone, so no Node host library and none of its dependencies can reach
     /// the executable.
     pub fn link_audited_core(
-        &self, inputs: &NativeImageInputs, driver: &Path, executable: &Path,
+        &self,
+        inputs: &NativeImageInputs,
+        driver: &Path,
+        executable: &Path,
     ) -> Result<NativeLinkAudit, String> {
         self.link_audited_with(inputs, driver, executable, false)
     }
 
     fn link_audited_with(
-        &self, inputs: &NativeImageInputs, driver: &Path, executable: &Path, node_host: bool,
+        &self,
+        inputs: &NativeImageInputs,
+        driver: &Path,
+        executable: &Path,
+        node_host: bool,
     ) -> Result<NativeLinkAudit, String> {
         let mut command = self.base_command(driver)?;
         self.add_externs(&mut command, node_host)?;
-        command.arg("-o").arg(executable).env("QUENCH_NATIVE_CATALOG", inputs.catalog());
+        command
+            .arg("-o")
+            .arg(executable)
+            .env("QUENCH_NATIVE_CATALOG", inputs.catalog());
         self.apply_link_options(&mut command, inputs, executable)?;
         self.add_objects(&mut command, inputs, executable);
         let interface = super::exports::configure(&mut command, inputs, executable)?;
@@ -133,18 +167,34 @@ impl NativeSupport {
         let symbols = audit(inputs, executable, self.support)?;
         let footprint = super::footprint::read(executable, &symbols)?;
         let dynamic_interface = interface.verify(executable)?;
-        Ok(NativeLinkAudit { dynamic_interface, footprint })
+        Ok(NativeLinkAudit {
+            dynamic_interface,
+            footprint,
+        })
     }
 
     /// `rustc` with the compiler-owned crate identity and the profile's optimization.
     fn base_command(&self, driver: &Path) -> Result<Command, String> {
         let mut command = Command::new("rustc"); // The rustc that built the rlibs: their checkout's pin.
-        command.current_dir(self.host.parent().ok_or("support library has no parent")?)
-            .args(["--edition=2024", "--crate-name=quench_native_image", "-C", "debuginfo=0", "-C", "panic=abort"])
-            .arg("-C").arg(format!("opt-level={}", self.optimization))
+        command
+            .current_dir(self.host.parent().ok_or("support library has no parent")?)
+            .args([
+                "--edition=2024",
+                "--crate-name=quench_native_image",
+                "-C",
+                "debuginfo=0",
+                "-C",
+                "panic=abort",
+            ])
+            .arg("-C")
+            .arg(format!("opt-level={}", self.optimization))
             // `QUENCH_IMAGE_RUSTC_ARGS` (whitespace-separated) adds driver options, such as
             // `-C target-feature=+crt-static`, to measure link variants of an image.
-            .args(std::env::var("QUENCH_IMAGE_RUSTC_ARGS").unwrap_or_default().split_whitespace())
+            .args(
+                std::env::var("QUENCH_IMAGE_RUSTC_ARGS")
+                    .unwrap_or_default()
+                    .split_whitespace(),
+            )
             .arg(driver);
         Ok(command)
     }
@@ -152,32 +202,73 @@ impl NativeSupport {
     /// The runtime, and for a Node image its host; a core image names the shared layer facade
     /// instead, so the engine, intl and stencil symbols of its `extern "Rust"` calls link.
     fn add_externs(&self, command: &mut Command, node_host: bool) -> Result<(), String> {
-        let parent = |path: &Path, what: &str| path.parent().ok_or_else(|| format!("{what} has no parent")).map(Path::to_path_buf);
-        command.arg("--extern").arg(format!("quench_runtime={}", self.runtime.display()))
-            .arg("-L").arg(format!("dependency={}", parent(&self.runtime, "runtime library")?.display()));
+        let parent = |path: &Path, what: &str| {
+            path.parent()
+                .ok_or_else(|| format!("{what} has no parent"))
+                .map(Path::to_path_buf)
+        };
+        command
+            .arg("--extern")
+            .arg(format!("quench_runtime={}", self.runtime.display()))
+            .arg("-L")
+            .arg(format!(
+                "dependency={}",
+                parent(&self.runtime, "runtime library")?.display()
+            ));
         if node_host {
-            command.arg("--extern").arg(format!("{}={}", self.host_crate, self.host.display()))
-                .arg("-L").arg(format!("dependency={}", parent(&self.host, "support library")?.display()));
+            command
+                .arg("--extern")
+                .arg(format!("{}={}", self.host_crate, self.host.display()))
+                .arg("-L")
+                .arg(format!(
+                    "dependency={}",
+                    parent(&self.host, "support library")?.display()
+                ));
         } else {
-            let layers = self.layers.as_ref().ok_or("Cargo report has no layer support library")?;
-            command.arg("--extern").arg(format!("quench_layers={}", layers.display()))
-                .arg("-L").arg(format!("dependency={}", parent(layers, "layer library")?.display()));
+            let layers = self
+                .layers
+                .as_ref()
+                .ok_or("Cargo report has no layer support library")?;
+            command
+                .arg("--extern")
+                .arg(format!("quench_layers={}", layers.display()))
+                .arg("-L")
+                .arg(format!(
+                    "dependency={}",
+                    parent(layers, "layer library")?.display()
+                ));
             // The runtime's own allocator: a core image's global allocator.
-            let alloc = self.alloc.as_ref().ok_or("Cargo report has no allocator support library")?;
-            command.arg("--extern").arg(format!("quench_alloc={}", alloc.display()))
-                .arg("-L").arg(format!("dependency={}", parent(alloc, "allocator library")?.display()));
+            let alloc = self
+                .alloc
+                .as_ref()
+                .ok_or("Cargo report has no allocator support library")?;
+            command
+                .arg("--extern")
+                .arg(format!("quench_alloc={}", alloc.display()))
+                .arg("-L")
+                .arg(format!(
+                    "dependency={}",
+                    parent(alloc, "allocator library")?.display()
+                ));
         }
         Ok(())
     }
 
     /// Dynamic-source, bootstrap, LTO and platform link flags, then the support's native paths
     /// and the host's own executable link arguments.
-    fn apply_link_options(&self, command: &mut Command, inputs: &NativeImageInputs, executable: &Path) -> Result<(), String> {
+    fn apply_link_options(
+        &self,
+        command: &mut Command,
+        inputs: &NativeImageInputs,
+        executable: &Path,
+    ) -> Result<(), String> {
         if self.support.allows_dynamic_source() {
             command.args(["--cfg", "quench_native_dynamic_source"]);
         }
         if let Some(bootstrap) = &inputs.bootstrap {
-            command.args(["--cfg", "quench_native_bootstrap"]).env("QUENCH_NATIVE_BOOTSTRAP", bootstrap);
+            command
+                .args(["--cfg", "quench_native_bootstrap"])
+                .env("QUENCH_NATIVE_BOOTSTRAP", bootstrap);
         }
         if self.rust_lto {
             command.args(["-C", "lto=thin"]);
@@ -186,33 +277,53 @@ impl NativeSupport {
         for path in &self.native_paths {
             command.arg("-L").arg(path);
         }
-        command.args(self.executable_link_args.iter().flat_map(|argument| ["-C".to_owned(), format!("link-arg={argument}")]));
+        command.args(
+            self.executable_link_args
+                .iter()
+                .flat_map(|argument| ["-C".to_owned(), format!("link-arg={argument}")]),
+        );
         Ok(())
     }
 
     /// The platform's link flags: static C runtime and unwind hooks on Linux, chained fixups and
     /// dead dylib stripping on macOS.
     #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
-    fn apply_platform_flags(&self, command: &mut Command, inputs: &NativeImageInputs, executable: &Path) -> Result<(), String> {
+    fn apply_platform_flags(
+        &self,
+        command: &mut Command,
+        inputs: &NativeImageInputs,
+        executable: &Path,
+    ) -> Result<(), String> {
         // A self-contained image links glibc statically and position-dependent.
         #[cfg(target_os = "linux")]
         if inputs.is_self_contained() {
-            command.args(["-C", "target-feature=+crt-static", "-C", "relocation-model=static"]);
+            command.args([
+                "-C",
+                "target-feature=+crt-static",
+                "-C",
+                "relocation-model=static",
+            ]);
             // The static C runtime's start code registers `.eh_frame` with the unwinder when
             // these weak hooks resolve, and the first unwind then classifies every FDE (8.6M
             // instructions in a readline REPL image). Null hooks leave the unwinder on
             // `PT_GNU_EH_FRAME`'s sorted table, as the shipping static build does (`link_layout.rs`).
             for hook in ["__register_frame_info", "__deregister_frame_info"] {
-                command.arg("-C").arg(format!("link-arg=-Wl,--defsym={hook}=0"));
+                command
+                    .arg("-C")
+                    .arg(format!("link-arg=-Wl,--defsym={hook}=0"));
             }
             // An image aborts on panic, so nothing in it unwinds: its unwind tables and
             // landing-pad tables (5% of a readline REPL image) are discarded at link time.
             let mut script = executable.as_os_str().to_owned();
             script.push(".discard-unwind.ld");
             let script = PathBuf::from(script);
-            std::fs::write(&script, DISCARD_UNWIND_TABLES).map_err(|error| format!("{}: {error}", script.display()))?;
-            command.arg("-C").arg("link-arg=-Wl,--no-eh-frame-hdr")
-                .arg("-C").arg(format!("link-arg=-Wl,-T,{}", script.display()));
+            std::fs::write(&script, DISCARD_UNWIND_TABLES)
+                .map_err(|error| format!("{}: {error}", script.display()))?;
+            command
+                .arg("-C")
+                .arg("link-arg=-Wl,--no-eh-frame-hdr")
+                .arg("-C")
+                .arg(format!("link-arg=-Wl,-T,{}", script.display()));
         }
         // Apple Silicon's macOS floor already supports chained fixups. Request them explicitly:
         // rustc's default deployment target otherwise selects classic relocations, dirtying every
@@ -233,7 +344,9 @@ impl NativeSupport {
     /// The image objects, the linker's map, and `QUENCH_EXTRA_LINK_ARGS` diagnostics.
     fn add_objects(&self, command: &mut Command, inputs: &NativeImageInputs, executable: &Path) {
         for object in inputs.objects() {
-            command.arg("-C").arg(format!("link-arg={}", object.display()));
+            command
+                .arg("-C")
+                .arg(format!("link-arg={}", object.display()));
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         let map = {
@@ -243,16 +356,33 @@ impl NativeSupport {
         };
         // The linker's map (ld64 spells the option `-map`, GNU-style linkers `-Map`).
         #[cfg(any(target_os = "macos", target_os = "linux"))]
-        command.args(["-C", "link-arg=-Xlinker", "-C", if cfg!(target_os = "macos") { "link-arg=-map" } else { "link-arg=-Map" },
-            "-C", "link-arg=-Xlinker", "-C"]).arg(format!("link-arg={}", map.display()));
+        command
+            .args([
+                "-C",
+                "link-arg=-Xlinker",
+                "-C",
+                if cfg!(target_os = "macos") {
+                    "link-arg=-map"
+                } else {
+                    "link-arg=-Map"
+                },
+                "-C",
+                "link-arg=-Xlinker",
+                "-C",
+            ])
+            .arg(format!("link-arg={}", map.display()));
         // `QUENCH_EXTRA_LINK_ARGS` (whitespace-separated linker driver arguments, such as
         // `-Wl,--why-live=SYMBOL`) diagnoses what keeps code in an image: in every link, or in
         // the `QUENCH_EXTRA_LINK_ROUND`th alone, counted from 1, of a compile that links again
         // until the operations it keeps settle.
         static LINKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let link = LINKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        let round = std::env::var("QUENCH_EXTRA_LINK_ROUND").ok().and_then(|round| round.parse::<usize>().ok());
-        if let Some(extra) = std::env::var_os("QUENCH_EXTRA_LINK_ARGS").filter(|_| round.is_none_or(|round| round == link)) {
+        let round = std::env::var("QUENCH_EXTRA_LINK_ROUND")
+            .ok()
+            .and_then(|round| round.parse::<usize>().ok());
+        if let Some(extra) = std::env::var_os("QUENCH_EXTRA_LINK_ARGS")
+            .filter(|_| round.is_none_or(|round| round == link))
+        {
             for argument in extra.to_string_lossy().split_whitespace() {
                 command.arg("-C").arg(format!("link-arg={argument}"));
             }
@@ -309,13 +439,23 @@ fn requires_rust_lto(library: &Path) -> Result<bool, String> {
 /// The rlib of a reported layer crate (`quench_runtime_engine`, `quench_layers`,
 /// `quench_alloc`), selected by Cargo's own artifact identity; none for any other crate.
 fn layer_library(artifact: &Value, name: &str) -> Result<Option<PathBuf>, String> {
-    if !matches!(name, "quench_runtime_engine" | "quench_layers" | "quench_alloc") {
+    if !matches!(
+        name,
+        "quench_runtime_engine" | "quench_layers" | "quench_alloc"
+    ) {
         return Ok(None);
     }
-    let files = artifact["filenames"].as_array().ok_or("Cargo artifact has no files")?;
-    let file = files.iter().filter_map(Value::as_str)
-        .find(|file| Path::new(file).extension().is_some_and(|extension| extension == "rlib"));
-    let Some(file) = file else { return Ok(None); };
+    let files = artifact["filenames"]
+        .as_array()
+        .ok_or("Cargo artifact has no files")?;
+    let file = files.iter().filter_map(Value::as_str).find(|file| {
+        Path::new(file)
+            .extension()
+            .is_some_and(|extension| extension == "rlib")
+    });
+    let Some(file) = file else {
+        return Ok(None);
+    };
     exact_dependency(Path::new(file), name, files).map(Some)
 }
 
@@ -328,11 +468,20 @@ fn exact_dependency(file: &Path, name: &str, reported_files: &[Value]) -> Result
     // Cargo reports the hashed metadata sibling of a top-level library. Use
     // that identity, which survives another feature build replacing the alias.
     let prefix = format!("lib{name}-");
-    let mut reported = reported_files.iter().filter_map(Value::as_str).map(Path::new).filter(|path| {
-        path.parent().is_some_and(|parent| parent.file_name().is_some_and(|part| part == "deps"))
-            && path.file_name().is_some_and(|file| file.to_string_lossy().starts_with(&prefix))
-            && path.extension().is_some_and(|extension| extension == "rmeta")
-    });
+    let mut reported = reported_files
+        .iter()
+        .filter_map(Value::as_str)
+        .map(Path::new)
+        .filter(|path| {
+            path.parent()
+                .is_some_and(|parent| parent.file_name().is_some_and(|part| part == "deps"))
+                && path
+                    .file_name()
+                    .is_some_and(|file| file.to_string_lossy().starts_with(&prefix))
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "rmeta")
+        });
     if let Some(metadata) = reported.next() {
         if reported.next().is_some() {
             return Err(format!("ambiguous {name} dependency metadata"));
@@ -394,8 +543,8 @@ pub fn checked_output(command: &mut Command, operation: &str) -> Result<Vec<u8>,
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::audit::{is_compiler_symbol, is_interpreter_symbol, retained_execution_support};
+    use super::*;
 
     #[test]
     fn retention_report_includes_each_mechanism_once() {
@@ -465,8 +614,16 @@ mod tests {
             ("quench", vec!["native-execution", "aot"]),
         ] {
             let report = serde_json::json!({"reason": "compiler-artifact", "target": {"name": name}, "features": features}).to_string();
-            let error = NativeSupport::from_cargo_report(&report, "quench", NativeImageSupport::Static).err().expect("unsupported SDK accepted");
-            assert!(error.contains("native support") || error.contains("compiler dependency") || error.contains("architecture code generator"), "{error}");
+            let error =
+                NativeSupport::from_cargo_report(&report, "quench", NativeImageSupport::Static)
+                    .err()
+                    .expect("unsupported SDK accepted");
+            assert!(
+                error.contains("native support")
+                    || error.contains("compiler dependency")
+                    || error.contains("architecture code generator"),
+                "{error}"
+            );
         }
     }
 
@@ -477,16 +634,35 @@ mod tests {
             ("quench_runtime", vec!["native-execution"], "no JIT"),
         ] {
             let report = serde_json::json!({"reason":"compiler-artifact","target":{"name":name},"features":features}).to_string();
-            let error = NativeSupport::from_cargo_report(&report, "quench", NativeImageSupport::DynamicSource)
-                .err().expect("incompatible hybrid SDK accepted");
+            let error = NativeSupport::from_cargo_report(
+                &report,
+                "quench",
+                NativeImageSupport::DynamicSource,
+            )
+            .err()
+            .expect("incompatible hybrid SDK accepted");
             assert!(error.contains(reason), "{name}: {error}");
         }
     }
 
     #[test]
     fn unsuccessful_and_incomplete_support_build_reports_are_rejected() {
-        assert!(NativeSupport::from_cargo_report("{\"reason\":\"build-finished\",\"success\":false}", "quench", NativeImageSupport::Static).err().unwrap().contains("successfully"));
-        assert!(NativeSupport::from_cargo_report("", "quench", NativeImageSupport::Static).err().unwrap().contains("incomplete"));
+        assert!(
+            NativeSupport::from_cargo_report(
+                "{\"reason\":\"build-finished\",\"success\":false}",
+                "quench",
+                NativeImageSupport::Static
+            )
+            .err()
+            .unwrap()
+            .contains("successfully")
+        );
+        assert!(
+            NativeSupport::from_cargo_report("", "quench", NativeImageSupport::Static)
+                .err()
+                .unwrap()
+                .contains("incomplete")
+        );
     }
 
     #[test]
@@ -500,7 +676,10 @@ mod tests {
         fs::write(&alias, b"different feature build").unwrap();
         fs::write(&library, b"selected feature build").unwrap();
         let files = vec![serde_json::json!(alias), serde_json::json!(metadata)];
-        assert_eq!(exact_dependency(&alias, "example", &files).unwrap(), library);
+        assert_eq!(
+            exact_dependency(&alias, "example", &files).unwrap(),
+            library
+        );
         fs::remove_file(&library).unwrap();
         assert!(exact_dependency(&alias, "example", &files).is_err());
         fs::remove_dir_all(root).unwrap();

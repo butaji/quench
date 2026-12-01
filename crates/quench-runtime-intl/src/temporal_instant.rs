@@ -155,14 +155,14 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let epoch = match native {
-            Native::TemporalInstantFromEpochNanoseconds => i128::try_from(self.to_bigint(p, value)?)
-                .map_err(|_| {
+            Native::TemporalInstantFromEpochNanoseconds => {
+                i128::try_from(self.to_bigint(p, value)?).map_err(|_| {
                     self.range_error(p, "epochNanoseconds outside supported range".into())
-                })?,
+                })?
+            }
             Native::TemporalInstantFromEpochMilliseconds => {
                 let milliseconds = self.to_number(p, value)?;
-                let limit =
-                    (MAX_INSTANT_EPOCH_NANOSECONDS / NANOSECONDS_PER_MILLISECOND) as f64;
+                let limit = (MAX_INSTANT_EPOCH_NANOSECONDS / NANOSECONDS_PER_MILLISECOND) as f64;
                 if !milliseconds.is_finite()
                     || milliseconds.fract() != 0.0
                     || milliseconds.abs() > limit
@@ -242,9 +242,8 @@ impl Vm {
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
         let (date, time) = zoned_date_and_time(fields);
         let local = crate::temporal_zoned_date_time::local_epoch_from_iso_fields(date, time);
-        let offset =
-            crate::temporal_zoned_date_time::timezone_offset_nanoseconds(time_zone, epoch)
-                .ok_or_else(|| self.range_error(p, "Invalid time zone".into()))?;
+        let offset = crate::temporal_zoned_date_time::timezone_offset_nanoseconds(time_zone, epoch)
+            .ok_or_else(|| self.range_error(p, "Invalid time zone".into()))?;
         let offset_text = crate::temporal_zoned_date_time::format_offset_nanoseconds(
             crate::temporal_zoned_date_time::time_zone_display_offset(time_zone, offset),
         );
@@ -388,7 +387,10 @@ impl Vm {
         value: Value,
     ) -> Result<i128, JsError> {
         let fields = self.duration_record(p, value)?;
-        if fields[..DURATION_HOUR_FIELD].iter().any(|field| *field != 0.0) {
+        if fields[..DURATION_HOUR_FIELD]
+            .iter()
+            .any(|field| *field != 0.0)
+        {
             return Err(self.range_error(p, "Instant arithmetic does not accept date units".into()));
         }
         if fields[DURATION_HOUR_FIELD..]
@@ -423,10 +425,7 @@ impl Vm {
 /// The ISO date and the wall-clock time (hour to nanosecond) of a zoned date-time's fields.
 fn zoned_date_and_time(
     fields: [i32; ZONED_FIELD_COUNT],
-) -> (
-    crate::temporal_date::IsoDate,
-    [u32; WALL_CLOCK_FIELD_COUNT],
-) {
+) -> (crate::temporal_date::IsoDate, [u32; WALL_CLOCK_FIELD_COUNT]) {
     let date = crate::temporal_date::IsoDate {
         year: fields[ZONED_YEAR_FIELD],
         month: fields[ZONED_MONTH_FIELD] as u32,

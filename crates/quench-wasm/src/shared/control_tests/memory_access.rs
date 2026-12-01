@@ -143,7 +143,8 @@ fn wrapping_addresses_match_wasm_semantics_in_both_modes() {
 fn vector_memory_boundaries_preserve_traps_effects_and_growth() {
     use quench_runtime::{ExecutionMode, WasmValue::I32};
     for offset in [0u32, 1, 17, u32::MAX] {
-        let source = format!(r#"(module
+        let source = format!(
+            r#"(module
           (type $grow_type (func (result i32)))
           (table funcref (elem $grow))
           (memory 1 2)
@@ -162,7 +163,8 @@ fn vector_memory_boundaries_preserve_traps_effects_and_growth() {
           (func (export "grow_load") (param i32) (result i32)
             i32.const 0 call_indirect (type $grow_type) drop
             local.get 0 v128.load offset={offset} align=1 i32x4.extract_lane 0)
-        )"#);
+        )"#
+        );
         let engine = crate::Engine::new().compile_wat(&source).unwrap();
         for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
             let module = engine.lower_shared_module_for(mode).unwrap();
@@ -170,12 +172,17 @@ fn vector_memory_boundaries_preserve_traps_effects_and_growth() {
             runtime.set_execution_mode(mode);
             let instance = runtime.instantiate_wasm_module(&module).unwrap();
             let mut call = |index, args: &[quench_runtime::WasmValue]| {
-                runtime.invoke_wasm(&instance, index, args)
+                runtime
+                    .invoke_wasm(&instance, index, args)
                     .map_err(|error| error.wasm_trap())
             };
             if offset < 65520 {
                 for address in [0, 1, 15, 31, 65520 - offset] {
-                    assert_eq!(call(2, &[I32(address as i32)]), Ok(None), "{mode:?} offset={offset}");
+                    assert_eq!(
+                        call(2, &[I32(address as i32)]),
+                        Ok(None),
+                        "{mode:?} offset={offset}"
+                    );
                     assert_eq!(call(0, &[I32(address as i32)]), Ok(Some(I32(0x5a5a5a5a))));
                 }
                 assert_eq!(call(1, &[I32(32)]), Ok(Some(I32(7))));
@@ -185,16 +192,26 @@ fn vector_memory_boundaries_preserve_traps_effects_and_growth() {
                 let address = 65536 - suffix;
                 assert_eq!(call(4, &[]), Ok(None));
                 for index in [0, 1, 2] {
-                    assert_eq!(call(index, &[I32(address)]), Err(Some(WasmTrap::OutOfBoundsMemory)),
-                        "{mode:?} offset={offset} suffix={suffix} function={index}");
+                    assert_eq!(
+                        call(index, &[I32(address)]),
+                        Err(Some(WasmTrap::OutOfBoundsMemory)),
+                        "{mode:?} offset={offset} suffix={suffix} function={index}"
+                    );
                 }
                 assert_eq!(call(3, &[I32(0)]), Ok(Some(I32(33))));
                 for address in 65504..65536 {
-                    assert_eq!(call(3, &[I32(address)]), Ok(Some(I32(102))), "trapping store changed prefix");
+                    assert_eq!(
+                        call(3, &[I32(address)]),
+                        Ok(Some(I32(102))),
+                        "trapping store changed prefix"
+                    );
                 }
             }
             for index in [0, 1, 2] {
-                assert_eq!(call(index, &[I32(-1)]), Err(Some(WasmTrap::OutOfBoundsMemory)));
+                assert_eq!(
+                    call(index, &[I32(-1)]),
+                    Err(Some(WasmTrap::OutOfBoundsMemory))
+                );
             }
             if offset < 65520 {
                 assert_eq!(call(6, &[I32(65536)]), Ok(Some(I32(0))));

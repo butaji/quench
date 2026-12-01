@@ -13,11 +13,15 @@ impl Vm {
         let name = "wasm-instance-initializer";
         let mut effect_error = None;
         let value = expression
-            .evaluate(
-                name,
-                Some(&module.signatures.declarations),
-                |dependency| self.wasm_initializer_effect(module, environment, name, dependency, &mut effect_error),
-            )
+            .evaluate(name, Some(&module.signatures.declarations), |dependency| {
+                self.wasm_initializer_effect(
+                    module,
+                    environment,
+                    name,
+                    dependency,
+                    &mut effect_error,
+                )
+            })
             .map_err(|error| {
                 effect_error.unwrap_or_else(|| JsError::validation(error.to_string()))
             })?;
@@ -45,19 +49,31 @@ impl Vm {
         effect_error: &mut Option<JsError>,
     ) -> Result<crate::WasmValue, crate::Diagnostic> {
         match dependency {
-            crate::wasm::WasmInitializerEffect::ExternalConversion {
-                conversion,
-                value,
-            } => self.wasm_external_conversion_effect(name, conversion, value),
+            crate::wasm::WasmInitializerEffect::ExternalConversion { conversion, value } => {
+                self.wasm_external_conversion_effect(name, conversion, value)
+            }
             crate::wasm::WasmInitializerEffect::Array {
                 index,
                 initialization,
-            } => self.wasm_array_initializer_effect(module, name, index, initialization, effect_error),
+            } => self.wasm_array_initializer_effect(
+                module,
+                name,
+                index,
+                initialization,
+                effect_error,
+            ),
             crate::wasm::WasmInitializerEffect::Struct {
                 index,
                 fields,
                 descriptor,
-            } => self.wasm_struct_initializer_effect(module, name, index, fields, descriptor, effect_error),
+            } => self.wasm_struct_initializer_effect(
+                module,
+                name,
+                index,
+                fields,
+                descriptor,
+                effect_error,
+            ),
             crate::wasm::WasmInitializerEffect::Function(index) => self
                 .wasm_function_reference(module.residual(), index, environment)
                 .map(crate::WasmValue::FuncRef)
@@ -78,14 +94,10 @@ impl Vm {
     ) -> Result<crate::WasmValue, crate::Diagnostic> {
         let value = self.encode_wasm_value(value);
         self.decode_wasm_value(value, conversion.input_type())
-            .map_err(|error| {
-                crate::Diagnostic::unsupported(name, error.to_string())
-            })?;
+            .map_err(|error| crate::Diagnostic::unsupported(name, error.to_string()))?;
         let value = self.wasm_external_conversion(conversion, value);
         self.decode_wasm_value(value, conversion.output_type(true))
-            .map_err(|error| {
-                crate::Diagnostic::unsupported(name, error.to_string())
-            })
+            .map_err(|error| crate::Diagnostic::unsupported(name, error.to_string()))
     }
 
     /// The value of the global `index` an initializer reads, from the instance `environment`.
@@ -99,14 +111,10 @@ impl Vm {
             .heap
             .environment_slot(environment, index as usize)
             .ok_or_else(|| {
-                crate::Diagnostic::unsupported(
-                    name,
-                    "missing Wasm initializer global",
-                )
+                crate::Diagnostic::unsupported(name, "missing Wasm initializer global")
             })?;
-        self.wasm_global_read(binding).map_err(|error| {
-            crate::Diagnostic::unsupported(name, error.to_string())
-        })
+        self.wasm_global_read(binding)
+            .map_err(|error| crate::Diagnostic::unsupported(name, error.to_string()))
     }
 
     /// The array an initializer's `Array` effect allocates, of type `index`.
@@ -120,16 +128,11 @@ impl Vm {
     ) -> Result<crate::WasmValue, crate::Diagnostic> {
         let result = (|| {
             let initialization = self.encode_wasm_array_initialization(initialization)?;
-            self.wasm_array_new(
-                &module.signatures.declarations,
-                index,
-                initialization,
-            )
-            .map(crate::WasmValue::GcRef)
+            self.wasm_array_new(&module.signatures.declarations, index, initialization)
+                .map(crate::WasmValue::GcRef)
         })();
         result.map_err(|error| {
-            let diagnostic =
-                crate::Diagnostic::unsupported(name, error.to_string());
+            let diagnostic = crate::Diagnostic::unsupported(name, error.to_string());
             *effect_error = Some(error);
             diagnostic
         })
@@ -152,9 +155,9 @@ impl Vm {
             }
             crate::wasm::WasmArrayInitializer::Fixed(fields) => {
                 let mut values = Vec::new();
-                values.try_reserve_exact(fields.len()).map_err(|_| {
-                    JsError::wasm_trap_error(crate::WasmTrap::ArrayTooLarge)
-                })?;
+                values
+                    .try_reserve_exact(fields.len())
+                    .map_err(|_| JsError::wasm_trap_error(crate::WasmTrap::ArrayTooLarge))?;
                 for value in fields {
                     values.push(self.encode_wasm_value(*value));
                 }
@@ -178,10 +181,7 @@ impl Vm {
             Some(fields) => {
                 let mut values = Vec::new();
                 values.try_reserve_exact(fields.len()).map_err(|_| {
-                    crate::Diagnostic::unsupported(
-                        name,
-                        "Wasm struct allocation failed",
-                    )
+                    crate::Diagnostic::unsupported(name, "Wasm struct allocation failed")
                 })?;
                 for value in fields {
                     values.push(self.encode_wasm_value(*value));
@@ -191,16 +191,21 @@ impl Vm {
             None => None,
         };
         let descriptor = descriptor.map(|value| self.encode_wasm_value(value));
-        let field = |_: &Self, index: usize| fields.as_ref().map_or(Value::UNDEFINED, |fields| fields[index]);
-        let values = fields.as_ref().map(|fields| (fields.len(), &field as &dyn Fn(&Self, usize) -> Value));
+        let field = |_: &Self, index: usize| {
+            fields
+                .as_ref()
+                .map_or(Value::UNDEFINED, |fields| fields[index])
+        };
+        let values = fields
+            .as_ref()
+            .map(|fields| (fields.len(), &field as &dyn Fn(&Self, usize) -> Value));
         self.wasm_struct_new(&module.signatures.declarations, index, values, descriptor)
-        .map(crate::WasmValue::GcRef)
-        .map_err(|error| {
-            let diagnostic =
-                crate::Diagnostic::unsupported(name, error.to_string());
-            *effect_error = Some(error);
-            diagnostic
-        })
+            .map(crate::WasmValue::GcRef)
+            .map_err(|error| {
+                let diagnostic = crate::Diagnostic::unsupported(name, error.to_string());
+                *effect_error = Some(error);
+                diagnostic
+            })
     }
 
     pub(super) fn wasm_initializer_offset(

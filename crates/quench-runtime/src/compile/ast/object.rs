@@ -66,7 +66,9 @@ impl FunctionCompiler<'_, '_> {
         // A literal led by `__proto__: value` starts as an object of that prototype
         // (`object_literal_create`): its new object is unobservable before the value is.
         let leading_prototype = match value.properties.first() {
-            Some(ObjectPropertyKind::ObjectProperty(first)) if Self::is_object_literal_prototype(first) => {
+            Some(ObjectPropertyKind::ObjectProperty(first))
+                if Self::is_object_literal_prototype(first) =>
+            {
                 let prototype = self.expression(&first.value);
                 self.object_literal_create(dst, prototype);
                 true
@@ -199,7 +201,13 @@ impl FunctionCompiler<'_, '_> {
     }
 
     /// Defines a `get` or `set` accessor of an object literal on `dst`.
-    fn object_accessor_property(&mut self, dst: Register, property: &ObjectProperty<'_>, accessor: &str, super_atom: Option<Atom>) {
+    fn object_accessor_property(
+        &mut self,
+        dst: Register,
+        property: &ObjectProperty<'_>,
+        accessor: &str,
+        super_atom: Option<Atom>,
+    ) {
         let computed = property.computed;
         let key = if computed {
             self.computed_object_key(&property.key).map(|raw_key| {
@@ -234,7 +242,14 @@ impl FunctionCompiler<'_, '_> {
     }
 
     /// Names the function of an accessor: its key, or its static name with the accessor's kind.
-    fn name_accessor_function(&mut self, property: &ObjectProperty<'_>, computed: bool, accessor: &str, item: Register, key: Register) {
+    fn name_accessor_function(
+        &mut self,
+        property: &ObjectProperty<'_>,
+        computed: bool,
+        accessor: &str,
+        item: Register,
+        key: Register,
+    ) {
         if computed {
             self.emit(
                 Op::SetFunctionNameKey,
@@ -373,7 +388,9 @@ impl FunctionCompiler<'_, '_> {
             with_depth: self.with_depth,
             inherited_strict: self.strict,
         };
-        let id = self.owner.compile_replayable_object_method(function, context);
+        let id = self
+            .owner
+            .compile_replayable_object_method(function, context);
         let dst = self.reg();
         self.emit(Op::MakeClosure, dst, 0, 0, id);
         dst

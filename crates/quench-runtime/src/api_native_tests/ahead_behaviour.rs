@@ -4,7 +4,7 @@
 //! body, leaving to the per-PC fallback where the body does not lower), and the three must agree
 //! on how it ended and what it printed.
 use super::*;
-use crate::{test_host::TestHost, Engine, ExecutionMode, ResidualProgram};
+use crate::{Engine, ExecutionMode, ResidualProgram, test_host::TestHost};
 use std::{sync::mpsc, thread, time::Duration};
 
 const THREW_42: &str = "threw 42";
@@ -22,7 +22,9 @@ struct Shown {
 }
 
 pub fn ended(result: Result<(), crate::JsError>) -> String {
-    let Err(error) = result else { return RETURNED.into() };
+    let Err(error) = result else {
+        return RETURNED.into();
+    };
     match error.thrown_value().and_then(|value| value.as_number()) {
         Some(number) => format!("threw {number}"),
         None => error.to_string(),
@@ -38,8 +40,15 @@ fn show(program: &ResidualProgram, mode: ExecutionMode, image: bool) -> Shown {
     let mut runtime = Runtime::new(TestHost::default().with_test262());
     runtime.set_execution_mode(mode);
     runtime.vm.enable_lane_methods();
-    let result = if image { runtime.execute_native(&compile_image(program)) } else { runtime.execute(program) };
-    Shown { ended: ended(result), lines: runtime.host_mut().lines().clone() }
+    let result = if image {
+        runtime.execute_native(&compile_image(program))
+    } else {
+        runtime.execute(program)
+    };
+    Shown {
+        ended: ended(result),
+        lines: runtime.host_mut().lines().clone(),
+    }
 }
 
 /// Checks the interpreter's run of `program` ends as `ends`, and that compiled and image runs
@@ -47,8 +56,16 @@ fn show(program: &ResidualProgram, mode: ExecutionMode, image: bool) -> Shown {
 fn assert_agrees_on(program: &ResidualProgram, name: &str, ends: &str) {
     let interpreted = show(program, ExecutionMode::Interpreted, false);
     assert_eq!(interpreted.ended, ends, "{name}: {interpreted:?}");
-    assert_eq!(show(program, ExecutionMode::Compiled, false), interpreted, "{name}: compiled");
-    assert_eq!(show(program, ExecutionMode::NativeOnly, true), interpreted, "{name}: image");
+    assert_eq!(
+        show(program, ExecutionMode::Compiled, false),
+        interpreted,
+        "{name}: compiled"
+    );
+    assert_eq!(
+        show(program, ExecutionMode::NativeOnly, true),
+        interpreted,
+        "{name}: image"
+    );
 }
 
 /// `assert_agrees_on` for `source` compiled as a CommonJS module and as a TypeScript one.
@@ -107,13 +124,19 @@ fn ahead_bodies_read_dense_captures_across_mutation_and_collection() {
 
 #[test]
 fn packed_field_ranges_keep_boundaries_aliases_and_reentry() {
-    let source = concat!(include_str!("../../tests/fixtures/packed-field-ranges.js"), "\nthrow 42;");
+    let source = concat!(
+        include_str!("../../tests/fixtures/packed-field-ranges.js"),
+        "\nthrow 42;"
+    );
     assert_agrees(source, "packed-field-ranges", THREW_42);
 }
 
 #[test]
 fn loop_slot_proofs_expire_before_storage_migration() {
-    let source = concat!(include_str!("../../tests/fixtures/loop-slot-lifetime.js"), "\nthrow 42;");
+    let source = concat!(
+        include_str!("../../tests/fixtures/loop-slot-lifetime.js"),
+        "\nthrow 42;"
+    );
     assert_agrees(source, "loop-slot-lifetime", THREW_42);
 }
 
@@ -151,7 +174,9 @@ fn integer_loop_results_survive_each_result_conversion() {
 fn packed_integer_fields_keep_their_update_across_run_lengths() {
     const WARMUP_RUNS: usize = 64;
     for count in [1000, 10000] {
-        let expected = (0..count).fold(123456789_i32, |value, _| (value >> 1) ^ if value & 1 != 0 { 0xD008 } else { 0 });
+        let expected = (0..count).fold(123456789_i32, |value, _| {
+            (value >> 1) ^ if value & 1 != 0 { 0xD008 } else { 0 }
+        });
         let source = format!(
             "(function() {{ function advance(state) {{ state.count = (state.count - 1) | 0;\n\
                 state.control = (state.control >> 1) ^ ((state.control & 1) ? 0xD008 : 0); }}\n\
@@ -196,7 +221,10 @@ fn packed_field_stores_keep_widening_and_exact_effects() {
 fn nonleaf_inlined_calls_recover_without_replaying_effects() {
     let source = include_str!("../../tests/fixtures/ahead/nonleaf.js");
     let terminal = source
-        .replace("let result=callback(input);\n    return result+this.count;", "return callback(input);")
+        .replace(
+            "let result=callback(input);\n    return result+this.count;",
+            "return callback(input);",
+        )
         .replace("!==66", "!==45");
     for source in [source.to_owned(), terminal] {
         assert_agrees(&source, "nonleaf", THREW_42);
@@ -210,7 +238,11 @@ fn materialized_inline_parameters_survive_gc_reflection_and_throw() {
     for (terminal, nested) in [(false, false), (false, true), (true, false), (true, true)] {
         let mut source = source.to_owned();
         if terminal {
-            source = source.replace("let result=owner.consume(input);return result+3;", "return owner.consume(input);")
+            source = source
+                .replace(
+                    "let result=owner.consume(input);return result+3;",
+                    "return owner.consume(input);",
+                )
                 .replace("!==66", "!==63");
         }
         if nested {
@@ -231,7 +263,10 @@ fn a_call_budget_read_once_per_unit_leaves_call_results_exact() {
         Node.prototype.mark=function(){this.state=this.state|2;};\
         function walk(node,n){while(n>0){node.mark();node=node.next;n=(n-1)|0;}return node.state;}\
         let a=new Node(null);let b=new Node(a);a.next=b;for(let i=0;i<20;i++)walk(a,2);throw walk(a,100);";
-    let straight = walk.replace("while(n>0){node.mark();node=node.next;n=(n-1)|0;}", "node.mark();node=node.next;node.mark();");
+    let straight = walk.replace(
+        "while(n>0){node.mark();node=node.next;n=(n-1)|0;}",
+        "node.mark();node=node.next;node.mark();",
+    );
     for source in [walk.to_owned(), straight] {
         assert_agrees(&source, "call-budget", "threw 2");
     }
@@ -245,7 +280,10 @@ fn native_stores_that_widen_keep_prefix_and_suffix_effects() {
         print(before + \" \" + after + \" \" + receiver.value);";
     assert_agrees(source, "untyped-native-write", RETURNED);
     let program = Engine::specialize(source, "untyped-native-write").unwrap();
-    assert_eq!(show(&program, ExecutionMode::NativeOnly, true).lines, ["201 201 0.5"]);
+    assert_eq!(
+        show(&program, ExecutionMode::NativeOnly, true).lines,
+        ["201 201 0.5"]
+    );
 }
 
 #[test]
@@ -268,8 +306,16 @@ fn nested_recovery_admits_the_call_budget_before_prefix_effects() {
         for limit in 1..=6 {
             let _limit = crate::stack::GuestCallLimitGuard::enter(limit);
             let before = crate::stack::GuestCallGuard::remaining();
-            assert_agrees_on(&program, &format!("limit={limit} strict_tail={strict_tail}"), RETURNED);
-            assert_eq!(crate::stack::GuestCallGuard::remaining(), before, "recovered guards must unwind");
+            assert_agrees_on(
+                &program,
+                &format!("limit={limit} strict_tail={strict_tail}"),
+                RETURNED,
+            );
+            assert_eq!(
+                crate::stack::GuestCallGuard::remaining(),
+                before,
+                "recovered guards must unwind"
+            );
         }
     }
 }
@@ -277,8 +323,14 @@ fn nested_recovery_admits_the_call_budget_before_prefix_effects() {
 #[test]
 fn bounded_entries_split_stop_control_and_keep_generator_parameters() {
     let sources = [
-        ("let trace=''; function* values(x=(trace+='p',1)) { trace+='b'; yield x; trace+='r'; return 2; } const g=values(); if(trace!=='p') throw 'early body'; const first=g.next(); const last=g.next(); if(first.value!==1||first.done||last.value!==2||!last.done) throw 'bad yield'; throw trace;", "pbr"),
-        ("let trace=''; function fail(){trace+='p';throw 7;} function* values(x=fail()){trace+='bad';yield x;} try{values();throw 'missed parameter error';}catch(e){if(e!==7)throw e;} throw trace;", "p"),
+        (
+            "let trace=''; function* values(x=(trace+='p',1)) { trace+='b'; yield x; trace+='r'; return 2; } const g=values(); if(trace!=='p') throw 'early body'; const first=g.next(); const last=g.next(); if(first.value!==1||first.done||last.value!==2||!last.done) throw 'bad yield'; throw trace;",
+            "pbr",
+        ),
+        (
+            "let trace=''; function fail(){trace+='p';throw 7;} function* values(x=fail()){trace+='bad';yield x;} try{values();throw 'missed parameter error';}catch(e){if(e!==7)throw e;} throw trace;",
+            "p",
+        ),
     ];
     for (source, trace) in sources {
         let program = Engine::specialize(source, "bounded.js").unwrap();
@@ -289,9 +341,15 @@ fn bounded_entries_split_stop_control_and_keep_generator_parameters() {
 }
 
 fn started(
-    context: &mut crate::NativeContext<'_>, _: crate::RootId, _: &[crate::RootId],
+    context: &mut crate::NativeContext<'_>,
+    _: crate::RootId,
+    _: &[crate::RootId],
 ) -> Result<crate::RootId, crate::RootedError> {
-    context.host_as::<crate::test_host::TestHost>().state::<mpsc::Sender<()>>().send(()).unwrap();
+    context
+        .host_as::<crate::test_host::TestHost>()
+        .state::<mpsc::Sender<()>>()
+        .send(())
+        .unwrap();
     Ok(context.undefined())
 }
 
@@ -300,19 +358,22 @@ fn started(
 fn assert_terminates(source: &'static str, name: &'static str) {
     let (ready, entered) = mpsc::channel::<()>();
     let (handles, handle) = mpsc::channel();
-    let worker = thread::Builder::new().stack_size(crate::WORKER_STACK_SIZE).spawn(move || {
-        let native = compile_image(&Engine::specialize(source, name).unwrap());
-        let host = TestHost::default()
-            .with_natives(crate::host_functions![global "started" (0) => started])
-            .with_state(std::rc::Rc::new(ready));
-        let mut runtime = Runtime::new(host);
-        runtime.set_execution_mode(ExecutionMode::NativeOnly);
-        handles.send(runtime.execution_interrupt_handle()).unwrap();
-        let budget = crate::stack::GuestCallGuard::remaining();
-        let error = runtime.execute_native(&native).unwrap_err();
-        assert!(error.is_execution_terminated(), "{error}");
-        assert_eq!(crate::stack::GuestCallGuard::remaining(), budget);
-    }).unwrap();
+    let worker = thread::Builder::new()
+        .stack_size(crate::WORKER_STACK_SIZE)
+        .spawn(move || {
+            let native = compile_image(&Engine::specialize(source, name).unwrap());
+            let host = TestHost::default()
+                .with_natives(crate::host_functions![global "started" (0) => started])
+                .with_state(std::rc::Rc::new(ready));
+            let mut runtime = Runtime::new(host);
+            runtime.set_execution_mode(ExecutionMode::NativeOnly);
+            handles.send(runtime.execution_interrupt_handle()).unwrap();
+            let budget = crate::stack::GuestCallGuard::remaining();
+            let error = runtime.execute_native(&native).unwrap_err();
+            assert!(error.is_execution_terminated(), "{error}");
+            assert_eq!(crate::stack::GuestCallGuard::remaining(), budget);
+        })
+        .unwrap();
     let interrupt = handle.recv_timeout(WAIT).unwrap();
     entered.recv_timeout(WAIT).unwrap();
     thread::sleep(SPIN);

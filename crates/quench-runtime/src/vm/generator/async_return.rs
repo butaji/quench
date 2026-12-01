@@ -23,13 +23,9 @@ impl Vm {
                     }
                 };
                 let environment = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                        Self::empty_object(vm.array_proto),
-                        vec![
-                            generator,
-                            iterator,
-                            Value::number(f64::from(destination)),
-                        ],
-                    ));
+                    Self::empty_object(vm.array_proto),
+                    vec![generator, iterator, Value::number(f64::from(destination))],
+                ));
                 let start =
                     vm.native_with_env(Native::AsyncGeneratorDelegateReturnStart, environment);
                 let completion = vm.promise_then(p, awaited, start, Value::UNDEFINED)?;
@@ -68,10 +64,13 @@ impl Vm {
                 }
             };
             let environment = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(vm.array_proto),
-                    vec![generator, promise],
-                ));
-            let natives = [Native::AsyncGeneratorReturnFulfilled, Native::AsyncGeneratorReturnRejected];
+                Self::empty_object(vm.array_proto),
+                vec![generator, promise],
+            ));
+            let natives = [
+                Native::AsyncGeneratorReturnFulfilled,
+                Native::AsyncGeneratorReturnRejected,
+            ];
             vm.then_with_natives(p, awaited, natives, environment, ThenCapability::Resolving)?;
             Ok(())
         })
@@ -126,7 +125,13 @@ impl Vm {
 
     /// Closes the iterators a suspended body holds before it completes for a return. `Ok(true)` when
     /// closing failed: the request is then rejected and the queue resumed, and the caller stops.
-    fn close_return_iterators(&mut self, p: &ResidualProgram, generator: Value, promise: Value, resume_body: bool) -> Result<bool, JsError> {
+    fn close_return_iterators(
+        &mut self,
+        p: &ResidualProgram,
+        generator: Value,
+        promise: Value,
+        resume_body: bool,
+    ) -> Result<bool, JsError> {
         let continuation = self
             .generator_record_mut(generator)
             .and_then(|record| record.take_suspended());

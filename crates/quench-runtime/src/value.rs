@@ -3,18 +3,18 @@ use std::fmt;
 // The encoding core (tags, handle bits, narrow layout) is one file shared with the stencils.
 pub use crate::staged::value_encoding::*;
 
+mod distinct_heap;
 #[cfg(all(test, feature = "bench-primitives"))]
 #[path = "value/encoding_bench.rs"]
 mod encoding_bench;
-mod distinct_heap;
 pub(crate) use distinct_heap::DistinctHeapPair;
 mod number_conversion;
-pub use number_conversion::{number_to_i32, number_to_u32, number_to_uint8_clamp};
-pub(crate) use number_conversion::{exact_int32, exact_uint32};
+pub use crate::vm::operations::WORD32_SHIFT_MASK;
 #[quench_macros::test_visible]
 pub(crate) use number_conversion::EXACT_I64_TRUNCATION_LIMIT;
 use number_conversion::truncate_to_i32;
-pub use crate::vm::operations::WORD32_SHIFT_MASK;
+pub(crate) use number_conversion::{exact_int32, exact_uint32};
+pub use number_conversion::{number_to_i32, number_to_u32, number_to_uint8_clamp};
 
 /// The table `NARROW_UPPER_WORDS` sits in at a fixed address, which compiled code indexes by code.
 static NARROW_UPPER_WORD_TABLE: [u64; NARROW_LOOKUP_CODES] = NARROW_UPPER_WORDS;
@@ -28,7 +28,8 @@ impl NarrowLayout {
     }
 
     /// The address of the upper words by code, which lives as long as the process.
-    #[inline(always)] pub fn upper_words() -> *const u64 {
+    #[inline(always)]
+    pub fn upper_words() -> *const u64 {
         NARROW_UPPER_WORD_TABLE.as_ptr()
     }
 }
@@ -36,7 +37,8 @@ impl NarrowLayout {
 impl Value {
     #[quench_macros::test_visible]
     /// This value as a narrow value, when it has one.
-    #[inline(always)] pub(crate) fn to_narrow(self) -> Option<u32> {
+    #[inline(always)]
+    pub(crate) fn to_narrow(self) -> Option<u32> {
         let upper = self.0 & !LOWER_WORD;
         let lower = self.0 as u32;
         if upper == TAG_INT {
@@ -55,7 +57,8 @@ impl Value {
     }
 
     /// The narrow form of the integer `integer`, when it has one (`to_narrow`).
-    #[inline(always)] pub(crate) fn narrow_integer(integer: i32) -> Option<u32> {
+    #[inline(always)]
+    pub(crate) fn narrow_integer(integer: i32) -> Option<u32> {
         let limit = 1i32 << (NARROW_INTEGER_BITS - 1);
         (-limit..limit)
             .contains(&integer)
@@ -65,26 +68,31 @@ impl Value {
     /// `to_narrow`, testing a direct object handle first: a new object's values
     /// (`Object::pack_inline`) are mostly references, where field stores, which test an
     /// integer first, keep `to_narrow`.
-    #[inline(always)] pub(crate) fn to_narrow_reference(self) -> Option<u32> {
+    #[inline(always)]
+    pub(crate) fn to_narrow_reference(self) -> Option<u32> {
         if self.0 & !LOWER_WORD != DIRECT_OBJECT_UPPER {
             // `null`, a list's end, the other common value of a new object's field, takes
             // `to_narrow`'s first test past the integer's.
             return self.to_narrow();
         }
         let lower = self.0 as u32;
-        (lower >> NARROW_INDEX_BITS == 0).then_some(lower << NARROW_INDEX_SHIFT | DIRECT_OBJECT_NARROW_CODE << NARROW_CODE_SHIFT)
+        (lower >> NARROW_INDEX_BITS == 0)
+            .then_some(lower << NARROW_INDEX_SHIFT | DIRECT_OBJECT_NARROW_CODE << NARROW_CODE_SHIFT)
     }
 
     /// Whether `narrow` packs a heap reference (`is_heap`), read from its code alone: heap
     /// families take the codes below `NARROW_HEAP_FAMILIES`, constants the codes above.
-    #[inline(always)] pub(crate) fn narrow_is_heap(narrow: u32) -> bool {
+    #[inline(always)]
+    pub(crate) fn narrow_is_heap(narrow: u32) -> bool {
         narrow & NARROW_INTEGER_FLAG == 0
-            && (narrow >> NARROW_CODE_SHIFT) & ((1 << NARROW_CODE_BITS) - 1) < NARROW_HEAP_FAMILIES as u32
+            && (narrow >> NARROW_CODE_SHIFT) & ((1 << NARROW_CODE_BITS) - 1)
+                < NARROW_HEAP_FAMILIES as u32
     }
 
     #[quench_macros::test_visible]
     /// The value `narrow` packs (`to_narrow`).
-    #[inline(always)] pub(crate) fn from_narrow(narrow: u32) -> Self {
+    #[inline(always)]
+    pub(crate) fn from_narrow(narrow: u32) -> Self {
         if narrow & NARROW_INTEGER_FLAG != 0 {
             return Self::integer((narrow as i32) >> NARROW_CODE_SHIFT);
         }
@@ -148,19 +156,25 @@ pub struct IntegerEncoding(u64);
 impl IntegerEncoding {
     pub const TAG: Self = Self(TAG_INT);
 
-    #[inline(always)] pub fn encode(self, value: i32) -> Value {
+    #[inline(always)]
+    pub fn encode(self, value: i32) -> Value {
         Value(self.0 | u64::from(value as u32))
     }
 }
 
 /// Two operands classified by one pass over their tags: both int32, both Numbers (an int32 widened), or not both Numbers.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum NumericPair { Ints(i32, i32), Numbers(f64, f64), Other }
+pub enum NumericPair {
+    Ints(i32, i32),
+    Numbers(f64, f64),
+    Other,
+}
 
 impl NumericPair {
     /// Both operands as doubles: an int32 widened (exact), a double as it is. `None` for
     /// `Other`, whose operands are not both Numbers. Matches `number_pair` on the same operands.
-    #[inline(always)] pub(crate) fn as_doubles(self) -> Option<(f64, f64)> {
+    #[inline(always)]
+    pub(crate) fn as_doubles(self) -> Option<(f64, f64)> {
         match self {
             Self::Ints(left, right) => Some((f64::from(left), f64::from(right))),
             Self::Numbers(left, right) => Some((left, right)),
@@ -206,13 +220,15 @@ impl Value {
     /// How the `environment_index` word `self` orders against the number `index`: the
     /// number fills the low payload bits under one fixed tag, so the words order as their
     /// numbers do and a search needs no decoding.
-    #[inline(always)] pub(crate) fn cmp_environment_index(self, index: u32) -> std::cmp::Ordering {
+    #[inline(always)]
+    pub(crate) fn cmp_environment_index(self, index: u32) -> std::cmp::Ordering {
         debug_assert!(self.as_environment_index().is_some());
         self.0.cmp(&Self::environment_index(index).0)
     }
 
     /// The number of an `environment_index`.
-    #[inline(always)] pub(crate) fn as_environment_index(self) -> Option<u32> {
+    #[inline(always)]
+    pub(crate) fn as_environment_index(self) -> Option<u32> {
         (self.0 & (TAG_MASK | ENVIRONMENT_INDEX_BIT) == TAG_DELETED | ENVIRONMENT_INDEX_BIT)
             .then_some(self.0 as u32)
     }
@@ -225,23 +241,29 @@ impl Value {
     /// enters `function` of the running program over that environment, and any other consumer
     /// first makes the real closure (`Vm::known_closure_function`). `None` when the
     /// value is not an environment or the id does not fit.
-    #[inline(always)] pub fn known_closure(function: u32, environment: Self) -> Option<Self> {
+    #[inline(always)]
+    pub fn known_closure(function: u32, environment: Self) -> Option<Self> {
         let fits = function != 0 && u64::from(function) <= KNOWN_CLOSURE_FUNCTION_MASK;
-        (fits && environment.0 & (TAG_MASK | HEAP_REFERENCE_BITS | KNOWN_CLOSURE_FUNCTION_BITS) == TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS)
+        (fits
+            && environment.0 & (TAG_MASK | HEAP_REFERENCE_BITS | KNOWN_CLOSURE_FUNCTION_BITS)
+                == TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS)
             .then(|| Self(environment.0 | (u64::from(function) << KNOWN_CLOSURE_FUNCTION_SHIFT)))
     }
 
     /// The function id and environment of a `known_closure`.
-    #[inline(always)] pub fn as_known_closure(self) -> Option<(u32, Self)> {
+    #[inline(always)]
+    pub fn as_known_closure(self) -> Option<(u32, Self)> {
         let function = (self.0 >> KNOWN_CLOSURE_FUNCTION_SHIFT) & KNOWN_CLOSURE_FUNCTION_MASK;
-        (self.0 & (TAG_MASK | HEAP_REFERENCE_BITS) == TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS && function != 0)
+        (self.0 & (TAG_MASK | HEAP_REFERENCE_BITS) == TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS
+            && function != 0)
             .then(|| (function as u32, Self(self.0 & !KNOWN_CLOSURE_FUNCTION_BITS)))
     }
 
     /// The owner environment of a `shared_environment_slot`.
     /// An environment slot word's edge for a collection, branch-free: the owner a shared
     /// slot names, else the word itself; and whether that edge is a heap value.
-    #[inline(always)] pub(crate) fn environment_slot_edge(self) -> (Self, bool) {
+    #[inline(always)]
+    pub(crate) fn environment_slot_edge(self) -> (Self, bool) {
         // A shared slot is `TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT | payload`; its owner is
         // `TAG_HEAP | payload`, one xor away.
         const SHARED_PATTERN: u64 = TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT;
@@ -252,23 +274,33 @@ impl Value {
     }
 
     /// Whether this word is a shared environment slot (`shared_environment_slot`).
-    #[inline(always)] pub(crate) fn is_shared_environment_slot(self) -> bool {
-        self.0 & (TAG_MASK | SHARED_ENVIRONMENT_SLOT_BIT) == TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT
+    #[inline(always)]
+    pub(crate) fn is_shared_environment_slot(self) -> bool {
+        self.0 & (TAG_MASK | SHARED_ENVIRONMENT_SLOT_BIT)
+            == TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT
     }
-    #[inline(always)] pub(crate) fn shared_environment_owner(self) -> Option<Self> {
-        (self.0 & (TAG_MASK | SHARED_ENVIRONMENT_SLOT_BIT) == TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT)
-            .then_some(Self(TAG_HEAP | (self.0 & PAYLOAD_MASK & !SHARED_ENVIRONMENT_SLOT_BIT)))
+    #[inline(always)]
+    pub(crate) fn shared_environment_owner(self) -> Option<Self> {
+        (self.0 & (TAG_MASK | SHARED_ENVIRONMENT_SLOT_BIT)
+            == TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT)
+            .then_some(Self(
+                TAG_HEAP | (self.0 & PAYLOAD_MASK & !SHARED_ENVIRONMENT_SLOT_BIT),
+            ))
     }
 
     /// A Number: integral values in `i32` range other than -0 are stored as integers, NaN
     /// canonically. A value is integral exactly when its truncation converts back to the
     /// same bits, which also excludes -0 (+0's bits differ) and NaN.
-    #[inline] pub fn number(value: f64) -> Self { Self::number_inline(value) }
+    #[inline]
+    pub fn number(value: f64) -> Self {
+        Self::number_inline(value)
+    }
 
     /// `number`, inlined where it is the hot path's own boxing (a typed or double element read). Its int32
     /// rule is `exact_int32`'s (truncation that converts back to the same bits), ordered for the boxing's
     /// branches: a fraction leaves first, then NaN, then `-0`.
-    #[inline(always)] pub(crate) fn number_inline(value: f64) -> Self {
+    #[inline(always)]
+    pub(crate) fn number_inline(value: f64) -> Self {
         let integer = truncate_to_i32(value);
         let back = f64::from(integer);
         // Ordered and unequal (`fcmp one`, one `ucomisd` and `jne`): a non-integral double,
@@ -294,24 +326,32 @@ impl Value {
         let integer = truncate_to_i32(value);
         // `&` and `|`, not `&&` and `||`: no branch between the tests.
         let integral = (f64::from(integer) == value) & ((integer != 0) | (value.to_bits() == 0));
-        let double = std::hint::select_unpredictable(value.is_nan(), CANONICAL_NAN, value.to_bits());
-        Self(std::hint::select_unpredictable(integral, Self::integer(integer).0, double))
+        let double =
+            std::hint::select_unpredictable(value.is_nan(), CANONICAL_NAN, value.to_bits());
+        Self(std::hint::select_unpredictable(
+            integral,
+            Self::integer(integer).0,
+            double,
+        ))
     }
 
     /// `number` of a value an `i32` operation overflowed to: outside the `i32` integers and
     /// never NaN, so `number` stores its bits as they are; inline, where `number` is a call.
-    #[inline(always)] pub(crate) fn overflowed_integer(value: f64) -> Self {
+    #[inline(always)]
+    pub(crate) fn overflowed_integer(value: f64) -> Self {
         debug_assert_eq!(Self::number(value).0, value.to_bits());
         Self(value.to_bits())
     }
 
-    #[inline(always)] pub fn integer(value: i32) -> Self {
+    #[inline(always)]
+    pub fn integer(value: i32) -> Self {
         IntegerEncoding::TAG.encode(value)
     }
 
     /// A count or index as a Number, as `number` stores it: an integer within `i32`, without
     /// the float round trip `number` makes to find that out.
-    #[inline(always)] pub fn length(value: usize) -> Self {
+    #[inline(always)]
+    pub fn length(value: usize) -> Self {
         match i32::try_from(value) {
             Ok(value) => Self::integer(value),
             Err(_) => Self::long_length(value),
@@ -330,27 +370,39 @@ impl Value {
     /// space already reads as an untagged value, so only tag-space payloads
     /// need a heap box (`Cell::WasmBits64`); a static Wasm type tells the
     /// two encodings of a slot apart from its 32-bit integer encoding.
-    #[inline(always)] pub fn from_bits64(bits: u64) -> Option<Self> {
+    #[inline(always)]
+    pub fn from_bits64(bits: u64) -> Option<Self> {
         let value = Self(bits);
         (!value.is_tagged()).then_some(value)
     }
 
     /// The value's encoding, which a snapshot writes as is: it restores every heap index the
     /// value names at the same index (`crate::snapshot`).
-    #[inline(always)] pub fn to_bits(self) -> u64 { self.0 }
+    #[inline(always)]
+    pub fn to_bits(self) -> u64 {
+        self.0
+    }
 
     /// A value `to_bits` gave, read back from a snapshot of the same heap layout.
-    #[inline(always)] pub fn from_bits(bits: u64) -> Self { Self(bits) }
+    #[inline(always)]
+    pub fn from_bits(bits: u64) -> Self {
+        Self(bits)
+    }
 
     /// The 64-bit Wasm payload a value holds in place.
-    #[inline(always)] pub fn bits64(self) -> Option<u64> {
+    #[inline(always)]
+    pub fn bits64(self) -> Option<u64> {
         (!self.is_tagged()).then_some(self.0)
     }
 
     /// Whether the value is a Number stored as a double: no tag claims its bits.
-    #[inline(always)] pub fn is_double(self) -> bool { !self.is_tagged() }
+    #[inline(always)]
+    pub fn is_double(self) -> bool {
+        !self.is_tagged()
+    }
 
-    #[inline(always)] pub fn as_int(self) -> Option<i32> {
+    #[inline(always)]
+    pub fn as_int(self) -> Option<i32> {
         ((self.0 & TAG_MASK) == TAG_INT).then_some(self.0 as u32 as i32)
     }
 
@@ -358,14 +410,16 @@ impl Value {
     /// whose result depends on a NaN operand only through being a NaN (float
     /// arithmetic and comparison). A boxed payload's bits are a quiet NaN, so
     /// such an operator sees a NaN exactly where the payload is one.
-    #[inline(always)] pub const fn float_bits64(self) -> u64 {
+    #[inline(always)]
+    pub const fn float_bits64(self) -> u64 {
         self.0
     }
 
     /// A float arithmetic result held in place. A NaN whose bits fall in the
     /// tag space becomes the canonical NaN: arithmetic may produce any
     /// arithmetic NaN, and the canonical one is.
-    #[inline(always)] pub fn from_float_bits64(bits: u64) -> Self {
+    #[inline(always)]
+    pub fn from_float_bits64(bits: u64) -> Self {
         let value = Self(bits);
         if value.is_tagged() {
             // Only a NaN whose payload collides with a tag: a predicted
@@ -379,7 +433,8 @@ impl Value {
     }
 
     /// The 32-bit payload of a slot whose Wasm type is statically i32 or f32.
-    #[inline(always)] pub const fn wasm_bits32(self) -> u32 {
+    #[inline(always)]
+    pub const fn wasm_bits32(self) -> u32 {
         self.0 as u32
     }
 
@@ -388,11 +443,13 @@ impl Value {
     /// 2^48, since no double's bits fall in the int32 tag's range (NaN is canonical). So one
     /// unsigned compare against a bound below 2^31 is the tag test, the sign test and the
     /// bounds test together.
-    #[inline(always)] pub(crate) fn int_key_offset(self) -> usize {
+    #[inline(always)]
+    pub(crate) fn int_key_offset(self) -> usize {
         self.0.wrapping_sub(TAG_INT) as usize
     }
 
-    #[inline(always)] pub fn int_pair(left: Self, right: Self) -> Option<(i32, i32)> {
+    #[inline(always)]
+    pub fn int_pair(left: Self, right: Self) -> Option<(i32, i32)> {
         let tags = (left.0 ^ TAG_INT) | (right.0 ^ TAG_INT);
         (tags & TAG_MASK == 0).then_some((left.0 as u32 as i32, right.0 as u32 as i32))
     }
@@ -403,51 +460,62 @@ impl Value {
         Self(TAG_HEAP | u64::from(index))
     }
 
-    #[inline(always)] pub fn direct_object(index: u32) -> Self {
+    #[inline(always)]
+    pub fn direct_object(index: u32) -> Self {
         Self(TAG_HEAP | DIRECT_OBJECT_HANDLE_BIT | u64::from(index))
     }
 
-    #[inline(always)] pub(crate) fn direct_array(index: u32) -> Self {
+    #[inline(always)]
+    pub(crate) fn direct_array(index: u32) -> Self {
         Self(TAG_HEAP | DIRECT_ARRAY_HANDLE_BIT | u64::from(index))
     }
 
-    #[inline(always)] pub(crate) fn direct_function(index: u32) -> Self {
+    #[inline(always)]
+    pub(crate) fn direct_function(index: u32) -> Self {
         Self(TAG_HEAP | DIRECT_FUNCTION_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)] pub(crate) fn direct_iterator(index: u32) -> Self {
+    #[inline(always)]
+    pub(crate) fn direct_iterator(index: u32) -> Self {
         Self(TAG_HEAP | DIRECT_ITERATOR_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)] pub(crate) fn direct_collection(index: u32) -> Self {
+    #[inline(always)]
+    pub(crate) fn direct_collection(index: u32) -> Self {
         Self(TAG_HEAP | DIRECT_COLLECTION_HANDLE_BITS | u64::from(index))
     }
 
     #[quench_macros::test_visible]
-    #[inline(always)] pub(crate) fn direct_string(index: u32) -> Self {
+    #[inline(always)]
+    pub(crate) fn direct_string(index: u32) -> Self {
         Self(TAG_HEAP | DIRECT_STRING_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)] pub(crate) fn direct_await(index: u32) -> Self {
+    #[inline(always)]
+    pub(crate) fn direct_await(index: u32) -> Self {
         Self(TAG_HEAP | DIRECT_AWAIT_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)] pub(crate) fn direct_v128(index: u32) -> Self {
+    #[inline(always)]
+    pub(crate) fn direct_v128(index: u32) -> Self {
         Self(TAG_HEAP | DIRECT_V128_HANDLE_BIT | u64::from(index))
     }
 
-    #[inline(always)] pub(crate) fn direct_wasm_gc(index: u32) -> Self {
+    #[inline(always)]
+    pub(crate) fn direct_wasm_gc(index: u32) -> Self {
         Self(TAG_HEAP | DIRECT_WASM_GC_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)] pub(crate) fn direct_promise(index: u32) -> Self {
+    #[inline(always)]
+    pub(crate) fn direct_promise(index: u32) -> Self {
         Self(TAG_HEAP | DIRECT_PROMISE_HANDLE_BIT | u64::from(index))
     }
 
     /// Whether the value is an int32, tested on the shifted tag field as `as_number` tests
     /// it, so that after an `as_number` of the same value LLVM reuses that test (a double's
     /// field already failed it) instead of masking the word again.
-    #[inline(always)] pub(crate) fn has_int_tag_field(self) -> bool {
+    #[inline(always)]
+    pub(crate) fn has_int_tag_field(self) -> bool {
         (self.0 >> TAG_SHIFT) as u32 == (TAG_INT >> TAG_SHIFT) as u32
     }
 
@@ -479,7 +547,8 @@ impl Value {
 
     #[quench_macros::test_visible]
     /// Both operands as Numbers.
-    #[inline(always)] pub(crate) fn number_pair(left: Self, right: Self) -> Option<(f64, f64)> {
+    #[inline(always)]
+    pub(crate) fn number_pair(left: Self, right: Self) -> Option<(f64, f64)> {
         Some((left.as_number()?, right.as_number()?))
     }
 
@@ -488,7 +557,8 @@ impl Value {
     /// it fails, each operand classified once by `number_parts`. An int32 operand's double
     /// is its integer value, the same `as_number` makes of it, so `Numbers` carries the
     /// bits `number_pair` returns.
-    #[inline(always)] pub fn numeric_pair(left: Self, right: Self) -> NumericPair {
+    #[inline(always)]
+    pub fn numeric_pair(left: Self, right: Self) -> NumericPair {
         if let Some((a, b)) = Self::int_pair(left, right) {
             return NumericPair::Ints(a, b);
         }
@@ -498,45 +568,55 @@ impl Value {
             return NumericPair::Other;
         }
         NumericPair::Numbers(
-            if left_int { f64::from(left.0 as u32 as i32) } else { left_bits },
-            if right_int { f64::from(right.0 as u32 as i32) } else { right_bits },
-        )
-    }
-
-    #[inline] pub fn as_bool(self) -> Option<bool> {
-        ((self.0 & TAG_MASK) == TAG_BOOL).then_some(self.0 & 1 != 0)
-    }
-
-    #[inline(always)] pub fn heap_index(self) -> Option<u32> {
-        ((self.0 & TAG_MASK) == TAG_HEAP).then_some((self.0 & PAYLOAD_MASK) as u32)
-    }
-
-    #[inline(always)] pub(crate) fn heap_reference(self) -> Option<HeapReference> {
-        if self.0 & TAG_MASK != TAG_HEAP {
-            return None;
-        }
-        let index = self.0 as u32;
-        Some(
-            match self.0 & HEAP_REFERENCE_BITS {
-                0 => HeapReference::LegacySlot(index),
-                DIRECT_OBJECT_HANDLE_BIT => HeapReference::ObjectRecord(index),
-                DIRECT_ARRAY_HANDLE_BIT => HeapReference::ArrayRecord(index),
-                DIRECT_FUNCTION_HANDLE_BITS => HeapReference::FunctionRecord(index),
-                DIRECT_PROMISE_HANDLE_BIT => HeapReference::PromiseRecord(index),
-                DIRECT_AWAIT_HANDLE_BITS => HeapReference::AwaitRecord(index),
-                DIRECT_ITERATOR_HANDLE_BITS => HeapReference::IteratorRecord(index),
-                DIRECT_STRING_HANDLE_BITS => HeapReference::StringRecord(index),
-                DIRECT_V128_HANDLE_BIT => HeapReference::V128Record(index),
-                DIRECT_ENVIRONMENT_HANDLE_BITS => HeapReference::EnvironmentRecord(index),
-                DIRECT_SYMBOL_HANDLE_BITS => HeapReference::SymbolRecord(index),
-                DIRECT_COLLECTION_HANDLE_BITS => HeapReference::CollectionRecord(index),
-                DIRECT_WASM_GC_HANDLE_BITS => HeapReference::WasmGcRecord(index),
-                _ => return None,
+            if left_int {
+                f64::from(left.0 as u32 as i32)
+            } else {
+                left_bits
+            },
+            if right_int {
+                f64::from(right.0 as u32 as i32)
+            } else {
+                right_bits
             },
         )
     }
 
-    #[inline(always)] pub(crate) fn legacy_heap_index(self) -> Option<u32> {
+    #[inline]
+    pub fn as_bool(self) -> Option<bool> {
+        ((self.0 & TAG_MASK) == TAG_BOOL).then_some(self.0 & 1 != 0)
+    }
+
+    #[inline(always)]
+    pub fn heap_index(self) -> Option<u32> {
+        ((self.0 & TAG_MASK) == TAG_HEAP).then_some((self.0 & PAYLOAD_MASK) as u32)
+    }
+
+    #[inline(always)]
+    pub(crate) fn heap_reference(self) -> Option<HeapReference> {
+        if self.0 & TAG_MASK != TAG_HEAP {
+            return None;
+        }
+        let index = self.0 as u32;
+        Some(match self.0 & HEAP_REFERENCE_BITS {
+            0 => HeapReference::LegacySlot(index),
+            DIRECT_OBJECT_HANDLE_BIT => HeapReference::ObjectRecord(index),
+            DIRECT_ARRAY_HANDLE_BIT => HeapReference::ArrayRecord(index),
+            DIRECT_FUNCTION_HANDLE_BITS => HeapReference::FunctionRecord(index),
+            DIRECT_PROMISE_HANDLE_BIT => HeapReference::PromiseRecord(index),
+            DIRECT_AWAIT_HANDLE_BITS => HeapReference::AwaitRecord(index),
+            DIRECT_ITERATOR_HANDLE_BITS => HeapReference::IteratorRecord(index),
+            DIRECT_STRING_HANDLE_BITS => HeapReference::StringRecord(index),
+            DIRECT_V128_HANDLE_BIT => HeapReference::V128Record(index),
+            DIRECT_ENVIRONMENT_HANDLE_BITS => HeapReference::EnvironmentRecord(index),
+            DIRECT_SYMBOL_HANDLE_BITS => HeapReference::SymbolRecord(index),
+            DIRECT_COLLECTION_HANDLE_BITS => HeapReference::CollectionRecord(index),
+            DIRECT_WASM_GC_HANDLE_BITS => HeapReference::WasmGcRecord(index),
+            _ => return None,
+        })
+    }
+
+    #[inline(always)]
+    pub(crate) fn legacy_heap_index(self) -> Option<u32> {
         match self.heap_reference()? {
             HeapReference::LegacySlot(index) => Some(index),
             HeapReference::ObjectRecord(_)
@@ -554,67 +634,98 @@ impl Value {
         }
     }
 
-    #[inline(always)] pub(crate) fn direct_environment(index: u32) -> Self {
+    #[inline(always)]
+    pub(crate) fn direct_environment(index: u32) -> Self {
         Self(TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)] pub(crate) fn direct_environment_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS).then_some(self.0 as u32)
+    #[inline(always)]
+    pub(crate) fn direct_environment_index(self) -> Option<u32> {
+        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS)
+            .then_some(self.0 as u32)
     }
 
-    #[inline(always)] pub(crate) fn direct_symbol(index: u32) -> Self {
+    #[inline(always)]
+    pub(crate) fn direct_symbol(index: u32) -> Self {
         Self(TAG_HEAP | DIRECT_SYMBOL_HANDLE_BITS | u64::from(index))
     }
 
-    #[inline(always)] pub(crate) fn direct_symbol_index(self) -> Option<u32> {
+    #[inline(always)]
+    pub(crate) fn direct_symbol_index(self) -> Option<u32> {
         (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_SYMBOL_HANDLE_BITS).then_some(self.0 as u32)
     }
 
-    #[inline(always)] pub(crate) fn direct_v128_index(self) -> Option<u32> {
+    #[inline(always)]
+    pub(crate) fn direct_v128_index(self) -> Option<u32> {
         (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_V128_HANDLE_BIT).then_some(self.0 as u32)
     }
 
-    #[inline(always)] pub(crate) fn direct_wasm_gc_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_WASM_GC_HANDLE_BITS).then_some(self.0 as u32)
+    #[inline(always)]
+    pub(crate) fn direct_wasm_gc_index(self) -> Option<u32> {
+        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_WASM_GC_HANDLE_BITS)
+            .then_some(self.0 as u32)
     }
 
-    #[inline(always)] pub fn direct_object_index(self) -> Option<u32> {
+    #[inline(always)]
+    pub fn direct_object_index(self) -> Option<u32> {
         // `heap_reference` as one family test: hot reads ask for this family alone.
-        crate::staged::value::is_direct_object(&mut crate::staged::Concrete::new(std::ptr::null()), self.0).then_some(self.0 as u32)
+        crate::staged::value::is_direct_object(
+            &mut crate::staged::Concrete::new(std::ptr::null()),
+            self.0,
+        )
+        .then_some(self.0 as u32)
     }
 
-    #[inline(always)] pub(crate) fn direct_array_index(self) -> Option<u32> {
-        crate::staged::value::is_direct_array(&mut crate::staged::Concrete::new(std::ptr::null()), self.0).then_some(self.0 as u32)
+    #[inline(always)]
+    pub(crate) fn direct_array_index(self) -> Option<u32> {
+        crate::staged::value::is_direct_array(
+            &mut crate::staged::Concrete::new(std::ptr::null()),
+            self.0,
+        )
+        .then_some(self.0 as u32)
     }
 
-    #[inline(always)] pub(crate) fn direct_iterator_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_ITERATOR_HANDLE_BITS).then_some(self.0 as u32)
+    #[inline(always)]
+    pub(crate) fn direct_iterator_index(self) -> Option<u32> {
+        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_ITERATOR_HANDLE_BITS)
+            .then_some(self.0 as u32)
     }
 
-    #[inline(always)] pub(crate) fn direct_collection_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_COLLECTION_HANDLE_BITS).then_some(self.0 as u32)
+    #[inline(always)]
+    pub(crate) fn direct_collection_index(self) -> Option<u32> {
+        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_COLLECTION_HANDLE_BITS)
+            .then_some(self.0 as u32)
     }
 
-    #[inline(always)] pub fn direct_string_index(self) -> Option<u32> {
+    #[inline(always)]
+    pub fn direct_string_index(self) -> Option<u32> {
         (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_STRING_HANDLE_BITS).then_some(self.0 as u32)
     }
 
-    #[inline(always)] pub(crate) fn direct_await_index(self) -> Option<u32> {
+    #[inline(always)]
+    pub(crate) fn direct_await_index(self) -> Option<u32> {
         (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_AWAIT_HANDLE_BITS).then_some(self.0 as u32)
     }
 
-    #[inline(always)] pub(crate) fn direct_promise_index(self) -> Option<u32> {
+    #[inline(always)]
+    pub(crate) fn direct_promise_index(self) -> Option<u32> {
         (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_PROMISE_HANDLE_BIT).then_some(self.0 as u32)
     }
 
-    #[inline(always)] pub(crate) fn direct_function_index(self) -> Option<u32> {
-        crate::staged::value::is_direct_function(&mut crate::staged::Concrete::new(std::ptr::null()), self.0).then_some(self.0 as u32)
+    #[inline(always)]
+    pub(crate) fn direct_function_index(self) -> Option<u32> {
+        crate::staged::value::is_direct_function(
+            &mut crate::staged::Concrete::new(std::ptr::null()),
+            self.0,
+        )
+        .then_some(self.0 as u32)
     }
 
     /// Whether the value names a direct record of an object family: an ordinary object,
     /// array, function, promise, iterator or collection. Every such value is an object; strings
     /// and await states, the other direct families, are not.
-    #[inline(always)] pub(crate) fn is_direct_object_family(self) -> bool {
+    #[inline(always)]
+    pub(crate) fn is_direct_object_family(self) -> bool {
         self.direct_object_index().is_some()
             || self.direct_array_index().is_some()
             || self.direct_function_index().is_some()
@@ -623,18 +734,21 @@ impl Value {
             || self.direct_collection_index().is_some()
     }
 
-    #[inline] pub fn is_undefined(self) -> bool {
+    #[inline]
+    pub fn is_undefined(self) -> bool {
         self.0 == TAG_UNDEFINED
     }
 
-    #[inline] pub fn is_null(self) -> bool {
+    #[inline]
+    pub fn is_null(self) -> bool {
         self.0 == TAG_NULL
     }
 
     /// ToNumber where the value alone decides it: a Number, a Boolean, `null` or `undefined`
     /// (the deleted marker reads as `undefined`). `None` for a heap value, whose conversion
     /// reads its cell and may run guest code.
-    #[inline(always)] pub(crate) fn immediate_number(self) -> Option<f64> {
+    #[inline(always)]
+    pub(crate) fn immediate_number(self) -> Option<f64> {
         if let Some(number) = self.as_number() {
             return Some(number);
         }
@@ -650,12 +764,19 @@ impl Value {
     /// ToBoolean where the value alone decides it: Numbers, the primitive tags, and object
     /// and array records, which hold only ordinary objects and arrays and so never "", 0n or
     /// the IsHTMLDDA function. `None` leaves another heap value to its cell.
-    #[inline(always)] pub fn truthiness(self) -> Option<bool> {
+    #[inline(always)]
+    pub fn truthiness(self) -> Option<bool> {
         // The common jump operands first, each one compare and no decode: the two booleans, then
         // an int32 (its low word is nonzero). Everything else takes the general test.
-        if self.0 == Self::TRUE.0 { return Some(true); }
-        if self.0 == Self::FALSE.0 { return Some(false); }
-        if (self.0 & TAG_MASK) == TAG_INT { return Some(self.0 as u32 != 0); }
+        if self.0 == Self::TRUE.0 {
+            return Some(true);
+        }
+        if self.0 == Self::FALSE.0 {
+            return Some(false);
+        }
+        if (self.0 & TAG_MASK) == TAG_INT {
+            return Some(self.0 as u32 != 0);
+        }
         let (undecided, truthy) = crate::staged::value::tagged_truthiness(
             &mut crate::staged::Concrete::new(std::ptr::null()),
             self.0,
@@ -663,13 +784,15 @@ impl Value {
         (!undecided).then_some(truthy)
     }
 
-    #[inline(always)] pub fn is_heap(self) -> bool {
+    #[inline(always)]
+    pub fn is_heap(self) -> bool {
         (self.0 & TAG_MASK) == TAG_HEAP
     }
 
     /// Appends the heap values of `values` to `out`, in order: a branch-free compaction that
     /// writes every value into reserved space and advances past the heap ones only.
-    #[inline(always)] pub(crate) fn extend_heap_values(out: &mut Vec<Value>, values: &[Value]) {
+    #[inline(always)]
+    pub(crate) fn extend_heap_values(out: &mut Vec<Value>, values: &[Value]) {
         out.reserve(values.len());
         let start = out.len();
         let mut kept = 0;
@@ -683,21 +806,28 @@ impl Value {
         unsafe { out.set_len(start + kept) };
     }
 
-    #[inline] pub fn is_deleted(self) -> bool {
+    #[inline]
+    pub fn is_deleted(self) -> bool {
         self.0 == TAG_DELETED
     }
 
     /// Whether this is any `TAG_DELETED` marker: `DELETED`, a shared environment slot, an
     /// environment index or unmaterialized arguments. None is a value a program observes.
-    #[inline(always)] pub fn is_internal_marker(self) -> bool {
+    #[inline(always)]
+    pub fn is_internal_marker(self) -> bool {
         self.0 & TAG_MASK == TAG_DELETED
     }
 
-    #[inline(always)] pub(crate) fn is_tagged(self) -> bool { Self::tagged_field((self.0 >> TAG_SHIFT) as u32) }
+    #[inline(always)]
+    pub(crate) fn is_tagged(self) -> bool {
+        Self::tagged_field((self.0 >> TAG_SHIFT) as u32)
+    }
 
     /// Whether a tag field (`bits >> TAG_SHIFT`) lies in the tag range: one small range test.
-    #[inline(always)] fn tagged_field(field: u32) -> bool {
-        field.wrapping_sub((FIRST_TAG >> TAG_SHIFT) as u32) <= ((LAST_TAG - FIRST_TAG) >> TAG_SHIFT) as u32
+    #[inline(always)]
+    fn tagged_field(field: u32) -> bool {
+        field.wrapping_sub((FIRST_TAG >> TAG_SHIFT) as u32)
+            <= ((LAST_TAG - FIRST_TAG) >> TAG_SHIFT) as u32
     }
 
     #[cfg(feature = "profile-aggregate")]

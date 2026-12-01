@@ -58,7 +58,9 @@ fn opens_row(trees: &[TokenTree], at: usize) -> bool {
 
 /// The column a clause declares: its keyword and the idents up to the row's next comma.
 fn column(clause: &[TokenTree]) -> Option<(String, Vec<String>)> {
-    let Some(TokenTree::Ident(keyword)) = clause.first() else { return None };
+    let Some(TokenTree::Ident(keyword)) = clause.first() else {
+        return None;
+    };
     let values = clause[1..]
         .iter()
         .take_while(|tree| !is_punct(Some(*tree), ','))
@@ -74,7 +76,14 @@ fn column(clause: &[TokenTree]) -> Option<(String, Vec<String>)> {
 /// separated by `;`.
 fn row(trees: &[TokenTree]) -> Row {
     let name = trees.first().map(ToString::to_string).unwrap_or_default();
-    Row { name, columns: trees[1..].split(|tree| is_punct(Some(tree), ';')).skip(1).filter_map(column).collect() }
+    Row {
+        name,
+        columns: trees[1..]
+            .split(|tree| is_punct(Some(tree), ';'))
+            .skip(1)
+            .filter_map(column)
+            .collect(),
+    }
 }
 
 /// The rows of the `opcodes!` table `file` invokes, in table order.
@@ -83,14 +92,23 @@ pub fn table(file: &syn::File) -> Vec<Row> {
         .items
         .iter()
         .filter_map(|item| match item {
-            Item::Macro(call) if call.mac.path.is_ident(TABLE_MACRO) => Some(call.mac.tokens.clone()),
+            Item::Macro(call) if call.mac.path.is_ident(TABLE_MACRO) => {
+                Some(call.mac.tokens.clone())
+            }
             _ => None,
         })
         .flat_map(TokenStream::into_iter)
         .collect();
-    let starts: Vec<usize> = (0..trees.len()).filter(|&at| opens_row(&trees, at)).collect();
+    let starts: Vec<usize> = (0..trees.len())
+        .filter(|&at| opens_row(&trees, at))
+        .collect();
     let ends = starts.iter().skip(1).copied().chain([trees.len()]);
-    starts.iter().copied().zip(ends).map(|(from, to)| row(&trees[from..to])).collect()
+    starts
+        .iter()
+        .copied()
+        .zip(ends)
+        .map(|(from, to)| row(&trees[from..to]))
+        .collect()
 }
 
 #[cfg(test)]
@@ -108,7 +126,10 @@ mod tests {
              Add => X::Y.union(Z::W); layout Scalar; staged Flow; step LaneResult; traits A B, @ R, @ fields(A, B, C));",
         );
         assert_eq!(found.len(), 2);
-        assert_eq!((found[0].value(CLASS), found[0].value(STEP)), (Some("Nop"), Some("Lane")));
+        assert_eq!(
+            (found[0].value(CLASS), found[0].value(STEP)),
+            (Some("Nop"), Some("Lane"))
+        );
         assert!(!found[0].declares(STAGED) && found[1].declares(STAGED));
         assert_eq!(found[1].value(STEP), Some(RESULT_STEP));
         assert_eq!(found[1].columns["traits"], ["A", "B"]);

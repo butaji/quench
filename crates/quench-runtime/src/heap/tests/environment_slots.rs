@@ -18,7 +18,9 @@ fn scope_slot_owners_survive_collection_and_release() {
             with_objects: Box::default(),
         }),
     });
-    let slots = heap.clone_environment_slots(owner, &[0], crate::bytecode::Resets::listed(&[])).unwrap();
+    let slots = heap
+        .clone_environment_slots(owner, &[0], crate::bytecode::Resets::listed(&[]))
+        .unwrap();
     let view = heap.alloc_environment_record(crate::heap::EnvironmentRecord {
         parent: Value::NULL,
         function: 0,
@@ -101,10 +103,14 @@ fn wide_environment_clones_store_only_the_slots_they_do_not_share() {
             }),
         })
     };
-    let mut values = (0..width).map(|slot| Value::number(slot as f64)).collect::<Vec<_>>();
+    let mut values = (0..width)
+        .map(|slot| Value::number(slot as f64))
+        .collect::<Vec<_>>();
     values[width - 1] = kept;
     let owner = environment(&mut heap, values.into());
-    let first = heap.clone_environment_slots(owner, &[3], crate::bytecode::Resets::listed(&[5])).unwrap();
+    let first = heap
+        .clone_environment_slots(owner, &[3], crate::bytecode::Resets::listed(&[5]))
+        .unwrap();
     // A length and owner, then the fresh and reset slots, each with its index.
     assert_eq!((first.len(), first.0.len()), (width, 6));
     assert!(first.dense_storage().is_none());
@@ -119,7 +125,9 @@ fn wide_environment_clones_store_only_the_slots_they_do_not_share() {
     assert_eq!(heap.environment_slot(owner, 3), Some(Value::number(3.0)));
     assert_eq!(heap.environment_slot(owner, 7), Some(Value::number(70.0)));
     // A copy of a copy shares the first copy's own slots and the original's others.
-    let second = heap.clone_environment_slots(first, &[], crate::bytecode::Resets::listed(&[])).unwrap();
+    let second = heap
+        .clone_environment_slots(first, &[], crate::bytecode::Resets::listed(&[]))
+        .unwrap();
     assert_eq!(second.0.len(), 6);
     let second = environment(&mut heap, second);
     assert_eq!(heap.environment_slot_owner(second, 3), Some(first));
@@ -131,7 +139,13 @@ fn wide_environment_clones_store_only_the_slots_they_do_not_share() {
     assert!(matches!(heap.get(kept), Some(Cell::Error(_))));
     // A narrow environment's copy stays dense.
     let narrow = environment(&mut heap, vec![Value::TRUE; 2].into());
-    assert_eq!(heap.clone_environment_slots(narrow, &[0], crate::bytecode::Resets::listed(&[])).unwrap().0.len(), 2);
+    assert_eq!(
+        heap.clone_environment_slots(narrow, &[0], crate::bytecode::Resets::listed(&[]))
+            .unwrap()
+            .0
+            .len(),
+        2
+    );
 }
 
 #[test]
@@ -144,7 +158,9 @@ fn slot_type_admission_reads_live_storage_and_rebuilds_after_remapping() {
     let packed = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::NULL]);
     let arena = heap.alloc_object_with_properties(Value::NULL, 2, &[link, Value::number(0.5)]);
     let extras = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::UNDEFINED]);
-    heap.object_record_mut(extras).unwrap().set_extensible(false);
+    heap.object_record_mut(extras)
+        .unwrap()
+        .set_extensible(false);
     let deleted = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::DELETED]);
     assert!(heap.object(packed).unwrap().inline_properties().is_some());
     assert!(heap.object(arena).unwrap().inline_properties().is_none());
@@ -156,7 +172,9 @@ fn slot_type_admission_reads_live_storage_and_rebuilds_after_remapping() {
     assert_eq!(heap.unrepresented_slots(), 0);
 
     // A fresh admission reflects live contents, not stale observation history.
-    for object in [packed, arena, extras, deleted] { heap.property_set(object, 0, link); }
+    for object in [packed, arena, extras, deleted] {
+        heap.property_set(object, 0, link);
+    }
     heap.track_slot_representations(&layouts);
     assert_eq!(heap.slot_type(1, 0), Type::DIRECT_OBJECT_FAMILY);
     // Reassign shape identities and re-establish the parent-owned slot projection.
@@ -175,8 +193,11 @@ fn raw_slot_admission_records_write_domain_before_exposing_storage() {
     let layouts = [(0, None), (1, None), (3, None)];
     heap.register_shape_layouts(&layouts);
     let packed = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::integer(1)]);
-    let object = heap.alloc_object_with_properties(Value::NULL, 2,
-        &[Value::NULL, Value::integer(1), Value::integer(2)]);
+    let object = heap.alloc_object_with_properties(
+        Value::NULL,
+        2,
+        &[Value::NULL, Value::integer(1), Value::integer(2)],
+    );
     let child = heap.alloc_object(plain_object());
     heap.track_slot_representations(&layouts);
     // Declined storage does not admit a write capability.
@@ -186,6 +207,8 @@ fn raw_slot_admission_records_write_domain_before_exposing_storage() {
     assert_eq!(heap.slot_type(2, 0), Type::ANY);
     // A reference-capable region logs its owner before its no-GC raw writes.
     heap.object_store_mut(object, object).unwrap();
-    unsafe { pointer.write(child); }
+    unsafe {
+        pointer.write(child);
+    }
     assert_eq!(heap.unrepresented_slots(), 0);
 }

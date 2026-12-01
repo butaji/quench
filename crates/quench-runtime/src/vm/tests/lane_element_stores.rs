@@ -72,8 +72,14 @@ fn proved_element_records_keep_semantics_when_array_storage_changes() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "proved-element-records.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["truncate,NaN:NaN,1|3|6|NaN|NaN|NaN|NaN|NaN,undefined,NaN,1|3|6|NaN|NaN|NaN|NaN|NaN,NaN,1|3|NaN|NaN|NaN|NaN|NaN|NaN,grow,36:36,1|3|6|10|15|21|28|36|0|1|2|3|4|5|6|7|8|9|10|11,undefined,36,1|3|6|10|15|21|28|36|9|0|1|2|3|4|5|6|7|8|9|10|11,36,1|3|6|10|15|21|28|36|0|1|2|3|4|5|6|7|8|9|10|11,freeze,36:36,1|3|3|4|5|6|7|8,undefined,36,1|3|3|4|5|6|7|8|9,TypeError,1|2|3|4|5|6|7|8,share,36:36,1|3|6|10|15|21|28|36,1,3,3,4,5,6,7,8,36,1|3|6|10|15|21|28|36|9,36,1|3|6|10|15|21|28|36,set1010,accessor,1031:1031,1|3|6|10|1000|1016|1023|1031,undefined,set1010,1031,1|3|6|10|1000|1016|1023|1031|9,set1010,1031,1|3|6|10|1000|1016|1023|1031,hole,NaN:NaN,1|3|6|10|NaN|NaN|NaN|NaN,undefined,NaN,1|3|6|10|NaN|NaN|NaN|NaN|9,NaN,1|3|6|10|NaN|NaN|NaN|NaN,splice,NaN:NaN,1|4|6|12|19|27|NaN|NaN,undefined,NaN,1|4|6|12|19|27|36|NaN,NaN,1|3|8|14|21|29|NaN|NaN,inherit,37:37,1|3|6|10|15|22|29|37,undefined,37,1|3|6|10|15|22|29|37|9,37,1|3|6|10|15|22|29|37,1|1|1|1|1|1|1|1|0|-3|-6,2|3|4|5|1|-2|NaN|-5|NaN|NaN|-8|NaN,NaN:1|2|3,2:4,3:6,3:3,0ab:NaN,truncate,NaN:NaN,1|3|6|NaN|NaN|NaN|NaN|NaN,undefined,NaN,1|3|6|NaN|NaN|NaN|NaN|NaN,NaN,1|3|NaN|NaN|NaN|NaN|NaN|NaN,grow,36:36,1|3|6|10|15|21|28|36|0|1|2|3|4|5|6|7|8|9|10|11,undefined,36,1|3|6|10|15|21|28|36|9|0|1|2|3|4|5|6|7|8|9|10|11,36,1|3|6|10|15|21|28|36|0|1|2|3|4|5|6|7|8|9|10|11,freeze,36:36,1|3|3|4|5|6|7|8,undefined,36,1|3|3|4|5|6|7|8|9,TypeError,1|2|3|4|5|6|7|8,share,36:36,1|3|6|10|15|21|28|36,1,3,3,4,5,6,7,8,36,1|3|6|10|15|21|28|36|9,36,1|3|6|10|15|21|28|36,set1010,accessor,1031:1031,1|3|6|10|1000|1016|1023|1031,undefined,set1010,1031,1|3|6|10|1000|1016|1023|1031|9,set1010,1031,1|3|6|10|1000|1016|1023|1031,hole,NaN:NaN,1|3|6|10|NaN|NaN|NaN|NaN,undefined,NaN,1|3|6|10|NaN|NaN|NaN|NaN|9,NaN,1|3|6|10|NaN|NaN|NaN|NaN,splice,NaN:NaN,1|4|6|12|19|27|NaN|NaN,undefined,NaN,1|4|6|12|19|27|36|NaN,NaN,1|3|8|14|21|29|NaN|NaN,inherit,37:37,1|3|6|10|15|22|29|37,undefined,37,1|3|6|10|15|22|29|37|9,37,1|3|6|10|15|22|29|37,1|1|1|1|1|1|1|1|0|-3|-6,2|3|4|5|1|-2|NaN|-5|NaN|NaN|-8|NaN,NaN:1|2|3,2:4,3:6,3:3,0ab:NaN"]);
+    vm.execute(&Engine::specialize(source, "proved-element-records.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            "truncate,NaN:NaN,1|3|6|NaN|NaN|NaN|NaN|NaN,undefined,NaN,1|3|6|NaN|NaN|NaN|NaN|NaN,NaN,1|3|NaN|NaN|NaN|NaN|NaN|NaN,grow,36:36,1|3|6|10|15|21|28|36|0|1|2|3|4|5|6|7|8|9|10|11,undefined,36,1|3|6|10|15|21|28|36|9|0|1|2|3|4|5|6|7|8|9|10|11,36,1|3|6|10|15|21|28|36|0|1|2|3|4|5|6|7|8|9|10|11,freeze,36:36,1|3|3|4|5|6|7|8,undefined,36,1|3|3|4|5|6|7|8|9,TypeError,1|2|3|4|5|6|7|8,share,36:36,1|3|6|10|15|21|28|36,1,3,3,4,5,6,7,8,36,1|3|6|10|15|21|28|36|9,36,1|3|6|10|15|21|28|36,set1010,accessor,1031:1031,1|3|6|10|1000|1016|1023|1031,undefined,set1010,1031,1|3|6|10|1000|1016|1023|1031|9,set1010,1031,1|3|6|10|1000|1016|1023|1031,hole,NaN:NaN,1|3|6|10|NaN|NaN|NaN|NaN,undefined,NaN,1|3|6|10|NaN|NaN|NaN|NaN|9,NaN,1|3|6|10|NaN|NaN|NaN|NaN,splice,NaN:NaN,1|4|6|12|19|27|NaN|NaN,undefined,NaN,1|4|6|12|19|27|36|NaN,NaN,1|3|8|14|21|29|NaN|NaN,inherit,37:37,1|3|6|10|15|22|29|37,undefined,37,1|3|6|10|15|22|29|37|9,37,1|3|6|10|15|22|29|37,1|1|1|1|1|1|1|1|0|-3|-6,2|3|4|5|1|-2|NaN|-5|NaN|NaN|-8|NaN,NaN:1|2|3,2:4,3:6,3:3,0ab:NaN,truncate,NaN:NaN,1|3|6|NaN|NaN|NaN|NaN|NaN,undefined,NaN,1|3|6|NaN|NaN|NaN|NaN|NaN,NaN,1|3|NaN|NaN|NaN|NaN|NaN|NaN,grow,36:36,1|3|6|10|15|21|28|36|0|1|2|3|4|5|6|7|8|9|10|11,undefined,36,1|3|6|10|15|21|28|36|9|0|1|2|3|4|5|6|7|8|9|10|11,36,1|3|6|10|15|21|28|36|0|1|2|3|4|5|6|7|8|9|10|11,freeze,36:36,1|3|3|4|5|6|7|8,undefined,36,1|3|3|4|5|6|7|8|9,TypeError,1|2|3|4|5|6|7|8,share,36:36,1|3|6|10|15|21|28|36,1,3,3,4,5,6,7,8,36,1|3|6|10|15|21|28|36|9,36,1|3|6|10|15|21|28|36,set1010,accessor,1031:1031,1|3|6|10|1000|1016|1023|1031,undefined,set1010,1031,1|3|6|10|1000|1016|1023|1031|9,set1010,1031,1|3|6|10|1000|1016|1023|1031,hole,NaN:NaN,1|3|6|10|NaN|NaN|NaN|NaN,undefined,NaN,1|3|6|10|NaN|NaN|NaN|NaN|9,NaN,1|3|6|10|NaN|NaN|NaN|NaN,splice,NaN:NaN,1|4|6|12|19|27|NaN|NaN,undefined,NaN,1|4|6|12|19|27|36|NaN,NaN,1|3|8|14|21|29|NaN|NaN,inherit,37:37,1|3|6|10|15|22|29|37,undefined,37,1|3|6|10|15|22|29|37|9,37,1|3|6|10|15|22|29|37,1|1|1|1|1|1|1|1|0|-3|-6,2|3|4|5|1|-2|NaN|-5|NaN|NaN|-8|NaN,NaN:1|2|3,2:4,3:6,3:3,0ab:NaN"
+        ]
+    );
 }
 
 #[test]
@@ -88,11 +94,16 @@ fn proved_element_stores_keep_the_backing_count_of_non_int32_values() {
       for (let round = 0; round < 50; round++) { store(ints, 4, 0.5); store(ints, 4, round); store(doubles, 4, 0.5); }
     "#;
     let mut vm = Vm::new(TestHost::default());
-    vm.execute(&Engine::specialize(source, "proved-element-counts.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "proved-element-counts.js").unwrap())
+        .unwrap();
     for (name, only_int32) in [("ints", true), ("doubles", false)] {
         let atom = vm.intern_atom(name);
         let array = vm.own_property(vm.realm.globals, atom).unwrap();
-        assert_eq!(vm.heap.array(array).unwrap().elements().holds_only_int32(), only_int32, "{name}");
+        assert_eq!(
+            vm.heap.array(array).unwrap().elements().holds_only_int32(),
+            only_int32,
+            "{name}"
+        );
     }
 }
 
@@ -117,8 +128,13 @@ fn lane_loops_make_array_literals_of_integers_and_objects_natively() {
       for (var k = 0; k < 200; k++) s = (s + run(300)) | 0;
       print(s);
     "#;
-    for (policy, osr) in compiled_loop_diagnostics(source, "lane-array-literal-loop.js", "run", &["36660000"]) {
-        assert!(osr.native_region_runs > 0 && osr.exits < osr.native_region_runs, "{policy:?}: {osr:?}");
+    for (policy, osr) in
+        compiled_loop_diagnostics(source, "lane-array-literal-loop.js", "run", &["36660000"])
+    {
+        assert!(
+            osr.native_region_runs > 0 && osr.exits < osr.native_region_runs,
+            "{policy:?}: {osr:?}"
+        );
     }
 }
 
@@ -200,19 +216,35 @@ fn literal_templates_hold_int32_elements_in_their_steps() {
         const u = { a: [1, -0, 2147483647, -2147483648, 2147483648, 1.5, null, 's', -7], b: [[0, -1], []] };\n\
         print(t.a !== u.a && JSON.stringify(t) === JSON.stringify(u));";
     let program = Engine::specialize(source, "int-steps.js").unwrap();
-    let steps: Vec<_> = program.literal_templates.iter().flat_map(|steps| steps.iter().copied()).collect();
+    let steps: Vec<_> = program
+        .literal_templates
+        .iter()
+        .flat_map(|steps| steps.iter().copied())
+        .collect();
     for value in [1, 2147483647, -2147483648, 0, -1] {
-        assert!(steps.contains(&crate::bytecode::LiteralStep::Int(value)), "{value}: {steps:?}");
+        assert!(
+            steps.contains(&crate::bytecode::LiteralStep::Int(value)),
+            "{value}: {steps:?}"
+        );
     }
-    let held = |number: f64| program.constants.iter().any(|constant| {
+    let held = |number: f64| {
+        program.constants.iter().any(|constant| {
         matches!(constant, crate::bytecode::Constant::Number(value) if value.to_bits() == number.to_bits())
-    });
-    assert!(held(-0.0) && held(2147483648.0) && held(1.5) && !held(2147483647.0), "{:?}", program.constants);
+    })
+    };
+    assert!(
+        held(-0.0) && held(2147483648.0) && held(1.5) && !held(2147483647.0),
+        "{:?}",
+        program.constants
+    );
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&program).unwrap();
-    assert_eq!(*output.borrow(), [
-        "true 1,0,2147483647,-2147483648,2147483648,1.5,,s,-7 -1 2",
-        "true",
-    ]);
+    assert_eq!(
+        *output.borrow(),
+        [
+            "true 1,0,2147483647,-2147483648,2147483648,1.5,,s,-7 -1 2",
+            "true",
+        ]
+    );
 }

@@ -18,10 +18,19 @@ pub(crate) struct BinaryPart {
 impl BinaryPart {
     /// The `Binary` part `instruction` is, over register or constant operands; `None` for any other record.
     fn decode(instruction: WideInstruction) -> Option<Self> {
-        if !binary(instruction.op()) { return None; }
+        if !binary(instruction.op()) {
+            return None;
+        }
         let (left, right) = (instruction.operand_b(), instruction.operand_c());
-        if !(super::generic::is_value_operand(left) && super::generic::is_value_operand(right)) { return None; }
-        Some(Self { destination: instruction.result_register(), left, right, operator: instruction.binary_operator() })
+        if !(super::generic::is_value_operand(left) && super::generic::is_value_operand(right)) {
+            return None;
+        }
+        Some(Self {
+            destination: instruction.result_register(),
+            left,
+            right,
+            operator: instruction.binary_operator(),
+        })
     }
 }
 
@@ -43,9 +52,15 @@ impl<P> ConstArrayPair<P> {
     /// The pair `instruction` (a `SuperConstArrayObject2` record) denotes, given its four parts `code`
     /// (the superinstruction table entry it names): a constant array, two `Binary` parts and an object
     /// pair, in that order. `None` for any other parts.
-    pub(crate) fn decode(instruction: WideInstruction, code: [WideInstruction; 4], proof: P) -> Option<Self> {
+    pub(crate) fn decode(
+        instruction: WideInstruction,
+        code: [WideInstruction; 4],
+        proof: P,
+    ) -> Option<Self> {
         let [array, first, second, object] = code;
-        if !makes_const_array(array) || !makes_object_pair(object) { return None; }
+        if !makes_const_array(array) || !makes_object_pair(object) {
+            return None;
+        }
         let (array_register, array_allocation) = Allocation::decode(array, &[])?;
         let (_, object_allocation) = Allocation::decode(object, &[])?;
         Some(Self {
@@ -64,19 +79,51 @@ impl<P> ConstArrayPair<P> {
 /// part the frame does not answer (`Step::Unresolved`), which the record's miss then runs from its start.
 /// Nothing after that part has run, and the constant array is a fresh allocation the miss repeats.
 #[inline(always)]
-pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F,
-    pair: ConstArrayPair<S::Proof>) -> Step<S::Word, F::Control> {
-    let ConstArrayPair { array, array_allocation, first, second, object, destination, proof } = pair;
-    match super::heap::heap_step(stage, frame, Operation::Allocate { destination: array, allocation: array_allocation, proof }) {
+pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    pair: ConstArrayPair<S::Proof>,
+) -> Step<S::Word, F::Control> {
+    let ConstArrayPair {
+        array,
+        array_allocation,
+        first,
+        second,
+        object,
+        destination,
+        proof,
+    } = pair;
+    match super::heap::heap_step(
+        stage,
+        frame,
+        Operation::Allocate {
+            destination: array,
+            allocation: array_allocation,
+            proof,
+        },
+    ) {
         Step::Value(_) => {}
         other => return other,
     }
     for part in [first, second] {
-        let operation = Operation::Binary { destination: part.destination, left: part.left, right: part.right, operator: part.operator };
+        let operation = Operation::Binary {
+            destination: part.destination,
+            left: part.left,
+            right: part.right,
+            operator: part.operator,
+        };
         match super::generic::step(stage, frame, operation) {
             Step::Value(_) => {}
             other => return other,
         }
     }
-    super::heap::heap_step(stage, frame, Operation::Allocate { destination, allocation: object, proof })
+    super::heap::heap_step(
+        stage,
+        frame,
+        Operation::Allocate {
+            destination,
+            allocation: object,
+            proof,
+        },
+    )
 }

@@ -146,8 +146,8 @@ fn regression_eval_created_bindings_share_captured_storage() {
             print(read()); iterator.next(); print(read());
             "#,
         &[
-            "5", "5", "8", "8", "9", "9", "9", "9", "41", "9", "9", "9", "true", "42", "42",
-            "11", "12",
+            "5", "5", "8", "8", "9", "9", "9", "9", "41", "9", "9", "9", "true", "42", "42", "11",
+            "12",
         ],
     );
 }

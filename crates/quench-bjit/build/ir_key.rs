@@ -17,7 +17,10 @@ fn is_name_byte(b: u8) -> bool {
 fn read_name(text: &str) -> &str {
     let b = text.as_bytes();
     if b.first() == Some(&b'"') {
-        let close = b[1..].iter().position(|&x| x == b'"').map_or(b.len(), |p| 1 + p);
+        let close = b[1..]
+            .iter()
+            .position(|&x| x == b'"')
+            .map_or(b.len(), |p| 1 + p);
         return &text[1..close];
     }
     let end = b.iter().take_while(|&&x| is_name_byte(x)).count();
@@ -26,7 +29,9 @@ fn read_name(text: &str) -> &str {
 
 /// Every `@name` a definition's text uses.
 fn uses(body: &str) -> impl Iterator<Item = &str> {
-    body.match_indices('@').map(move |(at, _)| read_name(&body[at + 1..])).filter(|name| !name.is_empty())
+    body.match_indices('@')
+        .map(move |(at, _)| read_name(&body[at + 1..]))
+        .filter(|name| !name.is_empty())
 }
 
 /// An LLVM IR module's parts by name: each function's text from `define` to its closing brace, each global's line,
@@ -52,12 +57,16 @@ fn define_end(lines: &mut std::str::Lines<'_>, line: &str, base: usize) -> usize
 /// A metadata line's rest (`N = node`) as its number and node, if the number is all digits.
 fn metadata_node(rest: &str) -> Option<(&str, &str)> {
     let (number, node) = rest.split_once(" = ")?;
-    number.bytes().all(|b| b.is_ascii_digit()).then_some((number, node))
+    number
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then_some((number, node))
 }
 
 impl<'a> Module<'a> {
     fn read(ll: &'a str) -> Self {
-        let (mut items, mut attributes, mut metadata) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let (mut items, mut attributes, mut metadata) =
+            (HashMap::new(), HashMap::new(), HashMap::new());
         let base = ll.as_ptr() as usize;
         let mut lines = ll.lines();
         while let Some(line) = lines.next() {
@@ -77,7 +86,11 @@ impl<'a> Module<'a> {
                 metadata.insert(number, node);
             }
         }
-        Self { items, attributes, metadata }
+        Self {
+            items,
+            attributes,
+            metadata,
+        }
     }
 
     /// `text` with every `#N` attribute group and `!N` metadata node it names written out (a node inside itself as
@@ -91,30 +104,53 @@ impl<'a> Module<'a> {
                 continue;
             }
             // Up to the next `#` or `!` (both ASCII, so a char boundary).
-            let next = b[at + 1..].iter().position(|&x| x == b'#' || x == b'!').map_or(b.len(), |p| at + 1 + p);
+            let next = b[at + 1..]
+                .iter()
+                .position(|&x| x == b'#' || x == b'!')
+                .map_or(b.len(), |p| at + 1 + p);
             into.push_str(&text[at..next]);
             at = next;
         }
     }
 
     /// The reference (`#N` or `!N`) at `at` of `text`, written out, and its width in bytes; `None` where none starts.
-    fn expand_reference(&self, text: &str, at: usize, open: &mut Vec<&'a str>, into: &mut String) -> Option<usize> {
+    fn expand_reference(
+        &self,
+        text: &str,
+        at: usize,
+        open: &mut Vec<&'a str>,
+        into: &mut String,
+    ) -> Option<usize> {
         let b = text.as_bytes();
         let c = b[at];
-        let digits = b[at + 1..].iter().take_while(|x| x.is_ascii_digit()).count();
+        let digits = b[at + 1..]
+            .iter()
+            .take_while(|x| x.is_ascii_digit())
+            .count();
         let follows_name = at > 0 && is_name_byte(b[at - 1]);
         if !((c == b'#' || c == b'!') && digits > 0 && !follows_name) {
             return None;
         }
         let number = &text[at + 1..at + 1 + digits];
-        let table = if c == b'#' { &self.attributes } else { &self.metadata };
+        let table = if c == b'#' {
+            &self.attributes
+        } else {
+            &self.metadata
+        };
         let (&key, &body) = table.get_key_value(number)?;
         self.write_body(c, key, body, open, into);
         Some(1 + digits)
     }
 
     /// Writes a referenced group or node `body` (`key` in the table `c` names) in braces; a node already open is `!^`.
-    fn write_body(&self, c: u8, key: &'a str, body: &'a str, open: &mut Vec<&'a str>, into: &mut String) {
+    fn write_body(
+        &self,
+        c: u8,
+        key: &'a str,
+        body: &'a str,
+        open: &mut Vec<&'a str>,
+        into: &mut String,
+    ) {
         if c == b'!' && open.contains(&key) {
             into.push_str("!^");
             return;
@@ -137,7 +173,12 @@ impl<'a> Module<'a> {
 /// everything they reach are the same IR.
 pub fn closure(ll: &str, is_row: impl Fn(&str) -> bool) -> String {
     let module = Module::read(ll);
-    let mut seen: BTreeSet<&str> = module.items.keys().copied().filter(|name| is_row(name) && module.items[name].starts_with("define ")).collect();
+    let mut seen: BTreeSet<&str> = module
+        .items
+        .keys()
+        .copied()
+        .filter(|name| is_row(name) && module.items[name].starts_with("define "))
+        .collect();
     let mut queue: Vec<&str> = seen.iter().copied().collect();
     while let Some(name) = queue.pop() {
         for used in uses(module.items[name]) {
@@ -169,7 +210,9 @@ mod tests {
                   define void @_RNvCs1a_5crate8identity() {\n  ret void\n}\n\
                   attributes #0 = { nounwind }\n";
         let text = closure(ll, ROW);
-        assert!(text.contains("@n_1") && text.contains("4step") && text.contains("#{{ nounwind }}"));
+        assert!(
+            text.contains("@n_1") && text.contains("4step") && text.contains("#{{ nounwind }}")
+        );
         assert!(!text.contains("identity"));
     }
 

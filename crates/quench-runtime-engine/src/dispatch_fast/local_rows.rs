@@ -11,11 +11,18 @@ pub(super) fn binding_step_in_lane(decoded: &[WideInstruction], pc: usize) -> bo
     let result = decoded[pc].result_register();
     let record = |offset: usize| decoded.get(pc + offset).copied();
     let reads_result = |offset: usize| {
-        record(offset).is_some_and(|read| quench_runtime::staged::reads_named_field(read.op()) && read.result_flags() == 0 && read.b() == result)
+        record(offset).is_some_and(|read| {
+            quench_runtime::staged::reads_named_field(read.op())
+                && read.result_flags() == 0
+                && read.b() == result
+        })
     };
-    let (Some(done), Some(flag), Some(test), Some(value)) =
-        (record(BINDING_DONE_READ), record(BINDING_DONE_MOVE), record(BINDING_DONE_TEST), record(BINDING_VALUE_READ))
-    else {
+    let (Some(done), Some(flag), Some(test), Some(value)) = (
+        record(BINDING_DONE_READ),
+        record(BINDING_DONE_MOVE),
+        record(BINDING_DONE_TEST),
+        record(BINDING_VALUE_READ),
+    ) else {
         return false;
     };
     let done = done.result_register();
@@ -37,7 +44,9 @@ pub(super) fn binding_step_in_lane(decoded: &[WideInstruction], pc: usize) -> bo
 /// The row of a `Binary` or `NumericAdd` record whose only result flag is a numeric local target
 /// (`FLAG_LOCAL_RESULT`), at accumulator field `acc`; `None` for any other record.
 pub(super) fn local_result_row(instruction: WideInstruction, acc: u8) -> Option<Handler> {
-    if instruction.result_flags() != quench_runtime::bytecode::NUMERIC_LOCAL_TARGET || !instruction.writes_numeric_local() {
+    if instruction.result_flags() != quench_runtime::bytecode::NUMERIC_LOCAL_TARGET
+        || !instruction.writes_numeric_local()
+    {
         return None;
     }
     macro_rules! at {
@@ -51,17 +60,31 @@ pub(super) fn local_result_row(instruction: WideInstruction, acc: u8) -> Option<
     }
     match instruction.op() as u16 {
         quench_runtime::staged::BINARY_ROW => Some(at!(quench_runtime::staged::BINARY_ROW)),
-        quench_runtime::staged::NUMERIC_ADD_ROW => Some(at!(quench_runtime::staged::NUMERIC_ADD_ROW)),
+        quench_runtime::staged::NUMERIC_ADD_ROW => {
+            Some(at!(quench_runtime::staged::NUMERIC_ADD_ROW))
+        }
         _ => None,
     }
 }
 
 /// Whether `handler` is a numeric local target's row (`local_result_row`).
 pub(super) fn is_local_result_row(handler: *const ()) -> bool {
-    [quench_runtime::staged::BINARY_ROW, quench_runtime::staged::NUMERIC_ADD_ROW].into_iter().any(|op| {
-        let instruction = WideInstruction::new(quench_runtime::bytecode::Op::from_index(usize::from(op)).unwrap(),
-            quench_runtime::bytecode::NUMERIC_LOCAL_TARGET, 0, 0, 0);
-        [ACC_NONE, ACC_B, ACC_C].into_iter().any(|acc| local_result_row(instruction, acc).is_some_and(|row| row as *const () == handler))
+    [
+        quench_runtime::staged::BINARY_ROW,
+        quench_runtime::staged::NUMERIC_ADD_ROW,
+    ]
+    .into_iter()
+    .any(|op| {
+        let instruction = WideInstruction::new(
+            quench_runtime::bytecode::Op::from_index(usize::from(op)).unwrap(),
+            quench_runtime::bytecode::NUMERIC_LOCAL_TARGET,
+            0,
+            0,
+            0,
+        );
+        [ACC_NONE, ACC_B, ACC_C].into_iter().any(|acc| {
+            local_result_row(instruction, acc).is_some_and(|row| row as *const () == handler)
+        })
     })
 }
 
@@ -83,16 +106,20 @@ pub(super) fn returns_in_lane(instruction: WideInstruction) -> bool {
 /// memory32 memory once per call.
 pub(crate) fn memory_register(function: &Function) -> Option<u16> {
     let instructions = || function.code.iter().map(|packed| function.widened(*packed));
-    let direct = instructions().filter_map(quench_runtime::staged::wasm_memory::bound_memory_register);
+    let direct =
+        instructions().filter_map(quench_runtime::staged::wasm_memory::bound_memory_register);
     single_register(direct).or_else(|| {
         let vector = single_register(
-            instructions().filter(|instruction| quench_runtime::staged::wasm_memory_address(instruction.op())).map(|instruction| instruction.c()),
+            instructions()
+                .filter(|instruction| quench_runtime::staged::wasm_memory_address(instruction.op()))
+                .map(|instruction| instruction.c()),
         )?;
         instructions()
-            .take_while(|instruction| {
-                quench_runtime::staged::wasm_setup_family(instruction.op())
+            .take_while(|instruction| quench_runtime::staged::wasm_setup_family(instruction.op()))
+            .any(|instruction| {
+                quench_runtime::staged::wasm_instance_binding(instruction.op())
+                    && instruction.a() == vector
             })
-            .any(|instruction| quench_runtime::staged::wasm_instance_binding(instruction.op()) && instruction.a() == vector)
             .then_some(vector)
     })
 }
@@ -125,11 +152,31 @@ pub(super) fn writes_in_lane(instruction: WideInstruction, register: u16) -> boo
 pub(super) fn returning_handler(kind: u8) -> Handler {
     match kind {
         RETURNING_FIELD => row_returning_field_first::<NOT_LEAF>,
-        RETURNING_UNARY => returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, NOT_LEAF) as Handler,
-        RETURNING_BINARY => returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, NOT_LEAF) as Handler,
-        RETURNING_OBJECT => returning_row_of!(quench_runtime::bytecode::OBJECT_PAIR, RETURNING_OBJECT, NOT_LEAF) as Handler,
-        RETURNING_OBJECT_LITERAL => returning_row_of!(quench_runtime::bytecode::OBJECT_LITERAL_ROW, RETURNING_OBJECT_LITERAL, NOT_LEAF) as Handler,
-        _ => returning_row_of!(quench_runtime::bytecode::SUPER_CONST_ARRAY_OBJECT, RETURNING_LITERAL, NOT_LEAF) as Handler,
+        RETURNING_UNARY => returning_row_of!(
+            quench_runtime::bytecode::UNARY_ROW,
+            RETURNING_UNARY,
+            NOT_LEAF
+        ) as Handler,
+        RETURNING_BINARY => returning_row_of!(
+            quench_runtime::bytecode::BINARY_ROW,
+            RETURNING_BINARY,
+            NOT_LEAF
+        ) as Handler,
+        RETURNING_OBJECT => returning_row_of!(
+            quench_runtime::bytecode::OBJECT_PAIR,
+            RETURNING_OBJECT,
+            NOT_LEAF
+        ) as Handler,
+        RETURNING_OBJECT_LITERAL => returning_row_of!(
+            quench_runtime::bytecode::OBJECT_LITERAL_ROW,
+            RETURNING_OBJECT_LITERAL,
+            NOT_LEAF
+        ) as Handler,
+        _ => returning_row_of!(
+            quench_runtime::bytecode::SUPER_CONST_ARRAY_OBJECT,
+            RETURNING_LITERAL,
+            NOT_LEAF
+        ) as Handler,
     }
 }
 

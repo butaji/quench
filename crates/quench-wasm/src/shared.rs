@@ -105,7 +105,15 @@ impl Module<'_> {
                     );
                 }
 
-                Payload::ImportSection(reader) => decode_import_section(reader, &mut function_imports, &mut tags, &mut tables, &mut memories, &mut globals, &types)?,
+                Payload::ImportSection(reader) => decode_import_section(
+                    reader,
+                    &mut function_imports,
+                    &mut tags,
+                    &mut tables,
+                    &mut memories,
+                    &mut globals,
+                    &types,
+                )?,
                 Payload::TagSection(reader) => {
                     for tag in reader {
                         tags.push(quench_runtime::WasmTag {
@@ -136,7 +144,9 @@ impl Module<'_> {
                 Payload::ElementSection(reader) => {
                     elements = decode_elements(reader, &globals, &tables, &types)?
                 }
-                Payload::TableSection(reader) => decode_table_section(reader, &mut tables, &globals, &types)?,
+                Payload::TableSection(reader) => {
+                    decode_table_section(reader, &mut tables, &globals, &types)?
+                }
                 Payload::MemorySection(reader) => {
                     for memory in reader {
                         let memory = memory.map_err(parse_error)?;
@@ -146,7 +156,9 @@ impl Module<'_> {
                         });
                     }
                 }
-                Payload::DataSection(reader) => decode_data_section(reader, &mut data, &globals, &memories)?,
+                Payload::DataSection(reader) => {
+                    decode_data_section(reader, &mut data, &globals, &memories)?
+                }
                 Payload::StartSection { func, .. } => start = Some(func),
                 Payload::DataCountSection { .. } => {}
                 Payload::CodeSectionEntry(body) => bodies.push(body),
@@ -198,7 +210,11 @@ impl Module<'_> {
                 Some(index) => module.with_start(index),
                 None => Ok(module),
             })
-            .map(|module| module.with_exports(exports).with_custom_sections(custom_sections))
+            .map(|module| {
+                module
+                    .with_exports(exports)
+                    .with_custom_sections(custom_sections)
+            })
             .map(|module| (module, selected))
             .map_err(|error| Error::Unsupported(error.to_string()));
         }
@@ -239,7 +255,11 @@ impl Module<'_> {
             Some(index) => module.with_start(index),
             None => Ok(module),
         })
-        .map(|module| module.with_exports(exports).with_custom_sections(custom_sections))
+        .map(|module| {
+            module
+                .with_exports(exports)
+                .with_custom_sections(custom_sections)
+        })
         .map(|module| (module, selected))
         .map_err(|error| Error::Unsupported(error.to_string()))
     }
@@ -557,9 +577,15 @@ mod tests {
     }
 }
 
-#[cfg(test)] mod control_tests;
-#[cfg(test)] mod call_tests;
-#[cfg(test)] mod scalar_tests;
-#[cfg(test)] mod integer_tests;
-#[cfg(test)] mod float_tests;
-#[cfg(test)] mod export_call_tests;
+#[cfg(test)]
+mod call_tests;
+#[cfg(test)]
+mod control_tests;
+#[cfg(test)]
+mod export_call_tests;
+#[cfg(test)]
+mod float_tests;
+#[cfg(test)]
+mod integer_tests;
+#[cfg(test)]
+mod scalar_tests;

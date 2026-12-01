@@ -53,7 +53,11 @@ fn plan_op(instructions: &[WideInstruction], pc: usize, context: DecodeContext<'
     }
     let staged = Operation::decode(instruction, context).or_else(|| {
         let (destination, allocation) = Allocation::decode(instruction, &instructions[pc + 1..])?;
-        Some(Operation::Allocate { destination, allocation, proof: () })
+        Some(Operation::Allocate {
+            destination,
+            allocation,
+            proof: (),
+        })
     });
     match (staged, op.generic_step()) {
         (Some(operation), _) => PlanOp::Staged(operation),
@@ -65,7 +69,11 @@ fn plan_op(instructions: &[WideInstruction], pc: usize, context: DecodeContext<'
 impl FunctionPlan {
     /// The plan of a function's `instructions`, decoding operands through `context`.
     pub(crate) fn of(instructions: &[WideInstruction], context: DecodeContext<'_>) -> Self {
-        Self { ops: (0..instructions.len()).map(|pc| plan_op(instructions, pc, context)).collect() }
+        Self {
+            ops: (0..instructions.len())
+                .map(|pc| plan_op(instructions, pc, context))
+                .collect(),
+        }
     }
 
     /// The operation at `pc`.
@@ -76,7 +84,11 @@ impl FunctionPlan {
     /// The PCs whose instruction only the interpreter's hand path runs: the plan's measure of
     /// semantics no tier can derive yet (the catalog completeness of task P2).
     pub(crate) fn misses(&self) -> impl Iterator<Item = usize> + '_ {
-        self.ops.iter().enumerate().filter(|(_, op)| matches!(op, PlanOp::Exit(Exit::Miss))).map(|(pc, _)| pc)
+        self.ops
+            .iter()
+            .enumerate()
+            .filter(|(_, op)| matches!(op, PlanOp::Exit(Exit::Miss)))
+            .map(|(pc, _)| pc)
     }
 }
 

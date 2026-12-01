@@ -10,38 +10,69 @@
 /// operations derive from `imm_word` in `Stage` itself; `uextend32` stays in each impl.
 macro_rules! word_stage_ops {
     () => {
-    #[inline(always)]
-    fn add(&mut self, a: u64, b: u64) -> u64 { a.wrapping_add(b) }
-    #[inline(always)]
-    fn or(&mut self, a: u64, b: u64) -> u64 { a | b }
-    #[inline(always)]
-    fn and(&mut self, a: u64, b: u64) -> u64 { a & b }
-    #[inline(always)]
-    fn shr(&mut self, a: u64, b: u64) -> u64 { a.wrapping_shr(b as u32) }
-    #[inline(always)]
-    fn imm_word(&mut self, imm: u64) -> u64 { imm }
-    #[inline(always)]
-    fn mul_imm(&mut self, a: u64, imm: impl Into<u64>) -> u64 { a.wrapping_mul(imm.into()) }
-    #[inline(always)]
-    fn eq(&mut self, a: u64, b: u64) -> bool { a == b }
-    #[inline(always)]
-    fn sar32_imm(&mut self, a: u64, shift: u32) -> u64 { u64::from(((a as u32 as i32) >> shift) as u32) }
-    #[inline(always)]
-    fn ult(&mut self, a: u64, b: u64) -> bool { a < b }
-    #[inline(always)]
-    fn sub(&mut self, a: u64, b: u64) -> u64 { a.wrapping_sub(b) }
-    #[inline(always)]
-    fn select(&mut self, cond: bool, then: u64, otherwise: u64) -> u64 { if cond { then } else { otherwise } }
-    #[inline(always)]
-    fn not(&mut self, cond: bool) -> bool { !cond }
-    #[inline(always)]
-    fn any(&mut self, a: bool, b: bool) -> bool { a | b }
-    #[inline(always)]
-    fn pick(&mut self, cond: bool, then: bool, otherwise: bool) -> bool { if cond { then } else { otherwise } }
-    #[inline(always)]
-    fn number_truthy(&mut self, bits: u64) -> bool {
-        crate::vm::operations::number_truthiness(&mut crate::vm::operations::NumberF64Stage, f64::from_bits(bits))
-    }
+        #[inline(always)]
+        fn add(&mut self, a: u64, b: u64) -> u64 {
+            a.wrapping_add(b)
+        }
+        #[inline(always)]
+        fn or(&mut self, a: u64, b: u64) -> u64 {
+            a | b
+        }
+        #[inline(always)]
+        fn and(&mut self, a: u64, b: u64) -> u64 {
+            a & b
+        }
+        #[inline(always)]
+        fn shr(&mut self, a: u64, b: u64) -> u64 {
+            a.wrapping_shr(b as u32)
+        }
+        #[inline(always)]
+        fn imm_word(&mut self, imm: u64) -> u64 {
+            imm
+        }
+        #[inline(always)]
+        fn mul_imm(&mut self, a: u64, imm: impl Into<u64>) -> u64 {
+            a.wrapping_mul(imm.into())
+        }
+        #[inline(always)]
+        fn eq(&mut self, a: u64, b: u64) -> bool {
+            a == b
+        }
+        #[inline(always)]
+        fn sar32_imm(&mut self, a: u64, shift: u32) -> u64 {
+            u64::from(((a as u32 as i32) >> shift) as u32)
+        }
+        #[inline(always)]
+        fn ult(&mut self, a: u64, b: u64) -> bool {
+            a < b
+        }
+        #[inline(always)]
+        fn sub(&mut self, a: u64, b: u64) -> u64 {
+            a.wrapping_sub(b)
+        }
+        #[inline(always)]
+        fn select(&mut self, cond: bool, then: u64, otherwise: u64) -> u64 {
+            if cond { then } else { otherwise }
+        }
+        #[inline(always)]
+        fn not(&mut self, cond: bool) -> bool {
+            !cond
+        }
+        #[inline(always)]
+        fn any(&mut self, a: bool, b: bool) -> bool {
+            a | b
+        }
+        #[inline(always)]
+        fn pick(&mut self, cond: bool, then: bool, otherwise: bool) -> bool {
+            if cond { then } else { otherwise }
+        }
+        #[inline(always)]
+        fn number_truthy(&mut self, bits: u64) -> bool {
+            crate::vm::operations::number_truthiness(
+                &mut crate::vm::operations::NumberF64Stage,
+                f64::from_bits(bits),
+            )
+        }
     };
 }
 

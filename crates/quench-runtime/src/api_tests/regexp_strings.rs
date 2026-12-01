@@ -281,10 +281,10 @@ fn regression_string_match_search_pass_original_receiver_to_custom_methods() {
             }
         "#,
         &[
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "0", "true", "0", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "0",
-            "true", "0", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "0", "true", "0", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "0", "true", "0",
+            "true",
         ],
     );
 }
@@ -382,8 +382,7 @@ fn regression_match_all_observes_strict_set_errors_and_species_validation() {
             }
             "#,
         &[
-            "true", "1", "true", "2", "true", "true", "0", "true", "0,1:1", "0,2:1", "0,2:1",
-            "0:0",
+            "true", "1", "true", "2", "true", "true", "0", "true", "0,1:1", "0,2:1", "0,2:1", "0:0",
         ],
     );
 }

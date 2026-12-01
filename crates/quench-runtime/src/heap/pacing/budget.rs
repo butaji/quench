@@ -15,7 +15,12 @@ impl PacingState {
 impl GenerationalPacing {
     /// `young_budget` of a heap whose smoothed young survival is `survival`, and whose live
     /// set has stopped growing when `steady`.
-    pub(in crate::heap) fn surviving_young_budget(&self, live: usize, survival: u32, steady: bool) -> usize {
+    pub(in crate::heap) fn surviving_young_budget(
+        &self,
+        live: usize,
+        survival: u32,
+        steady: bool,
+    ) -> usize {
         let budget = self.young_budget(live);
         if steady && survival >= self.surviving_young_from {
             budget.saturating_mul(self.surviving_young_factor)

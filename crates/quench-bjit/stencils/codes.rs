@@ -5,10 +5,10 @@
 /// The Number kinds' codes and the heap tables (`row_tables.rs`, the catalog's build-side half).
 #[path = "row_tables.rs"]
 mod row_tables;
-pub use row_tables::*;
 /// The stencils read the site bits through this path (`site_bits.rs`); the lib and the runtime read `numeric::site_bits`.
 #[cfg(stencil_build)]
 pub use crate::site_bits::*;
+pub use row_tables::*;
 
 /// The heap rows' names: the stencils read them through here; the lib and the runtime through `numeric::row_names`.
 #[cfg(stencil_build)]
@@ -92,5 +92,8 @@ pub const fn holds_int(place: u8) -> bool {
 
 /// Whether `kind` ignores the order of its two operands (its stencil for (a, b) serves (b, a) with the operands' holes swapped).
 pub fn commutes(kind: u8) -> bool {
-    matches!(kind, ADD | MUL | IMUL | AND | OR | XOR | MIN | MAX | ADD_NO_OVERFLOW | EQ | NE)
+    matches!(
+        kind,
+        ADD | MUL | IMUL | AND | OR | XOR | MIN | MAX | ADD_NO_OVERFLOW | EQ | NE
+    )
 }

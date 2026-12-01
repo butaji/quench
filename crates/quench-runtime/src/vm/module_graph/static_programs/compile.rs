@@ -10,19 +10,31 @@ impl Vm {
     fn kept_static_module_program(&mut self, module: &ModuleSource) -> Option<ResidualProgram> {
         let bytes = self.host.kept_compiled_program(
             &module.name,
-            &[self.specialization_part(), module.compilation_goal(), &module.source],
+            &[
+                self.specialization_part(),
+                module.compilation_goal(),
+                &module.source,
+            ],
         )?;
         let text = crate::bytecode::SourceText::Shared(module.source.clone());
         let specialized = self.specialized;
-        self.decode_cached_program(bytes, text, 0, &module.name, specialized).ok()
+        self.decode_cached_program(bytes, text, 0, &module.name, specialized)
+            .ok()
     }
 
     /// Offers the host the compiled program of a static module (`kept_static_module_program`),
     /// before its store releases its records, which encoding would compile again.
     fn keep_static_module_program(&mut self, module: &ModuleSource, residual: &ResidualProgram) {
         if let Some(bytes) = self.encode_cached_program(residual) {
-            self.host
-                .keep_compiled_program(&module.name, &[self.specialization_part(), module.compilation_goal(), &module.source], &bytes);
+            self.host.keep_compiled_program(
+                &module.name,
+                &[
+                    self.specialization_part(),
+                    module.compilation_goal(),
+                    &module.source,
+                ],
+                &bytes,
+            );
         }
     }
 
@@ -95,16 +107,18 @@ impl Vm {
         if let Some(message) = self.static_module_early_error(module) {
             return self.syntax_error_result(p, &message).map(|_| None);
         }
-        Err(if diagnostics
-            .iter()
-            .any(crate::compile::Diagnostic::is_stack_exhausted)
-        {
-            self.stack_exhaustion_error()
-        } else {
-            self.type_error(
-                p,
-                format!("dynamic module compilation failed: {diagnostics:?}"),
-            )
-        })
+        Err(
+            if diagnostics
+                .iter()
+                .any(crate::compile::Diagnostic::is_stack_exhausted)
+            {
+                self.stack_exhaustion_error()
+            } else {
+                self.type_error(
+                    p,
+                    format!("dynamic module compilation failed: {diagnostics:?}"),
+                )
+            },
+        )
     }
 }

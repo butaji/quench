@@ -10,6 +10,9 @@ impl Function {
         !self.derived_constructor
             && !self.class_initializer
             && !(self.is_class_constructor
-                && self.instructions_of(|op| op.traits().has(Traits::INSTANCE_ELEMENT_DEFINE)).next().is_some())
+                && self
+                    .instructions_of(|op| op.traits().has(Traits::INSTANCE_ELEMENT_DEFINE))
+                    .next()
+                    .is_some())
     }
 }

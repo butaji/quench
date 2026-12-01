@@ -3,7 +3,9 @@
 use super::*;
 
 impl<'a> NativeContext<'a> {
-    pub fn execution_mode(&self) -> crate::ExecutionMode { self.vm.execution_mode() } // a host's worker inherits it
+    pub fn execution_mode(&self) -> crate::ExecutionMode {
+        self.vm.execution_mode()
+    } // a host's worker inherits it
 
     /// An owned cancellation handle for a native operation; no Vm reference escapes.
     pub fn execution_interrupt_handle(&self) -> crate::ExecutionInterrupt {
@@ -58,7 +60,10 @@ impl<'a> NativeContext<'a> {
     /// Where the roots this callback scope makes next begin; a later
     /// [`release_roots_since`](Self::release_roots_since) closes a nested scope at it.
     pub fn root_scope_mark(&self) -> RootScopeMark {
-        RootScopeMark { listed: self.roots.len(), scoped: self.vm.scoped_root_height() }
+        RootScopeMark {
+            listed: self.roots.len(),
+            scoped: self.vm.scoped_root_height(),
+        }
     }
 
     /// Release the roots created after `mark`, except `keep`, which move to the
@@ -82,7 +87,10 @@ impl<'a> NativeContext<'a> {
         self.vm.root_scoped(value)
     }
 
-    pub(super) fn completion(&mut self, result: Result<Value, JsError>) -> Result<RootId, RootedError> {
+    pub(super) fn completion(
+        &mut self,
+        result: Result<Value, JsError>,
+    ) -> Result<RootId, RootedError> {
         match result {
             Ok(value) => Ok(self.scoped_value(value)),
             Err(error) => Err(self.error(error)),

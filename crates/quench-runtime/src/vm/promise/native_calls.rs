@@ -4,8 +4,14 @@ use super::*;
 
 impl Vm {
     #[cfg(test)]
-    pub(in crate::vm) fn call_native_guarded(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value],
-        callee: Value) -> Result<Value, JsError> {
+    pub(in crate::vm) fn call_native_guarded(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+        callee: Value,
+    ) -> Result<Value, JsError> {
         self.as_native_activation(native, callee, |vm| vm.call_native(p, native, this, args))
     }
 
@@ -13,31 +19,58 @@ impl Vm {
     /// arguments for the call (`call_value` roots them; the `_from_frame` calls' frame is parked
     /// at the call, which the collector scans at the call's liveness), so the native roots only
     /// its receiver (`call_native_arguments_held`).
-    pub(in crate::vm) fn call_native_guarded_arguments_held(&mut self, p: &ResidualProgram, native: Native, this: Value,
-        args: &[Value], callee: Value) -> Result<Value, JsError> {
-        #[cfg(feature = "profile-lane-exits")] self.record_native_call(native, callee, this, args);
-        self.as_native_activation(native, callee, |vm| vm.call_native_arguments_held(p, native, this, args))
+    pub(in crate::vm) fn call_native_guarded_arguments_held(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+        callee: Value,
+    ) -> Result<Value, JsError> {
+        #[cfg(feature = "profile-lane-exits")]
+        self.record_native_call(native, callee, this, args);
+        self.as_native_activation(native, callee, |vm| {
+            vm.call_native_arguments_held(p, native, this, args)
+        })
     }
 
     /// `call_native_guarded` of a lane's native call: its stack depth is the compare of the
     /// bounds the lane read at its entry (`LaneStack::native_stack`) in place of a
     /// `StackGuard`'s thread-local enter and drop; past them the guard decides, as before.
-    pub fn call_native_from_lane(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value],
-        callee: Value) -> Result<Value, JsError> {
-        #[cfg(feature = "profile-lane-exits")] self.record_native_call(native, callee, this, args);
+    pub fn call_native_from_lane(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+        callee: Value,
+    ) -> Result<Value, JsError> {
+        #[cfg(feature = "profile-lane-exits")]
+        self.record_native_call(native, callee, this, args);
         let limit = self.lane_stack.native_stack;
-        self.native_activation_within(native, callee, Some(limit), |vm| vm.call_native(p, native, this, args))
+        self.native_activation_within(native, callee, Some(limit), |vm| {
+            vm.call_native(p, native, this, args)
+        })
     }
 
     /// `call_native_from_lane` of a call whose `args` are its call record's window in the
     /// running function's registers (`dispatch_fast::arguments_in_window`): the frame
     /// parked at the call (the lane's own, or the one its activation becomes, before any
     /// collection) holds them live at the call's pc, so only the receiver is rooted.
-    pub fn call_native_from_lane_arguments_held(&mut self, p: &ResidualProgram, native: Native, this: Value,
-        args: &[Value], callee: Value) -> Result<Value, JsError> {
-        #[cfg(feature = "profile-lane-exits")] self.record_native_call(native, callee, this, args);
+    pub fn call_native_from_lane_arguments_held(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+        callee: Value,
+    ) -> Result<Value, JsError> {
+        #[cfg(feature = "profile-lane-exits")]
+        self.record_native_call(native, callee, this, args);
         let limit = self.lane_stack.native_stack;
-        self.native_activation_within(native, callee, Some(limit), |vm| vm.call_native_arguments_held(p, native, this, args))
+        self.native_activation_within(native, callee, Some(limit), |vm| {
+            vm.call_native_arguments_held(p, native, this, args)
+        })
     }
 
     /// Runs `body` as the native `callee` of kind `native` runs: in its realm, under its
@@ -66,7 +99,8 @@ impl Vm {
         // its caller's, which is the realm whose objects it builds.
         let realm = match self.heap.function(callee) {
             Some(record)
-                if self.record_realm(record) == self.realm.globals || !self.is_shared_native(callee) =>
+                if self.record_realm(record) == self.realm.globals
+                    || !self.is_shared_native(callee) =>
             {
                 self.record_realm(record)
             }
@@ -112,10 +146,12 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let native = match self.heap.function(method) {
-            Some(record @ FunctionRecord {
-                kind: FunctionKind::Native(native),
-                ..
-            }) if self.record_realm(record) == self.realm.globals
+            Some(
+                record @ FunctionRecord {
+                    kind: FunctionKind::Native(native),
+                    ..
+                },
+            ) if self.record_realm(record) == self.realm.globals
                 && matches!(
                     native,
                     Native::RegExpSymbolMatch
@@ -129,7 +165,12 @@ impl Vm {
             _ => return self.call_value(p, method, receiver, args),
         };
         self.profile.call_target(0, args.len());
-        self.push_host_frame(method, Value::UNDEFINED, self.frames.len(), super::activation::NativeCallBoundary::Opaque);
+        self.push_host_frame(
+            method,
+            Value::UNDEFINED,
+            self.frames.len(),
+            super::activation::NativeCallBoundary::Opaque,
+        );
         let result = (|| {
             let _stack = self.enter_stack()?;
             self.check_execution_interrupt()?;
@@ -161,14 +202,29 @@ impl Vm {
         // reach the shape the first one's adds recorded: the next ones are made finished there.
         if promise_resolver && let Some(shape) = self.resolver_function_shape {
             let name = self.atom_string(self.runtime_atoms.empty);
-            let object = self.finished_closure_object(function_prototype, shape, [Value::number(1.0), name], None);
-            return self.alloc_function_in(FunctionRecord { object, kind: FunctionKind::Native(kind), env }, realm);
+            let object = self.finished_closure_object(
+                function_prototype,
+                shape,
+                [Value::number(1.0), name],
+                None,
+            );
+            return self.alloc_function_in(
+                FunctionRecord {
+                    object,
+                    kind: FunctionKind::Native(kind),
+                    env,
+                },
+                realm,
+            );
         }
-        let function = self.alloc_function_in(FunctionRecord {
-            object: Self::empty_object(function_prototype),
-            kind: FunctionKind::Native(kind),
-            env,
-        }, realm);
+        let function = self.alloc_function_in(
+            FunctionRecord {
+                object: Self::empty_object(function_prototype),
+                kind: FunctionKind::Native(kind),
+                env,
+            },
+            realm,
+        );
         let anonymous_capability_executor =
             !env.is_null() && kind == Native::PromiseCapabilityExecutor;
         let anonymous_proxy_revoke = !env.is_null() && kind == Native::ProxyRevoke;

@@ -3,7 +3,11 @@
 use super::*;
 
 /// The text of an ES module file, which a TypeScript module's checker prepares when it is one.
-pub(super) fn module_file_text(path: &std::path::Path, extension: &str, bytes: Vec<u8>) -> Result<String, String> {
+pub(super) fn module_file_text(
+    path: &std::path::Path,
+    extension: &str,
+    bytes: Vec<u8>,
+) -> Result<String, String> {
     let source = String::from_utf8(bytes)
         .map_err(|error| format!("module {} is not UTF-8: {error}", path.display()))?;
     if TypeScriptFile::of_extension(extension).is_some_and(TypeScriptFile::loads_as_module) {
@@ -13,7 +17,9 @@ pub(super) fn module_file_text(path: &std::path::Path, extension: &str, bytes: V
 }
 
 /// The source of a builtin module: its exports bound to the values the host reads for it.
-pub(super) fn builtin_module_source(builtin_name: &str) -> Result<quench_runtime::ModuleSource, quench_runtime::ModuleLoadError> {
+pub(super) fn builtin_module_source(
+    builtin_name: &str,
+) -> Result<quench_runtime::ModuleSource, quench_runtime::ModuleLoadError> {
     let exports = builtin_export_names(builtin_name);
     let require_specifier = format!("node:{builtin_name}");
     let mut source = format!(

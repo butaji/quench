@@ -16,7 +16,8 @@ impl Vm {
         frame: usize,
         callee: Value,
     ) -> Option<(ProgramId, u32, Value, Value)> {
-        let (program_id, id, env) = self.in_loop_constructor(p, frame, callee, super::super::ConstructKind::Base)?;
+        let (program_id, id, env) =
+            self.in_loop_constructor(p, frame, callee, super::super::ConstructKind::Base)?;
         Some((program_id, id, env, self.inline_construct_receiver(callee)?))
     }
 
@@ -52,13 +53,26 @@ impl Vm {
         let new_target = self
             .dynamic_binding(self.frame_caller(frame), new_target_atom)
             .filter(|value| !value.is_undefined() && self.is_constructable(*value))?;
-        if let Some(target) = self.in_loop_constructor(p, frame, parent, super::super::ConstructKind::Derived) {
-            return Some(SuperConstruction { target, new_target, this: Value::UNDEFINED, completion: CallCompletion::DerivedConstructor });
+        if let Some(target) =
+            self.in_loop_constructor(p, frame, parent, super::super::ConstructKind::Derived)
+        {
+            return Some(SuperConstruction {
+                target,
+                new_target,
+                this: Value::UNDEFINED,
+                completion: CallCompletion::DerivedConstructor,
+            });
         }
-        let target = self.in_loop_constructor(p, frame, parent, super::super::ConstructKind::Base)?;
+        let target =
+            self.in_loop_constructor(p, frame, parent, super::super::ConstructKind::Base)?;
         let object = self.inline_construct_template_by(new_target, parent)?;
         let this = self.heap.alloc_object(object);
-        Some(SuperConstruction { target, new_target, this, completion: CallCompletion::Constructor(this) })
+        Some(SuperConstruction {
+            target,
+            new_target,
+            this,
+            completion: CallCompletion::Constructor(this),
+        })
     }
 
     /// The values `super(...)` applies from `array` (`ConstructArguments::Array`: an implicit
@@ -146,7 +160,11 @@ impl Vm {
     /// The receiver [[Construct]] of `constructor` makes with `new_target` before its body
     /// runs (OrdinaryCreateFromConstructor): of `new_target`'s own data `prototype`, named by
     /// `constructor` as the general path names it (`capture_constructed_name`).
-    pub fn inline_construct_template_by(&mut self, new_target: Value, constructor: Value) -> Option<Object> {
+    pub fn inline_construct_template_by(
+        &mut self,
+        new_target: Value,
+        constructor: Value,
+    ) -> Option<Object> {
         let prototype_atom = self.prototype_atom();
         let prototype = self.own_function_prototype_data(new_target, prototype_atom)?;
         self.object_data(prototype)?;

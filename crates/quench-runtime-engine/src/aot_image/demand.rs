@@ -5,9 +5,12 @@
 //!
 //! Owner: image driver (`aot_image::lower`).
 
+use super::{
+    AotImage, Symbol,
+    symbols::{HeapValueRecipe, SymbolTable},
+};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{AotImage, Symbol, symbols::{HeapValueRecipe, SymbolTable}};
 use quench_runtime::bytecode::{ResidualProgram, Traits};
 use std::collections::BTreeSet;
 
@@ -30,30 +33,57 @@ pub(crate) struct Demand {
 
 /// The demand of `image`, the image of `program`.
 pub(crate) fn of(image: &AotImage, program: &ResidualProgram) -> Demand {
-    let mut demand = Demand { wasm: image.wasm.is_some(), ..Demand::default() };
-    let bodies = image.functions.iter().flat_map(|function| std::iter::once(&function.base.code).chain(function.lane.as_ref().map(|lane| &lane.code)));
-    let rows = image.wasm.iter().flat_map(|wasm| wasm.functions.iter().flatten());
+    let mut demand = Demand {
+        wasm: image.wasm.is_some(),
+        ..Demand::default()
+    };
+    let bodies = image.functions.iter().flat_map(|function| {
+        std::iter::once(&function.base.code).chain(function.lane.as_ref().map(|lane| &lane.code))
+    });
+    let rows = image
+        .wasm
+        .iter()
+        .flat_map(|wasm| wasm.functions.iter().flatten());
     for relocation in bodies.chain(rows).flat_map(|code| code.relocations.iter()) {
         match SymbolTable::decode(image, relocation.namespace, relocation.key) {
             Some(Symbol::Helper(helper)) => {
-                demand.helpers.extend(crate::compiled::LaneHelper::name(helper as usize));
+                demand
+                    .helpers
+                    .extend(crate::compiled::LaneHelper::name(helper as usize));
             }
             Some(Symbol::HeapValue(key)) => match image.heap_values.get(key as usize) {
                 Some(HeapValueRecipe::Intrinsic(id)) => {
-                    demand.intrinsics.extend(quench_runtime::tier_surface::Native::ALL.get(*id as usize).map(|native| format!("{native:?}")));
+                    demand.intrinsics.extend(
+                        quench_runtime::tier_surface::Native::ALL
+                            .get(*id as usize)
+                            .map(|native| format!("{native:?}")),
+                    );
                 }
-                Some(HeapValueRecipe::Global(atom)) => demand.globals.extend(image.atoms.get(*atom as usize).cloned()),
+                Some(HeapValueRecipe::Global(atom)) => demand
+                    .globals
+                    .extend(image.atoms.get(*atom as usize).cloned()),
                 _ => {}
             },
             _ => {}
         }
     }
-    demand.generic_records = image.functions.iter().map(|function| function.base.generic.len()).sum();
+    demand.generic_records = image
+        .functions
+        .iter()
+        .map(|function| function.base.generic.len())
+        .sum();
     for index in 0..program.function_count() {
-        let Some(function) = program.function_get(index) else { continue };
+        let Some(function) = program.function_get(index) else {
+            continue;
+        };
         for instruction in function.instructions() {
             if instruction.op().traits().has(Traits::GLOBAL_NAME_ACCESS) {
-                demand.globals.extend(program.atoms.get(instruction.atom_index() as usize).map(Box::<str>::from));
+                demand.globals.extend(
+                    program
+                        .atoms
+                        .get(instruction.atom_index() as usize)
+                        .map(Box::<str>::from),
+                );
             }
         }
     }
@@ -63,10 +93,17 @@ pub(crate) fn of(image: &AotImage, program: &ResidualProgram) -> Demand {
 impl std::fmt::Display for Demand {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let list = |items: Vec<&str>| items.join(" ");
-        write!(out, "{} helpers [{}], {} intrinsics [{}], {} globals [{}], {} generic records{}",
-            self.helpers.len(), list(self.helpers.iter().copied().collect()),
-            self.intrinsics.len(), list(self.intrinsics.iter().map(String::as_str).collect()),
-            self.globals.len(), list(self.globals.iter().map(|name| &**name).collect()),
-            self.generic_records, if self.wasm { ", Wasm rows" } else { "" })
+        write!(
+            out,
+            "{} helpers [{}], {} intrinsics [{}], {} globals [{}], {} generic records{}",
+            self.helpers.len(),
+            list(self.helpers.iter().copied().collect()),
+            self.intrinsics.len(),
+            list(self.intrinsics.iter().map(String::as_str).collect()),
+            self.globals.len(),
+            list(self.globals.iter().map(|name| &**name).collect()),
+            self.generic_records,
+            if self.wasm { ", Wasm rows" } else { "" }
+        )
     }
 }

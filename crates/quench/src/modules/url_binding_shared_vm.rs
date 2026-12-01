@@ -1,8 +1,8 @@
 //! `internalBinding('url')` (src/node_url.cc): WHATWG URL parsing and setters for Node's
 //! lib/internal/url.js. The `url` crate stands in for ada; both implement the WHATWG URL
 //! Standard, and ada's component offsets are derived from the crate's.
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
-use crate::modules::js::{arg, define, Context};
+use crate::modules::js::{Context, arg, define};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{RootId, RootedError};
 use url::Url;
 
@@ -114,14 +114,38 @@ fn components(url: &Url) -> [u32; COMPONENTS] {
 }
 
 const NATIVES: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
-    ("domainToASCII", crate::host::shared_vm::marked_operation!("urlBindingDomainToAscii")),
-    ("domainToUnicode", crate::host::shared_vm::marked_operation!("urlBindingDomainToUnicode")),
-    ("format", crate::host::shared_vm::marked_operation!("urlBindingFormat")),
-    ("getOrigin", crate::host::shared_vm::marked_operation!("urlBindingGetOrigin")),
-    ("parse", crate::host::shared_vm::marked_operation!("urlBindingParse")),
-    ("pathToFileURL", crate::host::shared_vm::marked_operation!("urlBindingPathToFileUrl")),
-    ("update", crate::host::shared_vm::marked_operation!("urlBindingUpdate")),
-    ("canParse", crate::host::shared_vm::marked_operation!("urlBindingCanParse")),
+    (
+        "domainToASCII",
+        crate::host::shared_vm::marked_operation!("urlBindingDomainToAscii"),
+    ),
+    (
+        "domainToUnicode",
+        crate::host::shared_vm::marked_operation!("urlBindingDomainToUnicode"),
+    ),
+    (
+        "format",
+        crate::host::shared_vm::marked_operation!("urlBindingFormat"),
+    ),
+    (
+        "getOrigin",
+        crate::host::shared_vm::marked_operation!("urlBindingGetOrigin"),
+    ),
+    (
+        "parse",
+        crate::host::shared_vm::marked_operation!("urlBindingParse"),
+    ),
+    (
+        "pathToFileURL",
+        crate::host::shared_vm::marked_operation!("urlBindingPathToFileUrl"),
+    ),
+    (
+        "update",
+        crate::host::shared_vm::marked_operation!("urlBindingUpdate"),
+    ),
+    (
+        "canParse",
+        crate::host::shared_vm::marked_operation!("urlBindingCanParse"),
+    ),
 ];
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -149,14 +173,21 @@ fn text(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<Option<Str
     c.string_text(value)
 }
 
-fn required_text(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<String, RootedError> {
+fn required_text(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    index: usize,
+) -> Result<String, RootedError> {
     text(c, args, index)?.ok_or_else(|| RootedError::host("url binding expects a string argument"))
 }
 
 /// Record `url`'s components in `urlComponents` and return its href.
 fn publish(c: &mut Context<'_>, url: &Url) -> Result<RootId, RootedError> {
     let slots = c.host_function_data()?;
-    let bytes: Vec<u8> = components(url).iter().flat_map(|value| value.to_ne_bytes()).collect();
+    let bytes: Vec<u8> = components(url)
+        .iter()
+        .flat_map(|value| value.to_ne_bytes())
+        .collect();
     c.with_buffer_bytes_mut_rooted(slots, |slots| slots.copy_from_slice(&bytes));
     Ok(c.string_rooted(url.as_str()))
 }
@@ -164,7 +195,12 @@ fn publish(c: &mut Context<'_>, url: &Url) -> Result<RootId, RootedError> {
 /// `ThrowInvalidURL`: `ERR_INVALID_URL` with the `input` and, when given, the `base`.
 fn invalid_url(c: &mut Context<'_>, input: Option<&str>, base: Option<&str>) -> RootedError {
     let build = |c: &mut Context<'_>| -> Result<RootedError, RootedError> {
-        let error = plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_URL, "Invalid URL")?;
+        let error = plain_coded(
+            c,
+            Plain::TypeError,
+            crate::modules::codes::INVALID_URL,
+            "Invalid URL",
+        )?;
         for (name, value) in [("input", input), ("base", base)] {
             if let Some(value) = value {
                 let value = c.string_rooted(value);
@@ -181,11 +217,18 @@ fn parse_with_base(input: &str, base: Option<&Url>) -> Option<Url> {
 }
 
 /// `parse(input, base, raiseException)`.
-pub(crate) fn parse(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn parse(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = required_text(c, args, 0)?;
     let base_text = text(c, args, 1)?;
     let raise = arg(c, args, 2);
-    let raise = c.rooted_value(raise).and_then(|value| value.as_bool()).unwrap_or(false);
+    let raise = c
+        .rooted_value(raise)
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
     let base = match &base_text {
         Some(base) => match Url::parse(base) {
             Ok(base) => Some(base),
@@ -202,27 +245,44 @@ pub(crate) fn parse(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<R
 }
 
 /// `canParse(input, base)`.
-pub(crate) fn can_parse(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn can_parse(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = arg(c, args, 0);
     let input = c.to_string(input)?;
     let base = match args.get(1).copied() {
-        Some(base) if c.rooted_value(base).is_some_and(|value| !value.is_undefined()) => Some(c.to_string(base)?),
+        Some(base)
+            if c.rooted_value(base)
+                .is_some_and(|value| !value.is_undefined()) =>
+        {
+            Some(c.to_string(base)?)
+        }
         _ => None,
     };
     let parsed = match base {
-        Some(base) => Url::parse(&base).ok().and_then(|base| parse_with_base(&input, Some(&base))),
+        Some(base) => Url::parse(&base)
+            .ok()
+            .and_then(|base| parse_with_base(&input, Some(&base))),
         None => parse_with_base(&input, None),
     };
     Ok(c.boolean(parsed.is_some()))
 }
 
 /// `update(href, action, value)`: the new href, or false when the href or value is rejected.
-pub(crate) fn update(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn update(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let href = required_text(c, args, 0)?;
     let action = arg(c, args, 1);
     let action = c.to_number(action)? as usize;
     let value = required_text(c, args, 2)?;
-    let action = *Action::ALL.get(action).ok_or_else(|| RootedError::host("Unsupported URL update action"))?;
+    let action = *Action::ALL
+        .get(action)
+        .ok_or_else(|| RootedError::host("Unsupported URL update action"))?;
     let Ok(mut url) = Url::parse(&href) else {
         return Ok(c.boolean(false));
     };
@@ -238,12 +298,19 @@ fn unicode_host(host: &str) -> String {
 }
 
 /// `format(href, hash, unicode, search, auth)`.
-pub(crate) fn format(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn format(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let href = required_text(c, args, 0)?;
     let mut flags = [false; 4];
     for (flag, index) in flags.iter_mut().zip(1..) {
         let value = arg(c, args, index);
-        *flag = c.rooted_value(value).and_then(|value| value.as_bool()).unwrap_or(false);
+        *flag = c
+            .rooted_value(value)
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
     }
     let [hash, unicode, search, auth] = flags;
     let Ok(mut url) = Url::parse(&href) else {
@@ -262,13 +329,20 @@ pub(crate) fn format(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<
     let mut result = url.as_str().to_owned();
     if let Some(host) = url.host_str().filter(|host| unicode && !host.is_empty()) {
         let parts = url::quirks::internal_components(&url);
-        result.replace_range(parts.host_start as usize..parts.host_end as usize, &unicode_host(host));
+        result.replace_range(
+            parts.host_start as usize..parts.host_end as usize,
+            &unicode_host(host),
+        );
     }
     Ok(c.string_rooted(&result))
 }
 
 /// `getOrigin(input)`.
-pub(crate) fn get_origin(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_origin(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = required_text(c, args, 0)?;
     match Url::parse(&input) {
         Ok(url) => Ok(c.string_rooted(&url.origin().ascii_serialization())),
@@ -285,15 +359,31 @@ fn special_hostname(domain: &str) -> Option<String> {
     Some(url::quirks::hostname(&url).to_owned())
 }
 
-pub(crate) fn domain_to_ascii(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn domain_to_ascii(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = required_text(c, args, 0)?;
-    let host = if input.is_empty() { Some(String::new()) } else { special_hostname(&input) };
+    let host = if input.is_empty() {
+        Some(String::new())
+    } else {
+        special_hostname(&input)
+    };
     Ok(c.string_rooted(&host.unwrap_or_default()))
 }
 
-pub(crate) fn domain_to_unicode(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn domain_to_unicode(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = required_text(c, args, 0)?;
-    let host = if input.is_empty() { Some(String::new()) } else { special_hostname(&input).map(|host| unicode_host(&host)) };
+    let host = if input.is_empty() {
+        Some(String::new())
+    } else {
+        special_hostname(&input).map(|host| unicode_host(&host))
+    };
     Ok(c.string_rooted(&host.unwrap_or_default()))
 }
 
@@ -322,7 +412,10 @@ fn encode_path_chars(path: &str, windows: bool) -> String {
     let mut encoded = String::with_capacity(FILE_URL_PREFIX.len() + path.len());
     encoded.push_str(FILE_URL_PREFIX);
     for character in path.chars() {
-        match PATH_ESCAPES.iter().find(|(escaped, _)| *escaped == character) {
+        match PATH_ESCAPES
+            .iter()
+            .find(|(escaped, _)| *escaped == character)
+        {
             Some(('\\', _)) if windows => encoded.push('/'),
             Some((_, escape)) => encoded.push_str(escape),
             None => encoded.push(character),
@@ -332,17 +425,28 @@ fn encode_path_chars(path: &str, windows: bool) -> String {
 }
 
 /// `pathToFileURL(path, windows, hostname)`.
-pub(crate) fn path_to_file_url(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn path_to_file_url(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let path = required_text(c, args, 0)?;
     let windows = arg(c, args, 1);
-    let windows = c.rooted_value(windows).and_then(|value| value.as_bool()).unwrap_or(false);
+    let windows = c
+        .rooted_value(windows)
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
     let hostname = text(c, args, 2)?;
     let Ok(mut url) = Url::parse(&encode_path_chars(&path, windows)) else {
         return Err(invalid_url(c, Some(&path), None));
     };
     // The hostname setter reads up to a path, query or fragment delimiter (URL Standard, file
     // host state); nothing before one leaves the host empty, as for `\\?\C:\path`.
-    let named = hostname.as_deref().filter(|_| windows).and_then(|hostname| hostname.split(['/', '\\', '?', '#']).next()).filter(|name| !name.is_empty());
+    let named = hostname
+        .as_deref()
+        .filter(|_| windows)
+        .and_then(|hostname| hostname.split(['/', '\\', '?', '#']).next())
+        .filter(|name| !name.is_empty());
     if named.is_some_and(|name| url::quirks::set_hostname(&mut url, name).is_err()) {
         return Err(invalid_url(c, Some(&path), hostname.as_deref()));
     }
@@ -359,10 +463,22 @@ mod tests {
 
     #[test]
     fn components_follow_ada() {
-        assert_eq!(of("https://user:pass@example.com:1234/foo/bar?baz#quux"), [6, 12, 17, 29, 1234, 34, 42, 46, 2]);
-        assert_eq!(of("https://example.com"), [6, 8, 8, 19, OMITTED, 19, OMITTED, OMITTED, 2]);
-        assert_eq!(of("mailto:x"), [7, 7, 7, 7, OMITTED, 7, OMITTED, OMITTED, 1]);
-        assert_eq!(of("file:///tmp/a"), [5, 7, 7, 7, OMITTED, 7, OMITTED, OMITTED, 6]);
+        assert_eq!(
+            of("https://user:pass@example.com:1234/foo/bar?baz#quux"),
+            [6, 12, 17, 29, 1234, 34, 42, 46, 2]
+        );
+        assert_eq!(
+            of("https://example.com"),
+            [6, 8, 8, 19, OMITTED, 19, OMITTED, OMITTED, 2]
+        );
+        assert_eq!(
+            of("mailto:x"),
+            [7, 7, 7, 7, OMITTED, 7, OMITTED, OMITTED, 1]
+        );
+        assert_eq!(
+            of("file:///tmp/a"),
+            [5, 7, 7, 7, OMITTED, 7, OMITTED, OMITTED, 6]
+        );
     }
 
     #[test]

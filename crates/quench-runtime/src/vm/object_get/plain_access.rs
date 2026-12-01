@@ -3,7 +3,7 @@
 use super::*;
 
 impl Vm {
-/// `[[Get]]` of a string key along a chain of ordinary objects, decided by shape facts
+    /// `[[Get]]` of a string key along a chain of ordinary objects, decided by shape facts
     /// alone: the nearest data property's value, or `undefined` past the chain's end. `None`
     /// leaves accessors (lazy properties among them), exotic and namespace objects, Proxies
     /// and private, index, `length` or legacy function keys to the general path.
@@ -64,11 +64,19 @@ impl Vm {
         if !self.ordinary_index_chain(object) {
             return None;
         }
-        self.plain_proved_get(object, PropertyKey::string(self.lookup_array_index_atom(index)?))
+        self.plain_proved_get(
+            object,
+            PropertyKey::string(self.lookup_array_index_atom(index)?),
+        )
     }
 
     /// `set_plain_named_property` of array index `index` on a chain `plain_index_get` reads.
-    pub fn set_plain_index_property(&mut self, object: Value, index: usize, value: Value) -> Option<()> {
+    pub fn set_plain_index_property(
+        &mut self,
+        object: Value,
+        index: usize,
+        value: Value,
+    ) -> Option<()> {
         if !self.ordinary_index_chain(object) {
             return None;
         }
@@ -108,7 +116,9 @@ impl Vm {
     #[inline(always)]
     pub fn site_keyed_own_read(&self, site: usize, object: Value, key: Value) -> Option<Value> {
         let data = self.heap.ordinary_object(object)?;
-        let slot = self.symbol_load_proofs.site_own_slot(site, data.layout_id(), key)?;
+        let slot = self
+            .symbol_load_proofs
+            .site_own_slot(site, data.layout_id(), key)?;
         if data.is_arguments_object() {
             return None;
         }
@@ -121,7 +131,10 @@ impl Vm {
     /// answer.
     pub fn record_site_keyed_read(&self, site: usize, object: Value, key: Value) {
         let property = match key.as_int() {
-            Some(index) => match usize::try_from(index).ok().and_then(|index| self.lookup_array_index_atom(index)) {
+            Some(index) => match usize::try_from(index)
+                .ok()
+                .and_then(|index| self.lookup_array_index_atom(index))
+            {
                 Some(atom) => PropertyKey::string(atom),
                 None => return,
             },
@@ -129,7 +142,8 @@ impl Vm {
             None => return,
         };
         if let Some(data) = self.heap.ordinary_object(object) {
-            self.symbol_load_proofs.record_site_own_slot(site, data.layout_id(), key, property);
+            self.symbol_load_proofs
+                .record_site_own_slot(site, data.layout_id(), key, property);
         }
     }
 
@@ -154,11 +168,7 @@ impl Vm {
     /// present one: `HasProperty` and `Get` together where neither can run guest code.
     /// `None` leaves both to the general path.
     #[inline]
-    pub fn plain_property_lookup(
-        &self,
-        object: Value,
-        key: PropertyKey,
-    ) -> Option<Option<Value>> {
+    pub fn plain_property_lookup(&self, object: Value, key: PropertyKey) -> Option<Option<Value>> {
         let array_ordinary = self.array_ordinary_key(key);
         let mut current = object;
         loop {

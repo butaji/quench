@@ -8,10 +8,10 @@
 //! step match would have returned. The memory binding needs no check here, as for `Simd::Load`: a
 //! stitched function binds only its frame's memory (`plan` rejects any other binding).
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::wasm_stitch_simd::{vector_row, vector_slot};
 use super::{Planned, World, codes, slot};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_simd::Simd;
 use quench_runtime::staged::wasm_step::{Family, Step};
@@ -94,10 +94,16 @@ load_tags! {
 
 /// The rows of the step at `instruction` if these rows compute it, else `None`: an operator in one of
 /// the `SIMD_MORE_*` families, or a V128 splat, extend or zero load. `_pc` is unused: the rows need no position.
-pub(crate) fn simd_more(_pc: usize, instruction: WideInstruction, world: &World<'_>) -> Option<Vec<Planned>> {
+pub(crate) fn simd_more(
+    _pc: usize,
+    instruction: WideInstruction,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
     match Step::of(instruction.op(), instruction.imm()) {
         Some(Step::Simd(Simd::Operator { selector })) => operator(instruction, selector, world),
-        None if Family::of(instruction.op()) == Some(Family::MemoryLoad) => load(instruction, world),
+        None if Family::of(instruction.op()) == Some(Family::MemoryLoad) => {
+            load(instruction, world)
+        }
         _ => None,
     }
 }
@@ -111,7 +117,11 @@ fn kind_of(tag: u32) -> Option<u8> {
 /// The row of an operator `kind_of` admits, its holes by the kind's shape: a scalar destination for
 /// a test, a scalar count for a shift, a vector source alone for a unary, widening or conversion, and
 /// two vector sources otherwise.
-fn operator(instruction: WideInstruction, selector: u32, world: &World<'_>) -> Option<Vec<Planned>> {
+fn operator(
+    instruction: WideInstruction,
+    selector: u32,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
     let (operator, _) = SimdOperator::from_selector(selector)?;
     let tag = operator as u32;
     let kind = kind_of(tag)?;
@@ -133,12 +143,19 @@ fn operator(instruction: WideInstruction, selector: u32, world: &World<'_>) -> O
 fn load(instruction: WideInstruction, world: &World<'_>) -> Option<Vec<Planned>> {
     let tag = instruction.imm();
     codes::SIMD_MORE_LOAD_OPS.contains(&tag).then(|| {
-        vec![vector_row((codes::SIMD_MORE_LOAD, tag), [vector_slot(world.registers, instruction.a()), slot(instruction.c())])]
+        vec![vector_row(
+            (codes::SIMD_MORE_LOAD, tag),
+            [
+                vector_slot(world.registers, instruction.a()),
+                slot(instruction.c()),
+            ],
+        )]
     })
 }
 
 /// Whether `instruction` is a V128 splat, extend or zero load: a vector step with no `Step`, which
 /// `uses_vectors` must count for the frame's vector area.
 pub(crate) fn is_vector_load(instruction: WideInstruction) -> bool {
-    Family::of(instruction.op()) == Some(Family::MemoryLoad) && codes::SIMD_MORE_LOAD_OPS.contains(&instruction.imm())
+    Family::of(instruction.op()) == Some(Family::MemoryLoad)
+        && codes::SIMD_MORE_LOAD_OPS.contains(&instruction.imm())
 }

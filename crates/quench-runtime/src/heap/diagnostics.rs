@@ -57,7 +57,14 @@ impl Heap {
         let sequential_marks = Self::snapshot_marks(&self.marks);
         let sequential_record_marks = self.snapshot_record_marks();
         let agree = |sequential: &[u64], collector: &[u64]| sequential == collector;
-        assert!(agree(&sequential_marks, &parallel_marks) && sequential_record_marks.iter().zip(&parallel_record_marks).all(|(s, c)| agree(s, c)), "full mark misses what the single-threaded verifier reaches");
+        assert!(
+            agree(&sequential_marks, &parallel_marks)
+                && sequential_record_marks
+                    .iter()
+                    .zip(&parallel_record_marks)
+                    .all(|(s, c)| agree(s, c)),
+            "full mark misses what the single-threaded verifier reaches"
+        );
         Self::restore_marks(&self.marks, &parallel_marks);
         self.restore_record_marks(&parallel_record_marks);
         self.collection_state = CollectionState::FullMarking;
@@ -105,7 +112,8 @@ impl Heap {
         );
         let verified_record_marks = self.snapshot_record_marks();
         let marked = |marks: &[u64], id: RecordId| {
-            marks[id as usize / u64::BITS as usize] & (1_u64 << (id as usize % u64::BITS as usize)) != 0
+            marks[id as usize / u64::BITS as usize] & (1_u64 << (id as usize % u64::BITS as usize))
+                != 0
         };
         for (((family, handle), minor), verified) in self
             .record_families()
@@ -166,7 +174,9 @@ impl Heap {
             match &collection.entries {
                 CollectionStorage::Map(entries) => {
                     census.maps.words += MAP_WORDS_PER_ENTRY * entries.capacity();
-                    census.maps.take(entries.iter().flat_map(|(key, value)| [key, value]));
+                    census
+                        .maps
+                        .take(entries.iter().flat_map(|(key, value)| [key, value]));
                 }
                 CollectionStorage::Set(entries) => {
                     census.sets.words += entries.capacity();
@@ -177,13 +187,20 @@ impl Heap {
         census
     }
     /// The live cells and collections by kind, with the payload each owns beyond its slot.
-    pub(super) fn census_cell_kinds(&self) -> std::collections::BTreeMap<&'static str, (usize, usize)> {
-        let mut kinds: std::collections::BTreeMap<&'static str, (usize, usize)> = Default::default();
+    pub(super) fn census_cell_kinds(
+        &self,
+    ) -> std::collections::BTreeMap<&'static str, (usize, usize)> {
+        let mut kinds: std::collections::BTreeMap<&'static str, (usize, usize)> =
+            Default::default();
         for slot in self.slots.iter() {
-            let Some(cell) = slot.cell.as_ref() else { continue };
+            let Some(cell) = slot.cell.as_ref() else {
+                continue;
+            };
             let kind = match cell {
-                Cell::Proxy { .. } => "proxy", Cell::WeakMap { .. } => "weakmap",
-                Cell::AccessorPair { .. } => "accessor", Cell::BindingReference { .. } => "binding",
+                Cell::Proxy { .. } => "proxy",
+                Cell::WeakMap { .. } => "weakmap",
+                Cell::AccessorPair { .. } => "accessor",
+                Cell::BindingReference { .. } => "binding",
                 _ => "other",
             };
             let entry = kinds.entry(kind).or_default();
@@ -221,7 +238,11 @@ pub(super) fn census_object(properties: &ValueArena, object: &Object, census: &m
         census.own.values += len;
         return;
     }
-    let all_narrow = (0..len).all(|slot| properties.get(vector, slot).is_some_and(|v| v.to_narrow().is_some()));
+    let all_narrow = (0..len).all(|slot| {
+        properties
+            .get(vector, slot)
+            .is_some_and(|v| v.to_narrow().is_some())
+    });
     let idx = if !all_narrow {
         REASON_WIDE
     } else if properties.narrow_class_smaller(len) {
@@ -231,5 +252,7 @@ pub(super) fn census_object(properties: &ValueArena, object: &Object, census: &m
     };
     census.reasons[idx].0 += 1;
     census.reasons[idx].1 += len;
-    census.own.take((0..len).filter_map(|slot| properties.get(vector, slot)));
+    census
+        .own
+        .take((0..len).filter_map(|slot| properties.get(vector, slot)));
 }

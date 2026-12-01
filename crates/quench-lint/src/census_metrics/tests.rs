@@ -26,10 +26,14 @@ fn text_lines_skip_comments_and_blanks() {
 
 #[test]
 fn debt_files_sum_their_counts() {
-    let derivation = "# total 9\na.rs fn:lane_* 4\na.rs op:Add 2\nb.rs Class:Call 1\nc.rs list:Nop 2\n";
+    let derivation =
+        "# total 9\na.rs fn:lane_* 4\na.rs op:Add 2\nb.rs Class:Call 1\nc.rs list:Nop 2\n";
     assert_eq!(debt_total(derivation), 9);
     assert_eq!(opcode_name_debt(derivation), 3);
-    assert_eq!(debt_total("# total 3\nquench-runtime/src/webs.rs 1\nx/y.rs 2\n"), 3);
+    assert_eq!(
+        debt_total("# total 3\nquench-runtime/src/webs.rs 1\nx/y.rs 2\n"),
+        3
+    );
 }
 
 #[test]
@@ -67,19 +71,25 @@ fn frame_structs_match_names() {
 
 #[test]
 fn exit_mechanisms_count_variants_and_constants() {
-    let file = parse("enum LaneExit { A, B, C } const X_EXIT: u8 = 0; const Y_STATUS: u8 = 1; const Z: u8 = 2;");
+    let file = parse(
+        "enum LaneExit { A, B, C } const X_EXIT: u8 = 0; const Y_STATUS: u8 = 1; const Z: u8 = 2;",
+    );
     assert_eq!(exit_mechanisms(&file), 5);
 }
 
 #[test]
 fn tier_policy_literals_count_numbers_in_measured() {
-    let file = parse("const OTHER: T = T { a: 7 }; const MEASURED: T = T { a: 1000, b: (1, 2), c: -16_000, e: usize::MAX, ..MEASURED.x };");
+    let file = parse(
+        "const OTHER: T = T { a: 7 }; const MEASURED: T = T { a: 1000, b: (1, 2), c: -16_000, e: usize::MAX, ..MEASURED.x };",
+    );
     assert_eq!(tier_policy_literals(&file), 4);
 }
 
 #[test]
 fn entry_uses_are_type_references_outside_the_definition() {
-    let file = parse("type Entry = fn(); struct S { e: Entry } fn f(a: Option<Entry>, b: LaneExit::Entry) {}");
+    let file = parse(
+        "type Entry = fn(); struct S { e: Entry } fn f(a: Option<Entry>, b: LaneExit::Entry) {}",
+    );
     assert_eq!(entry_uses(&file), 2);
     assert_eq!(entry_uses(&parse("struct Entry; fn f(a: Entry) {}")), 0);
 }
@@ -106,7 +116,9 @@ fn untagged_accesses_are_trusted_flags_calls_outside_tests() {
 
 #[test]
 fn fact_homes_count_memo_cache_hint_and_proof_types() {
-    let file = parse("struct ConcatMemo; struct FieldCache; struct HolderHint; struct LocalProofs; struct Cached; mod m { struct ReadMemo; }");
+    let file = parse(
+        "struct ConcatMemo; struct FieldCache; struct HolderHint; struct LocalProofs; struct Cached; mod m { struct ReadMemo; }",
+    );
     assert_eq!(fact_homes(&file), 5);
 }
 

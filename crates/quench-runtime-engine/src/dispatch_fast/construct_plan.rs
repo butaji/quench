@@ -1,14 +1,14 @@
 //! Construct plans: a constructor's receiver allocated finished, its initializer stores made at once.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-use quench_runtime::staged::plan_fields::{field_value, FieldClass};
-pub(crate) mod nested;
+use quench_runtime::staged::plan_fields::{FieldClass, field_value};
 pub(crate) mod adds;
+pub(crate) mod nested;
 pub(crate) mod watch;
 pub(crate) use adds::{add_initializer_fields_in_lane, add_stores_in_lane};
-pub(crate) use watch::{record_forwarded_resolution, watch_construct_plan};
 pub(crate) use nested::{finish_forwarded_in_lane, nested_construction, nested_root_holds};
+pub(crate) use watch::{record_forwarded_resolution, watch_construct_plan};
 
 pub(crate) use quench_runtime::vm::engine_types::ConstructPlan;
 
@@ -32,28 +32,51 @@ impl ConstructPlan {
         };
         let mut classes = [FieldClass::Passed; CONSTRUCT_PLAN_FIELDS];
         for (field, class) in classes.iter_mut().enumerate() {
-            *class = if self.constant & (1 << field) != 0 { FieldClass::Constant }
-                else if self.computed & (1 << field) != 0 { FieldClass::Computed }
-                else if self.defaulted & (1 << field) != 0 { FieldClass::Defaulted } else { FieldClass::Passed };
+            *class = if self.constant & (1 << field) != 0 {
+                FieldClass::Constant
+            } else if self.computed & (1 << field) != 0 {
+                FieldClass::Computed
+            } else if self.defaulted & (1 << field) != 0 {
+                FieldClass::Defaulted
+            } else {
+                FieldClass::Passed
+            };
         }
-        Self { header, classes, ..self }
+        Self {
+            header,
+            classes,
+            ..self
+        }
     }
 
     /// The value of a field of a plan whose stores default nothing (`ConstructPlanKind::Passed`):
     /// a constant field's constant, else the argument its parameter names.
     #[inline(always)]
     pub(crate) fn passed_value(&self, field: usize, argument: impl Fn(u16) -> Value) -> Value {
-        if self.constant & (1 << field) != 0 { self.fallbacks[field] } else { argument(self.parameters[field]) }
+        if self.constant & (1 << field) != 0 {
+            self.fallbacks[field]
+        } else {
+            argument(self.parameters[field])
+        }
     }
 
     /// `values` of a plan with no constant or computed field: each field the argument its
     /// parameter names, or its fallback where the store defaults a falsy one.
     #[inline(always)]
-    fn passed_values(&self, vm: &Vm, values: &mut [Value; CONSTRUCT_PLAN_FIELDS], argument: impl Fn(u16) -> Value) {
+    fn passed_values(
+        &self,
+        vm: &Vm,
+        values: &mut [Value; CONSTRUCT_PLAN_FIELDS],
+        argument: impl Fn(u16) -> Value,
+    ) {
         let fields = usize::from(self.fields).min(CONSTRUCT_PLAN_FIELDS);
         for field in 0..fields {
             let passed = argument(self.parameters[field]);
-            values[field] = if self.defaulted >> field & 1 != 0 && !vm.truthy(passed) { self.fallbacks[field] } else { passed };
+            values[field] = if self.defaulted >> field & 1 != 0 && !vm.truthy(passed) {
+                self.fallbacks[field]
+            } else {
+                passed
+            };
         }
     }
 
@@ -61,7 +84,11 @@ impl ConstructPlan {
     /// parameter names (`argument`), or its fallback for a defaulted field passed a falsy
     /// value, or a constant field's constant, or a computed field's Number, as its store
     /// computes it. `None` when a computed field's argument is no Number.
-    pub(crate) fn values(&self, vm: &Vm, argument: impl Fn(u16) -> Value) -> Option<[Value; CONSTRUCT_PLAN_FIELDS]> {
+    pub(crate) fn values(
+        &self,
+        vm: &Vm,
+        argument: impl Fn(u16) -> Value,
+    ) -> Option<[Value; CONSTRUCT_PLAN_FIELDS]> {
         let mut values = [Value::UNDEFINED; CONSTRUCT_PLAN_FIELDS];
         self.fill_values(vm, &mut values, argument)?;
         Some(values)
@@ -70,7 +97,12 @@ impl ConstructPlan {
     /// `values` written into `values`, which holds `undefined` throughout; `None` where a
     /// computed field's argument is no Number.
     #[inline(always)]
-    pub(crate) fn fill_values(&self, vm: &Vm, values: &mut [Value; CONSTRUCT_PLAN_FIELDS], argument: impl Fn(u16) -> Value) -> Option<()> {
+    pub(crate) fn fill_values(
+        &self,
+        vm: &Vm,
+        values: &mut [Value; CONSTRUCT_PLAN_FIELDS],
+        argument: impl Fn(u16) -> Value,
+    ) -> Option<()> {
         if self.constant | self.computed == 0 {
             self.passed_values(vm, values, argument);
             return Some(());
@@ -78,12 +110,22 @@ impl ConstructPlan {
         let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
         for (field, value) in values.iter_mut().enumerate().take(usize::from(self.fields)) {
             let class = self.classes[field];
-            let staged = field_value(&mut stage, class, self.fallbacks[field].to_bits(), u64::from(self.operators[field]),
-                |_| argument(self.parameters[field]).to_bits(), ());
+            let staged = field_value(
+                &mut stage,
+                class,
+                self.fallbacks[field].to_bits(),
+                u64::from(self.operators[field]),
+                |_| argument(self.parameters[field]).to_bits(),
+                (),
+            );
             *value = match (staged, class) {
                 (Some(bits), _) => Value::from_bits(bits),
                 // A falsy test the word cannot decide: the heap value's cell does.
-                (None, FieldClass::Defaulted) => initializer_value(vm, argument(self.parameters[field]), Some(self.fallbacks[field])),
+                (None, FieldClass::Defaulted) => initializer_value(
+                    vm,
+                    argument(self.parameters[field]),
+                    Some(self.fallbacks[field]),
+                ),
                 // A computed field whose argument is no Number leaves the plan.
                 (None, _) => return None,
             };
@@ -107,13 +149,27 @@ impl ConstructPlan {
     /// The receiver this plan allocates with `values`, as `values` computed them: no second
     /// array gathered from them.
     #[inline(always)]
-    pub(crate) fn allocate_values(&self, vm: &mut Vm, values: &[Value; CONSTRUCT_PLAN_FIELDS]) -> Value {
-        vm.allocate_planned_object(self.header, self.prototype, values, usize::from(self.fields))
+    pub(crate) fn allocate_values(
+        &self,
+        vm: &mut Vm,
+        values: &[Value; CONSTRUCT_PLAN_FIELDS],
+    ) -> Value {
+        vm.allocate_planned_object(
+            self.header,
+            self.prototype,
+            values,
+            usize::from(self.fields),
+        )
     }
 
     /// This plan holding the fields `fields` that a forwarded initializer's adds gave a receiver
     /// of `shape` (`record_forwarded_fields_in_lane`), forwarding as `forwarded`.
-    pub(crate) fn with_recorded(&self, fields: &Self, shape: u32, forwarded: ForwardedResolution) -> Self {
+    pub(crate) fn with_recorded(
+        &self,
+        fields: &Self,
+        shape: u32,
+        forwarded: ForwardedResolution,
+    ) -> Self {
         Self {
             shape,
             fields: fields.fields,
@@ -131,11 +187,18 @@ impl ConstructPlan {
     }
 
     /// This plan extended by the field `store` adds, `None` once it names all it can.
-    pub(crate) fn with_field(mut self, store: &quench_runtime::bytecode::InitializerStore, value: Value) -> Option<Self> {
+    pub(crate) fn with_field(
+        mut self,
+        store: &quench_runtime::bytecode::InitializerStore,
+        value: Value,
+    ) -> Option<Self> {
         let field = usize::from(self.fields);
         let slot = self.parameters.get_mut(field)?;
         match store.value {
-            quench_runtime::bytecode::InitializerValue::Parameter { parameter, fallback } => {
+            quench_runtime::bytecode::InitializerValue::Parameter {
+                parameter,
+                fallback,
+            } => {
                 *slot = parameter;
                 if let Some(fallback) = fallback {
                     self.kind = ConstructPlanKind::Defaulted;
@@ -147,7 +210,11 @@ impl ConstructPlan {
                 self.constant |= 1 << field;
                 self.fallbacks[field] = value;
             }
-            quench_runtime::bytecode::InitializerValue::Numeric { parameter, operator, constant } => {
+            quench_runtime::bytecode::InitializerValue::Numeric {
+                parameter,
+                operator,
+                constant,
+            } => {
                 *slot = parameter;
                 self.kind = ConstructPlanKind::Defaulted;
                 self.computed |= 1 << field;
@@ -168,7 +235,11 @@ pub(crate) use quench_runtime::vm::engine_types::EMPTY_CONSTRUCT_PLAN;
 /// computes it on two Numbers; `None` for any other argument, whose operator may run guest code.
 #[inline(always)]
 fn numeric_initializer(passed: Value, operator: u8, constant: f64) -> Option<Value> {
-    match quench_runtime::vm::operations::static_number_binary(u32::from(operator), passed.as_number()?, constant)? {
+    match quench_runtime::vm::operations::static_number_binary(
+        u32::from(operator),
+        passed.as_number()?,
+        constant,
+    )? {
         quench_runtime::bytecode::Constant::Number(number) => Some(Value::number(number)),
         _ => None,
     }
@@ -188,13 +259,28 @@ pub(crate) fn initializer_value(vm: &Vm, passed: Value, fallback: Option<Value>)
 /// `None` where the store leaves it to the body (`add_initializer_fields_in_lane`). The running
 /// program is the store's (`Vm::active_constant`).
 #[inline(always)]
-pub(crate) fn initializer_store_value(vm: &Vm, store: &quench_runtime::bytecode::InitializerStore, argument: impl Fn(u16) -> Value) -> Option<Value> {
+pub(crate) fn initializer_store_value(
+    vm: &Vm,
+    store: &quench_runtime::bytecode::InitializerStore,
+    argument: impl Fn(u16) -> Value,
+) -> Option<Value> {
     match store.value {
-        quench_runtime::bytecode::InitializerValue::Parameter { parameter, fallback } => {
-            Some(initializer_value(vm, argument(parameter), fallback.map(Value::number)))
+        quench_runtime::bytecode::InitializerValue::Parameter {
+            parameter,
+            fallback,
+        } => Some(initializer_value(
+            vm,
+            argument(parameter),
+            fallback.map(Value::number),
+        )),
+        quench_runtime::bytecode::InitializerValue::Constant(constant) => {
+            constant.value(|index| vm.active_constant(index))
         }
-        quench_runtime::bytecode::InitializerValue::Constant(constant) => constant.value(|index| vm.active_constant(index)),
-        quench_runtime::bytecode::InitializerValue::Numeric { parameter, operator, constant } => numeric_initializer(argument(parameter), operator, constant),
+        quench_runtime::bytecode::InitializerValue::Numeric {
+            parameter,
+            operator,
+            constant,
+        } => numeric_initializer(argument(parameter), operator, constant),
         quench_runtime::bytecode::InitializerValue::Construct(_) => None,
     }
 }
@@ -217,31 +303,51 @@ pub(crate) fn planned_construction_in_lane(
 /// calls nothing out of line (`Heap::alloc_planned_inline_quick`); `None`, before any effect,
 /// for anything else, which `planned_construction_in_lane` makes.
 #[inline(always)]
-pub(crate) fn planned_inline_quick_in_lane(vm: &mut Vm, callee: Value, r: Registers, i: &LaneInstruction) -> Option<Value> {
+pub(crate) fn planned_inline_quick_in_lane(
+    vm: &mut Vm,
+    callee: Value,
+    r: Registers,
+    i: &LaneInstruction,
+) -> Option<Value> {
     planned_inline_quick(vm, callee, construct_argument_in_lane(r, i))
 }
 
 /// `planned_inline_quick_in_lane` from the parameters' values `argument` gives: any construction
 /// site's quick case, a lane record's or a lane body's (`body_calls::constructed_in_place`).
 #[inline(always)]
-pub(crate) fn planned_inline_quick(vm: &mut Vm, callee: Value, argument: impl Fn(u16) -> Value) -> Option<Value> {
+pub(crate) fn planned_inline_quick(
+    vm: &mut Vm,
+    callee: Value,
+    argument: impl Fn(u16) -> Value,
+) -> Option<Value> {
     let index = holding_construct_plan_index(vm, callee)?;
     let plan = &vm.lane_stack.construct_plans[index];
     let len = usize::from(plan.fields);
     if plan.kind != ConstructPlanKind::Passed || len > INLINE_PROPERTY_COUNT {
         return None;
     }
-    const _: () = assert!(INLINE_PROPERTY_COUNT == 2, "the inline slots are filled one by one");
+    const _: () = assert!(
+        INLINE_PROPERTY_COUNT == 2,
+        "the inline slots are filled one by one"
+    );
     let mut inline = [Value::UNDEFINED; INLINE_PROPERTY_COUNT];
-    if len > 0 { inline[0] = plan.passed_value(0, &argument); }
-    if len > 1 { inline[1] = plan.passed_value(1, &argument); }
+    if len > 0 {
+        inline[0] = plan.passed_value(0, &argument);
+    }
+    if len > 1 {
+        inline[1] = plan.passed_value(1, &argument);
+    }
     let header = plan.header;
     vm.allocate_planned_inline_quick(header, inline, len)
 }
 
 /// `planned_construction_in_lane` from the parameters' values `argument` gives.
 #[inline(always)]
-pub(crate) fn planned_construction(vm: &mut Vm, callee: Value, argument: impl Fn(u16) -> Value) -> Option<Value> {
+pub(crate) fn planned_construction(
+    vm: &mut Vm,
+    callee: Value,
+    argument: impl Fn(u16) -> Value,
+) -> Option<Value> {
     let index = holding_construct_plan_index(vm, callee)?;
     // The plan in place: the allocation borrows the heap beside it, not a copy.
     let plan = &vm.lane_stack.construct_plans[index];
@@ -251,13 +357,27 @@ pub(crate) fn planned_construction(vm: &mut Vm, callee: Value, argument: impl Fn
     let len = usize::from(plan.fields);
     if len <= INLINE_PROPERTY_COUNT {
         // Fields that fit the inline slots are those slots: no values array gathered first.
-        const _: () = assert!(INLINE_PROPERTY_COUNT == 2, "the inline slots are filled one by one");
+        const _: () = assert!(
+            INLINE_PROPERTY_COUNT == 2,
+            "the inline slots are filled one by one"
+        );
         let mut inline = [Value::UNDEFINED; INLINE_PROPERTY_COUNT];
-        if len > 0 { inline[0] = plan.passed_value(0, &argument); }
-        if len > 1 { inline[1] = plan.passed_value(1, &argument); }
+        if len > 0 {
+            inline[0] = plan.passed_value(0, &argument);
+        }
+        if len > 1 {
+            inline[1] = plan.passed_value(1, &argument);
+        }
         return Some(vm.allocate_planned_inline(plan.header, plan.prototype, inline, len));
     }
-    Some(vm.allocate_planned_object(plan.header, plan.prototype, &quench_runtime::vm::tier_queries::planned_fields::<CONSTRUCT_PLAN_FIELDS>(len, |index| plan.passed_value(index, &argument)), len))
+    Some(vm.allocate_planned_object(
+        plan.header,
+        plan.prototype,
+        &quench_runtime::vm::tier_queries::planned_fields::<CONSTRUCT_PLAN_FIELDS>(len, |index| {
+            plan.passed_value(index, &argument)
+        }),
+        len,
+    ))
 }
 
 /// Whether the running lane's frame constructs in place (`LaneContext::script_constructs`),
@@ -267,7 +387,10 @@ pub(crate) fn planned_construction(vm: &mut Vm, callee: Value, argument: impl Fn
 /// `context` is the running lane's context.
 pub(crate) unsafe fn context_constructs_in_lane(context: *mut ()) -> bool {
     let cx = context.cast::<LaneContext>();
-    quench_runtime::staged::call_construct::concrete_admits_construct_run(unsafe { (*cx).script_calls }, unsafe { (*cx).script_constructs })
+    quench_runtime::staged::call_construct::concrete_admits_construct_run(
+        unsafe { (*cx).script_calls },
+        unsafe { (*cx).script_constructs },
+    )
 }
 
 /// A lane body's `new callee(...)` of the `argc` arguments at `arguments`, in `code`, the
@@ -278,12 +401,26 @@ pub(crate) unsafe fn context_constructs_in_lane(context: *mut ()) -> bool {
 ///
 /// # Safety
 /// `arguments` are the body's `argc` registers.
-pub(crate) unsafe fn body_construction_in_lane(vm: &mut Vm, code: &ResidualProgram, callee: Value, arguments: *const Value, argc: u16) -> Option<Value> {
-    if !quench_runtime::staged::call_construct::concrete_unpending(vm.construct_target.is_some()) || vm.collection_due() {
+pub(crate) unsafe fn body_construction_in_lane(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    callee: Value,
+    arguments: *const Value,
+    argc: u16,
+) -> Option<Value> {
+    if !quench_runtime::staged::call_construct::concrete_unpending(vm.construct_target.is_some())
+        || vm.collection_due()
+    {
         return None;
     }
     // SAFETY: the caller passes the body's argument registers.
-    let argument = |parameter: u16| if parameter < argc { unsafe { *arguments.add(usize::from(parameter)) } } else { Value::UNDEFINED };
+    let argument = |parameter: u16| {
+        if parameter < argc {
+            unsafe { *arguments.add(usize::from(parameter)) }
+        } else {
+            Value::UNDEFINED
+        }
+    };
     // A forwarding constructor's plan (`this.initialize(...)`) holds with its forwarding.
     let this = planned_construction(vm, callee, argument)
         .or_else(|| forwarded_fields_in_lane(vm, callee, argument))
@@ -297,7 +434,10 @@ pub(crate) unsafe fn body_construction_in_lane(vm: &mut Vm, code: &ResidualProgr
 /// from the plan while it holds, whose forwarding has no fields of its own. `None` leaves
 /// the body to its helper path before any effect.
 pub(crate) fn body_receiver_in_lane(vm: &mut Vm, callee: Value) -> Option<Value> {
-    if !quench_runtime::staged::call_construct::concrete_unpending(vm.construct_target.is_some()) || vm.collection_due() || vm.with_scope_entered {
+    if !quench_runtime::staged::call_construct::concrete_unpending(vm.construct_target.is_some())
+        || vm.collection_due()
+        || vm.with_scope_entered
+    {
         return None;
     }
     let index = holding_construct_plan_index(vm, callee)?;
@@ -305,7 +445,12 @@ pub(crate) fn body_receiver_in_lane(vm: &mut Vm, callee: Value) -> Option<Value>
     if plan.kind != ConstructPlanKind::Forwarding || plan.fields != 0 || plan.forwarded.is_none() {
         return None;
     }
-    let this = vm.allocate_planned_object(plan.header, plan.prototype, &[Value::UNDEFINED; CONSTRUCT_PLAN_FIELDS], 0);
+    let this = vm.allocate_planned_object(
+        plan.header,
+        plan.prototype,
+        &[Value::UNDEFINED; CONSTRUCT_PLAN_FIELDS],
+        0,
+    );
     note_allocation(vm);
     Some(this)
 }
@@ -318,10 +463,17 @@ pub(crate) fn body_receiver_in_lane(vm: &mut Vm, callee: Value) -> Option<Value>
 /// environment and reads no `arguments`. A miss leaves the unreachable receiver to the
 /// collector. Out of line, so planned constructions keep their code.
 #[inline(never)]
-fn initializer_construction(vm: &mut Vm, code: &ResidualProgram, callee: Value, argument: impl Fn(u16) -> Value) -> Option<Value> {
+fn initializer_construction(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    callee: Value,
+    argument: impl Fn(u16) -> Value,
+) -> Option<Value> {
     let (program, function, _) = vm.same_realm_user_target(callee)?;
-    if program != vm.active_program || function == super::ROOT_FUNCTION_ID
-        || !Vm::inline_constructible(code.function_get(function as usize)?) {
+    if program != vm.active_program
+        || function == super::ROOT_FUNCTION_ID
+        || !Vm::inline_constructible(code.function_get(function as usize)?)
+    {
         return None;
     }
     let (this, added) = initialize_fields_in_lane(vm, code, callee, callee, function, argument)?;
@@ -333,7 +485,11 @@ fn initializer_construction(vm: &mut Vm, code: &ResidualProgram, callee: Value, 
 /// forwarding (`forwarded_fields_in_lane`). Out of line, so plans of plain fields keep their
 /// code.
 #[inline(never)]
-fn defaulted_construction_in_lane(vm: &mut Vm, index: usize, argument: impl Fn(u16) -> Value) -> Option<Value> {
+fn defaulted_construction_in_lane(
+    vm: &mut Vm,
+    index: usize,
+    argument: impl Fn(u16) -> Value,
+) -> Option<Value> {
     let plan = &vm.lane_stack.construct_plans[index];
     if plan.kind == ConstructPlanKind::Forwarding {
         return None;
@@ -341,25 +497,43 @@ fn defaulted_construction_in_lane(vm: &mut Vm, index: usize, argument: impl Fn(u
     let mut values = plan.values(vm, argument)?;
     // A nested field holds while its root does; a fresh object's allocation never collects.
     if let Some(nested) = plan.nested {
-        if !nested_root_holds(vm, &nested) { return None; }
+        if !nested_root_holds(vm, &nested) {
+            return None;
+        }
         if nested.constructs {
-            values[usize::from(nested.field)] = nested_construction(vm, nested.constructor, &nested.arguments)?;
+            values[usize::from(nested.field)] =
+                nested_construction(vm, nested.constructor, &nested.arguments)?;
         }
     }
-    { let plan = vm.lane_stack.construct_plans[index]; Some(plan.allocate_values(vm, &values)) }
+    {
+        let plan = vm.lane_stack.construct_plans[index];
+        Some(plan.allocate_values(vm, &values))
+    }
 }
 
 /// A construction's parameter `k` as a plain activation sees it: argument `k`, or undefined
 /// when not passed.
 #[inline(always)]
-pub(crate) fn construct_argument_in_lane(r: Registers, i: &LaneInstruction) -> impl Fn(u16) -> Value + '_ {
+pub(crate) fn construct_argument_in_lane(
+    r: Registers,
+    i: &LaneInstruction,
+) -> impl Fn(u16) -> Value + '_ {
     let argc = ImmediateLayout::argument_count(i.imm());
-    move |parameter| if parameter < argc { r.get(i.c + parameter) } else { Value::UNDEFINED }
+    move |parameter| {
+        if parameter < argc {
+            r.get(i.c + parameter)
+        } else {
+            Value::UNDEFINED
+        }
+    }
 }
 
 /// The construct plan cache entry `callee` owns, when it names a heap cell.
-#[inline] pub(crate) fn construct_plan_index(callee: Value) -> Option<usize> {
-    callee.heap_index().map(|index| index as usize & (CONSTRUCT_PLANS - 1))
+#[inline]
+pub(crate) fn construct_plan_index(callee: Value) -> Option<usize> {
+    callee
+        .heap_index()
+        .map(|index| index as usize & (CONSTRUCT_PLANS - 1))
 }
 
 /// `callee`'s construct plan while it holds: the entry names `callee`, the prototype
@@ -373,25 +547,46 @@ pub(crate) fn holding_construct_plan(vm: &Vm, callee: Value) -> Option<Construct
 /// `callee`'s plan while it holds, as a body keeps a receiver it builds as its field values
 /// (`compiled::ScalarConstructPlan`): only a plan of fields passed or constant, with no nested,
 /// forwarded or parent construction, whose shape names each field by a string.
-pub(crate) fn scalar_construct_plan(vm: &Vm, callee: Value) -> Option<crate::compiled::ScalarConstructPlan> {
+pub(crate) fn scalar_construct_plan(
+    vm: &Vm,
+    callee: Value,
+) -> Option<crate::compiled::ScalarConstructPlan> {
     use crate::compiled::{ScalarConstructPlan, ScalarField};
     let plan = &vm.lane_stack.construct_plans[holding_construct_plan_index(vm, callee)?];
     let len = usize::from(plan.fields);
-    if plan.kind != ConstructPlanKind::Passed || plan.forwarded.is_some() || plan.nested.is_some()
-        || plan.super_parent != Value::UNDEFINED || (plan.defaulted | plan.computed) != 0 || len > CONSTRUCT_PLAN_FIELDS {
+    if plan.kind != ConstructPlanKind::Passed
+        || plan.forwarded.is_some()
+        || plan.nested.is_some()
+        || plan.super_parent != Value::UNDEFINED
+        || (plan.defaulted | plan.computed) != 0
+        || len > CONSTRUCT_PLAN_FIELDS
+    {
         return None;
     }
     let keys = vm.shape_keys(plan.shape);
-    if keys.len() != len { return None; }
-    let fields = keys.iter().enumerate().map(|(field, key)| match key {
-        quench_runtime::vm::PropertyKey::String(atom) => Some((*atom, if plan.constant & (1 << field) != 0 {
-            ScalarField::Constant(plan.fallbacks[field])
-        } else {
-            ScalarField::Parameter(plan.parameters[field])
-        })),
-        _ => None,
-    }).collect::<Option<_>>()?;
-    Some(ScalarConstructPlan { callee: crate::compiled::PlanCallee::Live(callee), shape: plan.shape, fields })
+    if keys.len() != len {
+        return None;
+    }
+    let fields = keys
+        .iter()
+        .enumerate()
+        .map(|(field, key)| match key {
+            quench_runtime::vm::PropertyKey::String(atom) => Some((
+                *atom,
+                if plan.constant & (1 << field) != 0 {
+                    ScalarField::Constant(plan.fallbacks[field])
+                } else {
+                    ScalarField::Parameter(plan.parameters[field])
+                },
+            )),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    Some(ScalarConstructPlan {
+        callee: crate::compiled::PlanCallee::Live(callee),
+        shape: plan.shape,
+        fields,
+    })
 }
 
 /// Whether `callee`'s plan holds now (`holding_construct_plan_index`) and an allocation by it
@@ -399,7 +594,9 @@ pub(crate) fn scalar_construct_plan(vm: &Vm, callee: Value) -> Option<crate::com
 /// A body that keeps a receiver as its field values (`compiled::ScalarConstructPlan`) tests it
 /// where the construction would run, so the receiver a leave allocates is the plan's.
 pub(crate) fn construct_plan_holds(vm: &Vm, callee: Value) -> bool {
-    vm.construct_target.is_none() && !vm.collection_due() && holding_construct_plan_index(vm, callee).is_some()
+    vm.construct_target.is_none()
+        && !vm.collection_due()
+        && holding_construct_plan_index(vm, callee).is_some()
 }
 
 /// The construct plan cache index of `callee`'s plan while it holds (`holding_construct_plan`).
@@ -407,7 +604,9 @@ pub(crate) fn construct_plan_holds(vm: &Vm, callee: Value) -> bool {
 pub(crate) fn holding_construct_plan_index(vm: &Vm, callee: Value) -> Option<usize> {
     let index = construct_plan_index(callee)?;
     (vm.lane_stack.construct_plans[index].callee == callee
-        && vm.lane_stack.construct_watches[index].as_ref().is_some_and(|watch| watch.is_published()))
+        && vm.lane_stack.construct_watches[index]
+            .as_ref()
+            .is_some_and(|watch| watch.is_published()))
     .then_some(index)
 }
 
@@ -420,7 +619,12 @@ pub(crate) fn initialize_stores_in_lane(
     callee: Value,
     constructor: Value,
     env: Value,
-    adds: impl FnOnce(&mut Vm, Value, &mut dyn FnMut(&mut Vm, &quench_runtime::bytecode::NestedConstruct) -> Option<Value>, &mut dyn FnMut(&quench_runtime::bytecode::InitializerStore, Value)) -> bool,
+    adds: impl FnOnce(
+        &mut Vm,
+        Value,
+        &mut dyn FnMut(&mut Vm, &quench_runtime::bytecode::NestedConstruct) -> Option<Value>,
+        &mut dyn FnMut(&quench_runtime::bytecode::InitializerStore, Value),
+    ) -> bool,
 ) -> Option<(Value, bool)> {
     let plan_index = construct_plan_index(callee);
     let template = vm.inline_construct_template_by(callee, constructor)?;
@@ -428,13 +632,15 @@ pub(crate) fn initialize_stores_in_lane(
     let this = vm.allocate_object(template);
     let mut planned = Some(ConstructPlan {
         callee,
-            callee_layout: (0, 0),
+        callee_layout: (0, 0),
         prototype,
         shape: source_shape,
         ..EMPTY_CONSTRUCT_PLAN
     });
     let nested = std::cell::Cell::new(None);
-    let added = adds(vm, this,
+    let added = adds(
+        vm,
+        this,
         &mut |vm, construct| {
             let (value, field) = nested::nested_construct_in_lane(vm, env, construct)?;
             nested.set(Some(field));
@@ -442,10 +648,13 @@ pub(crate) fn initialize_stores_in_lane(
         },
         &mut |store, value| {
             planned = planned.and_then(|plan| match store.value {
-                quench_runtime::bytecode::InitializerValue::Construct(_) => plan.with_nested(nested.take()?),
+                quench_runtime::bytecode::InitializerValue::Construct(_) => {
+                    plan.with_nested(nested.take()?)
+                }
                 _ => plan.with_field(store, value),
             });
-        });
+        },
+    );
     if !added {
         return Some((this, false));
     }
@@ -454,7 +663,9 @@ pub(crate) fn initialize_stores_in_lane(
         && let Some(layout) = vm.function_prototype_layout(callee)
     {
         plan.callee_layout = layout;
-        plan.shape = vm.object_data(this).map_or(source_shape, |object| object.shape());
+        plan.shape = vm
+            .object_data(this)
+            .map_or(source_shape, |object| object.shape());
         // A nested field's root is read at each construction (`defaulted_construction_in_lane`).
         if plan.nested.is_some() {
             plan.kind = ConstructPlanKind::Defaulted;
@@ -493,5 +704,6 @@ pub(crate) fn return_constructed_in_lane(cx: *mut LaneContext, ip: Ip, this: Val
     {
         return resumed;
     }
-    complete_activation_in_lane(cx, ip, this).unwrap_or_else(|| Resumed::Exit(frame_return(unsafe { vm(cx) }, ip, this)))
+    complete_activation_in_lane(cx, ip, this)
+        .unwrap_or_else(|| Resumed::Exit(frame_return(unsafe { vm(cx) }, ip, this)))
 }

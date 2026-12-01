@@ -56,7 +56,10 @@ fn shared_osr_numeric_mask_branches_preserve_conversion_and_nested_reads() {
     let expected = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()).with_test262());
     interpreter.execute(&program).unwrap();
-    assert_eq!(expected.borrow().as_slice(), ["114000", "3", "2", "LRLR", "true", "LRLRLX", "1", "true"]);
+    assert_eq!(
+        expected.borrow().as_slice(),
+        ["114000", "3", "2", "LRLR", "true", "LRLRLX", "1", "true"]
+    );
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
@@ -64,12 +67,28 @@ fn shared_osr_numeric_mask_branches_preserve_conversion_and_nested_reads() {
     vm.execute(&program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
     for name in ["maskedScan", "nestedSelect"] {
-        let function_id = program.functions.iter().position(|function| {
-            function.header().name.is_some_and(|atom| &program.atoms[atom as usize] == name)
-        }).unwrap();
-        let diagnostics = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap()
-            .get(function_id).and_then(super::super::program_store::derived_lane_view).unwrap().osr_diagnostics();
-        assert!(diagnostics.native_region_runs > diagnostics.exits + 10, "{name}: {diagnostics:?}");
+        let function_id = program
+            .functions
+            .iter()
+            .position(|function| {
+                function
+                    .header()
+                    .name
+                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
+            })
+            .unwrap();
+        let diagnostics = vm
+            .programs
+            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .unwrap()
+            .get(function_id)
+            .and_then(super::super::program_store::derived_lane_view)
+            .unwrap()
+            .osr_diagnostics();
+        assert!(
+            diagnostics.native_region_runs > diagnostics.exits + 10,
+            "{name}: {diagnostics:?}"
+        );
     }
 }
 
@@ -147,13 +166,18 @@ fn shared_osr_compiles_numeric_truthiness_branches() {
     assert_eq!(output.borrow().as_slice(), ["1200", "2", "ok"]);
     let diagnostics = main_osr(&vm, function_id);
     assert_eq!(
-        diagnostics.currently_compiled_sites,
-        1,
+        diagnostics.currently_compiled_sites, 1,
         "truthiness loop did not retain native code"
     );
     if crate::trace::Channel::JsJit.on() {
-        assert!(diagnostics.compile_successes > 0, "loop OSR compilation did not succeed");
-        assert!(diagnostics.native_region_runs > 0, "loop OSR code never ran");
+        assert!(
+            diagnostics.compile_successes > 0,
+            "loop OSR compilation did not succeed"
+        );
+        assert!(
+            diagnostics.native_region_runs > 0,
+            "loop OSR code never ran"
+        );
     }
 }
 

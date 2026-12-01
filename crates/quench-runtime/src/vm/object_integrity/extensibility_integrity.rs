@@ -65,9 +65,7 @@ impl Vm {
             return self.prevent_extensions(p, self.heap.root_value(target).unwrap());
         }
         if !self.is_function(trap) {
-            return Err(
-                self.type_error(p, "proxy preventExtensions trap is not callable".into())
-            );
+            return Err(self.type_error(p, "proxy preventExtensions trap is not callable".into()));
         }
         let result = self.call_value(
             p,
@@ -78,8 +76,7 @@ impl Vm {
         if !self.truthy(result) {
             return Ok(false);
         }
-        let extensible =
-            self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
+        let extensible = self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         if self.truthy(extensible) {
             return Err(self.type_error(
                 p,
@@ -140,8 +137,7 @@ impl Vm {
         let is_data = if freeze {
             let target = self.heap.root_value(object).unwrap();
             let property = self.heap.root_value(key).unwrap();
-            let current =
-                self.object_get_own_property_descriptor(p, &[target, property])?;
+            let current = self.object_get_own_property_descriptor(p, &[target, property])?;
             if current.is_undefined() {
                 return Ok(());
             }

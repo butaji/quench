@@ -12,7 +12,10 @@
 //! carry crate hashes, which change with the exact compiler release: `rust-toolchain.toml`
 //! names one, and an order is trained with it.
 
-use std::{env, path::{Path, PathBuf}};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 
 #[path = "../link_layout.rs"]
 mod link_layout;
@@ -53,14 +56,22 @@ fn main() {
 fn configure_openssl_version() {
     println!("cargo:rustc-check-cfg=cfg(quench_openssl_provider)");
     println!("cargo:rerun-if-env-changed=DEP_OPENSSL_VERSION_NUMBER");
-    let version_number = std::env::var("DEP_OPENSSL_VERSION_NUMBER").ok()
+    let version_number = std::env::var("DEP_OPENSSL_VERSION_NUMBER")
+        .ok()
         .and_then(|v| u64::from_str_radix(&v, HEX_RADIX).ok());
     let provider = version_number.is_some_and(|v| v >= OPENSSL_PROVIDER_VERSION_NUMBER);
-    if provider { println!("cargo:rustc-cfg=quench_openssl_provider"); }
+    if provider {
+        println!("cargo:rustc-cfg=quench_openssl_provider");
+    }
     // `process.versions.openssl`: the linked library's MAJOR.MINOR.PATCH, from its
     // OPENSSL_VERSION_NUMBER (0xMNN00PP0 since OpenSSL 3).
     let version = version_number.map_or_else(String::new, |number| {
-        format!("{}.{}.{}", number >> OPENSSL_MAJOR_SHIFT, (number >> OPENSSL_MINOR_SHIFT) & OPENSSL_FIELD_MASK, (number >> OPENSSL_PATCH_SHIFT) & OPENSSL_FIELD_MASK)
+        format!(
+            "{}.{}.{}",
+            number >> OPENSSL_MAJOR_SHIFT,
+            (number >> OPENSSL_MINOR_SHIFT) & OPENSSL_FIELD_MASK,
+            (number >> OPENSSL_PATCH_SHIFT) & OPENSSL_FIELD_MASK
+        )
     });
     println!("cargo:rustc-env=QUENCH_OPENSSL_VERSION={version}");
 }
@@ -88,8 +99,13 @@ fn link_binaries_for_target() {
     if os == "linux" {
         link_linux_binaries(static_runtime);
     }
-    let arguments = link_layout::link_binaries(env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF));
-    if arguments.iter().any(|argument| argument.starts_with(ORDER_OPTION)) {
+    let arguments = link_layout::link_binaries(
+        env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF),
+    );
+    if arguments
+        .iter()
+        .any(|argument| argument.starts_with(ORDER_OPTION))
+    {
         align_code_to_huge_pages();
     }
     export_link_arguments(&arguments);
@@ -99,13 +115,19 @@ fn link_binaries_for_target() {
 /// deferred crypto probe, and the relocations of a static one.
 fn link_linux_binaries(static_runtime: bool) {
     if !static_runtime {
-        let list = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(NODE_API_DYNAMIC_LIST);
-        println!("cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}", list.display());
+        let list = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
+            .join(NODE_API_DYNAMIC_LIST);
+        println!(
+            "cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}",
+            list.display()
+        );
         if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
             link_static_unwinder();
         }
     }
-    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
+        && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+    {
         defer_crypto_capabilities();
     }
     if static_runtime {
@@ -136,9 +158,19 @@ const STATIC_UNWINDER: &str = "libgcc_eh.a";
 /// takes each symbol from the first definition it meets, this archive, and drops the shared
 /// library as unneeded. Without the archive the link keeps `libgcc_s`.
 fn link_static_unwinder() {
-    let Ok(output) = std::process::Command::new("cc").arg(format!("-print-file-name={STATIC_UNWINDER}")).output() else { return };
+    let Ok(output) = std::process::Command::new("cc")
+        .arg(format!("-print-file-name={STATIC_UNWINDER}"))
+        .output()
+    else {
+        return;
+    };
     let path = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-    let Some(directory) = path.parent().filter(|_| path.is_absolute() && path.is_file()) else { return };
+    let Some(directory) = path
+        .parent()
+        .filter(|_| path.is_absolute() && path.is_file())
+    else {
+        return;
+    };
     println!("cargo:rustc-link-search=native={}", directory.display());
     println!("cargo:rustc-link-lib=static:+verbatim={STATIC_UNWINDER}");
 }
@@ -162,19 +194,35 @@ const ORDER_OPTION: &str = "-Wl,--symbol-ordering-file=";
 fn export_link_arguments(arguments: &[String]) {
     println!("cargo::rerun-if-changed={IMAGE_ORDER}");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
-    let image_order = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(IMAGE_ORDER);
-    let arguments: Vec<String> = arguments.iter().map(|argument| {
-        let (Some(run_order), Ok(start)) = (argument.strip_prefix(ORDER_OPTION), std::fs::read_to_string(&image_order)) else {
-            return argument.clone();
-        };
-        let run = std::fs::read_to_string(run_order).expect("read the run link order");
-        let mut seen = std::collections::HashSet::new();
-        let combined: String = start.lines().chain(run.lines()).filter(|symbol| seen.insert(*symbol)).map(|symbol| format!("{symbol}\n")).collect();
-        let path = out.join("image.order");
-        std::fs::write(&path, combined).expect("write the image link order");
-        format!("{ORDER_OPTION}{}", path.display())
-    }).collect();
-    std::fs::write(out.join("executable_link_args.rs"), format!("&{arguments:?}")).expect("write executable link arguments");
+    let image_order =
+        Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(IMAGE_ORDER);
+    let arguments: Vec<String> = arguments
+        .iter()
+        .map(|argument| {
+            let (Some(run_order), Ok(start)) = (
+                argument.strip_prefix(ORDER_OPTION),
+                std::fs::read_to_string(&image_order),
+            ) else {
+                return argument.clone();
+            };
+            let run = std::fs::read_to_string(run_order).expect("read the run link order");
+            let mut seen = std::collections::HashSet::new();
+            let combined: String = start
+                .lines()
+                .chain(run.lines())
+                .filter(|symbol| seen.insert(*symbol))
+                .map(|symbol| format!("{symbol}\n"))
+                .collect();
+            let path = out.join("image.order");
+            std::fs::write(&path, combined).expect("write the image link order");
+            format!("{ORDER_OPTION}{}", path.display())
+        })
+        .collect();
+    std::fs::write(
+        out.join("executable_link_args.rs"),
+        format!("&{arguments:?}"),
+    )
+    .expect("write executable link arguments");
 }
 
 /// Legacy TextDecoder mappings follow ICU, as Node does. Hosts without ICU
@@ -219,14 +267,41 @@ fn build_replay_support() {
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let status = std::process::Command::new(rustc)
-        .args(["--edition", "2024", "--crate-type", "lib", "--emit", "obj", "--crate-name", "quench_replay"])
-        .args(["-C", "panic=abort", "-C", "opt-level=s", "-C", "codegen-units=1", "-C", "debuginfo=0", "-C", "relocation-model=pic"])
-        .arg("--target").arg(env::var("TARGET").expect("Cargo sets TARGET"))
-        .arg("-o").arg(out.join("replay_support.o"))
+        .args([
+            "--edition",
+            "2024",
+            "--crate-type",
+            "lib",
+            "--emit",
+            "obj",
+            "--crate-name",
+            "quench_replay",
+        ])
+        .args([
+            "-C",
+            "panic=abort",
+            "-C",
+            "opt-level=s",
+            "-C",
+            "codegen-units=1",
+            "-C",
+            "debuginfo=0",
+            "-C",
+            "relocation-model=pic",
+        ])
+        .arg("--target")
+        .arg(env::var("TARGET").expect("Cargo sets TARGET"))
+        .arg("-o")
+        .arg(out.join("replay_support.o"))
         .arg(Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(REPLAY_SUPPORT))
-        .env_remove("CARGO_ENCODED_RUSTFLAGS").env_remove("RUSTFLAGS")
-        .status().expect("run rustc for the strict image support");
-    assert!(status.success(), "the strict image support failed to compile");
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .env_remove("RUSTFLAGS")
+        .status()
+        .expect("run rustc for the strict image support");
+    assert!(
+        status.success(),
+        "the strict image support failed to compile"
+    );
 }
 
 /// The `cc` options of a strict image link: stripped, without the sections no call reaches,
@@ -237,8 +312,13 @@ fn build_replay_support() {
 /// `aot::strict` passes the same.
 fn strict_link_options() -> &'static [&'static str] {
     let bare = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux")
-        && env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "x86_64" || arch == "aarch64");
-    if bare { &["-s", "-Wl,--gc-sections", "-no-pie", "-static", "-nostdlib"] } else { &["-s", "-Wl,--gc-sections", "-no-pie"] }
+        && env::var("CARGO_CFG_TARGET_ARCH")
+            .is_ok_and(|arch| arch == "x86_64" || arch == "aarch64");
+    if bare {
+        &["-s", "-Wl,--gc-sections", "-no-pie", "-static", "-nostdlib"]
+    } else {
+        &["-s", "-Wl,--gc-sections", "-no-pie"]
+    }
 }
 
 /// The placeholders of the strict image link `discover_strict_link` records.
@@ -256,18 +336,26 @@ fn discover_strict_link() {
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let cc = env::var_os("CC").unwrap_or_else(|| "cc".into());
     let recorded = std::process::Command::new(cc)
-        .args(["-###", "-o", LINK_OUTPUT, LINK_INPUT]).args(strict_link_options())
-        .output().ok()
+        .args(["-###", "-o", LINK_OUTPUT, LINK_INPUT])
+        .args(strict_link_options())
+        .output()
+        .ok()
         .and_then(|output| {
             let text = String::from_utf8_lossy(&output.stderr).into_owned();
-            text.lines().rev().find(|line| line.contains(LINK_INPUT)).map(split_command)
+            text.lines()
+                .rev()
+                .find(|line| line.contains(LINK_INPUT))
+                .map(split_command)
         })
         .and_then(recorded_linker);
     let link = match recorded {
         Some((program, arguments)) => format!("Some(({program:?}, &{arguments:?}))"),
         None => "None".to_owned(),
     };
-    let source = format!("StrictLink {{ options: &{:?}, output: {LINK_OUTPUT:?}, input: {LINK_INPUT:?}, linker: {link} }}", strict_link_options());
+    let source = format!(
+        "StrictLink {{ options: &{:?}, output: {LINK_OUTPUT:?}, input: {LINK_INPUT:?}, linker: {link} }}",
+        strict_link_options()
+    );
     std::fs::write(out.join("strict_link.rs"), source).expect("write the strict image link");
 }
 
@@ -275,7 +363,11 @@ fn discover_strict_link() {
 /// linker where it is on the path, and the LTO plugin's arguments are left out.
 fn recorded_linker(words: Vec<String>) -> Option<(String, Vec<String>)> {
     let (program, arguments) = words.split_first()?;
-    let program = if Path::new(program).file_name()?.to_str()?.starts_with("collect2") {
+    let program = if Path::new(program)
+        .file_name()?
+        .to_str()?
+        .starts_with("collect2")
+    {
         on_path("ld.gold").or_else(|| on_path("ld"))?
     } else {
         PathBuf::from(program)
@@ -317,5 +409,7 @@ fn split_command(line: &str) -> Vec<String> {
 
 /// The program `name` on this machine's path.
 fn on_path(name: &str) -> Option<PathBuf> {
-    env::split_paths(&env::var_os("PATH")?).map(|directory| directory.join(name)).find(|path| path.is_file())
+    env::split_paths(&env::var_os("PATH")?)
+        .map(|directory| directory.join(name))
+        .find(|path| path.is_file())
 }

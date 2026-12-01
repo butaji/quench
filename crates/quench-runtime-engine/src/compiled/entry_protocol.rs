@@ -8,10 +8,10 @@
 //! numeric entry keeps its own status-0 convention, which is not a leave protocol, so its result
 //! is returned as the body wrote it (`numeric_result`).
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::lane_body_abi::enter_body;
 use super::*;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 
 /// Which driver built an entry descriptor, which says what its result means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,20 +57,38 @@ pub(crate) struct EntryDescriptor {
 /// As `enter_body`, for `descriptor.entry` and the registers it names.
 pub(crate) unsafe fn enter(context: &mut CallContext, descriptor: &EntryDescriptor) -> BodyReturn {
     // SAFETY: as the caller promises.
-    unsafe { enter_body(context, descriptor.receiver, descriptor.captures, descriptor.registers, descriptor.entry) }
+    unsafe {
+        enter_body(
+            context,
+            descriptor.receiver,
+            descriptor.captures,
+            descriptor.registers,
+            descriptor.entry,
+        )
+    }
 }
 
 /// Reads the return of a non-numeric entry as its run's exit: the one reader of a status and
 /// result word (`LaneExit::read`). `returned_pc` names the record that completes the
 /// activation, read only then.
-pub(crate) fn exit(descriptor: &EntryDescriptor, returned: BodyReturn, returned_pc: impl FnOnce() -> usize) -> LaneExit {
-    debug_assert!(descriptor.kind != EntryKind::Numeric, "a numeric entry's result is read by `numeric_result`, not as a leave");
+pub(crate) fn exit(
+    descriptor: &EntryDescriptor,
+    returned: BodyReturn,
+    returned_pc: impl FnOnce() -> usize,
+) -> LaneExit {
+    debug_assert!(
+        descriptor.kind != EntryKind::Numeric,
+        "a numeric entry's result is read by `numeric_result`, not as a leave"
+    );
     LaneExit::read(returned.status, returned.value, returned_pc)
 }
 
 /// The result of a numeric entry, returned as its body wrote it: status 0 is success and the
 /// word is the value. Numeric semantics are not a leave, so no `LaneExit` is made.
 pub(crate) fn numeric_result(descriptor: &EntryDescriptor, returned: BodyReturn) -> BodyReturn {
-    debug_assert!(descriptor.kind == EntryKind::Numeric, "only a numeric entry's result is returned untouched");
+    debug_assert!(
+        descriptor.kind == EntryKind::Numeric,
+        "only a numeric entry's result is returned untouched"
+    );
     returned
 }

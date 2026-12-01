@@ -18,7 +18,10 @@ impl Vm {
             .get(&job)
             .copied()
             .ok_or_else(|| JsError("stale Promise aggregate job".into()))?;
-        let aggregate = self.heap.function(job).map_or(Value::UNDEFINED, |function| function.env);
+        let aggregate = self
+            .heap
+            .function(job)
+            .map_or(Value::UNDEFINED, |function| function.env);
         let Some((mode, resolve, reject)) = self
             .realm
             .promise
@@ -50,12 +53,7 @@ impl Vm {
             | AggregateMode::Any => {
                 let index = aggregate_job.index;
                 let first_call = {
-                    let record = self
-                        .realm
-                        .promise
-                        .aggregates
-                        .get_mut(&aggregate)
-                        .unwrap();
+                    let record = self.realm.promise.aggregates.get_mut(&aggregate).unwrap();
                     match record.called.get_mut(index) {
                         Some(called) if !*called => {
                             *called = true;
@@ -90,12 +88,7 @@ impl Vm {
                     value
                 };
                 let completion = {
-                    let record = self
-                        .realm
-                        .promise
-                        .aggregates
-                        .get_mut(&aggregate)
-                        .unwrap();
+                    let record = self.realm.promise.aggregates.get_mut(&aggregate).unwrap();
                     record.values[index] = result;
                     record.remaining = record.remaining.saturating_sub(1);
                     (record.remaining == 0).then(|| (record.values.clone(), record.keys.clone()))

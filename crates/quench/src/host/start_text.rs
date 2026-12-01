@@ -45,7 +45,10 @@ unsafe extern "C" {
 
 /// The block's bounds, when the link placed the two marks in order and close together.
 fn block() -> Option<(usize, usize)> {
-    let (begin, end) = (quench_start_text_begin as *const () as usize, quench_start_text_end as *const () as usize);
+    let (begin, end) = (
+        quench_start_text_begin as *const () as usize,
+        quench_start_text_end as *const () as usize,
+    );
     (begin < end && end - begin <= START_TEXT_MOST_BYTES).then_some((begin, end))
 }
 
@@ -63,13 +66,22 @@ fn huge_span((begin, end): (usize, usize)) -> Option<(usize, usize)> {
 pub fn populate() {
     let Some((begin, end)) = block() else { return };
     if let Some((huge_begin, huge_end)) = huge_span((begin, end)) {
-        let code_end = (&raw const etext as usize).next_multiple_of(super::resident_pages::page_size());
+        let code_end =
+            (&raw const etext as usize).next_multiple_of(super::resident_pages::page_size());
         // SAFETY: advice on this executable's own code mapping, which changes how it maps, never
         // what it reads.
         unsafe {
-            libc::madvise(huge_begin as *mut libc::c_void, huge_end - huge_begin, libc::MADV_HUGEPAGE);
+            libc::madvise(
+                huge_begin as *mut libc::c_void,
+                huge_end - huge_begin,
+                libc::MADV_HUGEPAGE,
+            );
             if code_end > huge_end {
-                libc::madvise(huge_end as *mut libc::c_void, code_end - huge_end, libc::MADV_NOHUGEPAGE);
+                libc::madvise(
+                    huge_end as *mut libc::c_void,
+                    code_end - huge_end,
+                    libc::MADV_NOHUGEPAGE,
+                );
             }
         }
     }
@@ -88,15 +100,27 @@ pub fn populate() {
 #[inline(never)]
 pub fn refill_cache() {
     let Some(span) = block() else { return };
-    let Some((huge_begin, huge_end)) = huge_span(span) else { return };
-    let (Ok(executable), Some(offset)) = (std::fs::File::open("/proc/self/exe"), file_offset(huge_begin)) else { return };
+    let Some((huge_begin, huge_end)) = huge_span(span) else {
+        return;
+    };
+    let (Ok(executable), Some(offset)) = (
+        std::fs::File::open("/proc/self/exe"),
+        file_offset(huge_begin),
+    ) else {
+        return;
+    };
     let length = huge_end - huge_begin;
     // SAFETY: advice on this executable's own code mapping and file; the next touch of a
     // reclaimed page reads the same bytes back.
     unsafe {
         // Unmaps the block from this process; the cache drops each folio no other process maps.
         libc::madvise(huge_begin as *mut libc::c_void, length, libc::MADV_PAGEOUT);
-        libc::posix_fadvise(std::os::fd::AsRawFd::as_raw_fd(&executable), offset, length as libc::off_t, libc::POSIX_FADV_DONTNEED);
+        libc::posix_fadvise(
+            std::os::fd::AsRawFd::as_raw_fd(&executable),
+            offset,
+            length as libc::off_t,
+            libc::POSIX_FADV_DONTNEED,
+        );
         libc::madvise(huge_begin as *mut libc::c_void, length, MADV_POPULATE_READ);
     }
 }
@@ -107,8 +131,13 @@ fn file_offset(address: usize) -> Option<libc::off_t> {
     maps.lines().find_map(|line| {
         let mut fields = line.split_whitespace();
         let (start, end) = fields.next()?.split_once('-')?;
-        let (start, end) = (usize::from_str_radix(start, MAPS_RADIX).ok()?, usize::from_str_radix(end, MAPS_RADIX).ok()?);
+        let (start, end) = (
+            usize::from_str_radix(start, MAPS_RADIX).ok()?,
+            usize::from_str_radix(end, MAPS_RADIX).ok()?,
+        );
         let offset = usize::from_str_radix(fields.nth(1)?, MAPS_RADIX).ok()?;
-        (start..end).contains(&address).then(|| (offset + address - start) as libc::off_t)
+        (start..end)
+            .contains(&address)
+            .then(|| (offset + address - start) as libc::off_t)
     })
 }

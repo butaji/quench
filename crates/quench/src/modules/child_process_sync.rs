@@ -11,9 +11,9 @@ const PIPE_READ_BYTES: usize = 64 * 1024;
 // A child without parent pipe endpoints still needs deadline-aware reaping.
 const EXIT_POLL_MILLIS: i32 = 1;
 const NANOS_PER_MILLI: u32 = Duration::from_millis(1).subsec_nanos();
+use crate::modules::child_process_class_shared_vm::STDERR;
 use crate::modules::child_process_class_shared_vm::STDIN;
 use crate::modules::child_process_class_shared_vm::STDOUT;
-use crate::modules::child_process_class_shared_vm::STDERR;
 const CHANNELS: usize = super::child_process_stdio_shared_vm::STANDARD_CHANNELS;
 
 pub(crate) struct CollectedOutput {
@@ -149,10 +149,10 @@ pub(crate) fn collect(
                             stdin = None;
                         }
                     }
-                    Err(error)
-                        if crate::io_transient::is_transient(error.kind()) => {}
+                    Err(error) if crate::io_transient::is_transient(error.kind()) => {}
                     Err(failure) => {
-                        pipe_error.get_or_insert_with(|| failure.raw_os_error().unwrap_or(libc::EIO));
+                        pipe_error
+                            .get_or_insert_with(|| failure.raw_os_error().unwrap_or(libc::EIO));
                         stdin = None;
                     }
                 }
@@ -174,8 +174,7 @@ pub(crate) fn collect(
             match reader.read(&mut buffer) {
                 Ok(0) => *pipe = None,
                 Ok(length) => bytes.extend_from_slice(&buffer[..length]),
-                Err(error)
-                    if crate::io_transient::is_transient(error.kind()) => {}
+                Err(error) if crate::io_transient::is_transient(error.kind()) => {}
                 Err(failure) => {
                     pipe_error.get_or_insert_with(|| failure.raw_os_error().unwrap_or(libc::EIO));
                     *pipe = None;

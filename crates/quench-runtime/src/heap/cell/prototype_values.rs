@@ -38,7 +38,10 @@ thread_local! {
 /// layout, or at an event every prototype shares (`advance_prototype_layout_epoch`); `false`
 /// where the reader table is full. The chain the value was read through is a dependency of its
 /// own (`Heap::subscribe_prototype_chain`).
-pub fn subscribe_prototype_values(holder: u32, code: &Rc<dyn crate::code_dependencies::DependentCode>) -> bool {
+pub fn subscribe_prototype_values(
+    holder: u32,
+    code: &Rc<dyn crate::code_dependencies::DependentCode>,
+) -> bool {
     PROTOTYPE_VALUE_READERS.with(|readers| readers.borrow_mut().subscribe(holder, code))
 }
 
@@ -55,7 +58,10 @@ pub fn subscribe_prototype_layouts(code: &Rc<dyn crate::code_dependencies::Depen
 /// Makes `dependency` retire when a prototype of exact shape `holder` changes a value or its
 /// own layout, and at an event every prototype shares (`advance_prototype_layout_epoch`);
 /// `false` where the reader table is full. A layout change of another prototype leaves it.
-pub fn hold_prototype_values(holder: u32, dependency: &Rc<dyn crate::code_dependencies::DependentCode>) -> bool {
+pub fn hold_prototype_values(
+    holder: u32,
+    dependency: &Rc<dyn crate::code_dependencies::DependentCode>,
+) -> bool {
     PROTOTYPE_VALUE_WATCH_READERS.with(|readers| readers.borrow_mut().subscribe(holder, dependency))
 }
 
@@ -129,22 +135,39 @@ mod tests {
         let as_reader = |code: &Rc<PublishedCode<()>>| -> Rc<dyn DependentCode> { code.clone() };
         assert!(subscribe_prototype_values(5, &as_reader(&holder_code)));
         assert!(subscribe_prototype_values(6, &as_reader(&other_code)));
-        std::thread::spawn(super::super::advance_prototype_layout_epoch).join().unwrap();
-        assert!(!holder_flag.is_set() && !other_flag.is_set(), "another VM thread retires none of this thread's code");
+        std::thread::spawn(super::super::advance_prototype_layout_epoch)
+            .join()
+            .unwrap();
+        assert!(
+            !holder_flag.is_set() && !other_flag.is_set(),
+            "another VM thread retires none of this thread's code"
+        );
         retire(5);
         assert!(holder_flag.is_set() && !holder_code.is_published());
-        assert!(!other_flag.is_set(), "a write to another holder shape retires nothing else");
+        assert!(
+            !other_flag.is_set(),
+            "a write to another holder shape retires nothing else"
+        );
         note_layout_change(5);
-        assert!(!other_flag.is_set(), "another holder's layout change retires no other reader");
+        assert!(
+            !other_flag.is_set(),
+            "another holder's layout change retires no other reader"
+        );
         super::super::advance_prototype_layout_epoch();
-        assert!(other_flag.is_set(), "an event every prototype shares retires every prototype value reader");
+        assert!(
+            other_flag.is_set(),
+            "an event every prototype shares retires every prototype value reader"
+        );
     }
 
     #[test]
     fn caches_on_one_holder_share_a_watch_until_its_values_change() {
         let first = watch_prototype_values(7).unwrap();
         let second = watch_prototype_values(7).unwrap();
-        assert!(Rc::ptr_eq(&first, &second), "one subscription serves every cache on the holder");
+        assert!(
+            Rc::ptr_eq(&first, &second),
+            "one subscription serves every cache on the holder"
+        );
         retire(7);
         assert!(!first.is_published());
         let third = watch_prototype_values(7).unwrap();
@@ -162,9 +185,18 @@ mod tests {
         let unnamed_reader: Rc<dyn crate::code_dependencies::DependentCode> = unnamed.clone();
         assert!(subscribe_prototype_layouts(&unnamed_reader));
         note_layout_change(10);
-        assert!(watch.is_published() && code.is_published(), "another prototype's layout change leaves the holder's readers");
-        assert!(!unnamed.is_published(), "code whose chain names no subject retires at any prototype's layout change");
+        assert!(
+            watch.is_published() && code.is_published(),
+            "another prototype's layout change leaves the holder's readers"
+        );
+        assert!(
+            !unnamed.is_published(),
+            "code whose chain names no subject retires at any prototype's layout change"
+        );
         note_layout_change(9);
-        assert!(!watch.is_published() && !code.is_published(), "the holder's own layout change retires its readers");
+        assert!(
+            !watch.is_published() && !code.is_published(),
+            "the holder's own layout change retires its readers"
+        );
     }
 }

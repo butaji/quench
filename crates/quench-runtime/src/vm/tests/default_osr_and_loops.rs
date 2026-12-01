@@ -21,10 +21,20 @@ fn default_osr_keeps_self_contained_loop_regions() {
     "#;
     let program = Engine::specialize(source, "default-osr-region-priority.js").unwrap();
     #[cfg(not(quench_profiled))]
-    let id = program.functions.iter().position(|body|
-        body.header().name.is_some_and(|atom| &program.atoms[atom as usize] == "pipe")).unwrap();
+    let id = program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == "pipe")
+        })
+        .unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.set_execution_mode(mode);
         #[cfg(not(quench_profiled))]
@@ -35,14 +45,31 @@ fn default_osr_keeps_self_contained_loop_regions() {
         let effects = vm.intern_atom("effects");
         let expected = vm.intern_atom("expectedEffects");
         answers.push(vm.own_property(global, answer).unwrap());
-        assert_eq!(vm.own_property(global, effects), vm.own_property(global, expected));
+        assert_eq!(
+            vm.own_property(global, effects),
+            vm.own_property(global, expected)
+        );
         #[cfg(not(quench_profiled))]
         if mode == crate::ExecutionMode::Compiled {
-            let view = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap().get(id)
-                .and_then(super::super::program_store::derived_lane_view).unwrap();
+            let view = vm
+                .programs
+                .views_in_lane(super::super::program_store::ProgramId::MAIN)
+                .unwrap()
+                .get(id)
+                .and_then(super::super::program_store::derived_lane_view)
+                .unwrap();
             let osr = view.osr_diagnostics();
-            assert!(osr.currently_compiled_sites > 0 && osr.native_region_runs > 0, "loop region must run: {osr:?}");
-            assert!(view.tier().body_stats.report(0, view.body_state_in_lane(), &|_, _| None).is_none(), "a self-contained region keeps priority over its lane body");
+            assert!(
+                osr.currently_compiled_sites > 0 && osr.native_region_runs > 0,
+                "loop region must run: {osr:?}"
+            );
+            assert!(
+                view.tier()
+                    .body_stats
+                    .report(0, view.body_state_in_lane(), &|_, _| None)
+                    .is_none(),
+                "a self-contained region keeps priority over its lane body"
+            );
         }
     }
     assert_eq!(answers[0], answers[1]);
@@ -63,7 +90,10 @@ fn native_countdown_keeps_dynamic_starts_and_exit_values_exact() {
     "#;
     let program = Engine::specialize(source, "dynamic-countdown.js").unwrap();
     let mut results = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         vm.set_execution_mode(mode);
@@ -72,25 +102,40 @@ fn native_countdown_keeps_dynamic_starts_and_exit_values_exact() {
         vm.execute(&program).unwrap();
         #[cfg(not(quench_profiled))]
         if mode == crate::ExecutionMode::Compiled {
-            let view = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap().get(1)
-                .and_then(super::super::program_store::derived_lane_view).unwrap();
-            assert!(view.osr_diagnostics().native_region_runs > 0, "the signed boundary cases need native execution");
+            let view = vm
+                .programs
+                .views_in_lane(super::super::program_store::ProgramId::MAIN)
+                .unwrap()
+                .get(1)
+                .and_then(super::super::program_store::derived_lane_view)
+                .unwrap();
+            assert!(
+                view.osr_diagnostics().native_region_runs > 0,
+                "the signed boundary cases need native execution"
+            );
         }
         results.push(output.borrow().clone());
     }
     assert_eq!(results[0], results[1]);
-    assert_eq!(results[1], ["3:-2147483645", "4:2", "3:2147483647", "0:7", "0:8"]);
+    assert_eq!(
+        results[1],
+        ["3:-2147483645", "4:2", "3:2147483647", "0:7", "0:8"]
+    );
 }
 
 #[test]
 fn default_osr_proves_the_whole_inlined_guest_call_depth() {
     const TEST_GUEST_LIMIT: usize = 64;
     type Limit = RefCell<Option<crate::stack::GuestCallLimitGuard>>;
-    fn shrink(context: &mut crate::NativeContext<'_>, _: crate::RootId, _: &[crate::RootId])
-        -> Result<crate::RootId, crate::RootedError> {
+    fn shrink(
+        context: &mut crate::NativeContext<'_>,
+        _: crate::RootId,
+        _: &[crate::RootId],
+    ) -> Result<crate::RootId, crate::RootedError> {
         let active = TEST_GUEST_LIMIT - crate::stack::GuestCallGuard::remaining();
         // Leave one activation for the parent; its child needs another.
-        *context.host_as::<TestHost>().state::<Limit>().borrow_mut() = Some(crate::stack::GuestCallLimitGuard::enter(active + 1));
+        *context.host_as::<TestHost>().state::<Limit>().borrow_mut() =
+            Some(crate::stack::GuestCallLimitGuard::enter(active + 1));
         Ok(context.undefined())
     }
     let source = r#"(function(){
@@ -108,10 +153,14 @@ fn default_osr_proves_the_whole_inlined_guest_call_depth() {
     })();"#;
     let program = Engine::specialize(source, "osr-depth-budget.js").unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let _limit = crate::stack::GuestCallLimitGuard::enter(TEST_GUEST_LIMIT);
         let limit = Rc::new(Limit::new(None));
-        let host = TestHost::default().with_state(limit.clone())
+        let host = TestHost::default()
+            .with_state(limit.clone())
             .with_natives(crate::host_functions![global "shrink" (0) => shrink]);
         let mut vm = Vm::new(host);
         vm.set_execution_mode(mode);
@@ -120,7 +169,11 @@ fn default_osr_proves_the_whole_inlined_guest_call_depth() {
         let global = vm.realm.globals;
         let answer = vm.intern_atom("answer");
         let calls = vm.intern_atom("calls");
-        let error = vm.own_property(global, answer).and_then(|value| vm.heap.string(value)).unwrap().to_string();
+        let error = vm
+            .own_property(global, answer)
+            .and_then(|value| vm.heap.string(value))
+            .unwrap()
+            .to_string();
         answers.push((error, vm.own_property(global, calls).unwrap()));
     }
     assert_eq!(answers[0], answers[1]);
@@ -143,7 +196,9 @@ fn lane_bodies_join_unboxed_parameters_that_a_field_read_proves_objects() {
     let run = |tiers: bool| {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        if tiers { vm.programs.enable_js_lane_methods(); }
+        if tiers {
+            vm.programs.enable_js_lane_methods();
+        }
         let program = Engine::specialize(source, "tagged-view-join.js").unwrap();
         vm.execute(&program).unwrap();
         output.borrow().clone()
@@ -158,9 +213,9 @@ fn fallback_descriptor_edges_follow_their_owner_lifetime() {
     let program = Engine::specialize("", "descriptor-owner.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     let owner = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-            Vm::empty_object(Value::NULL),
-            Vec::new(),
-        ));
+        Vm::empty_object(Value::NULL),
+        Vec::new(),
+    ));
     let setter = vm.native_with_env(Native::Object, owner);
     let owner_weak = vm.heap.weak_handle(owner).unwrap();
     let setter_weak = vm.heap.weak_handle(setter).unwrap();
@@ -292,16 +347,39 @@ fn lane_single_activation_hot_loop_keeps_its_result() {
 #[cfg(not(quench_profiled))]
 fn native_chain_append_completes_without_a_store_handoff() {
     use crate::bytecode::Op;
-    let program = Engine::specialize(include_str!("../../../tests/fixtures/own-store-proof.js"),
-        "own-store-chain.js").unwrap();
+    let program = Engine::specialize(
+        include_str!("../../../tests/fixtures/own-store-proof.js"),
+        "own-store-chain.js",
+    )
+    .unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let id = program.functions.iter().position(|body|
-        body.header().name.is_some_and(|atom| &program.atoms[atom as usize] == "append")).unwrap();
+    let id = program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == "append")
+        })
+        .unwrap();
     let body = program.function(id);
     let instructions: Vec<_> = body.instructions().collect();
-    assert!(instructions.iter().any(|instruction| instruction.op() == Op::SetField));
-    let method = vm.compile_lane_method(&program, id as u32, &|_, _| Vec::new(), &|_| (0, 0), Vec::new(), &[]).unwrap();
+    assert!(
+        instructions
+            .iter()
+            .any(|instruction| instruction.op() == Op::SetField)
+    );
+    let method = vm
+        .compile_lane_method(
+            &program,
+            id as u32,
+            &|_, _| Vec::new(),
+            &|_| (0, 0),
+            Vec::new(),
+            &[],
+        )
+        .unwrap();
     let left = vm.intern_atom("left");
     for (head_name, item_name) in [("head", "item"), ("arenaHead", "arenaItem")] {
         let atom = vm.intern_atom(head_name);
@@ -310,11 +388,29 @@ fn native_chain_append_completes_without_a_store_handoff() {
         let atom = vm.intern_atom(item_name);
         let item = vm.own_property(vm.realm.globals, atom).unwrap();
         let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
-        let parameter = body.parameter_registers.or_else(|| body.promoted_register(0)).unwrap();
+        let parameter = body
+            .parameter_registers
+            .or_else(|| body.promoted_register(0))
+            .unwrap();
         registers[usize::from(parameter)] = head;
-        let pc = vm.run_lane_method(&method, false, super::super::program_store::ProgramId::MAIN,
-            &program, registers.as_mut_ptr(), item, std::ptr::null(), std::ptr::null_mut()).caller_pc().expect("caller exit");
-        assert_eq!(instructions[pc].op(), Op::Return, "append leaves at {pc}: {instructions:?}");
+        let pc = vm
+            .run_lane_method(
+                &method,
+                false,
+                super::super::program_store::ProgramId::MAIN,
+                &program,
+                registers.as_mut_ptr(),
+                item,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+            )
+            .caller_pc()
+            .expect("caller exit");
+        assert_eq!(
+            instructions[pc].op(),
+            Op::Return,
+            "append leaves at {pc}: {instructions:?}"
+        );
         assert_eq!(registers[usize::from(instructions[pc].register_a())], head);
         assert_eq!(vm.own_property(tail, left), Some(item));
         assert_eq!(vm.own_property(item, left), Some(Value::NULL));

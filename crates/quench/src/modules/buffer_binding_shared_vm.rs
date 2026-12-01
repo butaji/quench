@@ -1,11 +1,11 @@
 //! `internalBinding('buffer')` (src/node_buffer.cc): the byte, string and search
 //! primitives Node's lib/buffer.js and lib/internal/buffer.js build `Buffer` from.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::buffer_codec as codec;
 use super::buffer_shared_vm::view_bytes;
 use super::string_decoder_codec::ENCODINGS;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, define, Context};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, arg, define};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `kMaxLength`: v8::TypedArray::kMaxByteLength on 64-bit hosts, the largest integer
@@ -40,42 +40,186 @@ enum Registration {
 
 /// The natives, by binding key, private operation and registration.
 const NATIVES: &[(&str, MarkedOperation, Registration)] = &[
-    ("atob", marked_operation!("bufferBindingAtob"), Registration::Method),
-    ("btoa", marked_operation!("bufferBindingBtoa"), Registration::Method),
-    ("byteLengthUtf8", marked_operation!("bufferBindingByteLengthUtf8"), Registration::Fast),
-    ("copy", marked_operation!("bufferBindingCopy"), Registration::Fast),
-    ("compare", marked_operation!("bufferBindingCompare"), Registration::Fast),
-    ("compareOffset", marked_operation!("bufferBindingCompareOffset"), Registration::Method),
-    ("fill", marked_operation!("bufferBindingFill"), Registration::Method),
-    ("indexOfBuffer", marked_operation!("bufferBindingIndexOfBuffer"), Registration::Method),
-    ("indexOfNumber", marked_operation!("bufferBindingIndexOfNumber"), Registration::Fast),
-    ("indexOfString", marked_operation!("bufferBindingIndexOfString"), Registration::Method),
-    ("copyArrayBuffer", marked_operation!("bufferBindingCopyArrayBuffer"), Registration::Fast),
-    ("createUnsafeArrayBuffer", marked_operation!("bufferBindingCreateUnsafeArrayBuffer"), Registration::Method),
-    ("arrayBufferAlignedOffset", marked_operation!("bufferBindingArrayBufferAlignedOffset"), Registration::Method),
-    ("swap16", marked_operation!("bufferBindingSwap16"), Registration::Fast),
-    ("swap32", marked_operation!("bufferBindingSwap32"), Registration::Fast),
-    ("swap64", marked_operation!("bufferBindingSwap64"), Registration::Fast),
-    ("isUtf8", marked_operation!("bufferBindingIsUtf8"), Registration::Method),
-    ("isAscii", marked_operation!("bufferBindingIsAscii"), Registration::Method),
-    ("isLatin1", marked_operation!("bufferBindingIsLatin1"), Registration::Method),
-    ("mask", marked_operation!("bufferBindingMask"), Registration::Fast),
-    ("stringLengthUtf8", marked_operation!("bufferBindingStringLengthUtf8"), Registration::Fast),
-    ("asciiSlice", marked_operation!("bufferBindingAsciiSlice"), Registration::Method),
-    ("base64Slice", marked_operation!("bufferBindingBase64Slice"), Registration::Method),
-    ("base64urlSlice", marked_operation!("bufferBindingBase64urlSlice"), Registration::Method),
-    ("latin1Slice", marked_operation!("bufferBindingLatin1Slice"), Registration::Method),
-    ("hexSlice", marked_operation!("bufferBindingHexSlice"), Registration::Method),
-    ("ucs2Slice", marked_operation!("bufferBindingUcs2Slice"), Registration::Method),
-    ("utf8Slice", marked_operation!("bufferBindingUtf8Slice"), Registration::Method),
-    ("base64Write", marked_operation!("bufferBindingBase64Write"), Registration::Method),
-    ("base64urlWrite", marked_operation!("bufferBindingBase64urlWrite"), Registration::Method),
-    ("hexWrite", marked_operation!("bufferBindingHexWrite"), Registration::Method),
-    ("ucs2Write", marked_operation!("bufferBindingUcs2Write"), Registration::Method),
-    ("asciiWriteStatic", marked_operation!("bufferBindingAsciiWrite"), Registration::Fast),
-    ("latin1WriteStatic", marked_operation!("bufferBindingLatin1Write"), Registration::Fast),
-    ("utf8WriteStatic", marked_operation!("bufferBindingUtf8Write"), Registration::Fast),
-    ("setDetachKey", marked_operation!("bufferBindingSetDetachKey"), Registration::Method),
+    (
+        "atob",
+        marked_operation!("bufferBindingAtob"),
+        Registration::Method,
+    ),
+    (
+        "btoa",
+        marked_operation!("bufferBindingBtoa"),
+        Registration::Method,
+    ),
+    (
+        "byteLengthUtf8",
+        marked_operation!("bufferBindingByteLengthUtf8"),
+        Registration::Fast,
+    ),
+    (
+        "copy",
+        marked_operation!("bufferBindingCopy"),
+        Registration::Fast,
+    ),
+    (
+        "compare",
+        marked_operation!("bufferBindingCompare"),
+        Registration::Fast,
+    ),
+    (
+        "compareOffset",
+        marked_operation!("bufferBindingCompareOffset"),
+        Registration::Method,
+    ),
+    (
+        "fill",
+        marked_operation!("bufferBindingFill"),
+        Registration::Method,
+    ),
+    (
+        "indexOfBuffer",
+        marked_operation!("bufferBindingIndexOfBuffer"),
+        Registration::Method,
+    ),
+    (
+        "indexOfNumber",
+        marked_operation!("bufferBindingIndexOfNumber"),
+        Registration::Fast,
+    ),
+    (
+        "indexOfString",
+        marked_operation!("bufferBindingIndexOfString"),
+        Registration::Method,
+    ),
+    (
+        "copyArrayBuffer",
+        marked_operation!("bufferBindingCopyArrayBuffer"),
+        Registration::Fast,
+    ),
+    (
+        "createUnsafeArrayBuffer",
+        marked_operation!("bufferBindingCreateUnsafeArrayBuffer"),
+        Registration::Method,
+    ),
+    (
+        "arrayBufferAlignedOffset",
+        marked_operation!("bufferBindingArrayBufferAlignedOffset"),
+        Registration::Method,
+    ),
+    (
+        "swap16",
+        marked_operation!("bufferBindingSwap16"),
+        Registration::Fast,
+    ),
+    (
+        "swap32",
+        marked_operation!("bufferBindingSwap32"),
+        Registration::Fast,
+    ),
+    (
+        "swap64",
+        marked_operation!("bufferBindingSwap64"),
+        Registration::Fast,
+    ),
+    (
+        "isUtf8",
+        marked_operation!("bufferBindingIsUtf8"),
+        Registration::Method,
+    ),
+    (
+        "isAscii",
+        marked_operation!("bufferBindingIsAscii"),
+        Registration::Method,
+    ),
+    (
+        "isLatin1",
+        marked_operation!("bufferBindingIsLatin1"),
+        Registration::Method,
+    ),
+    (
+        "mask",
+        marked_operation!("bufferBindingMask"),
+        Registration::Fast,
+    ),
+    (
+        "stringLengthUtf8",
+        marked_operation!("bufferBindingStringLengthUtf8"),
+        Registration::Fast,
+    ),
+    (
+        "asciiSlice",
+        marked_operation!("bufferBindingAsciiSlice"),
+        Registration::Method,
+    ),
+    (
+        "base64Slice",
+        marked_operation!("bufferBindingBase64Slice"),
+        Registration::Method,
+    ),
+    (
+        "base64urlSlice",
+        marked_operation!("bufferBindingBase64urlSlice"),
+        Registration::Method,
+    ),
+    (
+        "latin1Slice",
+        marked_operation!("bufferBindingLatin1Slice"),
+        Registration::Method,
+    ),
+    (
+        "hexSlice",
+        marked_operation!("bufferBindingHexSlice"),
+        Registration::Method,
+    ),
+    (
+        "ucs2Slice",
+        marked_operation!("bufferBindingUcs2Slice"),
+        Registration::Method,
+    ),
+    (
+        "utf8Slice",
+        marked_operation!("bufferBindingUtf8Slice"),
+        Registration::Method,
+    ),
+    (
+        "base64Write",
+        marked_operation!("bufferBindingBase64Write"),
+        Registration::Method,
+    ),
+    (
+        "base64urlWrite",
+        marked_operation!("bufferBindingBase64urlWrite"),
+        Registration::Method,
+    ),
+    (
+        "hexWrite",
+        marked_operation!("bufferBindingHexWrite"),
+        Registration::Method,
+    ),
+    (
+        "ucs2Write",
+        marked_operation!("bufferBindingUcs2Write"),
+        Registration::Method,
+    ),
+    (
+        "asciiWriteStatic",
+        marked_operation!("bufferBindingAsciiWrite"),
+        Registration::Fast,
+    ),
+    (
+        "latin1WriteStatic",
+        marked_operation!("bufferBindingLatin1Write"),
+        Registration::Fast,
+    ),
+    (
+        "utf8WriteStatic",
+        marked_operation!("bufferBindingUtf8Write"),
+        Registration::Fast,
+    ),
+    (
+        "setDetachKey",
+        marked_operation!("bufferBindingSetDetachKey"),
+        Registration::Method,
+    ),
 ];
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -89,7 +233,8 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                     Registration::Method => name,
                     Registration::Fast => "",
                 };
-                let function = c.host_function_named_with_data(operation.id(), display, array_buffer)?;
+                let function =
+                    c.host_function_named_with_data(operation.id(), display, array_buffer)?;
                 define(c, binding, name, function)?;
             }
             let max_length = c.number(MAX_LENGTH as f64);
@@ -101,18 +246,23 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     })
 }
 
-
 /// `THROW_AND_RETURN_UNLESS_BUFFER`: the byte length of an ArrayBufferView.
 fn view_length(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
     if !c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)? {
-        return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "argument must be a buffer"));
+        return Err(throw_plain_coded(
+            c,
+            Plain::TypeError,
+            crate::modules::codes::INVALID_ARG_TYPE,
+            "argument must be a buffer",
+        ));
     }
     Ok(byte_length(c, value))
 }
 
 /// The current byte length of an ArrayBuffer or view; zero once detached.
 fn byte_length(c: &Context<'_>, value: RootId) -> usize {
-    c.with_buffer_bytes_rooted(value, <[u8]>::len).unwrap_or_default()
+    c.with_buffer_bytes_rooted(value, <[u8]>::len)
+        .unwrap_or_default()
 }
 
 /// `THROW_AND_RETURN_IF_NOT_STRING(env, value, "argument")`.
@@ -125,12 +275,23 @@ fn string_units(c: &mut Context<'_>, value: RootId) -> Result<Vec<u16>, RootedEr
 
 /// The TypeError a binding that takes a string throws for any other argument.
 fn not_a_string(c: &mut Context<'_>) -> RootedError {
-    throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "argument must be a string")
+    throw_plain_coded(
+        c,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_ARG_TYPE,
+        "argument must be a string",
+    )
 }
 
 /// `ParseArrayIndex`: `default` for undefined, `None` for a negative integer.
-fn parse_array_index(c: &mut Context<'_>, value: RootId, default: usize) -> Result<Option<usize>, RootedError> {
-    if c.rooted_value(value).is_some_and(|value| value.is_undefined()) {
+fn parse_array_index(
+    c: &mut Context<'_>,
+    value: RootId,
+    default: usize,
+) -> Result<Option<usize>, RootedError> {
+    if c.rooted_value(value)
+        .is_some_and(|value| value.is_undefined())
+    {
         return Ok(Some(default));
     }
     let integer = integer(c, value)?;
@@ -138,7 +299,14 @@ fn parse_array_index(c: &mut Context<'_>, value: RootId, default: usize) -> Resu
 }
 
 fn index(c: &mut Context<'_>, value: RootId, default: usize) -> Result<usize, RootedError> {
-    parse_array_index(c, value, default)?.ok_or_else(|| throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, "Index out of range"))
+    parse_array_index(c, value, default)?.ok_or_else(|| {
+        throw_plain_coded(
+            c,
+            Plain::RangeError,
+            crate::modules::codes::OUT_OF_RANGE,
+            "Index out of range",
+        )
+    })
 }
 
 /// `Value::IntegerValue`: ToNumber truncated toward zero, NaN as zero.
@@ -160,7 +328,11 @@ fn signed(c: &mut Context<'_>, args: &[RootId], position: usize) -> Result<i64, 
 }
 
 /// The encoding behind the `encodingsMap` id lib/buffer.js passes.
-fn encoding_id(c: &mut Context<'_>, args: &[RootId], position: usize) -> Result<&'static str, RootedError> {
+fn encoding_id(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    position: usize,
+) -> Result<&'static str, RootedError> {
     let id = size(c, args, position)?;
     Ok(match ENCODINGS.get(id) {
         Some(&"buffer") | None => "utf8",
@@ -169,8 +341,22 @@ fn encoding_id(c: &mut Context<'_>, args: &[RootId], position: usize) -> Result<
 }
 
 /// `StringBytes::Encode`: decoded bytes as a string, within the engine's length limit.
-pub(crate) fn decode_bytes(c: &mut Context<'_>, bytes: &[u8], encoding: &str) -> Result<RootId, RootedError> {
-    decoded_string(c, bytes, encoding).ok_or_else(|| throw_plain_coded(c, Plain::Error, crate::modules::codes::STRING_TOO_LONG, &format!("Cannot create a string longer than 0x{:x} characters", Context::MAX_STRING_CODE_UNITS)))
+pub(crate) fn decode_bytes(
+    c: &mut Context<'_>,
+    bytes: &[u8],
+    encoding: &str,
+) -> Result<RootId, RootedError> {
+    decoded_string(c, bytes, encoding).ok_or_else(|| {
+        throw_plain_coded(
+            c,
+            Plain::Error,
+            crate::modules::codes::STRING_TOO_LONG,
+            &format!(
+                "Cannot create a string longer than 0x{:x} characters",
+                Context::MAX_STRING_CODE_UNITS
+            ),
+        )
+    })
 }
 
 /// `bytes` decoded under `encoding` as a string, or `None` past the longest string.
@@ -221,19 +407,34 @@ fn slice(c: &mut Context<'_>, args: &[RootId], encoding: &str) -> Result<RootId,
         return Ok(c.string_rooted(""));
     }
     if end > length {
-        return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, "Index out of range"));
+        return Err(throw_plain_coded(
+            c,
+            Plain::RangeError,
+            crate::modules::codes::OUT_OF_RANGE,
+            "Index out of range",
+        ));
     }
     // The text leaves the buffer's borrow as an owned copy before the string is made.
     let decoded = c.with_buffer_bytes_rooted(view, |bytes| {
-        decode_text(bytes.get(start..end).unwrap_or_default(), encoding).map(|decoded| match decoded {
-            DecodedText::Direct(text) => Ok(text.to_owned()),
-            DecodedText::Units(units) => Err(units),
-        })
+        decode_text(bytes.get(start..end).unwrap_or_default(), encoding).map(
+            |decoded| match decoded {
+                DecodedText::Direct(text) => Ok(text.to_owned()),
+                DecodedText::Units(units) => Err(units),
+            },
+        )
     });
     match decoded.flatten() {
         Some(Ok(text)) => Ok(c.decoded_string_rooted(&text)),
         Some(Err(units)) => Ok(c.string_units_rooted(&units)),
-        None => Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::STRING_TOO_LONG, &format!("Cannot create a string longer than 0x{:x} characters", Context::MAX_STRING_CODE_UNITS))),
+        None => Err(throw_plain_coded(
+            c,
+            Plain::Error,
+            crate::modules::codes::STRING_TOO_LONG,
+            &format!(
+                "Cannot create a string longer than 0x{:x} characters",
+                Context::MAX_STRING_CODE_UNITS
+            ),
+        )),
     }
 }
 
@@ -256,7 +457,11 @@ pub(crate) fn writable_prefix(encoded: &[u8], encoding: &str, capacity: usize) -
 
 /// The bytes `string` encodes to under `encoding`; UTF-8 straight from the string's storage
 /// (`NativeContext::string_utf8`), which an ASCII string holds as is. A non-string throws.
-fn encoded_string(c: &mut Context<'_>, string: RootId, encoding: &str) -> Result<Vec<u8>, RootedError> {
+fn encoded_string(
+    c: &mut Context<'_>,
+    string: RootId,
+    encoding: &str,
+) -> Result<Vec<u8>, RootedError> {
     if encoding == "utf8" {
         return c.string_utf8(string)?.ok_or_else(|| not_a_string(c));
     }
@@ -273,7 +478,12 @@ fn write(c: &mut Context<'_>, args: &[RootId], encoding: &str) -> Result<RootId,
     let offset = arg(c, args, 2);
     let offset = index(c, offset, 0)?;
     if offset > length {
-        return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::BUFFER_OUT_OF_BOUNDS, "\"offset\" is outside of buffer bounds"));
+        return Err(throw_plain_coded(
+            c,
+            Plain::RangeError,
+            crate::modules::codes::BUFFER_OUT_OF_BOUNDS,
+            "\"offset\" is outside of buffer bounds",
+        ));
     }
     let remaining = length - offset;
     let capacity = arg(c, args, 3);
@@ -311,7 +521,11 @@ codecs! {
 }
 
 /// `byteLengthUtf8(string)`: lone surrogates count as U+FFFD.
-pub(crate) fn byte_length_utf8(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn byte_length_utf8(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let string = arg(c, args, 0);
     let Some(length) = c.string_utf8_length(string)? else {
         return Err(not_a_string(c));
@@ -333,7 +547,14 @@ pub(crate) fn copy(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
 
 /// Copy between two buffers or views, clamped to both ranges. The source is read first,
 /// so one buffer's lock is never held while the other is taken.
-fn copy_bytes(c: &mut Context<'_>, source: RootId, source_start: usize, target: RootId, target_start: usize, count: usize) -> usize {
+fn copy_bytes(
+    c: &mut Context<'_>,
+    source: RootId,
+    source_start: usize,
+    target: RootId,
+    target_start: usize,
+    count: usize,
+) -> usize {
     let bytes = c.with_buffer_bytes_rooted(source, |bytes| {
         let start = source_start.min(bytes.len());
         bytes[start..start + count.min(bytes.len() - start)].to_vec()
@@ -356,7 +577,11 @@ fn compare_bytes(source: &[u8], target: &[u8], source_length: usize, target_leng
     f64::from(ordering as i8)
 }
 
-pub(crate) fn compare(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn compare(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let source = arg(c, args, 0);
     let target = arg(c, args, 1);
     view_length(c, source)?;
@@ -364,36 +589,66 @@ pub(crate) fn compare(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result
     let target = view_bytes(c, target);
     let order = c.with_buffer_bytes_rooted(source, |source| {
         let shared = source.len().min(target.len());
-        compare_bytes(&source[..shared], &target[..shared], source.len(), target.len())
+        compare_bytes(
+            &source[..shared],
+            &target[..shared],
+            source.len(),
+            target.len(),
+        )
     });
     Ok(c.number(order.unwrap_or_default()))
 }
 
 /// `compareOffset(source, target, targetStart, sourceStart, targetEnd, sourceEnd)`.
-pub(crate) fn compare_offset(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn compare_offset(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let source = arg(c, args, 0);
     let target = arg(c, args, 1);
     let source_length = view_length(c, source)?;
     let target_length = view_length(c, target)?;
     let mut bounds = [0; 4];
-    for (bound, (position, default)) in bounds.iter_mut().zip([(2, 0), (3, 0), (4, target_length), (5, source_length)]) {
+    for (bound, (position, default)) in
+        bounds
+            .iter_mut()
+            .zip([(2, 0), (3, 0), (4, target_length), (5, source_length)])
+    {
         let value = arg(c, args, position);
         *bound = index(c, value, default)?;
     }
     let [target_start, source_start, target_end, source_end] = bounds;
     if source_start > source_length {
-        return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, "The value of \"sourceStart\" is out of range."));
+        return Err(throw_plain_coded(
+            c,
+            Plain::RangeError,
+            crate::modules::codes::OUT_OF_RANGE,
+            "The value of \"sourceStart\" is out of range.",
+        ));
     }
     if target_start > target_length {
-        return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, "The value of \"targetStart\" is out of range."));
+        return Err(throw_plain_coded(
+            c,
+            Plain::RangeError,
+            crate::modules::codes::OUT_OF_RANGE,
+            "The value of \"targetStart\" is out of range.",
+        ));
     }
     let source_span = source_end.saturating_sub(source_start);
     let target_span = target_end.saturating_sub(target_start);
-    let count = source_span.min(target_span).min(source_length - source_start);
+    let count = source_span
+        .min(target_span)
+        .min(source_length - source_start);
     let target = view_bytes(c, target);
-    let compared = target.get(target_start..target_start + count).map(<[u8]>::to_vec).unwrap_or_default();
+    let compared = target
+        .get(target_start..target_start + count)
+        .map(<[u8]>::to_vec)
+        .unwrap_or_default();
     let order = c.with_buffer_bytes_rooted(source, |source| {
-        let source = source.get(source_start..source_start + compared.len()).unwrap_or_default();
+        let source = source
+            .get(source_start..source_start + compared.len())
+            .unwrap_or_default();
         compare_bytes(source, &compared, source_span, target_span)
     });
     Ok(c.number(order.unwrap_or_default()))
@@ -417,7 +672,10 @@ pub(crate) fn fill(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
     } else if let Some(units) = c.string_code_units(value)? {
         let encoding = arg(c, args, 4);
         let encoding = c.string_text(encoding)?;
-        let encoding = encoding.as_deref().and_then(codec::canonical_encoding).unwrap_or("utf8");
+        let encoding = encoding
+            .as_deref()
+            .and_then(codec::canonical_encoding)
+            .unwrap_or("utf8");
         let mut encoded = codec::encode_units(&units, encoding);
         // Encodings other than UTF-8 and UCS-2 write whole characters into the range.
         if !matches!(encoding, "utf8" | "utf16le") {
@@ -427,7 +685,11 @@ pub(crate) fn fill(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
     } else {
         let number = c.to_number(value)?;
         // `Uint32Value(value) & 255`: the low byte of ToUint32.
-        let byte = if number.is_finite() { number.trunc().rem_euclid(f64::from(u32::MAX) + 1.0) as u32 as u8 } else { 0 };
+        let byte = if number.is_finite() {
+            number.trunc().rem_euclid(f64::from(u32::MAX) + 1.0) as u32 as u8
+        } else {
+            0
+        };
         vec![byte]
     };
     if pattern.is_empty() && count > 0 {
@@ -467,7 +729,13 @@ fn index_of_offset(length: usize, offset: i64, needle: usize, forward: bool) -> 
 
 /// `nbytes::SearchString` over `width`-byte units: the byte position of the first match
 /// at or after `start`, or of the last at or before it.
-fn search(haystack: &[u8], needle: &[u8], start: usize, forward: bool, width: usize) -> Option<usize> {
+fn search(
+    haystack: &[u8],
+    needle: &[u8],
+    start: usize,
+    forward: bool,
+    width: usize,
+) -> Option<usize> {
     let units = haystack.len() / width;
     let needle_units = needle.len() / width;
     let last = units.checked_sub(needle_units)?;
@@ -482,7 +750,11 @@ fn search(haystack: &[u8], needle: &[u8], start: usize, forward: bool, width: us
         };
     }
     let matches = |unit: &usize| haystack[unit * width..unit * width + needle.len()] == *needle;
-    let found = if forward { (start..=last).find(matches) } else { (0..=start.min(last)).rev().find(matches) };
+    let found = if forward {
+        (start..=last).find(matches)
+    } else {
+        (0..=start.min(last)).rev().find(matches)
+    };
     found.map(|unit| unit * width)
 }
 
@@ -498,8 +770,20 @@ enum Needle {
 
 /// `IndexOfString` and `IndexOfBuffer` after the needle is encoded: Node's clamping of the
 /// start and `end` around `search`.
-fn index_of(haystack: &[u8], needle: &[u8], offset: i64, end: i64, forward: bool, width: usize, kind: Needle) -> f64 {
-    let length = if kind == Needle::String { haystack.len() / width * width } else { haystack.len() };
+fn index_of(
+    haystack: &[u8],
+    needle: &[u8],
+    offset: i64,
+    end: i64,
+    forward: bool,
+    width: usize,
+    kind: Needle,
+) -> f64 {
+    let length = if kind == Needle::String {
+        haystack.len() / width * width
+    } else {
+        haystack.len()
+    };
     let search_end = (end.max(0) as usize).min(length) / width * width;
     let start = index_of_offset(length, offset, needle.len(), forward);
     if needle.is_empty() {
@@ -520,10 +804,14 @@ fn index_of(haystack: &[u8], needle: &[u8], offset: i64, end: i64, forward: bool
             return -1.0;
         }
     }
-    if (forward && needle.len() + start > search_end) || needle.len() > search_end || needle.len() < width {
+    if (forward && needle.len() + start > search_end)
+        || needle.len() > search_end
+        || needle.len() < width
+    {
         return -1.0;
     }
-    search(&haystack[..search_end], needle, start, forward, width).map_or(-1.0, |position| position as f64)
+    search(&haystack[..search_end], needle, start, forward, width)
+        .map_or(-1.0, |position| position as f64)
 }
 
 /// The width of the units an `encodingsMap` encoding searches by.
@@ -532,7 +820,11 @@ fn search_width(encoding: &str) -> usize {
 }
 
 /// `indexOfString(buffer, needle, offset, encoding, forward, end)`.
-pub(crate) fn index_of_string(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn index_of_string(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let view = arg(c, args, 0);
     let needle = arg(c, args, 1);
     let needle = string_units(c, needle)?;
@@ -544,12 +836,26 @@ pub(crate) fn index_of_string(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     view_length(c, view)?;
     let needle = codec::encode_units(&needle, encoding);
     let width = search_width(encoding);
-    let found = c.with_buffer_bytes_rooted(view, |haystack| index_of(haystack, &needle, offset, end, forward, width, Needle::String));
+    let found = c.with_buffer_bytes_rooted(view, |haystack| {
+        index_of(
+            haystack,
+            &needle,
+            offset,
+            end,
+            forward,
+            width,
+            Needle::String,
+        )
+    });
     Ok(c.number(found.unwrap_or(-1.0)))
 }
 
 /// `indexOfBuffer(buffer, needle, offset, encoding, forward, end)`.
-pub(crate) fn index_of_buffer(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn index_of_buffer(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let view = arg(c, args, 0);
     let needle = arg(c, args, 1);
     let offset = signed(c, args, 2)?;
@@ -561,12 +867,26 @@ pub(crate) fn index_of_buffer(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     view_length(c, needle)?;
     let needle = view_bytes(c, needle);
     let width = search_width(encoding);
-    let found = c.with_buffer_bytes_rooted(view, |haystack| index_of(haystack, &needle, offset, end, forward, width, Needle::Buffer));
+    let found = c.with_buffer_bytes_rooted(view, |haystack| {
+        index_of(
+            haystack,
+            &needle,
+            offset,
+            end,
+            forward,
+            width,
+            Needle::Buffer,
+        )
+    });
     Ok(c.number(found.unwrap_or(-1.0)))
 }
 
 /// `indexOfNumber(buffer, byte, offset, forward, end)`.
-pub(crate) fn index_of_number(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn index_of_number(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let view = arg(c, args, 0);
     let needle = size(c, args, 1)? as u8;
     let offset = signed(c, args, 2)?;
@@ -575,7 +895,8 @@ pub(crate) fn index_of_number(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     let end = signed(c, args, 4)?;
     view_length(c, view)?;
     let found = c.with_buffer_bytes_rooted(view, |bytes| {
-        let start = index_of_offset(bytes.len(), offset, 1, forward).filter(|_| !bytes.is_empty())?;
+        let start =
+            index_of_offset(bytes.len(), offset, 1, forward).filter(|_| !bytes.is_empty())?;
         let search_end = (end.max(0) as usize).min(bytes.len());
         if forward {
             let from = bytes.get(start..search_end)?;
@@ -588,20 +909,30 @@ pub(crate) fn index_of_number(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
 }
 
 /// `copyArrayBuffer(target, targetOffset, source, sourceOffset, count)`.
-pub(crate) fn copy_array_buffer(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn copy_array_buffer(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let target = arg(c, args, 0);
     let target_start = size(c, args, 1)?;
     let source = arg(c, args, 2);
     let source_start = size(c, args, 3)?;
     let count = size(c, args, 4)?;
     if copy_bytes(c, source, source_start, target, target_start, count) != count {
-        return Err(RootedError::host("copyArrayBuffer range exceeds its buffers"));
+        return Err(RootedError::host(
+            "copyArrayBuffer range exceeds its buffers",
+        ));
     }
     Ok(c.undefined())
 }
 
 /// `createUnsafeArrayBuffer(size)`; the VM's buffers are always zero-filled.
-pub(crate) fn create_unsafe_array_buffer(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn create_unsafe_array_buffer(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if args.len() != 1 {
         let error = c.range_error_rooted("Invalid array buffer length")?;
         return Err(c.throw(error));
@@ -611,7 +942,11 @@ pub(crate) fn create_unsafe_array_buffer(c: &mut Context<'_>, _: RootId, args: &
 }
 
 /// `arrayBufferAlignedOffset(arrayBuffer, alignment)`; the alignment is validated in JS.
-pub(crate) fn array_buffer_aligned_offset(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn array_buffer_aligned_offset(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let buffer = arg(c, args, 0);
     let alignment = size(c, args, 1)?;
     let offset = c.array_buffer_aligned_offset_rooted(buffer, alignment)?;
@@ -620,7 +955,11 @@ pub(crate) fn array_buffer_aligned_offset(c: &mut Context<'_>, _: RootId, args: 
 
 /// `setDetachKey(arrayBuffer, key)`: only a matching key may detach the buffer, which the VM
 /// represents as its forbidden-transfer mark.
-pub(crate) fn set_detach_key(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn set_detach_key(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let buffer = arg(c, args, 0);
     c.mark_untransferable_rooted(buffer)?;
     Ok(c.undefined())
@@ -628,7 +967,9 @@ pub(crate) fn set_detach_key(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
 
 fn swap(c: &mut Context<'_>, args: &[RootId], width: usize) -> Result<RootId, RootedError> {
     let view = arg(c, args, 0);
-    c.with_buffer_bytes_mut_rooted(view, |bytes| bytes.chunks_exact_mut(width).for_each(<[u8]>::reverse));
+    c.with_buffer_bytes_mut_rooted(view, |bytes| {
+        bytes.chunks_exact_mut(width).for_each(<[u8]>::reverse)
+    });
     Ok(c.undefined())
 }
 
@@ -648,9 +989,18 @@ swaps! {
 
 /// `stringLengthUtf8(buffer)`: the UTF-16 length of the bytes decoded with maximal-subpart
 /// U+FFFD replacement.
-pub(crate) fn string_length_utf8(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn string_length_utf8(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let value = arg(c, args, 0);
-    let length = c.with_buffer_bytes_rooted(value, |bytes| String::from_utf8_lossy(bytes).chars().map(char::len_utf16).sum::<usize>());
+    let length = c.with_buffer_bytes_rooted(value, |bytes| {
+        String::from_utf8_lossy(bytes)
+            .chars()
+            .map(char::len_utf16)
+            .sum::<usize>()
+    });
     Ok(c.number(length.unwrap_or_default() as f64))
 }
 
@@ -664,7 +1014,8 @@ pub(crate) fn mask(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
     let length = size(c, args, 3)?;
     let word = arg(c, args, 4);
     let word = c.to_number(word)? as u32;
-    let pattern: [u8; MASK_BYTES] = std::array::from_fn(|index| (word >> (MASK_BYTE_BITS * index as u32)) as u8);
+    let pattern: [u8; MASK_BYTES] =
+        std::array::from_fn(|index| (word >> (MASK_BYTE_BITS * index as u32)) as u8);
     let mut bytes = view_bytes(c, source);
     bytes.truncate(length);
     for (index, byte) in bytes.iter_mut().enumerate() {
@@ -701,7 +1052,10 @@ pub(crate) fn forgiving_base64(units: &[u16]) -> Result<Vec<u8>, f64> {
             }
         }
     }
-    if !data.iter().all(|byte| codec::is_standard_base64_digit(*byte)) {
+    if !data
+        .iter()
+        .all(|byte| codec::is_standard_base64_digit(*byte))
+    {
         return Err(ATOB_INVALID_CHARACTER);
     }
     if data.len() % BASE64_QUANTUM == 1 {
@@ -730,15 +1084,39 @@ mod tests {
     #[test]
     fn index_of_follows_node_clamping() {
         let haystack = b"abcabc";
-        assert_eq!(index_of(haystack, b"bc", 0, 6, true, 1, Needle::String), 1.0);
-        assert_eq!(index_of(haystack, b"bc", 2, 6, true, 1, Needle::String), 4.0);
-        assert_eq!(index_of(haystack, b"bc", -1, 6, false, 1, Needle::String), 4.0);
-        assert_eq!(index_of(haystack, b"bc", 3, 6, false, 1, Needle::String), 1.0);
-        assert_eq!(index_of(haystack, b"bc", 0, 4, true, 1, Needle::String), 1.0);
-        assert_eq!(index_of(haystack, b"bc", 2, 5, true, 1, Needle::String), -1.0);
+        assert_eq!(
+            index_of(haystack, b"bc", 0, 6, true, 1, Needle::String),
+            1.0
+        );
+        assert_eq!(
+            index_of(haystack, b"bc", 2, 6, true, 1, Needle::String),
+            4.0
+        );
+        assert_eq!(
+            index_of(haystack, b"bc", -1, 6, false, 1, Needle::String),
+            4.0
+        );
+        assert_eq!(
+            index_of(haystack, b"bc", 3, 6, false, 1, Needle::String),
+            1.0
+        );
+        assert_eq!(
+            index_of(haystack, b"bc", 0, 4, true, 1, Needle::String),
+            1.0
+        );
+        assert_eq!(
+            index_of(haystack, b"bc", 2, 5, true, 1, Needle::String),
+            -1.0
+        );
         assert_eq!(index_of(haystack, b"", 10, 6, true, 1, Needle::String), 6.0);
-        assert_eq!(index_of(b"a\0b\0a\0", b"a\0", 1, 6, true, UCS2_WIDTH, Needle::String), 4.0);
-        assert_eq!(index_of(b"a\0b\0a\0", b"a\0", 1, 6, true, UCS2_WIDTH, Needle::Buffer), 0.0);
+        assert_eq!(
+            index_of(b"a\0b\0a\0", b"a\0", 1, 6, true, UCS2_WIDTH, Needle::String),
+            4.0
+        );
+        assert_eq!(
+            index_of(b"a\0b\0a\0", b"a\0", 1, 6, true, UCS2_WIDTH, Needle::Buffer),
+            0.0
+        );
     }
 
     #[test]

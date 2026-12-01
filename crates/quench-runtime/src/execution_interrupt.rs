@@ -81,11 +81,17 @@ impl PollPage {
     #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
     const HINT: usize = 1 << 29;
 
-    #[cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos")))]
+    #[cfg(any(
+        all(target_arch = "x86_64", target_os = "linux"),
+        all(target_arch = "aarch64", target_os = "linux"),
+        all(target_arch = "aarch64", target_os = "macos")
+    ))]
     fn new() -> Option<Self> {
         // The protection granule is a host property (16 KiB on Apple Silicon).
         let bytes = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
-        if bytes == 0 { return None; }
+        if bytes == 0 {
+            return None;
+        }
         #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
         let hint = Self::HINT as *mut libc::c_void;
         #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
@@ -115,18 +121,28 @@ impl PollPage {
             bytes,
         };
         #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-        if page.address + page.bytes > i32::MAX as usize { return None; }
+        if page.address + page.bytes > i32::MAX as usize {
+            return None;
+        }
         Some(page)
     }
 
-    #[cfg(not(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos"))))]
+    #[cfg(not(any(
+        all(target_arch = "x86_64", target_os = "linux"),
+        all(target_arch = "aarch64", target_os = "linux"),
+        all(target_arch = "aarch64", target_os = "macos")
+    )))]
     fn new() -> Option<Self> {
         None
     }
 
     /// Makes every later read fault; idempotent.
     fn close(&self) {
-        #[cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos")))]
+        #[cfg(any(
+            all(target_arch = "x86_64", target_os = "linux"),
+            all(target_arch = "aarch64", target_os = "linux"),
+            all(target_arch = "aarch64", target_os = "macos")
+        ))]
         // SAFETY: the page this value maps.
         unsafe {
             let changed = libc::mprotect(
@@ -137,14 +153,20 @@ impl PollPage {
             // Fault-only code must never continue on a readable page after a
             // failed revocation. The mapping is owned and covers one full granule;
             // a host failure here cannot be recovered by the executing thread.
-            if changed != 0 { std::process::abort(); }
+            if changed != 0 {
+                std::process::abort();
+            }
         }
     }
 }
 
 impl Drop for PollPage {
     fn drop(&mut self) {
-        #[cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos")))]
+        #[cfg(any(
+            all(target_arch = "x86_64", target_os = "linux"),
+            all(target_arch = "aarch64", target_os = "linux"),
+            all(target_arch = "aarch64", target_os = "macos")
+        ))]
         // SAFETY: the page this value maps; no compiled code of its VM runs any more.
         unsafe {
             libc::munmap(self.address as *mut libc::c_void, self.bytes);
@@ -171,7 +193,9 @@ impl ExecutionInterrupt {
         raise(&self.state.attention);
         // Either the running lane sees the raised floor or its entry sees the request
         // (`dispatch_fast`'s `run_fast_lane`).
-        self.state.lane_floor.store(LANE_FLOOR_RAISED, Ordering::SeqCst);
+        self.state
+            .lane_floor
+            .store(LANE_FLOOR_RAISED, Ordering::SeqCst);
         if let Some(Some(page)) = self.state.poll.get() {
             page.close();
         }
@@ -204,7 +228,9 @@ impl ExecutionInterrupt {
     /// Clears a raised tier-up request at a loop header's dispatch. The common case, no request
     /// raised, is one plain load, not a locked read-modify-write per backward jump.
     pub fn clear_tier_up(&self) {
-        if self.state.tier_up.load(Ordering::Acquire) && self.state.tier_up.swap(false, Ordering::SeqCst) {
+        if self.state.tier_up.load(Ordering::Acquire)
+            && self.state.tier_up.swap(false, Ordering::SeqCst)
+        {
             self.settle_attention();
         }
     }
@@ -213,7 +239,8 @@ impl ExecutionInterrupt {
     /// store and the re-read sees the lowered byte and raises it again.
     fn settle_attention(&self) {
         lower(&self.state.attention);
-        if self.state.requested.load(Ordering::SeqCst) || self.state.tier_up.load(Ordering::SeqCst) {
+        if self.state.requested.load(Ordering::SeqCst) || self.state.tier_up.load(Ordering::SeqCst)
+        {
             raise(&self.state.attention);
         }
     }

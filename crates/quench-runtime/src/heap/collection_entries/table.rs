@@ -23,12 +23,18 @@ unsafe impl<T: Send> Send for Table<T> {}
 
 impl<T> Table<T> {
     pub(super) const fn new() -> Self {
-        Self { block: NonNull::<u64>::dangling().cast(), len: 0, capacity: 0, _slots: PhantomData }
+        Self {
+            block: NonNull::<u64>::dangling().cast(),
+            len: 0,
+            capacity: 0,
+            _slots: PhantomData,
+        }
     }
 
     fn layout(capacity: usize) -> Layout {
         let bytes = capacity * (size_of::<T>() + size_of::<u32>());
-        Layout::from_size_align(bytes, align_of::<T>().max(align_of::<u32>())).expect("a collection's table fits memory")
+        Layout::from_size_align(bytes, align_of::<T>().max(align_of::<u32>()))
+            .expect("a collection's table fits memory")
     }
 
     /// The most slots a block of the allocator's size class for `wanted` slots holds:
@@ -48,7 +54,11 @@ impl<T> Table<T> {
     }
 
     pub(super) fn bytes(&self) -> usize {
-        if self.capacity == 0 { 0 } else { Self::layout(self.capacity()).size() }
+        if self.capacity == 0 {
+            0
+        } else {
+            Self::layout(self.capacity()).size()
+        }
     }
 
     #[inline(always)]
@@ -60,7 +70,12 @@ impl<T> Table<T> {
     fn hash_ptr(&self) -> *mut u32 {
         // SAFETY: the hashes start right after `capacity` slots, inside the block (or at the
         // dangling start of an empty one).
-        unsafe { self.block.as_ptr().add(self.capacity() * size_of::<T>()).cast() }
+        unsafe {
+            self.block
+                .as_ptr()
+                .add(self.capacity() * size_of::<T>())
+                .cast()
+        }
     }
 
     #[inline(always)]
@@ -146,10 +161,15 @@ impl<T> Table<T> {
     #[inline(never)]
     fn grow(&mut self) {
         // Called only when full, so `len + 1` is `capacity + 1`: the doubling still decides.
-        let grown = grown_capacity(self.capacity(), self.len() + 1, GrowthPolicy::Double { minimum: TABLE_MINIMUM_CAPACITY });
+        let grown = grown_capacity(
+            self.capacity(),
+            self.len() + 1,
+            GrowthPolicy::Double {
+                minimum: TABLE_MINIMUM_CAPACITY,
+            },
+        );
         self.reallocate(Self::fitted(grown));
     }
-
 }
 
 impl<T: Copy> Table<T> {
@@ -183,13 +203,19 @@ impl<T> Drop for Table<T> {
 impl<T: Clone> Clone for Table<T> {
     fn clone(&self) -> Self {
         let mut table = Self::with_capacity(self.len());
-        self.slots().iter().zip(self.hashes()).for_each(|(slot, &hash)| table.push(slot.clone(), hash));
+        self.slots()
+            .iter()
+            .zip(self.hashes())
+            .for_each(|(slot, &hash)| table.push(slot.clone(), hash));
         table
     }
 }
 
 impl<T: std::fmt::Debug> std::fmt::Debug for Table<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Table").field("slots", &self.slots()).field("hashes", &self.hashes()).finish()
+        f.debug_struct("Table")
+            .field("slots", &self.slots())
+            .field("hashes", &self.hashes())
+            .finish()
     }
 }

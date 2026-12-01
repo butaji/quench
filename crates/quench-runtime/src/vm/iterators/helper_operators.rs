@@ -383,8 +383,14 @@ impl Vm {
 /// The helper of `Iterator.prototype.map`, `filter` or `flatMap` (`native`) over `callback`.
 fn lazy_callback_helper(native: Native, callback: Value) -> (IteratorKind, IteratorHelper) {
     match native {
-        Native::IteratorMap => (IteratorKind::Map, IteratorHelper::Map { callback, index: 0 }),
-        Native::IteratorFilter => (IteratorKind::Filter, IteratorHelper::Filter { callback, index: 0 }),
+        Native::IteratorMap => (
+            IteratorKind::Map,
+            IteratorHelper::Map { callback, index: 0 },
+        ),
+        Native::IteratorFilter => (
+            IteratorKind::Filter,
+            IteratorHelper::Filter { callback, index: 0 },
+        ),
         _ => (
             IteratorKind::FlatMap,
             IteratorHelper::FlatMap {

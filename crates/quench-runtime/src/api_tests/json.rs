@@ -38,9 +38,9 @@ fn regression_json_intrinsics_and_results_belong_to_their_realm() {
                 $262.gc(); print(fresh.JSON.stringify([1]));
             "#,
         &[
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "false", "true",
-            "false", "true", "true", "true", "false", "function", "function", "true", "[1]",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "false", "true", "false",
+            "true", "true", "true", "false", "function", "function", "true", "[1]",
         ],
     );
 }

@@ -9,14 +9,14 @@
 
 mod recompile;
 mod verify_replay;
-#[cfg(feature = "verify-replay")]
-pub(crate) use verify_replay::verify;
-pub(super) use recompile::{wrapped_function, wrapped_arrow};
-pub(crate) use recompile::recompile_source;
-use crate::bytecode::Atom;
 pub(crate) use super::settled::Settled;
+use crate::bytecode::Atom;
+pub(crate) use recompile::recompile_source;
+pub(super) use recompile::{wrapped_arrow, wrapped_function};
 use rustc_hash::FxHashMap;
 use std::ops::{Index, IndexMut};
+#[cfg(feature = "verify-replay")]
+pub(crate) use verify_replay::verify;
 
 /// A program-wide table the compiler appends to. At load the compiler owns its entries. A
 /// replay reads the finished program's entries and advances a cursor through those the
@@ -64,7 +64,11 @@ impl<'a, T: Clone> SiteTable<'a, T> {
 
     /// A chunk's table after the program's `base` entries, of which `below` are at hand.
     pub(super) fn delta(below: &'a [T], base: usize) -> Self {
-        Self::Delta { below, base, added: Vec::new() }
+        Self::Delta {
+            below,
+            base,
+            added: Vec::new(),
+        }
     }
 
     /// The index the next entry takes.
@@ -110,9 +114,9 @@ impl<'a, T: Clone> SiteTable<'a, T> {
         match self {
             Self::Owned(entries) => entries.get(index),
             Self::Grow(table) => table.get(index),
-            Self::Replay { entries, written, .. } => {
-                written.get(&index).or_else(|| entries.get(index))
-            }
+            Self::Replay {
+                entries, written, ..
+            } => written.get(&index).or_else(|| entries.get(index)),
             Self::Delta { below, base, added } => match index.checked_sub(*base) {
                 Some(at) => added.get(at),
                 None => below.get(index),
@@ -139,7 +143,9 @@ impl<'a, T: Clone> SiteTable<'a, T> {
     pub(super) fn written(&self) -> impl Iterator<Item = (usize, &T)> {
         match self {
             Self::Owned(_) | Self::Grow(_) | Self::Delta { .. } => None,
-            Self::Replay { written, .. } => Some(written.iter().map(|(index, value)| (*index, value))),
+            Self::Replay { written, .. } => {
+                Some(written.iter().map(|(index, value)| (*index, value)))
+            }
         }
         .into_iter()
         .flatten()
@@ -160,7 +166,9 @@ impl<T: Clone> IndexMut<usize> for SiteTable<'_, T> {
             Self::Owned(entries) => &mut entries[index],
             Self::Grow(table) => table.entry_mut(index),
             Self::Delta { base, added, .. } => &mut added[index - *base],
-            Self::Replay { entries, written, .. } => written
+            Self::Replay {
+                entries, written, ..
+            } => written
                 .entry(index)
                 .or_insert_with(|| entries[index].clone()),
         }
@@ -212,15 +220,22 @@ impl ProgramAtomIndex {
         for atom in interned {
             let name = &atoms[atom as usize];
             let hash = atom_name_hash(name);
-            if index.find(hash, |&known: &Atom| &atoms[known as usize] == name).is_none() {
-                index.insert_unique(hash, atom, |&known: &Atom| atom_name_hash(&atoms[known as usize]));
+            if index
+                .find(hash, |&known: &Atom| &atoms[known as usize] == name)
+                .is_none()
+            {
+                index.insert_unique(hash, atom, |&known: &Atom| {
+                    atom_name_hash(&atoms[known as usize])
+                });
             }
         }
         Self { atoms: index }
     }
 
     pub(crate) fn find(&self, atoms: &crate::bytecode::AtomTable, name: &str) -> Option<Atom> {
-        self.atoms.find(atom_name_hash(name), |&atom| &atoms[atom as usize] == name).copied()
+        self.atoms
+            .find(atom_name_hash(name), |&atom| &atoms[atom as usize] == name)
+            .copied()
     }
 }
 
@@ -276,8 +291,15 @@ fn find_hashed(
 impl<'a> ConstantIndex<'a> {
     /// The index of a chunk's constants over `constants` of its program, whose key hashes are
     /// `hashes`.
-    pub(super) fn delta(hashes: &'a [(u64, u32)], constants: &'a [crate::bytecode::Constant]) -> Self {
-        Self::Delta { hashes, constants, added: Candidates::default() }
+    pub(super) fn delta(
+        hashes: &'a [(u64, u32)],
+        constants: &'a [crate::bytecode::Constant],
+    ) -> Self {
+        Self::Delta {
+            hashes,
+            constants,
+            added: Candidates::default(),
+        }
     }
 
     /// The first index of a constant whose key is `key`; `added` holds the constants the
@@ -288,21 +310,33 @@ impl<'a> ConstantIndex<'a> {
         added: &SiteTable<'_, crate::bytecode::Constant>,
     ) -> Option<u32> {
         let hash = constant_key_hash(key);
-        let matches = |constant: &crate::bytecode::Constant| super::ConstantKey::from(constant) == key;
+        let matches =
+            |constant: &crate::bytecode::Constant| super::ConstantKey::from(constant) == key;
         let own = |index: &Candidates| {
-            index.get(&hash)?.iter().copied().find(|index| matches(&added[*index as usize]))
+            index
+                .get(&hash)?
+                .iter()
+                .copied()
+                .find(|index| matches(&added[*index as usize]))
         };
         match self {
             Self::Owned(index) => own(index),
             Self::Replay { hashes, constants } => find_hashed(hashes, constants, hash, matches),
-            Self::Delta { hashes, constants, added } => find_hashed(hashes, constants, hash, matches).or_else(|| own(added)),
+            Self::Delta {
+                hashes,
+                constants,
+                added,
+            } => find_hashed(hashes, constants, hash, matches).or_else(|| own(added)),
         }
     }
 
     /// Records the first index of `key`. A replay adds no constant.
     pub(super) fn insert(&mut self, key: super::ConstantKey<'_>, index: u32) {
         match self {
-            Self::Owned(entries) | Self::Delta { added: entries, .. } => entries.entry(constant_key_hash(key)).or_default().push(index),
+            Self::Owned(entries) | Self::Delta { added: entries, .. } => entries
+                .entry(constant_key_hash(key))
+                .or_default()
+                .push(index),
             Self::Replay { .. } => {
                 debug_assert!(false, "a replay adds no constant");
             }
@@ -315,13 +349,20 @@ pub(super) fn constant_hashes(constants: &[crate::bytecode::Constant]) -> Vec<(u
     let mut hashes: Vec<(u64, u32)> = constants
         .iter()
         .enumerate()
-        .map(|(index, constant)| (constant_key_hash(super::ConstantKey::from(constant)), index as u32))
+        .map(|(index, constant)| {
+            (
+                constant_key_hash(super::ConstantKey::from(constant)),
+                index as u32,
+            )
+        })
         .collect();
     hashes.sort_unstable();
     hashes
 }
 
-pub(super) use super::function_table::{FunctionEntry, FunctionRecords, FunctionTable, ReleasedFunction};
+pub(super) use super::function_table::{
+    FunctionEntry, FunctionRecords, FunctionTable, ReleasedFunction,
+};
 
 /// Where a function declaration or expression is made: everything its compilation reads
 /// beyond its own syntax.
@@ -392,8 +433,12 @@ impl ReplayCall {
     /// its class element's, which also says whether it is static.
     fn source_span(&self, function: Option<crate::bytecode::SourceSpan>) -> Option<(u32, u32)> {
         match self {
-            Self::ClassMethod(context) => Some((context.element_span.start, context.element_span.end)),
-            Self::ObjectMethod(context) => Some((context.property_span.start, context.property_span.end)),
+            Self::ClassMethod(context) => {
+                Some((context.element_span.start, context.element_span.end))
+            }
+            Self::ObjectMethod(context) => {
+                Some((context.property_span.start, context.property_span.end))
+            }
             Self::Plain(_) | Self::Arrow(_) => function.map(|span| (span.start, span.end)),
         }
     }
@@ -449,7 +494,11 @@ impl RewriteRanges {
     /// The ranges of a program whose functions `deferred` lists in any order.
     pub(crate) fn new(kept_pending: bool, mut deferred: Vec<u32>) -> Self {
         deferred.sort_unstable();
-        Self { kept_pending, deferred: deferred.into_boxed_slice(), settled: Default::default() }
+        Self {
+            kept_pending,
+            deferred: deferred.into_boxed_slice(),
+            settled: Default::default(),
+        }
     }
 
     /// Whether function `id`'s rewrites wait for its first read.
@@ -507,7 +556,10 @@ pub(super) struct ChunkNameSites {
 impl ChunkNameSites {
     /// No site given out yet; the next is `next`, where the load stopped.
     pub(super) fn new(next: u16) -> Self {
-        Self { sites: Default::default(), next: std::cell::Cell::new(next) }
+        Self {
+            sites: Default::default(),
+            next: std::cell::Cell::new(next),
+        }
     }
 
     /// The site of `atom`'s `access`, given out on first use; the shared uncached one once all
@@ -537,8 +589,11 @@ impl ProgramReplay {
     /// The name-shared sites the load gave out (`Compiler::name_shared_cache_site`), as
     /// (store, atom, site), which a chunk's accesses of the same name take too.
     pub(crate) fn name_shared_entries(&self) -> Vec<(bool, u32, u16)> {
-        let mut entries: Vec<_> = self.name_shared_sites.iter()
-            .map(|(&(access, atom), &site)| (access == super::NamedAccess::Store, atom, site)).collect();
+        let mut entries: Vec<_> = self
+            .name_shared_sites
+            .iter()
+            .map(|(&(access, atom), &site)| (access == super::NamedAccess::Store, atom, site))
+            .collect();
         entries.sort_unstable();
         entries
     }
@@ -547,7 +602,13 @@ impl ProgramReplay {
     /// it replays no function (its records are encoded); its chunks share the load's
     /// name-shared sites, `name_shared` as (store, atom, site), and give out new ones from
     /// `next_site` on.
-    pub(crate) fn for_chunks(specialized: bool, direct_stubs: bool, next_site: u16, name_shared: &[(bool, u32, u16)], typescript: bool) -> Self {
+    pub(crate) fn for_chunks(
+        specialized: bool,
+        direct_stubs: bool,
+        next_site: u16,
+        name_shared: &[(bool, u32, u16)],
+        typescript: bool,
+    ) -> Self {
         Self {
             source_type: oxc_span::SourceType::script().with_typescript(typescript),
             root_strict: false,
@@ -556,11 +617,26 @@ impl ProgramReplay {
             checked_bodies: Box::default(),
             specialized,
             template_sites: 0,
-            atoms: ProgramAtomIndex { atoms: hashbrown::HashTable::new() },
+            atoms: ProgramAtomIndex {
+                atoms: hashbrown::HashTable::new(),
+            },
             exits: Box::default(),
             functions: FxHashMap::default(),
-            name_shared_sites: name_shared.iter()
-                .map(|&(store, atom, site)| ((if store { super::NamedAccess::Store } else { super::NamedAccess::Load }, atom), site))
+            name_shared_sites: name_shared
+                .iter()
+                .map(|&(store, atom, site)| {
+                    (
+                        (
+                            if store {
+                                super::NamedAccess::Store
+                            } else {
+                                super::NamedAccess::Load
+                            },
+                            atom,
+                        ),
+                        site,
+                    )
+                })
                 .collect(),
             direct_stubs,
             chunk_name_sites: ChunkNameSites::new(next_site),
@@ -584,7 +660,10 @@ impl ProgramReplay {
 
 impl std::fmt::Debug for ProgramReplay {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("ProgramReplay").field("functions", &self.functions.len()).finish_non_exhaustive()
+        formatter
+            .debug_struct("ProgramReplay")
+            .field("functions", &self.functions.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -626,10 +705,21 @@ impl super::atoms::AtomPrefix for ReplayAtoms<'_> {
 /// code, which has no `super()` to keep).
 /// `prefix` with the JSDoc comment that types the function at `start` from outside its text put
 /// after it (`DeclaredTypes::leading_doc`), so the tree is the one the load annotated.
-fn documented_prefix(program: &crate::bytecode::ResidualProgram, text: &str, start: u32, prefix: &str) -> String {
-    let doc = program.declared_types.as_deref().and_then(|declared| declared.leading_doc(start))
+fn documented_prefix(
+    program: &crate::bytecode::ResidualProgram,
+    text: &str,
+    start: u32,
+    prefix: &str,
+) -> String {
+    let doc = program
+        .declared_types
+        .as_deref()
+        .and_then(|declared| declared.leading_doc(start))
         .and_then(|(from, to)| text.get(from as usize..to as usize));
-    match doc { Some(doc) => format!("{prefix}{doc} "), None => prefix.to_string() }
+    match doc {
+        Some(doc) => format!("{prefix}{doc} "),
+        None => prefix.to_string(),
+    }
 }
 
 fn replay_wrapper(call: &ReplayCall, strict: bool) -> (&'static str, &'static str) {
@@ -649,7 +739,10 @@ pub(super) const CLASS_METHOD_WRAPPER: (&str, &str) = ("(async function*(){(clas
 pub(super) fn wrapped_object_method<'s, 'a>(
     program: &'s oxc_ast::ast::Program<'a>,
 ) -> Option<&'s oxc_ast::ast::Function<'a>> {
-    let Some(oxc_ast::ast::Expression::ObjectExpression(object)) = wrapped_method_holder(program) else { return None };
+    let Some(oxc_ast::ast::Expression::ObjectExpression(object)) = wrapped_method_holder(program)
+    else {
+        return None;
+    };
     match object.properties.as_slice() {
         [oxc_ast::ast::ObjectPropertyKind::ObjectProperty(property)] => match &property.value {
             oxc_ast::ast::Expression::FunctionExpression(function) => Some(function),
@@ -663,7 +756,10 @@ pub(super) fn wrapped_object_method<'s, 'a>(
 pub(super) fn wrapped_class_method<'s, 'a>(
     program: &'s oxc_ast::ast::Program<'a>,
 ) -> Option<&'s oxc_ast::ast::MethodDefinition<'a>> {
-    let Some(oxc_ast::ast::Expression::ClassExpression(class)) = wrapped_method_holder(program) else { return None };
+    let Some(oxc_ast::ast::Expression::ClassExpression(class)) = wrapped_method_holder(program)
+    else {
+        return None;
+    };
     match class.body.body.as_slice() {
         [oxc_ast::ast::ClassElement::MethodDefinition(method)] => Some(method),
         _ => None,
@@ -673,12 +769,18 @@ pub(super) fn wrapped_class_method<'s, 'a>(
 /// The text around an arrow function's source that parses it again where it keeps the `this`,
 /// `super` and `new.target` of the code around it.
 pub(super) fn arrow_wrapper(strict: bool) -> (&'static str, &'static str) {
-    if strict { ("(class extends Object{constructor(){(", ")}})") } else { ("({m(){(", ")}})") }
+    if strict {
+        ("(class extends Object{constructor(){(", ")}})")
+    } else {
+        ("({m(){(", ")}})")
+    }
 }
 
 /// The text around a function declaration's or expression's source that parses it again as
 /// one (`replay_wrapper`).
-pub(super) fn plain_function_wrapper(context: &PlainFunctionContext) -> (&'static str, &'static str) {
+pub(super) fn plain_function_wrapper(
+    context: &PlainFunctionContext,
+) -> (&'static str, &'static str) {
     if context.expression {
         ("(", ")")
     } else if context.default_export {
@@ -719,7 +821,6 @@ pub(super) fn single_expression<'s, 'a>(
     }
 }
 
-
 /// The arrow function a first-call chunk's text is, parenthesized.
 pub(super) fn wrapped_arrow_function<'s, 'a>(
     program: &'s oxc_ast::ast::Program<'a>,
@@ -743,7 +844,6 @@ fn wrapped_method_holder<'s, 'a>(
     }
 }
 
-
 /// A function of a finished program, compiled again, and the table entries it wrote.
 #[cfg_attr(not(feature = "verify-replay"), allow(dead_code))]
 pub(crate) struct Recompiled {
@@ -758,9 +858,11 @@ pub(crate) fn recompile(
     program: &crate::bytecode::ResidualProgram,
     id: u32,
 ) -> Result<Recompiled, String> {
-    super::source_routes::routes().map_or_else(|| Err("source compilation is unavailable".to_owned()), |routes| (routes.recompile)(program, id))
+    super::source_routes::routes().map_or_else(
+        || Err("source compilation is unavailable".to_owned()),
+        |routes| (routes.recompile)(program, id),
+    )
 }
-
 
 /// The source a replay of one function parses: its span wrapped as the call needs, and the
 /// shift that puts the parsed spans back at the source's offsets.
@@ -768,7 +870,6 @@ struct ReplaySnippet {
     wrapped: String,
     delta: u32,
 }
-
 
 fn parse_wrapped<'a>(
     allocator: &'a oxc_allocator::Allocator,
@@ -808,7 +909,13 @@ fn replay_compiler<'a>(
     } else {
         super::SpecializationMode::Disabled
     };
-    super::Compiler::new(&program.source_name, text, mode, atoms, FxHashMap::default())
+    super::Compiler::new(
+        &program.source_name,
+        text,
+        mode,
+        atoms,
+        FxHashMap::default(),
+    )
 }
 
 /// Points a replay compiler at the function's parsed source and the program's type and atom facts.
@@ -829,7 +936,11 @@ fn configure_replay<'p>(
         })
         .collect();
     // A body inside it compiled from its text alone gets its JSDoc back the same way (`Compiler::leading_doc`).
-    compiler.declared_types.docs = program.declared_types.as_deref().map(|declared| declared.docs.clone()).unwrap_or_default();
+    compiler.declared_types.docs = program
+        .declared_types
+        .as_deref()
+        .map(|declared| declared.docs.clone())
+        .unwrap_or_default();
     compiler.source_type = replay.source_type;
     compiler.root_strict = replay.root_strict;
     compiler.module_goal = replay.module_goal;
@@ -844,7 +955,12 @@ fn configure_replay<'p>(
 
 /// Points a replay compiler at the program's tables: each site table reads the entries the
 /// function's replay continues from, and the function table reads the function's record.
-fn configure_sites<'p>(compiler: &mut super::Compiler<'p>, program: &'p crate::bytecode::ResidualProgram, id: u32, replay: &'p ProgramReplay) {
+fn configure_sites<'p>(
+    compiler: &mut super::Compiler<'p>,
+    program: &'p crate::bytecode::ResidualProgram,
+    id: u32,
+    replay: &'p ProgramReplay,
+) {
     compiler.constants = SiteTable::replay(&program.constants, 0);
     // A replay reads method sites from the program (`Compiler::method_arguments`).
     compiler.method_sites = SiteTable::replay(&[], 0);
@@ -864,7 +980,6 @@ fn configure_sites<'p>(compiler: &mut super::Compiler<'p>, program: &'p crate::b
     compiler.name_shared_sites = super::NameSharedSites::Replay(&replay.name_shared_sites);
 }
 
-
 /// The record of the replayed function, lowered and with its captures and rewrites applied.
 fn finish_replayed<'p>(
     compiler: &mut super::Compiler<'p>,
@@ -877,7 +992,12 @@ fn finish_replayed<'p>(
         .into_replayed()
         .ok_or("the replay made no record")?;
     function.arguments_slot = function_replay.arguments_slot;
-    capture_layout::apply_function(&mut function, id as usize, &function_replay.layout, &compiler.atoms);
+    capture_layout::apply_function(
+        &mut function,
+        id as usize,
+        &function_replay.layout,
+        &compiler.atoms,
+    );
     compiler.rewrite_replayed(program, id, function_replay.rewrite, &mut function);
     let undefined_constant = compiler.constant(Constant::Undefined);
     let solved = compiler.lower_function(&mut function, undefined_constant);
@@ -918,18 +1038,34 @@ fn replay_entries(
             || "<none>".to_owned(),
             |site| {
                 let start = site.argument_start as usize;
-                let arguments =
-                    program.method_arguments[start..start + usize::from(site.argument_count)].to_vec();
-                format!("{:?}", (site.atom, site.cache, arguments, site.receiver_path.get()))
+                let arguments = program.method_arguments
+                    [start..start + usize::from(site.argument_count)]
+                    .to_vec();
+                format!(
+                    "{:?}",
+                    (site.atom, site.cache, arguments, site.receiver_path.get())
+                )
             },
         );
         entries.push(("method_sites", index, format!("{value:?}"), loaded));
     }
     written(&mut entries, "field_sites", &compiler.field_sites);
     written(&mut entries, "object_sites", &compiler.object_sites);
-    written(&mut entries, "regexp_literal_sites", &compiler.regexp_literal_sites);
-    written(&mut entries, "literal_templates", &compiler.literal_templates);
-    written(&mut entries, "superinstructions", &compiler.superinstructions);
+    written(
+        &mut entries,
+        "regexp_literal_sites",
+        &compiler.regexp_literal_sites,
+    );
+    written(
+        &mut entries,
+        "literal_templates",
+        &compiler.literal_templates,
+    );
+    written(
+        &mut entries,
+        "superinstructions",
+        &compiler.superinstructions,
+    );
     entries
 }
 
@@ -947,11 +1083,13 @@ impl ShiftSpans {
     }
 }
 
-
 impl Default for super::NameSharedSites<'_> {
     /// A load's, which has given out none yet.
     fn default() -> Self {
-        Self::Load { sites: FxHashMap::default(), next: crate::bytecode::UNIQUE_CACHE_SITES }
+        Self::Load {
+            sites: FxHashMap::default(),
+            next: crate::bytecode::UNIQUE_CACHE_SITES,
+        }
     }
 }
 

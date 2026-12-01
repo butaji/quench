@@ -2,8 +2,8 @@
 //! Node keeps both kinds in one queue and runs it newest first when the environment ends
 //! after a natural exit; an async hook gets its handle and finishes by removing it.
 
-use super::abi::{node_api, CleanupHook};
-use super::{api, enter, out, Context, Env, Status, ENVS, NULL_VALUE};
+use super::abi::{CleanupHook, node_api};
+use super::{Context, ENVS, Env, NULL_VALUE, Status, api, enter, out};
 use std::cell::RefCell;
 use std::ffi::c_void;
 

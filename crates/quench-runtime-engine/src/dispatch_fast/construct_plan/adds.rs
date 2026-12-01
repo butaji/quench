@@ -1,7 +1,7 @@
 //! A forwarded or chain initializer's adds made on a receiver from the caches, without guest code.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// The adds an initializing body (`ScriptCallTarget::initializes`) of `function` makes to
 /// `this`, each the parameter its store names (`argument`) as a cached add that runs no guest
@@ -18,7 +18,10 @@ pub(crate) fn add_initializer_fields_in_lane(
     nested: impl FnMut(&mut Vm, &quench_runtime::bytecode::NestedConstruct) -> Option<Value>,
     each: impl FnMut(&quench_runtime::bytecode::InitializerStore, Value),
 ) -> bool {
-    let Some(stores) = code.function(function as usize).initializer_stores(&code.constants) else {
+    let Some(stores) = code
+        .function(function as usize)
+        .initializer_stores(&code.constants)
+    else {
         return false;
     };
     add_stores_in_lane(vm, code, this, stores, argument, nested, each)
@@ -37,13 +40,17 @@ pub(crate) fn add_stores_in_lane(
 ) -> bool {
     for store in stores {
         let value = match &store.value {
-            quench_runtime::bytecode::InitializerValue::Construct(construct) => nested(vm, construct),
+            quench_runtime::bytecode::InitializerValue::Construct(construct) => {
+                nested(vm, construct)
+            }
             _ => initializer_store_value(vm, store, &argument),
         };
         let Some(value) = value else {
             return false;
         };
-        if !vm.field_add_atom_eligible(store.atom) || !vm.primary_field_add_hit(code, this, store.atom, value, store.site) {
+        if !vm.field_add_atom_eligible(store.atom)
+            || !vm.primary_field_add_hit(code, this, store.atom, value, store.site)
+        {
             return false;
         }
         each(store, value);

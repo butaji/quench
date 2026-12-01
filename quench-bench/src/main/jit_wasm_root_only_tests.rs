@@ -1,6 +1,6 @@
 use super::{
-    JitMode, Options, Suite, jit_wasm_root_first_error, jit_wasm_root_only_error,
-    jit_wasm_selective_error, parse_options_from, quench_engine, QUENCH_DEV,
+    JitMode, Options, QUENCH_DEV, Suite, jit_wasm_root_first_error, jit_wasm_root_only_error,
+    jit_wasm_selective_error, parse_options_from, quench_engine,
 };
 
 #[test]
@@ -48,50 +48,37 @@ fn root_first_cli_switch_parses_with_distinct_tiered_mode() {
 
 #[test]
 fn root_only_requires_the_jetstream_jit_root_configuration() {
-    assert!(
-        jit_wasm_root_only_error(Suite::JetStream3, JitMode::Jit, Some(19), true).is_none()
-    );
+    assert!(jit_wasm_root_only_error(Suite::JetStream3, JitMode::Jit, Some(19), true).is_none());
     assert!(jit_wasm_root_only_error(Suite::JetStream3, JitMode::Jit, None, true).is_some());
     assert!(jit_wasm_root_only_error(Suite::V8V7, JitMode::Jit, Some(19), true).is_some());
-    assert!(
-        jit_wasm_root_only_error(Suite::JetStream3, JitMode::NoJit, Some(19), true).is_some()
-    );
-    assert!(
-        jit_wasm_root_only_error(Suite::JetStream3, JitMode::Jit, Some(19), false).is_none()
-    );
+    assert!(jit_wasm_root_only_error(Suite::JetStream3, JitMode::NoJit, Some(19), true).is_some());
+    assert!(jit_wasm_root_only_error(Suite::JetStream3, JitMode::Jit, Some(19), false).is_none());
 }
 
 #[test]
 fn root_first_requires_a_root_and_is_mutually_exclusive_with_strict_root_only() {
     assert!(
-        jit_wasm_root_first_error(Suite::JetStream3, JitMode::Jit, Some(19), true, false)
-            .is_none()
+        jit_wasm_root_first_error(Suite::JetStream3, JitMode::Jit, Some(19), true, false).is_none()
     );
     assert!(
         jit_wasm_root_first_error(Suite::JetStream3, JitMode::Jit, None, true, false).is_some()
     );
-    assert!(
-        jit_wasm_root_first_error(Suite::V8V7, JitMode::Jit, Some(19), true, false).is_some()
-    );
+    assert!(jit_wasm_root_first_error(Suite::V8V7, JitMode::Jit, Some(19), true, false).is_some());
     assert!(
         jit_wasm_root_first_error(Suite::JetStream3, JitMode::NoJit, Some(19), true, false)
             .is_some()
     );
     assert!(
-        jit_wasm_root_first_error(Suite::JetStream3, JitMode::Jit, Some(19), true, true)
-            .is_some()
+        jit_wasm_root_first_error(Suite::JetStream3, JitMode::Jit, Some(19), true, true).is_some()
     );
 }
 
 #[test]
 fn selective_and_root_only_modes_cannot_be_combined() {
     assert!(
-        jit_wasm_selective_error(Suite::JetStream3, JitMode::Jit, Some(19), true, true)
-            .is_some()
+        jit_wasm_selective_error(Suite::JetStream3, JitMode::Jit, Some(19), true, true).is_some()
     );
-    assert!(
-        jit_wasm_selective_error(Suite::JetStream3, JitMode::Jit, None, false, true).is_none()
-    );
+    assert!(jit_wasm_selective_error(Suite::JetStream3, JitMode::Jit, None, false, true).is_none());
 }
 
 #[test]
@@ -124,7 +111,12 @@ fn root_only_is_injected_and_recorded_as_experimental_provenance() {
     };
     let engine = quench_engine(&options);
 
-    assert!(engine.env.get(QUENCH_DEV).is_some_and(|dev| dev.split(',').any(|name| name == "wasm-root-only")));
+    assert!(
+        engine
+            .env
+            .get(QUENCH_DEV)
+            .is_some_and(|dev| dev.split(',').any(|name| name == "wasm-root-only"))
+    );
     assert!(engine.jit_proof.contains("single-root compilation"));
     assert!(engine.jit_proof.contains("not qualification mode"));
 }
@@ -159,7 +151,12 @@ fn root_first_is_injected_and_reported_as_tiered_experimental_mode() {
     };
     let engine = quench_engine(&options);
 
-    assert!(engine.env.get(QUENCH_DEV).is_some_and(|dev| dev.split(',').any(|name| name == "wasm-root-first")));
+    assert!(
+        engine
+            .env
+            .get(QUENCH_DEV)
+            .is_some_and(|dev| dev.split(',').any(|name| name == "wasm-root-first"))
+    );
     assert!(engine.jit_proof.contains("root-first tiering"));
     assert!(engine.jit_proof.contains("promotes hot fallback callees"));
     assert!(engine.jit_proof.contains("not qualification mode"));

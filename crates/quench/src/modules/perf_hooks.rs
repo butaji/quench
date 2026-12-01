@@ -4,9 +4,9 @@
 //! The entry timeline and observers live in `perf_timeline`, histograms in
 //! `perf_histogram`; this module assembles them and keeps the group's shared data
 //! (`api`): private slot keys, the classes' prototypes and the intrinsics they use.
-use crate::modules::js::node_state;
 use super::event_target_shared_vm::missing_args;
-use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::node_state;
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 pub(super) use crate::modules::util_shared_vm::{validate_function, validate_number};
@@ -44,30 +44,91 @@ pub(super) mod api {
     pub(in crate::modules) const ELD_PROTOTYPE: &str = "eldPrototype";
 }
 
-const PRIVATE_SLOTS: [&str; 5] =
-    [api::ENTRY_SLOT, api::HISTOGRAM_SLOT, api::OBSERVER_SLOT, api::LIST_SLOT, api::PERFORMANCE_SLOT];
+const PRIVATE_SLOTS: [&str; 5] = [
+    api::ENTRY_SLOT,
+    api::HISTOGRAM_SLOT,
+    api::OBSERVER_SLOT,
+    api::LIST_SLOT,
+    api::PERFORMANCE_SLOT,
+];
 
 /// `Performance.prototype`'s web members, each enumerable, in Node's order.
 const PERFORMANCE_METHODS: [Method; 11] = [
-    ("clearMarks", crate::host::shared_vm::marked_operation!("perfClearMarks"), 0.0),
-    ("clearMeasures", crate::host::shared_vm::marked_operation!("perfClearMeasures"), 0.0),
-    ("clearResourceTimings", crate::host::shared_vm::marked_operation!("perfClearResourceTimings"), 0.0),
-    ("getEntries", crate::host::shared_vm::marked_operation!("perfGetEntries"), 0.0),
-    ("getEntriesByName", crate::host::shared_vm::marked_operation!("perfGetEntriesByName"), 1.0),
-    ("getEntriesByType", crate::host::shared_vm::marked_operation!("perfGetEntriesByType"), 1.0),
-    ("mark", crate::host::shared_vm::marked_operation!("perfMark"), 1.0),
-    ("measure", crate::host::shared_vm::marked_operation!("perfMeasure"), 1.0),
-    ("now", crate::host::shared_vm::marked_operation!("perfNow"), 0.0),
-    ("setResourceTimingBufferSize", crate::host::shared_vm::marked_operation!("perfSetResourceTimingBufferSize"), 1.0),
-    ("toJSON", crate::host::shared_vm::marked_operation!("perfToJson"), 0.0),
+    (
+        "clearMarks",
+        crate::host::shared_vm::marked_operation!("perfClearMarks"),
+        0.0,
+    ),
+    (
+        "clearMeasures",
+        crate::host::shared_vm::marked_operation!("perfClearMeasures"),
+        0.0,
+    ),
+    (
+        "clearResourceTimings",
+        crate::host::shared_vm::marked_operation!("perfClearResourceTimings"),
+        0.0,
+    ),
+    (
+        "getEntries",
+        crate::host::shared_vm::marked_operation!("perfGetEntries"),
+        0.0,
+    ),
+    (
+        "getEntriesByName",
+        crate::host::shared_vm::marked_operation!("perfGetEntriesByName"),
+        1.0,
+    ),
+    (
+        "getEntriesByType",
+        crate::host::shared_vm::marked_operation!("perfGetEntriesByType"),
+        1.0,
+    ),
+    (
+        "mark",
+        crate::host::shared_vm::marked_operation!("perfMark"),
+        1.0,
+    ),
+    (
+        "measure",
+        crate::host::shared_vm::marked_operation!("perfMeasure"),
+        1.0,
+    ),
+    (
+        "now",
+        crate::host::shared_vm::marked_operation!("perfNow"),
+        0.0,
+    ),
+    (
+        "setResourceTimingBufferSize",
+        crate::host::shared_vm::marked_operation!("perfSetResourceTimingBufferSize"),
+        1.0,
+    ),
+    (
+        "toJSON",
+        crate::host::shared_vm::marked_operation!("perfToJson"),
+        0.0,
+    ),
 ];
 /// The members before `timeOrigin` in `Performance.prototype`'s key order.
 const MEMBERS_BEFORE_TIME_ORIGIN: usize = 10;
 /// Node's extensions on `Performance.prototype`, not enumerable.
 const PERFORMANCE_EXTENSIONS: [Method; 3] = [
-    ("eventLoopUtilization", crate::host::shared_vm::marked_operation!("perfEventLoopUtilization"), 2.0),
-    ("markResourceTiming", crate::host::shared_vm::marked_operation!("perfMarkResourceTiming"), 7.0),
-    ("timerify", crate::host::shared_vm::marked_operation!("perfTimerify"), 1.0),
+    (
+        "eventLoopUtilization",
+        crate::host::shared_vm::marked_operation!("perfEventLoopUtilization"),
+        2.0,
+    ),
+    (
+        "markResourceTiming",
+        crate::host::shared_vm::marked_operation!("perfMarkResourceTiming"),
+        7.0,
+    ),
+    (
+        "timerify",
+        crate::host::shared_vm::marked_operation!("perfTimerify"),
+        1.0,
+    ),
 ];
 
 /// The extensions before `nodeTiming` in `Performance.prototype`'s key order.
@@ -75,9 +136,24 @@ const EXTENSIONS_BEFORE_NODE_TIMING: usize = 1;
 
 /// `performance.nodeTiming`'s milestone getters, each named after its milestone; marks may
 /// not take these names, and measures read them as the milestones.
-pub(super) const NODE_TIMING_MILESTONES: [&str; 6] = ["nodeStart", "v8Start", "environment", "loopStart", "loopExit", "bootstrapComplete"];
+pub(super) const NODE_TIMING_MILESTONES: [&str; 6] = [
+    "nodeStart",
+    "v8Start",
+    "environment",
+    "loopStart",
+    "loopExit",
+    "bootstrapComplete",
+];
 /// `nodeTiming.toJSON()`'s fields after its entry fields, in Node's order.
-const NODE_TIMING_JSON: [&str; 7] = ["nodeStart", "v8Start", "bootstrapComplete", "environment", "loopStart", "loopExit", "idleTime"];
+const NODE_TIMING_JSON: [&str; 7] = [
+    "nodeStart",
+    "v8Start",
+    "bootstrapComplete",
+    "environment",
+    "loopStart",
+    "loopExit",
+    "idleTime",
+];
 const NODE_TIMING_NAME: &str = "node";
 
 /// The nanoseconds of a millisecond and of a second, as Node converts clock readings.
@@ -88,7 +164,6 @@ const MILLIS_PER_SECOND: f64 = 1e3;
 const MICROS_PER_MILLI: f64 = 1e3;
 /// A milestone not yet reached.
 const UNREACHED_MILESTONE: f64 = -1.0;
-
 
 /// The group's shared data, building the module on first use.
 pub(super) fn shared_api(c: &mut Context<'_>) -> Outcome {
@@ -110,7 +185,11 @@ pub(super) fn api_member(c: &mut Context<'_>, name: &str) -> Outcome {
 }
 
 /// The private slot `slot` of `object`, when it carries one.
-pub(super) fn slot(c: &mut Context<'_>, object: RootId, slot: &str) -> Result<Option<RootId>, RootedError> {
+pub(super) fn slot(
+    c: &mut Context<'_>,
+    object: RootId,
+    slot: &str,
+) -> Result<Option<RootId>, RootedError> {
     if !c.is_object_rooted(object)? && !c.is_callable_rooted(object)? {
         return Ok(None);
     }
@@ -119,14 +198,24 @@ pub(super) fn slot(c: &mut Context<'_>, object: RootId, slot: &str) -> Result<Op
     Ok((!is_undefined(c, value)).then_some(value))
 }
 
-pub(super) fn attach_slot(c: &mut Context<'_>, object: RootId, slot: &str, value: RootId) -> Result<(), RootedError> {
+pub(super) fn attach_slot(
+    c: &mut Context<'_>,
+    object: RootId,
+    slot: &str,
+    value: RootId,
+) -> Result<(), RootedError> {
     let key = api_member(c, slot)?;
     c.define_data_property_rooted(object, key, value, true, false, true)?;
     Ok(())
 }
 
 /// The slot `slot` of the receiver, or `ERR_INVALID_THIS` naming `class`.
-pub(super) fn receiver_slot(c: &mut Context<'_>, receiver: RootId, slot_name: &str, class: &str) -> Outcome {
+pub(super) fn receiver_slot(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    slot_name: &str,
+    class: &str,
+) -> Outcome {
     match slot(c, receiver, slot_name)? {
         Some(value) => Ok(value),
         None => Err(invalid_this(c, class)),
@@ -134,12 +223,24 @@ pub(super) fn receiver_slot(c: &mut Context<'_>, receiver: RootId, slot_name: &s
 }
 
 pub(super) fn invalid_this(c: &mut Context<'_>, class: &str) -> RootedError {
-    super::event_target_shared_vm::invalid_this(c, &format!("Value of \"this\" must be of type {class}"))
+    super::event_target_shared_vm::invalid_this(
+        c,
+        &format!("Value of \"this\" must be of type {class}"),
+    )
 }
 
 /// A coded error of `class` (`TypeError` or `RangeError`), thrown.
-pub(super) fn coded_error(c: &mut Context<'_>, range: bool, code: &'static str, message: &str) -> RootedError {
-    let made = if range { c.range_error_rooted(message) } else { c.type_error_rooted(message) };
+pub(super) fn coded_error(
+    c: &mut Context<'_>,
+    range: bool,
+    code: &'static str,
+    message: &str,
+) -> RootedError {
+    let made = if range {
+        c.range_error_rooted(message)
+    } else {
+        c.type_error_rooted(message)
+    };
     let error = match made {
         Ok(error) => error,
         Err(error) => return error,
@@ -156,28 +257,53 @@ pub(super) fn coded_error(c: &mut Context<'_>, range: bool, code: &'static str, 
 }
 
 pub(super) fn illegal_constructor(c: &mut Context<'_>) -> RootedError {
-    coded_error(c, false, crate::modules::codes::ILLEGAL_CONSTRUCTOR, "Illegal constructor")
+    coded_error(
+        c,
+        false,
+        crate::modules::codes::ILLEGAL_CONSTRUCTOR,
+        "Illegal constructor",
+    )
 }
 
 /// `ERR_OUT_OF_RANGE`: `The value of "<name>" is out of range. It must be <requirement>.`
-pub(super) fn out_of_range(c: &mut Context<'_>, name: &str, requirement: &str, value: RootId) -> RootedError {
+pub(super) fn out_of_range(
+    c: &mut Context<'_>,
+    name: &str,
+    requirement: &str,
+    value: RootId,
+) -> RootedError {
     let received = match super::util_shared_vm::range_error_received(c, value) {
         Ok(received) => received,
         Err(error) => return error,
     };
-    let message = format!("The value of \"{name}\" is out of range. It must be {requirement}. Received {received}");
+    let message = format!(
+        "The value of \"{name}\" is out of range. It must be {requirement}. Received {received}"
+    );
     coded_error(c, true, crate::modules::codes::OUT_OF_RANGE, &message)
 }
 
-pub(super) fn type_error_arg(c: &mut Context<'_>, value: RootId, name: &str, expected: &str) -> RootedError {
+pub(super) fn type_error_arg(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+    expected: &str,
+) -> RootedError {
     match super::util_shared_vm::argument_type_error(c, value, name, expected) {
         Ok(error) | Err(error) => error,
     }
 }
 
 /// `validateObject(value, name)`: an object, not null, an array or a function.
-pub(super) fn validate_object(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
-    if c.is_object_rooted(value)? && !is_nullish(c, value) && !c.is_array_rooted(value)? && !c.is_callable_rooted(value)? {
+pub(super) fn validate_object(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<(), RootedError> {
+    if c.is_object_rooted(value)?
+        && !is_nullish(c, value)
+        && !c.is_array_rooted(value)?
+        && !c.is_callable_rooted(value)?
+    {
         return Ok(());
     }
     Err(type_error_arg(c, value, name, "Object"))
@@ -193,8 +319,12 @@ pub(super) fn number_of(c: &Context<'_>, value: RootId) -> Option<f64> {
     c.rooted_value(value).and_then(|value| value.as_number())
 }
 
-
-pub(super) fn define_methods(c: &mut Context<'_>, holder: RootId, methods: &[Method], enumerable: bool) -> Result<(), RootedError> {
+pub(super) fn define_methods(
+    c: &mut Context<'_>,
+    holder: RootId,
+    methods: &[Method],
+    enumerable: bool,
+) -> Result<(), RootedError> {
     for &(name, op, length) in methods {
         let function = c.host_function_named(op.id(), name)?;
         let length = c.number(length);
@@ -204,7 +334,14 @@ pub(super) fn define_methods(c: &mut Context<'_>, holder: RootId, methods: &[Met
     Ok(())
 }
 
-pub(super) fn define_getter(c: &mut Context<'_>, holder: RootId, name: &str, op: crate::host::shared_vm::MarkedOperation, data: RootId, enumerable: bool) -> Result<(), RootedError> {
+pub(super) fn define_getter(
+    c: &mut Context<'_>,
+    holder: RootId,
+    name: &str,
+    op: crate::host::shared_vm::MarkedOperation,
+    data: RootId,
+    enumerable: bool,
+) -> Result<(), RootedError> {
     let getter = c.host_function_named_with_data(op.id(), &format!("get {name}"), data)?;
     let key = c.string_rooted(name);
     let undefined = c.undefined();
@@ -220,7 +357,11 @@ pub(super) fn define_getter(c: &mut Context<'_>, holder: RootId, name: &str, op:
 }
 
 /// `[Symbol.toStringTag]`: `tag`, configurable only.
-pub(super) fn define_tag(c: &mut Context<'_>, holder: RootId, tag: &str) -> Result<(), RootedError> {
+pub(super) fn define_tag(
+    c: &mut Context<'_>,
+    holder: RootId,
+    tag: &str,
+) -> Result<(), RootedError> {
     let global = c.global_root()?;
     let symbol = intrinsic(c, global, "Symbol")?;
     let key = intrinsic(c, symbol, "toStringTag")?;
@@ -230,7 +371,11 @@ pub(super) fn define_tag(c: &mut Context<'_>, holder: RootId, tag: &str) -> Resu
 }
 
 /// `[util.inspect.custom]`: operation `op` with the class's data.
-pub(super) fn define_inspect(c: &mut Context<'_>, holder: RootId, op: crate::host::shared_vm::MarkedOperation) -> Result<(), RootedError> {
+pub(super) fn define_inspect(
+    c: &mut Context<'_>,
+    holder: RootId,
+    op: crate::host::shared_vm::MarkedOperation,
+) -> Result<(), RootedError> {
     let key = api_member(c, api::INSPECT)?;
     let function = c.host_function_named(op.id(), "[nodejs.util.inspect.custom]")?;
     c.define_data_property_rooted(holder, key, function, true, false, true)?;
@@ -239,7 +384,13 @@ pub(super) fn define_inspect(c: &mut Context<'_>, holder: RootId, op: crate::hos
 
 /// A class as a declaration makes it, extending `parent` when given: a read-only `prototype`
 /// and the parent class as its own prototype.
-pub(super) fn class(c: &mut Context<'_>, name: &str, constructor: crate::host::shared_vm::MarkedOperation, length: f64, parent: Option<RootId>) -> Outcome {
+pub(super) fn class(
+    c: &mut Context<'_>,
+    name: &str,
+    constructor: crate::host::shared_vm::MarkedOperation,
+    length: f64,
+    parent: Option<RootId>,
+) -> Outcome {
     let class = c.host_constructor_named(constructor.id(), name)?;
     let length = c.number(length);
     c.define_named_data_property_rooted(class, "length", length, false, false, true)?;
@@ -262,7 +413,13 @@ pub(super) fn intrinsic(c: &mut Context<'_>, holder: RootId, name: &str) -> Outc
 
 /// Node's custom inspection of a host object: `<label> <inspect(projection)>` one level
 /// deeper, the receiver itself below depth zero.
-pub(super) fn inspect_as(c: &mut Context<'_>, receiver: RootId, args: &[RootId], label: &str, projection: impl FnOnce(&mut Context<'_>) -> Outcome) -> Outcome {
+pub(super) fn inspect_as(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+    label: &str,
+    projection: impl FnOnce(&mut Context<'_>) -> Outcome,
+) -> Outcome {
     let depth = arg(c, args, 0);
     if number_of(c, depth).is_some_and(|depth| depth < 0.0) {
         return Ok(receiver);
@@ -301,7 +458,10 @@ pub(super) fn plain_object(c: &mut Context<'_>, fields: &[(&str, RootId)]) -> Ou
 
 /// The monotonic milliseconds since the time origin.
 pub(super) fn elapsed_ms(c: &mut Context<'_>) -> f64 {
-    node_state(c).borrow().process_control.performance_elapsed_ms()
+    node_state(c)
+        .borrow()
+        .process_control
+        .performance_elapsed_ms()
 }
 
 pub(crate) fn now(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
@@ -342,7 +502,10 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
         put(c, api, member, method)?;
     }
     let object = intrinsic(c, global, "Object")?;
-    for (member, name) in [(api::OBJECT_ASSIGN, "assign"), (api::OBJECT_FREEZE, "freeze")] {
+    for (member, name) in [
+        (api::OBJECT_ASSIGN, "assign"),
+        (api::OBJECT_FREEZE, "freeze"),
+    ] {
         let method = intrinsic(c, object, name)?;
         put(c, api, member, method)?;
     }
@@ -373,25 +536,55 @@ fn performance_class(c: &mut Context<'_>, global: RootId) -> Outcome {
     // A lazy global read by name: its initializer is linked with this read.
     let _ = crate::host::shared_vm::operation!("eventGlobalsInitialize");
     let event_target = intrinsic(c, global, "EventTarget")?;
-    let class = class(c, "Performance", crate::host::shared_vm::marked_operation!("perfConstructor"), 0.0, Some(event_target))?;
+    let class = class(
+        c,
+        "Performance",
+        crate::host::shared_vm::marked_operation!("perfConstructor"),
+        0.0,
+        Some(event_target),
+    )?;
     let prototype = get(c, class, "prototype")?;
     let (before, after) = PERFORMANCE_METHODS.split_at(MEMBERS_BEFORE_TIME_ORIGIN);
     define_methods(c, prototype, before, true)?;
     let undefined = c.undefined();
-    define_getter(c, prototype, "timeOrigin", crate::host::shared_vm::marked_operation!("perfTimeOrigin"), undefined, true)?;
+    define_getter(
+        c,
+        prototype,
+        "timeOrigin",
+        crate::host::shared_vm::marked_operation!("perfTimeOrigin"),
+        undefined,
+        true,
+    )?;
     define_methods(c, prototype, after, true)?;
     define_tag(c, prototype, "Performance")?;
-    let (utilization, resource_and_timerify) = PERFORMANCE_EXTENSIONS.split_at(EXTENSIONS_BEFORE_NODE_TIMING);
+    let (utilization, resource_and_timerify) =
+        PERFORMANCE_EXTENSIONS.split_at(EXTENSIONS_BEFORE_NODE_TIMING);
     define_methods(c, prototype, utilization, false)?;
     let node_timing = node_timing(c)?;
     c.define_named_data_property_rooted(prototype, "nodeTiming", node_timing, true, false, true)?;
     define_methods(c, prototype, resource_and_timerify, false)?;
     let key = c.string_rooted(BUFFER_FULL_HANDLER);
-    let getter = c.host_function_named(crate::host::shared_vm::operation!("perfGetBufferFullHandler"), &format!("get {BUFFER_FULL_HANDLER}"))?;
-    let setter = c.host_function_named(crate::host::shared_vm::operation!("perfSetBufferFullHandler"), &format!("set {BUFFER_FULL_HANDLER}"))?;
-    let fields = DescriptorFields { get: Some(getter), set: Some(setter), enumerable: Some(true), configurable: Some(true), ..DescriptorFields::default() };
+    let getter = c.host_function_named(
+        crate::host::shared_vm::operation!("perfGetBufferFullHandler"),
+        &format!("get {BUFFER_FULL_HANDLER}"),
+    )?;
+    let setter = c.host_function_named(
+        crate::host::shared_vm::operation!("perfSetBufferFullHandler"),
+        &format!("set {BUFFER_FULL_HANDLER}"),
+    )?;
+    let fields = DescriptorFields {
+        get: Some(getter),
+        set: Some(setter),
+        enumerable: Some(true),
+        configurable: Some(true),
+        ..DescriptorFields::default()
+    };
     c.define_property_fields_rooted(prototype, key, fields)?;
-    define_inspect(c, prototype, crate::host::shared_vm::marked_operation!("perfInspect"))?;
+    define_inspect(
+        c,
+        prototype,
+        crate::host::shared_vm::marked_operation!("perfInspect"),
+    )?;
     Ok(class)
 }
 
@@ -449,11 +642,20 @@ pub(crate) fn clear_measures(c: &mut Context<'_>, receiver: RootId, args: &[Root
     clear(c, receiver, args, super::perf_timeline::Buffer::Measure)
 }
 
-pub(crate) fn clear_resource_timings(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn clear_resource_timings(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     clear(c, receiver, args, super::perf_timeline::Buffer::Resource)
 }
 
-fn clear(c: &mut Context<'_>, receiver: RootId, args: &[RootId], buffer: super::perf_timeline::Buffer) -> Outcome {
+fn clear(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+    buffer: super::perf_timeline::Buffer,
+) -> Outcome {
     brand(c, receiver)?;
     let name = arg(c, args, 0);
     let name = optional_text(c, name)?;
@@ -466,7 +668,11 @@ pub(crate) fn get_entries(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -
     super::perf_timeline::buffered_entries(c, None, None)
 }
 
-pub(crate) fn get_entries_by_name(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn get_entries_by_name(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     brand(c, receiver)?;
     let name = required(c, args, "name")?;
     let name = to_text(c, name)?;
@@ -475,7 +681,11 @@ pub(crate) fn get_entries_by_name(c: &mut Context<'_>, receiver: RootId, args: &
     super::perf_timeline::buffered_entries(c, Some(&name), kind.as_deref())
 }
 
-pub(crate) fn get_entries_by_type(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn get_entries_by_type(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     brand(c, receiver)?;
     let kind = required(c, args, "type")?;
     let kind = to_text(c, kind)?;
@@ -504,7 +714,11 @@ pub(crate) fn performance_now(c: &mut Context<'_>, receiver: RootId, _: &[RootId
 }
 
 /// `setResourceTimingBufferSize(maxSize)`: `maxSize` as a WebIDL `unsigned long`.
-pub(crate) fn set_resource_timing_buffer_size(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn set_resource_timing_buffer_size(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     brand(c, receiver)?;
     let size = required(c, args, "maxSize")?;
     let size = c.to_number(size)?;
@@ -524,14 +738,28 @@ pub(crate) fn to_json(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Ou
     let node_timing = get(c, receiver, "nodeTiming")?;
     let time_origin = get(c, receiver, "timeOrigin")?;
     let utilization = call_method(c, receiver, "eventLoopUtilization", &[])?;
-    plain_object(c, &[("nodeTiming", node_timing), ("timeOrigin", time_origin), ("eventLoopUtilization", utilization)])
+    plain_object(
+        c,
+        &[
+            ("nodeTiming", node_timing),
+            ("timeOrigin", time_origin),
+            ("eventLoopUtilization", utilization),
+        ],
+    )
 }
 
-pub(crate) fn performance_inspect(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn performance_inspect(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     inspect_as(c, receiver, args, "Performance", |c| {
         let node_timing = get(c, receiver, "nodeTiming")?;
         let time_origin = get(c, receiver, "timeOrigin")?;
-        plain_object(c, &[("nodeTiming", node_timing), ("timeOrigin", time_origin)])
+        plain_object(
+            c,
+            &[("nodeTiming", node_timing), ("timeOrigin", time_origin)],
+        )
     })
 }
 
@@ -540,15 +768,30 @@ pub(crate) fn performance_inspect(c: &mut Context<'_>, receiver: RootId, args: &
 const BUFFER_FULL_HANDLER: &str = "onresourcetimingbufferfull";
 pub(super) const BUFFER_FULL_EVENT: &str = "resourcetimingbufferfull";
 
-pub(crate) fn get_buffer_full_handler(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Outcome {
+pub(crate) fn get_buffer_full_handler(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Outcome {
     let state = receiver_slot(c, receiver, api::PERFORMANCE_SLOT, "Performance")?;
     super::event_target_shared_vm::event_handler(c, state, BUFFER_FULL_HANDLER)
 }
 
-pub(crate) fn set_buffer_full_handler(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn set_buffer_full_handler(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     let state = receiver_slot(c, receiver, api::PERFORMANCE_SLOT, "Performance")?;
     let value = arg(c, args, 0);
-    super::event_target_shared_vm::set_event_handler(c, receiver, state, BUFFER_FULL_HANDLER, BUFFER_FULL_EVENT, value)?;
+    super::event_target_shared_vm::set_event_handler(
+        c,
+        receiver,
+        state,
+        BUFFER_FULL_HANDLER,
+        BUFFER_FULL_EVENT,
+        value,
+    )?;
     Ok(c.undefined())
 }
 
@@ -568,7 +811,14 @@ fn utilization_object(c: &mut Context<'_>, idle: f64, active: f64) -> Outcome {
     let idle_root = c.number(idle);
     let active_root = c.number(active);
     let utilization = c.number(active / (idle + active));
-    plain_object(c, &[("idle", idle_root), ("active", active_root), ("utilization", utilization)])
+    plain_object(
+        c,
+        &[
+            ("idle", idle_root),
+            ("active", active_root),
+            ("utilization", utilization),
+        ],
+    )
 }
 
 fn field_number(c: &mut Context<'_>, object: RootId, name: &str) -> Result<f64, RootedError> {
@@ -579,10 +829,14 @@ fn field_number(c: &mut Context<'_>, object: RootId, name: &str) -> Result<f64, 
 /// `eventLoopUtilization(util1, util2)`: the loop's idle and active milliseconds since it
 /// started, since `util1`, or between `util1` and `util2`.
 pub(crate) fn event_loop_utilization(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let loop_start = super::performance_binding_shared_vm::milestone_ns(c, "loopStart")? / NANOS_PER_MILLI;
+    let loop_start =
+        super::performance_binding_shared_vm::milestone_ns(c, "loopStart")? / NANOS_PER_MILLI;
     if loop_start <= 0.0 {
         let zero = c.number(0.0);
-        return plain_object(c, &[("idle", zero), ("active", zero), ("utilization", zero)]);
+        return plain_object(
+            c,
+            &[("idle", zero), ("active", zero), ("utilization", zero)],
+        );
     }
     let idle_time = node_state(c).borrow().process_control.event_loop_idle_ms();
     let first = arg(c, args, 0);
@@ -604,12 +858,28 @@ pub(crate) fn event_loop_utilization(c: &mut Context<'_>, _: RootId, args: &[Roo
 /// `performance.nodeTiming`: an entry named `node` whose milestones read the clock, its
 /// class's prototype under `PerformanceEntry.prototype`.
 fn node_timing(c: &mut Context<'_>) -> Outcome {
-    let class = c.host_constructor_named(crate::host::shared_vm::operation!("perfNodeTimingConstructor"), "PerformanceNodeTiming")?;
+    let class = c.host_constructor_named(
+        crate::host::shared_vm::operation!("perfNodeTimingConstructor"),
+        "PerformanceNodeTiming",
+    )?;
     let prototype = get(c, class, "prototype")?;
     let entry_prototype = api_member(c, api::ENTRY_PROTOTYPE)?;
     c.set_prototype_rooted(prototype, entry_prototype)?;
-    define_inspect(c, prototype, crate::host::shared_vm::marked_operation!("perfNodeTimingInspect"))?;
-    define_methods(c, prototype, &[("toJSON", crate::host::shared_vm::marked_operation!("perfNodeTimingToJson"), 0.0)], false)?;
+    define_inspect(
+        c,
+        prototype,
+        crate::host::shared_vm::marked_operation!("perfNodeTimingInspect"),
+    )?;
+    define_methods(
+        c,
+        prototype,
+        &[(
+            "toJSON",
+            crate::host::shared_vm::marked_operation!("perfNodeTimingToJson"),
+            0.0,
+        )],
+        false,
+    )?;
     let timing = c.object_rooted()?;
     c.set_prototype_rooted(timing, prototype)?;
     let name = c.string_rooted(NODE_TIMING_NAME);
@@ -618,13 +888,41 @@ fn node_timing(c: &mut Context<'_>) -> Outcome {
         c.define_named_data_property_rooted(timing, field, value, false, true, true)?;
     }
     let undefined = c.undefined();
-    define_getter(c, timing, "duration", crate::host::shared_vm::marked_operation!("perfNodeTimingNow"), undefined, true)?;
+    define_getter(
+        c,
+        timing,
+        "duration",
+        crate::host::shared_vm::marked_operation!("perfNodeTimingNow"),
+        undefined,
+        true,
+    )?;
     for milestone in NODE_TIMING_MILESTONES {
         let label = c.string_rooted(milestone);
-        define_getter(c, timing, milestone, crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"), label, true)?;
+        define_getter(
+            c,
+            timing,
+            milestone,
+            crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+            label,
+            true,
+        )?;
     }
-    define_getter(c, timing, "idleTime", crate::host::shared_vm::marked_operation!("perfNodeTimingIdleTime"), undefined, true)?;
-    define_getter(c, timing, "uvMetricsInfo", crate::host::shared_vm::marked_operation!("perfNodeTimingUvMetrics"), undefined, true)?;
+    define_getter(
+        c,
+        timing,
+        "idleTime",
+        crate::host::shared_vm::marked_operation!("perfNodeTimingIdleTime"),
+        undefined,
+        true,
+    )?;
+    define_getter(
+        c,
+        timing,
+        "uvMetricsInfo",
+        crate::host::shared_vm::marked_operation!("perfNodeTimingUvMetrics"),
+        undefined,
+        true,
+    )?;
     Ok(timing)
 }
 
@@ -650,16 +948,29 @@ pub(crate) fn node_timing_idle_time(c: &mut Context<'_>, _: RootId, _: &[RootId]
 }
 
 pub(crate) fn node_timing_uv_metrics(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let iterations = node_state(c).borrow().process_control.event_loop_iterations() as f64;
+    let iterations = node_state(c)
+        .borrow()
+        .process_control
+        .event_loop_iterations() as f64;
     let loop_count = c.number(iterations);
     let waiting = c.number(0.0);
-    plain_object(c, &[("loopCount", loop_count), ("events", loop_count), ("eventsWaiting", waiting)])
+    plain_object(
+        c,
+        &[
+            ("loopCount", loop_count),
+            ("events", loop_count),
+            ("eventsWaiting", waiting),
+        ],
+    )
 }
 
 fn node_timing_projection(c: &mut Context<'_>, receiver: RootId) -> Outcome {
     let name = c.string_rooted(NODE_TIMING_NAME);
     let mut fields = vec![("name", name), ("entryType", name)];
-    for field in ["startTime", "duration"].into_iter().chain(NODE_TIMING_JSON) {
+    for field in ["startTime", "duration"]
+        .into_iter()
+        .chain(NODE_TIMING_JSON)
+    {
         fields.push((field, get(c, receiver, field)?));
     }
     plain_object(c, &fields)
@@ -669,8 +980,14 @@ pub(crate) fn node_timing_to_json(c: &mut Context<'_>, receiver: RootId, _: &[Ro
     node_timing_projection(c, receiver)
 }
 
-pub(crate) fn node_timing_inspect(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
-    inspect_as(c, receiver, args, "PerformanceNodeTiming", |c| node_timing_projection(c, receiver))
+pub(crate) fn node_timing_inspect(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
+    inspect_as(c, receiver, args, "PerformanceNodeTiming", |c| {
+        node_timing_projection(c, receiver)
+    })
 }
 
 /// `timerify(fn, options)`: `fn` wrapped to time each call or construction as a `function`
@@ -679,17 +996,34 @@ pub(crate) fn timerify(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
     let function = arg(c, args, 0);
     validate_function(c, function, "fn")?;
     let options = arg(c, args, 1);
-    let options = if is_undefined(c, options) { c.object_rooted()? } else { options };
+    let options = if is_undefined(c, options) {
+        c.object_rooted()?
+    } else {
+        options
+    };
     validate_object(c, options, "options")?;
     let histogram = get(c, options, "histogram")?;
     if !is_undefined(c, histogram) {
-        let record = if super::perf_histogram::is_histogram(c, histogram)? { get(c, histogram, "record")? } else { c.undefined() };
+        let record = if super::perf_histogram::is_histogram(c, histogram)? {
+            get(c, histogram, "record")?
+        } else {
+            c.undefined()
+        };
         if !c.is_callable_rooted(record)? {
-            return Err(type_error_arg(c, histogram, "options.histogram", "RecordableHistogram"));
+            return Err(type_error_arg(
+                c,
+                histogram,
+                "options.histogram",
+                "RecordableHistogram",
+            ));
         }
     }
     let data = c.record_rooted(false, &TIMERIFIED, &[function, histogram])?;
-    let timerified = c.host_constructor_named_with_data(crate::host::shared_vm::operation!("perfTimerified"), "", data)?;
+    let timerified = c.host_constructor_named_with_data(
+        crate::host::shared_vm::operation!("perfTimerified"),
+        "",
+        data,
+    )?;
     let length = get(c, function, "length")?;
     c.define_named_data_property_rooted(timerified, "length", length, false, true, false)?;
     let name = get(c, function, "name")?;
@@ -709,14 +1043,22 @@ pub(crate) fn timerified(c: &mut Context<'_>, receiver: RootId, args: &[RootId])
     let function = get(c, data, "function")?;
     let constructing = c.new_target_rooted().is_some();
     let start = elapsed_ms(c);
-    let result = if constructing { c.construct_rooted(function, function, args)? } else { c.call_rooted(function, receiver, args)? };
+    let result = if constructing {
+        c.construct_rooted(function, function, args)?
+    } else {
+        c.call_rooted(function, receiver, args)?
+    };
     let start = c.number(start);
     let arguments = c.array_rooted(args)?;
     let call = c.record_rooted(false, &TIMED_CALL, &[data, start, arguments])?;
     if !constructing && !is_nullish(c, result) {
         let finally = get(c, result, "finally")?;
         if c.is_callable_rooted(finally)? {
-            let complete = c.host_function_named_with_data(crate::host::shared_vm::operation!("perfTimedComplete"), "bound processComplete", call)?;
+            let complete = c.host_function_named_with_data(
+                crate::host::shared_vm::operation!("perfTimedComplete"),
+                "bound processComplete",
+                call,
+            )?;
             return c.call_rooted(finally, result, &[complete]);
         }
     }
@@ -746,7 +1088,11 @@ fn complete_timed_call(c: &mut Context<'_>, call: RootId) -> Result<(), RootedEr
     let name = get(c, function, "name")?;
     let arguments = get(c, call, "arguments")?;
     let entry = super::perf_timeline::node_entry(c, name, "function", start, duration, arguments)?;
-    for (index, value) in c.array_like_values_rooted(arguments)?.into_iter().enumerate() {
+    for (index, value) in c
+        .array_like_values_rooted(arguments)?
+        .into_iter()
+        .enumerate()
+    {
         let key = c.number(index as f64);
         c.set_property_rooted(entry, key, value, entry)?;
     }

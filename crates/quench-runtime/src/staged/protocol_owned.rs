@@ -15,7 +15,10 @@ pub enum OwnedVarStep {
     StoreVarBinding { slot: usize },
     /// Store the first operand to local `slot` under the function-name, initialization and constant
     /// rules, defining it into the optional register (`StoreLocal`).
-    StoreLocal { slot: usize, initialize: Option<bool> },
+    StoreLocal {
+        slot: usize,
+        initialize: Option<bool>,
+    },
     /// Reset local `slot` to its TDZ (`InitializeTdz`); defines nothing.
     InitializeTdz { slot: usize },
     /// The element of the `arguments` binding of local `slot` at the second operand's key (`ArgumentGet`).
@@ -26,15 +29,21 @@ pub enum OwnedVarStep {
 /// The step `instruction` denotes among these opcodes, with the register it defines and its (at
 /// most two) operand registers, which `Vm::call_out` reads; `None` for any other opcode.
 #[inline(always)]
-pub(super) fn decode(instruction: WideInstruction) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
+pub(super) fn decode(
+    instruction: WideInstruction,
+) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
     let (step, destination, operands) = match instruction.op() {
         Op::LoadLocal => (
-            OwnedVarStep::LoadLocal { slot: instruction.local_slot() },
+            OwnedVarStep::LoadLocal {
+                slot: instruction.local_slot(),
+            },
             Some(instruction.result_register()),
             [None, None],
         ),
         Op::StoreVarBinding => (
-            OwnedVarStep::StoreVarBinding { slot: instruction.local_slot() },
+            OwnedVarStep::StoreVarBinding {
+                slot: instruction.local_slot(),
+            },
             None,
             [Some(instruction.register_a()), None],
         ),
@@ -46,9 +55,17 @@ pub(super) fn decode(instruction: WideInstruction) -> Option<(Protocol, Option<R
             instruction.optional_register_b(),
             [Some(instruction.register_a()), None],
         ),
-        Op::InitializeTdz => (OwnedVarStep::InitializeTdz { slot: instruction.local_slot() }, None, [None, None]),
+        Op::InitializeTdz => (
+            OwnedVarStep::InitializeTdz {
+                slot: instruction.local_slot(),
+            },
+            None,
+            [None, None],
+        ),
         Op::ArgumentGet => (
-            OwnedVarStep::ArgumentGet { slot: instruction.local_slot() },
+            OwnedVarStep::ArgumentGet {
+                slot: instruction.local_slot(),
+            },
             Some(instruction.result_register()),
             [None, Some(instruction.register_b())],
         ),

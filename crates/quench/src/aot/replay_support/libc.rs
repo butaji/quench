@@ -26,7 +26,9 @@ pub(super) fn grow(end: usize) -> usize {
     // SAFETY: `sbrk` moves only the break.
     unsafe {
         let now = sbrk(0);
-        if end > now { sbrk((end - now) as isize); }
+        if end > now {
+            sbrk((end - now) as isize);
+        }
         sbrk(0)
     }
 }
@@ -53,7 +55,12 @@ struct SignalAction {
 
 /// Runs `handler` on a fault (`SIG_DFL` for the default), given the fault's `siginfo_t`.
 pub(super) fn on_fault(handler: usize) {
-    let action = SignalAction { handler, mask: [0; SIGNAL_MASK_WORDS], flags: SA_SIGINFO, restorer: 0 };
+    let action = SignalAction {
+        handler,
+        mask: [0; SIGNAL_MASK_WORDS],
+        flags: SA_SIGINFO,
+        restorer: 0,
+    };
     // SAFETY: the C library reads `action` and writes no old action.
     unsafe { sigaction(SIGSEGV, &raw const action, core::ptr::null_mut()) };
 }
@@ -78,7 +85,10 @@ pub(super) fn is_terminal(fd: i32) -> bool {
 /// The bytes of the variable `name`.
 pub(super) fn variable(name: &[u8]) -> Option<&'static [u8]> {
     let mut terminated = [0u8; LONGEST_NAME];
-    terminated.get_mut(..name.len()).filter(|_| name.len() < LONGEST_NAME)?.copy_from_slice(name);
+    terminated
+        .get_mut(..name.len())
+        .filter(|_| name.len() < LONGEST_NAME)?
+        .copy_from_slice(name);
     // SAFETY: `terminated` ends with a NUL.
     let value = unsafe { getenv(terminated.as_ptr()) };
     // SAFETY: the environment's values end with their NUL and outlive the run.

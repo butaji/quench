@@ -8,9 +8,9 @@
 //! the interpreter's own; a row takes the words those read and yields the word they write.
 
 use super::region::Region;
-use super::{frame, word_offset, Stage};
-use crate::bytecode::{Register, RETURN_REGISTER};
+use super::{Stage, frame, word_offset};
 use crate::Value;
+use crate::bytecode::{RETURN_REGISTER, Register};
 
 /// Whether a call record whose result register word is `call` returns its callee's completion
 /// (`RETURN_REGISTER` set): the completion of the callee then completes this call in turn.
@@ -24,33 +24,59 @@ pub fn returns_callee_completion<S: Stage>(stage: &mut S, call: S::Word) -> S::C
 /// `returns_callee_completion` on machine words, for the interpreter's call records.
 #[inline(always)]
 pub fn concrete_returns_callee_completion(result: Register) -> bool {
-    returns_callee_completion(&mut super::Concrete::new(std::ptr::null()), u64::from(result))
+    returns_callee_completion(
+        &mut super::Concrete::new(std::ptr::null()),
+        u64::from(result),
+    )
 }
 
 /// The caller's result register `result` takes `value` in the window at `registers`: the call's
 /// value, which the caller resumes with. Writes one word of the frame region; reads nothing else.
 #[inline(always)]
-pub(crate) fn write_call_result<S: Stage>(stage: &mut S, registers: S::Word, result: Register, value: S::Word) {
-    stage.store_u64(Region::Frame.mutable(), registers, word_offset(result), value);
+pub(crate) fn write_call_result<S: Stage>(
+    stage: &mut S,
+    registers: S::Word,
+    result: Register,
+    value: S::Word,
+) {
+    stage.store_u64(
+        Region::Frame.mutable(),
+        registers,
+        word_offset(result),
+        value,
+    );
 }
 
 /// `write_call_result` on machine words: `registers` is the caller's window address.
 #[inline(always)]
 pub fn concrete_write_call_result(registers: u64, result: Register, value: Value) {
-    write_call_result(&mut super::Concrete::new(std::ptr::null()), registers, result, value.to_bits());
+    write_call_result(
+        &mut super::Concrete::new(std::ptr::null()),
+        registers,
+        result,
+        value.to_bits(),
+    );
 }
 
 /// The value the caller's result register `result` holds in the window at `registers`: a
 /// setter's store yields it (`Completion::Assigns`), the value its caller stored. Reads one word.
 #[inline(always)]
-pub(crate) fn call_result<S: Stage>(stage: &mut S, registers: S::Word, result: Register) -> S::Word {
+pub(crate) fn call_result<S: Stage>(
+    stage: &mut S,
+    registers: S::Word,
+    result: Register,
+) -> S::Word {
     stage.load_u64(Region::Frame.readonly(), registers, word_offset(result))
 }
 
 /// `call_result` on machine words.
 #[inline(always)]
 pub fn concrete_call_result(registers: u64, result: Register) -> Value {
-    Value::from_bits(call_result(&mut super::Concrete::new(std::ptr::null()), registers, result))
+    Value::from_bits(call_result(
+        &mut super::Concrete::new(std::ptr::null()),
+        registers,
+        result,
+    ))
 }
 
 /// The receiver of the frame returning from the window at `window`, its `this` context word
@@ -58,13 +84,20 @@ pub fn concrete_call_result(registers: u64, result: Register) -> Value {
 /// completion takes, and the caller's restore hands back. Reads one word of the frame region.
 #[inline(always)]
 pub(crate) fn returning_this<S: Stage>(stage: &mut S, window: S::Word) -> S::Word {
-    stage.load_u64(Region::Frame.readonly(), window, -((frame::CONTEXT_THIS * frame::VALUE_WORD_BYTES) as i32))
+    stage.load_u64(
+        Region::Frame.readonly(),
+        window,
+        -((frame::CONTEXT_THIS * frame::VALUE_WORD_BYTES) as i32),
+    )
 }
 
 /// `returning_this` on a machine word.
 #[inline(always)]
 pub fn concrete_returning_this(window: u64) -> Value {
-    Value::from_bits(returning_this(&mut super::Concrete::new(std::ptr::null()), window))
+    Value::from_bits(returning_this(
+        &mut super::Concrete::new(std::ptr::null()),
+        window,
+    ))
 }
 
 /// Whether the return of a frame whose packed word is `packed` into the call record whose
@@ -73,7 +106,12 @@ pub fn concrete_returning_this(window: u64) -> Value {
 /// (a lane body's call, which completes its own activation next), a returning one too. Any
 /// other return is a side record's completion or a returning call's chain. Reads the two words.
 #[inline(always)]
-pub(crate) fn plain_return_admits<S: Stage>(stage: &mut S, packed: S::Word, destination: S::Word, into_body: S::Cond) -> S::Cond {
+pub(crate) fn plain_return_admits<S: Stage>(
+    stage: &mut S,
+    packed: S::Word,
+    destination: S::Word,
+    into_body: S::Cond,
+) -> S::Cond {
     let plain = completes_plainly(stage, packed);
     let returning = returns_callee_completion(stage, destination);
     let keeps = stage.not(returning);
@@ -88,12 +126,27 @@ pub(crate) fn plain_return_admits<S: Stage>(stage: &mut S, packed: S::Word, dest
 /// The one step of every plain return; the tier releases the window. Leaves at `miss`, changing
 /// nothing, for any other return.
 #[inline(always)]
-pub fn step_plain_return_of<S: Stage>(stage: &mut S, plain: S::Word, window: S::Word, value: S::Word, into_body: S::Cond,
-    destination: impl FnOnce(&mut S, S::Word) -> S::Word, miss: S::Miss) -> Option<super::protocol::PlainCaller<S::Word>> {
-    let depth = stage.load_u64(Region::Payload.mutable(), plain, frame::PLAIN_DEPTH_AT as i32);
+pub fn step_plain_return_of<S: Stage>(
+    stage: &mut S,
+    plain: S::Word,
+    window: S::Word,
+    value: S::Word,
+    into_body: S::Cond,
+    destination: impl FnOnce(&mut S, S::Word) -> S::Word,
+    miss: S::Miss,
+) -> Option<super::protocol::PlainCaller<S::Word>> {
+    let depth = stage.load_u64(
+        Region::Payload.mutable(),
+        plain,
+        frame::PLAIN_DEPTH_AT as i32,
+    );
     let running = stage.ne_imm(depth, 0u64);
     stage.guard(running, miss)?;
-    let call = stage.load_u64(Region::Frame.mutable(), window, -word_offset(frame::CONTEXT_CALL as u16));
+    let call = stage.load_u64(
+        Region::Frame.mutable(),
+        window,
+        -word_offset(frame::CONTEXT_CALL as u16),
+    );
     let destination = destination(stage, call);
     let packed = frame_packed(stage, window);
     let admits = plain_return_admits(stage, packed, destination, into_body);
@@ -113,15 +166,28 @@ pub fn step_plain_return_of<S: Stage>(stage: &mut S, plain: S::Word, window: S::
 /// with the same value, runs next. A run of such frames pops one step each; the tier releases the
 /// windows. Leaves at `miss`, changing nothing, for any other frame.
 #[inline(always)]
-pub fn step_returning_pop_of<S: Stage>(stage: &mut S, plain: S::Word, window: S::Word,
-    destination: impl FnOnce(&mut S, S::Word) -> S::Word, miss: S::Miss) -> Option<super::protocol::PlainCaller<S::Word>> {
-    let depth = stage.load_u64(Region::Payload.mutable(), plain, frame::PLAIN_DEPTH_AT as i32);
+pub fn step_returning_pop_of<S: Stage>(
+    stage: &mut S,
+    plain: S::Word,
+    window: S::Word,
+    destination: impl FnOnce(&mut S, S::Word) -> S::Word,
+    miss: S::Miss,
+) -> Option<super::protocol::PlainCaller<S::Word>> {
+    let depth = stage.load_u64(
+        Region::Payload.mutable(),
+        plain,
+        frame::PLAIN_DEPTH_AT as i32,
+    );
     let running = stage.ne_imm(depth, 0u64);
     stage.guard(running, miss)?;
     let packed = frame_packed(stage, window);
     let plainly = completes_plainly(stage, packed);
     stage.guard(plainly, miss)?;
-    let call = stage.load_u64(Region::Frame.mutable(), window, -word_offset(frame::CONTEXT_CALL as u16));
+    let call = stage.load_u64(
+        Region::Frame.mutable(),
+        window,
+        -word_offset(frame::CONTEXT_CALL as u16),
+    );
     let destination = destination(stage, call);
     let returning = returns_callee_completion(stage, destination);
     stage.guard(returning, miss)?;
@@ -139,14 +205,21 @@ pub(crate) fn settles_in_lane<S: Stage>(stage: &mut S, observes_lifecycle: S::Co
 /// `settles_in_lane` on a machine fact.
 #[inline(always)]
 pub fn concrete_settles_in_lane(observes_lifecycle: bool) -> bool {
-    settles_in_lane(&mut super::Concrete::new(std::ptr::null()), observes_lifecycle)
+    settles_in_lane(
+        &mut super::Concrete::new(std::ptr::null()),
+        observes_lifecycle,
+    )
 }
 
 /// Whether a settling call's return yields its value with no promise: a call whose result only
 /// the `await` after it reads (no rooted promise) returning a primitive, which awaiting
 /// fulfills as the promise would. Reads the two facts; writes nothing.
 #[inline(always)]
-pub(crate) fn settles_without_promise<S: Stage>(stage: &mut S, rooted: S::Cond, object: S::Cond) -> S::Cond {
+pub(crate) fn settles_without_promise<S: Stage>(
+    stage: &mut S,
+    rooted: S::Cond,
+    object: S::Cond,
+) -> S::Cond {
     let either = stage.any(rooted, object);
     stage.not(either)
 }
@@ -161,7 +234,11 @@ pub fn concrete_settles_without_promise(rooted: bool, object: bool) -> bool {
 /// proper tail call and the caller is strict, which the general dispatch path takes instead.
 /// Reads the two facts; writes nothing.
 #[inline(always)]
-pub(crate) fn admits_returning_call<S: Stage>(stage: &mut S, proper_tail_calls: S::Cond, strict: S::Cond) -> S::Cond {
+pub(crate) fn admits_returning_call<S: Stage>(
+    stage: &mut S,
+    proper_tail_calls: S::Cond,
+    strict: S::Cond,
+) -> S::Cond {
     let proper_strict = stage.all(proper_tail_calls, strict);
     stage.not(proper_strict)
 }
@@ -169,14 +246,22 @@ pub(crate) fn admits_returning_call<S: Stage>(stage: &mut S, proper_tail_calls: 
 /// `admits_returning_call` on machine words.
 #[inline(always)]
 pub fn concrete_admits_returning_call(proper_tail_calls: bool, strict: bool) -> bool {
-    admits_returning_call(&mut super::Concrete::new(std::ptr::null()), proper_tail_calls, strict)
+    admits_returning_call(
+        &mut super::Concrete::new(std::ptr::null()),
+        proper_tail_calls,
+        strict,
+    )
 }
 
 /// The packed word of the frame whose window is `window` (`frame::CONTEXT_PACKED`, call protocol
 /// v2 stage C): function, flags and argc. Reads one word of the frame region.
 #[inline(always)]
 pub fn frame_packed<S: Stage>(stage: &mut S, window: S::Word) -> S::Word {
-    stage.load_u64(Region::Frame.readonly(), window, -((frame::CONTEXT_PACKED * frame::VALUE_WORD_BYTES) as i32))
+    stage.load_u64(
+        Region::Frame.readonly(),
+        window,
+        -((frame::CONTEXT_PACKED * frame::VALUE_WORD_BYTES) as i32),
+    )
 }
 
 /// Whether a frame whose packed word is `packed` completes from its header alone: no side-record
@@ -203,7 +288,14 @@ pub(crate) fn concrete_frame_completes_plainly(window: u64) -> bool {
 /// record its side record names, one-frame-one-call.md F4 (3)). Zero for a frame whose header
 /// is all of it. Writes nothing.
 #[inline(always)]
-pub(crate) fn side_flags<S: Stage>(stage: &mut S, keeps: S::Cond, env: S::Cond, crosses: S::Cond, completes: S::Cond, owns: S::Cond) -> S::Word {
+pub(crate) fn side_flags<S: Stage>(
+    stage: &mut S,
+    keeps: S::Cond,
+    env: S::Cond,
+    crosses: S::Cond,
+    completes: S::Cond,
+    owns: S::Cond,
+) -> S::Word {
     let none = stage.constant(0);
     let keeps_flag = stage.constant(frame::KEEPS_FLAG);
     let env_flag = stage.constant(frame::ENV_FLAG);
@@ -223,8 +315,21 @@ pub(crate) fn side_flags<S: Stage>(stage: &mut S, keeps: S::Cond, env: S::Cond, 
 
 /// `side_flags` on machine facts.
 #[inline(always)]
-pub fn concrete_side_flags(keeps: bool, env: bool, crosses: bool, completes: bool, owns: bool) -> u64 {
-    side_flags(&mut super::Concrete::new(std::ptr::null()), keeps, env, crosses, completes, owns)
+pub fn concrete_side_flags(
+    keeps: bool,
+    env: bool,
+    crosses: bool,
+    completes: bool,
+    owns: bool,
+) -> u64 {
+    side_flags(
+        &mut super::Concrete::new(std::ptr::null()),
+        keeps,
+        env,
+        crosses,
+        completes,
+        owns,
+    )
 }
 
 /// Write `flags` as the side-record flags of the frame header below `window`
@@ -236,7 +341,12 @@ pub(crate) fn write_side_flags<S: Stage>(stage: &mut S, window: S::Word, flags: 
     let packed = frame_packed(stage, window);
     let kept = stage.and_imm(packed, !frame::SIDE_FLAGS);
     let packed = stage.or(kept, flags);
-    stage.store_u64(Region::Frame.mutable(), window, -((frame::CONTEXT_PACKED * frame::VALUE_WORD_BYTES) as i32), packed);
+    stage.store_u64(
+        Region::Frame.mutable(),
+        window,
+        -((frame::CONTEXT_PACKED * frame::VALUE_WORD_BYTES) as i32),
+        packed,
+    );
 }
 
 /// `write_side_flags` on machine words.

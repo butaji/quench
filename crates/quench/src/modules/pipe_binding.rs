@@ -37,11 +37,7 @@ fn err(c: &mut Context<'_>, message: &str) -> Result<RootedError, RootedError> {
     Ok(c.throw(e))
 }
 fn identity(c: &mut Context<'_>, r: RootId) -> Result<Option<u64>, RootedError> {
-    let ids = node_state(c)
-        .borrow()
-        .native_pipe
-        .identities
-        .clone();
+    let ids = node_state(c).borrow().native_pipe.identities.clone();
     for (w, id) in ids {
         if let Some(o) = c.resolve_host_weak_root(w) {
             if c.strict_equal_rooted(o, r)? {
@@ -81,21 +77,61 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let p = get(c, ctor, "prototype")?;
         let parent = super::tcp_binding::libuv_prototype(c)?;
         c.set_prototype_rooted(p, parent)?;
-        functions(c, p, &[
-            ("open", crate::host::shared_vm::marked_operation!("nativePipeOpen")),
-            ("bind", crate::host::shared_vm::marked_operation!("nativePipeBind")),
-            ("readStart", crate::host::shared_vm::marked_operation!("nativePipeReadStart")),
-            ("readStop", crate::host::shared_vm::marked_operation!("nativePipeReadStop")),
-            ("writeUtf8String", crate::host::shared_vm::marked_operation!("nativePipeWriteUtf8")),
-            ("writeBuffer", crate::host::shared_vm::marked_operation!("nativePipeWriteBuffer")),
-            ("close", crate::host::shared_vm::marked_operation!("nativePipeClose")),
-            ("ref", crate::host::shared_vm::marked_operation!("nativePipeRef")),
-            ("unref", crate::host::shared_vm::marked_operation!("nativePipeUnref")),
-            ("hasRef", crate::host::shared_vm::marked_operation!("nativePipeHasRef")),
-        ])?;
+        functions(
+            c,
+            p,
+            &[
+                (
+                    "open",
+                    crate::host::shared_vm::marked_operation!("nativePipeOpen"),
+                ),
+                (
+                    "bind",
+                    crate::host::shared_vm::marked_operation!("nativePipeBind"),
+                ),
+                (
+                    "readStart",
+                    crate::host::shared_vm::marked_operation!("nativePipeReadStart"),
+                ),
+                (
+                    "readStop",
+                    crate::host::shared_vm::marked_operation!("nativePipeReadStop"),
+                ),
+                (
+                    "writeUtf8String",
+                    crate::host::shared_vm::marked_operation!("nativePipeWriteUtf8"),
+                ),
+                (
+                    "writeBuffer",
+                    crate::host::shared_vm::marked_operation!("nativePipeWriteBuffer"),
+                ),
+                (
+                    "close",
+                    crate::host::shared_vm::marked_operation!("nativePipeClose"),
+                ),
+                (
+                    "ref",
+                    crate::host::shared_vm::marked_operation!("nativePipeRef"),
+                ),
+                (
+                    "unref",
+                    crate::host::shared_vm::marked_operation!("nativePipeUnref"),
+                ),
+                (
+                    "hasRef",
+                    crate::host::shared_vm::marked_operation!("nativePipeHasRef"),
+                ),
+            ],
+        )?;
         for (name, op) in [
-            ("fd", crate::host::shared_vm::marked_operation!("nativePipeFd")),
-            ("writeQueueSize", crate::host::shared_vm::marked_operation!("nativePipeQueue")),
+            (
+                "fd",
+                crate::host::shared_vm::marked_operation!("nativePipeFd"),
+            ),
+            (
+                "writeQueueSize",
+                crate::host::shared_vm::marked_operation!("nativePipeQueue"),
+            ),
         ] {
             let f = c.host_function(op.id())?;
             let d = c.object_rooted()?;
@@ -289,12 +325,7 @@ pub(crate) fn read_stop(
 }
 fn reference(c: &mut Context<'_>, r: RootId, value: bool) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
-    if let Some(e) = node_state(c)
-        .borrow_mut()
-        .native_pipe
-        .entries
-        .get_mut(&id)
-    {
+    if let Some(e) = node_state(c).borrow_mut().native_pipe.entries.get_mut(&id) {
         e.referenced = value;
         if let Some(p) = &mut e.pipe {
             p.reference(value);
@@ -557,7 +588,9 @@ fn queue_write_context(
     status: i32,
 ) -> Result<(), RootedError> {
     let status = c.number(status as f64);
-    let callback = c.host_function(crate::host::shared_vm::operation!("nativePipeWriteComplete"))?;
+    let callback = c.host_function(crate::host::shared_vm::operation!(
+        "nativePipeWriteComplete"
+    ))?;
     let resource = request
         .lease
         .resource()
@@ -913,15 +946,28 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
 }
 
 impl State {
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-        let Self { identities, entries, reads, next_read } = self;
-        require_quiescent(identities.is_empty() && entries.is_empty() && reads.is_empty(), "a pipe")?;
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        let Self {
+            identities,
+            entries,
+            reads,
+            next_read,
+        } = self;
+        require_quiescent(
+            identities.is_empty() && entries.is_empty() && reads.is_empty(),
+            "a pipe",
+        )?;
         next_read.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         self.next_read = crate::host::startup_snapshot::HostSnap::read(reader)?;
         Ok(())
     }
 }
-

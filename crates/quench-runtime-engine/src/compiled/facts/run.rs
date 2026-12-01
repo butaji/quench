@@ -1,15 +1,20 @@
 //! The fixpoint of `transfer` over the control-flow graph, and the replay of its rows: the one
 //! analysis, which every consumer of a type, a range or a length relation reads.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::lengths::Relations;
 use super::ranges::{self, Edge};
-use super::{hold_contracts, join_types, meet_relations, set, transfer_observed, Contract, Facts, Flow, Observed, INLINE_ANALYSIS_ITEMS};
-use quench_runtime::bytecode::{Constant, ControlFlowLayout, Register, ResidualProgram, WideInstruction};
+use super::{
+    Contract, Facts, Flow, INLINE_ANALYSIS_ITEMS, Observed, hold_contracts, join_types,
+    meet_relations, set, transfer_observed,
+};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use quench_runtime::bytecode::{
+    Constant, ControlFlowLayout, Register, ResidualProgram, WideInstruction,
+};
 use quench_runtime::typed_ir::{IntRange, Type, WIDENING_ROUNDS};
-use std::cell::{Cell, RefCell};
 use quench_runtime::vm::operations::NumberRelation;
+use std::cell::{Cell, RefCell};
 
 /// The abstract state of a run at one point: the registers' types (a range is a type), and the
 /// length relations a unit-proving run tracks beside them.
@@ -66,7 +71,13 @@ pub(crate) struct Seeds<'a> {
 impl<'a> Seeds<'a> {
     /// A type-only run that takes `observed` reads and no contract.
     pub(crate) fn observing(observed: Observed<'a>) -> Self {
-        Self { contracts: &[], observed, entering: &[], model: None, signless: &[] }
+        Self {
+            contracts: &[],
+            observed,
+            entering: &[],
+            model: None,
+            signless: &[],
+        }
     }
 }
 
@@ -92,49 +103,84 @@ impl Point {
     /// The state at the entry: the checked inputs, an int32 one taking the range the entry
     /// guards where it has one.
     fn entering(initial: &[Type], seeds: Seeds<'_>) -> Self {
-        let mut types: smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]> = initial.iter().copied().collect();
+        let mut types: smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]> =
+            initial.iter().copied().collect();
         for &(register, range) in seeds.entering {
             if let Some(slot) = types.get_mut(usize::from(register))
-                && let Some(narrowed) = slot.int_range().and_then(|known| known.intersect(range)) {
+                && let Some(narrowed) = slot.int_range().and_then(|known| known.intersect(range))
+            {
                 *slot = Type::int(narrowed);
             }
         }
-        let relations = seeds.model.map_or_else(Relations::default, |_| Relations::new(initial.len()));
+        let relations = seeds
+            .model
+            .map_or_else(Relations::default, |_| Relations::new(initial.len()));
         Self { types, relations }
     }
 
     /// The state on the edge of the comparison `instruction` that is taken where it is `truth`.
     /// An edge no value reaches keeps what it has: the lowering still branches to it.
     fn refine(&mut self, constants: &[Constant], instruction: WideInstruction, truth: bool) {
-        let Some(relation) = NumberRelation::from_operator(instruction.binary_operator_field()) else { return };
+        let Some(relation) = NumberRelation::from_operator(instruction.binary_operator_field())
+        else {
+            return;
+        };
         let operands = [instruction.operand_b(), instruction.operand_c()];
-        self.relations.bound(ranges::effective_relation(relation, truth), operands);
-        let Edge::Refined(refined) = Edge::of(&ranges::lookup(&self.types, constants), relation, truth, operands) else { return };
+        self.relations
+            .bound(ranges::effective_relation(relation, truth), operands);
+        let Edge::Refined(refined) = Edge::of(
+            &ranges::lookup(&self.types, constants),
+            relation,
+            truth,
+            operands,
+        ) else {
+            return;
+        };
         for (operand, range) in operands.into_iter().zip(refined) {
-            if let Some(register) = operand.register_index() { set(&mut self.types, register, Type::int(range)); }
+            if let Some(register) = operand.register_index() {
+                set(&mut self.types, register, Type::int(range));
+            }
         }
     }
 
     /// Whether the int32 arithmetic or step of `instruction` is exact in int32 here, whatever
     /// int32 operands reach it.
-    pub(crate) fn overflow_free(&self, constants: &[Constant], instruction: WideInstruction) -> bool {
-        ranges::exact(&ranges::lookup(&self.types, constants), instruction).is_some_and(|range| range.fits_int32())
+    pub(crate) fn overflow_free(
+        &self,
+        constants: &[Constant],
+        instruction: WideInstruction,
+    ) -> bool {
+        ranges::exact(&ranges::lookup(&self.types, constants), instruction)
+            .is_some_and(|range| range.fits_int32())
     }
 
     /// Whether `register` holds a Number at this point on every path into it (`Type::NUMBER`).
     pub(crate) fn holds_number(&self, register: Register) -> bool {
-        self.types.get(usize::from(register)).is_some_and(|ty| ty.is_subtype(Type::NUMBER))
+        self.types
+            .get(usize::from(register))
+            .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
     }
 
     /// Whether `register` holds an int32 at this point on every path into it (`Type::INT32`).
     pub(crate) fn holds_int32(&self, register: Register) -> bool {
-        self.types.get(usize::from(register)).is_some_and(|ty| ty.is_subtype(Type::INT32))
+        self.types
+            .get(usize::from(register))
+            .is_some_and(|ty| ty.is_subtype(Type::INT32))
     }
 
     /// The range of the result of the arithmetic of `instruction` where it leaves int32 but is
     /// an integer Number of `IntRange::WORD` (`ranges::index_range`).
-    pub(crate) fn index_range(&self, constants: &[Constant], instruction: WideInstruction, signless: bool) -> Option<IntRange> {
-        ranges::index_range(&ranges::lookup(&self.types, constants), instruction, signless)
+    pub(crate) fn index_range(
+        &self,
+        constants: &[Constant],
+        instruction: WideInstruction,
+        signless: bool,
+    ) -> Option<IntRange> {
+        ranges::index_range(
+            &ranges::lookup(&self.types, constants),
+            instruction,
+            signless,
+        )
     }
 
     /// Whether the product of `instruction` is no negative zero, whatever operands reach it.
@@ -147,13 +193,27 @@ impl Model<'_> {
     /// The inlined call whose marker is `pc` initializes the callee's registers: its window is
     /// unknown, and each passed argument is a copy of the caller's register.
     fn enter_frame(&self, pc: usize, point: &mut Point) {
-        let Some(frame) = self.unit.markers.iter().position(|marker| *marker == pc).map(|index| self.unit.frames[index]) else { return };
+        let Some(frame) = self
+            .unit
+            .markers
+            .iter()
+            .position(|marker| *marker == pc)
+            .map(|index| self.unit.frames[index])
+        else {
+            return;
+        };
         for register in frame.base..frame.base + frame.registers {
             set(&mut point.types, register, Type::ANY);
             point.relations.kill(register);
         }
-        for (to, from) in frame.passed_registers(self.program.function(frame.target.function as usize)) {
-            let copied = point.types.get(usize::from(from)).copied().unwrap_or(Type::ANY);
+        for (to, from) in
+            frame.passed_registers(self.program.function(frame.target.function as usize))
+        {
+            let copied = point
+                .types
+                .get(usize::from(from))
+                .copied()
+                .unwrap_or(Type::ANY);
             set(&mut point.types, to, copied);
             point.relations.copy(to, from);
         }
@@ -168,28 +228,64 @@ fn step(point: &mut Point, text: &Text<'_>, seeds: Seeds<'_>, pc: usize) -> Flow
         // A store of a Number runs no guest code (its value and key convert without a call).
         let numeric_store = point.numeric_store(instruction);
         let lookup = ranges::lookup(&point.types, text.constants);
-        point.relations.step(&model, pc, instruction, text.written, &lookup, numeric_store);
+        point.relations.step(
+            &model,
+            pc,
+            instruction,
+            text.written,
+            &lookup,
+            numeric_store,
+        );
     }
     // A direct own read proves its receiver before defining its result.
     // If result and receiver alias, transfer kills that refinement.
-    if let Some((register, shape)) = (text.own_shape)(pc) { set(&mut point.types, register, Type::direct_object(shape)); }
-    let signless = seeds.signless.binary_search(&pc).is_ok()
-        .then(|| ranges::signless_range(&ranges::lookup(&point.types, text.constants), instruction)).flatten();
-    let flow = transfer_observed(&mut point.types, instruction, text.constants, text.written, text.native_calls, seeds.observed.at(pc));
-    if let Some(range) = signless { set(&mut point.types, instruction.result_register(), Type::int(range)); }
+    if let Some((register, shape)) = (text.own_shape)(pc) {
+        set(&mut point.types, register, Type::direct_object(shape));
+    }
+    let signless = seeds
+        .signless
+        .binary_search(&pc)
+        .is_ok()
+        .then(|| ranges::signless_range(&ranges::lookup(&point.types, text.constants), instruction))
+        .flatten();
+    let flow = transfer_observed(
+        &mut point.types,
+        instruction,
+        text.constants,
+        text.written,
+        text.native_calls,
+        seeds.observed.at(pc),
+    );
+    if let Some(range) = signless {
+        set(
+            &mut point.types,
+            instruction.result_register(),
+            Type::int(range),
+        );
+    }
     flow
 }
 
 /// The block led by `leader` run from `point`, where `visit` sees the state before each
 /// instruction; the PC of its last instruction and where control goes from it.
-fn run_block(point: &mut Point, text: &Text<'_>, seeds: Seeds<'_>, leader: usize,
-    mut visit: impl FnMut(usize, &Point)) -> (usize, Flow) {
+fn run_block(
+    point: &mut Point,
+    text: &Text<'_>,
+    seeds: Seeds<'_>,
+    leader: usize,
+    mut visit: impl FnMut(usize, &Point),
+) -> (usize, Flow) {
     let mut pc = leader;
     loop {
         visit(pc, point);
         let flow = step(point, text, seeds, pc);
         let next = pc + 1;
-        if !matches!(flow, Flow::Next) || next >= text.instructions.len() || text.leaders.contains(next) { return (pc, flow); }
+        if !matches!(flow, Flow::Next)
+            || next >= text.instructions.len()
+            || text.leaders.contains(next)
+        {
+            return (pc, flow);
+        }
         pc = next;
     }
 }
@@ -197,7 +293,12 @@ fn run_block(point: &mut Point, text: &Text<'_>, seeds: Seeds<'_>, leader: usize
 impl Facts {
     /// Each reachable block replayed from its row, as the fixed point ran it: `visit` sees the
     /// state before each instruction.
-    pub(crate) fn replay(&self, text: &Text<'_>, seeds: Seeds<'_>, mut visit: impl FnMut(usize, &Point)) {
+    pub(crate) fn replay(
+        &self,
+        text: &Text<'_>,
+        seeds: Seeds<'_>,
+        mut visit: impl FnMut(usize, &Point),
+    ) {
         for start in (0..text.instructions.len()).filter(|pc| self.at(*pc).is_some()) {
             let mut point = self.point_at(start);
             run_block(&mut point, text, seeds, start, &mut visit);
@@ -206,10 +307,32 @@ impl Facts {
 }
 
 /// The fixpoint of `transfer` over the CFG, seeded by checked region-entry facts.
-pub(crate) fn analyze(entry: usize, initial: &[Type], instructions: &[WideInstruction],
-    leaders: &quench_runtime::dataflow::BitSet, constants: &[Constant], written: &dyn Fn(WideInstruction) -> super::Writes,
-    own_shape: &dyn Fn(usize) -> Option<(Register, u32)>, native_calls: bool, raises: &[Raise], seeds: Seeds<'_>) -> Facts {
-    analyze_text(&Text { entry, instructions, leaders, constants, written, own_shape, native_calls, raises }, initial, seeds)
+pub(crate) fn analyze(
+    entry: usize,
+    initial: &[Type],
+    instructions: &[WideInstruction],
+    leaders: &quench_runtime::dataflow::BitSet,
+    constants: &[Constant],
+    written: &dyn Fn(WideInstruction) -> super::Writes,
+    own_shape: &dyn Fn(usize) -> Option<(Register, u32)>,
+    native_calls: bool,
+    raises: &[Raise],
+    seeds: Seeds<'_>,
+) -> Facts {
+    analyze_text(
+        &Text {
+            entry,
+            instructions,
+            leaders,
+            constants,
+            written,
+            own_shape,
+            native_calls,
+            raises,
+        },
+        initial,
+        seeds,
+    )
 }
 
 /// A block's input as `solve` holds it: the row of the block led by `heads[block]`, its types
@@ -227,14 +350,37 @@ struct Row {
 
 impl Row {
     fn of(block: usize, point: Point) -> Self {
-        let Relations { length_of, below, under, atmost, twice, .. } = point.relations;
-        Self { block, types: point.types, length_of, below, under, atmost, twice }
+        let Relations {
+            length_of,
+            below,
+            under,
+            atmost,
+            twice,
+            ..
+        } = point.relations;
+        Self {
+            block,
+            types: point.types,
+            length_of,
+            below,
+            under,
+            atmost,
+            twice,
+        }
     }
 
     /// The state on entry to the block: its relations name the registers their rows do.
     fn point(&self) -> Point {
-        Point { types: self.types.clone(),
-            relations: Relations::of_rows(self.length_of.clone(), self.below.clone(), self.under.clone(), self.atmost.clone(), self.twice.clone()) }
+        Point {
+            types: self.types.clone(),
+            relations: Relations::of_rows(
+                self.length_of.clone(),
+                self.below.clone(),
+                self.under.clone(),
+                self.atmost.clone(),
+                self.twice.clone(),
+            ),
+        }
     }
 }
 
@@ -274,12 +420,16 @@ impl FactFlow<'_, '_, '_> {
     /// The edge to `pc` in the state `point`, backward where `backward`. An edge past the end
     /// reaches no row.
     fn send(&mut self, pc: usize, point: Point, backward: bool) {
-        if pc >= self.text.instructions.len() { return; }
+        if pc >= self.text.instructions.len() {
+            return;
+        }
         let block = self.block_of(pc);
         debug_assert!(block.is_some(), "an edge's target PC {pc} leads no block");
         let Some(block) = block else { return };
         self.targets.push(block);
-        self.sends.get_mut().push((Some(Row::of(block, point)), backward));
+        self.sends
+            .get_mut()
+            .push((Some(Row::of(block, point)), backward));
     }
 
     /// The jump at `pc` to `target`, and the fallthrough of a conditional one, each edge in the
@@ -287,17 +437,25 @@ impl FactFlow<'_, '_, '_> {
     fn branch(&mut self, (pc, target): (usize, usize), mut point: Point) {
         let text = self.text;
         let instruction = text.instructions[pc];
-        let conditional = instruction.op().control_flow_layout() == ControlFlowLayout::ConditionalJump;
-        let comparison = quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::CompareJump);
+        let conditional =
+            instruction.op().control_flow_layout() == ControlFlowLayout::ConditionalJump;
+        let comparison = quench_runtime::staged::meaning::means(
+            instruction,
+            quench_runtime::staged::meaning::Meaning::CompareJump,
+        );
         // Only a comparison refines its edges apart; any other conditional jump sends one state
         // both ways.
         let refines = conditional && comparison;
         let mut following = refines.then(|| point.clone());
         if comparison {
             point.refine(text.constants, instruction, false);
-            if let Some(following) = following.as_mut() { following.refine(text.constants, instruction, true); }
+            if let Some(following) = following.as_mut() {
+                following.refine(text.constants, instruction, true);
+            }
         }
-        if target == text.entry && target <= pc { self.join_backedge(&point.types); }
+        if target == text.entry && target <= pc {
+            self.join_backedge(&point.types);
+        }
         match following {
             Some(following) => {
                 self.send(target, point, target <= pc);
@@ -313,17 +471,28 @@ impl FactFlow<'_, '_, '_> {
 
     /// The join of the entry's backedge inputs, without the unknown external input.
     fn join_backedge(&mut self, types: &[Type]) {
-        if self.backedge.is_empty() { self.backedge.extend_from_slice(types); return; }
-        for (known, incoming) in self.backedge.iter_mut().zip(types) { *known = known.join(*incoming); }
+        if self.backedge.is_empty() {
+            self.backedge.extend_from_slice(types);
+            return;
+        }
+        for (known, incoming) in self.backedge.iter_mut().zip(types) {
+            *known = known.join(*incoming);
+        }
     }
 
     /// What a join that `changed` the row of `block` does beside: it counts toward the block's
     /// widening, and a block a previous body left at forgets its types.
     fn joined(&self, row: &mut Row, changed: bool) {
-        if !changed { return; }
+        if !changed {
+            return;
+        }
         let rounds = &self.rounds[row.block];
         rounds.set(rounds.get().saturating_add(1));
-        if self.seeds.model.is_some_and(|model| model.generic.contains(&self.heads[row.block])) {
+        if self
+            .seeds
+            .model
+            .is_some_and(|model| model.generic.contains(&self.heads[row.block]))
+        {
             row.types.fill(Type::ANY);
         }
     }
@@ -341,7 +510,9 @@ impl quench_runtime::dataflow::Dataflow for FactFlow<'_, '_, '_> {
     }
 
     fn entry_state(&self, block: usize) -> Option<Row> {
-        if self.heads[block] != self.text.entry { return None; }
+        if self.heads[block] != self.text.entry {
+            return None;
+        }
         let point = self.entry.clone()?;
         Some(self.admit(block, Row::of(block, point)))
     }
@@ -356,8 +527,22 @@ impl quench_runtime::dataflow::Dataflow for FactFlow<'_, '_, '_> {
         let block = into.block;
         let widening = self.headers[block].get() && self.rounds[block].get() >= WIDENING_ROUNDS;
         let mut changed = join_types(&mut into.types, &incoming.types, widening);
-        changed |= meet_relations([&mut into.length_of, &mut into.below, &mut into.under, &mut into.atmost, &mut into.twice],
-            [incoming.length_of.as_slice(), incoming.below.as_slice(), incoming.under.as_slice(), incoming.atmost.as_slice(), incoming.twice.as_slice()]);
+        changed |= meet_relations(
+            [
+                &mut into.length_of,
+                &mut into.below,
+                &mut into.under,
+                &mut into.atmost,
+                &mut into.twice,
+            ],
+            [
+                incoming.length_of.as_slice(),
+                incoming.below.as_slice(),
+                incoming.under.as_slice(),
+                incoming.atmost.as_slice(),
+                incoming.twice.as_slice(),
+            ],
+        );
         changed |= hold_contracts(self.seeds.contracts, self.heads[block], &mut into.types);
         self.joined(into, changed);
         changed
@@ -373,7 +558,10 @@ impl quench_runtime::dataflow::Dataflow for FactFlow<'_, '_, '_> {
         let ended = run_block(&mut point, text, seeds, self.heads[block], |pc, state| {
             reached.insert(pc);
             let first = text.raises.partition_point(|raise| raise.0 < pc);
-            for &(_, target, bound) in text.raises[first..].iter().take_while(|raise| raise.0 == pc) {
+            for &(_, target, bound) in text.raises[first..]
+                .iter()
+                .take_while(|raise| raise.0 == pc)
+            {
                 let mut caught = state.clone();
                 if let Some(register) = bound {
                     set(&mut caught.types, register, Type::ANY);
@@ -386,22 +574,36 @@ impl quench_runtime::dataflow::Dataflow for FactFlow<'_, '_, '_> {
             (_, Flow::Leaves) => {}
             (last, Flow::Next) => self.send(last + 1, point, false),
             (last, Flow::To(target)) => self.branch((last, target), point),
-            (last, Flow::Table) => for entry in quench_runtime::bytecode::branch_table_entries(last, text.instructions[last]) {
-                self.send(entry, point.clone(), entry <= last);
-            },
+            (last, Flow::Table) => {
+                for entry in
+                    quench_runtime::bytecode::branch_table_entries(last, text.instructions[last])
+                {
+                    self.send(entry, point.clone(), entry <= last);
+                }
+            }
         }
         for (pc, target, caught) in raised.drain(..) {
             self.send(target, caught, target <= pc);
         }
         self.raised = raised;
         // The edges carry their own states (`transfer_edge_at`).
-        Row { block, types: smallvec::SmallVec::new(), length_of: Vec::new(), below: Vec::new(), under: Vec::new(), atmost: Vec::new(), twice: Vec::new() }
+        Row {
+            block,
+            types: smallvec::SmallVec::new(),
+            length_of: Vec::new(),
+            below: Vec::new(),
+            under: Vec::new(),
+            atmost: Vec::new(),
+            twice: Vec::new(),
+        }
     }
 
     fn transfer_edge_at(&self, _block: usize, index: usize, _out: &Row) -> Row {
         let (row, backward) = std::mem::take(&mut self.sends.borrow_mut()[index]);
         let row = row.expect("each edge is taken once per transfer");
-        if backward { self.headers[row.block].set(true); }
+        if backward {
+            self.headers[row.block].set(true);
+        }
         row
     }
 }
@@ -411,14 +613,29 @@ impl quench_runtime::dataflow::Dataflow for FactFlow<'_, '_, '_> {
 fn heads(text: &Text<'_>) -> Vec<usize> {
     let length = text.instructions.len();
     let mut heads: quench_runtime::dataflow::BitSet = text.leaders.clone();
-    let mut add = |pc: usize| if pc < length { heads.insert(pc); };
+    let mut add = |pc: usize| {
+        if pc < length {
+            heads.insert(pc);
+        }
+    };
     add(text.entry);
     for (pc, instruction) in text.instructions.iter().enumerate() {
         let layout = instruction.op().control_flow_layout();
-        if layout.jumps() || quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::CompareJump) { add(instruction.jump_target() as usize); }
-        if layout == ControlFlowLayout::ConditionalJump { add(pc + 1); }
+        if layout.jumps()
+            || quench_runtime::staged::meaning::means(
+                instruction,
+                quench_runtime::staged::meaning::Meaning::CompareJump,
+            )
+        {
+            add(instruction.jump_target() as usize);
+        }
+        if layout == ControlFlowLayout::ConditionalJump {
+            add(pc + 1);
+        }
     }
-    for &(_, target, _) in text.raises { add(target); }
+    for &(_, target, _) in text.raises {
+        add(target);
+    }
     heads.iter().filter(|&pc| pc < length).collect()
 }
 
@@ -428,7 +645,8 @@ pub(crate) fn analyze_text(text: &Text<'_>, initial: &[Type], seeds: Seeds<'_>) 
     let heads = heads(text);
     let blocks = heads.len();
     let mut flow = FactFlow {
-        text, seeds,
+        text,
+        seeds,
         entry: (text.entry < length).then(|| Point::entering(initial, seeds)),
         rounds: (0..blocks).map(|_| Cell::new(0)).collect(),
         headers: (0..blocks).map(|_| Cell::new(false)).collect(),
@@ -445,7 +663,17 @@ pub(crate) fn analyze_text(text: &Text<'_>, initial: &[Type], seeds: Seeds<'_>) 
     facts.backedge = flow.backedge;
     for (row, pc) in rows.into_iter().zip(flow.heads) {
         let Some(row) = row else { continue };
-        facts.store_row(pc, &row.types, [&row.length_of, &row.below, &row.under, &row.atmost, &row.twice]);
+        facts.store_row(
+            pc,
+            &row.types,
+            [
+                &row.length_of,
+                &row.below,
+                &row.under,
+                &row.atmost,
+                &row.twice,
+            ],
+        );
     }
     facts
 }

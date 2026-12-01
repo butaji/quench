@@ -23,7 +23,9 @@ impl Vm {
         self.restore_queue_program();
         let previous = self.host.enter_job_context(context);
         let chainable = std::mem::replace(&mut self.chainable_job, false);
-        let outcome = self.promise_job_boundary(Some(context), true).and_then(|()| body(self));
+        let outcome = self
+            .promise_job_boundary(Some(context), true)
+            .and_then(|()| body(self));
         self.chainable_job = chainable;
         self.restore_queue_program();
         let after = self.promise_job_boundary(Some(context), false);
@@ -38,7 +40,9 @@ impl Vm {
         p: &ResidualProgram,
         reaction: PromiseJob,
     ) -> Result<(), JsError> {
-        self.run_promise_job(reaction.realm, reaction.execution_context.get(), |vm| vm.promise_reaction_body(p, reaction))
+        self.run_promise_job(reaction.realm, reaction.execution_context.get(), |vm| {
+            vm.promise_reaction_body(p, reaction)
+        })
     }
 
     /// NewPromiseResolveThenableJob's body.
@@ -51,7 +55,11 @@ impl Vm {
             if vm.is_intrinsic_promise_then(thenable.then)
                 && vm.is_promise(thenable.thenable)
                 && (vm.realm.promise.reaction_capabilities.is_empty()
-                    || !vm.realm.promise.reaction_capabilities.contains_key(&thenable.promise))
+                    || !vm
+                        .realm
+                        .promise
+                        .reaction_capabilities
+                        .contains_key(&thenable.promise))
             {
                 return vm.promise_then_resolving(p, thenable.thenable, thenable.promise);
             }

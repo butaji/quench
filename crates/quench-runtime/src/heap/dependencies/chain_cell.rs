@@ -31,7 +31,10 @@ impl ChainCell {
         let word = CELL_SLAB.try_with(|slab| {
             let mut free = slab.borrow_mut();
             if free.is_empty() {
-                let chunk: &'static [AtomicU64] = (0..CELL_CHUNK).map(|_| AtomicU64::new(0)).collect::<Vec<_>>().leak();
+                let chunk: &'static [AtomicU64] = (0..CELL_CHUNK)
+                    .map(|_| AtomicU64::new(0))
+                    .collect::<Vec<_>>()
+                    .leak();
                 free.extend(chunk.iter());
             }
             free.pop()
@@ -70,7 +73,11 @@ impl Eq for ChainCell {}
 
 impl std::fmt::Debug for ChainCell {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_tuple("ChainCell").field(&self.id).field(&self.holds()).finish()
+        formatter
+            .debug_tuple("ChainCell")
+            .field(&self.id)
+            .field(&self.holds())
+            .finish()
     }
 }
 

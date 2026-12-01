@@ -37,7 +37,9 @@ impl Vm {
         #[cfg(feature = "profile-aggregate")]
         self.profile.string_concat(false);
         // Not interned: hashing the result would read every unit of a growing `out += n`.
-        let text = self.coerce_js_string(p, left)?.concat(&self.coerce_js_string(p, right)?);
+        let text = self
+            .coerce_js_string(p, left)?
+            .concat(&self.coerce_js_string(p, right)?);
         Ok(self.heap.alloc_string(text))
     }
 
@@ -52,7 +54,10 @@ impl Vm {
     ) -> Option<Value> {
         let (left_string, right_string) = (self.is_string(left), self.is_string(right));
         let converts = |string: bool, value: Value| string || value.as_number().is_some();
-        if !(left_string || right_string) || !converts(left_string, left) || !converts(right_string, right) {
+        if !(left_string || right_string)
+            || !converts(left_string, left)
+            || !converts(right_string, right)
+        {
             return None;
         }
         self.concatenate(p, left, right).ok()

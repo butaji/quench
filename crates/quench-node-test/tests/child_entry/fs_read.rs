@@ -245,19 +245,38 @@ fn read_file_before_buffer_keeps_node_buffer_semantics() {
     for (case, expected) in [
         ("proto", r#"true true true\ntrue true true"#),
         ("ctor-first", r#"true Buffer Buffer"#),
-        ("pool", r#"7684 65600 0 100000 0 65600\ntrue 7688\ntrue 56\ntransfer TypeError"#),
-        ("inspect", r#"<Buffer 00 0\n100 acc,true,false, data,true,true,true data,false,true,true"#),
-        ("desc-first", r#"acc,true,false, acc,true,false, data,true,true,true data,true,true,true\n97"#),
+        (
+            "pool",
+            r#"7684 65600 0 100000 0 65600\ntrue 7688\ntrue 56\ntransfer TypeError"#,
+        ),
+        (
+            "inspect",
+            r#"<Buffer 00 0\n100 acc,true,false, data,true,true,true data,false,true,true"#,
+        ),
+        (
+            "desc-first",
+            r#"acc,true,false, acc,true,false, data,true,true,true data,true,true,true\n97"#,
+        ),
         ("write-first", r#"mine mine 79"#),
         ("delete-first", r#"function false 95"#),
         ("define-first", r#"data,false,true,false 1 94"#),
         ("buffer-first", r#"function true 97 true"#),
         ("parent", r#"true true"#),
         ("freeze", r#"true function 97"#),
-        ("forin", r#"95 ["readBigUInt64LE","readBigUInt64BE","readBigUint64LE"] ["swap32","swap64","toLocaleString"]"#),
-        ("sym", r#"function true ["Symbol(nodejs.util.inspect.custom)"]"#),
+        (
+            "forin",
+            r#"95 ["readBigUInt64LE","readBigUInt64BE","readBigUint64LE"] ["swap32","swap64","toLocaleString"]"#,
+        ),
+        (
+            "sym",
+            r#"function true ["Symbol(nodejs.util.inspect.custom)"]"#,
+        ),
         ("stream-first", r#"function 00010203 true 97"#),
     ] {
-        assert_eq!(run_quench(&entry, &[case]), format!("{}\n", expected.replace("\\n", "\n")), "{case}");
+        assert_eq!(
+            run_quench(&entry, &[case]),
+            format!("{}\n", expected.replace("\\n", "\n")),
+            "{case}"
+        );
     }
 }

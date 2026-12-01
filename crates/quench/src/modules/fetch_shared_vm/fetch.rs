@@ -9,39 +9,43 @@ use super::request::{self, field as rq};
 use super::response::{self, BASIC, NULL_BODY_STATUSES, REDIRECT_STATUSES};
 
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{call_method, Context, Outcome, arg, get, is_nullish, is_undefined, put};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use crate::modules::webstreams_shared_vm::{
     self as web, byte, deferred, flag, literal, num, put_flag, readable, record, slots,
 };
 use quench_runtime::{RootId, RootedError};
 
-members!(Member, "fetchNetwork", [
-    OnResponse,
-    OnError,
-    OnAbort,
-    BodyChunk,
-    BodyClose,
-    BodyError,
-    SourceData,
-    SourceEnd,
-    SourceError,
-    Pull,
-    Cancel,
-]);
+members!(
+    Member,
+    "fetchNetwork",
+    [
+        OnResponse,
+        OnError,
+        OnAbort,
+        BodyChunk,
+        BodyClose,
+        BodyError,
+        SourceData,
+        SourceEnd,
+        SourceError,
+        Pull,
+        Cancel,
+    ]
+);
 
 /// A fetch's state.
 mod field {
     pub(crate) use crate::modules::keys::PROMISE;
     pub(super) const URLS: &str = "urls";
+    pub(crate) use crate::modules::keys::BODY;
+    pub(crate) use crate::modules::keys::HEADERS;
     pub(crate) use crate::modules::keys::METHOD;
     pub(crate) use crate::modules::keys::REDIRECT;
-    pub(crate) use crate::modules::keys::HEADERS;
-    pub(crate) use crate::modules::keys::BODY;
     pub(crate) use crate::modules::keys::SIGNAL;
     pub(super) const CLIENT: &str = "client";
+    pub(crate) use crate::modules::keys::CONTROLLER;
     pub(crate) use crate::modules::keys::MESSAGE;
     pub(crate) use crate::modules::keys::SOURCE;
-    pub(crate) use crate::modules::keys::CONTROLLER;
     pub(super) const RESPONDED: &str = "responded";
     pub(crate) use crate::modules::keys::DONE;
     pub(crate) use crate::modules::keys::LISTENER;
@@ -59,7 +63,12 @@ const DEFAULT_HEADERS: [(&str, &str); 5] = [
     ("accept-encoding", "gzip, deflate"),
 ];
 /// The headers a redirect that drops the body drops with it.
-const BODY_HEADERS: [&str; 4] = ["content-encoding", "content-language", "content-location", "content-type"];
+const BODY_HEADERS: [&str; 4] = [
+    "content-encoding",
+    "content-language",
+    "content-location",
+    "content-type",
+];
 const SEE_OTHER: u16 = 303;
 const MOVED: [u16; 2] = [301, 302];
 const DATA_DEFAULT_TYPE: &str = "text/plain;charset=US-ASCII";
@@ -109,7 +118,11 @@ pub(crate) fn fetch(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome 
     let redirect = get(c, request, rq::REDIRECT)?;
     let headers_state = get(c, request, rq::HEADERS_STATE)?;
     let body = get(c, request, rq::BODY)?;
-    let state = record(c, &[PROMISE, URLS, METHOD, REDIRECT, HEADERS, BODY, SIGNAL], &[promise, urls, method, redirect, headers_state, body, signal])?;
+    let state = record(
+        c,
+        &[PROMISE, URLS, METHOD, REDIRECT, HEADERS, BODY, SIGNAL],
+        &[promise, urls, method, redirect, headers_state, body, signal],
+    )?;
     put_flag(c, state, RESPONDED, false)?;
     put_flag(c, state, DONE, false)?;
     let listener = function(c, Member::OnAbort, "abort", &[state])?;
@@ -128,7 +141,9 @@ pub(crate) fn fetch(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome 
 fn current_url(c: &mut Context<'_>, state: RootId) -> Result<String, RootedError> {
     let urls = get(c, state, URLS)?;
     let urls = c.array_like_values_rooted(urls)?;
-    let last = *urls.last().ok_or_else(|| RootedError::host("fetch has no URL"))?;
+    let last = *urls
+        .last()
+        .ok_or_else(|| RootedError::host("fetch has no URL"))?;
     c.to_string(last)
 }
 
@@ -153,7 +168,8 @@ fn finish(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
 /// Dispatches the fetch for the current URL's scheme.
 fn start(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     let url = current_url(c, state)?;
-    let parsed = url::Url::parse(&url).map_err(|_| RootedError::host("fetch URL no longer parses"))?;
+    let parsed =
+        url::Url::parse(&url).map_err(|_| RootedError::host("fetch URL no longer parses"))?;
     match parsed.scheme() {
         "http" | "https" => http_fetch(c, state, &parsed),
         "data" => data_fetch(c, state, &url),
@@ -170,10 +186,16 @@ fn start(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
 }
 
 /// Resolves the fetch with a basic `200 OK` response over `bytes`.
-fn respond_with_bytes(c: &mut Context<'_>, state: RootId, bytes: Vec<u8>, headers_list: &[(&str, String)]) -> Result<(), RootedError> {
+fn respond_with_bytes(
+    c: &mut Context<'_>,
+    state: RootId,
+    bytes: Vec<u8>,
+    headers_list: &[(&str, String)],
+) -> Result<(), RootedError> {
     let url = current_url(c, state)?;
     let body = body::from_bytes(c, bytes)?;
-    let (object, response) = response::create(c, BASIC, OK_STATUS, OK_TEXT, Guard::Immutable, body, &[url])?;
+    let (object, response) =
+        response::create(c, BASIC, OK_STATUS, OK_TEXT, Guard::Immutable, body, &[url])?;
     let headers_state = get(c, response, response::field::HEADERS_STATE)?;
     for (name, value) in headers_list {
         headers::append_raw(c, headers_state, name, value)?;
@@ -195,13 +217,28 @@ fn parse_data_url(url: &str) -> Option<(Vec<u8>, String)> {
     };
     let decoded: Vec<u8> = percent_decode(data);
     let bytes = if base64 {
-        let text: String = decoded.iter().map(|&byte| byte as char).filter(|character| !character.is_ascii_whitespace()).collect();
-        crate::modules::buffer_binding_shared_vm::forgiving_base64(&text.encode_utf16().collect::<Vec<_>>()).ok()?
+        let text: String = decoded
+            .iter()
+            .map(|&byte| byte as char)
+            .filter(|character| !character.is_ascii_whitespace())
+            .collect();
+        crate::modules::buffer_binding_shared_vm::forgiving_base64(
+            &text.encode_utf16().collect::<Vec<_>>(),
+        )
+        .ok()?
     } else {
         decoded
     };
-    let mime = if meta.starts_with(';') { format!("text/plain{meta}") } else { meta.to_owned() };
-    let mime = if mime.is_empty() || !mime.contains('/') { DATA_DEFAULT_TYPE.to_owned() } else { mime };
+    let mime = if meta.starts_with(';') {
+        format!("text/plain{meta}")
+    } else {
+        meta.to_owned()
+    };
+    let mime = if mime.is_empty() || !mime.contains('/') {
+        DATA_DEFAULT_TYPE.to_owned()
+    } else {
+        mime
+    };
     Some((bytes, mime))
 }
 
@@ -211,7 +248,11 @@ fn percent_decode(text: &str) -> Vec<u8> {
     let mut index = 0;
     while index < bytes.len() {
         if bytes[index] == b'%' {
-            if let Some(byte) = bytes.get(index + 1..index + 3).and_then(|hex| std::str::from_utf8(hex).ok()).and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+            if let Some(byte) = bytes
+                .get(index + 1..index + 3)
+                .and_then(|hex| std::str::from_utf8(hex).ok())
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+            {
                 output.push(byte);
                 index += 3;
                 continue;
@@ -245,7 +286,12 @@ fn blob_fetch(c: &mut Context<'_>, state: RootId, url: &str) -> Result<(), Roote
     let bytes = crate::modules::blob_shared_vm::chunks(c, blob)?.concat();
     let kind = crate::modules::blob_shared_vm::type_of(c, blob)?;
     let length = bytes.len().to_string();
-    respond_with_bytes(c, state, bytes, &[("content-length", length), ("content-type", kind)])
+    respond_with_bytes(
+        c,
+        state,
+        bytes,
+        &[("content-length", length), ("content-type", kind)],
+    )
 }
 
 /// Issues the request for the current URL through `http` or `https`.
@@ -258,14 +304,21 @@ fn http_fetch(c: &mut Context<'_>, state: RootId, url: &url::Url) -> Result<(), 
     let headers_state = get(c, state, HEADERS)?;
     let mut entries = headers::raw_entries(c, headers_state)?;
     for (name, value) in DEFAULT_HEADERS {
-        if !entries.iter().any(|(existing, _)| existing.eq_ignore_ascii_case(name)) {
+        if !entries
+            .iter()
+            .any(|(existing, _)| existing.eq_ignore_ascii_case(name))
+        {
             entries.push((name.to_owned(), value.to_owned()));
         }
     }
     let body = get(c, state, BODY)?;
     if !is_nullish(c, body) {
         let length = get(c, body, body::field::LENGTH)?;
-        if !is_undefined(c, length) && !entries.iter().any(|(name, _)| name.eq_ignore_ascii_case("content-length")) {
+        if !is_undefined(c, length)
+            && !entries
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+        {
             let length = c.to_number(length)?;
             entries.push(("content-length".to_owned(), (length as u64).to_string()));
         }
@@ -304,7 +357,12 @@ fn write_next(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
 }
 
 /// The redirect a response asks for: the next URL, or `None` to deliver it as is.
-fn redirect_target(c: &mut Context<'_>, state: RootId, status: u16, message: RootId) -> Result<Option<Result<String, RootId>>, RootedError> {
+fn redirect_target(
+    c: &mut Context<'_>,
+    state: RootId,
+    status: u16,
+    message: RootId,
+) -> Result<Option<Result<String, RootId>>, RootedError> {
     if !REDIRECT_STATUSES.contains(&status) {
         return Ok(None);
     }
@@ -322,21 +380,36 @@ fn redirect_target(c: &mut Context<'_>, state: RootId, status: u16, message: Roo
     }
     let base = current_url(c, state)?;
     let location = c.to_string(location)?;
-    let Some(next) = url::Url::parse(&base).ok().and_then(|base| base.join(&location).ok()) else {
-        return Ok(Some(Err(network_error_because(c, "invalid redirect location")?)));
+    let Some(next) = url::Url::parse(&base)
+        .ok()
+        .and_then(|base| base.join(&location).ok())
+    else {
+        return Ok(Some(Err(network_error_because(
+            c,
+            "invalid redirect location",
+        )?)));
     };
     let urls = get(c, state, URLS)?;
     if c.array_like_values_rooted(urls)?.len() > MAX_REDIRECTS {
-        return Ok(Some(Err(network_error_because(c, "redirect count exceeded")?)));
+        return Ok(Some(Err(network_error_because(
+            c,
+            "redirect count exceeded",
+        )?)));
     }
     Ok(Some(Ok(next.into())))
 }
 
 /// Follows a redirect to `next`: the method and body as the status says.
-fn follow(c: &mut Context<'_>, state: RootId, status: u16, next: String) -> Result<(), RootedError> {
+fn follow(
+    c: &mut Context<'_>,
+    state: RootId,
+    status: u16,
+    next: String,
+) -> Result<(), RootedError> {
     let method = get(c, state, METHOD)?;
     let method = c.to_string(method)?;
-    let to_get = (MOVED.contains(&status) && method == "POST") || (status == SEE_OTHER && method != "GET" && method != "HEAD");
+    let to_get = (MOVED.contains(&status) && method == "POST")
+        || (status == SEE_OTHER && method != "GET" && method != "HEAD");
     let body = get(c, state, BODY)?;
     if to_get {
         let get_method = c.string_rooted("GET");
@@ -405,7 +478,11 @@ fn on_response(c: &mut Context<'_>, state: RootId, message: RootId) -> Result<()
     put_flag(c, state, RESPONDED, true)?;
     put(c, state, MESSAGE, message)?;
     let status_text = get(c, message, "statusMessage")?;
-    let status_text = if is_nullish(c, status_text) { String::new() } else { c.to_string(status_text)? };
+    let status_text = if is_nullish(c, status_text) {
+        String::new()
+    } else {
+        c.to_string(status_text)?
+    };
     let method = get(c, state, METHOD)?;
     let method = c.to_string(method)?;
     let body = if method == "HEAD" || NULL_BODY_STATUSES.contains(&status) {
@@ -419,7 +496,11 @@ fn on_response(c: &mut Context<'_>, state: RootId, message: RootId) -> Result<()
         let stream = byte::create_byte_readable(c, pull, cancel)?;
         let controller = get(c, stream, readable::field::CONTROLLER)?;
         put(c, state, CONTROLLER, controller)?;
-        for (event, member) in [("data", Member::SourceData), ("end", Member::SourceEnd), ("error", Member::SourceError)] {
+        for (event, member) in [
+            ("data", Member::SourceData),
+            ("end", Member::SourceEnd),
+            ("error", Member::SourceError),
+        ] {
             let listener = function(c, member, "", &[state])?;
             let event = c.string_rooted(event);
             call_method(c, source, "on", &[event, listener])?;
@@ -433,7 +514,15 @@ fn on_response(c: &mut Context<'_>, state: RootId, message: RootId) -> Result<()
     for url in c.array_like_values_rooted(urls)? {
         list.push(c.to_string(url)?);
     }
-    let (object, response) = response::create(c, BASIC, f64::from(status), &status_text, Guard::Immutable, body, &list)?;
+    let (object, response) = response::create(
+        c,
+        BASIC,
+        f64::from(status),
+        &status_text,
+        Guard::Immutable,
+        body,
+        &list,
+    )?;
     let headers_state = get(c, response, response::field::HEADERS_STATE)?;
     let raw = get(c, message, "rawHeaders")?;
     let raw = c.array_like_values_rooted(raw)?;

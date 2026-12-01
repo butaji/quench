@@ -92,8 +92,14 @@ pub(crate) fn install(
 ) -> Result<(), RootedError> {
     let prototype = get(context, constructor, "prototype")?;
     for (name, operation) in [
-        ("_getpeername", crate::host::shared_vm::operation!("netSocketPeerName")),
-        ("_getsockname", crate::host::shared_vm::operation!("netSocketLocalName")),
+        (
+            "_getpeername",
+            crate::host::shared_vm::operation!("netSocketPeerName"),
+        ),
+        (
+            "_getsockname",
+            crate::host::shared_vm::operation!("netSocketLocalName"),
+        ),
     ] {
         let native = context.host_function(operation)?;
         let method = super::net_internal_shared_vm::method(context, native, name)?;

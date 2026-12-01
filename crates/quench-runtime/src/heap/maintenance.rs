@@ -3,7 +3,10 @@ use super::*;
 impl Heap {
     /// Each program a live cell or function can still run or resolve names in
     /// (`Cell::program_references`).
-    pub(crate) fn for_each_program_reference(&mut self, mut visit: impl FnMut(crate::vm::ProgramId)) {
+    pub(crate) fn for_each_program_reference(
+        &mut self,
+        mut visit: impl FnMut(crate::vm::ProgramId),
+    ) {
         self.function_records
             .for_each_live(|_, function| function.program().into_iter().for_each(&mut visit));
         self.await_records
@@ -23,10 +26,16 @@ impl Heap {
     pub(super) fn register_shape_layouts(&mut self, layouts: &[(usize, Option<(u32, usize)>)]) {
         let tracking = self.properties.tracks();
         self.properties.reset_shapes();
-        if tracking { self.properties.track(); }
+        if tracking {
+            self.properties.track();
+        }
         for (shape, (length, parent)) in layouts.iter().copied().enumerate() {
-            debug_assert!(parent.is_none_or(|(parent, _)| (parent as usize) < shape), "a parent precedes its children");
-            self.properties.register_derived_shape(shape as u32, length, parent);
+            debug_assert!(
+                parent.is_none_or(|(parent, _)| (parent as usize) < shape),
+                "a parent precedes its children"
+            );
+            self.properties
+                .register_derived_shape(shape as u32, length, parent);
         }
         self.join_live_slot_values();
         self.recode_all_slots();
@@ -39,8 +48,12 @@ impl Heap {
         for (_, owner) in owners {
             // SAFETY: the owners were listed from records the sweep kept.
             let object = match owner {
-                YoungOwner::Object(record_id) => unsafe { self.object_records.get_live_mut_unbarriered(record_id) },
-                YoungOwner::Function(record_id) => &mut unsafe { self.function_records.get_live_mut_unbarriered(record_id) }.object,
+                YoungOwner::Object(record_id) => unsafe {
+                    self.object_records.get_live_mut_unbarriered(record_id)
+                },
+                YoungOwner::Function(record_id) => {
+                    &mut unsafe { self.function_records.get_live_mut_unbarriered(record_id) }.object
+                }
             };
             let mut vector = object.properties();
             // A promoted plain object's values may take a narrow run, as at compaction.
@@ -54,13 +67,21 @@ impl Heap {
     /// released range of the narrow class (`ValueArena::narrow_into_released`), at a full
     /// collection that does not compact: objects that grew after promotion.
     pub(super) fn narrow_live_runs(&mut self) {
-        let Self { object_records, properties, .. } = self;
+        let Self {
+            object_records,
+            properties,
+            ..
+        } = self;
         object_records.for_each_live_mut(|_, object| {
             if object.has_extras() {
                 return;
             }
             let vector = object.properties();
-            if vector.is_narrow() || vector.is_dictionary() || vector.has_inline_property_storage() || properties.holds_young_run(vector) {
+            if vector.is_narrow()
+                || vector.is_dictionary()
+                || vector.has_inline_property_storage()
+                || properties.holds_young_run(vector)
+            {
                 return;
             }
             if let Some(narrow) = properties.narrow_into_released(vector) {
@@ -85,16 +106,20 @@ impl Heap {
         // Under counts, minor collections free old garbage: the backup trace runs when
         // `Heap::rc_plan` finds the live records grown, not at an allocation cap.
         self.full_due
-            || !self.rc_active && self.pacing().allocation_cap_reached(
-                self.live_after_full,
-                self.allocated_since_full(),
-                self.pacing_state.cap_backoff,
-            )
+            || !self.rc_active
+                && self.pacing().allocation_cap_reached(
+                    self.live_after_full,
+                    self.allocated_since_full(),
+                    self.pacing_state.cap_backoff,
+                )
             || self.pacing().program_growth_reached(
                 self.reclaimable_program_bytes_after_full,
                 self.reclaimable_program_bytes_since_full,
             )
-            || self.pacing().arena_growth_reached(self.properties.settled_values(), self.properties.occupied_values())
+            || self.pacing().arena_growth_reached(
+                self.properties.settled_values(),
+                self.properties.occupied_values(),
+            )
     }
     /// Charges a reclaimable program (dynamic code: `eval`, `new Function`, scripts) of
     /// `bytes` (`ProgramFootprint`) as old growth of the programs the last full collection
@@ -109,13 +134,19 @@ impl Heap {
         /// charge. Distinct from `pacing::PACING_MINIMUM_PROGRAM_GROWTH`, the floor
         /// `should_full_collect` checks through the pacing table on each query.
         const CHARGE_MINIMUM_PROGRAM_GROWTH: usize = 256 << 10;
-        self.reclaimable_program_bytes_since_full = self.reclaimable_program_bytes_since_full.saturating_add(bytes);
+        self.reclaimable_program_bytes_since_full = self
+            .reclaimable_program_bytes_since_full
+            .saturating_add(bytes);
         // Programs die without allocating on the heap: once as much program as the last full
         // collection kept has come since, a full collection is due by itself, or a code-load
         // loop keeps every dead program until heap allocation happens to make one
         // (octane-code-load: no full collection in a run). Against what was kept, programs
         // that all stay (one live function per eval) make it due ever less often.
-        if self.reclaimable_program_bytes_since_full >= self.reclaimable_program_bytes_after_full.max(CHARGE_MINIMUM_PROGRAM_GROWTH) {
+        if self.reclaimable_program_bytes_since_full
+            >= self
+                .reclaimable_program_bytes_after_full
+                .max(CHARGE_MINIMUM_PROGRAM_GROWTH)
+        {
             self.full_due = true;
             self.request_collection();
         }
@@ -179,7 +210,8 @@ impl Heap {
         }
         self.properties.return_free_pages();
         let freed = payload_before.saturating_sub(self.payload_bytes);
-        let share_freed = freed >= FREED_TRIM_SHARE_MIN_BYTES && freed.saturating_mul(FREED_TRIM_SHARE_FRACTION) > payload_before;
+        let share_freed = freed >= FREED_TRIM_SHARE_MIN_BYTES
+            && freed.saturating_mul(FREED_TRIM_SHARE_FRACTION) > payload_before;
         if freed > FREED_TRIM_BYTES || share_freed {
             release_freed_allocator_memory();
         }
@@ -226,7 +258,13 @@ pub(super) fn sort_by_unique_offset(keys: &mut Vec<u64>) {
 }
 /// The store into a narrow run: a narrow value in place; another value widens the run first,
 /// unless `layout` declines it (false).
-pub(super) fn store_narrow_run(data: &mut Object, properties: &mut ValueArena, slot: usize, value: Value, layout: PropertyStoreLayout) -> bool {
+pub(super) fn store_narrow_run(
+    data: &mut Object,
+    properties: &mut ValueArena,
+    slot: usize,
+    value: Value,
+    layout: PropertyStoreLayout,
+) -> bool {
     match value.to_narrow() {
         // SAFETY: as above.
         Some(narrow) => unsafe { properties.narrow_set(data.properties(), slot, narrow) },

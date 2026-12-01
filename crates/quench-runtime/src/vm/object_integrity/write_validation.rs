@@ -54,10 +54,12 @@ impl Vm {
             None
         } else {
             let record = self.own_descriptor_record(current);
-            Some(super::super::property_definition::RootedPropertyDescriptor::new(
-                &mut self.heap,
-                record,
-            ))
+            Some(
+                super::super::property_definition::RootedPropertyDescriptor::new(
+                    &mut self.heap,
+                    record,
+                ),
+            )
         };
         let outcome = self.validate_define_record_rooted(p, target, descriptor, current.as_ref());
         if let Some(current) = current {

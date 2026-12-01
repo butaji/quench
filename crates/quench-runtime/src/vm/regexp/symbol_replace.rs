@@ -48,8 +48,7 @@ impl Vm {
                 "RegExp.prototype[@@replace] receiver is not an object".into(),
             ));
         }
-        let input =
-            self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+        let input = self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         // The protocol path reads the input's units throughout; a rope the program keeps
         // is read through a copy that leaves it a rope (`unkept_flat`), as the fast
         // path's is.
@@ -113,8 +112,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let flags = self.regexp_flags_text(p, receiver)?;
         let global = flags.host_string().contains('g');
-        let unicode =
-            flags.host_string().contains('u') || flags.host_string().contains('v');
+        let unicode = flags.host_string().contains('u') || flags.host_string().contains('v');
         let last_index_atom = self.intern_atom("lastIndex");
         if global {
             self.set_property_with_program_mode(
@@ -261,14 +259,23 @@ impl Vm {
     }
 
     /// The matched text of an exec result: its `"0"` property as a string.
-    fn protocol_matched_text(&mut self, p: &ResidualProgram, result: Value) -> Result<JsString, JsError> {
+    fn protocol_matched_text(
+        &mut self,
+        p: &ResidualProgram,
+        result: Value,
+    ) -> Result<JsString, JsError> {
         let atom = self.intern_atom("0");
         let matched = self.get_property(p, result, atom)?;
         self.coerce_js_string(p, matched)
     }
 
     /// The captures `1..length` of an exec result, each rooted as it is read.
-    fn protocol_captures(&mut self, p: &ResidualProgram, result: Value, length: usize) -> Result<Vec<Value>, JsError> {
+    fn protocol_captures(
+        &mut self,
+        p: &ResidualProgram,
+        result: Value,
+        length: usize,
+    ) -> Result<Vec<Value>, JsError> {
         let mut captures = Vec::new();
         for index in 1..length {
             let atom = self.index_key_atom(index);
@@ -341,7 +348,11 @@ impl Vm {
     }
 
     /// The groups a template substitution reads: undefined, or an object (a primitive is boxed).
-    fn substitution_groups(&mut self, p: &ResidualProgram, groups: Value) -> Result<Value, JsError> {
+    fn substitution_groups(
+        &mut self,
+        p: &ResidualProgram,
+        groups: Value,
+    ) -> Result<Value, JsError> {
         if groups.is_undefined() || self.is_object_like(groups) {
             Ok(groups)
         } else {
@@ -373,12 +384,22 @@ impl Vm {
         let input = &input.unkept_flat();
         let subject = self.regexp_subject(input, matcher);
         if let FastReplacement::Template(template) = replacement
-            && !has_substitution(template) {
-                return self.regexp_replace_with_literal(
-                    p, receiver, input, input_value, &subject, template, matcher, flags, build,
-                );
-            }
-        let matches = self.fast_replacement_matches(p, receiver, input, &subject, matcher, flags)?;
+            && !has_substitution(template)
+        {
+            return self.regexp_replace_with_literal(
+                p,
+                receiver,
+                input,
+                input_value,
+                &subject,
+                template,
+                matcher,
+                flags,
+                build,
+            );
+        }
+        let matches =
+            self.fast_replacement_matches(p, receiver, input, &subject, matcher, flags)?;
         if let Some(last) = matches.last() {
             let owner = self.regexp_legacy_owner(receiver)?;
             self.record_regexp_legacy_match(owner, input.clone(), last.clone());

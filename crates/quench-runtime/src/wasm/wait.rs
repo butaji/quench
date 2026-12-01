@@ -1,8 +1,8 @@
 //! Waiter lifecycle belongs to the linear-memory backing, independently of VM frames.
 
-use crate::shared_backing::memory_order;
 use super::memory::{MemoryLoad, MemoryStorage, SharedMemory};
 use super::{WasmTrap, WasmValue};
+use crate::shared_backing::memory_order;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +48,11 @@ impl MemoryStorage {
 
 impl SharedMemory {
     pub(crate) fn wait(
-        &self, load: MemoryLoad, address: u64, expected: WasmValue, timeout: i64,
+        &self,
+        load: MemoryLoad,
+        address: u64,
+        expected: WasmValue,
+        timeout: i64,
     ) -> Result<WaitResult, WasmTrap> {
         // Validate Wasm alignment/bounds before entering the common waiter protocol.
         // Shared memories only grow, so the checked address remains accessible.
@@ -62,11 +66,16 @@ impl SharedMemory {
             _ => unreachable!("validated atomic wait operand"),
         };
         let timeout = (timeout >= 0).then(|| Duration::from_nanos(timeout as u64));
-        match self.0.wait(address as usize, load.width(), expected, timeout) {
+        match self
+            .0
+            .wait(address as usize, load.width(), expected, timeout)
+        {
             Ok(crate::shared_backing::WaitResult::Ok) => Ok(WaitResult::Notified),
             Ok(crate::shared_backing::WaitResult::NotEqual) => Ok(WaitResult::NotEqual),
             Ok(crate::shared_backing::WaitResult::TimedOut) => Ok(WaitResult::TimedOut),
-            Ok(crate::shared_backing::WaitResult::Cancelled) => unreachable!("Wasm wait has no cancellation hook"),
+            Ok(crate::shared_backing::WaitResult::Cancelled) => {
+                unreachable!("Wasm wait has no cancellation hook")
+            }
             Err(crate::shared_backing::AccessError::Waiters) => Err(WasmTrap::TooManyWaiters),
             Err(_) => Err(WasmTrap::OutOfBoundsMemory),
         }
@@ -77,8 +86,10 @@ impl SharedMemory {
             let _order = memory_order();
             MemoryLoad::I32Load.read_atomic(&self.lock(), address)?;
         }
-        self.0.notify(address as usize, count as usize)
-            .map(|count| count as u32).map_err(|_| WasmTrap::OutOfBoundsMemory)
+        self.0
+            .notify(address as usize, count as usize)
+            .map(|count| count as u32)
+            .map_err(|_| WasmTrap::OutOfBoundsMemory)
     }
 }
 
@@ -112,10 +123,15 @@ mod tests {
                     let result = if index == 0 {
                         memory.wait(load, 0, expected, timeout)
                     } else {
-                        memory.0.fixed_view().wait(0, load.width(), 0, None).map(|result| match result {
-                            crate::shared_backing::WaitResult::Ok => WaitResult::Notified,
-                            _ => panic!("the JavaScript waiter must be notified"),
-                        }).map_err(|_| WasmTrap::OutOfBoundsMemory)
+                        memory
+                            .0
+                            .fixed_view()
+                            .wait(0, load.width(), 0, None)
+                            .map(|result| match result {
+                                crate::shared_backing::WaitResult::Ok => WaitResult::Notified,
+                                _ => panic!("the JavaScript waiter must be notified"),
+                            })
+                            .map_err(|_| WasmTrap::OutOfBoundsMemory)
                     };
                     sender.send(result).unwrap()
                 })

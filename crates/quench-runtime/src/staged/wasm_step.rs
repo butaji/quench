@@ -175,7 +175,8 @@ pub(crate) mod opcodes {
     pub(crate) const SELECT: Op = Op::WasmSelect;
     pub(crate) const BRANCH_TABLE: Op = Op::WasmBranchTable;
     pub(crate) const SHIFT_LEFT_IMMEDIATE: Op = Op::WasmI32ShiftLeftImmediate;
-    pub(crate) const SHIFT_RIGHT_UNSIGNED_AND_IMMEDIATE: Op = Op::WasmI32ShiftRightUnsignedAndImmediate;
+    pub(crate) const SHIFT_RIGHT_UNSIGNED_AND_IMMEDIATE: Op =
+        Op::WasmI32ShiftRightUnsignedAndImmediate;
 }
 
 /// The opcode lists the lane fusions in `vm::dispatch_fast` match by name, each keyed by what it
@@ -261,7 +262,12 @@ pub(crate) use wasm_lane_list;
 /// match over the families.
 pub trait WasmTier {
     type Out;
-    fn numeric(&mut self, pc: usize, instruction: WideInstruction, operation: WasmOperation) -> Self::Out;
+    fn numeric(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        operation: WasmOperation,
+    ) -> Self::Out;
     fn instance(&mut self, pc: usize, instruction: WideInstruction, step: Instance) -> Self::Out;
     fn memory(&mut self, pc: usize, instruction: WideInstruction, step: Memory) -> Self::Out;
     fn flow(&mut self, pc: usize, instruction: WideInstruction, flow: Flow) -> Self::Out;
@@ -275,7 +281,12 @@ pub trait WasmTier {
 
 /// The tier's answer for `step`, the step of `instruction` at `pc`.
 #[inline(always)]
-pub fn dispatch<T: WasmTier>(tier: &mut T, pc: usize, instruction: WideInstruction, step: Step) -> T::Out {
+pub fn dispatch<T: WasmTier>(
+    tier: &mut T,
+    pc: usize,
+    instruction: WideInstruction,
+    step: Step,
+) -> T::Out {
     match step {
         Step::Numeric(operation) => tier.numeric(pc, instruction, operation),
         Step::Instance(step) => tier.instance(pc, instruction, step),

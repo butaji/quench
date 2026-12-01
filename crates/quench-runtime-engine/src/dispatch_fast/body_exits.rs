@@ -9,32 +9,54 @@ use super::*;
 /// leave resolves, whose other ends must not take it.
 pub(super) fn leave_counts_in_lane(cx: *mut LaneContext, exit: crate::compiled::LaneExit) -> bool {
     // SAFETY: the running lane's context, read and reset by the run that left into the callee.
-    exit != crate::compiled::LaneExit::Callee || !unsafe { std::mem::take(&mut (*cx).callee_warming) }
+    exit != crate::compiled::LaneExit::Callee
+        || !unsafe { std::mem::take(&mut (*cx).callee_warming) }
 }
 
 /// With diagnostics, counts a leave of `own`'s body into a warming callee, which
 /// `leave_counts_in_lane` keeps from its feedback, in the view's report.
 pub(super) fn note_warming_leave_in_lane(cx: *mut LaneContext, own: &LaneView) {
     if unsafe { vm(cx) }.programs.js_jit_diagnostics_enabled() {
-        own.tier().body_stats.warming_leaves.set(own.tier().body_stats.warming_leaves.get() + 1);
+        own.tier()
+            .body_stats
+            .warming_leaves
+            .set(own.tier().body_stats.warming_leaves.get() + 1);
     }
 }
 
 /// Counts a run of `own`'s body that ended at `exit` on its typed edge (`ExitTable::cross`), and in the diagnostics leave table.
 #[inline(always)]
-pub(super) fn record_end_in_lane(cx: *mut LaneContext, own: &LaneView, method: &crate::compiled::LaneMethod, exit: crate::compiled::LaneExit) {
+pub(super) fn record_end_in_lane(
+    cx: *mut LaneContext,
+    own: &LaneView,
+    method: &crate::compiled::LaneMethod,
+    exit: crate::compiled::LaneExit,
+) {
     crate::compiled::fallback_sites::body_ended(cx, method, exit);
     method.exits.cross(exit);
     if unsafe { vm(cx) }.programs.js_jit_diagnostics_enabled() {
-        own.tier().body_stats.ended(exit, &method.exits, &method.inlined, crate::compiled::take_lane_exit_line());
+        own.tier().body_stats.ended(
+            exit,
+            &method.exits,
+            &method.inlined,
+            crate::compiled::take_lane_exit_line(),
+        );
     }
 }
 
 /// `LaneView::note_lane_body_end`, counting the retirement it makes in the VM's tier events.
 #[inline(always)]
-pub(super) fn note_body_end_in_lane(cx: *mut LaneContext, own: &LaneView, exit: crate::compiled::LaneExit, left_new: impl FnOnce((Option<u32>, usize))) {
+pub(super) fn note_body_end_in_lane(
+    cx: *mut LaneContext,
+    own: &LaneView,
+    exit: crate::compiled::LaneExit,
+    left_new: impl FnOnce((Option<u32>, usize)),
+) {
     if own.note_lane_body_end(exit, false, left_new) {
-        unsafe { vm(cx) }.programs.tier_events().record(Event::Retired);
+        unsafe { vm(cx) }
+            .programs
+            .tier_events()
+            .record(Event::Retired);
     }
 }
 
@@ -44,7 +66,10 @@ pub(super) fn note_body_end_in_lane(cx: *mut LaneContext, own: &LaneView, exit: 
 pub(super) fn body_refused_in_lane(vm: &Vm, own: &LaneView) {
     vm.programs.tier_events().record(Event::Refused);
     if vm.programs.js_jit_diagnostics_enabled() {
-        own.tier().body_stats.refused.set(own.tier().body_stats.refused.get() + 1);
+        own.tier()
+            .body_stats
+            .refused
+            .set(own.tier().body_stats.refused.get() + 1);
     }
 }
 
@@ -62,9 +87,15 @@ pub(super) fn body_left_in_lane(
         native_frames::discard_frames(cx);
         return (LaneBodyLeft::Terminated, exit);
     }
-    crate::compiled::admission::retire_after_native(unsafe { vm(cx) }, || !matches!(exit, crate::compiled::LaneExit::Returned { .. }) || native_frames::left_native_frames(cx));
+    crate::compiled::admission::retire_after_native(unsafe { vm(cx) }, || {
+        !matches!(exit, crate::compiled::LaneExit::Returned { .. })
+            || native_frames::left_native_frames(cx)
+    });
     let feedback = method.feedback(exit, unsafe { &*(*cx).code });
-    (frames_resumed_in_lane(cx, r, (own, Some(method)), exit), feedback)
+    (
+        frames_resumed_in_lane(cx, r, (own, Some(method)), exit),
+        feedback,
+    )
 }
 
 /// The activation a leave resumes in: the one the leaving body ran in for a native call's callee, else
@@ -74,7 +105,11 @@ pub(super) fn resumed_activation_in_lane<'a>(
     r: Registers,
     (own, root): (&'a LaneView, Option<&'a crate::compiled::LaneMethod>),
     callee: bool,
-) -> (Registers, &'a LaneView, Option<&'a crate::compiled::LaneMethod>) {
+) -> (
+    Registers,
+    &'a LaneView,
+    Option<&'a crate::compiled::LaneMethod>,
+) {
     if callee {
         return (r, own, root);
     }
@@ -146,7 +181,10 @@ pub(crate) unsafe fn refresh_body_bases(context: u64) {
 /// `context` is the running lane's.
 pub(crate) unsafe fn region_payload_in_lane(context: usize, payload: usize) -> usize {
     // SAFETY: the caller's contract.
-    std::mem::replace(unsafe { &mut (*(context as *mut LaneContext)).region_payload }, payload)
+    std::mem::replace(
+        unsafe { &mut (*(context as *mut LaneContext)).region_payload },
+        payload,
+    )
 }
 
 /// The helper a loop region's call row runs (`LaneHelper::RegionCall`): the call at `call_pc` of the
@@ -156,7 +194,12 @@ pub(crate) unsafe fn region_payload_in_lane(context: usize, payload: usize) -> u
 ///
 /// # Safety
 /// `context` is the running lane's, which the region entered (`region_payload_in_lane`), and `call_pc` a call record of its function.
-pub(crate) unsafe extern "C" fn region_call_in_lane(_vm: u64, _residual: u64, context: u64, call_pc: u64) -> u64 {
+pub(crate) unsafe extern "C" fn region_call_in_lane(
+    _vm: u64,
+    _residual: u64,
+    context: u64,
+    call_pc: u64,
+) -> u64 {
     // SAFETY: the caller's contract.
     let (status, _) = unsafe { body_calls::body_call_status(context, call_pc) };
     // The heap bases may have moved, and a call that went through the lane zeroed the bound the
@@ -190,14 +233,20 @@ pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
     let (function, throw_pc) = crate::compiled::raise_site_parts(vm.lane_raise_site);
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    if let Some(error) = vm.lane_completion.raised_mut() { error.capture_source_location(code, function, throw_pc); }
+    if let Some(error) = vm.lane_completion.raised_mut() {
+        error.capture_source_location(code, function, throw_pc);
+    }
     if let Some(settled) = raised_windows::settle_raised_window(cx, record) {
         return settled;
     }
     if vm.lane_stack.has_frames() {
         // SAFETY: `record` is one of the running function's records.
         let call_pc = unsafe { record_pc(cx, record) } as usize;
-        vm.lane_deferred = Some(DeferredLaneCall { cx: cx.cast(), call_pc, frames: vm.frames.len() });
+        vm.lane_deferred = Some(DeferredLaneCall {
+            cx: cx.cast(),
+            call_pc,
+            frames: vm.frames.len(),
+        });
         vm.materialize_deferred_lane();
     }
     exit(record)
@@ -206,9 +255,20 @@ pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
 /// Where the lane continues after a body left at `pc` of `own`'s function on registers `r`: in
 /// the loop's published BaseJIT code where it has a resume stub for `pc` (`loop_resume`),
 /// else at the record, with the accumulator that record reads.
-pub(super) fn body_resume_at_in_lane(cx: *mut LaneContext, r: Registers, own: &LaneView, pc: usize) -> LaneBodyLeft {
-    let accumulator = own.accumulator_registers.get(pc).copied().filter(|&register| register != NO_ACCUMULATOR);
-    if accumulator.is_none() && let Some(left) = loop_resume::resume_loop(cx, r, own, pc) {
+pub(super) fn body_resume_at_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    own: &LaneView,
+    pc: usize,
+) -> LaneBodyLeft {
+    let accumulator = own
+        .accumulator_registers
+        .get(pc)
+        .copied()
+        .filter(|&register| register != NO_ACCUMULATOR);
+    if accumulator.is_none()
+        && let Some(left) = loop_resume::resume_loop(cx, r, own, pc)
+    {
         return left;
     }
     let mut carried = Carried::script(cx);
@@ -224,6 +284,9 @@ pub(super) fn body_resume_at_in_lane(cx: *mut LaneContext, r: Registers, own: &L
 /// active program, which is the lane's (`enter_program_in_lane` sets both), so the fast call
 /// forms take that fact as proven (`MAY_CROSS` false) and only the general activation asks.
 #[inline(always)]
-pub(super) fn crosses_in_lane<const MAY_CROSS: bool>(cx: *mut LaneContext, target: &ScriptCallTarget) -> bool {
+pub(super) fn crosses_in_lane<const MAY_CROSS: bool>(
+    cx: *mut LaneContext,
+    target: &ScriptCallTarget,
+) -> bool {
     MAY_CROSS && target.program() != unsafe { (*cx).program }
 }

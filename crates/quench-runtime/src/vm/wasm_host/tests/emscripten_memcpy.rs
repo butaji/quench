@@ -214,15 +214,13 @@ fn compiled_emscripten_memcpy_import_reads_current_view_and_honors_method_replac
 
 #[test]
 fn compiled_emscripten_memcpy_same_memory_direct_copy_matches_copy_within() {
-    let module = compiled_emscripten_memcpy_memory_module(
-        "compiled-emscripten-memcpy-same-memory",
-        vec![],
-    );
+    let module =
+        compiled_emscripten_memcpy_memory_module("compiled-emscripten-memcpy-same-memory", vec![]);
     let interrupt = crate::ExecutionInterrupt::default();
     let mut vm = Vm::new_with_execution_interrupt(crate::SystemHost, interrupt.clone());
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    let owner = Engine::specialize("void 0", "compiled-emscripten-memcpy-same-memory-owner.js")
-        .unwrap();
+    let owner =
+        Engine::specialize("void 0", "compiled-emscripten-memcpy-same-memory-owner.js").unwrap();
     vm.execute(&owner).unwrap();
     let memory = vm
         .alloc_wasm_memory(wasmparser::MemoryType {
@@ -299,7 +297,11 @@ fn compiled_emscripten_memcpy_same_memory_direct_copy_matches_copy_within() {
                 ],
             )
             .unwrap();
-            assert_eq!(read_test_memory(vm, memory), expected, "{dest}, {src}, {num}");
+            assert_eq!(
+                read_test_memory(vm, memory),
+                expected,
+                "{dest}, {src}, {num}"
+            );
         }
     };
     invoke_cases(&mut vm);
@@ -458,16 +460,34 @@ fn memory_copy_helper_is_recognized_by_shape_not_spelling() {
     let mut vm = Vm::new(crate::SystemHost);
     let owner = Engine::specialize("void 0", "memory-copy-shape-owner.js").unwrap();
     vm.execute(&owner).unwrap();
-    let signature = WasmSignature { params: vec![WasmType::I32, WasmType::I32, WasmType::I32], results: vec![] };
-    let mut helper = |source: &str| {
-        let script = vm.compile_embedding_host_script(source, "memory-copy-shape.js", (0, 0)).unwrap();
-        let helper = vm.evaluate_embedding_compiled_script(&script).unwrap();
-        vm.emscripten_memcpy_view_capture(helper, &signature).is_some()
+    let signature = WasmSignature {
+        params: vec![WasmType::I32, WasmType::I32, WasmType::I32],
+        results: vec![],
     };
-    assert!(helper("(() => { let HEAPU8 = new Uint8Array(64); return (dest, src, num) => HEAPU8.copyWithin(dest, src, src + num); })()"));
-    assert!(helper("(() => { let bytes = new Uint8Array(64); return (to, from, count) => bytes.copyWithin(to, from, from + count); })()"));
-    assert!(helper("(() => { let bytes = new Uint8Array(64); return function (a, b, n) { return bytes.copyWithin(a, b, b + n); }; })()"));
-    assert!(!helper("(() => { let bytes = new Uint8Array(64); return (a, b, n) => bytes.copyWithin(a, b, n); })()"));
-    assert!(!helper("(() => { let bytes = new Uint8Array(64); return (a, b, n) => bytes.copyWithin(b, a, a + n); })()"));
-    assert!(!helper("(() => { let bytes = new Uint8Array(64); return (a, b, n) => bytes.fill(a, b, b + n); })()"));
+    let mut helper = |source: &str| {
+        let script = vm
+            .compile_embedding_host_script(source, "memory-copy-shape.js", (0, 0))
+            .unwrap();
+        let helper = vm.evaluate_embedding_compiled_script(&script).unwrap();
+        vm.emscripten_memcpy_view_capture(helper, &signature)
+            .is_some()
+    };
+    assert!(helper(
+        "(() => { let HEAPU8 = new Uint8Array(64); return (dest, src, num) => HEAPU8.copyWithin(dest, src, src + num); })()"
+    ));
+    assert!(helper(
+        "(() => { let bytes = new Uint8Array(64); return (to, from, count) => bytes.copyWithin(to, from, from + count); })()"
+    ));
+    assert!(helper(
+        "(() => { let bytes = new Uint8Array(64); return function (a, b, n) { return bytes.copyWithin(a, b, b + n); }; })()"
+    ));
+    assert!(!helper(
+        "(() => { let bytes = new Uint8Array(64); return (a, b, n) => bytes.copyWithin(a, b, n); })()"
+    ));
+    assert!(!helper(
+        "(() => { let bytes = new Uint8Array(64); return (a, b, n) => bytes.copyWithin(b, a, a + n); })()"
+    ));
+    assert!(!helper(
+        "(() => { let bytes = new Uint8Array(64); return (a, b, n) => bytes.fill(a, b, b + n); })()"
+    ));
 }

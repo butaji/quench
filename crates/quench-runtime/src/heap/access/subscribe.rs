@@ -3,7 +3,7 @@
 //! table by their prototypes' subjects.
 
 use crate::code_dependencies::{DependentCode, PrototypeChain, SlotDependency};
-use crate::heap::{Heap, ProtoLink, INHERITED_FIELD_CACHE_MAX_DEPTH};
+use crate::heap::{Heap, INHERITED_FIELD_CACHE_MAX_DEPTH, ProtoLink};
 use crate::value::Value;
 use std::rc::Rc;
 
@@ -22,13 +22,21 @@ impl Heap {
 
     /// The slot's observation and its shape's departures together (tests of both tables).
     #[cfg(test)]
-    pub(crate) fn subscribe_slot(&mut self, dependency: SlotDependency, code: &Rc<dyn DependentCode>) -> bool {
+    pub(crate) fn subscribe_slot(
+        &mut self,
+        dependency: SlotDependency,
+        code: &Rc<dyn DependentCode>,
+    ) -> bool {
         self.properties.subscribe_slot(dependency, code)
     }
 
     /// Subscribe to a slot's observation without its shape's departures: the code guards the
     /// shape it embeds at each use.
-    pub fn subscribe_slot_observation(&mut self, dependency: SlotDependency, code: &Rc<dyn DependentCode>) -> bool {
+    pub fn subscribe_slot_observation(
+        &mut self,
+        dependency: SlotDependency,
+        code: &Rc<dyn DependentCode>,
+    ) -> bool {
         self.properties.subscribe_slot_observation(dependency, code)
     }
 
@@ -50,7 +58,11 @@ impl Heap {
     /// no prototype names (`Dependencies::hold_layouts`). A chain no subject names (a link that is
     /// no watched object) falls back to every prototype's layout
     /// (`heap::subscribe_prototype_layouts`). `false` where a reader table is full.
-    pub fn subscribe_prototype_chain(&mut self, chain: PrototypeChain, code: &Rc<dyn DependentCode>) -> bool {
+    pub fn subscribe_prototype_chain(
+        &mut self,
+        chain: PrototypeChain,
+        code: &Rc<dyn DependentCode>,
+    ) -> bool {
         match self.chain_subjects(ProtoLink::from_bits(chain.link).prototype(), chain.depth) {
             Some(subjects) => self.dependencies.hold_layouts(&subjects, code),
             None => crate::heap::subscribe_prototype_layouts(code),

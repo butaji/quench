@@ -35,7 +35,9 @@ impl RootSlotWrites {
     /// Whether these writes make the slot written once, with guest code first able to run at
     /// `first_guest_code` and the body's backward transfers `backward`.
     fn once(self, first_guest_code: usize, backward: &[(usize, usize)]) -> bool {
-        let Some(store) = self.store else { return false };
+        let Some(store) = self.store else {
+            return false;
+        };
         self.stores == 1
             && !self.tdz_late
             && !may_repeat(backward, store)
@@ -51,7 +53,14 @@ fn runs_guest_code(instruction: WideInstruction) -> bool {
 
 /// Whether `op`, which addresses a local slot, only reads it.
 fn reads_local_slot(op: Op) -> bool {
-    matches!(op, Op::LoadLocal | Op::LoadLocalPlain | Op::LoadEnvLocal | Op::ArgumentsLength | Op::ArgumentGet)
+    matches!(
+        op,
+        Op::LoadLocal
+            | Op::LoadLocalPlain
+            | Op::LoadEnvLocal
+            | Op::ArgumentsLength
+            | Op::ArgumentGet
+    )
 }
 
 /// `ResidualProgram::root_slots_written_once`'s answer: the slots, and the functions it judged
@@ -68,20 +77,35 @@ impl ResidualProgram {
     /// named locals; empty where any function may reach a scope by name or is not described.
     /// Callers add the slot's rule (`RootSlotRule::Binding`) and that the root body runs once.
     pub(crate) fn root_slots_written_once(&self) -> RootWrittenOnce {
-        let Some(root) = self.function_get(0) else { return RootWrittenOnce { once: BitSet::new(0), unbuilt: Box::default() } };
+        let Some(root) = self.function_get(0) else {
+            return RootWrittenOnce {
+                once: BitSet::new(0),
+                unbuilt: Box::default(),
+            };
+        };
         let locals = root.local_atoms.len();
         let mut once = self.root_written_once_slots(root, locals);
         let mut unbuilt = Vec::new();
         if !self.nested_functions_keep(&mut once, &mut unbuilt) {
-            return RootWrittenOnce { once: BitSet::new(locals), unbuilt: Box::default() };
+            return RootWrittenOnce {
+                once: BitSet::new(locals),
+                unbuilt: Box::default(),
+            };
         }
-        RootWrittenOnce { once, unbuilt: unbuilt.into() }
+        RootWrittenOnce {
+            once,
+            unbuilt: unbuilt.into(),
+        }
     }
 
     /// Whether the record of any of `functions` is built now: a derivation that judged them by
     /// their captures (`RootWrittenOnce::unbuilt`) may find more slots written once.
     pub(crate) fn any_record_built(&self, functions: &[u32]) -> bool {
-        functions.iter().any(|&function| self.functions.get(function as usize).is_some_and(|slot| slot.record().is_some()))
+        functions.iter().any(|&function| {
+            self.functions
+                .get(function as usize)
+                .is_some_and(|slot| slot.record().is_some())
+        })
     }
 
     /// The root body's half of `root_slots_written_once`.
@@ -92,10 +116,20 @@ impl ResidualProgram {
         }
         let code: Vec<WideInstruction> = root.instructions().collect();
         let backward = root.backward_transfers();
-        let first_guest_code = code.iter().position(|&instruction| runs_guest_code(instruction)).unwrap_or(code.len());
+        let first_guest_code = code
+            .iter()
+            .position(|&instruction| runs_guest_code(instruction))
+            .unwrap_or(code.len());
         let mut writes = vec![RootSlotWrites::default(); locals];
         for (pc, &instruction) in code.iter().enumerate() {
-            note_root_write(root, &mut writes, pc, instruction, first_guest_code, &backward);
+            note_root_write(
+                root,
+                &mut writes,
+                pc,
+                instruction,
+                first_guest_code,
+                &backward,
+            );
         }
         for (slot, slot_writes) in writes.iter().enumerate() {
             if slot_writes.once(first_guest_code, &backward) {
@@ -110,13 +144,23 @@ impl ResidualProgram {
     /// Each function whose record is not built, judged by its captures, joins `unbuilt`.
     fn nested_functions_keep(&self, once: &mut BitSet, unbuilt: &mut Vec<u32>) -> bool {
         let count = self.functions.len();
-        let Some(parents) = (0..count).map(|index| self.function_parent(index)).collect::<Option<Vec<_>>>() else {
+        let Some(parents) = (0..count)
+            .map(|index| self.function_parent(index))
+            .collect::<Option<Vec<_>>>()
+        else {
             return false;
         };
         (1..count).all(|index| {
-            let Some(level) = nesting_level(&parents, index) else { return false };
+            let Some(level) = nesting_level(&parents, index) else {
+                return false;
+            };
             match self.functions[index].record() {
-                Some(function) if function.instructions_of(|op| op == Op::CallFirstChunk).next().is_none() => {
+                Some(function)
+                    if function
+                        .instructions_of(|op| op == Op::CallFirstChunk)
+                        .next()
+                        .is_none() =>
+                {
                     if !function.own_names_resolve_statically(self) {
                         return false;
                     }
@@ -128,17 +172,21 @@ impl ResidualProgram {
                     true
                 }
                 // A stub or an unbuilt record: every capture of the root it was laid out for.
-                record => self.closure_reads.as_ref().and_then(|reads| reads.captures(index as u32)).is_some_and(|(captures, _)| {
-                    if record.is_none() {
-                        unbuilt.push(index as u32);
-                    }
-                    for &(distance, slot) in captures {
-                        if distance >= level {
-                            once.remove(usize::from(slot));
+                record => self
+                    .closure_reads
+                    .as_ref()
+                    .and_then(|reads| reads.captures(index as u32))
+                    .is_some_and(|(captures, _)| {
+                        if record.is_none() {
+                            unbuilt.push(index as u32);
                         }
-                    }
-                    true
-                }),
+                        for &(distance, slot) in captures {
+                            if distance >= level {
+                                once.remove(usize::from(slot));
+                            }
+                        }
+                        true
+                    }),
             }
         })
     }
@@ -148,7 +196,11 @@ impl ResidualProgram {
     fn function_parent(&self, index: usize) -> Option<Option<u32>> {
         match self.functions[index].record() {
             Some(function) => Some(function.parent),
-            None => self.closure_reads.as_ref()?.captures(index as u32).map(|(_, parent)| parent),
+            None => self
+                .closure_reads
+                .as_ref()?
+                .captures(index as u32)
+                .map(|(_, parent)| parent),
         }
     }
 }
@@ -191,7 +243,9 @@ fn note_root_write(
             }
         }
         Op::StoreCapture => note_store(writes, usize::from(instruction.capture_slot()), pc),
-        _ if op.immediate_role() == ImmediateRole::LocalSlot && !reads_local_slot(op) => note_store(writes, instruction.local_slot(), pc),
+        _ if op.immediate_role() == ImmediateRole::LocalSlot && !reads_local_slot(op) => {
+            note_store(writes, instruction.local_slot(), pc)
+        }
         _ => {}
     }
 }

@@ -33,13 +33,17 @@ impl Vm {
             // `ArraySpecies` is proved for the constructor `Array.prototype.constructor` holds
             // (`Vm::array_species_is_array_create`, through `fuse_intact_at`); proved for the
             // prototype, which keeps no `@@species`, it only ever answers `false`.
-            IntactFuse::ArrayIterator | IntactFuse::ArrayConstructor | IntactFuse::ArraySpecies => self.array_proto,
+            IntactFuse::ArrayIterator | IntactFuse::ArrayConstructor | IntactFuse::ArraySpecies => {
+                self.array_proto
+            }
             IntactFuse::ArrayIteratorNext => self.array_iterator_proto,
             IntactFuse::SetIterator => self.set_proto,
             IntactFuse::SetIteratorNext => self.set_iterator_proto,
             IntactFuse::MapIterator => self.map_proto,
             IntactFuse::MapIteratorNext => self.map_iterator_proto,
-            IntactFuse::StringIterator | IntactFuse::StringCharCodeAt | IntactFuse::StringIncludes => self.string_proto,
+            IntactFuse::StringIterator
+            | IntactFuse::StringCharCodeAt
+            | IntactFuse::StringIncludes => self.string_proto,
             IntactFuse::StringIteratorNext => self.string_iterator_proto,
             IntactFuse::RegExpTest | IntactFuse::RegExpExec => self.regexp_proto,
             // Proved for the realm's RegExp constructor (`Vm::regexp_literal_argument_of`,
@@ -49,7 +53,9 @@ impl Vm {
     }
 
     pub(super) fn iterator_symbol_key(&self) -> Option<PropertyKey> {
-        self.well_known_symbols.get(WellKnownSymbol::Iterator).map(PropertyKey::symbol)
+        self.well_known_symbols
+            .get(WellKnownSymbol::Iterator)
+            .map(PropertyKey::symbol)
     }
 
     /// `fuse`'s key and the intrinsic it holds.
@@ -59,8 +65,12 @@ impl Vm {
             FuseKey::IteratorSymbol => self.iterator_symbol_key()?,
             FuseKey::Next => PropertyKey::string(self.runtime_atoms.next),
             FuseKey::Named(name) => PropertyKey::string(self.lookup_atom(name)?),
-            FuseKey::Method => PropertyKey::string(self.lookup_atom(super::native_rows::row_name(native)?)?),
-            FuseKey::SpeciesSymbol => PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::Species)?),
+            FuseKey::Method => {
+                PropertyKey::string(self.lookup_atom(super::native_rows::row_name(native)?)?)
+            }
+            FuseKey::SpeciesSymbol => {
+                PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::Species)?)
+            }
         };
         Some((key, native))
     }
@@ -73,9 +83,16 @@ impl Vm {
     fn prove_fuse(&mut self, fuse: IntactFuse, holder: Value) -> bool {
         self.heap.mark_prototype(holder);
         let slot = self.fuse_slot(fuse, holder);
-        if let Some(subject) = self.heap.object(holder).and_then(|data| data.watched_subject()) {
+        if let Some(subject) = self
+            .heap
+            .object(holder)
+            .and_then(|data| data.watched_subject())
+        {
             let slot = slot.and_then(|slot| u32::try_from(slot).ok());
-            self.heap.dependencies_mut().fuses_mut().prove(fuse, holder, subject, slot);
+            self.heap
+                .dependencies_mut()
+                .fuses_mut()
+                .prove(fuse, holder, subject, slot);
         }
         slot.is_some()
     }
@@ -89,7 +106,10 @@ impl Vm {
         // data property holds its value there.
         let getter = matches!(IntactFuse::SPEC[fuse as usize].0, FuseKey::SpeciesSymbol);
         let holds = if getter {
-            !self.shape_is_dictionary(data.shape()) && self.shape_slot_attributes(data.shape(), slot).is_some_and(ShapeAttributes::slot_getter)
+            !self.shape_is_dictionary(data.shape())
+                && self
+                    .shape_slot_attributes(data.shape(), slot)
+                    .is_some_and(ShapeAttributes::slot_getter)
         } else {
             !self.slot_attributes(data, slot)?.accessor
         };
@@ -109,7 +129,10 @@ impl Vm {
         let Some(array) = self.heap.array(source) else {
             return false;
         };
-        if array.is_arguments_object() || array.has_side_descriptors() || array.proto() != self.array_proto {
+        if array.is_arguments_object()
+            || array.has_side_descriptors()
+            || array.proto() != self.array_proto
+        {
             return false;
         }
         let shape = array.shape();
@@ -123,7 +146,8 @@ impl Vm {
     /// guest code: the realm's array iterator and its `next` are intact.
     #[inline]
     pub fn fresh_array_iteration_intact(&mut self) -> bool {
-        self.fuse_intact(IntactFuse::ArrayIterator) && self.fuse_intact(IntactFuse::ArrayIteratorNext)
+        self.fuse_intact(IntactFuse::ArrayIterator)
+            && self.fuse_intact(IntactFuse::ArrayIteratorNext)
     }
 
     /// The length of `list` when spreading it yields its stored elements without running
@@ -132,7 +156,11 @@ impl Vm {
     /// read answers what `array_iteration_intact` and `present_dense_elements` answer apart.
     pub fn intact_spread_length(&mut self, list: Value) -> Option<usize> {
         let array = self.heap.array(list)?;
-        if array.is_arguments_object() || array.has_side_descriptors() || array.has_indexed_descriptors() || array.proto() != self.array_proto {
+        if array.is_arguments_object()
+            || array.has_side_descriptors()
+            || array.has_indexed_descriptors()
+            || array.proto() != self.array_proto
+        {
             return None;
         }
         let shape = array.shape();
@@ -143,12 +171,15 @@ impl Vm {
         let length = elements.len();
         // A narrow backing holds no hole; a wide one is scanned in place (`as_slice` would copy
         // a narrow one out).
-        if elements.wide_values().is_some_and(|values| values.iter().any(|value| value.is_deleted()))
+        if elements
+            .wide_values()
+            .is_some_and(|values| values.iter().any(|value| value.is_deleted()))
             || (ever_sparse && self.heap.sparse_length(list).is_some())
         {
             return None;
         }
-        let intact = (self.array_iteration_shape == Some(shape) || self.array_shape_lacks_iterator(shape))
+        let intact = (self.array_iteration_shape == Some(shape)
+            || self.array_shape_lacks_iterator(shape))
             && self.fuse_intact(IntactFuse::ArrayIterator)
             && self.fuse_intact(IntactFuse::ArrayIteratorNext);
         intact.then_some(length)
@@ -162,7 +193,9 @@ impl Vm {
         let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) else {
             return false;
         };
-        let lacks = self.property_shape_slot(shape, PropertyKey::symbol(symbol)).is_none();
+        let lacks = self
+            .property_shape_slot(shape, PropertyKey::symbol(symbol))
+            .is_none();
         if lacks && !self.shape_is_dictionary(shape) {
             self.array_iteration_shape = Some(shape);
         }
@@ -219,7 +252,10 @@ try { spread([1]); out.push("no error"); } catch (e) { out.push(e.constructor.na
 Array.prototype[Symbol.iterator] = values; out.push(spread([4, 5]));
 print(out.join(" "));
 "#;
-        assert_eq!(printed(source), ["12 34 56 7 5 own own own NaN 12 34 TypeError 45"]);
+        assert_eq!(
+            printed(source),
+            ["12 34 56 7 5 own own own NaN 12 34 TypeError 45"]
+        );
     }
 
     #[test]
@@ -240,7 +276,12 @@ const log = []; const o = { toString() { log.push("o"); return "O"; } };
 out.push([1, o, 3].join(","), log.join());
 print(out.join(" | "));
 "#;
-        assert_eq!(printed(source), [r#"true,0,0,false | true,1,1,false | true,-1,-1,false | true,3,3,true | true,5,5,false | true,6,6,true | true,8,8,true | false,-1,-1,false | true | 7 | 7 | -1 | false | -1 | 1-a---true-0-1.5--é | 1,O,3 | o"#]);
+        assert_eq!(
+            printed(source),
+            [
+                r#"true,0,0,false | true,1,1,false | true,-1,-1,false | true,3,3,true | true,5,5,false | true,6,6,true | true,8,8,true | false,-1,-1,false | true | 7 | 7 | -1 | false | -1 | 1-a---true-0-1.5--é | 1,O,3 | o"#
+            ]
+        );
     }
 
     #[test]
@@ -272,6 +313,11 @@ const mm = new Map([[1, 1], [2, 2], [3, 3]]); const e = []; for (const [k] of mm
 out.push(e.join(""));
 print(out.join(" | "));
 "#;
-        assert_eq!(printed(source), [r#"1,a;NaN,n;0,z;new,1 | 3 | 4 | false | 1,2,4,5,7,8,10,11,13,14,16,17,19,20,22,23,25,26,28,29,0 | 21 | 20 | helo | 3 | 1,2 | 2 | 1,3,1,3 | 2 | 1 | 5 | X | X | own | own | 1234 | 13"#]);
+        assert_eq!(
+            printed(source),
+            [
+                r#"1,a;NaN,n;0,z;new,1 | 3 | 4 | false | 1,2,4,5,7,8,10,11,13,14,16,17,19,20,22,23,25,26,28,29,0 | 21 | 20 | helo | 3 | 1,2 | 2 | 1,3,1,3 | 2 | 1 | 5 | X | X | own | own | 1234 | 13"#
+            ]
+        );
     }
 }

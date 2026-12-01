@@ -8,7 +8,11 @@ use super::*;
 impl Vm {
     /// The function of stub `function` of program `program`, whose residual is `p`, compiled
     /// into the program, or `None` where the chunk must be a program of its own.
-    pub(super) fn append_first_chunk(&mut self, p: &ResidualProgram, (program, function): (ProgramId, u32)) -> Option<FunctionKind> {
+    pub(super) fn append_first_chunk(
+        &mut self,
+        p: &ResidualProgram,
+        (program, function): (ProgramId, u32),
+    ) -> Option<FunctionKind> {
         if !self.programs.accepts_chunks(program, p) {
             return None;
         }
@@ -23,7 +27,10 @@ impl Vm {
         }
         let first_constant = delta.base.constants;
         let target = p.append_chunk(delta);
-        let constants: Vec<Value> = p.constants[first_constant..].iter().map(|constant| self.materialize_constant(constant)).collect();
+        let constants: Vec<Value> = p.constants[first_constant..]
+            .iter()
+            .map(|constant| self.materialize_constant(constant))
+            .collect();
         self.programs.push_constants(program, constants.into_iter());
         if program == self.active_program {
             self.set_active_program(program);

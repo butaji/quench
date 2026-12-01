@@ -2,7 +2,9 @@
 //! table and the successor table are filled in place, so an analysis allocates only the live
 //! sets it returns.
 
-use super::{MethodArguments, RegisterSet, ROOT_MAP_REGISTERS, analyze_wide_with, budget, transfer};
+use super::{
+    MethodArguments, ROOT_MAP_REGISTERS, RegisterSet, analyze_wide_with, budget, transfer,
+};
 use crate::bytecode::{FieldSite, Function, Superinstruction};
 use crate::compile::CompileScratch;
 
@@ -19,7 +21,11 @@ pub(crate) fn transfers_into(
     let admitted = function.registers <= ROOT_MAP_REGISTERS && budget::admits(function);
     out.clear();
     if admitted {
-        out.extend(function.instructions().map(|instruction| transfer(instruction, methods, fields, superinstructions)));
+        out.extend(
+            function
+                .instructions()
+                .map(|instruction| transfer(instruction, methods, fields, superinstructions)),
+        );
     }
     admitted
 }

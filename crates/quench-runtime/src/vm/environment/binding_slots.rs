@@ -24,12 +24,21 @@ impl Vm {
             })
     }
 
-    pub(in crate::vm) fn function_environment_binding(&self, p: &ResidualProgram, function: u32, atom: Atom) -> bool {
+    pub(in crate::vm) fn function_environment_binding(
+        &self,
+        p: &ResidualProgram,
+        function: u32,
+        atom: Atom,
+    ) -> bool {
         p.function_get(function as usize)
             .is_some_and(|metadata| metadata.declares_environment_atom(atom))
     }
 
-    pub(in crate::vm) fn activation_binding_slot(&self, caller: &dyn CallerView, atom: Atom) -> Option<usize> {
+    pub(in crate::vm) fn activation_binding_slot(
+        &self,
+        caller: &dyn CallerView,
+        atom: Atom,
+    ) -> Option<usize> {
         let program = self.programs.get(caller.program())?;
         let metadata = program.function_get(caller.function() as usize)?;
         // Local storage also reserves slots for source names whose actual
@@ -86,7 +95,8 @@ impl Vm {
         if let Some(value) = self.owner_binding(p, owner, slot)
             && value.is_deleted()
         {
-            let atom = p.function(self.owner_view(owner).function() as usize)
+            let atom = p
+                .function(self.owner_view(owner).function() as usize)
                 .local_atoms
                 .get(slot)
                 .copied()
@@ -128,7 +138,11 @@ impl Vm {
         self.atom_class(atom).contains(AtomClass::SELF_BINDING)
     }
 
-    pub(super) fn activation_has_static_binding(&self, caller: &dyn CallerView, atom: Atom) -> bool {
+    pub(super) fn activation_has_static_binding(
+        &self,
+        caller: &dyn CallerView,
+        atom: Atom,
+    ) -> bool {
         let Some(program) = self.programs.get(caller.program()) else {
             return false;
         };
@@ -143,7 +157,11 @@ impl Vm {
 
     /// The initialized binding `slot` of `slots` holds, itself or through its owner.
     #[inline(always)]
-    pub(super) fn slot_binding(&self, slots: &crate::heap::EnvironmentSlots, slot: u16) -> Option<Value> {
+    pub(super) fn slot_binding(
+        &self,
+        slots: &crate::heap::EnvironmentSlots,
+        slot: u16,
+    ) -> Option<Value> {
         let value = match slots.state(usize::from(slot))? {
             crate::heap::EnvironmentSlotState::Owned(value) => value,
             // A shared slot names its owner, which holds the slot itself.

@@ -5,7 +5,7 @@
 
 use super::{DependencyGraph, GraphRequirement, NativeSupport};
 use quench_runtime::native_link::NativeLinkAudit;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{collections::BTreeSet, fs, path::Path};
 
 /// One family of Node builtin operations that an image links only when its program can reach
@@ -31,19 +31,31 @@ const IMPORTED_OPERATION_FAMILIES: &[OperationFamily] = &[
     family(&["sqlite"], &["sqlite_shared_vm", "builders::sqlite"]),
     family(
         &["tls", "https", "http2"],
-        &["tls_shared_vm", "builders::tls", "builders::tls_common", "builders::tls_wrap"],
+        &[
+            "tls_shared_vm",
+            "builders::tls",
+            "builders::tls_common",
+            "builders::tls_wrap",
+        ],
     ),
     family(
         &["crypto", "tls", "https", "http2"],
-        &["crypto", "builders::crypto", "builders::internal_crypto_keys"],
+        &[
+            "crypto",
+            "builders::crypto",
+            "builders::internal_crypto_keys",
+        ],
     ),
-    family(
-        &["zlib"],
-        &["zlib_", "builders::zlib"],
-    ),
+    family(&["zlib"], &["zlib_", "builders::zlib"]),
     family(
         &["dns", "net", "tls", "http", "https", "http2"],
-        &["dns_", "cares_", "builders::dns", "builders::dns_promises", "builders::cares_binding"],
+        &[
+            "dns_",
+            "cares_",
+            "builders::dns",
+            "builders::dns_promises",
+            "builders::cares_binding",
+        ],
     ),
     family(
         &["dgram"],
@@ -64,15 +76,32 @@ const IMPORTED_OPERATION_FAMILIES: &[OperationFamily] = &[
             "builders::http_server",
         ],
     ),
-    family(&["http2"], &["http2_shared_vm", "builders::http2", "builders::http2_binding"]),
+    family(
+        &["http2"],
+        &[
+            "http2_shared_vm",
+            "builders::http2",
+            "builders::http2_binding",
+        ],
+    ),
     family(&["https"], &["https_shared_vm", "builders::https"]),
     family(
         &["net", "http", "https", "tls", "http2"],
-        &["net_", "tcp_binding", "stream_binding", "builders::net", "builders::internal_net"],
+        &[
+            "net_",
+            "tcp_binding",
+            "stream_binding",
+            "builders::net",
+            "builders::internal_net",
+        ],
     ),
     family(
         &["child_process"],
-        &["child_process_", "builders::child_process", "builders::internal_child_process"],
+        &[
+            "child_process_",
+            "builders::child_process",
+            "builders::internal_child_process",
+        ],
     ),
     family(
         &["worker_threads"],
@@ -83,11 +112,18 @@ const IMPORTED_OPERATION_FAMILIES: &[OperationFamily] = &[
             "builders::worker_threads",
         ],
     ),
-    family(&["vm"], &["vm_shared_vm", "contextify_shared_vm", "builders::vm"]),
+    family(
+        &["vm"],
+        &["vm_shared_vm", "contextify_shared_vm", "builders::vm"],
+    ),
     family(&["v8"], &["v8_shared_vm", "builders::v8"]),
     family(
         &["readline", "repl"],
-        &["readline_shared_vm", "builders::readline", "builders::readline_promises"],
+        &[
+            "readline_shared_vm",
+            "builders::readline",
+            "builders::readline_promises",
+        ],
     ),
     family(&["repl"], &["repl", "builders::repl"]),
     family(&["cluster"], &["cluster", "builders::cluster"]),
@@ -151,7 +187,8 @@ pub(super) fn link_with_reached_operations(
     let mut rounds: Vec<Vec<&'static str>> = Vec::new();
     loop {
         let (table, unlinked) = operation_table(graph, kept.as_ref());
-        fs::write(inputs.catalog(), format!("{catalog}{table}")).map_err(|error| error.to_string())?;
+        fs::write(inputs.catalog(), format!("{catalog}{table}"))
+            .map_err(|error| error.to_string())?;
         let audit = support.link_audited(inputs, driver, staged)?;
         links += 1;
         let Some(operations) = &mut kept else {
@@ -176,8 +213,16 @@ fn link_round(
     report: &mut Value,
 ) -> Result<bool, String> {
     let marks = quench_runtime::native_link::marked_words(staged, "QUENCH_OPERATION_MARK")?;
-    let added: Vec<u32> = marks.into_iter().filter(|mark| !operations.contains(mark)).collect();
-    rounds.push(added.iter().map(|&operation| crate::host::shared_vm::commonjs::operation_name(operation)).collect::<Vec<_>>());
+    let added: Vec<u32> = marks
+        .into_iter()
+        .filter(|mark| !operations.contains(mark))
+        .collect();
+    rounds.push(
+        added
+            .iter()
+            .map(|&operation| crate::host::shared_vm::commonjs::operation_name(operation))
+            .collect::<Vec<_>>(),
+    );
     report["operation_rounds"] = json!(rounds);
     operations.extend(added);
     Ok(rounds.last().is_some_and(Vec::is_empty))
@@ -192,56 +237,98 @@ fn operation_table(graph: &DependencyGraph, kept: Option<&BTreeSet<u32>>) -> (St
     let excluded: Vec<&str> = if dynamic || kept.is_some() {
         Vec::new()
     } else {
-        IMPORTED_OPERATION_FAMILIES.iter()
+        IMPORTED_OPERATION_FAMILIES
+            .iter()
             .filter(|family| !family.reached(&demands))
             .flat_map(|family| family.modules.iter().copied())
             .collect()
     };
     let paths = crate::host::OPERATION_CALLBACK_PATHS;
     let mut unlinked = 0;
-    let entries = paths.iter().enumerate().map(|(index, path)| {
-        let linked = match kept {
-            Some(kept) => kept.contains(&(index as u32)),
-            None => !excluded.iter().any(|module| path.contains(module)),
-        };
-        if linked {
-            format!("quench::host::OPERATION_CALLBACKS[{index}]")
-        } else {
-            unlinked += 1;
-            "quench::host::unlinked_operation".to_owned()
-        }
-    }).collect::<Vec<_>>().join(", ");
-    let table = format!("static OPERATIONS: [quench_runtime::HostCallback; {n}] = [{entries}];\n\
-        const _: () = assert!(quench::host::OPERATION_CALLBACKS.len() == {n}, \"native image host operation table mismatch\");\n", n = paths.len());
-    (format!("{table}{}", capability_table(dynamic, &demands)), unlinked)
+    let entries = paths
+        .iter()
+        .enumerate()
+        .map(|(index, path)| {
+            let linked = match kept {
+                Some(kept) => kept.contains(&(index as u32)),
+                None => !excluded.iter().any(|module| path.contains(module)),
+            };
+            if linked {
+                format!("quench::host::OPERATION_CALLBACKS[{index}]")
+            } else {
+                unlinked += 1;
+                "quench::host::unlinked_operation".to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let table = format!(
+        "static OPERATIONS: [quench_runtime::HostCallback; {n}] = [{entries}];\n\
+        const _: () = assert!(quench::host::OPERATION_CALLBACKS.len() == {n}, \"native image host operation table mismatch\");\n",
+        n = paths.len()
+    );
+    (
+        format!("{table}{}", capability_table(dynamic, &demands)),
+        unlinked,
+    )
 }
 
 /// The host services table (`NodeHost::with_capabilities`): the polled I/O sources the image
 /// links, named only for what its program can reach.
 fn capability_table(dynamic: bool, demands: &[String]) -> String {
     let pollers = poller_table(dynamic, demands);
-    format!("static POLLERS: quench::host::HostPollers = quench::host::HostPollers {{ {pollers} }};\n\
-        static CAPABILITIES: quench::host::HostCapabilities = quench::host::HostCapabilities {{ operations: &OPERATIONS, pollers: POLLERS }};\n")
+    format!(
+        "static POLLERS: quench::host::HostPollers = quench::host::HostPollers {{ {pollers} }};\n\
+        static CAPABILITIES: quench::host::HostCapabilities = quench::host::HostCapabilities {{ operations: &OPERATIONS, pollers: POLLERS }};\n"
+    )
 }
 
 fn reached(dynamic: bool, demands: &[String], families: &[&str]) -> bool {
-    dynamic || families.iter().any(|name| demands.iter().any(|demand| demand == name))
+    dynamic
+        || families
+            .iter()
+            .any(|name| demands.iter().any(|demand| demand == name))
 }
 
 fn slot(field: &str, present: bool, path: &str) -> String {
-    let value = if present { format!("Some(quench::host::{path}::{field})") } else { "None".to_owned() };
+    let value = if present {
+        format!("Some(quench::host::{path}::{field})")
+    } else {
+        "None".to_owned()
+    };
     format!("{field}: {value}")
 }
 
 fn poller_table(dynamic: bool, demands: &[String]) -> String {
     let network = &["dns", "net", "tls", "http", "https", "http2"];
     [
-        slot("child_ipc", reached(dynamic, demands, &["child_process"]), "pollers"),
-        slot("child_process", reached(dynamic, demands, &["child_process"]), "pollers"),
+        slot(
+            "child_ipc",
+            reached(dynamic, demands, &["child_process"]),
+            "pollers",
+        ),
+        slot(
+            "child_process",
+            reached(dynamic, demands, &["child_process"]),
+            "pollers",
+        ),
         slot("carriers", reached(dynamic, demands, network), "pollers"),
-        slot("transport", reached(dynamic, demands, &["dgram", "net", "tls", "http", "https", "http2"]), "pollers"),
-        slot("worker", reached(dynamic, demands, &["worker_threads"]), "pollers"),
+        slot(
+            "transport",
+            reached(
+                dynamic,
+                demands,
+                &["dgram", "net", "tls", "http", "https", "http2"],
+            ),
+            "pollers",
+        ),
+        slot(
+            "worker",
+            reached(dynamic, demands, &["worker_threads"]),
+            "pollers",
+        ),
         slot("napi", dynamic, "pollers"),
         slot("dns", reached(dynamic, demands, network), "pollers"),
-    ].join(", ")
+    ]
+    .join(", ")
 }

@@ -2,36 +2,41 @@
 //! `run`/`step` loop and its shutdown actions.
 
 use super::readable::field::{CLOSED, PROMISE, STORED_ERROR};
-use super::readable::{self, new_request, request, ReadSteps};
+use super::readable::{self, ReadSteps, new_request, request};
 use super::writable::{self, field::READY};
 use super::{
-    arg, create_error, deferred, dictionary, fail, flag, get, is_undefined, mark_handled, optional, put, put_flag,
-    record, rejected, resolved, resolved_undefined, settle, settle_undefined, slots, state_of, this_state, throw, upon,
-    Brand, Context, Dictionary, Done, Outcome, WebError,
+    Brand, Context, Dictionary, Done, Outcome, WebError, arg, create_error, deferred, dictionary,
+    fail, flag, get, is_undefined, mark_handled, optional, put, put_flag, record, rejected,
+    resolved, resolved_undefined, settle, settle_undefined, slots, state_of, this_state, throw,
+    upon,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use quench_runtime::{RootId, RootedError};
 
-members!(Member, "webPipe", [
-    StepReady,
-    StepFailed,
-    Stepped,
-    RunFailed,
-    WaitWritten,
-    WaitSettled,
-    WaitFailed,
-    ShutdownWritten,
-    ShutdownFailed,
-    ActionDone,
-    ActionFailed,
-    SourceErrored,
-    DestErrored,
-    SourceClosed,
-    Nop,
-    Abort,
-    AllFulfilled,
-    AllRejected,
-]);
+members!(
+    Member,
+    "webPipe",
+    [
+        StepReady,
+        StepFailed,
+        Stepped,
+        RunFailed,
+        WaitWritten,
+        WaitSettled,
+        WaitFailed,
+        ShutdownWritten,
+        ShutdownFailed,
+        ActionDone,
+        ActionFailed,
+        SourceErrored,
+        DestErrored,
+        SourceClosed,
+        Nop,
+        Abort,
+        AllFulfilled,
+        AllRejected,
+    ]
+);
 
 /// A pipe's state: Node's `readableStreamPipeTo` closure variables.
 mod field {
@@ -41,9 +46,9 @@ mod field {
     pub(crate) use crate::modules::keys::WRITER;
     pub(super) const PREVENT_CLOSE: &str = "preventClose";
     pub(super) const PREVENT_ABORT: &str = "preventAbort";
+    pub(crate) use crate::modules::keys::LISTENER;
     pub(crate) use crate::modules::keys::PREVENT_CANCEL;
     pub(crate) use crate::modules::keys::SIGNAL;
-    pub(crate) use crate::modules::keys::LISTENER;
     pub(super) const SHUTTING_DOWN: &str = "shuttingDown";
     pub(super) const CURRENT_WRITE: &str = "currentWrite";
     /// An `Promise.all` aggregate's fields.
@@ -62,7 +67,12 @@ enum Action {
 }
 
 impl Action {
-    const ALL: [Self; 4] = [Self::AbortDest, Self::CancelSource, Self::CloseDest, Self::Signal];
+    const ALL: [Self; 4] = [
+        Self::AbortDest,
+        Self::CancelSource,
+        Self::CloseDest,
+        Self::Signal,
+    ];
 }
 
 fn validate_signal(c: &mut Context<'_>, signal: RootId) -> Done {
@@ -70,7 +80,11 @@ fn validate_signal(c: &mut Context<'_>, signal: RootId) -> Done {
 }
 
 /// The validated `(preventClose, preventAbort, preventCancel, signal)` of pipe options.
-fn pipe_options(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<(bool, bool, bool, RootId), RootedError> {
+fn pipe_options(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    index: usize,
+) -> Result<(bool, bool, bool, RootId), RootedError> {
     let options = dictionary(c, args, index, "options", Dictionary::ObjectsAndNull)?;
     let prevent_abort = optional(c, options, PREVENT_ABORT)?;
     let prevent_cancel = optional(c, options, PREVENT_CANCEL)?;
@@ -88,20 +102,40 @@ pub(crate) fn pipe_through(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     let transform = arg(c, args, 0);
     let readable = optional(c, transform, "readable")?;
     if !super::is(c, readable, Brand::ReadableStream)? {
-        return Err(throw(c, WebError::ArgType("transform.readable", "ReadableStream", readable)));
+        return Err(throw(
+            c,
+            WebError::ArgType("transform.readable", "ReadableStream", readable),
+        ));
     }
     let writable = optional(c, transform, "writable")?;
     let Some(dest) = state_of(c, writable, Brand::WritableStream)? else {
-        return Err(throw(c, WebError::ArgType("transform.writable", "WritableStream", writable)));
+        return Err(throw(
+            c,
+            WebError::ArgType("transform.writable", "WritableStream", writable),
+        ));
     };
     let (prevent_close, prevent_abort, prevent_cancel, signal) = pipe_options(c, args, 1)?;
     if readable::is_locked(c, source)? {
-        return Err(throw(c, WebError::InvalidState("The ReadableStream is locked")));
+        return Err(throw(
+            c,
+            WebError::InvalidState("The ReadableStream is locked"),
+        ));
     }
     if writable::is_locked(c, dest)? {
-        return Err(throw(c, WebError::InvalidState("The WritableStream is locked")));
+        return Err(throw(
+            c,
+            WebError::InvalidState("The WritableStream is locked"),
+        ));
     }
-    let promise = pipe(c, source, dest, prevent_close, prevent_abort, prevent_cancel, signal)?;
+    let promise = pipe(
+        c,
+        source,
+        dest,
+        prevent_close,
+        prevent_abort,
+        prevent_cancel,
+        signal,
+    )?;
     mark_handled(c, promise)?;
     Ok(readable)
 }
@@ -117,16 +151,33 @@ fn pipe_to_steps(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome 
     let source = this_state(c, this, Brand::ReadableStream)?;
     let destination = arg(c, args, 0);
     let Some(dest) = state_of(c, destination, Brand::WritableStream)? else {
-        return Err(throw(c, WebError::ArgType("transform.writable", "WritableStream", destination)));
+        return Err(throw(
+            c,
+            WebError::ArgType("transform.writable", "WritableStream", destination),
+        ));
     };
     let (prevent_close, prevent_abort, prevent_cancel, signal) = pipe_options(c, args, 1)?;
     if readable::is_locked(c, source)? {
-        return Err(throw(c, WebError::InvalidState("The ReadableStream is locked")));
+        return Err(throw(
+            c,
+            WebError::InvalidState("The ReadableStream is locked"),
+        ));
     }
     if writable::is_locked(c, dest)? {
-        return Err(throw(c, WebError::InvalidState("The WritableStream is locked")));
+        return Err(throw(
+            c,
+            WebError::InvalidState("The WritableStream is locked"),
+        ));
     }
-    pipe(c, source, dest, prevent_close, prevent_abort, prevent_cancel, signal)
+    pipe(
+        c,
+        source,
+        dest,
+        prevent_close,
+        prevent_abort,
+        prevent_cancel,
+        signal,
+    )
 }
 
 /// `readableStreamPipeTo(source, dest, preventClose, preventAbort, preventCancel, signal)`.
@@ -150,7 +201,11 @@ pub(crate) fn pipe(
     put_flag(c, source, readable::field::DISTURBED, true)?;
     let promise = deferred(c)?;
     let current_write = resolved_undefined(c)?;
-    let pipe = record(c, &[SOURCE, DEST, READER, WRITER, SIGNAL, PROMISE, CURRENT_WRITE], &[source, dest, reader, writer, signal, promise, current_write])?;
+    let pipe = record(
+        c,
+        &[SOURCE, DEST, READER, WRITER, SIGNAL, PROMISE, CURRENT_WRITE],
+        &[source, dest, reader, writer, signal, promise, current_write],
+    )?;
     for (name, value) in [
         (PREVENT_CLOSE, prevent_close),
         (PREVENT_ABORT, prevent_abort),
@@ -177,17 +232,42 @@ pub(crate) fn pipe(
     mark_handled(c, run)?;
     let reader_closed = get(c, reader, CLOSED)?;
     let source_errored = readable::state(c, source)? == readable::State::Errored;
-    watch_errored(c, source, reader_closed, Member::SourceErrored, pipe, source_errored)?;
+    watch_errored(
+        c,
+        source,
+        reader_closed,
+        Member::SourceErrored,
+        pipe,
+        source_errored,
+    )?;
     let writer_closed = get(c, writer, CLOSED)?;
     let dest_errored = writable::state(c, dest)? == writable::State::Errored;
-    watch_errored(c, dest, writer_closed, Member::DestErrored, pipe, dest_errored)?;
+    watch_errored(
+        c,
+        dest,
+        writer_closed,
+        Member::DestErrored,
+        pipe,
+        dest_errored,
+    )?;
     if readable::state(c, source)? == readable::State::Closed {
         source_closed(c, pipe)?;
     } else {
-        upon(c, reader_closed, Some(Member::SourceClosed), Some(Member::Nop), &[pipe])?;
+        upon(
+            c,
+            reader_closed,
+            Some(Member::SourceClosed),
+            Some(Member::Nop),
+            &[pipe],
+        )?;
     }
-    if writable::close_queued_or_in_flight(c, dest)? || writable::state(c, dest)? == writable::State::Closed {
-        let error = create_error(c, WebError::InvalidState("Destination WritableStream is closed"))?;
+    if writable::close_queued_or_in_flight(c, dest)?
+        || writable::state(c, dest)? == writable::State::Closed
+    {
+        let error = create_error(
+            c,
+            WebError::InvalidState("Destination WritableStream is closed"),
+        )?;
         if !flag(c, pipe, PREVENT_CANCEL)? {
             shutdown_with_action(c, pipe, Action::CancelSource, error, true, error)?;
         } else {
@@ -197,7 +277,14 @@ pub(crate) fn pipe(
     Ok(promise)
 }
 
-fn watch_errored(c: &mut Context<'_>, stream: RootId, promise: RootId, action: Member, pipe: RootId, errored: bool) -> Done {
+fn watch_errored(
+    c: &mut Context<'_>,
+    stream: RootId,
+    promise: RootId,
+    action: Member,
+    pipe: RootId,
+    errored: bool,
+) -> Done {
     if errored {
         let error = get(c, stream, STORED_ERROR)?;
         return errored_action(c, pipe, action, error);
@@ -241,7 +328,14 @@ fn run(c: &mut Context<'_>, pipe: RootId) -> Outcome {
 
 fn run_step(c: &mut Context<'_>, pipe: RootId, run: RootId) -> Done {
     let step = step(c, pipe)?;
-    upon(c, step, Some(Member::Stepped), Some(Member::RunFailed), &[pipe, run]).map(drop)
+    upon(
+        c,
+        step,
+        Some(Member::Stepped),
+        Some(Member::RunFailed),
+        &[pipe, run],
+    )
+    .map(drop)
 }
 
 /// `step()`, an async function.
@@ -255,7 +349,13 @@ fn step(c: &mut Context<'_>, pipe: RootId) -> Outcome {
     let writer = get(c, pipe, WRITER)?;
     let ready = get(c, writer, READY)?;
     let ready = resolved(c, ready)?;
-    upon(c, ready, Some(Member::StepReady), Some(Member::StepFailed), &[pipe, promise])?;
+    upon(
+        c,
+        ready,
+        Some(Member::StepReady),
+        Some(Member::StepFailed),
+        &[pipe, promise],
+    )?;
     Ok(promise)
 }
 
@@ -276,11 +376,24 @@ fn wait_for_current_write(c: &mut Context<'_>, pipe: RootId) -> Outcome {
     let promise = deferred(c)?;
     let write = get(c, pipe, CURRENT_WRITE)?;
     let awaited = resolved(c, write)?;
-    upon(c, awaited, Some(Member::WaitWritten), Some(Member::WaitFailed), &[pipe, promise, write])?;
+    upon(
+        c,
+        awaited,
+        Some(Member::WaitWritten),
+        Some(Member::WaitFailed),
+        &[pipe, promise, write],
+    )?;
     Ok(promise)
 }
 
-fn shutdown_with_action(c: &mut Context<'_>, pipe: RootId, action: Action, action_error: RootId, rejected: bool, original: RootId) -> Done {
+fn shutdown_with_action(
+    c: &mut Context<'_>,
+    pipe: RootId,
+    action: Action,
+    action_error: RootId,
+    rejected: bool,
+    original: RootId,
+) -> Done {
     if flag(c, pipe, SHUTTING_DOWN)? {
         return Ok(());
     }
@@ -288,22 +401,44 @@ fn shutdown_with_action(c: &mut Context<'_>, pipe: RootId, action: Action, actio
     let action = c.number(action as usize as f64);
     let rejected = c.boolean(rejected);
     let dest = get(c, pipe, DEST)?;
-    if writable::state(c, dest)? == writable::State::Writable && !writable::close_queued_or_in_flight(c, dest)? {
+    if writable::state(c, dest)? == writable::State::Writable
+        && !writable::close_queued_or_in_flight(c, dest)?
+    {
         let waited = wait_for_current_write(c, pipe)?;
-        upon(c, waited, Some(Member::ShutdownWritten), Some(Member::ShutdownFailed), &[pipe, action, action_error, rejected, original])?;
+        upon(
+            c,
+            waited,
+            Some(Member::ShutdownWritten),
+            Some(Member::ShutdownFailed),
+            &[pipe, action, action_error, rejected, original],
+        )?;
         return Ok(());
     }
     complete(c, pipe, action, action_error, rejected, original)
 }
 
 /// `complete()`: run the action, then finalize.
-fn complete(c: &mut Context<'_>, pipe: RootId, action: RootId, action_error: RootId, rejected: RootId, original: RootId) -> Done {
+fn complete(
+    c: &mut Context<'_>,
+    pipe: RootId,
+    action: RootId,
+    action_error: RootId,
+    rejected: RootId,
+    original: RootId,
+) -> Done {
     let action = Action::ALL[c.to_number(action)? as usize];
     let result = match super::attempt(perform(c, pipe, action, action_error))? {
         Ok(result) => result,
         Err(error) => super::rejected(c, error)?,
     };
-    upon(c, result, Some(Member::ActionDone), Some(Member::ActionFailed), &[pipe, rejected, original]).map(drop)
+    upon(
+        c,
+        result,
+        Some(Member::ActionDone),
+        Some(Member::ActionFailed),
+        &[pipe, rejected, original],
+    )
+    .map(drop)
 }
 
 fn perform(c: &mut Context<'_>, pipe: RootId, action: Action, error: RootId) -> Outcome {
@@ -326,11 +461,13 @@ fn perform(c: &mut Context<'_>, pipe: RootId, action: Action, error: RootId) -> 
                 });
             }
             if !flag(c, pipe, PREVENT_CANCEL)? {
-                actions.push(if readable::state(c, source)? == readable::State::Readable {
-                    readable::cancel(c, source, error)?
-                } else {
-                    resolved_undefined(c)?
-                });
+                actions.push(
+                    if readable::state(c, source)? == readable::State::Readable {
+                        readable::cancel(c, source, error)?
+                    } else {
+                        resolved_undefined(c)?
+                    },
+                );
             }
             all(c, &actions)
         }
@@ -347,7 +484,13 @@ pub(crate) fn all(c: &mut Context<'_>, promises: &[RootId]) -> Outcome {
     let remaining = c.number(promises.len() as f64);
     let aggregate = record(c, &[PROMISE, REMAINING], &[promise, remaining])?;
     for &each in promises {
-        upon(c, each, Some(Member::AllFulfilled), Some(Member::AllRejected), &[aggregate])?;
+        upon(
+            c,
+            each,
+            Some(Member::AllFulfilled),
+            Some(Member::AllRejected),
+            &[aggregate],
+        )?;
     }
     Ok(promise)
 }
@@ -358,11 +501,19 @@ fn shutdown(c: &mut Context<'_>, pipe: RootId, rejected: bool, error: RootId) ->
     }
     put_flag(c, pipe, SHUTTING_DOWN, true)?;
     let dest = get(c, pipe, DEST)?;
-    if writable::state(c, dest)? == writable::State::Writable && !writable::close_queued_or_in_flight(c, dest)? {
+    if writable::state(c, dest)? == writable::State::Writable
+        && !writable::close_queued_or_in_flight(c, dest)?
+    {
         let waited = wait_for_current_write(c, pipe)?;
         let rejected = c.boolean(rejected);
         let action = c.undefined();
-        upon(c, waited, Some(Member::ShutdownWritten), Some(Member::ShutdownFailed), &[pipe, action, action, rejected, error])?;
+        upon(
+            c,
+            waited,
+            Some(Member::ShutdownWritten),
+            Some(Member::ShutdownFailed),
+            &[pipe, action, action, rejected, error],
+        )?;
         return Ok(());
     }
     finalize(c, pipe, rejected, error)
@@ -397,7 +548,17 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             let read = deferred(c)?;
             let reader = get(c, pipe, READER)?;
             let writer = get(c, pipe, WRITER)?;
-            let request = new_request(c, ReadSteps::Pipe, &[PROMISE, request::WRITER, request::PIPE, crate::modules::keys::KIND], &[read, writer, pipe])?;
+            let request = new_request(
+                c,
+                ReadSteps::Pipe,
+                &[
+                    PROMISE,
+                    request::WRITER,
+                    request::PIPE,
+                    crate::modules::keys::KIND,
+                ],
+                &[read, writer, pipe],
+            )?;
             readable::default_reader_read(c, reader, request)?;
             c.resolve_promise_rooted(promise, read)?;
         }
@@ -420,7 +581,13 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
                 settle_undefined(c, promise)?;
             } else {
                 let again = wait_for_current_write(c, pipe)?;
-                upon(c, again, Some(Member::WaitSettled), Some(Member::WaitFailed), &[pipe, promise])?;
+                upon(
+                    c,
+                    again,
+                    Some(Member::WaitSettled),
+                    Some(Member::WaitFailed),
+                    &[pipe, promise],
+                )?;
             }
         }
         Member::WaitSettled => {

@@ -8,7 +8,10 @@ impl FunctionCompiler<'_, '_> {
     /// and `!` become jumps between their operands' own tests instead of a materialized
     /// result tested once more (`false_exits`, `true_exits`).
     pub(in crate::compile::ast) fn condition(&mut self, value: &Expression<'_>) -> ConditionExits {
-        match self.constant_exits(value) { Some(exits) => exits, None => self.false_exits(value) }
+        match self.constant_exits(value) {
+            Some(exits) => exits,
+            None => self.false_exits(value),
+        }
     }
 
     /// The jumps taken when `value` is falsy; control falls through when it is truthy.
@@ -100,7 +103,10 @@ impl FunctionCompiler<'_, '_> {
     }
 
     /// A loop test's exit edges, or none when the test is a literal that is always true.
-    pub(in crate::compile::ast) fn loop_condition(&mut self, value: &Expression<'_>) -> Option<ConditionExits> {
+    pub(in crate::compile::ast) fn loop_condition(
+        &mut self,
+        value: &Expression<'_>,
+    ) -> Option<ConditionExits> {
         (!binding_time::always_truthy(value)).then(|| self.condition(value))
     }
 }

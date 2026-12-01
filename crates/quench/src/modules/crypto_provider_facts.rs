@@ -1,6 +1,6 @@
 //! OpenSSL3 provider facts and the process-wide default-property generation owner.
 use std::{
-    ffi::{c_char, c_int, c_void, CStr, CString},
+    ffi::{CStr, CString, c_char, c_int, c_void},
     ptr,
     sync::Mutex,
 };
@@ -41,7 +41,7 @@ unsafe extern "C" {
         arg: *mut c_void,
     ) -> c_int;
     fn EVP_CIPHER_fetch(ctx: *mut c_void, name: *const c_char, props: *const c_char)
-        -> *mut c_void;
+    -> *mut c_void;
     fn EVP_MAC_fetch(ctx: *mut c_void, name: *const c_char, props: *const c_char) -> *mut c_void;
     fn EVP_CIPHER_free(value: *mut c_void);
     fn EVP_MAC_free(value: *mut c_void);
@@ -480,11 +480,12 @@ mod tests {
             let generation = fips_generation();
             let (_, module) = module_path!().split_once("::").unwrap();
             let name = format!("{module}::live_provider_and_generation");
-            let output = std::process::Command::new(crate::shared_run::current_executable().unwrap())
-                .args(["--exact", &name, "--nocapture", "--test-threads=1"])
-                .env(CHILD, "1")
-                .output()
-                .expect("launch isolated OpenSSL provider transition test");
+            let output =
+                std::process::Command::new(crate::shared_run::current_executable().unwrap())
+                    .args(["--exact", &name, "--nocapture", "--test-threads=1"])
+                    .env(CHILD, "1")
+                    .output()
+                    .expect("launch isolated OpenSSL provider transition test");
             assert!(output.status.success(), "child failed: {output:?}");
             assert!(
                 String::from_utf8_lossy(&output.stderr).contains(COMPLETED),

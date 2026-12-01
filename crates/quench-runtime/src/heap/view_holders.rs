@@ -37,7 +37,9 @@ pub fn typed_views_stable() -> bool {
 pub(crate) fn live_view_changed() {
     super::buffer_bytes::note_relocation();
     let holders = VIEW_HOLDERS.with(|holders| holders.borrow_mut().take(ANY_VIEW));
-    if holders.is_empty() { return; }
+    if holders.is_empty() {
+        return;
+    }
     VIEW_RETIREMENTS.with(|count| count.set(count.get().saturating_add(1)));
     holders.into_iter().for_each(|code| code.retire());
 }
@@ -45,11 +47,14 @@ pub(crate) fn live_view_changed() {
 #[cfg(test)]
 mod view_holder_tests {
     use super::subscribe_typed_views;
+    use crate::code_dependencies::{DependentCode, new_dependency};
     use crate::heap::BufferBytes;
-    use crate::code_dependencies::{new_dependency, DependentCode};
     use std::rc::Rc;
 
-    fn holder() -> (Rc<crate::code_dependencies::PublishedCode<()>>, Rc<dyn DependentCode>) {
+    fn holder() -> (
+        Rc<crate::code_dependencies::PublishedCode<()>>,
+        Rc<dyn DependentCode>,
+    ) {
         let dependency = new_dependency();
         let code: Rc<dyn DependentCode> = dependency.clone();
         assert!(subscribe_typed_views(&code));
@@ -77,6 +82,9 @@ mod view_holder_tests {
         drop(BufferBytes::from(vec![0; 64]));
         let mut bytes = BufferBytes::from(vec![0; 64]);
         bytes.make_mut()[0] = 1;
-        assert!(held.is_published(), "freeing or writing bytes no view shares moves no live view");
+        assert!(
+            held.is_published(),
+            "freeing or writing bytes no view shares moves no live view"
+        );
     }
 }

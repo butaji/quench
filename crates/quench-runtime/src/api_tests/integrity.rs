@@ -118,8 +118,8 @@ fn regression_array_length_remains_own_after_prevent_extensions() {
                 args(1, 2);
             "#,
         &[
-            "0", "0", "5", "true", "false", "3", "0", "5", "true", "false", "true", "true",
-            "0", "false", "true", "2", "true", "3", "5", "true", "3", "3", "0",
+            "0", "0", "5", "true", "false", "3", "0", "5", "true", "false", "true", "true", "0",
+            "false", "true", "2", "true", "3", "5", "true", "3", "3", "0",
         ],
     );
 }

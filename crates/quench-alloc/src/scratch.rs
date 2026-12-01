@@ -47,7 +47,8 @@ const PAGE_SHIFT: u32 = 12;
 /// Bits in one word of the free bitmaps.
 const WORD_BITS: usize = 64;
 
-const _: () = assert!(MAX_SMALL_BYTES.is_power_of_two() && MIN_SHIFT > MAX_SMALL_BYTES.trailing_zeros());
+const _: () =
+    assert!(MAX_SMALL_BYTES.is_power_of_two() && MIN_SHIFT > MAX_SMALL_BYTES.trailing_zeros());
 // A block of a page or more starts on a page: every block starts at a multiple of its size.
 const _: () = assert!(PAGE_BYTES == 2 << MIN_SHIFT);
 const _: () = assert!(ARENA_BYTES.is_multiple_of(1 << MAX_SHIFT));
@@ -84,15 +85,21 @@ const FREE_WORDS: usize = bits_base(CLASSES);
 /// The word and bit of the block at `offset` of class `class` in `free_bits`.
 fn free_word(class: usize, offset: usize) -> (usize, u64) {
     let index = offset >> (class as u32 + MIN_SHIFT);
-    (bits_base(class) + index / WORD_BITS, 1 << (index % WORD_BITS))
+    (
+        bits_base(class) + index / WORD_BITS,
+        1 << (index % WORD_BITS),
+    )
 }
 
-const fn class_bytes(class: usize) -> usize { 1 << (class as u32 + MIN_SHIFT) }
+const fn class_bytes(class: usize) -> usize {
+    1 << (class as u32 + MIN_SHIFT)
+}
 
 impl Arena {
     /// The words of class `class`'s free bits that cover the used span.
     fn class_words(&self, class: usize) -> std::ops::Range<usize> {
-        bits_base(class)..bits_base(class) + (self.used >> (class as u32 + MIN_SHIFT)).div_ceil(WORD_BITS)
+        bits_base(class)
+            ..bits_base(class) + (self.used >> (class as u32 + MIN_SHIFT)).div_ceil(WORD_BITS)
     }
 
     fn is_free(&self, class: usize, offset: usize) -> bool {
@@ -102,15 +109,22 @@ impl Arena {
 
     fn set_free(&mut self, class: usize, offset: usize, free: bool) {
         let (word, bit) = free_word(class, offset);
-        if free { self.free_bits[word] |= bit } else { self.free_bits[word] &= !bit }
+        if free {
+            self.free_bits[word] |= bit
+        } else {
+            self.free_bits[word] &= !bit
+        }
     }
 
     /// The offset of a free block of class `class`, taken: the lowest, so blocks pack low.
     fn take(&mut self, class: usize) -> Option<usize> {
         let words = self.class_words(class);
         let first = words.start;
-        let (word, bits) = words.map(|word| (word, self.free_bits[word])).find(|(_, bits)| *bits != 0)?;
-        let offset = ((word - first) * WORD_BITS + bits.trailing_zeros() as usize) << (class as u32 + MIN_SHIFT);
+        let (word, bits) = words
+            .map(|word| (word, self.free_bits[word]))
+            .find(|(_, bits)| *bits != 0)?;
+        let offset = ((word - first) * WORD_BITS + bits.trailing_zeros() as usize)
+            << (class as u32 + MIN_SHIFT);
         self.set_free(class, offset, false);
         Some(offset)
     }
@@ -119,7 +133,9 @@ impl Arena {
     fn release_block(&mut self, mut class: usize, mut offset: usize) {
         while class + 1 < CLASSES {
             let buddy = offset ^ class_bytes(class);
-            if buddy >= self.used || !self.is_free(class, buddy) { break; }
+            if buddy >= self.used || !self.is_free(class, buddy) {
+                break;
+            }
             self.set_free(class, buddy, false);
             offset = offset.min(buddy);
             class += 1;
@@ -132,13 +148,18 @@ impl Arena {
         let first = self.class_words(class).start;
         self.class_words(class).flat_map(move |word| {
             let bits = self.free_bits[word];
-            (0..WORD_BITS).filter(move |bit| bits & (1 << bit) != 0)
+            (0..WORD_BITS)
+                .filter(move |bit| bits & (1 << bit) != 0)
                 .map(move |bit| ((word - first) * WORD_BITS + bit) << (class as u32 + MIN_SHIFT))
         })
     }
 }
 
-static ARENA: Mutex<Arena> = Mutex::new(Arena { used: 0, free_bits: [0; FREE_WORDS], live: 0 });
+static ARENA: Mutex<Arena> = Mutex::new(Arena {
+    used: 0,
+    free_bits: [0; FREE_WORDS],
+    live: 0,
+});
 static BASE: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
@@ -203,7 +224,11 @@ pub(crate) fn owns(block: *const u8) -> bool {
 
 /// A block for `layout` when this thread's requests of it come from the arena, else null.
 pub(crate) fn alloc_for(layout: Layout) -> *mut u8 {
-    if applies(layout) { alloc(layout) } else { ptr::null_mut() }
+    if applies(layout) {
+        alloc(layout)
+    } else {
+        ptr::null_mut()
+    }
 }
 
 /// A block for `layout` (one `applies` accepted), or null when the arena is full.
@@ -211,7 +236,8 @@ fn alloc(layout: Layout) -> *mut u8 {
     let class = pow2_class_of(layout.size());
     let base = BASE.load(Ordering::Relaxed);
     let mut arena = lock();
-    let split = (class..CLASSES).find_map(|larger| arena.take(larger).map(|offset| (larger, offset)));
+    let split =
+        (class..CLASSES).find_map(|larger| arena.take(larger).map(|offset| (larger, offset)));
     let offset = match split {
         Some((mut larger, offset)) => {
             // The halves above the request stay free, one per class.
@@ -281,10 +307,18 @@ fn release_from(partial_release_shift: u32) {
     }
     for class in (partial_release_shift.max(MIN_SHIFT) - MIN_SHIFT) as usize..CLASSES {
         let bytes = class_bytes(class);
-        if bytes < PAGE_BYTES { continue; }
+        if bytes < PAGE_BYTES {
+            continue;
+        }
         for offset in arena.free_blocks(class) {
             // SAFETY: a free block of whole pages holds nothing in use.
-            unsafe { libc::madvise((base + offset) as *mut libc::c_void, bytes, libc::MADV_DONTNEED) };
+            unsafe {
+                libc::madvise(
+                    (base + offset) as *mut libc::c_void,
+                    bytes,
+                    libc::MADV_DONTNEED,
+                )
+            };
         }
     }
 }
@@ -315,12 +349,17 @@ mod tests {
     #[test]
     fn only_adopting_threads_and_large_sizes_apply() {
         let _guard = serial();
-        assert!(!applies(layout(MAX_SMALL_BYTES + 1)), "this test thread has not adopted");
+        assert!(
+            !applies(layout(MAX_SMALL_BYTES + 1)),
+            "this test thread has not adopted"
+        );
         adopt();
         assert!(applies(layout(MAX_SMALL_BYTES + 1)));
         assert!(!applies(layout(MAX_SMALL_BYTES)));
         assert!(!applies(layout((1 << MAX_SHIFT) + 1)));
-        assert!(!applies(Layout::from_size_align(4096, MAX_ALIGN * 2).unwrap()));
+        assert!(!applies(
+            Layout::from_size_align(4096, MAX_ALIGN * 2).unwrap()
+        ));
         let _ = ADOPTED.try_with(|adopted| adopted.set(false));
     }
 
@@ -345,14 +384,26 @@ mod tests {
         for (&block, &size) in blocks.iter().zip(&sizes) {
             assert_eq!(block as usize % MAX_ALIGN, 0);
             if size > PAGE_BYTES {
-                assert_eq!(block as usize % PAGE_BYTES, 0, "release returns whole pages only");
+                assert_eq!(
+                    block as usize % PAGE_BYTES,
+                    0,
+                    "release returns whole pages only"
+                );
             }
             // SAFETY: the block holds `size` bytes.
             unsafe { block.write_bytes(0xAB, size) };
         }
-        let mut spans: Vec<_> = blocks.iter().zip(&sizes).map(|(&b, &s)| (b as usize, s)).collect();
+        let mut spans: Vec<_> = blocks
+            .iter()
+            .zip(&sizes)
+            .map(|(&b, &s)| (b as usize, s))
+            .collect();
         spans.sort_unstable();
-        assert!(spans.windows(2).all(|pair| pair[0].0 + pair[0].1 <= pair[1].0));
+        assert!(
+            spans
+                .windows(2)
+                .all(|pair| pair[0].0 + pair[0].1 <= pair[1].0)
+        );
         for (&block, &size) in blocks.iter().zip(&sizes) {
             free(block, layout(size));
         }
@@ -372,7 +423,11 @@ mod tests {
         let again = alloc(layout(8192));
         assert_eq!(again, block, "the reset arena hands out its start again");
         // SAFETY: as above.
-        assert!(unsafe { std::slice::from_raw_parts(again, 8192) }.iter().all(|&byte| byte == 0));
+        assert!(
+            unsafe { std::slice::from_raw_parts(again, 8192) }
+                .iter()
+                .all(|&byte| byte == 0)
+        );
         free(again, layout(8192));
         release();
     }
@@ -389,8 +444,16 @@ mod tests {
         free(spare, layout(size));
         release();
         // SAFETY: `live` was not freed.
-        assert!(unsafe { std::slice::from_raw_parts(live, size) }.iter().all(|&byte| byte == 0x5A));
-        assert_eq!(alloc(layout(size)), spare, "the released block is still in its list");
+        assert!(
+            unsafe { std::slice::from_raw_parts(live, size) }
+                .iter()
+                .all(|&byte| byte == 0x5A)
+        );
+        assert_eq!(
+            alloc(layout(size)),
+            spare,
+            "the released block is still in its list"
+        );
         free(spare, layout(size));
         free(live, layout(size));
         release();
@@ -405,7 +468,11 @@ mod tests {
         free(first, layout(small));
         free(second, layout(small));
         let joined = alloc(layout(2 * small));
-        assert_eq!(joined, first.min(second), "two free buddies make one block of the next class");
+        assert_eq!(
+            joined,
+            first.min(second),
+            "two free buddies make one block of the next class"
+        );
         free(joined, layout(2 * small));
         release();
     }
@@ -421,7 +488,11 @@ mod tests {
             free(block, layout(size));
             (block, size) = (grown, 2 * size);
         }
-        assert!(lock().used <= 4 << MAX_SHIFT, "the span stays near twice the largest block: {}", lock().used);
+        assert!(
+            lock().used <= 4 << MAX_SHIFT,
+            "the span stays near twice the largest block: {}",
+            lock().used
+        );
         free(block, layout(size));
         release();
     }
@@ -431,7 +502,9 @@ mod tests {
         let _guard = serial();
         adopt();
         let block = alloc(layout(10_000)) as usize;
-        std::thread::spawn(move || free(block as *mut u8, layout(10_000))).join().unwrap();
+        std::thread::spawn(move || free(block as *mut u8, layout(10_000)))
+            .join()
+            .unwrap();
         assert_eq!(lock().live, 0);
         release();
     }

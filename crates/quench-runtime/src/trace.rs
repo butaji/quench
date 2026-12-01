@@ -22,7 +22,11 @@ fn parse(variable: &str, names: &[&str]) -> Named {
     let Some(spec) = std::env::var_os(variable) else {
         return named;
     };
-    for entry in spec.to_string_lossy().split(',').filter(|entry| !entry.is_empty()) {
+    for entry in spec
+        .to_string_lossy()
+        .split(',')
+        .filter(|entry| !entry.is_empty())
+    {
         let (name, value) = entry
             .split_once('=')
             .map_or((entry, None), |(name, value)| (name, Some(value)));
@@ -31,7 +35,10 @@ fn parse(variable: &str, names: &[&str]) -> Named {
                 named.on |= 1u64 << index;
                 named.values[index] = value.map(str::to_owned);
             }
-            None => eprintln!("Quench: unknown {variable} name `{name}`; known: {}", names.join(",")),
+            None => eprintln!(
+                "Quench: unknown {variable} name `{name}`; known: {}",
+                names.join(",")
+            ),
         }
     }
     named
@@ -246,9 +253,17 @@ impl CompileMark {
     /// Begins the mark of a `tier` (`b-jit`, `u-jit`) compile of a `kind` (`region`, `body`,
     /// `plan`) unit of `function` at `pc` (a loop header, or 0 for a whole body), `bytecodes` long
     /// (asked only under the setting), so a compile's cost fits against its size.
-    pub fn begin(tier: &'static str, kind: &'static str, function: u32, pc: u32, bytecodes: impl FnOnce() -> usize) -> Self {
+    pub fn begin(
+        tier: &'static str,
+        kind: &'static str,
+        function: u32,
+        pc: u32,
+        bytecodes: impl FnOnce() -> usize,
+    ) -> Self {
         COMPILES_BEGUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        if !Dev::IrMark.on() { return Self(None); }
+        if !Dev::IrMark.on() {
+            return Self(None);
+        }
         let tag = (tier, kind, function, pc, bytecodes());
         print_compile_mark("begin", tag);
         quench_compile_mark();
@@ -265,7 +280,12 @@ impl Drop for CompileMark {
     }
 }
 
-fn print_compile_mark(edge: &str, (tier, kind, function, pc, bytecodes): (&str, &str, u32, u32, usize)) {
-    eprintln!("QUENCH_COMPILE_MARK {{\"edge\":\"{edge}\",\"tier\":\"{tier}\",\"kind\":\"{kind}\",\"function\":{function},\"pc\":{pc},\"bytecodes\":{bytecodes},\"thread\":\"{:?}\"}}",
-        std::thread::current().id());
+fn print_compile_mark(
+    edge: &str,
+    (tier, kind, function, pc, bytecodes): (&str, &str, u32, u32, usize),
+) {
+    eprintln!(
+        "QUENCH_COMPILE_MARK {{\"edge\":\"{edge}\",\"tier\":\"{tier}\",\"kind\":\"{kind}\",\"function\":{function},\"pc\":{pc},\"bytecodes\":{bytecodes},\"thread\":\"{:?}\"}}",
+        std::thread::current().id()
+    );
 }

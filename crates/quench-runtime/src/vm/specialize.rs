@@ -97,7 +97,9 @@ pub(crate) fn instruction_sites(division: Division, function: &Function) -> Vec<
         .map(|(pc, packed)| {
             let instruction = function.widened(packed);
             let op = instruction.op();
-            let continuation = if let Some(target) = static_successor(division, function, instruction, pc) {
+            let continuation = if let Some(target) =
+                static_successor(division, function, instruction, pc)
+            {
                 Continuation::Static(target)
             } else if op.control_flow_layout() == ControlFlowLayout::Fallthrough && pc + 1 < count {
                 Continuation::Fallthrough
@@ -142,9 +144,19 @@ pub(crate) struct CallThreaded<E> {
 
 impl<E> CallThreaded<E> {
     /// The offline publication: static inputs and locations only.
-    pub(crate) fn new(extension: E) -> Self { Self { extension, division: Division::Offline } }
+    pub(crate) fn new(extension: E) -> Self {
+        Self {
+            extension,
+            division: Division::Offline,
+        }
+    }
     /// An eager image's publication: whole-program Stable facts, no feedback sites.
-    pub(crate) fn frozen(extension: E) -> Self { Self { extension, division: Division::Frozen } }
+    pub(crate) fn frozen(extension: E) -> Self {
+        Self {
+            extension,
+            division: Division::Frozen,
+        }
+    }
 }
 
 impl<E: CallThreadedExtension> Specializer for CallThreaded<E> {
@@ -152,10 +164,16 @@ impl<E: CallThreadedExtension> Specializer for CallThreaded<E> {
 
     fn specialize(self, program: &ResidualProgram) -> Result<Self::Residual, String> {
         program.validate_unless_proven()?;
-        let Self { mut extension, division } = self;
+        let Self {
+            mut extension,
+            division,
+        } = self;
         for id in 0..program.function_count() {
             let function_id = u32::try_from(id).map_err(|_| "native function count exceeds u32")?;
-            extension.function(function_id, instruction_sites(division, program.function(id)))?;
+            extension.function(
+                function_id,
+                instruction_sites(division, program.function(id)),
+            )?;
         }
         extension.finish()
     }
@@ -171,7 +189,10 @@ mod tests {
         for index in 0..Op::COUNT {
             let op = Op::from_index(index).unwrap();
             let times = op.input_binding_times();
-            assert!(Division::Online.folds_instruction(op), "{op:?}: online folds every input");
+            assert!(
+                Division::Online.folds_instruction(op),
+                "{op:?}: online folds every input"
+            );
             let reads_site = times.contains(&BindingTime::Site);
             assert_eq!(
                 Division::Offline.folds_instruction(op),
@@ -180,7 +201,11 @@ mod tests {
             );
             for (field, time) in crate::bytecode::InstructionField::ALL.iter().zip(times) {
                 if op.field_layout(*field).is_register_field() {
-                    assert_eq!(time, BindingTime::Location, "{op:?}: register fields are locations");
+                    assert_eq!(
+                        time,
+                        BindingTime::Location,
+                        "{op:?}: register fields are locations"
+                    );
                 }
             }
         }
@@ -189,24 +214,45 @@ mod tests {
     #[test]
     fn only_the_online_division_folds_stable_facts() {
         assert!(Division::Online.folds(BindingTime::Stable));
-        assert!(Division::Frozen.folds(BindingTime::Stable), "a frozen image folds whole-program Stable facts");
-        assert!(!Division::Offline.folds(BindingTime::Stable), "an unfrozen AOT image takes no dependency on heap state");
-        assert!(!Division::Frozen.folds(BindingTime::Site), "a frozen image has no feedback sites");
+        assert!(
+            Division::Frozen.folds(BindingTime::Stable),
+            "a frozen image folds whole-program Stable facts"
+        );
+        assert!(
+            !Division::Offline.folds(BindingTime::Stable),
+            "an unfrozen AOT image takes no dependency on heap state"
+        );
+        assert!(
+            !Division::Frozen.folds(BindingTime::Site),
+            "a frozen image has no feedback sites"
+        );
         assert!(Division::Online.folds(BindingTime::Site));
     }
 
     #[test]
     fn feedback_sites_and_static_facts_are_classified_from_the_opcode_table() {
-        assert!(!Division::Offline.folds_instruction(Op::GetField), "field lookups carry an inline-cache site");
-        assert!(!Division::Offline.folds_instruction(Op::CallMethod), "method calls carry a method site");
+        assert!(
+            !Division::Offline.folds_instruction(Op::GetField),
+            "field lookups carry an inline-cache site"
+        );
+        assert!(
+            !Division::Offline.folds_instruction(Op::CallMethod),
+            "method calls carry a method site"
+        );
         for op in [Op::Jump, Op::Move, Op::LoadConst, Op::Return, Op::Binary] {
-            assert!(Division::Offline.folds_instruction(op), "{op:?} is decided by the program alone");
+            assert!(
+                Division::Offline.folds_instruction(op),
+                "{op:?} is decided by the program alone"
+            );
         }
         assert_eq!(Op::LoadConst.input_binding_times()[3], BindingTime::Static);
-        assert_eq!(Op::LoadLocal.input_binding_times()[3], BindingTime::Location);
+        assert_eq!(
+            Op::LoadLocal.input_binding_times()[3],
+            BindingTime::Location
+        );
     }
 
-        #[test]
+    #[test]
     fn instruction_sites_fold_operands_and_continuations_once() {
         let program = crate::Engine::specialize_unspecialized(
             "function f(x) { if (x) return 1; return x + 2; } f(3);",
@@ -223,10 +269,17 @@ mod tests {
                 assert_eq!(site.continuation == Continuation::Fallthrough, falls);
                 if let Continuation::Static(target) = site.continuation {
                     assert_eq!(site.op, Op::Jump);
-                    assert!(target > site.pc, "only forward jumps are computed statically");
+                    assert!(
+                        target > site.pc,
+                        "only forward jumps are computed statically"
+                    );
                 }
             }
-            assert!(sites.last().is_none_or(|site| site.continuation != Continuation::Fallthrough));
+            assert!(
+                sites
+                    .last()
+                    .is_none_or(|site| site.continuation != Continuation::Fallthrough)
+            );
         }
     }
 
@@ -239,7 +292,13 @@ mod tests {
         .unwrap();
         let sites = instruction_sites(Division::Offline, program.function(0));
         let jumps: Vec<_> = sites.iter().filter(|site| site.op == Op::Jump).collect();
-        assert!(jumps.iter().any(|site| !site.calls_semantic_entry()), "the conditional's join is a forward jump");
-        assert!(jumps.iter().any(|site| site.calls_semantic_entry()), "the loop's backedge keeps its entry");
+        assert!(
+            jumps.iter().any(|site| !site.calls_semantic_entry()),
+            "the conditional's join is a forward jump"
+        );
+        assert!(
+            jumps.iter().any(|site| site.calls_semantic_entry()),
+            "the loop's backedge keeps its entry"
+        );
     }
 }

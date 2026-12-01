@@ -120,11 +120,7 @@ fn integrity_operation_roots_release_after_each_completion() {
                         let expected = phase != "extensible"
                             && phase != "configurable"
                             && !(freeze && phase == "writable");
-                        assert_eq!(
-                            outcome.unwrap(),
-                            Vm::integrity_bool(expected),
-                            "{phase}"
-                        );
+                        assert_eq!(outcome.unwrap(), Vm::integrity_bool(expected), "{phase}");
                     } else {
                         assert_eq!(outcome.unwrap(), object);
                     }
@@ -218,7 +214,10 @@ fn group_by_roots_release_after_iterator_and_callback_completion() {
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
     ] {
-        for kind in [super::super::GroupByKind::Object, super::super::GroupByKind::Map] {
+        for kind in [
+            super::super::GroupByKind::Object,
+            super::super::GroupByKind::Map,
+        ] {
             for phase in [
                 "success",
                 "next-getter",

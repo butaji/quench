@@ -16,7 +16,12 @@ pub(super) const DETAIL_SLOT: &str = "detailSlot";
 pub(super) const LISTENER_HOOK_SLOT: &str = "listenerHookSlot";
 
 /// `Event.NONE` .. `Event.BUBBLING_PHASE`.
-const PHASES: [(&str, f64); 4] = [("NONE", 0.0), ("CAPTURING_PHASE", 1.0), ("AT_TARGET", 2.0), ("BUBBLING_PHASE", 3.0)];
+const PHASES: [(&str, f64); 4] = [
+    ("NONE", 0.0),
+    ("CAPTURING_PHASE", 1.0),
+    ("AT_TARGET", 2.0),
+    ("BUBBLING_PHASE", 3.0),
+];
 const PHASE_NONE: f64 = 0.0;
 const PHASE_AT_TARGET: f64 = 2.0;
 
@@ -40,8 +45,8 @@ mod field {
 mod record {
     pub(crate) use crate::modules::keys::NEXT;
     pub(super) const PREVIOUS: &str = "previous";
-    pub(crate) use crate::modules::keys::SIZE;
     pub(crate) use crate::modules::keys::LISTENER;
+    pub(crate) use crate::modules::keys::SIZE;
     pub(super) const ONCE: &str = "once";
     pub(super) const CAPTURE: &str = "capture";
     pub(crate) use crate::modules::keys::PASSIVE;
@@ -56,7 +61,12 @@ pub(super) fn flag(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bo
     c.truthy_rooted(value)
 }
 
-pub(super) fn put_flag(c: &mut Context<'_>, object: RootId, name: &str, value: bool) -> Result<(), RootedError> {
+pub(super) fn put_flag(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+    value: bool,
+) -> Result<(), RootedError> {
     let value = c.boolean(value);
     put(c, object, name, value)
 }
@@ -75,16 +85,26 @@ pub(super) fn api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 /// The private slot `slot` names on `object`, when `object` carries one.
-pub(super) fn slot(c: &mut Context<'_>, object: RootId, slot: &str) -> Result<Option<RootId>, RootedError> {
+pub(super) fn slot(
+    c: &mut Context<'_>,
+    object: RootId,
+    slot: &str,
+) -> Result<Option<RootId>, RootedError> {
     if !c.is_object_rooted(object)? {
         return Ok(None);
     }
     let data = api(c)?;
     let key = get(c, data, slot)?;
-    Ok(c.own_property_fields_rooted(object, key)?.and_then(|fields| fields.value))
+    Ok(c.own_property_fields_rooted(object, key)?
+        .and_then(|fields| fields.value))
 }
 
-pub(super) fn attach_slot(c: &mut Context<'_>, object: RootId, slot: &str, value: RootId) -> Result<(), RootedError> {
+pub(super) fn attach_slot(
+    c: &mut Context<'_>,
+    object: RootId,
+    slot: &str,
+    value: RootId,
+) -> Result<(), RootedError> {
     let data = api(c)?;
     let key = get(c, data, slot)?;
     c.define_data_property_rooted(object, key, value, true, false, true)?;
@@ -94,7 +114,11 @@ pub(super) fn attach_slot(c: &mut Context<'_>, object: RootId, slot: &str, value
 /// `ERR_INVALID_THIS`: `Value of "this" must be of type <name>`.
 pub(super) fn invalid_this(c: &mut Context<'_>, message: &str) -> RootedError {
     match c.type_error_rooted(message) {
-        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS) {
+        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(
+            c,
+            error,
+            crate::modules::codes::INVALID_THIS,
+        ) {
             Ok(()) => c.throw(error),
             Err(error) => error,
         },
@@ -107,13 +131,21 @@ fn invalid_this_of(c: &mut Context<'_>, name: &str) -> RootedError {
 }
 
 /// The slot `slot` of the receiver, or `ERR_INVALID_THIS` naming `class`.
-pub(super) fn receiver_slot(c: &mut Context<'_>, receiver: RootId, slot_name: &str, class: &str) -> Result<RootId, RootedError> {
+pub(super) fn receiver_slot(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    slot_name: &str,
+    class: &str,
+) -> Result<RootId, RootedError> {
     slot(c, receiver, slot_name)?.ok_or_else(|| invalid_this_of(c, class))
 }
 
 /// `ERR_MISSING_ARGS` for `names`, in Node's list form.
 pub(super) fn missing_args(c: &mut Context<'_>, names: &[&str]) -> RootedError {
-    let quoted = names.iter().map(|name| format!("\"{name}\"")).collect::<Vec<_>>();
+    let quoted = names
+        .iter()
+        .map(|name| format!("\"{name}\""))
+        .collect::<Vec<_>>();
     let list = match quoted.as_slice() {
         [one] => format!("{one} argument"),
         [first, second] => format!("{first} and {second} arguments"),
@@ -122,7 +154,11 @@ pub(super) fn missing_args(c: &mut Context<'_>, names: &[&str]) -> RootedError {
     };
     let message = format!("The {list} must be specified");
     match c.type_error_rooted(&message) {
-        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::MISSING_ARGS) {
+        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(
+            c,
+            error,
+            crate::modules::codes::MISSING_ARGS,
+        ) {
             Ok(()) => c.throw(error),
             Err(error) => error,
         },
@@ -135,7 +171,9 @@ pub(super) fn require_new(c: &mut Context<'_>, class: &str) -> Result<(), Rooted
     if c.new_target_rooted().is_some() {
         return Ok(());
     }
-    let error = c.type_error_rooted(&format!("Class constructor {class} cannot be invoked without 'new'"))?;
+    let error = c.type_error_rooted(&format!(
+        "Class constructor {class} cannot be invoked without 'new'"
+    ))?;
     Err(c.throw(error))
 }
 
@@ -154,12 +192,22 @@ pub(super) enum Member {
     /// A method: name, operation, data index.
     Method(&'static str, crate::host::shared_vm::MarkedOperation, f64),
     /// An accessor: name, getter operation, optional setter operation, data index.
-    Accessor(&'static str, crate::host::shared_vm::MarkedOperation, Option<crate::host::shared_vm::MarkedOperation>, f64),
+    Accessor(
+        &'static str,
+        crate::host::shared_vm::MarkedOperation,
+        Option<crate::host::shared_vm::MarkedOperation>,
+        f64,
+    ),
 }
 
 /// Defines `members` on `holder` as Node's classes define them: enumerable methods and
 /// accessors, each operation's function data its index (`Member`).
-pub(super) fn install_members(c: &mut Context<'_>, holder: RootId, members: &[Member], enumerable: bool) -> Result<(), RootedError> {
+pub(super) fn install_members(
+    c: &mut Context<'_>,
+    holder: RootId,
+    members: &[Member],
+    enumerable: bool,
+) -> Result<(), RootedError> {
     for member in members {
         match *member {
             Member::Method(name, op, index) => {
@@ -170,16 +218,25 @@ pub(super) fn install_members(c: &mut Context<'_>, holder: RootId, members: &[Me
             }
             Member::Accessor(name, getter, setter, index) => {
                 let data = c.number(index);
-                let get = c.host_function_named_with_data(getter.id(), &format!("get {name}"), data)?;
+                let get =
+                    c.host_function_named_with_data(getter.id(), &format!("get {name}"), data)?;
                 let set = match setter {
-                    Some(setter) => c.host_function_named_with_data(setter.id(), &format!("set {name}"), data)?,
+                    Some(setter) => {
+                        c.host_function_named_with_data(setter.id(), &format!("set {name}"), data)?
+                    }
                     None => c.undefined(),
                 };
                 let key = c.string_rooted(name);
                 c.define_property_fields_rooted(
                     holder,
                     key,
-                    DescriptorFields { get: Some(get), set: Some(set), enumerable: Some(enumerable), configurable: Some(true), ..Default::default() },
+                    DescriptorFields {
+                        get: Some(get),
+                        set: Some(set),
+                        enumerable: Some(enumerable),
+                        configurable: Some(true),
+                        ..Default::default()
+                    },
                 )?;
             }
         }
@@ -189,7 +246,12 @@ pub(super) fn install_members(c: &mut Context<'_>, holder: RootId, members: &[Me
 
 /// `Symbol.toStringTag` and `util.inspect.custom` on a class prototype, whose constructor's
 /// `prototype` then becomes read-only, as a class declaration's is.
-pub(super) fn install_tag_and_inspect(c: &mut Context<'_>, prototype: RootId, tag: &str, inspect_operation: Option<crate::host::shared_vm::MarkedOperation>) -> Result<(), RootedError> {
+pub(super) fn install_tag_and_inspect(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    tag: &str,
+    inspect_operation: Option<crate::host::shared_vm::MarkedOperation>,
+) -> Result<(), RootedError> {
     let constructor = get(c, prototype, "constructor")?;
     c.define_named_data_property_rooted(constructor, "prototype", prototype, false, false, false)?;
     let global = c.global_root()?;
@@ -217,12 +279,25 @@ pub(super) enum Shallow {
 
 /// Node's custom inspection of a DOM class instance: `${constructor.name} ${inspect(body)}`
 /// one level deeper, or `shallow` past the depth limit. `args` are `(depth, options, inspect)`.
-pub(super) fn custom_inspect(c: &mut Context<'_>, receiver: RootId, body: RootId, args: &[RootId], shallow: Shallow) -> Result<RootId, RootedError> {
+pub(super) fn custom_inspect(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    body: RootId,
+    args: &[RootId],
+    shallow: Shallow,
+) -> Result<RootId, RootedError> {
     let constructor = get(c, receiver, "constructor")?;
-    let name = if is_object_like(c, constructor)? { get(c, constructor, "name")? } else { c.undefined() };
+    let name = if is_object_like(c, constructor)? {
+        get(c, constructor, "name")?
+    } else {
+        c.undefined()
+    };
     let name = c.to_string(name)?;
     let depth = arg(c, args, 0);
-    if c.rooted_value(depth).and_then(|value| value.as_number()).is_some_and(|depth| depth < 0.0) {
+    if c.rooted_value(depth)
+        .and_then(|value| value.as_number())
+        .is_some_and(|depth| depth < 0.0)
+    {
         return Ok(match shallow {
             Shallow::Name => c.string_rooted(&name),
             Shallow::Receiver => receiver,
@@ -231,7 +306,10 @@ pub(super) fn custom_inspect(c: &mut Context<'_>, receiver: RootId, body: RootId
     let options = arg(c, args, 1);
     let copy = c.object_rooted()?;
     if is_object_like(c, options)? {
-        for (key, value) in c.plain_enumerable_entries_rooted(options).unwrap_or_default() {
+        for (key, value) in c
+            .plain_enumerable_entries_rooted(options)
+            .unwrap_or_default()
+        {
             put(c, copy, &key, value)?;
         }
         let depth = get(c, options, "depth")?;
@@ -242,7 +320,11 @@ pub(super) fn custom_inspect(c: &mut Context<'_>, receiver: RootId, body: RootId
         put(c, copy, "depth", next)?;
     }
     let inspect = arg(c, args, 2);
-    let inspect = if c.is_callable_rooted(inspect)? { inspect } else { super::util_shared_vm::internal_inspect(c)? };
+    let inspect = if c.is_callable_rooted(inspect)? {
+        inspect
+    } else {
+        super::util_shared_vm::internal_inspect(c)?
+    };
     let undefined = c.undefined();
     let text = c.call_rooted(inspect, undefined, &[body, copy])?;
     let text = c.to_string(text)?;
@@ -251,7 +333,10 @@ pub(super) fn custom_inspect(c: &mut Context<'_>, receiver: RootId, body: RootId
 
 /// Builds the classes and defines `Event`, `CustomEvent` and `EventTarget` on `api`.
 pub(crate) fn install(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
-    let event = c.host_constructor_named(crate::host::shared_vm::operation!("eventConstructor"), "Event")?;
+    let event = c.host_constructor_named(
+        crate::host::shared_vm::operation!("eventConstructor"),
+        "Event",
+    )?;
     let length = c.number(1.0);
     c.define_named_data_property_rooted(event, "length", length, false, false, true)?;
     for (name, phase) in PHASES {
@@ -260,30 +345,67 @@ pub(crate) fn install(c: &mut Context<'_>, data: RootId) -> Result<(), RootedErr
     }
     let prototype = get(c, event, "prototype")?;
     install_members(c, prototype, &EVENT_MEMBERS, true)?;
-    let trusted = c.host_function_named(crate::host::shared_vm::operation!("eventIsTrusted"), "isTrusted")?;
+    let trusted = c.host_function_named(
+        crate::host::shared_vm::operation!("eventIsTrusted"),
+        "isTrusted",
+    )?;
     let key = c.string_rooted("isTrusted");
     let undefined = c.undefined();
     c.define_property_fields_rooted(
         prototype,
         key,
-        DescriptorFields { get: Some(trusted), set: Some(undefined), enumerable: Some(true), configurable: Some(false), ..Default::default() },
+        DescriptorFields {
+            get: Some(trusted),
+            set: Some(undefined),
+            enumerable: Some(true),
+            configurable: Some(false),
+            ..Default::default()
+        },
     )?;
-    install_tag_and_inspect(c, prototype, "Event", Some(crate::host::shared_vm::marked_operation!("eventInspect")))?;
+    install_tag_and_inspect(
+        c,
+        prototype,
+        "Event",
+        Some(crate::host::shared_vm::marked_operation!("eventInspect")),
+    )?;
     put(c, data, "eventCtor", event)?;
 
-    let custom = c.host_constructor_named(crate::host::shared_vm::operation!("customEventConstructor"), "CustomEvent")?;
+    let custom = c.host_constructor_named(
+        crate::host::shared_vm::operation!("customEventConstructor"),
+        "CustomEvent",
+    )?;
     c.define_named_data_property_rooted(custom, "length", length, false, false, true)?;
     c.set_prototype_rooted(custom, event)?;
     let custom_prototype = get(c, custom, "prototype")?;
     c.set_prototype_rooted(custom_prototype, prototype)?;
-    install_members(c, custom_prototype, &[Member::Accessor("detail", crate::host::shared_vm::marked_operation!("customEventDetail"), None, 0.0)], true)?;
+    install_members(
+        c,
+        custom_prototype,
+        &[Member::Accessor(
+            "detail",
+            crate::host::shared_vm::marked_operation!("customEventDetail"),
+            None,
+            0.0,
+        )],
+        true,
+    )?;
     install_tag_and_inspect(c, custom_prototype, "CustomEvent", None)?;
     put(c, data, "customEventCtor", custom)?;
 
-    let target = c.host_constructor_named(crate::host::shared_vm::operation!("eventTargetConstructor"), "EventTarget")?;
+    let target = c.host_constructor_named(
+        crate::host::shared_vm::operation!("eventTargetConstructor"),
+        "EventTarget",
+    )?;
     let target_prototype = get(c, target, "prototype")?;
     install_members(c, target_prototype, &TARGET_MEMBERS, true)?;
-    install_tag_and_inspect(c, target_prototype, "EventTarget", Some(crate::host::shared_vm::marked_operation!("eventTargetInspect")))?;
+    install_tag_and_inspect(
+        c,
+        target_prototype,
+        "EventTarget",
+        Some(crate::host::shared_vm::marked_operation!(
+            "eventTargetInspect"
+        )),
+    )?;
     let brand = get(c, data, "brandKey")?;
     let yes = c.boolean(true);
     c.define_data_property_rooted(target, brand, yes, true, true, true)?;
@@ -293,29 +415,125 @@ pub(crate) fn install(c: &mut Context<'_>, data: RootId) -> Result<(), RootedErr
 
 /// `Event.prototype`'s members in Node's order; accessor data indexes `EventView`.
 const EVENT_MEMBERS: [Member; 17] = [
-    Member::Method("initEvent", crate::host::shared_vm::marked_operation!("eventInitEvent"), 0.0),
-    Member::Method("stopImmediatePropagation", crate::host::shared_vm::marked_operation!("eventStopImmediatePropagation"), 0.0),
-    Member::Method("preventDefault", crate::host::shared_vm::marked_operation!("eventPreventDefault"), 0.0),
-    Member::Accessor("target", crate::host::shared_vm::marked_operation!("eventGet"), None, EventView::Target as u8 as f64),
-    Member::Accessor("currentTarget", crate::host::shared_vm::marked_operation!("eventGet"), None, EventView::CurrentTarget as u8 as f64),
-    Member::Accessor("srcElement", crate::host::shared_vm::marked_operation!("eventGet"), None, EventView::Target as u8 as f64),
-    Member::Accessor("type", crate::host::shared_vm::marked_operation!("eventGet"), None, EventView::Type as u8 as f64),
-    Member::Accessor("cancelable", crate::host::shared_vm::marked_operation!("eventGet"), None, EventView::Cancelable as u8 as f64),
-    Member::Accessor("defaultPrevented", crate::host::shared_vm::marked_operation!("eventGet"), None, EventView::DefaultPrevented as u8 as f64),
-    Member::Accessor("timeStamp", crate::host::shared_vm::marked_operation!("eventGet"), None, EventView::TimeStamp as u8 as f64),
-    Member::Method("composedPath", crate::host::shared_vm::marked_operation!("eventComposedPath"), 0.0),
-    Member::Accessor("returnValue", crate::host::shared_vm::marked_operation!("eventGet"), Some(crate::host::shared_vm::marked_operation!("eventSetReturnValue")), EventView::ReturnValue as u8 as f64),
-    Member::Accessor("bubbles", crate::host::shared_vm::marked_operation!("eventGet"), None, EventView::Bubbles as u8 as f64),
-    Member::Accessor("composed", crate::host::shared_vm::marked_operation!("eventGet"), None, EventView::Composed as u8 as f64),
-    Member::Accessor("eventPhase", crate::host::shared_vm::marked_operation!("eventGet"), None, EventView::EventPhase as u8 as f64),
-    Member::Accessor("cancelBubble", crate::host::shared_vm::marked_operation!("eventGet"), Some(crate::host::shared_vm::marked_operation!("eventSetCancelBubble")), EventView::CancelBubble as u8 as f64),
-    Member::Method("stopPropagation", crate::host::shared_vm::marked_operation!("eventStopPropagation"), 0.0),
+    Member::Method(
+        "initEvent",
+        crate::host::shared_vm::marked_operation!("eventInitEvent"),
+        0.0,
+    ),
+    Member::Method(
+        "stopImmediatePropagation",
+        crate::host::shared_vm::marked_operation!("eventStopImmediatePropagation"),
+        0.0,
+    ),
+    Member::Method(
+        "preventDefault",
+        crate::host::shared_vm::marked_operation!("eventPreventDefault"),
+        0.0,
+    ),
+    Member::Accessor(
+        "target",
+        crate::host::shared_vm::marked_operation!("eventGet"),
+        None,
+        EventView::Target as u8 as f64,
+    ),
+    Member::Accessor(
+        "currentTarget",
+        crate::host::shared_vm::marked_operation!("eventGet"),
+        None,
+        EventView::CurrentTarget as u8 as f64,
+    ),
+    Member::Accessor(
+        "srcElement",
+        crate::host::shared_vm::marked_operation!("eventGet"),
+        None,
+        EventView::Target as u8 as f64,
+    ),
+    Member::Accessor(
+        "type",
+        crate::host::shared_vm::marked_operation!("eventGet"),
+        None,
+        EventView::Type as u8 as f64,
+    ),
+    Member::Accessor(
+        "cancelable",
+        crate::host::shared_vm::marked_operation!("eventGet"),
+        None,
+        EventView::Cancelable as u8 as f64,
+    ),
+    Member::Accessor(
+        "defaultPrevented",
+        crate::host::shared_vm::marked_operation!("eventGet"),
+        None,
+        EventView::DefaultPrevented as u8 as f64,
+    ),
+    Member::Accessor(
+        "timeStamp",
+        crate::host::shared_vm::marked_operation!("eventGet"),
+        None,
+        EventView::TimeStamp as u8 as f64,
+    ),
+    Member::Method(
+        "composedPath",
+        crate::host::shared_vm::marked_operation!("eventComposedPath"),
+        0.0,
+    ),
+    Member::Accessor(
+        "returnValue",
+        crate::host::shared_vm::marked_operation!("eventGet"),
+        Some(crate::host::shared_vm::marked_operation!(
+            "eventSetReturnValue"
+        )),
+        EventView::ReturnValue as u8 as f64,
+    ),
+    Member::Accessor(
+        "bubbles",
+        crate::host::shared_vm::marked_operation!("eventGet"),
+        None,
+        EventView::Bubbles as u8 as f64,
+    ),
+    Member::Accessor(
+        "composed",
+        crate::host::shared_vm::marked_operation!("eventGet"),
+        None,
+        EventView::Composed as u8 as f64,
+    ),
+    Member::Accessor(
+        "eventPhase",
+        crate::host::shared_vm::marked_operation!("eventGet"),
+        None,
+        EventView::EventPhase as u8 as f64,
+    ),
+    Member::Accessor(
+        "cancelBubble",
+        crate::host::shared_vm::marked_operation!("eventGet"),
+        Some(crate::host::shared_vm::marked_operation!(
+            "eventSetCancelBubble"
+        )),
+        EventView::CancelBubble as u8 as f64,
+    ),
+    Member::Method(
+        "stopPropagation",
+        crate::host::shared_vm::marked_operation!("eventStopPropagation"),
+        0.0,
+    ),
 ];
 
 const TARGET_MEMBERS: [Member; 3] = [
-    Member::Method("addEventListener", crate::host::shared_vm::marked_operation!("eventTargetAddEventListener"), 0.0),
-    Member::Method("removeEventListener", crate::host::shared_vm::marked_operation!("eventTargetRemoveEventListener"), 0.0),
-    Member::Method("dispatchEvent", crate::host::shared_vm::marked_operation!("eventTargetDispatchEvent"), 0.0),
+    Member::Method(
+        "addEventListener",
+        crate::host::shared_vm::marked_operation!("eventTargetAddEventListener"),
+        0.0,
+    ),
+    Member::Method(
+        "removeEventListener",
+        crate::host::shared_vm::marked_operation!("eventTargetRemoveEventListener"),
+        0.0,
+    ),
+    Member::Method(
+        "dispatchEvent",
+        crate::host::shared_vm::marked_operation!("eventTargetDispatchEvent"),
+        0.0,
+    ),
 ];
 
 /// What an `Event.prototype` getter reads (its function data).
@@ -360,18 +578,31 @@ fn event_options(c: &mut Context<'_>, options: RootId) -> Result<(), RootedError
     if is_nullish(c, options) || is_object_like(c, options)? {
         return Ok(());
     }
-    Err(super::util_shared_vm::argument_type_error(c, options, "options", "Object")?)
+    Err(super::util_shared_vm::argument_type_error(
+        c, options, "options", "Object",
+    )?)
 }
 
 /// A fresh event slot for `type` with the options' flags.
-fn new_event_slot(c: &mut Context<'_>, kind: RootId, options: RootId, trusted: bool) -> Result<RootId, RootedError> {
+fn new_event_slot(
+    c: &mut Context<'_>,
+    kind: RootId,
+    options: RootId,
+    trusted: bool,
+) -> Result<RootId, RootedError> {
     let state = c.null_object_rooted()?;
     put(c, state, field::TYPE, kind)?;
     for name in [field::BUBBLES, field::CANCELABLE, field::COMPOSED] {
         let value = !is_nullish(c, options) && flag(c, options, name)?;
         put_flag(c, state, name, value)?;
     }
-    for name in [field::PREVENTED, field::DISPATCHING, field::PROPAGATION_STOPPED, field::STOPPED, field::PASSIVE] {
+    for name in [
+        field::PREVENTED,
+        field::DISPATCHING,
+        field::PROPAGATION_STOPPED,
+        field::STOPPED,
+        field::PASSIVE,
+    ] {
         put_flag(c, state, name, false)?;
     }
     put_flag(c, state, field::TRUSTED, trusted)?;
@@ -384,7 +615,11 @@ fn new_event_slot(c: &mut Context<'_>, kind: RootId, options: RootId, trusted: b
 }
 
 /// `new Event(type, options)`.
-pub(crate) fn event_constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_constructor(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     require_new(c, "Event")?;
     if args.is_empty() {
         return Err(missing_args(c, &["type"]));
@@ -412,7 +647,11 @@ pub(super) fn trusted_event(c: &mut Context<'_>, kind: &str) -> Result<RootId, R
 }
 
 /// The `Event.prototype` getters.
-pub(crate) fn event_get(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_get(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = event_slot(c, receiver)?;
     let view = c.host_function_data()?;
     let view = EventView::ALL[c.to_number(view)? as usize];
@@ -427,7 +666,11 @@ pub(crate) fn event_get(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> 
         EventView::Target => get(c, state, field::TARGET)?,
         EventView::CurrentTarget if dispatching => get(c, state, field::TARGET)?,
         EventView::CurrentTarget => c.null(),
-        EventView::EventPhase => c.number(if dispatching { PHASE_AT_TARGET } else { PHASE_NONE }),
+        EventView::EventPhase => c.number(if dispatching {
+            PHASE_AT_TARGET
+        } else {
+            PHASE_NONE
+        }),
         EventView::ReturnValue => {
             let prevented = flag(c, state, field::PREVENTED)?;
             c.boolean(!prevented)
@@ -437,7 +680,11 @@ pub(crate) fn event_get(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> 
 }
 
 /// `Event.prototype.isTrusted`.
-pub(crate) fn event_is_trusted(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_is_trusted(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     match slot(c, receiver, EVENT_SLOT)? {
         Some(state) => get(c, state, field::TRUSTED),
         None => Ok(c.boolean(false)),
@@ -452,7 +699,11 @@ fn prevent_default(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError
 }
 
 /// `set returnValue(value)`: a falsy value prevents the default.
-pub(crate) fn event_set_return_value(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_set_return_value(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = event_slot(c, receiver)?;
     let value = arg(c, args, 0);
     if !c.truthy_rooted(value)? {
@@ -462,7 +713,11 @@ pub(crate) fn event_set_return_value(c: &mut Context<'_>, receiver: RootId, args
 }
 
 /// `set cancelBubble(value)`: a truthy value stops propagation.
-pub(crate) fn event_set_cancel_bubble(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_set_cancel_bubble(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = event_slot(c, receiver)?;
     let value = arg(c, args, 0);
     if c.truthy_rooted(value)? {
@@ -471,19 +726,31 @@ pub(crate) fn event_set_cancel_bubble(c: &mut Context<'_>, receiver: RootId, arg
     Ok(c.undefined())
 }
 
-pub(crate) fn event_prevent_default(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_prevent_default(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = event_slot(c, receiver)?;
     prevent_default(c, state)?;
     Ok(c.undefined())
 }
 
-pub(crate) fn event_stop_propagation(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_stop_propagation(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = event_slot(c, receiver)?;
     put_flag(c, state, field::PROPAGATION_STOPPED, true)?;
     Ok(c.undefined())
 }
 
-pub(crate) fn event_stop_immediate_propagation(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_stop_immediate_propagation(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = event_slot(c, receiver)?;
     put_flag(c, state, field::PROPAGATION_STOPPED, true)?;
     put_flag(c, state, field::STOPPED, true)?;
@@ -491,7 +758,11 @@ pub(crate) fn event_stop_immediate_propagation(c: &mut Context<'_>, receiver: Ro
 }
 
 /// `composedPath()`: the current target while dispatching.
-pub(crate) fn event_composed_path(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_composed_path(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = event_slot(c, receiver)?;
     if flag(c, state, field::DISPATCHING)? {
         let target = get(c, state, field::TARGET)?;
@@ -502,7 +773,11 @@ pub(crate) fn event_composed_path(c: &mut Context<'_>, receiver: RootId, _: &[Ro
 }
 
 /// `initEvent(type, bubbles = false, cancelable = false)`, ignored while dispatching.
-pub(crate) fn event_init_event(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_init_event(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = event_slot(c, receiver)?;
     if args.is_empty() {
         return Err(missing_args(c, &["type"]));
@@ -521,10 +796,19 @@ pub(crate) fn event_init_event(c: &mut Context<'_>, receiver: RootId, args: &[Ro
 }
 
 /// `[util.inspect.custom]`: `Event { type, defaultPrevented, cancelable, timeStamp }`.
-pub(crate) fn event_inspect(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_inspect(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = event_slot(c, receiver)?;
     let body = c.object_rooted()?;
-    for name in [field::TYPE, field::PREVENTED, field::CANCELABLE, field::TIME_STAMP] {
+    for name in [
+        field::TYPE,
+        field::PREVENTED,
+        field::CANCELABLE,
+        field::TIME_STAMP,
+    ] {
         let value = get(c, state, name)?;
         put(c, body, name, value)?;
     }
@@ -532,26 +816,46 @@ pub(crate) fn event_inspect(c: &mut Context<'_>, receiver: RootId, args: &[RootI
 }
 
 /// `new CustomEvent(type, options)`: an event carrying `options.detail ?? null`.
-pub(crate) fn custom_event_constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn custom_event_constructor(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     require_new(c, "CustomEvent")?;
     if args.is_empty() {
         return Err(missing_args(c, &["type"]));
     }
     event_constructor(c, receiver, args)?;
     let options = arg(c, args, 1);
-    let detail = if is_nullish(c, options) { c.undefined() } else { get(c, options, "detail")? };
-    let detail = if is_nullish(c, detail) { c.null() } else { detail };
+    let detail = if is_nullish(c, options) {
+        c.undefined()
+    } else {
+        get(c, options, "detail")?
+    };
+    let detail = if is_nullish(c, detail) {
+        c.null()
+    } else {
+        detail
+    };
     attach_slot(c, receiver, DETAIL_SLOT, detail)?;
     Ok(c.undefined())
 }
 
-pub(crate) fn custom_event_detail(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn custom_event_detail(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     receiver_slot(c, receiver, DETAIL_SLOT, "CustomEvent")
 }
 
 /// Gives `target` an EventTarget's state: an empty listener table and the default listener
 /// limit (`initEventTarget`).
-pub(super) fn initialize_target(c: &mut Context<'_>, target: RootId, maximum: RootId) -> Result<(), RootedError> {
+pub(super) fn initialize_target(
+    c: &mut Context<'_>,
+    target: RootId,
+    maximum: RootId,
+) -> Result<(), RootedError> {
     let table = c.null_object_rooted()?;
     attach_slot(c, target, TARGET_SLOT, table)?;
     let data = api(c)?;
@@ -564,7 +868,11 @@ pub(super) fn initialize_target(c: &mut Context<'_>, target: RootId, maximum: Ro
 }
 
 /// `new EventTarget()`.
-pub(crate) fn event_target_constructor(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_target_constructor(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     require_new(c, "EventTarget")?;
     let data = api(c)?;
     let maximum = get(c, data, "defaultMaxListeners")?;
@@ -597,8 +905,13 @@ pub(super) fn is_event_target(c: &mut Context<'_>, value: RootId) -> Result<bool
 }
 
 /// The list root of `type` in `target`'s table, if any listener was ever kept for it.
-fn list_root(c: &mut Context<'_>, table: RootId, kind: RootId) -> Result<Option<RootId>, RootedError> {
-    Ok(c.own_property_fields_rooted(table, kind)?.and_then(|fields| fields.value))
+fn list_root(
+    c: &mut Context<'_>,
+    table: RootId,
+    kind: RootId,
+) -> Result<Option<RootId>, RootedError> {
+    Ok(c.own_property_fields_rooted(table, kind)?
+        .and_then(|fields| fields.value))
 }
 
 /// The records of a list, in order, skipping removed ones.
@@ -615,10 +928,18 @@ fn records(c: &mut Context<'_>, root: RootId) -> Result<Vec<RootId>, RootedError
 }
 
 /// The listeners of `kind` on EventTarget `target`, for `getEventListeners`.
-pub(super) fn listeners(c: &mut Context<'_>, target: RootId, kind: RootId) -> Result<Vec<RootId>, RootedError> {
-    let Some(table) = slot(c, target, TARGET_SLOT)? else { return Ok(Vec::new()) };
+pub(super) fn listeners(
+    c: &mut Context<'_>,
+    target: RootId,
+    kind: RootId,
+) -> Result<Vec<RootId>, RootedError> {
+    let Some(table) = slot(c, target, TARGET_SLOT)? else {
+        return Ok(Vec::new());
+    };
     let kind = to_dom_string(c, kind)?;
-    let Some(root) = list_root(c, table, kind)? else { return Ok(Vec::new()) };
+    let Some(root) = list_root(c, table, kind)? else {
+        return Ok(Vec::new());
+    };
     let mut listeners = Vec::new();
     for entry in records(c, root)? {
         listeners.push(get(c, entry, record::LISTENER)?);
@@ -639,13 +960,29 @@ struct ListenerOptions {
 fn listener_options(c: &mut Context<'_>, options: RootId) -> Result<ListenerOptions, RootedError> {
     let undefined = c.undefined();
     if let Some(capture) = c.rooted_value(options).and_then(|value| value.as_bool()) {
-        return Ok(ListenerOptions { once: false, capture, passive: false, resist: false, signal: undefined, node_style: false });
+        return Ok(ListenerOptions {
+            once: false,
+            capture,
+            passive: false,
+            resist: false,
+            signal: undefined,
+            node_style: false,
+        });
     }
     if is_nullish(c, options) {
-        return Ok(ListenerOptions { once: false, capture: false, passive: false, resist: false, signal: undefined, node_style: false });
+        return Ok(ListenerOptions {
+            once: false,
+            capture: false,
+            passive: false,
+            resist: false,
+            signal: undefined,
+            node_style: false,
+        });
     }
     if !is_object_like(c, options)? {
-        return Err(super::util_shared_vm::argument_type_error(c, options, "options", "Object")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, options, "options", "Object",
+        )?);
     }
     let data = api(c)?;
     let resist_key = get(c, data, "resistKey")?;
@@ -658,8 +995,15 @@ fn listener_options(c: &mut Context<'_>, options: RootId) -> Result<ListenerOpti
         signal: get(c, options, "signal")?,
         node_style: false,
     };
-    if !is_undefined(c, parsed.signal) && !super::abort_controller_shared_vm::is_abort_signal(c, parsed.signal)? {
-        return Err(super::util_shared_vm::argument_type_error(c, parsed.signal, "options.signal", "AbortSignal")?);
+    if !is_undefined(c, parsed.signal)
+        && !super::abort_controller_shared_vm::is_abort_signal(c, parsed.signal)?
+    {
+        return Err(super::util_shared_vm::argument_type_error(
+            c,
+            parsed.signal,
+            "options.signal",
+            "AbortSignal",
+        )?);
     }
     Ok(parsed)
 }
@@ -673,7 +1017,12 @@ fn listener_registers(c: &mut Context<'_>, listener: RootId) -> Result<bool, Roo
     if is_object_like(c, listener)? {
         return Ok(true);
     }
-    Err(super::util_shared_vm::argument_type_error(c, listener, "listener", "EventListener")?)
+    Err(super::util_shared_vm::argument_type_error(
+        c,
+        listener,
+        "listener",
+        "EventListener",
+    )?)
 }
 
 /// `process.emitWarning(warning)`.
@@ -688,7 +1037,12 @@ pub(super) fn emit_warning(c: &mut Context<'_>, warning: RootId) -> Result<(), R
 }
 
 /// A warning `Error` named `name` with `fields` set on it.
-fn warning(c: &mut Context<'_>, name: &str, message: &str, fields: &[(&str, RootId)]) -> Result<RootId, RootedError> {
+fn warning(
+    c: &mut Context<'_>,
+    name: &str,
+    message: &str,
+    fields: &[(&str, RootId)],
+) -> Result<RootId, RootedError> {
     let warning = c.error_rooted(message)?;
     let name = c.string_rooted(name);
     put(c, warning, "name", name)?;
@@ -699,11 +1053,19 @@ fn warning(c: &mut Context<'_>, name: &str, message: &str, fields: &[(&str, Root
 }
 
 /// `kNewListener`: the first registration past the target's limit warns once.
-fn new_listener(c: &mut Context<'_>, target: RootId, size: f64, kind: RootId) -> Result<(), RootedError> {
+fn new_listener(
+    c: &mut Context<'_>,
+    target: RootId,
+    size: f64,
+    kind: RootId,
+) -> Result<(), RootedError> {
     let data = api(c)?;
     let max_key = get(c, data, "maxKey")?;
     let maximum = c.get_property_rooted(target, max_key)?;
-    let maximum = c.rooted_value(maximum).and_then(|value| value.as_number()).unwrap_or_default();
+    let maximum = c
+        .rooted_value(maximum)
+        .and_then(|value| value.as_number())
+        .unwrap_or_default();
     let warned_key = get(c, data, "warnedKey")?;
     let warned = c.get_property_rooted(target, warned_key)?;
     if maximum <= 0.0 || size <= maximum || c.truthy_rooted(warned)? {
@@ -723,13 +1085,25 @@ fn new_listener(c: &mut Context<'_>, target: RootId, size: f64, kind: RootId) ->
         "Possible EventTarget memory leak detected. {size} {kind_text} listeners added to {shallow}. MaxListeners is {maximum}. Use events.setMaxListeners() to increase limit"
     );
     let count = c.number(size);
-    let warning = warning(c, "MaxListenersExceededWarning", &message, &[("target", target), ("type", kind), ("count", count)])?;
+    let warning = warning(
+        c,
+        "MaxListenersExceededWarning",
+        &message,
+        &[("target", target), ("type", kind), ("count", count)],
+    )?;
     emit_warning(c, warning)
 }
 
 /// Registers `listener` for `kind` on `target`'s `table` unless an equal registration
 /// exists; returns whether it was added.
-fn add_listener(c: &mut Context<'_>, target: RootId, table: RootId, kind: RootId, listener: RootId, options: &ListenerOptions) -> Result<bool, RootedError> {
+fn add_listener(
+    c: &mut Context<'_>,
+    target: RootId,
+    table: RootId,
+    kind: RootId,
+    listener: RootId,
+    options: &ListenerOptions,
+) -> Result<bool, RootedError> {
     let entry = c.null_object_rooted()?;
     put(c, entry, record::LISTENER, listener)?;
     put_flag(c, entry, record::ONCE, options.once)?;
@@ -756,7 +1130,9 @@ fn add_listener(c: &mut Context<'_>, target: RootId, table: RootId, kind: RootId
             break;
         }
         let same = get(c, next, record::LISTENER)?;
-        if c.strict_equal_rooted(same, listener)? && flag(c, next, record::CAPTURE)? == options.capture {
+        if c.strict_equal_rooted(same, listener)?
+            && flag(c, next, record::CAPTURE)? == options.capture
+        {
             return Ok(false);
         }
         last = next;
@@ -774,7 +1150,14 @@ fn add_listener(c: &mut Context<'_>, target: RootId, table: RootId, kind: RootId
 
 /// Unlinks `entry` from its list (`Listener.remove`) and keeps the root's size; an emptied
 /// type leaves the table.
-fn remove_record(c: &mut Context<'_>, target: RootId, table: RootId, kind: RootId, root: RootId, entry: RootId) -> Result<(), RootedError> {
+fn remove_record(
+    c: &mut Context<'_>,
+    target: RootId,
+    table: RootId,
+    kind: RootId,
+    root: RootId,
+    entry: RootId,
+) -> Result<(), RootedError> {
     let previous = get(c, entry, record::PREVIOUS)?;
     let next = get(c, entry, record::NEXT)?;
     if !is_undefined(c, previous) {
@@ -795,7 +1178,11 @@ fn remove_record(c: &mut Context<'_>, target: RootId, table: RootId, kind: RootI
 }
 
 /// `addEventListener(type, listener, options)`.
-pub(crate) fn add_event_listener(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn add_event_listener(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let table = target_table(c, receiver)?;
     if args.len() < 2 {
         return Err(missing_args(c, &["type", "listener"]));
@@ -806,7 +1193,12 @@ pub(crate) fn add_event_listener(c: &mut Context<'_>, receiver: RootId, args: &[
     if !listener_registers(c, listener)? {
         let text = c.to_string(listener)?;
         let message = format!("addEventListener called with {text} which has no effect.");
-        let warning = warning(c, "AddEventListenerArgumentTypeWarning", &message, &[("target", receiver), ("type", args[0])])?;
+        let warning = warning(
+            c,
+            "AddEventListenerArgumentTypeWarning",
+            &message,
+            &[("target", receiver), ("type", args[0])],
+        )?;
         emit_warning(c, warning)?;
         return Ok(c.undefined());
     }
@@ -817,18 +1209,39 @@ pub(crate) fn add_event_listener(c: &mut Context<'_>, receiver: RootId, args: &[
         }
         let capture = c.boolean(options.capture);
         let registration = c.array_rooted(&[receiver, kind, listener, capture])?;
-        let remover = c.host_function_with_data(crate::host::shared_vm::operation!("eventTargetSignalRemove"), registration)?;
-        let signal_options = ListenerOptions { once: true, capture: false, passive: false, resist: true, signal: c.undefined(), node_style: false };
+        let remover = c.host_function_with_data(
+            crate::host::shared_vm::operation!("eventTargetSignalRemove"),
+            registration,
+        )?;
+        let signal_options = ListenerOptions {
+            once: true,
+            capture: false,
+            passive: false,
+            resist: true,
+            signal: c.undefined(),
+            node_style: false,
+        };
         let signal_table = target_table(c, options.signal)?;
         let abort = c.string_rooted("abort");
-        add_listener(c, options.signal, signal_table, abort, remover, &signal_options)?;
+        add_listener(
+            c,
+            options.signal,
+            signal_table,
+            abort,
+            remover,
+            &signal_options,
+        )?;
     }
     add_listener(c, receiver, table, kind, listener, &options)?;
     Ok(c.undefined())
 }
 
 /// The abort listener of a registration made with `options.signal`: removes it.
-pub(crate) fn signal_remove(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn signal_remove(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let remover = c.host_function_data()?;
     let values = c.array_like_values_rooted(remover)?;
     let [target, kind, listener, capture] = values[..] else {
@@ -839,9 +1252,17 @@ pub(crate) fn signal_remove(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Res
     Ok(c.undefined())
 }
 
-fn remove_listener(c: &mut Context<'_>, target: RootId, kind: RootId, listener: RootId, capture: bool) -> Result<(), RootedError> {
+fn remove_listener(
+    c: &mut Context<'_>,
+    target: RootId,
+    kind: RootId,
+    listener: RootId,
+    capture: bool,
+) -> Result<(), RootedError> {
     let table = receiver_slot(c, target, TARGET_SLOT, "EventTarget")?;
-    let Some(root) = list_root(c, table, kind)? else { return Ok(()) };
+    let Some(root) = list_root(c, table, kind)? else {
+        return Ok(());
+    };
     for entry in records(c, root)? {
         let same = get(c, entry, record::LISTENER)?;
         if c.strict_equal_rooted(same, listener)? && flag(c, entry, record::CAPTURE)? == capture {
@@ -854,7 +1275,11 @@ fn remove_listener(c: &mut Context<'_>, target: RootId, kind: RootId, listener: 
 
 /// `removeEventListener(type, listener, options)`: only `options.capture === true` selects
 /// a capturing registration, as in Node.
-pub(crate) fn remove_event_listener(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn remove_event_listener(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     target_table(c, receiver)?;
     if args.len() < 2 {
         return Err(missing_args(c, &["type", "listener"]));
@@ -876,7 +1301,11 @@ pub(crate) fn remove_event_listener(c: &mut Context<'_>, receiver: RootId, args:
 }
 
 /// `dispatchEvent(event)`.
-pub(crate) fn dispatch_event(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn dispatch_event(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if !is_event_target(c, receiver)? {
         return Err(invalid_this_of(c, "EventTarget"));
     }
@@ -885,13 +1314,19 @@ pub(crate) fn dispatch_event(c: &mut Context<'_>, receiver: RootId, args: &[Root
     }
     let event = args[0];
     let Some(state) = slot(c, event, EVENT_SLOT)? else {
-        return Err(super::util_shared_vm::argument_type_error(c, event, "event", "Event")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, event, "event", "Event",
+        )?);
     };
     if flag(c, state, field::DISPATCHING)? {
         let kind = get(c, state, field::TYPE)?;
         let kind = c.to_string(kind)?;
         let error = c.error_rooted(&format!("The event \"{kind}\" is already being dispatched"))?;
-        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::EVENT_RECURSION)?;
+        super::node_errors_shared_vm::decorate_error(
+            c,
+            error,
+            crate::modules::codes::EVENT_RECURSION,
+        )?;
         return Err(c.throw(error));
     }
     dispatch(c, receiver, event, state)?;
@@ -903,7 +1338,12 @@ pub(crate) fn dispatch_event(c: &mut Context<'_>, receiver: RootId, args: &[Root
 /// their call. A listener's throw, or its returned promise's rejection, is reported as an
 /// uncaught exception on the next tick. After the first call the event is no longer
 /// "being dispatched", as Node clears the flag per listener.
-pub(super) fn dispatch(c: &mut Context<'_>, target: RootId, event: RootId, state: RootId) -> Result<(), RootedError> {
+pub(super) fn dispatch(
+    c: &mut Context<'_>,
+    target: RootId,
+    event: RootId,
+    state: RootId,
+) -> Result<(), RootedError> {
     put(c, state, field::TARGET, target)?;
     put_flag(c, state, field::DISPATCHING, true)?;
     let table = receiver_slot(c, target, TARGET_SLOT, "EventTarget")?;
@@ -935,7 +1375,9 @@ pub(super) fn dispatch(c: &mut Context<'_>, target: RootId, event: RootId, state
         match delivery {
             Ok(result) => report_rejection(c, result)?,
             Err(error) => {
-                let Some(reason) = error.exception else { return Err(error) };
+                let Some(reason) = error.exception else {
+                    return Err(error);
+                };
                 queue_uncaught(c, reason)?;
             }
         }
@@ -946,7 +1388,12 @@ pub(super) fn dispatch(c: &mut Context<'_>, target: RootId, event: RootId, state
 
 /// A function listener is called with the target as `this`; an object's `handleEvent`, when
 /// truthy, with the object.
-fn invoke(c: &mut Context<'_>, target: RootId, listener: RootId, event: RootId) -> Result<RootId, RootedError> {
+fn invoke(
+    c: &mut Context<'_>,
+    target: RootId,
+    listener: RootId,
+    event: RootId,
+) -> Result<RootId, RootedError> {
     if c.is_callable_rooted(listener)? {
         return c.call_rooted(listener, target, &[event]);
     }
@@ -964,7 +1411,8 @@ fn report_rejection(c: &mut Context<'_>, result: RootId) -> Result<(), RootedErr
     }
     let then = get(c, result, "then")?;
     if c.is_callable_rooted(then)? {
-        let report = c.host_function(crate::host::shared_vm::operation!("eventTargetQueueError"))?;
+        let report =
+            c.host_function(crate::host::shared_vm::operation!("eventTargetQueueError"))?;
         let undefined = c.undefined();
         c.call_rooted(then, result, &[undefined, report])?;
     }
@@ -973,25 +1421,41 @@ fn report_rejection(c: &mut Context<'_>, result: RootId) -> Result<(), RootedErr
 
 /// `process.nextTick(() => { throw reason; })`: `reason` reaches the uncaught-exception path.
 pub(super) fn queue_uncaught(c: &mut Context<'_>, reason: RootId) -> Result<(), RootedError> {
-    let callback = c.host_function_named_with_data(crate::host::shared_vm::operation!("eventTargetRethrow"), "", reason)?;
+    let callback = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("eventTargetRethrow"),
+        "",
+        reason,
+    )?;
     let undefined = c.undefined();
     super::shared_event_loop::queue_next_tick(c, callback, undefined, &[])
 }
 
 /// `emitUncaughtException(error)`: throws `error` on the next tick.
-pub(crate) fn queue_listener_error(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn queue_listener_error(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let reason = arg(c, args, 0);
     queue_uncaught(c, reason)?;
     Ok(c.undefined())
 }
 
-pub(crate) fn rethrow_listener_error(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn rethrow_listener_error(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let reason = c.host_function_data()?;
     Err(c.throw(reason))
 }
 
 /// `[util.inspect.custom]`: `EventTarget {}`.
-pub(crate) fn event_target_inspect(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_target_inspect(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     target_table(c, receiver)?;
     let body = c.object_rooted()?;
     custom_inspect(c, receiver, body, args, Shallow::Name)
@@ -1000,23 +1464,46 @@ pub(crate) fn event_target_inspect(c: &mut Context<'_>, receiver: RootId, args: 
 pub(crate) use crate::modules::keys::HANDLER;
 
 /// `defineEventHandler`'s getter: the handler `container[field]` keeps, or null.
-pub(super) fn event_handler(c: &mut Context<'_>, container: RootId, field: &str) -> Result<RootId, RootedError> {
+pub(super) fn event_handler(
+    c: &mut Context<'_>,
+    container: RootId,
+    field: &str,
+) -> Result<RootId, RootedError> {
     let holder = get(c, container, field)?;
-    let handler = if is_undefined(c, holder) { holder } else { get(c, holder, HANDLER)? };
-    Ok(if is_nullish(c, handler) { c.null() } else { handler })
+    let handler = if is_undefined(c, holder) {
+        holder
+    } else {
+        get(c, holder, HANDLER)?
+    };
+    Ok(if is_nullish(c, handler) {
+        c.null()
+    } else {
+        handler
+    })
 }
 
 /// `defineEventHandler`'s setter for `kind` on `target`, its holder kept in
 /// `container[field]`: the first assignment registers a wrapper listener that calls the
 /// current handler; a later one keeps the wrapper's position, and the listener count follows
 /// whether the handler is a function.
-pub(super) fn set_event_handler(c: &mut Context<'_>, target: RootId, container: RootId, field: &str, kind: &str, value: RootId) -> Result<(), RootedError> {
+pub(super) fn set_event_handler(
+    c: &mut Context<'_>,
+    target: RootId,
+    container: RootId,
+    field: &str,
+    kind: &str,
+    value: RootId,
+) -> Result<(), RootedError> {
     let holder = get(c, container, field)?;
     if is_undefined(c, holder) {
         let holder = c.null_object_rooted()?;
         put(c, holder, HANDLER, value)?;
         put(c, container, field, holder)?;
-        let wrapper = c.host_function_named_with_data(crate::host::shared_vm::operation!("eventHandlerInvoke"), "eventHandler", holder)?;
+        let wrapper = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("eventHandlerInvoke"),
+            "eventHandler",
+            holder,
+        )?;
         return add_host_listener(c, target, kind, wrapper, false, false);
     }
     let previous = get(c, holder, HANDLER)?;
@@ -1031,7 +1518,11 @@ pub(super) fn set_event_handler(c: &mut Context<'_>, target: RootId, container: 
 }
 
 /// The event handler attribute's listener: calls the current handler, if a function.
-pub(crate) fn event_handler_invoke(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn event_handler_invoke(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let holder = c.host_function_data()?;
     let handler = get(c, holder, HANDLER)?;
     if !c.is_callable_rooted(handler)? {
@@ -1042,21 +1533,42 @@ pub(crate) fn event_handler_invoke(c: &mut Context<'_>, receiver: RootId, args: 
 
 /// Adds `listener` for `kind` on EventTarget `target` with `options`' flags, as the
 /// public method would; used by host registrations (`events.addAbortListener`).
-pub(super) fn add_host_listener(c: &mut Context<'_>, target: RootId, kind: &str, listener: RootId, once: bool, resist: bool) -> Result<(), RootedError> {
+pub(super) fn add_host_listener(
+    c: &mut Context<'_>,
+    target: RootId,
+    kind: &str,
+    listener: RootId,
+    once: bool,
+    resist: bool,
+) -> Result<(), RootedError> {
     let table = target_table(c, target)?;
     let kind = c.string_rooted(kind);
     let undefined = c.undefined();
-    let options = ListenerOptions { once, capture: false, passive: false, resist, signal: undefined, node_style: false };
+    let options = ListenerOptions {
+        once,
+        capture: false,
+        passive: false,
+        resist,
+        signal: undefined,
+        node_style: false,
+    };
     add_listener(c, target, table, kind, listener, &options)?;
     Ok(())
 }
 
 /// Grows (`delta` 1) or shrinks (-1) `kind`'s listener count without a record, as Node's
 /// event handler attribute does when its handler changes between function and not.
-pub(super) fn adjust_size(c: &mut Context<'_>, target: RootId, kind: &str, delta: f64) -> Result<(), RootedError> {
+pub(super) fn adjust_size(
+    c: &mut Context<'_>,
+    target: RootId,
+    kind: &str,
+    delta: f64,
+) -> Result<(), RootedError> {
     let table = receiver_slot(c, target, TARGET_SLOT, "EventTarget")?;
     let kind_value = c.string_rooted(kind);
-    let Some(root) = list_root(c, table, kind_value)? else { return Ok(()) };
+    let Some(root) = list_root(c, table, kind_value)? else {
+        return Ok(());
+    };
     let size = get(c, root, record::SIZE)?;
     let size = c.to_number(size)? + delta;
     let size_value = c.number(size);
@@ -1074,7 +1586,10 @@ pub(crate) fn node_event_target(c: &mut Context<'_>) -> Result<RootId, RootedErr
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0builtin:NodeEventTarget", |c| {
         let data = super::events_shared_vm::event_family(c)?;
         let base = get(c, data, "eventTargetCtor")?;
-        let class = c.host_constructor_named(crate::host::shared_vm::operation!("nodeEventTargetConstructor"), "NodeEventTarget")?;
+        let class = c.host_constructor_named(
+            crate::host::shared_vm::operation!("nodeEventTargetConstructor"),
+            "NodeEventTarget",
+        )?;
         c.set_prototype_rooted(class, base)?;
         let prototype = get(c, class, "prototype")?;
         let base_prototype = get(c, base, "prototype")?;
@@ -1087,17 +1602,61 @@ pub(crate) fn node_event_target(c: &mut Context<'_>) -> Result<RootId, RootedErr
 
 /// `NodeEventTarget.prototype`'s methods in Node's order; data is a `NodeMethod`.
 const NODE_TARGET_MEMBERS: [Member; 11] = [
-    Member::Method("setMaxListeners", crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"), NodeMethod::SetMaxListeners as u8 as f64),
-    Member::Method("getMaxListeners", crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"), NodeMethod::GetMaxListeners as u8 as f64),
-    Member::Method("eventNames", crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"), NodeMethod::EventNames as u8 as f64),
-    Member::Method("listenerCount", crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"), NodeMethod::ListenerCount as u8 as f64),
-    Member::Method("off", crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"), NodeMethod::Off as u8 as f64),
-    Member::Method("removeListener", crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"), NodeMethod::Off as u8 as f64),
-    Member::Method("on", crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"), NodeMethod::On as u8 as f64),
-    Member::Method("addListener", crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"), NodeMethod::On as u8 as f64),
-    Member::Method("emit", crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"), NodeMethod::Emit as u8 as f64),
-    Member::Method("once", crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"), NodeMethod::Once as u8 as f64),
-    Member::Method("removeAllListeners", crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"), NodeMethod::RemoveAllListeners as u8 as f64),
+    Member::Method(
+        "setMaxListeners",
+        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        NodeMethod::SetMaxListeners as u8 as f64,
+    ),
+    Member::Method(
+        "getMaxListeners",
+        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        NodeMethod::GetMaxListeners as u8 as f64,
+    ),
+    Member::Method(
+        "eventNames",
+        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        NodeMethod::EventNames as u8 as f64,
+    ),
+    Member::Method(
+        "listenerCount",
+        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        NodeMethod::ListenerCount as u8 as f64,
+    ),
+    Member::Method(
+        "off",
+        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        NodeMethod::Off as u8 as f64,
+    ),
+    Member::Method(
+        "removeListener",
+        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        NodeMethod::Off as u8 as f64,
+    ),
+    Member::Method(
+        "on",
+        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        NodeMethod::On as u8 as f64,
+    ),
+    Member::Method(
+        "addListener",
+        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        NodeMethod::On as u8 as f64,
+    ),
+    Member::Method(
+        "emit",
+        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        NodeMethod::Emit as u8 as f64,
+    ),
+    Member::Method(
+        "once",
+        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        NodeMethod::Once as u8 as f64,
+    ),
+    Member::Method(
+        "removeAllListeners",
+        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        NodeMethod::RemoveAllListeners as u8 as f64,
+    ),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1129,19 +1688,30 @@ impl NodeMethod {
 }
 
 /// `new NodeEventTarget()`.
-pub(crate) fn node_event_target_constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn node_event_target_constructor(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     event_target_constructor(c, receiver, args)
 }
 
 /// Makes `object` a NodeEventTarget instance's state, as its constructor would.
-pub(crate) fn initialize_node_target(c: &mut Context<'_>, object: RootId) -> Result<(), RootedError> {
+pub(crate) fn initialize_node_target(
+    c: &mut Context<'_>,
+    object: RootId,
+) -> Result<(), RootedError> {
     let data = api(c)?;
     let maximum = get(c, data, "defaultMaxListeners")?;
     initialize_target(c, object, maximum)
 }
 
 /// The listener count of `kind` on `target`.
-pub(crate) fn listener_count(c: &mut Context<'_>, target: RootId, kind: RootId) -> Result<f64, RootedError> {
+pub(crate) fn listener_count(
+    c: &mut Context<'_>,
+    target: RootId,
+    kind: RootId,
+) -> Result<f64, RootedError> {
     let table = receiver_slot(c, target, TARGET_SLOT, "NodeEventTarget")?;
     match list_root(c, table, kind)? {
         Some(root) => {
@@ -1153,7 +1723,11 @@ pub(crate) fn listener_count(c: &mut Context<'_>, target: RootId, kind: RootId) 
 }
 
 /// The NodeEventTarget methods, by their `NodeMethod` data.
-pub(crate) fn node_event_target_method(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn node_event_target_method(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let index = c.to_number(data)? as usize;
     let method = NodeMethod::ALL[index.min(NodeMethod::ALL.len() - 1)];
@@ -1202,7 +1776,9 @@ pub(crate) fn node_event_target_method(c: &mut Context<'_>, receiver: RootId, ar
         }
         NodeMethod::Emit => {
             if c.string_text(first)?.is_none() {
-                return Err(super::util_shared_vm::argument_type_error(c, first, "type", "string")?);
+                return Err(super::util_shared_vm::argument_type_error(
+                    c, first, "type", "string",
+                )?);
             }
             let had_listeners = listener_count(c, receiver, first)? > 0.0;
             let value = arg(c, args, 1);
@@ -1215,7 +1791,11 @@ pub(crate) fn node_event_target_method(c: &mut Context<'_>, receiver: RootId, ar
             Ok(c.boolean(had_listeners))
         }
         NodeMethod::RemoveAllListeners => {
-            let keys = if is_undefined(c, first) { c.own_keys_rooted(table)? } else { vec![to_dom_string(c, first)?] };
+            let keys = if is_undefined(c, first) {
+                c.own_keys_rooted(table)?
+            } else {
+                vec![to_dom_string(c, first)?]
+            };
             for key in keys {
                 c.delete_property_rooted(table, key)?;
             }
@@ -1236,7 +1816,9 @@ pub(crate) fn hybrid_dispatch(
     make_event: &dyn Fn(&mut Context<'_>) -> Result<RootId, RootedError>,
 ) -> Result<(), RootedError> {
     let table = receiver_slot(c, target, TARGET_SLOT, "EventTarget")?;
-    let Some(root) = list_root(c, table, kind)? else { return Ok(()) };
+    let Some(root) = list_root(c, table, kind)? else {
+        return Ok(());
+    };
     let mut event = match event {
         Some(event) => Some(begin_dispatch(c, target, event)?),
         None => None,
@@ -1273,7 +1855,9 @@ pub(crate) fn hybrid_dispatch(
         match invoke(c, target, listener, argument) {
             Ok(result) => report_rejection(c, result)?,
             Err(error) => {
-                let Some(reason) = error.exception else { return Err(error) };
+                let Some(reason) = error.exception else {
+                    return Err(error);
+                };
                 queue_uncaught(c, reason)?;
             }
         }
@@ -1286,7 +1870,11 @@ pub(crate) fn hybrid_dispatch(
 }
 
 /// An event entering dispatch at `target`: `(event, its state)`.
-fn begin_dispatch(c: &mut Context<'_>, target: RootId, event: RootId) -> Result<(RootId, RootId), RootedError> {
+fn begin_dispatch(
+    c: &mut Context<'_>,
+    target: RootId,
+    event: RootId,
+) -> Result<(RootId, RootId), RootedError> {
     let state = receiver_slot(c, event, EVENT_SLOT, "Event")?;
     put(c, state, field::TARGET, target)?;
     put_flag(c, state, field::DISPATCHING, true)?;
@@ -1295,7 +1883,12 @@ fn begin_dispatch(c: &mut Context<'_>, target: RootId, event: RootId) -> Result<
 
 /// A target's listener hook (`kNewListener`/`kRemoveListener` overridden by
 /// `setupPortReferencing`): called with `(type, size)` after `kind`'s count changes.
-fn listener_hook(c: &mut Context<'_>, target: RootId, kind: RootId, size: f64) -> Result<(), RootedError> {
+fn listener_hook(
+    c: &mut Context<'_>,
+    target: RootId,
+    kind: RootId,
+    size: f64,
+) -> Result<(), RootedError> {
     let data = api(c)?;
     let key = get(c, data, LISTENER_HOOK_SLOT)?;
     let hook = c.get_property_rooted(target, key)?;

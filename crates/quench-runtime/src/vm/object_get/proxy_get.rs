@@ -25,9 +25,7 @@ impl Vm {
         property: PropertyKey,
     ) -> Result<Value, JsError> {
         match property {
-            PropertyKey::String(atom) if !self.is_private_name(atom) => {
-                Ok(self.atom_string(atom))
-            }
+            PropertyKey::String(atom) if !self.is_private_name(atom) => Ok(self.atom_string(atom)),
             PropertyKey::Symbol(key) => Ok(key),
             PropertyKey::String(_) | PropertyKey::Private(..) => {
                 Err(self.type_error(p, "private member is not present on this object".into()))
@@ -43,7 +41,9 @@ impl Vm {
         receiver: Value,
         property: PropertyKey,
     ) -> Result<Value, JsError> {
-        if !matches!(property, PropertyKey::Private(..)) && self.handler_lacks_trap(handler, ProxyTrap::Get) {
+        if !matches!(property, PropertyKey::Private(..))
+            && self.handler_lacks_trap(handler, ProxyTrap::Get)
+        {
             return self.proxy_get_target(p, target, receiver, Some(property), Value::UNDEFINED);
         }
         let key = self.proxy_key_value(p, property)?;
@@ -90,7 +90,11 @@ impl Vm {
     }
 
     /// The atom of the string key `key`.
-    pub(in crate::vm) fn key_atom(&mut self, p: &ResidualProgram, key: Value) -> Result<Atom, JsError> {
+    pub(in crate::vm) fn key_atom(
+        &mut self,
+        p: &ResidualProgram,
+        key: Value,
+    ) -> Result<Atom, JsError> {
         match self.string_key_atom(key) {
             Some(atom) => Ok(atom),
             None => {
@@ -116,7 +120,9 @@ impl Vm {
         };
         match property {
             PropertyKey::String(atom) => self.get_property_with_receiver(p, target, atom, receiver),
-            PropertyKey::Symbol(symbol) => self.get_symbol_property_with_receiver(p, target, symbol, receiver),
+            PropertyKey::Symbol(symbol) => {
+                self.get_symbol_property_with_receiver(p, target, symbol, receiver)
+            }
             PropertyKey::Private(..) => unreachable!("private keys cannot reach Proxy Get"),
         }
     }
@@ -162,7 +168,11 @@ impl Vm {
     /// configurable: then the target constrains no trap result for it, which a descriptor
     /// would show at more cost. `false` where the shape does not answer (a symbol key, see
     /// `shape_leaves_atom_unconstrained`).
-    pub(in crate::vm) fn shape_leaves_key_unconstrained(&mut self, target: Value, key: Value) -> bool {
+    pub(in crate::vm) fn shape_leaves_key_unconstrained(
+        &mut self,
+        target: Value,
+        key: Value,
+    ) -> bool {
         if self.array_leaves_index_unconstrained(target, key) {
             return true;
         }
@@ -176,8 +186,12 @@ impl Vm {
     /// attributes: an extensible array no descriptor was recorded an index for.
     fn array_leaves_index_unconstrained(&self, target: Value, key: Value) -> bool {
         self.heap.array(target).is_some()
-            && self.object_data(target).is_some_and(|data| data.is_extensible() && !data.has_indexed_descriptors())
-            && self.heap.string(key).is_some_and(|text| super::super::object_static::array_index(text.host_string()).is_some())
+            && self
+                .object_data(target)
+                .is_some_and(|data| data.is_extensible() && !data.has_indexed_descriptors())
+            && self.heap.string(key).is_some_and(|text| {
+                super::super::object_static::array_index(text.host_string()).is_some()
+            })
     }
 
     /// `shape_leaves_key_unconstrained` of the string key `atom`, for a target whose shape
@@ -195,8 +209,18 @@ impl Vm {
             .heap
             .ordinary_object(target)
             .or_else(|| self.heap.ordinary_builtin_object(target))
-            .filter(|data| !data.is_arguments_object() && !data.has_side_descriptors() && self.plain_named_key(atom))
-            .and_then(|data| Some((data.layout_id(), super::super::PropertyKey::string(atom).key32()?, data)));
+            .filter(|data| {
+                !data.is_arguments_object()
+                    && !data.has_side_descriptors()
+                    && self.plain_named_key(atom)
+            })
+            .and_then(|data| {
+                Some((
+                    data.layout_id(),
+                    super::super::PropertyKey::string(atom).key32()?,
+                    data,
+                ))
+            });
         if let Some((layout, key32, data)) = facts
             && let Some(answer) = self.cached_word_answer(layout, key32, data)
         {
@@ -205,10 +229,14 @@ impl Vm {
         if let Some(answer) = self.array_leaves_unconstrained(target, atom) {
             return answer;
         }
-        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) || !self.shape_names_own_keys(target) {
+        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+            || !self.shape_names_own_keys(target)
+        {
             return false;
         }
-        let Some(data) = self.shape_property_lookup(target, atom) else { return false };
+        let Some(data) = self.shape_property_lookup(target, atom) else {
+            return false;
+        };
         match self.shape_slot(data.shape(), atom) {
             None => {
                 if let Some((layout, key32, _)) = facts {
@@ -216,17 +244,30 @@ impl Vm {
                 }
                 true
             }
-            Some(slot) => self.shape_slot_attributes(data.shape(), slot).is_some_and(|attributes| attributes.configurable),
+            Some(slot) => self
+                .shape_slot_attributes(data.shape(), slot)
+                .is_some_and(|attributes| attributes.configurable),
         }
     }
 
     /// The answer the recorded fact word for `key32` on receivers of `layout` gives about the shape
     /// `data` holds it on, or `None` where no word is recorded or the word leaves it open.
-    fn cached_word_answer(&self, layout: u32, key32: u32, data: &crate::heap::Object) -> Option<bool> {
-        use super::super::symbol_load_proof::{KIND_ABSENT, KIND_ABSENT_OWN, KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT, KIND_INHERITED, KIND_OWN};
+    fn cached_word_answer(
+        &self,
+        layout: u32,
+        key32: u32,
+        data: &crate::heap::Object,
+    ) -> Option<bool> {
+        use super::super::symbol_load_proof::{
+            KIND_ABSENT, KIND_ABSENT_OWN, KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT,
+            KIND_INHERITED, KIND_OWN,
+        };
         let word = self.symbol_load_proofs.word(layout, key32)?;
         match word.kind() {
-            KIND_OWN => Some(self.shape_slot_attributes(data.shape(), word.slot()).is_some_and(|attributes| attributes.configurable)),
+            KIND_OWN => Some(
+                self.shape_slot_attributes(data.shape(), word.slot())
+                    .is_some_and(|attributes| attributes.configurable),
+            ),
             KIND_INHERITED | KIND_ABSENT | KIND_ABSENT_OWN => Some(true),
             KIND_GETTER | KIND_GETTER_SLOT | KIND_GETTER_PAIR if word.hops() > 0 => Some(true),
             _ => None,
@@ -237,7 +278,11 @@ impl Vm {
     /// indices are answered by their descriptors. `None` for any other name, or a target that is
     /// no array.
     fn array_leaves_unconstrained(&self, target: Value, atom: Atom) -> Option<bool> {
-        let array = self.heap.array(target).and_then(|_| self.object_data(target)).filter(|array| !array.is_arguments_object())?;
+        let array = self
+            .heap
+            .array(target)
+            .and_then(|_| self.object_data(target))
+            .filter(|array| !array.is_arguments_object())?;
         // An array's `length` is non-configurable and writable unless a descriptor says
         // otherwise; its elements are configurable unless a descriptor was recorded.
         if atom == self.length_atom {

@@ -5,10 +5,8 @@
 use quench_runtime::{ExecutionMode, WasmModule};
 
 /// The frontend an image's catalog installs when its program reads `WebAssembly`.
-pub const FRONTEND: quench_runtime::WasmFrontend = quench_runtime::WasmFrontend {
-    validate,
-    compile,
-};
+pub const FRONTEND: quench_runtime::WasmFrontend =
+    quench_runtime::WasmFrontend { validate, compile };
 
 /// Validate a binary without producing executable code.
 pub(crate) fn validate(bytes: &[u8], _mode: ExecutionMode) -> bool {

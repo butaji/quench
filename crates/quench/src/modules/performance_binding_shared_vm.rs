@@ -86,14 +86,36 @@ fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         state.performance_native.uv_metrics = Some(retained_uv_metrics);
         state.performance_native.uv_metrics_bigint = Some(retained_uv_metrics_bigint);
     }
-    functions(c, module, &[
-        ("uvMetricsInfo", crate::host::shared_vm::operation!("performanceUvMetricsInfo")),
-        ("now", crate::host::shared_vm::operation!("performanceNativeNow")),
-        ("loopIdleTime", crate::host::shared_vm::operation!("performanceLoopIdleTime")),
-        ("updateGarbageCollectionTracking", crate::host::shared_vm::operation!("performanceGcTracking")),
-        ("notify", crate::host::shared_vm::operation!("performanceNotify")),
-        ("markBootstrapComplete", crate::host::shared_vm::operation!("performanceBootstrapMark")),
-    ])?;
+    functions(
+        c,
+        module,
+        &[
+            (
+                "uvMetricsInfo",
+                crate::host::shared_vm::operation!("performanceUvMetricsInfo"),
+            ),
+            (
+                "now",
+                crate::host::shared_vm::operation!("performanceNativeNow"),
+            ),
+            (
+                "loopIdleTime",
+                crate::host::shared_vm::operation!("performanceLoopIdleTime"),
+            ),
+            (
+                "updateGarbageCollectionTracking",
+                crate::host::shared_vm::operation!("performanceGcTracking"),
+            ),
+            (
+                "notify",
+                crate::host::shared_vm::operation!("performanceNotify"),
+            ),
+            (
+                "markBootstrapComplete",
+                crate::host::shared_vm::operation!("performanceBootstrapMark"),
+            ),
+        ],
+    )?;
     Ok(module)
 }
 /// The gap Quench reports between successive start-up milestones before the event loop:
@@ -116,7 +138,10 @@ fn set_time_origins(c: &mut Context<'_>, milestones: RootId) -> Result<(), Roote
         ("nodeStart", monotonic_ns),
         ("v8Start", monotonic_ns + STARTUP_MILESTONE_GAP_NS),
         ("environment", monotonic_ns + 2.0 * STARTUP_MILESTONE_GAP_NS),
-        ("bootstrapComplete", monotonic_ns + 3.0 * STARTUP_MILESTONE_GAP_NS),
+        (
+            "bootstrapComplete",
+            monotonic_ns + 3.0 * STARTUP_MILESTONE_GAP_NS,
+        ),
     ] {
         let key = c.string_rooted(&milestone(label).to_string());
         let value = c.number(value);
@@ -209,12 +234,7 @@ pub(crate) fn notify_forced_gc(c: &mut Context<'_>, duration_ms: f64) -> Result<
     // Workers may expose global.gc() before Node's perf_hooks binding has
     // initialized the observer counters. With no counters there can be no GC
     // observer, so notification is a no-op.
-    if node_state(c)
-        .borrow()
-        .performance_native
-        .counts
-        .is_none()
-    {
+    if node_state(c).borrow().performance_native.counts.is_none() {
         return Ok(());
     }
     if count(c, entry("gc").expect("SDK GC slot"))? == 0 {
@@ -223,21 +243,42 @@ pub(crate) fn notify_forced_gc(c: &mut Context<'_>, duration_ms: f64) -> Result<
     let name = c.string_rooted("gc");
     let start_time = super::perf_hooks::elapsed_ms(c);
     let detail = c.object_rooted()?;
-    for (field, constant) in [("kind", "NODE_PERFORMANCE_GC_MAJOR"), ("flags", "NODE_PERFORMANCE_GC_FLAGS_FORCED")] {
+    for (field, constant) in [
+        ("kind", "NODE_PERFORMANCE_GC_MAJOR"),
+        ("flags", "NODE_PERFORMANCE_GC_FLAGS_FORCED"),
+    ] {
         let value = c.number(f64::from(constant_value(constant)));
         c.define_named_data_property_rooted(detail, field, value, true, true, true)?;
     }
-    super::perf_timeline::observe_node_entry(c, name, "gc", start_time, duration_ms.max(0.0), detail)
+    super::perf_timeline::observe_node_entry(
+        c,
+        name,
+        "gc",
+        start_time,
+        duration_ms.max(0.0),
+        detail,
+    )
 }
 
 fn constant_value(name: &str) -> u32 {
-    CONSTANTS.iter().find(|row| row.0 == name).expect("SDK performance constant").1
+    CONSTANTS
+        .iter()
+        .find(|row| row.0 == name)
+        .expect("SDK performance constant")
+        .1
 }
 
 /// The observer count of entry type `kind`, which host reporters read, moved by `delta`;
 /// types the host does not report have none.
-pub(crate) fn adjust_observer_count(c: &mut Context<'_>, kind: &str, delta: f64) -> Result<(), RootedError> {
-    let (Some(index), Some(counts)) = (entry(kind), node_state(c).borrow().performance_native.counts) else {
+pub(crate) fn adjust_observer_count(
+    c: &mut Context<'_>,
+    kind: &str,
+    delta: f64,
+) -> Result<(), RootedError> {
+    let (Some(index), Some(counts)) = (
+        entry(kind),
+        node_state(c).borrow().performance_native.counts,
+    ) else {
         return Ok(());
     };
     let current = f64::from(count(c, index)?);
@@ -258,7 +299,9 @@ pub(crate) fn milestone_ns(c: &mut Context<'_>, label: &str) -> Result<f64, Root
         .ok_or_else(|| RootedError::host("Performance milestones not initialized"))?;
     let key = c.number(milestone(label) as f64);
     let value = c.get_property_rooted(milestones, key)?;
-    Ok(c.rooted_value(value).and_then(Value::as_number).unwrap_or(-1.0))
+    Ok(c.rooted_value(value)
+        .and_then(Value::as_number)
+        .unwrap_or(-1.0))
 }
 pub(crate) fn notify(
     c: &mut Context<'_>,
@@ -369,5 +412,11 @@ pub(crate) fn mark_loop_exit(runtime: &mut Runtime<NodeHost>) -> Result<(), Stri
     Ok(())
 }
 
-crate::host::startup_snapshot::host_snap_state!(State { counts, milestones, uv_metrics, uv_metrics_bigint, api, timeline });
-
+crate::host::startup_snapshot::host_snap_state!(State {
+    counts,
+    milestones,
+    uv_metrics,
+    uv_metrics_bigint,
+    api,
+    timeline
+});

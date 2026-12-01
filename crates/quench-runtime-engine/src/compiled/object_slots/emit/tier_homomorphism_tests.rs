@@ -10,14 +10,19 @@
 //! on every state of that pair. The b-jit stencil run is not compared: it needs the stencil build
 //! (`QUENCH_NO_STENCILS` unset) and an in-process stencil loader.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::staged::{self as staged, Domain, Edge, Float64, Int32, IntFact, NumberFact, NumberOperation};
+use quench_runtime::staged::{
+    self as staged, Domain, Edge, Float64, Int32, IntFact, NumberFact, NumberOperation,
+};
 
 mod shared {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../quench-runtime/tests/tier_homomorphism/shared.rs"));
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../quench-runtime/tests/tier_homomorphism/shared.rs"
+    ));
 }
 
 use shared::{NumberWord, Outcome};
@@ -40,7 +45,8 @@ pub(super) struct EmitNumberFrame {
 
 impl EmitNumberFrame {
     fn operand(&self, operand: Operand) -> (ir::Value, Domain) {
-        self.values[usize::from(operand.register_index().expect("a register operand"))].expect("an operand register")
+        self.values[usize::from(operand.register_index().expect("a register operand"))]
+            .expect("an operand register")
     }
 }
 
@@ -48,29 +54,52 @@ impl staged::Frame<Emit<'_, '_>> for EmitNumberFrame {
     type Fact = Domain;
     type Control = Edge;
 
-    fn fact(&self, register: Register) -> Domain { self.values[usize::from(register)].map_or(Domain::Int32, |(_, fact)| fact) }
-    fn read(&mut self, _stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
-        self.values[usize::from(register)].expect("a defined register").0
+    fn fact(&self, register: Register) -> Domain {
+        self.values[usize::from(register)].map_or(Domain::Int32, |(_, fact)| fact)
     }
-    fn write(&mut self, _stage: &mut Emit<'_, '_>, register: Register, word: ir::Value, fact: Domain) {
+    fn read(&mut self, _stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
+        self.values[usize::from(register)]
+            .expect("a defined register")
+            .0
+    }
+    fn write(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        register: Register,
+        word: ir::Value,
+        fact: Domain,
+    ) {
         self.values[usize::from(register)] = Some((word, fact));
     }
-    fn this(&mut self, _stage: &mut Emit<'_, '_>) -> ir::Value { unreachable!("Number operations read no this") }
+    fn this(&mut self, _stage: &mut Emit<'_, '_>) -> ir::Value {
+        unreachable!("Number operations read no this")
+    }
     fn define_this(&mut self, _stage: &mut Emit<'_, '_>, _destination: Register, _this: ir::Value) {
         unreachable!("Number operations read no this")
     }
-    fn constant(&mut self, _stage: &mut Emit<'_, '_>, _constant: staged::Constant) -> (ir::Value, Domain) {
+    fn constant(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _constant: staged::Constant,
+    ) -> (ir::Value, Domain) {
         unreachable!("the rows read registers only")
     }
     fn truthiness(&mut self, _stage: &mut Emit<'_, '_>, _register: Register) -> Option<ir::Value> {
         unreachable!("a Number operation decides no truthiness")
     }
-    fn branch(&mut self, _stage: &mut Emit<'_, '_>, _condition: ir::Value) -> Edge { unreachable!("a Number operation branches nowhere") }
-    fn jump(&mut self, _stage: &mut Emit<'_, '_>) -> Edge { unreachable!("a Number operation jumps nowhere") }
+    fn branch(&mut self, _stage: &mut Emit<'_, '_>, _condition: ir::Value) -> Edge {
+        unreachable!("a Number operation branches nowhere")
+    }
+    fn jump(&mut self, _stage: &mut Emit<'_, '_>) -> Edge {
+        unreachable!("a Number operation jumps nowhere")
+    }
     /// The tagged Boolean the u-jit's register frame makes (`lane_region::boolean_word`), read by the
     /// static predictor's `RelationValue` row (`ir_predict_tests.rs`); the agreement test runs no such row.
     fn boolean(&mut self, stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Domain) {
-        (crate::compiled::lane_region::boolean_word(stage.builder, condition), Domain::Int32)
+        (
+            crate::compiled::lane_region::boolean_word(stage.builder, condition),
+            Domain::Int32,
+        )
     }
 }
 
@@ -78,41 +107,72 @@ impl staged::GlobalFrame<Emit<'_, '_>> for EmitNumberFrame {}
 impl staged::CallFrame<Emit<'_, '_>> for EmitNumberFrame {}
 impl staged::PropertyFrame<Emit<'_, '_>> for EmitNumberFrame {
     type Plans = staged::NoPlans;
-    fn plans(&self) -> staged::NoPlans { staged::NoPlans }
+    fn plans(&self) -> staged::NoPlans {
+        staged::NoPlans
+    }
 }
 impl staged::ElementFrame<Emit<'_, '_>> for EmitNumberFrame {}
 
 impl staged::NumericFrame<Emit<'_, '_>> for EmitNumberFrame {
-    fn int_operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand, _miss: ir::Block) -> Option<Int32<ir::Value>> {
+    fn int_operand(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: Operand,
+        _miss: ir::Block,
+    ) -> Option<Int32<ir::Value>> {
         let word = match self.operand(operand) {
             (word, Domain::Int32) => word,
             (word, Domain::Float64) => stage.raw_unary(Unary::ToSignedSaturating(Lane::I32), word),
         };
         Some(Int32::by_fact(word, IntFact::int32_home()))
     }
-    fn number_operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand, _miss: ir::Block) -> Option<Float64<ir::Value>> {
+    fn number_operand(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: Operand,
+        _miss: ir::Block,
+    ) -> Option<Float64<ir::Value>> {
         let word = match self.operand(operand) {
             (word, Domain::Int32) => stage.i32_to_f64(word),
             (word, Domain::Float64) => word,
         };
         Some(Float64::by_fact(word, NumberFact::float64_home()))
     }
-    fn prove_number(&mut self, _stage: &mut Emit<'_, '_>, _register: Register, _miss: ir::Block) -> Option<()> { Some(()) }
+    fn prove_number(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _register: Register,
+        _miss: ir::Block,
+    ) -> Option<()> {
+        Some(())
+    }
     /// An int32 register is a proven int32 (only `IntCase`, a row of the static predictor, asks).
-    fn held_int(&mut self, _stage: &mut Emit<'_, '_>, operand: Operand) -> Option<Int32<ir::Value>> {
+    fn held_int(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        operand: Operand,
+    ) -> Option<Int32<ir::Value>> {
         let (word, domain) = self.operand(operand);
         (domain == Domain::Int32).then(|| Int32::by_fact(word, IntFact::int32_home()))
     }
-    fn miss(&self) -> ir::Block { self.miss }
-    fn int_fact(&self) -> Domain { Domain::Int32 }
-    fn number_fact(&self) -> Domain { Domain::Float64 }
+    fn miss(&self) -> ir::Block {
+        self.miss
+    }
+    fn int_fact(&self) -> Domain {
+        Domain::Int32
+    }
+    fn number_fact(&self) -> Domain {
+        Domain::Float64
+    }
 }
 
 /// `value` as the 64-bit word the result pointer receives: an integer zero-extended, a binary64's bits.
 fn result_bits(builder: &mut FunctionBuilder<'_>, value: ir::Value) -> ir::Value {
     match builder.func.dfg.value_type(value) {
         types::I64 => value,
-        types::F64 => builder.ins().bitcast(types::I64, MemFlagsData::new(), value),
+        types::F64 => builder
+            .ins()
+            .bitcast(types::I64, MemFlagsData::new(), value),
         _ => builder.ins().uextend(types::I64, value),
     }
 }
@@ -146,7 +206,11 @@ fn return_defined(
 /// Native code running `operation` on operands of the representations `kinds`, passed as words
 /// (`fn(left, right, result) -> status`): `LEFT` where it leaves, else the defined word's
 /// representation with the word stored at `result`. A relation defines its predicate as an int32.
-fn compiled_row(isa: &dyn cranelift_codegen::isa::TargetIsa, operation: NumberOperation, kinds: [Domain; 2]) -> CodeMemory {
+fn compiled_row(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    operation: NumberOperation,
+    kinds: [Domain; 2],
+) -> CodeMemory {
     let mut signature = Signature::new(isa.default_call_conv());
     signature.params.extend([AbiParam::new(types::I64); 3]);
     signature.returns.push(AbiParam::new(types::I64));
@@ -158,16 +222,29 @@ fn compiled_row(isa: &dyn cranelift_codegen::isa::TargetIsa, operation: NumberOp
     builder.switch_to_block(entry);
     let [left, right, result] = builder.block_params(entry).try_into().unwrap();
     let miss = builder.create_block();
-    let mut stage = Emit { builder: &mut builder, property_values: None, gate: None, payload: None };
+    let mut stage = Emit {
+        builder: &mut builder,
+        property_values: None,
+        gate: None,
+        payload: None,
+    };
     let [left, right] = [(left, kinds[0]), (right, kinds[1])].map(|(word, kind)| match kind {
         Domain::Int32 => (stage.narrow(word), kind),
         Domain::Float64 => (stage.f64_from_bits(word), kind),
     });
-    let mut frame = EmitNumberFrame { values: [Some(left), Some(right), None], miss };
-    let step = staged::step_of::<{ staged::op_kind::NUMBER }, _, _>(&mut stage, &mut frame,
-        staged::Operation::Number(operation));
+    let mut frame = EmitNumberFrame {
+        values: [Some(left), Some(right), None],
+        miss,
+    };
+    let step = staged::step_of::<{ staged::op_kind::NUMBER }, _, _>(
+        &mut stage,
+        &mut frame,
+        staged::Operation::Number(operation),
+    );
     let defined = match step {
-        staged::Step::Value(predicate) if matches!(operation, NumberOperation::Relation { .. }) => Some((predicate, Domain::Int32)),
+        staged::Step::Value(predicate) if matches!(operation, NumberOperation::Relation { .. }) => {
+            Some((predicate, Domain::Int32))
+        }
         staged::Step::Value(_) => Some(frame.values[2].expect("a row defines its destination")),
         staged::Step::Unresolved => None,
         staged::Step::Control(_) => panic!("a Number row transfers no control"),
@@ -183,9 +260,18 @@ fn compiled_row(isa: &dyn cranelift_codegen::isa::TargetIsa, operation: NumberOp
 
 /// The outcome of the compiled row `memory` on `left` and `right`, read as `shared::run` reads
 /// Concrete's: a relation's predicate is the int32 `0` or `1`.
-fn run_compiled(memory: &CodeMemory, relation: bool, left: NumberWord, right: NumberWord) -> Outcome {
+fn run_compiled(
+    memory: &CodeMemory,
+    relation: bool,
+    left: NumberWord,
+    right: NumberWord,
+) -> Outcome {
     // SAFETY: the function reads its word arguments and writes one word through `result`, a live local.
-    let row = unsafe { std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64, *mut u64) -> u64>(memory.pointer()) };
+    let row = unsafe {
+        std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64, *mut u64) -> u64>(
+            memory.pointer(),
+        )
+    };
     let mut result = 0_u64;
     match unsafe { row(left.bits(), right.bits(), &mut result) } {
         LEFT => None,
@@ -197,7 +283,9 @@ fn run_compiled(memory: &CodeMemory, relation: bool, left: NumberWord, right: Nu
 }
 
 /// The index of a pair of operand representations among the four a row may be compiled for.
-fn kinds_index([left, right]: [Domain; 2]) -> usize { usize::from(left == Domain::Float64) * 2 + usize::from(right == Domain::Float64) }
+fn kinds_index([left, right]: [Domain; 2]) -> usize {
+    usize::from(left == Domain::Float64) * 2 + usize::from(right == Domain::Float64)
+}
 
 /// The rows (`shared::Row::label`) where Emit may define, as a binary64, the Number Concrete defines
 /// as an int32. A representation split is a real disagreement: downstream facts depend on int32-ness.
@@ -266,7 +354,10 @@ fn emitted_number_rows_agree_with_concrete() {
                 allowed += 1;
                 continue;
             }
-            mismatches.push(format!("{}: left {left:?} right {right:?}: Concrete {expected:?}, Emit {actual:?}", row.label));
+            mismatches.push(format!(
+                "{}: left {left:?} right {right:?}: Concrete {expected:?}, Emit {actual:?}",
+                row.label
+            ));
         }
     }
     report_emitted_rows(rows, compiled, states, leaves, allowed, cases);
@@ -298,5 +389,10 @@ fn report_emitted_rows(
 fn assert_no_disagreements(split_rows: &[bool], mismatches: &[String]) {
     let stale = stale_allowances(split_rows);
     assert!(stale.is_empty(), "{stale:#?}");
-    assert!(mismatches.is_empty(), "{} disagreements, first {:#?}", mismatches.len(), &mismatches[..mismatches.len().min(12)]);
+    assert!(
+        mismatches.is_empty(),
+        "{} disagreements, first {:#?}",
+        mismatches.len(),
+        &mismatches[..mismatches.len().min(12)]
+    );
 }

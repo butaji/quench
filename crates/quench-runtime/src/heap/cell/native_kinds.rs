@@ -67,15 +67,42 @@ impl Native {
     pub(super) const fn derive_math_function(self) -> bool {
         matches!(
             self,
-                Self::MathAbs | Self::MathAcos | Self::MathAcosh | Self::MathAsin
-                | Self::MathAsinh | Self::MathAtan | Self::MathAtan2 | Self::MathAtanh
-                | Self::MathCbrt | Self::MathCeil | Self::MathClz32 | Self::MathCos
-                | Self::MathCosh | Self::MathExp | Self::MathExpm1 | Self::MathF16Round
-                | Self::MathFloor | Self::MathFround | Self::MathHypot | Self::MathImul
-                | Self::MathLog | Self::MathLog10 | Self::MathLog1p | Self::MathLog2
-                | Self::MathMax | Self::MathMin | Self::MathPow | Self::MathRandom
-                | Self::MathRound | Self::MathSign | Self::MathSin | Self::MathSinh
-                | Self::MathSqrt | Self::MathSumPrecise | Self::MathTan | Self::MathTanh
+            Self::MathAbs
+                | Self::MathAcos
+                | Self::MathAcosh
+                | Self::MathAsin
+                | Self::MathAsinh
+                | Self::MathAtan
+                | Self::MathAtan2
+                | Self::MathAtanh
+                | Self::MathCbrt
+                | Self::MathCeil
+                | Self::MathClz32
+                | Self::MathCos
+                | Self::MathCosh
+                | Self::MathExp
+                | Self::MathExpm1
+                | Self::MathF16Round
+                | Self::MathFloor
+                | Self::MathFround
+                | Self::MathHypot
+                | Self::MathImul
+                | Self::MathLog
+                | Self::MathLog10
+                | Self::MathLog1p
+                | Self::MathLog2
+                | Self::MathMax
+                | Self::MathMin
+                | Self::MathPow
+                | Self::MathRandom
+                | Self::MathRound
+                | Self::MathSign
+                | Self::MathSin
+                | Self::MathSinh
+                | Self::MathSqrt
+                | Self::MathSumPrecise
+                | Self::MathTan
+                | Self::MathTanh
                 | Self::MathTrunc
         )
     }
@@ -127,7 +154,9 @@ impl Native {
                 | Self::ArrayFind
                 | Self::ArrayFindIndex
                 | Self::ArrayFindLast
-                | Self::ArrayFindLastIndex | Self::ArrayReduce | Self::ArrayReduceRight
+                | Self::ArrayFindLastIndex
+                | Self::ArrayReduce
+                | Self::ArrayReduceRight
         )
     }
 
@@ -149,25 +178,63 @@ impl Native {
     /// creation, `%IteratorPrototype%[@@iterator]`, `concat`, `Array.from` and `Object.isExtensible` belong
     /// too (MobX's observable set reads `values()` 4,087 times per three proxy-mobx iterations).
     pub(super) const fn derive_runs_beside_activations(self) -> bool {
-        self.is_reflect_operation() || Self::derive_runs_beside_activations_first(self) || Self::derive_runs_beside_activations_second(self)
+        self.is_reflect_operation()
+            || Self::derive_runs_beside_activations_first(self)
+            || Self::derive_runs_beside_activations_second(self)
     }
 
     /// The first half of the natives of `derive_runs_beside_activations`, ored with the other half.
     const fn derive_runs_beside_activations_first(self) -> bool {
         matches!(
             self,
-                Self::ObjectLiteralPrototype | Self::ObjectLiteralCreate | Self::ObjectKeys | Self::ObjectAssign
-                | Self::ObjectDefineProperty | Self::ObjectGetPrototypeOf | Self::ObjectSetPrototypeOf | Self::ObjectEntries
-                | Self::ObjectGetOwnPropertyNames | Self::ObjectHasOwn | Self::ObjectGetOwnPropertyDescriptor | Self::ObjectPrototypeHasOwnProperty
-                | Self::ObjectPrototypeToString | Self::ArrayJoin | Self::ArraySplice | Self::StringSplit
-                | Self::StringMatch | Self::StringReplace | Self::StringReplaceAll | Self::NumberString
-                | Self::MapEntries | Self::MapKeys | Self::MapValues | Self::SetValues
-                | Self::SetKeys | Self::SetEntries | Self::IteratorSelf | Self::AsyncGeneratorNext
-                | Self::ArrayConcat | Self::ArrayFrom | Self::ObjectIsExtensible | Self::ArrayReverse
-                | Self::MathRandom | Self::ArraySlice | Self::ArrayMap | Self::ArrayForEach
-                | Self::ArrayFilter | Self::ArraySome | Self::ArrayEvery | Self::ArrayFind
-                | Self::ArrayFindIndex | Self::ArrayFindLast | Self::ArrayFindLastIndex | Self::ArrayReduce
-                | Self::ArrayReduceRight | Self::ArrayFlatMap | Self::ArraySort | Self::MapForEach
+            Self::ObjectLiteralPrototype
+                | Self::ObjectLiteralCreate
+                | Self::ObjectKeys
+                | Self::ObjectAssign
+                | Self::ObjectDefineProperty
+                | Self::ObjectGetPrototypeOf
+                | Self::ObjectSetPrototypeOf
+                | Self::ObjectEntries
+                | Self::ObjectGetOwnPropertyNames
+                | Self::ObjectHasOwn
+                | Self::ObjectGetOwnPropertyDescriptor
+                | Self::ObjectPrototypeHasOwnProperty
+                | Self::ObjectPrototypeToString
+                | Self::ArrayJoin
+                | Self::ArraySplice
+                | Self::StringSplit
+                | Self::StringMatch
+                | Self::StringReplace
+                | Self::StringReplaceAll
+                | Self::NumberString
+                | Self::MapEntries
+                | Self::MapKeys
+                | Self::MapValues
+                | Self::SetValues
+                | Self::SetKeys
+                | Self::SetEntries
+                | Self::IteratorSelf
+                | Self::AsyncGeneratorNext
+                | Self::ArrayConcat
+                | Self::ArrayFrom
+                | Self::ObjectIsExtensible
+                | Self::ArrayReverse
+                | Self::MathRandom
+                | Self::ArraySlice
+                | Self::ArrayMap
+                | Self::ArrayForEach
+                | Self::ArrayFilter
+                | Self::ArraySome
+                | Self::ArrayEvery
+                | Self::ArrayFind
+                | Self::ArrayFindIndex
+                | Self::ArrayFindLast
+                | Self::ArrayFindLastIndex
+                | Self::ArrayReduce
+                | Self::ArrayReduceRight
+                | Self::ArrayFlatMap
+                | Self::ArraySort
+                | Self::MapForEach
         )
     }
 
@@ -175,7 +242,7 @@ impl Native {
     const fn derive_runs_beside_activations_second(self) -> bool {
         matches!(
             self,
-                Self::SetForEach | Self::RegExpTest | Self::JsonParse | Self::JsonStringify
+            Self::SetForEach | Self::RegExpTest | Self::JsonParse | Self::JsonStringify
                 | Self::ParseInt | Self::EncodeUri | Self::EncodeUriComponent | Self::DecodeUri
                 | Self::DecodeUriComponent | Self::ArrayShift | Self::WeakMapSet | Self::FinalizationRegistryRegister
                 | Self::TypedArrayToStringTag | Self::TypedArrayBufferGetter | Self::TypedArrayByteLengthGetter | Self::TypedArrayByteOffsetGetter
@@ -210,22 +277,51 @@ impl Native {
     /// `BigInt.asIntN` / `asUintN` coerce only (the data-structure suite's hash map calls them
     /// eight times per lookup).
     pub fn runs_beside_activations(self) -> bool {
-        self.is_reflect_operation() || Self::runs_beside_activations_first(self) || Self::runs_beside_activations_second(self)
+        self.is_reflect_operation()
+            || Self::runs_beside_activations_first(self)
+            || Self::runs_beside_activations_second(self)
     }
 
     /// The first half of the natives of `runs_beside_activations`, ored with the other half.
     const fn runs_beside_activations_first(self) -> bool {
         matches!(
             self,
-                Self::ObjectLiteralPrototype | Self::ObjectLiteralCreate | Self::ObjectKeys | Self::ObjectAssign
-                | Self::ObjectDefineProperty | Self::ObjectGetPrototypeOf | Self::ObjectSetPrototypeOf | Self::ObjectEntries
-                | Self::ObjectGetOwnPropertyNames | Self::ObjectHasOwn | Self::ObjectGetOwnPropertyDescriptor | Self::ObjectPrototypeHasOwnProperty
-                | Self::ObjectPrototypeToString | Self::ArrayJoin | Self::ArraySplice | Self::StringSplit
-                | Self::StringMatch | Self::StringReplace | Self::StringReplaceAll | Self::NumberString
-                | Self::MapEntries | Self::MapKeys | Self::MapValues | Self::SetValues
-                | Self::SetKeys | Self::SetEntries | Self::IteratorSelf | Self::AsyncGeneratorNext
-                | Self::ArrayConcat | Self::ArrayFrom | Self::ObjectIsExtensible | Self::ArrayReverse
-                | Self::MathRandom | Self::ArraySlice | Self::ArrayMap | Self::ArrayForEach
+            Self::ObjectLiteralPrototype
+                | Self::ObjectLiteralCreate
+                | Self::ObjectKeys
+                | Self::ObjectAssign
+                | Self::ObjectDefineProperty
+                | Self::ObjectGetPrototypeOf
+                | Self::ObjectSetPrototypeOf
+                | Self::ObjectEntries
+                | Self::ObjectGetOwnPropertyNames
+                | Self::ObjectHasOwn
+                | Self::ObjectGetOwnPropertyDescriptor
+                | Self::ObjectPrototypeHasOwnProperty
+                | Self::ObjectPrototypeToString
+                | Self::ArrayJoin
+                | Self::ArraySplice
+                | Self::StringSplit
+                | Self::StringMatch
+                | Self::StringReplace
+                | Self::StringReplaceAll
+                | Self::NumberString
+                | Self::MapEntries
+                | Self::MapKeys
+                | Self::MapValues
+                | Self::SetValues
+                | Self::SetKeys
+                | Self::SetEntries
+                | Self::IteratorSelf
+                | Self::AsyncGeneratorNext
+                | Self::ArrayConcat
+                | Self::ArrayFrom
+                | Self::ObjectIsExtensible
+                | Self::ArrayReverse
+                | Self::MathRandom
+                | Self::ArraySlice
+                | Self::ArrayMap
+                | Self::ArrayForEach
         )
     }
 
@@ -233,15 +329,42 @@ impl Native {
     const fn runs_beside_activations_second(self) -> bool {
         matches!(
             self,
-                Self::ArrayFilter | Self::ArraySome | Self::ArrayEvery | Self::ArrayFind
-                | Self::ArrayFindIndex | Self::ArrayFindLast | Self::ArrayFindLastIndex | Self::ArrayReduce
-                | Self::ArrayReduceRight | Self::ArrayFlatMap | Self::ArraySort | Self::MapForEach
-                | Self::SetForEach | Self::RegExpTest | Self::JsonParse | Self::JsonStringify
-                | Self::ParseInt | Self::EncodeUri | Self::EncodeUriComponent | Self::DecodeUri
-                | Self::DecodeUriComponent | Self::ArrayShift | Self::WeakMapSet | Self::FinalizationRegistryRegister
-                | Self::TypedArrayToStringTag | Self::TypedArrayBufferGetter | Self::TypedArrayByteLengthGetter | Self::TypedArrayByteOffsetGetter
-                | Self::TypedArrayLengthGetter | Self::FunctionPrototypeHasInstance | Self::FunctionBind | Self::Array
-                | Self::PromiseResolve | Self::PromiseWithResolvers | Self::WasmExportedFunction | Self::BigIntAsIntN
+            Self::ArrayFilter
+                | Self::ArraySome
+                | Self::ArrayEvery
+                | Self::ArrayFind
+                | Self::ArrayFindIndex
+                | Self::ArrayFindLast
+                | Self::ArrayFindLastIndex
+                | Self::ArrayReduce
+                | Self::ArrayReduceRight
+                | Self::ArrayFlatMap
+                | Self::ArraySort
+                | Self::MapForEach
+                | Self::SetForEach
+                | Self::RegExpTest
+                | Self::JsonParse
+                | Self::JsonStringify
+                | Self::ParseInt
+                | Self::EncodeUri
+                | Self::EncodeUriComponent
+                | Self::DecodeUri
+                | Self::DecodeUriComponent
+                | Self::ArrayShift
+                | Self::WeakMapSet
+                | Self::FinalizationRegistryRegister
+                | Self::TypedArrayToStringTag
+                | Self::TypedArrayBufferGetter
+                | Self::TypedArrayByteLengthGetter
+                | Self::TypedArrayByteOffsetGetter
+                | Self::TypedArrayLengthGetter
+                | Self::FunctionPrototypeHasInstance
+                | Self::FunctionBind
+                | Self::Array
+                | Self::PromiseResolve
+                | Self::PromiseWithResolvers
+                | Self::WasmExportedFunction
+                | Self::BigIntAsIntN
                 | Self::BigIntAsUintN
         )
     }

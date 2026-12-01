@@ -1,13 +1,13 @@
 //! Native frames in the lane stack's activations (`dispatch_fast::native_frames`): the tag and
 //! top word emitted code writes through, and chains of direct calls whose helpers, collections,
 //! exceptions and leaves must match the lane's own run.
-use crate::vm::engine_types::DirectCallee;
 use super::dispatch_fast::{KIND_NATIVE, KIND_OFFSET};
-use crate::staged::frame;
 use super::lane_activations::LaneActivations;
 use super::*;
-use crate::test_host::TestHost;
 use crate::Engine;
+use crate::staged::frame;
+use crate::test_host::TestHost;
+use crate::vm::engine_types::DirectCallee;
 use std::{cell::RefCell, rc::Rc};
 
 /// The output of `source` run with the lane's native bodies on (`native`) or off.
@@ -16,7 +16,9 @@ fn run(source: &str, native: bool) -> Vec<String> {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(crate::MemoryPolicy::Throughput);
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    if native { vm.programs.enable_js_lane_methods(); }
+    if native {
+        vm.programs.enable_js_lane_methods();
+    }
     let program = Engine::specialize(source, "native-frames.js").unwrap();
     vm.execute(&program).unwrap();
     output.borrow().clone()
@@ -33,7 +35,10 @@ fn same_with_and_without_native_bodies(source: &str) {
 fn chain(depth: usize, innermost: &str, wrap: impl Fn(usize) -> String) -> String {
     let mut source = format!("function c{depth}(n) {{ {innermost} }}\n");
     for level in (0..depth).rev() {
-        source += &format!("function c{level}(n) {{ {} }}\n", wrap(level).replace("NEXT", &format!("c{}(n + {level})", level + 1)));
+        source += &format!(
+            "function c{level}(n) {{ {} }}\n",
+            wrap(level).replace("NEXT", &format!("c{}(n + {level})", level + 1))
+        );
     }
     source
 }
@@ -48,20 +53,38 @@ fn native_frames_pushed_through_the_top_word_are_counted_until_linked() {
         // SAFETY: the allocation holds four slots; emitted code writes the prefix, the tag and the top the same way.
         unsafe {
             let top = *activations.top_word();
-            top.cast::<u8>().add(frame::CALLEE).cast::<*const DirectCallee>().write(callee);
+            top.cast::<u8>()
+                .add(frame::CALLEE)
+                .cast::<*const DirectCallee>()
+                .write(callee);
             top.cast::<u8>().add(frame::BODY).cast::<usize>().write(1);
             top.cast::<u8>().add(KIND_OFFSET).write(KIND_NATIVE);
             *activations.top_word() = top.add(1);
         }
         assert!(activations.top_is_native());
-        assert_eq!((activations.len(), activations.unlinked(), activations.native_depth()), (pushed, pushed, pushed));
+        assert_eq!(
+            (
+                activations.len(),
+                activations.unlinked(),
+                activations.native_depth()
+            ),
+            (pushed, pushed, pushed)
+        );
     }
-    assert!(activations.last().is_some_and(|top| top.callee == callee && top.body == 1));
+    assert!(
+        activations
+            .last()
+            .is_some_and(|top| top.callee == callee && top.body == 1)
+    );
 }
 
 #[test]
 fn deep_native_call_chains_run_a_helper_at_the_innermost_level() {
-    let mut source = chain(40, "var p = new Point(n, 2); return p.x + p.y + String(n).length + [n, 1].length;", |_| "return NEXT + 1;".into());
+    let mut source = chain(
+        40,
+        "var p = new Point(n, 2); return p.x + p.y + String(n).length + [n, 1].length;",
+        |_| "return NEXT + 1;".into(),
+    );
     source += r#"
       function Point(x, y) { this.x = x; this.y = y; }
       var total = 0;
@@ -73,7 +96,11 @@ fn deep_native_call_chains_run_a_helper_at_the_innermost_level() {
 
 #[test]
 fn collections_run_under_native_call_chains() {
-    let mut source = chain(12, "return { v: [n, n + 1, n + 2] };", |level| format!("var keep = [{level}, n, {{ k: n }}]; var r = NEXT; return {{ v: r.v.concat(keep[2].k, keep.length) }};"));
+    let mut source = chain(12, "return { v: [n, n + 1, n + 2] };", |level| {
+        format!(
+            "var keep = [{level}, n, {{ k: n }}]; var r = NEXT; return {{ v: r.v.concat(keep[2].k, keep.length) }};"
+        )
+    });
     source += r#"
       var sum = 0;
       for (var i = 0; i < 6000; i++) { var r = c0(i & 63); sum = (sum + r.v.length + r.v[3]) | 0; }
@@ -84,9 +111,19 @@ fn collections_run_under_native_call_chains() {
 
 #[test]
 fn exceptions_cross_native_frames_to_the_handler_at_any_depth() {
-    let mut source = chain(10, "if (n % 7 === 0) throw new Error('inner' + n); return n;", |level| {
-        if level % 3 == 1 { format!("try {{ return NEXT + 1; }} catch (e) {{ return e.message.length - {level}; }}") } else { "return NEXT + 1;".into() }
-    });
+    let mut source = chain(
+        10,
+        "if (n % 7 === 0) throw new Error('inner' + n); return n;",
+        |level| {
+            if level % 3 == 1 {
+                format!(
+                    "try {{ return NEXT + 1; }} catch (e) {{ return e.message.length - {level}; }}"
+                )
+            } else {
+                "return NEXT + 1;".into()
+            }
+        },
+    );
     source += r#"
       var total = 0, caught = 0;
       for (var i = 0; i < 4000; i++) {
@@ -102,16 +139,22 @@ fn a_leave_at_each_depth_of_a_native_chain_materializes_its_frames() {
     const DEPTH: usize = 8;
     // Level `L` sees `n + L (L - 1) / 2` of the argument, so `n` for `at` makes level `at` leave
     // the lane (guest code from a native), whatever the levels above it do.
-    let mut source = chain(DEPTH, "return n;", |level| format!(
-        "if (n === {}) return JSON.stringify({{ toJSON() {{ return n + {level}; }} }}).length + [n].map(x => x + {level})[0]; return NEXT + 1;", 1000 + level));
-    source += &format!(r#"
+    let mut source = chain(DEPTH, "return n;", |level| {
+        format!(
+            "if (n === {}) return JSON.stringify({{ toJSON() {{ return n + {level}; }} }}).length + [n].map(x => x + {level})[0]; return NEXT + 1;",
+            1000 + level
+        )
+    });
+    source += &format!(
+        r#"
       var total = 0;
       for (var i = 0; i < 3000; i++) {{
         var at = i % {DEPTH};
         total = (total + c0(1000 + at - at * (at - 1) / 2)) | 0;
       }}
       print(total);
-    "#);
+    "#
+    );
     same_with_and_without_native_bodies(&source);
 }
 
@@ -119,7 +162,9 @@ fn a_leave_at_each_depth_of_a_native_chain_materializes_its_frames() {
 fn a_native_callee_calls_through_the_helper_path_above_its_frames() {
     // The innermost level calls one of eight closures, more than a site inlines or calls
     // directly: its activation is the helper's, pushed above the chain's native frames.
-    let mut source = chain(6, "return handlers[n & 7](n);", |_| "return NEXT + 1;".into());
+    let mut source = chain(6, "return handlers[n & 7](n);", |_| {
+        "return NEXT + 1;".into()
+    });
     source += r#"
       function make(k) { return function (n) { return n * k + 1; }; }
       var handlers = [];

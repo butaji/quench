@@ -28,17 +28,23 @@ impl Vm {
         let shape = object.shape();
         let key = PropertyKey::string(prototype_atom);
         if self.shape_is_dictionary(shape) {
-            return self.heap.property_get(object, self.prototype_data_slot(constructor, shape, key)?);
+            return self
+                .heap
+                .property_get(object, self.prototype_data_slot(constructor, shape, key)?);
         }
         let memo = &self.shapes[shape as usize];
         let slot = match memo.prototype_slot() {
             PROTOTYPE_SLOT_UNKNOWN => {
                 let slot = self
                     .prototype_data_slot(constructor, shape, key)
-                    .map_or(PROTOTYPE_SLOT_NONE, |slot| u32::try_from(slot).unwrap_or(PROTOTYPE_SLOT_UNKNOWN));
+                    .map_or(PROTOTYPE_SLOT_NONE, |slot| {
+                        u32::try_from(slot).unwrap_or(PROTOTYPE_SLOT_UNKNOWN)
+                    });
                 if slot == PROTOTYPE_SLOT_UNKNOWN {
                     // A slot past every memo: read it unmemoized.
-                    return self.heap.property_get(object, self.prototype_data_slot(constructor, shape, key)?);
+                    return self
+                        .heap
+                        .property_get(object, self.prototype_data_slot(constructor, shape, key)?);
                 }
                 memo.set_prototype_slot(slot);
                 slot
@@ -55,7 +61,12 @@ impl Vm {
     /// for an accessor or no such property. Out of line and of plain values: a construct the
     /// lane inlines this lookup into passes it no address of its stack.
     #[inline(never)]
-    pub(super) fn prototype_data_slot(&self, constructor: Value, shape: u32, key: PropertyKey) -> Option<usize> {
+    pub(super) fn prototype_data_slot(
+        &self,
+        constructor: Value,
+        shape: u32,
+        key: PropertyKey,
+    ) -> Option<usize> {
         self.property_attributes(constructor, key)
             .filter(|attributes| !attributes.accessor)
             .and_then(|_| self.property_shape_slot(shape, key))
@@ -128,7 +139,13 @@ impl Vm {
         new_target: Value,
     ) -> Result<Value, JsError> {
         self.prototype_from_new_target(p, new_target, |vm, _, realm| {
-            Ok(vm.realm.intrinsics.regexp_intrinsics.get(&realm).map(|intrinsics| intrinsics.prototype).unwrap_or(vm.regexp_proto))
+            Ok(vm
+                .realm
+                .intrinsics
+                .regexp_intrinsics
+                .get(&realm)
+                .map(|intrinsics| intrinsics.prototype)
+                .unwrap_or(vm.regexp_proto))
         })
     }
 

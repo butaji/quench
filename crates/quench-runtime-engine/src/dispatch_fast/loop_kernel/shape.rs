@@ -1,10 +1,10 @@
 //! A loop kernel's shape: the loop's body as a dataflow graph over columns, found by two
 //! symbolic passes over the body (`Shape::of`).
+use super::super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
-use super::super::*;
 use graph::Graph;
+use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
 /// Most operations a kernel keeps (columns of scratch).
 const MAX_NODES: usize = 96;
@@ -58,9 +58,14 @@ pub(crate) enum NodeOp {
     Arith(NumberArithmetic),
     Bits(NumberBitwise),
     /// `bases[base][affines[index]]`, decoded.
-    Load { base: u8, index: u8 },
+    Load {
+        base: u8,
+        index: u8,
+    },
     /// An affine operand of arithmetic, as a column.
-    Iota { index: u8 },
+    Iota {
+        index: u8,
+    },
     /// A relation of two Numbers as 1 (holds) or 0: a branch's condition in the body, which
     /// the body's predicated writes read (`Graph::pass`).
     Cmp(NumberRelation),
@@ -98,9 +103,16 @@ pub(crate) enum Scalar {
     Capture(u32),
     /// `register.length` when the atom is `length` and the register an array or a string,
     /// whose length no kernel body changes; any other field declines the run.
-    Length { register: u16, atom: u32 },
+    Length {
+        register: u16,
+        atom: u32,
+    },
     /// Loop-invariant arithmetic over earlier scalars, computed once at entry.
-    Computed { op: NodeOp, a: u8, b: u8 },
+    Computed {
+        op: NodeOp,
+        a: u8,
+        b: u8,
+    },
 }
 
 /// A loop kernel's shape (module documentation).
@@ -144,7 +156,16 @@ impl Scalar {
     fn same_read(self, other: Self) -> bool {
         match (self, other) {
             (Self::Capture(a), Self::Capture(b)) => a == b,
-            (Self::Length { register: a, atom: x }, Self::Length { register: b, atom: y }) => a == b && x == y,
+            (
+                Self::Length {
+                    register: a,
+                    atom: x,
+                },
+                Self::Length {
+                    register: b,
+                    atom: y,
+                },
+            ) => a == b && x == y,
             _ => false,
         }
     }
@@ -199,13 +220,21 @@ fn inductions_found(file: &[Sym], written: &[bool]) -> Vec<bool> {
 /// row's checked result stays affine, and an overflowing one leaves the form.
 fn shifted(kind: SymOp, a: Sym, b: Sym) -> Option<Sym> {
     let integer = |sym: Sym| match sym {
-        Sym::Const(value) if value.fract() == 0.0 && value.abs() <= MAX_AFFINE_STEP => Some(value as i32),
+        Sym::Const(value) if value.fract() == 0.0 && value.abs() <= MAX_AFFINE_STEP => {
+            Some(value as i32)
+        }
         _ => None,
     };
     let (register, offset, other, operation) = match (kind, a, b) {
         (SymOp::Arith(operation @ NumberArithmetic::Add), Sym::Affine(register, offset), other)
-        | (SymOp::Arith(operation @ NumberArithmetic::Add), other, Sym::Affine(register, offset)) => (register, offset, other, operation),
-        (SymOp::Arith(operation @ NumberArithmetic::Subtract), Sym::Affine(register, offset), other) => (register, offset, other, operation),
+        | (SymOp::Arith(operation @ NumberArithmetic::Add), other, Sym::Affine(register, offset)) => {
+            (register, offset, other, operation)
+        }
+        (
+            SymOp::Arith(operation @ NumberArithmetic::Subtract),
+            Sym::Affine(register, offset),
+            other,
+        ) => (register, offset, other, operation),
         _ => return None,
     };
     let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
@@ -219,14 +248,24 @@ fn shifted(kind: SymOp, a: Sym, b: Sym) -> Option<Sym> {
 }
 
 /// The staged operation `instruction` denotes, if its decoder has one (`Operation::decode`).
-fn staged_operation(instruction: WideInstruction) -> Option<quench_runtime::staged::Operation<(), ()>> {
-    quench_runtime::staged::Operation::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY)
+fn staged_operation(
+    instruction: WideInstruction,
+) -> Option<quench_runtime::staged::Operation<(), ()>> {
+    quench_runtime::staged::Operation::decode(
+        instruction,
+        quench_runtime::staged::DecodeContext::EMPTY,
+    )
 }
 
 /// Whether `instruction` writes a numeric local besides its result, which no kernel models.
 fn writes_local(instruction: WideInstruction) -> bool {
-    let stores = matches!(staged_operation(instruction), Some(quench_runtime::staged::Operation::ElementWrite { .. }));
-    !stores && !quench_runtime::staged::does_nothing(instruction.op()) && instruction.numeric_local_target().is_some()
+    let stores = matches!(
+        staged_operation(instruction),
+        Some(quench_runtime::staged::Operation::ElementWrite { .. })
+    );
+    !stores
+        && !quench_runtime::staged::does_nothing(instruction.op())
+        && instruction.numeric_local_target().is_some()
 }
 
 /// The registers `body` writes.
@@ -255,18 +294,28 @@ impl Shape {
     /// The shape of the loop whose backward jump at `backedge` goes to `header`, if it has a
     /// kernel: `header..test` recomputes values before the test, `test` leaves the loop to
     /// just past the jump, and `test + 1..backedge` is the body.
-    pub(crate) fn of(decoded: &[WideInstruction], constants: &[Value], registers: usize, header: usize, backedge: usize) -> Option<Self> {
+    pub(crate) fn of(
+        decoded: &[WideInstruction],
+        constants: &[Value],
+        registers: usize,
+        header: usize,
+        backedge: usize,
+    ) -> Option<Self> {
         let leaves = |instruction: &WideInstruction| instruction.op().control_flow_layout().jumps();
         let test = header + decoded[header..backedge].iter().position(leaves)?;
         let (pre, body) = (&decoded[header..test], &decoded[test + 1..backedge]);
         let jump = decoded[test];
-        if !quench_runtime::staged::compare_jump(jump.op()) || jump.jump_target() as usize != backedge + 1 {
+        if !quench_runtime::staged::compare_jump(jump.op())
+            || jump.jump_target() as usize != backedge + 1
+        {
             return None;
         }
         let relation = NumberRelation::from_operator(jump.binary_operator_field())?;
         let written = written(&decoded[header..backedge], registers)?;
         // Pass 1: every register as its own start value finds the inductions.
-        let identity: Vec<Sym> = (0..registers as u16).map(|register| Sym::Affine(register, 0)).collect();
+        let identity: Vec<Sym> = (0..registers as u16)
+            .map(|register| Sym::Affine(register, 0))
+            .collect();
         let all = vec![true; registers];
         let mut first = Graph::new(constants, &all, &written);
         let mut file = identity.clone();
@@ -277,7 +326,13 @@ impl Shape {
         let mut file: Vec<Sym> = identity
             .iter()
             .enumerate()
-            .map(|(register, &sym)| if written[register] && !induction[register] { Sym::Phi(register as u16) } else { sym })
+            .map(|(register, &sym)| {
+                if written[register] && !induction[register] {
+                    Sym::Phi(register as u16)
+                } else {
+                    sym
+                }
+            })
             .collect();
         let mut graph = Graph::new(constants, &induction, &written);
         graph.pass(pre, header, &mut file)?;
@@ -302,15 +357,28 @@ struct Lowering<'a> {
 
 impl<'a> Lowering<'a> {
     fn new(induction: &'a [bool], written: &'a [bool]) -> Self {
-        Self { induction, written, scalars: Vec::new(), affines: Vec::new(), bases: Vec::new(), phis: Vec::new(), hoisted: Vec::new() }
+        Self {
+            induction,
+            written,
+            scalars: Vec::new(),
+            affines: Vec::new(),
+            bases: Vec::new(),
+            phis: Vec::new(),
+            hoisted: Vec::new(),
+        }
     }
 
     fn slot<T: PartialEq>(list: &mut Vec<T>, item: T) -> Option<u8> {
-        let index = list.iter().position(|known| *known == item).unwrap_or_else(|| {
-            list.push(item);
-            list.len() - 1
-        });
-        u8::try_from(index).ok().filter(|&index| usize::from(index) < MAX_SLOTS)
+        let index = list
+            .iter()
+            .position(|known| *known == item)
+            .unwrap_or_else(|| {
+                list.push(item);
+                list.len() - 1
+            });
+        u8::try_from(index)
+            .ok()
+            .filter(|&index| usize::from(index) < MAX_SLOTS)
     }
 
     fn affine(&mut self, (register, offset): (u16, i32)) -> Option<u8> {
@@ -321,7 +389,14 @@ impl<'a> Lowering<'a> {
         } else {
             Stride::Const(0)
         };
-        Self::slot(&mut self.affines, Affine { register, offset, step })
+        Self::slot(
+            &mut self.affines,
+            Affine {
+                register,
+                offset,
+                step,
+            },
+        )
     }
 
     fn base(&mut self, register: u16) -> Option<u8> {
@@ -338,15 +413,26 @@ impl<'a> Lowering<'a> {
             Sym::Const(value) => {
                 let index = self.scalars.len();
                 self.scalars.push(Scalar::Const(value));
-                Arg::Scalar(u8::try_from(index).ok().filter(|&i| usize::from(i) < MAX_SLOTS)?)
+                Arg::Scalar(
+                    u8::try_from(index)
+                        .ok()
+                        .filter(|&i| usize::from(i) < MAX_SLOTS)?,
+                )
             }
             Sym::Affine(register, 0) if !self.written[usize::from(register)] => {
-                let index = self.scalars.iter().position(|s| matches!(s, Scalar::Register(r) if *r == register));
+                let index = self
+                    .scalars
+                    .iter()
+                    .position(|s| matches!(s, Scalar::Register(r) if *r == register));
                 let index = index.unwrap_or_else(|| {
                     self.scalars.push(Scalar::Register(register));
                     self.scalars.len() - 1
                 });
-                Arg::Scalar(u8::try_from(index).ok().filter(|&i| usize::from(i) < MAX_SLOTS)?)
+                Arg::Scalar(
+                    u8::try_from(index)
+                        .ok()
+                        .filter(|&i| usize::from(i) < MAX_SLOTS)?,
+                )
             }
             Sym::Affine(register, offset) => Arg::Affine(self.affine((register, offset))?),
             Sym::Capture(imm) => self.scalar(Scalar::Capture(imm))?,
@@ -357,19 +443,32 @@ impl<'a> Lowering<'a> {
 
     /// The slot of an entry-read scalar, shared by its reads.
     fn scalar(&mut self, scalar: Scalar) -> Option<Arg> {
-        let index = self.scalars.iter().position(|known| known.same_read(scalar)).unwrap_or_else(|| {
-            self.scalars.push(scalar);
-            self.scalars.len() - 1
-        });
-        Some(Arg::Scalar(u8::try_from(index).ok().filter(|&i| usize::from(i) < MAX_SLOTS)?))
+        let index = self
+            .scalars
+            .iter()
+            .position(|known| known.same_read(scalar))
+            .unwrap_or_else(|| {
+                self.scalars.push(scalar);
+                self.scalars.len() - 1
+            });
+        Some(Arg::Scalar(
+            u8::try_from(index)
+                .ok()
+                .filter(|&i| usize::from(i) < MAX_SLOTS)?,
+        ))
     }
 
     fn node(&mut self, (op, a, b): (SymOp, Sym, Sym)) -> Option<Node> {
         let op = match op {
             SymOp::Arith(arith) => NodeOp::Arith(arith),
             SymOp::Bits(bits) => NodeOp::Bits(bits),
-            SymOp::Load { base, index } => NodeOp::Load { base: self.base(base)?, index: self.affine(index)? },
-            SymOp::Iota { index } => NodeOp::Iota { index: self.affine(index)? },
+            SymOp::Load { base, index } => NodeOp::Load {
+                base: self.base(base)?,
+                index: self.affine(index)?,
+            },
+            SymOp::Iota { index } => NodeOp::Iota {
+                index: self.affine(index)?,
+            },
             SymOp::Cmp(relation) => NodeOp::Cmp(relation),
         };
         let (a, b) = match op {
@@ -378,19 +477,38 @@ impl<'a> Lowering<'a> {
         };
         // Arithmetic over scalars alone is the same every iteration: one scalar at entry.
         let hoisted = match (op, a, b) {
-            (NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_), Arg::Scalar(a), Arg::Scalar(b)) => {
+            (
+                NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_),
+                Arg::Scalar(a),
+                Arg::Scalar(b),
+            ) => {
                 self.scalars.push(Scalar::Computed { op, a, b });
-                Some(u8::try_from(self.scalars.len() - 1).ok().filter(|&slot| usize::from(slot) < MAX_SLOTS)?)
+                Some(
+                    u8::try_from(self.scalars.len() - 1)
+                        .ok()
+                        .filter(|&slot| usize::from(slot) < MAX_SLOTS)?,
+                )
             }
             _ => None,
         };
         self.hoisted.push(hoisted);
-        Some(Node { op, a, b, seq: false, hoisted: hoisted.is_some(), dead: false })
+        Some(Node {
+            op,
+            a,
+            b,
+            seq: false,
+            hoisted: hoisted.is_some(),
+            dead: false,
+        })
     }
 
     /// The test as `counter REL bound`, the counter an induction at offset 0.
-    fn test(&mut self, (left, relation, right): (Sym, NumberRelation, Sym)) -> Option<(u8, NumberRelation, u8)> {
-        let is_counter = |sym: Sym| matches!(sym, Sym::Affine(r, _) if self.induction[usize::from(r)]);
+    fn test(
+        &mut self,
+        (left, relation, right): (Sym, NumberRelation, Sym),
+    ) -> Option<(u8, NumberRelation, u8)> {
+        let is_counter =
+            |sym: Sym| matches!(sym, Sym::Affine(r, _) if self.induction[usize::from(r)]);
         let (counter, relation, bound) = if is_counter(left) {
             (left, relation, right)
         } else if is_counter(right) {
@@ -398,8 +516,12 @@ impl<'a> Lowering<'a> {
         } else {
             return None;
         };
-        let Sym::Affine(counter, offset) = counter else { return None };
-        let Arg::Scalar(bound) = self.arg(bound)? else { return None };
+        let Sym::Affine(counter, offset) = counter else {
+            return None;
+        };
+        let Arg::Scalar(bound) = self.arg(bound)? else {
+            return None;
+        };
         Some((self.affine((counter, offset))?, relation, bound))
     }
 }

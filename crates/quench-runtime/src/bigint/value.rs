@@ -3,8 +3,8 @@
 //! room for `INLINE_DIGITS`; a longer magnitude spills to one allocation of exactly its
 //! length.
 
-use super::digits::{self, Digit, DIGIT_BITS};
 use super::Error;
+use super::digits::{self, DIGIT_BITS, Digit};
 use std::cmp::Ordering;
 use std::ptr::NonNull;
 
@@ -14,7 +14,8 @@ use std::ptr::NonNull;
 /// 12-byte array record left room for none, so every nonzero BigInt (each `BigInt64Array`
 /// read) spilled one digit to its own allocation.
 pub(crate) const INLINE_DIGITS: usize = {
-    let beside = (std::mem::size_of::<crate::heap::ArrayObject>() - HEADER_BYTES) / std::mem::size_of::<Digit>();
+    let beside = (std::mem::size_of::<crate::heap::ArrayObject>() - HEADER_BYTES)
+        / std::mem::size_of::<Digit>();
     let pointer = std::mem::size_of::<NonNull<Digit>>() / std::mem::size_of::<Digit>();
     if beside > pointer { beside } else { pointer }
 };
@@ -52,7 +53,13 @@ unsafe impl Send for JsBigInt {}
 unsafe impl Sync for JsBigInt {}
 
 impl JsBigInt {
-    pub(crate) const ZERO: Self = Self { len: 0, negative: false, storage: Storage { inline: [0; INLINE_DIGITS] } };
+    pub(crate) const ZERO: Self = Self {
+        len: 0,
+        negative: false,
+        storage: Storage {
+            inline: [0; INLINE_DIGITS],
+        },
+    };
 
     #[inline(always)]
     fn spills(len: usize) -> bool {
@@ -86,7 +93,9 @@ impl JsBigInt {
         let storage = if Self::spills(len) {
             let spilled: Box<[Digit]> = magnitude.into();
             // SAFETY: a boxed slice's pointer is non-null; `Drop` rebuilds the box from `len`.
-            Storage { spilled: unsafe { NonNull::new_unchecked(Box::into_raw(spilled).cast()) } }
+            Storage {
+                spilled: unsafe { NonNull::new_unchecked(Box::into_raw(spilled).cast()) },
+            }
         } else {
             let mut inline = [0; INLINE_DIGITS];
             // A loop, not `copy_from_slice`: at most `INLINE_DIGITS` stores, with no call.
@@ -95,7 +104,11 @@ impl JsBigInt {
             }
             Storage { inline }
         };
-        Self { len: len as u32, negative: negative && len != 0, storage }
+        Self {
+            len: len as u32,
+            negative: negative && len != 0,
+            storage,
+        }
     }
 
     /// The value `write` leaves in `capacity` zeroed digits, signed `negative`, of which it
@@ -114,13 +127,23 @@ impl JsBigInt {
         if Self::spills(len) {
             return Self::from_digits(negative, &out[..len]);
         }
-        let inline = *out.first_chunk().expect("the buffer holds the cell's digits");
-        Self { len: len as u32, negative: negative && len != 0, storage: Storage { inline } }
+        let inline = *out
+            .first_chunk()
+            .expect("the buffer holds the cell's digits");
+        Self {
+            len: len as u32,
+            negative: negative && len != 0,
+            storage: Storage { inline },
+        }
     }
 
     /// Fails for a magnitude past `MAX_BITS`.
     fn within_limit(digits: usize) -> Result<(), Error> {
-        if digits > MAX_DIGITS { Err(Error::TooLarge) } else { Ok(()) }
+        if digits > MAX_DIGITS {
+            Err(Error::TooLarge)
+        } else {
+            Ok(())
+        }
     }
 
     fn negated(mut self) -> Self {
@@ -131,7 +154,9 @@ impl JsBigInt {
     /// `|a| + |b|` signed `negative`.
     fn magnitude_sum(negative: bool, a: &[Digit], b: &[Digit]) -> Self {
         let (long, short) = if a.len() >= b.len() { (a, b) } else { (b, a) };
-        Self::build(negative, long.len() + 1, |out| digits::add(long, short, out))
+        Self::build(negative, long.len() + 1, |out| {
+            digits::add(long, short, out)
+        })
     }
 
     /// `|a| − |b|` with `a`'s sign `negative`, which flips when `|b|` is larger.
@@ -170,7 +195,9 @@ impl JsBigInt {
         if a.len().min(b.len()) >= SCHOOLBOOK_DIGITS {
             return Ok(Self::from(&(self.to_num() * other.to_num())));
         }
-        Ok(Self::build(negative, a.len() + b.len(), |out| digits::mul(a, b, out)))
+        Ok(Self::build(negative, a.len() + b.len(), |out| {
+            digits::mul(a, b, out)
+        }))
     }
 
     /// Truncating division and its remainder, whose sign is the dividend's.
@@ -180,17 +207,25 @@ impl JsBigInt {
             return Err(Error::DivisionByZero);
         }
         if digits::cmp(a, b) == Ordering::Less {
-            return Ok(if want_quotient { Self::ZERO } else { self.clone() });
+            return Ok(if want_quotient {
+                Self::ZERO
+            } else {
+                self.clone()
+            });
         }
         // The wanted part is built in place; the other takes scratch.
         let quotient_len = a.len() - b.len() + 1;
         Ok(if want_quotient {
             Self::build(self.negative != other.negative, quotient_len, |quotient| {
-                digits::with_scratch(b.len(), |remainder| digits::div_rem(a, b, quotient, remainder).0)
+                digits::with_scratch(b.len(), |remainder| {
+                    digits::div_rem(a, b, quotient, remainder).0
+                })
             })
         } else {
             Self::build(self.negative, b.len(), |remainder| {
-                digits::with_scratch(quotient_len, |quotient| digits::div_rem(a, b, quotient, remainder).1)
+                digits::with_scratch(quotient_len, |quotient| {
+                    digits::div_rem(a, b, quotient, remainder).1
+                })
             })
         })
     }
@@ -202,9 +237,18 @@ impl JsBigInt {
         let magnitude = self.digits();
         // 0, 1 and −1 to any power stay within one digit.
         match magnitude {
-            [] => return Ok(if exponent.is_zero() { Self::from(1_u8) } else { Self::ZERO }),
+            [] => {
+                return Ok(if exponent.is_zero() {
+                    Self::from(1_u8)
+                } else {
+                    Self::ZERO
+                });
+            }
             [1] => {
-                let odd = exponent.digits().first().is_some_and(|digit| digit & 1 == 1);
+                let odd = exponent
+                    .digits()
+                    .first()
+                    .is_some_and(|digit| digit & 1 == 1);
                 return Ok(if odd { self.clone() } else { Self::from(1_u8) });
             }
             _ => {}
@@ -215,7 +259,8 @@ impl JsBigInt {
             [digit] => *digit,
             _ => return Err(Error::TooLarge),
         };
-        let bits = magnitude.len() * DIGIT_BITS as usize - magnitude[magnitude.len() - 1].leading_zeros() as usize;
+        let bits = magnitude.len() * DIGIT_BITS as usize
+            - magnitude[magnitude.len() - 1].leading_zeros() as usize;
         if (bits as u128 - 1).saturating_mul(u128::from(exponent)) + 1 > MAX_BITS as u128 {
             return Err(Error::TooLarge);
         }
@@ -239,7 +284,9 @@ impl JsBigInt {
         if left {
             let whole = bits / DIGIT_BITS as usize;
             Self::within_limit(a.len().saturating_add(whole))?;
-            return Ok(Self::build(self.negative, a.len() + whole + 1, |out| digits::shl(a, bits, out)));
+            return Ok(Self::build(self.negative, a.len() + whole + 1, |out| {
+                digits::shl(a, bits, out)
+            }));
         }
         let capacity = a.len().saturating_sub(bits / DIGIT_BITS as usize);
         let mut lost = false;
@@ -249,7 +296,11 @@ impl JsBigInt {
             len
         });
         Ok(if self.negative {
-            let magnitude = if lost { shifted.add(&Self::from(1_u8)) } else { shifted };
+            let magnitude = if lost {
+                shifted.add(&Self::from(1_u8))
+            } else {
+                shifted
+            };
             magnitude.negated()
         } else {
             shifted
@@ -269,7 +320,11 @@ impl JsBigInt {
         }
         let (a, b) = (self.digits(), other.digits());
         let (long, short) = if a.len() >= b.len() { (a, b) } else { (b, a) };
-        let capacity = if operator == Bitwise::And { short.len() } else { long.len() };
+        let capacity = if operator == Bitwise::And {
+            short.len()
+        } else {
+            long.len()
+        };
         Self::build(false, capacity, |out| {
             for (index, slot) in out.iter_mut().enumerate() {
                 let (x, y) = (long[index], short.get(index).copied().unwrap_or(0));
@@ -296,12 +351,20 @@ impl JsBigInt {
     /// with no allocation.
     pub(crate) fn wrapping_u64(&self) -> u64 {
         let low = self.digits().first().copied().unwrap_or(0);
-        if self.negative { low.wrapping_neg() } else { low }
+        if self.negative {
+            low.wrapping_neg()
+        } else {
+            low
+        }
     }
 
     pub fn to_num(&self) -> num_bigint::BigInt {
         let magnitude = num_bigint::BigUint::from_slice(
-            &self.digits().iter().flat_map(|&digit| [digit as u32, (digit >> u32::BITS) as u32]).collect::<Vec<_>>(),
+            &self
+                .digits()
+                .iter()
+                .flat_map(|&digit| [digit as u32, (digit >> u32::BITS) as u32])
+                .collect::<Vec<_>>(),
         );
         let sign = match (self.is_zero(), self.negative) {
             (true, _) => num_bigint::Sign::NoSign,
@@ -328,7 +391,11 @@ impl JsBigInt {
 
     /// Bytes the magnitude's spilled digits occupy beyond the cell, for heap accounting.
     pub(crate) fn spilled_bytes(&self) -> usize {
-        if Self::spills(self.len as usize) { self.len as usize * size_of::<Digit>() } else { 0 }
+        if Self::spills(self.len as usize) {
+            self.len as usize * size_of::<Digit>()
+        } else {
+            0
+        }
     }
 }
 
@@ -344,7 +411,12 @@ impl Drop for JsBigInt {
         let len = self.len as usize;
         if Self::spills(len) {
             // SAFETY: `from_digits` made this pointer from a boxed slice of `len` digits.
-            drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(self.storage.spilled.as_ptr(), len)) });
+            drop(unsafe {
+                Box::from_raw(std::ptr::slice_from_raw_parts_mut(
+                    self.storage.spilled.as_ptr(),
+                    len,
+                ))
+            });
         }
     }
 }
@@ -355,7 +427,13 @@ impl Clone for JsBigInt {
             Self::from_digits(self.negative, self.digits())
         } else {
             // SAFETY: an unspilled value's storage is plain digits.
-            Self { len: self.len, negative: self.negative, storage: Storage { inline: unsafe { self.storage.inline } } }
+            Self {
+                len: self.len,
+                negative: self.negative,
+                storage: Storage {
+                    inline: unsafe { self.storage.inline },
+                },
+            }
         }
     }
 }
@@ -406,7 +484,10 @@ impl std::fmt::Debug for JsBigInt {
 
 impl From<&num_bigint::BigInt> for JsBigInt {
     fn from(value: &num_bigint::BigInt) -> Self {
-        Self::from_digits(value.sign() == num_bigint::Sign::Minus, &value.magnitude().to_u64_digits())
+        Self::from_digits(
+            value.sign() == num_bigint::Sign::Minus,
+            &value.magnitude().to_u64_digits(),
+        )
     }
 }
 

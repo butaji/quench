@@ -1,10 +1,7 @@
 //! Actual X509 data supplies TLS peer-certificate projections.
 use openssl::x509::{X509NameRef, X509Ref};
 use quench_runtime::{NativeContext, RootId, RootedError};
-fn name_object(
-    context: &mut NativeContext<'_>,
-    name: &X509NameRef,
-) -> Result<RootId, RootedError> {
+fn name_object(context: &mut NativeContext<'_>, name: &X509NameRef) -> Result<RootId, RootedError> {
     let mut fields: Vec<(String, Vec<String>)> = Vec::new();
     for entry in name.entries() {
         let key = if entry.object().nid() == openssl::nid::Nid::UNDEF {
@@ -76,8 +73,7 @@ fn escaped_name(bytes: &[u8]) -> String {
 }
 fn escaped_utf8_name(value: &str) -> String {
     let safe = value.chars().all(|character| {
-        (!character.is_control() || character == '\t')
-            && !matches!(character, '"' | '\\' | ',')
+        (!character.is_control() || character == '\t') && !matches!(character, '"' | '\\' | ',')
     });
     if safe {
         return value.to_owned();
@@ -137,7 +133,8 @@ impl MemoryBio {
         if length <= 0 || pointer.is_null() {
             String::new()
         } else {
-            let bytes = unsafe { std::slice::from_raw_parts(pointer.cast::<u8>(), length as usize) };
+            let bytes =
+                unsafe { std::slice::from_raw_parts(pointer.cast::<u8>(), length as usize) };
             String::from_utf8_lossy(bytes).into_owned()
         }
     }
@@ -149,7 +146,9 @@ impl Drop for MemoryBio {
     }
 }
 
-fn distinguished_name(name: &openssl::x509::X509NameRef) -> Result<String, openssl::error::ErrorStack> {
+fn distinguished_name(
+    name: &openssl::x509::X509NameRef,
+) -> Result<String, openssl::error::ErrorStack> {
     use foreign_types::ForeignTypeRef;
     let bio = MemoryBio::new()?;
     // OpenSSL's RFC2253 printer matches Node's field order and separators.
@@ -157,7 +156,12 @@ fn distinguished_name(name: &openssl::x509::X509NameRef) -> Result<String, opens
     // JSON-safe escaping to the complete rendered name below.
     const XN_FLAG_RFC2253_UNESCAPED_UTF8_CTRL: u64 = 0x0111_0311;
     let result = unsafe {
-        X509_NAME_print_ex(bio.as_ptr(), name.as_ptr(), 0, XN_FLAG_RFC2253_UNESCAPED_UTF8_CTRL)
+        X509_NAME_print_ex(
+            bio.as_ptr(),
+            name.as_ptr(),
+            0,
+            XN_FLAG_RFC2253_UNESCAPED_UTF8_CTRL,
+        )
     };
     if result < 0 {
         return Err(openssl::error::ErrorStack::get());
@@ -188,12 +192,7 @@ fn registered_id(object: *mut openssl_sys::ASN1_OBJECT) -> Option<String> {
     }
     let mut buffer = vec![0u8; required as usize + 1];
     let written = unsafe {
-        openssl_sys::OBJ_obj2txt(
-            buffer.as_mut_ptr().cast(),
-            buffer.len() as i32,
-            object,
-            1,
-        )
+        openssl_sys::OBJ_obj2txt(buffer.as_mut_ptr().cast(), buffer.len() as i32, object, 1)
     };
     (written > 0).then(|| String::from_utf8_lossy(&buffer[..written as usize]).into_owned())
 }
@@ -320,9 +319,12 @@ pub(crate) fn legacy(
                         values.push("DirName:<unsupported>".to_owned());
                         continue;
                     };
-                    format!("DirName:{}", escaped_utf8_name(&distinguished_name(name).map_err(
-                        |error| crate::modules::crypto_error_shared_vm::decorated(context, error),
-                    )?))
+                    format!(
+                        "DirName:{}",
+                        escaped_utf8_name(&distinguished_name(name).map_err(|error| {
+                            crate::modules::crypto_error_shared_vm::decorated(context, error)
+                        },)?)
+                    )
                 }
                 openssl_sys::GEN_RID => {
                     let Some(object) = registered_id(native.d.cast()) else {
@@ -331,9 +333,8 @@ pub(crate) fn legacy(
                     };
                     format!("Registered ID:{object}")
                 }
-                openssl_sys::GEN_OTHERNAME => {
-                    other_name(name.as_ptr()).unwrap_or_else(|| "othername:<unsupported>".to_owned())
-                }
+                openssl_sys::GEN_OTHERNAME => other_name(name.as_ptr())
+                    .unwrap_or_else(|| "othername:<unsupported>".to_owned()),
                 openssl_sys::GEN_X400 => "X400Name:<unsupported>".to_owned(),
                 openssl_sys::GEN_EDIPARTY => "EdiPartyName:<unsupported>".to_owned(),
                 _ => {
@@ -349,11 +350,7 @@ pub(crate) fn legacy(
         let value = context.string_rooted(&values.join(", "));
         define(context, object, "subjectaltname", value)?;
     } else if unsafe {
-        openssl_sys::X509_get_ext_by_NID(
-            cert.as_ptr(),
-            openssl_sys::NID_subject_alt_name,
-            -1,
-        ) >= 0
+        openssl_sys::X509_get_ext_by_NID(cert.as_ptr(), openssl_sys::NID_subject_alt_name, -1) >= 0
     } {
         // Keep a malformed but present SAN from falling back to the subject
         // common name. Node's legacy projection uses this nonmatching sentinel
@@ -372,14 +369,23 @@ pub(crate) fn legacy(
             let location = description.location();
             let native = unsafe { &*location.as_ptr() };
             let (kind, raw) = match native.type_ {
-                openssl_sys::GEN_DNS => ("DNS", location.dnsname().unwrap_or("<unsupported>").to_owned()),
-                openssl_sys::GEN_EMAIL => ("email", location.email().unwrap_or("<unsupported>").to_owned()),
-                openssl_sys::GEN_URI => ("URI", location.uri().unwrap_or("<unsupported>").to_owned()),
+                openssl_sys::GEN_DNS => (
+                    "DNS",
+                    location.dnsname().unwrap_or("<unsupported>").to_owned(),
+                ),
+                openssl_sys::GEN_EMAIL => (
+                    "email",
+                    location.email().unwrap_or("<unsupported>").to_owned(),
+                ),
+                openssl_sys::GEN_URI => {
+                    ("URI", location.uri().unwrap_or("<unsupported>").to_owned())
+                }
                 openssl_sys::GEN_IPADD => {
                     let bytes = location.ipaddress().unwrap_or_default();
                     let value = match bytes.len() {
                         4 => format!("{}.{}.{}.{}", bytes[0], bytes[1], bytes[2], bytes[3]),
-                        16 => std::net::Ipv6Addr::from(<[u8; 16]>::try_from(bytes).unwrap()).to_string(),
+                        16 => std::net::Ipv6Addr::from(<[u8; 16]>::try_from(bytes).unwrap())
+                            .to_string(),
                         _ => "<unsupported>".to_owned(),
                     };
                     ("IP Address", value)
@@ -405,7 +411,11 @@ pub(crate) fn legacy(
                         escaped_utf8_name(&format!("{name}:{value}"))
                     };
                     display.push(format!("{key}:{display_value}"));
-                    let property_value = if name.is_empty() { value } else { format!("{name}:{value}") };
+                    let property_value = if name.is_empty() {
+                        value
+                    } else {
+                        format!("{name}:{value}")
+                    };
                     if let Some((_, values)) = fields.iter_mut().find(|(field, _)| *field == key) {
                         values.push(property_value);
                     } else {
@@ -424,7 +434,10 @@ pub(crate) fn legacy(
             }
         }
         for (key, values) in fields {
-            let values = values.iter().map(|value| context.string_rooted(value)).collect::<Vec<_>>();
+            let values = values
+                .iter()
+                .map(|value| context.string_rooted(value))
+                .collect::<Vec<_>>();
             let value = context.array_rooted(&values)?;
             let key = context.string_rooted(&key);
             context.define_data_property_rooted(info_access, key, value, true, true, true)?;

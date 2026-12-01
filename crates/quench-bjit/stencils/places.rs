@@ -11,8 +11,14 @@
 use crate::bytecode::{Operand, Register};
 use crate::codes::*;
 use crate::heap_rows::{context_word, payload, word_at};
-use crate::layout::{CONTEXT_THIS, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_EPOCH, JS_STEP_LOCAL_COUNT, JS_STEP_NATIVE_LOCALS, JS_STEP_OBJECT_RECORD_BASE, JS_STEP_STRING_RECORD_BASE};
-use crate::staged::{Concrete, Constant, Float64, Int32, IntFact, NumberFact, Frame, GlobalFrame, NumericFrame, NumericStage, Stage, Step, string_length, value};
+use crate::layout::{
+    CONTEXT_THIS, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_EPOCH, JS_STEP_LOCAL_COUNT,
+    JS_STEP_NATIVE_LOCALS, JS_STEP_OBJECT_RECORD_BASE, JS_STEP_STRING_RECORD_BASE,
+};
+use crate::staged::{
+    Concrete, Constant, Float64, Frame, GlobalFrame, Int32, IntFact, NumberFact, NumericFrame,
+    NumericStage, Stage, Step, string_length, value,
+};
 use crate::typed_ir::{Representation, Type};
 use crate::words::*;
 
@@ -60,7 +66,9 @@ pub(crate) fn tagged_place<const P: u8, const H: u8>(s: &S) -> u64 {
     let word = read_place::<P, H>(s);
     match rep_of(P) {
         Representation::Tagged => word,
-        Representation::Int32 | Representation::Int64 => value::int_word(&mut stage(), word as u32 as u64),
+        Representation::Int32 | Representation::Int64 => {
+            value::int_word(&mut stage(), word as u32 as u64)
+        }
         Representation::Float64 => canonical(f64::from_bits(word)),
     }
 }
@@ -68,15 +76,25 @@ pub(crate) fn tagged_place<const P: u8, const H: u8>(s: &S) -> u64 {
 /// The int32 an operand holds, proved here: an int place by its representation, a tagged word by
 /// the int32 guard (or the pair guard the row already ran, `ints`), a double exactly an int32.
 #[inline]
-fn int_place<const P: u8, const H: u8>(s: &S, ints: Option<(Int32<u64>, Int32<u64>)>) -> Option<Int32<u64>> {
+fn int_place<const P: u8, const H: u8>(
+    s: &S,
+    ints: Option<(Int32<u64>, Int32<u64>)>,
+) -> Option<Int32<u64>> {
     let word = read_place::<P, H>(s);
     match rep_of(P) {
-        Representation::Int32 | Representation::Int64 => Some(Int32::by_fact(word, IntFact::int32_home())),
+        Representation::Int32 | Representation::Int64 => {
+            Some(Int32::by_fact(word, IntFact::int32_home()))
+        }
         Representation::Tagged => match ints {
-            Some((left, right)) if H == HOLE_A || H == HOLE_B => Some(if H == HOLE_A { left } else { right }),
+            Some((left, right)) if H == HOLE_A || H == HOLE_B => {
+                Some(if H == HOLE_A { left } else { right })
+            }
             _ => Int32::guard(&mut stage(), word, ()),
         },
-        Representation::Float64 => Int32::exact_by(Float64::by_fact(word, NumberFact::float64_home()), truncate32),
+        Representation::Float64 => Int32::exact_by(
+            Float64::by_fact(word, NumberFact::float64_home()),
+            truncate32,
+        ),
     }
 }
 
@@ -88,7 +106,10 @@ pub(crate) fn number_place<const P: u8, const H: u8>(s: &S) -> Option<Float64<u6
     match rep_of(P) {
         _ if P == CONST => Some(Float64::by_fact(word, NumberFact::float64_home())),
         Representation::Float64 => Some(Float64::by_fact(word, NumberFact::float64_home())),
-        Representation::Int32 | Representation::Int64 => Some(Float64::of_int(&mut stage(), Int32::by_fact(word, IntFact::int32_home()))),
+        Representation::Int32 | Representation::Int64 => Some(Float64::of_int(
+            &mut stage(),
+            Int32::by_fact(word, IntFact::int32_home()),
+        )),
         Representation::Tagged => Float64::guard(&mut stage(), word, ()),
     }
 }
@@ -99,12 +120,18 @@ pub(crate) fn number_place<const P: u8, const H: u8>(s: &S) -> Option<Float64<u6
 fn bitwise_place<const P: u8, const H: u8>(s: &S, numbers: bool) -> Option<Int32<u64>> {
     let word = read_place::<P, H>(s);
     match rep_of(P) {
-        Representation::Int32 | Representation::Int64 => Some(Int32::by_fact(word, IntFact::int32_home())),
-        Representation::Float64 => Int32::exact_truncation(Float64::by_fact(word, NumberFact::float64_home())),
+        Representation::Int32 | Representation::Int64 => {
+            Some(Int32::by_fact(word, IntFact::int32_home()))
+        }
+        Representation::Float64 => {
+            Int32::exact_truncation(Float64::by_fact(word, NumberFact::float64_home()))
+        }
         // A `match`, not `or_else`: a closure can't be marked always-inline, and a call is no stencil's.
         Representation::Tagged => match Int32::guard(&mut stage(), word, ()) {
             Some(int) => Some(int),
-            None if numbers => Float64::guard(&mut stage(), word, ()).and_then(Int32::exact_truncation),
+            None if numbers => {
+                Float64::guard(&mut stage(), word, ()).and_then(Int32::exact_truncation)
+            }
             None => None,
         },
     }
@@ -139,7 +166,9 @@ fn put_int<const D: u8>(s: &mut S, value: u64) {
         // SAFETY: the frame slot of hole 0 is writable; an int slot's tag stays in place.
         MEMINT => unsafe { (slot::<0>(s) as *mut u32).write(value as u32) },
         PINF.. => s.f[(D - PINF) as usize] = f64::from_bits(widen(value)),
-        _ => unsafe { (slot::<0>(s) as *mut u64).write(value::int_word(&mut stage(), value as u32 as u64)) },
+        _ => unsafe {
+            (slot::<0>(s) as *mut u64).write(value::int_word(&mut stage(), value as u32 as u64))
+        },
     }
 }
 
@@ -149,7 +178,9 @@ fn put_int<const D: u8>(s: &mut S, value: u64) {
 #[inline]
 fn put_tagged<const D: u8>(s: &mut S, word: u64) -> bool {
     match D {
-        PINF.. if value::is_double(&mut stage(), word) => s.f[(D - PINF) as usize] = f64::from_bits(word),
+        PINF.. if value::is_double(&mut stage(), word) => {
+            s.f[(D - PINF) as usize] = f64::from_bits(word)
+        }
         PINF.. => {
             core::hint::cold_path();
             if !value::is_int(&mut stage(), word) {
@@ -172,7 +203,11 @@ fn put_tagged<const D: u8>(s: &mut S, word: u64) -> bool {
 /// `deliver`: the destination takes the tagged `word`, else the row leaves.
 #[inline(always)]
 pub(crate) fn deliver<const D: u8>(mut s: S, word: u64) -> Out {
-    if put_tagged::<D>(&mut s, word) { Out::Next(s) } else { Out::Exit(s) }
+    if put_tagged::<D>(&mut s, word) {
+        Out::Next(s)
+    } else {
+        Out::Exit(s)
+    }
 }
 
 /// `deliver` of a `word` the fact store proved a Number (an int word or a double, `ic_rows::known_get`): a
@@ -203,7 +238,11 @@ pub(crate) fn settle(frame: Places, step: Step<u64, ()>, next: fn(S) -> Out) -> 
 /// the registers as they were.
 #[inline(always)]
 pub(crate) fn finish(frame: Places, done: bool) -> Out {
-    if frame.writes_fit(done) { Out::Next(frame.s) } else { Out::Exit(frame.s) }
+    if frame.writes_fit(done) {
+        Out::Next(frame.s)
+    } else {
+        Out::Exit(frame.s)
+    }
 }
 
 /// `finish` for a fast arm: where it continues it hops past the helper step laid out after the row (`hop`).
@@ -216,7 +255,11 @@ pub(crate) fn finish_fast(frame: Places, done: bool) -> Out {
 /// and a chained row's hit skips the site's other entries (TAKEN); a leave continues at the site's next entry where the
 /// row is chained (NEXT), else leaves through EXIT0 with nothing written.
 #[inline(always)]
-pub(crate) fn finish_chained<const CHAINED: bool>(s: S, step: Step<u64, ()>, hit: impl FnOnce(S, u64) -> Out) -> Out {
+pub(crate) fn finish_chained<const CHAINED: bool>(
+    s: S,
+    step: Step<u64, ()>,
+    hit: impl FnOnce(S, u64) -> Out,
+) -> Out {
     match step {
         Step::Value(word) => match hit(s, word) {
             Out::Next(s) if CHAINED => Out::Taken(s),
@@ -257,7 +300,11 @@ fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
         Representation::Float64 => Some(stage().number_truthy(word)),
         Representation::Tagged => {
             let (undecided, truthy) = value::tagged_truthiness(&mut stage(), word);
-            if undecided { string_truthy(s, word) } else { Some(truthy) }
+            if undecided {
+                string_truthy(s, word)
+            } else {
+                Some(truthy)
+            }
         }
     }
 }
@@ -297,24 +344,66 @@ pub(crate) struct Places {
 macro_rules! at_place {
     ($place:expr, |$P:ident| $body:expr) => {
         match $place {
-            0 => { const $P: u8 = 0; $body }
-            1 => { const $P: u8 = 1; $body }
-            2 => { const $P: u8 = 2; $body }
-            3 => { const $P: u8 = 3; $body }
-            4 => { const $P: u8 = 4; $body }
-            5 => { const $P: u8 = 5; $body }
-            6 => { const $P: u8 = 6; $body }
-            7 => { const $P: u8 = 7; $body }
-            8 => { const $P: u8 = 8; $body }
-            9 => { const $P: u8 = 9; $body }
-            10 => { const $P: u8 = 10; $body }
-            _ => { const $P: u8 = 11; $body }
+            0 => {
+                const $P: u8 = 0;
+                $body
+            }
+            1 => {
+                const $P: u8 = 1;
+                $body
+            }
+            2 => {
+                const $P: u8 = 2;
+                $body
+            }
+            3 => {
+                const $P: u8 = 3;
+                $body
+            }
+            4 => {
+                const $P: u8 = 4;
+                $body
+            }
+            5 => {
+                const $P: u8 = 5;
+                $body
+            }
+            6 => {
+                const $P: u8 = 6;
+                $body
+            }
+            7 => {
+                const $P: u8 = 7;
+                $body
+            }
+            8 => {
+                const $P: u8 = 8;
+                $body
+            }
+            9 => {
+                const $P: u8 = 9;
+                $body
+            }
+            10 => {
+                const $P: u8 = 10;
+                $body
+            }
+            _ => {
+                const $P: u8 = 11;
+                $body
+            }
         }
     };
 }
 pub(crate) use at_place;
-const _: () = assert!(PLACE_CODE_COUNT as usize == PINF as usize + DOUBLE_PINS as usize, "at_place! names every place code");
-const _: () = assert!(MEM == 0 && MEMINT == 1 && CONST == 2 && IMM == 3 && PIN == 4, "on_place! names the place codes by value");
+const _: () = assert!(
+    PLACE_CODE_COUNT as usize == PINF as usize + DOUBLE_PINS as usize,
+    "at_place! names every place code"
+);
+const _: () = assert!(
+    MEM == 0 && MEMINT == 1 && CONST == 2 && IMM == 3 && PIN == 4,
+    "on_place! names the place codes by value"
+);
 
 /// A place: its code and its hole (0, `HOLE_A` or `HOLE_B`), values the row's constants fold.
 #[derive(Clone, Copy)]
@@ -351,16 +440,33 @@ macro_rules! by_place {
 impl Places {
     #[inline(always)]
     pub(crate) fn new<const D: u8, const A: u8, const B: u8>(s: S) -> Self {
-        Self { s, ints: None, refused: false, taken: false, d: D, a: A, b: B }
+        Self {
+            s,
+            ints: None,
+            refused: false,
+            taken: false,
+            d: D,
+            a: A,
+            b: B,
+        }
     }
 
     /// The place `register` names: an operand at its hole, any other register the destination at hole 0.
     #[inline(always)]
     pub(crate) fn place(&self, register: Register) -> Place {
         match register {
-            LEFT => Place { code: self.a, hole: HOLE_A },
-            RIGHT => Place { code: self.b, hole: HOLE_B },
-            _ => Place { code: self.d, hole: 0 },
+            LEFT => Place {
+                code: self.a,
+                hole: HOLE_A,
+            },
+            RIGHT => Place {
+                code: self.b,
+                hole: HOLE_B,
+            },
+            _ => Place {
+                code: self.d,
+                hole: 0,
+            },
         }
     }
 
@@ -368,7 +474,10 @@ impl Places {
     /// words, keeping their int32s for the row's operands so no second test runs.
     #[inline(always)]
     pub(crate) fn prove_ints(&mut self) -> bool {
-        self.ints = Int32::guard_pair(by_place!(self, LEFT, tagged_place(&self.s)), by_place!(self, RIGHT, tagged_place(&self.s)));
+        self.ints = Int32::guard_pair(
+            by_place!(self, LEFT, tagged_place(&self.s)),
+            by_place!(self, RIGHT, tagged_place(&self.s)),
+        );
         self.ints.is_some()
     }
 
@@ -384,30 +493,55 @@ impl Places {
 #[inline(always)]
 fn local_slot(s: &S, slot: u16) -> Option<usize> {
     let payload = payload(s);
-    let (locals, count) = (word_at(payload, JS_STEP_NATIVE_LOCALS) as usize, word_at(payload, JS_STEP_LOCAL_COUNT));
-    (locals != 0 && u64::from(slot) < count).then(|| locals + usize::from(slot) * core::mem::size_of::<u64>())
+    let (locals, count) = (
+        word_at(payload, JS_STEP_NATIVE_LOCALS) as usize,
+        word_at(payload, JS_STEP_LOCAL_COUNT),
+    );
+    (locals != 0 && u64::from(slot) < count)
+        .then(|| locals + usize::from(slot) * core::mem::size_of::<u64>())
 }
 
 impl crate::staged::PropertyFrame<Concrete> for Places {
     type Plans = crate::staged::NoPlans;
-    fn plans(&self) -> crate::staged::NoPlans { crate::staged::NoPlans }
+    fn plans(&self) -> crate::staged::NoPlans {
+        crate::staged::NoPlans
+    }
 }
 
 impl NumericFrame<Concrete> for Places {
     /// ToInt32 of the operand: an int place as it is, a double truncated (`bitwise_place`).
     #[inline(always)]
-    fn int32_operand(&mut self, _stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<Int32<u64>> {
-        by_place!(self, operand.register_index()?, bitwise_place(&self.s, true))
+    fn int32_operand(
+        &mut self,
+        _stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<Int32<u64>> {
+        by_place!(
+            self,
+            operand.register_index()?,
+            bitwise_place(&self.s, true)
+        )
     }
 
     #[inline(always)]
-    fn int_operand(&mut self, _stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<Int32<u64>> {
+    fn int_operand(
+        &mut self,
+        _stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<Int32<u64>> {
         let (register, ints) = (operand.register_index()?, self.ints);
         by_place!(self, register, int_place(&self.s, ints))
     }
 
     #[inline(always)]
-    fn number_operand(&mut self, _stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<Float64<u64>> {
+    fn number_operand(
+        &mut self,
+        _stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<Float64<u64>> {
         by_place!(self, operand.register_index()?, number_place(&self.s))
     }
 
@@ -419,9 +553,13 @@ impl NumericFrame<Concrete> for Places {
     #[inline(always)]
     fn miss(&self) {}
     #[inline(always)]
-    fn int_fact(&self) -> Representation { Representation::Int32 }
+    fn int_fact(&self) -> Representation {
+        Representation::Int32
+    }
     #[inline(always)]
-    fn number_fact(&self) -> Representation { Representation::Float64 }
+    fn number_fact(&self) -> Representation {
+        Representation::Float64
+    }
 }
 
 #[path = "places/frame_impl.rs"]

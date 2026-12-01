@@ -42,7 +42,9 @@ fn lane_super_forwarding_constructions_keep_construct_semantics() {
     vm.execute(&program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["4501500 t2999 true true posendkindidparent Tok true 4501500 Any true other set1 set3 {\"swapped\":7} true  {\"a\":2999,\"b\":0,\"d\":null,\"e\":true} true"]
+        [
+            "4501500 t2999 true true posendkindidparent Tok true 4501500 Any true other set1 set3 {\"swapped\":7} true  {\"a\":2999,\"b\":0,\"d\":null,\"e\":true} true"
+        ]
     );
 }
 
@@ -75,7 +77,13 @@ fn hot_bodies_construct_forwarding_classes_from_nested_calls() {
     let mut expected = 0i64;
     for i in 0..200i64 {
         let (a, b) = ((i, 2, 3), (1, i, 5));
-        let cross = |p: (i64, i64, i64), q: (i64, i64, i64)| (p.1 * q.2 - p.2 * q.1, p.2 * q.0 - p.0 * q.2, p.0 * q.1 - p.1 * q.0);
+        let cross = |p: (i64, i64, i64), q: (i64, i64, i64)| {
+            (
+                p.1 * q.2 - p.2 * q.1,
+                p.2 * q.0 - p.0 * q.2,
+                p.0 * q.1 - p.1 * q.0,
+            )
+        };
         let dot = |p: (i64, i64, i64), q: (i64, i64, i64)| p.0 * q.0 + p.1 * q.1 + p.2 * q.2;
         let c = cross(a, b);
         let d = cross(c, a);

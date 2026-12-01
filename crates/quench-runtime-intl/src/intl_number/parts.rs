@@ -38,10 +38,12 @@ impl Vm {
             };
             let text = formatted.to_string();
             let parts = vm.number_format_parts_for_text(this, &text)?;
-            Ok(vm.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-                Self::empty_object(vm.array_prototype_for_realm(vm.realm.globals)),
-                parts,
-            )))
+            Ok(
+                vm.allocate_array(quench_runtime::library_surface::ArrayObject::new(
+                    Self::empty_object(vm.array_prototype_for_realm(vm.realm.globals)),
+                    parts,
+                )),
+            )
         })
     }
 
@@ -262,7 +264,8 @@ impl Vm {
         rest: &str,
         parts: &mut Vec<Value>,
     ) -> Result<(), JsError> {
-        let symbol = number_currency_symbol(&style.currency, &style.currency_display, &style.locale);
+        let symbol =
+            number_currency_symbol(&style.currency, &style.currency_display, &style.locale);
         let Some(index) = rest.find(&symbol) else {
             parts.push(self.number_format_part("currency", rest.trim(), None)?);
             return Ok(());
@@ -326,7 +329,8 @@ impl Vm {
         body: &str,
         parts: &mut Vec<Value>,
     ) -> Result<(), JsError> {
-        let symbol = number_currency_symbol(&style.currency, &style.currency_display, &style.locale);
+        let symbol =
+            number_currency_symbol(&style.currency, &style.currency_display, &style.locale);
         if let Some(index) = body.find(&symbol) {
             if index > 0 {
                 parts.push(self.number_format_part("literal", &body[..index], None)?);

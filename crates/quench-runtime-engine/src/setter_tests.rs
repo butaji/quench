@@ -53,7 +53,12 @@ Object.defineProperty(Number.prototype, "ns", { set(v) { "use strict"; log.push(
 /// keep their semantics.
 #[test]
 fn setter_stores_match_node() {
-    assert_eq!(printed(SOURCE, "setters.js"), ["4999|135|4999|1000|232|237|237|237|238|238|300|44|big4991:4990|done|1|TypeError|2999:own:false|1501:2999|1:49|5998:1:2999|0,1,2|2999|number|207"]);
+    assert_eq!(
+        printed(SOURCE, "setters.js"),
+        [
+            "4999|135|4999|1000|232|237|237|237|238|238|300|44|big4991:4990|done|1|TypeError|2999:own:false|1501:2999|1:49|5998:1:2999|0,1,2|2999|number|207"
+        ]
+    );
 }
 
 /// A setter activation that a native call out of the lane made a frame returns the stored
@@ -135,7 +140,12 @@ print(out.join("|"));
 /// line under Node 24).
 #[test]
 fn cached_setter_stores_follow_invalidation_like_node() {
-    assert_eq!(printed(CACHED_SETTERS, "setter_cache.js"), ["3000|300|3000,9|-4|-2999,3,f,v|-2999:3|TypeError|2999|8,_x|p12999|p24|p24,a,s|p24|1|2|2999|2999,y|2999|2999|2999"]);
+    assert_eq!(
+        printed(CACHED_SETTERS, "setter_cache.js"),
+        [
+            "3000|300|3000,9|-4|-2999,3,f,v|-2999:3|TypeError|2999|8,_x|p12999|p24|p24,a,s|p24|1|2|2999|2999,y|2999|2999|2999"
+        ]
+    );
 }
 
 /// A prototype holder's accessor read from a cached entry (`Vm::cached_field_accessor`)
@@ -189,7 +199,12 @@ print(out.join("|"));
 /// read what Node 24 prints for the same program.
 #[test]
 fn cached_getter_reads_follow_invalidation_like_node() {
-    assert_eq!(printed(CACHED_GETTERS, "getter_cache.js"), ["3000|10|15|20|25|NaN|18000|35|24000|45|30000|55|NaN|6000|100|100|NaN|36000|39,v,v,v|42000"]);
+    assert_eq!(
+        printed(CACHED_GETTERS, "getter_cache.js"),
+        [
+            "3000|10|15|20|25|NaN|18000|35|24000|45|30000|55|NaN|6000|100|100|NaN|36000|39,v,v,v|42000"
+        ]
+    );
 }
 
 /// Trivial accessors forwarded at their site's accessor entries (getters-as-calls.md): a
@@ -230,5 +245,8 @@ function pm(n) { let t; for (let i = 0; i < n; i++) t = typeof (5).me; return t;
 o.push(pm(3000));
 print(o.join("|"));
 "#;
-    assert_eq!(printed(source, "trivial_accessors.js"), ["30000|2997,2998,2999|3000|1998:1999|inner|1498000|nm2|object"]);
+    assert_eq!(
+        printed(source, "trivial_accessors.js"),
+        ["30000|2997,2998,2999|3000|1998:1999|inner|1498000|nm2|object"]
+    );
 }

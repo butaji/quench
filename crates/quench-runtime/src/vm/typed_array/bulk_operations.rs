@@ -88,7 +88,13 @@ impl Vm {
         let target_root = self.heap.root(this);
         let offset_root = args.get(1).map(|value| self.heap.root(*value));
         let mut object_root = None;
-        let outcome = self.set_typed_array_outcome(p, target_root, source_root, offset_root, &mut object_root);
+        let outcome = self.set_typed_array_outcome(
+            p,
+            target_root,
+            source_root,
+            offset_root,
+            &mut object_root,
+        );
         for root in [
             Some(target_root),
             Some(source_root),
@@ -104,7 +110,11 @@ impl Vm {
     }
 
     /// The offset of a `set` as a whole number: NaN is 0, and a negative offset is a RangeError.
-    fn set_start_offset(&mut self, p: &ResidualProgram, offset_root: Option<RootId>) -> Result<f64, JsError> {
+    fn set_start_offset(
+        &mut self,
+        p: &ResidualProgram,
+        offset_root: Option<RootId>,
+    ) -> Result<f64, JsError> {
         let start = offset_root
             .and_then(|root| self.heap.root_value(root))
             .map(|value| self.to_number(p, value))
@@ -186,9 +196,15 @@ impl Vm {
         if typed_source {
             self.typed_array_copy_elements(p, source, this, start, source_length)?;
         } else {
-            self.set_from_array_like(p, target_root, (*object_root).unwrap(), start, source_length)?;
+            self.set_from_array_like(
+                p,
+                target_root,
+                (*object_root).unwrap(),
+                start,
+                source_length,
+            )?;
         }
-                Ok(Value::UNDEFINED)
+        Ok(Value::UNDEFINED)
     }
 
     pub(super) fn typed_array_validate_current_write(
@@ -230,8 +246,12 @@ impl Vm {
         else {
             return Err(self.type_error(p, "typed array receiver is invalid".into()));
         };
-        let (buffer, offset, length_tracking, kind) =
-            (*buffer, object.offset, view_length.is_tracking(), object.native.kind());
+        let (buffer, offset, length_tracking, kind) = (
+            *buffer,
+            object.offset,
+            view_length.is_tracking(),
+            object.native.kind(),
+        );
         let length = self.typed_array_length(this).unwrap_or_default();
         let begin = self.typed_array_relative_index(p, args.first(), length)?;
         let end_arg = args.get(1).filter(|value| !value.is_undefined());

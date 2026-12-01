@@ -14,11 +14,21 @@ pub struct Block {
 /// from the run's first) and the registers boxed first.
 #[derive(Clone, Copy)]
 pub enum Step {
-    Unbox { register: u16, at: u32, leave: Leave },
+    Unbox {
+        register: u16,
+        at: u32,
+        leave: Leave,
+    },
     /// The staged row `rows[op]` of the record `at`.
     Row { op: u32, at: u32, leave: Leave },
     /// A SIMD operator with an i32 result, which no staged row answers: its kernel's bits.
-    Lanes { kernel: &'static SimdKernel, lane: u8, a: u16, b: Place, c: Option<Place> },
+    Lanes {
+        kernel: &'static SimdKernel,
+        lane: u8,
+        a: u16,
+        b: Place,
+        c: Option<Place>,
+    },
     /// A whole-vector copy of a bank register, which no staged row answers.
     VectorMove { a: u16, b: u16 },
     /// A constant written to its register's slot where a slot read or liveness needs it.
@@ -26,9 +36,19 @@ pub enum Step {
     /// A v128 constant, which no staged row answers.
     VectorConstant { a: u16, bits: u128 },
     /// A v128 load of the memory in `address`, which no staged row answers.
-    Load { a: u16, address: u16, at: u32, leave: Leave },
+    Load {
+        a: u16,
+        address: u16,
+        at: u32,
+        leave: Leave,
+    },
     /// A v128 store to the memory in `address`, which no staged row answers.
-    Store { value: u16, address: u16, at: u32, leave: Leave },
+    Store {
+        value: u16,
+        address: u16,
+        at: u32,
+        leave: Leave,
+    },
 }
 
 /// A record's staged operation, decoded once when the region is built (`Operation::decode`).
@@ -55,7 +75,10 @@ pub struct ArrayUse {
 /// How a leave inside a function-bound frame recovers: restart the call, which ran no
 /// effect yet, or materialize the callee's exact activation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CallRecovery { RestartCall, Materialize }
+pub enum CallRecovery {
+    RestartCall,
+    Materialize,
+}
 
 /// A native OSR region published by the shared compiler. Its lowerer is private to this
 /// module; lanes only ask the region to run and inspect its exact-PC widening result.
@@ -101,7 +124,10 @@ pub struct ExitSig {
 pub struct ExitSite {
     /// The leave's word (`LaneExit::word`, read back by `decode`), the table's key; not a `LaneExit`, three words wide.
     pub word: u64,
-    pub sig: u32, pub id: u32, pub unit_pc: u32, pub fact: ExitFact,
+    pub sig: u32,
+    pub id: u32,
+    pub unit_pc: u32,
+    pub fact: ExitFact,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -285,7 +311,6 @@ pub enum JobEnd {
 }
 
 impl OsrFacts {
-
     /// Releases the capacity its vectors hold past their length, before the region is published.
     #[inline]
     pub fn trim(&mut self) {
@@ -299,9 +324,18 @@ impl OsrFacts {
     /// field use, so only a holder shape's departure discards it; a receiver shape ID still
     /// retires it at compaction (`shape_dependencies`).
     #[inline]
-    pub fn subscribe(&self, code: &Rc<dyn crate::code_dependencies::DependentCode>, facts: &mut crate::vm::tier_queries::FactWatch<'_>) -> bool {
-        self.departure_shapes.iter().all(|shape| facts.subscribe_shape(*shape, code))
-            && self.slot_dependencies.iter().all(|dependency| facts.subscribe_slot_observation(*dependency, code))
+    pub fn subscribe(
+        &self,
+        code: &Rc<dyn crate::code_dependencies::DependentCode>,
+        facts: &mut crate::vm::tier_queries::FactWatch<'_>,
+    ) -> bool {
+        self.departure_shapes
+            .iter()
+            .all(|shape| facts.subscribe_shape(*shape, code))
+            && self
+                .slot_dependencies
+                .iter()
+                .all(|dependency| facts.subscribe_slot_observation(*dependency, code))
             && self.calls.subscribe(&self.stable, code, facts)
     }
 
@@ -322,14 +356,25 @@ pub static RECORDED: std::sync::Mutex<Option<Recording>> = std::sync::Mutex::new
 pub struct Recording {
     pub lower: fn(&ResidualProgram) -> Result<AheadImages, String>,
     /// The lowering of a Wasm program, from its module's binding types.
-    pub lower_wasm: fn(&Vm, ProgramId, &ResidualProgram, &[crate::WasmBindingType]) -> Result<AheadImages, String>,
+    pub lower_wasm: fn(
+        &Vm,
+        ProgramId,
+        &ResidualProgram,
+        &[crate::WasmBindingType],
+    ) -> Result<AheadImages, String>,
     pub images: Vec<AotImage>,
 }
 
-pub fn recorded() -> std::sync::MutexGuard<'static, Option<Recording>> { RECORDED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) }
+pub fn recorded() -> std::sync::MutexGuard<'static, Option<Recording>> {
+    RECORDED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// The halves of a cell's counters word.
-pub const EVIDENCE: Evidence = Evidence { half_bits: u32::BITS };
+pub const EVIDENCE: Evidence = Evidence {
+    half_bits: u32::BITS,
+};
 
 /// The layout of the counters word: `half_bits` wide leaves, then completions.
 pub struct Evidence {
@@ -337,10 +382,14 @@ pub struct Evidence {
 }
 
 impl Evidence {
-
     #[inline]
-    pub const fn half_mask(&self) -> u64 { (1 << self.half_bits) - 1 }
+    pub const fn half_mask(&self) -> u64 {
+        (1 << self.half_bits) - 1
+    }
 }
 
 /// The recovery space the stub's cell names: no body, nothing to recover.
-pub static NO_RECOVERY: LaneRecoverySpace = LaneRecoverySpace { values: 0, activations: 0 };
+pub static NO_RECOVERY: LaneRecoverySpace = LaneRecoverySpace {
+    values: 0,
+    activations: 0,
+};

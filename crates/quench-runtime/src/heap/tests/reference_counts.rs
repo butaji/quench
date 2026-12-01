@@ -13,7 +13,9 @@ fn reference_counts_match_the_heap_references_after_each_collection() {
         heap.register_property_shape(2, 4, None);
         heap.set_rc(true);
         let mut fields: HashMap<Value, Vec<Value>> = HashMap::new();
-        let roots: Vec<Value> = (0..3).map(|index| make_node(&mut heap, &mut fields, index == 0)).collect();
+        let roots: Vec<Value> = (0..3)
+            .map(|index| make_node(&mut heap, &mut fields, index == 0))
+            .collect();
         for step in 0..600 {
             let mut now: Vec<Value> = reachable(&roots, &fields).into_iter().collect();
             now.sort_by_key(|value| value.to_bits());
@@ -28,7 +30,11 @@ fn reference_counts_match_the_heap_references_after_each_collection() {
                 2..=5 => {
                     let owner = now[next(now.len())];
                     let slot = next(fields[&owner].len());
-                    let value = if next(3) == 0 { Value::NULL } else { now[next(now.len())] };
+                    let value = if next(3) == 0 {
+                        Value::NULL
+                    } else {
+                        now[next(now.len())]
+                    };
                     store_field(&mut heap, &mut fields, owner, slot, value);
                 }
                 full => {
@@ -78,23 +84,45 @@ fn make_node(heap: &mut Heap, fields: &mut HashMap<Value, Vec<Value>>, wide: boo
 }
 
 /// Stores `value` at `slot` of `node`, in the heap and in the model.
-fn store_field(heap: &mut Heap, fields: &mut HashMap<Value, Vec<Value>>, node: Value, slot: usize, value: Value) {
+fn store_field(
+    heap: &mut Heap,
+    fields: &mut HashMap<Value, Vec<Value>>,
+    node: Value,
+    slot: usize,
+    value: Value,
+) {
     heap.property_set(node, slot, value);
     fields.get_mut(&node).unwrap()[slot] = value;
 }
 
 /// After a collection: every reachable node is live and holds its fields, and the counts match
 /// the references the live records hold.
-fn check_after_collection(heap: &Heap, roots: &[Value], fields: &mut HashMap<Value, Vec<Value>>, seed: u64, step: usize) {
+fn check_after_collection(
+    heap: &Heap,
+    roots: &[Value],
+    fields: &mut HashMap<Value, Vec<Value>>,
+    seed: u64,
+    step: usize,
+) {
     let live = reachable(roots, fields);
     for &node in &live {
-        assert!(heap.is_live(node), "seed {seed} step {step}: a reachable node was freed");
+        assert!(
+            heap.is_live(node),
+            "seed {seed} step {step}: a reachable node was freed"
+        );
         let object = heap.object(node).unwrap();
         for (slot, &value) in fields[&node].iter().enumerate() {
-            assert_eq!(heap.property_get(object, slot), Some(value), "seed {seed} step {step}");
+            assert_eq!(
+                heap.property_get(object, slot),
+                Some(value),
+                "seed {seed} step {step}"
+            );
         }
     }
     fields.retain(|node, _| live.contains(node));
     let mismatches = heap.rc_mismatches();
-    assert!(mismatches.is_empty(), "seed {seed} step {step}: counts differ from references: {mismatches:?}");
+    assert!(
+        mismatches.is_empty(),
+        "seed {seed} step {step}: counts differ from references: {mismatches:?}"
+    );
 }

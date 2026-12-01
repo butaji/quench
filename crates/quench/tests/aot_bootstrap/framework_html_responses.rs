@@ -8,7 +8,10 @@ fn compile_command_preserves_framework_html_and_response_bodies() {
     use std::{fs, process::Command};
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/npm-perf/workloads");
     let app_root = fixtures.parent().unwrap().canonicalize().unwrap();
-    let directory = std::env::temp_dir().join(format!("quench framework observables, {}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!(
+        "quench framework observables, {}",
+        std::process::id()
+    ));
     fs::create_dir(&directory).unwrap();
     let source = r#"
 const React = require('react');
@@ -76,47 +79,108 @@ async function main() {
 main().catch(error => { console.error(error); process.exitCode = 1; });
 "#;
     for profile in ["iteration", "release"] {
-        let variable = if profile == "release" { "QUENCH_NATIVE_RELEASE_BUILD_REPORT" } else { "QUENCH_NATIVE_BUILD_REPORT" };
+        let variable = if profile == "release" {
+            "QUENCH_NATIVE_RELEASE_BUILD_REPORT"
+        } else {
+            "QUENCH_NATIVE_BUILD_REPORT"
+        };
         let sdk = std::env::var_os(variable).expect("immutable execution-only SDK report");
         for extension in ["cjs", "cts"] {
             let sources = directory.join(format!("{profile}-{extension}-sources"));
             for fixture in ["react-ssr.cjs", "next-route-generate.cjs"] {
                 let mut manifest = SourceManifest::default();
-                let graph = manifest.add_module_graph(&fixtures.join(fixture).canonicalize().unwrap()).unwrap();
+                let graph = manifest
+                    .add_module_graph(&fixtures.join(fixture).canonicalize().unwrap())
+                    .unwrap();
                 copy_graph_sources(&graph, &app_root, &sources);
             }
-            let entry = sources.join("workloads").join(format!("observables.{extension}"));
+            let entry = sources
+                .join("workloads")
+                .join(format!("observables.{extension}"));
             let typed = extension == "cts";
-            fs::write(&entry, source.replace("__DECLARATION__", if typed { ": number" } else { "" })
-                .replace("__ASSERTION__", if typed { "as unknown as number" } else { "" })).unwrap();
-            let mut oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()));
-            let expected = oracle.arg(&entry).env_clear().env("NODE_ENV", "release").current_dir(&directory).output().unwrap();
-            assert!(expected.status.success(), "Node {profile}/{extension}: {}", String::from_utf8_lossy(&expected.stderr));
-            assert!(expected.stderr.is_empty(), "{}", String::from_utf8_lossy(&expected.stderr));
-            let expected_value: serde_json::Value = serde_json::from_slice(&expected.stdout).unwrap();
+            fs::write(
+                &entry,
+                source
+                    .replace("__DECLARATION__", if typed { ": number" } else { "" })
+                    .replace(
+                        "__ASSERTION__",
+                        if typed { "as unknown as number" } else { "" },
+                    ),
+            )
+            .unwrap();
+            let mut oracle =
+                Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()));
+            let expected = oracle
+                .arg(&entry)
+                .env_clear()
+                .env("NODE_ENV", "release")
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert!(
+                expected.status.success(),
+                "Node {profile}/{extension}: {}",
+                String::from_utf8_lossy(&expected.stderr)
+            );
+            assert!(
+                expected.stderr.is_empty(),
+                "{}",
+                String::from_utf8_lossy(&expected.stderr)
+            );
+            let expected_value: serde_json::Value =
+                serde_json::from_slice(&expected.stdout).unwrap();
             assert_eq!(expected_value["type"], "string");
             assert_eq!(expected_value["thrown"]["same"], true);
-            assert!(expected_value["html"].as_str().unwrap().contains("&lt;&amp;&gt;"));
+            assert!(
+                expected_value["html"]
+                    .as_str()
+                    .unwrap()
+                    .contains("&lt;&amp;&gt;")
+            );
             let binary = directory.join(format!("{profile}-{extension}"));
             let report = directory.join(format!("{profile}-{extension}.json"));
             let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
-                .arg("compile").arg(&entry).arg("-o").arg(&binary).arg("--report").arg(&report)
-                .args(["--profile", profile, "--sdk-report"]).arg(&sdk)
-                .output().unwrap();
-            assert!(compiled.status.success(), "compile {profile}/{extension}: {}", String::from_utf8_lossy(&compiled.stderr));
+                .arg("compile")
+                .arg(&entry)
+                .arg("-o")
+                .arg(&binary)
+                .arg("--report")
+                .arg(&report)
+                .args(["--profile", profile, "--sdk-report"])
+                .arg(&sdk)
+                .output()
+                .unwrap();
+            assert!(
+                compiled.status.success(),
+                "compile {profile}/{extension}: {}",
+                String::from_utf8_lossy(&compiled.stderr)
+            );
             fs::remove_dir_all(&sources).unwrap();
-            let actual = Command::new(&binary).env_clear().env("NODE_ENV", "release")
-                .current_dir(&directory).output().unwrap();
-            assert_eq!(actual.status.code(), expected.status.code(), "{profile}/{extension}: {}", String::from_utf8_lossy(&actual.stderr));
+            let actual = Command::new(&binary)
+                .env_clear()
+                .env("NODE_ENV", "release")
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert_eq!(
+                actual.status.code(),
+                expected.status.code(),
+                "{profile}/{extension}: {}",
+                String::from_utf8_lossy(&actual.stderr)
+            );
             assert_eq!(actual.stderr, expected.stderr, "{profile}/{extension}");
             let value: serde_json::Value = serde_json::from_slice(&actual.stdout).unwrap();
             assert_eq!(value, expected_value, "{profile}/{extension}");
-            let report: serde_json::Value = serde_json::from_slice(&fs::read(&report).unwrap()).unwrap();
+            let report: serde_json::Value =
+                serde_json::from_slice(&fs::read(&report).unwrap()).unwrap();
             assert_reduced_payload(&report, &binary);
             assert_eq!(report["execution_mode"], "native_only");
             assert_eq!(report["source_compilation"], false);
             assert_eq!(report["bytecode_interpreter"], false);
-            eprintln!("framework complete observables ({profile}/{extension}) matched Node after source removal: {}", binary.display());
+            eprintln!(
+                "framework complete observables ({profile}/{extension}) matched Node after source removal: {}",
+                binary.display()
+            );
         }
     }
 }

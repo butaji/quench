@@ -24,7 +24,11 @@ const WORD: usize = 8;
 pub(crate) enum ObjectLayout {
     /// A struct: each field's offset in declaration order, the offsets of its reference words (the
     /// reference fields, then the descriptor), and the payload's size.
-    Struct { offsets: Box<[usize]>, references: Box<[usize]>, bytes: usize },
+    Struct {
+        offsets: Box<[usize]>,
+        references: Box<[usize]>,
+        bytes: usize,
+    },
     /// An array: the storage size of each element, and whether an element is a reference word.
     Array { element: usize, reference: bool },
 }
@@ -32,7 +36,10 @@ pub(crate) enum ObjectLayout {
 impl ObjectLayout {
     /// The layout of a struct of `fields` in declaration order, with a descriptor word last when
     /// `descriptor`.
-    pub(crate) fn structure(fields: impl IntoIterator<Item = StorageType>, descriptor: bool) -> Self {
+    pub(crate) fn structure(
+        fields: impl IntoIterator<Item = StorageType>,
+        descriptor: bool,
+    ) -> Self {
         let mut offsets = Vec::new();
         let mut references = Vec::new();
         let mut end: usize = 0;
@@ -50,19 +57,28 @@ impl ObjectLayout {
             references.push(bytes);
             bytes += WORD;
         }
-        Self::Struct { offsets: offsets.into(), references: references.into(), bytes }
+        Self::Struct {
+            offsets: offsets.into(),
+            references: references.into(),
+            bytes,
+        }
     }
 
     /// The layout of an array of `element` storage.
     pub(crate) fn array(element: StorageType) -> Self {
-        Self::Array { element: storage_bytes(element), reference: holds_reference(element) }
+        Self::Array {
+            element: storage_bytes(element),
+            reference: holds_reference(element),
+        }
     }
 
     /// The layout of each declaration of `types`, by its index; `None` for one that is no struct
     /// or array.
     pub(crate) fn of_module(types: &WasmTypes) -> Box<[Option<Self>]> {
         let declarations: usize = types.groups().iter().map(Vec::len).sum();
-        (0..declarations).map(|index| Self::of_declaration(types, index)).collect()
+        (0..declarations)
+            .map(|index| Self::of_declaration(types, index))
+            .collect()
     }
 
     fn of_declaration(types: &WasmTypes, index: usize) -> Option<Self> {
@@ -73,7 +89,10 @@ impl ObjectLayout {
         match &composite.inner {
             CompositeInnerType::Struct(structure) => {
                 let descriptor = types.descriptor_type(index as u32).is_some();
-                Some(Self::structure(structure.fields.iter().map(|field| field.element_type), descriptor))
+                Some(Self::structure(
+                    structure.fields.iter().map(|field| field.element_type),
+                    descriptor,
+                ))
             }
             CompositeInnerType::Array(array) => Some(Self::array(array.0.element_type)),
             CompositeInnerType::Func(_) | CompositeInnerType::Cont(_) => None,

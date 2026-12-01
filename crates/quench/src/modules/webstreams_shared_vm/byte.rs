@@ -1,55 +1,59 @@
 //! Readable byte streams: `ReadableByteStreamController`, `ReadableStreamBYOBReader`,
 //! `ReadableStreamBYOBRequest`, their pull-into descriptors and the byte-stream tee.
 
-use super::readable::{
-    self, add_request, cancel, desired_size_value, fulfill_request, has_byob_reader, has_default_reader,
-    new_request, queued_requests, reset_queue, state, ReadSteps, State,
-};
 use super::readable::field::{
-    CANCEL, CLOSE_REQUESTED, CONTROLLER, HIGH_WATER_MARK, PROMISE, PULL, PULLING, PULL_AGAIN, QUEUE, QUEUE_SIZE,
-    REQUESTS, SELF, STARTED, STREAM,
+    CANCEL, CLOSE_REQUESTED, CONTROLLER, HIGH_WATER_MARK, PROMISE, PULL, PULL_AGAIN, PULLING,
+    QUEUE, QUEUE_SIZE, REQUESTS, SELF, STARTED, STREAM,
+};
+use super::readable::{
+    self, ReadSteps, State, add_request, cancel, desired_size_value, fulfill_request,
+    has_byob_reader, has_default_reader, new_request, queued_requests, reset_queue, state,
 };
 use super::readable::{request, tee};
 use super::{
-    algorithm, arg, buffer_length, callback, class, construct_view, copy_bytes, create_error, custom_inspect,
-    deferred, dictionary, flag, get, install, instance, is_detached, is_undefined, key, list, literal, num,
-    optional, put, put_flag, put_num, record, resolved_undefined, run_algorithm, slice, slots,
-    this_state, throw, transfer, uint8_view, upon, view_parts, Brand, ClassMember, Context, Dictionary,
-    Done, Outcome, WebError,
+    Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg,
+    buffer_length, callback, class, construct_view, copy_bytes, create_error, custom_inspect,
+    deferred, dictionary, flag, get, install, instance, is_detached, is_undefined, key, list,
+    literal, num, optional, put, put_flag, put_num, record, resolved_undefined, run_algorithm,
+    slice, slots, this_state, throw, transfer, uint8_view, upon, view_parts,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use quench_runtime::{RootId, RootedError};
 
-members!(Member, "webByteStream", [
-    ControllerConstruct,
-    ByobRequestGetter,
-    DesiredSize,
-    Close,
-    Enqueue,
-    Error,
-    ControllerInspect,
-    RequestConstruct,
-    RequestView,
-    Respond,
-    RespondWithNewView,
-    RequestInspect,
-    ReaderConstruct,
-    ReaderRead,
-    ReaderReleaseLock,
-    ReaderClosed,
-    ReaderCancel,
-    ReaderInspect,
-    StartFulfilled,
-    StartRejected,
-    PullFulfilled,
-    PullRejected,
-    TeePull1,
-    TeePull2,
-    TeeCancel1,
-    TeeCancel2,
-    TeeChunk,
-    TeeReaderError,
-]);
+members!(
+    Member,
+    "webByteStream",
+    [
+        ControllerConstruct,
+        ByobRequestGetter,
+        DesiredSize,
+        Close,
+        Enqueue,
+        Error,
+        ControllerInspect,
+        RequestConstruct,
+        RequestView,
+        Respond,
+        RespondWithNewView,
+        RequestInspect,
+        ReaderConstruct,
+        ReaderRead,
+        ReaderReleaseLock,
+        ReaderClosed,
+        ReaderCancel,
+        ReaderInspect,
+        StartFulfilled,
+        StartRejected,
+        PullFulfilled,
+        PullRejected,
+        TeePull1,
+        TeePull2,
+        TeeCancel1,
+        TeeCancel2,
+        TeeChunk,
+        TeeReaderError,
+    ]
+);
 
 /// A byte controller's fields beyond the default controller's.
 pub(crate) mod field {
@@ -135,7 +139,11 @@ fn setup(
     let queue = list::new(c)?;
     let pending = list::new(c)?;
     let null = c.null();
-    let controller = record(c, &[STREAM, QUEUE, PENDING, BYOB_REQUEST, AUTO_ALLOCATE], &[stream, queue, pending, null, auto_allocate])?;
+    let controller = record(
+        c,
+        &[STREAM, QUEUE, PENDING, BYOB_REQUEST, AUTO_ALLOCATE],
+        &[stream, queue, pending, null, auto_allocate],
+    )?;
     for &(name, value) in algorithms {
         put(c, controller, name, value)?;
     }
@@ -152,38 +160,82 @@ fn setup(
     let started = start(c, object)?;
     let promise = deferred(c)?;
     c.resolve_promise_rooted(promise, started)?;
-    upon(c, promise, Some(Member::StartFulfilled), Some(Member::StartRejected), &[controller])?;
+    upon(
+        c,
+        promise,
+        Some(Member::StartFulfilled),
+        Some(Member::StartRejected),
+        &[controller],
+    )?;
     Ok(controller)
 }
 
 /// `setupReadableByteStreamControllerFromSource(stream, source, highWaterMark)`.
-pub(crate) fn setup_from_source(c: &mut Context<'_>, stream: RootId, source: RootId, high_water_mark: f64) -> Done {
+pub(crate) fn setup_from_source(
+    c: &mut Context<'_>,
+    stream: RootId,
+    source: RootId,
+    high_water_mark: f64,
+) -> Done {
     let start = optional(c, source, "start")?;
     let (pull, cancel_algorithm) = if super::is_nullish(c, source) {
         (c.undefined(), c.undefined())
     } else {
-        (callback(c, source, PULL, "source.pull")?, callback(c, source, CANCEL, "source.cancel")?)
+        (
+            callback(c, source, PULL, "source.pull")?,
+            callback(c, source, CANCEL, "source.cancel")?,
+        )
     };
     let auto_allocate = optional(c, source, AUTO_ALLOCATE)?;
-    if c.rooted_value(auto_allocate).and_then(|value| value.as_number()) == Some(0.0) {
-        return Err(throw(c, WebError::ArgValue("source.autoAllocateChunkSize", auto_allocate)));
+    if c.rooted_value(auto_allocate)
+        .and_then(|value| value.as_number())
+        == Some(0.0)
+    {
+        return Err(throw(
+            c,
+            WebError::ArgValue("source.autoAllocateChunkSize", auto_allocate),
+        ));
     }
-    let algorithms = [(PULL, pull), (CANCEL, cancel_algorithm), (algorithm::SOURCE, source)];
-    setup(c, stream, &algorithms, false, high_water_mark, auto_allocate, |c, controller| {
-        if c.truthy_rooted(start)? {
-            c.call_rooted(start, source, &[controller])
-        } else {
-            Ok(c.undefined())
-        }
-    })?;
+    let algorithms = [
+        (PULL, pull),
+        (CANCEL, cancel_algorithm),
+        (algorithm::SOURCE, source),
+    ];
+    setup(
+        c,
+        stream,
+        &algorithms,
+        false,
+        high_water_mark,
+        auto_allocate,
+        |c, controller| {
+            if c.truthy_rooted(start)? {
+                c.call_rooted(start, source, &[controller])
+            } else {
+                Ok(c.undefined())
+            }
+        },
+    )?;
     Ok(())
 }
 
 /// `createReadableByteStream(start, pull, cancel)` over internal algorithms, started.
-pub(crate) fn create_byte_readable(c: &mut Context<'_>, pull: RootId, cancel_algorithm: RootId) -> Outcome {
+pub(crate) fn create_byte_readable(
+    c: &mut Context<'_>,
+    pull: RootId,
+    cancel_algorithm: RootId,
+) -> Outcome {
     let undefined = c.undefined();
     let stream = readable::create_readable_shell(c)?;
-    setup(c, stream, &[(PULL, pull), (CANCEL, cancel_algorithm)], true, 0.0, undefined, |_, _| Ok(undefined))?;
+    setup(
+        c,
+        stream,
+        &[(PULL, pull), (CANCEL, cancel_algorithm)],
+        true,
+        0.0,
+        undefined,
+        |_, _| Ok(undefined),
+    )?;
     Ok(stream)
 }
 
@@ -252,7 +304,10 @@ fn convert(c: &mut Context<'_>, descriptor: RootId) -> Outcome {
     let filled = size(c, descriptor, desc::BYTES_FILLED)?;
     let length = size(c, descriptor, desc::BYTE_LENGTH)?;
     if filled > length {
-        return Err(throw(c, WebError::InvalidStateRange("The buffer size is invalid")));
+        return Err(throw(
+            c,
+            WebError::InvalidStateRange("The buffer size is invalid"),
+        ));
     }
     let element = size(c, descriptor, desc::ELEMENT_SIZE)?;
     let buffer = get(c, descriptor, desc::BUFFER)?;
@@ -297,10 +352,15 @@ fn clear_pending(c: &mut Context<'_>, controller: RootId) -> Done {
 
 fn should_call_pull(c: &mut Context<'_>, controller: RootId) -> Result<bool, RootedError> {
     let stream = stream_of(c, controller)?;
-    if state(c, stream)? != State::Readable || flag(c, controller, CLOSE_REQUESTED)? || !flag(c, controller, STARTED)? {
+    if state(c, stream)? != State::Readable
+        || flag(c, controller, CLOSE_REQUESTED)?
+        || !flag(c, controller, STARTED)?
+    {
         return Ok(false);
     }
-    if (has_default_reader(c, stream)? || has_byob_reader(c, stream)?) && queued_requests(c, stream)? > 0 {
+    if (has_default_reader(c, stream)? || has_byob_reader(c, stream)?)
+        && queued_requests(c, stream)? > 0
+    {
         return Ok(true);
     }
     Ok(readable::desired_size(c, controller)?.is_some_and(|size| size > 0.0))
@@ -325,11 +385,22 @@ fn call_pull_if_needed(c: &mut Context<'_>, controller: RootId) -> Done {
     put_flag(c, controller, PULLING, true)?;
     let object = get(c, controller, SELF)?;
     let pulled = run_algorithm(c, controller, PULL, &[object])?;
-    upon(c, pulled, Some(Member::PullFulfilled), Some(Member::PullRejected), &[controller]).map(drop)
+    upon(
+        c,
+        pulled,
+        Some(Member::PullFulfilled),
+        Some(Member::PullRejected),
+        &[controller],
+    )
+    .map(drop)
 }
 
 /// The element size and constructor of the view a BYOB read fills.
-fn view_type(c: &mut Context<'_>, view: RootId, data_view: bool) -> Result<(usize, RootId), RootedError> {
+fn view_type(
+    c: &mut Context<'_>,
+    view: RootId,
+    data_view: bool,
+) -> Result<(usize, RootId), RootedError> {
     if data_view {
         let constructor = super::intrinsic(c, key::DATA_VIEW)?;
         return Ok((1, constructor));
@@ -341,7 +412,13 @@ fn view_type(c: &mut Context<'_>, view: RootId, data_view: bool) -> Result<(usiz
 }
 
 /// `readableByteStreamControllerPullInto(controller, view, min, readIntoRequest)`.
-fn pull_into(c: &mut Context<'_>, controller: RootId, view: RootId, minimum: usize, request: RootId) -> Done {
+fn pull_into(
+    c: &mut Context<'_>,
+    controller: RootId,
+    view: RootId,
+    minimum: usize,
+    request: RootId,
+) -> Done {
     let stream = stream_of(c, controller)?;
     let parts = view_parts(c, view)?.ok_or_else(|| RootedError::host("BYOB read of a non-view"))?;
     let (element, constructor) = view_type(c, view, parts.data_view)?;
@@ -394,12 +471,18 @@ fn respond_internal(c: &mut Context<'_>, controller: RootId, written: usize) -> 
     invalidate_byob_request(c, controller)?;
     if state(c, stream)? == State::Closed {
         if written != 0 {
-            return Err(throw(c, WebError::InvalidState("Controller is closed but view is not zero-length")));
+            return Err(throw(
+                c,
+                WebError::InvalidState("Controller is closed but view is not zero-length"),
+            ));
         }
         respond_in_closed_state(c, controller, descriptor)?;
     } else {
         if written == 0 {
-            return Err(throw(c, WebError::InvalidState("View cannot be zero-length")));
+            return Err(throw(
+                c,
+                WebError::InvalidState("View cannot be zero-length"),
+            ));
         }
         respond_in_readable_state(c, controller, written, descriptor)?;
     }
@@ -454,7 +537,8 @@ fn fill_head(c: &mut Context<'_>, descriptor: RootId, count: usize) -> Done {
 /// `readableByteStreamControllerEnqueue(controller, chunk)`.
 pub(crate) fn enqueue(c: &mut Context<'_>, controller: RootId, chunk: RootId) -> Done {
     let stream = stream_of(c, controller)?;
-    let parts = view_parts(c, chunk)?.ok_or_else(|| RootedError::host("byte enqueue of a non-view"))?;
+    let parts =
+        view_parts(c, chunk)?.ok_or_else(|| RootedError::host("byte enqueue of a non-view"))?;
     if flag(c, controller, CLOSE_REQUESTED)? || state(c, stream)? != State::Readable {
         return Ok(());
     }
@@ -463,7 +547,10 @@ pub(crate) fn enqueue(c: &mut Context<'_>, controller: RootId, chunk: RootId) ->
         let first = first_pending(c, controller)?;
         let buffer = get(c, first, desc::BUFFER)?;
         if is_detached(c, buffer)? {
-            return Err(throw(c, WebError::InvalidState("Destination ArrayBuffer is detached")));
+            return Err(throw(
+                c,
+                WebError::InvalidState("Destination ArrayBuffer is detached"),
+            ));
         }
         invalidate_byob_request(c, controller)?;
         let buffer = transfer(c, buffer)?;
@@ -493,7 +580,13 @@ pub(crate) fn enqueue(c: &mut Context<'_>, controller: RootId, chunk: RootId) ->
     call_pull_if_needed(c, controller)
 }
 
-fn enqueue_cloned_chunk(c: &mut Context<'_>, controller: RootId, buffer: RootId, offset: usize, length: usize) -> Done {
+fn enqueue_cloned_chunk(
+    c: &mut Context<'_>,
+    controller: RootId,
+    buffer: RootId,
+    offset: usize,
+    length: usize,
+) -> Done {
     match super::attempt(slice(c, buffer, offset, offset + length))? {
         Ok(clone) => enqueue_chunk(c, controller, clone, 0, length),
         Err(failure) => {
@@ -503,7 +596,13 @@ fn enqueue_cloned_chunk(c: &mut Context<'_>, controller: RootId, buffer: RootId,
     }
 }
 
-fn enqueue_chunk(c: &mut Context<'_>, controller: RootId, buffer: RootId, offset: usize, length: usize) -> Done {
+fn enqueue_chunk(
+    c: &mut Context<'_>,
+    controller: RootId,
+    buffer: RootId,
+    offset: usize,
+    length: usize,
+) -> Done {
     let entry = chunk_record(c, buffer, offset, length)?;
     let queue = get(c, controller, QUEUE)?;
     list::push(c, queue, entry)?;
@@ -522,7 +621,11 @@ fn enqueue_detached_pull_into(c: &mut Context<'_>, controller: RootId, descripto
 }
 
 /// `readableByteStreamControllerFillPullIntoDescriptorFromQueue(controller, desc)`.
-fn fill_from_queue(c: &mut Context<'_>, controller: RootId, descriptor: RootId) -> Result<bool, RootedError> {
+fn fill_from_queue(
+    c: &mut Context<'_>,
+    controller: RootId,
+    descriptor: RootId,
+) -> Result<bool, RootedError> {
     let buffer = get(c, descriptor, desc::BUFFER)?;
     let length = size(c, descriptor, desc::BYTE_LENGTH)?;
     let offset = size(c, descriptor, desc::BYTE_OFFSET)?;
@@ -577,12 +680,20 @@ fn process_pull_intos(c: &mut Context<'_>, controller: RootId) -> Result<Vec<Roo
     Ok(filled)
 }
 
-fn respond_in_readable_state(c: &mut Context<'_>, controller: RootId, written: usize, descriptor: RootId) -> Done {
+fn respond_in_readable_state(
+    c: &mut Context<'_>,
+    controller: RootId,
+    written: usize,
+    descriptor: RootId,
+) -> Done {
     let stream = stream_of(c, controller)?;
     let filled = size(c, descriptor, desc::BYTES_FILLED)?;
     let length = size(c, descriptor, desc::BYTE_LENGTH)?;
     if filled + written > length {
-        return Err(throw(c, WebError::InvalidStateRange("The buffer size is invalid")));
+        return Err(throw(
+            c,
+            WebError::InvalidStateRange("The buffer size is invalid"),
+        ));
     }
     fill_head(c, descriptor, written)?;
     if kind(c, descriptor)? == PullInto::None {
@@ -626,7 +737,10 @@ fn respond_with_new_view(c: &mut Context<'_>, controller: RootId, view: RootId) 
     let filled = size(c, descriptor, desc::BYTES_FILLED)?;
     let length = size(c, descriptor, desc::BYTE_LENGTH)?;
     let buffer_byte_length = size(c, descriptor, desc::BUFFER_BYTE_LENGTH)?;
-    if offset + filled != parts.offset || filled + parts.length > length || buffer_byte_length != view_buffer_length {
+    if offset + filled != parts.offset
+        || filled + parts.length > length
+        || buffer_byte_length != view_buffer_length
+    {
         return Err(throw(c, WebError::ArgValueRange("view", view)));
     }
     let buffer = transfer(c, parts.buffer)?;
@@ -735,10 +849,17 @@ pub(crate) fn release_steps(c: &mut Context<'_>, controller: RootId) -> Done {
 }
 
 /// `validateBuffer(value, name)`.
-fn validate_view(c: &mut Context<'_>, value: RootId, name: &str) -> Result<super::ViewParts, RootedError> {
+fn validate_view(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<super::ViewParts, RootedError> {
     match view_parts(c, value)? {
         Some(parts) => Ok(parts),
-        None => Err(throw(c, WebError::ArgType(name, "Buffer, TypedArray, or DataView", value))),
+        None => Err(throw(
+            c,
+            WebError::ArgType(name, "Buffer, TypedArray, or DataView", value),
+        )),
     }
 }
 
@@ -758,46 +879,82 @@ fn reader_read_steps(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     let reader = this_state(c, this, Brand::ByobReader)?;
     let view = arg(c, args, 0);
     let Some(parts) = view_parts(c, view)? else {
-        return Err(throw(c, WebError::ArgType("view", "Buffer, TypedArray, or DataView", view)));
+        return Err(throw(
+            c,
+            WebError::ArgType("view", "Buffer, TypedArray, or DataView", view),
+        ));
     };
     let options = dictionary(c, args, 1, "options", Dictionary::ObjectsAndNull)?;
     let buffer_byte_length = buffer_length(c, parts.buffer);
     if parts.length == 0 || buffer_byte_length == 0 {
-        return Err(throw(c, WebError::InvalidState("View or Viewed ArrayBuffer is zero-length or detached")));
+        return Err(throw(
+            c,
+            WebError::InvalidState("View or Viewed ArrayBuffer is zero-length or detached"),
+        ));
     }
     let min = optional(c, options, "min")?;
-    let min = if super::is_nullish(c, min) { c.number(1.0) } else { min };
+    let min = if super::is_nullish(c, min) {
+        c.number(1.0)
+    } else {
+        min
+    };
     let Some(minimum) = c.rooted_value(min).and_then(|value| value.as_number()) else {
         return Err(throw(c, WebError::ArgType("options.min", "number", min)));
     };
     if minimum.fract() != 0.0 || !minimum.is_finite() {
-        return Err(throw(c, WebError::ArgValueBecause("options.min", min, "must be an integer")));
+        return Err(throw(
+            c,
+            WebError::ArgValueBecause("options.min", min, "must be an integer"),
+        ));
     }
     if minimum <= 0.0 {
-        return Err(throw(c, WebError::ArgValueBecause("options.min", min, "must be greater than 0")));
+        return Err(throw(
+            c,
+            WebError::ArgValueBecause("options.min", min, "must be greater than 0"),
+        ));
     }
     if parts.data_view {
         if minimum > parts.length as f64 {
-            return Err(throw(c, WebError::OutOfRange("options.min", "<= view.byteLength", min)));
+            return Err(throw(
+                c,
+                WebError::OutOfRange("options.min", "<= view.byteLength", min),
+            ));
         }
     } else {
         let length = get(c, view, "length")?;
         if minimum > c.to_number(length)? {
-            return Err(throw(c, WebError::OutOfRange("options.min", "<= view.length", min)));
+            return Err(throw(
+                c,
+                WebError::OutOfRange("options.min", "<= view.length", min),
+            ));
         }
     }
     let stream = get(c, reader, STREAM)?;
     if is_undefined(c, stream) {
-        return Err(throw(c, WebError::InvalidState("The reader is not attached to a stream")));
+        return Err(throw(
+            c,
+            WebError::InvalidState("The reader is not attached to a stream"),
+        ));
     }
     let promise = deferred(c)?;
-    let request = new_request(c, ReadSteps::Into, &[PROMISE, crate::modules::keys::KIND], &[promise])?;
+    let request = new_request(
+        c,
+        ReadSteps::Into,
+        &[PROMISE, crate::modules::keys::KIND],
+        &[promise],
+    )?;
     byob_read(c, reader, view, minimum as usize, request)?;
     Ok(promise)
 }
 
 /// `readableStreamBYOBReaderRead(reader, view, min, readIntoRequest)`.
-fn byob_read(c: &mut Context<'_>, reader: RootId, view: RootId, minimum: usize, request: RootId) -> Done {
+fn byob_read(
+    c: &mut Context<'_>,
+    reader: RootId,
+    view: RootId,
+    minimum: usize,
+    request: RootId,
+) -> Done {
     let stream = get(c, reader, STREAM)?;
     put_flag(c, stream, super::readable::field::DISTURBED, true)?;
     if state(c, stream)? == State::Errored {
@@ -815,16 +972,29 @@ pub(crate) fn tee(c: &mut Context<'_>, stream: RootId) -> Outcome {
     let reader = readable::default_reader(c, stream)?;
     let reader = slots(c, reader)?;
     let cancel_promise = deferred(c)?;
-    let tee = record(c, &[tee::STREAM, tee::READER, tee::CANCEL_PROMISE], &[stream, reader, cancel_promise])?;
-    for name in [tee::READING, tee::READ_AGAIN1, tee::READ_AGAIN2, tee::CANCELED1, tee::CANCELED2, tee::CANCEL_RESOLVED] {
+    let tee = record(
+        c,
+        &[tee::STREAM, tee::READER, tee::CANCEL_PROMISE],
+        &[stream, reader, cancel_promise],
+    )?;
+    for name in [
+        tee::READING,
+        tee::READ_AGAIN1,
+        tee::READ_AGAIN2,
+        tee::CANCELED1,
+        tee::CANCELED2,
+        tee::CANCEL_RESOLVED,
+    ] {
         put_flag(c, tee, name, false)?;
     }
     let undefined = c.undefined();
     let mut branches = [undefined; 2];
-    for (index, (name, pull, cancel_member)) in
-        [(tee::BRANCH1, Member::TeePull1, Member::TeeCancel1), (tee::BRANCH2, Member::TeePull2, Member::TeeCancel2)]
-            .into_iter()
-            .enumerate()
+    for (index, (name, pull, cancel_member)) in [
+        (tee::BRANCH1, Member::TeePull1, Member::TeeCancel1),
+        (tee::BRANCH2, Member::TeePull2, Member::TeeCancel2),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let pull = function(c, pull, "", &[tee])?;
         let cancel_algorithm = function(c, cancel_member, "", &[tee])?;
@@ -838,7 +1008,14 @@ pub(crate) fn tee(c: &mut Context<'_>, stream: RootId) -> Outcome {
 
 fn forward_reader_error(c: &mut Context<'_>, tee: RootId, reader: RootId) -> Done {
     let closed = get(c, reader, super::readable::field::CLOSED)?;
-    upon(c, closed, None, Some(Member::TeeReaderError), &[tee, reader]).map(drop)
+    upon(
+        c,
+        closed,
+        None,
+        Some(Member::TeeReaderError),
+        &[tee, reader],
+    )
+    .map(drop)
 }
 
 fn branch_controller(c: &mut Context<'_>, tee: RootId, second: bool) -> Outcome {
@@ -846,7 +1023,15 @@ fn branch_controller(c: &mut Context<'_>, tee: RootId, second: bool) -> Outcome 
 }
 
 fn canceled(c: &mut Context<'_>, tee: RootId, second: bool) -> Result<bool, RootedError> {
-    flag(c, tee, if second { tee::CANCELED2 } else { tee::CANCELED1 })
+    flag(
+        c,
+        tee,
+        if second {
+            tee::CANCELED2
+        } else {
+            tee::CANCELED1
+        },
+    )
 }
 
 fn pull_with_default_reader(c: &mut Context<'_>, tee: RootId) -> Done {
@@ -860,7 +1045,12 @@ fn pull_with_default_reader(c: &mut Context<'_>, tee: RootId) -> Done {
         forward_reader_error(c, tee, fresh)?;
     }
     let reader = get(c, tee, tee::READER)?;
-    let request = new_request(c, ReadSteps::ByteTee, &[request::TEE, crate::modules::keys::KIND], &[tee])?;
+    let request = new_request(
+        c,
+        ReadSteps::ByteTee,
+        &[request::TEE, crate::modules::keys::KIND],
+        &[tee],
+    )?;
     readable::default_reader_read(c, reader, request)
 }
 
@@ -876,13 +1066,27 @@ fn pull_with_byob_reader(c: &mut Context<'_>, tee: RootId, view: RootId, second:
     }
     let reader = get(c, tee, tee::READER)?;
     let branch = c.boolean(second);
-    let request = new_request(c, ReadSteps::ByteTeeInto, &[request::TEE, request::BRANCH, crate::modules::keys::KIND], &[tee, branch])?;
+    let request = new_request(
+        c,
+        ReadSteps::ByteTeeInto,
+        &[request::TEE, request::BRANCH, crate::modules::keys::KIND],
+        &[tee, branch],
+    )?;
     byob_read(c, reader, view, 1, request)
 }
 
 fn tee_pull(c: &mut Context<'_>, tee: RootId, second: bool) -> Outcome {
     if flag(c, tee, tee::READING)? {
-        put_flag(c, tee, if second { tee::READ_AGAIN2 } else { tee::READ_AGAIN1 }, true)?;
+        put_flag(
+            c,
+            tee,
+            if second {
+                tee::READ_AGAIN2
+            } else {
+                tee::READ_AGAIN1
+            },
+            true,
+        )?;
         return resolved_undefined(c);
     }
     put_flag(c, tee, tee::READING, true)?;
@@ -899,8 +1103,11 @@ fn tee_pull(c: &mut Context<'_>, tee: RootId, second: bool) -> Outcome {
 }
 
 fn tee_cancel(c: &mut Context<'_>, tee: RootId, reason: RootId, second: bool) -> Outcome {
-    let (mine, reason_field, other) =
-        if second { (tee::CANCELED2, tee::REASON2, tee::CANCELED1) } else { (tee::CANCELED1, tee::REASON1, tee::CANCELED2) };
+    let (mine, reason_field, other) = if second {
+        (tee::CANCELED2, tee::REASON2, tee::CANCELED1)
+    } else {
+        (tee::CANCELED1, tee::REASON1, tee::CANCELED2)
+    };
     put_flag(c, tee, mine, true)?;
     put(c, tee, reason_field, reason)?;
     if flag(c, tee, other)? {
@@ -973,7 +1180,9 @@ fn tee_chunk_task(c: &mut Context<'_>, request: RootId, chunk: RootId) -> Done {
                 Err(failure) => return fail_both(c, failure),
             }
         }
-        for (branch, canceled, value) in [(false, canceled1, chunk), (true, canceled2, second_chunk)] {
+        for (branch, canceled, value) in
+            [(false, canceled1, chunk), (true, canceled2, second_chunk)]
+        {
             if !canceled {
                 let controller = branch_controller(c, tee, branch)?;
                 enqueue(c, controller, value)?;
@@ -1075,9 +1284,27 @@ const READER_MEMBERS: [ClassMember<Member>; 4] = [
 
 pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
     for (brand, construct, inspect, length, members) in [
-        (Brand::ByteController, Member::ControllerConstruct, Member::ControllerInspect, 0, &CONTROLLER_MEMBERS[..]),
-        (Brand::ByobRequest, Member::RequestConstruct, Member::RequestInspect, 0, &REQUEST_MEMBERS[..]),
-        (Brand::ByobReader, Member::ReaderConstruct, Member::ReaderInspect, 1, &READER_MEMBERS[..]),
+        (
+            Brand::ByteController,
+            Member::ControllerConstruct,
+            Member::ControllerInspect,
+            0,
+            &CONTROLLER_MEMBERS[..],
+        ),
+        (
+            Brand::ByobRequest,
+            Member::RequestConstruct,
+            Member::RequestInspect,
+            0,
+            &REQUEST_MEMBERS[..],
+        ),
+        (
+            Brand::ByobReader,
+            Member::ReaderConstruct,
+            Member::ReaderInspect,
+            1,
+            &READER_MEMBERS[..],
+        ),
     ] {
         let constructor = class(c, brand, construct, length, inspect)?;
         let prototype = get(c, constructor, "prototype")?;
@@ -1095,7 +1322,14 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     let member: Member = current(c)?;
     match member {
         Member::ControllerConstruct | Member::RequestConstruct => {
-            super::require_new(c, if member == Member::ControllerConstruct { Brand::ByteController.name() } else { Brand::ByobRequest.name() })?;
+            super::require_new(
+                c,
+                if member == Member::ControllerConstruct {
+                    Brand::ByteController.name()
+                } else {
+                    Brand::ByobRequest.name()
+                },
+            )?;
             Err(throw(c, WebError::IllegalConstructor))
         }
         Member::ByobRequestGetter => {
@@ -1109,11 +1343,17 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::Close => {
             let controller = controller_of(c, this)?;
             if flag(c, controller, CLOSE_REQUESTED)? {
-                return Err(throw(c, WebError::InvalidState("Controller is already closed")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState("Controller is already closed"),
+                ));
             }
             let stream = stream_of(c, controller)?;
             if state(c, stream)? != State::Readable {
-                return Err(throw(c, WebError::InvalidState("ReadableStream is already closed")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState("ReadableStream is already closed"),
+                ));
             }
             close(c, controller)?;
             Ok(c.undefined())
@@ -1124,14 +1364,23 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let parts = validate_view(c, chunk, "buffer")?;
             let buffer_byte_length = buffer_length(c, parts.buffer);
             if parts.length == 0 || buffer_byte_length == 0 {
-                return Err(throw(c, WebError::InvalidState("chunk ArrayBuffer is zero-length or detached")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState("chunk ArrayBuffer is zero-length or detached"),
+                ));
             }
             if flag(c, controller, CLOSE_REQUESTED)? {
-                return Err(throw(c, WebError::InvalidState("Controller is already closed")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState("Controller is already closed"),
+                ));
             }
             let stream = stream_of(c, controller)?;
             if state(c, stream)? != State::Readable {
-                return Err(throw(c, WebError::InvalidState("ReadableStream is already closed")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState("ReadableStream is already closed"),
+                ));
             }
             enqueue(c, controller, chunk)?;
             Ok(c.undefined())
@@ -1155,12 +1404,18 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let request = this_state(c, this, Brand::ByobRequest)?;
             let controller = get(c, request, CONTROLLER)?;
             if is_undefined(c, controller) {
-                return Err(throw(c, WebError::InvalidState("This BYOB request has been invalidated")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState("This BYOB request has been invalidated"),
+                ));
             }
             let view = get(c, request, VIEW)?;
             if let Some(parts) = view_parts(c, view)? {
                 if is_detached(c, parts.buffer)? {
-                    return Err(throw(c, WebError::InvalidState("Viewed ArrayBuffer is detached")));
+                    return Err(throw(
+                        c,
+                        WebError::InvalidState("Viewed ArrayBuffer is detached"),
+                    ));
                 }
             }
             let written = arg(c, args, 0);
@@ -1171,12 +1426,18 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let request = this_state(c, this, Brand::ByobRequest)?;
             let controller = get(c, request, CONTROLLER)?;
             if is_undefined(c, controller) {
-                return Err(throw(c, WebError::InvalidState("This BYOB request has been invalidated")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState("This BYOB request has been invalidated"),
+                ));
             }
             let view = arg(c, args, 0);
             let parts = validate_view(c, view, "view")?;
             if is_detached(c, parts.buffer)? {
-                return Err(throw(c, WebError::InvalidState("Viewed ArrayBuffer is detached")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState("Viewed ArrayBuffer is detached"),
+                ));
             }
             respond_with_new_view(c, controller, view)?;
             Ok(c.undefined())
@@ -1185,7 +1446,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let request = this_state(c, this, Brand::ByobRequest)?;
             let view = get(c, request, VIEW)?;
             let controller = get(c, request, CONTROLLER)?;
-            let controller = if is_undefined(c, controller) { controller } else { get(c, controller, SELF)? };
+            let controller = if is_undefined(c, controller) {
+                controller
+            } else {
+                get(c, controller, SELF)?
+            };
             let data = literal(c, &["view", "controller"], &[view, controller])?;
             custom_inspect(c, this, Brand::ByobRequest.name(), data, args)
         }
@@ -1202,7 +1467,13 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let reason = arg(c, args, 0);
             readable::reader_cancel(c, this, Brand::ByobReader, reason)
         }
-        Member::ReaderInspect => readable::reader_inspect(c, this, Brand::ByobReader, &["stream", "readIntoRequests", "close"], args),
+        Member::ReaderInspect => readable::reader_inspect(
+            c,
+            this,
+            Brand::ByobReader,
+            &["stream", "readIntoRequests", "close"],
+            args,
+        ),
         Member::StartFulfilled => {
             let [controller] = captured(c)?;
             put_flag(c, controller, STARTED, true)?;

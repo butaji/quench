@@ -1,35 +1,37 @@
-use std::mem::MaybeUninit;
 use std::borrow::Cow;
 use std::cell::{OnceCell, UnsafeCell};
 use std::hash::{Hash, Hasher};
+use std::mem::MaybeUninit;
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::unicode::{HIGH_SURROGATE_END, HIGH_SURROGATE_START, LOW_SURROGATE_END, LOW_SURROGATE_START};
+use crate::unicode::{
+    HIGH_SURROGATE_END, HIGH_SURROGATE_START, LOW_SURROGATE_END, LOW_SURROGATE_START,
+};
 
 mod append_buffer;
-mod short_ascii;
-pub mod native_string;
 mod concat_all;
+pub mod native_string;
 mod parts;
 mod payload;
-pub(crate) use parts::{Part, Parts, MAX_PARTS, MIN_PARTS};
+mod short_ascii;
+pub(crate) use parts::{MAX_PARTS, MIN_PARTS, Part, Parts};
 mod search;
-pub(crate) use search::scans;
 pub(super) use concat_all::JsStringBuilder;
-pub(crate) mod split;
-mod text_hash;
+pub(crate) use search::scans;
 mod conversions;
 mod host_text;
+pub(crate) mod split;
+mod text_hash;
+use append_buffer::{APPEND_BUFFER_MIN_UNITS, AppendBuffer};
 use host_text::utf16_lossy;
-pub(crate) use text_hash::{str_text_hash, table_hash, TextHash};
-use append_buffer::{AppendBuffer, APPEND_BUFFER_MIN_UNITS};
+pub(crate) use text_hash::{TextHash, str_text_hash, table_hash};
 
-mod rope_flattening;
 mod host_string_interop;
+mod rope_flattening;
+mod string_concat;
 mod string_constructors;
 mod unit_access;
-mod string_concat;
 
 /// Bytes of text made on demand since the collector last took them. A string is charged its
 /// flat bytes when allocated; text made later is charged here, so collections follow the
@@ -105,17 +107,27 @@ fn wide_units(text: &str, length: usize) -> Rc<[u16]> {
     let mut written = 0;
     let mut rest = text;
     while !rest.is_empty() {
-        let ascii = rest.bytes().position(|byte| !byte.is_ascii()).unwrap_or(rest.len());
+        let ascii = rest
+            .bytes()
+            .position(|byte| !byte.is_ascii())
+            .unwrap_or(rest.len());
         let (run, tail) = rest.split_at(ascii);
-        let slots = output.get_mut(written..written + run.len()).expect("the text has the units counted for it");
+        let slots = output
+            .get_mut(written..written + run.len())
+            .expect("the text has the units counted for it");
         for (slot, &byte) in slots.iter_mut().zip(run.as_bytes()) {
             slot.write(u16::from(byte));
         }
         written += run.len();
-        let Some(character) = tail.chars().next() else { break };
+        let Some(character) = tail.chars().next() else {
+            break;
+        };
         let mut units = [0; MAX_UNITS_PER_CHARACTER];
         for &unit in character.encode_utf16(&mut units).iter() {
-            output.get_mut(written).expect("the text has the units counted for it").write(unit);
+            output
+                .get_mut(written)
+                .expect("the text has the units counted for it")
+                .write(unit);
             written += 1;
         }
         rest = &tail[character.len_utf8()..];
@@ -130,7 +142,10 @@ fn wide_units(text: &str, length: usize) -> Rc<[u16]> {
 /// The same count as `text.encode_utf16().count()`, without encoding.
 fn utf16_len(text: &str) -> usize {
     text.bytes()
-        .map(|byte| usize::from(byte.is_ascii() || byte >= UTF8_LEAD_MIN) + usize::from(byte >= UTF8_FOUR_BYTE_LEAD_MIN))
+        .map(|byte| {
+            usize::from(byte.is_ascii() || byte >= UTF8_LEAD_MIN)
+                + usize::from(byte >= UTF8_FOUR_BYTE_LEAD_MIN)
+        })
         .sum()
 }
 
@@ -156,8 +171,12 @@ fn wide_utf8_len(units: &[u16]) -> usize {
     let pairs = if surrogates == 0 {
         0
     } else {
-        units.windows(UNITS_PER_PAIR)
-            .filter(|pair| (HIGH_SURROGATE_START..=HIGH_SURROGATE_END).contains(&pair[0]) && (LOW_SURROGATE_START..=LOW_SURROGATE_END).contains(&pair[1]))
+        units
+            .windows(UNITS_PER_PAIR)
+            .filter(|pair| {
+                (HIGH_SURROGATE_START..=HIGH_SURROGATE_END).contains(&pair[0])
+                    && (LOW_SURROGATE_START..=LOW_SURROGATE_END).contains(&pair[1])
+            })
             .count()
     };
     units.len() + extra - UNITS_PER_PAIR * pairs
@@ -317,7 +336,9 @@ impl FlatUnits {
             Self::AsciiSlice(slice) => slice.range.len(),
             Self::Wide(units) => units.len(),
             Self::WideSlice(slice) => slice.range.len(),
-            Self::AsciiPrefix(_, length) | Self::WidePrefix(_, length) | Self::Latin1Prefix(_, length) => *length as usize,
+            Self::AsciiPrefix(_, length)
+            | Self::WidePrefix(_, length)
+            | Self::Latin1Prefix(_, length) => *length as usize,
             Self::Latin1(units) => units.len(),
             Self::Parts(_) => parts::not_written_out(),
         }
@@ -327,22 +348,34 @@ impl FlatUnits {
     #[inline(always)]
     pub(crate) fn unit(&self, index: usize) -> Option<u16> {
         match self {
-            Self::Short(text) => text.as_str().as_bytes().get(index).map(|byte| u16::from(*byte)),
+            Self::Short(text) => text
+                .as_str()
+                .as_bytes()
+                .get(index)
+                .map(|byte| u16::from(*byte)),
             Self::Ascii(text) => text.as_bytes().get(index).map(|byte| u16::from(*byte)),
             Self::AsciiSlice(slice) => (index < slice.range.len())
                 .then(|| u16::from(slice.text.as_bytes()[slice.range.start + index])),
             Self::Wide(units) => units.get(index).copied(),
-            Self::WideSlice(slice) => (index < slice.range.len())
-                .then(|| slice.units[slice.range.start + index]),
-            Self::AsciiPrefix(buffer, length) => buffer.prefix(*length).get(index).map(|byte| u16::from(*byte)),
+            Self::WideSlice(slice) => {
+                (index < slice.range.len()).then(|| slice.units[slice.range.start + index])
+            }
+            Self::AsciiPrefix(buffer, length) => buffer
+                .prefix(*length)
+                .get(index)
+                .map(|byte| u16::from(*byte)),
             Self::WidePrefix(buffer, length) => buffer.prefix(*length).get(index).copied(),
             Self::Latin1(units) => units.get(index).map(|byte| u16::from(*byte)),
-            Self::Latin1Prefix(buffer, length) => buffer.prefix(*length).get(index).map(|byte| u16::from(*byte)),
+            Self::Latin1Prefix(buffer, length) => buffer
+                .prefix(*length)
+                .get(index)
+                .map(|byte| u16::from(*byte)),
             Self::Parts(_) => parts::not_written_out(),
         }
     }
 
-    #[inline(always)] pub fn view(&self) -> Units<'_> {
+    #[inline(always)]
+    pub fn view(&self) -> Units<'_> {
         match self {
             Self::Short(text) => Units::Ascii(text.as_str().as_bytes()),
             Self::Ascii(_) | Self::AsciiSlice(_) => {
@@ -368,19 +401,41 @@ impl FlatUnits {
             Self::Ascii(text) => Some(text.len()),
             Self::AsciiSlice(slice) => Some(slice.range.len()),
             Self::AsciiPrefix(_, length) => Some(*length as usize),
-            Self::Wide(_) | Self::WideSlice(_) | Self::WidePrefix(..) | Self::Latin1(_) | Self::Latin1Prefix(..) | Self::Parts(_) => None,
+            Self::Wide(_)
+            | Self::WideSlice(_)
+            | Self::WidePrefix(..)
+            | Self::Latin1(_)
+            | Self::Latin1Prefix(..)
+            | Self::Parts(_) => None,
         }
     }
 
     /// Whether the units are known to be ASCII; a wide slice may be, but is not known to be.
-    #[inline] pub(crate) fn is_ascii(&self) -> bool {
-        !matches!(self, Self::Wide(_) | Self::WideSlice(_) | Self::WidePrefix(..) | Self::Latin1(_) | Self::Latin1Prefix(..))
+    #[inline]
+    pub(crate) fn is_ascii(&self) -> bool {
+        !matches!(
+            self,
+            Self::Wide(_)
+                | Self::WideSlice(_)
+                | Self::WidePrefix(..)
+                | Self::Latin1(_)
+                | Self::Latin1Prefix(..)
+        )
     }
 
     /// Whether every unit is at most U+00FF, so the units fit one byte each. Known from the
     /// form: a wide form may hold narrow units too, which it does not claim.
-    #[inline] pub(crate) fn is_narrow(&self) -> bool {
-        matches!(self, Self::Short(_) | Self::Ascii(_) | Self::AsciiSlice(_) | Self::AsciiPrefix(..) | Self::Latin1(_) | Self::Latin1Prefix(..))
+    #[inline]
+    pub(crate) fn is_narrow(&self) -> bool {
+        matches!(
+            self,
+            Self::Short(_)
+                | Self::Ascii(_)
+                | Self::AsciiSlice(_)
+                | Self::AsciiPrefix(..)
+                | Self::Latin1(_)
+                | Self::Latin1Prefix(..)
+        )
     }
 
     /// The shared wide storage these units view and the units they cover.
@@ -388,7 +443,14 @@ impl FlatUnits {
         match self {
             Self::Wide(units) => Some((units, 0..units.len())),
             Self::WideSlice(slice) => Some((&slice.units, slice.range.clone())),
-            Self::Short(_) | Self::Ascii(_) | Self::AsciiSlice(_) | Self::AsciiPrefix(..) | Self::WidePrefix(..) | Self::Latin1(_) | Self::Latin1Prefix(..) | Self::Parts(_) => None,
+            Self::Short(_)
+            | Self::Ascii(_)
+            | Self::AsciiSlice(_)
+            | Self::AsciiPrefix(..)
+            | Self::WidePrefix(..)
+            | Self::Latin1(_)
+            | Self::Latin1Prefix(..)
+            | Self::Parts(_) => None,
         }
     }
 
@@ -399,8 +461,15 @@ impl FlatUnits {
             Self::Ascii(text) => text,
             Self::AsciiSlice(slice) => &slice.text[slice.range.clone()],
             // SAFETY: an ASCII buffer holds only ASCII bytes, which are UTF-8.
-            Self::AsciiPrefix(buffer, length) => unsafe { std::str::from_utf8_unchecked(buffer.prefix(*length)) },
-            Self::Wide(_) | Self::WideSlice(_) | Self::WidePrefix(..) | Self::Latin1(_) | Self::Latin1Prefix(..) | Self::Parts(_) => return None,
+            Self::AsciiPrefix(buffer, length) => unsafe {
+                std::str::from_utf8_unchecked(buffer.prefix(*length))
+            },
+            Self::Wide(_)
+            | Self::WideSlice(_)
+            | Self::WidePrefix(..)
+            | Self::Latin1(_)
+            | Self::Latin1Prefix(..)
+            | Self::Parts(_) => return None,
         })
     }
 
@@ -409,7 +478,14 @@ impl FlatUnits {
         match self {
             Self::Ascii(text) => Some((text, 0..text.len())),
             Self::AsciiSlice(slice) => Some((&slice.text, slice.range.clone())),
-            Self::Short(_) | Self::Wide(_) | Self::WideSlice(_) | Self::AsciiPrefix(..) | Self::WidePrefix(..) | Self::Latin1(_) | Self::Latin1Prefix(..) | Self::Parts(_) => None,
+            Self::Short(_)
+            | Self::Wide(_)
+            | Self::WideSlice(_)
+            | Self::AsciiPrefix(..)
+            | Self::WidePrefix(..)
+            | Self::Latin1(_)
+            | Self::Latin1Prefix(..)
+            | Self::Parts(_) => None,
         }
     }
 
@@ -503,7 +579,9 @@ impl<'a> Units<'a> {
 
     pub(crate) fn get(self, index: usize) -> Option<u16> {
         match self {
-            Self::Ascii(bytes) | Self::Latin1(bytes) => bytes.get(index).map(|byte| u16::from(*byte)),
+            Self::Ascii(bytes) | Self::Latin1(bytes) => {
+                bytes.get(index).map(|byte| u16::from(*byte))
+            }
             Self::Wide(units) => units.get(index).copied(),
         }
     }
@@ -571,14 +649,18 @@ impl<'a> Units<'a> {
     /// The units as UTF-16, borrowed when they already are.
     pub(crate) fn wide(self) -> Cow<'a, [u16]> {
         match self {
-            Self::Ascii(bytes) | Self::Latin1(bytes) => Cow::Owned(bytes.iter().map(|byte| u16::from(*byte)).collect()),
+            Self::Ascii(bytes) | Self::Latin1(bytes) => {
+                Cow::Owned(bytes.iter().map(|byte| u16::from(*byte)).collect())
+            }
             Self::Wide(units) => Cow::Borrowed(units),
         }
     }
 
     pub(crate) fn extend_into(self, output: &mut Vec<u16>) {
         match self {
-            Self::Ascii(bytes) | Self::Latin1(bytes) => output.extend(bytes.iter().map(|byte| u16::from(*byte))),
+            Self::Ascii(bytes) | Self::Latin1(bytes) => {
+                output.extend(bytes.iter().map(|byte| u16::from(*byte)))
+            }
             Self::Wide(units) => output.extend_from_slice(units),
         }
     }
@@ -586,13 +668,14 @@ impl<'a> Units<'a> {
     pub(crate) fn starts_with(self, prefix: Units<'_>) -> bool {
         prefix.len() <= self.len() && self.slice(0..prefix.len()) == prefix
     }
-
 }
 
 impl PartialEq for Units<'_> {
     fn eq(&self, other: &Self) -> bool {
         match (*self, *other) {
-            (Self::Ascii(left) | Self::Latin1(left), Self::Ascii(right) | Self::Latin1(right)) => left == right,
+            (Self::Ascii(left) | Self::Latin1(left), Self::Ascii(right) | Self::Latin1(right)) => {
+                left == right
+            }
             (Self::Wide(left), Self::Wide(right)) => left == right,
             (left, right) => left.len() == right.len() && left.iter().eq(right.iter()),
         }
@@ -634,7 +717,9 @@ impl PartialEq<Vec<u16>> for Units<'_> {
 impl Ord for Units<'_> {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         match (*self, *other) {
-            (Self::Ascii(left) | Self::Latin1(left), Self::Ascii(right) | Self::Latin1(right)) => left.cmp(right),
+            (Self::Ascii(left) | Self::Latin1(left), Self::Ascii(right) | Self::Latin1(right)) => {
+                left.cmp(right)
+            }
             (Self::Wide(left), Self::Wide(right)) => left.cmp(right),
             (left, right) => left.iter().cmp(right.iter()),
         }
@@ -681,7 +766,9 @@ impl Iterator for UnitsIter<'_> {
 impl DoubleEndedIterator for UnitsIter<'_> {
     fn next_back(&mut self) -> Option<u16> {
         match self {
-            Self::Ascii(bytes) | Self::Latin1(bytes) => bytes.next_back().map(|byte| u16::from(*byte)),
+            Self::Ascii(bytes) | Self::Latin1(bytes) => {
+                bytes.next_back().map(|byte| u16::from(*byte))
+            }
             Self::Wide(units) => units.next_back().copied(),
         }
     }
@@ -725,8 +812,15 @@ fn latin1_units(bytes: &[u8]) -> FlatUnits {
 /// The canonical storage of non-ASCII `text`: Latin-1 when every character is at most U+00FF
 /// (one unit each), else UTF-16.
 fn non_ascii_text_units(text: &str) -> FlatUnits {
-    if text.chars().all(|character| u32::from(character) <= u32::from(LATIN1_MAX_UNIT)) {
-        return FlatUnits::Latin1(text.chars().map(|character| character as u32 as u8).collect());
+    if text
+        .chars()
+        .all(|character| u32::from(character) <= u32::from(LATIN1_MAX_UNIT))
+    {
+        return FlatUnits::Latin1(
+            text.chars()
+                .map(|character| character as u32 as u8)
+                .collect(),
+        );
     }
     FlatUnits::Wide(wide_units(text, text.encode_utf16().count()))
 }
@@ -890,12 +984,17 @@ impl JsStringInner {
             if let Some(units) = part.flat.get() {
                 match units.view() {
                     // SAFETY: ASCII units are UTF-8.
-                    Units::Ascii(bytes) => text.push_str(unsafe { std::str::from_utf8_unchecked(bytes) }),
+                    Units::Ascii(bytes) => {
+                        text.push_str(unsafe { std::str::from_utf8_unchecked(bytes) })
+                    }
                     Units::Latin1(bytes) => text.push_str(&latin1_text(bytes)),
                     Units::Wide(units) => {
                         let host = part.cached_host()?;
-                        let pairs_at_ends = units.first().is_some_and(|&u| (LOW_SURROGATE_START..=LOW_SURROGATE_END).contains(&u))
-                            || units.last().is_some_and(|&u| (HIGH_SURROGATE_START..=HIGH_SURROGATE_END).contains(&u));
+                        let pairs_at_ends = units.first().is_some_and(|&u| {
+                            (LOW_SURROGATE_START..=LOW_SURROGATE_END).contains(&u)
+                        }) || units.last().is_some_and(|&u| {
+                            (HIGH_SURROGATE_START..=HIGH_SURROGATE_END).contains(&u)
+                        });
                         if pairs_at_ends {
                             return None;
                         }
@@ -927,7 +1026,9 @@ impl JsStringInner {
                 visit(Units::Wide(&wide_units(host, part.length as usize)));
                 continue;
             }
-            let (left, right) = part.halves().expect("an unflattened string is a rope or decoded text");
+            let (left, right) = part
+                .halves()
+                .expect("an unflattened string is a rope or decoded text");
             pending.push(right);
             pending.push(left);
         }

@@ -50,8 +50,14 @@ impl Vm {
             return Err(JsError("DataView buffer is invalid".into()));
         };
         let mut guard = bytes.make_mut();
-        crate::staged::typed_view::data_view_store_bits(&mut guard[..], index, width, value, little_endian)
-            .ok_or_else(|| JsError("DataView byte offset is out of range".into()))
+        crate::staged::typed_view::data_view_store_bits(
+            &mut guard[..],
+            index,
+            width,
+            value,
+            little_endian,
+        )
+        .ok_or_else(|| JsError("DataView byte offset is out of range".into()))
     }
 
     /// The Number of the element `kind` at `index` of `buffer` in the given byte order: the

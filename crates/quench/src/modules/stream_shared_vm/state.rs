@@ -2,8 +2,12 @@
 //! accessors projecting it, and the high water mark policy.
 
 use super::errors::{self, StreamError};
-use super::{define_accessor, define_methods, get_slot, intrinsic, put_number, put_slot, Class, Key, Slot};
-use crate::modules::js::{arg, call_method, closure, get, is_nullish, is_undefined, put, Context, Outcome};
+use super::{
+    Class, Key, Slot, define_accessor, define_methods, get_slot, intrinsic, put_number, put_slot,
+};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, closure, get, is_nullish, is_undefined, put,
+};
 use quench_runtime::{RootId, RootedError};
 
 /// Bits both states share (`internal/streams/utils`).
@@ -91,7 +95,12 @@ pub(crate) fn set_bits(c: &mut Context<'_>, state: RootId, value: u32) -> Result
 }
 
 /// `state[kState] = (state[kState] | set) & ~clear`; the new field.
-pub(crate) fn change(c: &mut Context<'_>, state: RootId, set: u32, clear: u32) -> Result<u32, RootedError> {
+pub(crate) fn change(
+    c: &mut Context<'_>,
+    state: RootId,
+    set: u32,
+    clear: u32,
+) -> Result<u32, RootedError> {
     let value = (bits(c, state)? | set) & !clear;
     set_bits(c, state, value)?;
     Ok(value)
@@ -116,11 +125,20 @@ enum Field {
     Flag(u32),
     /// A value held in `slot` while `bit` is set. `always` stores every assigned value,
     /// not only truthy ones.
-    Held { bit: u32, slot: Slot, absent: Absent, always: bool },
+    Held {
+        bit: u32,
+        slot: Slot,
+        absent: Absent,
+        always: bool,
+    },
     /// `'utf8'` while `bit` is set, otherwise the held encoding.
     DefaultEncoding(u32),
     /// `null`/`undefined` (`absent`) without `has`, otherwise whether `on` is set.
-    Tristate { has: u32, on: u32, absent: Absent },
+    Tristate {
+        has: u32,
+        on: u32,
+        absent: Absent,
+    },
     Paused,
     PipesCount,
     BufferedRequestCount,
@@ -135,7 +153,10 @@ const READABLE_FIELDS: &[(&str, Field)] = &[
     ("sync", Field::Flag(readable::SYNC)),
     ("needReadable", Field::Flag(readable::NEED_READABLE)),
     ("emittedReadable", Field::Flag(readable::EMITTED_READABLE)),
-    ("readableListening", Field::Flag(readable::READABLE_LISTENING)),
+    (
+        "readableListening",
+        Field::Flag(readable::READABLE_LISTENING),
+    ),
     ("resumeScheduled", Field::Flag(readable::RESUME_SCHEDULED)),
     ("errorEmitted", Field::Flag(ERROR_EMITTED)),
     ("emitClose", Field::Flag(EMIT_CLOSE)),
@@ -146,11 +167,45 @@ const READABLE_FIELDS: &[(&str, Field)] = &[
     ("multiAwaitDrain", Field::Flag(readable::MULTI_AWAIT_DRAIN)),
     ("readingMore", Field::Flag(readable::READING_MORE)),
     ("dataEmitted", Field::Flag(readable::DATA_EMITTED)),
-    ("errored", Field::Held { bit: ERRORED, slot: Slot::ErroredValue, absent: Absent::Null, always: false }),
-    ("defaultEncoding", Field::DefaultEncoding(readable::DEFAULT_UTF8_ENCODING)),
-    ("decoder", Field::Held { bit: readable::DECODER, slot: Slot::DecoderValue, absent: Absent::Null, always: false }),
-    ("encoding", Field::Held { bit: readable::ENCODING, slot: Slot::EncodingValue, absent: Absent::Null, always: false }),
-    ("flowing", Field::Tristate { has: readable::HAS_FLOWING, on: readable::FLOWING, absent: Absent::Null }),
+    (
+        "errored",
+        Field::Held {
+            bit: ERRORED,
+            slot: Slot::ErroredValue,
+            absent: Absent::Null,
+            always: false,
+        },
+    ),
+    (
+        "defaultEncoding",
+        Field::DefaultEncoding(readable::DEFAULT_UTF8_ENCODING),
+    ),
+    (
+        "decoder",
+        Field::Held {
+            bit: readable::DECODER,
+            slot: Slot::DecoderValue,
+            absent: Absent::Null,
+            always: false,
+        },
+    ),
+    (
+        "encoding",
+        Field::Held {
+            bit: readable::ENCODING,
+            slot: Slot::EncodingValue,
+            absent: Absent::Null,
+            always: false,
+        },
+    ),
+    (
+        "flowing",
+        Field::Tristate {
+            has: readable::HAS_FLOWING,
+            on: readable::FLOWING,
+            absent: Absent::Null,
+        },
+    ),
     ("pipesCount", Field::PipesCount),
     ("paused", Field::Paused),
 ];
@@ -176,15 +231,54 @@ const WRITABLE_FIELDS: &[(&str, Field)] = &[
     ("closeEmitted", Field::Flag(CLOSE_EMITTED)),
     ("allBuffers", Field::Flag(writable::ALL_BUFFERS)),
     ("allNoop", Field::Flag(writable::ALL_NOOP)),
-    ("errored", Field::Held { bit: ERRORED, slot: Slot::ErroredValue, absent: Absent::Null, always: false }),
-    ("writable", Field::Tristate { has: writable::HAS_WRITABLE, on: writable::WRITABLE, absent: Absent::Undefined }),
-    ("defaultEncoding", Field::DefaultEncoding(writable::DEFAULT_UTF8_ENCODING)),
-    ("writecb", Field::Held { bit: writable::WRITE_CB, slot: Slot::WriteCbValue, absent: Absent::Nop, always: true }),
+    (
+        "errored",
+        Field::Held {
+            bit: ERRORED,
+            slot: Slot::ErroredValue,
+            absent: Absent::Null,
+            always: false,
+        },
+    ),
+    (
+        "writable",
+        Field::Tristate {
+            has: writable::HAS_WRITABLE,
+            on: writable::WRITABLE,
+            absent: Absent::Undefined,
+        },
+    ),
+    (
+        "defaultEncoding",
+        Field::DefaultEncoding(writable::DEFAULT_UTF8_ENCODING),
+    ),
+    (
+        "writecb",
+        Field::Held {
+            bit: writable::WRITE_CB,
+            slot: Slot::WriteCbValue,
+            absent: Absent::Nop,
+            always: true,
+        },
+    ),
     (
         "afterWriteTickInfo",
-        Field::Held { bit: writable::AFTER_WRITE_TICK_INFO, slot: Slot::AfterWriteTickInfoValue, absent: Absent::Null, always: true },
+        Field::Held {
+            bit: writable::AFTER_WRITE_TICK_INFO,
+            slot: Slot::AfterWriteTickInfoValue,
+            absent: Absent::Null,
+            always: true,
+        },
     ),
-    ("buffered", Field::Held { bit: writable::BUFFERED, slot: Slot::BufferedValue, absent: Absent::EmptyArray, always: true }),
+    (
+        "buffered",
+        Field::Held {
+            bit: writable::BUFFERED,
+            slot: Slot::BufferedValue,
+            absent: Absent::EmptyArray,
+            always: true,
+        },
+    ),
 ];
 
 /// Fields with no setter.
@@ -197,7 +291,9 @@ fn read_only(field: Field) -> bool {
 fn field(index: usize) -> Field {
     match index.checked_sub(READABLE_FIELDS.len()) {
         None => READABLE_FIELDS[index].1,
-        Some(index) => WRITABLE_FIELDS.get(index).map_or(Field::BufferedRequestCount, |(_, field)| *field),
+        Some(index) => WRITABLE_FIELDS
+            .get(index)
+            .map_or(Field::BufferedRequestCount, |(_, field)| *field),
     }
 }
 
@@ -221,14 +317,28 @@ pub(crate) fn field_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outc
     let bits = bits(c, this)?;
     match field {
         Field::Flag(bit) => Ok(c.boolean(bits & bit != 0)),
-        Field::Held { bit, slot, absent, .. } => {
-            if bits & bit != 0 { get_slot(c, this, slot) } else { absent_value(c, absent) }
+        Field::Held {
+            bit, slot, absent, ..
+        } => {
+            if bits & bit != 0 {
+                get_slot(c, this, slot)
+            } else {
+                absent_value(c, absent)
+            }
         }
         Field::DefaultEncoding(bit) => {
-            if bits & bit != 0 { Ok(c.string_rooted("utf8")) } else { get_slot(c, this, Slot::DefaultEncodingValue) }
+            if bits & bit != 0 {
+                Ok(c.string_rooted("utf8"))
+            } else {
+                get_slot(c, this, Slot::DefaultEncodingValue)
+            }
         }
         Field::Tristate { has, on, absent } => {
-            if bits & has != 0 { Ok(c.boolean(bits & on != 0)) } else { absent_value(c, absent) }
+            if bits & has != 0 {
+                Ok(c.boolean(bits & on != 0))
+            } else {
+                absent_value(c, absent)
+            }
         }
         Field::Paused => Ok(c.boolean(bits & readable::PAUSED != 0)),
         Field::PipesCount => {
@@ -254,16 +364,28 @@ pub(crate) fn field_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
     let truthy = c.truthy_rooted(value)?;
     match field {
         Field::Flag(bit) => {
-            if truthy { change(c, this, bit, 0)? } else { change(c, this, 0, bit)? };
+            if truthy {
+                change(c, this, bit, 0)?
+            } else {
+                change(c, this, 0, bit)?
+            };
         }
-        Field::Held { bit, slot, always, .. } => {
+        Field::Held {
+            bit, slot, always, ..
+        } => {
             if always || truthy {
                 put_slot(c, this, slot, value)?;
             }
-            if truthy { change(c, this, bit, 0)? } else { change(c, this, 0, bit)? };
+            if truthy {
+                change(c, this, bit, 0)?
+            } else {
+                change(c, this, 0, bit)?
+            };
         }
         Field::DefaultEncoding(bit) => {
-            let utf8 = c.string_text(value)?.is_some_and(|name| name == "utf8" || name == "utf-8");
+            let utf8 = c
+                .string_text(value)?
+                .is_some_and(|name| name == "utf8" || name == "utf-8");
             if utf8 {
                 change(c, this, bit, 0)?;
             } else {
@@ -282,46 +404,105 @@ pub(crate) fn field_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
         }
         Field::Paused => {
             change(c, this, readable::HAS_PAUSED, 0)?;
-            if truthy { change(c, this, readable::PAUSED, 0)? } else { change(c, this, 0, readable::PAUSED)? };
+            if truthy {
+                change(c, this, readable::PAUSED, 0)?
+            } else {
+                change(c, this, 0, readable::PAUSED)?
+            };
         }
         Field::PipesCount | Field::BufferedRequestCount => {}
     }
     Ok(c.undefined())
 }
 
-fn define_fields(c: &mut Context<'_>, prototype: RootId, fields: &[(&str, Field)], first: usize) -> Result<(), RootedError> {
+fn define_fields(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    fields: &[(&str, Field)],
+    first: usize,
+) -> Result<(), RootedError> {
     for (offset, (name, field)) in fields.iter().enumerate() {
         define_field(c, prototype, name, first + offset, read_only(*field))?;
     }
     Ok(())
 }
 
-fn define_field(c: &mut Context<'_>, prototype: RootId, name: &str, index: usize, read_only: bool) -> Result<(), RootedError> {
+fn define_field(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    name: &str,
+    index: usize,
+    read_only: bool,
+) -> Result<(), RootedError> {
     let data = c.number(index as f64);
-    let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("streamStateFieldGet"), "get", data)?;
+    let getter = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("streamStateFieldGet"),
+        "get",
+        data,
+    )?;
     let setter = if read_only {
         None
     } else {
-        Some(c.host_function_named_with_data(crate::host::shared_vm::operation!("streamStateFieldSet"), "set", data)?)
+        Some(c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("streamStateFieldSet"),
+            "set",
+            data,
+        )?)
     };
     define_accessor(c, prototype, name, getter, setter)
 }
 
 pub(crate) fn build_readable_state(c: &mut Context<'_>) -> Outcome {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("streamReadableState"), "ReadableState")?;
+    let constructor = c.host_constructor_named(
+        crate::host::shared_vm::operation!("streamReadableState"),
+        "ReadableState",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     define_fields(c, prototype, READABLE_FIELDS, 0)?;
-    define_methods(c, prototype, &[(Key::Symbol(Slot::OnConstructed), crate::host::shared_vm::marked_operation!("streamReadableOnConstructed"), "onConstructed")])?;
+    define_methods(
+        c,
+        prototype,
+        &[(
+            Key::Symbol(Slot::OnConstructed),
+            crate::host::shared_vm::marked_operation!("streamReadableOnConstructed"),
+            "onConstructed",
+        )],
+    )?;
     Ok(constructor)
 }
 
 pub(crate) fn build_writable_state(c: &mut Context<'_>) -> Outcome {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("streamWritableState"), "WritableState")?;
+    let constructor = c.host_constructor_named(
+        crate::host::shared_vm::operation!("streamWritableState"),
+        "WritableState",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     define_fields(c, prototype, WRITABLE_FIELDS, READABLE_FIELDS.len())?;
-    define_methods(c, prototype, &[(Key::Name("getBuffer"), crate::host::shared_vm::marked_operation!("streamWritableGetBuffer"), "getBuffer")])?;
-    define_field(c, prototype, "bufferedRequestCount", READABLE_FIELDS.len() + WRITABLE_FIELDS.len(), true)?;
-    define_methods(c, prototype, &[(Key::Symbol(Slot::OnConstructed), crate::host::shared_vm::marked_operation!("streamWritableOnConstructed"), "onConstructed")])?;
+    define_methods(
+        c,
+        prototype,
+        &[(
+            Key::Name("getBuffer"),
+            crate::host::shared_vm::marked_operation!("streamWritableGetBuffer"),
+            "getBuffer",
+        )],
+    )?;
+    define_field(
+        c,
+        prototype,
+        "bufferedRequestCount",
+        READABLE_FIELDS.len() + WRITABLE_FIELDS.len(),
+        true,
+    )?;
+    define_methods(
+        c,
+        prototype,
+        &[(
+            Key::Symbol(Slot::OnConstructed),
+            crate::host::shared_vm::marked_operation!("streamWritableOnConstructed"),
+            "onConstructed",
+        )],
+    )?;
     Ok(constructor)
 }
 
@@ -349,13 +530,22 @@ crate::host::startup_snapshot::host_snap_struct!(DefaultHighWaterMarks { bytes, 
 
 impl Default for DefaultHighWaterMarks {
     fn default() -> Self {
-        Self { bytes: DEFAULT_BYTE_HIGH_WATER_MARK, objects: DEFAULT_OBJECT_HIGH_WATER_MARK }
+        Self {
+            bytes: DEFAULT_BYTE_HIGH_WATER_MARK,
+            objects: DEFAULT_OBJECT_HIGH_WATER_MARK,
+        }
     }
 }
 
 pub(crate) fn default_high_water_mark(c: &mut Context<'_>, object_mode: bool) -> f64 {
-    let defaults = crate::modules::js::node_state(c).borrow().stream_high_water_marks;
-    if object_mode { defaults.objects } else { defaults.bytes }
+    let defaults = crate::modules::js::node_state(c)
+        .borrow()
+        .stream_high_water_marks;
+    if object_mode {
+        defaults.objects
+    } else {
+        defaults.bytes
+    }
 }
 
 /// `getHighWaterMark(state, options, duplexKey, isDuplex)`.
@@ -368,24 +558,45 @@ pub(crate) fn high_water_mark(
 ) -> Result<f64, RootedError> {
     let mut value = get(c, options, "highWaterMark")?;
     if is_nullish(c, value) {
-        value = if duplex { get(c, options, duplex_key)? } else { c.null() };
+        value = if duplex {
+            get(c, options, duplex_key)?
+        } else {
+            c.null()
+        };
     }
     if is_nullish(c, value) {
         return Ok(default_high_water_mark(c, object_mode));
     }
-    let integer = c.rooted_value(value).and_then(|value| value.as_number()).filter(|number| number.fract() == 0.0);
+    let integer = c
+        .rooted_value(value)
+        .and_then(|value| value.as_number())
+        .filter(|number| number.fract() == 0.0);
     match integer {
         Some(number) if number >= 0.0 => Ok(number.floor()),
         _ => {
-            let name = if duplex { format!("options.{duplex_key}") } else { "options.highWaterMark".to_owned() };
-            Err(super::super::util_shared_vm::argument_value_error(c, value, &name, "is invalid")?)
+            let name = if duplex {
+                format!("options.{duplex_key}")
+            } else {
+                "options.highWaterMark".to_owned()
+            };
+            Err(super::super::util_shared_vm::argument_value_error(
+                c,
+                value,
+                &name,
+                "is invalid",
+            )?)
         }
     }
 }
 
 /// `getHighWaterMark(state, options, duplexKey, isDuplex)`, as the state module exports it.
 pub(crate) fn get_high_water_mark(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (state, options, key, duplex) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+    let (state, options, key, duplex) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+    );
     let object_mode_value = get(c, state, "objectMode")?;
     let object_mode = c.truthy_rooted(object_mode_value)?;
     let key = c.to_string(key)?;
@@ -395,7 +606,11 @@ pub(crate) fn get_high_water_mark(c: &mut Context<'_>, _: RootId, args: &[RootId
 }
 
 /// `getDefaultHighWaterMark(objectMode)`.
-pub(crate) fn get_default_high_water_mark(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn get_default_high_water_mark(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Outcome {
     let object_mode = arg(c, args, 0);
     let object_mode = c.truthy_rooted(object_mode)?;
     let mark = default_high_water_mark(c, object_mode);
@@ -403,7 +618,11 @@ pub(crate) fn get_default_high_water_mark(c: &mut Context<'_>, _: RootId, args: 
 }
 
 /// `setDefaultHighWaterMark(objectMode, value)`.
-pub(crate) fn set_default_high_water_mark(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn set_default_high_water_mark(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Outcome {
     let (object_mode, value) = (arg(c, args, 0), arg(c, args, 1));
     let maximum = c.number(MAX_SAFE_INTEGER);
     let mark = super::super::util_shared_vm::validate_integer(c, value, "value", 0.0, maximum)?;
@@ -428,7 +647,10 @@ fn default_encoding(c: &mut Context<'_>, options: RootId) -> Result<Option<RootI
         return Ok(None);
     }
     let name = c.string_text(value)?;
-    if name.as_deref().is_some_and(|name| name == "utf8" || name == "utf-8") {
+    if name
+        .as_deref()
+        .is_some_and(|name| name == "utf8" || name == "utf-8")
+    {
         return Ok(None);
     }
     if name.as_deref().is_some_and(is_encoding) {
@@ -548,7 +770,12 @@ pub(crate) fn writable_state(c: &mut Context<'_>, this: RootId, args: &[RootId])
     }
     put_number(c, this, "length", 0.0)?;
     put_number(c, this, "corked", 0.0)?;
-    let onwrite = closure(c,crate::host::shared_vm::operation!("streamOnWrite"), "bound onwrite", &[stream])?;
+    let onwrite = closure(
+        c,
+        crate::host::shared_vm::operation!("streamOnWrite"),
+        "bound onwrite",
+        &[stream],
+    )?;
     put(c, this, "onwrite", onwrite)?;
     put_number(c, this, "writelen", 0.0)?;
     reset_buffer(c, this)?;
@@ -561,7 +788,12 @@ pub(crate) fn reset_buffer(c: &mut Context<'_>, state: RootId) -> Result<(), Roo
     let null = c.null();
     put_slot(c, state, Slot::BufferedValue, null)?;
     put_number(c, state, "bufferedIndex", 0.0)?;
-    change(c, state, writable::ALL_BUFFERS | writable::ALL_NOOP, writable::BUFFERED)?;
+    change(
+        c,
+        state,
+        writable::ALL_BUFFERS | writable::ALL_NOOP,
+        writable::BUFFERED,
+    )?;
     Ok(())
 }
 
@@ -576,12 +808,26 @@ pub(crate) fn get_buffer(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Out
 }
 
 /// How much of a state's buffer a chunk takes: one object, or its length.
-pub(crate) fn chunk_size(c: &mut Context<'_>, state: RootId, chunk: RootId) -> Result<f64, RootedError> {
-    if has(c, state, OBJECT_MODE)? { Ok(1.0) } else { super::number(c, chunk, "length") }
+pub(crate) fn chunk_size(
+    c: &mut Context<'_>,
+    state: RootId,
+    chunk: RootId,
+) -> Result<f64, RootedError> {
+    if has(c, state, OBJECT_MODE)? {
+        Ok(1.0)
+    } else {
+        super::number(c, chunk, "length")
+    }
 }
 
 /// A new state of `class` for `stream`.
-pub(crate) fn create(c: &mut Context<'_>, class: Class, options: RootId, stream: RootId, duplex: bool) -> Outcome {
+pub(crate) fn create(
+    c: &mut Context<'_>,
+    class: Class,
+    options: RootId,
+    stream: RootId,
+    duplex: bool,
+) -> Outcome {
     let constructor = intrinsic(c, |i| i.class(class))?;
     let duplex = c.boolean(duplex);
     c.construct_rooted(constructor, constructor, &[options, stream, duplex])

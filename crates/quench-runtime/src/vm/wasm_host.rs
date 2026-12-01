@@ -1,9 +1,9 @@
 //! Typed embedding calls through ordinary native functions and VM root leases.
 
-use super::*;
-use crate::{WasmHostValue, WasmSignature, WasmValue};
-use crate::wasm::WasmHostSignature;
 use super::wasm_js::WASM_INLINE_ARGUMENTS;
+use super::*;
+use crate::wasm::WasmHostSignature;
+use crate::{WasmHostValue, WasmSignature, WasmValue};
 
 mod invocation;
 
@@ -68,7 +68,11 @@ impl Vm {
     }
 
     /// Defines the `length` of a host function: its parameter count, read-only and configurable.
-    fn set_wasm_host_function_length(&mut self, function: Value, length: usize) -> Result<(), JsError> {
+    fn set_wasm_host_function_length(
+        &mut self,
+        function: Value,
+        length: usize,
+    ) -> Result<(), JsError> {
         let atom = self.length_atom;
         self.set_property_with_attributes(
             function,
@@ -233,14 +237,30 @@ impl Vm {
         memcpy_fast_path_hits: *mut u64,
     ) -> Result<Value, JsError> {
         let call_roots = self.active_call_roots.len();
-        self.active_call_roots.extend([wrapper, receiver, current_memory].into_iter().chain(args.iter().copied()));
+        self.active_call_roots.extend(
+            [wrapper, receiver, current_memory]
+                .into_iter()
+                .chain(args.iter().copied()),
+        );
         self.profile.call_target(0, args.len());
         let realm = self.wasm_host_wrapper_realm(wrapper);
         let previous_program = self.replace_active_program(program);
         let previous_global = self.switch_realm_global(realm);
         let native_depth = self.host_frame_count();
-        self.push_host_frame(wrapper, Value::UNDEFINED, self.frames.len(), super::activation::NativeCallBoundary::Opaque);
-        let import = WasmJsImport { target, memcpy_capture, signature, args, current_memory, memcpy_fast_path_hits };
+        self.push_host_frame(
+            wrapper,
+            Value::UNDEFINED,
+            self.frames.len(),
+            super::activation::NativeCallBoundary::Opaque,
+        );
+        let import = WasmJsImport {
+            target,
+            memcpy_capture,
+            signature,
+            args,
+            current_memory,
+            memcpy_fast_path_hits,
+        };
         let called = self.call_wasm_js_import_in_host_frame(p, receiver, import);
 
         self.truncate_host_frames(native_depth);
@@ -258,7 +278,8 @@ impl Vm {
     fn wasm_host_wrapper_realm(&self, wrapper: Value) -> Value {
         match self.heap.function(wrapper) {
             Some(record)
-                if self.record_realm(record) == self.realm.globals || !self.is_shared_native(wrapper) =>
+                if self.record_realm(record) == self.realm.globals
+                    || !self.is_shared_native(wrapper) =>
             {
                 self.record_realm(record)
             }

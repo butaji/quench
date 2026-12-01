@@ -6,12 +6,16 @@ use super::*;
 #[ignore = "explicit Wasm JS API native-image qualification"]
 fn compile_command_preserves_wasm_validation_and_module_metadata() {
     use std::{fs, process::Command};
-    let directory = std::env::temp_dir().join(format!("quench wasm validation, {}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("quench wasm validation, {}", std::process::id()));
     fs::create_dir(&directory).unwrap();
     let empty = quench_wasm::Engine::new().compile_wat("(module)").unwrap();
-    let shared = quench_wasm::Engine::new().compile_wat_with_features(
-        "(module (memory (export \"memory\") 1 2 shared))", quench_wasm::js_api_features(),
-    ).unwrap();
+    let shared = quench_wasm::Engine::new()
+        .compile_wat_with_features(
+            "(module (memory (export \"memory\") 1 2 shared))",
+            quench_wasm::js_api_features(),
+        )
+        .unwrap();
     let entry = directory.join("entry.cjs");
     fs::write(&entry, format!(r#"
 const empty = new Uint8Array({empty:?});
@@ -66,19 +70,50 @@ main().catch(error => {{ console.error(error); process.exitCode = 1; }});
     let binary = directory.join("program");
     let report = directory.join("report.json");
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg("compile").arg(&entry).arg("-o").arg(&binary).arg("--report").arg(&report)
-        .args(["--profile", "iteration", "--sdk-report"]).arg(sdk).output().unwrap();
-    assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into())).arg(&entry).output().unwrap();
-    assert!(oracle.status.success(), "{}", String::from_utf8_lossy(&oracle.stderr));
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .arg("--report")
+        .arg(&report)
+        .args(["--profile", "iteration", "--sdk-report"])
+        .arg(sdk)
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .arg(&entry)
+        .output()
+        .unwrap();
+    assert!(
+        oracle.status.success(),
+        "{}",
+        String::from_utf8_lossy(&oracle.stderr)
+    );
     fs::remove_file(entry).unwrap();
-    let native = Command::new(&binary).env_clear().current_dir(&directory).output().unwrap();
-    assert_eq!(native.status.code(), oracle.status.code(), "stdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&native.stdout), String::from_utf8_lossy(&native.stderr));
+    let native = Command::new(&binary)
+        .env_clear()
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    assert_eq!(
+        native.status.code(),
+        oracle.status.code(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&native.stdout),
+        String::from_utf8_lossy(&native.stderr)
+    );
     assert_eq!(native.stdout, oracle.stdout);
     assert_eq!(native.stderr, oracle.stderr);
     let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
     assert_eq!(report["bytecode_interpreter"], false);
     assert_eq!(report["js_source_frontend"], false);
-    eprintln!("Wasm validation/module metadata matched Node after source removal: {}", binary.display());
+    eprintln!(
+        "Wasm validation/module metadata matched Node after source removal: {}",
+        binary.display()
+    );
 }

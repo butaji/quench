@@ -45,20 +45,32 @@ impl Dump {
     /// The dump as bytes at file offset `at`: a header holding the statics and thread-local
     /// words, then the pages no earlier dump in `pool` holds, each page aligned so a run maps
     /// straight from the file.
-    pub(crate) fn encode(&self, at: u64, pool: &mut std::collections::HashMap<Vec<u8>, u64>) -> Vec<u8> {
+    pub(crate) fn encode(
+        &self,
+        at: u64,
+        pool: &mut std::collections::HashMap<Vec<u8>, u64>,
+    ) -> Vec<u8> {
         let mut header = self.encode_fields();
         let (pages, fresh) = self.place_pages(pool);
         // A pooled page lies before this dump's header and a new one after it, so neither
         // continues the other: the run count, which sizes the table and so places the new
         // pages, does not depend on that place.
         let count = cut_runs(&pages, UNPLACED_DATA).len();
-        let data = at + (header.len() + WORD_BYTES * (1 + WORDS_PER_RUN * count)).next_multiple_of(PAGE) as u64;
+        let data = at
+            + (header.len() + WORD_BYTES * (1 + WORDS_PER_RUN * count)).next_multiple_of(PAGE)
+                as u64;
         let runs = cut_runs(&pages, data);
         debug_assert_eq!(runs.len(), count);
         put(&mut header, runs.len() as u64);
         for (address, length, place, mapped) in &runs {
-            put(&mut header, address | (u64::from(*mapped) << MAPPED_FLAG_BIT));
-            put(&mut header, (length << RUN_LENGTH_SHIFT) | (place / PAGE as u64));
+            put(
+                &mut header,
+                address | (u64::from(*mapped) << MAPPED_FLAG_BIT),
+            );
+            put(
+                &mut header,
+                (length << RUN_LENGTH_SHIFT) | (place / PAGE as u64),
+            );
         }
         let length = header.len() as u64;
         header[HEADER_LENGTH_FIELD].copy_from_slice(&length.to_le_bytes());
@@ -76,13 +88,32 @@ impl Dump {
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, String> {
         let header = Header::parse(bytes)?;
         let mut dump = Self {
-            wait: header.wait, root: header.root, fixed_next: header.fixed_next, regions: header.regions,
-            statics: header.statics.into_iter().map(|(at, range)| (at, bytes[range].to_vec())).collect(),
-            tls: header.tls.into_iter().map(|(at, range)| (at, bytes[range].to_vec())).collect(),
-            foreign: header.foreign, ..Self::default()
+            wait: header.wait,
+            root: header.root,
+            fixed_next: header.fixed_next,
+            regions: header.regions,
+            statics: header
+                .statics
+                .into_iter()
+                .map(|(at, range)| (at, bytes[range].to_vec()))
+                .collect(),
+            tls: header
+                .tls
+                .into_iter()
+                .map(|(at, range)| (at, bytes[range].to_vec()))
+                .collect(),
+            foreign: header.foreign,
+            ..Self::default()
         };
         for (address, length, place, mapped) in header.runs {
-            dump.runs.push((address, bytes.get(place..place + length).ok_or("truncated image dump")?.to_vec(), mapped));
+            dump.runs.push((
+                address,
+                bytes
+                    .get(place..place + length)
+                    .ok_or("truncated image dump")?
+                    .to_vec(),
+                mapped,
+            ));
         }
         Ok(dump)
     }
@@ -104,7 +135,11 @@ fn cut_runs(pages: &[(u64, bool, Place)], data: u64) -> Vec<(u64, u64, u64, bool
     for (address, mapped, place) in pages {
         let place = place_of(place, data);
         match runs.last_mut() {
-            Some((start, length, at, kind)) if *kind == *mapped && *start + *length == *address && *at + *length == place => *length += PAGE as u64,
+            Some((start, length, at, kind))
+                if *kind == *mapped && *start + *length == *address && *at + *length == place =>
+            {
+                *length += PAGE as u64
+            }
             _ => runs.push((*address, PAGE as u64, place, *mapped)),
         }
     }
@@ -132,22 +167,34 @@ impl Dump {
     /// dump in this image, or this one's); a mapped page goes there only where that continues
     /// its run in the file, and a hole of at most `MAPPED_HOLE_BYTES` between mapped runs is
     /// filled with zero pages: each run the file does not continue costs the start a mapping.
-    fn place_pages<'a>(&'a self, pool: &std::collections::HashMap<Vec<u8>, u64>) -> (Vec<(u64, bool, Place)>, Vec<&'a [u8]>) {
+    fn place_pages<'a>(
+        &'a self,
+        pool: &std::collections::HashMap<Vec<u8>, u64>,
+    ) -> (Vec<(u64, bool, Place)>, Vec<&'a [u8]>) {
         let mut pages: Vec<(u64, bool, Place)> = Vec::new();
         let mut fresh: Vec<&[u8]> = Vec::new();
         let mut seen: std::collections::HashMap<&[u8], usize> = std::collections::HashMap::new();
         for (address, bytes, mapped) in &self.runs {
             let hole = hole_before(&pages, *address, *mapped);
-            let filler = if hole <= MAPPED_HOLE_BYTES { hole as usize / PAGE } else { 0 };
+            let filler = if hole <= MAPPED_HOLE_BYTES {
+                hole as usize / PAGE
+            } else {
+                0
+            };
             let pages_of = std::iter::repeat_n(&ZERO_PAGE[..], filler).chain(bytes.chunks(PAGE));
             for (index, page) in pages_of.enumerate() {
                 let at = address + (index * PAGE) as u64 - (filler * PAGE) as u64;
                 let continued = |place: u64| match pages.last() {
-                    Some(&(last, true, Place::Pooled(previous))) => last + PAGE as u64 == at && previous + PAGE as u64 == place,
+                    Some(&(last, true, Place::Pooled(previous))) => {
+                        last + PAGE as u64 == at && previous + PAGE as u64 == place
+                    }
                     Some(&(last, _, _)) => last + PAGE as u64 != at,
                     None => true,
                 };
-                let pooled = pool.get(page).copied().filter(|&place| !*mapped || continued(place));
+                let pooled = pool
+                    .get(page)
+                    .copied()
+                    .filter(|&place| !*mapped || continued(place));
                 let place = match pooled {
                     Some(place) => Place::Pooled(place),
                     None if *mapped => {
@@ -190,7 +237,11 @@ impl Header {
         let fixed_next = take(bytes, &mut at)?;
         let mut regions = Vec::new();
         for _ in 0..take(bytes, &mut at)? {
-            regions.push((take(bytes, &mut at)?, take(bytes, &mut at)?, take(bytes, &mut at)?));
+            regions.push((
+                take(bytes, &mut at)?,
+                take(bytes, &mut at)?,
+                take(bytes, &mut at)?,
+            ));
         }
         let mut patches = [Vec::new(), Vec::new()];
         for list in &mut patches {
@@ -204,10 +255,24 @@ impl Header {
         let [statics, tls] = patches;
         let foreign = take_foreign(bytes, &mut at)?;
         let runs = take_runs(bytes, &mut at)?;
-        if bytes.len() < at || statics.iter().chain(&tls).any(|(_, range)| range.end > bytes.len()) {
+        if bytes.len() < at
+            || statics
+                .iter()
+                .chain(&tls)
+                .any(|(_, range)| range.end > bytes.len())
+        {
             return Err("truncated image dump".into());
         }
-        Ok(Self { wait, root, fixed_next, regions, statics, tls, foreign, runs })
+        Ok(Self {
+            wait,
+            root,
+            fixed_next,
+            regions,
+            statics,
+            tls,
+            foreign,
+            runs,
+        })
     }
 }
 
@@ -218,7 +283,9 @@ fn take_foreign(bytes: &[u8], at: &mut usize) -> Result<Vec<(u64, u64, String)>,
         let start = take(bytes, at)?;
         let end = take(bytes, at)?;
         let length = take(bytes, at)? as usize;
-        let name = String::from_utf8_lossy(bytes.get(*at..*at + length).ok_or("truncated image dump")?).into_owned();
+        let name =
+            String::from_utf8_lossy(bytes.get(*at..*at + length).ok_or("truncated image dump")?)
+                .into_owned();
         *at = (*at + length).next_multiple_of(WORD_BYTES);
         foreign.push((start, end, name));
     }
@@ -232,7 +299,12 @@ fn take_runs(bytes: &[u8], at: &mut usize) -> Result<Vec<(u64, usize, usize, boo
     for _ in 0..take(bytes, at)? {
         let address = take(bytes, at)?;
         let packed = take(bytes, at)?;
-        runs.push((address & !(1 << MAPPED_FLAG_BIT), (packed >> RUN_LENGTH_SHIFT) as usize, (packed & RUN_PAGE_MASK) as usize * PAGE, address >> MAPPED_FLAG_BIT != 0));
+        runs.push((
+            address & !(1 << MAPPED_FLAG_BIT),
+            (packed >> RUN_LENGTH_SHIFT) as usize,
+            (packed & RUN_PAGE_MASK) as usize * PAGE,
+            address >> MAPPED_FLAG_BIT != 0,
+        ));
     }
     Ok(runs)
 }
@@ -241,7 +313,9 @@ fn take_runs(bytes: &[u8], at: &mut usize) -> Result<Vec<(u64, usize, usize, boo
 /// and that page is mapped too; `u64::MAX` when there is no such hole.
 fn hole_before(pages: &[(u64, bool, Place)], address: u64, mapped: bool) -> u64 {
     match pages.last() {
-        Some(&(last, true, _)) if mapped && address > last + PAGE as u64 => address - last - PAGE as u64,
+        Some(&(last, true, _)) if mapped && address > last + PAGE as u64 => {
+            address - last - PAGE as u64
+        }
         _ => u64::MAX,
     }
 }

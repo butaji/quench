@@ -2,12 +2,17 @@
 
 use super::destroy::{self, error_or_destroy};
 use super::errors::{self, StreamError};
-use super::readable::{adopt_options, encode, is_buffer, is_view, length_of, needs_new, shape_events, view_to_buffer};
+use super::readable::{
+    adopt_options, encode, is_buffer, is_view, length_of, needs_new, shape_events, view_to_buffer,
+};
 use super::state::{self, bits, change, reset_buffer, writable::*};
 use super::{
-    define_methods, emit, get_slot, intrinsic, next_tick, number, put_number, put_slot, tick, Class, Key, Slot, Tick,
+    Class, Key, Slot, Tick, define_methods, emit, get_slot, intrinsic, next_tick, number,
+    put_number, put_slot, tick,
 };
-use crate::modules::js::{arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put, Context, Outcome};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put,
+};
 use quench_runtime::{RootId, RootedError};
 
 /// Consumed buffered writes a state keeps before compacting its front.
@@ -103,9 +108,19 @@ enum Written {
 }
 
 /// `_write(stream, chunk, encoding, cb)`.
-fn write_chunk(c: &mut Context<'_>, stream: RootId, chunk: RootId, encoding: RootId, callback: RootId) -> Result<Written, RootedError> {
+fn write_chunk(
+    c: &mut Context<'_>,
+    stream: RootId,
+    chunk: RootId,
+    encoding: RootId,
+    callback: RootId,
+) -> Result<Written, RootedError> {
     let state = state_of(c, stream)?;
-    let callback = if c.is_callable_rooted(callback)? { callback } else { intrinsic(c, |i| i.nop)? };
+    let callback = if c.is_callable_rooted(callback)? {
+        callback
+    } else {
+        intrinsic(c, |i| i.nop)?
+    };
     if is_null(c, chunk) {
         return Err(errors::throw(c, StreamError::NullValues));
     }
@@ -114,10 +129,17 @@ fn write_chunk(c: &mut Context<'_>, stream: RootId, chunk: RootId, encoding: Roo
     let field = bits(c, state)?;
     if field & state::OBJECT_MODE == 0 {
         if !c.truthy_rooted(encoding)? {
-            encoding = if field & DEFAULT_UTF8_ENCODING != 0 { c.string_rooted("utf8") } else { get(c, state, "defaultEncoding")? };
+            encoding = if field & DEFAULT_UTF8_ENCODING != 0 {
+                c.string_rooted("utf8")
+            } else {
+                get(c, state, "defaultEncoding")?
+            };
         } else {
             let name = c.string_text(encoding)?;
-            if !name.as_deref().is_some_and(|name| name == "buffer" || state::is_encoding(name)) {
+            if !name
+                .as_deref()
+                .is_some_and(|name| name == "buffer" || state::is_encoding(name))
+            {
                 let shown = c.to_string(encoding)?;
                 return Err(errors::throw(c, StreamError::UnknownEncoding(shown)));
             }
@@ -162,7 +184,10 @@ pub(crate) fn write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
         callback = encoding;
         encoding = c.null();
     }
-    let more = matches!(write_chunk(c, this, chunk, encoding, callback)?, Written::More(true));
+    let more = matches!(
+        write_chunk(c, this, chunk, encoding, callback)?,
+        Written::More(true)
+    );
     Ok(c.boolean(more))
 }
 
@@ -215,7 +240,14 @@ fn hold_callback(c: &mut Context<'_>, state: RootId, callback: RootId) -> Result
 }
 
 /// `writeOrBuffer(stream, state, chunk, encoding, callback)`.
-fn write_or_buffer(c: &mut Context<'_>, stream: RootId, state: RootId, chunk: RootId, encoding: RootId, callback: RootId) -> Result<bool, RootedError> {
+fn write_or_buffer(
+    c: &mut Context<'_>,
+    stream: RootId,
+    state: RootId,
+    chunk: RootId,
+    encoding: RootId,
+    callback: RootId,
+) -> Result<bool, RootedError> {
     let size = state::chunk_size(c, state, chunk)?;
     let length = number(c, state, "length")? + size;
     put_number(c, state, "length", length)?;
@@ -232,7 +264,9 @@ fn write_or_buffer(c: &mut Context<'_>, stream: RootId, state: RootId, chunk: Ro
         put(c, request, "callback", callback)?;
         let list = get_slot(c, state, Slot::BufferedValue)?;
         call_method(c, list, "push", &[request])?;
-        let all_buffers = c.string_text(encoding)?.is_some_and(|name| name == "buffer");
+        let all_buffers = c
+            .string_text(encoding)?
+            .is_some_and(|name| name == "buffer");
         if bits(c, state)? & ALL_BUFFERS != 0 && !all_buffers {
             change(c, state, 0, ALL_BUFFERS)?;
         }
@@ -257,7 +291,16 @@ fn write_or_buffer(c: &mut Context<'_>, stream: RootId, state: RootId, chunk: Ro
 }
 
 /// `doWrite(stream, state, writev, len, chunk, encoding, cb)`.
-fn do_write(c: &mut Context<'_>, stream: RootId, state: RootId, vectored: bool, size: f64, chunk: RootId, encoding: RootId, callback: RootId) -> Result<(), RootedError> {
+fn do_write(
+    c: &mut Context<'_>,
+    stream: RootId,
+    state: RootId,
+    vectored: bool,
+    size: f64,
+    chunk: RootId,
+    encoding: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     put_number(c, state, "writelen", size)?;
     hold_callback(c, state, callback)?;
     let field = change(c, state, WRITING | SYNC | EXPECT_WRITE_CB, 0)?;
@@ -276,13 +319,24 @@ fn do_write(c: &mut Context<'_>, stream: RootId, state: RootId, vectored: bool, 
 }
 
 pub(crate) fn on_write_error_tick(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (stream, state, error, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+    let (stream, state, error, callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+    );
     on_write_error(c, stream, state, error, callback)?;
     Ok(c.undefined())
 }
 
 /// `onwriteError(stream, state, er, cb)`.
-fn on_write_error(c: &mut Context<'_>, stream: RootId, state: RootId, error: RootId, callback: RootId) -> Result<(), RootedError> {
+fn on_write_error(
+    c: &mut Context<'_>,
+    stream: RootId,
+    state: RootId,
+    error: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     let pending = number(c, state, "pendingcb")?;
     put_number(c, state, "pendingcb", pending - 1.0)?;
     let undefined = c.undefined();
@@ -304,7 +358,11 @@ pub(crate) fn on_write(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
     }
     let sync = field & SYNC != 0;
     let intrinsics = intrinsic(c, |i| *i)?;
-    let callback = if field & WRITE_CB != 0 { get_slot(c, state, Slot::WriteCbValue)? } else { intrinsics.nop };
+    let callback = if field & WRITE_CB != 0 {
+        get_slot(c, state, Slot::WriteCbValue)?
+    } else {
+        intrinsics.nop
+    };
     let null = c.null();
     put_slot(c, state, Slot::WriteCbValue, null)?;
     change(c, state, 0, WRITE_CB | WRITING | EXPECT_WRITE_CB)?;
@@ -380,7 +438,11 @@ pub(crate) fn on_write(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
 }
 
 /// A synchronous write that needs no tick: one fewer pending callback.
-fn settle_sync_write(c: &mut Context<'_>, stream: RootId, state: RootId) -> Result<(), RootedError> {
+fn settle_sync_write(
+    c: &mut Context<'_>,
+    stream: RootId,
+    state: RootId,
+) -> Result<(), RootedError> {
     let pending = number(c, state, "pendingcb")?;
     put_number(c, state, "pendingcb", pending - 1.0)?;
     if state::has(c, state, ENDING)? {
@@ -403,16 +465,29 @@ pub(crate) fn after_write_tick_info(c: &mut Context<'_>, _: RootId, args: &[Root
 }
 
 pub(crate) fn after_write_tick(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (stream, state, count, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+    let (stream, state, count, callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+    );
     let count = c.to_number(count)?;
     after_write(c, stream, state, count, callback)?;
     Ok(c.undefined())
 }
 
 /// `afterWrite(stream, state, count, cb)`.
-fn after_write(c: &mut Context<'_>, stream: RootId, state: RootId, count: f64, callback: RootId) -> Result<(), RootedError> {
+fn after_write(
+    c: &mut Context<'_>,
+    stream: RootId,
+    state: RootId,
+    count: f64,
+    callback: RootId,
+) -> Result<(), RootedError> {
     let field = change(c, state, 0, AFTER_WRITE_PENDING)?;
-    if field & (ENDING | NEED_DRAIN | state::DESTROYED) == NEED_DRAIN && number(c, state, "length")? == 0.0 {
+    if field & (ENDING | NEED_DRAIN | state::DESTROYED) == NEED_DRAIN
+        && number(c, state, "length")? == 0.0
+    {
         change(c, state, 0, NEED_DRAIN)?;
         emit(c, stream, "drain", &[])?;
     }
@@ -443,7 +518,11 @@ pub(crate) fn error_buffer_tick(c: &mut Context<'_>, _: RootId, args: &[RootId])
 /// The error a destroyed stream's pending callbacks receive.
 fn destroyed_error(c: &mut Context<'_>, state: RootId, operation: &str) -> Outcome {
     let errored = get(c, state, "errored")?;
-    if is_nullish(c, errored) { errors::create(c, StreamError::Destroyed(operation)) } else { Ok(errored) }
+    if is_nullish(c, errored) {
+        errors::create(c, StreamError::Destroyed(operation))
+    } else {
+        Ok(errored)
+    }
 }
 
 /// `errorBuffer(state)`: fail every buffered write and pending `end` callback.
@@ -479,7 +558,9 @@ fn error_buffer(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
 /// `clearBuffer(stream, state)`: write out buffered requests, vectored when `_writev` exists.
 fn clear_buffer(c: &mut Context<'_>, stream: RootId, state: RootId) -> Result<(), RootedError> {
     let field = bits(c, state)?;
-    if field & (state::DESTROYED | BUFFER_PROCESSING | CORKED | BUFFERED | state::CONSTRUCTED) != BUFFERED | state::CONSTRUCTED {
+    if field & (state::DESTROYED | BUFFER_PROCESSING | CORKED | BUFFERED | state::CONSTRUCTED)
+        != BUFFERED | state::CONSTRUCTED
+    {
         return Ok(());
     }
     let object_mode = field & state::OBJECT_MODE != 0;
@@ -499,7 +580,12 @@ fn clear_buffer(c: &mut Context<'_>, stream: RootId, state: RootId) -> Result<()
             intrinsic(c, |i| i.nop)?
         } else {
             let first_root = c.number(first);
-            closure(c, crate::host::shared_vm::operation!("streamWritevCallback"), "", &[buffered, first_root])?
+            closure(
+                c,
+                crate::host::shared_vm::operation!("streamWritevCallback"),
+                "",
+                &[buffered, first_root],
+            )?
         };
         let chunks = if all_noop && first == 0.0 {
             buffered
@@ -524,7 +610,11 @@ fn clear_buffer(c: &mut Context<'_>, stream: RootId, state: RootId) -> Result<()
             let callback = get(c, request, "callback")?;
             put(c, buffered, &(index as u64).to_string(), null)?;
             index += 1.0;
-            let size = if object_mode { 1.0 } else { length_of(c, chunk)? };
+            let size = if object_mode {
+                1.0
+            } else {
+                length_of(c, chunk)?
+            };
             do_write(c, stream, state, false, size, chunk, encoding, callback)?;
             if index >= number(c, buffered, "length")? || state::has(c, state, WRITING)? {
                 break;
@@ -564,7 +654,10 @@ pub(crate) fn default_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
     let (chunk, encoding, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     let writev = get(c, this, "_writev")?;
     if !c.truthy_rooted(writev)? {
-        return Err(errors::throw(c, StreamError::MethodNotImplemented("_write()")));
+        return Err(errors::throw(
+            c,
+            StreamError::MethodNotImplemented("_write()"),
+        ));
     }
     let request = c.object_rooted()?;
     put(c, request, "chunk", chunk)?;
@@ -576,7 +669,8 @@ pub(crate) fn default_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
 
 pub(crate) fn end(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let state = state_of(c, this)?;
-    let (mut chunk, mut encoding, mut callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (mut chunk, mut encoding, mut callback) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     if c.is_callable_rooted(chunk)? {
         callback = chunk;
         chunk = c.null();
@@ -653,9 +747,18 @@ pub(crate) fn on_final(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
     Ok(c.undefined())
 }
 
-fn on_finish(c: &mut Context<'_>, stream: RootId, state: RootId, error: RootId) -> Result<(), RootedError> {
+fn on_finish(
+    c: &mut Context<'_>,
+    stream: RootId,
+    state: RootId,
+    error: RootId,
+) -> Result<(), RootedError> {
     if state::has(c, state, PREFINISHED)? {
-        let error = if is_nullish(c, error) { errors::create(c, StreamError::MultipleCallback)? } else { error };
+        let error = if is_nullish(c, error) {
+            errors::create(c, StreamError::MultipleCallback)?
+        } else {
+            error
+        };
         return error_or_destroy(c, stream, error, false);
     }
     let pending = number(c, state, "pendingcb")?;
@@ -686,7 +789,12 @@ fn prefinish(c: &mut Context<'_>, stream: RootId, state: RootId) -> Result<(), R
         change(c, state, FINAL_CALLED | SYNC, 0)?;
         let pending = number(c, state, "pendingcb")?;
         put_number(c, state, "pendingcb", pending + 1.0)?;
-        let callback = closure(c, crate::host::shared_vm::operation!("streamOnFinal"), "", &[stream, state])?;
+        let callback = closure(
+            c,
+            crate::host::shared_vm::operation!("streamOnFinal"),
+            "",
+            &[stream, state],
+        )?;
         let result = c.call_rooted(final_method, stream, &[callback]);
         if let Err(thrown) = super::attempt(result)? {
             on_finish(c, stream, state, thrown)?;
@@ -700,7 +808,12 @@ fn prefinish(c: &mut Context<'_>, stream: RootId, state: RootId) -> Result<(), R
 }
 
 /// `finishMaybe(stream, state, sync)`.
-fn finish_maybe(c: &mut Context<'_>, stream: RootId, state: RootId, sync: bool) -> Result<(), RootedError> {
+fn finish_maybe(
+    c: &mut Context<'_>,
+    stream: RootId,
+    state: RootId,
+    sync: bool,
+) -> Result<(), RootedError> {
     if !need_finish(c, state)? {
         return Ok(());
     }
@@ -766,7 +879,11 @@ fn finish(c: &mut Context<'_>, stream: RootId, state: RootId) -> Result<(), Root
 }
 
 /// `callFinishedCallbacks(state, err)`.
-fn call_finished_callbacks(c: &mut Context<'_>, state: RootId, error: RootId) -> Result<(), RootedError> {
+fn call_finished_callbacks(
+    c: &mut Context<'_>,
+    state: RootId,
+    error: RootId,
+) -> Result<(), RootedError> {
     if !state::has(c, state, ON_FINISHED)? {
         return Ok(());
     }
@@ -799,7 +916,11 @@ pub(crate) fn async_dispose(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> 
     let mut error = c.undefined();
     if !c.truthy_rooted(destroyed)? {
         let finished = get(c, this, "writableFinished")?;
-        error = if c.truthy_rooted(finished)? { c.null() } else { errors::abort_error(c, None)? };
+        error = if c.truthy_rooted(finished)? {
+            c.null()
+        } else {
+            errors::abort_error(c, None)?
+        };
         call_method(c, this, "destroy", &[error])?;
     }
     super::eos::settle_when_finished(c, this, error, super::eos::Tolerated::Aborts)
@@ -807,40 +928,98 @@ pub(crate) fn async_dispose(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> 
 
 /// `Writable.prototype`'s methods before its accessors, as Node defines them.
 pub(crate) const PROTOTYPE_METHODS: &[(Key, crate::host::shared_vm::MarkedOperation, &str)] = &[
-    (Key::Name("pipe"), crate::host::shared_vm::marked_operation!("streamWritablePipe"), ""),
-    (Key::Name("write"), crate::host::shared_vm::marked_operation!("streamWritableWrite"), ""),
-    (Key::Name("cork"), crate::host::shared_vm::marked_operation!("streamWritableCork"), ""),
-    (Key::Name("uncork"), crate::host::shared_vm::marked_operation!("streamWritableUncork"), ""),
-    (Key::Name("setDefaultEncoding"), crate::host::shared_vm::marked_operation!("streamWritableSetDefaultEncoding"), "setDefaultEncoding"),
-    (Key::Name("_write"), crate::host::shared_vm::marked_operation!("streamWritableDefaultWrite"), ""),
+    (
+        Key::Name("pipe"),
+        crate::host::shared_vm::marked_operation!("streamWritablePipe"),
+        "",
+    ),
+    (
+        Key::Name("write"),
+        crate::host::shared_vm::marked_operation!("streamWritableWrite"),
+        "",
+    ),
+    (
+        Key::Name("cork"),
+        crate::host::shared_vm::marked_operation!("streamWritableCork"),
+        "",
+    ),
+    (
+        Key::Name("uncork"),
+        crate::host::shared_vm::marked_operation!("streamWritableUncork"),
+        "",
+    ),
+    (
+        Key::Name("setDefaultEncoding"),
+        crate::host::shared_vm::marked_operation!("streamWritableSetDefaultEncoding"),
+        "setDefaultEncoding",
+    ),
+    (
+        Key::Name("_write"),
+        crate::host::shared_vm::marked_operation!("streamWritableDefaultWrite"),
+        "",
+    ),
 ];
 
 pub(crate) fn build(c: &mut Context<'_>, stream: RootId, state_class: RootId) -> Outcome {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("streamWritable"), "Writable")?;
+    let constructor = c.host_constructor_named(
+        crate::host::shared_vm::operation!("streamWritable"),
+        "Writable",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     let stream_prototype = get(c, stream, "prototype")?;
     c.set_prototype_rooted(prototype, stream_prototype)?;
     c.set_prototype_rooted(constructor, stream)?;
     let key = c.string_rooted("WritableState");
     c.define_data_property_rooted(constructor, key, state_class, true, true, true)?;
-    let has_instance = c.host_function_named(crate::host::shared_vm::operation!("streamWritableHasInstance"), "value")?;
+    let has_instance = c.host_function_named(
+        crate::host::shared_vm::operation!("streamWritableHasInstance"),
+        "value",
+    )?;
     let key = intrinsic(c, |i| i.slot(Slot::HasInstance))?;
     c.define_data_property_rooted(constructor, key, has_instance, false, false, false)?;
     define_methods(c, prototype, PROTOTYPE_METHODS)?;
     let null = c.null();
     let key = c.string_rooted("_writev");
     c.define_data_property_rooted(prototype, key, null, true, true, true)?;
-    define_methods(c, prototype, &[(Key::Name("end"), crate::host::shared_vm::marked_operation!("streamWritableEnd"), "")])?;
+    define_methods(
+        c,
+        prototype,
+        &[(
+            Key::Name("end"),
+            crate::host::shared_vm::marked_operation!("streamWritableEnd"),
+            "",
+        )],
+    )?;
     super::utils::define_stream_accessors(c, prototype, super::utils::WRITABLE_ACCESSORS)?;
     define_methods(
         c,
         prototype,
         &[
-            (Key::Name("destroy"), crate::host::shared_vm::marked_operation!("streamWritableDestroy"), ""),
-            (Key::Name("_undestroy"), crate::host::shared_vm::marked_operation!("streamUndestroy"), "undestroy"),
-            (Key::Name("_destroy"), crate::host::shared_vm::marked_operation!("streamDefaultDestroy"), ""),
-            (Key::Symbol(Slot::Rejection), crate::host::shared_vm::marked_operation!("streamCaptureRejection"), ""),
-            (Key::Symbol(Slot::AsyncDispose), crate::host::shared_vm::marked_operation!("streamWritableAsyncDispose"), ""),
+            (
+                Key::Name("destroy"),
+                crate::host::shared_vm::marked_operation!("streamWritableDestroy"),
+                "",
+            ),
+            (
+                Key::Name("_undestroy"),
+                crate::host::shared_vm::marked_operation!("streamUndestroy"),
+                "undestroy",
+            ),
+            (
+                Key::Name("_destroy"),
+                crate::host::shared_vm::marked_operation!("streamDefaultDestroy"),
+                "",
+            ),
+            (
+                Key::Symbol(Slot::Rejection),
+                crate::host::shared_vm::marked_operation!("streamCaptureRejection"),
+                "",
+            ),
+            (
+                Key::Symbol(Slot::AsyncDispose),
+                crate::host::shared_vm::marked_operation!("streamWritableAsyncDispose"),
+                "",
+            ),
         ],
     )?;
     Ok(constructor)

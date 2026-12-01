@@ -45,9 +45,7 @@ impl Vm {
             );
         }
         if !self.is_function(trap) {
-            return Err(
-                self.type_error(p, "proxy setPrototypeOf trap is not callable".into())
-            );
+            return Err(self.type_error(p, "proxy setPrototypeOf trap is not callable".into()));
         }
         let result = self.call_value(
             p,
@@ -78,8 +76,7 @@ impl Vm {
         if self.truthy(extensible) {
             return Ok(());
         }
-        let current =
-            self.object_get_prototype_of(p, self.heap.root_value(underlying).unwrap())?;
+        let current = self.object_get_prototype_of(p, self.heap.root_value(underlying).unwrap())?;
         if !self.same_value(current, self.heap.root_value(proto).unwrap()) {
             return Err(self.type_error(
                 p,
@@ -100,7 +97,8 @@ impl Vm {
         // with ordinary objects and rely on the dictionary transition below to keep their own
         // cache entries apart. Node gives every new Buffer its prototype this way
         // (`FastBuffer`), and its classes their parent constructors (`Readable` from `Stream`).
-        self.object_data(target).is_some_and(|data| !data.was_used_as_prototype())
+        self.object_data(target)
+            .is_some_and(|data| !data.was_used_as_prototype())
             && (self.heap.ordinary_object(target).is_some()
                 || self.heap.function(target).is_some()
                 || matches!(self.heap.get(target), Some(Cell::TypedArray { .. })))

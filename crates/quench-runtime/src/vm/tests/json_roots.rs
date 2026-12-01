@@ -42,8 +42,20 @@ print(JSON.stringify(out));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "json_stringify_fast_path_keeps_the_full_algorithms_results.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r#"["{\"a\":1,\"b\":\"two\",\"c\":[1,2,3],\"d\":{\"e\":true}}","[]","{}","null","undefined","undefined","undefined","{\"n\":null,\"nan\":null,\"inf\":null,\"z\":0,\"big\":1e+21,\"small\":1e-7}","[null,null,null,null]","\"quote \\\" back \\\\ nl \\n tab \\t ctl \\u0001 uni é 😀 lone \\ud800\"","{\"0\":\"z\",\"1\":\"a\",\"2\":\"b\",\"x\":\"x\"}","{\"ke\\\"y\":1,\"k\\u0002\":2,\"é\":3}","{\"a\":1,\"g\":\"got\"}","{\"d\":\"1970-01-01T00:00:00.000Z\"}","{\"t\":\"tj:t\"}","[1,null,3]","[1,null,null,null,null,6]","{\"0\":1,\"1\":2}","{}","{}","5","\"s\"","true","TypeError","TypeError",602,"{\n  \"a\": [\n    1,\n    {\n      \"b\": 2\n    }\n  ]\n}","{\"b\":2}","{\"a\":2}","\"proto\"","\"arr\"","{\"x\":1,\"y\":[true]}","[{\"x\":1,\"y\":[true]},{\"z\":\"w\"}]","{\"a\":1}","{\"a\":1}","{\"0\":1,\"1\":2}"]"#]);
+    vm.execute(
+        &Engine::specialize(
+            source,
+            "json_stringify_fast_path_keeps_the_full_algorithms_results.js",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r#"["{\"a\":1,\"b\":\"two\",\"c\":[1,2,3],\"d\":{\"e\":true}}","[]","{}","null","undefined","undefined","undefined","{\"n\":null,\"nan\":null,\"inf\":null,\"z\":0,\"big\":1e+21,\"small\":1e-7}","[null,null,null,null]","\"quote \\\" back \\\\ nl \\n tab \\t ctl \\u0001 uni é 😀 lone \\ud800\"","{\"0\":\"z\",\"1\":\"a\",\"2\":\"b\",\"x\":\"x\"}","{\"ke\\\"y\":1,\"k\\u0002\":2,\"é\":3}","{\"a\":1,\"g\":\"got\"}","{\"d\":\"1970-01-01T00:00:00.000Z\"}","{\"t\":\"tj:t\"}","[1,null,3]","[1,null,null,null,null,6]","{\"0\":1,\"1\":2}","{}","{}","5","\"s\"","true","TypeError","TypeError",602,"{\n  \"a\": [\n    1,\n    {\n      \"b\": 2\n    }\n  ]\n}","{\"b\":2}","{\"a\":2}","\"proto\"","\"arr\"","{\"x\":1,\"y\":[true]}","[{\"x\":1,\"y\":[true]},{\"z\":\"w\"}]","{\"a\":1}","{\"a\":1}","{\"0\":1,\"1\":2}"]"#
+        ]
+    );
 }
 
 #[test]
@@ -65,8 +77,20 @@ print(JSON.stringify(out));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "json_parse_literal_shapes_keep_create_data_property_semantics.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r#"["{\"a\":1,\"b\":\"two\",\"c\":[1,2,3],\"d\":{\"e\":true}}","a,b,c,d","object","{\"a\":2,\"b\":3}","a,b","object","{\"1\":\"a\",\"2\":\"b\",\"x\":1}","1,2,x","object","{\"__proto__\":{\"p\":1},\"q\":2}","__proto__,q","object",true,"__proto__",true,"{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29,\"k30\":30,\"k31\":31,\"k32\":32,\"k33\":33,\"k34\":34,\"k35\":35,\"k36\":36,\"k37\":37,\"k38\":38,\"k39\":39}","k0,k1,k2,k3,k4,k5,k6,k7,k8,k9,k10,k11,k12,k13,k14,k15,k16,k17,k18,k19,k20,k21,k22,k23,k24,k25,k26,k27,k28,k29,k30,k31,k32,k33,k34,k35,k36,k37,k38,k39","object","[{\"x\":1},{\"x\":2,\"y\":3},{\"y\":4,\"x\":5}]","0,1,2","object","{\"\":1,\"é\":2,\"A\":3}",",é,A","object","{\"a\":{\"b\":{\"c\":{\"d\":[null,true,false,0,1e+300]}}}}","a","object","{\"a\":10,\"b\":20}","a,b","object","SyntaxError","SyntaxError","\"\\ud800\"","0","string","{\"s\":\"x\"}","s","object","{\"trap\":1}","trap","object",true,"{\"m\":1,\"n\":2,\"z\":1}","{\"m\":3,\"n\":4}"]"#]);
+    vm.execute(
+        &Engine::specialize(
+            source,
+            "json_parse_literal_shapes_keep_create_data_property_semantics.js",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r#"["{\"a\":1,\"b\":\"two\",\"c\":[1,2,3],\"d\":{\"e\":true}}","a,b,c,d","object","{\"a\":2,\"b\":3}","a,b","object","{\"1\":\"a\",\"2\":\"b\",\"x\":1}","1,2,x","object","{\"__proto__\":{\"p\":1},\"q\":2}","__proto__,q","object",true,"__proto__",true,"{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29,\"k30\":30,\"k31\":31,\"k32\":32,\"k33\":33,\"k34\":34,\"k35\":35,\"k36\":36,\"k37\":37,\"k38\":38,\"k39\":39}","k0,k1,k2,k3,k4,k5,k6,k7,k8,k9,k10,k11,k12,k13,k14,k15,k16,k17,k18,k19,k20,k21,k22,k23,k24,k25,k26,k27,k28,k29,k30,k31,k32,k33,k34,k35,k36,k37,k38,k39","object","[{\"x\":1},{\"x\":2,\"y\":3},{\"y\":4,\"x\":5}]","0,1,2","object","{\"\":1,\"é\":2,\"A\":3}",",é,A","object","{\"a\":{\"b\":{\"c\":{\"d\":[null,true,false,0,1e+300]}}}}","a","object","{\"a\":10,\"b\":20}","a,b","object","SyntaxError","SyntaxError","\"\\ud800\"","0","string","{\"s\":\"x\"}","s","object","{\"trap\":1}","trap","object",true,"{\"m\":1,\"n\":2,\"z\":1}","{\"m\":3,\"n\":4}"]"#
+        ]
+    );
 }
 
 #[test]
@@ -82,8 +106,20 @@ print(JSON.stringify(out));
 "##;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "json_parse_syntax_errors_match_node_messages_and_positions.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r##"["SyntaxError: Unexpected end of JSON input","SyntaxError: Unexpected end of JSON input","SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)","SyntaxError: Unexpected end of JSON input","SyntaxError: Expected ':' after property name in JSON at position 4 (line 1 column 5)","SyntaxError: Expected ',' or '}' after property value in JSON at position 6 (line 1 column 7)","SyntaxError: Expected double-quoted property name in JSON at position 7 (line 1 column 8)","SyntaxError: Expected ',' or '}' after property value in JSON at position 7 (line 1 column 8)","SyntaxError: Unexpected token 'x', \"x\" is not valid JSON","SyntaxError: Unexpected end of JSON input","SyntaxError: Unexpected string in JSON at position 2 (line 1 column 3)","SyntaxError: Unexpected number in JSON at position 1 (line 1 column 2)","SyntaxError: Unexpected non-whitespace character after JSON at position 1 (line 1 column 2)","SyntaxError: Expected ',' or ']' after array element in JSON at position 3 (line 1 column 4)","SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)","SyntaxError: Unterminated string in JSON at position 4 (line 1 column 5)","SyntaxError: Bad escaped character in JSON at position 3 (line 1 column 4)","SyntaxError: Bad Unicode escape in JSON at position 5 (line 1 column 6)","SyntaxError: Bad Unicode escape in JSON at position 5 (line 1 column 6)","SyntaxError: Bad escaped character in JSON at position 2 (line 1 column 3)","SyntaxError: Unexpected token '一', \"\"\\一\"\" is not valid JSON","SyntaxError: Bad control character in string literal in JSON at position 2 (line 1 column 3)","SyntaxError: No number after minus sign in JSON at position 1 (line 1 column 2)","SyntaxError: Unexpected number in JSON at position 2 (line 1 column 3)","SyntaxError: Unterminated fractional number in JSON at position 2 (line 1 column 3)","SyntaxError: Unterminated fractional number in JSON at position 2 (line 1 column 3)","SyntaxError: Exponent part is missing a number in JSON at position 3 (line 1 column 4)","SyntaxError: Unexpected token ']', \"[1,]\" is not valid JSON","SyntaxError: Unexpected end of JSON input","SyntaxError: \"undefined\" is not valid JSON","SyntaxError: \"NaN\" is not valid JSON","SyntaxError: Unexpected non-whitespace character after JSON at position 7 (line 1 column 8)","SyntaxError: Unexpected token 'a', \"aaaaaaaaaa\"... is not valid JSON","SyntaxError: Unexpected token 'x', ...\"10,11,12,tx]\" is not valid JSON","SyntaxError: Unexpected token 'x', ...\",18,19,20,x]\" is not valid JSON","SyntaxError: Unexpected token 'x', ...\"aaaaaaaa\":x, \"bbbbbb\"... is not valid JSON","SyntaxError: Unexpected token 'x', \"\r\n[1,\r\n  x]\" is not valid JSON","SyntaxError: Expected ',' or ']' after array element in JSON at position 12 (line 4 column 5)","SyntaxError: Expected ',' or '}' after property value in JSON at position 18 (line 1 column 19)","SyntaxError: Unexpected token ']', ...\"ωωωω\", tru]\" is not valid JSON"]"##]);
+    vm.execute(
+        &Engine::specialize(
+            source,
+            "json_parse_syntax_errors_match_node_messages_and_positions.js",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r##"["SyntaxError: Unexpected end of JSON input","SyntaxError: Unexpected end of JSON input","SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)","SyntaxError: Unexpected end of JSON input","SyntaxError: Expected ':' after property name in JSON at position 4 (line 1 column 5)","SyntaxError: Expected ',' or '}' after property value in JSON at position 6 (line 1 column 7)","SyntaxError: Expected double-quoted property name in JSON at position 7 (line 1 column 8)","SyntaxError: Expected ',' or '}' after property value in JSON at position 7 (line 1 column 8)","SyntaxError: Unexpected token 'x', \"x\" is not valid JSON","SyntaxError: Unexpected end of JSON input","SyntaxError: Unexpected string in JSON at position 2 (line 1 column 3)","SyntaxError: Unexpected number in JSON at position 1 (line 1 column 2)","SyntaxError: Unexpected non-whitespace character after JSON at position 1 (line 1 column 2)","SyntaxError: Expected ',' or ']' after array element in JSON at position 3 (line 1 column 4)","SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)","SyntaxError: Unterminated string in JSON at position 4 (line 1 column 5)","SyntaxError: Bad escaped character in JSON at position 3 (line 1 column 4)","SyntaxError: Bad Unicode escape in JSON at position 5 (line 1 column 6)","SyntaxError: Bad Unicode escape in JSON at position 5 (line 1 column 6)","SyntaxError: Bad escaped character in JSON at position 2 (line 1 column 3)","SyntaxError: Unexpected token '一', \"\"\\一\"\" is not valid JSON","SyntaxError: Bad control character in string literal in JSON at position 2 (line 1 column 3)","SyntaxError: No number after minus sign in JSON at position 1 (line 1 column 2)","SyntaxError: Unexpected number in JSON at position 2 (line 1 column 3)","SyntaxError: Unterminated fractional number in JSON at position 2 (line 1 column 3)","SyntaxError: Unterminated fractional number in JSON at position 2 (line 1 column 3)","SyntaxError: Exponent part is missing a number in JSON at position 3 (line 1 column 4)","SyntaxError: Unexpected token ']', \"[1,]\" is not valid JSON","SyntaxError: Unexpected end of JSON input","SyntaxError: \"undefined\" is not valid JSON","SyntaxError: \"NaN\" is not valid JSON","SyntaxError: Unexpected non-whitespace character after JSON at position 7 (line 1 column 8)","SyntaxError: Unexpected token 'a', \"aaaaaaaaaa\"... is not valid JSON","SyntaxError: Unexpected token 'x', ...\"10,11,12,tx]\" is not valid JSON","SyntaxError: Unexpected token 'x', ...\",18,19,20,x]\" is not valid JSON","SyntaxError: Unexpected token 'x', ...\"aaaaaaaa\":x, \"bbbbbb\"... is not valid JSON","SyntaxError: Unexpected token 'x', \"\r\n[1,\r\n  x]\" is not valid JSON","SyntaxError: Expected ',' or ']' after array element in JSON at position 12 (line 4 column 5)","SyntaxError: Expected ',' or '}' after property value in JSON at position 18 (line 1 column 19)","SyntaxError: Unexpected token ']', ...\"ωωωω\", tru]\" is not valid JSON"]"##
+        ]
+    );
 }
 
 #[test]
@@ -100,8 +136,20 @@ print(JSON.stringify(out));
 "##;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "json_raw_json_admits_one_whole_primitive_as_node_does.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r##"["{\"r\":1}:true","{\"r\":\"a\"}:true","{\"r\":null}:true","SyntaxError: Unexpected token '[', \"[1]\" is not valid JSON","SyntaxError: Invalid value for JSON.rawJSON","SyntaxError: Invalid value for JSON.rawJSON","SyntaxError: Unexpected token ' ', \" 1\" is not valid JSON","SyntaxError: Unexpected end of JSON input","SyntaxError: Bad escaped character in JSON at position 2 (line 1 column 3)","SyntaxError: No number after minus sign in JSON at position 1 (line 1 column 2)","[12345678901234567890,1e400]"]"##]);
+    vm.execute(
+        &Engine::specialize(
+            source,
+            "json_raw_json_admits_one_whole_primitive_as_node_does.js",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r##"["{\"r\":1}:true","{\"r\":\"a\"}:true","{\"r\":null}:true","SyntaxError: Unexpected token '[', \"[1]\" is not valid JSON","SyntaxError: Invalid value for JSON.rawJSON","SyntaxError: Invalid value for JSON.rawJSON","SyntaxError: Unexpected token ' ', \" 1\" is not valid JSON","SyntaxError: Unexpected end of JSON input","SyntaxError: Bad escaped character in JSON at position 2 (line 1 column 3)","SyntaxError: No number after minus sign in JSON at position 1 (line 1 column 2)","[12345678901234567890,1e400]"]"##
+        ]
+    );
 }
 
 #[test]
@@ -130,6 +178,18 @@ print(JSON.stringify(out));
 "##;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "json_parse_revivers_see_holders_deletions_and_source_text.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r##"["0:1:array|b:2:object|1:{\"b\":20}:array|a:[1,{\"b\":20}]:object|c:\"d\":object|f:null:object|e:{\"f\":null}:object|:{\"a\":[1,{\"b\":20}],\"e\":{\"f\":null}}:object","{\"a\":[1,{\"b\":20}],\"e\":{\"f\":null}}","",true,true,"{\"a\":1,\"c\":3}","{\"a\":1,\"b\":2,\"z\":9}","[1,null,3]","[\"1.0\",\"\\\"x\\\"\",\"null\",{\"a\":\"1e2\"}]","__proto__",true,"{\"a\":2}"]"##]);
+    vm.execute(
+        &Engine::specialize(
+            source,
+            "json_parse_revivers_see_holders_deletions_and_source_text.js",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r##"["0:1:array|b:2:object|1:{\"b\":20}:array|a:[1,{\"b\":20}]:object|c:\"d\":object|f:null:object|e:{\"f\":null}:object|:{\"a\":[1,{\"b\":20}],\"e\":{\"f\":null}}:object","{\"a\":[1,{\"b\":20}],\"e\":{\"f\":null}}","",true,true,"{\"a\":1,\"c\":3}","{\"a\":1,\"b\":2,\"z\":9}","[1,null,3]","[\"1.0\",\"\\\"x\\\"\",\"null\",{\"a\":\"1e2\"}]","__proto__",true,"{\"a\":2}"]"##
+        ]
+    );
 }

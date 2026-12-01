@@ -1,8 +1,8 @@
 //! Protocol misses of keyed reads and writes, deletes and named reads past their rows (`protocol_family::ELEMENT`).
 
+use super::super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::super::*;
 
 /// `GetIndex`'s miss (`get_index_miss`).
 pub(crate) const GET_INDEX: u8 = 0;

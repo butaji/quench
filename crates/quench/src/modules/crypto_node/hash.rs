@@ -1,6 +1,6 @@
 //! Shared digest provider lookup and LazyTransform support for native crypto.
-use crate::modules::js::{Context, Outcome, node_state};
 use crate::modules::crypto_digest::{Digest, DigestError};
+use crate::modules::js::{Context, Outcome, node_state};
 use quench_runtime::RootId;
 use std::sync::Arc;
 
@@ -46,6 +46,8 @@ pub(crate) fn string_option(c: &mut Context<'_>, options: RootId, name: &str) ->
 
 /// `crypto.getHashes()`: every name a digest fetch accepts, sorted.
 pub(crate) fn get_hashes(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let names = super::registered_names(super::Registry::Digests, |name| Digest::fetch_preserving_errors(name).is_some());
+    let names = super::registered_names(super::Registry::Digests, |name| {
+        Digest::fetch_preserving_errors(name).is_some()
+    });
     super::string_array(c, &names)
 }

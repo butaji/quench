@@ -39,8 +39,8 @@ fn regression_number_format_legacy_views_obey_brand_and_method_realm() {
             }
             "#,
         &[
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true",
         ],
     );
 }
@@ -110,10 +110,10 @@ fn regression_segmenter_derives_fresh_records_from_owned_input() {
             print(Array.from(new Intl.Segmenter().segment('')).length===0);
             "#,
         &[
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true",
         ],
     );
 }
@@ -189,10 +189,9 @@ fn regression_list_format_uses_cached_iterator_and_exact_string_views() {
             print(Object.getPrototypeOf(parts)===Array.prototype && parts.every(part=>Object.getPrototypeOf(part)===Object.prototype));
             "#,
         &[
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true",
         ],
     );
 }
@@ -235,16 +234,16 @@ fn regression_intl_supported_locales_share_order_validation_and_realms() {
             print(Object.getPrototypeOf(foreign.Intl.getCanonicalLocales(['en']))===foreign.Array.prototype);
             "#,
         &[
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true",
         ],
     );
 }
@@ -366,10 +365,10 @@ fn regression_intl_constructor_prototypes_precede_option_effects() {
             print(Object.getOwnPropertyDescriptor(Intl.DurationFormat.prototype,'format').value===first.format);
             "#,
         &[
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "false", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "false", "true",
         ],
     );
 }
@@ -398,11 +397,10 @@ fn regression_intl_get_options_object_distinguishes_coercing_apis() {
             print(new Intl.NumberFormat([,'EN','en']).resolvedOptions().locale);
             "#,
         &[
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "0", "true", "true", "true", "true", "true", "true", "true",
-            "true", "en", "en",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "0",
+            "true", "true", "true", "true", "true", "true", "true", "true", "en", "en",
         ],
     );
 }

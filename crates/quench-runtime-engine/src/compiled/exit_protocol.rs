@@ -11,17 +11,18 @@
 //! The b-jit leave stubs (`base_region::link`) emit `LaneExit::Entry.word()` and so share the
 //! encoding; their per-stub tables are not built from an `ExitTable` (documented adapter).
 
+use super::{LaneExit, LoopRegion, lane_unit};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{lane_unit, LaneExit, LoopRegion};
+use quench_bjit::call_record::{LaneStatus, return_status_pc};
 use quench_runtime::value::Value;
-use quench_bjit::call_record::{return_status_pc, LaneStatus};
 use std::collections::HashMap;
 
 pub(crate) use quench_runtime::vm::engine_types::ExitKind;
 
 #[quench_macros::ext(ExitKindOps1)]
-impl ExitKind {    const PLACE_MASK: u64 = (1 << Self::SHIFT) - 1;
+impl ExitKind {
+    const PLACE_MASK: u64 = (1 << Self::SHIFT) - 1;
     /// An inlined leave's frame index sits above its callee PC.
     const FRAME_SHIFT: u32 = u32::BITS;
     const PC_MASK: u64 = u32::MAX as u64;
@@ -52,10 +53,16 @@ impl LaneExit {
     pub(crate) fn word(self) -> u64 {
         match self {
             Self::At(pc) => ExitKind::At.word(pc as u64),
-            Self::Inlined { frame, pc } => ExitKind::Inlined.word((frame as u64) << ExitKind::FRAME_SHIFT | u64::from(pc)),
+            Self::Inlined { frame, pc } => {
+                ExitKind::Inlined.word((frame as u64) << ExitKind::FRAME_SHIFT | u64::from(pc))
+            }
             Self::Callee => ExitKind::Callee.word(0),
             Self::Entry => ExitKind::Entry.word(0),
-            Self::Returned { .. } | Self::Threw { .. } | Self::Terminated | Self::Stub => unreachable!("a completion, an exception or an unentered call is a status, not a leave word"),
+            Self::Returned { .. } | Self::Threw { .. } | Self::Terminated | Self::Stub => {
+                unreachable!(
+                    "a completion, an exception or an unentered call is a status, not a leave word"
+                )
+            }
         }
     }
 
@@ -63,7 +70,10 @@ impl LaneExit {
         let place = word & ExitKind::PLACE_MASK;
         match ExitKind::of(word) {
             ExitKind::At => Self::At((place & ExitKind::PC_MASK) as usize),
-            ExitKind::Inlined => Self::Inlined { frame: (place >> ExitKind::FRAME_SHIFT) as usize, pc: (place & ExitKind::PC_MASK) as u32 },
+            ExitKind::Inlined => Self::Inlined {
+                frame: (place >> ExitKind::FRAME_SHIFT) as usize,
+                pc: (place & ExitKind::PC_MASK) as u32,
+            },
             ExitKind::Callee => Self::Callee,
             ExitKind::Entry => Self::Entry,
         }
@@ -84,7 +94,10 @@ impl LaneExit {
     pub(crate) fn read(status: u32, word: u64, returned_pc: impl FnOnce() -> usize) -> Self {
         match LaneStatus::of(status) {
             Some(LaneStatus::Terminated) => Self::Terminated,
-            Some(LaneStatus::Returned) => Self::Returned { pc: returned_pc(), value: Value::from_bits(word) },
+            Some(LaneStatus::Returned) => Self::Returned {
+                pc: returned_pc(),
+                value: Value::from_bits(word),
+            },
             Some(LaneStatus::Threw) => Self::Threw { pc: returned_pc() },
             Some(LaneStatus::NativeJsStopped) => Self::decode(word),
             Some(LaneStatus::NotEntered) => Self::Stub,
@@ -125,13 +138,18 @@ pub(crate) struct RegionRun {
 impl RegionRun {
     /// A run that ended in the region's own activation.
     pub(crate) const fn own(exit: LaneExit) -> Self {
-        Self { exit, nested: false }
+        Self {
+            exit,
+            nested: false,
+        }
     }
 
     /// Whether the run left the region before its loop was done: a guard inside the loop, a leave
     /// in an inlined or entered callee, or a call that made its callee's activation.
     pub(crate) fn left(&self, region: &LoopRegion) -> bool {
-        self.nested || matches!(self.exit, LaneExit::Inlined { .. } | LaneExit::Callee) || region.holds_exit(self.exit)
+        self.nested
+            || matches!(self.exit, LaneExit::Inlined { .. } | LaneExit::Callee)
+            || region.holds_exit(self.exit)
     }
 }
 
@@ -141,7 +159,10 @@ impl LoopRegion {
     /// path executes, rather than the jump past the loop the lane resumes at. An inlining
     /// region's loop ends at the caller's latch, not at the region's last instruction.
     pub(crate) fn holds_exit(&self, exit: LaneExit) -> bool {
-        let latch = self.inlining.as_ref().map_or(self.backedge, |inlining| inlining.latch);
+        let latch = self
+            .inlining
+            .as_ref()
+            .map_or(self.backedge, |inlining| inlining.latch);
         matches!(exit, LaneExit::At(_)) && exit.inside(self.header..=latch)
     }
 }
@@ -162,32 +183,62 @@ pub(crate) use quench_runtime::vm::engine_types::{ExitFact, FactMissing};
 impl ExitTable {
     /// The table of the places `unit`'s PCs leave at. `stored` is the emitter's store set of a
     /// leave at an inlined PC (`unit_pc`, its `frame`), so the table records what the leave writes.
-    pub(crate) fn of_unit(unit: &lane_unit::Unit, stored: impl Fn(usize, usize) -> Vec<LiveValue>, named: impl Fn(usize) -> Option<ExitFact>) -> Self {
+    pub(crate) fn of_unit(
+        unit: &lane_unit::Unit,
+        stored: impl Fn(usize, usize) -> Vec<LiveValue>,
+        named: impl Fn(usize) -> Option<ExitFact>,
+    ) -> Self {
         let mut table = Self::default();
         let mut known: HashMap<ExitSig, usize> = HashMap::new();
         for (unit_pc, origin) in unit.origins.iter().enumerate() {
             let (exit, sig) = match *origin {
-                lane_unit::Origin::Caller(pc) => (LaneExit::At(pc as usize), ExitSig { kind: ExitKind::At, live: Box::default() }),
-                lane_unit::Origin::Inlined { frame, pc } => {
-                    (LaneExit::Inlined { frame, pc }, ExitSig { kind: ExitKind::Inlined, live: stored(unit_pc, frame).into_boxed_slice() })
-                }
+                lane_unit::Origin::Caller(pc) => (
+                    LaneExit::At(pc as usize),
+                    ExitSig {
+                        kind: ExitKind::At,
+                        live: Box::default(),
+                    },
+                ),
+                lane_unit::Origin::Inlined { frame, pc } => (
+                    LaneExit::Inlined { frame, pc },
+                    ExitSig {
+                        kind: ExitKind::Inlined,
+                        live: stored(unit_pc, frame).into_boxed_slice(),
+                    },
+                ),
             };
             let sig = table.intern(&mut known, sig);
-            let fact = named(unit_pc).unwrap_or_else(|| unit.instructions.get(unit_pc).map_or(ExitFact::Unclassified, ExitFact::of));
+            let fact = named(unit_pc).unwrap_or_else(|| {
+                unit.instructions
+                    .get(unit_pc)
+                    .map_or(ExitFact::Unclassified, ExitFact::of)
+            });
             table.add(exit, sig, unit_pc, fact);
         }
         table.sigs.shrink_to_fit();
         table.sites.shrink_to_fit();
-        table.crossings = (0..table.sites.len()).map(|_| std::cell::Cell::new(0)).collect();
+        table.crossings = (0..table.sites.len())
+            .map(|_| std::cell::Cell::new(0))
+            .collect();
         table
     }
 
     /// The table of a b-jit body over `code`, its function's: a leave at each caller PC, its fact the
     /// instruction's there. Leaves inside an inlined callee have no site yet (TOD-2195 step 4b).
     pub(crate) fn of_code(code: &[quench_runtime::bytecode::WideInstruction]) -> Self {
-        let mut table = Self { sigs: vec![ExitSig { kind: ExitKind::At, live: Box::default() }], ..Self::default() };
-        for (pc, instruction) in code.iter().enumerate() { table.add(LaneExit::At(pc), 0, pc, ExitFact::of(instruction)); }
-        table.crossings = (0..table.sites.len()).map(|_| std::cell::Cell::new(0)).collect();
+        let mut table = Self {
+            sigs: vec![ExitSig {
+                kind: ExitKind::At,
+                live: Box::default(),
+            }],
+            ..Self::default()
+        };
+        for (pc, instruction) in code.iter().enumerate() {
+            table.add(LaneExit::At(pc), 0, pc, ExitFact::of(instruction));
+        }
+        table.crossings = (0..table.sites.len())
+            .map(|_| std::cell::Cell::new(0))
+            .collect();
         table
     }
 
@@ -197,12 +248,16 @@ impl ExitTable {
         let site = self.site(exit)?;
         let crossed = self.crossings.get(site.id as usize)?;
         crossed.set(crossed.get().saturating_add(1));
-        Some(FactMissing { fact: site.fact, site: site.id })
+        Some(FactMissing {
+            fact: site.fact,
+            site: site.id,
+        })
     }
 
-
     fn intern(&mut self, known: &mut HashMap<ExitSig, usize>, sig: ExitSig) -> usize {
-        if let Some(&index) = known.get(&sig) { return index; }
+        if let Some(&index) = known.get(&sig) {
+            return index;
+        }
         self.sigs.push(sig.clone());
         known.insert(sig, self.sigs.len() - 1);
         self.sigs.len() - 1
@@ -211,35 +266,60 @@ impl ExitTable {
     /// Adds the leave `exit` unless an earlier unit PC already leaves there.
     fn add(&mut self, exit: LaneExit, sig: usize, unit_pc: usize, fact: ExitFact) {
         let word = exit.word();
-        let Err(at) = self.sites.binary_search_by_key(&word, |site| site.word) else { return };
+        let Err(at) = self.sites.binary_search_by_key(&word, |site| site.word) else {
+            return;
+        };
         let id = self.sites.len() as u32;
         let sig = u32::try_from(sig).expect("a unit interns fewer sigs than a u32 holds");
         let unit_pc = u32::try_from(unit_pc).expect("a unit has fewer PCs than a u32 holds");
-        self.sites.insert(at, ExitSite { word, sig, id, unit_pc, fact });
+        self.sites.insert(
+            at,
+            ExitSite {
+                word,
+                sig,
+                id,
+                unit_pc,
+                fact,
+            },
+        );
     }
 
     /// The site at the place `exit` leaves, which only a leave at a PC has.
     pub(crate) fn site(&self, exit: LaneExit) -> Option<&ExitSite> {
-        if !exit.at_place() { return None; }
-        self.sites.binary_search_by_key(&exit.word(), |site| site.word).ok().map(|index| &self.sites[index])
+        if !exit.at_place() {
+            return None;
+        }
+        self.sites
+            .binary_search_by_key(&exit.word(), |site| site.word)
+            .ok()
+            .map(|index| &self.sites[index])
     }
 
     /// The fact whose guard failed at the leave `exit`, which only a leave at a PC has.
     pub(crate) fn fact_name(&self, exit: LaneExit) -> Option<&'static str> {
-        self.site(exit).map(|site| ExitFact::NAMES[site.fact as usize])
+        self.site(exit)
+            .map(|site| ExitFact::NAMES[site.fact as usize])
     }
 
     /// The diagnostic name of the leave `exit` (`QUENCH_LANE_BODY`): its site id and, for an
     /// inlined leave, where its sig stores each live value (`slot>scratch`).
     pub(crate) fn describe(&self, exit: LaneExit) -> String {
-        let Some(site) = self.site(exit) else { return String::new() };
+        let Some(site) = self.site(exit) else {
+            return String::new();
+        };
         let sig = &self.sigs[site.sig as usize];
         let fact = ExitFact::NAMES[site.fact as usize];
-        if sig.kind != ExitKind::Inlined { return format!(" s{} {fact}", site.id); }
+        if sig.kind != ExitKind::Inlined {
+            return format!(" s{} {fact}", site.id);
+        }
         let stores = sig.live.iter().map(|value| match value.source {
             Source::Scratch(at) => format!("{}>{at}", value.slot),
         });
-        format!(" s{} {fact} {}", site.id, stores.collect::<Vec<_>>().join(","))
+        format!(
+            " s{} {fact} {}",
+            site.id,
+            stores.collect::<Vec<_>>().join(",")
+        )
     }
 }
 
@@ -249,8 +329,16 @@ mod tests {
     use quench_bjit::call_record::return_status;
 
     const EXITS: [LaneExit; 7] = [
-        LaneExit::At(0), LaneExit::At(u32::MAX as usize), LaneExit::Inlined { frame: 0, pc: 0 },
-        LaneExit::Inlined { frame: 3, pc: 9 }, LaneExit::Inlined { frame: 1 << 20, pc: u32::MAX }, LaneExit::Callee, LaneExit::Entry,
+        LaneExit::At(0),
+        LaneExit::At(u32::MAX as usize),
+        LaneExit::Inlined { frame: 0, pc: 0 },
+        LaneExit::Inlined { frame: 3, pc: 9 },
+        LaneExit::Inlined {
+            frame: 1 << 20,
+            pc: u32::MAX,
+        },
+        LaneExit::Callee,
+        LaneExit::Entry,
     ];
 
     #[test]
@@ -268,15 +356,31 @@ mod tests {
             assert_eq!(ExitKind::of(kind.word(0)), kind);
         }
         let words: Vec<u64> = EXITS.iter().map(|exit| exit.word()).collect();
-        assert!(words.iter().enumerate().all(|(at, word)| !words[..at].contains(word)), "each leave has its own word");
+        assert!(
+            words
+                .iter()
+                .enumerate()
+                .all(|(at, word)| !words[..at].contains(word)),
+            "each leave has its own word"
+        );
     }
 
     #[test]
     fn the_reader_separates_completion_leaves_and_termination() {
         let word = LaneExit::Inlined { frame: 1, pc: 2 }.word();
-        assert_eq!(LaneExit::read(LaneStatus::NativeJsStopped as u32, word, || unreachable!()), LaneExit::Inlined { frame: 1, pc: 2 });
-        assert_eq!(LaneExit::read(LaneStatus::Terminated as u32, 0, || unreachable!()), LaneExit::Terminated);
-        let returned = LaneExit::read(LaneStatus::Returned as u32, Value::UNDEFINED.to_bits(), || 5);
+        assert_eq!(
+            LaneExit::read(LaneStatus::NativeJsStopped as u32, word, || unreachable!()),
+            LaneExit::Inlined { frame: 1, pc: 2 }
+        );
+        assert_eq!(
+            LaneExit::read(LaneStatus::Terminated as u32, 0, || unreachable!()),
+            LaneExit::Terminated
+        );
+        let returned = LaneExit::read(
+            LaneStatus::Returned as u32,
+            Value::UNDEFINED.to_bits(),
+            || 5,
+        );
         assert!(matches!(returned, LaneExit::Returned { pc: 5, .. }));
     }
 
@@ -284,7 +388,10 @@ mod tests {
     fn each_named_status_round_trips_and_no_return_status_is_named() {
         for status in LaneStatus::ALL {
             assert_eq!(LaneStatus::of(status as u32), Some(status));
-            assert!((status as u32) < return_status(0), "a named status is below every return status");
+            assert!(
+                (status as u32) < return_status(0),
+                "a named status is below every return status"
+            );
         }
         assert_eq!(LaneStatus::of(return_status(0)), None);
         assert_eq!(LaneStatus::of(0), None);
@@ -295,7 +402,14 @@ mod tests {
     fn an_aot_completion_reads_as_the_leave_at_its_record() {
         for pc in [0, 1, 2047] {
             assert_eq!(return_status_pc(return_status(pc)), Some(pc));
-            assert_eq!(LaneExit::read(return_status(pc), Value::UNDEFINED.to_bits(), || unreachable!()), LaneExit::At(pc as usize));
+            assert_eq!(
+                LaneExit::read(
+                    return_status(pc),
+                    Value::UNDEFINED.to_bits(),
+                    || unreachable!()
+                ),
+                LaneExit::At(pc as usize)
+            );
         }
         assert_eq!(return_status_pc(LaneStatus::Threw as u32), None);
     }
@@ -305,9 +419,19 @@ mod tests {
     #[test]
     fn a_leave_status_decodes_its_word() {
         for exit in EXITS {
-            assert_eq!(LaneExit::read(LaneStatus::NativeJsStopped as u32, exit.word(), || unreachable!()), exit);
+            assert_eq!(
+                LaneExit::read(
+                    LaneStatus::NativeJsStopped as u32,
+                    exit.word(),
+                    || unreachable!()
+                ),
+                exit
+            );
         }
-        assert_eq!(LaneExit::read(0, LaneExit::Entry.word(), || unreachable!()), LaneExit::At(0), "status 0 is no leave");
+        assert_eq!(
+            LaneExit::read(0, LaneExit::Entry.word(), || unreachable!()),
+            LaneExit::At(0),
+            "status 0 is no leave"
+        );
     }
 }
-

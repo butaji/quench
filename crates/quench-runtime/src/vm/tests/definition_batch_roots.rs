@@ -94,7 +94,8 @@ fn definition_record_stack_exhaustion_preserves_root_scopes() {
     let atom = vm.intern_atom("target");
     let target = vm.own_property(vm.realm.globals, atom).unwrap();
     let key = vm.heap.alloc_string("entry".into());
-    let record = super::super::object_descriptors::PropertyDescriptorRecord::data(Value::number(42.0));
+    let record =
+        super::super::object_descriptors::PropertyDescriptorRecord::data(Value::number(42.0));
     let roots = vm.heap.root_count_for_test();
     let calls = vm.active_call_roots.len();
     let mut guards = Vec::new();
@@ -269,10 +270,7 @@ fn reflect_definition_roots_release_after_callback_completion() {
                 }
             }
             if succeeds {
-                assert_eq!(
-                    result.unwrap(),
-                    Vm::integrity_bool(phase != "proxy-false")
-                );
+                assert_eq!(result.unwrap(), Vm::integrity_bool(phase != "proxy-false"));
             }
             assert_eq!(vm.heap.root_count_for_test(), roots);
             assert_eq!(vm.active_call_roots.len(), calls);
@@ -315,7 +313,10 @@ fn lane_define_property_record_matches_interpreter_across_gc_and_throw() {
     compiled.set_execution_mode(crate::ExecutionMode::Compiled);
     compiled.execute(&program).unwrap();
 
-    assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice());
+    assert_eq!(
+        compiled_output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
     assert_eq!(compiled_output.borrow().as_slice(), ["17991950 true"]);
 }
 
@@ -339,7 +340,15 @@ fn define_property_keeps_its_values_through_collections_its_conversions_run() {
       }
       if (results.join() !== Array.from({ length: 6 }, (_, i) => i).join()) throw Error('getter results ' + results);
     "#;
-    for program in [Engine::compile(crate::ExecutionRequest { source, name: "define-roots.js", kind: crate::SourceKind::Script }).unwrap(), Engine::specialize(source, "define-roots.js").unwrap()] {
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "define-roots.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(source, "define-roots.js").unwrap(),
+    ] {
         Vm::new(TestHost::default()).execute(&program).unwrap();
     }
 }

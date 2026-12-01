@@ -4,7 +4,7 @@
 //! at a time, so the caller can decide how a message's body is read once its head is known.
 
 use crate::modules::buffer_codec::latin1_text;
-use crate::modules::http_protocol::{is_http_token_char, HTTP_METHODS};
+use crate::modules::http_protocol::{HTTP_METHODS, is_http_token_char};
 
 /// Which side of an exchange the parser reads.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,18 +62,29 @@ mod failure {
     pub(super) const INVALID_VERSION: Failure = ("HPE_INVALID_VERSION", "Invalid HTTP version");
     pub(super) const INVALID_STATUS: Failure = ("HPE_INVALID_STATUS", "Invalid status code");
     pub(super) const INVALID_URL: Failure = ("HPE_INVALID_URL", "Invalid char in url path");
-    pub(super) const INVALID_HEADER_TOKEN: Failure = ("HPE_INVALID_HEADER_TOKEN", "Invalid header token");
-    pub(super) const INVALID_HEADER_VALUE: Failure = ("HPE_INVALID_HEADER_TOKEN", "Invalid header value char");
-    pub(super) const LF_EXPECTED: Failure = ("HPE_LF_EXPECTED", "Missing expected LF after header value");
+    pub(super) const INVALID_HEADER_TOKEN: Failure =
+        ("HPE_INVALID_HEADER_TOKEN", "Invalid header token");
+    pub(super) const INVALID_HEADER_VALUE: Failure =
+        ("HPE_INVALID_HEADER_TOKEN", "Invalid header value char");
+    pub(super) const LF_EXPECTED: Failure =
+        ("HPE_LF_EXPECTED", "Missing expected LF after header value");
     pub(super) const HEADER_OVERFLOW: Failure = ("HPE_HEADER_OVERFLOW", "Header overflow");
-    pub(super) const INVALID_CONTENT_LENGTH: Failure =
-        ("HPE_INVALID_CONTENT_LENGTH", "Invalid character in Content-Length");
-    pub(super) const DUPLICATE_CONTENT_LENGTH: Failure = ("HPE_UNEXPECTED_CONTENT_LENGTH", "Duplicate Content-Length");
-    pub(super) const TRANSFER_ENCODING_WITH_LENGTH: Failure =
-        ("HPE_INVALID_TRANSFER_ENCODING", "Transfer-Encoding can't be present with Content-Length");
-    pub(super) const INVALID_TRANSFER_ENCODING: Failure =
-        ("HPE_INVALID_TRANSFER_ENCODING", "Request has invalid `Transfer-Encoding`");
-    pub(super) const INVALID_CHUNK_SIZE: Failure = ("HPE_INVALID_CHUNK_SIZE", "Invalid character in chunk size");
+    pub(super) const INVALID_CONTENT_LENGTH: Failure = (
+        "HPE_INVALID_CONTENT_LENGTH",
+        "Invalid character in Content-Length",
+    );
+    pub(super) const DUPLICATE_CONTENT_LENGTH: Failure =
+        ("HPE_UNEXPECTED_CONTENT_LENGTH", "Duplicate Content-Length");
+    pub(super) const TRANSFER_ENCODING_WITH_LENGTH: Failure = (
+        "HPE_INVALID_TRANSFER_ENCODING",
+        "Transfer-Encoding can't be present with Content-Length",
+    );
+    pub(super) const INVALID_TRANSFER_ENCODING: Failure = (
+        "HPE_INVALID_TRANSFER_ENCODING",
+        "Request has invalid `Transfer-Encoding`",
+    );
+    pub(super) const INVALID_CHUNK_SIZE: Failure =
+        ("HPE_INVALID_CHUNK_SIZE", "Invalid character in chunk size");
     pub(super) const CHUNK_DATA_END: Failure = ("HPE_STRICT", "Expected LF after chunk data");
     pub(super) const INVALID_EOF: Failure = ("HPE_INVALID_EOF_STATE", "Invalid EOF state");
 }
@@ -165,7 +176,8 @@ impl Parser {
 
     /// Whether a message has started and not yet ended.
     pub(crate) fn in_message(&self) -> bool {
-        !matches!(self.state, State::Head | State::Upgraded | State::Failed) || !self.buffer.is_empty()
+        !matches!(self.state, State::Head | State::Upgraded | State::Failed)
+            || !self.buffer.is_empty()
     }
 
     /// Whether the current message's head is still being read.
@@ -180,7 +192,11 @@ impl Parser {
 
     fn fail(&mut self, (code, reason): Failure, position: usize) -> ParseError {
         self.state = State::Failed;
-        ParseError { code, reason, bytes_parsed: self.consumed + position.saturating_sub(self.carried) }
+        ParseError {
+            code,
+            reason,
+            bytes_parsed: self.consumed + position.saturating_sub(self.carried),
+        }
     }
 
     fn consume(&mut self, count: usize) {
@@ -223,7 +239,11 @@ impl Parser {
                 let take = remaining.min(self.buffer.len());
                 let body = self.buffer[..take].to_vec();
                 self.consume(take);
-                self.state = if take == remaining { State::BodyEnd } else { State::Fixed(remaining - take) };
+                self.state = if take == remaining {
+                    State::BodyEnd
+                } else {
+                    State::Fixed(remaining - take)
+                };
                 Ok(Some(Event::Body(body)))
             }
             State::BodyEnd => {
@@ -244,7 +264,11 @@ impl Parser {
                 let take = remaining.min(self.buffer.len());
                 let body = self.buffer[..take].to_vec();
                 self.consume(take);
-                self.state = if take == remaining { State::ChunkDataEnd } else { State::ChunkData(remaining - take) };
+                self.state = if take == remaining {
+                    State::ChunkDataEnd
+                } else {
+                    State::ChunkData(remaining - take)
+                };
                 Ok(Some(Event::Body(body)))
             }
             State::ChunkDataEnd => {
@@ -281,7 +305,11 @@ impl Parser {
     fn head(&mut self) -> Result<Option<Event>, ParseError> {
         // A message may be preceded by empty lines (RFC 9112 2.2): llhttp's start state
         // skips each CR and LF before a request or a response.
-        let blank = self.buffer.iter().take_while(|byte| CRLF.contains(byte)).count();
+        let blank = self
+            .buffer
+            .iter()
+            .take_while(|byte| CRLF.contains(byte))
+            .count();
         self.consume(blank);
         if self.buffer.is_empty() {
             return Ok(None);
@@ -305,7 +333,8 @@ impl Parser {
             return Err(self.fail(failure::HEADER_OVERFLOW, position));
         }
         let parsed = parse_head(self.kind, &self.buffer[..end], self.lenient);
-        let (head, framing) = match parsed.and_then(|(head, offsets)| self.framing(head, &offsets)) {
+        let (head, framing) = match parsed.and_then(|(head, offsets)| self.framing(head, &offsets))
+        {
             Ok(value) => value,
             Err((failure, position)) => return Err(self.fail(failure, position)),
         };
@@ -323,7 +352,11 @@ impl Parser {
             Kind::Request => {
                 let known = HTTP_METHODS.iter().any(|method| {
                     let method = method.as_bytes();
-                    if first_space.is_some() { method == token } else { method.starts_with(token) }
+                    if first_space.is_some() {
+                        method == token
+                    } else {
+                        method.starts_with(token)
+                    }
                 });
                 (!known).then_some(failure::INVALID_METHOD)
             }
@@ -338,7 +371,11 @@ impl Parser {
     /// The head's body framing and connection persistence, per llhttp.
     /// `offsets` holds where each header's value starts, the position llhttp reports a
     /// header's framing failure at.
-    fn framing(&self, mut head: Head, offsets: &[usize]) -> Result<(Head, Framing), (Failure, usize)> {
+    fn framing(
+        &self,
+        mut head: Head,
+        offsets: &[usize],
+    ) -> Result<(Head, Framing), (Failure, usize)> {
         let mut content_length = None;
         let mut transfer_encoding: Option<String> = None;
         let mut connection_close = false;
@@ -354,7 +391,11 @@ impl Parser {
                 if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
                     return Err((failure::INVALID_CONTENT_LENGTH, at));
                 }
-                content_length = Some(value.parse::<usize>().map_err(|_| (failure::INVALID_CONTENT_LENGTH, at))?);
+                content_length = Some(
+                    value
+                        .parse::<usize>()
+                        .map_err(|_| (failure::INVALID_CONTENT_LENGTH, at))?,
+                );
                 framing_at = framing_at.max(at);
             } else if name.eq_ignore_ascii_case("transfer-encoding") {
                 framing_at = framing_at.max(at);
@@ -376,7 +417,10 @@ impl Parser {
             }
         }
         let chunked = transfer_encoding.as_deref().is_some_and(|value| {
-            value.rsplit(',').next().is_some_and(|last| last.trim().eq_ignore_ascii_case("chunked"))
+            value
+                .rsplit(',')
+                .next()
+                .is_some_and(|last| last.trim().eq_ignore_ascii_case("chunked"))
         });
         if transfer_encoding.is_some() && content_length.is_some() {
             return Err((failure::TRANSFER_ENCODING_WITH_LENGTH, framing_at));
@@ -386,7 +430,9 @@ impl Parser {
             Kind::Response => head.status == SWITCHING_PROTOCOLS,
         };
         let no_body_response = self.kind == Kind::Response
-            && (self.head_request || is_informational(head.status) || NO_BODY_STATUSES.contains(&head.status));
+            && (self.head_request
+                || is_informational(head.status)
+                || NO_BODY_STATUSES.contains(&head.status));
         let framing = if no_body_response {
             Framing::None
         } else if self.kind == Kind::Request && transfer_encoding.is_some() && !chunked {
@@ -400,7 +446,11 @@ impl Parser {
         } else {
             Framing::None
         };
-        let persistent = if head.major > 0 && head.minor > 0 { !connection_close } else { connection_keep_alive };
+        let persistent = if head.major > 0 && head.minor > 0 {
+            !connection_close
+        } else {
+            connection_keep_alive
+        };
         head.keep_alive = persistent && framing != Framing::UntilEof;
         Ok((head, framing))
     }
@@ -408,9 +458,16 @@ impl Parser {
     fn chunk_size(&mut self) -> Result<Option<Event>, ParseError> {
         let line_end = find(&self.buffer, CRLF);
         let line = &self.buffer[..line_end.unwrap_or(self.buffer.len())];
-        let digits_end = line.iter().position(|&byte| byte == b';').unwrap_or(line.len());
-        let invalid = line[..digits_end].iter().position(|byte| !byte.is_ascii_hexdigit());
-        if let Some(position) = invalid.or_else(|| (line_end.is_some() && digits_end == 0).then_some(0)) {
+        let digits_end = line
+            .iter()
+            .position(|&byte| byte == b';')
+            .unwrap_or(line.len());
+        let invalid = line[..digits_end]
+            .iter()
+            .position(|byte| !byte.is_ascii_hexdigit());
+        if let Some(position) =
+            invalid.or_else(|| (line_end.is_some() && digits_end == 0).then_some(0))
+        {
             return Err(self.fail(failure::INVALID_CHUNK_SIZE, position));
         }
         let Some(end) = line_end else {
@@ -423,7 +480,11 @@ impl Parser {
             return Err(self.fail(failure::INVALID_CHUNK_SIZE, digits_end));
         };
         self.consume(end + CRLF.len());
-        self.state = if size == 0 { State::Trailers } else { State::ChunkData(size) };
+        self.state = if size == 0 {
+            State::Trailers
+        } else {
+            State::ChunkData(size)
+        };
         self.next()
     }
 
@@ -457,11 +518,17 @@ pub(crate) fn is_informational(status: u16) -> bool {
 }
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack.windows(needle.len()).position(|window| window == needle)
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }
 
 /// The head and where each of its header values starts.
-fn parse_head(kind: Kind, bytes: &[u8], lenient: bool) -> Result<(Head, Vec<usize>), (Failure, usize)> {
+fn parse_head(
+    kind: Kind,
+    bytes: &[u8],
+    lenient: bool,
+) -> Result<(Head, Vec<usize>), (Failure, usize)> {
     let line_end = find(bytes, CRLF).unwrap_or(bytes.len());
     let line = &bytes[..line_end];
     let mut head = Head {
@@ -494,7 +561,9 @@ fn parse_head(kind: Kind, bytes: &[u8], lenient: bool) -> Result<(Head, Vec<usiz
             if second.len() != STATUS_DIGITS || !second.iter().all(u8::is_ascii_digit) {
                 return Err((failure::INVALID_STATUS, first.len() + 1));
             }
-            head.status = latin1_text(second).parse().map_err(|_| (failure::INVALID_STATUS, first.len() + 1))?;
+            head.status = latin1_text(second)
+                .parse()
+                .map_err(|_| (failure::INVALID_STATUS, first.len() + 1))?;
             head.reason = latin1_text(third.unwrap_or_default());
         }
     }
@@ -511,7 +580,9 @@ fn version_of(bytes: &[u8]) -> Result<(u8, u8), (Failure, usize)> {
         return Err((failure::INVALID_CONSTANT, 0));
     };
     match digits {
-        [major, b'.', minor] if major.is_ascii_digit() && minor.is_ascii_digit() => Ok((major - b'0', minor - b'0')),
+        [major, b'.', minor] if major.is_ascii_digit() && minor.is_ascii_digit() => {
+            Ok((major - b'0', minor - b'0'))
+        }
         _ => Err((failure::INVALID_VERSION, 0)),
     }
 }
@@ -519,7 +590,11 @@ fn version_of(bytes: &[u8]) -> Result<(u8, u8), (Failure, usize)> {
 /// Header lines `name: value`, each value without its surrounding whitespace, with the
 /// position its value starts at; `base` is where `bytes` starts in the input. A `lenient`
 /// parser (llhttp's lenient headers) accepts any byte in a value.
-fn header_lines(bytes: &[u8], base: usize, lenient: bool) -> Result<Vec<((String, String), usize)>, (Failure, usize)> {
+fn header_lines(
+    bytes: &[u8],
+    base: usize,
+    lenient: bool,
+) -> Result<Vec<((String, String), usize)>, (Failure, usize)> {
     let mut headers = Vec::new();
     if bytes.is_empty() {
         return Ok(headers);
@@ -531,13 +606,21 @@ fn header_lines(bytes: &[u8], base: usize, lenient: bool) -> Result<Vec<((String
         }
         let colon = line.iter().position(|&byte| byte == b':');
         let name = &line[..colon.unwrap_or(line.len())];
-        let invalid = name.iter().position(|&byte| !is_http_token_char(char::from(byte)));
+        let invalid = name
+            .iter()
+            .position(|&byte| !is_http_token_char(char::from(byte)));
         let Some(colon) = colon.filter(|_| invalid.is_none() && !name.is_empty()) else {
-            return Err((failure::INVALID_HEADER_TOKEN, at + invalid.unwrap_or(name.len())));
+            return Err((
+                failure::INVALID_HEADER_TOKEN,
+                at + invalid.unwrap_or(name.len()),
+            ));
         };
         let value_at = at + colon + 1;
         let value = trim_whitespace(&line[colon + 1..]);
-        if let Some(position) = value.iter().position(|&byte| !lenient && byte != b'\t' && (byte < b' ' || byte == 0x7f)) {
+        if let Some(position) = value
+            .iter()
+            .position(|&byte| !lenient && byte != b'\t' && (byte < b' ' || byte == 0x7f))
+        {
             return Err((failure::INVALID_HEADER_VALUE, value_at + position));
         }
         headers.push(((latin1_text(name), latin1_text(value)), value_at));
@@ -570,8 +653,14 @@ fn line_ends(bytes: &[u8]) -> impl Iterator<Item = usize> + '_ {
 
 fn trim_whitespace(bytes: &[u8]) -> &[u8] {
     let is_space = |byte: &u8| *byte == b' ' || *byte == b'\t';
-    let start = bytes.iter().position(|byte| !is_space(byte)).unwrap_or(bytes.len());
-    let end = bytes.iter().rposition(|byte| !is_space(byte)).map_or(start, |end| end + 1);
+    let start = bytes
+        .iter()
+        .position(|byte| !is_space(byte))
+        .unwrap_or(bytes.len());
+    let end = bytes
+        .iter()
+        .rposition(|byte| !is_space(byte))
+        .map_or(start, |end| end + 1);
     &bytes[start..end]
 }
 
@@ -600,7 +689,9 @@ mod tests {
         let mut parser = Parser::new(Kind::Request, LIMIT, false);
         parser.push(b"POST /a HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhe");
         let first = events(&mut parser, HeadOutcome::Body).unwrap();
-        assert!(matches!(&first[0], Event::Head(head) if head.method == "POST" && head.url == "/a" && head.keep_alive));
+        assert!(
+            matches!(&first[0], Event::Head(head) if head.method == "POST" && head.url == "/a" && head.keep_alive)
+        );
         assert!(matches!(&first[1], Event::Body(body) if body == b"he"));
         parser.push(b"llo");
         let second = events(&mut parser, HeadOutcome::Body).unwrap();
@@ -611,7 +702,9 @@ mod tests {
     #[test]
     fn chunked_response_with_trailers() {
         let mut parser = Parser::new(Kind::Response, LIMIT, false);
-        parser.push(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nX-T: 1\r\n\r\n");
+        parser.push(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nX-T: 1\r\n\r\n",
+        );
         let events = events(&mut parser, HeadOutcome::Body).unwrap();
         assert!(matches!(&events[1], Event::Body(body) if body == b"abc"));
         assert!(matches!(&events[2], Event::Complete(trailers) if trailers[0].0 == "X-T"));
@@ -629,7 +722,10 @@ mod tests {
     fn length_with_transfer_encoding_fails() {
         let mut parser = Parser::new(Kind::Request, LIMIT, false);
         parser.push(b"GET / HTTP/1.1\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\n");
-        assert_eq!(parser.next().err().unwrap().code, "HPE_INVALID_TRANSFER_ENCODING");
+        assert_eq!(
+            parser.next().err().unwrap().code,
+            "HPE_INVALID_TRANSFER_ENCODING"
+        );
     }
 
     #[test]
@@ -638,7 +734,10 @@ mod tests {
         parser.push(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunkedchunked\r\n\r\n1\r\nA\r\n");
         assert!(matches!(parser.next(), Ok(Some(Event::Head(_)))));
         parser.resolve_head(HeadOutcome::Body);
-        assert_eq!(parser.next().err().unwrap().code, "HPE_INVALID_TRANSFER_ENCODING");
+        assert_eq!(
+            parser.next().err().unwrap().code,
+            "HPE_INVALID_TRANSFER_ENCODING"
+        );
     }
 
     #[test]
@@ -671,7 +770,9 @@ mod tests {
     fn upgrade_keeps_the_bytes_after_the_head() {
         let mut parser = Parser::new(Kind::Request, LIMIT, false);
         parser.push(b"GET / HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: ws\r\n\r\nrest");
-        let Ok(Some(Event::Head(head))) = parser.next() else { panic!("head") };
+        let Ok(Some(Event::Head(head))) = parser.next() else {
+            panic!("head")
+        };
         assert!(head.upgrade);
         parser.resolve_head(HeadOutcome::Upgrade);
         assert_eq!(parser.take_remaining(), b"rest");

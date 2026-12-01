@@ -7,8 +7,8 @@
 
 pub use quench_bjit::c_twin::{CKernel, CTwin};
 
-use super::numeric::NumberOperation;
 use super::Operation;
+use super::numeric::NumberOperation;
 
 /// `impl TYPE, <GENERICS> as "LABEL" { Variant => twin, .. }`, its rows named `LABEL::Variant`: `twin` is `kernel(name)`,
 /// `none("reason")`, or `by(expr, rows)` for a variant whose payload decides it (`expr` over the variant's
@@ -47,8 +47,14 @@ macro_rules! row_twins {
 /// `Equality`'s rows: a strict equality is measured against `eq_int` (`eq_str` measures the string case of the
 /// same row), a loose one against `eq_undef_null`, its nullish fast case.
 const EQUALITY_TWINS: [(&str, CTwin); 2] = [
-    ("Operation::Equality(strict)", quench_bjit::c_twin!(kernel(eq_int))),
-    ("Operation::Equality(loose)", quench_bjit::c_twin!(kernel(eq_undef_null))),
+    (
+        "Operation::Equality(strict)",
+        quench_bjit::c_twin!(kernel(eq_int)),
+    ),
+    (
+        "Operation::Equality(loose)",
+        quench_bjit::c_twin!(kernel(eq_undef_null)),
+    ),
 ];
 
 fn equality_twin(strict: bool) -> CTwin {

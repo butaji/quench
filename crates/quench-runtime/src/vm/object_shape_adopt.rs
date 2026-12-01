@@ -17,8 +17,17 @@ impl Vm {
     /// reaches that same shape, and a shape carries only keys, slots and attributes. Excluded
     /// keys (a rest pattern) disqualify the copy. Runs no guest code and cannot throw; `false`,
     /// before any effect, leaves the copy to the general path.
-    pub(super) fn adopt_source_shape(&mut self, target: Value, source: Value, exclusions: Value) -> bool {
-        if self.heap.array_elements(exclusions).is_some_and(|elements| !elements.is_empty()) {
+    pub(super) fn adopt_source_shape(
+        &mut self,
+        target: Value,
+        source: Value,
+        exclusions: Value,
+    ) -> bool {
+        if self
+            .heap
+            .array_elements(exclusions)
+            .is_some_and(|elements| !elements.is_empty())
+        {
             return false;
         }
         let Some((source_shape, target_shape)) = self.adoptable_shapes(target, source) else {
@@ -38,7 +47,8 @@ impl Vm {
             return false;
         };
         self.initialize_plain_copy(target, source_shape, &values, atoms.iter().copied());
-        self.plain_copy_shapes.record(target_shape, source_shape, source_shape);
+        self.plain_copy_shapes
+            .record(target_shape, source_shape, source_shape);
         true
     }
 
@@ -46,7 +56,9 @@ impl Vm {
     /// them: both list their enumerable keys, the source is an ordinary, non-dictionary object of
     /// ordinary kind, the target an extensible empty one, and both share their prototype.
     fn adoptable_shapes(&self, target: Value, source: Value) -> Option<(u32, u32)> {
-        let (Some(source_data), Some(target_data)) = (self.object_data(source), self.object_data(target)) else {
+        let (Some(source_data), Some(target_data)) =
+            (self.object_data(source), self.object_data(target))
+        else {
             return None;
         };
         if !self.adoptable_source(source, source_data)
@@ -82,7 +94,11 @@ impl Vm {
 
     /// The values of the first `count` slots of the ordinary object `source`, `None` where one of them
     /// is absent.
-    fn source_slot_values(&self, source: Value, count: usize) -> Option<smallvec::SmallVec<[Value; ADOPT_INLINE_PROPERTIES]>> {
+    fn source_slot_values(
+        &self,
+        source: Value,
+        count: usize,
+    ) -> Option<smallvec::SmallVec<[Value; ADOPT_INLINE_PROPERTIES]>> {
         let source_data = self.object_data(source)?;
         let mut values = smallvec::SmallVec::<[Value; ADOPT_INLINE_PROPERTIES]>::new();
         for slot in 0..count {
@@ -95,7 +111,13 @@ impl Vm {
     /// source shape an earlier spread adopted (`plain_copy_shapes` naming the source shape itself) is
     /// a chain of default adds, which no later change makes otherwise, so its values are copied by
     /// its slot memo without walking the chain again. `false` where the memo does not apply.
-    fn adopt_by_slot_memo(&mut self, target: Value, source: Value, source_shape: u32, target_shape: u32) -> bool {
+    fn adopt_by_slot_memo(
+        &mut self,
+        target: Value,
+        source: Value,
+        source_shape: u32,
+        target_shape: u32,
+    ) -> bool {
         if self.plain_copy_shapes.get(target_shape, source_shape) != Some(source_shape) {
             return false;
         }
@@ -108,26 +130,37 @@ impl Vm {
         let Some(source_data) = self.object_data(source) else {
             return false;
         };
-        let mut values = smallvec::SmallVec::<[Value; ADOPT_INLINE_PROPERTIES]>::from_elem(Value::UNDEFINED, slots.len());
+        let mut values = smallvec::SmallVec::<[Value; ADOPT_INLINE_PROPERTIES]>::from_elem(
+            Value::UNDEFINED,
+            slots.len(),
+        );
         if !self.read_shaped_values(source_data, &slots, &mut values) {
             return false;
         }
-        self.initialize_plain_copy(target, source_shape, &values, slots.iter().map(|(atom, _)| *atom));
+        self.initialize_plain_copy(
+            target,
+            source_shape,
+            &values,
+            slots.iter().map(|(atom, _)| *atom),
+        );
         true
     }
 
     /// The keys of the default string-keyed add chain `source_shape` is, in slot order, when its
     /// storage holds exactly those slots. `None` for any other shape.
-    fn add_chain_atoms(&self, source_shape: u32) -> Option<smallvec::SmallVec<[Atom; ADOPT_INLINE_PROPERTIES]>> {
+    fn add_chain_atoms(
+        &self,
+        source_shape: u32,
+    ) -> Option<smallvec::SmallVec<[Atom; ADOPT_INLINE_PROPERTIES]>> {
         let mut atoms = smallvec::SmallVec::<[Atom; ADOPT_INLINE_PROPERTIES]>::new();
         let mut current = source_shape;
         while let Some(parent) = self.shapes[current as usize].parent() {
             match self.shapes[current as usize].transition {
-                ShapeTransition::Add { key: PropertyKey::String(atom), attributes, .. }
-                    if attributes == DEFAULT_DATA_ATTRIBUTES =>
-                {
-                    atoms.push(atom)
-                }
+                ShapeTransition::Add {
+                    key: PropertyKey::String(atom),
+                    attributes,
+                    ..
+                } if attributes == DEFAULT_DATA_ATTRIBUTES => atoms.push(atom),
                 _ => return None,
             }
             current = parent;
@@ -155,7 +188,9 @@ impl Vm {
     /// shape and the target's prototype, with the chain's cell (`heap::ChainCell`); while that cell
     /// holds, the chain still intercepts none of the keys, and a hit skips the walk.
     pub(crate) fn adopt_source_shape_for_set(&mut self, target: Value, source: Value) -> bool {
-        let (Some(source_data), Some(target_data)) = (self.object_data(source), self.object_data(target)) else {
+        let (Some(source_data), Some(target_data)) =
+            (self.object_data(source), self.object_data(target))
+        else {
             return false;
         };
         let target_proto = target_data.proto();
@@ -173,15 +208,25 @@ impl Vm {
         // The proof is recorded once the copy has taken effect, so a refused copy records nothing.
         // The target is no prototype, so its adds changed no layout of the chain the walk read.
         if let Some(cell) = self.chain_cell_to_end(target_proto) {
-            let entry = super::shape_memo::PlainAssignShape { shape: source_shape, cell, words: None };
-            self.plain_assign_shapes.record(target_shape, (source_shape, target_proto), entry);
+            let entry = super::shape_memo::PlainAssignShape {
+                shape: source_shape,
+                cell,
+                words: None,
+            };
+            self.plain_assign_shapes
+                .record(target_shape, (source_shape, target_proto), entry);
         }
         true
     }
 
     /// Whether the chain of `target_proto` is still proved clear of the keys of `source_shape` for a
     /// receiver of `target_shape` (`plain_assign_shapes`): its recorded cell still holds.
-    fn assign_shape_proved(&self, target_shape: u32, source_shape: u32, target_proto: Value) -> bool {
+    fn assign_shape_proved(
+        &self,
+        target_shape: u32,
+        source_shape: u32,
+        target_proto: Value,
+    ) -> bool {
         self.plain_assign_shapes
             .get(target_shape, (source_shape, target_proto))
             .is_some_and(|entry| entry.cell.holds())
@@ -194,11 +239,11 @@ impl Vm {
         let mut current = shape;
         while let Some(parent) = self.shapes[current as usize].parent() {
             match self.shapes[current as usize].transition {
-                ShapeTransition::Add { key: PropertyKey::String(_), attributes, .. }
-                    if attributes == DEFAULT_DATA_ATTRIBUTES =>
-                {
-                    adds += 1
-                }
+                ShapeTransition::Add {
+                    key: PropertyKey::String(_),
+                    attributes,
+                    ..
+                } if attributes == DEFAULT_DATA_ATTRIBUTES => adds += 1,
                 _ => return false,
             }
             current = parent;
@@ -223,10 +268,15 @@ impl Vm {
                 let Some(data) = self.object_data(holder) else {
                     return false;
                 };
-                if !self.shape_lists_enumerable_keys(holder) || data.is_arguments_object() || data.is_frozen() {
+                if !self.shape_lists_enumerable_keys(holder)
+                    || data.is_arguments_object()
+                    || data.is_frozen()
+                {
                     return false;
                 }
-                if let Some(attributes) = self.property_attributes(holder, PropertyKey::string(atom)) {
+                if let Some(attributes) =
+                    self.property_attributes(holder, PropertyKey::string(atom))
+                {
                     if attributes.accessor || !attributes.writable {
                         return false;
                     }

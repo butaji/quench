@@ -28,15 +28,26 @@ pub(super) fn group_shapes(group: &[SubType]) -> u64 {
 fn subtype(ty: &SubType, hasher: &mut impl Hasher) {
     let composite = &ty.composite_type;
     (ty.is_final, composite.shared, ty.supertype_idx.is_some()).hash(hasher);
-    (composite.descriptor_idx.is_some(), composite.describes_idx.is_some()).hash(hasher);
+    (
+        composite.descriptor_idx.is_some(),
+        composite.describes_idx.is_some(),
+    )
+        .hash(hasher);
     match &composite.inner {
         CompositeInnerType::Func(function) => {
             (0u8, function.params().len()).hash(hasher);
-            function.params().iter().chain(function.results()).for_each(|value| value_type(*value, hasher));
+            function
+                .params()
+                .iter()
+                .chain(function.results())
+                .for_each(|value| value_type(*value, hasher));
         }
         CompositeInnerType::Struct(structure) => {
             (1u8, structure.fields.len()).hash(hasher);
-            structure.fields.iter().for_each(|field| field_type(field, hasher));
+            structure
+                .fields
+                .iter()
+                .for_each(|field| field_type(field, hasher));
         }
         CompositeInnerType::Array(array) => {
             2u8.hash(hasher);

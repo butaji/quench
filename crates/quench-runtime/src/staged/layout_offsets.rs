@@ -14,15 +14,18 @@
 // The re-exports are the stencils' names (`crate::layout::*`), which the runtime does not read.
 #![allow(dead_code, unused_imports)]
 
-pub(crate) use crate::staged::frame::{ACTIVATION_BYTES, ACTIVATION_KIND_OFFSET, CONTEXT_WORDS as FRAME_CONTEXT_WORDS};
 use super::object_encoding::{
-    DICTIONARY_STORAGE, EXTRAS_FORM, EXTRAS_TAG, EXTRAS_TAG_MASK, HEADER_CAPACITY_MASK, INLINE_FORM,
-    INLINE_PROPERTY_COUNT, META_OFFSET, NARROW_FORM, NARROW_RUN_TAG, OBJECT_ARRAY, OBJECT_INLINE_STORAGE,
+    ARRAY_RECORD_CAPACITY, DICTIONARY_STORAGE, EXTRAS_FORM, EXTRAS_TAG, EXTRAS_TAG_MASK,
+    HEADER_CAPACITY_MASK, INLINE_FORM, INLINE_PROPERTY_COUNT, META_OFFSET, NARROW_FORM,
+    NARROW_RUN_TAG, OBJECT_ARRAY, OBJECT_INLINE_STORAGE, OBJECT_RECORD_CAPACITY,
     OCCUPANCY_WORD_BITS, PROTO_ARRAY_RECORD_BASE, PROTO_INDEX_BITS, PROTO_OBJECT_RECORD_BASE,
-    OBJECT_RECORD_CAPACITY, ARRAY_RECORD_CAPACITY, RECORDS_PER_BLOCK, RecordBlock, START_MASK, VALUE_VEC_FROZEN,
-    VALUE_VEC_INTEGRITY_BITS, WASM_GC_RECORD_CAPACITY,
+    RECORDS_PER_BLOCK, RecordBlock, START_MASK, VALUE_VEC_FROZEN, VALUE_VEC_INTEGRITY_BITS,
+    WASM_GC_RECORD_CAPACITY,
 };
 use super::object_extras::ObjectExtrasWords;
+pub(crate) use crate::staged::frame::{
+    ACTIVATION_BYTES, ACTIVATION_KIND_OFFSET, CONTEXT_WORDS as FRAME_CONTEXT_WORDS,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeObjectLayout {
@@ -100,7 +103,8 @@ pub(crate) struct NativeFunctionLayout {
 /// The function record as the stencils see it: the runtime's `FunctionRecord` with words of the same size and
 /// alignment in its fields (`Object` is an `ObjectHead`; `FunctionKind` is 12 bytes, align 4; `Value` a `u64`).
 /// `base_rows` checks each against the runtime type.
-pub(crate) type FunctionRecordWords = super::record_heads::FunctionRecord<super::record_heads::ObjectHead, [u32; 3], u64>;
+pub(crate) type FunctionRecordWords =
+    super::record_heads::FunctionRecord<super::record_heads::ObjectHead, [u32; 3], u64>;
 
 pub(crate) const NATIVE_FUNCTION_LAYOUT: NativeFunctionLayout = NativeFunctionLayout {
     record_size: size_of::<FunctionRecordWords>(),
@@ -258,8 +262,12 @@ pub const SMALL_STRING_ID_MASK: u32 = !(STRING_RECORD_HOLE - 1);
 pub const SMALL_STRING_ID_BASE: u32 = STRING_RECORD_HOLE;
 /// The byte offsets from a backing's first value to its `len` and `others` words: the head
 /// `ArrayHeaderHead` is the backing's header, and its values follow it.
-pub(crate) const LENGTH_FROM_VALUES: i32 = core::mem::offset_of!(super::record_heads::ArrayHeaderHead, len) as i32 - size_of::<super::record_heads::ArrayHeaderHead>() as i32;
-pub(crate) const OTHERS_FROM_VALUES: i32 = core::mem::offset_of!(super::record_heads::ArrayHeaderHead, others) as i32 - size_of::<super::record_heads::ArrayHeaderHead>() as i32;
+pub(crate) const LENGTH_FROM_VALUES: i32 =
+    core::mem::offset_of!(super::record_heads::ArrayHeaderHead, len) as i32
+        - size_of::<super::record_heads::ArrayHeaderHead>() as i32;
+pub(crate) const OTHERS_FROM_VALUES: i32 =
+    core::mem::offset_of!(super::record_heads::ArrayHeaderHead, others) as i32
+        - size_of::<super::record_heads::ArrayHeaderHead>() as i32;
 pub(crate) const INLINE_PROPERTIES: usize = 2;
 
 /// The value encoding's constants under the stencil's names (`words::*`), each the runtime's own
@@ -267,12 +275,14 @@ pub(crate) const INLINE_PROPERTIES: usize = 2;
 pub(crate) use super::value_encoding::{NarrowLayout, ValueLayout};
 pub(crate) mod words {
     pub(crate) use super::super::value_encoding::{
-        CANONICAL_NAN, DIRECT_ARRAY_TAG, DIRECT_FUNCTION_TAG, DIRECT_ITERATOR_TAG, DIRECT_OBJECT_NARROW_CODE, DIRECT_OBJECT_TAG,
-        DIRECT_OBJECT_UPPER, DIRECT_PROMISE_TAG, DIRECT_STRING_TAG, FIRST_TAG_FIELD, HEAP_FAMILY_BITS, HEAP_FAMILY_MASK,
-        HEAP_FAMILY_SHIFT, LOWER_WORD, NARROW_CODE_MASK, NARROW_CODE_SHIFT, NARROW_HEAP_FAMILIES, NARROW_INDEX_BITS,
-        NARROW_INDEX_SHIFT, NARROW_INTEGER_BITS, TAG_FIELD_SPAN, TAG_SHIFT, TAG_TRUE as TRUE, TAG_MASK, TAG_BOOL as FALSE,
-        TAG_DELETED as DELETED, TAG_DELETED as INTERNAL_TAG, TAG_HEAP as HEAP_TAG, TAG_INT as INT_TAG, TAG_NULL as NULL,
-        TAG_UNDEFINED as UNDEFINED, NARROW_INTEGER_FLAG as NARROW_INT_FLAG,
+        CANONICAL_NAN, DIRECT_ARRAY_TAG, DIRECT_FUNCTION_TAG, DIRECT_ITERATOR_TAG,
+        DIRECT_OBJECT_NARROW_CODE, DIRECT_OBJECT_TAG, DIRECT_OBJECT_UPPER, DIRECT_PROMISE_TAG,
+        DIRECT_STRING_TAG, FIRST_TAG_FIELD, HEAP_FAMILY_BITS, HEAP_FAMILY_MASK, HEAP_FAMILY_SHIFT,
+        LOWER_WORD, NARROW_CODE_MASK, NARROW_CODE_SHIFT, NARROW_HEAP_FAMILIES, NARROW_INDEX_BITS,
+        NARROW_INDEX_SHIFT, NARROW_INTEGER_BITS, NARROW_INTEGER_FLAG as NARROW_INT_FLAG,
+        TAG_BOOL as FALSE, TAG_DELETED as DELETED, TAG_DELETED as INTERNAL_TAG, TAG_FIELD_SPAN,
+        TAG_HEAP as HEAP_TAG, TAG_INT as INT_TAG, TAG_MASK, TAG_NULL as NULL, TAG_SHIFT,
+        TAG_TRUE as TRUE, TAG_UNDEFINED as UNDEFINED,
     };
 }
 
@@ -282,47 +292,77 @@ pub(crate) mod words {
 /// and memory values as `u64`, the compiled artifact, table words and diagnostics as bytes (only their
 /// pointers are read), the program id as `u32` and the raised completion as three words (an `Option<Raised>`,
 /// 24 bytes). `base_rows` checks each against the runtime type.
-pub(crate) type CallContextWords = super::record_heads::CallContextHead<u64, u8, u8, u8, u32, [usize; 3]>;
-pub(crate) const CALL_CONTEXT_ADAPTER_PAYLOAD: usize = core::mem::offset_of!(CallContextWords, adapter_payload);
-pub(crate) const JS_STEP_LOOP_ENTRY: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, loop_entry);
-pub(crate) const JS_STEP_ARRAY_RECORD_BASE: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, array_record_base);
+pub(crate) type CallContextWords =
+    super::record_heads::CallContextHead<u64, u8, u8, u8, u32, [usize; 3]>;
+pub(crate) const CALL_CONTEXT_ADAPTER_PAYLOAD: usize =
+    core::mem::offset_of!(CallContextWords, adapter_payload);
+pub(crate) const JS_STEP_LOOP_ENTRY: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, loop_entry);
+pub(crate) const JS_STEP_ARRAY_RECORD_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, array_record_base);
 /// The typed view records a view proof reads (`JsStepHead::typed_view_directory`, `typed_view_pages`, `buffer_relocations`).
-pub(crate) const JS_STEP_TYPED_VIEW_DIRECTORY: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, typed_view_directory);
-pub(crate) const JS_STEP_TYPED_VIEW_PAGES: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, typed_view_pages);
-pub(crate) const JS_STEP_BUFFER_RELOCATIONS: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, buffer_relocations);
+pub(crate) const JS_STEP_TYPED_VIEW_DIRECTORY: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, typed_view_directory);
+pub(crate) const JS_STEP_TYPED_VIEW_PAGES: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, typed_view_pages);
+pub(crate) const JS_STEP_BUFFER_RELOCATIONS: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, buffer_relocations);
 /// The storage word of the environment window the running activation holds its environment-owned locals in
 /// (`JsStepDispatch::environment_storage`), which the environment rows read their slots through
 /// (`staged::environment::environment_slot`).
-pub(crate) const JS_STEP_ENV_STORAGE: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, environment_storage);
+pub(crate) const JS_STEP_ENV_STORAGE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, environment_storage);
 /// The empty allocations' cursor and template words (`JsStepHead::object_cursor` and after).
-pub(crate) const JS_STEP_OBJECT_CURSOR: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, object_cursor);
-pub(crate) const JS_STEP_EMPTY_OBJECT_LAYOUT: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_object_layout);
-pub(crate) const JS_STEP_EMPTY_OBJECT_PAYLOAD: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_object_payload);
-pub(crate) const JS_STEP_EMPTY_OBJECT_PROTO: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_object_proto);
-pub(crate) const JS_STEP_ARRAY_CURSOR: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, array_cursor);
-pub(crate) const JS_STEP_EMPTY_ARRAY_LAYOUT: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_array_layout);
-pub(crate) const JS_STEP_EMPTY_ARRAY_PAYLOAD: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_array_payload);
-pub(crate) const JS_STEP_EMPTY_ARRAY_PROTO: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_array_proto);
-pub(crate) const JS_STEP_ASCII_UNIT_STRINGS: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, ascii_unit_strings);
-pub(crate) const JS_STEP_ARMED_ARRAY_PROOFS: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, armed_array_proofs);
-pub(crate) const JS_STEP_ARRAY_CHAIN_INDEX_FREE_ADDRESS: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, array_chain_index_free_address);
+pub(crate) const JS_STEP_OBJECT_CURSOR: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, object_cursor);
+pub(crate) const JS_STEP_EMPTY_OBJECT_LAYOUT: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_object_layout);
+pub(crate) const JS_STEP_EMPTY_OBJECT_PAYLOAD: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_object_payload);
+pub(crate) const JS_STEP_EMPTY_OBJECT_PROTO: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_object_proto);
+pub(crate) const JS_STEP_ARRAY_CURSOR: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, array_cursor);
+pub(crate) const JS_STEP_EMPTY_ARRAY_LAYOUT: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_array_layout);
+pub(crate) const JS_STEP_EMPTY_ARRAY_PAYLOAD: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_array_payload);
+pub(crate) const JS_STEP_EMPTY_ARRAY_PROTO: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_array_proto);
+pub(crate) const JS_STEP_ASCII_UNIT_STRINGS: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, ascii_unit_strings);
+pub(crate) const JS_STEP_ARMED_ARRAY_PROOFS: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, armed_array_proofs);
+pub(crate) const JS_STEP_ARRAY_CHAIN_INDEX_FREE_ADDRESS: usize = core::mem::offset_of!(
+    super::js_step_head::JsStepHead<u8>,
+    array_chain_index_free_address
+);
 /// The activation's local slots and their count (`native_locals`, `local_count`).
-pub(crate) const JS_STEP_NATIVE_LOCALS: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, native_locals);
-pub(crate) const JS_STEP_LOCAL_COUNT: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, local_count);
+pub(crate) const JS_STEP_NATIVE_LOCALS: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, native_locals);
+pub(crate) const JS_STEP_LOCAL_COUNT: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, local_count);
 /// The heap bases a field read through a site's cache entry reads: the object record
 /// reservation, the allocator header of the property values (whose base is at
 /// `PROPERTY_BUFFER_BASE`) and the field cache entries of the running program.
-pub(crate) const JS_STEP_OBJECT_RECORD_BASE: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, object_record_base);
-pub(crate) const JS_STEP_PROPERTY_BUFFER: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, property_buffer);
+pub(crate) const JS_STEP_OBJECT_RECORD_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, object_record_base);
+pub(crate) const JS_STEP_PROPERTY_BUFFER: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, property_buffer);
 /// What a store's barrier reads (`Stage::store_gate`): the object records' mark blocks and their
 /// count, and what watches a store (`store_watch`), which an unobserved store requires zero.
-pub(crate) const JS_STEP_OBJECT_MARK_BLOCKS: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, object_mark_blocks);
-pub(crate) const JS_STEP_OBJECT_MARK_BLOCK_COUNT: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, object_mark_block_count);
+pub(crate) const JS_STEP_OBJECT_MARK_BLOCKS: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, object_mark_blocks);
+pub(crate) const JS_STEP_OBJECT_MARK_BLOCK_COUNT: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, object_mark_block_count);
 /// The array records' mark blocks and their count, which an element store's barrier reads
 /// (`ElementFrame::array_store_gate`).
-pub(crate) const JS_STEP_ARRAY_MARK_BLOCKS: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, array_mark_blocks);
-pub(crate) const JS_STEP_ARRAY_MARK_BLOCK_COUNT: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, array_mark_block_count);
-pub(crate) const JS_STEP_STORE_WATCH: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, store_watch);
+pub(crate) const JS_STEP_ARRAY_MARK_BLOCKS: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, array_mark_blocks);
+pub(crate) const JS_STEP_ARRAY_MARK_BLOCK_COUNT: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, array_mark_block_count);
+pub(crate) const JS_STEP_STORE_WATCH: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, store_watch);
 /// The `store_watch` bit set while the property arena records its slots' value classes.
 pub(crate) const STORE_WATCH_TRACKS: u64 = 1;
 /// The `store_watch` bit set while old records keep reference counts (`Heap::rc_active`): every
@@ -330,49 +370,74 @@ pub(crate) const STORE_WATCH_TRACKS: u64 = 1;
 pub const STORE_WATCH_COUNTS: u64 = 2;
 /// The heap's collection epoch as of the last refresh (`JsStepDispatch::epoch`), which a for-in step
 /// compares to the epoch its state's snapshot was listed in (`staged::iteration::for_in_next`).
-pub(crate) const JS_STEP_EPOCH: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, epoch);
+pub(crate) const JS_STEP_EPOCH: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, epoch);
 /// The string record range's base, which a string `length` read finds the record from.
-pub(crate) const JS_STEP_STRING_RECORD_BASE: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, string_record_base);
+pub(crate) const JS_STEP_STRING_RECORD_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, string_record_base);
 /// What a store into a function's own properties reads (`StagedRecordSpace::Function`): the function
 /// records' mark blocks and their count, as the object records' (`JS_STEP_OBJECT_MARK_BLOCKS`); and the
 /// empty string's word, which a function's inferred name replaces (`staged::naming`).
-pub(crate) const JS_STEP_FUNCTION_MARK_BLOCKS: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, function_mark_blocks);
-pub(crate) const JS_STEP_FUNCTION_MARK_BLOCK_COUNT: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, function_mark_block_count);
-pub(crate) const JS_STEP_EMPTY_STRING: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_string);
+pub(crate) const JS_STEP_FUNCTION_MARK_BLOCKS: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, function_mark_blocks);
+pub(crate) const JS_STEP_FUNCTION_MARK_BLOCK_COUNT: usize = core::mem::offset_of!(
+    super::js_step_head::JsStepHead<u8>,
+    function_mark_block_count
+);
+pub(crate) const JS_STEP_EMPTY_STRING: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_string);
 /// The function record reservation's base (`JsStepDispatch::function_record_base`).
-pub(crate) const JS_STEP_FUNCTION_RECORD_BASE: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, function_record_base);
-pub(crate) const JS_STEP_FIELD_ENTRIES: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, field_entries);
+pub(crate) const JS_STEP_FUNCTION_RECORD_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, function_record_base);
+pub(crate) const JS_STEP_FIELD_ENTRIES: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, field_entries);
 /// The base pointer's offset within a property buffer: the head is the buffer's first field (`PropertyBuffer::head`).
-pub(crate) const PROPERTY_BUFFER_BASE: usize = core::mem::offset_of!(super::property_buffer::PropertyBufferHead<u8>, base);
+pub(crate) const PROPERTY_BUFFER_BASE: usize =
+    core::mem::offset_of!(super::property_buffer::PropertyBufferHead<u8>, base);
 /// Bits of a body's capture word that hold the dense slots' address; the slot count sits above
 /// them (`entry_cell::CAPTURE_ADDRESS_BITS`), and the pad is what a shift pair clears them with.
 pub const CAPTURE_ADDRESS_PAD: u32 = u64::BITS - super::shared_words::CAPTURE_ADDRESS_BITS;
 /// The record a completed body names (`LANE_BODY_RETURNED`).
-pub(crate) const JS_STEP_RETURNED_PC: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, returned_pc);
+pub(crate) const JS_STEP_RETURNED_PC: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, returned_pc);
 /// The activation's environment record, which an environment-resident local reads and writes
 /// through (`staged::environment`'s dense-slot rows); zero where the activation has none.
-pub(crate) const JS_STEP_ENVIRONMENT_STORAGE: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, environment_storage);
+pub(crate) const JS_STEP_ENVIRONMENT_STORAGE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, environment_storage);
 /// More `JsStepDispatch` fields the call rows read: the lane body's VM, residual and lane
 /// context (a helper call's first three arguments), the lane stack's free span and the shadow
 /// frames' span. Checked against the runtime by `stencil_layout_matches`.
 pub(crate) const JS_STEP_VM: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, vm);
-pub(crate) const JS_STEP_RESIDUAL: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, residual);
-pub(crate) const JS_STEP_LANE_CONTEXT: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_context);
+pub(crate) const JS_STEP_RESIDUAL: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, residual);
+pub(crate) const JS_STEP_LANE_CONTEXT: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_context);
 /// The lane stack's words (`Vm::lane_stack_words`): the addresses of the values' and the activations' tops,
 /// the end of the values' room and the end of the frames' room.
-pub(crate) const JS_STEP_LANE_VALUES_TOP: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_values_top);
-pub(crate) const JS_STEP_LANE_VALUES_END: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_values_end);
-pub(crate) const JS_STEP_LANE_ACTIVATIONS_TOP: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_activations_top);
-pub(crate) const JS_STEP_LANE_FRAMES_END: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_frames_end);
+pub(crate) const JS_STEP_LANE_VALUES_TOP: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_values_top);
+pub(crate) const JS_STEP_LANE_VALUES_END: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_values_end);
+pub(crate) const JS_STEP_LANE_ACTIVATIONS_TOP: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_activations_top);
+pub(crate) const JS_STEP_LANE_FRAMES_END: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_frames_end);
 /// The plain-frame words a native frame's header bumps (`PlainFrames`), and the body table each depth indexes.
 /// (reconciled with u-jit F5 on merge)
-pub(crate) const JS_STEP_PLAIN_DEPTH: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, plain_depth);
-pub(crate) const PLAIN_DEPTH_LIMIT: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, plain_depth_limit);
-pub(crate) const JS_STEP_BODY_TABLE: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, body_table);
-pub(crate) const JS_STEP_BODY_TOP: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, body_top);
-pub(crate) const JS_STEP_NATIVE_TABLE: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, native_table);
-pub(crate) const JS_STEP_POP_OBSERVED_HEADER: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, pop_observed_header);
-pub(crate) const JS_STEP_ACTIVATION_COUNT: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, activation_count);
+pub(crate) const JS_STEP_PLAIN_DEPTH: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, plain_depth);
+pub(crate) const PLAIN_DEPTH_LIMIT: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, plain_depth_limit);
+pub(crate) const JS_STEP_BODY_TABLE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, body_table);
+pub(crate) const JS_STEP_BODY_TOP: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, body_top);
+pub(crate) const JS_STEP_NATIVE_TABLE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, native_table);
+pub(crate) const JS_STEP_POP_OBSERVED_HEADER: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, pop_observed_header);
+pub(crate) const JS_STEP_ACTIVATION_COUNT: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, activation_count);
 /// The entry cell's run counters, and the unit a raised run adds (`entry_cell::RAISED_RUN`). The entry cell's
 /// offsets come from `staged::call`, which the Wasm rows' family does not compile (`stencil_family`).
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
@@ -402,7 +467,8 @@ pub(crate) const CELL_PROVEN_AT: usize = crate::staged::call::ENTRY_CELL.proven_
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) const CELL_NUMBERS_AT: usize = crate::staged::call::ENTRY_CELL.numbers_offset as usize;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-pub(crate) const CELL_USES_THIS_AT: usize = crate::staged::call::ENTRY_CELL.uses_this_offset as usize;
+pub(crate) const CELL_USES_THIS_AT: usize =
+    crate::staged::call::ENTRY_CELL.uses_this_offset as usize;
 pub(crate) const RECOVERY_VALUES_AT: usize = 0;
 pub(crate) const RECOVERY_ACTIVATIONS_AT: usize = 8;
 
@@ -412,9 +478,12 @@ pub(crate) const RECOVERY_ACTIVATIONS_AT: usize = 8;
 pub(crate) use super::string_form;
 /// What an inline-cache row reads of the dispatch payload (`stencils/ic_rows.rs`): the method-cache atom bits and their
 /// word count, which a store row consults, and whether stores are specialized.
-pub(crate) const JS_STEP_METHOD_CACHE_ATOMS: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, method_cache_atoms);
-pub(crate) const JS_STEP_METHOD_CACHE_ATOM_WORDS: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, method_cache_atom_words);
-pub(crate) const JS_STEP_STORES_SPECIALIZED: usize = core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, stores_specialized);
+pub(crate) const JS_STEP_METHOD_CACHE_ATOMS: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, method_cache_atoms);
+pub(crate) const JS_STEP_METHOD_CACHE_ATOM_WORDS: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, method_cache_atom_words);
+pub(crate) const JS_STEP_STORES_SPECIALIZED: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, stores_specialized);
 /// The object layout table's fixed address (`heap::layouts::table_base`): a row reads an entry
 /// with the address as its displacement. On x86-64 Linux a low address is in a sign-extended
 /// 32-bit displacement's reach; Apple AArch64 reserves the low 4 GiB (the image sits at 4 GiB),

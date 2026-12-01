@@ -4,12 +4,12 @@
 //! payload in the rest: a leaf call's payload is its leaf form (`leaf << 3`) and argument count,
 //! a builtin or Math call's is its row, a Reflect.get call's is none.
 
+use super::super::leaf_calls::script_call_leaf_prove_miss;
+use super::super::native_calls::{builtin_miss_of, math_miss_of, reflect_get_miss};
+use super::super::*;
+use super::script_call::{ARGC_2, ARGC_3, ARGC_4};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::super::*;
-use super::super::leaf_calls::script_call_leaf_prove_miss;
-use super::script_call::{ARGC_2, ARGC_3, ARGC_4};
-use super::super::native_calls::{builtin_miss_of, math_miss_of, reflect_get_miss};
 
 /// The kind of a parameter byte: a leaf call (`leaf_parameters`).
 const KIND_MASK: u8 = 0xc0;
@@ -58,24 +58,48 @@ const fn leaf_miss_of_form(payload: u8) -> Handler {
     match (payload >> LEAF_SHIFT, payload & ARGC_MASK) {
         (PLAIN_LEAF, 0) => script_call_leaf_prove_miss::<PLAIN_LEAF, 0> as Handler,
         (PLAIN_LEAF, 1) => script_call_leaf_prove_miss::<PLAIN_LEAF, 1> as Handler,
-        (PLAIN_LEAF, ARGC_2) => script_call_leaf_prove_miss::<PLAIN_LEAF, { ARGC_2 as u16 }> as Handler,
-        (PLAIN_LEAF, ARGC_3) => script_call_leaf_prove_miss::<PLAIN_LEAF, { ARGC_3 as u16 }> as Handler,
-        (PLAIN_LEAF, ARGC_4) => script_call_leaf_prove_miss::<PLAIN_LEAF, { ARGC_4 as u16 }> as Handler,
+        (PLAIN_LEAF, ARGC_2) => {
+            script_call_leaf_prove_miss::<PLAIN_LEAF, { ARGC_2 as u16 }> as Handler
+        }
+        (PLAIN_LEAF, ARGC_3) => {
+            script_call_leaf_prove_miss::<PLAIN_LEAF, { ARGC_3 as u16 }> as Handler
+        }
+        (PLAIN_LEAF, ARGC_4) => {
+            script_call_leaf_prove_miss::<PLAIN_LEAF, { ARGC_4 as u16 }> as Handler
+        }
         (CAPTURE_LEAF, 0) => script_call_leaf_prove_miss::<CAPTURE_LEAF, 0> as Handler,
         (CAPTURE_LEAF, 1) => script_call_leaf_prove_miss::<CAPTURE_LEAF, 1> as Handler,
-        (CAPTURE_LEAF, ARGC_2) => script_call_leaf_prove_miss::<CAPTURE_LEAF, { ARGC_2 as u16 }> as Handler,
-        (CAPTURE_LEAF, ARGC_3) => script_call_leaf_prove_miss::<CAPTURE_LEAF, { ARGC_3 as u16 }> as Handler,
-        (CAPTURE_LEAF, ARGC_4) => script_call_leaf_prove_miss::<CAPTURE_LEAF, { ARGC_4 as u16 }> as Handler,
+        (CAPTURE_LEAF, ARGC_2) => {
+            script_call_leaf_prove_miss::<CAPTURE_LEAF, { ARGC_2 as u16 }> as Handler
+        }
+        (CAPTURE_LEAF, ARGC_3) => {
+            script_call_leaf_prove_miss::<CAPTURE_LEAF, { ARGC_3 as u16 }> as Handler
+        }
+        (CAPTURE_LEAF, ARGC_4) => {
+            script_call_leaf_prove_miss::<CAPTURE_LEAF, { ARGC_4 as u16 }> as Handler
+        }
         (CONTEXT_LEAF, 0) => script_call_leaf_prove_miss::<CONTEXT_LEAF, 0> as Handler,
         (CONTEXT_LEAF, 1) => script_call_leaf_prove_miss::<CONTEXT_LEAF, 1> as Handler,
-        (CONTEXT_LEAF, ARGC_2) => script_call_leaf_prove_miss::<CONTEXT_LEAF, { ARGC_2 as u16 }> as Handler,
-        (CONTEXT_LEAF, ARGC_3) => script_call_leaf_prove_miss::<CONTEXT_LEAF, { ARGC_3 as u16 }> as Handler,
-        (CONTEXT_LEAF, ARGC_4) => script_call_leaf_prove_miss::<CONTEXT_LEAF, { ARGC_4 as u16 }> as Handler,
+        (CONTEXT_LEAF, ARGC_2) => {
+            script_call_leaf_prove_miss::<CONTEXT_LEAF, { ARGC_2 as u16 }> as Handler
+        }
+        (CONTEXT_LEAF, ARGC_3) => {
+            script_call_leaf_prove_miss::<CONTEXT_LEAF, { ARGC_3 as u16 }> as Handler
+        }
+        (CONTEXT_LEAF, ARGC_4) => {
+            script_call_leaf_prove_miss::<CONTEXT_LEAF, { ARGC_4 as u16 }> as Handler
+        }
         (THIS_LEAF, 0) => script_call_leaf_prove_miss::<THIS_LEAF, 0> as Handler,
         (THIS_LEAF, 1) => script_call_leaf_prove_miss::<THIS_LEAF, 1> as Handler,
-        (THIS_LEAF, ARGC_2) => script_call_leaf_prove_miss::<THIS_LEAF, { ARGC_2 as u16 }> as Handler,
-        (THIS_LEAF, ARGC_3) => script_call_leaf_prove_miss::<THIS_LEAF, { ARGC_3 as u16 }> as Handler,
-        (THIS_LEAF, ARGC_4) => script_call_leaf_prove_miss::<THIS_LEAF, { ARGC_4 as u16 }> as Handler,
+        (THIS_LEAF, ARGC_2) => {
+            script_call_leaf_prove_miss::<THIS_LEAF, { ARGC_2 as u16 }> as Handler
+        }
+        (THIS_LEAF, ARGC_3) => {
+            script_call_leaf_prove_miss::<THIS_LEAF, { ARGC_3 as u16 }> as Handler
+        }
+        (THIS_LEAF, ARGC_4) => {
+            script_call_leaf_prove_miss::<THIS_LEAF, { ARGC_4 as u16 }> as Handler
+        }
         _ => script_call_full_miss,
     }
 }

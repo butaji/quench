@@ -68,7 +68,11 @@ fn member_set(shape: &Shape, side: &[u16], root: u16) -> Option<Vec<bool>> {
         }
         match shape.nodes[usize::from(m)].op {
             NodeOp::Iota { .. } => {}
-            NodeOp::Bits(_) | NodeOp::Cmp(_) | NodeOp::Arith(NumberArithmetic::Add | NumberArithmetic::Subtract | NumberArithmetic::Multiply) => {
+            NodeOp::Bits(_)
+            | NodeOp::Cmp(_)
+            | NodeOp::Arith(
+                NumberArithmetic::Add | NumberArithmetic::Subtract | NumberArithmetic::Multiply,
+            ) => {
                 let node = shape.nodes[usize::from(m)];
                 for arg in [node.a, node.b] {
                     push_operand(arg, &mut work)?;
@@ -104,7 +108,9 @@ fn push_operand(arg: Arg, work: &mut Vec<u16>) -> Option<()> {
 fn settle_members(shape: &Shape, set: &mut [bool], fold: u16, root: u16) {
     let mut changed = true;
     while changed {
-        changed = (0..shape.nodes.len()).fold(false, |changed, m| settle_member(shape, set, m, fold, root) || changed);
+        changed = (0..shape.nodes.len()).fold(false, |changed, m| {
+            settle_member(shape, set, m, fold, root) || changed
+        });
     }
 }
 
@@ -121,7 +127,10 @@ fn settle_member(shape: &Shape, set: &mut [bool], m: usize, fold: u16, root: u16
 fn read_from_outside(shape: &Shape, set: &[bool], m: usize, fold: u16, root: u16) -> bool {
     let read = Arg::Col(m as u16);
     shape.nodes.iter().enumerate().any(|(id, other)| {
-        !other.dead && !set[id] && (other.a == read || other.b == read) && !(id == usize::from(fold) && m == usize::from(root))
+        !other.dead
+            && !set[id]
+            && (other.a == read || other.b == read)
+            && !(id == usize::from(fold) && m == usize::from(root))
     })
 }
 
@@ -133,7 +142,10 @@ fn word_nodes(shape: &Shape, set: &[bool]) -> Vec<WordNode> {
             continue;
         }
         let source = |arg: Arg| match arg {
-            Arg::Col(n) => nodes.iter().position(|word| word.id == n).map_or(Source::Column(n), Source::Word),
+            Arg::Col(n) => nodes
+                .iter()
+                .position(|word| word.id == n)
+                .map_or(Source::Column(n), Source::Word),
             Arg::Scalar(slot) => Source::Scalar(slot),
             Arg::Phi(_) | Arg::Affine(_) => unreachable!("a word node reads columns and scalars"),
         };
@@ -144,7 +156,13 @@ fn word_nodes(shape: &Shape, set: &[bool]) -> Vec<WordNode> {
             NodeOp::Arith(op) => (WordOp::Arith(op), source(node.a), source(node.b)),
             NodeOp::Load { .. } => unreachable!("not a word node"),
         };
-        nodes.push(WordNode { id: id as u16, op, a, b, args: (node.a, node.b) });
+        nodes.push(WordNode {
+            id: id as u16,
+            op,
+            a,
+            b,
+            args: (node.a, node.b),
+        });
     }
     nodes
 }
@@ -178,7 +196,9 @@ impl Words {
 
     /// Whether the root's word is a zero-fill shift's (its Number is the unsigned word).
     fn root_unsigned(&self) -> bool {
-        self.nodes.last().is_some_and(|word| word.op == WordOp::Bits(NumberBitwise::ShiftRightUnsigned))
+        self.nodes
+            .last()
+            .is_some_and(|word| word.op == WordOp::Bits(NumberBitwise::ShiftRightUnsigned))
     }
 
     /// The words of every node over the chunk into `store`; `false` where the chunk's ranges do not
@@ -197,7 +217,13 @@ impl Words {
 
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2")]
-    unsafe fn sum_avx2(&self, scalars: &[f64], scratch: &[f64], len: usize, iotas: Iotas) -> Option<i64> {
+    unsafe fn sum_avx2(
+        &self,
+        scalars: &[f64],
+        scratch: &[f64],
+        len: usize,
+        iotas: Iotas,
+    ) -> Option<i64> {
         self.sum_words(scalars, scratch, len, iotas)
     }
 
@@ -210,17 +236,32 @@ impl Words {
             return None;
         }
         let root = &words[(count - 1) * CHUNK..][..len];
-        Some(if self.root_unsigned() { root.iter().map(|&w| i64::from(w as u32)).sum() } else { root.iter().map(|&w| i64::from(w)).sum() })
+        Some(if self.root_unsigned() {
+            root.iter().map(|&w| i64::from(w as u32)).sum()
+        } else {
+            root.iter().map(|&w| i64::from(w)).sum()
+        })
     }
 
     #[inline(always)]
-    fn eval(&self, scalars: &[f64], scratch: &[f64], len: usize, iotas: Iotas, store: &mut [i32], converted: &mut [i32]) -> bool {
+    fn eval(
+        &self,
+        scalars: &[f64],
+        scratch: &[f64],
+        len: usize,
+        iotas: Iotas,
+        store: &mut [i32],
+        converted: &mut [i32],
+    ) -> bool {
         let mut ranges = [(0i64, 0i64); MAX_WORDS];
         for (at, word) in self.nodes.iter().enumerate() {
             let (earlier, rest) = store.split_at_mut(at * CHUNK);
             let target = &mut rest[..len];
             if let WordOp::Iota(slot) = word.op {
-                let (first, step) = (iotas.firsts[usize::from(slot)], iotas.steps[usize::from(slot)]);
+                let (first, step) = (
+                    iotas.firsts[usize::from(slot)],
+                    iotas.steps[usize::from(slot)],
+                );
                 let start = first + step * iotas.done as i64;
                 let end = start + step * (len as i64 - 1).max(0);
                 ranges[at] = (start.min(end), start.max(end));
@@ -236,9 +277,15 @@ impl Words {
             let (left, right) = converted.split_at_mut(CHUNK);
             let earlier: &[i32] = earlier;
             let a = lane(word.a, exact, scalars, scratch, earlier, &ranges, len, left);
-            let b = lane(word.b, exact, scalars, scratch, earlier, &ranges, len, right);
-            let (Some((ra, la)), Some((rb, lb))) = (a, b) else { return false };
-            let Some(range) = word_range(word.op, ra, rb) else { return false };
+            let b = lane(
+                word.b, exact, scalars, scratch, earlier, &ranges, len, right,
+            );
+            let (Some((ra, la)), Some((rb, lb))) = (a, b) else {
+                return false;
+            };
+            let Some(range) = word_range(word.op, ra, rb) else {
+                return false;
+            };
             ranges[at] = range;
             word_column(word.op, target, la, lb);
         }
@@ -252,7 +299,10 @@ impl Words {
             let n = usize::from(word.id);
             let op = match word.op {
                 WordOp::Iota(slot) => {
-                    let (first, step) = (iotas.firsts[usize::from(slot)], iotas.steps[usize::from(slot)]);
+                    let (first, step) = (
+                        iotas.firsts[usize::from(slot)],
+                        iotas.steps[usize::from(slot)],
+                    );
                     for (k, out) in scratch[n * CHUNK..][..len].iter_mut().enumerate() {
                         *out = (first + step * (iotas.done + k as u64) as i64) as f64;
                     }
@@ -266,7 +316,9 @@ impl Words {
                 let value = |arg: Arg| match arg {
                     Arg::Col(m) => scratch[usize::from(m) * CHUNK + k],
                     Arg::Scalar(slot) => scalars[usize::from(slot)],
-                    Arg::Phi(_) | Arg::Affine(_) => unreachable!("a word node reads columns and scalars"),
+                    Arg::Phi(_) | Arg::Affine(_) => {
+                        unreachable!("a word node reads columns and scalars")
+                    }
                 };
                 let result = apply(op, value(word.args.0), value(word.args.1));
                 scratch[n * CHUNK + k] = result;
@@ -280,7 +332,16 @@ impl Words {
 /// operand is no exact int32 (a -0, a fraction, a word past int32); otherwise its ToInt32.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
-fn lane<'a>(source: Source, exact: bool, scalars: &[f64], scratch: &[f64], earlier: &'a [i32], ranges: &[Range], len: usize, buffer: &'a mut [i32]) -> Option<(Range, Lane<'a>)> {
+fn lane<'a>(
+    source: Source,
+    exact: bool,
+    scalars: &[f64],
+    scratch: &[f64],
+    earlier: &'a [i32],
+    ranges: &[Range],
+    len: usize,
+    buffer: &'a mut [i32],
+) -> Option<(Range, Lane<'a>)> {
     match source {
         Source::Word(at) => {
             let range = ranges[at];
@@ -293,7 +354,9 @@ fn lane<'a>(source: Source, exact: bool, scalars: &[f64], scratch: &[f64], earli
             let x = scalars[usize::from(slot)];
             // `exact_int32` wraps any safe integer: only one equal to its word is exact.
             match super::super::run::exact_int32(x) {
-                Some(word) if f64::from(word) == x && !(x == 0.0 && x.is_sign_negative()) => Some(((i64::from(word), i64::from(word)), Lane::Const(word))),
+                Some(word) if f64::from(word) == x && !(x == 0.0 && x.is_sign_negative()) => {
+                    Some(((i64::from(word), i64::from(word)), Lane::Const(word)))
+                }
                 _ if exact => None,
                 _ => Some((INT32, Lane::Const(int32_word(x)))),
             }
@@ -374,15 +437,25 @@ fn word_column(op: WordOp, out: &mut [i32], a: Lane, b: Lane) {
     #[inline(always)]
     fn map(out: &mut [i32], a: Lane, b: Lane, f: impl Fn(i32, i32) -> i32) {
         match (a, b) {
-            (Lane::Words(x), Lane::Words(y)) => out.iter_mut().zip(x).zip(y).for_each(|((o, &x), &y)| *o = f(x, y)),
-            (Lane::Words(x), Lane::Const(y)) => out.iter_mut().zip(x).for_each(|(o, &x)| *o = f(x, y)),
-            (Lane::Const(x), Lane::Words(y)) => out.iter_mut().zip(y).for_each(|(o, &y)| *o = f(x, y)),
+            (Lane::Words(x), Lane::Words(y)) => out
+                .iter_mut()
+                .zip(x)
+                .zip(y)
+                .for_each(|((o, &x), &y)| *o = f(x, y)),
+            (Lane::Words(x), Lane::Const(y)) => {
+                out.iter_mut().zip(x).for_each(|(o, &x)| *o = f(x, y))
+            }
+            (Lane::Const(x), Lane::Words(y)) => {
+                out.iter_mut().zip(y).for_each(|(o, &y)| *o = f(x, y))
+            }
             (Lane::Const(x), Lane::Const(y)) => out.fill(f(x, y)),
         }
     }
     macro_rules! relation {
         ($relation:expr) => {
-            map(out, a, b, |x, y| i32::from($relation.apply(&mut PartialOrderStage, x, y)))
+            map(out, a, b, |x, y| {
+                i32::from($relation.apply(&mut PartialOrderStage, x, y))
+            })
         };
     }
     match op {
@@ -390,9 +463,15 @@ fn word_column(op: WordOp, out: &mut [i32], a: Lane, b: Lane) {
         WordOp::Bits(NumberBitwise::And) => map(out, a, b, |x, y| x & y),
         WordOp::Bits(NumberBitwise::Or) => map(out, a, b, |x, y| x | y),
         WordOp::Bits(NumberBitwise::Xor) => map(out, a, b, |x, y| x ^ y),
-        WordOp::Bits(NumberBitwise::ShiftLeft) => map(out, a, b, |x, y| int32_bitwise_bits(NumberBitwise::ShiftLeft, x, y)),
-        WordOp::Bits(NumberBitwise::ShiftRight) => map(out, a, b, |x, y| int32_bitwise_bits(NumberBitwise::ShiftRight, x, y)),
-        WordOp::Bits(NumberBitwise::ShiftRightUnsigned) => map(out, a, b, |x, y| int32_bitwise_bits(NumberBitwise::ShiftRightUnsigned, x, y)),
+        WordOp::Bits(NumberBitwise::ShiftLeft) => map(out, a, b, |x, y| {
+            int32_bitwise_bits(NumberBitwise::ShiftLeft, x, y)
+        }),
+        WordOp::Bits(NumberBitwise::ShiftRight) => map(out, a, b, |x, y| {
+            int32_bitwise_bits(NumberBitwise::ShiftRight, x, y)
+        }),
+        WordOp::Bits(NumberBitwise::ShiftRightUnsigned) => map(out, a, b, |x, y| {
+            int32_bitwise_bits(NumberBitwise::ShiftRightUnsigned, x, y)
+        }),
         WordOp::Cmp(NumberRelation::LessThan) => relation!(NumberRelation::LessThan),
         WordOp::Cmp(NumberRelation::LessEqual) => relation!(NumberRelation::LessEqual),
         WordOp::Cmp(NumberRelation::GreaterThan) => relation!(NumberRelation::GreaterThan),

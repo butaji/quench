@@ -881,10 +881,16 @@ fn fixture_record<'a>(report: &'a Value, fixture_name: &str) -> Option<&'a Value
 
 fn report_paths(state: &Checkpoint) -> Vec<FileIdentity> {
     std::iter::once(state.initial_report.clone())
-        .chain(state.top_up_batches.iter().filter(|&batch| batch.state == BatchState::Complete).map(|batch| FileIdentity {
-                path: batch.report.clone(),
-                sha256: batch.report_sha256.clone().unwrap_or_default(),
-            }))
+        .chain(
+            state
+                .top_up_batches
+                .iter()
+                .filter(|&batch| batch.state == BatchState::Complete)
+                .map(|batch| FileIdentity {
+                    path: batch.report.clone(),
+                    sha256: batch.report_sha256.clone().unwrap_or_default(),
+                }),
+        )
         .collect()
 }
 
@@ -1092,8 +1098,8 @@ fn usage(message: &str) -> ! {
 #[cfg(test)]
 mod tests {
     use super::{
-        bootstrap_interval, decide_fixture, fixture_needs_top_up, same_corpus_checkout,
-        suite_fixture_names, suite_fixture_names_from_inputs, ChangeKind, Checkpoint, Pair,
+        ChangeKind, Checkpoint, Pair, bootstrap_interval, decide_fixture, fixture_needs_top_up,
+        same_corpus_checkout, suite_fixture_names, suite_fixture_names_from_inputs,
     };
 
     fn state(change_kind: ChangeKind) -> Checkpoint {

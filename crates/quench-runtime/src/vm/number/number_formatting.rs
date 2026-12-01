@@ -38,7 +38,9 @@ impl Vm {
             .transpose()?;
         let text = match kind {
             Native::NumberFixed if number.abs() < FIXED_EXPONENTIAL_FROM => {
-                return Ok(with_fixed_text(number, digits.unwrap_or(0), |text| self.heap.alloc_ascii_run(text)));
+                return Ok(with_fixed_text(number, digits.unwrap_or(0), |text| {
+                    self.heap.alloc_ascii_run(text)
+                }));
             }
             Native::NumberFixed => number_to_decimal(number),
             Native::NumberPrecision => self.number_precision_text(p, number, digits)?,
@@ -62,9 +64,7 @@ impl Vm {
                 let _ = self.to_number(p, value)?;
             }
         }
-        Ok(self
-            .heap
-            .alloc_string(number_to_decimal(number).into()))
+        Ok(self.heap.alloc_string(number_to_decimal(number).into()))
     }
 
     /// The text of `toPrecision` for a finite number with its digits argument, if given.

@@ -60,7 +60,9 @@ fn lane_math_sites_keep_math_semantics() {
     vm.execute(&program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["17842|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN|NaN|NaN/NaN|-0/-0|0/-0|1.5/-0|-0/-Infinity|Infinity/-0|2147483647/-0|-0/-2147483648|7/-0|0/-0|NaN/NaN|1/-0|-0|0|NaN/NaN|0/-0|0/0|1.5/0|0/-Infinity|Infinity/0|2147483647/0|0/-2147483648|7/0|0/0|NaN/NaN|1/0|0|0|NaN/NaN|1.5/-0|1.5/0|1.5/1.5|1.5/-Infinity|Infinity/1.5|2147483647/1.5|1.5/-2147483648|7/1.5|1.5/0|NaN/NaN|1.5/1|1|1.224744871391589|NaN/NaN|-0/-Infinity|0/-Infinity|1.5/-Infinity|-Infinity/-Infinity|Infinity/-Infinity|2147483647/-Infinity|-2147483648/-Infinity|7/-Infinity|0/-Infinity|NaN/NaN|1/-Infinity|-Infinity|Infinity|NaN/NaN|Infinity/-0|Infinity/0|Infinity/1.5|Infinity/-Infinity|Infinity/Infinity|Infinity/2147483647|Infinity/-2147483648|Infinity/7|Infinity/0|NaN/NaN|Infinity/1|Infinity|Infinity|NaN/NaN|2147483647/-0|2147483647/0|2147483647/1.5|2147483647/-Infinity|Infinity/2147483647|2147483647/2147483647|2147483647/-2147483648|2147483647/7|2147483647/0|NaN/NaN|2147483647/1|2147483647|46340.950001051984|NaN/NaN|-0/-2147483648|0/-2147483648|1.5/-2147483648|-2147483648/-Infinity|Infinity/-2147483648|2147483647/-2147483648|-2147483648/-2147483648|7/-2147483648|0/-2147483648|NaN/NaN|1/-2147483648|-2147483648|NaN|NaN/NaN|7/-0|7/0|7/1.5|7/-Infinity|Infinity/7|2147483647/7|7/-2147483648|7/7|7/0|NaN/NaN|7/1|7|2.6457513110645907|NaN/NaN|0/-0|0/0|1.5/0|0/-Infinity|Infinity/0|2147483647/0|0/-2147483648|7/0|0/0|NaN/NaN|1/0|0|0|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN|NaN|NaN/NaN|1/-0|1/0|1.5/1|1/-Infinity|Infinity/1|2147483647/1|1/-2147483648|7/1|1/0|NaN/NaN|1/1|1|1|-Infinity|Infinity|NaN|0|NaN|9|4|NaN|9|4|NaN|9|4|abccaaabccaaabccaa|TypeError|TypeError|mine12|1|2|shadow|2"]
+        [
+            "17842|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN|NaN|NaN/NaN|-0/-0|0/-0|1.5/-0|-0/-Infinity|Infinity/-0|2147483647/-0|-0/-2147483648|7/-0|0/-0|NaN/NaN|1/-0|-0|0|NaN/NaN|0/-0|0/0|1.5/0|0/-Infinity|Infinity/0|2147483647/0|0/-2147483648|7/0|0/0|NaN/NaN|1/0|0|0|NaN/NaN|1.5/-0|1.5/0|1.5/1.5|1.5/-Infinity|Infinity/1.5|2147483647/1.5|1.5/-2147483648|7/1.5|1.5/0|NaN/NaN|1.5/1|1|1.224744871391589|NaN/NaN|-0/-Infinity|0/-Infinity|1.5/-Infinity|-Infinity/-Infinity|Infinity/-Infinity|2147483647/-Infinity|-2147483648/-Infinity|7/-Infinity|0/-Infinity|NaN/NaN|1/-Infinity|-Infinity|Infinity|NaN/NaN|Infinity/-0|Infinity/0|Infinity/1.5|Infinity/-Infinity|Infinity/Infinity|Infinity/2147483647|Infinity/-2147483648|Infinity/7|Infinity/0|NaN/NaN|Infinity/1|Infinity|Infinity|NaN/NaN|2147483647/-0|2147483647/0|2147483647/1.5|2147483647/-Infinity|Infinity/2147483647|2147483647/2147483647|2147483647/-2147483648|2147483647/7|2147483647/0|NaN/NaN|2147483647/1|2147483647|46340.950001051984|NaN/NaN|-0/-2147483648|0/-2147483648|1.5/-2147483648|-2147483648/-Infinity|Infinity/-2147483648|2147483647/-2147483648|-2147483648/-2147483648|7/-2147483648|0/-2147483648|NaN/NaN|1/-2147483648|-2147483648|NaN|NaN/NaN|7/-0|7/0|7/1.5|7/-Infinity|Infinity/7|2147483647/7|7/-2147483648|7/7|7/0|NaN/NaN|7/1|7|2.6457513110645907|NaN/NaN|0/-0|0/0|1.5/0|0/-Infinity|Infinity/0|2147483647/0|0/-2147483648|7/0|0/0|NaN/NaN|1/0|0|0|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN|NaN|NaN/NaN|1/-0|1/0|1.5/1|1/-Infinity|Infinity/1|2147483647/1|1/-2147483648|7/1|1/0|NaN/NaN|1/1|1|1|-Infinity|Infinity|NaN|0|NaN|9|4|NaN|9|4|NaN|9|4|abccaaabccaaabccaa|TypeError|TypeError|mine12|1|2|shadow|2"
+        ]
     );
 }
 
@@ -98,7 +100,11 @@ fn numeric_binary_fast_paths_preserve_number_edges_and_generic_coercion() {
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_number_arithmetic_falls_back_exactly() {
-    assert_lane_matches_interpreter(LANE_NUMBER_ARITHMETIC_FALLS_BACK_EXACTLY_SOURCE, "js-jit-general-arithmetic.js", &[]);
+    assert_lane_matches_interpreter(
+        LANE_NUMBER_ARITHMETIC_FALLS_BACK_EXACTLY_SOURCE,
+        "js-jit-general-arithmetic.js",
+        &[],
+    );
 }
 
 #[cfg(not(quench_profiled))]
@@ -167,7 +173,11 @@ fn lane_number_relations_fall_back_exactly() {
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_dense_array_element_reads_fall_back_exactly() {
-    assert_lane_matches_interpreter(LANE_DENSE_ARRAY_ELEMENT_READS_FALL_BACK_EXACTLY_SOURCE, "js-jit-general-dense-array-index.js", &[]);
+    assert_lane_matches_interpreter(
+        LANE_DENSE_ARRAY_ELEMENT_READS_FALL_BACK_EXACTLY_SOURCE,
+        "js-jit-general-dense-array-index.js",
+        &[],
+    );
 }
 
 #[test]
@@ -191,10 +201,13 @@ fn unary_operators_on_literals_fold_to_their_constants() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "unary-folding.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "unary-folding.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["true|false|-1|2.5|true|-Infinity||||undefined|true|true|false|true|false|true|true|true|true|true|true|true|true|false|{\"b\":true,\"c\":false}|true||,true|undefined,true,-1,3|sw|1|true|false|-3|4|false|true|-4|number|0|-Infinity"]
+        [
+            "true|false|-1|2.5|true|-Infinity||||undefined|true|true|false|true|false|true|true|true|true|true|true|true|true|false|{\"b\":true,\"c\":false}|true||,true|undefined,true,-1,3|sw|1|true|false|-3|4|false|true|-4|number|0|-Infinity"
+        ]
     );
 }
 
@@ -224,74 +237,197 @@ fn typed_lane_numbers_keep_native_views_and_exact_recovery() {
     use crate::bytecode::Op;
     let source = include_str!("../../../tests/fixtures/typed-lane-numbers.js");
     let typescript = source
-        .replace("function accumulate(input, count)", "function accumulate(input: number, count: number): number")
-        .replace("function scratch(input)", "function scratch(input: number): number")
-        .replace("function mixed(input, flag)", "function mixed(input: number, flag: boolean): number | boolean")
-        .replace("function preserve(input, flag)", "function preserve(input: number, flag: boolean): number")
-        .replace("function floatingBranch(input)", "function floatingBranch(input: number): number");
-    for program in [Engine::specialize(source, "typed-lane-numbers.js"),
-        Engine::specialize_typescript(&typescript, "typed-lane-numbers.ts")] {
+        .replace(
+            "function accumulate(input, count)",
+            "function accumulate(input: number, count: number): number",
+        )
+        .replace(
+            "function scratch(input)",
+            "function scratch(input: number): number",
+        )
+        .replace(
+            "function mixed(input, flag)",
+            "function mixed(input: number, flag: boolean): number | boolean",
+        )
+        .replace(
+            "function preserve(input, flag)",
+            "function preserve(input: number, flag: boolean): number",
+        )
+        .replace(
+            "function floatingBranch(input)",
+            "function floatingBranch(input: number): number",
+        );
+    for program in [
+        Engine::specialize(source, "typed-lane-numbers.js"),
+        Engine::specialize_typescript(&typescript, "typed-lane-numbers.ts"),
+    ] {
         let program = program.unwrap();
         let mut vm = Vm::new(TestHost::default());
         vm.execute(&program).unwrap();
-        let inputs = [0.0, -0.0, 0.5, f64::from(i32::MIN), f64::from(i32::MAX),
-            f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
-        for name in ["accumulate", "scratch", "mixed", "preserve", "floatingBranch"] {
-            let id = program.functions.iter().position(|body|
-                body.header().name.is_some_and(|atom| &program.atoms[atom as usize] == name)).unwrap();
+        let inputs = [
+            0.0,
+            -0.0,
+            0.5,
+            f64::from(i32::MIN),
+            f64::from(i32::MAX),
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for name in [
+            "accumulate",
+            "scratch",
+            "mixed",
+            "preserve",
+            "floatingBranch",
+        ] {
+            let id = program
+                .functions
+                .iter()
+                .position(|body| {
+                    body.header()
+                        .name
+                        .is_some_and(|atom| &program.atoms[atom as usize] == name)
+                })
+                .unwrap();
             let body = program.function(id);
             let instructions: Vec<_> = body.instructions().collect();
-            let method = vm.compile_lane_method(&program, id as u32, &|_, _| Vec::new(), &|_| (0, 0), Vec::new(), &[]).expect("typed lane method");
+            let method = vm
+                .compile_lane_method(
+                    &program,
+                    id as u32,
+                    &|_, _| Vec::new(),
+                    &|_| (0, 0),
+                    Vec::new(),
+                    &[],
+                )
+                .expect("typed lane method");
             let atom = vm.intern_atom(name);
             let function = vm.own_property(vm.realm.globals, atom).unwrap();
             for input in inputs {
                 for count in [0, 1, 7] {
                     let arguments = [Value::number(input), Value::integer(count)];
-                    let expected = vm.call_value(&program, function, Value::UNDEFINED, &arguments).unwrap();
+                    let expected = vm
+                        .call_value(&program, function, Value::UNDEFINED, &arguments)
+                        .unwrap();
                     let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
                     registers[..arguments.len()].copy_from_slice(&arguments);
-                    let pc = vm.run_lane_method(&method, false, super::super::program_store::ProgramId::MAIN,
-                        &program, registers.as_mut_ptr(), Value::UNDEFINED, std::ptr::null(), std::ptr::null_mut()).settled(&mut registers, &instructions).expect("caller exit");
+                    let pc = vm
+                        .run_lane_method(
+                            &method,
+                            false,
+                            super::super::program_store::ProgramId::MAIN,
+                            &program,
+                            registers.as_mut_ptr(),
+                            Value::UNDEFINED,
+                            std::ptr::null(),
+                            std::ptr::null_mut(),
+                        )
+                        .settled(&mut registers, &instructions)
+                        .expect("caller exit");
                     let instruction = instructions[pc];
-                    assert_eq!(instruction.op(), Op::Return, "{name}({input}, {count}) exited at {pc}");
+                    assert_eq!(
+                        instruction.op(),
+                        Op::Return,
+                        "{name}({input}, {count}) exited at {pc}"
+                    );
                     let actual = registers[usize::from(instruction.register_a())];
-                    assert_eq!(actual.to_bits(), expected.to_bits(), "{name}({input}, {count})");
+                    assert_eq!(
+                        actual.to_bits(),
+                        expected.to_bits(),
+                        "{name}({input}, {count})"
+                    );
                 }
             }
-            if name != "accumulate" { continue; }
+            if name != "accumulate" {
+                continue;
+            }
             let atom = vm.intern_atom("counting");
             let counting = vm.own_property(vm.realm.globals, atom).unwrap();
             let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
             registers[0] = Value::number(0.5);
             registers[1] = counting;
-            let pc = vm.run_lane_method(&method, false, super::super::program_store::ProgramId::MAIN,
-                &program, registers.as_mut_ptr(), Value::UNDEFINED, std::ptr::null(), std::ptr::null_mut()).caller_pc().expect("caller exit");
+            let pc = vm
+                .run_lane_method(
+                    &method,
+                    false,
+                    super::super::program_store::ProgramId::MAIN,
+                    &program,
+                    registers.as_mut_ptr(),
+                    Value::UNDEFINED,
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                )
+                .caller_pc()
+                .expect("caller exit");
             assert_eq!(pc, 0, "a non-Number bound leaves before any coercion");
             let atom = vm.intern_atom("countCoercions");
-            assert_eq!(vm.own_property(vm.realm.globals, atom), Some(Value::integer(0)));
-            assert_eq!(vm.call_value(&program, function, Value::UNDEFINED,
-                &[Value::number(0.5), counting]).unwrap(), Value::number(0.890625));
-            assert_eq!(vm.own_property(vm.realm.globals, atom), Some(Value::integer(3)),
-                "loop-bound coercion remains once per JS comparison");
+            assert_eq!(
+                vm.own_property(vm.realm.globals, atom),
+                Some(Value::integer(0))
+            );
+            assert_eq!(
+                vm.call_value(
+                    &program,
+                    function,
+                    Value::UNDEFINED,
+                    &[Value::number(0.5), counting]
+                )
+                .unwrap(),
+                Value::number(0.890625)
+            );
+            assert_eq!(
+                vm.own_property(vm.realm.globals, atom),
+                Some(Value::integer(3)),
+                "loop-bound coercion remains once per JS comparison"
+            );
             for input_name in ["textInput", "bigInput", "coercing"] {
                 let atom = vm.intern_atom(input_name);
                 let input = vm.own_property(vm.realm.globals, atom).unwrap();
                 let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
                 registers[0] = input;
                 registers[1] = Value::integer(1);
-                let pc = vm.run_lane_method(&method, false, super::super::program_store::ProgramId::MAIN,
-                    &program, registers.as_mut_ptr(), Value::UNDEFINED, std::ptr::null(), std::ptr::null_mut()).caller_pc().expect("caller exit");
-                assert!(pc < instructions.len() && instructions[pc].op() != Op::Return,
-                    "{input_name} must leave before numeric effects");
-                assert_eq!(registers[0].to_bits(), input.to_bits(), "recover the original input");
+                let pc = vm
+                    .run_lane_method(
+                        &method,
+                        false,
+                        super::super::program_store::ProgramId::MAIN,
+                        &program,
+                        registers.as_mut_ptr(),
+                        Value::UNDEFINED,
+                        std::ptr::null(),
+                        std::ptr::null_mut(),
+                    )
+                    .caller_pc()
+                    .expect("caller exit");
+                assert!(
+                    pc < instructions.len() && instructions[pc].op() != Op::Return,
+                    "{input_name} must leave before numeric effects"
+                );
+                assert_eq!(
+                    registers[0].to_bits(),
+                    input.to_bits(),
+                    "recover the original input"
+                );
                 let atom = vm.intern_atom("coercions");
-                assert_eq!(vm.own_property(vm.realm.globals, atom), Some(Value::integer(0)));
-                let result = vm.call_value(&program, function, Value::UNDEFINED, &[input, Value::integer(1)]);
+                assert_eq!(
+                    vm.own_property(vm.realm.globals, atom),
+                    Some(Value::integer(0))
+                );
+                let result = vm.call_value(
+                    &program,
+                    function,
+                    Value::UNDEFINED,
+                    &[input, Value::integer(1)],
+                );
                 if input_name == "bigInput" {
                     assert!(result.is_err());
                 } else if input_name == "coercing" {
                     assert_eq!(result.unwrap(), Value::number(3.9375));
-                    assert_eq!(vm.own_property(vm.realm.globals, atom), Some(Value::integer(1)));
+                    assert_eq!(
+                        vm.own_property(vm.realm.globals, atom),
+                        Some(Value::integer(1))
+                    );
                 } else {
                     assert!(result.unwrap().as_number().unwrap().is_nan());
                 }
@@ -325,28 +461,81 @@ fn typed_lane_nullish_branches_share_semantics_without_number_guards() {
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(&program).unwrap();
     for name in ["loose", "strictNull", "strictUndefined", "reversed"] {
-        let id = program.functions.iter().position(|body|
-            body.header().name.is_some_and(|atom| &program.atoms[atom as usize] == name)).unwrap();
+        let id = program
+            .functions
+            .iter()
+            .position(|body| {
+                body.header()
+                    .name
+                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
+            })
+            .unwrap();
         let body = program.function(id);
         let instructions: Vec<_> = body.instructions().collect();
-        let method = vm.compile_lane_method(&program, id as u32, &|_, _| Vec::new(), &|_| (0, 0), Vec::new(), &[]).expect("nullish lane method");
+        let method = vm
+            .compile_lane_method(
+                &program,
+                id as u32,
+                &|_, _| Vec::new(),
+                &|_| (0, 0),
+                Vec::new(),
+                &[],
+            )
+            .expect("nullish lane method");
         let atom = vm.intern_atom(name);
         let function = vm.own_property(vm.realm.globals, atom).unwrap();
-        for value_name in ["nullValue", "undefinedValue", "zeroValue", "nanValue", "booleanValue",
-            "objectValue", "arrayValue", "stringValue", "bigValue", "functionValue", "symbolValue", "htmlValue"] {
+        for value_name in [
+            "nullValue",
+            "undefinedValue",
+            "zeroValue",
+            "nanValue",
+            "booleanValue",
+            "objectValue",
+            "arrayValue",
+            "stringValue",
+            "bigValue",
+            "functionValue",
+            "symbolValue",
+            "htmlValue",
+        ] {
             let atom = vm.intern_atom(value_name);
             let value = vm.own_property(vm.realm.globals, atom).unwrap();
-            let expected = vm.call_value(&program, function, Value::UNDEFINED, &[value]).unwrap();
+            let expected = vm
+                .call_value(&program, function, Value::UNDEFINED, &[value])
+                .unwrap();
             let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
             registers[0] = value;
-            let pc = vm.run_lane_method(&method, false, super::super::program_store::ProgramId::MAIN,
-                &program, registers.as_mut_ptr(), Value::UNDEFINED, std::ptr::null(), std::ptr::null_mut()).settled(&mut registers, &instructions).expect("caller exit");
+            let pc = vm
+                .run_lane_method(
+                    &method,
+                    false,
+                    super::super::program_store::ProgramId::MAIN,
+                    &program,
+                    registers.as_mut_ptr(),
+                    Value::UNDEFINED,
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                )
+                .settled(&mut registers, &instructions)
+                .expect("caller exit");
             let instruction = instructions[pc];
             if name.starts_with("strict") || value.is_record() || value.heap_reference().is_none() {
-                assert_eq!(instruction.op(), Op::Return, "{name}({value_name}) exited at {pc}: {instructions:?}");
-                assert_eq!(registers[usize::from(instruction.register_a())], expected, "{name}({value_name})");
+                assert_eq!(
+                    instruction.op(),
+                    Op::Return,
+                    "{name}({value_name}) exited at {pc}: {instructions:?}"
+                );
+                assert_eq!(
+                    registers[usize::from(instruction.register_a())],
+                    expected,
+                    "{name}({value_name})"
+                );
             } else {
-                assert_eq!(instruction.op(), Op::JumpBinaryFalse, "legacy heap values need IsHTMLDDA recovery");
+                assert_eq!(
+                    instruction.op(),
+                    Op::JumpBinaryFalse,
+                    "legacy heap values need IsHTMLDDA recovery"
+                );
                 assert_eq!(registers[0].to_bits(), value.to_bits());
             }
         }

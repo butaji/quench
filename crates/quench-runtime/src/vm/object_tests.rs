@@ -1,23 +1,18 @@
-use super::*;
 use super::site_table::CacheSiteTable;
+use super::*;
 use crate::Engine;
 use crate::bytecode::ReceiverPath;
 use crate::test_host::TestHost;
 use std::{cell::RefCell, rc::Rc};
+mod accessor_and_closure_slots;
 mod field_cache_sites;
 mod field_census;
-mod spread_sources;
-mod prototype_chains;
 mod optional_method_calls;
+mod prototype_chains;
 mod reentry_fallbacks;
-mod accessor_and_closure_slots;
+mod spread_sources;
 
-
-fn field_cache_entries(
-    vm: &Vm,
-    program: &ResidualProgram,
-    atom: Atom,
-) -> Vec<FieldCache> {
+fn field_cache_entries(vm: &Vm, program: &ResidualProgram, atom: Atom) -> Vec<FieldCache> {
     let mut sites = Vec::new();
     for function in &program.functions {
         for instruction in &function.code {
@@ -77,7 +72,9 @@ fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
         .position(|atom| atom == "method")
         .unwrap() as Atom;
     let cache = program.cache_sites.get();
-    program.cache_sites.set(program.cache_sites.get().checked_add(1).unwrap());
+    program
+        .cache_sites
+        .set(program.cache_sites.get().checked_add(1).unwrap());
     let site = program.method_sites.len() as u32;
     program.method_sites.push(crate::bytecode::MethodSite {
         atom,

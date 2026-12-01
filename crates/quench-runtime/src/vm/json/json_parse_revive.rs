@@ -23,10 +23,13 @@ impl Vm {
         };
         let primitive = matches!(
             first,
-            JSON_QUOTE | JSON_MINUS | JSON_DIGIT_START..=JSON_DIGIT_END | JSON_NULL_INITIAL | JSON_TRUE_INITIAL | JSON_FALSE_INITIAL
+            JSON_QUOTE | JSON_MINUS | JSON_DIGIT_START
+                ..=JSON_DIGIT_END | JSON_NULL_INITIAL | JSON_TRUE_INITIAL | JSON_FALSE_INITIAL
         );
         let checked = if primitive {
-            JsonParser::new(units, &mut JsonLiteralCheck { proto_key: false }).parse_prefix().map(|(_, length)| length)
+            JsonParser::new(units, &mut JsonLiteralCheck { proto_key: false })
+                .parse_prefix()
+                .map(|(_, length)| length)
         } else {
             Err(JsonParseError {
                 syntax: JsonSyntax::Unexpected,
@@ -37,7 +40,10 @@ impl Vm {
             Ok(length) if length == units.len() => {}
             Ok(_) => return self.syntax_error_result(p, JSON_INVALID_RAW_TEXT),
             Err(error) => {
-                return self.syntax_error_result(p, &json_syntax_message(units, error.syntax, error.position));
+                return self.syntax_error_result(
+                    p,
+                    &json_syntax_message(units, error.syntax, error.position),
+                );
             }
         }
         let object = self.json_object();
@@ -99,7 +105,14 @@ impl Vm {
         let empty = self.intern_atom("");
         let result = self.with_call_roots([holder], |vm| {
             vm.set_property(holder, empty, value)?;
-            vm.json_internalize(p, holder, empty, Some(snapshot.root), &snapshot, reviver_root)
+            vm.json_internalize(
+                p,
+                holder,
+                empty,
+                Some(snapshot.root),
+                &snapshot,
+                reviver_root,
+            )
         });
         self.heap.release_root(reviver_root);
         for root in snapshot.roots.drain(..) {
@@ -113,23 +126,39 @@ impl Vm {
     pub(in crate::vm) fn json_literal(&mut self, text: &str) -> Result<Value, JsError> {
         let mut builder = JsonHeapBuilder::new(self);
         let parsed = JsonParser::new(Utf8Byte::of(text), &mut builder).parse_prefix();
-        builder
-            .finish(parsed.map(|(value, _)| value))
-            .map_err(|_| JsError::validation("a data literal is not the JSON text its compilation checked".into()))
+        builder.finish(parsed.map(|(value, _)| value)).map_err(|_| {
+            JsError::validation(
+                "a data literal is not the JSON text its compilation checked".into(),
+            )
+        })
     }
 
     /// The SyntaxError of `error`, at a UTF-16 position of `text`.
     #[cold]
-    pub(super) fn json_syntax_error(&mut self, p: &ResidualProgram, text: &JsString, error: JsonParseError) -> Result<Value, JsError> {
+    pub(super) fn json_syntax_error(
+        &mut self,
+        p: &ResidualProgram,
+        text: &JsString,
+        error: JsonParseError,
+    ) -> Result<Value, JsError> {
         let units = text.units().wide();
-        self.syntax_error_result(p, &json_syntax_message(&units, error.syntax, error.position))
+        self.syntax_error_result(
+            p,
+            &json_syntax_message(&units, error.syntax, error.position),
+        )
     }
 
     /// The source text of the primitive at snapshot `node`, when the holder's `current` value is
     /// still SameValue to the primitive's parse-time value.
-    pub(super) fn json_source_text(&self, snapshot: &JsonSnapshot, node: u32, current: Value) -> Option<JsString> {
+    pub(super) fn json_source_text(
+        &self,
+        snapshot: &JsonSnapshot,
+        node: u32,
+        current: Value,
+    ) -> Option<JsString> {
         let (value, source) = snapshot.primitive(node)?;
-        self.same_value(current, value).then(|| snapshot.source_text(source))
+        self.same_value(current, value)
+            .then(|| snapshot.source_text(source))
     }
 
     /// InternalizeJSONProperty of `holder[key]`, walking the parse-time `snapshot` from `source`,
@@ -162,7 +191,14 @@ impl Vm {
                     let array = self.heap.root_value(value_handle).unwrap();
                     let child_key = self.index_key_atom(index);
                     let child_source = source.and_then(|node| snapshot.array_child(node, index));
-                    let child = self.json_internalize(p, array, child_key, child_source, snapshot, reviver_root)?;
+                    let child = self.json_internalize(
+                        p,
+                        array,
+                        child_key,
+                        child_source,
+                        snapshot,
+                        reviver_root,
+                    )?;
                     self.json_update_property(p, value_handle, child_key, child)?;
                 }
             } else if self.is_object_like(value) {
@@ -170,8 +206,16 @@ impl Vm {
                 let keys = self.json_enumerable_keys(p, object)?;
                 for key_atom in keys {
                     let object = self.heap.root_value(value_handle).unwrap();
-                    let child_source = source.and_then(|node| snapshot.object_child(node, key_atom));
-                    let child = self.json_internalize(p, object, key_atom, child_source, snapshot, reviver_root)?;
+                    let child_source =
+                        source.and_then(|node| snapshot.object_child(node, key_atom));
+                    let child = self.json_internalize(
+                        p,
+                        object,
+                        key_atom,
+                        child_source,
+                        snapshot,
+                        reviver_root,
+                    )?;
                     self.json_update_property(p, value_handle, key_atom, child)?;
                 }
             }
@@ -228,8 +272,13 @@ impl Vm {
                 if value.is_undefined() {
                     vm.object_delete_property(p, &[holder, key]).map(|_| ())
                 } else {
-                    vm.define_own_property_record(p, holder, key, PropertyDescriptorRecord::data(value))
-                        .map(|_| ())
+                    vm.define_own_property_record(
+                        p,
+                        holder,
+                        key,
+                        PropertyDescriptorRecord::data(value),
+                    )
+                    .map(|_| ())
                 }
             })
         })

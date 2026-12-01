@@ -116,5 +116,4 @@ impl Op {
             self.immediate_role().binding_time(self.immediate_layout()),
         ]
     }
-
 }

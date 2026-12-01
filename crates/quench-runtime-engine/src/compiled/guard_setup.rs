@@ -14,10 +14,18 @@ pub(super) type Trampoline =
 pub(super) struct GuardSupport {
     _code: Option<CodeMemory>,
     trampoline: Trampoline,
-    #[cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos")))]
+    #[cfg(any(
+        all(target_arch = "x86_64", target_os = "linux"),
+        all(target_arch = "aarch64", target_os = "linux"),
+        all(target_arch = "aarch64", target_os = "macos")
+    ))]
     landing: usize,
     /// Where a fault on the poll page resumes: the terminated status.
-    #[cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos")))]
+    #[cfg(any(
+        all(target_arch = "x86_64", target_os = "linux"),
+        all(target_arch = "aarch64", target_os = "linux"),
+        all(target_arch = "aarch64", target_os = "macos")
+    ))]
     termination: usize,
 }
 
@@ -35,7 +43,8 @@ unsafe impl Sync for GuardSupport {}
 /// The status a guard fault on linear memory returns (`WasmTrap::OutOfBoundsMemory`), which the
 /// trampoline's landing loads; set once before the fault handler is installed (`guard_support`).
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-pub(super) static GUARD_OUT_OF_BOUNDS_STATUS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub(super) static GUARD_OUT_OF_BOUNDS_STATUS: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
 
 // The x86-64 System V guard trampoline, assembled by the toolchain (no hand-typed machine code):
 // it saves the callee-saved registers, publishes the entry stack in the context, and calls the
@@ -96,17 +105,26 @@ unsafe extern "C" {
 pub(super) static PREVIOUS_SEGV: std::sync::OnceLock<libc::sigaction> = std::sync::OnceLock::new();
 
 /// Publish forwarding before a handler can run; revoke partial installations.
-#[cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos")))]
-pub(super) fn install_guard_signals(signals: &[(i32, &std::sync::OnceLock<libc::sigaction>)],
-    handler: usize, flags: i32) -> Option<()> {
+#[cfg(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_os = "linux"),
+    all(target_arch = "aarch64", target_os = "macos")
+))]
+pub(super) fn install_guard_signals(
+    signals: &[(i32, &std::sync::OnceLock<libc::sigaction>)],
+    handler: usize,
+    flags: i32,
+) -> Option<()> {
     for (index, (signal, saved)) in signals.iter().enumerate() {
         // SAFETY: sigaction supplies a complete old disposition before we publish
         // ours. Installation owns this one-time process lifecycle transition.
         let installed = unsafe {
             let mut previous: libc::sigaction = std::mem::zeroed();
             if libc::sigaction(*signal, std::ptr::null(), &mut previous) != 0
-                || saved.set(previous).is_err() { false }
-            else {
+                || saved.set(previous).is_err()
+            {
+                false
+            } else {
                 let mut action: libc::sigaction = std::mem::zeroed();
                 action.sa_sigaction = handler;
                 action.sa_flags = flags;
@@ -117,7 +135,9 @@ pub(super) fn install_guard_signals(signals: &[(i32, &std::sync::OnceLock<libc::
         if !installed {
             for (signal, saved) in &signals[..index] {
                 // SAFETY: each earlier entry was installed above; restore its owner.
-                if unsafe { libc::sigaction(*signal, saved.get().unwrap(), std::ptr::null_mut()) } != 0 {
+                if unsafe { libc::sigaction(*signal, saved.get().unwrap(), std::ptr::null_mut()) }
+                    != 0
+                {
                     std::process::abort();
                 }
             }
@@ -127,21 +147,34 @@ pub(super) fn install_guard_signals(signals: &[(i32, &std::sync::OnceLock<libc::
     Some(())
 }
 
-#[cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos")))]
-pub(super) unsafe fn forward_guard_fault(signal: i32, info: *mut libc::siginfo_t, context: *mut libc::c_void,
-    previous: &libc::sigaction) {
+#[cfg(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_os = "linux"),
+    all(target_arch = "aarch64", target_os = "macos")
+))]
+pub(super) unsafe fn forward_guard_fault(
+    signal: i32,
+    info: *mut libc::siginfo_t,
+    context: *mut libc::c_void,
+    previous: &libc::sigaction,
+) {
     // SAFETY: forwarding the original signal ABI to its published disposition.
     unsafe {
         match previous.sa_sigaction {
-            libc::SIG_IGN => {},
+            libc::SIG_IGN => {}
             libc::SIG_DFL => {
                 libc::sigaction(signal, previous, std::ptr::null_mut());
                 libc::raise(signal);
             }
             handler if previous.sa_flags & libc::SA_SIGINFO != 0 => {
-                std::mem::transmute::<usize, extern "C" fn(i32, *mut libc::siginfo_t, *mut libc::c_void)>(handler)(signal, info, context);
+                std::mem::transmute::<
+                    usize,
+                    extern "C" fn(i32, *mut libc::siginfo_t, *mut libc::c_void),
+                >(handler)(signal, info, context);
             }
-            handler => { std::mem::transmute::<usize, extern "C" fn(i32)>(handler)(signal); }
+            handler => {
+                std::mem::transmute::<usize, extern "C" fn(i32)>(handler)(signal);
+            }
         }
     }
 }
@@ -153,14 +186,21 @@ pub(super) fn guard_support() -> Option<&'static GuardSupport> {
     static SUPPORT: std::sync::OnceLock<Option<GuardSupport>> = std::sync::OnceLock::new();
     SUPPORT
         .get_or_init(|| {
-            GUARD_OUT_OF_BOUNDS_STATUS.store(trap_status(quench_runtime::WasmTrap::OutOfBoundsMemory) as u32,
-                std::sync::atomic::Ordering::Release);
+            GUARD_OUT_OF_BOUNDS_STATUS.store(
+                trap_status(quench_runtime::WasmTrap::OutOfBoundsMemory) as u32,
+                std::sync::atomic::Ordering::Release,
+            );
             // SAFETY: the assembled trampoline implements `Trampoline` for this ABI.
-            let trampoline = unsafe { std::mem::transmute::<unsafe extern "C" fn(), Trampoline>(quench_guard_trampoline) };
+            let trampoline = unsafe {
+                std::mem::transmute::<unsafe extern "C" fn(), Trampoline>(quench_guard_trampoline)
+            };
             let landing = quench_guard_landing as *const () as usize;
             let termination = quench_guard_termination as *const () as usize;
-            install_guard_signals(&[(libc::SIGSEGV, &PREVIOUS_SEGV)],
-                guard_fault as *const () as usize, libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER)?;
+            install_guard_signals(
+                &[(libc::SIGSEGV, &PREVIOUS_SEGV)],
+                guard_fault as *const () as usize,
+                libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER,
+            )?;
             Some(GuardSupport {
                 _code: None,
                 trampoline,
@@ -171,10 +211,19 @@ pub(super) fn guard_support() -> Option<&'static GuardSupport> {
         .as_ref()
 }
 
-#[cfg(any(all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos")))]
-pub(super) fn guard_support() -> Option<&'static GuardSupport> { guard_aarch64::support() }
+#[cfg(any(
+    all(target_arch = "aarch64", target_os = "linux"),
+    all(target_arch = "aarch64", target_os = "macos")
+))]
+pub(super) fn guard_support() -> Option<&'static GuardSupport> {
+    guard_aarch64::support()
+}
 
-#[cfg(not(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos"))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_os = "linux"),
+    all(target_arch = "aarch64", target_os = "macos")
+)))]
 pub(super) fn guard_support() -> Option<&'static GuardSupport> {
     None
 }
@@ -186,7 +235,9 @@ pub(super) fn guard_trampoline() -> Option<Trampoline> {
 /// Where compiled code polls for termination: the VM's poll page when every entry runs
 /// through the fault-resuming trampoline, else nowhere, and code checks the context's
 /// interrupt flag.
-pub(super) fn poll_address(interrupt: &quench_runtime::execution_interrupt::ExecutionInterrupt) -> Option<i64> {
+pub(super) fn poll_address(
+    interrupt: &quench_runtime::execution_interrupt::ExecutionInterrupt,
+) -> Option<i64> {
     guard_support()
         .and_then(|_| interrupt.poll_page())
         .map(|(start, _)| start as i64)
@@ -209,10 +260,12 @@ pub(super) unsafe fn enter_wasm(
     // SAFETY: as the caller promises; the trampoline saves the caller's registers and records
     // where a fault resumes.
     let context: *mut CallContext = context;
-    unsafe { enter_compiled(context, |trampoline| match trampoline {
-        Some(trampoline) => trampoline(context, base, length, arguments, out, entry),
-        None => entry(context, base, length, arguments, out),
-    }) }
+    unsafe {
+        enter_compiled(context, |trampoline| match trampoline {
+            Some(trampoline) => trampoline(context, base, length, arguments, out, entry),
+            None => entry(context, base, length, arguments, out),
+        })
+    }
 }
 
 /// The one way into compiled code, whatever its ABI (`enter_wasm`, `lane_body_abi::enter_body`):
@@ -222,7 +275,10 @@ pub(super) unsafe fn enter_wasm(
 ///
 /// # Safety
 /// `call` must enter compiled code of the ABI it types the trampoline with, under `context`.
-pub(crate) unsafe fn enter_compiled<R>(context: *mut CallContext, call: impl FnOnce(Option<Trampoline>) -> R) -> R {
+pub(crate) unsafe fn enter_compiled<R>(
+    context: *mut CallContext,
+    call: impl FnOnce(Option<Trampoline>) -> R,
+) -> R {
     // SAFETY: the caller's context outlives the call.
     let roots = unsafe { (*context).native_roots };
     // SAFETY: a context with roots is a Wasm entry's, whose VM outlives the call.
@@ -245,7 +301,9 @@ pub(crate) unsafe fn enter_compiled<R>(context: *mut CallContext, call: impl FnO
 
 /// The poll page compiled code faults on to stop for `interrupt`: only where the guard
 /// trampoline can resume the fault.
-pub(super) fn native_poll_page(interrupt: &quench_runtime::ExecutionInterrupt) -> Option<(usize, usize)> {
+pub(super) fn native_poll_page(
+    interrupt: &quench_runtime::ExecutionInterrupt,
+) -> Option<(usize, usize)> {
     guard_trampoline()?;
     interrupt.poll_page()
 }
@@ -261,15 +319,28 @@ pub(super) fn native_stack_limit() -> usize {
 /// the trampoline's landing with the trampoline's saved stack; anything else
 /// belongs to the previous handler.
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-pub(super) extern "C" fn guard_fault(signal: i32, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
+pub(super) extern "C" fn guard_fault(
+    signal: i32,
+    info: *mut libc::siginfo_t,
+    context: *mut libc::c_void,
+) {
     // SAFETY: supplied by the signal ABI.
-    if unsafe { resume_guard_fault(info, context) } { return; }
-    let Some(previous) = PREVIOUS_SEGV.get() else { std::process::abort(); };
-    unsafe { forward_guard_fault(signal, info, context, previous); }
+    if unsafe { resume_guard_fault(info, context) } {
+        return;
+    }
+    let Some(previous) = PREVIOUS_SEGV.get() else {
+        std::process::abort();
+    };
+    unsafe {
+        forward_guard_fault(signal, info, context, previous);
+    }
 }
 
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-pub(super) unsafe fn resume_guard_fault(info: *mut libc::siginfo_t, context: *mut libc::c_void) -> bool {
+pub(super) unsafe fn resume_guard_fault(
+    info: *mut libc::siginfo_t,
+    context: *mut libc::c_void,
+) -> bool {
     let active = ACTIVE_CONTEXT.with(std::cell::Cell::get);
     // SAFETY: the kernel passes valid signal information and context.
     unsafe {
@@ -277,7 +348,9 @@ pub(super) unsafe fn resume_guard_fault(info: *mut libc::siginfo_t, context: *mu
         if !active.is_null()
             && let Some(support) = guard_support()
         {
-            let landing = if (*active).head.guard_start <= address && address < (*active).head.guard_end {
+            let landing = if (*active).head.guard_start <= address
+                && address < (*active).head.guard_end
+            {
                 Some(support.landing)
             } else if (*active).head.poll_start <= address && address < (*active).head.poll_end {
                 Some(support.termination)
@@ -286,7 +359,8 @@ pub(super) unsafe fn resume_guard_fault(info: *mut libc::siginfo_t, context: *mu
             };
             if let Some(landing) = landing {
                 let context = &mut *context.cast::<libc::ucontext_t>();
-                context.uc_mcontext.gregs[libc::REG_RSP as usize] = (*active).head.entry_stack as i64;
+                context.uc_mcontext.gregs[libc::REG_RSP as usize] =
+                    (*active).head.entry_stack as i64;
                 context.uc_mcontext.gregs[libc::REG_RIP as usize] = landing as i64;
                 return true;
             }

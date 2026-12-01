@@ -12,9 +12,17 @@ pub(super) enum Column<'a> {
 #[inline(always)]
 fn map2(out: &mut [f64], a: Column, b: Column, f: impl Fn(f64, f64) -> f64) {
     match (a, b) {
-        (Column::Col(x), Column::Col(y)) => out.iter_mut().zip(x).zip(y).for_each(|((o, &x), &y)| *o = f(x, y)),
-        (Column::Col(x), Column::Scalar(y)) => out.iter_mut().zip(x).for_each(|(o, &x)| *o = f(x, y)),
-        (Column::Scalar(x), Column::Col(y)) => out.iter_mut().zip(y).for_each(|(o, &y)| *o = f(x, y)),
+        (Column::Col(x), Column::Col(y)) => out
+            .iter_mut()
+            .zip(x)
+            .zip(y)
+            .for_each(|((o, &x), &y)| *o = f(x, y)),
+        (Column::Col(x), Column::Scalar(y)) => {
+            out.iter_mut().zip(x).for_each(|(o, &x)| *o = f(x, y))
+        }
+        (Column::Scalar(x), Column::Col(y)) => {
+            out.iter_mut().zip(y).for_each(|(o, &y)| *o = f(x, y))
+        }
         (Column::Scalar(x), Column::Scalar(y)) => out.fill(f(x, y)),
     }
 }
@@ -81,14 +89,22 @@ fn column_words<'a>(column: Column, words: &'a mut [i32]) -> Option<Result<i32, 
 fn bits_column(operation: NumberBitwise, out: &mut [f64], a: Column, b: Column) -> bool {
     let (mut left, mut right) = ([0i32; CHUNK], [0i32; CHUNK]);
     let len = out.len();
-    let Some(a) = column_words(a, &mut left[..len]) else { return false };
-    let Some(b) = column_words(b, &mut right[..len]) else { return false };
+    let Some(a) = column_words(a, &mut left[..len]) else {
+        return false;
+    };
+    let Some(b) = column_words(b, &mut right[..len]) else {
+        return false;
+    };
     let unsigned = operation == NumberBitwise::ShiftRightUnsigned;
     macro_rules! words {
         ($f:expr) => {{
             let f = $f;
             match (a, b) {
-                (Err(l), Err(r)) => out.iter_mut().zip(l).zip(r).for_each(|((o, &l), &r)| *o = f(l, r)),
+                (Err(l), Err(r)) => out
+                    .iter_mut()
+                    .zip(l)
+                    .zip(r)
+                    .for_each(|((o, &l), &r)| *o = f(l, r)),
                 (Err(l), Ok(r)) => out.iter_mut().zip(l).for_each(|(o, &l)| *o = f(l, r)),
                 (Ok(l), Err(r)) => out.iter_mut().zip(r).for_each(|(o, &r)| *o = f(l, r)),
                 (Ok(l), Ok(r)) => out.fill(f(l, r)),
@@ -99,8 +115,12 @@ fn bits_column(operation: NumberBitwise, out: &mut [f64], a: Column, b: Column) 
         NumberBitwise::And => words!(|l: i32, r: i32| f64::from(l & r)),
         NumberBitwise::Or => words!(|l: i32, r: i32| f64::from(l | r)),
         NumberBitwise::Xor => words!(|l: i32, r: i32| f64::from(l ^ r)),
-        _ if unsigned => words!(|l: i32, r: i32| f64::from(quench_runtime::vm::operations::int32_bitwise_bits(operation, l, r) as u32)),
-        _ => words!(|l: i32, r: i32| f64::from(quench_runtime::vm::operations::int32_bitwise_bits(operation, l, r))),
+        _ if unsigned => words!(|l: i32, r: i32| f64::from(
+            quench_runtime::vm::operations::int32_bitwise_bits(operation, l, r) as u32
+        )),
+        _ => words!(|l: i32, r: i32| f64::from(
+            quench_runtime::vm::operations::int32_bitwise_bits(operation, l, r)
+        )),
     }
     true
 }
@@ -110,7 +130,12 @@ fn bits_column(operation: NumberBitwise, out: &mut [f64], a: Column, b: Column) 
 #[inline(always)]
 pub(crate) fn arith(operation: NumberArithmetic, a: f64, b: f64) -> f64 {
     let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
-    f64::from_bits(quench_runtime::staged::NumericStage::float_arithmetic(&mut stage, operation, a.to_bits(), b.to_bits()))
+    f64::from_bits(quench_runtime::staged::NumericStage::float_arithmetic(
+        &mut stage,
+        operation,
+        a.to_bits(),
+        b.to_bits(),
+    ))
 }
 
 /// `operation` of two Numbers as the staged bitwise row computes it: both operands' ToInt32 (the
@@ -123,11 +148,17 @@ fn bits(operation: NumberBitwise, a: f64, b: f64) -> f64 {
     if let (Some(left), Some(right)) = (exact_int32(a), exact_int32(b)) {
         let word = quench_runtime::vm::operations::int32_bitwise_bits(operation, left, right);
         // A zero-fill shift's Number is its unsigned bits.
-        return if operation == NumberBitwise::ShiftRightUnsigned { f64::from(word as u32) } else { f64::from(word) };
+        return if operation == NumberBitwise::ShiftRightUnsigned {
+            f64::from(word as u32)
+        } else {
+            f64::from(word)
+        };
     }
     let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
-    let left = NumericStage::to_int32(&mut stage, a.to_bits(), ()).expect("the interpreter stage converts every Number");
-    let right = NumericStage::to_int32(&mut stage, b.to_bits(), ()).expect("the interpreter stage converts every Number");
+    let left = NumericStage::to_int32(&mut stage, a.to_bits(), ())
+        .expect("the interpreter stage converts every Number");
+    let right = NumericStage::to_int32(&mut stage, b.to_bits(), ())
+        .expect("the interpreter stage converts every Number");
     let word = NumericStage::int_bitwise(&mut stage, operation, left, right);
     f64::from_bits(if operation == NumberBitwise::ShiftRightUnsigned {
         NumericStage::u32_to_f64(&mut stage, word)
@@ -148,7 +179,11 @@ pub(crate) fn exact_int32(x: f64) -> Option<i32> {
 #[inline(always)]
 fn compare(relation: NumberRelation, a: f64, b: f64) -> f64 {
     let mut stage = quench_runtime::vm::operations::PartialOrderStage;
-    if relation.apply(&mut stage, a, b) { 1.0 } else { 0.0 }
+    if relation.apply(&mut stage, a, b) {
+        1.0
+    } else {
+        0.0
+    }
 }
 
 #[inline(always)]
@@ -157,6 +192,8 @@ pub(crate) fn apply(op: NodeOp, a: f64, b: f64) -> f64 {
         NodeOp::Arith(operation) => arith(operation, a, b),
         NodeOp::Bits(operation) => bits(operation, a, b),
         NodeOp::Cmp(relation) => compare(relation, a, b),
-        NodeOp::Load { .. } | NodeOp::Iota { .. } => unreachable!("loads and iotas are column operations"),
+        NodeOp::Load { .. } | NodeOp::Iota { .. } => {
+            unreachable!("loads and iotas are column operations")
+        }
     }
 }

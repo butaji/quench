@@ -1,8 +1,8 @@
 //! When and how a lane stack grows.
 
+use super::LaneStack;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::LaneStack;
 
 /// How much a full lane stack grows by: it doubles, so its size follows the deepest window
 /// and activation count a lane has needed in amortized constant time.
@@ -31,9 +31,17 @@ impl LaneStack {
     /// the innermost window and each sealed segment's (`relocate_plain`).
     pub(crate) fn reserve_values(&mut self, additional: usize) {
         let before = self.values.span();
-        if !self.values.reserve(additional) { return; }
+        if !self.values.reserve(additional) {
+            return;
+        }
         let after = self.values.as_ptr().addr();
-        let moved = |address: usize| if before.contains(&address) { address.wrapping_sub(before.start).wrapping_add(after) } else { address };
+        let moved = |address: usize| {
+            if before.contains(&address) {
+                address.wrapping_sub(before.start).wrapping_add(after)
+            } else {
+                address
+            }
+        };
         for activation in self.records_mut().iter_mut() {
             activation.window = moved(activation.window);
         }
@@ -46,7 +54,9 @@ impl LaneStack {
             self.reserve_values((LANE_STACK_GROWTH * self.values.capacity()).max(room));
         }
         if full.1 {
-            let capacity = self.frame_capacity(); self.records_mut().reserve((LANE_STACK_GROWTH * capacity).max(1));
+            let capacity = self.frame_capacity();
+            self.records_mut()
+                .reserve((LANE_STACK_GROWTH * capacity).max(1));
         }
     }
 }

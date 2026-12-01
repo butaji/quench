@@ -197,8 +197,8 @@ print(Symbol.prototype!==foreign.Symbol.prototype && Symbol!==foreign.Symbol);
         Engine::specialize_unspecialized,
     ] {
         let program = compile(source, "symbol-descriptor.js").unwrap();
-        let path = std::env::temp_dir()
-            .join(format!("quench-symbol-descriptor-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("quench-symbol-descriptor-{}", std::process::id()));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path).unwrap();
         std::fs::remove_file(path).unwrap();

@@ -46,15 +46,27 @@ pub(crate) const TAG_GLOBAL_LEXICAL_STORE: u8 = 28;
 pub enum CallOut {
     /// `left == right`, or `===` where `strict`, negated for `!=` and `!==`, by the VM's full
     /// equality: strings and BigInts compare by contents, a conversion may run guest code.
-    Equality { left: Operand, right: Operand, strict: bool, negated: bool } = TAG_EQUALITY,
+    Equality {
+        left: Operand,
+        right: Operand,
+        strict: bool,
+        negated: bool,
+    } = TAG_EQUALITY,
     /// `left operator right` by the VM's `Vm::binary`: a string or BigInt relation or operator,
     /// `instanceof`, `in`. An operand may be a program constant (`Operand::constant`).
-    Binary { left: Operand, right: Operand, operator: u32 } = TAG_BINARY,
+    Binary {
+        left: Operand,
+        right: Operand,
+        operator: u32,
+    } = TAG_BINARY,
     /// ToPropertyKey of `source` (`Vm::to_property_key`): a Number allocates, an object runs
     /// guest code.
     PropertyKey { source: Register } = TAG_PROPERTY_KEY,
     /// An iteration or spread step over its operand registers (`Protocol`).
-    Protocol { step: Protocol, operands: [Option<Register>; 2] } = TAG_PROTOCOL,
+    Protocol {
+        step: Protocol,
+        operands: [Option<Register>; 2],
+    } = TAG_PROTOCOL,
     /// The next key of the for-in state in `state`; `Value::DELETED`, which no key is, once
     /// none is left.
     ForInNext { state: Register } = TAG_FOR_IN_NEXT,
@@ -62,40 +74,75 @@ pub enum CallOut {
     LoadEnvLocal { slot: u16 } = TAG_LOAD_ENV_LOCAL,
     /// `source` to the environment local `slot` of the running frame, by the binding rules (a
     /// `with` scope, TDZ, a constant), `initialize` where it declares the binding.
-    StoreEnvLocal { source: Register, slot: u16, initialize: bool } = TAG_STORE_ENV_LOCAL,
+    StoreEnvLocal {
+        source: Register,
+        slot: u16,
+        initialize: bool,
+    } = TAG_STORE_ENV_LOCAL,
     /// The length of the arguments binding in local `slot`.
     ArgumentsLength { slot: u16 } = TAG_ARGUMENTS_LENGTH,
     /// The element `index` of the arguments binding in local `slot` (the VM's read, by the binding rules).
     ArgumentGet { index: Register, slot: u16 } = TAG_ARGUMENT_GET,
     /// `source` to the global name `atom` through cache `site`, `initialize` for a declaration.
-    GlobalWrite { source: Register, atom: u32, site: u16, initialize: bool } = TAG_GLOBAL_WRITE,
+    GlobalWrite {
+        source: Register,
+        atom: u32,
+        site: u16,
+        initialize: bool,
+    } = TAG_GLOBAL_WRITE,
     /// The `typeof` name of the global `atom` through cache `site`.
     GlobalTypeof { atom: u32, site: u16 } = TAG_GLOBAL_TYPEOF,
     /// The script-top-level binding `declaration` names, read through cache `site` (`LoadGlobalLexical`).
     GlobalLexicalLoad { declaration: u32, site: u16 } = TAG_GLOBAL_LEXICAL_LOAD,
     /// `source` to the script-top-level binding `declaration` names, through cache `site`, `initialize`
     /// for a declaration (`StoreGlobalLexical`).
-    GlobalLexicalStore { source: Register, declaration: u32, site: u16, initialize: bool } = TAG_GLOBAL_LEXICAL_STORE,
+    GlobalLexicalStore {
+        source: Register,
+        declaration: u32,
+        site: u16,
+        initialize: bool,
+    } = TAG_GLOBAL_LEXICAL_STORE,
     /// `delete base[key]` by the VM's `delete_reference_property_mode`, which throws on a
     /// refusal where `strict` or the running function is strict.
-    Delete { base: Register, key: Register, strict: bool } = TAG_DELETE,
+    Delete {
+        base: Register,
+        key: Register,
+        strict: bool,
+    } = TAG_DELETE,
     /// The value of the name `atom` through cache `site`, by the binding rules of the running
     /// frame (`Vm::load_name`: a `with` scope, a global, an uninitialized binding).
     LoadName { atom: u32, site: u16 } = TAG_LOAD_NAME,
     /// `callee` called with `receiver` and the arguments a spread makes of the registers in
     /// `arguments` (`Passing`), by the VM's call: the argument iteration runs guest code.
-    Spread { callee: Register, receiver: Register, arguments: Arguments, passing: Passing } = TAG_SPREAD,
+    Spread {
+        callee: Register,
+        receiver: Register,
+        arguments: Arguments,
+        passing: Passing,
+    } = TAG_SPREAD,
     /// `callee` constructed by `super(...)` with the arguments in `arguments`, by the VM's
     /// construction with the running activation's `new.target`.
-    SuperCall { callee: Register, arguments: Arguments, passing: Passing } = TAG_SUPER_CALL,
+    SuperCall {
+        callee: Register,
+        arguments: Arguments,
+        passing: Passing,
+    } = TAG_SUPER_CALL,
     /// `left operator right` decided by the VM (`Vm::binary_truthy`): a comparison jump's slow
     /// case. It defines no register; its answer is a canonical boolean, which a lane's helper
     /// reports as its status (`LANE_CALL_HOLDS`).
-    Decide { left: Register, right: Register, operator: u32 } = TAG_DECIDE,
+    Decide {
+        left: Register,
+        right: Register,
+        operator: u32,
+    } = TAG_DECIDE,
     /// `left operator right` decided by the VM as `Decide` is, where either operand may be a program constant
     /// (`Operand::constant`): the truth of the general `Binary` result (`ToBoolean`, `Vm::binary`). Used by a
     /// comparison jump whose operand is a constant the words do not decide.
-    DecideOperand { left: Operand, right: Operand, operator: u32 } = TAG_DECIDE_OPERAND,
+    DecideOperand {
+        left: Operand,
+        right: Operand,
+        operator: u32,
+    } = TAG_DECIDE_OPERAND,
     /// `base[key]` of a for-in's enumerated read whose state's memo did not answer: the element read.
     EnumeratedGet { base: Register, key: Register } = TAG_ENUMERATED_GET,
     /// The running activation's environment cloned by environment clone plan `plan`, the copy a
@@ -106,7 +153,11 @@ pub enum CallOut {
     /// interpreter's own activation (`call_value`) with `receiver` as `this`. The getter is the
     /// site's cached accessor, which no register holds, so the VM resolves it from the site.
     #[allow(dead_code)]
-    Accessor { receiver: Register, atom: u32, site: u16 } = TAG_ACCESSOR,
+    Accessor {
+        receiver: Register,
+        atom: u32,
+        site: u16,
+    } = TAG_ACCESSOR,
     /// ToNumeric of `source` (`Vm::to_numeric`): a non-Number value's conversion, which may run guest code.
     ToNumeric { source: Register } = TAG_TO_NUMERIC,
     /// The `++` (or `--`) of `source` (`decrement`) by the VM's update: a Number's step, else ToNumeric and
@@ -118,10 +169,21 @@ pub enum CallOut {
     /// `object.atom = value` through cache `site` by the VM's named store (`Vm::set_field_cached`), which
     /// refuses by throwing where `strict`. `object` is the register the store names, or `None` for the frame's
     /// `this` (a store to `this`, which the VM reads with `checked_this_binding`). Defines no register.
-    StoreField { object: Option<Register>, value: Register, atom: u32, site: u16, strict: bool } = TAG_STORE_FIELD,
+    StoreField {
+        object: Option<Register>,
+        value: Register,
+        atom: u32,
+        site: u16,
+        strict: bool,
+    } = TAG_STORE_FIELD,
     /// `object[index] = value` by the VM's keyed store (`Vm::set_index_mode`), strict where `strict` or the
     /// running function is. The value is the operand list's one register (`Arguments::Window`). Defines no register.
-    StoreElement { object: Register, index: Register, value: Register, strict: bool } = TAG_STORE_ELEMENT,
+    StoreElement {
+        object: Register,
+        index: Register,
+        value: Register,
+        strict: bool,
+    } = TAG_STORE_ELEMENT,
     /// The named read `lookup` (`Vm::load_field_step`): a site's nested chain, or an atom read of its base
     /// through the cache, a getter running in place where the frame takes it. Defines the read's value.
     LoadField { lookup: FieldLookup } = TAG_LOAD_FIELD,
@@ -160,16 +222,32 @@ impl Operands {
     /// Every register the operands name, with the list's resolved by `records` (the call records
     /// of a method site; a window needs none). A constant operand names no register.
     pub fn registers<'a>(self, records: &'a [Register]) -> impl Iterator<Item = Register> + 'a {
-        self.fixed.into_iter().flatten().filter_map(Operand::register_index)
-            .chain(self.list.into_iter().flat_map(move |list| list.registers(records)))
+        self.fixed
+            .into_iter()
+            .flatten()
+            .filter_map(Operand::register_index)
+            .chain(
+                self.list
+                    .into_iter()
+                    .flat_map(move |list| list.registers(records)),
+            )
     }
 
     /// The operands' values, each operand read by `read` in the order `registers` names them, the
     /// list's as registers.
     #[cfg(not(stencil_build))]
-    pub fn read<V>(self, records: &[Register], mut read: impl FnMut(Operand) -> V) -> OperandValues<V> {
+    pub fn read<V>(
+        self,
+        records: &[Register],
+        mut read: impl FnMut(Operand) -> V,
+    ) -> OperandValues<V> {
         let fixed = self.fixed.map(|operand| operand.map(&mut read));
-        let list = self.list.map_or_else(Vec::new, |list| list.registers(records).map(Operand::register).map(&mut read).collect());
+        let list = self.list.map_or_else(Vec::new, |list| {
+            list.registers(records)
+                .map(Operand::register)
+                .map(&mut read)
+                .collect()
+        });
         OperandValues { fixed, list }
     }
 }
@@ -182,10 +260,22 @@ impl CallOut {
     pub fn word_decision(self) -> Option<([Register; 2], u32)> {
         use crate::vm::operations::{equality_binary_operator, equality_operator};
         match self {
-            Self::Decide { left, right, operator } if equality_operator(operator).is_some_and(|(strict, _)| strict) =>
-                Some(([left, right], operator)),
-            Self::Equality { left, right, strict: true, negated } =>
-                Some(([left.register_index()?, right.register_index()?], equality_binary_operator(true, negated))),
+            Self::Decide {
+                left,
+                right,
+                operator,
+            } if equality_operator(operator).is_some_and(|(strict, _)| strict) => {
+                Some(([left, right], operator))
+            }
+            Self::Equality {
+                left,
+                right,
+                strict: true,
+                negated,
+            } => Some((
+                [left.register_index()?, right.register_index()?],
+                equality_binary_operator(true, negated),
+            )),
             _ => None,
         }
     }
@@ -195,16 +285,29 @@ impl CallOut {
     /// (`Vm::running_owner`), not the innermost frame's, which beside the lane's frameless
     /// activations is their caller's.
     pub(crate) fn names_activation(self) -> bool {
-        matches!(self, Self::LoadEnvLocal { .. } | Self::StoreEnvLocal { .. } | Self::LoadName { .. }
-            | Self::GlobalTypeof { .. } | Self::GlobalWrite { .. } | Self::GlobalLexicalLoad { .. } | Self::GlobalLexicalStore { .. })
-            || self.owns_activation_variable()
+        matches!(
+            self,
+            Self::LoadEnvLocal { .. }
+                | Self::StoreEnvLocal { .. }
+                | Self::LoadName { .. }
+                | Self::GlobalTypeof { .. }
+                | Self::GlobalWrite { .. }
+                | Self::GlobalLexicalLoad { .. }
+                | Self::GlobalLexicalStore { .. }
+        ) || self.owns_activation_variable()
     }
 
     /// Whether the step is an activation variable's (`Protocol::Owned`: a local, a `var` binding or a TDZ of the
     /// running activation), which the owner of the running activation makes, as `names_activation` steps are.
     #[cfg(not(stencil_build))]
     fn owns_activation_variable(self) -> bool {
-        matches!(self, Self::Protocol { step: Protocol::Owned(_), .. })
+        matches!(
+            self,
+            Self::Protocol {
+                step: Protocol::Owned(_),
+                ..
+            }
+        )
     }
 
     #[cfg(stencil_build)]
@@ -217,18 +320,50 @@ impl CallOut {
     /// list of arguments a call passes.
     pub fn operands(self) -> Operands {
         let fixed = match self {
-            Self::Equality { left, right, .. } | Self::Binary { left, right, .. } | Self::DecideOperand { left, right, .. }
-                | Self::LoadElement { base: left, key: right } => return Operands::of_operands([Some(left), Some(right)]),
-            Self::Delete { base: left, key: right, .. }
-                | Self::Decide { left, right, .. } | Self::EnumeratedGet { base: left, key: right } => [Some(left), Some(right)],
-            Self::PropertyKey { source: operand } | Self::ForInNext { state: operand }
-                | Self::ToNumeric { source: operand } | Self::IncDec { source: operand, .. }
-                | Self::Unary { value: operand, .. } => [None, Some(operand)],
-            Self::StoreField { object, value, .. } => return Operands::of_fixed([object, Some(value)]),
-            Self::StoreElement { object, index, value, .. } => return Operands {
-                fixed: [Some(Operand::register(object)), Some(Operand::register(index))],
-                list: Some(Arguments::Window { first: value, count: 1 }),
-            },
+            Self::Equality { left, right, .. }
+            | Self::Binary { left, right, .. }
+            | Self::DecideOperand { left, right, .. }
+            | Self::LoadElement {
+                base: left,
+                key: right,
+            } => return Operands::of_operands([Some(left), Some(right)]),
+            Self::Delete {
+                base: left,
+                key: right,
+                ..
+            }
+            | Self::Decide { left, right, .. }
+            | Self::EnumeratedGet {
+                base: left,
+                key: right,
+            } => [Some(left), Some(right)],
+            Self::PropertyKey { source: operand }
+            | Self::ForInNext { state: operand }
+            | Self::ToNumeric { source: operand }
+            | Self::IncDec {
+                source: operand, ..
+            }
+            | Self::Unary { value: operand, .. } => [None, Some(operand)],
+            Self::StoreField { object, value, .. } => {
+                return Operands::of_fixed([object, Some(value)]);
+            }
+            Self::StoreElement {
+                object,
+                index,
+                value,
+                ..
+            } => {
+                return Operands {
+                    fixed: [
+                        Some(Operand::register(object)),
+                        Some(Operand::register(index)),
+                    ],
+                    list: Some(Arguments::Window {
+                        first: value,
+                        count: 1,
+                    }),
+                };
+            }
             Self::ArgumentGet { index, .. } => [Some(index), None],
             _ => return self.operands_rest(),
         };
@@ -238,16 +373,46 @@ impl CallOut {
     /// `operands` of the rows past its first group: the environment, accessor, protocol and call rows.
     fn operands_rest(self) -> Operands {
         let fixed = match self {
-            Self::StoreEnvLocal { source: operand, .. } | Self::GlobalWrite { source: operand, .. }
-                | Self::GlobalLexicalStore { source: operand, .. } => [Some(operand), None],
-            Self::LoadEnvLocal { .. } | Self::ArgumentsLength { .. } | Self::GlobalTypeof { .. } | Self::LoadName { .. }
-                | Self::CloneEnv { .. } | Self::LoadField { .. } | Self::GlobalLexicalLoad { .. } => [None, None],
+            Self::StoreEnvLocal {
+                source: operand, ..
+            }
+            | Self::GlobalWrite {
+                source: operand, ..
+            }
+            | Self::GlobalLexicalStore {
+                source: operand, ..
+            } => [Some(operand), None],
+            Self::LoadEnvLocal { .. }
+            | Self::ArgumentsLength { .. }
+            | Self::GlobalTypeof { .. }
+            | Self::LoadName { .. }
+            | Self::CloneEnv { .. }
+            | Self::LoadField { .. }
+            | Self::GlobalLexicalLoad { .. } => [None, None],
             Self::Accessor { receiver, .. } => [Some(receiver), None],
             Self::Protocol { operands, .. } => operands,
-            Self::Spread { callee, receiver, arguments, .. } =>
-                return Operands { fixed: [Some(Operand::register(callee)), Some(Operand::register(receiver))], list: Some(arguments) },
-            Self::SuperCall { callee, arguments, .. } =>
-                return Operands { fixed: [Some(Operand::register(callee)), None], list: Some(arguments) },
+            Self::Spread {
+                callee,
+                receiver,
+                arguments,
+                ..
+            } => {
+                return Operands {
+                    fixed: [
+                        Some(Operand::register(callee)),
+                        Some(Operand::register(receiver)),
+                    ],
+                    list: Some(arguments),
+                };
+            }
+            Self::SuperCall {
+                callee, arguments, ..
+            } => {
+                return Operands {
+                    fixed: [Some(Operand::register(callee)), None],
+                    list: Some(arguments),
+                };
+            }
             _ => unreachable!("`operands` takes the first group"),
         };
         Operands::of_fixed(fixed)
@@ -259,14 +424,52 @@ impl<W, P> Operation<W, P> {
     /// for a row that never does.
     pub fn call_out(&self) -> Option<(CallOut, Option<Register>)> {
         Some(match *self {
-            Self::PropertyKey { destination, source } => (CallOut::PropertyKey { source }, Some(destination)),
-            Self::Equality { destination, left, right, strict, negated } =>
-                (CallOut::Equality { left, right, strict, negated }, Some(destination)),
-            Self::Binary { destination, left, right, operator } =>
-                (CallOut::Binary { left, right, operator }, Some(destination)),
-            Self::Protocol { step, destination, operands } => (CallOut::Protocol { step, operands }, destination),
-            Self::ForInNext { destination, state } => (CallOut::ForInNext { state }, Some(destination)),
-            Self::EnumeratedGet { destination, base, key, .. } => (CallOut::EnumeratedGet { base, key }, Some(destination)),
+            Self::PropertyKey {
+                destination,
+                source,
+            } => (CallOut::PropertyKey { source }, Some(destination)),
+            Self::Equality {
+                destination,
+                left,
+                right,
+                strict,
+                negated,
+            } => (
+                CallOut::Equality {
+                    left,
+                    right,
+                    strict,
+                    negated,
+                },
+                Some(destination),
+            ),
+            Self::Binary {
+                destination,
+                left,
+                right,
+                operator,
+            } => (
+                CallOut::Binary {
+                    left,
+                    right,
+                    operator,
+                },
+                Some(destination),
+            ),
+            Self::Protocol {
+                step,
+                destination,
+                operands,
+            } => (CallOut::Protocol { step, operands }, destination),
+            Self::ForInNext { destination, state } => {
+                (CallOut::ForInNext { state }, Some(destination))
+            }
+            Self::EnumeratedGet {
+                destination,
+                base,
+                key,
+                ..
+            } => (CallOut::EnumeratedGet { base, key }, Some(destination)),
             _ => return self.binding_call_out(),
         })
     }
@@ -274,22 +477,91 @@ impl<W, P> Operation<W, P> {
     /// The environment and global rows of `call_out`.
     fn binding_call_out(&self) -> Option<(CallOut, Option<Register>)> {
         Some(match *self {
-            Self::LoadEnvLocal { destination, slot } => (CallOut::LoadEnvLocal { slot }, Some(destination)),
-            Self::StoreEnvLocal { source, slot, result, initialize } =>
-                (CallOut::StoreEnvLocal { source, slot, initialize }, result),
-            Self::ArgumentsLength { destination, slot } => (CallOut::ArgumentsLength { slot }, Some(destination)),
-            Self::ArgumentGet { destination, index, slot } => (CallOut::ArgumentGet { index, slot }, Some(destination)),
+            Self::LoadEnvLocal { destination, slot } => {
+                (CallOut::LoadEnvLocal { slot }, Some(destination))
+            }
+            Self::StoreEnvLocal {
+                source,
+                slot,
+                result,
+                initialize,
+            } => (
+                CallOut::StoreEnvLocal {
+                    source,
+                    slot,
+                    initialize,
+                },
+                result,
+            ),
+            Self::ArgumentsLength { destination, slot } => {
+                (CallOut::ArgumentsLength { slot }, Some(destination))
+            }
+            Self::ArgumentGet {
+                destination,
+                index,
+                slot,
+            } => (CallOut::ArgumentGet { index, slot }, Some(destination)),
             Self::CloneEnv { plan } => (CallOut::CloneEnv { plan }, None),
-            Self::GlobalWrite { source, atom, site, initialize } =>
-                (CallOut::GlobalWrite { source, atom, site, initialize }, None),
-            Self::GlobalTypeof { destination, atom, site } => (CallOut::GlobalTypeof { atom, site }, Some(destination)),
-            Self::GlobalLexicalLoad { destination, declaration, site } =>
-                (CallOut::GlobalLexicalLoad { declaration, site }, Some(destination)),
-            Self::GlobalLexicalStore { source, declaration, site, initialize } =>
-                (CallOut::GlobalLexicalStore { source, declaration, site, initialize }, None),
-            Self::Delete { destination, base, key, strict } => (CallOut::Delete { base, key, strict }, Some(destination)),
-            Self::CompareJump { comparison, left, right, .. } => (CallOut::Decide { left: left.register_index()?,
-                right: right.register_index()?, operator: comparison.operator()? }, None),
+            Self::GlobalWrite {
+                source,
+                atom,
+                site,
+                initialize,
+            } => (
+                CallOut::GlobalWrite {
+                    source,
+                    atom,
+                    site,
+                    initialize,
+                },
+                None,
+            ),
+            Self::GlobalTypeof {
+                destination,
+                atom,
+                site,
+            } => (CallOut::GlobalTypeof { atom, site }, Some(destination)),
+            Self::GlobalLexicalLoad {
+                destination,
+                declaration,
+                site,
+            } => (
+                CallOut::GlobalLexicalLoad { declaration, site },
+                Some(destination),
+            ),
+            Self::GlobalLexicalStore {
+                source,
+                declaration,
+                site,
+                initialize,
+            } => (
+                CallOut::GlobalLexicalStore {
+                    source,
+                    declaration,
+                    site,
+                    initialize,
+                },
+                None,
+            ),
+            Self::Delete {
+                destination,
+                base,
+                key,
+                strict,
+            } => (CallOut::Delete { base, key, strict }, Some(destination)),
+            Self::CompareJump {
+                comparison,
+                left,
+                right,
+                ..
+            } => (
+                CallOut::Decide {
+                    left: left.register_index()?,
+                    right: right.register_index()?,
+                    operator: comparison.operator()?,
+                },
+                None,
+            ),
             _ => return self.call_out_of_call(),
         })
     }
@@ -298,10 +570,34 @@ impl<W, P> Operation<W, P> {
     /// defines; `None` for any other row.
     fn call_out_of_call(&self) -> Option<(CallOut, Option<Register>)> {
         Some(match *self {
-            Self::SpreadCall { destination, callee, receiver, arguments, passing } =>
-                (CallOut::Spread { callee, receiver, arguments, passing }, Some(destination)),
-            Self::SuperCall { destination, callee, arguments, passing } =>
-                (CallOut::SuperCall { callee, arguments, passing }, Some(destination)),
+            Self::SpreadCall {
+                destination,
+                callee,
+                receiver,
+                arguments,
+                passing,
+            } => (
+                CallOut::Spread {
+                    callee,
+                    receiver,
+                    arguments,
+                    passing,
+                },
+                Some(destination),
+            ),
+            Self::SuperCall {
+                destination,
+                callee,
+                arguments,
+                passing,
+            } => (
+                CallOut::SuperCall {
+                    callee,
+                    arguments,
+                    passing,
+                },
+                Some(destination),
+            ),
             _ => return None,
         })
     }
@@ -310,28 +606,46 @@ impl<W, P> Operation<W, P> {
 /// A store row's VM call-out where the frame takes the general operations in place
 /// (`NumericFrame::general_stores`): the word the store answers, else `None`, where the row leaves.
 #[inline(always)]
-pub(super) fn storing<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, call: CallOut) -> Option<S::Word> {
-    if !frame.general_stores() { return None; }
+pub(super) fn storing<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    call: CallOut,
+) -> Option<S::Word> {
+    if !frame.general_stores() {
+        return None;
+    }
     frame.vm_step(stage, call, None).map(|(word, _)| word)
 }
 
 /// A load row's VM call-out, defining `destination`, where the frame takes the general reads in place
 /// (`NumericFrame::general_loads`); otherwise the row leaves.
 #[inline(always)]
-pub(super) fn loading<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, call: CallOut,
-    destination: Register) -> Step<S::Word, F::Control> {
-    if !frame.general_loads() { return Step::Unresolved; }
+pub(super) fn loading<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    call: CallOut,
+    destination: Register,
+) -> Step<S::Word, F::Control> {
+    if !frame.general_loads() {
+        return Step::Unresolved;
+    }
     calling(stage, frame, call, Some(destination))
 }
 
 /// A row whose operation is the VM's: the frame makes it, and the word it defines, if any, is
 /// `destination`'s; a frame with no host leaves it to the interpreter.
 #[inline(always)]
-pub(super) fn calling<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, call: CallOut,
-    destination: Option<Register>) -> Step<S::Word, F::Control> {
+pub(super) fn calling<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    call: CallOut,
+    destination: Option<Register>,
+) -> Step<S::Word, F::Control> {
     match frame.vm_step(stage, call, destination) {
         Some((value, fact)) => {
-            if let Some(destination) = destination { frame.write(stage, destination, value, fact); }
+            if let Some(destination) = destination {
+                frame.write(stage, destination, value, fact);
+            }
             Step::Value(value)
         }
         None => Step::Unresolved,

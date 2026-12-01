@@ -5,8 +5,9 @@
 //! scopes are shared by every function closing over them, so a function costs its own
 //! declarations rather than a copy of every outer name.
 
+#[cfg(any(test, feature = "test-support"))]
+use super::WideInstruction;
 use super::{Atom, EvalBinding, EvalBindingLocation, Function};
-#[cfg(any(test, feature = "test-support"))] use super::WideInstruction;
 use super::{Op, Traits};
 use std::rc::Rc;
 
@@ -76,7 +77,11 @@ impl NameBindings {
         if direct.is_empty() && hidden.is_empty() && captured.is_none() {
             return Self(None);
         }
-        Self(Some(Rc::new(NameBindingLists { direct: direct.into(), hidden: hidden.into(), captured })))
+        Self(Some(Rc::new(NameBindingLists {
+            direct: direct.into(),
+            hidden: hidden.into(),
+            captured,
+        })))
     }
 
     fn lists(&self) -> (&[EvalBinding], &[Atom], Option<&Rc<CapturedNames>>) {
@@ -157,16 +162,26 @@ impl Function {
     pub(crate) fn stored_slot(&self, instruction: WideInstruction) -> Option<usize> {
         match instruction.op() {
             op if op.traits().has(Traits::LOCAL_SLOT_STORE) => Some(instruction.local_slot()),
-            op if op.stores_name() => self.local_atoms.iter().position(|atom| *atom == instruction.atom_index()),
+            op if op.stores_name() => self
+                .local_atoms
+                .iter()
+                .position(|atom| *atom == instruction.atom_index()),
             _ => None,
         }
     }
 }
 
 /// Whether a load or store by name reads a hidden or unknown binding (a global store is the lane's).
-pub(super) fn reads_hidden_name(instruction: super::WideInstruction, tables: &impl super::FactTables) -> bool {
-    (instruction.op().loads_name() || instruction.op().stores_name()) && usize::try_from(instruction.atom_index())
-        .is_ok_and(|atom| tables.atom_name(atom).is_none_or(|name| name.starts_with('\0') && !super::is_intrinsic_name(name)))
+pub(super) fn reads_hidden_name(
+    instruction: super::WideInstruction,
+    tables: &impl super::FactTables,
+) -> bool {
+    (instruction.op().loads_name() || instruction.op().stores_name())
+        && usize::try_from(instruction.atom_index()).is_ok_and(|atom| {
+            tables
+                .atom_name(atom)
+                .is_none_or(|name| name.starts_with('\0') && !super::is_intrinsic_name(name))
+        })
 }
 
 /// The ops that read the implicit bindings an environment holds, by their form.

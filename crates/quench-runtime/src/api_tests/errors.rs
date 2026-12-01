@@ -122,16 +122,15 @@ var cause={}, E=Error;Error=function(){throw 'replaced';};try{null.x;}catch(e){p
             assert_eq!(
                 output.lines().as_slice(),
                 &[
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true"
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true", "true", "true", "true"
                 ]
             );
         }

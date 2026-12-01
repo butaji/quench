@@ -39,7 +39,11 @@ fn wasm_entry_views_preserve_js_roots_and_restore_program_after_traps() {
         assert_eq!(vm.programs.len(), 2);
         vm.collect_now(&script);
         assert_eq!(vm.root_value(root), Some(value));
-        assert!(vm.heap.string(value).is_some_and(|text| text.host_string() == "host-owned"));
+        assert!(
+            vm.heap
+                .string(value)
+                .is_some_and(|text| text.host_string() == "host-owned")
+        );
     }
     // A deliberate new JS execution retains its existing reset contract.
     vm.execute(&script).unwrap();

@@ -5,10 +5,10 @@
 //! narrow. The text is made on first read and replaces the parts in the record: its shared
 //! storage's pointer and length, the 12 bytes still. A read is answered by a view of that text
 //! (`SmallViews`), a string value held until the next collection, which no reference outlives.
-use super::*;
 use super::records::{ParallelRecordMarks, STRING_RECORD_CAPACITY, STRING_RECORD_HOLE};
-use crate::vm::wtf16::{MAX_PARTS, Part};
+use super::*;
 use crate::vm::wtf16::Units;
+use crate::vm::wtf16::{MAX_PARTS, Part};
 use std::cell::UnsafeCell;
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
@@ -58,7 +58,8 @@ const HALF_WORD_BITS: u32 = 32;
 /// The index of a string of three parts' last part, and the two-text count of a string of parts.
 const LAST_PART_INDEX: usize = 2;
 const TWO_TEXTS: usize = 2;
-const _: () = assert!(STRING_RECORD_CAPACITY as u32 <= NO_TEXT && SHAPE_WIDE_MIDDLE << SHAPE_SHIFT < WRITTEN);
+const _: () =
+    assert!(STRING_RECORD_CAPACITY as u32 <= NO_TEXT && SHAPE_WIDE_MIDDLE << SHAPE_SHIFT < WRITTEN);
 const _: () = assert!(VIEW_COLLECTION_LIMIT < NO_VIEW && 48 - TEXT_ALIGN_BITS + VIEW_BITS <= 64);
 
 /// The parts of a string of parts (`Parts`: two or three, at most one a Number) in 12 bytes:
@@ -85,15 +86,27 @@ impl SmallParts {
             return None;
         }
         let Some((number, at)) = number else {
-            return Some(Self { head: SHAPE_TEXTS << SHAPE_SHIFT | id(0), tail: id(1), extra: id(LAST_PART_INDEX) });
+            return Some(Self {
+                head: SHAPE_TEXTS << SHAPE_SHIFT | id(0),
+                tail: id(1),
+                extra: id(LAST_PART_INDEX),
+            });
         };
         let Some(int) = crate::value::exact_int32(number) else {
             if texts != 1 {
                 return None;
             }
-            let shape = if at == 0 { SHAPE_WIDE_FIRST } else { SHAPE_WIDE_LAST };
+            let shape = if at == 0 {
+                SHAPE_WIDE_FIRST
+            } else {
+                SHAPE_WIDE_LAST
+            };
             let bits = number.to_bits();
-            return Some(Self { head: shape << SHAPE_SHIFT | id(0), tail: bits as u32, extra: (bits >> HALF_WORD_BITS) as u32 });
+            return Some(Self {
+                head: shape << SHAPE_SHIFT | id(0),
+                tail: bits as u32,
+                extra: (bits >> HALF_WORD_BITS) as u32,
+            });
         };
         let (shape, head, tail) = match (at, texts) {
             (0, TWO_TEXTS) => (SHAPE_INT_FIRST, id(0), id(1)),
@@ -101,7 +114,11 @@ impl SmallParts {
             (LAST_PART_INDEX, _) => (SHAPE_INT_LAST, id(0), id(1)),
             _ => (SHAPE_INT_MIDDLE, id(0), id(1)),
         };
-        Some(Self { head: shape << SHAPE_SHIFT | head, tail, extra: int as u32 })
+        Some(Self {
+            head: shape << SHAPE_SHIFT | head,
+            tail,
+            extra: int as u32,
+        })
     }
 
     /// The record of `prefix Number suffix` whose strings are the pair `template`
@@ -110,17 +127,28 @@ impl SmallParts {
     pub(crate) fn templated(template: u32, number: f64) -> Self {
         debug_assert!(template < NO_TEXT);
         let bits = number.to_bits();
-        Self { head: SHAPE_WIDE_MIDDLE << SHAPE_SHIFT | template, tail: bits as u32, extra: (bits >> HALF_WORD_BITS) as u32 }
+        Self {
+            head: SHAPE_WIDE_MIDDLE << SHAPE_SHIFT | template,
+            tail: bits as u32,
+            extra: (bits >> HALF_WORD_BITS) as u32,
+        }
     }
 
     /// A record that owns `text`, already made (`WRITTEN`).
     pub(super) fn written(text: JsString) -> Self {
         let text = text.into_shared_ascii();
-        let length = u32::try_from(text.len()).ok().filter(|length| length & WRITTEN == 0).expect("a short text");
+        let length = u32::try_from(text.len())
+            .ok()
+            .filter(|length| length & WRITTEN == 0)
+            .expect("a short text");
         let address = Rc::into_raw(text).cast::<u8>() as u64;
         debug_assert!(address.trailing_zeros() >= TEXT_ALIGN_BITS && address >> 48 == 0);
         let word = address >> TEXT_ALIGN_BITS << VIEW_BITS | u64::from(NO_VIEW);
-        Self { head: WRITTEN | length, tail: word as u32, extra: (word >> HALF_WORD_BITS) as u32 }
+        Self {
+            head: WRITTEN | length,
+            tail: word as u32,
+            extra: (word >> HALF_WORD_BITS) as u32,
+        }
     }
 
     /// `tail` and `extra` as one word: a wide Number's bits, or a written text's address and view.
@@ -152,7 +180,10 @@ impl SmallParts {
     fn text(&self) -> Option<ManuallyDrop<Rc<str>>> {
         self.is_written().then(|| {
             let address = (self.word() >> VIEW_BITS) << TEXT_ALIGN_BITS;
-            let bytes = std::ptr::slice_from_raw_parts(address as *const u8, (self.head & !WRITTEN) as usize);
+            let bytes = std::ptr::slice_from_raw_parts(
+                address as *const u8,
+                (self.head & !WRITTEN) as usize,
+            );
             // SAFETY: `written` kept this storage's `Rc::into_raw`, and the record still owns it.
             ManuallyDrop::new(unsafe { Rc::from_raw(bytes as *const str) })
         })
@@ -165,7 +196,11 @@ impl SmallParts {
 
     /// Bytes of its text, once made: what the payload ledger counts.
     pub(super) fn text_bytes(&self) -> usize {
-        if self.is_written() { (self.head & !WRITTEN) as usize } else { 0 }
+        if self.is_written() {
+            (self.head & !WRITTEN) as usize
+        } else {
+            0
+        }
     }
 
     /// Its parts in order, each a string id (`NO_TEXT` for none) or a Number; none once written.
@@ -211,7 +246,6 @@ impl SmallParts {
         }
     }
 }
-
 
 /// A string's existing flat units (`Heap::flat_text`): borrowed from its record, or a small
 /// string's shared text.
@@ -277,7 +311,12 @@ fn mark_part(mark_flat: impl FnOnce(RecordId) -> bool, part: u32, work: &mut Vec
 }
 
 /// The parts the just-marked small string `local` holds, marked or pushed onto `work`.
-pub(super) fn trace_small(small: &SmallStringSpace, records: &mut records::StringRecordSpace, local: RecordId, work: &mut Vec<Value>) {
+pub(super) fn trace_small(
+    small: &SmallStringSpace,
+    records: &mut records::StringRecordSpace,
+    local: RecordId,
+    work: &mut Vec<Value>,
+) {
     // SAFETY: the caller just marked the record, so it is occupied.
     let parts = unsafe { small.get_live(local) };
     parts.for_each_text(|part| mark_part(|id| string_parts::mark_flat(records, id), part, work));
@@ -292,7 +331,9 @@ pub(super) fn trace_small_if_new(
 ) {
     // SAFETY: the caller's view just marked the occupied record.
     let parts = unsafe { small.get(local) };
-    parts.for_each_text(|part| mark_part(|id| string_parts::mark_flat_if_new(records, id), part, work));
+    parts.for_each_text(|part| {
+        mark_part(|id| string_parts::mark_flat_if_new(records, id), part, work)
+    });
 }
 
 /// Marks the small string `local` that an object property holds where the trace finds it,
@@ -342,7 +383,9 @@ impl Heap {
         self.roots.insert(Value::direct_string(suffix));
         let template = self.small_templates.pairs.len() as u32;
         self.small_templates.pairs.push((prefix, suffix));
-        self.small_templates.index.insert((prefix, suffix), template);
+        self.small_templates
+            .index
+            .insert((prefix, suffix), template);
         Some(template)
     }
 
@@ -398,12 +441,22 @@ impl Heap {
         // SAFETY: the caller's contract.
         let text = self.small_parts_text(unsafe { self.small_strings.get_live(local) });
         let written = ManuallyDrop::new(SmallParts::written(text));
-        let base = self.small_strings.base_ptr().expect("a live record has a space").cast_mut();
+        let base = self
+            .small_strings
+            .base_ptr()
+            .expect("a live record has a space")
+            .cast_mut();
         // SAFETY: the record is live; its parts own nothing, so overwriting drops nothing, and
         // no reference to it is held across this (callers read it again after). The collector
         // does not run now. Its text holds no edge, so an old record needs no barrier; the
         // parts it no longer names are not traced through it from now on.
-        unsafe { std::ptr::copy_nonoverlapping(&*written as *const SmallParts, base.add(local as usize), 1) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                &*written as *const SmallParts,
+                base.add(local as usize),
+                1,
+            )
+        };
     }
 
     /// Writes out the small string `local` if it is parts, and makes a view of its text.
@@ -419,12 +472,19 @@ impl Heap {
             // A collection drops the views; a loop reading many strings once would keep them all.
             self.request_collection();
         }
-        let base = self.small_strings.base_ptr().expect("a live record has a space").cast_mut();
+        let base = self
+            .small_strings
+            .base_ptr()
+            .expect("a live record has a space")
+            .cast_mut();
         // SAFETY: as above; the view bits of a written record are only a hint, read by copy.
         // A slot past the bits leaves `NO_VIEW`, which no view answers.
         let record = unsafe { &mut *base.add(local as usize) };
         record.tail = record.tail & !(VIEW_MASK as u32) | slot.min(NO_VIEW);
-        self.small_views.get().get(slot, local).expect("the view just made")
+        self.small_views
+            .get()
+            .get(slot, local)
+            .expect("the view just made")
     }
 
     /// `string(value)?.existing_flat()?.ascii_len()` with no view made of a small string.
@@ -436,7 +496,9 @@ impl Heap {
             return Some(unsafe { self.write_out_small_string(local) }.text_bytes());
         }
         // SAFETY: as above.
-        unsafe { self.string_record_by_id(record_id) }.existing_flat()?.ascii_len()
+        unsafe { self.string_record_by_id(record_id) }
+            .existing_flat()?
+            .ascii_len()
     }
 
     /// The existing flat units of the string `value`, as `string(value)?.existing_flat()?.view()`
@@ -448,10 +510,16 @@ impl Heap {
         if let Some(local) = small_string_local(record_id) {
             // SAFETY: string Values come only from allocation and stay live while reachable.
             let record = unsafe { self.write_out_small_string(local) };
-            return Some(FlatText::Small(Rc::clone(&record.text().expect("written above"))));
+            return Some(FlatText::Small(Rc::clone(
+                &record.text().expect("written above"),
+            )));
         }
         // SAFETY: as above.
-        Some(FlatText::Record(unsafe { self.string_record_by_id(record_id) }.existing_flat()?.view()))
+        Some(FlatText::Record(
+            unsafe { self.string_record_by_id(record_id) }
+                .existing_flat()?
+                .view(),
+        ))
     }
 
     /// The text of the parts of `record`, each part written out first.
@@ -462,7 +530,9 @@ impl Heap {
             // SAFETY: a part is a string its small string keeps alive.
             Some(Part::Text(id)) => match unsafe { self.written_out_string(id) }.units() {
                 Units::Ascii(bytes) => bytes,
-                Units::Latin1(_) | Units::Wide(_) => unreachable!("a part is ASCII (`Vm::string_of_parts`)"),
+                Units::Latin1(_) | Units::Wide(_) => {
+                    unreachable!("a part is ASCII (`Vm::string_of_parts`)")
+                }
             },
             Some(Part::Number(value)) => {
                 crate::number_to_string::write(value, &mut number);
@@ -470,9 +540,19 @@ impl Heap {
             }
         });
         let length = pieces.iter().map(|piece| piece.len()).sum::<usize>() + number.len();
-        let at = record.each(&self.small_templates).iter().position(|part| matches!(part, Some(Part::Number(_))));
-        JsString::from_ascii_parts(length, pieces.iter().enumerate().map(|(position, piece)| {
-            if Some(position) == at { number.as_slice() } else { piece }
-        }))
+        let at = record
+            .each(&self.small_templates)
+            .iter()
+            .position(|part| matches!(part, Some(Part::Number(_))));
+        JsString::from_ascii_parts(
+            length,
+            pieces.iter().enumerate().map(|(position, piece)| {
+                if Some(position) == at {
+                    number.as_slice()
+                } else {
+                    piece
+                }
+            }),
+        )
     }
 }

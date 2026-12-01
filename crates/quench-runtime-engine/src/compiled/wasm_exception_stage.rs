@@ -17,19 +17,21 @@
 // change (TOD-1202). Nothing here is a new allow: the lint did not exist when they landed.
 #![allow(dangerous_implicit_autorefs)]
 
+use super::wasm_gc_allocate::operand_value;
+use super::wasm_gc_allocate::{BITS_SECTION, OPERAND_SECTIONS};
+use super::wasm_instance_stage::value_kind;
+use super::{
+    Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, Slot, Value, Vm, finish_callout,
+};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::wasm_gc_allocate::operand_value;
-use super::wasm_instance_stage::value_kind;
-use super::{Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, Slot, Value, Vm, finish_callout};
+use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::{MachineAccess as _, MachineStage as _};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_exception::{Exception, PayloadType};
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::tag::ExceptionInput;
-use cranelift_codegen::ir::{self, MemFlagsData};
-use super::wasm_gc_allocate::{BITS_SECTION, OPERAND_SECTIONS};
 
 /// The bytes of one word of an operand block or a result.
 const WORD: usize = size_of::<u64>();
@@ -104,7 +106,10 @@ pub(super) unsafe extern "C" fn exception_new_callout(
     // SAFETY: the emitted code spilled `count` kinds and words after the `count` registers.
     let payload: Vec<Value> = (0..count)
         .map(|index| unsafe {
-            let (kind, bits) = (*operands.add(count + index), *operands.add(BITS_SECTION * count + index));
+            let (kind, bits) = (
+                *operands.add(count + index),
+                *operands.add(BITS_SECTION * count + index),
+            );
             operand_value(vm, kind, bits)
         })
         .collect();
@@ -155,7 +160,10 @@ fn payload_kind(ty: PayloadType) -> Kind {
 /// The word of payload `index` of `exception` for a payload of type `code`: a numeric payload's
 /// Wasm bits (decoded from its Value), a reference's Value bits.
 fn payload_word(vm: &mut Vm, exception: u64, index: u64, code: u64) -> Result<u64, JsError> {
-    let ty = u16::try_from(code).ok().and_then(PayloadType::of_code).ok_or_else(|| JsError::validation("invalid Wasm payload type".into()))?;
+    let ty = u16::try_from(code)
+        .ok()
+        .and_then(PayloadType::of_code)
+        .ok_or_else(|| JsError::validation("invalid Wasm payload type".into()))?;
     let value = vm.wasm_exception_payload(Value::from_bits(exception), index as u32)?;
     let Some(numeric) = ty.numeric() else {
         return Ok(value.to_bits());
@@ -191,7 +199,10 @@ pub(super) unsafe extern "C" fn exception_payload_callout(
 
 /// `throw_ref` of `exception`: the error it raises is left in the context, and the status is the
 /// raised one. It always returns that status.
-pub(super) unsafe extern "C" fn exception_throw_callout(context: *mut CallContext, exception: Value) -> i64 {
+pub(super) unsafe extern "C" fn exception_throw_callout(
+    context: *mut CallContext,
+    exception: Value,
+) -> i64 {
     // SAFETY: compiled code passes the context of its call, whose VM is suspended in it.
     let vm = unsafe { &mut *(*context).head.vm.cast::<Vm>() };
     let error = vm.wasm_throw_ref(exception);
@@ -201,7 +212,12 @@ pub(super) unsafe extern "C" fn exception_throw_callout(context: *mut CallContex
 
 impl Emitter<'_, '_> {
     /// Lowers an exception step; whether control falls through to the next instruction.
-    pub(crate) fn exception_op(&mut self, pc: usize, instruction: WideInstruction, op: Exception) -> bool {
+    pub(crate) fn exception_op(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        op: Exception,
+    ) -> bool {
         match op {
             Exception::New => {
                 self.exception_new(pc, instruction);
@@ -228,11 +244,15 @@ impl Emitter<'_, '_> {
         let plan = self.plan;
         let spilled = &plan.gc_reads[pc];
         let count = spilled.len();
-        let slot = self.body.core.builder.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            ((OPERAND_SECTIONS * count + 1) * WORD) as u32,
-            WORD.trailing_zeros() as u8,
-        ));
+        let slot = self
+            .body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                ((OPERAND_SECTIONS * count + 1) * WORD) as u32,
+                WORD.trailing_zeros() as u8,
+            ));
         for (index, (register, kind)) in spilled.iter().enumerate() {
             let bits = match kind {
                 Kind::I32 => {
@@ -243,7 +263,11 @@ impl Emitter<'_, '_> {
             };
             let kind_word = self.constant(Width::I64, *kind as i64);
             let register_word = self.constant(Width::I64, i64::from(*register));
-            for (word, value) in [(index, register_word), (count + index, kind_word), (BITS_SECTION * count + index, bits)] {
+            for (word, value) in [
+                (index, register_word),
+                (count + index, kind_word),
+                (BITS_SECTION * count + index, bits),
+            ] {
                 let address = self.slot_address(slot, (word * WORD) as i32);
                 self.store_word(MemFlagsData::trusted(), value, address, 0);
             }
@@ -267,11 +291,15 @@ impl Emitter<'_, '_> {
     fn exception_match(&mut self, instruction: WideInstruction) {
         let exception = self.read(instruction.b(), Kind::Reference);
         let tag = self.read(instruction.c(), Kind::Reference);
-        let slot = self.body.core.builder.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            WORD as u32,
-            WORD.trailing_zeros() as u8,
-        ));
+        let slot = self
+            .body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                WORD as u32,
+                WORD.trailing_zeros() as u8,
+            ));
         let context = self.body.core.context;
         let out = self.slot_address(slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionMatch;
@@ -288,11 +316,15 @@ impl Emitter<'_, '_> {
         let exception = self.read(instruction.b(), Kind::Reference);
         let index = self.constant(Width::I64, i64::from(instruction.imm()));
         let code = self.constant(Width::I64, i64::from(instruction.c()));
-        let slot = self.body.core.builder.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            WORD as u32,
-            WORD.trailing_zeros() as u8,
-        ));
+        let slot = self
+            .body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                WORD as u32,
+                WORD.trailing_zeros() as u8,
+            ));
         let context = self.body.core.context;
         let out = self.slot_address(slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionPayload;

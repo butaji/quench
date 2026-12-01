@@ -319,7 +319,9 @@ mod tests {
 pub fn ext(attribute: TokenStream, input: TokenStream) -> TokenStream {
     let name = parse_macro_input!(attribute as syn::Ident);
     let block = parse_macro_input!(input as syn::ItemImpl);
-    derive_extension(name, block).unwrap_or_else(|error| error.to_compile_error()).into()
+    derive_extension(name, block)
+        .unwrap_or_else(|error| error.to_compile_error())
+        .into()
 }
 
 fn declaration_attributes(attributes: &[syn::Attribute]) -> Vec<syn::Attribute> {
@@ -327,15 +329,23 @@ fn declaration_attributes(attributes: &[syn::Attribute]) -> Vec<syn::Attribute> 
         .iter()
         .filter(|attribute| {
             let path = attribute.path();
-            ["cfg", "cfg_attr", "allow", "expect", "doc", "deprecated"].iter().any(|kept| path.is_ident(kept))
+            ["cfg", "cfg_attr", "allow", "expect", "doc", "deprecated"]
+                .iter()
+                .any(|kept| path.is_ident(kept))
         })
         .cloned()
         .collect()
 }
 
-fn derive_extension(name: syn::Ident, mut block: syn::ItemImpl) -> syn::Result<proc_macro2::TokenStream> {
+fn derive_extension(
+    name: syn::Ident,
+    mut block: syn::ItemImpl,
+) -> syn::Result<proc_macro2::TokenStream> {
     if block.trait_.is_some() {
-        return Err(syn::Error::new_spanned(&block, "`ext` takes an inherent impl block"));
+        return Err(syn::Error::new_spanned(
+            &block,
+            "`ext` takes an inherent impl block",
+        ));
     }
     let mut declarations = Vec::new();
     for item in &mut block.items {
@@ -369,7 +379,10 @@ fn extension_declaration(item: &mut syn::ImplItem) -> syn::Result<proc_macro2::T
             let (ident, ty) = (&constant.ident, &constant.ty);
             Ok(quote! { #(#attributes)* const #ident: #ty; })
         }
-        other => Err(syn::Error::new_spanned(other, "`ext` supports functions and constants")),
+        other => Err(syn::Error::new_spanned(
+            other,
+            "`ext` supports functions and constants",
+        )),
     }
 }
 
@@ -393,7 +406,9 @@ fn function_declaration(function: &mut ImplItemFn) -> proc_macro2::TokenStream {
 }
 
 /// The trait's generic arguments: the impl's parameters, named (`<T, 'a, N>`), or none.
-fn trait_arguments(params: &syn::punctuated::Punctuated<syn::GenericParam, syn::Token![,]>) -> proc_macro2::TokenStream {
+fn trait_arguments(
+    params: &syn::punctuated::Punctuated<syn::GenericParam, syn::Token![,]>,
+) -> proc_macro2::TokenStream {
     if params.is_empty() {
         return quote! {};
     }
@@ -423,7 +438,9 @@ pub fn test_visible(_attribute: TokenStream, input: TokenStream) -> TokenStream 
     let original = proc_macro2::TokenStream::from(input.clone());
     let widened = match syn::parse::<syn::Item>(input.clone()) {
         Ok(item) => widen_item(item),
-        Err(_) => syn::parse::<syn::ImplItem>(input).map_err(|_| "test_visible: an item or impl item").and_then(widen_impl_item),
+        Err(_) => syn::parse::<syn::ImplItem>(input)
+            .map_err(|_| "test_visible: an item or impl item")
+            .and_then(widen_impl_item),
     };
     match widened {
         Ok(widened) => quote! {
@@ -433,7 +450,9 @@ pub fn test_visible(_attribute: TokenStream, input: TokenStream) -> TokenStream 
             #original
         }
         .into(),
-        Err(message) => syn::Error::new_spanned(original, message).to_compile_error().into(),
+        Err(message) => syn::Error::new_spanned(original, message)
+            .to_compile_error()
+            .into(),
     }
 }
 
@@ -449,7 +468,9 @@ fn widen_item(mut item: syn::Item) -> Result<proc_macro2::TokenStream, &'static 
         syn::Item::Type(item) => &mut item.vis,
         syn::Item::Use(item) => &mut item.vis,
         syn::Item::Struct(item) => {
-            item.fields.iter_mut().for_each(|field| field.vis = syn::parse_quote!(pub));
+            item.fields
+                .iter_mut()
+                .for_each(|field| field.vis = syn::parse_quote!(pub));
             &mut item.vis
         }
         _ => return Err("test_visible: an item with a visibility"),

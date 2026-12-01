@@ -5,14 +5,14 @@ const END_ARGUMENT_INDEX: usize = 2;
 /// The width of a swapped pair in `reverse`.
 const REVERSE_SWAP_WIDTH: usize = 2;
 
-mod geometry;
-mod search_join;
-mod copy_slice;
-mod installation;
-mod bulk_operations;
-mod sorting;
 mod accessors;
+mod bulk_operations;
+mod copy_slice;
+mod geometry;
+mod installation;
 mod receiver_validation;
+mod search_join;
+mod sorting;
 
 /// Direct-mapped entries of `TypedArrayGeometryProofs`, by name and prototype (a DataView reads
 /// `byteLength` and `byteOffset` through its own): the four geometry names
@@ -45,13 +45,17 @@ fn geometry_slot(atom: Atom, layout: u32) -> usize {
 }
 
 #[derive(Default)]
-pub(super) struct TypedArrayGeometryProofs([std::cell::Cell<Option<TypedArrayGeometryProof>>; TYPED_ARRAY_GEOMETRY_ENTRIES]);
+pub(super) struct TypedArrayGeometryProofs(
+    [std::cell::Cell<Option<TypedArrayGeometryProof>>; TYPED_ARRAY_GEOMETRY_ENTRIES],
+);
 
 impl Vm {
-
     /// `ArrayBuffer.isView(value)`: whether `value` is a typed array or a DataView.
     pub fn is_array_buffer_view(&self, value: Value) -> bool {
-        matches!(self.heap.get(value), Some(Cell::TypedArray { .. } | Cell::DataView { .. }))
+        matches!(
+            self.heap.get(value),
+            Some(Cell::TypedArray { .. } | Cell::DataView { .. })
+        )
     }
 
     pub(super) fn maybe_call_typed_array_native(
@@ -145,7 +149,12 @@ impl Vm {
     }
 
     /// Refuses a write of `native` into a typed array whose backing buffer is immutable.
-    fn reject_immutable_backing(&mut self, p: &ResidualProgram, native: Native, buffer: Value) -> Result<(), JsError> {
+    fn reject_immutable_backing(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        buffer: Value,
+    ) -> Result<(), JsError> {
         if matches!(
             native,
             Native::Uint8ArrayReverse | Native::Uint8ArrayFill | Native::Uint8ArrayCopyWithin
@@ -162,7 +171,12 @@ impl Vm {
     }
 
     /// `toLocaleString` of a typed array: its elements' locale strings, joined.
-    fn typed_array_to_locale_string(&mut self, p: &ResidualProgram, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn typed_array_to_locale_string(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
             return Err(self.type_error(p, "typed array receiver is invalid".into()));
         };
@@ -202,7 +216,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let target = self.typed_array_relative_index(p, args.first(), length)?;
         let start = self.typed_array_relative_index(p, args.get(1), length)?;
-        let end_arg = args.get(END_ARGUMENT_INDEX).filter(|value| !value.is_undefined());
+        let end_arg = args
+            .get(END_ARGUMENT_INDEX)
+            .filter(|value| !value.is_undefined());
         let end = match end_arg {
             Some(value) => self.typed_array_relative_index(p, Some(value), length)?,
             None => length,
@@ -215,7 +231,9 @@ impl Vm {
                 .min(current_length.saturating_sub(target))
                 .min(current_length.saturating_sub(start));
             let (buffer, offset, width) = match self.heap.get(this) {
-                Some(Cell::TypedArray { buffer, object, .. }) => (*buffer, object.offset, object.native.kind().width()),
+                Some(Cell::TypedArray { buffer, object, .. }) => {
+                    (*buffer, object.offset, object.native.kind().width())
+                }
                 _ => unreachable!("typed array receiver was validated"),
             };
             let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(buffer) else {
@@ -251,8 +269,7 @@ impl Vm {
             _ => unreachable!("species result was validated as a typed array"),
         };
         let current_length = self.typed_array_length(this).unwrap_or_default();
-        if count > 0
-            && (self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer))
+        if count > 0 && (self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer))
         {
             return Err(self.type_error(p, "typed array receiver is invalid".into()));
         }
@@ -286,7 +303,13 @@ impl Vm {
     }
 
     /// `at`: the element at a relative index, `undefined` past either end.
-    fn typed_array_at(&mut self, p: &ResidualProgram, this: Value, args: &[Value], length: usize) -> Result<Value, JsError> {
+    fn typed_array_at(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+        length: usize,
+    ) -> Result<Value, JsError> {
         let index = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let index = crate::units::to_integer_or_infinity(index);
         return Ok(crate::staged::typed_elements::element_at(index, length)
@@ -295,7 +318,12 @@ impl Vm {
     }
 
     /// The value `value` takes as an element of a typed array of `kind`: a BigInt or a Number.
-    fn converted_element(&mut self, p: &ResidualProgram, kind: TypedArrayKind, value: Value) -> Result<Value, JsError> {
+    fn converted_element(
+        &mut self,
+        p: &ResidualProgram,
+        kind: TypedArrayKind,
+        value: Value,
+    ) -> Result<Value, JsError> {
         if kind.is_bigint() {
             let value = self.to_bigint(p, value)?;
             Ok(self.heap.alloc(Cell::bigint(value)))
@@ -367,7 +395,16 @@ impl Vm {
         };
         let mut values = Vec::new();
         let mut target = None;
-        let outcome = self.sorted_copy_outcome(p, native, source, comparator, &mut values, &mut target, kind, length);
+        let outcome = self.sorted_copy_outcome(
+            p,
+            native,
+            source,
+            comparator,
+            &mut values,
+            &mut target,
+            kind,
+            length,
+        );
         if let Some(target) = target {
             self.heap.release_root(target);
         }

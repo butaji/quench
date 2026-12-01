@@ -5,10 +5,10 @@
 //! the event loop's `poll` drains them through the `napiDrain` operation, one addon entry
 //! per event, so each completion runs with its own handle scope and exception routing.
 
-use super::abi::{node_api, Finalize};
+use super::abi::{Finalize, node_api};
 use super::functions::{call, callable};
-use super::lifecycle::{collected, finalize, Finalizer};
-use super::{api, enter, js_api, out, Context, Env, NapiValue, Status, Thrown, ENVS, NULL_VALUE};
+use super::lifecycle::{Finalizer, collected, finalize};
+use super::{Context, ENVS, Env, NULL_VALUE, NapiValue, Status, Thrown, api, enter, js_api, out};
 use crate::host::NodeHost;
 use quench_runtime::{RootId, RootedError};
 use std::cell::{Cell, RefCell};
@@ -16,9 +16,9 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 #[cfg(not(target_os = "linux"))]
 use std::io::{Read, Write};
-use std::os::fd::RawFd;
 #[cfg(not(target_os = "linux"))]
 use std::os::fd::AsRawFd;
+use std::os::fd::RawFd;
 #[cfg(not(target_os = "linux"))]
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -92,8 +92,7 @@ impl WakeSignal {
                     )
                 };
                 if written >= 0
-                    || std::io::Error::last_os_error().kind()
-                        != std::io::ErrorKind::Interrupted
+                    || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
                 {
                     break;
                 }
@@ -137,8 +136,7 @@ impl WakeSignal {
                     continue;
                 }
                 if read < 0
-                    && std::io::Error::last_os_error().kind()
-                        == std::io::ErrorKind::Interrupted
+                    && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
                 {
                     continue;
                 }
@@ -739,5 +737,9 @@ pub(crate) fn poll(
     if ENVS.with(|envs| envs.borrow().is_empty()) {
         return Ok(false);
     }
-    crate::modules::process_shared_vm::deliver_each(runtime, program, crate::host::shared_vm::operation!("napiDrain"))
+    crate::modules::process_shared_vm::deliver_each(
+        runtime,
+        program,
+        crate::host::shared_vm::operation!("napiDrain"),
+    )
 }

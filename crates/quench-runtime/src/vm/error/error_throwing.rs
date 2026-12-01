@@ -111,12 +111,19 @@ impl Vm {
         atom: Atom,
     ) -> JsError {
         let name = crate::bytecode::source_binding_name(self.atom_name(atom)).to_owned();
-        self.reference_error(program, format!("Cannot access '{name}' before initialization"))
+        self.reference_error(
+            program,
+            format!("Cannot access '{name}' before initialization"),
+        )
     }
 
     /// A host's module-load failure as its error object, with the host's `code` as an
     /// ordinary data property.
-    pub(in crate::vm) fn module_load_error(&mut self, program: &ResidualProgram, error: crate::ModuleLoadError) -> JsError {
+    pub(in crate::vm) fn module_load_error(
+        &mut self,
+        program: &ResidualProgram,
+        error: crate::ModuleLoadError,
+    ) -> JsError {
         let native = match error.kind {
             crate::ModuleLoadErrorKind::Error => Native::Error,
             crate::ModuleLoadErrorKind::TypeError => Native::TypeError,
@@ -131,7 +138,8 @@ impl Vm {
             let name = self.heap.alloc_string(JsString::from_str(name));
             let value = self.heap.alloc_string(JsString::from_str(&value));
             let defined = self.to_property_key(program, name).and_then(|key| {
-                let record = super::super::object_descriptors::PropertyDescriptorRecord::data(value);
+                let record =
+                    super::super::object_descriptors::PropertyDescriptorRecord::data(value);
                 self.define_own_property_record(program, object, key, record)
             });
             if let Err(failure) = defined {
@@ -141,7 +149,11 @@ impl Vm {
         JsError::thrown(object, error.message)
     }
 
-    pub(in crate::vm) fn reference_error(&mut self, program: &ResidualProgram, text: String) -> JsError {
+    pub(in crate::vm) fn reference_error(
+        &mut self,
+        program: &ResidualProgram,
+        text: String,
+    ) -> JsError {
         let message = self.heap.alloc_string(JsString::from_str(&text));
         let object = self
             .construct_error_native(program, Native::ReferenceError, &[message])
@@ -150,12 +162,16 @@ impl Vm {
     }
 
     pub(in crate::vm) fn enter_stack(&mut self) -> Result<crate::stack::StackGuard, JsError> {
-        crate::stack::StackGuard::enter().map_err(|crate::stack::StackExhausted| self.stack_exhaustion_error())
+        crate::stack::StackGuard::enter()
+            .map_err(|crate::stack::StackExhausted| self.stack_exhaustion_error())
     }
 
     /// The error a call into a guest of `kind` raises when the guest call budget is spent:
     /// a Wasm callee traps, a JavaScript one throws `stack_exhaustion_error`.
-    pub(in crate::vm) fn guest_exhaustion_error(&mut self, kind: crate::bytecode::ProgramKind) -> JsError {
+    pub(in crate::vm) fn guest_exhaustion_error(
+        &mut self,
+        kind: crate::bytecode::ProgramKind,
+    ) -> JsError {
         if kind == crate::bytecode::ProgramKind::Wasm {
             JsError::wasm_trap_error(crate::WasmTrap::CallStackExhausted)
         } else {
@@ -182,7 +198,10 @@ impl Vm {
             static CAPTURING_EXHAUSTION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         }
         if !CAPTURING_EXHAUSTION.with(std::cell::Cell::get)
-            && let Some(program) = self.frames.last().and_then(|frame| self.programs.get(frame.program))
+            && let Some(program) = self
+                .frames
+                .last()
+                .and_then(|frame| self.programs.get(frame.program))
         {
             CAPTURING_EXHAUSTION.with(|capturing| capturing.set(true));
             let _ = self.error_capture_stack_trace(&program, &[object]);
@@ -248,7 +267,8 @@ const TYPE_ERROR_MARKERS: &[&str] = &[
     "requires ",
     "not iterable",
 ];
-const REFERENCE_ERROR_MARKERS: &[&str] = &["referenceerror", "not defined", "before initialization"];
+const REFERENCE_ERROR_MARKERS: &[&str] =
+    &["referenceerror", "not defined", "before initialization"];
 const RANGE_ERROR_MARKERS: &[&str] = &["rangeerror", "out of range", "invalid array length"];
 
 /// The error constructor a thrown message names: the kind its text spells, or `Error` when none

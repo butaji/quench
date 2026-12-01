@@ -14,12 +14,12 @@
 // writes of `Copy` fields of a live record, and converting them to `addr_of!` is its own
 // change (TOD-1202). Nothing here is a new allow: the lint did not exist when they landed.
 #![allow(dangerous_implicit_autorefs)]
-use crate::staged::record_heads::ArrayHeaderHead;
+use super::double_word;
 use super::growth::{GrowthPolicy, grown_capacity};
+use crate::staged::record_heads::ArrayHeaderHead;
 use crate::value::Value;
 use std::alloc::{Layout, alloc, dealloc, handle_alloc_error, realloc};
 use std::ptr::NonNull;
-use super::double_word;
 
 /// A backing's header: its words are `ArrayHeaderHead` (`staged::record_heads`), which the
 /// stencils read by offset. `capacity` takes `BIASED` when the header was moved past values a
@@ -71,12 +71,13 @@ unsafe fn write_parts(values: *mut Value, parts: &[&[Value]]) -> u32 {
     for &part in parts {
         counted += others(part);
         // SAFETY: the caller's contract; the slots from `offset` on hold exactly this part.
-        unsafe { std::slice::from_raw_parts_mut(values.add(offset), part.len()).copy_from_slice(part) };
+        unsafe {
+            std::slice::from_raw_parts_mut(values.add(offset), part.len()).copy_from_slice(part)
+        };
         offset += part.len();
     }
     counted
 }
-
 
 /// Frees a backing allocation no owner holds.
 ///
@@ -97,15 +98,24 @@ const _: () = assert!(align_of::<Header>() <= align_of::<Value>());
 const _: () = assert!(VALUES_OFFSET.is_multiple_of(align_of::<Value>()));
 const _: () = assert!(align_of::<Header>() >= align_of::<Value>());
 /// The byte offset from a backing's first value to its `u32` length, which native appends advance.
-pub const LENGTH_FROM_VALUES: i32 = (std::mem::offset_of!(Header, head) + std::mem::offset_of!(ArrayHeaderHead, len)) as i32 - VALUES_OFFSET as i32;
+pub const LENGTH_FROM_VALUES: i32 = (std::mem::offset_of!(Header, head)
+    + std::mem::offset_of!(ArrayHeaderHead, len)) as i32
+    - VALUES_OFFSET as i32;
 /// The byte offset from a backing's first value to its `u32` count of other values
 /// (`Header::others`), which native code reads at entry, and sets to `OTHERS_UNKNOWN` where
 /// it may store uncounted values.
-pub const OTHERS_FROM_VALUES: i32 = (std::mem::offset_of!(Header, head) + std::mem::offset_of!(ArrayHeaderHead, others)) as i32 - VALUES_OFFSET as i32;
+pub const OTHERS_FROM_VALUES: i32 = (std::mem::offset_of!(Header, head)
+    + std::mem::offset_of!(ArrayHeaderHead, others)) as i32
+    - VALUES_OFFSET as i32;
 
 /// The header every empty backing shares: never written, never freed.
 static EMPTY: Header = Header {
-    head: ArrayHeaderHead { owners: 0, len: 0, capacity: 0, others: 0 },
+    head: ArrayHeaderHead {
+        owners: 0,
+        len: 0,
+        capacity: 0,
+        others: 0,
+    },
 };
 
 // The `Header::capacity` flags (`staged::object_encoding`): `BIASED` marks a header moved past dropped
@@ -167,7 +177,11 @@ thread_local! {
 /// The value a double backing's `word` holds.
 #[inline(always)]
 fn decode_double(word: u64) -> Value {
-    if word == Value::DELETED.to_bits() { Value::DELETED } else { Value::number(f64::from_bits(word)) }
+    if word == Value::DELETED.to_bits() {
+        Value::DELETED
+    } else {
+        Value::number(f64::from_bits(word))
+    }
 }
 
 /// The block step of the allocator backings come from (`quench_alloc`'s size classes): a
@@ -195,12 +209,14 @@ pub struct ArrayElements {
 
 /// Offsets for the native read-only array view. These are derived beside the fields they
 /// describe so native code does not maintain a second copy of the storage layout.
-pub(super) const NATIVE_HEADER_POINTER_OFFSET: usize =
-    std::mem::offset_of!(ArrayElements, header);
-pub(super) const NATIVE_HEADER_LENGTH_OFFSET: usize = std::mem::offset_of!(Header, head) + std::mem::offset_of!(ArrayHeaderHead, len);
-pub(super) const NATIVE_HEADER_OWNERS_OFFSET: usize = std::mem::offset_of!(Header, head) + std::mem::offset_of!(ArrayHeaderHead, owners);
+pub(super) const NATIVE_HEADER_POINTER_OFFSET: usize = std::mem::offset_of!(ArrayElements, header);
+pub(super) const NATIVE_HEADER_LENGTH_OFFSET: usize =
+    std::mem::offset_of!(Header, head) + std::mem::offset_of!(ArrayHeaderHead, len);
+pub(super) const NATIVE_HEADER_OWNERS_OFFSET: usize =
+    std::mem::offset_of!(Header, head) + std::mem::offset_of!(ArrayHeaderHead, owners);
 /// The byte offset of the `u32` capacity word, which only the backing's allocator and growth change.
-pub(super) const NATIVE_HEADER_CAPACITY_OFFSET: usize = std::mem::offset_of!(Header, head) + std::mem::offset_of!(ArrayHeaderHead, capacity);
+pub(super) const NATIVE_HEADER_CAPACITY_OFFSET: usize =
+    std::mem::offset_of!(Header, head) + std::mem::offset_of!(ArrayHeaderHead, capacity);
 /// The capacity word's bits that count values: those left once the `BIASED` and `KEEP_WIDE`
 /// flags are dropped.
 pub(super) use crate::staged::object_encoding::HEADER_CAPACITY_MASK as NATIVE_HEADER_CAPACITY_MASK;
@@ -296,7 +312,11 @@ impl ArrayElements {
     /// # Safety
     /// `run` starts `HEADER_VALUES + len` values of the arena's nursery that nothing else
     /// holds, and the array record that takes these elements is made before any collection.
-    pub(crate) unsafe fn young(run: NonNull<Value>, len: usize, mut value: impl FnMut(usize) -> Value) -> Self {
+    pub(crate) unsafe fn young(
+        run: NonNull<Value>,
+        len: usize,
+        mut value: impl FnMut(usize) -> Value,
+    ) -> Self {
         debug_assert!(len > 0);
         let header = run.cast::<Header>();
         let elements = Self { header };
@@ -314,7 +334,12 @@ impl ArrayElements {
         // SAFETY: the run starts with room for a header, which no owner counts.
         unsafe {
             header.as_ptr().write(Header {
-                head: ArrayHeaderHead { owners: 0, len: len as u32, capacity: len as u32, others: counted },
+                head: ArrayHeaderHead {
+                    owners: 0,
+                    len: len as u32,
+                    capacity: len as u32,
+                    others: counted,
+                },
             });
         }
         elements
@@ -339,7 +364,12 @@ impl ArrayElements {
         // SAFETY: the run starts with room for a header, which no owner counts.
         unsafe {
             header.as_ptr().write(Header {
-                head: ArrayHeaderHead { owners: 0, len: len as u32, capacity: len as u32, others: counted },
+                head: ArrayHeaderHead {
+                    owners: 0,
+                    len: len as u32,
+                    capacity: len as u32,
+                    others: counted,
+                },
             });
         }
         Self { header }
@@ -366,7 +396,10 @@ impl ArrayElements {
     }
 
     pub(crate) fn may_narrow(&self) -> bool {
-        self.header().owners == 1 && self.len() != 0 && self.header().capacity & (KEEP_WIDE | BIASED) == 0 && !self.is_encoded()
+        self.header().owners == 1
+            && self.len() != 0
+            && self.header().capacity & (KEEP_WIDE | BIASED) == 0
+            && !self.is_encoded()
     }
 
     pub(crate) fn narrow_in_place(&mut self) -> usize {
@@ -404,7 +437,10 @@ impl ArrayElements {
 
     fn layout(capacity: usize) -> Layout {
         Layout::from_size_align(
-            VALUES_OFFSET + capacity.checked_mul(size_of::<Value>()).expect("array backing overflow"),
+            VALUES_OFFSET
+                + capacity
+                    .checked_mul(size_of::<Value>())
+                    .expect("array backing overflow"),
             align_of::<Header>(),
         )
         .expect("array backing overflow")
@@ -413,7 +449,10 @@ impl ArrayElements {
     /// A backing of one owner with room for `capacity` values, the first `len` uninitialized.
     fn allocate(capacity: usize, len: usize) -> Self {
         debug_assert!(capacity > 0 && len <= capacity);
-        let capacity_word = u32::try_from(capacity).ok().filter(|word| word & (BIASED | KEEP_WIDE) == 0).expect("array backing capacity overflow");
+        let capacity_word = u32::try_from(capacity)
+            .ok()
+            .filter(|word| word & (BIASED | KEEP_WIDE) == 0)
+            .expect("array backing capacity overflow");
         let layout = Self::layout(capacity);
         // SAFETY: the layout has a non-zero size (the header).
         let pointer = unsafe { alloc(layout) }.cast::<Header>();
@@ -423,7 +462,12 @@ impl ArrayElements {
         // SAFETY: the allocation is fresh and sized for a header.
         unsafe {
             header.as_ptr().write(Header {
-                head: ArrayHeaderHead { owners: 1, len: len as u32, capacity: capacity_word, others: 0 },
+                head: ArrayHeaderHead {
+                    owners: 1,
+                    len: len as u32,
+                    capacity: capacity_word,
+                    others: 0,
+                },
             });
         }
         Self { header }
@@ -439,10 +483,19 @@ impl ArrayElements {
     fn values(&self) -> *mut Value {
         // Every wide reader and writer comes through here: a narrow backing's words are not
         // values, so reaching one here means a caller skipped `widen` or `wide_values`.
-        debug_assert!(!self.is_narrow(), "a narrow array backing read as wide values");
+        debug_assert!(
+            !self.is_narrow(),
+            "a narrow array backing read as wide values"
+        );
         // SAFETY: the values start right after the header in the same allocation; for the
         // shared empty header the pointer is aligned and never dereferenced.
-        unsafe { self.header.as_ptr().cast::<u8>().add(VALUES_OFFSET).cast::<Value>() }
+        unsafe {
+            self.header
+                .as_ptr()
+                .cast::<u8>()
+                .add(VALUES_OFFSET)
+                .cast::<Value>()
+        }
     }
 
     #[inline(always)]
@@ -478,7 +531,9 @@ impl ArrayElements {
     #[inline]
     pub fn double_values(&self) -> Option<&[f64]> {
         // SAFETY: a double backing's first `len` words are initialized f64 bits.
-        self.is_double().then(|| unsafe { std::slice::from_raw_parts(self.double_words().cast::<f64>(), self.len()) })
+        self.is_double().then(|| unsafe {
+            std::slice::from_raw_parts(self.double_words().cast::<f64>(), self.len())
+        })
     }
 
     /// Whether this array alone owns its double backing's words, so a store replaces them
@@ -496,13 +551,25 @@ impl ArrayElements {
     #[inline(always)]
     fn double_words(&self) -> *mut u64 {
         // SAFETY: as in `values`: the words follow the header.
-        unsafe { self.header.as_ptr().cast::<u8>().add(VALUES_OFFSET).cast::<u64>() }
+        unsafe {
+            self.header
+                .as_ptr()
+                .cast::<u8>()
+                .add(VALUES_OFFSET)
+                .cast::<u64>()
+        }
     }
 
     #[inline(always)]
     fn narrow_values(&self) -> *const u32 {
         // SAFETY: as in `values`.
-        unsafe { self.header.as_ptr().cast::<u8>().add(VALUES_OFFSET).cast::<u32>() }
+        unsafe {
+            self.header
+                .as_ptr()
+                .cast::<u8>()
+                .add(VALUES_OFFSET)
+                .cast::<u32>()
+        }
     }
 
     /// The value at `index`, below the length.
@@ -540,8 +607,14 @@ impl ArrayElements {
 
     /// The values of `range` in order.
     #[inline]
-    pub fn range(&self, range: std::ops::Range<usize>) -> impl DoubleEndedIterator<Item = Value> + ExactSizeIterator + '_ {
-        assert!(range.start <= range.end && range.end <= self.len(), "array range out of bounds");
+    pub fn range(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> impl DoubleEndedIterator<Item = Value> + ExactSizeIterator + '_ {
+        assert!(
+            range.start <= range.end && range.end <= self.len(),
+            "array range out of bounds"
+        );
         range.map(move |index| self.read(index))
     }
 
@@ -553,7 +626,8 @@ impl ArrayElements {
     #[inline(always)]
     pub fn wide_values(&self) -> Option<&[Value]> {
         // SAFETY: the first `len` values of a wide backing are initialized.
-        (!self.is_encoded()).then(|| unsafe { std::slice::from_raw_parts(self.values(), self.len()) })
+        (!self.is_encoded())
+            .then(|| unsafe { std::slice::from_raw_parts(self.values(), self.len()) })
     }
 
     /// The packed words of a narrow backing (`Value::to_narrow`) as a slice; `None` for any
@@ -562,7 +636,8 @@ impl ArrayElements {
     #[inline(always)]
     pub(crate) fn narrow_words(&self) -> Option<&[u32]> {
         // SAFETY: the first `len` words of a narrow backing are initialized.
-        (self.is_encoded() && self.is_narrow()).then(|| unsafe { std::slice::from_raw_parts(self.narrow_values(), self.len()) })
+        (self.is_encoded() && self.is_narrow())
+            .then(|| unsafe { std::slice::from_raw_parts(self.narrow_values(), self.len()) })
     }
 
     /// `values_cow`.
@@ -578,7 +653,9 @@ impl ArrayElements {
             std::borrow::Cow::Owned(self.to_vec())
         } else {
             // SAFETY: the first `len` values of a wide backing are initialized.
-            std::borrow::Cow::Borrowed(unsafe { std::slice::from_raw_parts(self.values(), self.len()) })
+            std::borrow::Cow::Borrowed(unsafe {
+                std::slice::from_raw_parts(self.values(), self.len())
+            })
         }
     }
 
@@ -590,7 +667,10 @@ impl ArrayElements {
         let values = self.wide_values()?;
         let len = values.len();
         let layout = Self::narrow_layout(len);
-        if len == 0 || layout.size().next_multiple_of(GRANULE_BYTES) >= wide_bytes.next_multiple_of(GRANULE_BYTES) {
+        if len == 0
+            || layout.size().next_multiple_of(GRANULE_BYTES)
+                >= wide_bytes.next_multiple_of(GRANULE_BYTES)
+        {
             return None;
         }
         // SAFETY: the layout has a non-zero size (the header).
@@ -601,7 +681,11 @@ impl ArrayElements {
         // SAFETY: the allocation is fresh and sized for a header and `len` narrow values; one
         // without a narrow form for some value is freed unused.
         unsafe {
-            let narrow = header.as_ptr().cast::<u8>().add(VALUES_OFFSET).cast::<u32>();
+            let narrow = header
+                .as_ptr()
+                .cast::<u8>()
+                .add(VALUES_OFFSET)
+                .cast::<u32>();
             for (index, value) in values.iter().enumerate() {
                 let Some(word) = value.to_narrow() else {
                     dealloc(pointer.cast(), layout);
@@ -610,7 +694,12 @@ impl ArrayElements {
                 narrow.add(index).write(word);
             }
             header.as_ptr().write(Header {
-                head: ArrayHeaderHead { owners: 1, len: len as u32 | NARROW_LEN, capacity: len as u32, others: self.header().others },
+                head: ArrayHeaderHead {
+                    owners: 1,
+                    len: len as u32 | NARROW_LEN,
+                    capacity: len as u32,
+                    others: self.header().others,
+                },
             });
         }
         Some(Self { header })
@@ -618,7 +707,10 @@ impl ArrayElements {
 
     fn narrow_layout(capacity: usize) -> Layout {
         Layout::from_size_align(
-            VALUES_OFFSET + capacity.checked_mul(size_of::<u32>()).expect("array backing overflow"),
+            VALUES_OFFSET
+                + capacity
+                    .checked_mul(size_of::<u32>())
+                    .expect("array backing overflow"),
             align_of::<Header>(),
         )
         .expect("array backing overflow")
@@ -642,7 +734,10 @@ impl ArrayElements {
     /// The start and layout of the allocation the header lives in.
     fn allocation(&self) -> (*mut u8, Layout) {
         if self.is_narrow() {
-            return (self.header.as_ptr().cast(), Self::narrow_layout(self.capacity()));
+            return (
+                self.header.as_ptr().cast(),
+                Self::narrow_layout(self.capacity()),
+            );
         }
         let bias = self.bias();
         // SAFETY: a biased header lies `bias` values into its allocation.
@@ -653,7 +748,12 @@ impl ArrayElements {
     /// The bytes the values take (capacity times the value width: 4 narrow, 8 wide).
     #[inline]
     pub(crate) fn value_bytes(&self) -> usize {
-        self.capacity() * if self.is_narrow() { size_of::<u32>() } else { size_of::<Value>() }
+        self.capacity()
+            * if self.is_narrow() {
+                size_of::<u32>()
+            } else {
+                size_of::<Value>()
+            }
     }
 
     /// Requested allocation extent; the shared static empty header owns no allocation.
@@ -685,12 +785,14 @@ impl ArrayElements {
     }
 
     /// The backing's identity, which arrays that share it have in common.
-    #[inline] pub(crate) fn as_ptr(&self) -> *const () {
+    #[inline]
+    pub(crate) fn as_ptr(&self) -> *const () {
         self.header.as_ptr().cast()
     }
 
     /// The owners of this backing; zero for the shared empty one and young runs.
-    #[inline] pub fn owner_count(&self) -> usize {
+    #[inline]
+    pub fn owner_count(&self) -> usize {
         self.header().owners as usize
     }
 
@@ -700,7 +802,8 @@ impl ArrayElements {
     #[inline(always)]
     pub(crate) fn unique_values(&mut self) -> Option<NonNull<Value>> {
         // SAFETY: a unique backing's values follow its header.
-        self.is_unique().then(|| unsafe { NonNull::new_unchecked(self.values()) })
+        self.is_unique()
+            .then(|| unsafe { NonNull::new_unchecked(self.values()) })
     }
 
     /// Replaces the value at `index`, below the length, in place where this array alone owns
@@ -825,7 +928,9 @@ impl ArrayElements {
             // SAFETY: the backing holds `len` initialized int32 values, this array's own.
             unsafe {
                 let value = Value::from_bits(words.add(index).read());
-                words.add(index).write(double_word(value.as_number().unwrap_or(f64::NAN)));
+                words
+                    .add(index)
+                    .write(double_word(value.as_number().unwrap_or(f64::NAN)));
             }
         }
         // SAFETY: as above; no value is a hole.
@@ -842,7 +947,9 @@ impl ArrayElements {
     /// `undefined`; any other value stored into it widens the backing first (`make_mut`).
     pub(crate) fn double_holes(length: usize) -> Self {
         let elements = Self::from_fn(length, |_| Value::DELETED);
-        if length == 0 || !double_elements() { return elements; }
+        if length == 0 || !double_elements() {
+            return elements;
+        }
         // SAFETY: the backing is this array's alone, every one of its `length` words a hole,
         // which `others` already counts, and no value is a heap reference.
         unsafe {
@@ -909,8 +1016,14 @@ impl ArrayElements {
     /// `UniqueElements::reserve` grows: the flag and the hole count stay, as a native
     /// append into the room then needs (`Vm::reserve_native_array_append`).
     pub fn reserve_double(&mut self, additional: usize) {
-        assert!(self.is_double() && self.header().owners == 1, "double room in a backing of its own");
-        let required = self.len().checked_add(additional).expect("array backing overflow");
+        assert!(
+            self.is_double() && self.header().owners == 1,
+            "double room in a backing of its own"
+        );
+        let required = self
+            .len()
+            .checked_add(additional)
+            .expect("array backing overflow");
         if required > self.capacity() {
             // SAFETY: as in `push_double`.
             unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() }.grow_for(required);
@@ -934,7 +1047,8 @@ impl ArrayElements {
     #[inline(always)]
     pub(crate) fn unique_mut(&mut self) -> Option<&mut UniqueElements> {
         // SAFETY: `UniqueElements` is a transparent wrapper; the backing is this array's own.
-        self.is_unique().then(|| unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() })
+        self.is_unique()
+            .then(|| unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() })
     }
 
     #[cold]
@@ -984,7 +1098,10 @@ impl ArrayElements {
             return copy;
         }
         // SAFETY: the first `len` values of a wide backing are initialized.
-        Self::copied(unsafe { std::slice::from_raw_parts(self.values(), self.len()) }, self.header().others)
+        Self::copied(
+            unsafe { std::slice::from_raw_parts(self.values(), self.len()) },
+            self.header().others,
+        )
     }
 }
 
@@ -1016,7 +1133,9 @@ impl ArrayElements {
     #[inline(always)]
     pub(super) unsafe fn from_raw(raw: u64) -> Self {
         // SAFETY: `into_raw` words are header pointers, never null.
-        Self { header: unsafe { NonNull::new_unchecked(raw as usize as *mut Header) } }
+        Self {
+            header: unsafe { NonNull::new_unchecked(raw as usize as *mut Header) },
+        }
     }
 
     /// The elements a raw word (`into_raw`) owns, borrowed in place.
@@ -1071,7 +1190,9 @@ impl Clone for ArrayElements {
                 if self.is_unique() {
                     super::array_proofs::retire_array_storage_proofs();
                 }
-                let owners = owners.checked_add(1).expect("array backing owners overflow");
+                let owners = owners
+                    .checked_add(1)
+                    .expect("array backing owners overflow");
                 // SAFETY: arrays are single-threaded; the header is live and only owners write it.
                 unsafe { (*self.header.as_ptr()).head.owners = owners };
             }
@@ -1100,7 +1221,6 @@ impl Drop for ArrayElements {
     }
 }
 
-
 /// Tests read wide backings as slices; the runtime reads through `get`, `iter` and
 /// `values_cow`, which also read narrow ones.
 #[cfg(test)]
@@ -1125,7 +1245,8 @@ impl PartialEq for ArrayElements {
 }
 
 impl UniqueElements {
-    #[inline] fn set_others(&mut self, others: u32) {
+    #[inline]
+    fn set_others(&mut self, others: u32) {
         if self.0.capacity() != 0 {
             // SAFETY: a unique backing with a capacity is this array's own allocation.
             unsafe { (*self.0.header.as_ptr()).head.others = others };
@@ -1154,7 +1275,10 @@ impl UniqueElements {
     /// the whole backing and its count is known; then the range is a plain slice fill. Otherwise
     /// one pass counts the others it overwrites and stores `value` over them.
     pub(crate) fn fill(&mut self, range: std::ops::Range<usize>, value: Value) {
-        assert!(range.start <= range.end && range.end <= self.0.len(), "array fill out of bounds");
+        assert!(
+            range.start <= range.end && range.end <= self.0.len(),
+            "array fill out of bounds"
+        );
         let added = other(value) * range.len() as u32;
         let counted = self.0.header().others;
         let known = if counted == 0 {
@@ -1165,7 +1289,9 @@ impl UniqueElements {
             None
         };
         // SAFETY: the range is within the length of this unique backing, which owns its values.
-        let slots = unsafe { std::slice::from_raw_parts_mut(self.0.values().add(range.start), range.len()) };
+        let slots = unsafe {
+            std::slice::from_raw_parts_mut(self.0.values().add(range.start), range.len())
+        };
         let removed = match known {
             Some(removed) => {
                 slots.fill(value);
@@ -1198,10 +1324,15 @@ impl UniqueElements {
 
     /// `values` at the indices from `start`.
     pub(crate) fn copy_from(&mut self, start: usize, values: &[Value]) {
-        assert!(start + values.len() <= self.0.len(), "array copy out of bounds");
+        assert!(
+            start + values.len() <= self.0.len(),
+            "array copy out of bounds"
+        );
         self.recount(others(values), others(&self[start..start + values.len()]));
         // SAFETY: the range is within the length; `values` cannot alias this unique backing.
-        unsafe { std::ptr::copy_nonoverlapping(values.as_ptr(), self.0.values().add(start), values.len()) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(values.as_ptr(), self.0.values().add(start), values.len())
+        };
     }
 
     /// The first value, for native code that writes the backing and keeps its count of
@@ -1210,7 +1341,8 @@ impl UniqueElements {
         self.0.values()
     }
 
-    #[inline] fn set_len(&mut self, len: usize) {
+    #[inline]
+    fn set_len(&mut self, len: usize) {
         debug_assert!(len <= self.0.capacity());
         if self.0.capacity() != 0 {
             // SAFETY: a unique backing with a capacity is this array's own allocation.
@@ -1222,7 +1354,11 @@ impl UniqueElements {
     /// room, the common append, tests its capacity alone.
     #[inline(always)]
     pub fn reserve(&mut self, additional: usize) {
-        let required = self.0.len().checked_add(additional).expect("array backing overflow");
+        let required = self
+            .0
+            .len()
+            .checked_add(additional)
+            .expect("array backing overflow");
         if required > self.0.capacity() {
             self.grow_for(required);
         }
@@ -1233,17 +1369,28 @@ impl UniqueElements {
     fn grow_for(&mut self, required: usize) {
         if self.0.bias() != 0 {
             self.unbias();
-            if required <= self.0.capacity() && self.0.len() <= self.0.capacity() / COMPACT_LIVE_DIVISOR {
+            if required <= self.0.capacity()
+                && self.0.len() <= self.0.capacity() / COMPACT_LIVE_DIVISOR
+            {
                 return;
             }
         }
         let capacity = self.0.capacity();
-        let grown = grown_capacity(capacity, required, GrowthPolicy::Half { minimum: MIN_GROWN_CAPACITY });
+        let grown = grown_capacity(
+            capacity,
+            required,
+            GrowthPolicy::Half {
+                minimum: MIN_GROWN_CAPACITY,
+            },
+        );
         self.grow_to(grown);
     }
 
     fn grow_to(&mut self, capacity: usize) {
-        let capacity_word = u32::try_from(capacity).ok().filter(|word| word & (BIASED | KEEP_WIDE) == 0).expect("array backing capacity overflow");
+        let capacity_word = u32::try_from(capacity)
+            .ok()
+            .filter(|word| word & (BIASED | KEEP_WIDE) == 0)
+            .expect("array backing capacity overflow");
         let old = self.0.capacity();
         if old == 0 {
             // The shared empty header: a fresh backing of its own.
@@ -1254,13 +1401,16 @@ impl UniqueElements {
         let old_layout = ArrayElements::layout(old);
         // SAFETY: this unique backing was allocated with the layout of its old capacity.
         let pointer = unsafe { realloc(self.0.header.as_ptr().cast(), old_layout, layout.size()) }
-        .cast::<Header>();
+            .cast::<Header>();
         let Some(header) = NonNull::new(pointer) else {
             handle_alloc_error(layout);
         };
         self.0.header = header;
         // SAFETY: the reallocated header is this array's own, its words copied from the old.
-        unsafe { (*header.as_ptr()).head.capacity = capacity_word | ((*header.as_ptr()).head.capacity & KEEP_WIDE) };
+        unsafe {
+            (*header.as_ptr()).head.capacity =
+                capacity_word | ((*header.as_ptr()).head.capacity & KEEP_WIDE)
+        };
     }
 
     #[inline(always)]
@@ -1311,7 +1461,9 @@ impl UniqueElements {
         self.reserve(values.len());
         self.recount(others(values), 0);
         // SAFETY: `reserve` made room; `values` cannot alias this unique backing's spare room.
-        unsafe { std::ptr::copy_nonoverlapping(values.as_ptr(), self.0.values().add(len), values.len()) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(values.as_ptr(), self.0.values().add(len), values.len())
+        };
         self.set_len(len + values.len());
     }
 
@@ -1336,7 +1488,10 @@ impl UniqueElements {
     /// Replaces the values in `range` with `values`, as `Vec::splice` does.
     pub(crate) fn splice(&mut self, range: std::ops::Range<usize>, values: &[Value]) {
         let len = self.0.len();
-        assert!(range.start <= range.end && range.end <= len, "array splice out of bounds");
+        assert!(
+            range.start <= range.end && range.end <= len,
+            "array splice out of bounds"
+        );
         if range.end == 0 && len >= TRIM_MIN_LEN {
             return self.prepend(values);
         }
@@ -1349,7 +1504,11 @@ impl UniqueElements {
         // SAFETY: the tail moves within the reserved allocation, then `values` fills the gap.
         unsafe {
             let base = self.0.values();
-            std::ptr::copy(base.add(range.end), base.add(range.start + values.len()), len - range.end);
+            std::ptr::copy(
+                base.add(range.end),
+                base.add(range.start + values.len()),
+                len - range.end,
+            );
             std::ptr::copy_nonoverlapping(values.as_ptr(), base.add(range.start), values.len());
         }
         self.set_len(new_len);

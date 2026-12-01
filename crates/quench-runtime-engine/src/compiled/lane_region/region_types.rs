@@ -173,7 +173,8 @@ pub(super) struct LoopState {
     /// Per block leader a later PC also enters (a loop's header, a rotated body), its forward edge count and its last
     /// entering PC, and the typed views its forward edges arrived with (`carry_typed_views`).
     pub(super) loop_carry: BTreeMap<usize, (usize, usize)>,
-    pub(super) carried_typed: BTreeMap<usize, Vec<smallvec::SmallVec<[TypedProof; INLINE_ARRAY_VIEWS]>>>,
+    pub(super) carried_typed:
+        BTreeMap<usize, Vec<smallvec::SmallVec<[TypedProof; INLINE_ARRAY_VIEWS]>>>,
 }
 
 /// The reads and calls a loop hoists once on its entering edge.
@@ -278,12 +279,27 @@ pub(super) struct Flow {
 impl Flow {
     /// The walk's flow at its entry: no block leader entered yet, over `count` registers and `len` instructions.
     pub(super) fn new(count: usize, len: usize) -> Self {
-        Self { at: 0, forward: Vec::new(), arrived: BTreeMap::new(), sealable: BitSet::new(), entered: BitSet::with_capacity(len),
-            entering: Vec::new(), written: BitSet::with_capacity(count), consumed: BitSet::with_capacity(len), callee_slots: Vec::new(),
-            entry: None, proving_entry: false, left_here: false, held_view: None, hole_leaves: false, entry_exit: None,
-            exits: std::iter::repeat_with(Vec::new).take(len + 1).collect(), valid: true, finishes: false }
+        Self {
+            at: 0,
+            forward: Vec::new(),
+            arrived: BTreeMap::new(),
+            sealable: BitSet::new(),
+            entered: BitSet::with_capacity(len),
+            entering: Vec::new(),
+            written: BitSet::with_capacity(count),
+            consumed: BitSet::with_capacity(len),
+            callee_slots: Vec::new(),
+            entry: None,
+            proving_entry: false,
+            left_here: false,
+            held_view: None,
+            hole_leaves: false,
+            entry_exit: None,
+            exits: std::iter::repeat_with(Vec::new).take(len + 1).collect(),
+            valid: true,
+            finishes: false,
+        }
     }
-
 }
 
 pub(crate) struct Lowering<'a, 'f> {
@@ -315,7 +331,11 @@ pub(crate) enum Coverage {
     /// One loop of the function's unit, from its header through its backward jump. Only
     /// instructions in the loop lower; an edge out of it leaves at the exact PC. The
     /// backedge is a native branch to the header with the tier's poll.
-    Loop { header: usize, backedge: usize, poll: bool },
+    Loop {
+        header: usize,
+        backedge: usize,
+        poll: bool,
+    },
     /// A caller-origin entry into the original unit CFG. Opaque operations
     /// leave at their exact origin; earlier loops and effects are not replayed.
     PrefixFrom(usize),
@@ -323,10 +343,16 @@ pub(crate) enum Coverage {
 
 impl Coverage {
     pub(crate) fn entry(self) -> usize {
-        match self { Self::Loop { header, .. } => header, Self::PrefixFrom(pc) => pc, _ => 0 }
+        match self {
+            Self::Loop { header, .. } => header,
+            Self::PrefixFrom(pc) => pc,
+            _ => 0,
+        }
     }
 
-    pub(super) fn full(self) -> bool { self == Self::Full }
+    pub(super) fn full(self) -> bool {
+        self == Self::Full
+    }
 
     pub(super) fn selected_entry(self) -> bool {
         matches!(self, Self::PrefixFrom(_) | Self::Loop { .. })
@@ -344,11 +370,12 @@ impl Coverage {
     /// Whether instruction `pc` is part of the region this coverage selects.
     pub(super) fn lowered(self, pc: usize) -> bool {
         match self {
-            Self::Loop { header, backedge, .. } => (header..=backedge).contains(&pc),
+            Self::Loop {
+                header, backedge, ..
+            } => (header..=backedge).contains(&pc),
             _ => true,
         }
     }
-
 }
 
 /// How a run ends. Every kind runs the lane body ABI (`body_signature_in_lane`): it takes its
@@ -367,8 +394,9 @@ pub(crate) enum Completion {
 
 impl Completion {
     /// Whether a run completes with a status and a PC (a lane body or a loop region).
-    pub(crate) fn status_and_pc(self) -> bool { self == Self::Body }
-
+    pub(crate) fn status_and_pc(self) -> bool {
+        self == Self::Body
+    }
 }
 
 #[quench_macros::ext(ElementViewsOps1)]
@@ -377,7 +405,9 @@ impl ElementViews {
     /// views of the kind both name and of no kind where they differ; `None` for a mix.
     pub(crate) fn common(self, other: Self) -> Option<Self> {
         match (self, other) {
-            (Self::Typed(left), Self::Typed(right)) => Some(Self::Typed(if left == right { left } else { None })),
+            (Self::Typed(left), Self::Typed(right)) => {
+                Some(Self::Typed(if left == right { left } else { None }))
+            }
             _ => (self == other).then_some(self),
         }
     }
@@ -391,27 +421,57 @@ impl ElementViews {
             Self::Dense => None,
         }
     }
-
 }
 
-pub(crate) fn restartable_numeric_function(program: &ResidualProgram, function: &quench_runtime::bytecode::Function,
-    instructions: impl IntoIterator<Item = WideInstruction>) -> bool {
-    crate::js_compiled::function_candidate(function, program) && numeric_instructions(program, instructions)
+pub(crate) fn restartable_numeric_function(
+    program: &ResidualProgram,
+    function: &quench_runtime::bytecode::Function,
+    instructions: impl IntoIterator<Item = WideInstruction>,
+) -> bool {
+    crate::js_compiled::function_candidate(function, program)
+        && numeric_instructions(program, instructions)
 }
 
-pub(super) fn numeric_instructions(program: &ResidualProgram, instructions: impl IntoIterator<Item = WideInstruction>) -> bool {
-    instructions.into_iter().all(|instruction| numeric_instruction(program, instruction))
+pub(super) fn numeric_instructions(
+    program: &ResidualProgram,
+    instructions: impl IntoIterator<Item = WideInstruction>,
+) -> bool {
+    instructions
+        .into_iter()
+        .all(|instruction| numeric_instruction(program, instruction))
 }
 
 pub(super) fn numeric_instruction(program: &ResidualProgram, instruction: WideInstruction) -> bool {
     if instruction.writes_current_this()
-        || (instruction.result_flags() != 0 && !instruction.returns_from_frame()) { return false; }
+        || (instruction.result_flags() != 0 && !instruction.returns_from_frame())
+    {
+        return false;
+    }
     match () {
-        _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::LoadConst) => program.constants.get(instruction.constant_index())
-            .and_then(super::super::facts::immediate).is_some(),
-        _ if instruction.op().traits().has(quench_runtime::bytecode::Traits::SCALAR_REGION) => true,
-        _ => quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary)
-            && instruction.numeric_local_target().is_none(),
+        _ if quench_runtime::staged::meaning::means(
+            instruction,
+            quench_runtime::staged::meaning::Meaning::LoadConst,
+        ) =>
+        {
+            program
+                .constants
+                .get(instruction.constant_index())
+                .and_then(super::super::facts::immediate)
+                .is_some()
+        }
+        _ if instruction
+            .op()
+            .traits()
+            .has(quench_runtime::bytecode::Traits::SCALAR_REGION) =>
+        {
+            true
+        }
+        _ => {
+            quench_runtime::staged::meaning::means(
+                instruction,
+                quench_runtime::staged::meaning::Meaning::NumericBinary,
+            ) && instruction.numeric_local_target().is_none()
+        }
     }
 }
 
@@ -431,8 +491,12 @@ pub(crate) fn is_int_tagged(builder: &mut FunctionBuilder<'_>, bits: ir::Value) 
 
 /// The tagged Boolean a predicate `holds` selects: the boxed `true` where it holds, else the boxed `false`.
 pub(crate) fn boolean_word(builder: &mut FunctionBuilder<'_>, holds: ir::Value) -> ir::Value {
-    let yes = builder.ins().iconst(types::I64, Value::TRUE.to_bits() as i64);
-    let no = builder.ins().iconst(types::I64, Value::FALSE.to_bits() as i64);
+    let yes = builder
+        .ins()
+        .iconst(types::I64, Value::TRUE.to_bits() as i64);
+    let no = builder
+        .ins()
+        .iconst(types::I64, Value::FALSE.to_bits() as i64);
     builder.ins().select(holds, yes, no)
 }
 
@@ -450,17 +514,38 @@ pub(crate) fn writes(instruction: WideInstruction) -> super::super::facts::Write
 
 impl<'a, 'f> Lowering<'a, 'f> {
     pub(super) fn tagged(&mut self, state: &mut State, register: Register) -> ir::Value {
-        frame::register_tagged(&mut self.builder, &mut self.values.registers, state, register)
+        frame::register_tagged(
+            &mut self.builder,
+            &mut self.values.registers,
+            state,
+            register,
+        )
     }
 
-    pub(super) fn define(&mut self, state: &mut State, register: Register, value: ir::Value, fact: RegisterFact) {
-        frame::register_define(&mut self.builder, &mut self.values.registers, &mut self.flow.written, state, register, value, fact);
+    pub(super) fn define(
+        &mut self,
+        state: &mut State,
+        register: Register,
+        value: ir::Value,
+        fact: RegisterFact,
+    ) {
+        frame::register_define(
+            &mut self.builder,
+            &mut self.values.registers,
+            &mut self.flow.written,
+            state,
+            register,
+            value,
+            fact,
+        );
     }
 
     /// Whether `pc` is the entry function's own record: an inlined callee's records read that
     /// callee's activation, which no window of the entry's holds.
     pub(super) fn caller_record(&self, pc: usize) -> bool {
-        matches!(self.inputs.unit.origins.get(pc), Some(super::super::lane_unit::Origin::Caller(_)))
+        matches!(
+            self.inputs.unit.origins.get(pc),
+            Some(super::super::lane_unit::Origin::Caller(_))
+        )
     }
-
 }

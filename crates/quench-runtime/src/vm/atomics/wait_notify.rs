@@ -1,7 +1,9 @@
 //! Atomics builtins: wait notify.
 
+use super::operands::{
+    ATOMIC_NOTIFY_COUNT_ARGUMENT, ATOMIC_TIMEOUT_ARGUMENT, ATOMIC_VALUE_ARGUMENT,
+};
 use super::*;
-use super::operands::{ATOMIC_NOTIFY_COUNT_ARGUMENT, ATOMIC_TIMEOUT_ARGUMENT, ATOMIC_VALUE_ARGUMENT};
 
 impl Vm {
     pub(super) fn atomic_wait(
@@ -14,8 +16,17 @@ impl Vm {
         let (kind, index) = self.atomic_wait_target(p, view, args)?;
         let expected = self.atomic_wait_expected(p, kind, args)?;
         let equal = self.atomic_wait_equal(p, kind, view, index, expected)?;
-        let timeout = self.to_number(p, args.get(ATOMIC_TIMEOUT_ARGUMENT).copied().unwrap_or(Value::UNDEFINED))?;
-        let timeout = if args.len() > ATOMIC_TIMEOUT_ARGUMENT { Some(timeout) } else { None };
+        let timeout = self.to_number(
+            p,
+            args.get(ATOMIC_TIMEOUT_ARGUMENT)
+                .copied()
+                .unwrap_or(Value::UNDEFINED),
+        )?;
+        let timeout = if args.len() > ATOMIC_TIMEOUT_ARGUMENT {
+            Some(timeout)
+        } else {
+            None
+        };
         let state = if equal { "timed-out" } else { "not-equal" };
         if native == Native::AtomicsWait {
             return self.atomic_wait_sync(p, view, index, equal, timeout, state);
@@ -39,11 +50,14 @@ impl Vm {
 
     /// The element kind and index `Atomics.wait` reads, after the checks it makes on them: the
     /// array must be a shared waitable array.
-    fn atomic_wait_target(&mut self, p: &ResidualProgram, view: Value, args: &[Value]) -> Result<(TypedArrayKind, usize), JsError> {
+    fn atomic_wait_target(
+        &mut self,
+        p: &ResidualProgram,
+        view: Value,
+        args: &[Value],
+    ) -> Result<(TypedArrayKind, usize), JsError> {
         let kind = self.atomic_array_kind(p, view)?;
-        if !kind.is_waitable()
-            || self.typed_array_shared(view) != Some(true)
-        {
+        if !kind.is_waitable() || self.typed_array_shared(view) != Some(true) {
             return Err(self.type_error(
                 p,
                 "Atomics wait requires shared Int32Array or BigInt64Array".into(),
@@ -56,8 +70,16 @@ impl Vm {
     }
 
     /// The expected value `Atomics.wait` compares the element with, as the element's type holds it.
-    fn atomic_wait_expected(&mut self, p: &ResidualProgram, kind: TypedArrayKind, args: &[Value]) -> Result<Value, JsError> {
-        let argument = args.get(ATOMIC_VALUE_ARGUMENT).copied().unwrap_or(Value::UNDEFINED);
+    fn atomic_wait_expected(
+        &mut self,
+        p: &ResidualProgram,
+        kind: TypedArrayKind,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let argument = args
+            .get(ATOMIC_VALUE_ARGUMENT)
+            .copied()
+            .unwrap_or(Value::UNDEFINED);
         if kind == TypedArrayKind::Int32 {
             let number = self.to_number(p, argument)?;
             Ok(Value::number(self.atomic_number_value(kind, number)))
@@ -69,7 +91,14 @@ impl Vm {
     }
 
     /// Whether the element at `index` holds `expected`.
-    fn atomic_wait_equal(&mut self, p: &ResidualProgram, kind: TypedArrayKind, view: Value, index: usize, expected: Value) -> Result<bool, JsError> {
+    fn atomic_wait_equal(
+        &mut self,
+        p: &ResidualProgram,
+        kind: TypedArrayKind,
+        view: Value,
+        index: usize,
+        expected: Value,
+    ) -> Result<bool, JsError> {
         let current = self
             .typed_array_get(view, index)
             .unwrap_or(Value::UNDEFINED);
@@ -86,12 +115,19 @@ impl Vm {
     fn atomic_wait_deadline(timeout: Option<f64>) -> Option<Instant> {
         timeout
             .filter(|value| value.is_finite() && *value > 0.0)
-            .map(|value| Instant::now() + std::time::Duration::from_secs_f64(value / AGENT_SLEEP_UNIT_MS))
+            .map(|value| {
+                Instant::now() + std::time::Duration::from_secs_f64(value / AGENT_SLEEP_UNIT_MS)
+            })
     }
 
     /// The errors `Atomics.wait` raises in the main agent: it cannot block here when blocking is
     /// not allowed, and it cannot wait indefinitely when the value is equal.
-    fn atomic_wait_main_agent_checks(&mut self, p: &ResidualProgram, equal: bool, timeout: Option<f64>) -> Result<(), JsError> {
+    fn atomic_wait_main_agent_checks(
+        &mut self,
+        p: &ResidualProgram,
+        equal: bool,
+        timeout: Option<f64>,
+    ) -> Result<(), JsError> {
         if equal && !self.host.can_block() {
             return Err(self.type_error(p, "Atomics.wait cannot block in this agent".into()));
         }
@@ -172,7 +208,11 @@ impl Vm {
         Ok(promise)
     }
 
-    pub(super) fn atomics_notify(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn atomics_notify(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let view = args.first().copied().unwrap_or(Value::UNDEFINED);
         let kind = self.atomic_array_kind(p, view)?;
         if !kind.is_waitable() {
@@ -194,7 +234,11 @@ impl Vm {
     }
 
     /// The most waiters `Atomics.notify` wakes for its count argument (`None` when absent).
-    fn atomic_notify_limit(&mut self, p: &ResidualProgram, count_arg: Option<Value>) -> Result<usize, JsError> {
+    fn atomic_notify_limit(
+        &mut self,
+        p: &ResidualProgram,
+        count_arg: Option<Value>,
+    ) -> Result<usize, JsError> {
         Ok(match count_arg {
             None | Some(Value::UNDEFINED) => usize::MAX,
             Some(value) => {
@@ -212,7 +256,13 @@ impl Vm {
 
     /// Wakes up to `limit` unwoken waiters on the element at `index` of `buffer`, settling the
     /// promises of the async ones as "ok", and returns how many it woke.
-    fn wake_waiters(&mut self, p: &ResidualProgram, buffer: Value, index: usize, limit: usize) -> Result<usize, JsError> {
+    fn wake_waiters(
+        &mut self,
+        p: &ResidualProgram,
+        buffer: Value,
+        index: usize,
+        limit: usize,
+    ) -> Result<usize, JsError> {
         let mut woken = 0;
         let mut promises = Vec::new();
         for waiter in &mut self.test262_agent.waiters {

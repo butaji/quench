@@ -8,7 +8,12 @@ use super::*;
 /// Ordered operations retain both original operands. A non-Number still declines through
 /// the shared Number operation; its original record owns evaluation/coercion order.
 #[inline(always)]
-pub(super) fn read_number_operands<const OP: u32>(r: Registers, operator: &LaneInstruction, other: u16, element: Value) -> (Value, Value) {
+pub(super) fn read_number_operands<const OP: u32>(
+    r: Registers,
+    operator: &LaneInstruction,
+    other: u16,
+    element: Value,
+) -> (Value, Value) {
     if quench_runtime::vm::operations::number_result_is_commutative(OP) {
         (element, r.get(other))
     } else {
@@ -74,19 +79,29 @@ pub(super) unsafe fn binary_values_classified(
         Some(value) => Some(value),
         // Two strings ordered (`a < b` over string keys, a sort's comparator): their texts decide it
         // before the BigInt, immediate and relation probes, which would only decline them.
-        None if left.is_heap() && right.is_heap()
-            && (STRICT_INEQUALITY_OPERATOR + 1..=quench_runtime::vm::operations::LAST_COMPARISON_OPERATOR).contains(&operator)
+        None if left.is_heap()
+            && right.is_heap()
+            && (STRICT_INEQUALITY_OPERATOR + 1
+                ..=quench_runtime::vm::operations::LAST_COMPARISON_OPERATOR)
+                .contains(&operator)
             && let Some(holds) = unsafe { vm(cx) }.string_relation(operator, left, right) =>
-            Some(if holds { Value::TRUE } else { Value::FALSE }),
+        {
+            Some(if holds { Value::TRUE } else { Value::FALSE })
+        }
         // Two BigInts ordered (`a < b` over BigInt keys): their cells decide it before the string and
         // immediate probes, which would only decline them.
-        None if left.is_heap() && right.is_heap() && let Some(holds) = unsafe { vm(cx) }.bigint_relation(operator, left, right) =>
-            Some(if holds { Value::TRUE } else { Value::FALSE }),
+        None if left.is_heap()
+            && right.is_heap()
+            && let Some(holds) = unsafe { vm(cx) }.bigint_relation(operator, left, right) =>
+        {
+            Some(if holds { Value::TRUE } else { Value::FALSE })
+        }
         // `undefined`, `null` or a Boolean among Numbers, as Sunspider's `x | 0` of a missing
         // element or an emulator's `flag & mask`; a string key's `"k" + i` first.
         None if let Some(value) = concat_or_immediate(cx, operator, left, right) => Some(value),
-        None if operator == quench_runtime::vm::operations::ADDITION => concat_value(cx, left, right)
-            .or_else(|| bigint_value(cx, operator, left, right)),
+        None if operator == quench_runtime::vm::operations::ADDITION => {
+            concat_value(cx, left, right).or_else(|| bigint_value(cx, operator, left, right))
+        }
         // A comparison, `instanceof`, or an ordinary-object `in` (`relation_other`),
         // decides from the operands; any other operator past Numbers may be a BigInt's.
         None if operator <= quench_runtime::vm::operations::LAST_COMPARISON_OPERATOR
@@ -100,7 +115,9 @@ pub(super) unsafe fn binary_values_classified(
         None if operator == oxc_ast::ast::BinaryOperator::Exponential as u32
             && let (Some(base), Some(exponent)) = (left.as_number(), right.as_number()) =>
         {
-            Some(Value::number(quench_runtime::vm::operations::exponentiate(base, exponent)))
+            Some(Value::number(quench_runtime::vm::operations::exponentiate(
+                base, exponent,
+            )))
         }
         None => bigint_value(cx, operator, left, right),
     }
@@ -109,9 +126,15 @@ pub(super) unsafe fn binary_values_classified(
 /// `+` of a string operand (`concat_value`), as a key built as `"k" + i`, before the
 /// immediate operands' tests, which a string fails; else `Vm::immediate_binary`.
 #[inline(always)]
-pub(super) fn concat_or_immediate(cx: *mut LaneContext, operator: u32, left: Value, right: Value) -> Option<Value> {
+pub(super) fn concat_or_immediate(
+    cx: *mut LaneContext,
+    operator: u32,
+    left: Value,
+    right: Value,
+) -> Option<Value> {
     let heap = unsafe { vm(cx) }.heap_reads();
-    if operator == quench_runtime::vm::operations::ADDITION && (heap.is_string(left) || heap.is_string(right))
+    if operator == quench_runtime::vm::operations::ADDITION
+        && (heap.is_string(left) || heap.is_string(right))
         && let Some(value) = concat_value(cx, left, right)
     {
         return Some(value);
@@ -135,7 +158,8 @@ pub(super) unsafe fn returning_binary_value_in_lane(
     // Two integer registers decide it without decoding the operands further.
     let register = |encoded: u16| {
         let operand = quench_runtime::bytecode::Operand(encoded);
-        (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Register)).then(|| r.get(operand.payload()))
+        (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Register))
+            .then(|| r.get(operand.payload()))
     };
     if let (Some(left), Some(right)) = (register(i.b), register(i.c))
         && let Some((a, b)) = Value::int_pair(left, right)
@@ -189,10 +213,14 @@ pub(super) fn concat_value(cx: *mut LaneContext, left: Value, right: Value) -> O
 #[inline(always)]
 pub(super) fn relation_outcome(operator: u32, left: Value, right: Value) -> Option<bool> {
     // Two heap values are no Numbers: their identity decides without the Number decode.
-    if left.is_heap() && right.is_heap() && let Some(holds) = Vm::word_identity_equality(operator, left, right) {
+    if left.is_heap()
+        && right.is_heap()
+        && let Some(holds) = Vm::word_identity_equality(operator, left, right)
+    {
         return Some(holds);
     }
-    if let Some((holds, _)) = quench_runtime::vm::operations::number_relation(operator, left, right) {
+    if let Some((holds, _)) = quench_runtime::vm::operations::number_relation(operator, left, right)
+    {
         return Some(holds);
     }
     if let Some(holds) = Vm::word_identity_equality(operator, left, right) {
@@ -234,8 +262,12 @@ pub(super) fn complete_native_step_in_lane(cx: *mut LaneContext, value: Value) -
     let vm = unsafe { vm(cx) };
     // Read where it is (a header's side record, a step header or a record), no spill.
     match vm.lane_stack.top_frame().and_then(|frame| frame.script()) {
-        Some(script) if script.completion == Completion::ArrayStep => step_array_iteration_in_place_in_lane(cx, value),
-        Some(script) if script.completion == Completion::ReturnsToNative => complete_native_callback_in_lane(cx, value),
+        Some(script) if script.completion == Completion::ArrayStep => {
+            step_array_iteration_in_place_in_lane(cx, value)
+        }
+        Some(script) if script.completion == Completion::ReturnsToNative => {
+            complete_native_callback_in_lane(cx, value)
+        }
         _ => None,
     }
 }
@@ -265,8 +297,15 @@ pub(super) unsafe fn running_callee(cx: *mut ()) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     match vm.lane_stack.top_frame().map(|frame| frame.kind()) {
         // A windowed activation names the owner of its frame, which is the record's.
-        Some(ActivationKind::Script(script)) if !script.completion.is_windowed() => Some(script.callee),
+        Some(ActivationKind::Script(script)) if !script.completion.is_windowed() => {
+            Some(script.callee)
+        }
         Some(_) => None,
-        None => Some(vm.frames[unsafe { (*cx).frame() }].context.callee().unwrap_or(Value::UNDEFINED)),
+        None => Some(
+            vm.frames[unsafe { (*cx).frame() }]
+                .context
+                .callee()
+                .unwrap_or(Value::UNDEFINED),
+        ),
     }
 }

@@ -27,7 +27,9 @@ impl Vm {
             return None;
         }
         let digits = fixed_digit_count(args.first().copied())?;
-        Some(with_fixed_text(number, digits, |text| self.heap.alloc_ascii_run(text)))
+        Some(with_fixed_text(number, digits, |text| {
+            self.heap.alloc_ascii_run(text)
+        }))
     }
 
     /// `Number.prototype.toString(radix)` of a Number receiver. Radix 10 or absent writes the
@@ -49,7 +51,9 @@ impl Vm {
         if !(MIN_RADIX..=MAX_RADIX).contains(&radix) || !number.is_finite() {
             return None;
         }
-        Some(with_radix_text(number, radix as u32, |text| self.heap.alloc_ascii_run(text)))
+        Some(with_radix_text(number, radix as u32, |text| {
+            self.heap.alloc_ascii_run(text)
+        }))
     }
 
     /// `Object.getPrototypeOf(object)` of an ordinary object (`Heap::ordinary_object`), whose
@@ -70,6 +74,8 @@ fn fixed_digit_count(digits: Option<Value>) -> Option<usize> {
     match digits {
         None => Some(0),
         Some(value) if value.is_undefined() => Some(0),
-        Some(value) => usize::try_from(value.as_int()?).ok().filter(|&count| count <= MAX_FIXED_DIGITS),
+        Some(value) => usize::try_from(value.as_int()?)
+            .ok()
+            .filter(|&count| count <= MAX_FIXED_DIGITS),
     }
 }

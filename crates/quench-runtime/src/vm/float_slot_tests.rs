@@ -7,7 +7,9 @@ use super::switches::with_float_slots;
 /// Programs whose fields move between int32, double, string and object values, read by the
 /// interpreter and by compiled loops, and pass through every way a property is copied or listed.
 const CORPUS: &[(&str, &str)] = &[
-    ("transitions", r#"
+    (
+        "transitions",
+        r#"
         function mk(i) { return { a: i, b: 1, c: 2 }; }
         var objs = []; for (var i = 0; i < 50; i++) objs.push(mk(i));
         function sum() { var s = 0; for (var i = 0; i < objs.length; i++) { s += objs[i].a + objs[i].b; } return s; }
@@ -21,8 +23,11 @@ const CORPUS: &[(&str, &str)] = &[
         objs[5].a = { z: 1 };
         out.push(JSON.stringify(objs[2]) + JSON.stringify(objs[5]));
         globalThis.answer = out.join("|");
-    "#),
-    ("identity", r#"
+    "#,
+    ),
+    (
+        "identity",
+        r#"
         var o = { x: 1, y: 2, z: 3 };
         o.x = 1.5; o.x = 2; o.y = 4.5; o.y = 4; o.z = -0;
         var m = new Map(); m.set(o.y, "four");
@@ -31,8 +36,11 @@ const CORPUS: &[(&str, &str)] = &[
         globalThis.answer = [o.x === 2, Object.is(o.x, 2), m.get(4), arr[o.y], arr[o.y - 3], 1 / o.z, Object.is(o.z, -0),
             JSON.stringify(o), Object.keys(o).join(), Object.assign({}, o).y, ({ ...o }).x, big.p + 1, isNaN(big.q),
             Object.entries(o).join(";"), [o.y].indexOf(4), new Set([o.y, 4]).size].join("|");
-    "#),
-    ("shape edits", r#"
+    "#,
+    ),
+    (
+        "shape edits",
+        r#"
         var p = { a: 1.5, b: 2, c: 3 }; delete p.b; p.d = 4.25;
         var q = { a: 1, b: 2, c: 3 }; q.a = 0.5; Object.freeze(q);
         var r = { a: 1, b: 2, c: 3 }; r.a = 0.25; delete r.c; r.c = 7;
@@ -40,8 +48,11 @@ const CORPUS: &[(&str, &str)] = &[
         var s = { a: 1, b: 2, c: 3 }; s.a = 1.5; Object.defineProperty(s, "b", { get() { return 9; } });
         globalThis.answer = [JSON.stringify(p), JSON.stringify(q), JSON.stringify(r), Object.keys(dict).length, dict.k199,
             dict.k11, Object.isFrozen(q), s.b, s.a].join("|");
-    "#),
-    ("collection", r#"
+    "#,
+    ),
+    (
+        "collection",
+        r#"
         var keep = [];
         for (var r = 0; r < 20; r++) {
             var t = [];
@@ -50,8 +61,11 @@ const CORPUS: &[(&str, &str)] = &[
         }
         var s = 0; for (var i = 0; i < keep.length; i++) s += keep[i].x + keep[i].y + keep[i].z;
         globalThis.answer = String(s);
-    "#),
-    ("n-body", r#"
+    "#,
+    ),
+    (
+        "n-body",
+        r#"
         function body(x, vx, m) { return { x: x, vx: vx, m: m, y: 0 }; }
         var a = body(0, 0, 1), b = body(1, 0, 2);
         function step(n) {
@@ -63,7 +77,8 @@ const CORPUS: &[(&str, &str)] = &[
         }
         for (var k = 0; k < 400; k++) step(50);
         globalThis.answer = [a.x, a.vx, b.x, b.vx].join(",");
-    "#),
+    "#,
+    ),
 ];
 
 /// The program's `answer`, run in `mode` with raw-double slots as `float` says.
@@ -78,14 +93,21 @@ fn run(source: &str, mode: crate::ExecutionMode, float: bool) -> String {
         let value = vm.own_property(vm.realm.globals, answer).unwrap();
         vm.heap.string(value).unwrap().to_string()
     };
-    if float { with_float_slots(execute) } else { execute() }
+    if float {
+        with_float_slots(execute)
+    } else {
+        execute()
+    }
 }
 
 #[test]
 fn raw_double_slots_compute_what_tagged_slots_compute() {
     for (name, source) in CORPUS {
         let expected = run(source, crate::ExecutionMode::Interpreted, false);
-        for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+        for mode in [
+            crate::ExecutionMode::Interpreted,
+            crate::ExecutionMode::Compiled,
+        ] {
             assert_eq!(run(source, mode, true), expected, "{name} in {mode:?}");
         }
     }
@@ -111,6 +133,14 @@ fn a_double_field_loop_reads_raw_doubles_and_survives_a_widening() {
     "#;
     let expected = run(source, crate::ExecutionMode::Interpreted, false);
     assert_eq!(expected, "18250|10625");
-    assert_eq!(run(source, crate::ExecutionMode::Interpreted, true), expected, "interpreted with raw doubles");
-    assert_eq!(run(source, crate::ExecutionMode::Compiled, true), expected, "compiled with raw doubles");
+    assert_eq!(
+        run(source, crate::ExecutionMode::Interpreted, true),
+        expected,
+        "interpreted with raw doubles"
+    );
+    assert_eq!(
+        run(source, crate::ExecutionMode::Compiled, true),
+        expected,
+        "compiled with raw doubles"
+    );
 }

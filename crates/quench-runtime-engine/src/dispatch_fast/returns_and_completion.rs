@@ -6,14 +6,33 @@ use super::*;
 /// (`call_return::step_return_one_op_of`), from the running plain frame's `window`. `None`,
 /// which changes nothing, for any other, which the past-op completion decides.
 #[inline(always)]
-pub(super) fn lane_return_one_op<const LEAF: u8>(cx: *mut LaneContext, window: Registers, value: Value) -> Option<(Registers, Ip)> {
-    quench_runtime::staged::call_return::step_return_one_op_of(&mut LaneScriptReturn::<LEAF> { cx, window }, value)
+pub(super) fn lane_return_one_op<const LEAF: u8>(
+    cx: *mut LaneContext,
+    window: Registers,
+    value: Value,
+) -> Option<(Registers, Ip)> {
+    quench_runtime::staged::call_return::step_return_one_op_of(
+        &mut LaneScriptReturn::<LEAF> { cx, window },
+        value,
+    )
 }
 
 /// The completion `return_from_in_lane` expects of the activation it returns from.
 #[inline(always)]
-pub(super) const fn returning_completion(crosses: bool, constructs: bool, settles: bool) -> Completion {
-    if crosses { Completion::Cross } else if constructs { Completion::Constructs } else if settles { Completion::SettlesPromise } else { Completion::Plain }
+pub(super) const fn returning_completion(
+    crosses: bool,
+    constructs: bool,
+    settles: bool,
+) -> Completion {
+    if crosses {
+        Completion::Cross
+    } else if constructs {
+        Completion::Constructs
+    } else if settles {
+        Completion::SettlesPromise
+    } else {
+        Completion::Plain
+    }
 }
 
 /// `call_return::step_activation_return_of` of the innermost activation, a script one whose call keeps its
@@ -23,17 +42,38 @@ pub(super) const fn returning_completion(crosses: bool, constructs: bool, settle
 /// call (`Completion::SettlesPromise`), whose promise the value resolves and the call yields.
 /// `INTO_BODY` admits a returning call too.
 #[inline(always)]
-pub(super) fn return_from_in_lane<const CROSSES: bool, const INTO_BODY: bool, const CONSTRUCTS: bool, const SETTLES: bool>(cx: *mut LaneContext, mut value: Value) -> Option<(Registers, Ip)> {
-    debug_assert!(unsafe { (*cx).leaf.call }.is_null(), "a leaf's own returns complete it");
+pub(super) fn return_from_in_lane<
+    const CROSSES: bool,
+    const INTO_BODY: bool,
+    const CONSTRUCTS: bool,
+    const SETTLES: bool,
+>(
+    cx: *mut LaneContext,
+    mut value: Value,
+) -> Option<(Registers, Ip)> {
+    debug_assert!(
+        unsafe { (*cx).leaf.call }.is_null(),
+        "a leaf's own returns complete it"
+    );
     let vm = unsafe { vm(cx) };
     // A resolution that would observe the value returns it from the frame instead.
-    let then = if SETTLES { settled_then_in_lane(vm, value)? } else { Value::UNDEFINED };
+    let then = if SETTLES {
+        settled_then_in_lane(vm, value)?
+    } else {
+        Value::UNDEFINED
+    };
     // A construction yields its receiver, the activation's `this`, for a non-object result.
     // The construct family's completion row (`staged::call_construct::complete_construct`): the
     // receiver is the returning window's `this` context word, read only for a non-object.
     if CONSTRUCTS {
         let window = unsafe { (*cx).registers }.0 as u64;
-        value = Value::from_bits(quench_runtime::staged::call_construct::concrete_complete_construct(window, value.to_bits(), vm.is_object_like(value)));
+        value = Value::from_bits(
+            quench_runtime::staged::call_construct::concrete_complete_construct(
+                window,
+                value.to_bits(),
+                vm.is_object_like(value),
+            ),
+        );
     }
     let stack: &mut LaneStack = &mut vm.lane_stack;
     // A plain header's own return (`completions::lane_return_header`) ran before this one
@@ -43,7 +83,9 @@ pub(super) fn return_from_in_lane<const CROSSES: bool, const INTO_BODY: bool, co
     // one-frame-one-call.md F4).
     let top = stack.top_frame()?;
     let expected = returning_completion(CROSSES, CONSTRUCTS, SETTLES);
-    if top.completion() != Some(expected) { return None; }
+    if top.completion() != Some(expected) {
+        return None;
+    }
     // SAFETY: the call record belongs to the caller's live view.
     let destination = unsafe { (*top.call()).a };
     if !INTO_BODY && destination & quench_runtime::bytecode::RETURN_REGISTER != 0 {
@@ -53,7 +95,12 @@ pub(super) fn return_from_in_lane<const CROSSES: bool, const INTO_BODY: bool, co
         return return_chain_in_lane(cx, value);
     }
     let destination = destination & quench_runtime::bytecode::REGISTER_MASK;
-    let (call, caller_registers, caller_base, window) = (top.call(), top.caller_registers(), top.caller_base(), top.window_word());
+    let (call, caller_registers, caller_base, window) = (
+        top.call(),
+        top.caller_registers(),
+        top.caller_base(),
+        top.window_word(),
+    );
     let caller_program = top.caller_program();
     // SAFETY: a script activation holds no drop glue and no Wasm storage
     // (`Activation::frame_storage_bytes`); the values hold no drop glue.
@@ -69,9 +116,17 @@ pub(super) fn return_from_in_lane<const CROSSES: bool, const INTO_BODY: bool, co
         enter_program_in_lane(cx, caller_program);
         unsafe { (*cx).memory = MemoryView::script(cx) };
     }
-    debug_assert!(unsafe { (*cx).memory.bytes } == cx.cast::<u8>(), "a JavaScript run carries its context");
-    unsafe { (*cx).registers = caller_registers; (*cx).base = caller_base; }
-    if SETTLES { value = settle_promise_in_lane(cx, value, then, top.payload().settles()); }
+    debug_assert!(
+        unsafe { (*cx).memory.bytes } == cx.cast::<u8>(),
+        "a JavaScript run carries its context"
+    );
+    unsafe {
+        (*cx).registers = caller_registers;
+        (*cx).base = caller_base;
+    }
+    if SETTLES {
+        value = settle_promise_in_lane(cx, value, then, top.payload().settles());
+    }
     caller_registers.set(destination, value);
     Some((caller_registers, following(call)))
 }
@@ -107,15 +162,23 @@ pub(super) fn return_chain_in_lane(cx: *mut LaneContext, value: Value) -> Option
             above += 1;
         }
     };
-    let (call, caller_registers, caller_base, window) = (outer.call(), outer.caller_registers(), outer.caller_base(), outer.window_word());
+    let (call, caller_registers, caller_base, window) = (
+        outer.call(),
+        outer.caller_registers(),
+        outer.caller_base(),
+        outer.window_word(),
+    );
     let index = stack.activation_count() - 1 - above;
     stack.drop_owned_from(index + 1);
     // SAFETY: script activations hold no drop glue or Wasm storage; the values hold no drop
     // glue. The frames from the outer one in go where they are.
     unsafe {
-        for _ in 0..=above { stack.discard_top_frame(); }
+        for _ in 0..=above {
+            stack.discard_top_frame();
+        }
         stack.values.release_window(window);
-        (*cx).registers = caller_registers; (*cx).base = caller_base;
+        (*cx).registers = caller_registers;
+        (*cx).base = caller_base;
     }
     caller_registers.set(destination & quench_runtime::bytecode::REGISTER_MASK, value);
     Some((caller_registers, following(call)))
@@ -127,7 +190,11 @@ pub(super) fn return_chain_in_lane(cx: *mut LaneContext, value: Value) -> Option
 /// completion, completes in turn. `None` when no activation runs: the running function is a
 /// VM frame.
 #[inline(always)]
-pub(super) fn complete_activation_in_lane(cx: *mut LaneContext, ip: Ip, mut value: Value) -> Option<Resumed> {
+pub(super) fn complete_activation_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    mut value: Value,
+) -> Option<Resumed> {
     if let Some(resumed) = complete_plain_chain_in_lane(cx, value) {
         return Some(resumed);
     }
@@ -147,7 +214,9 @@ pub(super) fn complete_activation_in_lane(cx: *mut LaneContext, ip: Ip, mut valu
     // `then` read here is the one its resolution uses.
     let mut then = Value::UNDEFINED;
     if completion == Some(Completion::SettlesPromise) {
-        let Some(read) = settled_then_in_lane(vm, value) else { return Some(Resumed::Exit(frame_return(vm, ip, value))) };
+        let Some(read) = settled_then_in_lane(vm, value) else {
+            return Some(Resumed::Exit(frame_return(vm, ip, value)));
+        };
         then = read;
     }
     // Each frame popped where it is (`ActivationView`): a header's pop builds no record.
@@ -166,7 +235,12 @@ pub(super) fn complete_activation_in_lane(cx: *mut LaneContext, ip: Ip, mut valu
                 return Some(generator_returned_in_lane(cx, &frame, caller_memory, value));
             }
             if completion == Completion::AsyncRequest {
-                return Some(async_requests::request_returned_in_lane(cx, &frame, caller_memory, value));
+                return Some(async_requests::request_returned_in_lane(
+                    cx,
+                    &frame,
+                    caller_memory,
+                    value,
+                ));
             }
             // [[Construct]] of an ordinary constructor yields its returned object,
             // otherwise the receiver it allocated. A skipped forwarding constructor returns
@@ -178,7 +252,12 @@ pub(super) fn complete_activation_in_lane(cx: *mut LaneContext, ip: Ip, mut valu
             }
             value = setters::completed_value(vm, &frame, completion, this, value);
             if completion == Completion::Forwarder {
-                value = Value::from_bits(quench_runtime::staged::call_construct::concrete_forwarder_value(value.to_bits(), this.to_bits()));
+                value = Value::from_bits(
+                    quench_runtime::staged::call_construct::concrete_forwarder_value(
+                        value.to_bits(),
+                        this.to_bits(),
+                    ),
+                );
             }
             if completion == Completion::SettlesPromise {
                 value = settle_promise_in_lane(cx, value, then, frame.payload().settles());
@@ -202,20 +281,32 @@ pub(super) fn complete_activation_in_lane(cx: *mut LaneContext, ip: Ip, mut valu
         if caller_returns_in_frame(vm, value, &mut then) {
             return Some(Resumed::Exit(frame_return(vm, frame.call(), value)));
         }
-        frame = vm.lane_stack.pop_activation().expect("the caller activation is the innermost");
+        frame = vm
+            .lane_stack
+            .pop_activation()
+            .expect("the caller activation is the innermost");
     }
 }
 
 /// The return of a JavaScript import's callee (`Completion::ToWasm`) (`step_import_return_of`).
 #[inline(never)]
 pub(super) fn lane_complete_to_wasm(cx: *mut LaneContext, ip: Ip, value: Value) -> Resumed {
-    quench_runtime::staged::wasm_activation::step_import_return_of(&mut LaneReturn { cx, ip }, value)
+    quench_runtime::staged::wasm_activation::step_import_return_of(
+        &mut LaneReturn { cx, ip },
+        value,
+    )
 }
 
 /// The return of a Wasm activation whose call keeps its result (`step_wasm_return_of`), else `None`.
 #[inline(always)]
 pub(super) fn lane_complete_wasm_activation(cx: *mut LaneContext, value: Value) -> Option<Resumed> {
-    quench_runtime::staged::wasm_activation::step_wasm_return_of(&mut LaneReturn { cx, ip: std::ptr::null() }, value)
+    quench_runtime::staged::wasm_activation::step_wasm_return_of(
+        &mut LaneReturn {
+            cx,
+            ip: std::ptr::null(),
+        },
+        value,
+    )
 }
 
 /// The cached read of a single-base returning `GetField` of `KIND` (`RETURNING_FIELD_OWN`,

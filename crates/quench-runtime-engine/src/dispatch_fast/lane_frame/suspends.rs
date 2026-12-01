@@ -7,9 +7,9 @@
 //! other step it declines, and the row declines it before any effect, so the record exits at its
 //! exact PC for the general path to make the whole step. The handler chooses how the activation
 //! suspends (`Suspender`) before the row runs, so the frame never declines the effect itself.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::staged::{DelegationStep, Suspending, Suspension, YieldConversion};
 use quench_runtime::vm::activation::{JobRoot, SuspendKind};
 
@@ -49,7 +49,14 @@ impl Suspender {
             return Some(Self::Request);
         }
         match unsafe { (*cx).root } {
-            LaneRoot::Job(job) if matches!(job.kind, SuspendKind::Generator | SuspendKind::AsyncGenerator) => Some(Self::JobRoot(job)),
+            LaneRoot::Job(job)
+                if matches!(
+                    job.kind,
+                    SuspendKind::Generator | SuspendKind::AsyncGenerator
+                ) =>
+            {
+                Some(Self::JobRoot(job))
+            }
             _ => None,
         }
     }
@@ -66,7 +73,9 @@ impl Suspender {
             Completion::AsyncRequest => Some(Self::Request),
             Completion::SettlesPromise => {
                 // SAFETY: the call record belongs to the caller's live view.
-                let returns = unsafe { (*activation.call).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
+                let returns = unsafe { (*activation.call).a }
+                    & quench_runtime::bytecode::RETURN_REGISTER
+                    != 0;
                 (!script.forwards && !returns).then_some(Self::Settling)
             }
             Completion::ResumesJob => match unsafe { (*cx).root } {
@@ -107,9 +116,17 @@ impl LaneSuspends {
             cx: cx.cast(),
             ip,
             suspender,
-            in_place: |context, r, ip, [delegate, method, input]|
-                super::super::generator_windows::delegate_in_place_in_lane(context.cast::<LaneContext>(), r, ip, (delegate, method, input)),
-            result_parts: |context, result| unsafe { vm(context.cast::<LaneContext>()) }.own_iterator_result_parts(result),
+            in_place: |context, r, ip, [delegate, method, input]| {
+                super::super::generator_windows::delegate_in_place_in_lane(
+                    context.cast::<LaneContext>(),
+                    r,
+                    ip,
+                    (delegate, method, input),
+                )
+            },
+            result_parts: |context, result| {
+                unsafe { vm(context.cast::<LaneContext>()) }.own_iterator_result_parts(result)
+            },
         }
     }
 
@@ -118,37 +135,60 @@ impl LaneSuspends {
         self.suspender.asynchronous()
     }
 
-
     /// The word of a delegation `step` the lane reads without guest code: `done` and `value` of
     /// a plain iterator result, ToBoolean of a primitive; `None` for any other step (GetIterator,
     /// the `next` method, a call of `next`), which the general path makes.
     pub(crate) fn delegation(self, step: DelegationStep<u64>) -> Option<u64> {
         let parts = |result: u64| (self.result_parts)(self.cx, Value::from_bits(result));
         match step {
-            DelegationStep::Done { result } => parts(result).map(|(_, done)| Value::boolean(done).to_bits()),
+            DelegationStep::Done { result } => {
+                parts(result).map(|(_, done)| Value::boolean(done).to_bits())
+            }
             DelegationStep::Value { result } => parts(result).map(|(value, _)| value.to_bits()),
-            DelegationStep::Truthy { value } => Value::from_bits(value).truthiness().map(|truthy| Value::boolean(truthy).to_bits()),
-            DelegationStep::Iterator { .. } | DelegationStep::NextMethod { .. } | DelegationStep::Next { .. } => None,
+            DelegationStep::Truthy { value } => Value::from_bits(value)
+                .truthiness()
+                .map(|truthy| Value::boolean(truthy).to_bits()),
+            DelegationStep::Iterator { .. }
+            | DelegationStep::NextMethod { .. }
+            | DelegationStep::Next { .. } => None,
         }
     }
 
     /// A `next` step of a delegate generator made in place over registers `r`, its result
     /// arriving in the record's state register; `None`, before any effect, for any other step.
     pub(crate) fn in_place(self, r: Registers, step: DelegationStep<u64>) -> Option<Resumed> {
-        let DelegationStep::Next { iterator, method, input } = step else { return None };
-        (self.in_place)(self.cx, r, self.ip, [iterator, method, input].map(Value::from_bits))
+        let DelegationStep::Next {
+            iterator,
+            method,
+            input,
+        } = step
+        else {
+            return None;
+        };
+        (self.in_place)(
+            self.cx,
+            r,
+            self.ip,
+            [iterator, method, input].map(Value::from_bits),
+        )
     }
 }
 
 /// The `yield` row the lane runs: an async generator's value converted as an `await`'s source
 /// (`YieldConversion::AwaitSource`, which the general path's PromiseResolve settles alike).
-pub(crate) const LANE_YIELD: Suspension = Suspension::Yield { conversion: YieldConversion::AwaitSource };
+pub(crate) const LANE_YIELD: Suspension = Suspension::Yield {
+    conversion: YieldConversion::AwaitSource,
+};
 
 /// The `yield*` row of the record `i`: the delegate's iterator in `c`, its state and `next`
 /// method the immediate's pair.
 pub(crate) fn yield_star_kind(i: &LaneInstruction) -> Suspension {
     let (state, next) = ImmediateLayout::register_pair(i.imm());
-    Suspension::YieldStar { iterator: i.c, state, next }
+    Suspension::YieldStar {
+        iterator: i.c,
+        state,
+        next,
+    }
 }
 
 /// The suspension record `i` at `ip` of `kind`, in the lane context `cx` with registers `r`, by
@@ -157,8 +197,13 @@ pub(crate) fn yield_star_kind(i: &LaneInstruction) -> Suspension {
 /// goes on, and a row the frame declined, before any effect, exits at the record.
 // Inlined into each handler, so a suspender known there folds the frame and the suspension.
 #[inline(always)]
-pub(crate) fn suspension_row_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction,
-    (kind, suspender): (Suspension, Suspender)) -> Resumed {
+pub(crate) fn suspension_row_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    (kind, suspender): (Suspension, Suspender),
+) -> Resumed {
     let mut stage = Concrete::new(std::ptr::null());
     // Only an async activation's or an await's conversion resolves promises through the lane's host.
     let mut frame = if suspender.asynchronous() || kind == Suspension::Await {
@@ -170,8 +215,9 @@ pub(crate) fn suspension_row_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip,
     let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
     match quench_runtime::staged::suspension_step(&mut stage, &mut frame, kind, destination, i.b) {
         Step::Value(_) => Resumed::At(r, following(ip), Carried::script(cx)),
-        Step::Control(LaneControl::Suspend(suspending)) =>
-            super::super::generator_yields::lane_suspend_at(cx, r, ip, suspender, suspending),
+        Step::Control(LaneControl::Suspend(suspending)) => {
+            super::super::generator_yields::lane_suspend_at(cx, r, ip, suspender, suspending)
+        }
         Step::Control(LaneControl::Resumed(resumed)) => resumed,
         Step::Control(LaneControl::Edge(_)) => unreachable!("a suspension row takes no edge"),
         Step::Unresolved => Resumed::Exit(exit(ip)),

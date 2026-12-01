@@ -24,8 +24,11 @@ impl Vm {
         new_target: Value,
     ) -> Result<Value, JsError> {
         let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
-            let (name, intrinsic) =
-                if native == Native::WeakMap { ("WeakMap", vm.weak_map_proto) } else { ("WeakSet", vm.weak_set_proto) };
+            let (name, intrinsic) = if native == Native::WeakMap {
+                ("WeakMap", vm.weak_map_proto)
+            } else {
+                ("WeakSet", vm.weak_set_proto)
+            };
             vm.realm_constructor_prototype(p, realm, name, Some(intrinsic))
         })?;
         let cell = match native {
@@ -58,8 +61,9 @@ impl Vm {
             .heap
             .weak_handle(target)
             .ok_or_else(|| self.type_error(p, "WeakRef target is not a live object".into()))?;
-        let prototype =
-            self.prototype_from_new_target(p, new_target, |vm, p, realm| vm.realm_constructor_prototype(p, realm, "WeakRef", None))?;
+        let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
+            vm.realm_constructor_prototype(p, realm, "WeakRef", None)
+        })?;
         Ok(self.heap.alloc(Cell::WeakRef {
             object: Box::new(Self::empty_object(prototype)),
             target: Some(target),
@@ -73,7 +77,11 @@ impl Vm {
         is_object || is_unique_symbol
     }
 
-    pub(in crate::vm) fn weak_key(&mut self, p: &ResidualProgram, value: Value) -> Result<Value, JsError> {
+    pub(in crate::vm) fn weak_key(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<Value, JsError> {
         if self.is_weak_key_value(value) {
             Ok(value)
         } else {

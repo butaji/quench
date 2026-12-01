@@ -34,8 +34,8 @@ pub(crate) use chain_cell::ChainCell;
 const CELL_READERS_PRUNE: usize = 8;
 
 mod inherited;
-pub use inherited::{INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldCache};
 pub(crate) use inherited::InternedChains;
+pub use inherited::{INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldCache};
 
 /// An `InheritedFieldCache::proved_layout` no layout id reaches.
 pub(crate) const NO_PROVED_LAYOUT: u32 = u32::MAX;
@@ -144,7 +144,9 @@ struct Retired(Vec<std::rc::Rc<dyn crate::code_dependencies::DependentCode>>);
 
 impl Retired {
     fn retire(self) {
-        self.0.into_iter().for_each(|dependency| dependency.retire());
+        self.0
+            .into_iter()
+            .for_each(|dependency| dependency.retire());
     }
 }
 
@@ -162,18 +164,24 @@ impl Table {
     fn retire_proofs(&mut self, subject: u32) {
         self.fuses.note_layout_change(subject);
         if let Some(cells) = self.cell_readers.get_mut(subject as usize) {
-            let held = std::mem::take(cells).into_iter().fold(false, |any, cell| cell.retire() | any);
+            let held = std::mem::take(cells)
+                .into_iter()
+                .fold(false, |any, cell| cell.retire() | any);
             if held {
                 fact_stats::retired(FactKind::Chain, u64::from(subject));
             }
         }
-        if let (Some(store), Some(entries)) = (self.fact_store, self.fact_readers.get_mut(subject as usize)) {
+        if let (Some(store), Some(entries)) =
+            (self.fact_store, self.fact_readers.get_mut(subject as usize))
+        {
             for entry in std::mem::take(entries) {
                 store.clear(entry);
             }
         }
         self.retire_inherited_readers(subject);
-        let Some(readers) = self.readers.get_mut(subject as usize) else { return };
+        let Some(readers) = self.readers.get_mut(subject as usize) else {
+            return;
+        };
         let kinds = std::mem::take(readers);
         if kinds == 0 {
             return;
@@ -212,9 +220,12 @@ impl Table {
         self.chain_cells.drain().for_each(|(_, cell)| {
             cell.retire();
         });
-        self.cell_readers.iter_mut().flat_map(std::mem::take).for_each(|cell| {
-            cell.retire();
-        });
+        self.cell_readers
+            .iter_mut()
+            .flat_map(std::mem::take)
+            .for_each(|cell| {
+                cell.retire();
+            });
         Retired(self.layout_readers.take_all())
     }
 
@@ -274,7 +285,9 @@ impl Drop for Dependencies {
 
 impl std::fmt::Debug for Dependencies {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("Dependencies").finish_non_exhaustive()
+        formatter
+            .debug_struct("Dependencies")
+            .finish_non_exhaustive()
     }
 }
 
@@ -349,9 +362,16 @@ impl Dependencies {
         }
         table.readers.iter_mut().for_each(|readers| *readers = 0);
         table.inherited_readers.iter_mut().for_each(Vec::clear);
-        table.inherited.iter_mut().for_each(|cache| cache.proved = false);
+        table
+            .inherited
+            .iter_mut()
+            .for_each(|cache| cache.proved = false);
         if let Some(store) = table.fact_store {
-            table.fact_readers.iter_mut().flat_map(std::mem::take).for_each(|entry| store.clear(entry));
+            table
+                .fact_readers
+                .iter_mut()
+                .flat_map(std::mem::take)
+                .for_each(|entry| store.clear(entry));
         }
         table.fuses.forget_all();
         table.retire_cells().retire();
@@ -371,8 +391,16 @@ impl Dependencies {
     pub(crate) fn chain_cell(&self, subjects: &[u32]) -> ChainCell {
         // SAFETY: as `table`: no reference to the table is live across this call.
         let table = unsafe { &mut *self.0.get() };
-        let key = (subjects.first().copied().unwrap_or(u32::MAX), subjects.len());
-        if let Some(cell) = table.chain_cells.get(&key).copied().filter(|cell| cell.holds()) {
+        let key = (
+            subjects.first().copied().unwrap_or(u32::MAX),
+            subjects.len(),
+        );
+        if let Some(cell) = table
+            .chain_cells
+            .get(&key)
+            .copied()
+            .filter(|cell| cell.holds())
+        {
             return cell;
         }
         let cell = ChainCell::new();
@@ -387,10 +415,16 @@ impl Dependencies {
     /// event no subject names (`retire_cells`); `false` where the reader table is full. A data
     /// dependency (`code_dependencies::new_dependency`) or compiled code (`code_dependencies::PrototypeChain`): it
     /// retires after the table is released (`Retired`).
-    pub(crate) fn hold_layouts(&self, subjects: &[u32], dependency: &std::rc::Rc<dyn crate::code_dependencies::DependentCode>) -> bool {
+    pub(crate) fn hold_layouts(
+        &self,
+        subjects: &[u32],
+        dependency: &std::rc::Rc<dyn crate::code_dependencies::DependentCode>,
+    ) -> bool {
         // SAFETY: as `table`: no reference to the table is live across this call.
         let table = unsafe { &mut *self.0.get() };
-        subjects.iter().all(|subject| table.layout_readers.subscribe(*subject, dependency))
+        subjects
+            .iter()
+            .all(|subject| table.layout_readers.subscribe(*subject, dependency))
     }
 
     /// A cell of its own that holds while none of `subjects`, prototypes of any relation,
@@ -434,7 +468,10 @@ impl Clone for Watch {
 
 impl std::fmt::Debug for Watch {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_tuple("Watch").field(&self.subject()).finish()
+        formatter
+            .debug_tuple("Watch")
+            .field(&self.subject())
+            .finish()
     }
 }
 

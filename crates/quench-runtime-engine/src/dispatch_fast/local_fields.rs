@@ -1,9 +1,9 @@
 //! `GetField` of a local slot (`FieldBase::local`): the generated field row (`generated_row`) reads
 //! the plain local through its staged `Property` decode, and a site whose own-field hint is unbound
 //! or misses takes `local_field_miss`, the cached read of the site's tier.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// The handler a `GetField` of a local slot takes once its site's entries name a tier a single
 /// entry answers (`field_site_tier_in_lane`): its generated row of the local-field site. `None` for any
@@ -18,11 +18,18 @@ pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> 
     }
     plain_local_operand(cx, slot)?.direct_object_index()?;
     match field_site_tier_in_lane(vm, code, i) {
-        FieldSiteTier::Own => Some(generated_row!(quench_runtime::staged::GET_FIELD_ROW, ACC_NONE, LOCAL_FIELD_SITE) as Handler),
+        FieldSiteTier::Own => Some(generated_row!(
+            quench_runtime::staged::GET_FIELD_ROW,
+            ACC_NONE,
+            LOCAL_FIELD_SITE
+        ) as Handler),
         // The local row plans only the own read; a held or inherited read is its miss arm's cached
         // read, entered directly rather than through a row that always misses.
         FieldSiteTier::Holder | FieldSiteTier::Inherited => Some(local_field_miss as Handler),
-        FieldSiteTier::Nested | FieldSiteTier::General | FieldSiteTier::Getter | FieldSiteTier::Polymorphic => None,
+        FieldSiteTier::Nested
+        | FieldSiteTier::General
+        | FieldSiteTier::Getter
+        | FieldSiteTier::Polymorphic => None,
     }
 }
 
@@ -60,14 +67,24 @@ fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value, site: u16)
     // SAFETY: the context's program outlives the lane run.
     let vm = unsafe { vm(cx) };
     let entry = vm.field_cache_entry(site);
-    if entry.holder != quench_runtime::vm::NO_FIELD_HOLDER || object.direct_object_index().is_none() {
+    if entry.holder != quench_runtime::vm::NO_FIELD_HOLDER || object.direct_object_index().is_none()
+    {
         return;
     }
     if unsafe { (*cx).binding.object_base }.is_null() {
-        let Some(base) = vm.heap_reads().object_record_base() else { return };
+        let Some(base) = vm.heap_reads().object_record_base() else {
+            return;
+        };
         // SAFETY: the context is the running lane's, and the object records it binds are live for the run.
         unsafe { (*cx).binding.object_base = base };
     }
     set_field_hint(ip, vm.form_hint(entry, object));
-    requicken(ip, generated_row!(quench_runtime::staged::GET_FIELD_ROW, ACC_NONE, LOCAL_FIELD_SITE) as Handler);
+    requicken(
+        ip,
+        generated_row!(
+            quench_runtime::staged::GET_FIELD_ROW,
+            ACC_NONE,
+            LOCAL_FIELD_SITE
+        ) as Handler,
+    );
 }

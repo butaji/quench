@@ -12,18 +12,25 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::bytecode::{FieldLookup, ImmediateLayout, Register, WideInstruction};
 use quench_runtime::bytecode::Function;
-use quench_runtime::staged::{plan_entry, CallEntry, CalleeKind, DirectPlan, Identity, Operation, Resolved};
+use quench_runtime::bytecode::{FieldLookup, ImmediateLayout, Register, WideInstruction};
+use quench_runtime::staged::{
+    CallEntry, CalleeKind, DirectPlan, Identity, Operation, Resolved, plan_entry,
+};
 use quench_runtime::typed_ir::BindingTime;
 use quench_runtime::value::Value;
-#[path = "lane_unit/admission.rs"] pub(crate) mod admission;
-pub(crate) use admission::{inlinable, InlineScope};
+#[path = "lane_unit/admission.rs"]
+pub(crate) mod admission;
+use super::admission::{CalleeUse, admit_callee};
+pub(crate) use admission::{InlineScope, inlinable};
 use admission::{restartable, returns_or_keeps};
-use super::admission::{admit_callee, CalleeUse};
-#[path = "lane_unit/weights.rs"] pub(crate) mod weights;
-#[cfg(test)] #[path = "lane_unit/static_hints.rs"] pub(crate) mod static_hints;
-#[cfg(test)] pub(crate) use static_hints::static_call_targets;
+#[cfg(test)]
+#[path = "lane_unit/static_hints.rs"]
+pub(crate) mod static_hints;
+#[path = "lane_unit/weights.rs"]
+pub(crate) mod weights;
+#[cfg(test)]
+pub(crate) use static_hints::static_call_targets;
 
 pub(crate) use quench_runtime::vm::engine_types::CalleeBinding;
 
@@ -35,7 +42,10 @@ pub(crate) use quench_runtime::vm::engine_types::CallTarget;
 impl CallTarget {
     /// The forwarding native this site called the target through.
     pub(crate) fn through(self) -> Option<Value> {
-        match self.callee { CalleeBinding::Forwarded { through, .. } => Some(through), _ => None }
+        match self.callee {
+            CalleeBinding::Forwarded { through, .. } => Some(through),
+            _ => None,
+        }
     }
 }
 
@@ -53,11 +63,17 @@ pub(crate) use quench_runtime::vm::engine_types::InlinedCall;
 #[quench_macros::ext(InlinedCallOps1)]
 impl InlinedCall {
     /// The physical parameter homes initialized by the passed arguments.
-    pub(crate) fn passed_registers(self, callee: &Function) -> impl Iterator<Item = (Register, Register)> + '_ {
-        (0..self.arguments.min(callee.params)).filter_map(move |argument|
-            callee.parameter_registers.map(|base| base + argument)
+    pub(crate) fn passed_registers(
+        self,
+        callee: &Function,
+    ) -> impl Iterator<Item = (Register, Register)> + '_ {
+        (0..self.arguments.min(callee.params)).filter_map(move |argument| {
+            callee
+                .parameter_registers
+                .map(|base| base + argument)
                 .or_else(|| callee.promoted_register(argument))
-                .map(|register| (self.base + register, self.window + argument)))
+                .map(|register| (self.base + register, self.window + argument))
+        })
     }
 
     /// The parent's register 0: the caller's, or the enclosing callee's.
@@ -93,7 +109,10 @@ impl Unit {
 
     /// Maximum simultaneous inlined activations, derived from the parent graph.
     pub(crate) fn recovery_depth(&self) -> usize {
-        (0..self.frames.len()).map(|index| self.chain(index).len()).max().unwrap_or(0)
+        (0..self.frames.len())
+            .map(|index| self.chain(index).len())
+            .max()
+            .unwrap_or(0)
     }
 
     /// Project the original functions' recovery liveness onto unit registers. A suspended
@@ -104,44 +123,84 @@ impl Unit {
     /// wider than one register set, whose lowering projects each frame's own masks per
     /// query instead (`Lowering::is_live`).
     pub(crate) fn register_masks<'a>(
-        &self, program: &'a quench_runtime::ResidualProgram, caller: u32,
+        &self,
+        program: &'a quench_runtime::ResidualProgram,
+        caller: u32,
     ) -> Option<std::borrow::Cow<'a, quench_runtime::compile::liveness::RegisterMasks>> {
-        use quench_runtime::compile::liveness::{ROOT_MAP_REGISTERS, RegisterMasks, RegisterSet, register_bit};
-        let caller_masks = program.register_root_masks(caller).filter(|masks| !masks.is_windowed())?;
-        if self.frames.is_empty() && self.origins.iter().enumerate().all(|(pc, origin)|
-            *origin == Origin::Caller(pc as u32)) {
+        use quench_runtime::compile::liveness::{
+            ROOT_MAP_REGISTERS, RegisterMasks, RegisterSet, register_bit,
+        };
+        let caller_masks = program
+            .register_root_masks(caller)
+            .filter(|masks| !masks.is_windowed())?;
+        if self.frames.is_empty()
+            && self
+                .origins
+                .iter()
+                .enumerate()
+                .all(|(pc, origin)| *origin == Origin::Caller(pc as u32))
+        {
             return Some(std::borrow::Cow::Borrowed(caller_masks));
         }
-        if self.registers > ROOT_MAP_REGISTERS { return None; }
+        if self.registers > ROOT_MAP_REGISTERS {
+            return None;
+        }
         let (suspended, callees) = self.frame_masks(program, caller_masks)?;
         let mut masks = self.origin_masks(caller_masks, &suspended, &callees)?;
         masks.push(caller_masks.get(self.end as usize)?);
-        let mut transfers: Vec<_> = self.instructions.iter().map(|instruction|
-            quench_runtime::compile::liveness::transfer(*instruction, program,
-                &program.field_sites, &program.superinstructions)).collect();
+        let mut transfers: Vec<_> = self
+            .instructions
+            .iter()
+            .map(|instruction| {
+                quench_runtime::compile::liveness::transfer(
+                    *instruction,
+                    program,
+                    &program.field_sites,
+                    &program.superinstructions,
+                )
+            })
+            .collect();
         // A marker defines its callee's registers: call admission binds every one.
         for (frame, pc) in self.frames.iter().zip(&self.markers) {
-            transfers[*pc].1 = (0..frame.registers).fold(RegisterSet::default(), |mask, register| mask | register_bit(frame.base + register));
+            transfers[*pc].1 = (0..frame.registers)
+                .fold(RegisterSet::default(), |mask, register| {
+                    mask | register_bit(frame.base + register)
+                });
         }
         // A returning instruction continues at the function's terminal `Return` where it has
         // one, whose register then holds its value; otherwise it completes the activation.
-        let terminal = self.instructions.len().checked_sub(1)
-            .filter(|terminal| matches!(Operation::<u64, ()>::of(self.instructions[*terminal]), Some(Operation::Return { .. })));
+        let terminal = self.instructions.len().checked_sub(1).filter(|terminal| {
+            matches!(
+                Operation::<u64, ()>::of(self.instructions[*terminal]),
+                Some(Operation::Return { .. })
+            )
+        });
         let (starts, successors, returning) = self.successor_graph(terminal);
         if let Some(terminal) = terminal {
             for pc in returning {
                 transfers[pc].1 |= register_bit(self.instructions[terminal].register_a());
             }
         }
-        let live = quench_runtime::compile::liveness::analyze_graph(&transfers, &starts, &successors, &[], |pc| masks[pc]);
+        let live = quench_runtime::compile::liveness::analyze_graph(
+            &transfers,
+            &starts,
+            &successors,
+            &[],
+            |pc| masks[pc],
+        );
         Some(std::borrow::Cow::Owned(RegisterMasks::new(live)))
     }
 
     /// The masks of each frame: the registers its suspended caller keeps across its call, and the
     /// callee's own root masks.
     fn frame_masks<'a>(
-        &self, program: &'a quench_runtime::ResidualProgram, caller_masks: &'a quench_runtime::compile::liveness::RegisterMasks,
-    ) -> Option<(Vec<quench_runtime::compile::liveness::RegisterSet>, Vec<&'a quench_runtime::compile::liveness::RegisterMasks>)> {
+        &self,
+        program: &'a quench_runtime::ResidualProgram,
+        caller_masks: &'a quench_runtime::compile::liveness::RegisterMasks,
+    ) -> Option<(
+        Vec<quench_runtime::compile::liveness::RegisterSet>,
+        Vec<&'a quench_runtime::compile::liveness::RegisterMasks>,
+    )> {
         use quench_runtime::compile::liveness::{RegisterSet, register_bit};
         let mut suspended: Vec<RegisterSet> = Vec::with_capacity(self.frames.len());
         let mut callees = Vec::with_capacity(self.frames.len());
@@ -151,9 +210,17 @@ impl Unit {
                 Some(parent) => (callees[parent], suspended[parent]),
             };
             let call = frame.call as usize;
-            let around = parent.get(call)? | (parent.get(call + 1).unwrap_or_default() & !frame.result.map_or_else(RegisterSet::default, |result| register_bit(result - frame.parent_base(&self.frames))));
+            let around = parent.get(call)?
+                | (parent.get(call + 1).unwrap_or_default()
+                    & !frame.result.map_or_else(RegisterSet::default, |result| {
+                        register_bit(result - frame.parent_base(&self.frames))
+                    }));
             suspended.push(outer | around.checked_shl(u32::from(frame.parent_base(&self.frames)))?);
-            callees.push(program.register_root_masks(frame.target.function).filter(|masks| !masks.is_windowed())?);
+            callees.push(
+                program
+                    .register_root_masks(frame.target.function)
+                    .filter(|masks| !masks.is_windowed())?,
+            );
         }
         Some((suspended, callees))
     }
@@ -165,11 +232,18 @@ impl Unit {
         suspended: &[quench_runtime::compile::liveness::RegisterSet],
         callees: &[&quench_runtime::compile::liveness::RegisterMasks],
     ) -> Option<Vec<quench_runtime::compile::liveness::RegisterSet>> {
-        self.origins.iter().map(|origin| match *origin {
-            Origin::Caller(pc) => caller_masks.get(pc as usize),
-            Origin::Inlined { frame, pc } => Some(suspended[frame]
-                | callees[frame].get(pc as usize)?.checked_shl(u32::from(self.frames[frame].base))?),
-        }).collect::<Option<Vec<_>>>()
+        self.origins
+            .iter()
+            .map(|origin| match *origin {
+                Origin::Caller(pc) => caller_masks.get(pc as usize),
+                Origin::Inlined { frame, pc } => Some(
+                    suspended[frame]
+                        | callees[frame]
+                            .get(pc as usize)?
+                            .checked_shl(u32::from(self.frames[frame].base))?,
+                ),
+            })
+            .collect::<Option<Vec<_>>>()
     }
 
     /// The successor table of the instructions: their starts and successors, and the returning
@@ -191,7 +265,11 @@ impl Unit {
                 successors.extend(self.frames[frame].alternative);
             }
             // The one successor table: a branch table continues at every one of its entries.
-            quench_runtime::bytecode::for_each_instruction_successor(pc, *instruction, |successor| successors.push(successor));
+            quench_runtime::bytecode::for_each_instruction_successor(
+                pc,
+                *instruction,
+                |successor| successors.push(successor),
+            );
         }
         starts.push(successors.len());
         (starts, successors, returning)
@@ -205,18 +283,28 @@ const MAX_INLINING_DEPTH: usize = 5;
 /// The unit PCs occupied by a call's alternatives, including each admission marker.
 /// Returning calls continue at an existing completion; they add no synthetic `Return`.
 fn call_length(alternatives: &[InlinedPlan]) -> u32 {
-    alternatives.iter().map(|callee| 1 + callee.plan.length(false)).sum()
+    alternatives
+        .iter()
+        .map(|callee| 1 + callee.plan.length(false))
+        .sum()
 }
 
 /// The canonical caller completion a terminal call may use without replaying the call.
 fn terminal_return(code: &[WideInstruction]) -> Option<usize> {
-    code.len().checked_sub(1).filter(|pc|
-        matches!(Operation::<u64, ()>::of(code[*pc]), Some(Operation::Return { .. })) && code[*pc].result_flags() == 0)
+    code.len().checked_sub(1).filter(|pc| {
+        matches!(
+            Operation::<u64, ()>::of(code[*pc]),
+            Some(Operation::Return { .. })
+        ) && code[*pc].result_flags() == 0
+    })
 }
 
 /// Whether the staged decode makes `instruction` a throw of its first operand (`Throw`).
 fn throws(instruction: WideInstruction) -> bool {
-    matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Throw { .. }))
+    matches!(
+        crate::compiled::decoded(instruction),
+        Some(quench_runtime::staged::Operation::Throw { .. })
+    )
 }
 
 /// Whether an inlined callee's `instruction` renames to the unit's registers
@@ -228,11 +316,18 @@ fn renamable(instruction: WideInstruction) -> bool {
         _ if site_field_read(instruction) => true,
         _ => {
             let plain = if super::osr_loop::inlined_returning(instruction) {
-                WideInstruction::new(instruction.op(), instruction.result_register(), instruction.b(), instruction.c(), instruction.imm())
+                WideInstruction::new(
+                    instruction.op(),
+                    instruction.result_register(),
+                    instruction.b(),
+                    instruction.c(),
+                    instruction.imm(),
+                )
             } else {
                 instruction
             };
-            super::osr_loop::renamed(plain, &|register| register, 0, &|target| Some(target)).is_some()
+            super::osr_loop::renamed(plain, &|register| register, 0, &|target| Some(target))
+                .is_some()
         }
     }
 }
@@ -241,18 +336,28 @@ fn renamable(instruction: WideInstruction) -> bool {
 /// lookup's), returning or not: the site keeps its base, which the lowering renames, so the record
 /// keeps its operands and only its result register renames.
 fn site_field_read(instruction: WideInstruction) -> bool {
-    matches!(crate::compiled::decoded_completed(instruction), Some(quench_runtime::staged::Operation::GetField { .. }))
-        && matches!(instruction.field_lookup(), Some(FieldLookup::Site(_)))
+    matches!(
+        crate::compiled::decoded_completed(instruction),
+        Some(quench_runtime::staged::Operation::GetField { .. })
+    ) && matches!(instruction.field_lookup(), Some(FieldLookup::Site(_)))
 }
 
 /// The unit PCs an inlined callee instruction takes: a completion of the call (a `Return`, or
 /// an instruction that computes and returns) adds the result's move and the jump past the call.
 fn completion_length(instruction: WideInstruction) -> u32 {
-    quench_runtime::bytecode::unfold::length(instruction, quench_runtime::bytecode::unfold::Completion::Always, false)
+    quench_runtime::bytecode::unfold::length(
+        instruction,
+        quench_runtime::bytecode::unfold::Completion::Always,
+        false,
+    )
 }
 
 fn decoded(function: &Function) -> Vec<WideInstruction> {
-    function.code.iter().map(|packed| function.widened(*packed)).collect()
+    function
+        .code
+        .iter()
+        .map(|packed| function.widened(*packed))
+        .collect()
 }
 
 /// A function's code as the unit splices it: per PC, the call it inlines there, if any.
@@ -286,11 +391,15 @@ impl Plan {
 
     /// The unit PCs each instruction takes, in order.
     fn lengths(&self, root: bool) -> impl Iterator<Item = u32> + '_ {
-        self.code.iter().zip(&self.calls).enumerate().map(move |(pc, (instruction, calls))| match calls.as_slice() {
-            [] if root => 1,
-            [] => completion_length(*instruction),
-            alternatives => call_length(alternatives) + u32::from(self.keeps_call(pc, root)),
-        })
+        self.code
+            .iter()
+            .zip(&self.calls)
+            .enumerate()
+            .map(move |(pc, (instruction, calls))| match calls.as_slice() {
+                [] if root => 1,
+                [] => completion_length(*instruction),
+                alternatives => call_length(alternatives) + u32::from(self.keeps_call(pc, root)),
+            })
     }
 
     /// Whether the caller's call at `pc` keeps its own `Call` after its last alternative, which
@@ -320,7 +429,13 @@ struct Planner<'t, 'f> {
 impl Planner<'_, '_> {
     /// The plan of `function`'s `code`, its calls inlined where the budget allows. A callee
     /// is inlined only whole: every call of its own inlined too.
-    fn plan(&mut self, function: u32, mut code: Vec<WideInstruction>, strict: bool, depth: usize) -> Plan {
+    fn plan(
+        &mut self,
+        function: u32,
+        mut code: Vec<WideInstruction>,
+        strict: bool,
+        depth: usize,
+    ) -> Plan {
         let mut blocked = false;
         let mut through_call = vec![None; code.len()];
         let mut called = Vec::new();
@@ -333,10 +448,21 @@ impl Planner<'_, '_> {
                 let through = self.through_call(function, pc as u32, *instruction);
                 // Strict terminal calls retain the VM's proper-tail-call policy.
                 // A root completion must name a real Return, never the completed Call.
-                let (calls, ran) = if Operation::<u64, ()>::is_plain_call(*instruction) && instruction.returns_from_frame()
-                    && (strict || (depth == 0 && terminal_return(&code).is_none())) {
+                let (calls, ran) = if Operation::<u64, ()>::is_plain_call(*instruction)
+                    && instruction.returns_from_frame()
+                    && (strict || (depth == 0 && terminal_return(&code).is_none()))
+                {
                     (Vec::new(), true)
-                } else { self.inline(function, pc as u32, through.map_or(*instruction, |(call, _)| call), depth, through.is_some(), self.weight.saturating_mul(site_weights[pc])) };
+                } else {
+                    self.inline(
+                        function,
+                        pc as u32,
+                        through.map_or(*instruction, |(call, _)| call),
+                        depth,
+                        through.is_some(),
+                        self.weight.saturating_mul(site_weights[pc]),
+                    )
+                };
                 blocked |= calls.is_empty() && ran;
                 if let Some((call, native)) = through.filter(|_| !calls.is_empty()) {
                     called.push((pc, call));
@@ -348,50 +474,97 @@ impl Planner<'_, '_> {
         for (pc, call) in called {
             code[pc] = call;
         }
-        Plan { code, calls, blocked, through_call }
+        Plan {
+            code,
+            calls,
+            blocked,
+            through_call,
+        }
     }
 
     /// The call at `pc` of `function` as the call of the function it forwards to, where its
     /// site called its targets through a forwarding native (`CalleeBinding::Forwarded`): the
     /// receiver is the callee and the first argument the receiver. With the native's register
     /// and identity, which the inlined call guards.
-    fn through_call(&self, function: u32, pc: u32, instruction: WideInstruction) -> Option<(WideInstruction, (Register, Value))> {
+    fn through_call(
+        &self,
+        function: u32,
+        pc: u32,
+        instruction: WideInstruction,
+    ) -> Option<(WideInstruction, (Register, Value))> {
         let imm = instruction.imm();
-        let (base, count) = (ImmediateLayout::call_window_base(imm), ImmediateLayout::argument_count(imm));
-        (Operation::<u64, ()>::is_plain_call(instruction) && count > 0 && !instruction.direct_eval() && !instruction.parameter_eval()).then_some(())?;
-        let through = (self.targets)(function, pc).into_iter().find_map(CallTarget::through)?;
-        let call = super::meaning_compiled::call_record(instruction.a(), instruction.register_c(), base,
-            ImmediateLayout::call_immediate(base + 1, count - 1, false, false));
+        let (base, count) = (
+            ImmediateLayout::call_window_base(imm),
+            ImmediateLayout::argument_count(imm),
+        );
+        (Operation::<u64, ()>::is_plain_call(instruction)
+            && count > 0
+            && !instruction.direct_eval()
+            && !instruction.parameter_eval())
+        .then_some(())?;
+        let through = (self.targets)(function, pc)
+            .into_iter()
+            .find_map(CallTarget::through)?;
+        let call = super::meaning_compiled::call_record(
+            instruction.a(),
+            instruction.register_c(),
+            base,
+            ImmediateLayout::call_immediate(base + 1, count - 1, false, false),
+        );
         Some((call, (instruction.register_b(), through)))
     }
 
     /// The callees the call at `pc` of `function` inlines: each target its site linked that
     /// inlines within the budget, as the call's switch; any other callee takes the call.
     /// With whether the call has run: a call the plan may not inline counts as run.
-    fn inline(&mut self, function: u32, pc: u32, instruction: WideInstruction, depth: usize, forwarded: bool, weight: u64) -> (Vec<InlinedPlan>, bool) {
+    fn inline(
+        &mut self,
+        function: u32,
+        pc: u32,
+        instruction: WideInstruction,
+        depth: usize,
+        forwarded: bool,
+        weight: u64,
+    ) -> (Vec<InlinedPlan>, bool) {
         if !Operation::<u64, ()>::is_plain_call(instruction) {
             return (Vec::new(), false);
         }
-        if !returns_or_keeps(instruction) || instruction.direct_eval()
-            || instruction.parameter_eval() || depth >= MAX_INLINING_DEPTH
+        if !returns_or_keeps(instruction)
+            || instruction.direct_eval()
+            || instruction.parameter_eval()
+            || depth >= MAX_INLINING_DEPTH
         {
             return (Vec::new(), true);
         }
         // A forwarded call inlines the targets reached through the native; a plain call, the others.
-        let found: Vec<_> = (self.targets)(function, pc).into_iter().filter_map(|target| match target.callee {
-            CalleeBinding::Forwarded { callee, .. } => forwarded.then_some(CallTarget { callee: CalleeBinding::Identity(callee), ..target }),
-            _ => (!forwarded).then_some(target),
-        }).collect();
+        let found: Vec<_> = (self.targets)(function, pc)
+            .into_iter()
+            .filter_map(|target| match target.callee {
+                CalleeBinding::Forwarded { callee, .. } => forwarded.then_some(CallTarget {
+                    callee: CalleeBinding::Identity(callee),
+                    ..target
+                }),
+                _ => (!forwarded).then_some(target),
+            })
+            .collect();
         // A call of an inlined callee that inlines none of its targets leaves the unit at every run (the lowering
         // makes calls from the caller's own frame only): it blocks its callee, which stays its own unit.
         if depth > 0 && found.is_empty() {
             return (Vec::new(), true);
         }
-        let (ran, targets, reserved, mark) = (!found.is_empty(), found.len(), (self.registers, self.budget), self.survey_len());
+        let (ran, targets, reserved, mark) = (
+            !found.is_empty(),
+            found.len(),
+            (self.registers, self.budget),
+            self.survey_len(),
+        );
         // The alternatives share the site's executions equally: the record keeps no split.
         let share = (weight / (targets.max(1) as u64)).max(1);
         // A target that does not inline gives back what it reserved (`inline_target`).
-        let alternatives: Vec<_> = found.into_iter().filter_map(|target| self.inline_target(target, pc, instruction, depth, share)).collect();
+        let alternatives: Vec<_> = found
+            .into_iter()
+            .filter_map(|target| self.inline_target(target, pc, instruction, depth, share))
+            .collect();
         // A site of a callee that misses a target would leave the unit there: its callee stays its own unit.
         if depth > 0 && alternatives.len() < targets {
             (self.registers, self.budget) = reserved;
@@ -402,7 +575,13 @@ impl Planner<'_, '_> {
     }
 
     /// Whether the callee's code fits the inlining budget and the call's arguments fit its registers.
-    fn within_budget(&self, target: CallTarget, instruction: WideInstruction, callee: &Function, code: &[WideInstruction]) -> bool {
+    fn within_budget(
+        &self,
+        target: CallTarget,
+        instruction: WideInstruction,
+        callee: &Function,
+        code: &[WideInstruction],
+    ) -> bool {
         matches!(self.entry(target, callee, code.len()), CallEntry::Inline(_))
             && ImmediateLayout::argument_count(instruction.imm()) <= callee.registers
     }
@@ -415,24 +594,51 @@ impl Planner<'_, '_> {
             CalleeBinding::Function => BindingTime::Static,
             CalleeBinding::Identity(_) | CalleeBinding::Forwarded { .. } => BindingTime::Stable,
         };
-        let plan = DirectPlan { kind: CalleeKind::Script, identity: Identity::Guarded(target.identity().map_or(0, Value::to_bits)),
-            sloppy: None, registers: callee.registers, returned: super::LANE_BODY_RETURNED, bound: None };
+        let plan = DirectPlan {
+            kind: CalleeKind::Script,
+            identity: Identity::Guarded(target.identity().map_or(0, Value::to_bits)),
+            sloppy: None,
+            registers: callee.registers,
+            returned: super::LANE_BODY_RETURNED,
+            bound: None,
+        };
         let budget = self.budget.min(self.max_inlined);
-        plan_entry(Some(Resolved { plan, binding, body: Some(size) }), budget)
+        plan_entry(
+            Some(Resolved {
+                plan,
+                binding,
+                body: Some(size),
+            }),
+            budget,
+        )
     }
 
     /// The callee of `target`, whole, if it inlines within the budget (`inline_target` chooses).
-    fn inline_body(&mut self, target: CallTarget, instruction: WideInstruction, depth: usize) -> Option<InlinedPlan> {
+    fn inline_body(
+        &mut self,
+        target: CallTarget,
+        instruction: WideInstruction,
+        depth: usize,
+    ) -> Option<InlinedPlan> {
         let callee = (self.body)(target.function)?;
         let code = decoded(callee);
-        if !self.within_budget(target, instruction, callee, &code) || !lowerable(&code)
-            || admit_callee(self.program, callee, CalleeUse::Inlined(target.callee)).is_err() {
+        if !self.within_budget(target, instruction, callee, &code)
+            || !lowerable(&code)
+            || admit_callee(self.program, callee, CalleeUse::Inlined(target.callee)).is_err()
+        {
             return None;
         }
-        let recovery = if super::lane_region::restartable_numeric_function(self.program, callee, code.iter().copied())
-            || (target.callee == CalleeBinding::Function && restartable(self.program, callee, &code)) {
+        let recovery = if super::lane_region::restartable_numeric_function(
+            self.program,
+            callee,
+            code.iter().copied(),
+        ) || (target.callee == CalleeBinding::Function
+            && restartable(self.program, callee, &code))
+        {
             CallRecovery::RestartCall
-        } else { CallRecovery::Materialize };
+        } else {
+            CallRecovery::Materialize
+        };
         // The callee's registers and budget are reserved before its own calls plan, and given
         // back if one of them is not inlined.
         let (registers, budget) = (self.registers, self.budget);
@@ -444,19 +650,30 @@ impl Planner<'_, '_> {
             (self.registers, self.budget) = (registers, budget);
             return None;
         }
-        Some(InlinedPlan { target, recovery, base, registers: callee.registers, plan })
+        Some(InlinedPlan {
+            target,
+            recovery,
+            base,
+            registers: callee.registers,
+            plan,
+        })
     }
 }
 
 /// Whether every instruction of an inlined callee renames, and one of them completes it (a
 /// multi-instruction completion or a returning call).
 fn lowerable(code: &[WideInstruction]) -> bool {
-    code.iter().all(|instruction| inlinable(*instruction, InlineScope::Lane) && renamable(*instruction))
-        && code.iter().any(|instruction| completion_length(*instruction) > 1
-            || (Operation::<u64, ()>::is_plain_call(*instruction) && instruction.returns_from_frame()))
+    code.iter()
+        .all(|instruction| inlinable(*instruction, InlineScope::Lane) && renamable(*instruction))
+        && code.iter().any(|instruction| {
+            completion_length(*instruction) > 1
+                || (Operation::<u64, ()>::is_plain_call(*instruction)
+                    && instruction.returns_from_frame())
+        })
 }
 
-#[path = "lane_unit/emit.rs"] mod emit;
+#[path = "lane_unit/emit.rs"]
+mod emit;
 pub(crate) use emit::{unit, with_budget, with_trips};
 
 #[cfg(test)]

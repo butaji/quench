@@ -22,8 +22,8 @@
 //! code can see, disables only the sites of its own names.
 
 use super::{Atom, ProgramId, ResidualProgram, Value, Vm};
-use rustc_hash::FxHashMap;
 use crate::heap::PrivateBrand;
+use rustc_hash::FxHashMap;
 
 /// Direct-mapped entries: a power of two that holds the private-name sites a request runs
 /// (a web `Request`'s and `Headers`' `#fields`) with few conflicts. Hono's query route meets
@@ -72,7 +72,6 @@ pub struct PrivateSiteHomes {
     entries: super::shape_memo::DirectMappedTable<SiteHome, PRIVATE_SITE_HOME_ENTRIES>,
 }
 
-
 impl PrivateSiteHomes {
     #[inline(always)]
     fn index(site: usize) -> usize {
@@ -89,10 +88,26 @@ impl PrivateSiteHomes {
     pub(super) fn record(&self, site: usize, environment: Value, home: Value) {
         let index = Self::index(site);
         // The element found under the same home stays (`element`).
-        let kept = self.entries.get(index).filter(|entry| entry.site == site && entry.home == home);
+        let kept = self
+            .entries
+            .get(index)
+            .filter(|entry| entry.site == site && entry.home == home);
         let element = kept.and_then(|entry| entry.element);
-        let (shape, slot, unique) = kept.map_or((NO_SHAPE, 0, false), |entry| (entry.shape, entry.slot, entry.unique));
-        self.entries.set(index, SiteHome { site, environment, home, element, shape, slot, unique });
+        let (shape, slot, unique) = kept.map_or((NO_SHAPE, 0, false), |entry| {
+            (entry.shape, entry.slot, entry.unique)
+        });
+        self.entries.set(
+            index,
+            SiteHome {
+                site,
+                environment,
+                home,
+                element,
+                shape,
+                slot,
+                unique,
+            },
+        );
     }
 
     /// The private method or accessor site `site` found for its name under `home`
@@ -100,7 +115,9 @@ impl PrivateSiteHomes {
     #[inline(always)]
     pub(super) fn element(&self, site: usize, home: Value) -> Option<PrivateElement> {
         let entry = self.entries.get(Self::index(site))?;
-        (entry.site == site && entry.home == home).then_some(entry.element).flatten()
+        (entry.site == site && entry.home == home)
+            .then_some(entry.element)
+            .flatten()
     }
 
     /// Records the element site `site`'s name resolved to, for its entry under `home`.
@@ -110,7 +127,13 @@ impl PrivateSiteHomes {
             && entry.site == site
             && entry.home == home
         {
-            self.entries.set(index, SiteHome { element: Some(element), ..entry });
+            self.entries.set(
+                index,
+                SiteHome {
+                    element: Some(element),
+                    ..entry
+                },
+            );
         }
     }
 
@@ -119,7 +142,10 @@ impl PrivateSiteHomes {
     #[inline(always)]
     pub(super) fn field_slot(&self, site: usize, environment: Value, shape: u32) -> Option<usize> {
         let entry = self.entries.get(Self::index(site))?;
-        (entry.site == site && entry.environment == environment && entry.shape == shape && entry.slot != BRAND_SLOT)
+        (entry.site == site
+            && entry.environment == environment
+            && entry.shape == shape
+            && entry.slot != BRAND_SLOT)
             .then_some(entry.slot as usize)
     }
 
@@ -129,7 +155,8 @@ impl PrivateSiteHomes {
     #[inline(always)]
     pub fn unique_field_slot(&self, site: usize, shape: u32) -> Option<usize> {
         let entry = self.entries.get(Self::index(site))?;
-        (entry.site == site && entry.shape == shape && entry.unique && entry.slot != BRAND_SLOT).then_some(entry.slot as usize)
+        (entry.site == site && entry.shape == shape && entry.unique && entry.slot != BRAND_SLOT)
+            .then_some(entry.slot as usize)
     }
 
     /// The private method or accessor site `site` reads of an object of `shape`, which
@@ -138,7 +165,9 @@ impl PrivateSiteHomes {
     #[inline(always)]
     pub fn unique_element(&self, site: usize, shape: u32) -> Option<PrivateElement> {
         let entry = self.entries.get(Self::index(site))?;
-        (entry.site == site && entry.shape == shape && entry.unique && entry.slot == BRAND_SLOT).then_some(entry.element).flatten()
+        (entry.site == site && entry.shape == shape && entry.unique && entry.slot == BRAND_SLOT)
+            .then_some(entry.element)
+            .flatten()
     }
 
     /// Whether objects of `shape` carry the private name site `site` names, a field or a
@@ -146,7 +175,9 @@ impl PrivateSiteHomes {
     /// environment: as `unique_field_slot`, only for a site whose home is one value for good.
     #[inline(always)]
     pub fn unique_carrier(&self, site: usize, shape: u32) -> bool {
-        self.entries.get(Self::index(site)).is_some_and(|entry| entry.site == site && entry.shape == shape && entry.unique)
+        self.entries
+            .get(Self::index(site))
+            .is_some_and(|entry| entry.site == site && entry.shape == shape && entry.unique)
     }
 
     /// Records that objects of `shape`, a shape no dictionary edit changes, carry the brand
@@ -159,28 +190,54 @@ impl PrivateSiteHomes {
             && entry.site == site
             && entry.home == home
         {
-            self.entries.set(index, SiteHome { shape, slot: BRAND_SLOT, unique: true, ..entry });
+            self.entries.set(
+                index,
+                SiteHome {
+                    shape,
+                    slot: BRAND_SLOT,
+                    unique: true,
+                    ..entry
+                },
+            );
         }
     }
 
     /// The shape and slot site `site` recorded under the home it found for `environment`.
     pub(super) fn field_entry(&self, site: usize, environment: Value) -> Option<(u32, usize)> {
         let entry = self.entries.get(Self::index(site))?;
-        (entry.site == site && entry.environment == environment && entry.shape != NO_SHAPE && entry.slot != BRAND_SLOT)
+        (entry.site == site
+            && entry.environment == environment
+            && entry.shape != NO_SHAPE
+            && entry.slot != BRAND_SLOT)
             .then_some((entry.shape, entry.slot as usize))
     }
 
     /// Records that private field reads at `site` under `home` find the field at `slot` of
     /// an object of `shape`, a shape no dictionary edit changes; `unique` where `home` is its
     /// class's for a name that class owns (`PrivateClasses::register`, `SiteHome::unique`).
-    pub fn record_field_slot(&self, site: usize, home: Value, shape: u32, slot: usize, unique: bool) {
+    pub fn record_field_slot(
+        &self,
+        site: usize,
+        home: Value,
+        shape: u32,
+        slot: usize,
+        unique: bool,
+    ) {
         let index = Self::index(site);
         if let Some(entry) = self.entries.get(index)
             && entry.site == site
             && entry.home == home
             && let Ok(slot) = u32::try_from(slot)
         {
-            self.entries.set(index, SiteHome { shape, slot, unique, ..entry });
+            self.entries.set(
+                index,
+                SiteHome {
+                    shape,
+                    slot,
+                    unique,
+                    ..entry
+                },
+            );
         }
     }
 
@@ -196,7 +253,18 @@ impl PrivateSiteHomes {
     /// `shape` to `next`, both shapes no dictionary edit changes.
     pub fn record_define(&self, site: usize, home: Value, shape: u32, next: u32) {
         // A define site reads no environment: the home stands in for it, a live value.
-        self.entries.set(Self::index(site), SiteHome { site, environment: home, home, element: None, shape, slot: next, unique: false });
+        self.entries.set(
+            Self::index(site),
+            SiteHome {
+                site,
+                environment: home,
+                home,
+                element: None,
+                shape,
+                slot: next,
+                unique: false,
+            },
+        );
     }
 
     pub fn clear(&self) {
@@ -208,10 +276,14 @@ impl PrivateSiteHomes {
     /// Every value the entries name (rooted by a minor collection under counts).
     pub(super) fn for_each_value(&self, mut visit: impl FnMut(Value)) {
         for index in 0..PRIVATE_SITE_HOME_ENTRIES {
-            let Some(entry) = self.entries.get(index) else { continue };
+            let Some(entry) = self.entries.get(index) else {
+                continue;
+            };
             visit(entry.environment);
             visit(entry.home);
-            if let Some(PrivateElement::Method(value) | PrivateElement::Getter(value)) = entry.element {
+            if let Some(PrivateElement::Method(value) | PrivateElement::Getter(value)) =
+                entry.element
+            {
                 visit(value);
             }
         }
@@ -222,7 +294,13 @@ impl PrivateSiteHomes {
     pub(super) fn forget_shapes(&self) {
         for index in 0..PRIVATE_SITE_HOME_ENTRIES {
             if let Some(entry) = self.entries.get(index) {
-                self.entries.set(index, SiteHome { shape: NO_SHAPE, ..entry });
+                self.entries.set(
+                    index,
+                    SiteHome {
+                        shape: NO_SHAPE,
+                        ..entry
+                    },
+                );
             }
         }
     }
@@ -282,16 +360,29 @@ pub struct PrivateClasses {
     unique: Vec<bool>,
 }
 
-crate::snapshot::snap_struct!(PrivateClasses { ids, classes, homes, owners, unique });
+crate::snapshot::snap_struct!(PrivateClasses {
+    ids,
+    classes,
+    homes,
+    owners,
+    unique
+});
 
 impl PrivateClasses {
     /// Records an evaluation of the class whose constructor is `class`, which made the homes
     /// `constructor` and `prototype`. A second one shares the names the class owns.
-    fn note_evaluation(&mut self, class: (ProgramId, u32), constructor: Value, prototype: Option<Value>) {
+    fn note_evaluation(
+        &mut self,
+        class: (ProgramId, u32),
+        constructor: Value,
+        prototype: Option<Value>,
+    ) {
         let homes = std::iter::once(constructor).chain(prototype);
         match self.ids.entry(class) {
             std::collections::hash_map::Entry::Vacant(entry) => {
-                let id = u32::try_from(self.classes.len()).ok().filter(|id| *id != UNTRACKED_CLASS);
+                let id = u32::try_from(self.classes.len())
+                    .ok()
+                    .filter(|id| *id != UNTRACKED_CLASS);
                 entry.insert(id.unwrap_or(UNTRACKED_CLASS));
                 if let Some(id) = id {
                     self.classes.push(Some(Vec::new()));
@@ -302,7 +393,13 @@ impl PrivateClasses {
             }
             std::collections::hash_map::Entry::Occupied(entry) => {
                 let id = *entry.get() as usize;
-                for name in self.classes.get_mut(id).and_then(Option::take).into_iter().flatten() {
+                for name in self
+                    .classes
+                    .get_mut(id)
+                    .and_then(Option::take)
+                    .into_iter()
+                    .flatten()
+                {
                     self.owners.insert(name, SHARED_NAME);
                     self.unique[name as usize] = false;
                 }
@@ -317,8 +414,12 @@ impl PrivateClasses {
     /// `home`, where a site recorded a shape under `home`: whether the name is that class's,
     /// the class evaluated once. A name another class registered is shared from now on.
     pub fn register(&mut self, name: Atom, home: Value) -> bool {
-        let Some(&class) = self.homes.get(&home) else { return false };
-        let Some(Some(names)) = self.classes.get_mut(class as usize) else { return false };
+        let Some(&class) = self.homes.get(&home) else {
+            return false;
+        };
+        let Some(Some(names)) = self.classes.get_mut(class as usize) else {
+            return false;
+        };
         match self.owners.entry(name) {
             std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(class);
@@ -344,7 +445,11 @@ impl PrivateClasses {
     /// Shares private name `name` for good: eval code that can name it is shared by every
     /// caller of its direct-eval key, whatever home each one's evaluation found.
     fn share(&mut self, name: Atom) {
-        if self.owners.insert(name, SHARED_NAME).is_some_and(|owner| owner != SHARED_NAME) {
+        if self
+            .owners
+            .insert(name, SHARED_NAME)
+            .is_some_and(|owner| owner != SHARED_NAME)
+        {
             self.unique[name as usize] = false;
         }
     }
@@ -375,8 +480,17 @@ impl Vm {
     /// private names the class declares (`PrivateClasses`). A constructor of another program
     /// is another class's: a site's code belongs to the program whose evaluation made its
     /// function (a first-call chunk to its stub's).
-    pub(super) fn note_class_evaluation(&mut self, function: u32, constructor: Value, prototype: Option<Value>) {
-        self.private_classes.note_evaluation((self.active_program, function), constructor, prototype);
+    pub(super) fn note_class_evaluation(
+        &mut self,
+        function: u32,
+        constructor: Value,
+        prototype: Option<Value>,
+    ) {
+        self.private_classes.note_evaluation(
+            (self.active_program, function),
+            constructor,
+            prototype,
+        );
     }
 
     /// Shares the private names eval code being compiled can see, by their identities: each
@@ -423,12 +537,18 @@ impl Vm {
         atom: Atom,
     ) -> Option<PrivateBrand> {
         let brand = if frame {
-            PrivateBrand { home: self.private_name_home(p, atom)?, name: atom }
+            PrivateBrand {
+                home: self.private_name_home(p, atom)?,
+                name: atom,
+            }
         } else {
             self.memoized_private_brand(p, environment, function, atom)?
         };
-        if p.function_get(function as usize).is_some_and(|body| body.binding_sites.is_empty()) {
-            self.private_site_homes.record(site, environment, brand.home);
+        if p.function_get(function as usize)
+            .is_some_and(|body| body.binding_sites.is_empty())
+        {
+            self.private_site_homes
+                .record(site, environment, brand.home);
         }
         Some(brand)
     }

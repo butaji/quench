@@ -45,15 +45,22 @@ impl Vm {
             // Gathered first (`SplitParts`), so the array's backing is made once at its length.
             let mut parts = super::super::wtf16::split::SplitParts::<Value>::new();
             if separator.is_undefined() {
-                if limit != 0 { parts.push(vm.heap.alloc_string(input)); }
+                if limit != 0 {
+                    parts.push(vm.heap.alloc_string(input));
+                }
             } else {
-                crate::staged::string_split::runs(input.units(), separator_string.units(), limit, |run| parts.push(vm.split_piece(run)));
+                crate::staged::string_split::runs(
+                    input.units(),
+                    separator_string.units(),
+                    limit,
+                    |run| parts.push(vm.split_piece(run)),
+                );
             }
             let values = crate::heap::ArrayElements::from_slice(&parts);
             Ok(vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(vm.array_proto),
-                    values,
-                )))
+                Self::empty_object(vm.array_proto),
+                values,
+            )))
         })
     }
 
@@ -80,8 +87,13 @@ impl Vm {
         if !self.is_function(method) {
             return Err(self.type_error(p, "String split method is not callable".into()));
         }
-        self.call_protocol_method(p, method, separator, &[this, limit.unwrap_or(Value::UNDEFINED)])
-            .map(Some)
+        self.call_protocol_method(
+            p,
+            method,
+            separator,
+            &[this, limit.unwrap_or(Value::UNDEFINED)],
+        )
+        .map(Some)
     }
 
     pub(in crate::vm) fn string_match_or_search_native(
@@ -99,10 +111,10 @@ impl Vm {
         self.with_call_roots(std::iter::once(this).chain(args.iter().copied()), |vm| {
             vm.require_object_coercible(p, this)?;
             let pattern = args.first().copied().unwrap_or(Value::UNDEFINED);
-            let symbol =
-                vm.well_known_symbols.named(name).ok_or_else(|| {
-                    vm.type_error(p, "RegExp method symbol is unavailable".into())
-                })?;
+            let symbol = vm
+                .well_known_symbols
+                .named(name)
+                .ok_or_else(|| vm.type_error(p, "RegExp method symbol is unavailable".into()))?;
             if vm.is_object_like(pattern) {
                 let method = vm.string_protocol_method(p, pattern, symbol)?;
                 if !method.is_undefined() && !method.is_null() {
@@ -189,7 +201,11 @@ impl Vm {
         args: &[Value],
         replace_all: bool,
     ) -> Result<Value, JsError> {
-        let native = if replace_all { Native::StringReplaceAll } else { Native::StringReplace };
+        let native = if replace_all {
+            Native::StringReplaceAll
+        } else {
+            Native::StringReplace
+        };
         if self.declined_fast.take() != Some(native)
             && let Some(replaced) = self.replace_string_pattern(p, native, this, args)
         {
@@ -199,7 +215,9 @@ impl Vm {
             vm.require_object_coercible(p, this)?;
             let search_value = args.first().copied().unwrap_or(Value::UNDEFINED);
             let replacement_value = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-            if let Some(delegated) = vm.replace_by_protocol(p, this, search_value, replacement_value, replace_all)? {
+            if let Some(delegated) =
+                vm.replace_by_protocol(p, this, search_value, replacement_value, replace_all)?
+            {
                 return Ok(delegated);
             }
             let input = vm.coerce_js_string(p, this)?;
@@ -250,11 +268,16 @@ impl Vm {
         if !self.is_function(method) {
             return Err(self.type_error(p, "String replace method is not callable".into()));
         }
-        self.call_protocol_method(p, method, search_value, &[this, replacement_value]).map(Some)
+        self.call_protocol_method(p, method, search_value, &[this, replacement_value])
+            .map(Some)
     }
 
     /// `replaceAll`'s check of a RegExp pattern: its `flags` must hold `g`.
-    pub(super) fn require_global_regexp(&mut self, p: &ResidualProgram, regexp: Value) -> Result<(), JsError> {
+    pub(super) fn require_global_regexp(
+        &mut self,
+        p: &ResidualProgram,
+        regexp: Value,
+    ) -> Result<(), JsError> {
         let atom = self.intern_atom("flags");
         let flags = self.get_property(p, regexp, atom)?;
         self.require_object_coercible(p, flags)?;
@@ -262,7 +285,10 @@ impl Vm {
         if flags.host_string().contains(MATCH_ALL_FLAGS) {
             return Ok(());
         }
-        Err(self.type_error(p, "String.prototype.replaceAll requires a global RegExp".into()))
+        Err(self.type_error(
+            p,
+            "String.prototype.replaceAll requires a global RegExp".into(),
+        ))
     }
 
     /// The replacement of each match of `search` in `input` by `method`'s result (coerced to a
@@ -282,7 +308,10 @@ impl Vm {
         let Some(first) = starts.next() else {
             return Ok(self.heap.alloc_string(input.clone()));
         };
-        let callback_inputs = [self.heap.alloc_string(search.clone()), self.heap.alloc_string(input.clone())];
+        let callback_inputs = [
+            self.heap.alloc_string(search.clone()),
+            self.heap.alloc_string(input.clone()),
+        ];
         self.with_call_roots(callback_inputs, |vm| {
             let [matched, whole] = callback_inputs;
             let mut output = super::super::wtf16::JsStringBuilder::default();
@@ -297,7 +326,12 @@ impl Vm {
                             Ok(())
                         }
                         Piece::Match(index) => {
-                            let value = vm.call_value(p, method, Value::UNDEFINED, &[matched, Value::number(index as f64), whole])?;
+                            let value = vm.call_value(
+                                p,
+                                method,
+                                Value::UNDEFINED,
+                                &[matched, Value::number(index as f64), whole],
+                            )?;
                             let text = vm.coerce_js_string(p, value)?;
                             output.append(&text);
                             Ok(())

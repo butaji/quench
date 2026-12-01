@@ -9,7 +9,10 @@ pub(super) fn rewrite_super_window(
     let live = live_positions(&function.code);
     let matches_rule = |rule: &SuperRule| {
         live.windows(rule.pattern.len()).any(|window| {
-            window.iter().map(|&pc| function.code[pc].op()).eq(rule.pattern.iter().copied())
+            window
+                .iter()
+                .map(|&pc| function.code[pc].op())
+                .eq(rule.pattern.iter().copied())
         })
     };
     if !SUPER_RULES.iter().any(matches_rule) {
@@ -31,7 +34,10 @@ pub(super) fn rewrite_super_window(
             let (first, last) = (positions[0], positions[width - 1]);
             if (first + 1..=last).any(|pc| protected.contains(pc))
                 || positions.iter().any(|&pc| function.code[pc].is_wide())
-                || positions.iter().map(|&pc| function.code[pc].op()).ne(rule.pattern.iter().copied())
+                || positions
+                    .iter()
+                    .map(|&pc| function.code[pc].op())
+                    .ne(rule.pattern.iter().copied())
             {
                 return None;
             }
@@ -62,9 +68,7 @@ pub(super) fn rewrite_once(
     scratch: &mut CompileScratch,
 ) -> bool {
     let rewrites_pair = |first: &Instr, second: &Instr| {
-        !first.is_wide()
-            && !second.is_wide()
-            && !rules_for(first.op(), second.op()).is_empty()
+        !first.is_wide() && !second.is_wide() && !rules_for(first.op(), second.op()).is_empty()
     };
     // A pass without a rule-shaped pair changes nothing, and liveness is needed only to judge
     // pairs. A pair is an instruction and the next one that is not a `Nop`.
@@ -75,8 +79,18 @@ pub(super) fn rewrite_once(
     if !has_pair {
         return false;
     }
-    let Some(CodeLiveness { mut transfers, live, successors }) =
-        CodeLiveness::of(current, function, methods, field_sites.as_slice(), superinstructions, scratch)
+    let Some(CodeLiveness {
+        mut transfers,
+        live,
+        successors,
+    }) = CodeLiveness::of(
+        current,
+        function,
+        methods,
+        field_sites.as_slice(),
+        superinstructions,
+        scratch,
+    )
     else {
         return false;
     };
@@ -122,8 +136,8 @@ pub(super) fn rewrite_once(
                 index,
                 second_pc,
             )?;
-            let removed_definitions =
-                original_definitions & !liveness::definitions(replacement.as_wide(), superinstructions);
+            let removed_definitions = original_definitions
+                & !liveness::definitions(replacement.as_wide(), superinstructions);
             (live_out & removed_definitions == 0).then_some(replacement)
         });
         if let Some(instruction) = replacement {
@@ -133,7 +147,11 @@ pub(super) fn rewrite_once(
         }
     }
     if rewritten.is_empty() {
-        *current = Some(CodeFacts::Live(CodeLiveness { transfers, live, successors }));
+        *current = Some(CodeFacts::Live(CodeLiveness {
+            transfers,
+            live,
+            successors,
+        }));
         return false;
     }
     drop(live);

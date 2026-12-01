@@ -1,6 +1,6 @@
 //! Running one guest source on the shared worker and on Node, for the regression suites.
 
-use quench_node_test::case_process::{observe_case, CaseObservation};
+use quench_node_test::case_process::{CaseObservation, observe_case};
 use std::{fs, path::Path, process::Command, time::Duration};
 
 const SHARED_WORKER: &str = env!("CARGO_BIN_EXE_run-parallel");

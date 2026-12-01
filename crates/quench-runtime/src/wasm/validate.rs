@@ -66,9 +66,9 @@ pub(super) fn check_element_segments(
             ));
         }
         if let WasmElementMode::Active { table, .. } = &element.mode {
-            tables.get(*table as usize).ok_or_else(|| {
-                Diagnostic::unsupported(name, "Wasm element table out of bounds")
-            })?;
+            tables
+                .get(*table as usize)
+                .ok_or_else(|| Diagnostic::unsupported(name, "Wasm element table out of bounds"))?;
         }
     }
     Ok(())
@@ -103,10 +103,9 @@ pub(super) fn check_import_indices(
     tables: &[WasmTable],
     tags: &[WasmTag],
 ) -> Result<(), Diagnostic> {
-    let mut import_indices: Vec<_> =
-        import_names(imports, globals, memories, tables, tags)
-            .map(|(name, _)| name.index)
-            .collect();
+    let mut import_indices: Vec<_> = import_names(imports, globals, memories, tables, tags)
+        .map(|(name, _)| name.index)
+        .collect();
     import_indices.sort_unstable();
     if import_indices
         .iter()

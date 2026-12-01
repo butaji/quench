@@ -64,14 +64,20 @@ pub(super) fn set_record_hint(ip: Ip, shape: u32, link: u16) {
 pub(super) fn holds_loop_site(ip: Ip) -> bool {
     // SAFETY: `ip` is a field read/store record of a live view.
     let i = unsafe { &*ip };
-    (unsafe { i.operand.field.shape }) == quench_runtime::vm::NO_FIELD_RECEIVER && i.call_link.get() != NO_CALL_LINK
+    (unsafe { i.operand.field.shape }) == quench_runtime::vm::NO_FIELD_RECEIVER
+        && i.call_link.get() != NO_CALL_LINK
 }
 
 /// The polymorphic read of `object` by the `GetField` record at `ip` (`RETURNING_FIELD_POLYMORPHIC`):
 /// its hint, the last own entry that answered it, first, then the site's inline entries, whose own
 /// hit becomes the hint; with whether a prototype's entry answered, which no hint holds.
 #[inline(always)]
-pub(super) fn polymorphic_read(vm: &mut Vm, code: &ResidualProgram, ip: Ip, object: Value) -> Option<(Value, bool)> {
+pub(super) fn polymorphic_read(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    ip: Ip,
+    object: Value,
+) -> Option<(Value, bool)> {
     use quench_runtime::vm::object::PolymorphicHit;
     // SAFETY: `ip` is a `GetField` record of a live view.
     let i = unsafe { &*ip };
@@ -149,7 +155,13 @@ pub(super) fn hold_holder_arm(vm: &mut Vm, ip: Ip, object: Value, value: Value) 
         return;
     };
     let arm = (mode >> (ARM_BITS * k)) as u16;
-    if let Some(index) = vm.hold_holder_hint((arm != 0).then(|| arm - 1), i.imm(), object, value, NO_CALL_LINK - 1) {
+    if let Some(index) = vm.hold_holder_hint(
+        (arm != 0).then(|| arm - 1),
+        i.imm(),
+        object,
+        value,
+        NO_CALL_LINK - 1,
+    ) {
         let mode = (mode & !(ARM_MASK << (ARM_BITS * k))) | u64::from(index + 1) << (ARM_BITS * k);
         // SAFETY: as `set_record_hint`; the polymorphic row reads `mode` only as its arms.
         unsafe { (*ip.cast_mut()).mode = mode };

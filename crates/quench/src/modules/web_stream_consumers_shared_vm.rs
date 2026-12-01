@@ -4,22 +4,26 @@
 //! machine: one step per `next()` result, the iterator closed when a chunk fails.
 
 use crate::modules::host_members::{captured, current, members};
-use crate::modules::js::{arg, get, is_nullish, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get, is_nullish, put};
 use crate::modules::webstreams_shared_vm::{deferred, literal, record, resolved, upon};
 use quench_runtime::{RootId, RootedError, ValueType};
 
-members!(Member, "streamConsumers", [
-    ArrayBuffer,
-    Blob,
-    Buffer,
-    Bytes,
-    Json,
-    Text,
-    Stepped,
-    SyncValue,
-    Failed,
-    Packaged,
-]);
+members!(
+    Member,
+    "streamConsumers",
+    [
+        ArrayBuffer,
+        Blob,
+        Buffer,
+        Bytes,
+        Json,
+        Text,
+        Stepped,
+        SyncValue,
+        Failed,
+        Packaged,
+    ]
+);
 
 /// What a consumer makes, in the module's export order.
 const CONSUMERS: [(&str, Member); 6] = [
@@ -35,12 +39,12 @@ const NOT_ASYNC_ITERABLE: &str = "stream is not async iterable";
 
 /// A consumption's state.
 mod field {
-    pub(crate) use crate::modules::keys::PROMISE;
-    pub(crate) use crate::modules::keys::ITERATOR;
-    pub(crate) use crate::modules::keys::NEXT;
-    pub(crate) use crate::modules::keys::SYNC;
-    pub(crate) use crate::modules::keys::KIND;
     pub(crate) use crate::modules::keys::CHUNKS;
+    pub(crate) use crate::modules::keys::ITERATOR;
+    pub(crate) use crate::modules::keys::KIND;
+    pub(crate) use crate::modules::keys::NEXT;
+    pub(crate) use crate::modules::keys::PROMISE;
+    pub(crate) use crate::modules::keys::SYNC;
     pub(super) const TEXT: &str = "text";
     pub(super) const DECODER: &str = "decoder";
 }
@@ -56,7 +60,10 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
 }
 
 fn kind_index(member: Member) -> f64 {
-    CONSUMERS.iter().position(|(_, candidate)| *candidate == member).unwrap_or(0) as f64
+    CONSUMERS
+        .iter()
+        .position(|(_, candidate)| *candidate == member)
+        .unwrap_or(0) as f64
 }
 
 fn kind_of(c: &mut Context<'_>, state: RootId) -> Result<Member, RootedError> {
@@ -80,7 +87,12 @@ fn consume(c: &mut Context<'_>, member: Member, stream: RootId) -> Outcome {
     Ok(promise)
 }
 
-fn begin(c: &mut Context<'_>, member: Member, stream: RootId, promise: RootId) -> Result<(), RootedError> {
+fn begin(
+    c: &mut Context<'_>,
+    member: Member,
+    stream: RootId,
+    promise: RootId,
+) -> Result<(), RootedError> {
     // V8 names the operand by its source text, Node's parameter `stream`.
     let not_iterable = |c: &mut Context<'_>| -> RootedError {
         match c.type_error_rooted(NOT_ASYNC_ITERABLE) {
@@ -105,7 +117,8 @@ fn begin(c: &mut Context<'_>, member: Member, stream: RootId, promise: RootId) -
     };
     let iterator = c.call_rooted(method, stream, &[])?;
     if !c.is_object_rooted(iterator)? {
-        let error = c.type_error_rooted("Result of the Symbol.asyncIterator method is not an object")?;
+        let error =
+            c.type_error_rooted("Result of the Symbol.asyncIterator method is not an object")?;
         return Err(c.throw(error));
     }
     let next = get(c, iterator, "next")?;
@@ -113,7 +126,11 @@ fn begin(c: &mut Context<'_>, member: Member, stream: RootId, promise: RootId) -
     let kind = c.number(kind_index(member));
     let chunks = c.array_rooted(&[])?;
     let text = c.string_rooted("");
-    let state = record(c, &[PROMISE, ITERATOR, NEXT, SYNC, KIND, CHUNKS, TEXT], &[promise, iterator, next, sync, kind, chunks, text])?;
+    let state = record(
+        c,
+        &[PROMISE, ITERATOR, NEXT, SYNC, KIND, CHUNKS, TEXT],
+        &[promise, iterator, next, sync, kind, chunks, text],
+    )?;
     if matches!(member, Member::Text | Member::Json) {
         let global = c.global_root()?;
         // A lazy global read by name: its initializer is linked with this read.
@@ -138,11 +155,23 @@ fn step(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
         let done = get(c, result, "done")?;
         let value = get(c, result, "value")?;
         let value = resolved(c, value)?;
-        upon(c, value, Some(Member::SyncValue), Some(Member::Failed), &[state, done])?;
+        upon(
+            c,
+            value,
+            Some(Member::SyncValue),
+            Some(Member::Failed),
+            &[state, done],
+        )?;
         return Ok(());
     }
     let result = resolved(c, result)?;
-    upon(c, result, Some(Member::Stepped), Some(Member::Failed), &[state])?;
+    upon(
+        c,
+        result,
+        Some(Member::Stepped),
+        Some(Member::Failed),
+        &[state],
+    )?;
     Ok(())
 }
 
@@ -184,7 +213,11 @@ fn chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), Rooted
             let iterator = get(c, state, ITERATOR)?;
             let close = get(c, iterator, "return")?;
             if c.is_callable_rooted(close)? {
-                let _ = crate::modules::webstreams_shared_vm::attempt(c.call_rooted(close, iterator, &[]))?;
+                let _ = crate::modules::webstreams_shared_vm::attempt(c.call_rooted(
+                    close,
+                    iterator,
+                    &[],
+                ))?;
             }
             fail(c, state, error)
         }
@@ -210,7 +243,11 @@ fn done(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
             let global = c.global_root()?;
             let json = get(c, global, "JSON")?;
             let parse = get(c, json, "parse")?;
-            match crate::modules::webstreams_shared_vm::attempt(c.call_rooted(parse, json, &[text]))? {
+            match crate::modules::webstreams_shared_vm::attempt(c.call_rooted(
+                parse,
+                json,
+                &[text],
+            ))? {
                 Ok(value) => c.resolve_promise_rooted(promise, value),
                 Err(error) => c.reject_promise_rooted(promise, error),
             }
@@ -218,7 +255,11 @@ fn done(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
         _ => {
             let chunks = get(c, state, CHUNKS)?;
             let (blob_class, _) = crate::modules::blob_shared_vm::classes(c)?;
-            let blob = match crate::modules::webstreams_shared_vm::attempt(c.construct_rooted(blob_class, blob_class, &[chunks]))? {
+            let blob = match crate::modules::webstreams_shared_vm::attempt(c.construct_rooted(
+                blob_class,
+                blob_class,
+                &[chunks],
+            ))? {
                 Ok(blob) => blob,
                 Err(error) => return c.reject_promise_rooted(promise, error),
             };
@@ -240,12 +281,18 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
     let member: Member = current(c)?;
     let value = arg(c, args, 0);
     match member {
-        Member::ArrayBuffer | Member::Blob | Member::Buffer | Member::Bytes | Member::Json | Member::Text => consume(c, member, value),
+        Member::ArrayBuffer
+        | Member::Blob
+        | Member::Buffer
+        | Member::Bytes
+        | Member::Json
+        | Member::Text => consume(c, member, value),
         Member::Stepped => {
             let [state] = captured(c)?;
             if !c.is_object_rooted(value)? {
                 let shown = c.to_string(value)?;
-                let error = c.type_error_rooted(&format!("Iterator result {shown} is not an object"))?;
+                let error =
+                    c.type_error_rooted(&format!("Iterator result {shown} is not an object"))?;
                 fail(c, state, error)?;
                 return Ok(c.undefined());
             }

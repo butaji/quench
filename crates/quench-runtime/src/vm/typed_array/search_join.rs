@@ -39,7 +39,6 @@ impl Vm {
         Ok(search_result(native, found))
     }
 
-
     pub(super) fn typed_array_find_index(
         &mut self,
         this: Value,
@@ -49,8 +48,18 @@ impl Vm {
         current_length: usize,
     ) -> Option<usize> {
         match search.as_number() {
-            Some(number) if self.typed_array_kind(this).is_some_and(|kind| !kind.is_bigint()) => {
-                self.typed_array_find_number(this, from, current_length, number, native == Native::Uint8ArrayIncludes)
+            Some(number)
+                if self
+                    .typed_array_kind(this)
+                    .is_some_and(|kind| !kind.is_bigint()) =>
+            {
+                self.typed_array_find_number(
+                    this,
+                    from,
+                    current_length,
+                    number,
+                    native == Native::Uint8ArrayIncludes,
+                )
             }
             _ => (from..current_length).find(|index| {
                 let Some(value) = self.typed_array_get(this, *index) else {
@@ -64,7 +73,6 @@ impl Vm {
             }),
         }
     }
-
 
     pub(super) fn typed_array_join(
         &mut self,

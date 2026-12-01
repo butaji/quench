@@ -141,8 +141,12 @@ impl WasmOperation {
     /// The float and conversion operations, whose operator is a selector operand.
     const fn floating(class: Class, tag: u32) -> Option<Self> {
         match class {
-            Class::WasmFloatBinary32 | Class::WasmFloatBinary64 | Class::WasmFloatBinary64Raw => Self::floating_binary(class, tag),
-            Class::WasmFloatUnary32 | Class::WasmFloatUnary64 | Class::WasmFloatUnary64Raw => Self::floating_unary(class, tag),
+            Class::WasmFloatBinary32 | Class::WasmFloatBinary64 | Class::WasmFloatBinary64Raw => {
+                Self::floating_binary(class, tag)
+            }
+            Class::WasmFloatUnary32 | Class::WasmFloatUnary64 | Class::WasmFloatUnary64Raw => {
+                Self::floating_unary(class, tag)
+            }
             Class::WasmScalarConvert => match ScalarConversionOperator::from_tag(tag) {
                 Some(operator) => Some(Self::Convert { operator }),
                 None => None,
@@ -161,13 +165,15 @@ impl WasmOperation {
                 }),
                 None => None,
             },
-            Class::WasmFloatBinary64 | Class::WasmFloatBinary64Raw => match FloatBinary::from_tag(tag) {
-                Some(operator) => Some(Self::FloatBinary {
-                    operator,
-                    float: Float::F64,
-                }),
-                None => None,
-            },
+            Class::WasmFloatBinary64 | Class::WasmFloatBinary64Raw => {
+                match FloatBinary::from_tag(tag) {
+                    Some(operator) => Some(Self::FloatBinary {
+                        operator,
+                        float: Float::F64,
+                    }),
+                    None => None,
+                }
+            }
             _ => None,
         }
     }
@@ -182,7 +188,8 @@ impl WasmOperation {
                 }),
                 None => None,
             },
-            Class::WasmFloatUnary64 | Class::WasmFloatUnary64Raw => match FloatUnary::from_tag(tag) {
+            Class::WasmFloatUnary64 | Class::WasmFloatUnary64Raw => match FloatUnary::from_tag(tag)
+            {
                 Some(operator) => Some(Self::FloatUnary {
                     operator,
                     float: Float::F64,
@@ -196,9 +203,10 @@ impl WasmOperation {
     /// The integer operations whose operator is a selector operand.
     const fn selected(class: Class, tag: u32) -> Option<Self> {
         match class {
-            Class::WasmI64Binary | Class::WasmI64BinaryRaw | Class::WasmI64BinaryImmediate | Class::WasmI64BinaryImmediateRaw => {
-                Self::selected_binary(class, tag)
-            }
+            Class::WasmI64Binary
+            | Class::WasmI64BinaryRaw
+            | Class::WasmI64BinaryImmediate
+            | Class::WasmI64BinaryImmediateRaw => Self::selected_binary(class, tag),
             Class::WasmI64Unary | Class::WasmI64UnaryRaw => match Unary::from_tag(tag) {
                 Some(operator) => Some(Self::Unary {
                     operator,

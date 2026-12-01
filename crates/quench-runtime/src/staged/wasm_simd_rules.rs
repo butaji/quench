@@ -37,7 +37,6 @@ impl SimdOperator {
     pub(crate) fn right_type(self) -> Option<WasmType> {
         Self::KERNELS[self as usize].right
     }
-
 }
 
 /// An operator as an execution needs it (`SimdKernel::of`): its operand and result types, its lane
@@ -62,7 +61,11 @@ impl SimdKernel {
         }
         let kernel = &SimdOperator::KERNELS[index];
         let lane = (selector & SELECTOR_LANE_MASK) as u8;
-        if (lane as u32) < kernel.lanes { Some((kernel, lane)) } else { None }
+        if (lane as u32) < kernel.lanes {
+            Some((kernel, lane))
+        } else {
+            None
+        }
     }
 
     /// The type of the operator's result, from its table entry.
@@ -102,7 +105,6 @@ macro_rules! simd_kernels {
     };
 }
 crate::staged::wasm_simd_lanes::simd_operator_list!(simd_kernels);
-
 
 /// How the lanes of a vector are cut for a lane-wise operation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -218,7 +220,12 @@ pub trait WasmSimd {
     fn constant_vector(&mut self, bits: u128) -> Self::Value;
     /// The scalar result of the operator `selector` names on its operands, by its kernel: no
     /// native row yields a scalar.
-    fn scalar_kernel(&mut self, selector: u32, left: Self::Value, right: Option<Self::Value>) -> Self::Scalar;
+    fn scalar_kernel(
+        &mut self,
+        selector: u32,
+        left: Self::Value,
+        right: Option<Self::Value>,
+    ) -> Self::Scalar;
     /// `native` on `left` and, where it takes one, `right`: the shift count, or a vector.
     fn vector_native(
         &mut self,

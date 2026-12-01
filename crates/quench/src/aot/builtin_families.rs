@@ -30,10 +30,17 @@ fn program_families(program: &ResidualProgram) -> BuiltinFamilies {
     if !quench_runtime::vm::Vm::regexp_literal_matchers(program).is_empty() {
         families = families.union(BuiltinFamilies::REGEXP);
     }
-    if (&program.constants).into_iter().any(|constant| matches!(constant, quench_runtime::bytecode::Constant::BigInt(_))) {
+    if (&program.constants)
+        .into_iter()
+        .any(|constant| matches!(constant, quench_runtime::bytecode::Constant::BigInt(_)))
+    {
         families = families.union(BuiltinFamilies::BIGINT);
     }
-    if (0..program.function_count()).any(|index| program.function_get(index).is_some_and(|function| function.is_async)) {
+    if (0..program.function_count()).any(|index| {
+        program
+            .function_get(index)
+            .is_some_and(|function| function.is_async)
+    }) {
         families = families.union(BuiltinFamilies::PROMISE_ASYNC);
     }
     families
@@ -44,26 +51,82 @@ fn program_families(program: &ResidualProgram) -> BuiltinFamilies {
 fn dynamic(atoms: &BTreeSet<&str>, program: &ResidualProgram) -> bool {
     program.kind == quench_runtime::bytecode::ProgramKind::Eval
         || DYNAMIC_NAMES.iter().any(|name| atoms.contains(name))
-        || (0..program.function_count()).any(|index| program.function_get(index).is_some_and(|function| function.has_dynamic_scope_access()))
+        || (0..program.function_count()).any(|index| {
+            program
+                .function_get(index)
+                .is_some_and(|function| function.has_dynamic_scope_access())
+        })
 }
 
 const DYNAMIC_NAMES: &[&str] = &[
-    "eval", "Function", "globalThis", "window", "self", "Reflect", "Proxy", "with",
+    "eval",
+    "Function",
+    "globalThis",
+    "window",
+    "self",
+    "Reflect",
+    "Proxy",
+    "with",
 ];
 
 const FAMILY_NAMES: &[(&[&str], BuiltinFamilies)] = &[
-    (&["RegExp", "match", "matchAll", "replace", "replaceAll", "search", "split"], BuiltinFamilies::REGEXP),
-    (&[
-        "ArrayBuffer", "SharedArrayBuffer", "DataView", "Atomics", "structuredClone",
-        "Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array",
-        "Int32Array", "Uint32Array", "Float32Array", "Float64Array", "BigInt64Array", "BigUint64Array",
-    ], BuiltinFamilies::TYPED_MEMORY),
-    (&[
-        "Map", "Set", "WeakMap", "WeakSet", "WeakRef", "FinalizationRegistry", "groupBy", "group",
-    ], BuiltinFamilies::COLLECTIONS),
+    (
+        &[
+            "RegExp",
+            "match",
+            "matchAll",
+            "replace",
+            "replaceAll",
+            "search",
+            "split",
+        ],
+        BuiltinFamilies::REGEXP,
+    ),
+    (
+        &[
+            "ArrayBuffer",
+            "SharedArrayBuffer",
+            "DataView",
+            "Atomics",
+            "structuredClone",
+            "Int8Array",
+            "Uint8Array",
+            "Uint8ClampedArray",
+            "Int16Array",
+            "Uint16Array",
+            "Int32Array",
+            "Uint32Array",
+            "Float32Array",
+            "Float64Array",
+            "BigInt64Array",
+            "BigUint64Array",
+        ],
+        BuiltinFamilies::TYPED_MEMORY,
+    ),
+    (
+        &[
+            "Map",
+            "Set",
+            "WeakMap",
+            "WeakSet",
+            "WeakRef",
+            "FinalizationRegistry",
+            "groupBy",
+            "group",
+        ],
+        BuiltinFamilies::COLLECTIONS,
+    ),
     (&["Date"], BuiltinFamilies::DATE),
     (&["BigInt"], BuiltinFamilies::BIGINT),
     (&["JSON"], BuiltinFamilies::JSON),
-    (&["Promise", "AsyncGenerator", "AsyncIterator", "queueMicrotask"], BuiltinFamilies::PROMISE_ASYNC),
+    (
+        &[
+            "Promise",
+            "AsyncGenerator",
+            "AsyncIterator",
+            "queueMicrotask",
+        ],
+        BuiltinFamilies::PROMISE_ASYNC,
+    ),
     (&["ShadowRealm"], BuiltinFamilies::SHADOW_REALM),
 ];

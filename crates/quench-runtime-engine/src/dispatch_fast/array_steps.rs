@@ -1,9 +1,9 @@
 //! Array callback methods (`forEach`, `map`, the finds, the reducers) run as their
 //! callbacks' activations in the calling lane, each return stepping the loop
 //! (`begin_array_iteration_in_lane`).
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::staged::array_iteration::{self as step_rules, Kind};
 #[cfg(test)]
 pub(crate) mod tests;
@@ -17,14 +17,16 @@ fn array_callback_argument_count(native: Native) -> usize {
 
 pub(crate) use quench_runtime::vm::engine_types::LaneArrayStep;
 
-
-
 /// An array callback method's callback and `thisArg` among the values it was passed; a
 /// reducer's second value is its initial accumulator, and its callback's `thisArg` is
 /// `undefined`.
 #[inline(always)]
 fn array_callback_arguments(native: Native, args: &[Value]) -> Option<(Value, Value)> {
-    let this_arg = if step_rules::takes_accumulator(Kind::of(native)) { None } else { args.get(1).copied() };
+    let this_arg = if step_rules::takes_accumulator(Kind::of(native)) {
+        None
+    } else {
+        args.get(1).copied()
+    };
     Some((*args.first()?, this_arg.unwrap_or(Value::UNDEFINED)))
 }
 
@@ -45,7 +47,12 @@ fn array_callback_activation_in_lane(
     let target = callback_target_in_lane(cx, ip, callback, &mut resolved)?;
     let this = call_this_in_lane(unsafe { vm(cx) }, target, this_arg)?;
     // SAFETY: the running lane's context, which nothing else accesses.
-    let mut shape = PreparedShape::of(unsafe { &*cx }, ip, target, array_callback_argument_count(native))?;
+    let mut shape = PreparedShape::of(
+        unsafe { &*cx },
+        ip,
+        target,
+        array_callback_argument_count(native),
+    )?;
     if let ActivationKind::Script(script) = shape.activation.kind_mut() {
         script.completion = completion;
     }
@@ -79,7 +86,9 @@ fn callback_target_in_lane(
     if vm.script_call_holds(link, callback) && !constructing_in_lane(vm, callback) {
         // SAFETY: `script_call_holds` found the entry within the cache, which nothing
         // resolves into before the caller reads it.
-        let target = unsafe { &*std::ptr::from_ref(vm.lane_stack.script_targets.entries.get_unchecked(link)) };
+        let target = unsafe {
+            &*std::ptr::from_ref(vm.lane_stack.script_targets.entries.get_unchecked(link))
+        };
         return admits_activation_in_lane(target).then_some(target);
     }
     let target = script_target_in_in_lane(cx, callback, resolved)?;
@@ -94,7 +103,10 @@ fn callback_target_in_lane(
 /// plain call (`script_target_in_in_lane`): not a frame, an environment or a settling one.
 #[inline(always)]
 pub(crate) fn admits_activation_in_lane(target: &ScriptCallTarget) -> bool {
-    !matches!(target.entry, CallEntry::Frame | CallEntry::Environment | CallEntry::Settles)
+    !matches!(
+        target.entry,
+        CallEntry::Frame | CallEntry::Environment | CallEntry::Settles
+    )
 }
 
 /// `forEach` at the lane `Call` record `ip`, whose result nothing reads
@@ -117,10 +129,19 @@ pub(crate) fn call_for_each_once_in_lane(
     }
     let element = lane_dense_element(vm, receiver, 0)?;
     let (callback, this_arg) = array_callback_arguments(Native::ArrayForEach, args)?;
-    let (shape, entry) = array_callback_activation_in_lane(cx, ip, Native::ArrayForEach, callback, this_arg, Completion::Plain)?;
+    let (shape, entry) = array_callback_activation_in_lane(
+        cx,
+        ip,
+        Native::ArrayForEach,
+        callback,
+        this_arg,
+        Completion::Plain,
+    )?;
     let window = admit_prepared_in_lane(cx, &shape.activation, shape.room)?;
     // SAFETY: the admission pushed the activation over the window.
-    let start = unsafe { enter_prepared_values_in_lane(cx, &entry, [element, Value::length(0), receiver], window) };
+    let start = unsafe {
+        enter_prepared_values_in_lane(cx, &entry, [element, Value::length(0), receiver], window)
+    };
     // SAFETY: the entry made the callback's registers the context's.
     Some((unsafe { (*cx).registers }, start))
 }
@@ -140,19 +161,37 @@ pub(crate) fn begin_array_iteration_in_lane(
     receiver: Value,
     args: &[Value],
 ) -> Option<Resumed> {
-    let (mut iteration, shape, entry) = array_iteration_setup_in_lane(cx, ip, native, receiver, args)?;
+    let (mut iteration, shape, entry) =
+        array_iteration_setup_in_lane(cx, ip, native, receiver, args)?;
     let vm = unsafe { vm(cx) };
     let Some(index) = iteration.advance() else {
         // SAFETY: `ip` is the call record of the running function's view.
-        return Some(native_complete_in_lane(cx, ip, unsafe { &*ip }, Some(iteration.completion())));
+        return Some(native_complete_in_lane(
+            cx,
+            ip,
+            unsafe { &*ip },
+            Some(iteration.completion()),
+        ));
     };
     if let Some(element) = lane_dense_element(vm, receiver, index) {
         // SAFETY: the running lane's context.
         let caller_base = unsafe { (*cx).base };
-        let step = LaneArrayStep { iteration, element, index, entry, to_body: false, header: shape.header, caller_base };
+        let step = LaneArrayStep {
+            iteration,
+            element,
+            index,
+            entry,
+            to_body: false,
+            header: shape.header,
+            caller_base,
+        };
         if let Some(start) = push_array_step_in_lane(cx, &shape, step) {
             // SAFETY: the entry made the callback's registers the context's.
-            return Some(Resumed::At(unsafe { (*cx).registers }, start, Carried::script(cx)));
+            return Some(Resumed::At(
+                unsafe { (*cx).registers },
+                start,
+                Carried::script(cx),
+            ));
         }
     }
     iteration.visited -= 1;
@@ -168,7 +207,11 @@ fn array_iteration_setup_in_lane(
     native: Native,
     receiver: Value,
     args: &[Value],
-) -> Option<(quench_runtime::vm::array_indexed::ArrayIteration, PreparedShape, PreparedEntry)> {
+) -> Option<(
+    quench_runtime::vm::array_indexed::ArrayIteration,
+    PreparedShape,
+    PreparedEntry,
+)> {
     let vm = unsafe { vm(cx) };
     if !unsafe { (*cx).script_calls } || vm.with_scope_entered {
         return None;
@@ -178,7 +221,14 @@ fn array_iteration_setup_in_lane(
         return None;
     }
     let (callback, this_arg) = array_callback_arguments(native, args)?;
-    let (shape, entry) = array_callback_activation_in_lane(cx, ip, native, callback, this_arg, Completion::ArrayStep)?;
+    let (shape, entry) = array_callback_activation_in_lane(
+        cx,
+        ip,
+        native,
+        callback,
+        this_arg,
+        Completion::ArrayStep,
+    )?;
     let mut iteration = vm.fresh_array_iteration(native, receiver, callback, this_arg, length)?;
     note_allocation(vm);
     // A reducer without an initial value starts from its first element, which a dense
@@ -195,7 +245,10 @@ fn array_iteration_setup_in_lane(
 /// The array `receiver` names: a direct array's record, found inline as
 /// `Vm::own_array_length` finds it, or a slot's.
 #[inline(always)]
-pub(crate) fn array_object_in_lane(vm: &Vm, receiver: Value) -> Option<&quench_runtime::tier_surface::ArrayObject> {
+pub(crate) fn array_object_in_lane(
+    vm: &Vm,
+    receiver: Value,
+) -> Option<&quench_runtime::tier_surface::ArrayObject> {
     match vm.heap_reads().record_array(receiver) {
         Some(object) => Some(object),
         None => vm.heap_reads().array(receiver),
@@ -231,15 +284,24 @@ fn resume_array_iteration_in_lane(
 /// run the body made ends with the value in the call's register, as a body's callee's return
 /// ends it (`body_calls::ends_run`).
 #[inline(always)]
-fn array_complete_in_lane(cx: *mut LaneContext, ip: Ip, to_body: bool, value: Option<Value>) -> Resumed {
+fn array_complete_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    to_body: bool,
+    value: Option<Value>,
+) -> Resumed {
     // SAFETY: `ip` is the call record of the running function's view.
     let i = unsafe { &*ip };
     if !to_body {
         return native_complete_in_lane(cx, ip, i, value);
     }
-    let Some(value) = value else { return Resumed::Exit(exit(ip)) };
+    let Some(value) = value else {
+        return Resumed::Exit(exit(ip));
+    };
     unsafe { (*cx).registers }.set(i.a, value);
-    unsafe { vm(cx) }.lane_completion.set(LaneCompletion::NativeReturned(value));
+    unsafe { vm(cx) }
+        .lane_completion
+        .set(LaneCompletion::NativeReturned(value));
     Resumed::Exit(exit(ip))
 }
 
@@ -251,7 +313,9 @@ fn run_array_iteration_from_frame_in_lane(
     mut iteration: quench_runtime::vm::array_indexed::ArrayIteration,
     to_body: bool,
 ) -> Resumed {
-    let value = call_from_frame_in_lane(cx, ip, |vm, code| vm.array_iteration_run(code, &mut iteration));
+    let value = call_from_frame_in_lane(cx, ip, |vm, code| {
+        vm.array_iteration_run(code, &mut iteration)
+    });
     // SAFETY: `ip` is the call record of the running function's view.
     let i = unsafe { &*ip };
     if !to_body {
@@ -259,7 +323,9 @@ fn run_array_iteration_from_frame_in_lane(
     }
     // The loop made the body's activations frames, which the general path continues after
     // the call.
-    let Some(value) = value else { return Resumed::Exit(exit(ip)) };
+    let Some(value) = value else {
+        return Resumed::Exit(exit(ip));
+    };
     unsafe { (*cx).registers }.set(i.a, value);
     Resumed::Exit(exit(following(ip)))
 }
@@ -278,7 +344,8 @@ pub(crate) fn body_array_iteration_in_lane(
     args: &[Value],
 ) -> Option<u64> {
     let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
-    let (mut iteration, shape, entry) = array_iteration_setup_in_lane(cx, ip, native, receiver, args)?;
+    let (mut iteration, shape, entry) =
+        array_iteration_setup_in_lane(cx, ip, native, receiver, args)?;
     let vm = unsafe { vm(cx) };
     let index = iteration.advance()?;
     let element = lane_dense_element(vm, receiver, index)?;
@@ -287,15 +354,29 @@ pub(crate) fn body_array_iteration_in_lane(
     let caller_base = unsafe { (*cx).base };
     let window = admit_prepared_in_lane(cx, &shape.activation, shape.room)?;
     // SAFETY: the admission pushed the activation over the window.
-    let start = unsafe { enter_array_step_in_lane::<false>(cx, &entry, &iteration, element, index, window) };
-    vm.lane_stack.steps.push(LaneArrayStep { iteration, element, index, entry, to_body: true, header: None, caller_base });
+    let start = unsafe {
+        enter_array_step_in_lane::<false>(cx, &entry, &iteration, element, index, window)
+    };
+    vm.lane_stack.steps.push(LaneArrayStep {
+        iteration,
+        element,
+        index,
+        entry,
+        to_body: true,
+        header: None,
+        caller_base,
+    });
     Some(body_calls::finish_array_iteration(cx, start))
 }
 
 /// The return of an array callback method's callback `activation` with `mapped`, its
 /// caller restored (`restore_caller_in_lane`): the step of the innermost lane iteration, then
 /// the rest of its loop (`finish_array_step_in_lane`).
-pub(crate) fn step_array_iteration_in_lane(cx: *mut LaneContext, frame: &ActivationView, mapped: Value) -> Resumed {
+pub(crate) fn step_array_iteration_in_lane(
+    cx: *mut LaneContext,
+    frame: &ActivationView,
+    mapped: Value,
+) -> Resumed {
     let applied = apply_array_step_in_lane(cx, mapped);
     finish_array_step_in_lane(cx, frame.call(), applied)
 }
@@ -305,7 +386,11 @@ pub(crate) fn step_array_iteration_in_lane(cx: *mut LaneContext, frame: &Activat
 #[inline(always)]
 fn apply_array_step_in_lane(cx: *mut LaneContext, mapped: Value) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    let step: *mut LaneArrayStep = vm.lane_stack.steps.last_mut().expect("each array step activation has its entry");
+    let step: *mut LaneArrayStep = vm
+        .lane_stack
+        .steps
+        .last_mut()
+        .expect("each array step activation has its entry");
     // SAFETY: the entry stays in place while the step, which reads no lane stack, runs.
     lane_apply_step_value(vm, unsafe { &mut *step }, mapped)
 }
@@ -329,9 +414,16 @@ fn lane_apply_step_value(vm: &mut Vm, step: &mut LaneArrayStep, mapped: Value) -
 /// The step runs inside the returning handler: a `forEach` applies nothing, and the next
 /// element is read from the receiver's dense storage by its index alone.
 #[inline(always)]
-pub(crate) fn step_array_iteration_in_place_in_lane(cx: *mut LaneContext, mapped: Value) -> Option<Resumed> {
+pub(crate) fn step_array_iteration_in_place_in_lane(
+    cx: *mut LaneContext,
+    mapped: Value,
+) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
-    let step: *mut LaneArrayStep = vm.lane_stack.steps.last_mut().expect("each array step activation has its entry");
+    let step: *mut LaneArrayStep = vm
+        .lane_stack
+        .steps
+        .last_mut()
+        .expect("each array step activation has its entry");
     // SAFETY: the entry stays in place while the step, which reads no lane stack, runs and
     // the callback's window is filled again.
     let step = unsafe { &mut *step };
@@ -344,7 +436,10 @@ pub(crate) fn step_array_iteration_in_place_in_lane(cx: *mut LaneContext, mapped
     // The re-entry's admission is the callback family's depth row
     // (`staged::call_callback::admit_depth`); the window is the one its return left.
     if applied.is_none()
-        && quench_runtime::staged::call_callback::concrete_below(depth as u64, vm.lane_stack.activation_limit.get() as u64)
+        && quench_runtime::staged::call_callback::concrete_below(
+            depth as u64,
+            vm.lane_stack.activation_limit.get() as u64,
+        )
         && let Some(index) = step.iteration.advance()
     {
         let receiver = step.iteration.receiver;
@@ -355,10 +450,27 @@ pub(crate) fn step_array_iteration_in_place_in_lane(cx: *mut LaneContext, mapped
             vm.lane_stack.drop_owned_from(depth);
             // The innermost's window read where it is (no spill, one-frame-one-call.md F4): a
             // plain callback's header or its record.
-            let window = vm.lane_stack.top_frame().expect("an array step's activation runs").window_ptr();
+            let window = vm
+                .lane_stack
+                .top_frame()
+                .expect("an array step's activation runs")
+                .window_ptr();
             // SAFETY: the window the activation held, which its return left in place.
-            let start = unsafe { enter_array_step_in_lane::<true>(cx, &step.entry, &step.iteration, element, index, window) };
-            return Some(Resumed::At(unsafe { (*cx).registers }, start, Carried::script(cx)));
+            let start = unsafe {
+                enter_array_step_in_lane::<true>(
+                    cx,
+                    &step.entry,
+                    &step.iteration,
+                    element,
+                    index,
+                    window,
+                )
+            };
+            return Some(Resumed::At(
+                unsafe { (*cx).registers },
+                start,
+                Carried::script(cx),
+            ));
         }
         step.iteration.visited -= 1;
     }
@@ -370,7 +482,10 @@ pub(crate) fn step_array_iteration_in_place_in_lane(cx: *mut LaneContext, mapped
 #[inline(never)]
 fn retire_array_step_in_lane(cx: *mut LaneContext, applied: Option<Value>) -> Resumed {
     let vm = unsafe { vm(cx) };
-    let frame = vm.lane_stack.pop_activation().expect("an array step's activation runs");
+    let frame = vm
+        .lane_stack
+        .pop_activation()
+        .expect("an array step's activation runs");
     restore_caller_in_lane(cx, &frame);
     finish_array_step_in_lane(cx, frame.call(), applied)
 }
@@ -383,7 +498,9 @@ fn retire_array_step_in_lane(cx: *mut LaneContext, applied: Option<Value>) -> Re
 fn finish_array_step_in_lane(cx: *mut LaneContext, call: Ip, applied: Option<Value>) -> Resumed {
     let vm = unsafe { vm(cx) };
     let depth = vm.lane_stack.steps.len() - 1;
-    let LaneArrayStep { iteration, to_body, .. } = vm.lane_stack.steps[depth];
+    let LaneArrayStep {
+        iteration, to_body, ..
+    } = vm.lane_stack.steps[depth];
     vm.lane_stack.steps.truncate(depth);
     match applied {
         None => resume_array_iteration_in_lane(cx, call, iteration, to_body),
@@ -398,7 +515,11 @@ fn finish_array_step_in_lane(cx: *mut LaneContext, call: Ip, applied: Option<Val
 /// header finds its step (`LaneStack::plain_frame`). `None`, which changes nothing, where the
 /// lane stack lacks room.
 #[inline(always)]
-fn push_array_step_in_lane(cx: *mut LaneContext, shape: &PreparedShape, mut step: LaneArrayStep) -> Option<Ip> {
+fn push_array_step_in_lane(
+    cx: *mut LaneContext,
+    shape: &PreparedShape,
+    mut step: LaneArrayStep,
+) -> Option<Ip> {
     let vm = unsafe { vm(cx) };
     let index = vm.lane_stack.steps.len();
     if let Some(header) = &mut step.header {
@@ -414,13 +535,26 @@ fn push_array_step_in_lane(cx: *mut LaneContext, shape: &PreparedShape, mut step
         return None;
     };
     // SAFETY: the admission pushed the activation over the window.
-    Some(unsafe { enter_array_step_in_lane::<false>(cx, &step.entry, &step.iteration, step.element, step.index, window) })
+    Some(unsafe {
+        enter_array_step_in_lane::<false>(
+            cx,
+            &step.entry,
+            &step.iteration,
+            step.element,
+            step.index,
+            window,
+        )
+    })
 }
 
 /// `admit_prepared_in_lane` of an array step's callback header (`LaneStack::push_step_header`):
 /// the callback family's admission row, then the header over a window at the values' top.
 #[inline(always)]
-fn admit_step_header(cx: *mut LaneContext, header: &CallbackHeader, room: usize) -> Option<*mut Value> {
+fn admit_step_header(
+    cx: *mut LaneContext,
+    header: &CallbackHeader,
+    room: usize,
+) -> Option<*mut Value> {
     let stack = &mut unsafe { vm(cx) }.lane_stack;
     if !admits_callback(stack, room) {
         return None;
@@ -450,11 +584,17 @@ script_handler! {
 #[inline(always)]
 fn array_step_returned_in_lane(cx: *mut LaneContext, mapped: Value) -> Resumed {
     let vm = unsafe { vm(cx) };
-    let step: *mut LaneArrayStep = vm.lane_stack.steps.last_mut().expect("each array step activation has its entry");
+    let step: *mut LaneArrayStep = vm
+        .lane_stack
+        .steps
+        .last_mut()
+        .expect("each array step activation has its entry");
     // SAFETY: the entry stays in place while the step, which pushes no entry, runs and the
     // callback's window is filled again.
     let step = unsafe { &mut *step };
-    let header = step.header.expect("an array step's plain callback has its header");
+    let header = step
+        .header
+        .expect("an array step's plain callback has its header");
     // The pop named the trampoline's result window as the innermost plain one; it is the
     // callback's caller's where plain activations remain below it.
     vm.lane_stack.plain.registers.set(header.caller_registers.0);
@@ -479,10 +619,17 @@ fn array_step_returned_in_lane(cx: *mut LaneContext, mapped: Value) -> Resumed {
 /// window moves while activations exist), and the callback entered for the element. `None`
 /// leaves the step to finish with its iteration as it was.
 #[inline(always)]
-fn step_header_again_in_lane(cx: *mut LaneContext, step: &mut LaneArrayStep, header: &CallbackHeader) -> Option<Ip> {
+fn step_header_again_in_lane(
+    cx: *mut LaneContext,
+    step: &mut LaneArrayStep,
+    header: &CallbackHeader,
+) -> Option<Ip> {
     let vm = unsafe { vm(cx) };
     let depth = vm.lane_stack.activation_count();
-    if !quench_runtime::staged::call_callback::concrete_below(depth as u64, vm.lane_stack.activation_limit.get() as u64) {
+    if !quench_runtime::staged::call_callback::concrete_below(
+        depth as u64,
+        vm.lane_stack.activation_limit.get() as u64,
+    ) {
         return None;
     }
     let index = step.iteration.advance()?;
@@ -498,7 +645,9 @@ fn step_header_again_in_lane(cx: *mut LaneContext, step: &mut LaneArrayStep, hea
     // SAFETY: admitted above, over the window the callback's return released; its entry stays.
     unsafe { vm.lane_stack.push_step_header(header, window) };
     // SAFETY: the header was pushed over the window.
-    Some(unsafe { enter_array_step_in_lane::<false>(cx, &step.entry, &step.iteration, element, index, window) })
+    Some(unsafe {
+        enter_array_step_in_lane::<false>(cx, &step.entry, &step.iteration, element, index, window)
+    })
 }
 
 /// `array_step_returned_in_lane` past the step's last callback, which `applied`: the callback's
@@ -507,15 +656,25 @@ fn step_header_again_in_lane(cx: *mut LaneContext, step: &mut LaneArrayStep, hea
 /// (`retire_array_step_in_lane`) restores them, then the iteration finishes
 /// (`finish_array_step_in_lane`).
 #[inline(never)]
-fn finish_step_header_in_lane(cx: *mut LaneContext, header: &CallbackHeader, applied: Option<Value>) -> Resumed {
+fn finish_step_header_in_lane(
+    cx: *mut LaneContext,
+    header: &CallbackHeader,
+    applied: Option<Value>,
+) -> Resumed {
     let vm = unsafe { vm(cx) };
-    let caller_base = vm.lane_stack.steps.last().expect("each array step activation has its entry").caller_base;
+    let caller_base = vm
+        .lane_stack
+        .steps
+        .last()
+        .expect("each array step activation has its entry")
+        .caller_base;
     // SAFETY: the running lane's context, which nothing else accesses.
     unsafe {
         (*cx).registers = header.caller_registers;
         (*cx).base = caller_base;
     }
-    vm.lane_stack.drop_owned_from(vm.lane_stack.activation_count());
+    vm.lane_stack
+        .drop_owned_from(vm.lane_stack.activation_count());
     finish_array_step_in_lane(cx, header.call, applied)
 }
 
@@ -539,10 +698,18 @@ unsafe fn enter_array_step_in_lane<const AGAIN: bool>(
     unsafe {
         if step_rules::takes_accumulator(Kind::of(iteration.native)) {
             let values = [iteration.result, element, index, receiver];
-            if AGAIN { reenter_prepared_values_in_lane(cx, entry, values, window) } else { enter_prepared_values_in_lane(cx, entry, values, window) }
+            if AGAIN {
+                reenter_prepared_values_in_lane(cx, entry, values, window)
+            } else {
+                enter_prepared_values_in_lane(cx, entry, values, window)
+            }
         } else {
             let values = [element, index, receiver];
-            if AGAIN { reenter_prepared_values_in_lane(cx, entry, values, window) } else { enter_prepared_values_in_lane(cx, entry, values, window) }
+            if AGAIN {
+                reenter_prepared_values_in_lane(cx, entry, values, window)
+            } else {
+                enter_prepared_values_in_lane(cx, entry, values, window)
+            }
         }
     }
 }

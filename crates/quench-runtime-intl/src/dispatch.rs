@@ -13,7 +13,13 @@ use intl::IntlNativeVm;
 impl Vm {
     /// The Intl and Temporal natives the core's `call_native_table` hands over. The Intl and
     /// Temporal families are split across the `intl` and `temporal` modules.
-    fn intl_temporal_native(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn intl_temporal_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalInitialize => self.install_temporal(p).map(|()| Value::UNDEFINED),
             Native::TemporalToLocaleString => match self.heap_reads().get(this) {
@@ -27,7 +33,13 @@ impl Vm {
     }
 
     /// The Intl and Temporal constructors the core's `construct_native_with_new_target` hands over.
-    fn intl_temporal_constructor(&mut self, p: &ResidualProgram, native: Native, args: &[Value], new_target: Value) -> Result<Value, JsError> {
+    fn intl_temporal_constructor(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+        new_target: Value,
+    ) -> Result<Value, JsError> {
         match native {
             Native::IntlNumberFormat => self.intl_number_format_construct(p, args, new_target),
             Native::IntlCollator => self.intl_collator_construct(p, args, new_target),

@@ -1,8 +1,8 @@
 use super::native_rows::Holder;
 use super::property_key::PropertyKey;
 use super::*;
-use crate::staged::math::{FloatUnary, float_extreme};
 use crate::staged::call_native::{MathCall, concrete_math_call};
+use crate::staged::math::{FloatUnary, float_extreme};
 use num_bigint::{BigInt, Sign};
 use smallvec::SmallVec;
 
@@ -12,17 +12,17 @@ const BINARY_MATH_ARGUMENTS: usize = 2;
 const MINIMUM_SUBNORMAL_BIT_PATTERN: u64 = 1;
 const MINIMUM_POSITIVE_SUBNORMAL: f64 = f64::from_bits(MINIMUM_SUBNORMAL_BIT_PATTERN);
 const NUMBER_RADIX_PREFIX_LENGTH: usize = 2;
-use crate::float_layout::{BINARY64, power_of_two};
-use crate::units::{BINARY_RADIX, HEXADECIMAL_RADIX, OCTAL_RADIX};
 use super::number_parse::{
-    INFINITY_LITERAL, decimal_value, radix_digit_run, radix_digits_value, scan_decimal, split_sign, trim_ascii_space,
-    trim_leading_space, with_ascii_units,
+    INFINITY_LITERAL, decimal_value, radix_digit_run, radix_digits_value, scan_decimal, split_sign,
+    trim_ascii_space, trim_leading_space, with_ascii_units,
 };
 use super::wtf16::Units;
+use crate::float_layout::{BINARY64, power_of_two};
+use crate::units::{BINARY_RADIX, HEXADECIMAL_RADIX, OCTAL_RADIX};
 
 mod installation;
-mod number_formatting;
 mod math_sum;
+mod number_formatting;
 const MAX_NUMBER_FORMAT_DIGITS: usize = 100;
 
 /// StringToNumber of wide or ASCII `units` (the ToNumber of a string), read in place.
@@ -87,7 +87,11 @@ pub(super) fn parse_float_bytes(bytes: &[u8]) -> f64 {
     let text = trim_leading_space(bytes);
     let (negative, unsigned) = split_sign(text);
     if unsigned.starts_with(INFINITY_LITERAL) {
-        return if negative { f64::NEG_INFINITY } else { f64::INFINITY };
+        return if negative {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        };
     }
     scan_decimal(text).map_or(f64::NAN, |decimal| decimal_value(&decimal))
 }
@@ -112,9 +116,16 @@ const POWERS_OF_TEN: [u128; 21] = {
 /// step 6 gives it), the magnitude rounded half up at `digits` places, and its point. A zero is
 /// written unsigned. A rounded magnitude that fits 64 bits with `digits` at most 20 is written into a
 /// stack buffer (`write_fixed_u64`); any other text is built by `fixed_text_wide`.
-pub(super) fn with_fixed_text<T>(number: f64, digits: usize, use_text: impl FnOnce(&[u8]) -> T) -> T {
+pub(super) fn with_fixed_text<T>(
+    number: f64,
+    digits: usize,
+    use_text: impl FnOnce(&[u8]) -> T,
+) -> T {
     // A zero rounds to 0 at any `digits`, but its text is `digits + 1` places: only `digits` at most 20 fits the buffer.
-    if let Some(rounded) = fixed_rounded(number, digits).filter(|_| digits <= FIXED_TEXT_MAX_DIGITS).and_then(|value| u64::try_from(value).ok()) {
+    if let Some(rounded) = fixed_rounded(number, digits)
+        .filter(|_| digits <= FIXED_TEXT_MAX_DIGITS)
+        .and_then(|value| u64::try_from(value).ok())
+    {
         let mut buffer = [0u8; FIXED_INLINE_LEN];
         let length = write_fixed_u64(number < 0.0, rounded, digits, &mut buffer);
         return use_text(&buffer[..length]);
@@ -125,7 +136,12 @@ pub(super) fn with_fixed_text<T>(number: f64, digits: usize, use_text: impl FnOn
 /// Writes the `toFixed` text of `rounded`, the magnitude already scaled by 10^`digits` (`digits` at
 /// most 20), into `out`: a sign when `negative`, the decimal digits zero-padded to `digits + 1`
 /// places, and the point before the last `digits` of them. Returns the text's length.
-fn write_fixed_u64(negative: bool, rounded: u64, digits: usize, out: &mut [u8; FIXED_INLINE_LEN]) -> usize {
+fn write_fixed_u64(
+    negative: bool,
+    rounded: u64,
+    digits: usize,
+    out: &mut [u8; FIXED_INLINE_LEN],
+) -> usize {
     /// One more than the 20 digits of a u64, the most a padded digit run takes.
     const PADDED_DIGITS: usize = 21;
     let mut padded = [b'0'; PADDED_DIGITS];
@@ -205,7 +221,8 @@ fn fixed_rounded(number: f64, digits: usize) -> Option<u128> {
 /// `fixed_rounded` does not hold.
 fn fixed_rounded_exact(number: f64, digits: usize) -> BigInt {
     let (significand, exponent) = crate::float_layout::binary64_parts(number);
-    let scaled = BigInt::from(significand) * BigInt::from(crate::units::DECIMAL_RADIX).pow(digits as u32);
+    let scaled =
+        BigInt::from(significand) * BigInt::from(crate::units::DECIMAL_RADIX).pow(digits as u32);
     if exponent >= 0 {
         return scaled << exponent as usize;
     }
@@ -220,7 +237,6 @@ fn fixed_rounded_exact(number: f64, digits: usize) -> BigInt {
 }
 
 impl Vm {
-
     pub(super) fn call_number_native(
         &mut self,
         p: &ResidualProgram,
@@ -274,7 +290,9 @@ pub fn number_predicate(native: Native, value: Value) -> Option<bool> {
         Native::NumberIsSafeInteger => NumberNative::IsSafeInteger,
         _ => return None,
     };
-    Some(crate::staged::builtins::concrete_number_predicate(row, value))
+    Some(crate::staged::builtins::concrete_number_predicate(
+        row, value,
+    ))
 }
 
 /// The coefficient text and exponent of a `{:e}` formatted number.
@@ -372,8 +390,8 @@ const fn math_structural_call(native: Native) -> Option<MathCall> {
 
 /// The Math functions computed by libm in their first group, as `MathCall::Libm` names them.
 const fn math_libm_call(native: Native) -> Option<MathCall> {
-    use MathCall::Libm;
     use crate::staged::math::{atan, atanh, cbrt, f16_round};
+    use MathCall::Libm;
     Some(match native {
         Native::MathF16Round => Libm(f16_round),
         Native::MathAtanh => Libm(atanh),
@@ -430,11 +448,19 @@ pub fn math_inline_call(native: Native, args: &[Value]) -> Option<Value> {
 #[inline(always)]
 pub fn math_numbers(native: Native, values: &[f64]) -> Option<f64> {
     match math_call(native)? {
-        MathCall::Extreme(maximum) => Some(values.iter().fold(MathCall::extreme_start(maximum), |result, &number| {
-            float_extreme(maximum, result, number)
-        })),
+        MathCall::Extreme(maximum) => Some(
+            values
+                .iter()
+                .fold(MathCall::extreme_start(maximum), |result, &number| {
+                    float_extreme(maximum, result, number)
+                }),
+        ),
         call @ (MathCall::Binary(_) | MathCall::Imul) => {
-            let args: SmallVec<[Value; 2]> = values.iter().take(BINARY_MATH_ARGUMENTS).map(|&number| Value::number(number)).collect();
+            let args: SmallVec<[Value; 2]> = values
+                .iter()
+                .take(BINARY_MATH_ARGUMENTS)
+                .map(|&number| Value::number(number))
+                .collect();
             concrete_math_call(call, &args)?.as_number()
         }
         MathCall::Unary(_) | MathCall::LeadingZeros | MathCall::Libm(_) => None,

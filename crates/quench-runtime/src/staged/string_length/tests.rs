@@ -17,12 +17,20 @@ fn the_row_reads_the_length_of_every_flat_form_through_the_record() {
         (heap.alloc_string(JsString::from_str(&long)), long.len()),
     ];
     for (value, units) in forms {
-        assert_eq!(length(&heap, value), Some(Value::length(units)), "the length of a {units}-unit string");
+        assert_eq!(
+            length(&heap, value),
+            Some(Value::length(units)),
+            "the length of a {units}-unit string"
+        );
     }
     // A UTF-16 string is held shared (`Repr::Shared`, so a rope can flatten in place), never
     // as a flat `Wide` record, so the row leaves for it and the caller reads its units.
     let wide = heap.alloc_string(JsString::from_units(&[0x61, 0x20ac]));
-    assert_eq!(length(&heap, wide), None, "a UTF-16 string has no flat record");
+    assert_eq!(
+        length(&heap, wide),
+        None,
+        "a UTF-16 string has no flat record"
+    );
     assert_eq!(length(&heap, Value::integer(3)), None, "no string");
 }
 

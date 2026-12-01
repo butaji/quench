@@ -5,22 +5,33 @@ use super::*;
 use std::collections::BTreeMap;
 
 const BACKEND_COMPILER_SYMBOLS: &[&str] = &[
-    "cranelift_native", "cranelift_object", "cranelift_module", "target_isa_for",
+    "cranelift_native",
+    "cranelift_object",
+    "cranelift_module",
+    "target_isa_for",
 ];
 const JS_SOURCE_COMPILER_SYMBOLS: &[&str] = &[
-    "FunctionCompiler", "specialize_host_script", "specialize_with_mode",
-    "specialize_module_with_atom_prefix", "specialize_eval_with_context",
+    "FunctionCompiler",
+    "specialize_host_script",
+    "specialize_with_mode",
+    "specialize_module_with_atom_prefix",
+    "specialize_eval_with_context",
     "specialize_function_constructor",
 ];
 const SYNTAX_FRONTEND_SYMBOLS: &[&str] = &["oxc_parser::", "oxc_semantic::"];
 const INTERPRETER_DISPATCH_SYMBOLS: &[&str] = &[
-    "::run_fast_lane", "::derive_lane_view", "::js_step_callout",
-    "::step_wasm", "::js_tier_frame_entry",
+    "::run_fast_lane",
+    "::derive_lane_view",
+    "::js_step_callout",
+    "::step_wasm",
+    "::js_tier_frame_entry",
 ];
 
 #[cfg(test)]
 pub(super) fn is_interpreter_symbol(symbol: &str) -> bool {
-    INTERPRETER_DISPATCH_SYMBOLS.iter().any(|name| symbol.contains(name))
+    INTERPRETER_DISPATCH_SYMBOLS
+        .iter()
+        .any(|name| symbol.contains(name))
 }
 
 #[cfg(test)]
@@ -29,8 +40,16 @@ pub(super) fn is_compiler_symbol(symbol: &str) -> bool {
 }
 
 fn compiler_symbol_patterns(symbol: &str) -> impl Iterator<Item = &'static str> + '_ {
-    BACKEND_COMPILER_SYMBOLS.iter().chain(SYNTAX_FRONTEND_SYMBOLS).copied()
-        .chain(JS_SOURCE_COMPILER_SYMBOLS.iter().copied().filter(|_| symbol.contains("quench_runtime")))
+    BACKEND_COMPILER_SYMBOLS
+        .iter()
+        .chain(SYNTAX_FRONTEND_SYMBOLS)
+        .copied()
+        .chain(
+            JS_SOURCE_COMPILER_SYMBOLS
+                .iter()
+                .copied()
+                .filter(|_| symbol.contains("quench_runtime")),
+        )
         .filter(|name| symbol.contains(name))
 }
 
@@ -40,7 +59,10 @@ pub(super) fn retained_execution_support(symbols: &str) -> BTreeMap<&'static str
     let mut retained = BTreeMap::new();
     for line in symbols.lines() {
         for pattern in compiler_symbol_patterns(line).chain(
-            INTERPRETER_DISPATCH_SYMBOLS.iter().copied().filter(|name| line.contains(name)),
+            INTERPRETER_DISPATCH_SYMBOLS
+                .iter()
+                .copied()
+                .filter(|name| line.contains(name)),
         ) {
             retained.entry(pattern).or_insert(line);
         }
@@ -48,8 +70,15 @@ pub(super) fn retained_execution_support(symbols: &str) -> BTreeMap<&'static str
     retained
 }
 
-pub(super) fn audit(inputs: &NativeImageInputs, executable: &Path, support: NativeImageSupport) -> Result<String, String> {
-    let bytes = checked_output(Command::new("nm").arg("-C").arg(executable), "native symbol audit")?;
+pub(super) fn audit(
+    inputs: &NativeImageInputs,
+    executable: &Path,
+    support: NativeImageSupport,
+) -> Result<String, String> {
+    let bytes = checked_output(
+        Command::new("nm").arg("-C").arg(executable),
+        "native symbol audit",
+    )?;
     let symbols = String::from_utf8(bytes).map_err(|error| error.to_string())?;
     audit_retained_execution(&symbols, support)?;
     audit_exports(inputs, &symbols)?;
@@ -69,10 +98,15 @@ fn audit_retained_execution(symbols: &str, support: NativeImageSupport) -> Resul
     if retained.is_empty() {
         return Ok(());
     }
-    let examples = retained.into_iter().map(|(mechanism, line)| format!("{mechanism}: {line}"))
-        .collect::<Vec<_>>().join("\n");
+    let examples = retained
+        .into_iter()
+        .map(|(mechanism, line)| format!("{mechanism}: {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
     if std::env::var_os("QUENCH_AUDIT_WARN").is_none() {
-        return Err(format!("native image retained compilation or interpretation support:\n{examples}"));
+        return Err(format!(
+            "native image retained compilation or interpretation support:\n{examples}"
+        ));
     }
     eprintln!("warning: native image retained compilation or interpretation support:\n{examples}");
     Ok(())
@@ -83,7 +117,9 @@ fn audit_exports(inputs: &NativeImageInputs, symbols: &str) -> Result<(), String
     let mut exports = BTreeSet::new();
     for line in symbols.lines() {
         let mut fields = line.split_whitespace().rev();
-        let Some(symbol) = fields.next() else { continue; };
+        let Some(symbol) = fields.next() else {
+            continue;
+        };
         let symbol = symbol.trim_start_matches('_');
         if fields.next() == Some("T") && symbol.starts_with(crate::NATIVE_JS_OPERATION_PREFIX) {
             exports.insert(symbol.to_owned());

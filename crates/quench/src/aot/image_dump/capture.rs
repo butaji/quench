@@ -26,8 +26,14 @@ pub fn begin() {
         return;
     }
     // Read before the arena serves allocations, so the dump holds no copy of it.
-    let before = maps().into_iter().filter(|mapping| mapping.anonymous()).map(|mapping| (mapping.start, mapping.end)).collect();
-    *BEFORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = before;
+    let before = maps()
+        .into_iter()
+        .filter(|mapping| mapping.anonymous())
+        .map(|mapping| (mapping.start, mapping.end))
+        .collect();
+    *BEFORE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = before;
     if !quench_alloc::begin_dump() {
         eprintln!("quench: image dump: the arena's range is taken");
         std::process::exit(DUMP_FAILURE_STATUS);
@@ -51,30 +57,50 @@ impl Mapping {
 
 fn maps() -> Vec<Mapping> {
     let text = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
-    text.lines().filter_map(|line| {
-        let mut fields = line.split_ascii_whitespace();
-        let (start, end) = fields.next()?.split_once('-')?;
-        let permissions = fields.next()?.as_bytes();
-        let _offset = fields.next()?;
-        let _device = fields.next()?;
-        let inode = fields.next()?.parse().ok()?;
-        let name = fields.collect::<Vec<_>>().join(" ");
-        let mut protection = 0;
-        for (flag, bit) in [(b'r', libc::PROT_READ), (b'w', libc::PROT_WRITE), (b'x', libc::PROT_EXEC)] {
-            if permissions.contains(&flag) {
-                protection |= bit as u64;
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.split_ascii_whitespace();
+            let (start, end) = fields.next()?.split_once('-')?;
+            let permissions = fields.next()?.as_bytes();
+            let _offset = fields.next()?;
+            let _device = fields.next()?;
+            let inode = fields.next()?.parse().ok()?;
+            let name = fields.collect::<Vec<_>>().join(" ");
+            let mut protection = 0;
+            for (flag, bit) in [
+                (b'r', libc::PROT_READ),
+                (b'w', libc::PROT_WRITE),
+                (b'x', libc::PROT_EXEC),
+            ] {
+                if permissions.contains(&flag) {
+                    protection |= bit as u64;
+                }
             }
-        }
-        Some(Mapping { start: u64::from_str_radix(start, MAPS_RADIX).ok()?, end: u64::from_str_radix(end, MAPS_RADIX).ok()?, protection, name, inode })
-    }).collect()
+            Some(Mapping {
+                start: u64::from_str_radix(start, MAPS_RADIX).ok()?,
+                end: u64::from_str_radix(end, MAPS_RADIX).ok()?,
+                protection,
+                name,
+                inode,
+            })
+        })
+        .collect()
 }
 
 /// The resident pages of `[start, end)` as runs of whole pages (`/proc/self/pagemap`).
 fn resident_runs(start: u64, end: u64) -> Vec<(u64, u64)> {
-    let Ok(pagemap) = File::open("/proc/self/pagemap") else { return vec![(start, end)] };
+    let Ok(pagemap) = File::open("/proc/self/pagemap") else {
+        return vec![(start, end)];
+    };
     let pages = ((end - start) / PAGE as u64) as usize;
     let mut entries = vec![0u8; pages * PAGEMAP_ENTRY_BYTES];
-    if pagemap.read_exact_at(&mut entries, start / PAGE as u64 * PAGEMAP_ENTRY_BYTES as u64).is_err() {
+    if pagemap
+        .read_exact_at(
+            &mut entries,
+            start / PAGE as u64 * PAGEMAP_ENTRY_BYTES as u64,
+        )
+        .is_err()
+    {
         return vec![(start, end)];
     }
     let mut runs: Vec<(u64, u64)> = Vec::new();
@@ -101,7 +127,11 @@ fn image_layout() -> (u64, Vec<(u64, u64)>) {
         writable: Vec<(u64, u64)>,
         seen: bool,
     }
-    unsafe extern "C" fn each(info: *mut libc::dl_phdr_info, _: libc::size_t, data: *mut libc::c_void) -> libc::c_int {
+    unsafe extern "C" fn each(
+        info: *mut libc::dl_phdr_info,
+        _: libc::size_t,
+        data: *mut libc::c_void,
+    ) -> libc::c_int {
         // SAFETY: `dl_iterate_phdr` passes valid headers and `image_layout`'s `Found`.
         unsafe {
             let found = &mut *data.cast::<Found>();
@@ -123,7 +153,11 @@ fn image_layout() -> (u64, Vec<(u64, u64)>) {
             1
         }
     }
-    let mut found = Found { tls: 0, writable: Vec::new(), seen: false };
+    let mut found = Found {
+        tls: 0,
+        writable: Vec::new(),
+        seen: false,
+    };
     // SAFETY: `each` reads only what it is passed.
     unsafe { libc::dl_iterate_phdr(Some(each), (&raw mut found).cast()) };
     (found.tls, found.writable)
@@ -134,9 +168,13 @@ pub(super) fn thread_pointer() -> u64 {
     let pointer: u64;
     // SAFETY: the C library keeps the thread control block's own address at its start.
     #[cfg(target_arch = "x86_64")]
-    unsafe { std::arch::asm!("mov {}, fs:0", out(reg) pointer, options(nostack, readonly, preserves_flags)) };
+    unsafe {
+        std::arch::asm!("mov {}, fs:0", out(reg) pointer, options(nostack, readonly, preserves_flags))
+    };
     #[cfg(not(target_arch = "x86_64"))]
-    { pointer = 0; }
+    {
+        pointer = 0;
+    }
     pointer
 }
 
@@ -155,7 +193,9 @@ fn push_pages(runs: &mut Vec<(u64, Vec<u8>, bool)>, start: u64, end: u64, mapped
         }
         if bytes.iter().any(|&byte| byte != 0) {
             match runs.last_mut() {
-                Some((at, run, kind)) if *kind == mapped && *at + run.len() as u64 == page => run.extend_from_slice(&bytes),
+                Some((at, run, kind)) if *kind == mapped && *at + run.len() as u64 == page => {
+                    run.extend_from_slice(&bytes)
+                }
                 _ => runs.push((page, bytes, mapped)),
             }
         }
@@ -185,7 +225,10 @@ pub(crate) fn write(wait: usize, root: *mut u8) -> ! {
 /// The dump of the run `write` ends: the arena, the mappings the dump keeps, the image's
 /// writable segments and the thread-local block, as the dump's path names them.
 fn capture(wait: usize, root: *mut u8) -> Result<(), String> {
-    let path = std::env::var(DUMP_VARIABLE).ok().and_then(|value| value.split_once(':').map(|(_, path)| path.to_owned())).ok_or("no dump path")?;
+    let path = std::env::var(DUMP_VARIABLE)
+        .ok()
+        .and_then(|value| value.split_once(':').map(|(_, path)| path.to_owned()))
+        .ok_or("no dump path")?;
     let (_, used) = quench_alloc::end_dump();
     // Read once the arena is closed, so the dump holds no copy of it.
     let mappings = maps();
@@ -197,11 +240,24 @@ fn capture(wait: usize, root: *mut u8) -> Result<(), String> {
     if !(stack..ARENA_BASE).contains(&tp) {
         return Err("the worker does not run on the fixed stack".into());
     }
-    let before = std::mem::take(&mut *BEFORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    let before = std::mem::take(
+        &mut *BEFORE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
     let (tls, writable) = image_layout();
-    let mut dump = Dump { wait: wait as u64, root: root as u64, fixed_next: quench_alloc::fixed_space_next() as u64, ..Dump::default() };
+    let mut dump = Dump {
+        wait: wait as u64,
+        root: root as u64,
+        fixed_next: quench_alloc::fixed_space_next() as u64,
+        ..Dump::default()
+    };
     let arena_end = ARENA_BASE + used.next_multiple_of(PAGE) as u64;
-    dump.regions.push((ARENA_BASE, arena_end - ARENA_BASE, (libc::PROT_READ | libc::PROT_WRITE) as u64));
+    dump.regions.push((
+        ARENA_BASE,
+        arena_end - ARENA_BASE,
+        (libc::PROT_READ | libc::PROT_WRITE) as u64,
+    ));
     for (start, end) in resident_runs(ARENA_BASE, arena_end) {
         push_pages(&mut dump.runs, start, end, true);
     }
@@ -209,9 +265,12 @@ fn capture(wait: usize, root: *mut u8) -> Result<(), String> {
         stack,
         arena_end: ARENA_BASE + DUMP_ARENA_SPAN,
         before,
-        table: quench_runtime::fixed_layout_table_range().map(|(start, length)| (start as u64, (start + length) as u64)),
+        table: quench_runtime::fixed_layout_table_range()
+            .map(|(start, length)| (start as u64, (start + length) as u64)),
         writable: &writable,
-        image: std::fs::read_link("/proc/self/exe").ok().map(|path| path.to_string_lossy().into_owned()),
+        image: std::fs::read_link("/proc/self/exe")
+            .ok()
+            .map(|path| path.to_string_lossy().into_owned()),
     };
     for mapping in mappings {
         record_mapping(&mut dump, &mapping, &layout);
@@ -220,7 +279,8 @@ fn capture(wait: usize, root: *mut u8) -> Result<(), String> {
     for &(start, end) in &writable {
         dump.statics.push((start, bytes_at(start, end)));
     }
-    std::fs::write(&path, dump.encode(0, &mut Default::default())).map_err(|error| format!("{path}: {error}"))
+    std::fs::write(&path, dump.encode(0, &mut Default::default()))
+        .map_err(|error| format!("{path}: {error}"))
 }
 
 /// What a mapping of the dumping process is checked against: the worker's stack, the arena's end,
@@ -239,9 +299,15 @@ struct Layout<'a> {
 /// keeps it, or else the process's own memory the dump must not point into (`foreign`).
 fn record_mapping(dump: &mut Dump, mapping: &Mapping, layout: &Layout) {
     let kept = kept_mapping(mapping, layout);
-    let in_table = layout.table.is_some_and(|(start, end)| mapping.start >= start && mapping.end <= end);
+    let in_table = layout
+        .table
+        .is_some_and(|(start, end)| mapping.start >= start && mapping.end <= end);
     if kept {
-        dump.regions.push((mapping.start, mapping.end - mapping.start, mapping.protection));
+        dump.regions.push((
+            mapping.start,
+            mapping.end - mapping.start,
+            mapping.protection,
+        ));
     }
     if (kept || in_table) && mapping.protection & libc::PROT_READ as u64 != 0 {
         for (start, end) in resident_runs(mapping.start, mapping.end) {
@@ -249,7 +315,15 @@ fn record_mapping(dump: &mut Dump, mapping: &Mapping, layout: &Layout) {
         }
     }
     if is_foreign(mapping, layout, kept, in_table) {
-        dump.foreign.push((mapping.start, mapping.end, if mapping.name.is_empty() { format!("anonymous {:#x}", mapping.start) } else { mapping.name.clone() }));
+        dump.foreign.push((
+            mapping.start,
+            mapping.end,
+            if mapping.name.is_empty() {
+                format!("anonymous {:#x}", mapping.start)
+            } else {
+                mapping.name.clone()
+            },
+        ));
     }
 }
 
@@ -260,19 +334,24 @@ fn record_mapping(dump: &mut Dump, mapping: &Mapping, layout: &Layout) {
 fn kept_mapping(mapping: &Mapping, layout: &Layout) -> bool {
     let earlier = layout.before.contains(&(mapping.start, mapping.end));
     let fixed = quench_alloc::fixed_space_range();
-    mapping.anonymous() && !earlier && (fixed.start as u64..fixed.end as u64).contains(&mapping.start)
+    mapping.anonymous()
+        && !earlier
+        && (fixed.start as u64..fixed.end as u64).contains(&mapping.start)
 }
 
 /// Whether a mapping lies in the writable part of the image's own layout.
 fn in_image(mapping: &Mapping, layout: &Layout) -> bool {
-    layout.writable.iter().any(|&(start, end)| mapping.start < end.next_multiple_of(PAGE as u64) && mapping.end > start)
+    layout.writable.iter().any(|&(start, end)| {
+        mapping.start < end.next_multiple_of(PAGE as u64) && mapping.end > start
+    })
 }
 
 /// Whether a dump carries no pages of a mapping: the process's own (its stack, heap and vdso, or
 /// a file it did not load as its image) or an anonymous one no kept run, table or image claims.
 fn is_foreign(mapping: &Mapping, layout: &Layout, kept: bool, in_table: bool) -> bool {
     let process = ["[stack]", "[heap]", "[vdso]", "[vvar]"].contains(&mapping.name.as_str())
-        || (mapping.name.starts_with('/') && Some(mapping.name.as_str()) != layout.image.as_deref());
+        || (mapping.name.starts_with('/')
+            && Some(mapping.name.as_str()) != layout.image.as_deref());
     let ours = (layout.stack..layout.arena_end).contains(&mapping.start);
     process || (mapping.anonymous() && !kept && !ours && !in_table && !in_image(mapping, layout))
 }

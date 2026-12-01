@@ -112,7 +112,11 @@ impl Vm {
     }
 
     /// `step`, an iterator's next result, required to be an object.
-    pub(super) fn require_iterator_result(&mut self, p: &ResidualProgram, step: Value) -> Result<(), JsError> {
+    pub(super) fn require_iterator_result(
+        &mut self,
+        p: &ResidualProgram,
+        step: Value,
+    ) -> Result<(), JsError> {
         if self.is_object_like(step) {
             return Ok(());
         }

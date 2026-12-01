@@ -6,8 +6,11 @@
 //! `availOutBefore`, `inOff`, `flushFlag`) on the handle itself.
 
 use super::stream_shared_vm::{eos, inherit, next_tick, number, put_number};
-use crate::modules::js::{arg, call_method, captures, closure, get, is_nullish, is_undefined, put, set_capture, Context, Outcome};
 use super::zlib_constants::{self as constants, Mode};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, is_undefined, put,
+    set_capture,
+};
 use quench_runtime::{BuiltinBrand, DescriptorFields, RootId, RootedError, ValueType};
 
 const MODULE_CACHE: &str = "\0builtin:zlib";
@@ -56,18 +59,39 @@ impl Internal {
     }
 
     fn make(self, c: &mut Context<'_>) -> Outcome {
-        let function = |c: &mut Context<'_>, operation: quench_runtime::HostFunctionId, name: &str| {
-            c.host_function_named(operation, name)
-        };
+        let function =
+            |c: &mut Context<'_>, operation: quench_runtime::HostFunctionId, name: &str| {
+                c.host_function_named(operation, name)
+            };
         match self {
             Self::FlushFlag => Ok(c.symbol_rooted(Some("kFlushFlag"))),
             Self::Error => Ok(c.symbol_rooted(Some("kError"))),
             Self::FlushBuffers => flush_buffers(c),
-            Self::ProcessCallback => function(c, crate::host::shared_vm::operation!("zlibProcessCallback"), "processCallback"),
-            Self::OnError => function(c, crate::host::shared_vm::operation!("zlibOnError"), "zlibOnError"),
-            Self::BufferOnData => function(c, crate::host::shared_vm::operation!("zlibBufferOnData"), "zlibBufferOnData"),
-            Self::BufferOnError => function(c, crate::host::shared_vm::operation!("zlibBufferOnError"), "zlibBufferOnError"),
-            Self::BufferOnEnd => function(c, crate::host::shared_vm::operation!("zlibBufferOnEnd"), "zlibBufferOnEnd"),
+            Self::ProcessCallback => function(
+                c,
+                crate::host::shared_vm::operation!("zlibProcessCallback"),
+                "processCallback",
+            ),
+            Self::OnError => function(
+                c,
+                crate::host::shared_vm::operation!("zlibOnError"),
+                "zlibOnError",
+            ),
+            Self::BufferOnData => function(
+                c,
+                crate::host::shared_vm::operation!("zlibBufferOnData"),
+                "zlibBufferOnData",
+            ),
+            Self::BufferOnError => function(
+                c,
+                crate::host::shared_vm::operation!("zlibBufferOnError"),
+                "zlibBufferOnError",
+            ),
+            Self::BufferOnEnd => function(
+                c,
+                crate::host::shared_vm::operation!("zlibBufferOnEnd"),
+                "zlibBufferOnEnd",
+            ),
         }
     }
 }
@@ -116,7 +140,10 @@ impl Family {
                 flush: constants::BROTLI_OPERATION_PROCESS,
                 finish: constants::BROTLI_OPERATION_FINISH,
                 full: constants::BROTLI_OPERATION_FLUSH,
-                bounds: (constants::BROTLI_OPERATION_PROCESS, constants::BROTLI_OPERATION_EMIT_METADATA),
+                bounds: (
+                    constants::BROTLI_OPERATION_PROCESS,
+                    constants::BROTLI_OPERATION_EMIT_METADATA,
+                ),
             },
             Self::Zstd => Flushes {
                 flush: constants::ZSTD_E_CONTINUE,
@@ -175,7 +202,11 @@ const CONVENIENCE: [(&str, &str, &str); 11] = [
     ("gunzip", "gunzipSync", "Gunzip"),
     ("inflateRaw", "inflateRawSync", "InflateRaw"),
     ("brotliCompress", "brotliCompressSync", "BrotliCompress"),
-    ("brotliDecompress", "brotliDecompressSync", "BrotliDecompress"),
+    (
+        "brotliDecompress",
+        "brotliDecompressSync",
+        "BrotliDecompress",
+    ),
     ("zstdCompress", "zstdCompressSync", "ZstdCompress"),
     ("zstdDecompress", "zstdDecompressSync", "ZstdDecompress"),
 ];
@@ -218,9 +249,9 @@ const UNEXPORTED_CONSTANTS: &str = "BROTLI";
 
 /// The words of a `DEP0108` warning for `bytesRead`'s getter and setter.
 const BYTES_READ_DEPRECATION: &str = "DEP0108";
-const BYTES_READ_GET_WARNING: &str =
-    "zlib.bytesRead is deprecated and will change its meaning in the future. Use zlib.bytesWritten instead.";
-const BYTES_READ_SET_WARNING: &str = "Setting zlib.bytesRead is deprecated. This feature will be removed in the future.";
+const BYTES_READ_GET_WARNING: &str = "zlib.bytesRead is deprecated and will change its meaning in the future. Use zlib.bytesWritten instead.";
+const BYTES_READ_SET_WARNING: &str =
+    "Setting zlib.bytesRead is deprecated. This feature will be removed in the future.";
 
 /// An unset slot in a parameter array (`fill(-1)` on a `Uint32Array`).
 const UNSET_PARAMETER: u32 = u32::MAX;
@@ -256,7 +287,9 @@ fn plain_error(c: &mut Context<'_>, message: &str, code: &'static str) -> Outcom
 /// `ERR_OUT_OF_RANGE(name, range, value)`.
 fn out_of_range(c: &mut Context<'_>, name: &str, range: &str, value: RootId) -> RootedError {
     let built = super::util_shared_vm::range_error_received(c, value).and_then(|received| {
-        let message = format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
+        let message = format!(
+            "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
+        );
         range_error(c, &message, crate::modules::codes::OUT_OF_RANGE)
     });
     thrown(c, built)
@@ -283,7 +316,11 @@ fn internal_assertion(c: &mut Context<'_>, message: Option<&str>) -> RootedError
 // ---------------------------------------------------------------------------------------
 
 /// `checkFiniteNumber(value, name)`: the number, or `None` for `undefined` and `NaN`.
-fn finite_number(c: &mut Context<'_>, value: RootId, name: &str) -> Result<Option<f64>, RootedError> {
+fn finite_number(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<Option<f64>, RootedError> {
     if is_undefined(c, value) {
         return Ok(None);
     }
@@ -309,9 +346,12 @@ fn in_range_or(
 ) -> Result<f64, RootedError> {
     match finite_number(c, value, name)? {
         None => Ok(default),
-        Some(number) if number < lower || number > upper => {
-            Err(out_of_range(c, name, &format!(">= {lower} and <= {upper}"), value))
-        }
+        Some(number) if number < lower || number > upper => Err(out_of_range(
+            c,
+            name,
+            &format!(">= {lower} and <= {upper}"),
+            value,
+        )),
         Some(number) => Ok(number),
     }
 }
@@ -385,7 +425,10 @@ fn flush_buffers(c: &mut Context<'_>) -> Outcome {
 // ---------------------------------------------------------------------------------------
 
 fn mode_of(value: f64) -> Option<Mode> {
-    PUBLIC_CLASSES.iter().map(|(_, mode)| *mode).find(|mode| *mode as i32 as f64 == value)
+    PUBLIC_CLASSES
+        .iter()
+        .map(|(_, mode)| *mode)
+        .find(|mode| *mode as i32 as f64 == value)
 }
 
 /// `new Deflate(options)` and its siblings: the class closes over `[mode, class]`.
@@ -396,11 +439,15 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
     let options = arg(c, args, 0);
     if mode == Mode::DeflateRaw && c.truthy_rooted(options)? {
         let bits = get(c, options, "windowBits")?;
-        if c.rooted_value(bits).and_then(|value| value.as_number()) == Some(constants::Z_MIN_WINDOWBITS) {
+        if c.rooted_value(bits).and_then(|value| value.as_number())
+            == Some(constants::Z_MIN_WINDOWBITS)
+        {
             put_number(c, options, "windowBits", constants::Z_MIN_WINDOWBITS + 1.0)?;
         }
     }
-    if c.new_target_rooted().is_none() && !(c.is_object_rooted(this)? && c.instance_of_rooted(this, class)?) {
+    if c.new_target_rooted().is_none()
+        && !(c.is_object_rooted(this)? && c.instance_of_rooted(this, class)?)
+    {
         return c.construct_rooted(class, class, &[options]);
     }
     match Family::of(mode) {
@@ -431,7 +478,12 @@ fn write_state(c: &mut Context<'_>) -> Outcome {
 }
 
 /// `Zlib(opts, mode)`: the zlib-backed streams.
-fn initialize_zlib(c: &mut Context<'_>, this: RootId, options: RootId, mode: Mode) -> Result<(), RootedError> {
+fn initialize_zlib(
+    c: &mut Context<'_>,
+    this: RootId,
+    options: RootId,
+    mode: Mode,
+) -> Result<(), RootedError> {
     let mut window_bits = constants::Z_DEFAULT_WINDOWBITS;
     let mut level = constants::Z_DEFAULT_COMPRESSION;
     let mut memory_level = constants::Z_DEFAULT_MEMLEVEL;
@@ -439,7 +491,8 @@ fn initialize_zlib(c: &mut Context<'_>, this: RootId, options: RootId, mode: Mod
     let mut dictionary = c.undefined();
     if c.truthy_rooted(options)? {
         let bits = get(c, options, "windowBits")?;
-        let unset = is_nullish(c, bits) || c.rooted_value(bits).and_then(|value| value.as_number()) == Some(0.0);
+        let unset = is_nullish(c, bits)
+            || c.rooted_value(bits).and_then(|value| value.as_number()) == Some(0.0);
         if unset && matches!(mode, Mode::Inflate | Mode::Gunzip | Mode::Unzip) {
             window_bits = 0.0;
         } else {
@@ -492,7 +545,14 @@ fn initialize_zlib(c: &mut Context<'_>, this: RootId, options: RootId, mode: Mod
     put(c, this, "_writeState", state)?;
     let callback = internal(c, Internal::ProcessCallback)?;
     let values = [window_bits, level, memory_level, strategy].map(|value| c.number(value));
-    call_method(c, handle, "init", &[values[0], values[1], values[2], values[3], state, callback, dictionary])?;
+    call_method(
+        c,
+        handle,
+        "init",
+        &[
+            values[0], values[1], values[2], values[3], state, callback, dictionary,
+        ],
+    )?;
     initialize_base(c, this, options, handle, Family::Zlib)?;
     put_number(c, this, "_level", level)?;
     put_number(c, this, "_strategy", strategy)?;
@@ -509,7 +569,11 @@ fn parameters(
     code: &'static str,
 ) -> Outcome {
     let mut values = vec![UNSET_PARAMETER; largest as usize + 1];
-    let given = if c.truthy_rooted(options)? { get(c, options, "params")? } else { c.undefined() };
+    let given = if c.truthy_rooted(options)? {
+        get(c, options, "params")?
+    } else {
+        c.undefined()
+    };
     if c.truthy_rooted(given)? {
         for key in c.enumerable_own_keys_rooted(given, false, true)? {
             let name = c.to_string(key)?;
@@ -521,21 +585,50 @@ fn parameters(
             };
             let value = c.get_property_rooted(given, key)?;
             values[slot] = match c.rooted_value(value) {
-                Some(value) if value.as_bool().is_some() => u32::from(value.as_bool() == Some(true)),
-                Some(value) if value.as_number().is_some() => quench_runtime::units::to_uint32(value.as_number().unwrap_or_default()),
-                _ => return Err(invalid_type(c, value, "options.params[key]", "of type number")),
+                Some(value) if value.as_bool().is_some() => {
+                    u32::from(value.as_bool() == Some(true))
+                }
+                Some(value) if value.as_number().is_some() => {
+                    quench_runtime::units::to_uint32(value.as_number().unwrap_or_default())
+                }
+                _ => {
+                    return Err(invalid_type(
+                        c,
+                        value,
+                        "options.params[key]",
+                        "of type number",
+                    ));
+                }
             };
         }
     }
-    let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_ne_bytes()).collect();
+    let bytes: Vec<u8> = values
+        .iter()
+        .flat_map(|value| value.to_ne_bytes())
+        .collect();
     c.uint8_array_from_rooted(bytes)
 }
 
 /// `Brotli(opts, mode)`.
-fn initialize_brotli(c: &mut Context<'_>, this: RootId, options: RootId, mode: Mode) -> Result<(), RootedError> {
+fn initialize_brotli(
+    c: &mut Context<'_>,
+    this: RootId,
+    options: RootId,
+    mode: Mode,
+) -> Result<(), RootedError> {
     let largest = constants::largest_with_prefix(BROTLI_PARAMETERS);
-    let params = parameters(c, options, largest, |key| format!("{key} is not a valid Brotli parameter"), crate::modules::codes::BROTLI_INVALID_PARAM)?;
-    let class = if mode == Mode::BrotliDecompress { "BrotliDecoder" } else { "BrotliEncoder" };
+    let params = parameters(
+        c,
+        options,
+        largest,
+        |key| format!("{key} is not a valid Brotli parameter"),
+        crate::modules::codes::BROTLI_INVALID_PARAM,
+    )?;
+    let class = if mode == Mode::BrotliDecompress {
+        "BrotliDecoder"
+    } else {
+        "BrotliEncoder"
+    };
     let handle = binding_handle(c, class, mode)?;
     let state = write_state(c)?;
     put(c, this, "_writeState", state)?;
@@ -546,32 +639,72 @@ fn initialize_brotli(c: &mut Context<'_>, this: RootId, options: RootId, mode: M
 
 /// `new Zstd(opts, mode, ...)`: `_writeState` is set after the base, as a class's
 /// `super()` must run first.
-fn initialize_zstd(c: &mut Context<'_>, this: RootId, options: RootId, mode: Mode) -> Result<(), RootedError> {
-    let prefix = if mode == Mode::ZstdCompress { ZSTD_COMPRESS_PARAMETERS } else { ZSTD_DECOMPRESS_PARAMETERS };
+fn initialize_zstd(
+    c: &mut Context<'_>,
+    this: RootId,
+    options: RootId,
+    mode: Mode,
+) -> Result<(), RootedError> {
+    let prefix = if mode == Mode::ZstdCompress {
+        ZSTD_COMPRESS_PARAMETERS
+    } else {
+        ZSTD_DECOMPRESS_PARAMETERS
+    };
     let largest = constants::largest_with_prefix(prefix);
-    let params = parameters(c, options, largest, |key| format!("{key} is not a valid zstd parameter"), crate::modules::codes::ZSTD_INVALID_PARAM)?;
-    let class = if mode == Mode::ZstdCompress { "ZstdCompress" } else { "ZstdDecompress" };
+    let params = parameters(
+        c,
+        options,
+        largest,
+        |key| format!("{key} is not a valid zstd parameter"),
+        crate::modules::codes::ZSTD_INVALID_PARAM,
+    )?;
+    let class = if mode == Mode::ZstdCompress {
+        "ZstdCompress"
+    } else {
+        "ZstdDecompress"
+    };
     let handle = binding_handle(c, class, mode)?;
     let undefined = c.undefined();
     let (pledged, dictionary) = if c.truthy_rooted(options)? {
         let pledged = get(c, options, "pledgedSrcSize")?;
-        let pledged = if is_nullish(c, pledged) { undefined } else { pledged };
+        let pledged = if is_nullish(c, pledged) {
+            undefined
+        } else {
+            pledged
+        };
         let dictionary = get(c, options, "dictionary")?;
-        let usable = c.truthy_rooted(dictionary)? && brand(c, dictionary, BuiltinBrand::ArrayBufferView)?;
+        let usable =
+            c.truthy_rooted(dictionary)? && brand(c, dictionary, BuiltinBrand::ArrayBufferView)?;
         (pledged, if usable { dictionary } else { undefined })
     } else {
         (undefined, undefined)
     };
     let state = write_state(c)?;
     let callback = internal(c, Internal::ProcessCallback)?;
-    call_method(c, handle, "init", &[params, pledged, state, callback, dictionary])?;
+    call_method(
+        c,
+        handle,
+        "init",
+        &[params, pledged, state, callback, dictionary],
+    )?;
     initialize_base(c, this, options, handle, Family::Zstd)?;
     put(c, this, "_writeState", state)
 }
 
 /// `ZlibBase(opts, mode, handle, defaults)`: the Transform over a handle.
-fn initialize_base(c: &mut Context<'_>, this: RootId, options: RootId, handle: RootId, family: Family) -> Result<(), RootedError> {
-    let Flushes { mut flush, mut finish, full, bounds } = family.flushes();
+fn initialize_base(
+    c: &mut Context<'_>,
+    this: RootId,
+    options: RootId,
+    handle: RootId,
+    family: Family,
+) -> Result<(), RootedError> {
+    let Flushes {
+        mut flush,
+        mut finish,
+        full,
+        bounds,
+    } = family.flushes();
     let mut chunk_size = constants::Z_DEFAULT_CHUNK;
     let mut max_output = super::buffer_module::MAX_LENGTH;
     let mut options = options;
@@ -582,7 +715,12 @@ fn initialize_base(c: &mut Context<'_>, this: RootId, options: RootId, handle: R
             None => constants::Z_DEFAULT_CHUNK,
             Some(small) if small < constants::Z_MIN_CHUNK => {
                 let minimum = constants::Z_MIN_CHUNK;
-                return Err(out_of_range(c, "options.chunkSize", &format!(">= {minimum}"), size));
+                return Err(out_of_range(
+                    c,
+                    "options.chunkSize",
+                    &format!(">= {minimum}"),
+                    size,
+                ));
             }
             Some(size) => size,
         };
@@ -667,7 +805,12 @@ fn close_handle(c: &mut Context<'_>, engine: RootId) -> Result<(), RootedError> 
 
 /// `processChunkSync(self, chunk, flushFlag)`: run the handle until it leaves output room,
 /// collecting what it wrote.
-fn process_chunk_sync(c: &mut Context<'_>, engine: RootId, chunk: RootId, flush: RootId) -> Outcome {
+fn process_chunk_sync(
+    c: &mut Context<'_>,
+    engine: RootId,
+    chunk: RootId,
+    flush: RootId,
+) -> Outcome {
     let mut available_in = byte_length(c, chunk)?;
     let chunk_size = number(c, engine, "_chunkSize")?;
     let mut offset = number(c, engine, "_outOffset")?;
@@ -681,12 +824,23 @@ fn process_chunk_sync(c: &mut Context<'_>, engine: RootId, chunk: RootId, flush:
     let mut buffer = get(c, engine, "_outBuffer")?;
     let undefined = c.undefined();
     let seen = c.array_rooted(&[undefined])?;
-    let listener = c.host_function_named_with_data(crate::host::shared_vm::operation!("zlibSyncOnError"), "onError", seen)?;
+    let listener = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("zlibSyncOnError"),
+        "onError",
+        seen,
+    )?;
     super::stream_shared_vm::on(c, engine, "error", listener)?;
     let error_key = internal(c, Internal::Error)?;
     loop {
         let values = [in_offset, available_in, offset, available_out].map(|value| c.number(value));
-        call_method(c, handle, "writeSync", &[flush, chunk, values[0], values[1], buffer, values[2], values[3]])?;
+        call_method(
+            c,
+            handle,
+            "writeSync",
+            &[
+                flush, chunk, values[0], values[1], buffer, values[2], values[3],
+            ],
+        )?;
         let error = get(c, seen, "0")?;
         if c.truthy_rooted(error)? {
             return Err(c.throw(error));
@@ -762,12 +916,22 @@ fn buffer_too_large(c: &mut Context<'_>, maximum: f64) -> RootedError {
 fn create_buffer_too_large(c: &mut Context<'_>, maximum: f64) -> Outcome {
     let maximum = c.number(maximum);
     let maximum = c.to_string(maximum)?;
-    range_error(c, &format!("Cannot create a Buffer larger than {maximum} bytes"), crate::modules::codes::BUFFER_TOO_LARGE)
+    range_error(
+        c,
+        &format!("Cannot create a Buffer larger than {maximum} bytes"),
+        crate::modules::codes::BUFFER_TOO_LARGE,
+    )
 }
 
 /// `processChunk(self, chunk, flushFlag, cb)`: start an asynchronous write; the handle
 /// calls `processCallback` when it completes.
-fn process_chunk(c: &mut Context<'_>, engine: RootId, chunk: RootId, flush: RootId, callback: RootId) -> Result<(), RootedError> {
+fn process_chunk(
+    c: &mut Context<'_>,
+    engine: RootId,
+    chunk: RootId,
+    flush: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     let handle = get(c, engine, "_handle")?;
     if !c.truthy_rooted(handle)? {
         return next_tick(c, callback, &[]);
@@ -783,7 +947,14 @@ fn process_chunk(c: &mut Context<'_>, engine: RootId, chunk: RootId, flush: Root
     put(c, handle, "flushFlag", flush)?;
     let buffer = get(c, engine, "_outBuffer")?;
     let values = [0.0, available_in, offset, chunk_size - offset].map(|value| c.number(value));
-    call_method(c, handle, "write", &[flush, chunk, values[0], values[1], buffer, values[2], values[3]])?;
+    call_method(
+        c,
+        handle,
+        "write",
+        &[
+            flush, chunk, values[0], values[1], buffer, values[2], values[3],
+        ],
+    )?;
     Ok(())
 }
 
@@ -796,7 +967,20 @@ fn continue_write(c: &mut Context<'_>, handle: RootId, engine: RootId) -> Result
     let buffer = get(c, engine, "_outBuffer")?;
     let offset = get(c, engine, "_outOffset")?;
     let chunk_size = get(c, engine, "_chunkSize")?;
-    call_method(c, handle, "write", &[flush, input, in_offset, available_in, buffer, offset, chunk_size])?;
+    call_method(
+        c,
+        handle,
+        "write",
+        &[
+            flush,
+            input,
+            in_offset,
+            available_in,
+            buffer,
+            offset,
+            chunk_size,
+        ],
+    )?;
     Ok(())
 }
 
@@ -846,7 +1030,12 @@ pub(crate) fn process_callback(c: &mut Context<'_>, handle: RootId, _: &[RootId]
         put_number(c, handle, "availInBefore", in_after)?;
         if full {
             let old_read = get(c, engine, "_read")?;
-            let resume = closure(c, crate::host::shared_vm::operation!("zlibResumeOnRead"), "", &[engine, handle, old_read])?;
+            let resume = closure(
+                c,
+                crate::host::shared_vm::operation!("zlibResumeOnRead"),
+                "",
+                &[engine, handle, old_read],
+            )?;
             put(c, engine, "_read", resume)?;
         } else {
             continue_write(c, handle, engine)?;
@@ -997,7 +1186,11 @@ pub(crate) fn destroy(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
 
 fn open_handle(c: &mut Context<'_>, this: RootId) -> Outcome {
     let handle = get(c, this, "_handle")?;
-    if c.truthy_rooted(handle)? { Ok(handle) } else { Err(internal_assertion(c, Some("zlib binding closed"))) }
+    if c.truthy_rooted(handle)? {
+        Ok(handle)
+    } else {
+        Err(internal_assertion(c, Some("zlib binding closed")))
+    }
 }
 
 /// `reset()`.
@@ -1009,12 +1202,31 @@ pub(crate) fn reset(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome 
 /// `params(level, strategy, callback)`: change them after a sync flush.
 pub(crate) fn params(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let (level, strategy, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
-    in_range_or(c, level, "level", (constants::Z_MIN_LEVEL, constants::Z_MAX_LEVEL), f64::NAN)?;
-    in_range_or(c, strategy, "strategy", (constants::Z_DEFAULT_STRATEGY, constants::Z_FIXED), f64::NAN)?;
+    in_range_or(
+        c,
+        level,
+        "level",
+        (constants::Z_MIN_LEVEL, constants::Z_MAX_LEVEL),
+        f64::NAN,
+    )?;
+    in_range_or(
+        c,
+        strategy,
+        "strategy",
+        (constants::Z_DEFAULT_STRATEGY, constants::Z_FIXED),
+        f64::NAN,
+    )?;
     let current_level = get(c, this, "_level")?;
     let current_strategy = get(c, this, "_strategy")?;
-    if !c.strict_equal_rooted(current_level, level)? || !c.strict_equal_rooted(current_strategy, strategy)? {
-        let after = closure(c, crate::host::shared_vm::operation!("zlibParamsAfterFlush"), "bound paramsAfterFlushCallback", &[this, level, strategy, callback])?;
+    if !c.strict_equal_rooted(current_level, level)?
+        || !c.strict_equal_rooted(current_strategy, strategy)?
+    {
+        let after = closure(
+            c,
+            crate::host::shared_vm::operation!("zlibParamsAfterFlush"),
+            "bound paramsAfterFlushCallback",
+            &[this, level, strategy, callback],
+        )?;
         let kind = c.number(constants::Z_SYNC_FLUSH);
         call_method(c, this, "flush", &[kind, after])?;
     } else {
@@ -1128,14 +1340,17 @@ pub(crate) fn sync_wrapper(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
 /// `asyncBufferWrapper(buffer, opts, callback)`, closing over the class.
 pub(crate) fn async_wrapper(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let class = c.host_function_data()?;
-    let (mut buffer, mut options, mut callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (mut buffer, mut options, mut callback) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     if is_function(c, options) {
         callback = options;
         options = c.object_rooted()?;
     }
     let engine = c.construct_rooted(class, class, &[options])?;
     require_function(c, callback, "callback")?;
-    if brand(c, buffer, BuiltinBrand::ArrayBufferView)? && !brand(c, buffer, BuiltinBrand::Uint8Array)? {
+    if brand(c, buffer, BuiltinBrand::ArrayBufferView)?
+        && !brand(c, buffer, BuiltinBrand::Uint8Array)?
+    {
         let memory = get(c, buffer, "buffer")?;
         let offset = get(c, buffer, "byteOffset")?;
         let length = get(c, buffer, "byteLength")?;
@@ -1147,7 +1362,11 @@ pub(crate) fn async_wrapper(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
     put(c, engine, "buffers", null)?;
     put_number(c, engine, "nread", 0.0)?;
     put(c, engine, "cb", callback)?;
-    for (event, listener) in [("data", Internal::BufferOnData), ("error", Internal::BufferOnError), ("end", Internal::BufferOnEnd)] {
+    for (event, listener) in [
+        ("data", Internal::BufferOnData),
+        ("error", Internal::BufferOnError),
+        ("end", Internal::BufferOnEnd),
+    ] {
         let listener = internal(c, listener)?;
         super::stream_shared_vm::on(c, engine, event, listener)?;
     }
@@ -1218,10 +1437,19 @@ pub(crate) fn factory(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcom
 pub(crate) fn crc32(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let data = arg(c, args, 0);
     if !crate::modules::js::is_string(c, data) && !brand(c, data, BuiltinBrand::ArrayBufferView)? {
-        return Err(invalid_type(c, data, "data", "of type string or an instance of Buffer, TypedArray, or DataView"));
+        return Err(invalid_type(
+            c,
+            data,
+            "data",
+            "of type string or an instance of Buffer, TypedArray, or DataView",
+        ));
     }
     let value = arg(c, args, 1);
-    let value = if is_undefined(c, value) { c.number(0.0) } else { value };
+    let value = if is_undefined(c, value) {
+        c.number(0.0)
+    } else {
+        value
+    };
     let Some(number) = c.rooted_value(value).and_then(|value| value.as_number()) else {
         return Err(invalid_type(c, value, "value", "of type number"));
     };
@@ -1229,7 +1457,12 @@ pub(crate) fn crc32(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome 
         return Err(out_of_range(c, "value", "an integer", value));
     }
     if !(0.0..=f64::from(u32::MAX)).contains(&number) {
-        return Err(out_of_range(c, "value", &format!(">= 0 && <= {}", u32::MAX), value));
+        return Err(out_of_range(
+            c,
+            "value",
+            &format!(">= 0 && <= {}", u32::MAX),
+            value,
+        ));
     }
     let undefined = c.undefined();
     super::zlib_native_shared_vm::crc32(c, undefined, &[data, value])
@@ -1239,14 +1472,26 @@ pub(crate) fn crc32(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome 
 // The module
 // ---------------------------------------------------------------------------------------
 
-fn method(c: &mut Context<'_>, target: RootId, name: &str, operation: quench_runtime::HostFunctionId, function_name: &str) -> Result<(), RootedError> {
+fn method(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    operation: quench_runtime::HostFunctionId,
+    function_name: &str,
+) -> Result<(), RootedError> {
     let function = c.host_function_named(operation, function_name)?;
     let key = c.string_rooted(name);
     c.define_data_property_rooted(target, key, function, true, true, true)?;
     Ok(())
 }
 
-fn accessor(c: &mut Context<'_>, target: RootId, name: &str, getter: RootId, setter: Option<RootId>) -> Result<(), RootedError> {
+fn accessor(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    getter: RootId,
+    setter: Option<RootId>,
+) -> Result<(), RootedError> {
     let key = c.string_rooted(name);
     let fields = DescriptorFields {
         get: Some(getter),
@@ -1260,7 +1505,8 @@ fn accessor(c: &mut Context<'_>, target: RootId, name: &str, getter: RootId, set
 }
 
 fn abstract_class(c: &mut Context<'_>, name: &str, parent: RootId) -> Outcome {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("zlibAbstract"), name)?;
+    let constructor =
+        c.host_constructor_named(crate::host::shared_vm::operation!("zlibAbstract"), name)?;
     inherit(c, constructor, parent)?;
     Ok(constructor)
 }
@@ -1272,18 +1518,40 @@ fn base_class(c: &mut Context<'_>, transform: RootId) -> Outcome {
     let getter = c.host_function_named(crate::host::shared_vm::operation!("zlibClosed"), "get")?;
     accessor(c, prototype, "_closed", getter, None)?;
     let warned = c.boolean(false);
-    let getter = closure(c, crate::host::shared_vm::operation!("zlibBytesRead"), "deprecated", &[warned])?;
-    let setter = closure(c, crate::host::shared_vm::operation!("zlibSetBytesRead"), "deprecated", &[warned])?;
+    let getter = closure(
+        c,
+        crate::host::shared_vm::operation!("zlibBytesRead"),
+        "deprecated",
+        &[warned],
+    )?;
+    let setter = closure(
+        c,
+        crate::host::shared_vm::operation!("zlibSetBytesRead"),
+        "deprecated",
+        &[warned],
+    )?;
     accessor(c, prototype, "bytesRead", getter, Some(setter))?;
     for (name, operation) in [
         ("reset", crate::host::shared_vm::operation!("zlibReset")),
-        ("_flush", crate::host::shared_vm::operation!("zlibFlushLast")),
+        (
+            "_flush",
+            crate::host::shared_vm::operation!("zlibFlushLast"),
+        ),
         ("_final", crate::host::shared_vm::operation!("zlibFinal")),
         ("flush", crate::host::shared_vm::operation!("zlibFlush")),
         ("close", crate::host::shared_vm::operation!("zlibClose")),
-        ("_destroy", crate::host::shared_vm::operation!("zlibDestroy")),
-        ("_transform", crate::host::shared_vm::operation!("zlibTransform")),
-        ("_processChunk", crate::host::shared_vm::operation!("zlibProcessChunk")),
+        (
+            "_destroy",
+            crate::host::shared_vm::operation!("zlibDestroy"),
+        ),
+        (
+            "_transform",
+            crate::host::shared_vm::operation!("zlibTransform"),
+        ),
+        (
+            "_processChunk",
+            crate::host::shared_vm::operation!("zlibProcessChunk"),
+        ),
     ] {
         method(c, prototype, name, operation, "")?;
     }
@@ -1298,11 +1566,17 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     for which in Internal::ALL {
         let value = which.make(c)?;
         let value = c.retain(value)?;
-        shared.borrow_mut().builtin_cache.insert(which.key().to_owned(), value);
+        shared
+            .borrow_mut()
+            .builtin_cache
+            .insert(which.key().to_owned(), value);
     }
     let module = build(c)?;
     let retained = c.retain(module)?;
-    shared.borrow_mut().builtin_cache.insert(MODULE_CACHE.to_owned(), retained);
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(MODULE_CACHE.to_owned(), retained);
     Ok(module)
 }
 
@@ -1312,17 +1586,32 @@ fn build(c: &mut Context<'_>) -> Outcome {
     let base = base_class(c, transform)?;
     let zlib = abstract_class(c, "Zlib", base)?;
     let zlib_prototype = get(c, zlib, "prototype")?;
-    method(c, zlib_prototype, "params", crate::host::shared_vm::operation!("zlibParams"), "params")?;
+    method(
+        c,
+        zlib_prototype,
+        "params",
+        crate::host::shared_vm::operation!("zlibParams"),
+        "params",
+    )?;
     let brotli = abstract_class(c, "Brotli", zlib)?;
     let zstd = abstract_class(c, "Zstd", base)?;
     let module = c.object_rooted()?;
-    method(c, module, "crc32", crate::host::shared_vm::operation!("zlibCrc32"), "crc32")?;
+    method(
+        c,
+        module,
+        "crc32",
+        crate::host::shared_vm::operation!("zlibCrc32"),
+        "crc32",
+    )?;
     let mut classes = Vec::with_capacity(PUBLIC_CLASSES.len());
     for (name, mode) in PUBLIC_CLASSES {
         let mode_value = c.number(mode as i32 as f64);
         let data = c.array_rooted(&[mode_value])?;
-        let constructor =
-            c.host_constructor_named_with_data(crate::host::shared_vm::operation!("zlibConstruct"), name, data)?;
+        let constructor = c.host_constructor_named_with_data(
+            crate::host::shared_vm::operation!("zlibConstruct"),
+            name,
+            data,
+        )?;
         let index = c.number(1.0);
         c.set_property_rooted(data, index, constructor, data)?;
         let parent = match Family::of(mode) {
@@ -1335,21 +1624,40 @@ fn build(c: &mut Context<'_>) -> Outcome {
         c.define_data_property_rooted(module, key, constructor, true, true, true)?;
         classes.push((name, constructor));
     }
-    let class_named = |name: &str| classes.iter().find(|(class, _)| *class == name).map(|(_, constructor)| *constructor);
+    let class_named = |name: &str| {
+        classes
+            .iter()
+            .find(|(class, _)| *class == name)
+            .map(|(_, constructor)| *constructor)
+    };
     for (asynchronous, synchronous, class) in CONVENIENCE {
-        let class = class_named(class).ok_or_else(|| RootedError::host("zlib convenience class missing"))?;
-        for (name, operation, function_name) in
-            [(asynchronous, crate::host::shared_vm::operation!("zlibAsyncWrapper"), "asyncBufferWrapper"), (synchronous, crate::host::shared_vm::operation!("zlibSyncWrapper"), "syncBufferWrapper")]
-        {
-            let function =
-                c.host_function_named_with_data(operation, function_name, class)?;
+        let class = class_named(class)
+            .ok_or_else(|| RootedError::host("zlib convenience class missing"))?;
+        for (name, operation, function_name) in [
+            (
+                asynchronous,
+                crate::host::shared_vm::operation!("zlibAsyncWrapper"),
+                "asyncBufferWrapper",
+            ),
+            (
+                synchronous,
+                crate::host::shared_vm::operation!("zlibSyncWrapper"),
+                "syncBufferWrapper",
+            ),
+        ] {
+            let function = c.host_function_named_with_data(operation, function_name, class)?;
             let key = c.string_rooted(name);
             c.define_data_property_rooted(module, key, function, true, true, true)?;
         }
     }
     for (name, class) in FACTORIES {
-        let class = class_named(class).ok_or_else(|| RootedError::host("zlib factory class missing"))?;
-        let function = c.host_function_named_with_data(crate::host::shared_vm::operation!("zlibFactory"), "value", class)?;
+        let class =
+            class_named(class).ok_or_else(|| RootedError::host("zlib factory class missing"))?;
+        let function = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("zlibFactory"),
+            "value",
+            class,
+        )?;
         let key = c.string_rooted(name);
         c.define_data_property_rooted(module, key, function, false, true, true)?;
     }
@@ -1360,7 +1668,9 @@ fn build(c: &mut Context<'_>) -> Outcome {
     let key = c.string_rooted("codes");
     c.define_data_property_rooted(module, key, codes, false, true, false)?;
     for key in c.own_keys_rooted(constants)? {
-        if c.string_text(key)?.is_some_and(|name| name.starts_with(UNEXPORTED_CONSTANTS)) {
+        if c.string_text(key)?
+            .is_some_and(|name| name.starts_with(UNEXPORTED_CONSTANTS))
+        {
             continue;
         }
         let value = c.get_property_rooted(constants, key)?;

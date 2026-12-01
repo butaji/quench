@@ -287,10 +287,8 @@ fn run(id: &str) -> u64 {
                         let (low, high) = (input & 0x3fff, input >> 14);
                         let product = x_high * low + high * x_low;
                         let index = i + offset;
-                        let value = x_low * low
-                            + ((product & 0x3fff) << 14)
-                            + values[index]
-                            + carry;
+                        let value =
+                            x_low * low + ((product & 0x3fff) << 14) + values[index] + carry;
                         carry = (value >> 28) + (product >> 14) + x_high * high;
                         values[index] = value & 0x0fff_ffff;
                     }

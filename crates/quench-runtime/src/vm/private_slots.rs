@@ -50,14 +50,22 @@ impl Vm {
     /// Whether `object` carries private name `brand`, a field or a method's or accessor's.
     pub fn has_private_name(&self, object: Value, brand: PrivateBrand) -> bool {
         self.object_data(object).is_some_and(|data| {
-            self.property_shape_slot(data.shape(), private_field_key(brand)).is_some()
-                || self.property_shape_slot(data.shape(), private_brand_key(brand)).is_some()
+            self.property_shape_slot(data.shape(), private_field_key(brand))
+                .is_some()
+                || self
+                    .property_shape_slot(data.shape(), private_brand_key(brand))
+                    .is_some()
         })
     }
 
     /// Stores `value` in `object`'s existing private field `brand`: false for an object
     /// without one.
-    pub(super) fn set_private_field(&mut self, object: Value, brand: PrivateBrand, value: Value) -> bool {
+    pub(super) fn set_private_field(
+        &mut self,
+        object: Value,
+        brand: PrivateBrand,
+        value: Value,
+    ) -> bool {
         let Some(slot) = self.private_field_slot(object, brand) else {
             return false;
         };
@@ -68,7 +76,12 @@ impl Vm {
     /// Adds private field `brand` to `object` with `value`: false when it has it already.
     /// Private elements ignore extensibility and integrity levels, which the caller applies
     /// as its host asks (`Vm::private_element_addable`).
-    pub(super) fn add_private_field(&mut self, object: Value, brand: PrivateBrand, value: Value) -> bool {
+    pub(super) fn add_private_field(
+        &mut self,
+        object: Value,
+        brand: PrivateBrand,
+        value: Value,
+    ) -> bool {
         self.add_private_slot(object, private_field_key(brand), value)
     }
 
@@ -132,7 +145,8 @@ impl Vm {
         let slot = self.private_field_slot(object, brand)?;
         if self.private_shape_cacheable(shape) {
             let unique = self.private_classes.register(atom, brand.home);
-            self.private_site_homes.record_field_slot(site, brand.home, shape, slot, unique);
+            self.private_site_homes
+                .record_field_slot(site, brand.home, shape, slot, unique);
         }
         Some(slot)
     }
@@ -173,7 +187,10 @@ impl Vm {
         let mut brands = Vec::new();
         for key in self.shape_keys(data.shape()) {
             if let PropertyKey::Private(home, name) = key {
-                let brand = PrivateBrand { home, name: name & !BRAND_ONLY };
+                let brand = PrivateBrand {
+                    home,
+                    name: name & !BRAND_ONLY,
+                };
                 if !brands.contains(&brand) {
                     brands.push(brand);
                 }

@@ -52,10 +52,13 @@ fn promise_jobs_run_short_handlers_in_the_lane_as_frames_would() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
-    vm.execute(&Engine::specialize(source, "lane-promise-jobs.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-promise-jobs.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["12|156|314161342|r0,r1,r2,r3,r4,r5,r6,r7,r8,r9,r10,r11,a1,t0,t1,S|as6.5,as7.5,as8.5,as9.5,as10.5,as11.5"]
+        [
+            "12|156|314161342|r0,r1,r2,r3,r4,r5,r6,r7,r8,r9,r10,r11,a1,t0,t1,S|as6.5,as7.5,as8.5,as9.5,as10.5,as11.5"
+        ]
     );
 }
 
@@ -122,10 +125,13 @@ fn promise_jobs_keep_order_errors_and_species_across_redefinitions() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
-    vm.execute(&Engine::specialize(source, "promise-job-redefinitions.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "promise-job-redefinitions.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["58|-79309871|a0,a1,t0,v1,v2,v3|a0,a1,j1,a2,false,species true,restored false,ctor true,ctor back false,own true false,thenable,patched,patched,patched,resolved 5,patched,direct,count 2007"]
+        [
+            "58|-79309871|a0,a1,t0,v1,v2,v3|a0,a1,j1,a2,false,species true,restored false,ctor true,ctor back false,own true false,thenable,patched,patched,patched,resolved 5,patched,direct,count 2007"
+        ]
     );
 }
 
@@ -162,7 +168,8 @@ fn lane_settled_async_calls_keep_their_promises_and_job_order() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
-    vm.execute(&Engine::specialize(source, "lane-settled-async.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-settled-async.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
         ["0,ok,70,5,1,00,0,1,boom1,70,5,2,22,1|280:-1226768622|40:then38,then39|abababab"]
@@ -210,10 +217,13 @@ fn lane_awaited_settled_calls_resume_as_their_promises_would() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-awaited-settled.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-awaited-settled.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["41|212:887089116|p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11|38:38:T38:boom38:39:in38:380:true,39:39:T39:boom39:40:in39:390:true,t11"]
+        [
+            "41|212:887089116|p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11|38:38:T38:boom38:39:in38:380:true,39:39:T39:boom39:40:in39:390:true,t11"
+        ]
     );
 }
 
@@ -252,9 +262,12 @@ fn promise_resolution_reads_then_as_get_would() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "then-reads.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "then-reads.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["getter read 1|getter read 2|proxy get then|tick1|own then|plain value 1|then null true|proto then undefined 2|throwing then threw 1|ctor getter G 2|tick2|getter value G reads 2|proxy value P|tick3|own value own|sub value sub|tick4"]
+        [
+            "getter read 1|getter read 2|proxy get then|tick1|own then|plain value 1|then null true|proto then undefined 2|throwing then threw 1|ctor getter G 2|tick2|getter value G reads 2|proxy value P|tick3|own value own|sub value sub|tick4"
+        ]
     );
 }

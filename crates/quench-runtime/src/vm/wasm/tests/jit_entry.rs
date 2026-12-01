@@ -116,8 +116,7 @@ fn compiled_wasm_observes_termination_in_loops_and_loop_free_recursion() {
     // block { loop { br_table [0] default 1 (i32.const 0) } }: the loop
     // repeats through the table alone.
     static TABLE_SPIN: &[u8] = &[
-        0x02, 0x40, 0x03, 0x40, 0x41, 0x00, 0x0e, 0x01, 0x00, 0x01, 0x0b, 0x0b, 0x41, 0x00,
-        0x0b,
+        0x02, 0x40, 0x03, 0x40, 0x41, 0x00, 0x0e, 0x01, 0x00, 0x01, 0x0b, 0x0b, 0x41, 0x00, 0x0b,
     ];
     let table_spin: Vec<_> =
         wasmparser::OperatorsReader::new(wasmparser::BinaryReader::new(TABLE_SPIN, 0))
@@ -172,9 +171,13 @@ fn memory_first_compile_bounds_instructions_in_flight_and_compiles_every_functio
         let mut operators = vec![Operator::LocalGet { local_index: 0 }];
         for index in 0..STEPS {
             operators.extend([
-                Operator::I32Const { value: step(function, index) },
+                Operator::I32Const {
+                    value: step(function, index),
+                },
                 Operator::I32Add,
-                Operator::I32Const { value: step(function, index).rotate_left(7) },
+                Operator::I32Const {
+                    value: step(function, index).rotate_left(7),
+                },
                 Operator::I32Xor,
             ]);
         }
@@ -210,7 +213,12 @@ fn memory_first_compile_bounds_instructions_in_flight_and_compiles_every_functio
     for function in 0..FUNCTIONS {
         let argument = function as i32 * 1_000_003;
         assert_eq!(
-            vm.invoke_wasm(&instance, function as u32, &[crate::WasmValue::I32(argument)]).unwrap(),
+            vm.invoke_wasm(
+                &instance,
+                function as u32,
+                &[crate::WasmValue::I32(argument)]
+            )
+            .unwrap(),
             Some(crate::WasmValue::I32(expected(function, argument))),
             "function {function}"
         );

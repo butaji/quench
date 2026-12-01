@@ -1,7 +1,7 @@
 //! `console.log`'s line in a residual image (`emit`): each value written by the support
 //! object's line rows (`replay_support/edges.rs`), as the engine would print it.
 use super::emit::{Emitter, Held};
-use super::kinds::{Piece, Val, RANK_INT32};
+use super::kinds::{Piece, RANK_INT32, Val};
 use super::lower::{Edge, Key};
 use quench_layers::engine::closed_code as code;
 
@@ -26,8 +26,15 @@ pub(super) fn print(emitter: &mut Emitter<'_, '_>, slot: usize, kind: &Val) -> R
 fn piece(emitter: &mut Emitter<'_, '_>, piece: &Piece) -> Result<(), String> {
     match piece {
         Piece::Text(text) => emitter.text(text),
-        Piece::Value { pc, side, kind: Val::Argument } => {
-            let (bytes, length) = (emitter.piece(Key::PieceBytes(*pc, *side)), emitter.piece(Key::PieceLength(*pc, *side)));
+        Piece::Value {
+            pc,
+            side,
+            kind: Val::Argument,
+        } => {
+            let (bytes, length) = (
+                emitter.piece(Key::PieceBytes(*pc, *side)),
+                emitter.piece(Key::PieceLength(*pc, *side)),
+            );
             write(emitter, Held::Bytes(bytes, length))?;
         }
         Piece::Value { pc, side, kind } => {

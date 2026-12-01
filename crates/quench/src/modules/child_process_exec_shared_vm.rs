@@ -1,6 +1,6 @@
 //! execFile output collection and its single terminal callback transition.
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_BUFFER: f64 = (1024 * 1024) as f64;
@@ -112,9 +112,14 @@ pub(crate) fn exec(
     if text.contains('\0') {
         let received = super::util_shared_vm::inspect_quote(context, undefined, &[command])?;
         let received = context.to_string(received)?;
-        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, &format!(
-            "The argument 'command' must be a string without null bytes. Received {received}"
-        )));
+        return Err(throw_plain_coded(
+            context,
+            Plain::TypeError,
+            crate::modules::codes::INVALID_ARG_VALUE,
+            &format!(
+                "The argument 'command' must be a string without null bytes. Received {received}"
+            ),
+        ));
     }
     let mut source_options = args.get(1).copied().unwrap_or(undefined);
     let mut callback = args.get(2).copied().unwrap_or(undefined);
@@ -331,7 +336,12 @@ pub(crate) fn event(
         };
         method(context, chunks, "push", &[chunk])?;
         if prior + length > limit {
-            let error = plain_coded(context, Plain::RangeError, crate::modules::codes::CHILD_PROCESS_STDIO_MAXBUFFER, &format!("{kind} maxBuffer length exceeded"))?;
+            let error = plain_coded(
+                context,
+                Plain::RangeError,
+                crate::modules::codes::CHILD_PROCESS_STDIO_MAXBUFFER,
+                &format!("{kind} maxBuffer length exceeded"),
+            )?;
             set(context, state, "error", error)?;
             kill(context, state)?;
         }
@@ -449,9 +459,14 @@ pub(crate) fn validate_limit(
             ">= 0"
         };
         let received = super::util_shared_vm::range_error_received(context, value)?;
-        return Err(throw_plain_coded(context, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, &format!(
-            "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
-        )));
+        return Err(throw_plain_coded(
+            context,
+            Plain::RangeError,
+            crate::modules::codes::OUT_OF_RANGE,
+            &format!(
+                "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
+            ),
+        ));
     }
     Ok(())
 }
@@ -478,10 +493,7 @@ fn kill(context: &mut NativeContext<'_>, state: RootId) -> Result<(), RootedErro
     Ok(())
 }
 
-fn close_streams(
-    context: &mut NativeContext<'_>,
-    state: RootId,
-) -> Result<(), RootedError> {
+fn close_streams(context: &mut NativeContext<'_>, state: RootId) -> Result<(), RootedError> {
     let child = get(context, state, "child")?;
     for stream in ["stdout", "stderr"] {
         let emitter = get(context, child, stream)?;

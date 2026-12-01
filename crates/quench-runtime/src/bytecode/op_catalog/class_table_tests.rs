@@ -164,7 +164,10 @@ fn raw_forms_are_the_raw_twins_of_their_ops() {
     assert_eq!(raw_form(Op::WasmArraySet), Some(Op::WasmArraySetRaw));
     assert_eq!(raw_form(Op::WasmStructGetS), None);
     assert_eq!(raw_form(Op::WasmI64Binary), Some(Op::WasmI64BinaryRaw));
-    assert_eq!(raw_form(Op::WasmI64BinaryImmediate), Some(Op::WasmI64BinaryImmediateRaw));
+    assert_eq!(
+        raw_form(Op::WasmI64BinaryImmediate),
+        Some(Op::WasmI64BinaryImmediateRaw)
+    );
     assert_eq!(raw_form(Op::WasmI64Unary), Some(Op::WasmI64UnaryRaw));
     assert_eq!(raw_form(Op::WasmF64Binary), Some(Op::WasmF64BinaryRaw));
     assert_eq!(raw_form(Op::WasmF64Unary), Some(Op::WasmF64UnaryRaw));

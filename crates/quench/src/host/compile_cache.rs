@@ -46,10 +46,15 @@ impl CompileCache {
         let directory = std::env::var_os("XDG_CACHE_HOME")
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(DEFAULT_CACHE_HOME)))
+            .or_else(|| {
+                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(DEFAULT_CACHE_HOME))
+            })
             .map(|home| home.join(CACHE_SUBDIRECTORY));
         let build = build_identity();
-        Self { directory: build.and(directory), build: build.unwrap_or_default() }
+        Self {
+            directory: build.and(directory),
+            build: build.unwrap_or_default(),
+        }
     }
 
     /// The cache's directory, when it has one.
@@ -78,7 +83,13 @@ impl CompileCache {
             hasher.finish()
         };
         let build = directory.join(hex16(self.build));
-        Some(CacheEntry { path: build.join(format!("{}{}.{ENTRY_EXTENSION}", hex16(hash(KEY_SEEDS[0])), hex16(hash(KEY_SEEDS[1])))) })
+        Some(CacheEntry {
+            path: build.join(format!(
+                "{}{}.{ENTRY_EXTENSION}",
+                hex16(hash(KEY_SEEDS[0])),
+                hex16(hash(KEY_SEEDS[1]))
+            )),
+        })
     }
 }
 
@@ -115,9 +126,14 @@ impl CacheEntry {
                 remove_other_builds(builds);
             }
         }
-        let temporary = self.path.with_extension(format!("{ENTRY_EXTENSION}.{}", std::process::id()));
+        let temporary = self
+            .path
+            .with_extension(format!("{ENTRY_EXTENSION}.{}", std::process::id()));
         // A failed write (a full disk) leaves no partial temporary file behind either.
-        if std::fs::write(&temporary, bytes).and_then(|()| std::fs::rename(&temporary, &self.path)).is_err() {
+        if std::fs::write(&temporary, bytes)
+            .and_then(|()| std::fs::rename(&temporary, &self.path))
+            .is_err()
+        {
             let _ = std::fs::remove_file(&temporary);
         }
     }
@@ -164,7 +180,9 @@ pub(crate) fn remove_other_builds(builds: &std::path::Path) {
 pub(crate) fn map_file(path: &std::path::Path) -> Option<quench_runtime::KeptBytes> {
     let length = usize::try_from(std::fs::metadata(path).ok()?.len()).ok()?;
     if length <= page_bytes() {
-        return std::fs::read(path).ok().map(|bytes| std::rc::Rc::new(bytes) as quench_runtime::KeptBytes);
+        return std::fs::read(path)
+            .ok()
+            .map(|bytes| std::rc::Rc::new(bytes) as quench_runtime::KeptBytes);
     }
     MappedFile::open(path).map(|file| std::rc::Rc::new(file) as quench_runtime::KeptBytes)
 }
@@ -175,7 +193,10 @@ fn page_bytes() -> usize {
     // SAFETY: `sysconf` reads a system constant and touches nothing else. A page size the
     // query cannot answer falls back to the smallest page Unix platforms use.
     let queried = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-    usize::try_from(queried).ok().filter(|bytes| *bytes > 0).unwrap_or(MINIMUM_PAGE_BYTES)
+    usize::try_from(queried)
+        .ok()
+        .filter(|bytes| *bytes > 0)
+        .unwrap_or(MINIMUM_PAGE_BYTES)
 }
 
 /// The smallest page size a Unix platform uses, for a host that cannot answer `sysconf`.
@@ -184,7 +205,9 @@ const MINIMUM_PAGE_BYTES: usize = 4096;
 
 #[cfg(not(unix))]
 pub(crate) fn map_file(path: &std::path::Path) -> Option<quench_runtime::KeptBytes> {
-    std::fs::read(path).ok().map(|bytes| std::rc::Rc::new(bytes) as quench_runtime::KeptBytes)
+    std::fs::read(path)
+        .ok()
+        .map(|bytes| std::rc::Rc::new(bytes) as quench_runtime::KeptBytes)
 }
 
 /// `value` as 16 lowercase hex digits, the name a cache file or directory takes: a fixed
@@ -210,9 +233,19 @@ fn build_identity() -> Option<u64> {
 fn read_build_identity() -> Option<u64> {
     let executable = crate::shared_run::current_executable().ok()?;
     let metadata = std::fs::metadata(&executable).ok()?;
-    let modified = metadata.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    let modified = metadata
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (executable, metadata.len(), modified, quench_runtime::ResidualProgram::RUNTIME_ABI_FINGERPRINT).hash(&mut hasher);
+    (
+        executable,
+        metadata.len(),
+        modified,
+        quench_runtime::ResidualProgram::RUNTIME_ABI_FINGERPRINT,
+    )
+        .hash(&mut hasher);
     Some(hasher.finish())
 }
 
@@ -228,10 +261,15 @@ impl MappedFile {
     fn open(path: &std::path::Path) -> Option<Self> {
         use std::os::fd::AsRawFd;
         let file = std::fs::File::open(path).ok()?;
-        let length = usize::try_from(file.metadata().ok()?.len()).ok().filter(|length| *length > 0)?;
+        let length = usize::try_from(file.metadata().ok()?.len())
+            .ok()
+            .filter(|length| *length > 0)?;
         // The descriptor may close once the mapping exists.
         let address = crate::host::resident_pages::map_read_only_file(file.as_raw_fd(), length)?;
-        Some(Self { address: std::ptr::NonNull::new(address as *mut u8)?, length })
+        Some(Self {
+            address: std::ptr::NonNull::new(address as *mut u8)?,
+            length,
+        })
     }
 }
 
@@ -247,19 +285,25 @@ impl AsRef<[u8]> for MappedFile {
 impl Drop for MappedFile {
     fn drop(&mut self) {
         // Nothing borrows the mapping past `self`.
-        crate::host::resident_pages::unmap_tracked_mapping(self.address.as_ptr() as usize, self.length);
+        crate::host::resident_pages::unmap_tracked_mapping(
+            self.address.as_ptr() as usize,
+            self.length,
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{remove_other_builds, KEPT_BUILDS};
+    use super::{KEPT_BUILDS, remove_other_builds};
 
     #[test]
     fn a_new_build_keeps_the_most_recent_builds_only() {
-        let root = std::env::temp_dir().join(format!("quench-compile-builds-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("quench-compile-builds-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let builds = (0..KEPT_BUILDS + 2).map(|build| root.join(format!("{build:016x}"))).collect::<Vec<_>>();
+        let builds = (0..KEPT_BUILDS + 2)
+            .map(|build| root.join(format!("{build:016x}")))
+            .collect::<Vec<_>>();
         for build in &builds {
             std::fs::create_dir_all(build).unwrap();
             std::fs::write(build.join("entry.qbc"), b"").unwrap();
@@ -268,7 +312,8 @@ mod tests {
         }
         std::fs::write(root.join("legacy.qbc"), b"").unwrap();
         // A link out of the cache, to a directory and to a file, loses only the link.
-        let outside = std::env::temp_dir().join(format!("quench-compile-outside-{}", std::process::id()));
+        let outside =
+            std::env::temp_dir().join(format!("quench-compile-outside-{}", std::process::id()));
         std::fs::create_dir_all(&outside).unwrap();
         std::fs::write(outside.join("keep"), b"").unwrap();
         std::os::unix::fs::symlink(&outside, root.join("linked-directory")).unwrap();
@@ -277,8 +322,19 @@ mod tests {
         assert!(outside.join("keep").exists());
         assert!(std::fs::symlink_metadata(root.join("linked-directory")).is_err());
         std::fs::remove_dir_all(&outside).unwrap();
-        let kept = builds.iter().filter(|build| build.exists()).collect::<Vec<_>>();
-        assert_eq!(kept, builds.iter().rev().take(KEPT_BUILDS).rev().collect::<Vec<_>>());
+        let kept = builds
+            .iter()
+            .filter(|build| build.exists())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            kept,
+            builds
+                .iter()
+                .rev()
+                .take(KEPT_BUILDS)
+                .rev()
+                .collect::<Vec<_>>()
+        );
         assert!(!root.join("legacy.qbc").exists());
         std::fs::remove_dir_all(&root).unwrap();
     }

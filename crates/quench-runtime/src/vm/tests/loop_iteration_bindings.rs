@@ -20,7 +20,10 @@ fn loop_calls_to_numeric_closures_run_initialization_once() {
     "#;
     let program = Engine::specialize(source, "default-osr-calls.js").unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.set_execution_mode(mode);
         #[cfg(not(quench_profiled))]
@@ -29,10 +32,17 @@ fn loop_calls_to_numeric_closures_run_initialization_once() {
         let global = vm.realm.globals;
         let answer = vm.intern_atom("answer");
         let effects = vm.intern_atom("effects");
-        answers.push((vm.own_property(global, answer).unwrap(), vm.own_property(global, effects).unwrap()));
+        answers.push((
+            vm.own_property(global, answer).unwrap(),
+            vm.own_property(global, effects).unwrap(),
+        ));
     }
     assert_eq!(answers[0], answers[1]);
-    assert_eq!(answers[1].1, Value::integer(192), "initialization and post-loop effect each run once per call");
+    assert_eq!(
+        answers[1].1,
+        Value::integer(192),
+        "initialization and post-loop effect each run once per call"
+    );
 }
 
 /// A loop that calls a function writing the field its condition reads must see the write:
@@ -76,24 +86,38 @@ fn fresh_execution_does_not_reuse_a_capture_walk_from_the_previous_heap() {
     let mut vm = Vm::new(TestHost::default());
     vm.initialize(&program).unwrap();
     let (old_env, _) = vm.heap.alloc_environment(
-        Value::NULL, 1, vec![Value::number(42.0)].into(),
+        Value::NULL,
+        1,
+        vec![Value::number(42.0)].into(),
         crate::heap::EnvironmentScopeRef::of_program(0),
     );
     vm.walked_capture_slots(old_env, false, 0).unwrap();
     let epoch = vm.heap.collection_epoch();
     // Keep an old value view alive outside the discarded heap: an erroneous
     // cache hit returns 42 deterministically instead of dereferencing freed data.
-    let old_slots = Box::new(crate::heap::EnvironmentSlots::from(vec![Value::number(42.0)]));
-    vm.capture_walks.iter_mut().find(|walk| walk.cache.env == old_env).unwrap()
-        .cache.slots = std::ptr::from_ref(old_slots.as_ref());
+    let old_slots = Box::new(crate::heap::EnvironmentSlots::from(vec![Value::number(
+        42.0,
+    )]));
+    vm.capture_walks
+        .iter_mut()
+        .find(|walk| walk.cache.env == old_env)
+        .unwrap()
+        .cache
+        .slots = std::ptr::from_ref(old_slots.as_ref());
 
     vm.initialize(&program).unwrap();
     let (new_env, _) = vm.heap.alloc_environment(
-        Value::NULL, 1, vec![Value::number(99.0)].into(),
+        Value::NULL,
+        1,
+        vec![Value::number(99.0)].into(),
         crate::heap::EnvironmentScopeRef::of_program(0),
     );
     assert_eq!(new_env, old_env, "the new heap reuses the locator");
-    assert_eq!(vm.heap.collection_epoch(), epoch, "the collection counter also restarts");
+    assert_eq!(
+        vm.heap.collection_epoch(),
+        epoch,
+        "the collection counter also restarts"
+    );
     let (slots, root) = vm.walked_capture_slots(new_env, false, 0).unwrap();
     assert!(root.is_none());
     // SAFETY: the returned view belongs to either the live environment or the
@@ -121,7 +145,11 @@ fn a_for_let_initializer_closure_keeps_the_initializer_binding() {
             let program = if specialized {
                 Engine::specialize(&source, "for-let-initializer.js")
             } else {
-                Engine::compile(crate::ExecutionRequest { source: &source, name: "for-let-initializer.js", kind: crate::SourceKind::Script })
+                Engine::compile(crate::ExecutionRequest {
+                    source: &source,
+                    name: "for-let-initializer.js",
+                    kind: crate::SourceKind::Script,
+                })
             }
             .unwrap();
             vm.execute(&program).unwrap();
@@ -135,7 +163,9 @@ fn whole_read_per_iteration_copies_keep_their_owners_slots() {
     // (`SPARSE_CLONE_MIN_SLOTS`); the root holds projections, so its copies are traced whole,
     // and `eval` makes a closure read its chain whole.
     const BINDINGS: usize = crate::heap::SPARSE_CLONE_MIN_SLOTS + 8;
-    let bindings = (0..BINDINGS).map(|index| format!("let a{index}={{v:{index}}};")).collect::<String>();
+    let bindings = (0..BINDINGS)
+        .map(|index| format!("let a{index}={{v:{index}}};"))
+        .collect::<String>();
     let source = format!(
         r#"
       {bindings}
@@ -222,10 +252,14 @@ fn closures_that_die_with_their_iteration_share_the_loop_environment() {
       if (got !== want) throw new Error(got);
     "#;
     let program = Engine::specialize(source, "iteration-closures.js").unwrap();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap_or_else(|error| panic!("{mode:?}: {error:?}"));
+        vm.execute(&program)
+            .unwrap_or_else(|error| panic!("{mode:?}: {error:?}"));
     }
 }
 
@@ -260,7 +294,9 @@ print(out.join(" "));
     vm.execute(&program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["499500:1000 55:11 55:0 55:-1 17 45:45 650:52 12.5:5.5 15:6 6:4 90335 45:10 10:2147483650 0:0 0:-1"]
+        [
+            "499500:1000 55:11 55:0 55:-1 17 45:45 650:52 12.5:5.5 15:6 6:4 90335 45:10 10:2147483650 0:0 0:-1"
+        ]
     );
 }
 
@@ -275,7 +311,12 @@ fn loop_clones_reset_bindings_of_scopes_out_of_reach() {
     let resets: Vec<Vec<u16>> = program
         .functions
         .iter()
-        .flat_map(|function| function.environment_clones.iter().map(|plan| function.environment_clones.resets(plan).iter().collect()))
+        .flat_map(|function| {
+            function
+                .environment_clones
+                .iter()
+                .map(|plan| function.environment_clones.resets(plan).iter().collect())
+        })
         .collect();
     // The outer loop's next iteration does not share the inner loop's `k`
     // with the clone that last owned it: it resets the slot.

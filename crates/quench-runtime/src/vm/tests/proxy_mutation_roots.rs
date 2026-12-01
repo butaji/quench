@@ -150,7 +150,8 @@ fn proxy_mutations_root_fresh_operands_and_restore_scopes() {
                     let target_handle = vm.heap.weak_handle(target).unwrap();
                     let proto = if prototype {
                         let proto = vm.object();
-                        vm.set_named(&program, proto, "rank", Value::number(42.0)).unwrap();
+                        vm.set_named(&program, proto, "rank", Value::number(42.0))
+                            .unwrap();
                         proto
                     } else {
                         Value::NULL
@@ -226,7 +227,10 @@ fn proxy_mutations_root_fresh_operands_and_restore_scopes() {
                     vm.collect_now(&program);
                     assert!(vm.heap.weak_value(target_handle).is_none());
                     if let Some(proto_handle) = proto_handle {
-                        assert!(vm.heap.weak_value(proto_handle).is_none(), "reflect={reflect} prototype={prototype} {phase}");
+                        assert!(
+                            vm.heap.weak_value(proto_handle).is_none(),
+                            "reflect={reflect} prototype={prototype} {phase}"
+                        );
                     }
                 }
             }

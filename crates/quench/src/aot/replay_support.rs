@@ -13,18 +13,24 @@
 #[allow(dead_code)]
 mod color_depth;
 
-#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[path = "replay_support/bare.rs"]
 mod system;
 
-#[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+#[cfg(not(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
 #[path = "replay_support/libc.rs"]
 mod system;
 
-#[path = "replay_support/edges.rs"]
-mod edges;
 #[path = "replay_support/arena.rs"]
 mod arena;
+#[path = "replay_support/edges.rs"]
+mod edges;
 
 #[path = "replay_support/number_text.rs"]
 mod number_text;
@@ -115,7 +121,11 @@ unsafe fn c_bytes(text: *const u8) -> &'static [u8] {
 /// # Safety
 /// `name` must end with a NUL, and `value` address `length` readable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn quench_environment_is(name: *const u8, value: *const u8, length: usize) -> i32 {
+pub unsafe extern "C" fn quench_environment_is(
+    name: *const u8,
+    value: *const u8,
+    length: usize,
+) -> i32 {
     // SAFETY: the caller's contract.
     let (name, value) = unsafe { (c_bytes(name), core::slice::from_raw_parts(value, length)) };
     i32::from(system::variable(name) == Some(value))
@@ -139,5 +149,8 @@ impl color_depth::Environment for ProcessEnvironment {
 /// Whether the console colorizes what it writes to `fd` (`Question::Colorize`).
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_colorize(fd: i32) -> i32 {
-    i32::from(color_depth::should_colorize(&ProcessEnvironment, system::is_terminal(fd)))
+    i32::from(color_depth::should_colorize(
+        &ProcessEnvironment,
+        system::is_terminal(fd),
+    ))
 }

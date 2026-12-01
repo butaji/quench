@@ -3,10 +3,15 @@
 use quench::NodeHost;
 
 #[cfg(quench_native_dynamic_source)]
-const SUPPORT: quench_runtime::NativeImageSupport = quench_runtime::NativeImageSupport::DynamicSource;
+const SUPPORT: quench_runtime::NativeImageSupport =
+    quench_runtime::NativeImageSupport::DynamicSource;
 #[cfg(not(quench_native_dynamic_source))]
 const SUPPORT: quench_runtime::NativeImageSupport = quench_runtime::NativeImageSupport::Static;
-const _: () = assert!(SUPPORT.is_available() && (SUPPORT.allows_dynamic_source() || quench::NATIVE_SUPPORT_IS_EXECUTION_ONLY), "native image SDK does not provide its selected execution support");
+const _: () = assert!(
+    SUPPORT.is_available()
+        && (SUPPORT.allows_dynamic_source() || quench::NATIVE_SUPPORT_IS_EXECUTION_ONLY),
+    "native image SDK does not provide its selected execution support"
+);
 
 include!(env!("QUENCH_NATIVE_CATALOG"));
 
@@ -77,15 +82,23 @@ fn run() -> Result<u8, String> {
     // (`RESUMES_AT_REST`); else the entry runs, from the startup snapshot where there is one.
     // An image with saved runs has one for every start (`RESUME_ONLY`) and links no entry run.
     let result = match quench::aot::saved_wait(RESUMES_AT_REST) {
-        Some((index, wait)) => quench::aot::resume_native_process_entry(host, entry, SUPPORT, index, wait),
+        Some((index, wait)) => {
+            quench::aot::resume_native_process_entry(host, entry, SUPPORT, index, wait)
+        }
         None if RESUME_ONLY => Err("no saved run answers this start".into()),
         #[cfg(quench_native_bootstrap)]
         None if RESTORED => quench::aot::execute_native_process_entry_restored(
-            host, &entry, SUPPORT, include_bytes!(env!("QUENCH_NATIVE_BOOTSTRAP")),
+            host,
+            &entry,
+            SUPPORT,
+            include_bytes!(env!("QUENCH_NATIVE_BOOTSTRAP")),
         ),
         #[cfg(quench_native_bootstrap)]
         None => quench::aot::execute_native_process_entry_with_bootstrap(
-            host, &entry, SUPPORT, include_bytes!(env!("QUENCH_NATIVE_BOOTSTRAP")),
+            host,
+            &entry,
+            SUPPORT,
+            include_bytes!(env!("QUENCH_NATIVE_BOOTSTRAP")),
         ),
         #[cfg(not(quench_native_bootstrap))]
         None => quench::aot::execute_native_process_entry_with_support(host, &entry, SUPPORT),

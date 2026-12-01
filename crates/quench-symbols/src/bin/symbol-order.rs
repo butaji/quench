@@ -135,11 +135,14 @@ fn ranked(profiles: &[String]) -> Result<Vec<String>, String> {
 
 /// Functions by how many of `profiles` executed them, then by which ones, then first appearance.
 fn by_sets(profiles: &[String]) -> Result<Vec<String>, String> {
-    let mut sets: std::collections::HashMap<String, (Vec<usize>, usize)> = std::collections::HashMap::new();
+    let mut sets: std::collections::HashMap<String, (Vec<usize>, usize)> =
+        std::collections::HashMap::new();
     for (index, profile) in profiles.iter().enumerate() {
         for name in executed(profile)? {
             let next = sets.len();
-            let entry = sets.entry(stable_name(&name).to_owned()).or_insert((Vec::new(), next));
+            let entry = sets
+                .entry(stable_name(&name).to_owned())
+                .or_insert((Vec::new(), next));
             if entry.0.last() != Some(&index) {
                 entry.0.push(index);
             }
@@ -147,7 +150,10 @@ fn by_sets(profiles: &[String]) -> Result<Vec<String>, String> {
     }
     let mut ordered: Vec<_> = sets.into_iter().collect();
     ordered.sort_by(|(_, (a, a_first)), (_, (b, b_first))| {
-        b.len().cmp(&a.len()).then_with(|| a.cmp(b)).then(a_first.cmp(b_first))
+        b.len()
+            .cmp(&a.len())
+            .then_with(|| a.cmp(b))
+            .then(a_first.cmp(b_first))
     });
     Ok(ordered.into_iter().map(|(name, _)| name).collect())
 }
@@ -204,7 +210,12 @@ fn run(
     let mut seen = HashSet::new();
     let mut order: Vec<&str> = Vec::new();
     if !sets.is_empty() {
-        place(PROCESS_RUNTIME.iter().map(|name| (*name).to_owned()), &known, &mut seen, &mut order);
+        place(
+            PROCESS_RUNTIME.iter().map(|name| (*name).to_owned()),
+            &known,
+            &mut seen,
+            &mut order,
+        );
         place(by_sets(sets)?, &known, &mut seen, &mut order);
     }
     let (first_tier, later_tiers) = run
@@ -222,7 +233,15 @@ fn run(
         place(ranked(tier)?, &known, &mut seen, &mut order);
     }
     for profile in profiles {
-        place(PROCESS_RUNTIME.iter().map(|name| (*name).to_owned()).chain(executed(profile)?), &known, &mut seen, &mut order);
+        place(
+            PROCESS_RUNTIME
+                .iter()
+                .map(|name| (*name).to_owned())
+                .chain(executed(profile)?),
+            &known,
+            &mut seen,
+            &mut order,
+        );
     }
     if foreign_first {
         order.sort_by_key(|name| name.starts_with(RUST_SYMBOL_PREFIX));
@@ -266,7 +285,9 @@ fn group_profiles(rest: Vec<String>) -> (Vec<String>, Vec<String>, Vec<Vec<Strin
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let [binary, out, profiles @ ..] = args.as_slice() else {
-        eprintln!("usage: symbol-order <binary> <out.order> [--foreign-first] [--dense PATTERN]... <cachegrind.out>... [--sets <cachegrind.out>...] [--run <callgrind.out>...]...");
+        eprintln!(
+            "usage: symbol-order <binary> <out.order> [--foreign-first] [--dense PATTERN]... <cachegrind.out>... [--sets <cachegrind.out>...] [--run <callgrind.out>...]..."
+        );
         return ExitCode::from(USAGE_ERROR_EXIT);
     };
     let mut dense = Vec::new();
@@ -286,7 +307,15 @@ fn main() -> ExitCode {
     // Each `--run` starts a run tier and `--sets` the leading set-ordered group; profiles
     // before either are start-up profiles.
     let (profiles, sets, run_profiles) = group_profiles(rest);
-    match run(binary, out, &profiles, &sets, &run_profiles, &dense, foreign_first) {
+    match run(
+        binary,
+        out,
+        &profiles,
+        &sets,
+        &run_profiles,
+        &dense,
+        foreign_first,
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");

@@ -1,16 +1,22 @@
+use super::*;
+use crate::dispatch_fast::operand_feedback::{OperandClass, OperandKinds};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::typed_ir::{Representation, Type};
-use crate::dispatch_fast::operand_feedback::{OperandClass, OperandKinds};
 
 /// The representation of each web, by its number: `None` is unseen (a web no writer reaches), else
 /// how its values are held. A register takes the widest of what its writers produce.
 pub(crate) type Reprs = Vec<Option<Representation>>;
 
-pub(crate) fn operand_repr(reprs: &[Option<Representation>], source: Option<Source>) -> Option<Representation> {
+pub(crate) fn operand_repr(
+    reprs: &[Option<Representation>],
+    source: Option<Source>,
+) -> Option<Representation> {
     match source {
-        Some(Source::Register(register)) => reprs.get(usize::from(register)).copied().unwrap_or(Some(Representation::Tagged)),
+        Some(Source::Register(register)) => reprs
+            .get(usize::from(register))
+            .copied()
+            .unwrap_or(Some(Representation::Tagged)),
         Some(Source::Constant(word)) if word >> HALF == INT_HIGH => Some(Representation::Int32),
         Some(Source::Constant(_)) => Some(Representation::Float64),
         Some(Source::Value(_)) => Some(Representation::Tagged),
@@ -50,7 +56,10 @@ const SELECTION: [(OperandClass, Variant); 4] = [
 const STRING_VARIANTS: [(Kind, Variant); 1] = [(Kind::Add, Variant::Concat)];
 
 fn selected(class: OperandClass) -> Variant {
-    SELECTION.iter().find(|(candidate, _)| *candidate == class).map_or(Variant::Generic, |(_, variant)| *variant)
+    SELECTION
+        .iter()
+        .find(|(candidate, _)| *candidate == class)
+        .map_or(Variant::Generic, |(_, variant)| *variant)
 }
 
 /// The variant of the row of `kind` at a site with `kinds`.
@@ -59,9 +68,14 @@ pub(crate) fn variant_of(kind: Kind, kinds: Option<&OperandKinds>) -> Variant {
     if matches!(kind, Kind::AddNoOverflow | Kind::SubNoOverflow) {
         return Variant::Int32;
     }
-    let Some(kinds) = kinds else { return Variant::Int32 };
+    let Some(kinds) = kinds else {
+        return Variant::Int32;
+    };
     match selected(kinds.class()) {
-        Variant::Generic if kinds.has_string() => STRING_VARIANTS.iter().find(|(candidate, _)| *candidate == kind).map_or(Variant::Generic, |(_, variant)| *variant),
+        Variant::Generic if kinds.has_string() => STRING_VARIANTS
+            .iter()
+            .find(|(candidate, _)| *candidate == kind)
+            .map_or(Variant::Generic, |(_, variant)| *variant),
         variant => variant,
     }
 }
@@ -80,25 +94,46 @@ fn heap_repr(numbers: bool, widened: bool) -> Option<Representation> {
 /// operation wrote, a tagged word, as is a logical negation's boolean; a Number negation gives a
 /// double (an int32 zero negates to `-0`); a division, a double operand or a `widened` row (its int32
 /// speculation failed) gives a double; a bitwise row an int32 unless widened.
-pub(crate) fn result_repr(row: &Decoded, reprs: &[Option<Representation>], widened: bool, numbers: bool) -> Option<Representation> {
+pub(crate) fn result_repr(
+    row: &Decoded,
+    reprs: &[Option<Representation>],
+    widened: bool,
+    numbers: bool,
+) -> Option<Representation> {
     if row.step.is_some() {
         return Some(Representation::Tagged);
     }
     if let Some(heap) = row.heap {
-        return if heap.yields_tagged() { Some(Representation::Tagged) } else if heap.yields_double() { Some(Representation::Float64) } else { heap_repr(numbers || read_numbers(row), widened || read_doubles(row)) };
+        return if heap.yields_tagged() {
+            Some(Representation::Tagged)
+        } else if heap.yields_double() {
+            Some(Representation::Float64)
+        } else {
+            heap_repr(numbers || read_numbers(row), widened || read_doubles(row))
+        };
     }
-    kind_repr(row.kind, operand_repr(reprs, row.a).max(operand_repr(reprs, row.b)), widened)
+    kind_repr(
+        row.kind,
+        operand_repr(reprs, row.a).max(operand_repr(reprs, row.b)),
+        widened,
+    )
 }
 
 /// Whether a field read's cache site observed only Numbers in its own slot (`own_slot_type`): its
 /// row delivers a Number, unboxed where the destination is pinned, and leaves on any other word.
 fn read_numbers(row: &Decoded) -> bool {
-    matches!(row.heap, Some(Heap::Site | Heap::ThisSite)) && row.slot.is_some_and(|ty| ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER))
+    matches!(row.heap, Some(Heap::Site | Heap::ThisSite))
+        && row
+            .slot
+            .is_some_and(|ty| ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER))
 }
 
 /// Whether that slot also observed a non-int32 Number, so the read delivers a double.
 fn read_doubles(row: &Decoded) -> bool {
-    read_numbers(row) && row.slot.is_some_and(|ty| !ty.is_subtype(quench_runtime::typed_ir::Type::INT32))
+    read_numbers(row)
+        && row
+            .slot
+            .is_some_and(|ty| !ty.is_subtype(quench_runtime::typed_ir::Type::INT32))
 }
 
 /// Keeps each site read's slot-type proof (`Decoded::typed`) only where a row drops a check on it: an inline-cache
@@ -118,7 +153,9 @@ pub(crate) fn keep_typed_reads(homes: &Homes, decoded: &mut [Decoded]) {
     for row in decoded.iter_mut() {
         let place = row.dst.map(|dst| homes.place(dst));
         let kept = match row.typed.map(|dependency| dependency.ty) {
-            Some(ty) if ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER) => matches!(place, Some(Place::PinF(_))),
+            Some(ty) if ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER) => {
+                matches!(place, Some(Place::PinF(_)))
+            }
             Some(_) => matches!(place, Some(Place::Mem)),
             None => false,
         };
@@ -136,33 +173,72 @@ pub(crate) fn keep_typed_reads(homes: &Homes, decoded: &mut [Decoded]) {
 /// nothing written and the leave widens the row, whose next compile writes a double (`-0`, NaN, a value past
 /// int32, `Math.abs(-2**31)`). The result then stays an unboxed int32 for the rows that use it (an index, a
 /// bitwise operand, an int32 sum), as the interpreter's own Math handlers answer an int word for one.
-fn kind_repr(kind: Kind, operands: Option<Representation>, widened: bool) -> Option<Representation> {
+fn kind_repr(
+    kind: Kind,
+    operands: Option<Representation>,
+    widened: bool,
+) -> Option<Representation> {
     match kind {
         Kind::Not => Some(Representation::Tagged),
         _ if operands == Some(Representation::Tagged) => Some(Representation::Tagged),
-        _ => rounded_repr(kind, operands, widened).or_else(|| arithmetic_repr(kind, operands, widened)),
+        _ => rounded_repr(kind, operands, widened)
+            .or_else(|| arithmetic_repr(kind, operands, widened)),
     }
 }
 
 /// The representation of a rounding or absolute value of an int32 (or wider) operand, which stays int32 unless widened.
-fn rounded_repr(kind: Kind, operands: Option<Representation>, widened: bool) -> Option<Representation> {
+fn rounded_repr(
+    kind: Kind,
+    operands: Option<Representation>,
+    widened: bool,
+) -> Option<Representation> {
     match kind {
-        Kind::Floor | Kind::Ceil | Kind::Trunc | Kind::Round if !widened && operands >= Some(Representation::Int32) => Some(Representation::Int32),
-        Kind::Abs if !widened && operands == Some(Representation::Int32) => Some(Representation::Int32),
+        Kind::Floor | Kind::Ceil | Kind::Trunc | Kind::Round
+            if !widened && operands >= Some(Representation::Int32) =>
+        {
+            Some(Representation::Int32)
+        }
+        Kind::Abs if !widened && operands == Some(Representation::Int32) => {
+            Some(Representation::Int32)
+        }
         _ => None,
     }
 }
 
 /// The representation of an arithmetic or math kind's result over its operands' representation (`widened`: the operands
 /// were widened to Numbers past their int32 speculation).
-fn arithmetic_repr(kind: Kind, operands: Option<Representation>, widened: bool) -> Option<Representation> {
+fn arithmetic_repr(
+    kind: Kind,
+    operands: Option<Representation>,
+    widened: bool,
+) -> Option<Representation> {
     match kind {
-        Kind::Neg | Kind::Sqrt | Kind::Floor | Kind::Ceil | Kind::Trunc | Kind::Abs | Kind::Round | Kind::Min | Kind::Max
-        | Kind::Fround | Kind::Sign => Some(Representation::Float64),
+        Kind::Neg
+        | Kind::Sqrt
+        | Kind::Floor
+        | Kind::Ceil
+        | Kind::Trunc
+        | Kind::Abs
+        | Kind::Round
+        | Kind::Min
+        | Kind::Max
+        | Kind::Fround
+        | Kind::Sign => Some(Representation::Float64),
         Kind::Imul | Kind::Clz32 => Some(Representation::Int32),
         Kind::Move | Kind::Const => operands,
         Kind::Div => Some(Representation::Float64),
-        Kind::Add | Kind::Sub | Kind::AddNoOverflow | Kind::SubNoOverflow | Kind::Mul | Kind::Rem => if widened || operands == Some(Representation::Float64) { Some(Representation::Float64) } else { Some(Representation::Int32) },
+        Kind::Add
+        | Kind::Sub
+        | Kind::AddNoOverflow
+        | Kind::SubNoOverflow
+        | Kind::Mul
+        | Kind::Rem => {
+            if widened || operands == Some(Representation::Float64) {
+                Some(Representation::Float64)
+            } else {
+                Some(Representation::Int32)
+            }
+        }
         _ if widened => Some(Representation::Tagged),
         _ => Some(Representation::Int32),
     }
@@ -170,13 +246,23 @@ fn arithmetic_repr(kind: Kind, operands: Option<Representation>, widened: bool) 
 
 /// Whether the row at `pc` is widened: named by a leave, recorded as declining its int32 step
 /// (`kinds`, its site's, where it is a caller instruction), or a loaded value among widened ones.
-fn row_widened(widened: &[usize], pc: usize, with_loads: bool, kinds: Option<&OperandKinds>) -> bool {
-    with_loads || widened.contains(&pc) || kinds.is_some_and(|kinds| !selected(kinds.class()).speculates())
+fn row_widened(
+    widened: &[usize],
+    pc: usize,
+    with_loads: bool,
+    kinds: Option<&OperandKinds>,
+) -> bool {
+    with_loads
+        || widened.contains(&pc)
+        || kinds.is_some_and(|kinds| !selected(kinds.class()).speculates())
 }
 
 /// Whether a loaded value (a heap row) is among the widened PCs.
 fn loads_widened(decoded: &[Decoded], header: u32, widened: &[usize]) -> bool {
-    decoded.iter().enumerate().any(|(k, row)| row.heap.is_some() && widened.contains(&(header as usize + k)))
+    decoded
+        .iter()
+        .enumerate()
+        .any(|(k, row)| row.heap.is_some() && widened.contains(&(header as usize + k)))
 }
 
 /// Where a web starts: unseen where the region is not entered with it, else the narrowest representation
@@ -185,7 +271,10 @@ fn entry_repr(entered: bool, register: Register, seen: &[Type]) -> Option<Repres
     if !entered {
         return None;
     }
-    let observed = seen.get(usize::from(register)).copied().unwrap_or(Type::ANY);
+    let observed = seen
+        .get(usize::from(register))
+        .copied()
+        .unwrap_or(Type::ANY);
     Some(if Representation::Int32.accepts(observed) {
         Representation::Int32
     } else if Representation::Float64.accepts(observed) {
@@ -197,25 +286,56 @@ fn entry_repr(entered: bool, register: Register, seen: &[Type]) -> Option<Repres
 
 /// The representation of every web the region names, to a fixed point: where the compile
 /// began (`seen`, the entry's observed types; dead at the header: none yet), then each writer's result.
-pub(crate) fn representations(span: &Span, decoded: &[Decoded], (widened, kinds): (&[usize], &[Option<OperandKinds>]), seen: &[Type], webs: &Webs) -> Reprs {
+pub(crate) fn representations(
+    span: &Span,
+    decoded: &[Decoded],
+    (widened, kinds): (&[usize], &[Option<OperandKinds>]),
+    seen: &[Type],
+    webs: &Webs,
+) -> Reprs {
     let header = span.header;
     // One loaded value that left for its int32 speculation widens every loaded value at once: the
     // next compile need not discover them one leave at a time.
     let loads_widened = loads_widened(decoded, header, widened);
     let entered = webs.entry_live(span);
-    let mut reprs: Reprs = webs.orig.iter().enumerate().map(|(web, register)| entry_repr(entered.contains(&web), *register, seen)).collect();
+    let mut reprs: Reprs = webs
+        .orig
+        .iter()
+        .enumerate()
+        .map(|(web, register)| entry_repr(entered.contains(&web), *register, seen))
+        .collect();
     let mut changed = true;
     while changed {
         changed = false;
         for (k, row) in decoded.iter().enumerate() {
-            if let Some(also) = row.also.filter(|also| reprs[usize::from(*also)] < Some(Representation::Tagged)) {
+            if let Some(also) = row
+                .also
+                .filter(|also| reprs[usize::from(*also)] < Some(Representation::Tagged))
+            {
                 reprs[usize::from(also)] = Some(Representation::Tagged);
                 changed = true;
             }
             let Some(dst) = row.dst else { continue };
-            let numbers = span.number_registers().contains(&webs.orig[usize::from(dst)]) || row.global.is_some_and(Access::numeric);
+            let numbers = span
+                .number_registers()
+                .contains(&webs.orig[usize::from(dst)])
+                || row.global.is_some_and(Access::numeric);
             let site = kinds.get(k).and_then(Option::as_ref);
-            let result = if concat_site(row, site) { Some(Representation::Tagged) } else { result_repr(row, &reprs, row_widened(widened, header as usize + k, loads_widened && row.heap.is_some(), site), numbers) };
+            let result = if concat_site(row, site) {
+                Some(Representation::Tagged)
+            } else {
+                result_repr(
+                    row,
+                    &reprs,
+                    row_widened(
+                        widened,
+                        header as usize + k,
+                        loads_widened && row.heap.is_some(),
+                        site,
+                    ),
+                    numbers,
+                )
+            };
             if reprs[usize::from(dst)] < result {
                 reprs[usize::from(dst)] = result;
                 changed = true;
@@ -228,7 +348,11 @@ pub(crate) fn representations(span: &Span, decoded: &[Decoded], (widened, kinds)
 /// Whether `row` is a generic `+` whose site met a string (`Variant::Concat`): its result is a tagged word, a string
 /// or a Number the step helper writes where the fast arm misses (`plan::concat_run`).
 fn concat_site(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
-    row.generic && row.kind == Kind::Add && row.heap.is_none() && row.step.is_none() && variant_of(Kind::Add, kinds) == Variant::Concat
+    row.generic
+        && row.kind == Kind::Add
+        && row.heap.is_none()
+        && row.step.is_none()
+        && variant_of(Kind::Add, kinds) == Variant::Concat
 }
 
 /// Whether the row takes general (tagged word) semantics: its result or an operand of a
@@ -236,19 +360,29 @@ fn concat_site(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
 pub(crate) fn is_general(row: &Decoded, reprs: &[Option<Representation>]) -> bool {
     match row.dst {
         Some(dst) => reprs[usize::from(dst)] != Some(Representation::Int32),
-        None => operand_repr(reprs, row.a).max(operand_repr(reprs, row.b)) >= Some(Representation::Float64),
+        None => {
+            operand_repr(reprs, row.a).max(operand_repr(reprs, row.b))
+                >= Some(Representation::Float64)
+        }
     }
 }
 
 /// The webs of `repr`, the most named first.
-pub(crate) fn ranked(decoded: &[Decoded], reprs: &[Option<Representation>], repr: Option<Representation>) -> Vec<Register> {
+pub(crate) fn ranked(
+    decoded: &[Decoded],
+    reprs: &[Option<Representation>],
+    repr: Option<Representation>,
+) -> Vec<Register> {
     let mut uses = vec![0usize; reprs.len()];
     for row in decoded {
         for web in row.registers() {
             uses[usize::from(web)] += 1;
         }
     }
-    let mut ranked: Vec<(Register, usize)> = (0..reprs.len()).filter(|web| uses[*web] > 0 && reprs[*web] == repr).map(|web| (web as Register, uses[web])).collect();
+    let mut ranked: Vec<(Register, usize)> = (0..reprs.len())
+        .filter(|web| uses[*web] > 0 && reprs[*web] == repr)
+        .map(|web| (web as Register, uses[web]))
+        .collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     ranked.into_iter().map(|(web, _)| web).collect()
 }
@@ -272,14 +406,23 @@ mod tests {
 
     #[test]
     fn a_number_site_takes_the_double_row() {
-        assert_eq!(variant(Kind::Mul, INT.union(OperandKinds::DOUBLE)), Variant::Double);
-        assert_eq!(variant(Kind::Add, INT.union(OperandKinds::WIDENED)), Variant::Double);
+        assert_eq!(
+            variant(Kind::Mul, INT.union(OperandKinds::DOUBLE)),
+            Variant::Double
+        );
+        assert_eq!(
+            variant(Kind::Add, INT.union(OperandKinds::WIDENED)),
+            Variant::Double
+        );
     }
 
     #[test]
     fn a_string_on_add_takes_the_concatenation_row() {
         assert_eq!(variant(Kind::Add, OperandKinds::STRING), Variant::Concat);
-        assert_eq!(variant(Kind::Add, INT.union(OperandKinds::STRING)), Variant::Concat);
+        assert_eq!(
+            variant(Kind::Add, INT.union(OperandKinds::STRING)),
+            Variant::Concat
+        );
     }
 
     #[test]
@@ -294,22 +437,61 @@ mod tests {
     /// no inline-cache row, or code that makes a helper step keeps none.
     #[test]
     fn a_typed_read_keeps_its_proof_only_where_a_check_drops() {
-        let number = quench_runtime::code_dependencies::SlotDependency { shape: 7, slot: 2, ty: Type::NUMBER };
-        let object = quench_runtime::code_dependencies::SlotDependency { shape: 7, slot: 2, ty: Type::DIRECT_OBJECT_FAMILY };
-        let read = |dst: Register, typed: quench_runtime::code_dependencies::SlotDependency| Decoded { ic: Some(7), proven: true, typed: Some(typed), ..Decoded::heap(Heap::Site, Some(dst), Some(Source::Register(2)), None) };
+        let number = quench_runtime::code_dependencies::SlotDependency {
+            shape: 7,
+            slot: 2,
+            ty: Type::NUMBER,
+        };
+        let object = quench_runtime::code_dependencies::SlotDependency {
+            shape: 7,
+            slot: 2,
+            ty: Type::DIRECT_OBJECT_FAMILY,
+        };
+        let read =
+            |dst: Register, typed: quench_runtime::code_dependencies::SlotDependency| Decoded {
+                ic: Some(7),
+                proven: true,
+                typed: Some(typed),
+                ..Decoded::heap(Heap::Site, Some(dst), Some(Source::Register(2)), None)
+            };
         // Web 0 holds a pinned double, web 1 a frame slot; web 2 is the receiver.
-        let homes = Homes::of(&[], &[0], vec![0, 1, 2], &[Vec::new(), Vec::new(), Vec::new()]);
-        let mut rows = [read(0, number), read(1, number), read(1, object), Decoded { ic: None, ..read(0, number) }];
+        let homes = Homes::of(
+            &[],
+            &[0],
+            vec![0, 1, 2],
+            &[Vec::new(), Vec::new(), Vec::new()],
+        );
+        let mut rows = [
+            read(0, number),
+            read(1, number),
+            read(1, object),
+            Decoded {
+                ic: None,
+                ..read(0, number)
+            },
+        ];
         keep_typed_reads(&homes, &mut rows);
-        assert_eq!(rows.iter().map(|row| row.typed.is_some()).collect::<Vec<_>>(), [true, false, true, false]);
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.typed.is_some())
+                .collect::<Vec<_>>(),
+            [true, false, true, false]
+        );
         let mut calling = [read(0, number), Decoded::step(Step::Helper, None)];
         keep_typed_reads(&homes, &mut calling);
-        assert!(calling[0].typed.is_none(), "a helper step may widen the slot");
+        assert!(
+            calling[0].typed.is_none(),
+            "a helper step may widen the slot"
+        );
     }
 
     #[test]
     fn only_the_int32_row_speculates() {
         assert!(Variant::Int32.speculates());
-        assert!(![Variant::Double, Variant::Concat, Variant::Generic].iter().any(|variant| variant.speculates()));
+        assert!(
+            ![Variant::Double, Variant::Concat, Variant::Generic]
+                .iter()
+                .any(|variant| variant.speculates())
+        );
     }
 }

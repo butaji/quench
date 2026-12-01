@@ -17,8 +17,11 @@ pub(crate) mod strategies;
 pub(crate) mod transform;
 pub(crate) mod writable;
 
-use crate::{modules::host_members::{self, Members}, modules::js::node_state};
-use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Done, Outcome};
+use crate::modules::js::{Context, Done, Outcome, arg, get, is_nullish, is_undefined, put};
+use crate::{
+    modules::host_members::{self, Members},
+    modules::js::node_state,
+};
 use quench_runtime::{DescriptorFields, PromiseSnapshot, RootId, RootedError};
 
 /// The `builtin_cache` key of the realm's streams intrinsics.
@@ -149,7 +152,10 @@ pub(crate) mod key {
 /// Registered symbols the module keys protocol members with.
 const REGISTERED_SYMBOLS: [(&str, &str); 7] = [
     (key::IS_CLOSED, "nodejs.webstream.isClosedPromise"),
-    (key::ERROR_FUNCTION, "nodejs.webstream.controllerErrorFunction"),
+    (
+        key::ERROR_FUNCTION,
+        "nodejs.webstream.controllerErrorFunction",
+    ),
     (key::INSPECT, "nodejs.util.inspect.custom"),
     (key::IS_DISTURBED, "nodejs.stream.disturbed"),
     (key::IS_ERRORED, "nodejs.stream.errored"),
@@ -174,7 +180,9 @@ pub(crate) fn put_flag(c: &mut Context<'_>, object: RootId, name: &str, value: b
 
 pub(crate) fn num(c: &mut Context<'_>, object: RootId, name: &str) -> Result<f64, RootedError> {
     let value = get(c, object, name)?;
-    Ok(c.rooted_value(value).and_then(|value| value.as_number()).unwrap_or(f64::NAN))
+    Ok(c.rooted_value(value)
+        .and_then(|value| value.as_number())
+        .unwrap_or(f64::NAN))
 }
 
 pub(crate) fn put_num(c: &mut Context<'_>, object: RootId, name: &str, value: f64) -> Done {
@@ -187,12 +195,20 @@ pub(crate) fn same(c: &mut Context<'_>, left: RootId, right: RootId) -> Result<b
 }
 
 /// A fresh null-prototype record of `names` holding `values`, made at its final shape.
-pub(crate) fn record(c: &mut Context<'_>, names: &'static [&'static str], values: &[RootId]) -> Outcome {
+pub(crate) fn record(
+    c: &mut Context<'_>,
+    names: &'static [&'static str],
+    values: &[RootId],
+) -> Outcome {
     c.record_rooted(true, names, values)
 }
 
 /// A plain object of `names` holding `values` in order, as an object literal makes it.
-pub(crate) fn literal(c: &mut Context<'_>, names: &'static [&'static str], values: &[RootId]) -> Outcome {
+pub(crate) fn literal(
+    c: &mut Context<'_>,
+    names: &'static [&'static str],
+    values: &[RootId],
+) -> Outcome {
     c.record_rooted(false, names, values)
 }
 
@@ -211,14 +227,14 @@ pub(crate) fn done_result(c: &mut Context<'_>, value: RootId) -> Outcome {
 /// A queue of values: a record heading a singly linked list of `{ value, next }` cells.
 pub(crate) mod list {
     use super::{num, put_num, record};
-    use crate::modules::js::{get, is_undefined, put, Context, Done, Outcome};
+    use crate::modules::js::{Context, Done, Outcome, get, is_undefined, put};
     use quench_runtime::{RootId, RootedError};
 
     const HEAD: &str = "head";
     const TAIL: &str = "tail";
-    use quench_runtime::property_names::LENGTH;
-    use crate::modules::keys::VALUE;
     use crate::modules::keys::NEXT;
+    use crate::modules::keys::VALUE;
+    use quench_runtime::property_names::LENGTH;
 
     pub(crate) fn new(c: &mut Context<'_>) -> Outcome {
         let empty = c.number(0.0);
@@ -283,12 +299,20 @@ pub(crate) mod list {
 
 /// The realm's intrinsics record, built on first use from the startup intrinsics.
 pub(crate) fn intrinsics(c: &mut Context<'_>) -> Outcome {
-    if let Some(root) = node_state(c).borrow().builtin_cache.get(INTRINSICS).copied() {
+    if let Some(root) = node_state(c)
+        .borrow()
+        .builtin_cache
+        .get(INTRINSICS)
+        .copied()
+    {
         return Ok(root);
     }
     let built = c.with_startup_intrinsics(build_intrinsics)?;
     let retained = c.retain(built)?;
-    node_state(c).borrow_mut().builtin_cache.insert(INTRINSICS.to_owned(), retained);
+    node_state(c)
+        .borrow_mut()
+        .builtin_cache
+        .insert(INTRINSICS.to_owned(), retained);
     Ok(built)
 }
 
@@ -364,7 +388,11 @@ pub(crate) fn attach(c: &mut Context<'_>, object: RootId, brand: Brand, state: R
 }
 
 /// The internal slots of `value` when it is an instance of `brand`.
-pub(crate) fn state_of(c: &mut Context<'_>, value: RootId, brand: Brand) -> Result<Option<RootId>, RootedError> {
+pub(crate) fn state_of(
+    c: &mut Context<'_>,
+    value: RootId,
+    brand: Brand,
+) -> Result<Option<RootId>, RootedError> {
     if !c.is_object_rooted(value)? {
         return Ok(None);
     }
@@ -393,7 +421,9 @@ pub(crate) fn require_new(c: &mut Context<'_>, name: &str) -> Done {
     if c.new_target_rooted().is_some() {
         return Ok(());
     }
-    let error = c.type_error_rooted(&format!("Class constructor {name} cannot be invoked without 'new'"))?;
+    let error = c.type_error_rooted(&format!(
+        "Class constructor {name} cannot be invoked without 'new'"
+    ))?;
     Err(c.throw(error))
 }
 
@@ -452,7 +482,10 @@ pub(crate) fn rejected_with(c: &mut Context<'_>, error: WebError<'_>) -> Outcome
 }
 
 pub(crate) fn is_pending(c: &mut Context<'_>, promise: RootId) -> Result<bool, RootedError> {
-    Ok(matches!(c.promise_snapshot_rooted(promise)?, Some(PromiseSnapshot::Pending)))
+    Ok(matches!(
+        c.promise_snapshot_rooted(promise)?,
+        Some(PromiseSnapshot::Pending)
+    ))
 }
 
 /// Resolves `promise` if it is still pending (a deferred's `resolve?.()`).
@@ -481,7 +514,12 @@ pub(crate) fn mark_handled(c: &mut Context<'_>, promise: RootId) -> Done {
 }
 
 /// `PromisePrototypeThen(promise, fulfilled, rejected)` with the original `then`.
-pub(crate) fn then(c: &mut Context<'_>, promise: RootId, fulfilled: RootId, rejected: RootId) -> Outcome {
+pub(crate) fn then(
+    c: &mut Context<'_>,
+    promise: RootId,
+    fulfilled: RootId,
+    rejected: RootId,
+) -> Outcome {
     let then = intrinsic(c, key::THEN)?;
     c.call_rooted(then, promise, &[fulfilled, rejected])
 }
@@ -508,11 +546,19 @@ fn reaction<M: Members>(c: &mut Context<'_>, member: Option<M>, captures: &[Root
 
 /// Webidl's "invoke a callback function" for promise-returning callbacks: Node's
 /// `async function invokePromiseCallback(fn, thisArg, ...args)`.
-pub(crate) fn promise_call(c: &mut Context<'_>, function: RootId, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn promise_call(
+    c: &mut Context<'_>,
+    function: RootId,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     let promise = deferred(c)?;
     match c.call_rooted(function, this, args) {
         Ok(value) => c.resolve_promise_rooted(promise, value)?,
-        Err(RootedError { exception: Some(error), .. }) => c.reject_promise_rooted(promise, error)?,
+        Err(RootedError {
+            exception: Some(error),
+            ..
+        }) => c.reject_promise_rooted(promise, error)?,
         Err(error) => return Err(error),
     }
     Ok(promise)
@@ -521,7 +567,12 @@ pub(crate) fn promise_call(c: &mut Context<'_>, function: RootId, this: RootId, 
 /// An internal algorithm slot: the user callback `function` with `this`, called as
 /// `promise_call` does, or an internal one (`this` absent) that returns its promise.
 /// An absent callback is Node's `nonOp*`, an already fulfilled promise.
-pub(crate) fn run_algorithm(c: &mut Context<'_>, controller: RootId, name: &str, args: &[RootId]) -> Outcome {
+pub(crate) fn run_algorithm(
+    c: &mut Context<'_>,
+    controller: RootId,
+    name: &str,
+    args: &[RootId],
+) -> Outcome {
     let function = get(c, controller, name)?;
     if !c.is_callable_rooted(function)? {
         return resolved_undefined(c);
@@ -548,7 +599,9 @@ pub(crate) fn callback(c: &mut Context<'_>, source: RootId, member: &str, name: 
     if is_undefined(c, value) || c.is_callable_rooted(value)? {
         return Ok(value);
     }
-    Err(crate::modules::util_shared_vm::argument_type_error(c, value, name, "function")?)
+    Err(crate::modules::util_shared_vm::argument_type_error(
+        c, value, name, "function",
+    )?)
 }
 
 /// The member of `object`, or `undefined` for a nullish object (`object?.member`).
@@ -574,7 +627,12 @@ pub(crate) enum Dictionary {
 
 /// `validateObject(value, name, kind)`; `undefined` arguments are first given Node's
 /// `kEmptyObject` default by the caller.
-pub(crate) fn validate_dictionary(c: &mut Context<'_>, value: RootId, name: &str, kind: Dictionary) -> Done {
+pub(crate) fn validate_dictionary(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+    kind: Dictionary,
+) -> Done {
     let is_null = c.rooted_value(value).is_some_and(|value| value.is_null());
     let callable = c.is_callable_rooted(value)?;
     let valid = match kind {
@@ -585,11 +643,19 @@ pub(crate) fn validate_dictionary(c: &mut Context<'_>, value: RootId, name: &str
     if valid {
         return Ok(());
     }
-    Err(crate::modules::util_shared_vm::argument_type_error(c, value, name, "Object")?)
+    Err(crate::modules::util_shared_vm::argument_type_error(
+        c, value, name, "Object",
+    )?)
 }
 
 /// An optional dictionary argument: Node's `kEmptyObject` default for `undefined`.
-pub(crate) fn dictionary(c: &mut Context<'_>, args: &[RootId], index: usize, name: &str, kind: Dictionary) -> Outcome {
+pub(crate) fn dictionary(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    index: usize,
+    name: &str,
+    kind: Dictionary,
+) -> Outcome {
     let value = arg(c, args, index);
     if is_undefined(c, value) {
         return Ok(c.undefined());
@@ -599,14 +665,21 @@ pub(crate) fn dictionary(c: &mut Context<'_>, args: &[RootId], index: usize, nam
 }
 
 /// `extractHighWaterMark(value, default)`.
-pub(crate) fn high_water_mark(c: &mut Context<'_>, value: RootId, default: f64) -> Result<f64, RootedError> {
+pub(crate) fn high_water_mark(
+    c: &mut Context<'_>,
+    value: RootId,
+    default: f64,
+) -> Result<f64, RootedError> {
     if is_undefined(c, value) {
         return Ok(default);
     }
     let number = c.to_number(value)?;
     if number.is_nan() || number < 0.0 {
         let number = c.number(number);
-        return Err(throw(c, WebError::ArgValueRange("strategy.highWaterMark", number)));
+        return Err(throw(
+            c,
+            WebError::ArgValueRange("strategy.highWaterMark", number),
+        ));
     }
     Ok(number)
 }
@@ -616,7 +689,12 @@ pub(crate) fn size_algorithm(c: &mut Context<'_>, size: RootId) -> Outcome {
     if is_undefined(c, size) || c.is_callable_rooted(size)? {
         return Ok(size);
     }
-    Err(crate::modules::util_shared_vm::argument_type_error(c, size, "strategy.size", "function")?)
+    Err(crate::modules::util_shared_vm::argument_type_error(
+        c,
+        size,
+        "strategy.size",
+        "function",
+    )?)
 }
 
 /// The coded errors the module raises.
@@ -660,28 +738,67 @@ pub(crate) fn create_error(c: &mut Context<'_>, error: WebError<'_>) -> Outcome 
         }
     };
     match error {
-        WebError::InvalidState(message) => coded(c, &format!("Invalid state: {message}"), crate::modules::codes::INVALID_STATE, false),
-        WebError::InvalidStateRange(message) => coded(c, &format!("Invalid state: {message}"), crate::modules::codes::INVALID_STATE, true),
-        WebError::InvalidThis(name) => coded(c, &format!("Value of \"this\" must be of type {name}"), crate::modules::codes::INVALID_THIS, false),
-        WebError::IllegalConstructor => coded(c, "Illegal constructor", crate::modules::codes::ILLEGAL_CONSTRUCTOR, false),
-        WebError::MissingOption(name) => coded(c, &format!("{name} is required"), crate::modules::codes::MISSING_OPTION, false),
-        WebError::ArgValue(name, value) => caught(argument_value_error(c, value, name, "is invalid")?),
-        WebError::ArgValueBecause(name, value, reason) => caught(argument_value_error(c, value, name, reason)?),
+        WebError::InvalidState(message) => coded(
+            c,
+            &format!("Invalid state: {message}"),
+            crate::modules::codes::INVALID_STATE,
+            false,
+        ),
+        WebError::InvalidStateRange(message) => coded(
+            c,
+            &format!("Invalid state: {message}"),
+            crate::modules::codes::INVALID_STATE,
+            true,
+        ),
+        WebError::InvalidThis(name) => coded(
+            c,
+            &format!("Value of \"this\" must be of type {name}"),
+            crate::modules::codes::INVALID_THIS,
+            false,
+        ),
+        WebError::IllegalConstructor => coded(
+            c,
+            "Illegal constructor",
+            crate::modules::codes::ILLEGAL_CONSTRUCTOR,
+            false,
+        ),
+        WebError::MissingOption(name) => coded(
+            c,
+            &format!("{name} is required"),
+            crate::modules::codes::MISSING_OPTION,
+            false,
+        ),
+        WebError::ArgValue(name, value) => {
+            caught(argument_value_error(c, value, name, "is invalid")?)
+        }
+        WebError::ArgValueBecause(name, value, reason) => {
+            caught(argument_value_error(c, value, name, reason)?)
+        }
         WebError::ArgValueRange(name, value) => {
             let thrown = caught(argument_value_error(c, value, name, "is invalid")?)?;
             let message = get(c, thrown, "message")?;
             let message = c.to_string(message)?;
             coded(c, &message, crate::modules::codes::INVALID_ARG_VALUE, true)
         }
-        WebError::ArgType(name, expected, value) => caught(argument_type_error(c, value, name, expected)?),
+        WebError::ArgType(name, expected, value) => {
+            caught(argument_type_error(c, value, name, expected)?)
+        }
         WebError::OutOfRange(name, range, value) => {
             let received = crate::modules::util_shared_vm::range_error_received(c, value)?;
-            let message = format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
+            let message = format!(
+                "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
+            );
             coded(c, &message, crate::modules::codes::OUT_OF_RANGE, true)
         }
         WebError::NotIterable(value) => {
-            let text = crate::modules::console_format_shared_vm::inspect(c, value, Default::default())?;
-            coded(c, &format!("{text} must be iterable"), crate::modules::codes::ARG_NOT_ITERABLE, false)
+            let text =
+                crate::modules::console_format_shared_vm::inspect(c, value, Default::default())?;
+            coded(
+                c,
+                &format!("{text} must be iterable"),
+                crate::modules::codes::ARG_NOT_ITERABLE,
+                false,
+            )
         }
     }
 }
@@ -728,16 +845,29 @@ pub(crate) struct ViewParts {
     pub(crate) data_view: bool,
 }
 
-pub(crate) fn view_parts(c: &mut Context<'_>, view: RootId) -> Result<Option<ViewParts>, RootedError> {
+pub(crate) fn view_parts(
+    c: &mut Context<'_>,
+    view: RootId,
+) -> Result<Option<ViewParts>, RootedError> {
     if !c.has_builtin_brand_rooted(view, quench_runtime::BuiltinBrand::ArrayBufferView)? {
         return Ok(None);
     }
     let data_view = c.has_builtin_brand_rooted(view, quench_runtime::BuiltinBrand::DataView)?;
     let Some(storage) = c.buffer_storage_rooted(view)? else {
         let buffer = get(c, view, "buffer")?;
-        return Ok(Some(ViewParts { buffer, offset: 0, length: 0, data_view }));
+        return Ok(Some(ViewParts {
+            buffer,
+            offset: 0,
+            length: 0,
+            data_view,
+        }));
     };
-    Ok(Some(ViewParts { buffer: storage.buffer, offset: storage.byte_offset, length: storage.byte_length, data_view }))
+    Ok(Some(ViewParts {
+        buffer: storage.buffer,
+        offset: storage.byte_offset,
+        length: storage.byte_length,
+        data_view,
+    }))
 }
 
 pub(crate) fn buffer_length(c: &mut Context<'_>, buffer: RootId) -> usize {
@@ -764,21 +894,43 @@ pub(crate) fn slice(c: &mut Context<'_>, buffer: RootId, start: usize, end: usiz
 }
 
 /// `new constructor(buffer, offset, length)`.
-pub(crate) fn construct_view(c: &mut Context<'_>, constructor: RootId, buffer: RootId, offset: usize, length: usize) -> Outcome {
+pub(crate) fn construct_view(
+    c: &mut Context<'_>,
+    constructor: RootId,
+    buffer: RootId,
+    offset: usize,
+    length: usize,
+) -> Outcome {
     let offset = c.number(offset as f64);
     let length = c.number(length as f64);
     c.construct_rooted(constructor, constructor, &[buffer, offset, length])
 }
 
-pub(crate) fn uint8_view(c: &mut Context<'_>, buffer: RootId, offset: usize, length: usize) -> Outcome {
+pub(crate) fn uint8_view(
+    c: &mut Context<'_>,
+    buffer: RootId,
+    offset: usize,
+    length: usize,
+) -> Outcome {
     let constructor = intrinsic(c, key::UINT8_ARRAY)?;
     construct_view(c, constructor, buffer, offset, length)
 }
 
 /// Copies `count` bytes between two distinct buffers.
-pub(crate) fn copy_bytes(c: &mut Context<'_>, to: RootId, to_index: usize, from: RootId, from_index: usize, count: usize) -> Done {
-    let bytes = c.with_buffer_bytes_rooted(from, |bytes| bytes[from_index..from_index + count].to_vec()).unwrap_or_default();
-    c.with_buffer_bytes_mut_rooted(to, |target| target[to_index..to_index + bytes.len()].copy_from_slice(&bytes));
+pub(crate) fn copy_bytes(
+    c: &mut Context<'_>,
+    to: RootId,
+    to_index: usize,
+    from: RootId,
+    from_index: usize,
+    count: usize,
+) -> Done {
+    let bytes = c
+        .with_buffer_bytes_rooted(from, |bytes| bytes[from_index..from_index + count].to_vec())
+        .unwrap_or_default();
+    c.with_buffer_bytes_mut_rooted(to, |target| {
+        target[to_index..to_index + bytes.len()].copy_from_slice(&bytes)
+    });
     Ok(())
 }
 
@@ -792,7 +944,11 @@ pub(crate) enum ClassMember<M> {
 
 /// Installs `members` enumerable on `holder`, as `ObjectDefineProperties` with
 /// `kEnumerableProperty` leaves Node's class members.
-pub(crate) fn install<M: Members>(c: &mut Context<'_>, holder: RootId, members: &[ClassMember<M>]) -> Done {
+pub(crate) fn install<M: Members>(
+    c: &mut Context<'_>,
+    holder: RootId,
+    members: &[ClassMember<M>],
+) -> Done {
     for member in members {
         match *member {
             ClassMember::Method(name, member, length) => {
@@ -819,7 +975,12 @@ pub(crate) fn install<M: Members>(c: &mut Context<'_>, holder: RootId, members: 
 }
 
 /// A host function of `member` named `name` whose `length` is `length`.
-pub(crate) fn method_function<M: Members>(c: &mut Context<'_>, member: M, name: &str, length: u32) -> Outcome {
+pub(crate) fn method_function<M: Members>(
+    c: &mut Context<'_>,
+    member: M,
+    name: &str,
+    length: u32,
+) -> Outcome {
     let function = host_members::function(c, member, name, &[])?;
     set_length(c, function, length)?;
     Ok(function)
@@ -828,36 +989,73 @@ pub(crate) fn method_function<M: Members>(c: &mut Context<'_>, member: M, name: 
 pub(crate) fn set_length(c: &mut Context<'_>, function: RootId, length: u32) -> Done {
     let key = c.string_rooted("length");
     let value = c.number(f64::from(length));
-    let fields = DescriptorFields { value: Some(value), writable: Some(false), enumerable: Some(false), configurable: Some(true), ..Default::default() };
+    let fields = DescriptorFields {
+        value: Some(value),
+        writable: Some(false),
+        enumerable: Some(false),
+        configurable: Some(true),
+        ..Default::default()
+    };
     c.define_property_fields_rooted(function, key, fields)?;
     Ok(())
 }
 
 /// A symbol-keyed non-enumerable method or getter on `holder`.
-pub(crate) fn install_symbol_method<M: Members>(c: &mut Context<'_>, holder: RootId, symbol: &str, member: M, name: &str) -> Done {
+pub(crate) fn install_symbol_method<M: Members>(
+    c: &mut Context<'_>,
+    holder: RootId,
+    symbol: &str,
+    member: M,
+    name: &str,
+) -> Done {
     let key = intrinsic(c, symbol)?;
     let function = method_function(c, member, name, 0)?;
     c.define_data_property_rooted(holder, key, function, true, false, true)?;
     Ok(())
 }
 
-pub(crate) fn install_symbol_getter<M: Members>(c: &mut Context<'_>, holder: RootId, symbol: &str, member: M, name: &str) -> Done {
+pub(crate) fn install_symbol_getter<M: Members>(
+    c: &mut Context<'_>,
+    holder: RootId,
+    symbol: &str,
+    member: M,
+    name: &str,
+) -> Done {
     let key = intrinsic(c, symbol)?;
     let getter = method_function(c, member, name, 0)?;
     let undefined = c.undefined();
-    let fields = DescriptorFields { get: Some(getter), set: Some(undefined), enumerable: Some(false), configurable: Some(true), ..Default::default() };
+    let fields = DescriptorFields {
+        get: Some(getter),
+        set: Some(undefined),
+        enumerable: Some(false),
+        configurable: Some(true),
+        ..Default::default()
+    };
     c.define_property_fields_rooted(holder, key, fields)?;
     Ok(())
 }
 
 /// The class of `brand`, constructed by `member` with `length` parameters: its prototype
 /// gets `Symbol.toStringTag` and the custom inspection `inspect`.
-pub(crate) fn class<M: Members>(c: &mut Context<'_>, brand: Brand, member: M, length: u32, inspect: M) -> Outcome {
+pub(crate) fn class<M: Members>(
+    c: &mut Context<'_>,
+    brand: Brand,
+    member: M,
+    length: u32,
+    inspect: M,
+) -> Outcome {
     class_with(c, brand, member, length, inspect, true)
 }
 
 /// `class`, with `Symbol.toStringTag` only when `tagged` (Node's encoding streams lack one).
-pub(crate) fn class_with<M: Members>(c: &mut Context<'_>, brand: Brand, member: M, length: u32, inspect: M, tagged: bool) -> Outcome {
+pub(crate) fn class_with<M: Members>(
+    c: &mut Context<'_>,
+    brand: Brand,
+    member: M,
+    length: u32,
+    inspect: M,
+    tagged: bool,
+) -> Outcome {
     let constructor = host_members::constructor(c, member, brand.name())?;
     set_length(c, constructor, length)?;
     let prototype = get(c, constructor, "prototype")?;
@@ -867,20 +1065,38 @@ pub(crate) fn class_with<M: Members>(c: &mut Context<'_>, brand: Brand, member: 
         let name = c.string_rooted(brand.name());
         c.define_data_property_rooted(prototype, tag, name, false, false, true)?;
     }
-    install_symbol_method(c, prototype, key::INSPECT, inspect, "[nodejs.util.inspect.custom]")?;
+    install_symbol_method(
+        c,
+        prototype,
+        key::INSPECT,
+        inspect,
+        "[nodejs.util.inspect.custom]",
+    )?;
     Ok(constructor)
 }
 
 /// Node's `customInspect(depth, options, name, data)`; `args` are `(depth, options)`.
-pub(crate) fn custom_inspect(c: &mut Context<'_>, this: RootId, name: &str, data: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn custom_inspect(
+    c: &mut Context<'_>,
+    this: RootId,
+    name: &str,
+    data: RootId,
+    args: &[RootId],
+) -> Outcome {
     let depth = arg(c, args, 0);
-    if c.rooted_value(depth).and_then(|value| value.as_number()).is_some_and(|depth| depth < 0.0) {
+    if c.rooted_value(depth)
+        .and_then(|value| value.as_number())
+        .is_some_and(|depth| depth < 0.0)
+    {
         return Ok(this);
     }
     let options = arg(c, args, 1);
     let copy = c.object_rooted()?;
     if c.is_object_rooted(options)? {
-        for (key, value) in c.plain_enumerable_entries_rooted(options).unwrap_or_default() {
+        for (key, value) in c
+            .plain_enumerable_entries_rooted(options)
+            .unwrap_or_default()
+        {
             put(c, copy, &key, value)?;
         }
         let depth = get(c, options, "depth")?;

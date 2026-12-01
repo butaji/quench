@@ -23,10 +23,7 @@ fn specialized_opcodes_denote_their_own_operator() {
         None
     );
     assert_eq!(
-        NumberArithmetic::from_js_instruction(
-            Op::NumericMultiply,
-            BinaryOperator::Addition as u32
-        ),
+        NumberArithmetic::from_js_instruction(Op::NumericMultiply, BinaryOperator::Addition as u32),
         None
     );
 }
@@ -54,13 +51,25 @@ fn arithmetic_bytecode_denotations_come_from_the_operation_table() {
 
 #[test]
 fn unsigned_shift_result_range_uses_effective_ecmascript_shift_count() {
-    for (right, fits) in [(0.0, false), (-0.0, false), (1.0, true), (17.9, true),
-        (31.0, true), (32.0, false), (33.0, true), (-1.0, true), (-32.0, false),
-        (4_294_967_297.0, true), (f64::NAN, false), (f64::INFINITY, false),
-        (f64::NEG_INFINITY, false)] {
+    for (right, fits) in [
+        (0.0, false),
+        (-0.0, false),
+        (1.0, true),
+        (17.9, true),
+        (31.0, true),
+        (32.0, false),
+        (33.0, true),
+        (-1.0, true),
+        (-32.0, false),
+        (4_294_967_297.0, true),
+        (f64::NAN, false),
+        (f64::INFINITY, false),
+        (f64::NEG_INFINITY, false),
+    ] {
         let operation = NumberBitwise::ShiftRightUnsigned;
         assert_eq!(operation.result_is_int32(Some(right)), fits, "{right}");
-        let result = super::number_bitwise_f64_result(operation, -1, crate::value::number_to_i32(right));
+        let result =
+            super::number_bitwise_f64_result(operation, -1, crate::value::number_to_i32(right));
         assert_eq!(result <= f64::from(i32::MAX), fits, "{right}");
     }
     assert!(!NumberBitwise::ShiftRightUnsigned.result_is_int32(None));

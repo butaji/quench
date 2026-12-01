@@ -39,9 +39,11 @@
 //! has one. It does no reload: the step runs no interpreter code (`vm/compiled/wasm_gc_allocate.rs`).
 
 use crate::staged::wasm_call::{allocate_step, call_table_op};
-use crate::words::{FIELD_MASK, FIELD_SHIFT, HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, WORD_BYTES, hole64};
 use crate::wasm_kinds::{CALLOUT_RESULT, CALLOUT_WRAP};
 use crate::wasm_layout::FRAME_HEADER_WORDS;
+use crate::words::{
+    FIELD_MASK, FIELD_SHIFT, HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, WORD_BYTES, hole64,
+};
 
 use super::wasm_call_stage::{CallStage, leave_with};
 use super::wasm_frame::{high, low, operand};
@@ -51,13 +53,23 @@ use super::wasm_frame::{high, low, operand};
 #[inline(always)]
 pub(crate) unsafe fn callout<const OP: u32>(mut s: S) -> Out {
     unsafe {
-        let (h_callout, h_a, h_b, h_fourth, h_request) =
-            (hole64::<0>(), hole64::<HOLE_A>(), hole64::<HOLE_B>(), hole64::<HOLE_FOURTH>(), hole64::<LAST_HOLE>());
+        let (h_callout, h_a, h_b, h_fourth, h_request) = (
+            hole64::<0>(),
+            hole64::<HOLE_A>(),
+            hole64::<HOLE_B>(),
+            hole64::<HOLE_FOURTH>(),
+            hole64::<LAST_HOLE>(),
+        );
         let frame = s.frame;
         let (destination, first) = (low(h_a), high(h_a));
         let (second, third) = (low(h_b), high(h_b));
         let (reference, length_at) = (low(h_fourth), high(h_fourth) as usize);
-        let operands = [operand(frame, first), operand(frame, second), operand(frame, third), operand(frame, reference)];
+        let operands = [
+            operand(frame, first),
+            operand(frame, second),
+            operand(frame, third),
+            operand(frame, reference),
+        ];
         let mut scratch = 0u64;
         let out = if OP & CALLOUT_RESULT != 0 {
             frame + destination as usize
@@ -66,7 +78,15 @@ pub(crate) unsafe fn callout<const OP: u32>(mut s: S) -> Out {
         };
         let result = {
             let mut stage = CallStage { s: &mut s };
-            call_table_op(&mut stage, h_callout as usize, h_request, operands, out, length_at, OP & CALLOUT_WRAP != 0)
+            call_table_op(
+                &mut stage,
+                h_callout as usize,
+                h_request,
+                operands,
+                out,
+                length_at,
+                OP & CALLOUT_WRAP != 0,
+            )
         };
         leave_with(s, result)
     }
@@ -83,16 +103,31 @@ const RESULT_BIT: u32 = 40;
 #[inline(always)]
 pub(crate) unsafe fn gc_allocate(mut s: S) -> Out {
     unsafe {
-        let (packed, meta, descriptor) = (hole64::<HOLE_A>(), hole64::<HOLE_B>(), hole64::<HOLE_FOURTH>());
+        let (packed, meta, descriptor) = (
+            hole64::<HOLE_A>(),
+            hole64::<HOLE_B>(),
+            hole64::<HOLE_FOURTH>(),
+        );
         let callout = hole64::<0>() as usize;
         let frame = s.frame;
-        let destination = ((meta >> RESULT_BIT) & 1 != 0)
-            .then(|| frame + WORD_BYTES * (FRAME_HEADER_WORDS as usize + ((packed >> FIELD_SHIFT) & FIELD_MASK) as usize));
+        let destination = ((meta >> RESULT_BIT) & 1 != 0).then(|| {
+            frame
+                + WORD_BYTES
+                    * (FRAME_HEADER_WORDS as usize
+                        + ((packed >> FIELD_SHIFT) & FIELD_MASK) as usize)
+        });
         let mut word = 0u64;
         let out = core::ptr::addr_of_mut!(word) as usize;
         let result = {
             let mut stage = CallStage { s: &mut s };
-            allocate_step(&mut stage, callout, (packed, meta), (frame, descriptor as usize), out, destination)
+            allocate_step(
+                &mut stage,
+                callout,
+                (packed, meta),
+                (frame, descriptor as usize),
+                out,
+                destination,
+            )
         };
         leave_with(s, result)
     }

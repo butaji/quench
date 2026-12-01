@@ -23,13 +23,9 @@ const PROCESS_BINDING_ALLOW_LIST: &[&str] = &[
     "uv",
     "zlib",
 ];
-const RUNTIME_DEPRECATED_BINDINGS: &[&str] = &[
-];
+const RUNTIME_DEPRECATED_BINDINGS: &[&str] = &[];
 /// The bindings lib/internal/legacy/processbinding.js wraps.
-const LEGACY_WRAPPER_BINDINGS: &[&str] = &[
-    NATIVES_BINDING,
-    UTIL_BINDING,
-];
+const LEGACY_WRAPPER_BINDINGS: &[&str] = &[NATIVES_BINDING, UTIL_BINDING];
 const NATIVES_BINDING: &str = "natives";
 const UTIL_BINDING: &str = "util";
 /// The `util.types` predicates `process.binding('util')` exposes, in its order.

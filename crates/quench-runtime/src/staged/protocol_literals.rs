@@ -2,9 +2,9 @@
 //! definition every tier runs, and its step is the interpreter's own helper, which the host makes
 //! (`Vm::call_out` -> `Vm::literal_step`).
 use super::Protocol;
-use crate::bytecode::{PropertyDefinitionMode, Register};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{PropertyDefinitionMode, Register};
 
 /// A literal, template, closure and object-construction step the host makes by the interpreter's own definition.
 ///
@@ -21,7 +21,11 @@ pub enum LiteralStep {
     /// The two-field object at `site` of the operand registers (`MakeObject2`, not returning from its frame).
     ObjectPair { site: usize },
     /// The object at `site` of the register window `base..base + count` (`MakeObjectLiteral`, not returning from its frame).
-    ObjectLiteral { site: usize, base: Register, count: u16 },
+    ObjectLiteral {
+        site: usize,
+        base: Register,
+        count: u16,
+    },
     /// The nested literal of constants of template `template` (`MakeLiteralTemplate`).
     LiteralTemplate { template: usize },
     /// The RegExp object of literal site `site` (`CreateRegExpLiteral`).
@@ -35,7 +39,10 @@ pub enum LiteralStep {
     /// Copy the source (second operand) into the target (first operand) except the keys of the `exclusions` register (`CopyDataProperties`).
     CopyDataProperties { exclusions: Register },
     /// Define the key (second operand) of the target (first operand) from the descriptor `mode` makes of the `value` register (`DefinePropertyRecord`).
-    DefinePropertyRecord { mode: PropertyDefinitionMode, value: Register },
+    DefinePropertyRecord {
+        mode: PropertyDefinitionMode,
+        value: Register,
+    },
     /// The closure of function `function` over the binding environment the running activation captures (`MakeClosure`).
     Closure { function: u32 },
 }
@@ -44,32 +51,115 @@ pub enum LiteralStep {
 /// The step `instruction` denotes among these opcodes, with the register it defines and its (at
 /// most two) operand registers, which `Vm::call_out` reads; `None` for any other opcode.
 #[inline(always)]
-pub(super) fn decode(instruction: WideInstruction) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
+pub(super) fn decode(
+    instruction: WideInstruction,
+) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
     let result = || Some(instruction.result_register());
     let (step, destination, operands) = match instruction.op() {
         Op::MakeObject => (LiteralStep::Object, result(), [None, None]),
-        Op::MakeArray => (LiteralStep::Array { length: instruction.array_length() }, result(), [None, None]),
-        Op::MakeConstArray => (LiteralStep::ConstArray { constant: instruction.constant_index(), count: instruction.element_count() },
-            result(), [None, None]),
-        Op::MakeObject2 if !instruction.returns_from_frame() => (LiteralStep::ObjectPair { site: instruction.object_site_index() },
-            result(), [Some(instruction.register_b()), Some(instruction.register_c())]),
+        Op::MakeArray => (
+            LiteralStep::Array {
+                length: instruction.array_length(),
+            },
+            result(),
+            [None, None],
+        ),
+        Op::MakeConstArray => (
+            LiteralStep::ConstArray {
+                constant: instruction.constant_index(),
+                count: instruction.element_count(),
+            },
+            result(),
+            [None, None],
+        ),
+        Op::MakeObject2 if !instruction.returns_from_frame() => (
+            LiteralStep::ObjectPair {
+                site: instruction.object_site_index(),
+            },
+            result(),
+            [
+                Some(instruction.register_b()),
+                Some(instruction.register_c()),
+            ],
+        ),
         Op::MakeObjectLiteral if !instruction.returns_from_frame() => {
             let window = instruction.register_window();
-            (LiteralStep::ObjectLiteral { site: instruction.object_site_index(), base: window.base, count: window.count },
-                result(), [None, None])
+            (
+                LiteralStep::ObjectLiteral {
+                    site: instruction.object_site_index(),
+                    base: window.base,
+                    count: window.count,
+                },
+                result(),
+                [None, None],
+            )
         }
-        Op::MakeClosure => (LiteralStep::Closure { function: instruction.closure_function_index() }, result(), [None, None]),
-        Op::MakeLiteralTemplate => (LiteralStep::LiteralTemplate { template: instruction.literal_template_index() }, result(), [None, None]),
-        Op::CreateRegExpLiteral => (LiteralStep::RegExp { site: instruction.regexp_literal_site_index() }, result(), [None, None]),
-        Op::CacheTemplateObject => (LiteralStep::CacheTemplate { site: instruction.template_site_index() },
-            Some(instruction.register_a()), [Some(instruction.register_a()), None]),
-        Op::LoadCachedTemplateObject => (LiteralStep::LoadTemplate { site: instruction.template_site_index() }, result(), [None, None]),
-        Op::DefineArrayElement => (LiteralStep::DefineArrayElement { index: instruction.array_index() }, None,
-            [Some(instruction.register_b()), Some(instruction.register_a())]),
-        Op::CopyDataProperties => (LiteralStep::CopyDataProperties { exclusions: instruction.register_c() }, None,
-            [Some(instruction.register_a()), Some(instruction.register_b())]),
-        Op::DefinePropertyRecord => (LiteralStep::DefinePropertyRecord { mode: instruction.property_definition_mode()?,
-            value: instruction.register_a() }, None, [Some(instruction.register_b()), Some(instruction.register_c())]),
+        Op::MakeClosure => (
+            LiteralStep::Closure {
+                function: instruction.closure_function_index(),
+            },
+            result(),
+            [None, None],
+        ),
+        Op::MakeLiteralTemplate => (
+            LiteralStep::LiteralTemplate {
+                template: instruction.literal_template_index(),
+            },
+            result(),
+            [None, None],
+        ),
+        Op::CreateRegExpLiteral => (
+            LiteralStep::RegExp {
+                site: instruction.regexp_literal_site_index(),
+            },
+            result(),
+            [None, None],
+        ),
+        Op::CacheTemplateObject => (
+            LiteralStep::CacheTemplate {
+                site: instruction.template_site_index(),
+            },
+            Some(instruction.register_a()),
+            [Some(instruction.register_a()), None],
+        ),
+        Op::LoadCachedTemplateObject => (
+            LiteralStep::LoadTemplate {
+                site: instruction.template_site_index(),
+            },
+            result(),
+            [None, None],
+        ),
+        Op::DefineArrayElement => (
+            LiteralStep::DefineArrayElement {
+                index: instruction.array_index(),
+            },
+            None,
+            [
+                Some(instruction.register_b()),
+                Some(instruction.register_a()),
+            ],
+        ),
+        Op::CopyDataProperties => (
+            LiteralStep::CopyDataProperties {
+                exclusions: instruction.register_c(),
+            },
+            None,
+            [
+                Some(instruction.register_a()),
+                Some(instruction.register_b()),
+            ],
+        ),
+        Op::DefinePropertyRecord => (
+            LiteralStep::DefinePropertyRecord {
+                mode: instruction.property_definition_mode()?,
+                value: instruction.register_a(),
+            },
+            None,
+            [
+                Some(instruction.register_b()),
+                Some(instruction.register_c()),
+            ],
+        ),
         _ => return None,
     };
     Some((Protocol::Literal(step), destination, operands))

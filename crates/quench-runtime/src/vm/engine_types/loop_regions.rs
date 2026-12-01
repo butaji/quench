@@ -154,13 +154,28 @@ pub struct LoopRegion {
 pub enum LoopBody {
     /// Not yet compiled: where its earlier bodies' leaves went (`stuck`) is the next one's
     /// feedback, over `attempts` bodies.
-    Idle { stuck: LaneLeaves, attempts: u8 },
+    Idle {
+        stuck: LaneLeaves,
+        attempts: u8,
+    },
     /// Its code compiling on the code generator's thread; `wait` counts the backedges left
     /// before the next look.
-    Compiling { pending: Box<dyn std::any::Any>, wait: u16, stuck: LaneLeaves, attempts: u8 },
+    Compiling {
+        pending: Box<dyn std::any::Any>,
+        wait: u16,
+        stuck: LaneLeaves,
+        attempts: u8,
+    },
     /// `exits` counts its runs that left inside the loop, and `leaves` says where they went.
     /// `runs` counts its runs, those that left inside the loop among them.
-    Ready { method: std::rc::Rc<PublishedLaneMethod>, runs: u32, exits: u16, leaves: LaneLeaves, stuck: LaneLeaves, attempts: u8 },
+    Ready {
+        method: std::rc::Rc<PublishedLaneMethod>,
+        runs: u32,
+        exits: u16,
+        leaves: LaneLeaves,
+        stuck: LaneLeaves,
+        attempts: u8,
+    },
     Declined,
 }
 
@@ -238,10 +253,7 @@ pub struct RegionLoop {
 }
 
 impl LoopRegion {
-
-
     #[inline]
-
 
     pub fn call_boundary_pcs(&self) -> Vec<u32> {
         self.instructions
@@ -254,23 +266,26 @@ impl LoopRegion {
 }
 
 impl LoopSite {
-
     #[inline]
 
     pub fn active_region(&self) -> Option<&LoopRegion> {
-        self.inline_region.get().and_then(|region| region.as_deref()).or_else(|| self.region.get())
+        self.inline_region
+            .get()
+            .and_then(|region| region.as_deref())
+            .or_else(|| self.region.get())
     }
 
     #[inline]
 
     pub fn is_admitted(&self) -> bool {
         !self.promotion_only
-            && self.analysis_failure.is_none_or(|failure| failure.is_call_boundary())
+            && self
+                .analysis_failure
+                .is_none_or(|failure| failure.is_call_boundary())
     }
 }
 
 impl LoopSite {
-
     /// Whether the model has admitted the compile.
     #[inline]
     pub fn is_hot(&self) -> bool {
@@ -279,7 +294,6 @@ impl LoopSite {
 }
 
 impl LoopTier {
-
     #[inline]
 
     pub fn is_published(&self) -> bool {

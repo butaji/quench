@@ -30,9 +30,11 @@ impl CompiledJsFunction {
         poll_page: Option<(usize, usize)>,
     ) -> Option<Value> {
         let arguments = arguments.get(..self.params)?;
-        let BodyReturn { status, value } = run_numeric_entry(self.entry, arguments.as_ptr().cast(), interrupt, poll_page);
+        let BodyReturn { status, value } =
+            run_numeric_entry(self.entry, arguments.as_ptr().cast(), interrupt, poll_page);
         #[cfg(test)]
-        self.native_entries.set(self.native_entries.get().saturating_add(1));
+        self.native_entries
+            .set(self.native_entries.get().saturating_add(1));
         (status == 0).then_some(())?;
         Some(match self.result {
             NativeNumberResult::Int32 => Value::integer(value as u32 as i32),

@@ -6,11 +6,11 @@
 //! shared fixture runner rotates their order each round), so host noise
 //! lands on every mode alike.
 
-use super::{
-    fail, host_identity, now_ns, parse_options_from, run_fixture,
-    selected_fixtures, spec, usage, write_new_report, JitMode,
-};
 use super::{EngineSpec, Options, Suite};
+use super::{
+    JitMode, fail, host_identity, now_ns, parse_options_from, run_fixture, selected_fixtures, spec,
+    usage, write_new_report,
+};
 use crate::subcommand::reject_exec_trace;
 use serde::Serialize;
 use std::{collections::BTreeMap, path::Path};
@@ -43,11 +43,36 @@ struct Mode {
 }
 
 const MODES: &[Mode] = &[
-    Mode { engine: "quench-default", label: "default", flag: None, opt_in: false },
-    Mode { engine: "quench-b-jit", label: "b-jit", flag: Some("--b-jit"), opt_in: false },
-    Mode { engine: "quench-u-jit", label: "u-jit", flag: Some("--u-jit"), opt_in: false },
-    Mode { engine: "quench-q-jit", label: "q-jit", flag: Some("--q-jit"), opt_in: true },
-    Mode { engine: "quench-no-jit", label: "no-jit", flag: Some("--no-jit"), opt_in: false },
+    Mode {
+        engine: "quench-default",
+        label: "default",
+        flag: None,
+        opt_in: false,
+    },
+    Mode {
+        engine: "quench-b-jit",
+        label: "b-jit",
+        flag: Some("--b-jit"),
+        opt_in: false,
+    },
+    Mode {
+        engine: "quench-u-jit",
+        label: "u-jit",
+        flag: Some("--u-jit"),
+        opt_in: false,
+    },
+    Mode {
+        engine: "quench-q-jit",
+        label: "q-jit",
+        flag: Some("--q-jit"),
+        opt_in: true,
+    },
+    Mode {
+        engine: "quench-no-jit",
+        label: "no-jit",
+        flag: Some("--no-jit"),
+        opt_in: false,
+    },
 ];
 
 /// `upper` must score at least `lower * (1 - tolerance)`. "default >= every
@@ -71,7 +96,10 @@ pub(crate) struct Config {
 impl Config {
     /// Splits this mode's own flags from the arguments the suite parser takes.
     fn extract(args: &[String]) -> (Self, Vec<String>) {
-        let mut config = Self { tolerance: DEFAULT_TOLERANCE, q_jit: false };
+        let mut config = Self {
+            tolerance: DEFAULT_TOLERANCE,
+            q_jit: false,
+        };
         let mut rest = Vec::new();
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -83,7 +111,9 @@ impl Config {
                         .next()
                         .and_then(|value| value.parse().ok())
                         .filter(|tolerance| Self::tolerance_is_valid(*tolerance))
-                        .unwrap_or_else(|| usage("--tier-tolerance requires a fraction in [0, 0.5)"));
+                        .unwrap_or_else(|| {
+                            usage("--tier-tolerance requires a fraction in [0, 0.5)")
+                        });
                 }
                 _ => rest.push(arg.clone()),
             }
@@ -104,7 +134,12 @@ impl Config {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub(crate) enum Violation {
     /// `upper` scored below `lower` by more than the tolerance.
-    Slower { upper: String, lower: String, upper_score: f64, lower_score: f64 },
+    Slower {
+        upper: String,
+        lower: String,
+        upper_score: f64,
+        lower_score: f64,
+    },
     OutputMismatch,
     /// A mode failed, timed out or reported no score.
     Invalid,
@@ -113,10 +148,12 @@ pub(crate) enum Violation {
 impl std::fmt::Display for Violation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Slower { upper, lower, upper_score, lower_score } => write!(
-                f,
-                "{upper} {upper_score:.1} < {lower} {lower_score:.1}"
-            ),
+            Self::Slower {
+                upper,
+                lower,
+                upper_score,
+                lower_score,
+            } => write!(f, "{upper} {upper_score:.1} < {lower} {lower_score:.1}"),
             Self::OutputMismatch => f.write_str("output differs between modes"),
             Self::Invalid => f.write_str("a mode failed or scored nothing"),
         }
@@ -177,7 +214,9 @@ fn mode_engines(options: &Options, config: &Config) -> Vec<EngineSpec> {
         })
         .collect();
     let webassembly = super::probe_webassembly(&engines[0]);
-    engines.iter_mut().for_each(|engine| engine.webassembly = webassembly);
+    engines
+        .iter_mut()
+        .for_each(|engine| engine.webassembly = webassembly);
     engines
 }
 
@@ -196,7 +235,14 @@ fn fixture_report(
     let scores = per_mode(|summary| summary.median_score);
     let max_rss_bytes = config
         .modes()
-        .map(|mode| (mode.label, summaries.get(mode.engine).and_then(|s| s.median_max_rss_bytes)))
+        .map(|mode| {
+            (
+                mode.label,
+                summaries
+                    .get(mode.engine)
+                    .and_then(|s| s.median_max_rss_bytes),
+            )
+        })
         .collect();
     let measured = scores
         .iter()
@@ -204,7 +250,12 @@ fn fixture_report(
         .collect();
     let all_scored = scores.values().all(Option::is_some);
     FixtureReport {
-        violations: violations(&measured, valid && all_scored, output_equal, config.tolerance),
+        violations: violations(
+            &measured,
+            valid && all_scored,
+            output_equal,
+            config.tolerance,
+        ),
         scores,
         max_rss_bytes,
         output_equal,
@@ -227,7 +278,11 @@ fn print_table(config: &Config, name: &str, report: &FixtureReport) {
         "{name}: {} | output-equal={} | {}",
         cells.collect::<Vec<_>>().join(" "),
         report.output_equal,
-        if report.violations.is_empty() { "ok" } else { "FAIL" }
+        if report.violations.is_empty() {
+            "ok"
+        } else {
+            "FAIL"
+        }
     );
     for violation in &report.violations {
         println!("  violation: {violation}");
@@ -244,7 +299,9 @@ fn parse(args: &[String]) -> (Config, Options) {
         || options.resume.is_some()
         || options.jit_mode != JitMode::Jit
     {
-        usage("--tier-invariant selects its own modes; it cannot combine with --fixed-work, --preflight-only, --no-jit or checkpoints");
+        usage(
+            "--tier-invariant selects its own modes; it cannot combine with --fixed-work, --preflight-only, --no-jit or checkpoints",
+        );
     }
     reject_exec_trace();
     (config, options)
@@ -257,12 +314,21 @@ pub(crate) fn run(args: &[String]) -> i32 {
     let engines = mode_engines(options, config);
     let mut fixtures = BTreeMap::new();
     for file in selected_fixtures(options) {
-        let record = run_fixture(options.suite, &file, &engines, options.rounds, options.timeout_ms);
+        let record = run_fixture(
+            options.suite,
+            &file,
+            &engines,
+            options.rounds,
+            options.timeout_ms,
+        );
         let report = fixture_report(config, &record.summaries, record.valid, record.output_equal);
         print_table(config, &fixture_name(&file), &report);
         fixtures.insert(fixture_name(&file), report);
     }
-    let violation_count = fixtures.values().map(|fixture| fixture.violations.len()).sum();
+    let violation_count = fixtures
+        .values()
+        .map(|fixture| fixture.violations.len())
+        .sum();
     let report = Report {
         schema: REPORT_SCHEMA,
         suite: options.suite,
@@ -298,7 +364,12 @@ mod tests {
         entries.iter().copied().collect()
     }
 
-    const ORDERED: &[(&str, f64)] = &[("default", 100.0), ("b-jit", 95.0), ("u-jit", 90.0), ("no-jit", 50.0)];
+    const ORDERED: &[(&str, f64)] = &[
+        ("default", 100.0),
+        ("b-jit", 95.0),
+        ("u-jit", 90.0),
+        ("no-jit", 50.0),
+    ];
 
     #[test]
     fn ordered_scores_pass() {
@@ -308,18 +379,30 @@ mod tests {
     #[test]
     fn default_trailing_best_tier_beyond_tolerance_fails() {
         let found = violations(
-            &scores(&[("default", 80.0), ("b-jit", 100.0), ("u-jit", 70.0), ("no-jit", 50.0)]),
+            &scores(&[
+                ("default", 80.0),
+                ("b-jit", 100.0),
+                ("u-jit", 70.0),
+                ("no-jit", 50.0),
+            ]),
             true,
             true,
             DEFAULT_TOLERANCE,
         );
         assert_eq!(found.len(), 1);
-        assert!(matches!(&found[0], Violation::Slower { upper, lower, .. } if upper == "default" && lower == "b-jit"));
+        assert!(
+            matches!(&found[0], Violation::Slower { upper, lower, .. } if upper == "default" && lower == "b-jit")
+        );
     }
 
     #[test]
     fn shortfall_within_tolerance_passes() {
-        let within = scores(&[("default", 96.0), ("b-jit", 100.0), ("u-jit", 100.0), ("no-jit", 96.0)]);
+        let within = scores(&[
+            ("default", 96.0),
+            ("b-jit", 100.0),
+            ("u-jit", 100.0),
+            ("no-jit", 96.0),
+        ]);
         assert!(violations(&within, true, true, DEFAULT_TOLERANCE).is_empty());
         assert_eq!(violations(&within, true, true, 0.0).len(), 2);
     }
@@ -327,12 +410,19 @@ mod tests {
     #[test]
     fn tier_below_no_jit_fails() {
         let found = violations(
-            &scores(&[("default", 100.0), ("b-jit", 100.0), ("u-jit", 40.0), ("no-jit", 50.0)]),
+            &scores(&[
+                ("default", 100.0),
+                ("b-jit", 100.0),
+                ("u-jit", 40.0),
+                ("no-jit", 50.0),
+            ]),
             true,
             true,
             DEFAULT_TOLERANCE,
         );
-        assert!(matches!(&found[..], [Violation::Slower { upper, lower, .. }] if upper == "u-jit" && lower == "no-jit"));
+        assert!(
+            matches!(&found[..], [Violation::Slower { upper, lower, .. }] if upper == "u-jit" && lower == "no-jit")
+        );
     }
 
     #[test]
@@ -354,13 +444,24 @@ mod tests {
         with_q.insert("q-jit", 30.0);
         let found = violations(&with_q, true, true, DEFAULT_TOLERANCE);
         assert_eq!(found.len(), 1);
-        assert!(matches!(&found[0], Violation::Slower { upper, lower, .. } if upper == "q-jit" && lower == "no-jit"));
+        assert!(
+            matches!(&found[0], Violation::Slower { upper, lower, .. } if upper == "q-jit" && lower == "no-jit")
+        );
     }
 
     #[test]
     fn own_flags_are_split_from_suite_options() {
-        let args = ["--fixtures", "a,b", FLAG, TOLERANCE_FLAG, "0.1", Q_JIT_FLAG, "--runs", "2"]
-            .map(String::from);
+        let args = [
+            "--fixtures",
+            "a,b",
+            FLAG,
+            TOLERANCE_FLAG,
+            "0.1",
+            Q_JIT_FLAG,
+            "--runs",
+            "2",
+        ]
+        .map(String::from);
         let (config, rest) = Config::extract(&args);
         assert!(config.q_jit && config.tolerance == 0.1);
         assert_eq!(rest, ["--fixtures", "a,b", "--runs", "2"]);

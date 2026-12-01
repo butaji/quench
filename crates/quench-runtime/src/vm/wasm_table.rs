@@ -5,17 +5,28 @@ pub(super) fn table_range(
     length: u64,
     available: usize,
 ) -> Result<std::ops::Range<usize>, JsError> {
-    crate::wasm::memory::checked_range(start, usize::try_from(length).map_err(|_| out_of_bounds_table())?, available)
-        .map_err(|_| out_of_bounds_table())
+    crate::wasm::memory::checked_range(
+        start,
+        usize::try_from(length).map_err(|_| out_of_bounds_table())?,
+        available,
+    )
+    .map_err(|_| out_of_bounds_table())
 }
 
 /// The index type of a table, from its `table64` flag.
 pub(super) fn table_index_type(table64: bool) -> crate::WasmType {
-    if table64 { crate::WasmType::I64 } else { crate::WasmType::I32 }
+    if table64 {
+        crate::WasmType::I64
+    } else {
+        crate::WasmType::I32
+    }
 }
 
 /// The type of a copy's length: i64 only when both the destination and the source are i64.
-pub(super) fn copy_length_type(destination: crate::WasmType, source: crate::WasmType) -> crate::WasmType {
+pub(super) fn copy_length_type(
+    destination: crate::WasmType,
+    source: crate::WasmType,
+) -> crate::WasmType {
     match (destination, source) {
         (crate::WasmType::I64, crate::WasmType::I64) => crate::WasmType::I64,
         _ => crate::WasmType::I32,
@@ -110,7 +121,8 @@ impl Vm {
             .get(function as usize)
             .ok_or_else(|| JsError::validation("Wasm function index out of bounds".into()))?;
         let Some(function) = signatures.defined_index(function) else {
-            let Some(crate::heap::EnvironmentRecord { slots, .. }) = self.heap.environment(env) else {
+            let Some(crate::heap::EnvironmentRecord { slots, .. }) = self.heap.environment(env)
+            else {
                 return Err(JsError::validation(
                     "invalid Wasm import environment".into(),
                 ));
@@ -147,11 +159,7 @@ impl Vm {
     }
 
     #[inline(always)]
-    pub fn wasm_index_operand(
-        &self,
-        value: Value,
-        ty: crate::WasmType,
-    ) -> Result<u64, JsError> {
+    pub fn wasm_index_operand(&self, value: Value, ty: crate::WasmType) -> Result<u64, JsError> {
         match (ty, value.as_int(), value.bits64()) {
             (crate::WasmType::I32, Some(bits), _) => return Ok(u64::from(bits as u32)),
             (crate::WasmType::I64, _, Some(bits)) => return Ok(bits),

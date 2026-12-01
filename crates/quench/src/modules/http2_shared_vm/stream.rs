@@ -7,18 +7,22 @@ use super::frame::ErrorCode;
 use super::headers::{self, Pseudo};
 use super::session::{self, PendingRequest, SessionType};
 use super::{
-    class, closure, get_slot, handle_of, has_flag, put_slot, put_slot_bool, put_slot_number, set_flag, set_immediate,
-    slot_number, slot_truthy, with_state, Class, Slot, StreamHandle,
+    Class, Slot, StreamHandle, class, closure, get_slot, handle_of, has_flag, put_slot,
+    put_slot_bool, put_slot_number, set_flag, set_immediate, slot_number, slot_truthy, with_state,
 };
 use crate::modules::host_members::{accessors, captured, constructor, current, members};
-use crate::modules::js::{call_method, get, is_null, is_nullish, is_undefined, put, Context, Outcome};
-use crate::modules::stream_shared_vm::{emit, next_tick, on, once, put_bool, put_number, truthy_member};
+use crate::modules::js::{
+    Context, Outcome, call_method, get, is_null, is_nullish, is_undefined, put,
+};
+use crate::modules::stream_shared_vm::{
+    emit, next_tick, on, once, put_bool, put_number, truthy_member,
+};
 use quench_runtime::{RootId, RootedError};
 
 /// A stream's `kState.flags`.
 pub(super) mod stream_flags {
-    pub(crate) use crate::modules::http2_shared_vm::session::session_flags::READY;
     pub(crate) use crate::modules::http2_shared_vm::session::session_flags::CLOSED;
+    pub(crate) use crate::modules::http2_shared_vm::session::session_flags::READY;
     pub(in super::super) const HEADERS_SENT: u32 = 0x4;
     pub(in super::super) const HEAD_REQUEST: u32 = 0x8;
     pub(in super::super) const ABORTED: u32 = 0x10;
@@ -38,10 +42,11 @@ pub(super) enum RstPolicy {
 const STATUS_NO_CONTENT: f64 = 204.0;
 const STATUS_RESET_CONTENT: f64 = 205.0;
 pub(crate) const STATUS_NOT_MODIFIED: f64 = 304.0;
-const NO_PAYLOAD_STATUSES: [f64; 3] = [STATUS_NO_CONTENT, STATUS_RESET_CONTENT, STATUS_NOT_MODIFIED];
+const NO_PAYLOAD_STATUSES: [f64; 3] =
+    [STATUS_NO_CONTENT, STATUS_RESET_CONTENT, STATUS_NOT_MODIFIED];
+use crate::modules::http2_shared_vm::compat::INFORMATIONAL;
 use crate::modules::http2_shared_vm::compat::STATUS_CONTINUE;
 use crate::modules::http2_shared_vm::compat::STATUS_SWITCHING_PROTOCOLS;
-use crate::modules::http2_shared_vm::compat::INFORMATIONAL;
 /// nghttp2's default stream weight, which `state` reports.
 const DEFAULT_WEIGHT: f64 = 16.0;
 /// `priority()`'s deprecation (RFC 9113 deprecated priority signals).
@@ -51,91 +56,105 @@ const PRIORITY_DEPRECATION_CODE: &str = "DEP0194";
 /// The chunk a file response reads its descriptor in.
 const FILE_CHUNK: usize = 64 * 1024;
 
-members!(Member, "http2Stream", [
-    Construct,
-    ServerConstruct,
-    ClientConstruct,
-    BufferSize,
-    EndAfterHeaders,
-    SentHeaders,
-    SentTrailers,
-    SentInfoHeaders,
-    Pending,
-    Id,
-    Session,
-    HeadersSent,
-    Aborted,
-    HeadRequest,
-    RstCode,
-    State,
-    Closed,
-    PushAllowed,
-    Write,
-    Writev,
-    Final,
-    Read,
-    SendTrailers,
-    Close,
-    Destroy,
-    Priority,
-    SetTimeout,
-    OnTimeout,
-    PushStream,
-    Respond,
-    RespondWithFd,
-    RespondWithFile,
-    AdditionalHeaders,
-    /// A write or `_final` deferred until the stream has its id.
-    WriteWhenReady,
-    FinalWhenReady,
-    /// `kMaybeDestroy`, as an `end` or `finish` listener.
-    MaybeDestroy,
-    /// `finishSendTrailers(stream, headersList)`.
-    FinishSendTrailers,
-    /// `finishCloseStream(code)` on `finish`, and its RST_STREAM on `ready`.
-    FinishClose,
-    SubmitRst,
-    /// `handleHeaderContinue(headers)`.
-    HeadersContinue,
-    /// `callStreamClose(stream)`.
-    CallStreamClose,
-    /// `respondWithFile`'s `fs.open` and both responses' `fs.fstat` callbacks.
-    FileOpened,
-    FileStat,
-    Inspect,
-]);
+members!(
+    Member,
+    "http2Stream",
+    [
+        Construct,
+        ServerConstruct,
+        ClientConstruct,
+        BufferSize,
+        EndAfterHeaders,
+        SentHeaders,
+        SentTrailers,
+        SentInfoHeaders,
+        Pending,
+        Id,
+        Session,
+        HeadersSent,
+        Aborted,
+        HeadRequest,
+        RstCode,
+        State,
+        Closed,
+        PushAllowed,
+        Write,
+        Writev,
+        Final,
+        Read,
+        SendTrailers,
+        Close,
+        Destroy,
+        Priority,
+        SetTimeout,
+        OnTimeout,
+        PushStream,
+        Respond,
+        RespondWithFd,
+        RespondWithFile,
+        AdditionalHeaders,
+        /// A write or `_final` deferred until the stream has its id.
+        WriteWhenReady,
+        FinalWhenReady,
+        /// `kMaybeDestroy`, as an `end` or `finish` listener.
+        MaybeDestroy,
+        /// `finishSendTrailers(stream, headersList)`.
+        FinishSendTrailers,
+        /// `finishCloseStream(code)` on `finish`, and its RST_STREAM on `ready`.
+        FinishClose,
+        SubmitRst,
+        /// `handleHeaderContinue(headers)`.
+        HeadersContinue,
+        /// `callStreamClose(stream)`.
+        CallStreamClose,
+        /// `respondWithFile`'s `fs.open` and both responses' `fs.fstat` callbacks.
+        FileOpened,
+        FileStat,
+        Inspect,
+    ]
+);
 
 pub(super) fn build(c: &mut Context<'_>) -> Result<(), RootedError> {
-    let duplex = crate::modules::stream_shared_vm::intrinsic(c, |i| i.class(crate::modules::stream_shared_vm::Class::Duplex))?;
+    let duplex = crate::modules::stream_shared_vm::intrinsic(c, |i| {
+        i.class(crate::modules::stream_shared_vm::Class::Duplex)
+    })?;
     let stream = constructor(c, Member::Construct, "Http2Stream")?;
     crate::modules::stream_shared_vm::inherit(c, stream, duplex)?;
     let prototype = get(c, stream, "prototype")?;
-    accessors(c, prototype, &[
-        ("bufferSize", Member::BufferSize, None),
-        ("endAfterHeaders", Member::EndAfterHeaders, None),
-        ("sentHeaders", Member::SentHeaders, None),
-        ("sentTrailers", Member::SentTrailers, None),
-        ("sentInfoHeaders", Member::SentInfoHeaders, None),
-        ("pending", Member::Pending, None),
-        ("id", Member::Id, None),
-        ("session", Member::Session, None),
-        ("headersSent", Member::HeadersSent, None),
-        ("aborted", Member::Aborted, None),
-        ("headRequest", Member::HeadRequest, None),
-        ("rstCode", Member::RstCode, None),
-        ("state", Member::State, None),
-        ("closed", Member::Closed, None),
-    ])?;
-    super::class_methods(c, prototype, &[
-        ("_onTimeout", Member::OnTimeout),
-        ("_write", Member::Write),
-        ("_writev", Member::Writev),
-        ("_final", Member::Final),
-        ("_read", Member::Read),
-        ("sendTrailers", Member::SendTrailers),
-        ("close", Member::Close),
-        ("_destroy", Member::Destroy),
-    ])?;
+    accessors(
+        c,
+        prototype,
+        &[
+            ("bufferSize", Member::BufferSize, None),
+            ("endAfterHeaders", Member::EndAfterHeaders, None),
+            ("sentHeaders", Member::SentHeaders, None),
+            ("sentTrailers", Member::SentTrailers, None),
+            ("sentInfoHeaders", Member::SentInfoHeaders, None),
+            ("pending", Member::Pending, None),
+            ("id", Member::Id, None),
+            ("session", Member::Session, None),
+            ("headersSent", Member::HeadersSent, None),
+            ("aborted", Member::Aborted, None),
+            ("headRequest", Member::HeadRequest, None),
+            ("rstCode", Member::RstCode, None),
+            ("state", Member::State, None),
+            ("closed", Member::Closed, None),
+        ],
+    )?;
+    super::class_methods(
+        c,
+        prototype,
+        &[
+            ("_onTimeout", Member::OnTimeout),
+            ("_write", Member::Write),
+            ("_writev", Member::Writev),
+            ("_final", Member::Final),
+            ("_read", Member::Read),
+            ("sendTrailers", Member::SendTrailers),
+            ("close", Member::Close),
+            ("_destroy", Member::Destroy),
+        ],
+    )?;
     crate::modules::host_members::methods(c, prototype, &[("setTimeout", Member::SetTimeout)])?;
     let priority = crate::modules::host_members::function(c, Member::Priority, "priority", &[])?;
     let util = crate::host::shared_vm::commonjs::util_module(c)?;
@@ -150,13 +169,17 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<(), RootedError> {
     crate::modules::stream_shared_vm::inherit(c, server, stream)?;
     let prototype = get(c, server, "prototype")?;
     accessors(c, prototype, &[("pushAllowed", Member::PushAllowed, None)])?;
-    super::class_methods(c, prototype, &[
-        ("pushStream", Member::PushStream),
-        ("respond", Member::Respond),
-        ("respondWithFD", Member::RespondWithFd),
-        ("respondWithFile", Member::RespondWithFile),
-        ("additionalHeaders", Member::AdditionalHeaders),
-    ])?;
+    super::class_methods(
+        c,
+        prototype,
+        &[
+            ("pushStream", Member::PushStream),
+            ("respond", Member::Respond),
+            ("respondWithFD", Member::RespondWithFd),
+            ("respondWithFile", Member::RespondWithFile),
+            ("additionalHeaders", Member::AdditionalHeaders),
+        ],
+    )?;
     super::set_class(c, Class::ServerHttp2Stream, server)?;
 
     let client = constructor(c, Member::ClientConstruct, "ClientHttp2Stream")?;
@@ -201,7 +224,14 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::BufferSize => {
             let length = crate::modules::stream_shared_vm::number(c, this, "writableLength")?;
             let queued = handle_of(c, this)?
-                .map(|key| with_state(c, |state| state.streams.get(&key).map_or(0, |stream| stream.writes.len())))
+                .map(|key| {
+                    with_state(c, |state| {
+                        state
+                            .streams
+                            .get(&key)
+                            .map_or(0, |stream| stream.writes.len())
+                    })
+                })
                 .unwrap_or(0);
             Ok(c.number(length + queued as f64))
         }
@@ -265,7 +295,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         }
         Member::Close => {
             let (code, callback) = (at(0), at(1));
-            let code = if is_undefined(c, code) { c.number(f64::from(ErrorCode::NoError as u32)) } else { code };
+            let code = if is_undefined(c, code) {
+                c.number(f64::from(ErrorCode::NoError as u32))
+            } else {
+                code
+            };
             super::validate_integer(c, code, "code", 0.0, super::MAX_INT)?;
             if !is_undefined(c, callback) {
                 super::validate_function(c, callback, "callback")?;
@@ -375,7 +409,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::Inspect => {
             let fields = c.object_rooted()?;
             let id = get_slot(c, this, Slot::Id)?;
-            let id = if c.truthy_rooted(id)? { id } else { c.string_rooted("<pending>") };
+            let id = if c.truthy_rooted(id)? {
+                id
+            } else {
+                c.string_rooted("<pending>")
+            };
             put(c, fields, "id", id)?;
             for (field, name) in [
                 ("closed", "closed"),
@@ -435,7 +473,9 @@ fn stream_strict(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedErro
 
 /// The stream's protocol id and its session's handle, while both are live.
 fn live(c: &mut Context<'_>, stream: RootId) -> Result<Option<(u64, u32)>, RootedError> {
-    let Some(key) = handle_of(c, stream)? else { return Ok(None) };
+    let Some(key) = handle_of(c, stream)? else {
+        return Ok(None);
+    };
     Ok(with_state(c, |state| {
         let stream = state.streams.get(&key)?;
         Some((stream.session, stream.id?))
@@ -443,9 +483,22 @@ fn live(c: &mut Context<'_>, stream: RootId) -> Result<Option<(u64, u32)>, Roote
 }
 
 /// Run `f` over the connection carrying the stream, with the stream's id.
-fn with_connection<T>(c: &mut Context<'_>, stream: RootId, f: impl FnOnce(&mut super::connection::Connection, u32) -> T) -> Result<Option<T>, RootedError> {
-    let Some((session, id)) = live(c, stream)? else { return Ok(None) };
-    Ok(with_state(c, |state| state.sessions.get_mut(&session)?.connection.as_mut().map(|connection| f(connection, id))))
+fn with_connection<T>(
+    c: &mut Context<'_>,
+    stream: RootId,
+    f: impl FnOnce(&mut super::connection::Connection, u32) -> T,
+) -> Result<Option<T>, RootedError> {
+    let Some((session, id)) = live(c, stream)? else {
+        return Ok(None);
+    };
+    Ok(with_state(c, |state| {
+        state
+            .sessions
+            .get_mut(&session)?
+            .connection
+            .as_mut()
+            .map(|connection| f(connection, id))
+    }))
 }
 
 fn drive(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedError> {
@@ -468,12 +521,23 @@ pub(super) fn update_timer(c: &mut Context<'_>, stream: RootId) -> Result<(), Ro
 }
 
 /// `new Http2Stream(session, options)`.
-fn initialize(c: &mut Context<'_>, this: RootId, session: RootId, options: RootId) -> Result<(), RootedError> {
-    let options = if c.is_object_rooted(options)? { options } else { c.object_rooted()? };
+fn initialize(
+    c: &mut Context<'_>,
+    this: RootId,
+    session: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
+    let options = if c.is_object_rooted(options)? {
+        options
+    } else {
+        c.object_rooted()?
+    };
     put_bool(c, options, "allowHalfOpen", true)?;
     put_bool(c, options, "decodeStrings", false)?;
     put_bool(c, options, "autoDestroy", false)?;
-    let duplex = crate::modules::stream_shared_vm::intrinsic(c, |i| i.class(crate::modules::stream_shared_vm::Class::Duplex))?;
+    let duplex = crate::modules::stream_shared_vm::intrinsic(c, |i| {
+        i.class(crate::modules::stream_shared_vm::Class::Duplex)
+    })?;
     c.call_rooted(duplex, this, &[options])?;
     call_method(c, this, "cork", &[])?;
     put_slot(c, this, Slot::Session, session)?;
@@ -482,7 +546,16 @@ fn initialize(c: &mut Context<'_>, this: RootId, session: RootId, options: RootI
         let object = c.retain(this)?;
         let key = with_state(c, |state| {
             let key = state.allocate();
-            state.streams.insert(key, StreamHandle { object, session: session_key, id: None, writes: Default::default(), request: None });
+            state.streams.insert(
+                key,
+                StreamHandle {
+                    object,
+                    session: session_key,
+                    id: None,
+                    writes: Default::default(),
+                    request: None,
+                },
+            );
             if let Some(handle) = state.sessions.get_mut(&session_key) {
                 handle.pending.push(key);
             }
@@ -509,7 +582,9 @@ pub(super) fn init(c: &mut Context<'_>, stream: RootId, id: u32) -> Result<(), R
     set_flag(c, stream, stream_flags::READY, true)?;
     if let Some(key) = handle_of(c, stream)? {
         with_state(c, |state| {
-            let Some(handle) = state.streams.get_mut(&key) else { return };
+            let Some(handle) = state.streams.get_mut(&key) else {
+                return;
+            };
             handle.id = Some(id);
             let session = handle.session;
             if let Some(session) = state.sessions.get_mut(&session) {
@@ -523,8 +598,14 @@ pub(super) fn init(c: &mut Context<'_>, stream: RootId, id: u32) -> Result<(), R
     emit(c, stream, "ready", &[]).map(drop)
 }
 
-pub(super) fn set_pending_request(c: &mut Context<'_>, stream: RootId, request: PendingRequest) -> Result<(), RootedError> {
-    let Some(key) = handle_of(c, stream)? else { return Ok(()) };
+pub(super) fn set_pending_request(
+    c: &mut Context<'_>,
+    stream: RootId,
+    request: PendingRequest,
+) -> Result<(), RootedError> {
+    let Some(key) = handle_of(c, stream)? else {
+        return Ok(());
+    };
     with_state(c, |state| {
         if let Some(handle) = state.streams.get_mut(&key) {
             handle.request = Some(request);
@@ -533,9 +614,19 @@ pub(super) fn set_pending_request(c: &mut Context<'_>, stream: RootId, request: 
     Ok(())
 }
 
-pub(super) fn take_pending_request(c: &mut Context<'_>, stream: RootId) -> Result<Option<PendingRequest>, RootedError> {
-    let Some(key) = handle_of(c, stream)? else { return Ok(None) };
-    Ok(with_state(c, |state| state.streams.get_mut(&key).and_then(|handle| handle.request.take())))
+pub(super) fn take_pending_request(
+    c: &mut Context<'_>,
+    stream: RootId,
+) -> Result<Option<PendingRequest>, RootedError> {
+    let Some(key) = handle_of(c, stream)? else {
+        return Ok(None);
+    };
+    Ok(with_state(c, |state| {
+        state
+            .streams
+            .get_mut(&key)
+            .and_then(|handle| handle.request.take())
+    }))
 }
 
 fn sent_headers(c: &mut Context<'_>, stream: RootId) -> Outcome {
@@ -547,7 +638,10 @@ fn sent_headers(c: &mut Context<'_>, stream: RootId) -> Outcome {
     let object = c.null_object_rooted()?;
     let values = c.array_like_values_rooted(raw)?;
     for pair in values.chunks(headers::PAIR) {
-        let (key, value) = (pair[0], pair.get(1).copied().unwrap_or_else(|| c.undefined()));
+        let (key, value) = (
+            pair[0],
+            pair.get(1).copied().unwrap_or_else(|| c.undefined()),
+        );
         let existing = c.get_property_rooted(object, key)?;
         if is_undefined(c, existing) {
             c.set_property_rooted(object, key, value, object)?;
@@ -572,28 +666,55 @@ fn stream_state(c: &mut Context<'_>, stream: RootId) -> Outcome {
     if destroyed(c, stream)? || pending(c, stream)? {
         return Ok(object);
     }
-    let Some(state) = with_connection(c, stream, |connection, id| connection.stream_state(id))? else { return Ok(object) };
+    let Some(state) = with_connection(c, stream, |connection, id| connection.stream_state(id))?
+    else {
+        return Ok(object);
+    };
     put_number(c, object, "state", f64::from(state.phase as u8))?;
     put_number(c, object, "weight", DEFAULT_WEIGHT)?;
     put_number(c, object, "sumDependencyWeight", 0.0)?;
-    put_number(c, object, "localClose", f64::from(u8::from(state.local_close)))?;
-    put_number(c, object, "remoteClose", f64::from(u8::from(state.remote_close)))?;
+    put_number(
+        c,
+        object,
+        "localClose",
+        f64::from(u8::from(state.local_close)),
+    )?;
+    put_number(
+        c,
+        object,
+        "remoteClose",
+        f64::from(u8::from(state.remote_close)),
+    )?;
     put_number(c, object, "localWindowSize", state.local_window_size)?;
     Ok(object)
 }
 
 /// The octets of a written chunk: a byte view, or a string in its encoding.
-fn chunk_bytes(c: &mut Context<'_>, chunk: RootId, encoding: RootId) -> Result<Vec<u8>, RootedError> {
+fn chunk_bytes(
+    c: &mut Context<'_>,
+    chunk: RootId,
+    encoding: RootId,
+) -> Result<Vec<u8>, RootedError> {
     if let Some(bytes) = c.view_bytes_rooted(chunk) {
         return Ok(bytes);
     }
-    let encoding = if is_undefined(c, encoding) || c.string_text(encoding)?.as_deref() == Some("buffer") { None } else { Some(encoding) };
+    let encoding =
+        if is_undefined(c, encoding) || c.string_text(encoding)?.as_deref() == Some("buffer") {
+            None
+        } else {
+            Some(encoding)
+        };
     crate::modules::buffer_shared_vm::encode_bytes(c, chunk, encoding)
 }
 
 /// `kWriteGeneric(writev, data, encoding, cb)`: queue the chunks, completing `callback`
 /// once all are framed.
-fn write(c: &mut Context<'_>, stream: RootId, chunks: &[(RootId, RootId)], callback: RootId) -> Result<(), RootedError> {
+fn write(
+    c: &mut Context<'_>,
+    stream: RootId,
+    chunks: &[(RootId, RootId)],
+    callback: RootId,
+) -> Result<(), RootedError> {
     if pending(c, stream)? {
         let mut entries = Vec::with_capacity(chunks.len());
         for &(chunk, encoding) in chunks {
@@ -617,7 +738,9 @@ fn write(c: &mut Context<'_>, stream: RootId, chunks: &[(RootId, RootId)], callb
     for &(chunk, encoding) in chunks {
         payloads.push(chunk_bytes(c, chunk, encoding)?);
     }
-    let Some(key) = handle_of(c, stream)? else { return Ok(()) };
+    let Some(key) = handle_of(c, stream)? else {
+        return Ok(());
+    };
     let retained = c.retain(callback)?;
     let count = payloads.len();
     with_state(c, |state| {
@@ -640,14 +763,22 @@ pub(super) fn write_done(c: &mut Context<'_>, stream: RootId) -> Result<(), Root
 }
 
 fn write_done_count(c: &mut Context<'_>, stream: RootId, framed: usize) -> Result<(), RootedError> {
-    let Some(key) = handle_of(c, stream)? else { return Ok(()) };
+    let Some(key) = handle_of(c, stream)? else {
+        return Ok(());
+    };
     let completed = with_state(c, |state| {
         let handle = state.streams.get_mut(&key)?;
         let front = handle.writes.front_mut()?;
         front.1 = front.1.saturating_sub(framed);
-        if front.1 == 0 { handle.writes.pop_front().map(|(callback, _)| callback) } else { None }
+        if front.1 == 0 {
+            handle.writes.pop_front().map(|(callback, _)| callback)
+        } else {
+            None
+        }
     });
-    let Some(callback) = completed else { return Ok(()) };
+    let Some(callback) = completed else {
+        return Ok(());
+    };
     let callback = session::release_to_local(c, callback);
     let undefined = c.undefined();
     c.call_rooted(callback, undefined, &[]).map(drop)
@@ -663,7 +794,11 @@ fn finalize(c: &mut Context<'_>, stream: RootId, callback: RootId) -> Result<(),
 }
 
 /// `shutdownWritable(callback)`.
-fn shutdown_writable(c: &mut Context<'_>, stream: RootId, callback: RootId) -> Result<(), RootedError> {
+fn shutdown_writable(
+    c: &mut Context<'_>,
+    stream: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     let undefined = c.undefined();
     if live(c, stream)?.is_none() || slot_truthy(c, stream, Slot::ShutdownWritableCalled)? {
         return c.call_rooted(callback, undefined, &[]).map(drop);
@@ -712,20 +847,31 @@ fn send_trailers(c: &mut Context<'_>, stream: RootId, given: RootId) -> Result<(
 }
 
 /// `finishSendTrailers(stream, headersList)`.
-fn finish_send_trailers(c: &mut Context<'_>, stream: RootId, headers: RootId) -> Result<(), RootedError> {
+fn finish_send_trailers(
+    c: &mut Context<'_>,
+    stream: RootId,
+    headers: RootId,
+) -> Result<(), RootedError> {
     if destroyed(c, stream)? {
         return Ok(());
     }
     set_flag(c, stream, stream_flags::HAS_TRAILERS, false)?;
     let strict = stream_strict(c, stream)?;
     let fields = headers::fields(c, headers, Pseudo::Trailer, strict)?;
-    with_connection(c, stream, |connection, id| connection.submit_trailers(id, &fields))?;
+    with_connection(c, stream, |connection, id| {
+        connection.submit_trailers(id, &fields)
+    })?;
     drive(c, stream)?;
     maybe_destroy(c, stream, ErrorCode::NoError as u32)
 }
 
 /// `closeStream(stream, code, rstStreamStatus)`.
-fn close_stream(c: &mut Context<'_>, stream: RootId, code: u32, policy: RstPolicy) -> Result<(), RootedError> {
+fn close_stream(
+    c: &mut Context<'_>,
+    stream: RootId,
+    code: u32,
+    policy: RstPolicy,
+) -> Result<(), RootedError> {
     set_flag(c, stream, stream_flags::CLOSED, true)?;
     put_slot_number(c, stream, Slot::RstCode, f64::from(code))?;
     let zero = c.number(0.0);
@@ -767,13 +913,20 @@ fn finish_close(c: &mut Context<'_>, stream: RootId, code: u32) -> Result<(), Ro
 }
 
 fn submit_rst(c: &mut Context<'_>, stream: RootId, code: u32) -> Result<(), RootedError> {
-    let Some((session, _)) = live(c, stream)? else { return Ok(()) };
+    let Some((session, _)) = live(c, stream)? else {
+        return Ok(());
+    };
     with_connection(c, stream, |connection, id| connection.rst_stream(id, code))?;
     session::drive(c, session)
 }
 
 /// `onStreamClose(code, peerReset)`.
-pub(super) fn on_close(c: &mut Context<'_>, stream: RootId, code: u32, peer_reset: bool) -> Result<(), RootedError> {
+pub(super) fn on_close(
+    c: &mut Context<'_>,
+    stream: RootId,
+    code: u32,
+    peer_reset: bool,
+) -> Result<(), RootedError> {
     if destroyed(c, stream)? {
         return Ok(());
     }
@@ -783,7 +936,11 @@ pub(super) fn on_close(c: &mut Context<'_>, stream: RootId, code: u32, peer_rese
     if !truthy_member(c, stream, "readable")? || code != ErrorCode::NoError as u32 {
         return call_method(c, stream, "destroy", &[]).map(drop);
     }
-    let on_end = if peer_reset { get(c, stream, "destroy")? } else { class(c, Class::StreamMaybeDestroy)? };
+    let on_end = if peer_reset {
+        get(c, stream, "destroy")?
+    } else {
+        class(c, Class::StreamMaybeDestroy)?
+    };
     on(c, stream, "end", on_end)?;
     let null = c.null();
     call_method(c, stream, "push", &[null])?;
@@ -798,17 +955,33 @@ pub(super) fn on_close(c: &mut Context<'_>, stream: RootId, code: u32, peer_rese
 }
 
 /// `_destroy(err, callback)`.
-fn destroy_stream(c: &mut Context<'_>, stream: RootId, error: RootId, callback: RootId) -> Result<(), RootedError> {
+fn destroy_stream(
+    c: &mut Context<'_>,
+    stream: RootId,
+    error: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     let session = get_slot(c, stream, Slot::Session)?;
     let has_session = c.is_object_rooted(session)?;
     let session_code = if has_session {
         let goaway = get_slot(c, session, Slot::GoawayCode)?;
-        if c.truthy_rooted(goaway)? { goaway } else { get_slot(c, session, Slot::DestroyCode)? }
+        if c.truthy_rooted(goaway)? {
+            goaway
+        } else {
+            get_slot(c, session, Slot::DestroyCode)?
+        }
     } else {
         c.number(0.0)
     };
-    let session_code = c.rooted_value(session_code).and_then(|value| value.as_number()).unwrap_or(0.0) as u32;
-    let mut code = if closed(c, stream)? { slot_number(c, stream, Slot::RstCode)? as u32 } else { session_code };
+    let session_code = c
+        .rooted_value(session_code)
+        .and_then(|value| value.as_number())
+        .unwrap_or(0.0) as u32;
+    let mut code = if closed(c, stream)? {
+        slot_number(c, stream, Slot::RstCode)? as u32
+    } else {
+        session_code
+    };
     let mut error = error;
     if !is_nullish(c, error) {
         code = if session_code != 0 {
@@ -821,13 +994,24 @@ fn destroy_stream(c: &mut Context<'_>, stream: RootId, error: RootId, callback: 
     }
     let has_handle = live(c, stream)?.is_some();
     if !closed(c, stream)? {
-        close_stream(c, stream, code, if has_handle { RstPolicy::Force } else { RstPolicy::None })?;
+        close_stream(
+            c,
+            stream,
+            code,
+            if has_handle {
+                RstPolicy::Force
+            } else {
+                RstPolicy::None
+            },
+        )?;
     }
     let null = c.null();
     call_method(c, stream, "push", &[null])?;
     release_handle(c, stream)?;
-    if is_nullish(c, error) && code != ErrorCode::NoError as u32 && code != ErrorCode::Cancel as u32 {
-        let name = super::frame::ErrorCode::name_of(code).map_or_else(|| code.to_string(), str::to_owned);
+    if is_nullish(c, error) && code != ErrorCode::NoError as u32 && code != ErrorCode::Cancel as u32
+    {
+        let name =
+            super::frame::ErrorCode::name_of(code).map_or_else(|| code.to_string(), str::to_owned);
         error = Fault::StreamError.error(c, &[&name])?;
     }
     let undefined = c.undefined();
@@ -837,7 +1021,11 @@ fn destroy_stream(c: &mut Context<'_>, stream: RootId, error: RootId, callback: 
         let later = session::maybe_destroy_closure(c, session)?;
         set_immediate(c, later, &[])?;
     }
-    let error = if is_nullish(c, error) { undefined } else { error };
+    let error = if is_nullish(c, error) {
+        undefined
+    } else {
+        error
+    };
     c.call_rooted(callback, undefined, &[error]).map(drop)
 }
 
@@ -851,7 +1039,9 @@ fn is_abort_error(c: &mut Context<'_>, error: RootId) -> Result<bool, RootedErro
 
 /// `handle.destroy()`: forget the stream's host side.
 fn release_handle(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedError> {
-    let Some(key) = handle_of(c, stream)? else { return Ok(()) };
+    let Some(key) = handle_of(c, stream)? else {
+        return Ok(());
+    };
     let released = with_state(c, |state| {
         let handle = state.streams.remove(&key)?;
         if let Some(session) = state.sessions.get_mut(&handle.session) {
@@ -899,7 +1089,9 @@ fn push_allowed(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError
     if destroyed(c, stream)? || closed(c, stream)? {
         return Ok(false);
     }
-    let Some(session) = session_of(c, stream)? else { return Ok(false) };
+    let Some(session) = session_of(c, stream)? else {
+        return Ok(false);
+    };
     if session::closed(c, session)? || session::destroyed(c, session)? {
         return Ok(false);
     }
@@ -908,7 +1100,12 @@ fn push_allowed(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError
 }
 
 /// `stream.respond(headers, options)`.
-fn respond(c: &mut Context<'_>, stream: RootId, given: RootId, options: RootId) -> Result<(), RootedError> {
+fn respond(
+    c: &mut Context<'_>,
+    stream: RootId,
+    given: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
     if destroyed(c, stream)? || closed(c, stream)? {
         return Err(super::throw(c, Fault::InvalidStream, &[]));
     }
@@ -925,10 +1122,17 @@ fn respond(c: &mut Context<'_>, stream: RootId, given: RootId, options: RootId) 
     }
     let strict = stream_strict(c, stream)?;
     let head = headers::response(c, given, options, strict)?;
-    let slot = if c.is_array_rooted(head.headers)? { Slot::RawHeaders } else { Slot::SentHeaders };
+    let slot = if c.is_array_rooted(head.headers)? {
+        Slot::RawHeaders
+    } else {
+        Slot::SentHeaders
+    };
     put_slot(c, stream, slot, head.headers)?;
     set_flag(c, stream, stream_flags::HEADERS_SENT, true)?;
-    if end_stream || NO_PAYLOAD_STATUSES.contains(&head.status) || has_flag(c, stream, stream_flags::HEAD_REQUEST)? {
+    if end_stream
+        || NO_PAYLOAD_STATUSES.contains(&head.status)
+        || has_flag(c, stream, stream_flags::HEAD_REQUEST)?
+    {
         end_stream = true;
         call_method(c, stream, "end", &[])?;
     }
@@ -942,9 +1146,12 @@ fn respond(c: &mut Context<'_>, stream: RootId, given: RootId, options: RootId) 
     drive(c, stream)
 }
 
-
 /// `stream.additionalHeaders(headers)`.
-fn additional_headers(c: &mut Context<'_>, stream: RootId, given: RootId) -> Result<(), RootedError> {
+fn additional_headers(
+    c: &mut Context<'_>,
+    stream: RootId,
+    given: RootId,
+) -> Result<(), RootedError> {
     if destroyed(c, stream)? || closed(c, stream)? {
         return Err(super::throw(c, Fault::InvalidStream, &[]));
     }
@@ -976,12 +1183,20 @@ fn additional_headers(c: &mut Context<'_>, stream: RootId, given: RootId) -> Res
         let info = c.array_rooted(&[headers])?;
         put_slot(c, stream, Slot::InfoHeaders, info)?;
     }
-    with_connection(c, stream, |connection, id| connection.submit_headers(id, &fields, false))?;
+    with_connection(c, stream, |connection, id| {
+        connection.submit_headers(id, &fields, false)
+    })?;
     drive(c, stream)
 }
 
 /// `stream.pushStream(headers, options, callback)`.
-fn push_stream(c: &mut Context<'_>, stream: RootId, given: RootId, options: RootId, callback: RootId) -> Result<(), RootedError> {
+fn push_stream(
+    c: &mut Context<'_>,
+    stream: RootId,
+    given: RootId,
+    options: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     if !push_allowed(c, stream)? {
         return Err(super::throw(c, Fault::PushDisabled, &[]));
     }
@@ -989,9 +1204,15 @@ fn push_stream(c: &mut Context<'_>, stream: RootId, given: RootId, options: Root
     if super::connection::server_initiated(id as u32) {
         return Err(super::throw(c, Fault::NestedPush, &[]));
     }
-    let Some(session) = session_of(c, stream)? else { return Ok(()) };
+    let Some(session) = session_of(c, stream)? else {
+        return Ok(());
+    };
     update_timer(c, stream)?;
-    let (options, callback) = if c.is_callable_rooted(options)? { (c.undefined(), options) } else { (options, callback) };
+    let (options, callback) = if c.is_callable_rooted(options)? {
+        (c.undefined(), options)
+    } else {
+        (options, callback)
+    };
     super::validate_function(c, callback, "callback")?;
     super::assert_is_object(c, options, "options", "Object")?;
     let options = super::spread(c, options)?;
@@ -1006,7 +1227,11 @@ fn push_stream(c: &mut Context<'_>, stream: RootId, given: RootId, options: Root
         (headers::PATH, None),
     ];
     for (name, slot) in defaults {
-        let value = if name == headers::AUTHORITY { headers::authority(c, headers)? } else { get(c, headers, name)? };
+        let value = if name == headers::AUTHORITY {
+            headers::authority(c, headers)?
+        } else {
+            get(c, headers, name)?
+        };
         if !is_undefined(c, value) {
             continue;
         }
@@ -1025,7 +1250,9 @@ fn push_stream(c: &mut Context<'_>, stream: RootId, given: RootId, options: Root
     }
     let strict = stream_strict(c, stream)?;
     let fields = headers::fields(c, headers, Pseudo::Request, strict)?;
-    let promised = with_connection(c, stream, |connection, id| connection.submit_push_promise(id, &fields))?;
+    let promised = with_connection(c, stream, |connection, id| {
+        connection.submit_push_promise(id, &fields)
+    })?;
     let promised = match promised {
         Some(Ok(promised)) => promised,
         Some(Err(refusal)) => {
@@ -1041,7 +1268,11 @@ fn push_stream(c: &mut Context<'_>, stream: RootId, given: RootId, options: Root
     let class = class(c, Class::ServerHttp2Stream)?;
     let undefined = c.undefined();
     let id_value = c.number(f64::from(promised));
-    let pushed = c.construct_rooted(class, class, &[session, undefined, id_value, options, headers])?;
+    let pushed = c.construct_rooted(
+        class,
+        class,
+        &[session, undefined, id_value, options, headers],
+    )?;
     put_slot(c, pushed, Slot::SentHeaders, headers)?;
     let null = c.null();
     call_method(c, pushed, "push", &[null])?;
@@ -1057,7 +1288,12 @@ fn push_stream(c: &mut Context<'_>, stream: RootId, given: RootId, options: Root
 }
 
 /// The checks `respondWithFD` and `respondWithFile` share; the prepared headers.
-fn file_response_head(c: &mut Context<'_>, stream: RootId, given: RootId, options: RootId) -> Result<(RootId, RootId), RootedError> {
+fn file_response_head(
+    c: &mut Context<'_>,
+    stream: RootId,
+    given: RootId,
+    options: RootId,
+) -> Result<(RootId, RootId), RootedError> {
     if destroyed(c, stream)? || closed(c, stream)? {
         return Err(super::throw(c, Fault::InvalidStream, &[]));
     }
@@ -1068,13 +1304,27 @@ fn file_response_head(c: &mut Context<'_>, stream: RootId, given: RootId, option
     let options = super::spread(c, options)?;
     for (name, label) in [("offset", "options.offset"), ("length", "options.length")] {
         let value = get(c, options, name)?;
-        if !is_undefined(c, value) && c.rooted_value(value).and_then(|value| value.as_number()).is_none() {
-            return Err(crate::modules::util_shared_vm::argument_value_error(c, value, label, "is invalid")?);
+        if !is_undefined(c, value)
+            && c.rooted_value(value)
+                .and_then(|value| value.as_number())
+                .is_none()
+        {
+            return Err(crate::modules::util_shared_vm::argument_value_error(
+                c,
+                value,
+                label,
+                "is invalid",
+            )?);
         }
     }
     let stat_check = get(c, options, "statCheck")?;
     if !is_undefined(c, stat_check) && !c.is_callable_rooted(stat_check)? {
-        return Err(crate::modules::util_shared_vm::argument_value_error(c, stat_check, "options.statCheck", "is invalid")?);
+        return Err(crate::modules::util_shared_vm::argument_value_error(
+            c,
+            stat_check,
+            "options.statCheck",
+            "is invalid",
+        )?);
     }
     if truthy_member(c, options, "waitForTrailers")? {
         set_flag(c, stream, stream_flags::HAS_TRAILERS, true)?;
@@ -1082,7 +1332,11 @@ fn file_response_head(c: &mut Context<'_>, stream: RootId, given: RootId, option
     update_timer(c, stream)?;
     let (headers, status) = headers::response_object(c, given, options)?;
     if NO_PAYLOAD_STATUSES.contains(&status) || has_flag(c, stream, stream_flags::HEAD_REQUEST)? {
-        return Err(super::throw(c, Fault::PayloadForbidden, &[&super::number_text(status)]));
+        return Err(super::throw(
+            c,
+            Fault::PayloadForbidden,
+            &[&super::number_text(status)],
+        ));
     }
     Ok((headers, options))
 }
@@ -1092,16 +1346,31 @@ fn fs_module(c: &mut Context<'_>) -> Outcome {
 }
 
 /// `stream.respondWithFD(fd, headers, options)`.
-fn respond_with_fd(c: &mut Context<'_>, stream: RootId, fd: RootId, given: RootId, options: RootId) -> Result<(), RootedError> {
+fn respond_with_fd(
+    c: &mut Context<'_>,
+    stream: RootId,
+    fd: RootId,
+    given: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
     let (headers, options) = file_response_head(c, stream, given, options)?;
-    let fd = if c.is_object_rooted(fd)? { get(c, fd, "fd")? } else { fd };
-    if c.rooted_value(fd).and_then(|value| value.as_number()).is_none() {
-        return Err(crate::modules::util_shared_vm::argument_type_error_with_expected(
-            c,
-            fd,
-            "fd",
-            &super::types_expectation("number,FileHandle"),
-        )?);
+    let fd = if c.is_object_rooted(fd)? {
+        get(c, fd, "fd")?
+    } else {
+        fd
+    };
+    if c.rooted_value(fd)
+        .and_then(|value| value.as_number())
+        .is_none()
+    {
+        return Err(
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                fd,
+                "fd",
+                &super::types_expectation("number,FileHandle"),
+            )?,
+        );
     }
     put_slot_bool(c, stream, Slot::OwnsFd, false)?;
     let stat_check = get(c, options, "statCheck")?;
@@ -1117,7 +1386,13 @@ fn respond_with_fd(c: &mut Context<'_>, stream: RootId, fd: RootId, given: RootI
 }
 
 /// `stream.respondWithFile(path, headers, options)`.
-fn respond_with_file(c: &mut Context<'_>, stream: RootId, path: RootId, given: RootId, options: RootId) -> Result<(), RootedError> {
+fn respond_with_file(
+    c: &mut Context<'_>,
+    stream: RootId,
+    path: RootId,
+    given: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
     let (headers, options) = file_response_head(c, stream, given, options)?;
     put_slot_bool(c, stream, Slot::OwnsFd, true)?;
     let fs = fs_module(c)?;
@@ -1128,7 +1403,12 @@ fn respond_with_file(c: &mut Context<'_>, stream: RootId, path: RootId, given: R
 }
 
 /// A failure of a file response: `options.onError(error)`, else the stream's destruction.
-fn file_failed(c: &mut Context<'_>, stream: RootId, options: RootId, error: RootId) -> Result<(), RootedError> {
+fn file_failed(
+    c: &mut Context<'_>,
+    stream: RootId,
+    options: RootId,
+    error: RootId,
+) -> Result<(), RootedError> {
     let on_error = get(c, options, "onError")?;
     if c.is_callable_rooted(on_error)? {
         let undefined = c.undefined();
@@ -1140,12 +1420,21 @@ fn file_failed(c: &mut Context<'_>, stream: RootId, options: RootId, error: Root
 fn close_fd(c: &mut Context<'_>, fd: RootId) -> Result<(), RootedError> {
     let fs = fs_module(c)?;
     // Like Node's `tryClose`, a failure to close is not the response's failure.
-    let _closed = crate::modules::stream_shared_vm::attempt(call_method(c, fs, "closeSync", &[fd]))?;
+    let _closed =
+        crate::modules::stream_shared_vm::attempt(call_method(c, fs, "closeSync", &[fd]))?;
     Ok(())
 }
 
 /// `afterOpen(session, options, headers, streamOptions, err, fd)`.
-fn file_opened(c: &mut Context<'_>, stream: RootId, options: RootId, headers: RootId, _owned: RootId, error: RootId, fd: RootId) -> Result<(), RootedError> {
+fn file_opened(
+    c: &mut Context<'_>,
+    stream: RootId,
+    options: RootId,
+    headers: RootId,
+    _owned: RootId,
+    error: RootId,
+    fd: RootId,
+) -> Result<(), RootedError> {
     if c.truthy_rooted(error)? {
         return file_failed(c, stream, options, error);
     }
@@ -1158,7 +1447,15 @@ fn file_opened(c: &mut Context<'_>, stream: RootId, options: RootId, headers: Ro
 }
 
 /// `doSendFD` and `doSendFileFD`: check the descriptor's stat, then respond with it.
-fn file_stat(c: &mut Context<'_>, stream: RootId, options: RootId, fd: RootId, headers: RootId, error: RootId, stat: RootId) -> Result<(), RootedError> {
+fn file_stat(
+    c: &mut Context<'_>,
+    stream: RootId,
+    options: RootId,
+    fd: RootId,
+    headers: RootId,
+    error: RootId,
+    stat: RootId,
+) -> Result<(), RootedError> {
     let owns = slot_truthy(c, stream, Slot::OwnsFd)?;
     if c.truthy_rooted(error)? {
         if owns {
@@ -1175,7 +1472,11 @@ fn file_stat(c: &mut Context<'_>, stream: RootId, options: RootId, fd: RootId, h
         let directory = call_method(c, stat, "isDirectory", &[])?;
         let directory = c.truthy_rooted(directory)?;
         if !is_undefined(c, offset) || !is_undefined(c, length) || directory {
-            let fault = if directory { Fault::SendFile } else { Fault::SendFileNoSeek };
+            let fault = if directory {
+                Fault::SendFile
+            } else {
+                Fault::SendFileNoSeek
+            };
             let failure = fault.error(c, &[])?;
             close_fd(c, fd)?;
             return file_failed(c, stream, options, failure);
@@ -1189,14 +1490,26 @@ fn file_stat(c: &mut Context<'_>, stream: RootId, options: RootId, fd: RootId, h
         return call_method(c, stream, "destroy", &[failure]).map(drop);
     }
     let stat_options = c.object_rooted()?;
-    let offset_value = if is_undefined(c, offset) { c.number(0.0) } else { offset };
+    let offset_value = if is_undefined(c, offset) {
+        c.number(0.0)
+    } else {
+        offset
+    };
     put(c, stat_options, "offset", offset_value)?;
-    let length_value = if is_undefined(c, length) { c.number(-1.0) } else { length };
+    let length_value = if is_undefined(c, length) {
+        c.number(-1.0)
+    } else {
+        length
+    };
     put(c, stat_options, "length", length_value)?;
     let stat_check = get(c, options, "statCheck")?;
     let mut cancelled = false;
     if c.is_callable_rooted(stat_check)? {
-        let args: Vec<RootId> = if owns { vec![stat, headers] } else { vec![stat, headers, stat_options] };
+        let args: Vec<RootId> = if owns {
+            vec![stat, headers]
+        } else {
+            vec![stat, headers, stat_options]
+        };
         let result = c.call_rooted(stat_check, stream, &args)?;
         cancelled = c.rooted_value(result).and_then(|value| value.as_bool()) == Some(false);
     }
@@ -1213,7 +1526,11 @@ fn file_stat(c: &mut Context<'_>, stream: RootId, options: RootId, fd: RootId, h
         let from = c.to_number(start)?;
         let requested = c.to_number(span)?;
         let available = size - from;
-        let length = if requested < 0.0 { available } else { available.min(requested) };
+        let length = if requested < 0.0 {
+            available
+        } else {
+            available.min(requested)
+        };
         span = c.number(length);
         if owns {
             put(c, headers, "content-length", span)?;
@@ -1225,10 +1542,22 @@ fn file_stat(c: &mut Context<'_>, stream: RootId, options: RootId, fd: RootId, h
 
 /// `processRespondWithFD(self, fd, headers, offset, length, streamOptions)`: respond, then
 /// send the descriptor's bytes from `offset` for `length` (all when negative).
-fn send_fd(c: &mut Context<'_>, stream: RootId, fd: RootId, headers: RootId, offset: RootId, length: RootId) -> Result<(), RootedError> {
+fn send_fd(
+    c: &mut Context<'_>,
+    stream: RootId,
+    fd: RootId,
+    headers: RootId,
+    offset: RootId,
+    length: RootId,
+) -> Result<(), RootedError> {
     set_flag(c, stream, stream_flags::HEADERS_SENT, true)?;
     let strict = stream_strict(c, stream)?;
-    let fields = match crate::modules::stream_shared_vm::attempt(headers::fields(c, headers, Pseudo::Response, strict))? {
+    let fields = match crate::modules::stream_shared_vm::attempt(headers::fields(
+        c,
+        headers,
+        Pseudo::Response,
+        strict,
+    ))? {
         Ok(fields) => fields,
         Err(error) => {
             if slot_truthy(c, stream, Slot::OwnsFd)? {
@@ -1249,8 +1578,16 @@ fn send_fd(c: &mut Context<'_>, stream: RootId, fd: RootId, headers: RootId, off
         }
         submitted
     })?;
-    let start = if is_undefined(c, offset) { 0.0 } else { c.to_number(offset)?.max(0.0) };
-    let limit = if is_undefined(c, length) { -1.0 } else { c.to_number(length)? };
+    let start = if is_undefined(c, offset) {
+        0.0
+    } else {
+        c.to_number(offset)?.max(0.0)
+    };
+    let limit = if is_undefined(c, length) {
+        -1.0
+    } else {
+        c.to_number(length)?
+    };
     let fs = fs_module(c)?;
     let mut position = start;
     let mut remaining = if limit < 0.0 { f64::INFINITY } else { limit };
@@ -1260,7 +1597,12 @@ fn send_fd(c: &mut Context<'_>, stream: RootId, fd: RootId, headers: RootId, off
         let zero = c.number(0.0);
         let size_value = c.number(size as f64);
         let position_value = c.number(position);
-        let read = call_method(c, fs, "readSync", &[fd, chunk, zero, size_value, position_value])?;
+        let read = call_method(
+            c,
+            fs,
+            "readSync",
+            &[fd, chunk, zero, size_value, position_value],
+        )?;
         let read = c.to_number(read)? as usize;
         if read == 0 {
             break;

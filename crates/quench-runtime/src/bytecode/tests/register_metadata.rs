@@ -16,7 +16,11 @@ fn register_outputs_distinguish_local_indices_and_optional_encoding() {
     let mut store = WideInstruction::new(Op::StoreLocalPlain, 1, NO_OPTIONAL_REGISTER, 0, 0);
     assert_eq!(store.written_registers().count(), 0);
     store.set_optional_register_b(Some(2));
-    assert_ne!(store.b(), 2, "the operand is a biased encoding, not a register index");
+    assert_ne!(
+        store.b(),
+        2,
+        "the operand is a biased encoding, not a register index"
+    );
     assert_eq!(store.written_registers().collect::<Vec<_>>(), [2]);
     let name_call = WideInstruction::new(Op::LoadNameCall, 1, 2, 0, 0);
     assert_eq!(name_call.written_registers().collect::<Vec<_>>(), [1, 2]);
@@ -28,5 +32,15 @@ fn register_row_trait_tags_exactly_the_register_move_local_and_jump_rows() {
         .filter_map(Op::from_index)
         .filter(|op| op.traits().has(Traits::REGISTER_ROW))
         .collect();
-    assert_eq!(tagged, [Op::Move, Op::LoadLocalPlain, Op::StoreLocalPlain, Op::Jump, Op::JumpFalse, Op::JumpTrue]);
+    assert_eq!(
+        tagged,
+        [
+            Op::Move,
+            Op::LoadLocalPlain,
+            Op::StoreLocalPlain,
+            Op::Jump,
+            Op::JumpFalse,
+            Op::JumpTrue
+        ]
+    );
 }

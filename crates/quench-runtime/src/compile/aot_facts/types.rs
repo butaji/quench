@@ -16,12 +16,12 @@
 //! else, by any tier, widens the slot and retires the code: the fact is proven where the slot is
 //! written, never at the read.
 
+use super::AotFacts;
 use super::census::Census;
 use super::flow::FunctionFlow;
 use super::value::{Class, Key, Origin};
-use super::AotFacts;
-use crate::typed_ir::Type;
 use crate::ValueType;
+use crate::typed_ir::Type;
 use std::collections::BTreeMap;
 
 /// The most passes the solve takes. Each pass is one whole-program flow over the types the one before found,
@@ -66,22 +66,51 @@ impl Types {
     /// The types `flows` store and return, with each call typed by the callees `facts` prove or
     /// guess for it, the parameters of each function, and the bindings.
     pub(super) fn of(flows: &[FunctionFlow], facts: &AotFacts, census: &Census) -> Self {
-        let mut types = Self { fields: BTreeMap::new(), returns: BTreeMap::new(), calls: BTreeMap::new(), params: BTreeMap::new(), receivers: BTreeMap::new(),
-            bindings: BTreeMap::new(), unseen: Type::ANY, classes: BTreeMap::new(), call_classes: BTreeMap::new(), unseen_class: Class::Many,
-            receiver_classes: BTreeMap::new(), param_classes: BTreeMap::new() };
+        let mut types = Self {
+            fields: BTreeMap::new(),
+            returns: BTreeMap::new(),
+            calls: BTreeMap::new(),
+            params: BTreeMap::new(),
+            receivers: BTreeMap::new(),
+            bindings: BTreeMap::new(),
+            unseen: Type::ANY,
+            classes: BTreeMap::new(),
+            call_classes: BTreeMap::new(),
+            unseen_class: Class::Many,
+            receiver_classes: BTreeMap::new(),
+            param_classes: BTreeMap::new(),
+        };
         static PASS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let pass = PASS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         for (fid, flow) in flows.iter().enumerate() {
             for &(key, fact) in &flow.writes {
-                if matches!(key, Key::Member(_) | Key::MemberOn { .. } | Key::Return(_) | Key::Global(_) | Key::Slot { .. } | Key::Element(_)) {
+                if matches!(
+                    key,
+                    Key::Member(_)
+                        | Key::MemberOn { .. }
+                        | Key::Return(_)
+                        | Key::Global(_)
+                        | Key::Slot { .. }
+                        | Key::Element(_)
+                ) {
                     let class = types.classes.entry(key).or_insert(Class::Never);
-                    if std::env::var_os("QUENCH_CLASS_DEBUG").is_some() && *class != Class::Many && class.join(fact.class) == Class::Many { eprintln!("CLASSDBG pass {pass} f{fid} {key:?} {:?} <- {fact:?}", *class); }
+                    if std::env::var_os("QUENCH_CLASS_DEBUG").is_some()
+                        && *class != Class::Many
+                        && class.join(fact.class) == Class::Many
+                    {
+                        eprintln!(
+                            "CLASSDBG pass {pass} f{fid} {key:?} {:?} <- {fact:?}",
+                            *class
+                        );
+                    }
                     *class = class.join(fact.class);
                 }
                 let joined = match key {
                     Key::Member(atom) => types.fields.entry(atom).or_insert(Type::NEVER),
                     Key::Return(function) => types.returns.entry(function).or_insert(Type::NEVER),
-                    Key::Global(_) | Key::Slot { .. } | Key::Element(_) => types.bindings.entry(key).or_insert(Type::NEVER),
+                    Key::Global(_) | Key::Slot { .. } | Key::Element(_) => {
+                        types.bindings.entry(key).or_insert(Type::NEVER)
+                    }
                     _ => continue,
                 };
                 *joined = joined.join(fact.ty);
@@ -91,11 +120,23 @@ impl Types {
             let id = id as u32;
             for call in flow.calls.iter().filter(|call| !call.construct) {
                 let callees = targets(id, call, facts, census);
-                if callees.is_empty() { continue; }
+                if callees.is_empty() {
+                    continue;
+                }
                 // A callee no return of reaches never returns: it adds nothing to the join.
-                let ty = callees.iter().fold(Type::NEVER, |ty, callee| ty.join(types.returns.get(callee).copied().unwrap_or(Type::NEVER)));
+                let ty = callees.iter().fold(Type::NEVER, |ty, callee| {
+                    ty.join(types.returns.get(callee).copied().unwrap_or(Type::NEVER))
+                });
                 types.calls.insert((id, call.pc), ty);
-                let class = callees.iter().fold(Class::Never, |class, callee| class.join(types.classes.get(&Key::Return(*callee)).copied().unwrap_or(Class::Never)));
+                let class = callees.iter().fold(Class::Never, |class, callee| {
+                    class.join(
+                        types
+                            .classes
+                            .get(&Key::Return(*callee))
+                            .copied()
+                            .unwrap_or(Class::Never),
+                    )
+                });
                 types.call_classes.insert((id, call.pc), class);
             }
         }
@@ -125,48 +166,95 @@ impl Types {
         self.calls.values_mut().for_each(never);
         self.bindings.values_mut().for_each(never);
         self.receivers.values_mut().for_each(never);
-        self.params.values_mut().flatten().for_each(|ty| *ty = Type::NEVER);
+        self.params
+            .values_mut()
+            .flatten()
+            .for_each(|ty| *ty = Type::NEVER);
         self.unseen = Type::NEVER;
-        self.classes.values_mut().for_each(|class| *class = Class::Never);
-        self.call_classes.values_mut().for_each(|class| *class = Class::Never);
+        self.classes
+            .values_mut()
+            .for_each(|class| *class = Class::Never);
+        self.call_classes
+            .values_mut()
+            .for_each(|class| *class = Class::Never);
         self.unseen_class = Class::Never;
-        self.receiver_classes.values_mut().for_each(|class| *class = Class::Never);
-        self.param_classes.values_mut().flatten().for_each(|class| *class = Class::Never);
+        self.receiver_classes
+            .values_mut()
+            .for_each(|class| *class = Class::Never);
+        self.param_classes
+            .values_mut()
+            .flatten()
+            .for_each(|class| *class = Class::Never);
         self
     }
 
     /// The class of `this` in `function`, a guess: the join of its receivers' (`this`), any where no
     /// recorded call reaches it.
     pub(super) fn this_class(&self, function: u32) -> Class {
-        self.receiver_classes.get(&function).copied().unwrap_or(Class::Many).guessed()
+        self.receiver_classes
+            .get(&function)
+            .copied()
+            .unwrap_or(Class::Many)
+            .guessed()
     }
 
     /// The class parameter `index` of `function` takes at entry, a guess (`param`).
     pub(super) fn param_class(&self, function: u32, index: u16) -> Class {
-        self.param_classes.get(&function).and_then(|classes| classes.get(usize::from(index))).copied().unwrap_or(Class::Many).guessed()
+        self.param_classes
+            .get(&function)
+            .and_then(|classes| classes.get(usize::from(index)))
+            .copied()
+            .unwrap_or(Class::Many)
+            .guessed()
     }
 
     /// The class a read of `key` holds (a field, return, element or binding): the join of its writes', a
     /// guess; `unseen_class` where none is seen.
     pub(super) fn class(&self, key: Key) -> Class {
-        self.classes.get(&key).copied().unwrap_or(self.unseen_class).guessed()
+        self.classes
+            .get(&key)
+            .copied()
+            .unwrap_or(self.unseen_class)
+            .guessed()
     }
 
     /// The classes the solve found, for the trace.
     pub(super) fn class_trace(&self) -> Vec<(Key, Class)> {
-        self.classes.iter().filter(|(_, class)| **class != Class::Many).map(|(key, class)| (*key, *class))
-            .chain(self.receiver_classes.iter().map(|(function, class)| (Key::Slot { owner: *function, slot: u16::MAX }, *class))).collect()
+        self.classes
+            .iter()
+            .filter(|(_, class)| **class != Class::Many)
+            .map(|(key, class)| (*key, *class))
+            .chain(self.receiver_classes.iter().map(|(function, class)| {
+                (
+                    Key::Slot {
+                        owner: *function,
+                        slot: u16::MAX,
+                    },
+                    *class,
+                )
+            }))
+            .collect()
     }
 
     /// The class a read of field `atom` off class `class`'s instances (`instance`) or static object holds, a
     /// guess: the join of that class's stores of it (`Key::MemberOn`), none where none is seen.
     pub(super) fn class_on(&self, class: u32, instance: bool, atom: u32) -> Option<Class> {
-        self.classes.get(&Key::MemberOn { class, instance, atom }).map(|class| class.guessed())
+        self.classes
+            .get(&Key::MemberOn {
+                class,
+                instance,
+                atom,
+            })
+            .map(|class| class.guessed())
     }
 
     /// The class the call at `pc` of `function` returns, a guess: any where its callees are not known.
     pub(super) fn call_class(&self, function: u32, pc: u32) -> Class {
-        self.call_classes.get(&(function, pc)).copied().unwrap_or(Class::Many).guessed()
+        self.call_classes
+            .get(&(function, pc))
+            .copied()
+            .unwrap_or(Class::Many)
+            .guessed()
     }
 
     /// The type a read of field `atom` takes: the join of its stores, `unseen` where none is seen.
@@ -198,7 +286,11 @@ impl Types {
     /// The type parameter `index` of `function` takes at entry: the join of the arguments its calls
     /// pass (`parameters`); any value where the function's parameters are not typed.
     pub(super) fn param(&self, function: u32, index: u16) -> Type {
-        self.params.get(&function).and_then(|types| types.get(usize::from(index))).copied().unwrap_or(Type::ANY)
+        self.params
+            .get(&function)
+            .and_then(|types| types.get(usize::from(index)))
+            .copied()
+            .unwrap_or(Type::ANY)
     }
 }
 
@@ -210,10 +302,19 @@ impl Types {
 fn receiver_type(call: &super::flow::Call) -> Type {
     use super::flow::Target;
     let method = matches!(call.target, Target::Method(_))
-        || matches!(call.callee.origin, Some(Origin::Member(_) | Origin::MemberOn { .. })) && !call.construct;
-    if !method || call.receiver.ty == Type::NEVER { return call.receiver.ty; }
+        || matches!(
+            call.callee.origin,
+            Some(Origin::Member(_) | Origin::MemberOn { .. })
+        ) && !call.construct;
+    if !method || call.receiver.ty == Type::NEVER {
+        return call.receiver.ty;
+    }
     let ty = call.receiver.ty;
-    if ty.is_subtype(Type::DIRECT_OBJECT_FAMILY) { ty } else { Type::DIRECT_OBJECT_FAMILY }
+    if ty.is_subtype(Type::DIRECT_OBJECT_FAMILY) {
+        ty
+    } else {
+        Type::DIRECT_OBJECT_FAMILY
+    }
 }
 
 /// The functions call `call` of `function` may reach: a register callee's one target or closed set
@@ -223,19 +324,29 @@ fn targets(function: u32, call: &super::flow::Call, facts: &AotFacts, census: &C
     use super::flow::Target;
     let target_facts = facts.function_facts(function);
     match call.target {
-        Target::Register if call.construct => target_facts.construct_target(call.pc).into_iter().collect(),
+        Target::Register if call.construct => {
+            target_facts.construct_target(call.pc).into_iter().collect()
+        }
         Target::Register => {
             let proven = target_facts.call_targets(call.pc);
-            if !proven.is_empty() { return proven; }
+            if !proven.is_empty() {
+                return proven;
+            }
             // A method read the census resolves no closure for (`o.m` off an instance, whose class
             // stores its methods by plain field stores): the closures stored under its name.
             match call.callee.origin {
-                Some(Origin::Member(atom) | Origin::MemberOn { atom, .. }) => census.method_closures(atom).map(|set| set.iter().copied().collect()).unwrap_or_default(),
+                Some(Origin::Member(atom) | Origin::MemberOn { atom, .. }) => census
+                    .method_closures(atom)
+                    .map(|set| set.iter().copied().collect())
+                    .unwrap_or_default(),
                 _ => Vec::new(),
             }
         }
         Target::Known(callee) => vec![callee],
-        Target::Method(atom) => census.method_closures(atom).map(|set| set.iter().copied().collect()).unwrap_or_default(),
+        Target::Method(atom) => census
+            .method_closures(atom)
+            .map(|set| set.iter().copied().collect())
+            .unwrap_or_default(),
     }
 }
 
@@ -247,24 +358,43 @@ fn targets(function: u32, call: &super::flow::Call, facts: &AotFacts, census: &C
 /// builtin makes, a call through a computed callee) may pass anything: the types are a guess, as the
 /// field types they feed are, which a tier holds only under the fields' slot dependencies, so such a call
 /// that stores what it was passed widens the slot and retires the code.
-fn parameters(flows: &[FunctionFlow], facts: &AotFacts, census: &Census) -> (BTreeMap<u32, Vec<Type>>, BTreeMap<u32, Vec<Class>>) {
+fn parameters(
+    flows: &[FunctionFlow],
+    facts: &AotFacts,
+    census: &Census,
+) -> (BTreeMap<u32, Vec<Type>>, BTreeMap<u32, Vec<Class>>) {
     let undefined = Type::language(ValueType::Undefined);
-    let mut params: BTreeMap<u32, Vec<Type>> = flows.iter().enumerate()
+    let mut params: BTreeMap<u32, Vec<Type>> = flows
+        .iter()
+        .enumerate()
         .filter_map(|(id, flow)| Some((id as u32, vec![Type::NEVER; usize::from(flow.arity?)])))
         .collect();
-    let mut classes: BTreeMap<u32, Vec<Class>> = params.iter().map(|(id, slots)| (*id, vec![Class::Never; slots.len()])).collect();
+    let mut classes: BTreeMap<u32, Vec<Class>> = params
+        .iter()
+        .map(|(id, slots)| (*id, vec![Class::Never; slots.len()]))
+        .collect();
     let mut reached = std::collections::BTreeSet::new();
     for (id, flow) in flows.iter().enumerate() {
         for call in &flow.calls {
             for target in targets(id as u32, call, facts, census) {
-                let Some(slots) = params.get_mut(&target) else { continue };
+                let Some(slots) = params.get_mut(&target) else {
+                    continue;
+                };
                 reached.insert(target);
                 for (index, slot) in slots.iter_mut().enumerate() {
-                    *slot = slot.join(call.arguments.get(index).map_or(undefined, |argument| argument.ty));
+                    *slot = slot.join(
+                        call.arguments
+                            .get(index)
+                            .map_or(undefined, |argument| argument.ty),
+                    );
                 }
                 if let Some(slots) = classes.get_mut(&target) {
                     for (index, slot) in slots.iter_mut().enumerate() {
-                        *slot = slot.join(call.arguments.get(index).map_or(Class::Never, |argument| argument.class));
+                        *slot = slot.join(
+                            call.arguments
+                                .get(index)
+                                .map_or(Class::Never, |argument| argument.class),
+                        );
                     }
                 }
             }
@@ -273,10 +403,14 @@ fn parameters(flows: &[FunctionFlow], facts: &AotFacts, census: &Census) -> (BTr
     // The parameters of a function no recorded call reaches are ones the closed world does not see bound: any
     // value. One a call reaches keeps `NEVER` while no value reaches its arguments yet (the solve's bottom).
     for (function, slots) in &mut params {
-        if !reached.contains(function) { slots.iter_mut().for_each(|slot| *slot = Type::ANY); }
+        if !reached.contains(function) {
+            slots.iter_mut().for_each(|slot| *slot = Type::ANY);
+        }
     }
     for (function, slots) in &mut classes {
-        if !reached.contains(function) { slots.iter_mut().for_each(|slot| *slot = Class::Many); }
+        if !reached.contains(function) {
+            slots.iter_mut().for_each(|slot| *slot = Class::Many);
+        }
     }
     (params, classes)
 }

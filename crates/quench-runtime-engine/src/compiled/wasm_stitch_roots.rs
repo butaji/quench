@@ -12,15 +12,15 @@
 //!
 //! A child of `wasm_stitch` (`#[path]`), so it names `wasm_stitch`'s helpers through `super`.
 
+use super::{Planned, Target, World, leak};
+use crate::compiled::wasm_stitch::HIGH_HALF_SHIFT;
+use crate::compiled::{CONTEXT_NATIVE_ROOTS, NativeRoots};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use crate::compiled::{CONTEXT_NATIVE_ROOTS, NativeRoots};
-use super::{Planned, Target, World, leak};
-use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::wasm_step::Step;
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
-use crate::compiled::wasm_stitch::HIGH_HALF_SHIFT;
+use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::staged::wasm_step::Step;
 /// The bits one register takes in a packed root row.
 const REGISTER_LANE_BITS: u32 = 16;
 /// The words a call's row takes beside the roots it pushes.
@@ -60,9 +60,23 @@ fn pushes(registers: &[u16]) -> Option<Vec<Planned>> {
             }
             // Holes: the packed registers; the count and the context's pointer to the roots; the
             // depth's and the capacity's offsets; the slots' offset.
-            let holes = [packed, pair(chunk.len() as u32, context), pair(depth, capacity), u64::from(slots)];
-            let name = leak(codes::wasm_name((codes::ROOT_PUSH, 0, codes::W64, codes::REGISTER)));
-            Some(Planned { stencil: name, holes: padded_holes(holes), taken: None })
+            let holes = [
+                packed,
+                pair(chunk.len() as u32, context),
+                pair(depth, capacity),
+                u64::from(slots),
+            ];
+            let name = leak(codes::wasm_name((
+                codes::ROOT_PUSH,
+                0,
+                codes::W64,
+                codes::REGISTER,
+            )));
+            Some(Planned {
+                stencil: name,
+                holes: padded_holes(holes),
+                taken: None,
+            })
         })
         .collect()
 }
@@ -72,8 +86,17 @@ fn pop(count: usize) -> Option<Planned> {
     let (context, depth, _, _) = root_offsets()?;
     let count = u32::try_from(count).ok()?;
     let holes = [0, pair(count, context), u64::from(depth), 0];
-    let name = leak(codes::wasm_name((codes::ROOT_POP, 0, codes::W64, codes::REGISTER)));
-    Some(Planned { stencil: name, holes: padded_holes(holes), taken: None })
+    let name = leak(codes::wasm_name((
+        codes::ROOT_POP,
+        0,
+        codes::W64,
+        codes::REGISTER,
+    )));
+    Some(Planned {
+        stencil: name,
+        holes: padded_holes(holes),
+        taken: None,
+    })
 }
 
 /// Whether `planned` is a row that makes a call.
@@ -83,9 +106,17 @@ fn is_call(planned: &Planned) -> bool {
 
 /// The rows of the instruction at `pc` (`instruction`), with the native roots around each of its
 /// call rows (see the module's header). `None` where a root row has no encoding.
-pub(crate) fn rooted(pc: usize, instruction: WideInstruction, rows: Vec<Planned>, world: &World<'_>) -> Option<Vec<Planned>> {
+pub(crate) fn rooted(
+    pc: usize,
+    instruction: WideInstruction,
+    rows: Vec<Planned>,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
     // The GC rows make no call that reaches the VM's collector.
-    if matches!(Step::of(instruction.op(), instruction.imm()), Some(Step::Gc(_))) {
+    if matches!(
+        Step::of(instruction.op(), instruction.imm()),
+        Some(Step::Gc(_))
+    ) {
         return Some(rows);
     }
     let registers = (world.references)(pc);
@@ -98,7 +129,11 @@ pub(crate) fn rooted(pc: usize, instruction: WideInstruction, rows: Vec<Planned>
     let mut size = 0;
     for planned in &rows {
         at.push(size);
-        size += if is_call(planned) { pushed + CALL_ROW_WORDS } else { 1 };
+        size += if is_call(planned) {
+            pushed + CALL_ROW_WORDS
+        } else {
+            1
+        };
     }
     let mut out = Vec::with_capacity(size);
     for mut planned in rows {

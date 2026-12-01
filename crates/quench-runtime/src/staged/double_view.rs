@@ -9,14 +9,23 @@ use super::region::Region;
 /// is double (`heap::DOUBLE_LEN`) and counts no hole, writable where `writable`: their first word
 /// and count. `None` (leaving at `miss`) for any other value or backing.
 #[inline(always)]
-pub fn double_view<S: Stage>(stage: &mut S, records: S::Word, base: S::Word, writable: bool,
-    miss: S::Miss) -> Option<(S::Word, S::Word)> {
+pub fn double_view<S: Stage>(
+    stage: &mut S,
+    records: S::Word,
+    base: S::Word,
+    writable: bool,
+    miss: S::Miss,
+) -> Option<(S::Word, S::Word)> {
     let view = prove_view(stage, records, base, writable, miss)?;
     let flag = view.double?;
     let double = stage.ne_imm(flag, 0u32);
     stage.guard(double, miss)?;
     // A double backing's count of others is of its holes (`heap::DOUBLE_LEN`).
-    let holes = stage.load_u32(Region::Elements.mutable(), view.values, crate::heap::OTHERS_FROM_VALUES);
+    let holes = stage.load_u32(
+        Region::Elements.mutable(),
+        view.values,
+        crate::heap::OTHERS_FROM_VALUES,
+    );
     let packed = stage.eq_imm(holes, 0u32);
     stage.guard(packed, miss)?;
     Some((view.values, view.length))

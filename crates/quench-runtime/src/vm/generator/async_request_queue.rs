@@ -197,9 +197,22 @@ impl Vm {
                 let Some(continuation) = record.suspended_continuation() else {
                     return Err(JsError("async generator is suspended".into()));
                 };
-                (matches!(continuation.completion, Completion::GeneratorStart), continuation.program(), record.realm)
+                (
+                    matches!(continuation.completion, Completion::GeneratorStart),
+                    continuation.program(),
+                    record.realm,
+                )
             };
-            vm.resume_async_next(p, generator, promise, value, initial_error, starting, program, realm)
+            vm.resume_async_next(
+                p,
+                generator,
+                promise,
+                value,
+                initial_error,
+                starting,
+                program,
+                realm,
+            )
         })
     }
 
@@ -217,9 +230,7 @@ impl Vm {
         realm: Value,
     ) -> Result<Value, JsError> {
         // A generator that has not started closes without running its body.
-        if starting
-            && let Some(error) = initial_error
-        {
+        if starting && let Some(error) = initial_error {
             self.fail_async_generator(p, generator, promise, error)?;
             return Ok(promise);
         }
@@ -284,7 +295,12 @@ impl Vm {
             return Ok(());
         }
         // The yield awaits its value first; its continuation stays in the record.
-        self.enqueue_async_resume(p, AwaitKind::AsyncGeneratorYield { generator }, promise, value)
+        self.enqueue_async_resume(
+            p,
+            AwaitKind::AsyncGeneratorYield { generator },
+            promise,
+            value,
+        )
     }
 
     pub(in crate::vm) fn finish_async_generator(

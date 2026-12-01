@@ -49,23 +49,55 @@ impl Scope {
                 .filter(|(_, name)| GLOBAL_OBJECT_NAMES.contains(name))
                 .map(|(atom, _)| atom as u32)
                 .collect(),
-            prototype: program.atoms.iter().position(|name| name == "prototype").map(|atom| atom as u32),
-            constant_atoms: program.constants.iter().map(|constant| match constant {
-                Constant::String(text) => program.atoms.iter().position(|name| name == text.as_ref()).map(|atom| atom as u32),
-                _ => None,
-            }).collect(),
-            immediates: program.constants.iter().map(|constant| {
-                use crate::typed_ir::Type;
-                use crate::ValueType;
-                match constant {
-                    Constant::Null => Some(Type::language(ValueType::Null)),
-                    Constant::Undefined => Some(Type::language(ValueType::Undefined)),
-                    Constant::Boolean(_) => Some(Type::language(ValueType::Boolean)),
+            prototype: program
+                .atoms
+                .iter()
+                .position(|name| name == "prototype")
+                .map(|atom| atom as u32),
+            constant_atoms: program
+                .constants
+                .iter()
+                .map(|constant| match constant {
+                    Constant::String(text) => program
+                        .atoms
+                        .iter()
+                        .position(|name| name == text.as_ref())
+                        .map(|atom| atom as u32),
                     _ => None,
-                }
-            }).collect(),
-            site_reads: program.field_sites.iter().map(|site| site.sink.is_none().then(|| site.second.map_or(site.first.0, |(atom, _)| atom))).collect(),
-            site_paths: program.field_sites.iter().map(|site| site.sink.is_none().then(|| (site.base, site.first.0, site.second.map(|(atom, _)| atom)))).collect(),
+                })
+                .collect(),
+            immediates: program
+                .constants
+                .iter()
+                .map(|constant| {
+                    use crate::ValueType;
+                    use crate::typed_ir::Type;
+                    match constant {
+                        Constant::Null => Some(Type::language(ValueType::Null)),
+                        Constant::Undefined => Some(Type::language(ValueType::Undefined)),
+                        Constant::Boolean(_) => Some(Type::language(ValueType::Boolean)),
+                        _ => None,
+                    }
+                })
+                .collect(),
+            site_reads: program
+                .field_sites
+                .iter()
+                .map(|site| {
+                    site.sink
+                        .is_none()
+                        .then(|| site.second.map_or(site.first.0, |(atom, _)| atom))
+                })
+                .collect(),
+            site_paths: program
+                .field_sites
+                .iter()
+                .map(|site| {
+                    site.sink
+                        .is_none()
+                        .then(|| (site.base, site.first.0, site.second.map(|(atom, _)| atom)))
+                })
+                .collect(),
         }
     }
 
@@ -75,6 +107,8 @@ impl Scope {
 
     /// The function owning the environment `depth` levels out from `function`, which a capture reads.
     pub(super) fn owner(&self, function: u32, depth: u16) -> Option<u32> {
-        (0..=depth).try_fold(function, |owner, _| self.parents.get(owner as usize).copied().flatten())
+        (0..=depth).try_fold(function, |owner, _| {
+            self.parents.get(owner as usize).copied().flatten()
+        })
     }
 }

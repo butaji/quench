@@ -90,7 +90,11 @@ pub unsafe fn copy_arguments(destination: *mut Value, source: *const Value, coun
     #[inline(always)]
     unsafe fn copy<const N: usize>(destination: *mut Value, source: *const Value) {
         // SAFETY: the caller's contract, for `N` values.
-        unsafe { destination.cast::<[Value; N]>().write_unaligned(source.cast::<[Value; N]>().read_unaligned()) }
+        unsafe {
+            destination
+                .cast::<[Value; N]>()
+                .write_unaligned(source.cast::<[Value; N]>().read_unaligned())
+        }
     }
     const _: () = assert!(FIXED_ARGUMENT_COPIES == TRIPLE_ARGUMENTS + 1);
     // SAFETY: the function's contract.
@@ -189,13 +193,24 @@ pub enum ActivationKind {
     /// the function's own program, and `pc` the record its lane last left it at for a callout
     /// that may collect (`LaneStack::note_wasm_pc`): the collector reads its live registers
     /// there while no activation sits above it.
-    Wasm { memory: MemoryView, frame_storage_bytes: usize, program: ProgramId, pc: u32 } = KIND_WASM,
+    Wasm {
+        memory: MemoryView,
+        frame_storage_bytes: usize,
+        program: ProgramId,
+        pc: u32,
+    } = KIND_WASM,
     /// A Wasm activation a JavaScript call of an exported function made
     /// (`lane_wasm_export_frame`): it runs over `instance`, the export's instance environment
     /// (`LaneContext::instance`), and its return gives its caller, JavaScript, the result's
     /// JavaScript form (`CallCompletion::WasmExport`). The caller's receiver and environments
     /// stay in the context while it runs: no Wasm record reads or writes them.
-    WasmEntry { instance: Value, result: Option<crate::WasmType>, frame_storage_bytes: usize, program: ProgramId, pc: u32 },
+    WasmEntry {
+        instance: Value,
+        result: Option<crate::WasmType>,
+        frame_storage_bytes: usize,
+        program: ProgramId,
+        pc: u32,
+    },
 }
 
 /// The values of a call window to copy as one fixed-size move each; a longer window copies
@@ -265,7 +280,10 @@ pub struct ZeroedWords {
 
 impl ZeroedWords {
     pub fn new(len: usize) -> Self {
-        Self { base: super::site_table::storage::map_zeroed(len * size_of::<usize>()).cast(), len }
+        Self {
+            base: super::site_table::storage::map_zeroed(len * size_of::<usize>()).cast(),
+            len,
+        }
     }
 }
 
@@ -289,7 +307,9 @@ impl std::ops::DerefMut for ZeroedWords {
 impl Drop for ZeroedWords {
     fn drop(&mut self) {
         // SAFETY: the mapping `new` made, which nothing reads again.
-        unsafe { super::site_table::storage::unmap(self.base.cast(), self.len * size_of::<usize>()) };
+        unsafe {
+            super::site_table::storage::unmap(self.base.cast(), self.len * size_of::<usize>())
+        };
     }
 }
 
@@ -297,7 +317,6 @@ impl Drop for ZeroedWords {
 unsafe impl Send for ZeroedWords {}
 
 impl Registers {
-
     #[inline(always)]
     pub fn get(self, register: u16) -> Value {
         // SAFETY: the view admits only register fields below
@@ -338,7 +357,6 @@ pub struct ActivationView {
 }
 
 impl Registers {
-
     /// The frame's receiver, the context word just below register 0 (`FRAME_CONTEXT`): every
     /// register file (`RegisterFile`) and lane window (`LaneValues`) has it there.
     #[inline(always)]
@@ -357,25 +375,37 @@ impl Registers {
 }
 
 impl ActivationView {
-
     /// The function it runs.
-    #[inline(always)] pub fn function(&self) -> u32 { self.function }
+    #[inline(always)]
+    pub fn function(&self) -> u32 {
+        self.function
+    }
     /// What kind of activation it is (a plain header is a `Script` activation that completes
     /// plainly, returns to a native through the callback trampoline, or steps an array
     /// iteration through the array steps' trampoline).
-    #[inline(always)] pub fn kind(&self) -> ActivationKind { self.kind }
+    #[inline(always)]
+    pub fn kind(&self) -> ActivationKind {
+        self.kind
+    }
     /// Its prefix's WINDOW word, heap mark included (`Activation::window_word`).
-    #[inline(always)] pub fn window_word(&self) -> usize { self.window }
+    #[inline(always)]
+    pub fn window_word(&self) -> usize {
+        self.window
+    }
     /// The address of its first register (`Activation::window_ptr`).
     #[inline(always)]
-    pub fn window_ptr(&self) -> *mut Value { (self.window & !HEAP_WINDOW) as *mut Value }
+    pub fn window_ptr(&self) -> *mut Value {
+        (self.window & !HEAP_WINDOW) as *mut Value
+    }
 
     /// Its JavaScript frame state; `None` for Wasm and an unlinked native frame.
     #[inline(always)]
     pub fn script(&self) -> Option<ScriptActivation> {
         match self.kind {
             ActivationKind::Script(script) => Some(script),
-            ActivationKind::Native | ActivationKind::Wasm { .. } | ActivationKind::WasmEntry { .. } => None,
+            ActivationKind::Native
+            | ActivationKind::Wasm { .. }
+            | ActivationKind::WasmEntry { .. } => None,
         }
     }
 
@@ -384,12 +414,12 @@ impl ActivationView {
     #[inline]
     pub fn caller_pc(&self) -> Option<usize> {
         // SAFETY: a linked activation's call record lies in its caller's body.
-        (!matches!(self.kind, ActivationKind::Native)).then(|| unsafe { self.call.offset_from(self.caller_base) } as usize)
+        (!matches!(self.kind, ActivationKind::Native))
+            .then(|| unsafe { self.call.offset_from(self.caller_base) } as usize)
     }
 }
 
 impl ActivationView {
-
     /// The frame a record holds, with what its side record carries.
     #[inline(always)]
     pub fn of_record(record: &Activation, payload: SidePayload) -> Self {
@@ -411,35 +441,58 @@ impl ActivationView {
 
 impl Activation {
     /// The function it runs.
-    #[inline(always)] pub fn function(&self) -> u32 { self.function }
+    #[inline(always)]
+    pub fn function(&self) -> u32 {
+        self.function
+    }
     /// The caller's records base, which its return makes the lane's again.
-    #[inline(always)] pub fn caller_base(&self) -> Ip { self.caller_base }
+    #[inline(always)]
+    pub fn caller_base(&self) -> Ip {
+        self.caller_base
+    }
     /// The caller's registers, which its return makes the lane's again.
-    #[inline(always)] pub fn caller_registers(&self) -> Registers { self.caller_registers }
+    #[inline(always)]
+    pub fn caller_registers(&self) -> Registers {
+        self.caller_registers
+    }
     /// The program its caller runs (`caller_program` field).
-    #[inline(always)] pub fn caller_program(&self) -> ProgramId { self.caller_program }
+    #[inline(always)]
+    pub fn caller_program(&self) -> ProgramId {
+        self.caller_program
+    }
     /// What kind of activation it is.
-    #[inline(always)] pub fn kind(&self) -> &ActivationKind { &self.kind }
+    #[inline(always)]
+    pub fn kind(&self) -> &ActivationKind {
+        &self.kind
+    }
 
     /// The frame state of a JavaScript activation; `None` for Wasm and for a native frame
     /// the lane has not linked (`NativeFrames`), which no lane code observes.
-    #[inline] pub fn script(&self) -> Option<&ScriptActivation> {
+    #[inline]
+    pub fn script(&self) -> Option<&ScriptActivation> {
         match &self.kind {
             ActivationKind::Script(script) => Some(script),
-            ActivationKind::Native | ActivationKind::Wasm { .. } | ActivationKind::WasmEntry { .. } => None,
+            ActivationKind::Native
+            | ActivationKind::Wasm { .. }
+            | ActivationKind::WasmEntry { .. } => None,
         }
     }
 }
 
 impl ActivationView {
     /// The caller's registers.
-    #[inline(always)] pub fn caller_registers(&self) -> Registers { self.caller_registers }
+    #[inline(always)]
+    pub fn caller_registers(&self) -> Registers {
+        self.caller_registers
+    }
     /// The program its caller runs.
-    #[inline(always)] pub fn caller_program(&self) -> ProgramId { self.caller_program }
+    #[inline(always)]
+    pub fn caller_program(&self) -> ProgramId {
+        self.caller_program
+    }
 }
 
 impl Registers {
-
     /// The plain header's call record, caller registers and caller records.
     #[inline(always)]
     pub fn plain_caller(self) -> (Ip, Registers, Ip) {
@@ -456,5 +509,8 @@ impl Registers {
 
 impl Activation {
     /// The caller's call record, which its return completes.
-    #[inline(always)] pub fn call(&self) -> Ip { self.call }
+    #[inline(always)]
+    pub fn call(&self) -> Ip {
+        self.call
+    }
 }

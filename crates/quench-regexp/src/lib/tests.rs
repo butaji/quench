@@ -1,6 +1,6 @@
 use super::{
-    code_unit_bytes, contains_code_unit_bytes, literal_finder, normalize_new_unicode_scripts,
-    Flags, Regex, Subject, NEW_UNICODE_SCRIPTS,
+    Flags, NEW_UNICODE_SCRIPTS, Regex, Subject, code_unit_bytes, contains_code_unit_bytes,
+    literal_finder, normalize_new_unicode_scripts,
 };
 
 /// The wide search's required-literal check: an empty literal occurs everywhere, one with a
@@ -143,10 +143,12 @@ fn lookbehind_sticky_prefix() {
 fn empty_match_search_past_input_end_terminates() {
     let regex = Regex::with_flags("(?:)", Flags::default()).unwrap();
     let input = "A😀B".encode_utf16().collect::<Vec<_>>();
-    assert!(regex
-        .find_from_utf16(&input, input.len() + 1)
-        .next()
-        .is_none());
+    assert!(
+        regex
+            .find_from_utf16(&input, input.len() + 1)
+            .next()
+            .is_none()
+    );
     assert!(regex.find_from("A😀B", "A😀B".len() + 1).next().is_none());
 }
 #[test]
@@ -174,16 +176,28 @@ fn subjects_shorter_than_every_match_fail_and_longer_ones_still_match() {
         let regex = Regex::with_flags(pattern, Flags::from(flags)).unwrap();
         let units: std::rc::Rc<[u16]> = text.encode_utf16().collect::<Vec<_>>().into();
         let subject = Subject::new(units);
-        let found = regex.find_in_subject(&subject, start).next().map(|m| m.range);
-        let sticky = regex.find_sticky_in_subject(&subject, start).next().map(|m| m.range);
+        let found = regex
+            .find_in_subject(&subject, start)
+            .next()
+            .map(|m| m.range);
+        let sticky = regex
+            .find_sticky_in_subject(&subject, start)
+            .next()
+            .map(|m| m.range);
         let range = regex.find_range_in_subject(&subject, start, false);
         assert_eq!(found, range, "{pattern} on {text:?}");
         (found, sticky)
     };
     let route = r"^(?:\/users\/profile)(?:\/$)?$";
     assert_eq!(find(route, "i", "/", 0), (None, None));
-    assert_eq!(find(route, "i", "/USERS/profile", 0), (Some(0..14), Some(0..14)));
-    assert_eq!(find(route, "i", "/users/profile/", 0), (Some(0..15), Some(0..15)));
+    assert_eq!(
+        find(route, "i", "/USERS/profile", 0),
+        (Some(0..14), Some(0..14))
+    );
+    assert_eq!(
+        find(route, "i", "/users/profile/", 0),
+        (Some(0..15), Some(0..15))
+    );
     assert_eq!(find("a{3}", "", "xaa", 0), (None, None));
     assert_eq!(find("a{3}", "", "xaaa", 1), (Some(1..4), Some(1..4)));
     assert_eq!(find("ab|c", "", "xc", 1), (Some(1..2), Some(1..2)));
@@ -192,6 +206,9 @@ fn subjects_shorter_than_every_match_fail_and_longer_ones_still_match() {
     assert_eq!(find(r"(a?)\1$", "", "", 0), (Some(0..0), Some(0..0)));
     assert_eq!(find(r"[\q{}]", "v", "", 0), (Some(0..0), Some(0..0)));
     // One astral code point is two units of the subject.
-    assert_eq!(find("\u{1F600}", "u", "x\u{1F600}", 1), (Some(1..3), Some(1..3)));
+    assert_eq!(
+        find("\u{1F600}", "u", "x\u{1F600}", 1),
+        (Some(1..3), Some(1..3))
+    );
     assert_eq!(find(".", "u", "\u{1F600}", 0), (Some(0..2), Some(0..2)));
 }

@@ -48,7 +48,10 @@ impl Vm {
             return Err(self.uncloneable_with(program, hooks, value));
         }
         let _stack = self.enter_stack()?;
-        if self.object_data(value).is_some_and(Object::is_arguments_object) {
+        if self
+            .object_data(value)
+            .is_some_and(Object::is_arguments_object)
+        {
             return Err(self.uncloneable_with(program, hooks, value));
         }
         self.wire_numbered_receiver(program, serializer, hooks, value, &output)
@@ -126,7 +129,9 @@ impl Vm {
                 self.wire_collection(program, serializer, hooks, value, output, entries)
             }
             ReceiverKind::ArrayBuffer => self.wire_array_buffer(program, serializer, hooks, value),
-            ReceiverKind::View if serializer.views_as_host_objects => self.wire_host_object(program, serializer, hooks, value),
+            ReceiverKind::View if serializer.views_as_host_objects => {
+                self.wire_host_object(program, serializer, hooks, value)
+            }
             ReceiverKind::View => self.wire_view(program, output, hooks, value),
             ReceiverKind::Other => Err(self.uncloneable_with(program, hooks, value)),
         }
@@ -136,10 +141,19 @@ impl Vm {
     fn receiver_kind(&self, value: Value) -> ReceiverKind {
         match self.heap.get(value) {
             Some(Cell::Date { milliseconds, .. }) => ReceiverKind::Date(*milliseconds),
-            Some(Cell::RegExp { meta, .. }) => ReceiverKind::RegExp(meta.source.clone(), meta.flags.text()),
+            Some(Cell::RegExp { meta, .. }) => {
+                ReceiverKind::RegExp(meta.source.clone(), meta.flags.text())
+            }
             // Copy the entries first: serializing them can run guest code.
-            _ if let Some(entries) = self.heap.map_entries(value) => ReceiverKind::Map(entries.iter().flat_map(|(key, value)| [key, value]).collect()),
-            _ if let Some(entries) = self.heap.set_entries(value) => ReceiverKind::Set(entries.iter().collect()),
+            _ if let Some(entries) = self.heap.map_entries(value) => ReceiverKind::Map(
+                entries
+                    .iter()
+                    .flat_map(|(key, value)| [key, value])
+                    .collect(),
+            ),
+            _ if let Some(entries) = self.heap.set_entries(value) => {
+                ReceiverKind::Set(entries.iter().collect())
+            }
             Some(Cell::ArrayBuffer { .. }) => ReceiverKind::ArrayBuffer,
             Some(Cell::TypedArray { .. } | Cell::DataView { .. }) => ReceiverKind::View,
             _ => ReceiverKind::Other,
@@ -157,10 +171,27 @@ impl Vm {
         entries: Vec<Value>,
     ) -> Result<(), JsError> {
         let map = self.heap.is_map(value);
-        let roots: Vec<RootId> = entries.into_iter().map(|entry| self.heap.root(entry)).collect();
-        put_tag(output, if map { tag::BEGIN_JS_MAP } else { tag::BEGIN_JS_SET });
+        let roots: Vec<RootId> = entries
+            .into_iter()
+            .map(|entry| self.heap.root(entry))
+            .collect();
+        put_tag(
+            output,
+            if map {
+                tag::BEGIN_JS_MAP
+            } else {
+                tag::BEGIN_JS_SET
+            },
+        );
         let written = self.wire_rooted_sequence(program, serializer, hooks, &roots);
-        put_tag(output, if map { tag::END_JS_MAP } else { tag::END_JS_SET });
+        put_tag(
+            output,
+            if map {
+                tag::END_JS_MAP
+            } else {
+                tag::END_JS_SET
+            },
+        );
         put_varint(output, roots.len() as u64);
         written
     }
@@ -207,7 +238,12 @@ impl Vm {
 
     /// Own enumerable string keys, with array indices as numbers (`GetKeys` with
     /// `kKeepNumbers`); `skip_indices` drops the indices a dense array writes itself.
-    pub(super) fn wire_enumerable_keys(&mut self, program: &ResidualProgram, object: Value, skip_indices: bool) -> Result<Vec<RootId>, JsError> {
+    pub(super) fn wire_enumerable_keys(
+        &mut self,
+        program: &ResidualProgram,
+        object: Value,
+        skip_indices: bool,
+    ) -> Result<Vec<RootId>, JsError> {
         let object_root = self.heap.root(object);
         let keys = self.object_own_key_values(program, object);
         let mut selected = Vec::new();
@@ -216,14 +252,22 @@ impl Vm {
             let mut outcome = Ok(());
             for key_root in &keys {
                 let key = self.heap.root_value(*key_root).unwrap();
-                let Some(name) = self.heap.string(key).cloned() else { continue };
+                let Some(name) = self.heap.string(key).cloned() else {
+                    continue;
+                };
                 let atom = self.intern_js_atom(&name);
-                if outcome.is_err() || self.is_private_name(atom) || (skip_indices && super::super::object_static::array_index(&name.to_string()).is_some()) {
+                if outcome.is_err()
+                    || self.is_private_name(atom)
+                    || (skip_indices
+                        && super::super::object_static::array_index(&name.to_string()).is_some())
+                {
                     continue;
                 }
                 let object = self.heap.root_value(object_root).unwrap();
                 match self.ordinary_own_property(program, object, key) {
-                    Ok(Some((_, attributes))) if attributes.enumerable => selected.push(self.heap.root(key)),
+                    Ok(Some((_, attributes))) if attributes.enumerable => {
+                        selected.push(self.heap.root(key))
+                    }
                     Ok(_) => {}
                     Err(error) => outcome = Err(error),
                 }
@@ -306,10 +350,11 @@ impl Vm {
         key: Value,
     ) -> Result<(), JsError> {
         if let Some(name) = self.heap.string(key)
-            && let Some(index) = super::super::object_static::array_index(&name.to_string()) {
-                put_number(&serializer.output, f64::from(index));
-                return Ok(());
-            }
+            && let Some(index) = super::super::object_static::array_index(&name.to_string())
+        {
+            put_number(&serializer.output, f64::from(index));
+            return Ok(());
+        }
         self.wire_write(program, serializer, hooks, key)
     }
 
@@ -354,13 +399,23 @@ impl Vm {
     fn dense_elements_are_doubles(&self, array: Value) -> bool {
         self.heap.array_elements(array).is_some_and(|elements| {
             elements.iter().all(|element| element.as_number().is_some())
-                && elements.iter().any(|element| element.as_number().and_then(smi).is_none())
+                && elements
+                    .iter()
+                    .any(|element| element.as_number().and_then(smi).is_none())
         })
     }
 
     /// The elements of a dense array, in index order; returns the array as it stands
     /// afterwards, for the properties that follow.
-    fn wire_dense_elements<D: WriteHooks + ?Sized>(&mut self, program: &ResidualProgram, serializer: &mut ValueSerializer, hooks: &mut D, output: &WireOutput, array: Value, length: usize) -> Result<Value, JsError> {
+    fn wire_dense_elements<D: WriteHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        serializer: &mut ValueSerializer,
+        hooks: &mut D,
+        output: &WireOutput,
+        array: Value,
+        length: usize,
+    ) -> Result<Value, JsError> {
         let doubles = self.dense_elements_are_doubles(array);
         let array_root = self.heap.root(array);
         let mut result = Ok(());
@@ -441,7 +496,10 @@ impl Vm {
         let error = self.heap.root_value(error_root).unwrap();
         let name = self.get_property(program, error, name_atom)?;
         let name = self.to_string(program, name)?;
-        if let Some((_, _, prototype)) = ERROR_PROTOTYPES.iter().find(|(candidate, _, _)| *candidate == name) {
+        if let Some((_, _, prototype)) = ERROR_PROTOTYPES
+            .iter()
+            .find(|(candidate, _, _)| *candidate == name)
+        {
             put_varint(output, u64::from(*prototype));
         }
         if let Some(message) = fields[0] {

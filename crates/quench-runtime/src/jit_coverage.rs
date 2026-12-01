@@ -25,8 +25,10 @@ use crate::units::PERCENT;
 static SAMPLES: AtomicPtr<AtomicU64> = AtomicPtr::new(std::ptr::null_mut());
 static TAKEN: AtomicUsize = AtomicUsize::new(0);
 /// The code zone's regions, `[start, end)`, published before any code runs there.
-static REGION_STARTS: [AtomicUsize; REGION_CAPACITY] = [const { AtomicUsize::new(0) }; REGION_CAPACITY];
-static REGION_ENDS: [AtomicUsize; REGION_CAPACITY] = [const { AtomicUsize::new(0) }; REGION_CAPACITY];
+static REGION_STARTS: [AtomicUsize; REGION_CAPACITY] =
+    [const { AtomicUsize::new(0) }; REGION_CAPACITY];
+static REGION_ENDS: [AtomicUsize; REGION_CAPACITY] =
+    [const { AtomicUsize::new(0) }; REGION_CAPACITY];
 static REGION_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 /// Records a code zone region, so samples inside it count as compiled code.
@@ -42,7 +44,8 @@ pub fn note_code_region(start: usize, bytes: usize) {
 fn in_code_zone(pc: usize) -> bool {
     let count = REGION_COUNT.load(Ordering::Acquire);
     (0..count).any(|index| {
-        (REGION_STARTS[index].load(Ordering::Relaxed)..REGION_ENDS[index].load(Ordering::Relaxed)).contains(&pc)
+        (REGION_STARTS[index].load(Ordering::Relaxed)..REGION_ENDS[index].load(Ordering::Relaxed))
+            .contains(&pc)
     })
 }
 
@@ -57,12 +60,21 @@ pub fn note_native_helpers(addresses: &[*const ()]) {
     }
 }
 
-#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub(crate) use sampler::sample_this_thread;
-#[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+#[cfg(not(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
 pub(crate) fn sample_this_thread() {}
 
-#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod sampler {
     use super::*;
 
@@ -103,14 +115,23 @@ mod sampler {
             event.sigev_signo = signal();
             event.sigev_notify_thread_id = libc::gettid();
             let mut timer: libc::timer_t = std::mem::zeroed();
-            let period = libc::timespec { tv_sec: 0, tv_nsec: SAMPLE_MICROS * NANOS_PER_MICRO };
-            let schedule = libc::itimerspec { it_interval: period, it_value: period };
+            let period = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: SAMPLE_MICROS * NANOS_PER_MICRO,
+            };
+            let schedule = libc::itimerspec {
+                it_interval: period,
+                it_value: period,
+            };
             if libc::timer_create(libc::CLOCK_MONOTONIC, &mut event, &mut timer) != 0
                 || libc::timer_settime(timer, 0, &schedule, std::ptr::null_mut()) != 0
             {
                 return;
             }
-            TIMERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(timer as usize);
+            TIMERS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(timer as usize);
         }
     }
 
@@ -139,7 +160,11 @@ mod sampler {
     }
 
     extern "C" fn report_at_exit() {
-        for timer in TIMERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain(..) {
+        for timer in TIMERS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain(..)
+        {
             // SAFETY: stops a timer `start` armed before the report reads the samples.
             unsafe { libc::timer_delete(timer as libc::timer_t) };
         }
@@ -186,15 +211,29 @@ struct Tally<'a> {
 }
 
 fn tally<'a>(samples: &[u64], symbols: Option<&'a symbols::Table>) -> Tally<'a> {
-    let mut tally = Tally { counts: [0; Category::Codegen as usize + 1], by_symbol: Default::default() };
+    let mut tally = Tally {
+        counts: [0; Category::Codegen as usize + 1],
+        by_symbol: Default::default(),
+    };
     for &sample in samples {
         let pc = sample as usize;
         let (category, name) = if in_code_zone(pc) {
             (Category::Jit, "<compiled code>")
         } else {
-            let (start, name) = symbols.and_then(|table| table.function(pc)).unwrap_or((0, "<unknown>"));
-            let helper = NATIVE_HELPERS.get().is_some_and(|helpers| helpers.contains(&start));
-            (if helper { Category::Runtime } else { categorize(name) }, name)
+            let (start, name) = symbols
+                .and_then(|table| table.function(pc))
+                .unwrap_or((0, "<unknown>"));
+            let helper = NATIVE_HELPERS
+                .get()
+                .is_some_and(|helpers| helpers.contains(&start));
+            (
+                if helper {
+                    Category::Runtime
+                } else {
+                    categorize(name)
+                },
+                name,
+            )
         };
         tally.counts[category as usize] += 1;
         *tally.by_symbol.entry((category, name)).or_default() += 1;
@@ -229,7 +268,11 @@ fn write_report(text: &str) {
     eprint!("{text}");
     if let Some(path) = crate::trace::Channel::JitCoverage.value() {
         use std::io::Write;
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
             let _ = file.write_all(text.as_bytes());
         }
     }
@@ -248,7 +291,9 @@ mod symbols {
             let bias = load_bias(&image)?;
             let mut functions = elf_functions(&image)?
                 .into_iter()
-                .map(|(start, size, name)| (start + bias, start + bias + size.max(1), demangle(name)))
+                .map(|(start, size, name)| {
+                    (start + bias, start + bias + size.max(1), demangle(name))
+                })
                 .collect::<Vec<_>>();
             functions.sort_unstable_by_key(|function| function.0);
             Some(Self { functions })
@@ -256,7 +301,10 @@ mod symbols {
 
         /// The start and name of the function holding `pc`.
         pub(super) fn function(&self, pc: usize) -> Option<(usize, &str)> {
-            let index = self.functions.partition_point(|function| function.0 <= pc).checked_sub(1)?;
+            let index = self
+                .functions
+                .partition_point(|function| function.0 <= pc)
+                .checked_sub(1)?;
             let (start, end, name) = &self.functions[index];
             (pc < *end).then_some((*start, name.as_str()))
         }
@@ -295,7 +343,8 @@ mod symbols {
         let exe = exe.to_string_lossy();
         let line = maps.lines().find(|line| line.ends_with(exe.as_ref()))?;
         let start = usize::from_str_radix(line.split('-').next()?, HEX).ok()?;
-        let offset = usize::from_str_radix(line.split_whitespace().nth(MAPS_OFFSET_COLUMN)?, HEX).ok()?;
+        let offset =
+            usize::from_str_radix(line.split_whitespace().nth(MAPS_OFFSET_COLUMN)?, HEX).ok()?;
         Some(start - offset)
     }
 
@@ -303,7 +352,12 @@ mod symbols {
     fn field(image: &[u8], base: usize, (offset, bytes): (usize, usize)) -> Option<usize> {
         let at = base + offset;
         let field = image.get(at..at + bytes)?;
-        Some(field.iter().rev().fold(0, |value, byte| value << u8::BITS | *byte as usize))
+        Some(
+            field
+                .iter()
+                .rev()
+                .fold(0, |value, byte| value << u8::BITS | *byte as usize),
+        )
     }
 
     /// The `(value, size, name)` of each function symbol in an ELF64 image's symbol table.
@@ -315,16 +369,27 @@ mod symbols {
             .find(|&header| field(image, header, SECTION_TYPE) == Some(SHT_SYMTAB))?;
         let offset = field(image, symtab, SECTION_OFFSET)?;
         let size = field(image, symtab, SECTION_SIZE)?;
-        let strings = field(image, header(field(image, symtab, SECTION_LINK)?), SECTION_OFFSET)?;
+        let strings = field(
+            image,
+            header(field(image, symtab, SECTION_LINK)?),
+            SECTION_OFFSET,
+        )?;
         Some(
             (offset..offset + size)
                 .step_by(SYMBOL_BYTES)
-                .filter(|&symbol| field(image, symbol, SYMBOL_INFO).is_some_and(|info| info & SYMBOL_TYPE_MASK == STT_FUNC))
+                .filter(|&symbol| {
+                    field(image, symbol, SYMBOL_INFO)
+                        .is_some_and(|info| info & SYMBOL_TYPE_MASK == STT_FUNC)
+                })
                 .filter_map(|symbol| {
                     let name = strings + field(image, symbol, SYMBOL_NAME)?;
                     let end = name + image.get(name..)?.iter().position(|byte| *byte == 0)?;
                     let name = std::str::from_utf8(&image[name..end]).ok()?;
-                    Some((field(image, symbol, SYMBOL_VALUE)?, field(image, symbol, SYMBOL_SIZE)?, name))
+                    Some((
+                        field(image, symbol, SYMBOL_VALUE)?,
+                        field(image, symbol, SYMBOL_SIZE)?,
+                        name,
+                    ))
                 })
                 .filter(|(value, _, _)| *value != 0)
                 .collect(),
@@ -342,16 +407,28 @@ mod symbols {
         let mut parts = Vec::new();
         let mut at = 0;
         while at < bytes.len() {
-            let digits = bytes[at..].iter().take_while(|byte| byte.is_ascii_digit()).count();
+            let digits = bytes[at..]
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count();
             if digits == 0 {
                 // A v0 disambiguator `s<base62>_` names no identifier.
-                let base62 = bytes[at + 1..].iter().take_while(|byte| byte.is_ascii_alphanumeric()).count();
-                at += if bytes[at] == b's' && bytes.get(at + 1 + base62) == Some(&b'_') { base62 + DISAMBIGUATOR.len() } else { 1 };
+                let base62 = bytes[at + 1..]
+                    .iter()
+                    .take_while(|byte| byte.is_ascii_alphanumeric())
+                    .count();
+                at += if bytes[at] == b's' && bytes.get(at + 1 + base62) == Some(&b'_') {
+                    base62 + DISAMBIGUATOR.len()
+                } else {
+                    1
+                };
                 continue;
             }
             let length: usize = rest[at..at + digits].parse().unwrap_or(0);
             at += digits + usize::from(bytes.get(at + digits) == Some(&b'_'));
-            let Some(part) = rest.get(at..at + length) else { break };
+            let Some(part) = rest.get(at..at + length) else {
+                break;
+            };
             at += length;
             parts.push(part);
         }

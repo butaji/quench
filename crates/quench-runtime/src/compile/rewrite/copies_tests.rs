@@ -13,23 +13,50 @@ fn sum(result: Register, left: Register, right: Register) -> Instr {
 
 fn fields(code: &[Instr]) -> Vec<(Op, u16, u16, u16, u32)> {
     code.iter()
-        .map(|instruction| (instruction.op(), instruction.a(), instruction.b(), instruction.c(), instruction.imm()))
+        .map(|instruction| {
+            (
+                instruction.op(),
+                instruction.a(),
+                instruction.b(),
+                instruction.c(),
+                instruction.imm(),
+            )
+        })
         .collect()
 }
 
 /// A handler covering `start..end` that enters `target`.
 fn handler(start: u32, end: u32, target: u32) -> crate::bytecode::Handler {
-    crate::bytecode::Handler { start, end, target, slot: None, return_target: None, return_slot: None, with_depth: 0 }
+    crate::bytecode::Handler {
+        start,
+        end,
+        target,
+        slot: None,
+        return_target: None,
+        return_slot: None,
+        with_depth: 0,
+    }
 }
 
 /// `code` after `forward_move_sources`, as one function of `registers` registers under `handlers`.
-fn forwarded_in(code: Vec<Instr>, registers: u16, handlers: Vec<crate::bytecode::Handler>) -> Vec<Instr> {
+fn forwarded_in(
+    code: Vec<Instr>,
+    registers: u16,
+    handlers: Vec<crate::bytecode::Handler>,
+) -> Vec<Instr> {
     let mut program = crate::Engine::specialize_unspecialized("", "copies-forward.js").unwrap();
     let function = &mut program.functions[0];
     function.code = code;
     function.registers = registers;
     function.handlers = handlers.into();
-    forward_move_sources(function, &[] as &[MethodSiteSpec], &[], &[], &mut None, &mut CompileScratch::default());
+    forward_move_sources(
+        function,
+        &[] as &[MethodSiteSpec],
+        &[],
+        &[],
+        &mut None,
+        &mut CompileScratch::default(),
+    );
     std::mem::take(&mut function.code)
 }
 
@@ -38,13 +65,24 @@ fn forwarded(code: Vec<Instr>, registers: u16) -> Vec<Instr> {
 }
 
 /// `code` after `coalesce_distant_producer_moves` runs to a fixed point under `handlers`.
-fn coalesced_in(code: Vec<Instr>, registers: u16, handlers: Vec<crate::bytecode::Handler>) -> Vec<Instr> {
+fn coalesced_in(
+    code: Vec<Instr>,
+    registers: u16,
+    handlers: Vec<crate::bytecode::Handler>,
+) -> Vec<Instr> {
     let mut program = crate::Engine::specialize_unspecialized("", "copies-coalesce.js").unwrap();
     let function = &mut program.functions[0];
     function.code = code;
     function.registers = registers;
     function.handlers = handlers.into();
-    while coalesce_distant_producer_moves(function, &[] as &[MethodSiteSpec], &[], &[], &mut None, &mut CompileScratch::default()) {}
+    while coalesce_distant_producer_moves(
+        function,
+        &[] as &[MethodSiteSpec],
+        &[],
+        &[],
+        &mut None,
+        &mut CompileScratch::default(),
+    ) {}
     std::mem::take(&mut function.code)
 }
 
@@ -54,7 +92,10 @@ fn coalesced(code: Vec<Instr>, registers: u16) -> Vec<Instr> {
 
 /// The two operands of a binary instruction, as registers.
 fn operands(instruction: Instr) -> (Option<Register>, Option<Register>) {
-    (instruction.operand_b().register_index(), instruction.operand_c().register_index())
+    (
+        instruction.operand_b().register_index(),
+        instruction.operand_c().register_index(),
+    )
 }
 
 #[test]
@@ -197,7 +238,10 @@ fn forwards_inside_a_handler_whose_catch_does_not_read_the_copy() {
     let mut expected = code.clone();
     expected[1] = Instr::new(NOP, 0, 0, 0, 0);
     expected[2] = sum(4, 1, 1);
-    assert_eq!(fields(&forwarded_in(code, 6, vec![handler(1, 3, 4)])), fields(&expected));
+    assert_eq!(
+        fields(&forwarded_in(code, 6, vec![handler(1, 3, 4)])),
+        fields(&expected)
+    );
 }
 
 #[test]
@@ -210,7 +254,10 @@ fn keeps_a_copy_inside_a_handler_whose_catch_reads_it() {
         Instr::new(Op::Return, 3, 0, 0, 0),
     ];
     let expected = code.clone();
-    assert_eq!(fields(&forwarded_in(code, 6, vec![handler(1, 3, 4)])), fields(&expected));
+    assert_eq!(
+        fields(&forwarded_in(code, 6, vec![handler(1, 3, 4)])),
+        fields(&expected)
+    );
 }
 
 #[test]
@@ -230,7 +277,10 @@ fn retargets_a_producer_inside_a_handler_whose_catch_does_not_read_either_regist
         Instr::new(Op::Return, 5, 0, 0, 0),
         Instr::new(Op::Return, 0, 0, 0, 0),
     ];
-    assert_eq!(fields(&coalesced_in(code, 9, vec![handler(0, 4, 4)])), fields(&expected));
+    assert_eq!(
+        fields(&coalesced_in(code, 9, vec![handler(0, 4, 4)])),
+        fields(&expected)
+    );
 }
 
 #[test]
@@ -243,5 +293,8 @@ fn keeps_a_producer_inside_a_handler_whose_catch_reads_its_result() {
         Instr::new(Op::Return, 3, 0, 0, 0),
     ];
     let expected = code.clone();
-    assert_eq!(fields(&coalesced_in(code, 9, vec![handler(0, 4, 4)])), fields(&expected));
+    assert_eq!(
+        fields(&coalesced_in(code, 9, vec![handler(0, 4, 4)])),
+        fields(&expected)
+    );
 }

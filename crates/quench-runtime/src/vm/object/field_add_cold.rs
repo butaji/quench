@@ -16,7 +16,9 @@ impl Vm {
         strict: bool,
     ) -> Result<(), JsError> {
         if self.is_private_name(atom) {
-            if self.own_property(object, atom).is_none() && self.host.nonextensible_applies_to_private() {
+            if self.own_property(object, atom).is_none()
+                && self.host.nonextensible_applies_to_private()
+            {
                 let extensible = self.object_is_extensible(p, &[object])?;
                 if !self.truthy(extensible) {
                     return Err(self.type_error(
@@ -44,7 +46,14 @@ impl Vm {
     }
 
     /// The store of `set_field_uncached` on a primitive base, which writes through its box.
-    pub(super) fn set_field_on_primitive(&mut self, p: &ResidualProgram, object: Value, atom: Atom, value: Value, strict: bool) -> Result<(), JsError> {
+    pub(super) fn set_field_on_primitive(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
         if self.is_private_name(atom) {
             self.check_private_brand(p, object, atom)?;
         }
@@ -114,7 +123,13 @@ impl Vm {
     }
 
     /// A refused write: an error where `throws`, and otherwise a write that is settled silently.
-    pub(super) fn refuse_assignment(&mut self, p: &ResidualProgram, object: Value, atom: Atom, throws: bool) -> Result<bool, JsError> {
+    pub(super) fn refuse_assignment(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        throws: bool,
+    ) -> Result<bool, JsError> {
         if throws {
             Err(self.rejected_assignment_error(p, object, atom, false))
         } else {
@@ -133,7 +148,13 @@ impl Vm {
     }
 
     /// The store of `set_field_uncached` to an array's length.
-    pub(super) fn set_array_length_field(&mut self, p: &ResidualProgram, object: Value, value: Value, strict: bool) -> Result<(), JsError> {
+    pub(super) fn set_array_length_field(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
         let succeeded = self.set_array_length(p, object, value)?;
         if succeeded || !strict {
             Ok(())
@@ -184,7 +205,8 @@ impl Vm {
         let index = self.field_add_indices.get(site);
         if index == NO_FIELD_ADD_SET {
             self.note_field_cache_write(site);
-            self.field_add_indices.set(site, self.field_add_sets.len() as u32);
+            self.field_add_indices
+                .set(site, self.field_add_sets.len() as u32);
             self.field_add_sets.push(FieldAddCacheSet::EMPTY);
         }
         let index = self.field_add_indices.get(site) as usize;
@@ -207,7 +229,8 @@ impl Vm {
         // class's declared type, once the added `value` satisfies it; later adds of the shape
         // reuse this entry and its seed.
         if let Some(ty) = declared_field_type(p, function, atom) {
-            self.heap.seed_declared_slot(target_shape, usize::from(slot), ty, value);
+            self.heap
+                .seed_declared_slot(target_shape, usize::from(slot), ty, value);
         }
         self.record_field_add_cache(
             site,
@@ -234,14 +257,27 @@ impl Vm {
         }
         let slot = self.shape_slot(data.shape(), atom)?;
         let attributes = self.slot_attributes(data, slot)?;
-        (!attributes.accessor && attributes.writable && attributes.enumerable && attributes.configurable)
-            .then(|| Some(FieldCache::own(data.exact_shape(), u16::try_from(slot).ok()?))).flatten()
+        (!attributes.accessor
+            && attributes.writable
+            && attributes.enumerable
+            && attributes.configurable)
+            .then(|| {
+                Some(FieldCache::own(
+                    data.exact_shape(),
+                    u16::try_from(slot).ok()?,
+                ))
+            })
+            .flatten()
     }
 
     /// The prototype shapes a cached add of `key` to `object` must find again, as the depth and
     /// shape fields of a `FieldAddCache`; `None` when a link is exotic, a dictionary, or holds
     /// `key` as an accessor or read-only.
-    pub(in crate::vm) fn add_prototype_guard(&self, object: Value, key: PropertyKey) -> Option<AddPrototypeGuard> {
+    pub(in crate::vm) fn add_prototype_guard(
+        &self,
+        object: Value,
+        key: PropertyKey,
+    ) -> Option<AddPrototypeGuard> {
         let mut prototype = self.object_data(object)?.proto();
         let mut guard = AddPrototypeGuard::EMPTY;
         while !prototype.is_null() {
@@ -269,7 +305,11 @@ impl Vm {
     /// Whether the chain from the prototype `link` names still has the shapes `cache`
     /// recorded, with the chain's cell that proof then holds under; `Some(None)` where a link
     /// has no subject, so the walk proves only this add.
-    pub(super) fn prove_add_chain(&mut self, cache: &FieldAddCache, link: ProtoLink) -> Option<Option<crate::heap::ChainCell>> {
+    pub(super) fn prove_add_chain(
+        &mut self,
+        cache: &FieldAddCache,
+        link: ProtoLink,
+    ) -> Option<Option<crate::heap::ChainCell>> {
         let (proto, depth) = (link.prototype(), cache.prototype_depth);
         // Entries record only non-dictionary source and prototype shapes, a shape's
         // dictionary state is fixed when it is created, and shape compaction clears these
@@ -292,7 +332,10 @@ impl Vm {
         };
         // Entries record no dictionary source, which `exact_shape` never names.
         let (shape, link) = (data.exact_shape(), data.proto_link());
-        if !data.admits_cached_add() || data.has_side_descriptors() || !self.field_add_atom_eligible(atom) {
+        if !data.admits_cached_add()
+            || data.has_side_descriptors()
+            || !self.field_add_atom_eligible(atom)
+        {
             return false;
         }
         let index = keyed_add_index(shape, atom);
@@ -315,19 +358,35 @@ impl Vm {
 
     /// The source shape and prototype proof a keyed add of `atom` to `object` would record
     /// (`record_keyed_add`), taken before the add.
-    pub(in crate::vm) fn keyed_add_guard(&self, object: Value, atom: Atom) -> Option<(u32, AddPrototypeGuard)> {
+    pub(in crate::vm) fn keyed_add_guard(
+        &self,
+        object: Value,
+        atom: Atom,
+    ) -> Option<(u32, AddPrototypeGuard)> {
         let data = self.heap.object_record(object)?;
         let shape = data.shape();
-        if self.shape_is_dictionary(shape) || self.shape_slot(shape, atom).is_some() || !self.field_add_atom_eligible(atom) {
+        if self.shape_is_dictionary(shape)
+            || self.shape_slot(shape, atom).is_some()
+            || !self.field_add_atom_eligible(atom)
+        {
             return None;
         }
-        Some((shape, self.add_prototype_guard(object, PropertyKey::string(atom))?))
+        Some((
+            shape,
+            self.add_prototype_guard(object, PropertyKey::string(atom))?,
+        ))
     }
 
     /// Remembers the add of `atom` that moved `object` from `shape`, proved by `guard`
     /// (`keyed_add_guard`), as `keyed_add_hit` replays it: an append at the source shape's
     /// end to a non-dictionary shape.
-    pub(in crate::vm) fn record_keyed_add(&mut self, object: Value, atom: Atom, shape: u32, guard: AddPrototypeGuard) {
+    pub(in crate::vm) fn record_keyed_add(
+        &mut self,
+        object: Value,
+        atom: Atom,
+        shape: u32,
+        guard: AddPrototypeGuard,
+    ) {
         let Some(target_shape) = self.heap.object_record(object).map(Object::shape) else {
             return;
         };
@@ -344,7 +403,12 @@ impl Vm {
             return;
         };
         let guarded = self.guarded_field_add(&guard);
-        self.keyed_adds[keyed_add_index(shape, atom)] =
-            FieldAddCache { atom, source_shape: shape, target_shape, slot, ..guarded };
+        self.keyed_adds[keyed_add_index(shape, atom)] = FieldAddCache {
+            atom,
+            source_shape: shape,
+            target_shape,
+            slot,
+            ..guarded
+        };
     }
 }

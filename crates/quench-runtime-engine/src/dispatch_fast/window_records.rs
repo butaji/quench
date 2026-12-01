@@ -2,9 +2,9 @@
 //! (`specialize_environment_window`): which records it takes and the handler each gets. A local
 //! record of a plain slot takes its generated row with `FLAG_WINDOW` (`lane_frame::row_frame` reads
 //! the window's locals there); any other local record takes its miss, which leaves to the general path.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 // merge: theirs window_record/window_local_handler taken whole (staged queries, op-based); HEAD's class-match helpers and window handlers are dropped with the hand fast paths. meaning_fast import dropped as unused.
 
 /// What an environment window does with one record.
@@ -29,7 +29,8 @@ pub(crate) fn window_record(function: &Function, instruction: WideInstruction) -
     }
     // A function's Annex B store to its `var` binding is a store to the slot
     // (`Function::window_reads_locals`).
-    let slot_access = quench_runtime::staged::accesses_local_slot(op) || (quench_runtime::staged::stores_var_binding(op) && function.parent.is_some());
+    let slot_access = quench_runtime::staged::accesses_local_slot(op)
+        || (quench_runtime::staged::stores_var_binding(op) && function.parent.is_some());
     if slot_access {
         return WindowRecord::Local(quench_runtime::staged::window_slot(instruction.imm()) as u32);
     }
@@ -40,13 +41,24 @@ pub(crate) fn window_record(function: &Function, instruction: WideInstruction) -
 /// own (a `LoadEnvLocal` or `StoreEnvLocal` of a slot the window does not hold in its locals, which its
 /// environment row answers and misses from in a window run). `scoped` marks a function that resolves
 /// names at run time, whose environment stores go through its scope first (`scoped_names`).
-pub(crate) fn window_local_handler(function: &Function, op: Op, own: usize, scoped: bool) -> Option<Handler> {
+pub(crate) fn window_local_handler(
+    function: &Function,
+    op: Op,
+    own: usize,
+    scoped: bool,
+) -> Option<Handler> {
     // A clone is its generated row, which clones the window's environment (`CallOut::CloneEnv`).
     if op as u16 == quench_runtime::staged::CLONE_ENV_ROW {
-        return Some(generated_row!(quench_runtime::staged::CLONE_ENV_ROW, ACC_NONE, FLAG_UNREAD) as Handler);
+        return Some(
+            generated_row!(quench_runtime::staged::CLONE_ENV_ROW, ACC_NONE, FLAG_UNREAD) as Handler,
+        );
     }
     if quench_runtime::staged::makes_closure(op) {
-        return Some(if scoped { super::lane_frame::closure_row::<{ super::lane_frame::FLAG_SCOPE }>() } else { super::lane_frame::closure_row::<{ super::lane_frame::FLAG_WINDOW_CLOSURE }>() });
+        return Some(if scoped {
+            super::lane_frame::closure_row::<{ super::lane_frame::FLAG_SCOPE }>()
+        } else {
+            super::lane_frame::closure_row::<{ super::lane_frame::FLAG_WINDOW_CLOSURE }>()
+        });
     }
     // A store to the function's own name is ignored or throws (`Function::strict`), which
     // the general step decides.
@@ -64,7 +76,11 @@ pub(crate) fn window_local_handler(function: &Function, op: Op, own: usize, scop
     if !plain {
         // The record leaves for the general store, load or initialization (`row_miss`), which takes the
         // binding rules of the activation it runs in. An environment slot keeps its own row.
-        return if environment_slot { None } else { Some(row_miss::<FLAG_UNREAD>(op)) };
+        return if environment_slot {
+            None
+        } else {
+            Some(row_miss::<FLAG_UNREAD>(op))
+        };
     }
     plain_local_row(op)
 }
@@ -76,7 +92,11 @@ fn scoped_store_handler(function: &Function, op: Op, own: usize, scoped: bool) -
     // local: its environment store takes the scope first (the general step).
     let environment = !op.captures_environment() && function.local_slot_uses_environment(own);
     if scoped && quench_runtime::staged::stores_environment_slot(op) {
-        return Some(if environment { super::lane_frame::scoped_local_row::<{ super::lane_frame::FLAG_SCOPE_ENVIRONMENT }>() } else { super::lane_frame::scoped_local_row::<{ super::lane_frame::FLAG_SCOPE }>() });
+        return Some(if environment {
+            super::lane_frame::scoped_local_row::<{ super::lane_frame::FLAG_SCOPE_ENVIRONMENT }>()
+        } else {
+            super::lane_frame::scoped_local_row::<{ super::lane_frame::FLAG_SCOPE }>()
+        });
     }
     None
 }
@@ -85,11 +105,31 @@ fn scoped_store_handler(function: &Function, op: Op, own: usize, scoped: bool) -
 fn plain_local_row(op: Op) -> Option<Handler> {
     let row = quench_runtime::staged::local_access_row(op)?;
     Some(match row {
-        quench_runtime::staged::LOCAL_LOAD_ROW => generated_row!(quench_runtime::staged::LOCAL_LOAD_ROW, ACC_NONE, FLAG_WINDOW) as Handler,
-        quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW => generated_row!(quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW, ACC_NONE, FLAG_WINDOW) as Handler,
-        quench_runtime::staged::LOCAL_STORE_ROW => generated_row!(quench_runtime::staged::LOCAL_STORE_ROW, ACC_NONE, FLAG_WINDOW) as Handler,
-        quench_runtime::staged::STORE_LOCAL_PLAIN_ROW => generated_row!(quench_runtime::staged::STORE_LOCAL_PLAIN_ROW, ACC_NONE, FLAG_WINDOW) as Handler,
-        quench_runtime::staged::LOCAL_INITIALIZE_ROW => generated_row!(quench_runtime::staged::LOCAL_INITIALIZE_ROW, ACC_NONE, FLAG_WINDOW) as Handler,
+        quench_runtime::staged::LOCAL_LOAD_ROW => generated_row!(
+            quench_runtime::staged::LOCAL_LOAD_ROW,
+            ACC_NONE,
+            FLAG_WINDOW
+        ) as Handler,
+        quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW => generated_row!(
+            quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW,
+            ACC_NONE,
+            FLAG_WINDOW
+        ) as Handler,
+        quench_runtime::staged::LOCAL_STORE_ROW => generated_row!(
+            quench_runtime::staged::LOCAL_STORE_ROW,
+            ACC_NONE,
+            FLAG_WINDOW
+        ) as Handler,
+        quench_runtime::staged::STORE_LOCAL_PLAIN_ROW => generated_row!(
+            quench_runtime::staged::STORE_LOCAL_PLAIN_ROW,
+            ACC_NONE,
+            FLAG_WINDOW
+        ) as Handler,
+        quench_runtime::staged::LOCAL_INITIALIZE_ROW => generated_row!(
+            quench_runtime::staged::LOCAL_INITIALIZE_ROW,
+            ACC_NONE,
+            FLAG_WINDOW
+        ) as Handler,
         _ => return None,
     })
 }

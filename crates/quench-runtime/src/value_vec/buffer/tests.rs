@@ -9,8 +9,14 @@ fn exercise_native_header(mut buffer: PropertyBuffer) {
         unsafe {
             assert!((*root).resize(length));
             (*root).shrink_to(length);
-            let base = header.add(NATIVE_PROPERTY_BUFFER_LAYOUT.base).cast::<*const Value>().read();
-            let initialized = header.add(NATIVE_PROPERTY_BUFFER_LAYOUT.length).cast::<usize>().read();
+            let base = header
+                .add(NATIVE_PROPERTY_BUFFER_LAYOUT.base)
+                .cast::<*const Value>()
+                .read();
+            let initialized = header
+                .add(NATIVE_PROPERTY_BUFFER_LAYOUT.length)
+                .cast::<usize>()
+                .read();
             assert_eq!(base, (*root).as_ptr());
             assert_eq!(initialized, length);
             if length != 0 {
@@ -23,7 +29,10 @@ fn exercise_native_header(mut buffer: PropertyBuffer) {
 
 #[test]
 fn native_header_tracks_heap_relocation_and_compaction() {
-    exercise_native_header(PropertyBuffer { allocation: Allocation::Heap, ..PropertyBuffer::default() });
+    exercise_native_header(PropertyBuffer {
+        allocation: Allocation::Heap,
+        ..PropertyBuffer::default()
+    });
 }
 
 #[test]

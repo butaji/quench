@@ -1,6 +1,10 @@
 //! Isolate allocator work before checking an application workload.
-use quench_alloc::{granule_class_of, QuenchAlloc, GRANULE_BYTES, MAX_SMALL_BYTES};
-use std::{alloc::{GlobalAlloc, Layout}, hint::black_box, time::Instant};
+use quench_alloc::{GRANULE_BYTES, MAX_SMALL_BYTES, QuenchAlloc, granule_class_of};
+use std::{
+    alloc::{GlobalAlloc, Layout},
+    hint::black_box,
+    time::Instant,
+};
 
 const LIVE_BLOCKS: usize = 256;
 const DEFAULT_ROUNDS: usize = 10_000_000;
@@ -50,9 +54,18 @@ fn allocate(rounds: usize, size: usize) -> (usize, usize) {
 
 fn main() {
     let args: Vec<_> = std::env::args().collect();
-    let operation = args.get(OPERATION_ARGUMENT).map(String::as_str).unwrap_or("classes");
-    let rounds: usize = args.get(ROUNDS_ARGUMENT).map(|value| value.parse().expect("positive rounds")).unwrap_or(DEFAULT_ROUNDS);
-    let size: usize = args.get(SIZE_ARGUMENT).map(|value| value.parse().expect("positive allocation size")).unwrap_or(DEFAULT_SIZE);
+    let operation = args
+        .get(OPERATION_ARGUMENT)
+        .map(String::as_str)
+        .unwrap_or("classes");
+    let rounds: usize = args
+        .get(ROUNDS_ARGUMENT)
+        .map(|value| value.parse().expect("positive rounds"))
+        .unwrap_or(DEFAULT_ROUNDS);
+    let size: usize = args
+        .get(SIZE_ARGUMENT)
+        .map(|value| value.parse().expect("positive allocation size"))
+        .unwrap_or(DEFAULT_SIZE);
     assert!(rounds > 0 && size > 0);
     let start = Instant::now();
     let (operations, checksum) = match operation {
@@ -61,5 +74,8 @@ fn main() {
         _ => panic!("operation must be classes or allocate"),
     };
     let elapsed = start.elapsed().as_nanos();
-    println!("{{\"primitive\":\"{operation}\",\"operations\":{operations},\"size\":{size},\"elapsed_ns\":{elapsed},\"ns_per_operation\":{},\"checksum\":{checksum}}}", elapsed as f64 / operations as f64);
+    println!(
+        "{{\"primitive\":\"{operation}\",\"operations\":{operations},\"size\":{size},\"elapsed_ns\":{elapsed},\"ns_per_operation\":{},\"checksum\":{checksum}}}",
+        elapsed as f64 / operations as f64
+    );
 }

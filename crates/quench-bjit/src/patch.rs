@@ -32,7 +32,11 @@ pub struct Imm32 {
 impl Imm32 {
     /// The field's value for a hole of `hole`.
     pub fn value(&self, hole: u32) -> u32 {
-        if self.negate { self.addend.wrapping_sub(hole) } else { hole.wrapping_add(self.addend) }
+        if self.negate {
+            self.addend.wrapping_sub(hole)
+        } else {
+            hole.wrapping_add(self.addend)
+        }
     }
 }
 
@@ -107,7 +111,10 @@ pub fn branch_delta(insn: u32, class: u8) -> i64 {
 
 /// `insn` (a `movz` or `movk`) with its 16-bit immediate set to group `group` of `value`.
 pub fn patch_movw(insn: u32, group: u8, value: u64) -> u32 {
-    assert!(group < MOVW_GROUPS, "a 64-bit value has {MOVW_GROUPS} groups of 16 bits");
+    assert!(
+        group < MOVW_GROUPS,
+        "a 64-bit value has {MOVW_GROUPS} groups of 16 bits"
+    );
     MOVW_FIELD.insert(insn, (value >> (MOVW_FIELD.bits * u32::from(group))) as u32)
 }
 
@@ -122,7 +129,11 @@ pub fn movw_group(class: u8) -> u8 {
 }
 
 fn read_insn(code: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes(code[offset..offset + INSN_BYTES].try_into().expect("an instruction"))
+    u32::from_le_bytes(
+        code[offset..offset + INSN_BYTES]
+            .try_into()
+            .expect("an instruction"),
+    )
 }
 
 fn write_insn(code: &mut [u8], offset: usize, insn: u32) {
@@ -131,7 +142,12 @@ fn write_insn(code: &mut [u8], offset: usize, insn: u32) {
 
 /// Patches the successor field of `class` at `offset` of `code` for a transfer of `delta` bytes
 /// from the field's own address (the target plus the relocation's addend, minus that address).
-pub fn patch_successor(code: &mut [u8], offset: usize, class: u8, delta: i64) -> Result<(), PatchError> {
+pub fn patch_successor(
+    code: &mut [u8],
+    offset: usize,
+    class: u8,
+    delta: i64,
+) -> Result<(), PatchError> {
     if class == REL32 {
         let displacement = i32::try_from(delta).map_err(|_| PatchError::OutOfRange(delta))?;
         code[offset..offset + size_of::<i32>()].copy_from_slice(&displacement.to_le_bytes());
@@ -177,8 +193,14 @@ mod tests {
 
     #[test]
     fn branch26_range_is_128_mib() {
-        assert_eq!(patch_branch(B, BRANCH26, 1 << 27), Err(PatchError::OutOfRange(1 << 27)));
-        assert_eq!(patch_branch(B, BRANCH26, -(1 << 27) - 4), Err(PatchError::OutOfRange(-(1 << 27) - 4)));
+        assert_eq!(
+            patch_branch(B, BRANCH26, 1 << 27),
+            Err(PatchError::OutOfRange(1 << 27))
+        );
+        assert_eq!(
+            patch_branch(B, BRANCH26, -(1 << 27) - 4),
+            Err(PatchError::OutOfRange(-(1 << 27) - 4))
+        );
         assert_eq!(patch_branch(B, BRANCH26, 6), Err(PatchError::Unaligned(6)));
     }
 
@@ -187,12 +209,24 @@ mod tests {
         let insn = patch_branch(BCOND_EQ | 0x1, BRANCH19, 12).unwrap();
         assert_eq!(insn, 0x5400_0061);
         assert_eq!(branch_delta(insn, BRANCH19), 12);
-        assert_eq!(branch_delta(patch_branch(BCOND_EQ, BRANCH19, -(1 << 20)).unwrap(), BRANCH19), -(1 << 20));
-        assert_eq!(patch_branch(BCOND_EQ, BRANCH19, 1 << 20), Err(PatchError::OutOfRange(1 << 20)));
+        assert_eq!(
+            branch_delta(
+                patch_branch(BCOND_EQ, BRANCH19, -(1 << 20)).unwrap(),
+                BRANCH19
+            ),
+            -(1 << 20)
+        );
+        assert_eq!(
+            patch_branch(BCOND_EQ, BRANCH19, 1 << 20),
+            Err(PatchError::OutOfRange(1 << 20))
+        );
         let tbz = patch_branch(TBZ | 0x00f8_001f, BRANCH14, -8).unwrap();
         assert_eq!(tbz, 0x36ff_ffdf);
         assert_eq!(branch_delta(tbz, BRANCH14), -8);
-        assert_eq!(patch_branch(TBZ, BRANCH14, 1 << 15), Err(PatchError::OutOfRange(1 << 15)));
+        assert_eq!(
+            patch_branch(TBZ, BRANCH14, 1 << 15),
+            Err(PatchError::OutOfRange(1 << 15))
+        );
     }
 
     #[test]
@@ -202,8 +236,14 @@ mod tests {
         assert_eq!(patch_movw(MOVK_X0_LSL48, 3, value), 0xf2e2_4680);
         for group in 0..MOVW_GROUPS {
             let insn = patch_movw(MOVZ_X0 | 0x15 | u32::from(group) << 21, group, value);
-            assert_eq!(movw_immediate(insn), (value >> (16 * u32::from(group))) as u16);
-            assert_eq!(insn & !(0xffff << 5), MOVZ_X0 | 0x15 | u32::from(group) << 21);
+            assert_eq!(
+                movw_immediate(insn),
+                (value >> (16 * u32::from(group))) as u16
+            );
+            assert_eq!(
+                insn & !(0xffff << 5),
+                MOVZ_X0 | 0x15 | u32::from(group) << 21
+            );
         }
     }
 }

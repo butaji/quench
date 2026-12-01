@@ -1,7 +1,7 @@
 //! Uncaught exceptions: the capture callback, routing an uncaught value or callback failure, and the fatal report.
 
-use crate::modules::js::node_state;
 use super::*;
+use crate::modules::js::node_state;
 
 fn capture_state(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     node_state(context)
@@ -43,8 +43,10 @@ pub(crate) fn set_uncaught_exception_capture_callback(
     }
     context.assign_named_property_rooted(state, "captureFn", callback)?;
     // `process.report.reportOnUncaughtException` is the native setting this toggles.
+    use super::super::report_configuration_shared_vm::{
+        report_on_uncaught_exception, set_report_on_uncaught_exception,
+    };
     use crate::modules::js::get;
-    use super::super::report_configuration_shared_vm::{report_on_uncaught_exception, set_report_on_uncaught_exception};
     if is_null {
         let auxiliary = get(context, state, "auxiliaryCallbacks")?;
         let length = get(context, auxiliary, "length")?;
@@ -102,8 +104,7 @@ pub(crate) fn add_uncaught_exception_capture_callback(
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     if no_primary && no_auxiliary {
         let report = crate::modules::js::get(context, process, "report")?;
-        let flag =
-            crate::modules::js::get(context, report, "reportOnUncaughtException")?;
+        let flag = crate::modules::js::get(context, report, "reportOnUncaughtException")?;
         context.assign_named_property_rooted(state, "reportFlag", flag)?;
         let no = context.boolean(false);
         context.assign_named_property_rooted(report, "reportOnUncaughtException", no)?;
@@ -262,20 +263,29 @@ pub(super) fn route_uncaught_failure(
 /// (`internal/errors`' `fatalExceptionStackEnhancers.afterInspector`), which inspects the
 /// error with its own properties (an `ERR_DLOPEN_FAILED` error's `code`) and falls back to
 /// its `stack`. `None` when the enhancer cannot be reached or gives no string.
-fn fatal_error_text(runtime: &mut quench_runtime::Runtime<NodeHost>, error: RootId) -> Option<String> {
+fn fatal_error_text(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    error: RootId,
+) -> Option<String> {
     let mut roots = Vec::new();
     let text = (|| {
         let global = runtime.global_root().ok()?;
         roots.push(global);
-        let require = runtime.get_named_property_rooted(global, crate::host::shared_vm::commonjs::BOOTSTRAP_REQUIRE).ok()?;
+        let require = runtime
+            .get_named_property_rooted(global, crate::host::shared_vm::commonjs::BOOTSTRAP_REQUIRE)
+            .ok()?;
         roots.push(require);
         let specifier = runtime.string_rooted("internal/errors");
         roots.push(specifier);
         let errors = runtime.call_rooted(require, global, &[specifier]).ok()?;
         roots.push(errors);
-        let enhancers = runtime.get_named_property_rooted(errors, "fatalExceptionStackEnhancers").ok()?;
+        let enhancers = runtime
+            .get_named_property_rooted(errors, "fatalExceptionStackEnhancers")
+            .ok()?;
         roots.push(enhancers);
-        let after = runtime.get_named_property_rooted(enhancers, "afterInspector").ok()?;
+        let after = runtime
+            .get_named_property_rooted(enhancers, "afterInspector")
+            .ok()?;
         roots.push(after);
         let text = runtime.call_rooted(after, enhancers, &[error]).ok()?;
         roots.push(text);

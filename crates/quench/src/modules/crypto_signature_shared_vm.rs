@@ -1,7 +1,6 @@
 //! Native incremental Sign/Verify handles for unchanged SDK sig.js.
 //! Each weak identity owns one EVP digest context. Finalization consumes it;
 //! no message chunks, private DER, or guest roots are retained here.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::{
     crypto_asymmetric::KeyKind,
     crypto_asymmetric_operations::SignatureOptions,
@@ -10,6 +9,7 @@ use super::{
 use crate::host::NodeHost;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{Context, define, functions, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 #[derive(Default)]
 pub(crate) struct State {
@@ -22,17 +22,42 @@ struct Handle {
 
 fn error(c: &mut Context<'_>, error: Error) -> RootedError {
     match error {
-        Error::UnknownDigest => throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, "Invalid digest"),
-        Error::NotInitialized => throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_INVALID_STATE, "Not initialised"),
-        Error::UnsupportedOneShot => throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_UNSUPPORTED_OPERATION, "Unsupported crypto operation"),
+        Error::UnknownDigest => throw_plain_coded(
+            c,
+            Plain::TypeError,
+            crate::modules::codes::CRYPTO_INVALID_DIGEST,
+            "Invalid digest",
+        ),
+        Error::NotInitialized => throw_plain_coded(
+            c,
+            Plain::Error,
+            crate::modules::codes::CRYPTO_INVALID_STATE,
+            "Not initialised",
+        ),
+        Error::UnsupportedOneShot => throw_plain_coded(
+            c,
+            Plain::Error,
+            crate::modules::codes::CRYPTO_UNSUPPORTED_OPERATION,
+            "Unsupported crypto operation",
+        ),
         Error::Digest(super::crypto_digest::DigestError::OpenSsl(stack))
         | Error::Key(super::crypto_asymmetric::KeyError::OpenSsl(stack)) => {
             super::crypto_error_shared_vm::decorated(c, stack)
         }
         Error::Key(super::crypto_asymmetric::KeyError::Unsupported("Malformed signature")) => {
-            throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Malformed signature")
+            throw_plain_coded(
+                c,
+                Plain::Error,
+                crate::modules::codes::CRYPTO_OPERATION_FAILED,
+                "Malformed signature",
+            )
         }
-        _ => throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Signature operation failed"),
+        _ => throw_plain_coded(
+            c,
+            Plain::Error,
+            crate::modules::codes::CRYPTO_OPERATION_FAILED,
+            "Signature operation failed",
+        ),
     }
 }
 fn index(c: &mut Context<'_>, receiver: RootId) -> Result<usize, RootedError> {
@@ -51,7 +76,12 @@ fn index(c: &mut Context<'_>, receiver: RootId) -> Result<usize, RootedError> {
             }
         }
     }
-    Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_THIS, "Invalid native signature receiver"))
+    Err(throw_plain_coded(
+        c,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_THIS,
+        "Invalid native signature receiver",
+    ))
 }
 pub(crate) fn new(
     c: &mut Context<'_>,
@@ -176,7 +206,11 @@ pub(crate) fn verify(
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     for (name, final_name, final_operation) in [
         ("Sign", "sign", marked_operation!("cryptoNativeSignFinal")),
-        ("Verify", "verify", marked_operation!("cryptoNativeVerifyFinal")),
+        (
+            "Verify",
+            "verify",
+            marked_operation!("cryptoNativeVerifyFinal"),
+        ),
     ] {
         let constructor = c.host_constructor(crate::host::shared_vm::operation!(
             "cryptoNativeSignatureNew",
@@ -185,11 +219,15 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         let property = c.string_rooted("name");
         c.define_data_property_rooted(constructor, property, text, false, false, true)?;
         let prototype = c.object_rooted()?;
-        functions(c, prototype, &[
-            ("init", marked_operation!("cryptoNativeSignatureInit")),
-            ("update", marked_operation!("cryptoNativeSignatureUpdate")),
-            (final_name, final_operation),
-        ])?;
+        functions(
+            c,
+            prototype,
+            &[
+                ("init", marked_operation!("cryptoNativeSignatureInit")),
+                ("update", marked_operation!("cryptoNativeSignatureUpdate")),
+                (final_name, final_operation),
+            ],
+        )?;
         let property = c.string_rooted("constructor");
         c.define_data_property_rooted(prototype, property, constructor, true, false, true)?;
         let property = c.string_rooted("prototype");

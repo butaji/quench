@@ -55,8 +55,8 @@ impl Vm {
         args: &[Value],
         kind: PropertyDefinitionKind,
     ) -> Result<Value, JsError> {
-        let [target, key, descriptor] =
-            DEFINE_PROPERTY_ARGUMENTS.map(|index| args.get(index).copied().unwrap_or(Value::UNDEFINED));
+        let [target, key, descriptor] = DEFINE_PROPERTY_ARGUMENTS
+            .map(|index| args.get(index).copied().unwrap_or(Value::UNDEFINED));
         // The heap does not move values: the call roots keep the arguments, and the key once
         // converted, across the conversions' guest code.
         let start = self.active_call_roots.len();
@@ -126,7 +126,11 @@ impl Vm {
         // across whatever guest code a deferred namespace or a lazy member runs.
         let start = self.active_call_roots.len();
         self.active_call_roots.extend(
-            [target, key].into_iter().chain(record.value).chain(record.getter).chain(record.setter),
+            [target, key]
+                .into_iter()
+                .chain(record.value)
+                .chain(record.getter)
+                .chain(record.setter),
         );
         let outcome = self.define_ordinary_own_property(p, target, key, record);
         self.active_call_roots.truncate(start);
@@ -147,7 +151,9 @@ impl Vm {
         if matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
             match Self::typed_array_index_key(self.atom_name(atom)) {
                 TypedArrayIndexKey::Index(index) => {
-                    return self.define_typed_array_property(p, object, index, descriptor).map(Some);
+                    return self
+                        .define_typed_array_property(p, object, index, descriptor)
+                        .map(Some);
                 }
                 TypedArrayIndexKey::Invalid => return Ok(Some(false)),
                 TypedArrayIndexKey::NotCanonical => {}
@@ -156,8 +162,15 @@ impl Vm {
         let Some(unit) = self.string_wrapper_unit(object, PropertyKey::string(atom)) else {
             return Ok(None);
         };
-        let current = PropertyDescriptorRecord::from_attributes(unit, super::string_wrapper::STRING_INDEX_ATTRIBUTES);
-        Ok(Some(descriptor.compatible_with(Some(current), true, |a, b| self.same_value(a, b))))
+        let current = PropertyDescriptorRecord::from_attributes(
+            unit,
+            super::string_wrapper::STRING_INDEX_ATTRIBUTES,
+        );
+        Ok(Some(descriptor.compatible_with(
+            Some(current),
+            true,
+            |a, b| self.same_value(a, b),
+        )))
     }
 
     /// `define_own_property_record` of a target that is no proxy, its values kept by the
@@ -180,12 +193,12 @@ impl Vm {
             }
             if self.heap.array(object).is_some()
                 && atom == self.length_atom
-                    && !self
-                        .object_data(object)
-                        .is_some_and(Object::is_arguments_object)
-                {
-                    return self.define_array_length(p, object, descriptor);
-                }
+                && !self
+                    .object_data(object)
+                    .is_some_and(Object::is_arguments_object)
+            {
+                return self.define_array_length(p, object, descriptor);
+            }
             self.evaluate_deferred_namespace_for_key(p, object, Some(property))?;
             // A lazy data property is configurable with the attributes its data property
             // will have, so only a descriptor that keeps more of it needs its value.
@@ -195,11 +208,7 @@ impl Vm {
             if self.heap.array(object).is_some()
                 && let Some(index) = super::object_static::array_index(self.atom_name(atom))
             {
-                return self.define_array_property(
-                    object,
-                    index as usize,
-                    descriptor,
-                );
+                return self.define_array_property(object, index as usize, descriptor);
             }
             if self
                 .object_data(object)
@@ -219,8 +228,7 @@ impl Vm {
         // A watched member (one a binding stands for, or one its initializer redefines)
         // materializes before any definition, as before a write.
         if self.watched_lazy_member(object, property)
-            || (matches!(property, PropertyKey::Symbol(_))
-                && !descriptor.replaces_kind_fields())
+            || (matches!(property, PropertyKey::Symbol(_)) && !descriptor.replaces_kind_fields())
         {
             self.materialize_lazy_data_property(p, object, property)?;
         }

@@ -35,7 +35,11 @@ pub const DIRECT_CALL_WEIGHT: usize = 1;
 
 /// The weight of one call row invocation (`build/call_rows.rs`).
 pub fn call_weight(invocation: &str) -> usize {
-    if invocation.starts_with("direct_row!") { DIRECT_CALL_WEIGHT } else { NUMBER_WEIGHT }
+    if invocation.starts_with("direct_row!") {
+        DIRECT_CALL_WEIGHT
+    } else {
+        NUMBER_WEIGHT
+    }
 }
 
 /// Most shard compilations running at once: four shards of `SHARD_WEIGHT` (near 10 GB together) fit a
@@ -64,7 +68,11 @@ pub const UNIT_DIRECT_CALL: usize = 96;
 
 /// The unit weight of one call row invocation (`build/call_rows.rs`).
 pub fn call_unit_weight(invocation: &str) -> usize {
-    if invocation.starts_with("direct_row!") { UNIT_DIRECT_CALL } else { UNIT_NUMBER }
+    if invocation.starts_with("direct_row!") {
+        UNIT_DIRECT_CALL
+    } else {
+        UNIT_NUMBER
+    }
 }
 
 /// `items` in codegen units: contiguous slices whose unit weights (`weight`) fit `UNIT_WEIGHT` (`fit`).
@@ -75,7 +83,10 @@ pub fn units<T>(items: &[T], weight: impl Fn(&T) -> usize) -> Vec<&[T]> {
 /// `units` in shards: contiguous runs of whole units whose compile weights (`weight`, summed over each unit's rows)
 /// fit `SHARD_WEIGHT`, at least one unit a shard.
 pub fn split<'a, T>(units: &[&'a [T]], weight: impl Fn(&T) -> usize) -> Vec<Vec<&'a [T]>> {
-    fit(units, |unit| unit.iter().map(&weight).sum(), SHARD_WEIGHT).into_iter().map(<[&[T]]>::to_vec).collect()
+    fit(units, |unit| unit.iter().map(&weight).sum(), SHARD_WEIGHT)
+        .into_iter()
+        .map(<[&[T]]>::to_vec)
+        .collect()
 }
 
 /// `items` in contiguous slices, each as long as its weights (`weight`) fit `budget`, and
@@ -107,7 +118,11 @@ pub fn workers(shards: usize, parallelism: usize) -> usize {
 pub fn merge<T: Ord>(shards: impl IntoIterator<Item = Vec<(String, T)>>) -> Vec<(String, T)> {
     let mut rows: Vec<(String, T)> = shards.into_iter().flatten().collect();
     rows.sort();
-    if let Some((row, _)) = rows.iter().zip(rows.iter().skip(1)).find(|(row, next)| row.0 == next.0) {
+    if let Some((row, _)) = rows
+        .iter()
+        .zip(rows.iter().skip(1))
+        .find(|(row, next)| row.0 == next.0)
+    {
         panic!("stencil {} is defined by two shards", row.0);
     }
     rows
@@ -130,7 +145,9 @@ pub fn pack(objects: &[Vec<u8>]) -> Vec<u8> {
 
 /// The objects of a pack (`pack`) in order; a file that is not a pack is one object.
 pub fn unpack(data: &[u8]) -> Vec<&[u8]> {
-    let Some(mut rest) = data.strip_prefix(PACK_MAGIC.as_slice()) else { return vec![data] };
+    let Some(mut rest) = data.strip_prefix(PACK_MAGIC.as_slice()) else {
+        return vec![data];
+    };
     let mut objects = Vec::new();
     while !rest.is_empty() {
         let (len, tail) = rest.split_at(LENGTH_PREFIX_BYTES);
@@ -150,20 +167,46 @@ mod tests {
         assert_eq!(units::<u8>(&[], |_| UNIT_NUMBER).len(), 1);
         assert_eq!(units(&[0u8; UNIT_WEIGHT], |_| UNIT_NUMBER).len(), 1);
         assert_eq!(units(&[0u8; UNIT_WEIGHT + 1], |_| UNIT_NUMBER).len(), 2);
-        assert_eq!(split::<u8>(&units(&[], |_| UNIT_NUMBER), |_| NUMBER_WEIGHT).len(), 1);
+        assert_eq!(
+            split::<u8>(&units(&[], |_| UNIT_NUMBER), |_| NUMBER_WEIGHT).len(),
+            1
+        );
     }
 
     #[test]
     fn units_and_shards_are_contiguous_within_weight_and_complete() {
         let items: Vec<usize> = (0..SHARD_WEIGHT * 3 + 5).collect();
-        let weight = |item: &usize| if item % 7 == 0 { ELEMENT_WEIGHT } else { NUMBER_WEIGHT };
-        let unit_weight = |item: &usize| if item % 7 == 0 { UNIT_ELEMENT } else { UNIT_NUMBER };
+        let weight = |item: &usize| {
+            if item % 7 == 0 {
+                ELEMENT_WEIGHT
+            } else {
+                NUMBER_WEIGHT
+            }
+        };
+        let unit_weight = |item: &usize| {
+            if item % 7 == 0 {
+                UNIT_ELEMENT
+            } else {
+                UNIT_NUMBER
+            }
+        };
         let cut = units(&items, unit_weight);
         assert_eq!(cut.concat(), items);
-        assert!(cut.iter().all(|unit| unit.iter().map(unit_weight).sum::<usize>() <= UNIT_WEIGHT));
+        assert!(
+            cut.iter()
+                .all(|unit| unit.iter().map(unit_weight).sum::<usize>() <= UNIT_WEIGHT)
+        );
         let shards = split(&cut, weight);
         assert_eq!(shards.concat(), cut, "a shard holds whole units, in order");
-        assert!(shards.iter().all(|shard| shard.len() == 1 || shard.iter().flat_map(|unit| unit.iter()).map(weight).sum::<usize>() <= SHARD_WEIGHT));
+        assert!(shards.iter().all(|shard| {
+            shard.len() == 1
+                || shard
+                    .iter()
+                    .flat_map(|unit| unit.iter())
+                    .map(weight)
+                    .sum::<usize>()
+                    <= SHARD_WEIGHT
+        }));
     }
 
     #[test]
@@ -178,13 +221,19 @@ mod tests {
     fn merge_sorts_across_shards() {
         let row = |name: &str| (name.to_string(), String::new());
         let merged = merge([vec![row("b"), row("d")], vec![row("a"), row("c")]]);
-        assert_eq!(merged.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
+        assert_eq!(
+            merged.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+            ["a", "b", "c", "d"]
+        );
     }
 
     #[test]
     fn packs_round_trip() {
         let objects = vec![b"one".to_vec(), Vec::new(), b"three".to_vec()];
-        assert_eq!(unpack(&pack(&objects)), objects.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        assert_eq!(
+            unpack(&pack(&objects)),
+            objects.iter().map(Vec::as_slice).collect::<Vec<_>>()
+        );
         assert_eq!(unpack(b"\x7fELF"), [b"\x7fELF".as_slice()]);
     }
 

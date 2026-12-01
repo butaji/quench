@@ -1,8 +1,8 @@
 //! Objects, arrays and property access.
 
-use super::abi::{node_api, PropertyDescriptor};
+use super::abi::{PropertyDescriptor, node_api};
 use super::values::value_type;
-use super::{api, c_text, js_api, out, Context, Env, NapiValue, Status, Thrown};
+use super::{Context, Env, NapiValue, Status, Thrown, api, c_text, js_api, out};
 use quench_runtime::{RootId, ValueType};
 use std::ffi::c_char;
 

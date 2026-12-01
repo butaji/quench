@@ -53,7 +53,10 @@ fn out_of_line_object_metadata_is_included_in_live_memory_totals() {
     data.set_arguments_map(vec![0; 32]);
     data.set_module_namespace();
     data.set_module_bindings(vec![(0, crate::vm::program_store::ProgramId::MAIN, 0)]);
-    data.set_deferred_module(Some(crate::ModuleSource::text("module.js", "export const value = 1;")));
+    data.set_deferred_module(Some(crate::ModuleSource::text(
+        "module.js",
+        "export const value = 1;",
+    )));
 
     assert!(heap.memory_stats().3 > before);
     assert!(heap.live_payload_bytes()[CellKind::Object as usize] > 0);
@@ -80,22 +83,34 @@ fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
     assert_eq!(shared.dense_array_headers_bytes, header_bytes);
 
     // A double has no narrow form, so the collection below keeps the grown backing wide.
-    heap.array_elements_mut(direct).unwrap().make_mut().push(Value::number(0.5));
+    heap.array_elements_mut(direct)
+        .unwrap()
+        .make_mut()
+        .push(Value::number(0.5));
     let grown = heap.array_elements(direct).unwrap();
     assert!(grown.capacity() > source.capacity());
     let grown_payload_bytes = grown.capacity() * size_of::<Value>();
-    assert_eq!(&*source.as_slice(), &[Value::integer(1), Value::integer(2), Value::integer(3)]);
+    assert_eq!(
+        &*source.as_slice(),
+        &[Value::integer(1), Value::integer(2), Value::integer(3)]
+    );
     heap.collect([empty_direct, direct]);
     let detached = heap.memory_composition();
     assert_eq!(detached.dense_array_backing_count, 1);
     assert_eq!(detached.dense_array_elements_bytes, grown_payload_bytes);
     assert_eq!(detached.dense_array_headers_bytes, header_bytes);
 
-    heap.array_elements_mut(direct).unwrap().make_mut().truncate(0);
+    heap.array_elements_mut(direct)
+        .unwrap()
+        .make_mut()
+        .truncate(0);
     assert!(heap.array_elements(direct).unwrap().is_empty());
     let reserved_empty = heap.memory_composition();
     assert_eq!(reserved_empty.dense_array_backing_count, 1);
-    assert_eq!(reserved_empty.dense_array_elements_bytes, grown_payload_bytes);
+    assert_eq!(
+        reserved_empty.dense_array_elements_bytes,
+        grown_payload_bytes
+    );
     assert_eq!(reserved_empty.dense_array_headers_bytes, header_bytes);
 
     heap.collect([]);
@@ -120,9 +135,19 @@ fn memory_census_accounts_for_direct_and_legacy_vectors_across_collection() {
     assert_eq!(census.occupied_slots, before.occupied_slots + 2);
     assert_eq!(census.v128_record_used_bytes, crate::wasm::V128_BYTES);
     assert!(census.v128_record_reserved_bytes >= census.v128_record_used_bytes);
-    assert_eq!(census.used_bytes() - before.used_bytes(), crate::wasm::V128_BYTES + census.slot_size_bytes);
-    assert_eq!(census.cell_counts.iter().sum::<usize>(), census.occupied_slots);
-    let variant = census.cell_variant_names.iter().position(|name| *name == "wasm_v128").unwrap();
+    assert_eq!(
+        census.used_bytes() - before.used_bytes(),
+        crate::wasm::V128_BYTES + census.slot_size_bytes
+    );
+    assert_eq!(
+        census.cell_counts.iter().sum::<usize>(),
+        census.occupied_slots
+    );
+    let variant = census
+        .cell_variant_names
+        .iter()
+        .position(|name| *name == "wasm_v128")
+        .unwrap();
     assert_eq!(census.cell_variant_counts[variant], 2);
     heap.collect([direct]);
     let rooted = heap.memory_composition();
@@ -138,23 +163,34 @@ fn memory_census_accounts_for_direct_and_legacy_vectors_across_collection() {
 #[test]
 fn object_publication_admits_preinitialized_slots_after_census() {
     use crate::typed_ir::Type;
-    let publishers: [(&str, fn(&mut Heap, Object) -> Value); 1] = [
-        ("object", Heap::alloc_object),
-    ];
+    let publishers: [(&str, fn(&mut Heap, Object) -> Value); 1] = [("object", Heap::alloc_object)];
     for (publisher, publish) in publishers {
         for storage in ["inline", "arena", "extras"] {
             let mut heap = Heap::new();
             heap.track_slot_representations(&[(0, None), (1, None)]);
             assert_eq!(heap.slot_type(1, 0), Type::NEVER);
-            let value = if storage == "arena" { Value::number(0.5) } else { Value::NULL };
+            let value = if storage == "arena" {
+                Value::number(0.5)
+            } else {
+                Value::NULL
+            };
             let (properties, inline) = heap.initial_object_storage(1, &[value], storage != "arena");
             let mut object = Object::with_property_storage(Value::NULL, properties, inline);
-            if storage == "extras" { object.set_extensible(false); }
+            if storage == "extras" {
+                object.set_extensible(false);
+            }
             let published = publish(&mut heap, object);
             assert!(published.direct_object_index().is_some());
-            assert_eq!(heap.slot_type(1, 0), Type::immediate(value), "{publisher}/{storage}");
+            assert_eq!(
+                heap.slot_type(1, 0),
+                Type::immediate(value),
+                "{publisher}/{storage}"
+            );
             assert_eq!(heap.unrepresented_slots(), 0, "{publisher}/{storage}");
-            assert_eq!(heap.property_get(heap.object(published).unwrap(), 0), Some(value));
+            assert_eq!(
+                heap.property_get(heap.object(published).unwrap(), 0),
+                Some(value)
+            );
         }
     }
 }
@@ -164,20 +200,38 @@ fn memory_census_distinguishes_sparse_environment_storage_from_logical_slots() {
     let mut heap = Heap::new();
     let width = super::super::cell::SPARSE_CLONE_MIN_SLOTS;
     let slots = EnvironmentSlots::from_values(std::iter::repeat_n(Value::UNDEFINED, width));
-    let (owner, _) = heap.alloc_environment(Value::UNDEFINED, 0, slots, EnvironmentScopeRef::of_program(0));
-    let Some(crate::heap::EnvironmentRecord { slots, .. }) = heap.environment(owner) else { unreachable!() };
-    let sparse = slots.iteration_copy(owner, &[], crate::bytecode::Resets::listed(&[]), |_, _| None).unwrap();
+    let (owner, _) = heap.alloc_environment(
+        Value::UNDEFINED,
+        0,
+        slots,
+        EnvironmentScopeRef::of_program(0),
+    );
+    let Some(crate::heap::EnvironmentRecord { slots, .. }) = heap.environment(owner) else {
+        unreachable!()
+    };
+    let sparse = slots
+        .iteration_copy(owner, &[], crate::bytecode::Resets::listed(&[]), |_, _| {
+            None
+        })
+        .unwrap();
     assert!(sparse.dense().is_none());
     let sparse_bytes = sparse.0.allocated_bytes();
     let (copy, _) = heap.alloc_environment(owner, 0, sparse, EnvironmentScopeRef::of_program(0));
     let census = heap.memory_composition();
     assert_eq!(census.environment_logical_slots, 2 * width);
     assert_eq!(census.environment_sparse_count, 1);
-    assert_eq!(census.environment_storage_bytes,
-        (1 + super::super::cell::ENVIRONMENT_PREFIX_WORDS) * size_of::<usize>() + width * size_of::<EnvironmentSlot>() + sparse_bytes);
+    assert_eq!(
+        census.environment_storage_bytes,
+        (1 + super::super::cell::ENVIRONMENT_PREFIX_WORDS) * size_of::<usize>()
+            + width * size_of::<EnvironmentSlot>()
+            + sparse_bytes
+    );
     assert!(sparse_bytes < width * size_of::<EnvironmentSlot>());
     heap.collect([copy]);
-    assert_eq!(heap.memory_composition().environment_storage_bytes, census.environment_storage_bytes);
+    assert_eq!(
+        heap.memory_composition().environment_storage_bytes,
+        census.environment_storage_bytes
+    );
     heap.collect([]);
     assert_eq!(heap.memory_composition().environment_storage_bytes, 0);
 }

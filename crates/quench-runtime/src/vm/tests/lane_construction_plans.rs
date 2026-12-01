@@ -94,7 +94,9 @@ fn planned_constructions_run_forwarded_initializers_and_their_defaults() {
     vm.execute(&program).unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        [r#"{"x":1} {"y":3} {"z":3,"w":0.5} {"d":4} 4/0.5 4/0.5 4/0.5 4/0.5 4/0.5 4/0.5 4/0.5 4/0.5 {"v":7}"#]
+        [
+            r#"{"x":1} {"y":3} {"z":3,"w":0.5} {"d":4} 4/0.5 4/0.5 4/0.5 4/0.5 4/0.5 4/0.5 4/0.5 4/0.5 {"v":7}"#
+        ]
     );
 }
 
@@ -205,10 +207,12 @@ fn lane_parser_node_constructions_build_like_the_interpreter() {
 /// A forwarded call (`Function.prototype.call`) of a callee with a body crosses into it too.
 #[test]
 fn forwarded_calls_cross_into_cell_bodies() {
-    assert_cell_crossings_match(r#"(function () {
+    assert_cell_crossings_match(
+        r#"(function () {
       function step(a, b) { let s = 0; for (let i = 0; i < 4; i++) { s = (s + a * i + b) | 0; } return s; }
       let total = 0;
       for (let round = 0; round < 8000; round++) { total = (total + step.call(null, round & 7, round & 3)) & 1048575; }
       globalThis.answer = total;
-    })();"#);
+    })();"#,
+    );
 }

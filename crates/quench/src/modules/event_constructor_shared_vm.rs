@@ -10,10 +10,7 @@ pub(crate) struct EmitterKeys {
     constructor: RootId,
 }
 
-fn emitter_keys(
-    context: &mut NativeContext<'_>,
-    data: RootId,
-) -> Result<EmitterKeys, RootedError> {
+fn emitter_keys(context: &mut NativeContext<'_>, data: RootId) -> Result<EmitterKeys, RootedError> {
     let state = node_state(context);
     if let Some(keys) = state.borrow().emitter_keys {
         return Ok(keys);
@@ -28,10 +25,7 @@ fn emitter_keys(
     Ok(keys)
 }
 
-fn capture_default(
-    context: &mut NativeContext<'_>,
-    data: RootId,
-) -> Result<RootId, RootedError> {
+fn capture_default(context: &mut NativeContext<'_>, data: RootId) -> Result<RootId, RootedError> {
     let keys = emitter_keys(context, data)?;
     let prototype = get(context, keys.constructor, "prototype")?;
     context.get_property_rooted(prototype, keys.capture)
@@ -75,7 +69,16 @@ pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<(), RootedError
     let no = context.boolean(false);
     context.define_data_property_rooted(prototype, key, no, true, false, false)?;
     let descriptor = context.null_object_rooted()?;
-    for (name, operation) in [("get", crate::host::shared_vm::operation!("emitterCaptureDefaultGet")), ("set", crate::host::shared_vm::operation!("emitterCaptureDefaultSet"))] {
+    for (name, operation) in [
+        (
+            "get",
+            crate::host::shared_vm::operation!("emitterCaptureDefaultGet"),
+        ),
+        (
+            "set",
+            crate::host::shared_vm::operation!("emitterCaptureDefaultSet"),
+        ),
+    ] {
         let accessor = context.host_function_named_with_data(operation, name, data)?;
         context.assign_named_property_rooted(descriptor, name, accessor)?;
     }
@@ -264,4 +267,7 @@ pub(crate) fn capture_deliver(
     result
 }
 
-crate::host::startup_snapshot::host_snap_struct!(EmitterKeys { capture, constructor });
+crate::host::startup_snapshot::host_snap_struct!(EmitterKeys {
+    capture,
+    constructor
+});

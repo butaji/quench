@@ -4,11 +4,15 @@
 //! (`replay_support/edges.rs`) where a value crosses the edge. Function 0 is the image's `main`.
 use super::emit::Provenance;
 use super::kinds::{Analysis, FunctionKinds, Val};
-use quench_layers::engine::{emit_native_module_for, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE};
-use quench_layers::engine::closed_code::frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
-use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
-use quench_runtime::vm::jit_backend::NativeTarget;
+use quench_layers::engine::closed_code::frontend::{
+    FunctionBuilder, FunctionBuilderContext, Variable,
+};
+use quench_layers::engine::closed_code::ir::{self, AbiParam, TargetIsa, types};
+use quench_layers::engine::{
+    NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction, emit_native_module_for,
+};
 use quench_runtime::ResidualProgram;
+use quench_runtime::vm::jit_backend::NativeTarget;
 use std::collections::BTreeMap;
 
 /// The ABI types an edge row takes: `P` a pointer.
@@ -55,7 +59,11 @@ pub(super) enum Edge {
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
-    if rank == super::kinds::RANK_INT32 { types::I32 } else { types::F64 }
+    if rank == super::kinds::RANK_INT32 {
+        types::I32
+    } else {
+        types::F64
+    }
 }
 
 /// What the module knows of every function while it lowers one: its declaration index and
@@ -74,13 +82,20 @@ pub(super) struct Module<'a> {
 
 impl Module<'_> {
     pub(super) fn signature(&self, params: &[T], returns: &[T]) -> ir::Signature {
-        let abi = |types: &[T]| types.iter().map(|t| AbiParam::new(match t {
-            T::I8 => types::I8,
-            T::I32 => types::I32,
-            T::I64 => types::I64,
-            T::F64 => types::F64,
-            T::P => self.pointer,
-        })).collect::<Vec<_>>();
+        let abi = |types: &[T]| {
+            types
+                .iter()
+                .map(|t| {
+                    AbiParam::new(match t {
+                        T::I8 => types::I8,
+                        T::I32 => types::I32,
+                        T::I64 => types::I64,
+                        T::F64 => types::F64,
+                        T::P => self.pointer,
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
         let mut signature = ir::Signature::new(self.call_conv);
         signature.params = abi(params);
         signature.returns = abi(returns);
@@ -89,56 +104,99 @@ impl Module<'_> {
 
     /// The declaration index and signature of the reached function `index`.
     pub(super) fn declaration(&self, index: u32) -> Result<&(u32, ir::Signature), String> {
-        self.declared.get(index as usize).and_then(Option::as_ref).ok_or_else(|| "a function without its declaration".into())
+        self.declared
+            .get(index as usize)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| "a function without its declaration".into())
     }
 
     /// A reached function's signature: its object `this` first, then one parameter per numeric
     /// or object parameter kind, and its numeric or object return; the entry is `main`,
     /// returning its exit status.
-    fn function_signature(&self, index: u32, kinds: &FunctionKinds) -> Result<ir::Signature, String> {
+    fn function_signature(
+        &self,
+        index: u32,
+        kinds: &FunctionKinds,
+    ) -> Result<ir::Signature, String> {
         if index == self.analysis.entry {
             return Ok(self.signature(&[], &[T::I32]));
         }
         let abi = |value: &Val| -> Result<Option<T>, String> {
             match value {
-                Val::Argument | Val::Concat(_) | Val::Top | Val::Method(_) => Err(format!("function {index} passes {value:?}")),
+                Val::Argument | Val::Concat(_) | Val::Top | Val::Method(_) => {
+                    Err(format!("function {index} passes {value:?}"))
+                }
                 value if value.is_pointer() => Ok(Some(T::P)),
                 Val::Boolean => Ok(Some(T::I8)),
-                value => Ok(value.rank().map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])),
+                value => Ok(value
+                    .rank()
+                    .map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])),
             }
         };
         let this = kinds.this.is_pointer().then_some(T::P);
-        let params = kinds.params.iter().map(abi).collect::<Result<Vec<_>, _>>()?;
+        let params = kinds
+            .params
+            .iter()
+            .map(abi)
+            .collect::<Result<Vec<_>, _>>()?;
         let returns = abi(&kinds.returns)?;
-        let params: Vec<T> = this.into_iter().chain(params.into_iter().flatten()).collect();
+        let params: Vec<T> = this
+            .into_iter()
+            .chain(params.into_iter().flatten())
+            .collect();
         Ok(self.signature(&params, &returns.into_iter().collect::<Vec<_>>()))
     }
 }
 
 /// The object of `program`, whose kinds are `analysis`; `entry_path` is `process.argv[1]`.
-pub(super) fn object(program: &ResidualProgram, analysis: &Analysis, entry_path: &str, target: &NativeTarget) -> Result<(Vec<u8>, Provenance), String> {
+pub(super) fn object(
+    program: &ResidualProgram,
+    analysis: &Analysis,
+    entry_path: &str,
+    target: &NativeTarget,
+) -> Result<(Vec<u8>, Provenance), String> {
     let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
     let (functions, records, provenance) = functions(program, analysis, entry_path, &*isa)?;
-    Ok((emit_native_module_for("quench_residual_image", functions, records, target)?, provenance))
+    Ok((
+        emit_native_module_for("quench_residual_image", functions, records, target)?,
+        provenance,
+    ))
 }
 
 /// The functions of `program` for `isa`, the support object's edge rows first as imports
 /// (`EDGES`), then each reached function, the entry as `main`; the data they address; and where their
 /// instructions came from.
-pub(super) fn functions(program: &ResidualProgram, analysis: &Analysis, entry_path: &str, isa: &dyn TargetIsa)
-    -> Result<(Vec<NativeFunction>, Vec<NativeData>, Provenance), String> {
+pub(super) fn functions(
+    program: &ResidualProgram,
+    analysis: &Analysis,
+    entry_path: &str,
+    isa: &dyn TargetIsa,
+) -> Result<(Vec<NativeFunction>, Vec<NativeData>, Provenance), String> {
     let mut module = Module {
-        program, analysis, declared: vec![None; analysis.functions.len()], call_conv: isa.default_call_conv(),
-        pointer: isa.pointer_type(), entry_path: entry_path.as_bytes().to_vec(), frontend: isa.frontend_config(),
+        program,
+        analysis,
+        declared: vec![None; analysis.functions.len()],
+        call_conv: isa.default_call_conv(),
+        pointer: isa.pointer_type(),
+        entry_path: entry_path.as_bytes().to_vec(),
+        frontend: isa.frontend_config(),
     };
-    let reached: Vec<(u32, &FunctionKinds)> = analysis.functions.iter().enumerate()
-        .filter_map(|(index, kinds)| Some((index as u32, kinds.as_ref()?))).collect();
+    let reached: Vec<(u32, &FunctionKinds)> = analysis
+        .functions
+        .iter()
+        .enumerate()
+        .filter_map(|(index, kinds)| Some((index as u32, kinds.as_ref()?)))
+        .collect();
     for (order, (index, kinds)) in reached.iter().enumerate() {
         let signature = module.function_signature(*index, kinds)?;
         module.declared[*index as usize] = Some(((EDGES.len() + order) as u32, signature));
     }
-    let mut functions: Vec<NativeFunction> = EDGES.iter()
-        .map(|(name, params, returns)| NativeFunction::Import { name: (*name).to_owned(), signature: module.signature(params, returns) })
+    let mut functions: Vec<NativeFunction> = EDGES
+        .iter()
+        .map(|(name, params, returns)| NativeFunction::Import {
+            name: (*name).to_owned(),
+            signature: module.signature(params, returns),
+        })
         .collect();
     let mut data = crate::aot::replay::Data::default();
     let mut context = FunctionBuilderContext::new();
@@ -148,10 +206,18 @@ pub(super) fn functions(program: &ResidualProgram, analysis: &Analysis, entry_pa
         let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, declared);
         let mut function = ir::Function::with_name_signature(name, signature);
         let mut builder = FunctionBuilder::new(&mut function, &mut context);
-        provenance += super::emit::Emitter::new(&module, &mut data, &mut builder, *index, kinds)?.run()?;
+        provenance +=
+            super::emit::Emitter::new(&module, &mut data, &mut builder, *index, kinds)?.run()?;
         builder.finalize(module.frontend);
-        let symbol = if *index == analysis.entry { "main".to_owned() } else { format!("quench_residual_function_{index}") };
-        functions.push(NativeFunction::Definition { name: symbol, function });
+        let symbol = if *index == analysis.entry {
+            "main".to_owned()
+        } else {
+            format!("quench_residual_function_{index}")
+        };
+        functions.push(NativeFunction::Definition {
+            name: symbol,
+            function,
+        });
     }
     Ok((functions, data.records, provenance))
 }
@@ -193,7 +259,10 @@ pub(super) struct Variables {
 
 impl Variables {
     pub(super) fn new(pointer: ir::Type) -> Self {
-        Self { map: BTreeMap::new(), pointer }
+        Self {
+            map: BTreeMap::new(),
+            pointer,
+        }
     }
 
     pub(super) fn get(&mut self, builder: &mut FunctionBuilder<'_>, key: Key) -> Variable {
@@ -204,7 +273,13 @@ impl Variables {
                 Key::Boolean(_) => types::I8,
                 Key::Element(_, _, rank) if rank != POINTER_ELEMENT => rank_type(rank),
                 Key::Element(..) => pointer,
-                Key::Bytes(_) | Key::Length(_) | Key::PieceBytes(..) | Key::PieceLength(..) | Key::Pointer(_) | Key::This | Key::Mark => pointer,
+                Key::Bytes(_)
+                | Key::Length(_)
+                | Key::PieceBytes(..)
+                | Key::PieceLength(..)
+                | Key::Pointer(_)
+                | Key::This
+                | Key::Mark => pointer,
             };
             builder.declare_var(ty)
         })

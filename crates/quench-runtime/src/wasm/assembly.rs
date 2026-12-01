@@ -9,7 +9,15 @@ pub(super) fn finish_wasm_module(
     facts: inline::PlanFacts,
     signatures: WasmSignatures,
 ) -> Result<WasmModule, Diagnostic> {
-    let ModuleBindings { name, globals, memories, data, tables, elements, tags } = *bindings;
+    let ModuleBindings {
+        name,
+        globals,
+        memories,
+        data,
+        tables,
+        elements,
+        tags,
+    } = *bindings;
     let signatures = Rc::new(signatures);
     let globals: Rc<[WasmGlobal]> = globals.into();
     let memories: Rc<[WasmMemory]> = memories.into();
@@ -80,8 +88,10 @@ pub(super) fn wasm_residual_program(
         object_sites: vec![].into(),
         regexp_literal_sites: vec![].into(),
         literal_templates: Vec::new().into(),
-        superinstructions: vec![].into(), rewrite_ranges: Default::default(),
-        replay: None, first_call_scopes: Default::default(),
+        superinstructions: vec![].into(),
+        rewrite_ranges: Default::default(),
+        replay: None,
+        first_call_scopes: Default::default(),
         encoded_records: None,
         validated: Default::default(),
         undefined_constant: Default::default(),
@@ -89,7 +99,9 @@ pub(super) fn wasm_residual_program(
         closure_reads: None,
         wasm_lazy,
     };
-    program.validate().map_err(|e| Diagnostic::unsupported(name, e))?;
+    program
+        .validate()
+        .map_err(|e| Diagnostic::unsupported(name, e))?;
     program.validated.establish();
     Ok(program)
 }

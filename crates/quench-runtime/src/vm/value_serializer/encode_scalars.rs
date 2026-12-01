@@ -32,26 +32,41 @@ impl Vm {
         written?;
         let transferred = self.detach_transferred_buffers(&program, transfers)?;
         let bytes = std::mem::take(&mut *serializer.output.borrow_mut());
-        Ok(SerializedValue { bytes, transferred, shared: hooks.shared })
+        Ok(SerializedValue {
+            bytes,
+            transferred,
+            shared: hooks.shared,
+        })
     }
 
     /// Node serializes first, then transfers the current backing stores.
     /// Getters may resize/detach a buffer, or install a detach key meanwhile.
-    fn detach_transferred_buffers(&mut self, program: &ResidualProgram, transfers: &[RootId]) -> Result<Vec<TransferredBuffer>, JsError> {
+    fn detach_transferred_buffers(
+        &mut self,
+        program: &ResidualProgram,
+        transfers: &[RootId],
+    ) -> Result<Vec<TransferredBuffer>, JsError> {
         let mut transferred = Vec::with_capacity(transfers.len());
         for transfer in transfers {
             let buffer = self.heap.root_value(*transfer).unwrap();
             let (bytes, max_byte_length, resizable) = match self.heap.get(buffer) {
                 Some(Cell::ArrayBuffer { detached: true, .. }) => (Default::default(), 0, false),
-                Some(Cell::ArrayBuffer { bytes, max_byte_length, resizable, .. }) => {
-                    (bytes.clone(), *max_byte_length, *resizable)
-                }
+                Some(Cell::ArrayBuffer {
+                    bytes,
+                    max_byte_length,
+                    resizable,
+                    ..
+                }) => (bytes.clone(), *max_byte_length, *resizable),
                 _ => unreachable!("validated transfer remains an ArrayBuffer"),
             };
             // Detaching drops the source's handle, so the bytes move without a copy.
             self.detach_array_buffer_native(program, &[buffer])?;
             let bytes: crate::heap::BufferBytes = bytes;
-            transferred.push(TransferredBuffer { bytes: bytes.into_vec(), max_byte_length, resizable });
+            transferred.push(TransferredBuffer {
+                bytes: bytes.into_vec(),
+                max_byte_length,
+                resizable,
+            });
         }
         Ok(transferred)
     }
@@ -91,7 +106,9 @@ impl Vm {
                 }
                 self.wire_receiver(program, serializer, hooks, value)
             }
-            _ if self.is_object_like(value) => self.wire_receiver(program, serializer, hooks, value),
+            _ if self.is_object_like(value) => {
+                self.wire_receiver(program, serializer, hooks, value)
+            }
             _ => Err(self.uncloneable_with(program, hooks, value)),
         }
     }
@@ -130,7 +147,14 @@ impl Vm {
         inner: Value,
     ) -> Result<(), JsError> {
         if let Some(boolean) = inner.as_bool() {
-            put_tag(output, if boolean { tag::TRUE_OBJECT } else { tag::FALSE_OBJECT });
+            put_tag(
+                output,
+                if boolean {
+                    tag::TRUE_OBJECT
+                } else {
+                    tag::FALSE_OBJECT
+                },
+            );
         } else if let Some(number) = inner.as_number() {
             put_tag(output, tag::NUMBER_OBJECT);
             put_double(output, number);

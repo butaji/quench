@@ -9,13 +9,17 @@ const MOVE_PAIR_SPAN: usize = 2;
 /// operand: every field read or store's of its receiver, and a global name access's or top-level
 /// `var` capture read's of the global object (`name_row`, `lane_load_root_var`).
 pub(super) fn holds_field_hint(op: Op) -> bool {
-    quench_runtime::staged::stores_field(op) || quench_runtime::staged::reads_named_field(op) || quench_runtime::staged::reads_capture(op) || is_global_name_access(op)
+    quench_runtime::staged::stores_field(op)
+        || quench_runtime::staged::reads_named_field(op)
+        || quench_runtime::staged::reads_capture(op)
+        || is_global_name_access(op)
 }
 
 /// Whether an instruction is a by-name load (`LOAD_NAME`) or store, whose hint a global
 /// lexical declaration clears (`LaneView::clear_name_hints`).
 pub(super) fn is_global_name_access(op: Op) -> bool {
-    op.traits().has(quench_runtime::bytecode::Traits::GLOBAL_NAME_ACCESS)
+    op.traits()
+        .has(quench_runtime::bytecode::Traits::GLOBAL_NAME_ACCESS)
 }
 
 /// Whether an instruction's record leaves its `call_link` unread: any but a call's, whose
@@ -27,7 +31,14 @@ pub(super) fn holds_no_call_link(op: Op) -> bool {
 /// The handler of a loop site's backward jump: the jump row in the loop's flag (`FLAG_LOOP`), which
 /// takes the jump while the site warms up and leaves any other to `loop_jump_miss`.
 pub(super) fn loop_jump_row() -> Handler {
-    row_jump!(JUMP, true, FLAG_LOOP, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::NO_LINK }) as Handler
+    row_jump!(
+        JUMP,
+        true,
+        FLAG_LOOP,
+        { quench_runtime::staged::NO_LINK },
+        { quench_runtime::staged::NO_LINK },
+        { quench_runtime::staged::NO_LINK }
+    ) as Handler
 }
 
 /// The inputs every loop site of a function shares (`install_loop_sites`).
@@ -44,7 +55,12 @@ struct SiteContext<'a> {
 
 /// A loop site's region analysis: its region, whether it is promotion only, the analysis failure
 /// it keeps, and the call boundaries it leaves at.
-type SiteAnalysis = (std::cell::OnceCell<quench_runtime::vm::engine_types::LoopRegion>, bool, Option<quench_runtime::vm::engine_types::RegionAnalysisFailure>, Vec<u32>);
+type SiteAnalysis = (
+    std::cell::OnceCell<quench_runtime::vm::engine_types::LoopRegion>,
+    bool,
+    Option<quench_runtime::vm::engine_types::RegionAnalysisFailure>,
+    Vec<u32>,
+);
 
 /// Gives each backward `Jump` whose loop the shared compiler admits (`analyze_osr_region`) the
 /// record that counts it and enters its native code (`loop_jump_row`). Runs after every
@@ -58,7 +74,10 @@ pub(super) fn install_loop_sites<'live>(
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     (diagnostics, tiers): (bool, &'static Tiers),
     records: &mut [LaneInstruction],
-) -> (Box<[LoopSite]>, Vec<(crate::compiled::RegionRejection, usize)>) {
+) -> (
+    Box<[LoopSite]>,
+    Vec<(crate::compiled::RegionRejection, usize)>,
+) {
     let backward = jump_row::<JUMP>(true) as *const ();
     let table_entries = branch_table_entry_records(decoded);
     // A fused record ahead of a jump runs that jump itself, reading its offset from the jump's
@@ -79,21 +98,51 @@ pub(super) fn install_loop_sites<'live>(
     let masks = std::cell::OnceCell::new();
     let live = || *masks.get_or_init(live);
     let mut rejections = Vec::new();
-    let ctx = SiteContext { function_id, function, decoded, constants, sites, records: &*records, diagnostics, tiers };
+    let ctx = SiteContext {
+        function_id,
+        function,
+        decoded,
+        constants,
+        sites,
+        records: &*records,
+        diagnostics,
+        tiers,
+    };
     let mut sites: Vec<(usize, LoopSite)> = (0..records.len())
-        .filter(|pc| records[*pc].handler == backward && matches!(quench_runtime::staged::Operation::<(), ()>::decode(decoded[*pc], quench_runtime::staged::DecodeContext::EMPTY), Some(quench_runtime::staged::Operation::Jump)) && !fused_into(*pc))
+        .filter(|pc| {
+            records[*pc].handler == backward
+                && matches!(
+                    quench_runtime::staged::Operation::<(), ()>::decode(
+                        decoded[*pc],
+                        quench_runtime::staged::DecodeContext::EMPTY
+                    ),
+                    Some(quench_runtime::staged::Operation::Jump)
+                )
+                && !fused_into(*pc)
+        })
         .map(|pc| (pc, site_record(&ctx, &live, pc, &mut rejections)))
         .collect();
     // The tiers run a loop the interpreter's kernel takes slower than the kernel does (`Recurrence::beats_rows`): in
     // every mode that loop keeps no site, so its kernel runs it (`install_loop_kernels`).
-    sites.retain(|(pc, site)| !loop_kernel::LoopKernel::beats_rows(decoded, constants, function, (site.header as usize, *pc), live().map(|masks| &**masks)));
+    sites.retain(|(pc, site)| {
+        !loop_kernel::LoopKernel::beats_rows(
+            decoded,
+            constants,
+            function,
+            (site.header as usize, *pc),
+            live().map(|masks| &**masks),
+        )
+    });
     let sites = finish_sites(records, sites);
     (sites, rejections)
 }
 
 /// Settles the sites' hookable flags, encloses each in the admitted loops around it and places
 /// them in `records` (`place_sites`).
-fn finish_sites(records: &mut [LaneInstruction], mut sites: Vec<(usize, LoopSite)>) -> Box<[LoopSite]> {
+fn finish_sites(
+    records: &mut [LaneInstruction],
+    mut sites: Vec<(usize, LoopSite)>,
+) -> Box<[LoopSite]> {
     settle_hookable(&mut sites);
     let pcs: Vec<usize> = sites.iter().map(|(pc, _)| *pc).collect();
     let sites: Box<[LoopSite]> = sites.into_iter().map(|(_, site)| site).collect();
@@ -132,23 +181,26 @@ fn analyze_site<'live>(
         ctx.sites,
         live(),
         header,
-        pc as u32, crate::compiled::MethodCalls::Inliner, &|_| false,
+        pc as u32,
+        crate::compiled::MethodCalls::Inliner,
+        &|_| false,
     ) {
         Ok(region) => {
             let call_boundary_pcs = region.call_boundary_pcs();
-            (std::cell::OnceCell::from(region), false, None, call_boundary_pcs)
-        }
-        // A call may run inlined: the site makes its region once it is hot.
-        Err(failure)
-            if failure.is_call_boundary() && live().is_some() =>
-        {
             (
-                std::cell::OnceCell::new(),
+                std::cell::OnceCell::from(region),
                 false,
-                Some(failure),
-                vec![failure.pc],
+                None,
+                call_boundary_pcs,
             )
         }
+        // A call may run inlined: the site makes its region once it is hot.
+        Err(failure) if failure.is_call_boundary() && live().is_some() => (
+            std::cell::OnceCell::new(),
+            false,
+            Some(failure),
+            vec![failure.pc],
+        ),
         Err(failure) => rejected_site(ctx, rejections, failure),
     }
 }
@@ -156,7 +208,11 @@ fn analyze_site<'live>(
 /// The analysis of a loop the region analysis rejects: it keeps its site, diagnostics or not, as
 /// its function's lane body may run it (`loop_retire_in_lane`), and the site retires to the plain
 /// jump where none does. A diagnostics run counts the rejection and tiers as any other.
-fn rejected_site(ctx: &SiteContext<'_>, rejections: &mut Vec<(crate::compiled::RegionRejection, usize)>, failure: quench_runtime::vm::engine_types::RegionAnalysisFailure) -> SiteAnalysis {
+fn rejected_site(
+    ctx: &SiteContext<'_>,
+    rejections: &mut Vec<(crate::compiled::RegionRejection, usize)>,
+    failure: quench_runtime::vm::engine_types::RegionAnalysisFailure,
+) -> SiteAnalysis {
     let reason = failure.reason;
     if ctx.diagnostics {
         count_rejection(rejections, reason);
@@ -165,9 +221,13 @@ fn rejected_site(ctx: &SiteContext<'_>, rejections: &mut Vec<(crate::compiled::R
 }
 
 /// Counts one more rejection of `reason` among the diagnostics' rejections.
-fn count_rejection(rejections: &mut Vec<(crate::compiled::RegionRejection, usize)>, reason: crate::compiled::RegionRejection) {
-    if let Some((_, count)) =
-        rejections.iter_mut().find(|(existing, _)| *existing == reason)
+fn count_rejection(
+    rejections: &mut Vec<(crate::compiled::RegionRejection, usize)>,
+    reason: crate::compiled::RegionRejection,
+) {
+    if let Some((_, count)) = rejections
+        .iter_mut()
+        .find(|(existing, _)| *existing == reason)
     {
         *count += 1;
     } else {
@@ -176,7 +236,12 @@ fn count_rejection(rejections: &mut Vec<(crate::compiled::RegionRejection, usize
 }
 
 /// The site of the backward jump at `pc`, closing the loop `header` heads, with its analysis.
-fn new_loop_site(ctx: &SiteContext<'_>, pc: usize, header: u32, analysis: SiteAnalysis) -> LoopSite {
+fn new_loop_site(
+    ctx: &SiteContext<'_>,
+    pc: usize,
+    header: u32,
+    analysis: SiteAnalysis,
+) -> LoopSite {
     let (region, promotion_only, analysis_failure, call_boundary_pcs) = analysis;
     let (decoded, diagnostics, tiers) = (ctx.decoded, ctx.diagnostics, ctx.tiers);
     LoopSite {
@@ -210,8 +275,16 @@ fn new_loop_site(ctx: &SiteContext<'_>, pc: usize, header: u32, analysis: SiteAn
         widenings: std::cell::Cell::new(0),
         compile_attempts: std::cell::Cell::new(0),
         compile_successes: std::cell::Cell::new(0),
-        tier: std::cell::RefCell::default(), body: std::cell::RefCell::new(LoopBody::initial(tiers)), body_seen: std::cell::Cell::new(0), body_wait: std::cell::Cell::new(0), body_offered: std::cell::Cell::new(false),
-        refused_epoch: std::cell::Cell::new(loop_runs::NO_REFUSAL), refused_view: std::cell::Cell::new(std::ptr::null()), refused_wait: std::cell::Cell::new(0), refused_span: std::cell::Cell::new(0), enclosed: std::cell::Cell::new(true),
+        tier: std::cell::RefCell::default(),
+        body: std::cell::RefCell::new(LoopBody::initial(tiers)),
+        body_seen: std::cell::Cell::new(0),
+        body_wait: std::cell::Cell::new(0),
+        body_offered: std::cell::Cell::new(false),
+        refused_epoch: std::cell::Cell::new(loop_runs::NO_REFUSAL),
+        refused_view: std::cell::Cell::new(std::ptr::null()),
+        refused_wait: std::cell::Cell::new(0),
+        refused_span: std::cell::Cell::new(0),
+        enclosed: std::cell::Cell::new(true),
     }
 }
 
@@ -221,8 +294,13 @@ fn settle_hookable(sites: &mut [(usize, LoopSite)]) {
     let headers: Vec<u32> = sites.iter().map(|(_, site)| site.header).collect();
     for (pc, site) in sites.iter_mut() {
         // The header names its site by the distance to the site's jump (`header_site_in_lane`).
-        site.hookable &= headers.iter().filter(|header| **header == site.header).count() == 1
-            && u16::try_from(*pc - site.header as usize).is_ok_and(|distance| distance < NO_CALL_LINK);
+        site.hookable &= headers
+            .iter()
+            .filter(|header| **header == site.header)
+            .count()
+            == 1
+            && u16::try_from(*pc - site.header as usize)
+                .is_ok_and(|distance| distance < NO_CALL_LINK);
     }
 }
 
@@ -233,8 +311,15 @@ fn set_enclosing(sites: &[LoopSite]) {
     // site runs as plain jumps inside it (`LoopSite::inside_admitted_loop`), so the outermost admitted loop
     // is the one entered per run, not an inner loop re-entered per outer iteration.
     for (index, site) in sites.iter().enumerate() {
-        let enclosing: Box<[*const LoopSite]> = sites.iter().enumerate()
-            .filter(|(other, outer)| *other != index && outer.header <= site.header && site.backedge <= outer.backedge && outer.is_admitted())
+        let enclosing: Box<[*const LoopSite]> = sites
+            .iter()
+            .enumerate()
+            .filter(|(other, outer)| {
+                *other != index
+                    && outer.header <= site.header
+                    && site.backedge <= outer.backedge
+                    && outer.is_admitted()
+            })
             .map(|(_, outer)| std::ptr::from_ref(outer))
             .collect();
         let _ = site.enclosing.set(enclosing);
@@ -249,7 +334,9 @@ fn place_sites(records: &mut [LaneInstruction], pcs: Vec<usize>, sites: &[LoopSi
         let placed = records[pc].set_loop_site(site);
         debug_assert!(placed, "the site's address fits 48 bits");
         if site.hookable {
-            records[site.header as usize].call_link.set((pc - site.header as usize) as u16);
+            records[site.header as usize]
+                .call_link
+                .set((pc - site.header as usize) as u16);
         }
     }
 }

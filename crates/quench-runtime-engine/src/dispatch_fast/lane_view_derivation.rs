@@ -4,7 +4,7 @@ use super::*;
 #[cfg(feature = "jit")]
 mod record_scan;
 #[cfg(feature = "jit")]
-use record_scan::{scan_records, Scan, Scanned};
+use record_scan::{Scan, Scanned, scan_records};
 #[cfg(feature = "jit")]
 mod passes;
 #[cfg(feature = "jit")]

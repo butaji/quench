@@ -30,7 +30,11 @@ impl Vm {
     /// memo first (`plain_key_list`), `Object.values` and `Object.entries` the shape's data items
     /// (`shape_enumerable_data_items`). No guest code runs and nothing raises. `None` leaves
     /// Proxies, accessors and every other object to the general path.
-    pub fn plain_enumerable_own_properties(&mut self, object: Value, kind: EnumerableOwnPropertyKind) -> Option<Value> {
+    pub fn plain_enumerable_own_properties(
+        &mut self,
+        object: Value,
+        kind: EnumerableOwnPropertyKind,
+    ) -> Option<Value> {
         if kind == EnumerableOwnPropertyKind::Key {
             return self.plain_key_list(object);
         }
@@ -48,8 +52,11 @@ impl Vm {
         if let Some(keys) = self.own_enumerable_key_values_cached(object) {
             return Some(self.array_of(&keys));
         }
-        let keys: EnumerableKeys<Value> =
-            self.shape_enumerable_keys(object)?.into_iter().map(|atom| self.atom_string(atom)).collect();
+        let keys: EnumerableKeys<Value> = self
+            .shape_enumerable_keys(object)?
+            .into_iter()
+            .map(|atom| self.atom_string(atom))
+            .collect();
         Some(self.array_of(&keys))
     }
 
@@ -82,8 +89,9 @@ impl Vm {
         if let Some(slots) = self.shape_enumerable_slots(object) {
             return Some(slots.iter().map(|(atom, _)| *atom).collect());
         }
-        self.shape_enumerable_key_walk(object)
-            .map(|slots| EnumerableKeys::from_vec(slots.into_iter().map(|(atom, _)| atom).collect()))
+        self.shape_enumerable_key_walk(object).map(|slots| {
+            EnumerableKeys::from_vec(slots.into_iter().map(|(atom, _)| atom).collect())
+        })
     }
 
     /// The own enumerable string keys of `object` as atoms, in OrdinaryOwnPropertyKeys order,
@@ -91,7 +99,10 @@ impl Vm {
     /// the shape's life; compaction and `invalidate_field_caches` clear the list. `None` for
     /// every object `shape_enumerable_slots` declines (Proxy, array, typed array, String
     /// wrapper, module namespace, side descriptors, dictionary shapes), which keep the general path.
-    pub(crate) fn own_enumerable_keys_cached(&mut self, object: Value) -> Option<std::rc::Rc<[Atom]>> {
+    pub(crate) fn own_enumerable_keys_cached(
+        &mut self,
+        object: Value,
+    ) -> Option<std::rc::Rc<[Atom]>> {
         // A memo entry was made from an object its shape answers for; a Proxy, array or other
         // exotic object can carry the same shape (a Proxy's record keeps the empty root shape),
         // so the test comes before the lookup, not only before the fill.
@@ -106,7 +117,11 @@ impl Vm {
         if let Some(Some(keys)) = self.enumerable_key_lists.get(shape as usize) {
             return Some(keys.clone());
         }
-        let keys: std::rc::Rc<[Atom]> = self.shape_enumerable_slots(object)?.iter().map(|&(atom, _)| atom).collect();
+        let keys: std::rc::Rc<[Atom]> = self
+            .shape_enumerable_slots(object)?
+            .iter()
+            .map(|&(atom, _)| atom)
+            .collect();
         let index = shape as usize;
         if self.enumerable_key_lists.len() <= index {
             self.enumerable_key_lists.resize(index + 1, None);
@@ -121,7 +136,10 @@ impl Vm {
     /// memo, as do compaction, `invalidate_field_caches` and program reset. A value is valid
     /// until the next collection, and a caller that holds one across a collection roots it as
     /// it would any other value. `None` wherever `own_enumerable_keys_cached` is `None`.
-    pub(crate) fn own_enumerable_key_values_cached(&mut self, object: Value) -> Option<std::rc::Rc<[Value]>> {
+    pub(crate) fn own_enumerable_key_values_cached(
+        &mut self,
+        object: Value,
+    ) -> Option<std::rc::Rc<[Value]>> {
         if !self.shape_lists_enumerable_keys(object) {
             return None;
         }
@@ -135,12 +153,17 @@ impl Vm {
 
     /// `own_enumerable_key_values_cached` for `object` whose `shape` the caller has tested (a
     /// non-dictionary shape with no side descriptors), so the record is not read again.
-    pub(in crate::vm) fn own_enumerable_key_values_of_shape(&mut self, object: Value, shape: u32) -> Option<std::rc::Rc<[Value]>> {
+    pub(in crate::vm) fn own_enumerable_key_values_of_shape(
+        &mut self,
+        object: Value,
+        shape: u32,
+    ) -> Option<std::rc::Rc<[Value]>> {
         if let Some(Some(values)) = self.enumerable_key_value_lists.get(shape as usize) {
             return Some(values.clone());
         }
         let keys = self.own_enumerable_keys_cached(object)?;
-        let values: std::rc::Rc<[Value]> = keys.iter().map(|&atom| self.atom_string(atom)).collect();
+        let values: std::rc::Rc<[Value]> =
+            keys.iter().map(|&atom| self.atom_string(atom)).collect();
         let index = shape as usize;
         if self.enumerable_key_value_lists.len() <= index {
             self.enumerable_key_value_lists.resize(index + 1, None);
@@ -204,7 +227,10 @@ impl Vm {
                 if self.slot_attributes(data, slot)?.accessor {
                     return None;
                 }
-                Some((self.atom_value(atom).host_string().to_owned(), self.heap.property_get(data, slot)?))
+                Some((
+                    self.atom_value(atom).host_string().to_owned(),
+                    self.heap.property_get(data, slot)?,
+                ))
             })
             .collect()
     }
@@ -212,10 +238,14 @@ impl Vm {
     /// Whether `object`'s string keys all live in its shape: no Proxy, array, typed array,
     /// String wrapper or module namespace.
     pub(super) fn shape_lists_enumerable_keys(&self, object: Value) -> bool {
-        !matches!(self.heap.get(object), Some(Cell::Proxy { .. } | Cell::TypedArray { .. }))
-            && self.heap.array(object).is_none()
+        !matches!(
+            self.heap.get(object),
+            Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
+        ) && self.heap.array(object).is_none()
             && self.string_wrapper_primitive(object).is_none()
-            && self.object_data(object).is_some_and(|data| !data.is_module_namespace())
+            && self
+                .object_data(object)
+                .is_some_and(|data| !data.is_module_namespace())
     }
 
     /// The enumerable own string keys of `object` with their slots, in OrdinaryOwnPropertyKeys
@@ -237,7 +267,11 @@ impl Vm {
     /// (`shape_enumerable_slots`), all data properties: each value is a slot read, observing
     /// nothing. Each item is kept in the call roots while the next allocates. `None` leaves
     /// keys, accessors and every other object to the general path.
-    fn shape_enumerable_data_items(&mut self, object: Value, kind: EnumerableOwnPropertyKind) -> Option<Value> {
+    fn shape_enumerable_data_items(
+        &mut self,
+        object: Value,
+        kind: EnumerableOwnPropertyKind,
+    ) -> Option<Value> {
         let slots = self.shape_enumerable_slots(object)?;
         let data = self.object_data(object)?;
         // A shape whose chain added no accessor (`shape_may_have_accessors`) holds data
@@ -247,9 +281,12 @@ impl Vm {
             .iter()
             .map(|&(_, slot)| {
                 let slot = slot as usize;
-                (data_only || self.slot_attributes(data, slot).is_some_and(|attributes| !attributes.accessor))
-                    .then(|| self.heap.property_get(data, slot))
-                    .flatten()
+                (data_only
+                    || self
+                        .slot_attributes(data, slot)
+                        .is_some_and(|attributes| !attributes.accessor))
+                .then(|| self.heap.property_get(data, slot))
+                .flatten()
             })
             .collect::<Option<smallvec::SmallVec<[Value; 8]>>>()?;
         let start = self.active_call_roots.len();
@@ -314,11 +351,8 @@ impl Vm {
             if !self.heap.is_string(property) {
                 continue;
             }
-            let enumerable = self.own_property_enumerable(
-                p,
-                self.heap.root_value(object).unwrap(),
-                property,
-            )?;
+            let enumerable =
+                self.own_property_enumerable(p, self.heap.root_value(object).unwrap(), property)?;
             if enumerable != Some(true) {
                 continue;
             }
@@ -363,16 +397,22 @@ impl Vm {
 
     /// The entry `kind` makes of the rooted key `key` and its `item`: a two-element `[key, item]`
     /// array for `KeyValue`, else the `item` itself.
-    fn enumerable_entry(&mut self, kind: EnumerableOwnPropertyKind, key: crate::heap::RootId, item: Value) -> Value {
+    fn enumerable_entry(
+        &mut self,
+        kind: EnumerableOwnPropertyKind,
+        key: crate::heap::RootId,
+        item: Value,
+    ) -> Value {
         match kind {
-            EnumerableOwnPropertyKind::KeyValue => self.heap.alloc_array(crate::heap::ArrayObject::new(
+            EnumerableOwnPropertyKind::KeyValue => {
+                self.heap.alloc_array(crate::heap::ArrayObject::new(
                     Self::empty_object(self.array_proto),
                     vec![self.heap.root_value(key).unwrap(), item],
-                )),
+                ))
+            }
             EnumerableOwnPropertyKind::Key | EnumerableOwnPropertyKind::Value => item,
         }
     }
-
 
     pub(super) fn object_names(
         &mut self,
@@ -385,8 +425,8 @@ impl Vm {
             .filter(|key| self.heap.is_string(*key))
             .collect::<Vec<_>>();
         Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
-                values,
-            )))
+            Self::empty_object(self.array_proto),
+            values,
+        )))
     }
 }

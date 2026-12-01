@@ -13,8 +13,12 @@ fn minimum_diamond(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Function 
     let mut function = ir::Function::with_name_signature(ir::UserFuncName::user(0, 0), signature);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut function, &mut context);
-    let (entry, left, right, join) =
-        (builder.create_block(), builder.create_block(), builder.create_block(), builder.create_block());
+    let (entry, left, right, join) = (
+        builder.create_block(),
+        builder.create_block(),
+        builder.create_block(),
+        builder.create_block(),
+    );
     builder.append_block_params_for_function_params(entry);
     let chosen = builder.append_block_param(join, types::I32);
     builder.switch_to_block(entry);
@@ -33,8 +37,12 @@ fn minimum_diamond(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Function 
 }
 
 fn opcodes(function: &ir::Function) -> Vec<ir::Opcode> {
-    function.layout.blocks().flat_map(|block| function.layout.block_insts(block))
-        .map(|inst| function.dfg.insts[inst].opcode()).collect()
+    function
+        .layout
+        .blocks()
+        .flat_map(|block| function.layout.block_insts(block))
+        .map(|inst| function.dfg.insts[inst].opcode())
+        .collect()
 }
 
 #[test]
@@ -44,6 +52,12 @@ fn a_two_arm_minimum_is_one_select_and_no_branch() {
     assert_eq!(convert(&mut function), 1);
     cranelift_codegen::verify_function(&function, &*isa).unwrap();
     let opcodes = opcodes(&function);
-    assert_eq!(opcodes.iter().filter(|opcode| **opcode == ir::Opcode::Select).count(), 1);
+    assert_eq!(
+        opcodes
+            .iter()
+            .filter(|opcode| **opcode == ir::Opcode::Select)
+            .count(),
+        1
+    );
     assert!(!opcodes.contains(&ir::Opcode::Brif));
 }

@@ -37,10 +37,7 @@ pub(crate) struct State {
 
 use crate::modules::js::{define, get, node_state};
 /// `fs.watchFile` or `fs.unwatchFile` (`name`), over the stat-watcher API built on first use.
-pub(crate) fn function(
-    context: &mut NativeContext<'_>,
-    name: &str,
-) -> Result<RootId, RootedError> {
+pub(crate) fn function(context: &mut NativeContext<'_>, name: &str) -> Result<RootId, RootedError> {
     let shared = node_state(context);
     let existing = shared.borrow().fs_stat_watch.api;
     let api = match existing {
@@ -80,10 +77,7 @@ fn resolved_path(
     }
     Ok(result)
 }
-fn find(
-    context: &mut NativeContext<'_>,
-    watcher: RootId,
-) -> Result<Option<usize>, RootedError> {
+fn find(context: &mut NativeContext<'_>, watcher: RootId) -> Result<Option<usize>, RootedError> {
     let shared = node_state(context);
     let identities = shared
         .borrow()
@@ -125,8 +119,16 @@ fn interval(context: &mut NativeContext<'_>, value: RootId) -> Result<u32, Roote
         let error = context.range_error_rooted(&format!(
             "The value of \"interval\" is out of range. It must be {requirement}. Received {detail}"
         ))?;
-        super::node_errors_shared_vm::decorate_range_error(context, error, crate::modules::codes::OUT_OF_RANGE)?;
-        super::node_errors_shared_vm::hide_range_error(context, error, crate::modules::codes::OUT_OF_RANGE)?;
+        super::node_errors_shared_vm::decorate_range_error(
+            context,
+            error,
+            crate::modules::codes::OUT_OF_RANGE,
+        )?;
+        super::node_errors_shared_vm::hide_range_error(
+            context,
+            error,
+            crate::modules::codes::OUT_OF_RANGE,
+        )?;
         return Err(context.throw(error));
     }
     Ok((number as u32).max(MIN_POLL_INTERVAL_MS))
@@ -443,10 +445,16 @@ pub(crate) fn dispatch(
     if let Some((watcher, bigint, current, previous)) = notification {
         let watcher = context.retain(watcher)?;
         let result = (|| {
-            let current =
-                super::fs_shared_vm::stats::stats(context, &super::fs_shared_vm::stats::StatRecord::of(current.as_ref()), bigint)?;
-            let previous =
-                super::fs_shared_vm::stats::stats(context, &super::fs_shared_vm::stats::StatRecord::of(previous.as_ref()), bigint)?;
+            let current = super::fs_shared_vm::stats::stats(
+                context,
+                &super::fs_shared_vm::stats::StatRecord::of(current.as_ref()),
+                bigint,
+            )?;
+            let previous = super::fs_shared_vm::stats::stats(
+                context,
+                &super::fs_shared_vm::stats::StatRecord::of(previous.as_ref()),
+                bigint,
+            )?;
             let emit = get(context, watcher, "emit")?;
             let change = context.string_rooted("change");
             context.call_rooted(emit, watcher, &[change, current, previous])
@@ -516,15 +524,26 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
 }
 
 impl State {
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-        let Self { api, dispatch, cache, watchers } = self;
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        let Self {
+            api,
+            dispatch,
+            cache,
+            watchers,
+        } = self;
         require_quiescent(watchers.is_empty(), "a stat watcher")?;
         api.write(writer)?;
         dispatch.write(writer)?;
         cache.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::HostSnap;
         self.api = HostSnap::read(reader)?;
         self.dispatch = HostSnap::read(reader)?;

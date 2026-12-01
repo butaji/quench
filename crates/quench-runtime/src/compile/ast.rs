@@ -2,24 +2,24 @@ use super::*;
 
 mod array_literal;
 mod call;
-mod destructure;
-mod disposal;
 mod capture;
 mod completion;
+mod destructure;
+mod disposal;
 pub(in crate::compile) use completion::StatementCompletion;
 mod environment_clones;
 mod expression;
 pub(crate) use expression::fuses_with_jump_operator;
 
-mod register_allocation;
 mod instruction_emission;
-mod parameter_bindings;
-mod scope_stack;
-mod settling_analysis;
 mod iteration;
 mod literal_template;
 mod object;
 mod optional;
+mod parameter_bindings;
+mod register_allocation;
+mod scope_stack;
+mod settling_analysis;
 mod statement;
 mod static_constants;
 mod super_ops;
@@ -194,7 +194,11 @@ pub(super) struct DisposalScope {
 
 /// The register each promoted local slot takes, in slot order; a slot outside the table or a
 /// register past the register range is rejected.
-fn promoted_local_registers(owner: &mut Compiler<'_>, local_count: usize, promoted_local_slots: &[u16]) -> Vec<Option<Register>> {
+fn promoted_local_registers(
+    owner: &mut Compiler<'_>,
+    local_count: usize,
+    promoted_local_slots: &[u16],
+) -> Vec<Option<Register>> {
     let mut local_registers = vec![None; local_count];
     for (register, slot) in promoted_local_slots.iter().copied().enumerate() {
         let Some(location) = local_registers.get_mut(usize::from(slot)) else {
@@ -230,7 +234,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         if locals.len() > usize::from(u16::MAX) {
             owner.reject(Span::default(), "function exceeds the local-slot limit");
         }
-        let local_slots = Rc::new(locals.iter().enumerate().map(|(slot, atom)| (*atom, slot as u16)).collect());
+        let local_slots = Rc::new(
+            locals
+                .iter()
+                .enumerate()
+                .map(|(slot, atom)| (*atom, slot as u16))
+                .collect(),
+        );
         let local_registers = promoted_local_registers(owner, locals.len(), promoted_local_slots);
         let mut clobbered_locals = vec![false; locals.len()];
         for &slot in clobbered_local_slots {
@@ -257,7 +267,10 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             enumerations: Vec::new(),
             last_operand: false,
             temporary_floor: local_register_count,
-            shared_undefined: SharedUndefined { register: shared_undefined, used: false },
+            shared_undefined: SharedUndefined {
+                register: shared_undefined,
+                used: false,
+            },
             function_scope,
             annex_b_collisions,
             scopes,
@@ -303,7 +316,6 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             constant_fields: Vec::new(),
         }
     }
-
 }
 
 /// How a right side evaluates relative to a read of the name it is assigned to

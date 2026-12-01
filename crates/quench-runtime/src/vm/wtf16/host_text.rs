@@ -32,7 +32,10 @@ fn ascii_run_len(units: &[u16]) -> usize {
         }
         at += ASCII_CHUNK;
     }
-    at + units[at..].iter().take_while(|&&unit| unit < FIRST_NON_ASCII).count()
+    at + units[at..]
+        .iter()
+        .take_while(|&&unit| unit < FIRST_NON_ASCII)
+        .count()
 }
 
 /// `String::from_utf16_lossy`: a surrogate pair decodes to its character, and a lone
@@ -73,7 +76,9 @@ pub(super) fn utf16_lossy(units: &[u16]) -> String {
 /// `*at` (which `*at` then moves past), U+FFFD for a lone surrogate, else the unit itself.
 fn decoded_code(units: &[u16], at: &mut usize, unit: u16) -> u32 {
     if (HIGH_SURROGATE_START..=HIGH_SURROGATE_END).contains(&unit)
-        && units.get(*at).is_some_and(|next| (LOW_SURROGATE_START..=LOW_SURROGATE_END).contains(next))
+        && units
+            .get(*at)
+            .is_some_and(|next| (LOW_SURROGATE_START..=LOW_SURROGATE_END).contains(next))
     {
         let low = units[*at];
         *at += 1;

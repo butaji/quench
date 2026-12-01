@@ -13,7 +13,10 @@ pub(super) unsafe fn single_field_base_in_lane(
     r: Registers,
     base: u16,
 ) -> Option<Value> {
-    if quench_runtime::bytecode::FieldBase(base).local_index().is_some() {
+    if quench_runtime::bytecode::FieldBase(base)
+        .local_index()
+        .is_some()
+    {
         return None;
     }
     if base == quench_runtime::bytecode::FieldBase::NESTED {
@@ -77,10 +80,20 @@ pub(super) unsafe fn known_field_base_in_lane<const THIS: bool>(
 /// The instantiation of a single-base read handler that a record of base `base` takes: the
 /// one for `this` or the one for a register. A nested record, which names no single base,
 /// takes `nested`.
-pub(super) fn single_base_handler(base: u16, this: Handler, register: Handler, nested: Handler) -> Handler {
+pub(super) fn single_base_handler(
+    base: u16,
+    this: Handler,
+    register: Handler,
+    nested: Handler,
+) -> Handler {
     match base {
         base if base == quench_runtime::bytecode::FieldBase::THIS.0 => this,
-        base if quench_runtime::bytecode::FieldBase(base).register_index().is_some() => register,
+        base if quench_runtime::bytecode::FieldBase(base)
+            .register_index()
+            .is_some() =>
+        {
+            register
+        }
         // A nested record names no single base, and a local base (`FieldBase::local`) is no
         // register the single-base handlers could read.
         _ => nested,
@@ -90,5 +103,8 @@ pub(super) fn single_base_handler(base: u16, this: Handler, register: Handler, n
 /// Whether a field record's base is one the single-base handlers read
 /// (`known_field_base_in_lane`): `this` or a register, not a nested chain or a local slot.
 pub(super) fn is_single_field_base(base: u16) -> bool {
-    base == quench_runtime::bytecode::FieldBase::THIS.0 || quench_runtime::bytecode::FieldBase(base).register_index().is_some()
+    base == quench_runtime::bytecode::FieldBase::THIS.0
+        || quench_runtime::bytecode::FieldBase(base)
+            .register_index()
+            .is_some()
 }

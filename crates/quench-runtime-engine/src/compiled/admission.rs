@@ -5,16 +5,16 @@
 mod refusals;
 pub(crate) use refusals::*;
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::lane_unit::CalleeBinding;
 use super::tier_model::{Observed, Pick};
 use super::tier_policy::Tiers;
-use quench_runtime::bytecode::{Function, ResidualProgram};
-use crate::dispatch_fast::lane_body_stats::{miss, Miss};
 use crate::dispatch_fast::LaneView;
-use quench_runtime::vm::jit_backend::CompileLevel;
+use crate::dispatch_fast::lane_body_stats::{Miss, miss};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use quench_runtime::bytecode::{Function, ResidualProgram};
 use quench_runtime::vm::Vm;
+use quench_runtime::vm::jit_backend::CompileLevel;
 
 /// Why a compile or a callee's admission is refused. Each variant is one refusal site, counted
 /// by `record` and named in `refusal_report`. The OSR region reasons (`RegionRejection`) share
@@ -156,27 +156,43 @@ pub(crate) struct UnitFacts {
 /// region, its memory policy. Only `specialize` asks this.
 fn may_compile(kind: UnitKind) -> bool {
     match kind {
-        UnitKind::Body => quench_runtime::jit_mode::tiers_allowed(quench_runtime::jit_mode::Tier::CRANELIFT) || quench_runtime::jit_mode::base_only(),
+        UnitKind::Body => {
+            quench_runtime::jit_mode::tiers_allowed(quench_runtime::jit_mode::Tier::CRANELIFT)
+                || quench_runtime::jit_mode::base_only()
+        }
         UnitKind::Region(policy) => quench_runtime::vm::tier_policy::by_policy(policy).loop_tier,
-        UnitKind::Ahead(function) => within_trace_range(quench_runtime::trace::Dev::AotBodies, function),
+        UnitKind::Ahead(function) => {
+            within_trace_range(quench_runtime::trace::Dev::AotBodies, function)
+        }
         UnitKind::Wasm | UnitKind::Base | UnitKind::Regexp => true,
-        UnitKind::WasmEager | UnitKind::Entry | UnitKind::WasmModule | UnitKind::LanePlan | UnitKind::LaneEntry(_) | UnitKind::LaneInstall(_) | UnitKind::Claim =>
-            unreachable!("facts decide these kinds, in `specialize`"),
+        UnitKind::WasmEager
+        | UnitKind::Entry
+        | UnitKind::WasmModule
+        | UnitKind::LanePlan
+        | UnitKind::LaneEntry(_)
+        | UnitKind::LaneInstall(_)
+        | UnitKind::Claim => unreachable!("facts decide these kinds, in `specialize`"),
     }
 }
 
 /// Whether the trace setting `setting` (a `LOOP_RANGE` style `low-high` range, or off) admits
 /// `function`. Off admits every function.
 pub(crate) fn within_trace_range(setting: quench_runtime::trace::Dev, function: u32) -> bool {
-    !setting.on() || setting.value()
-        .and_then(|range| range.split_once('-'))
-        .and_then(|(low, high)| Some((low.parse::<u32>().ok()?, high.parse::<u32>().ok()?)))
-        .is_some_and(|(low, high)| (low..=high).contains(&function))
+    !setting.on()
+        || setting
+            .value()
+            .and_then(|range| range.split_once('-'))
+            .and_then(|(low, high)| Some((low.parse::<u32>().ok()?, high.parse::<u32>().ok()?)))
+            .is_some_and(|(low, high)| (low..=high).contains(&function))
 }
 
 /// The unit of an ahead image's body of `function`, where the trace range admits it.
 pub(crate) fn ahead_unit(function: u32) -> Option<CompiledUnit> {
-    specialize(UnitRequest { kind: UnitKind::Ahead(function), facts: UnitFacts::default() }).compiled()
+    specialize(UnitRequest {
+        kind: UnitKind::Ahead(function),
+        facts: UnitFacts::default(),
+    })
+    .compiled()
 }
 
 /// One request to specialize a unit (`specialize`): what it is and the facts its decisions read.
@@ -201,7 +217,10 @@ pub(crate) enum Decision<T> {
 impl<T> Decision<T> {
     /// The unit, where the decision cleared it.
     pub(crate) fn compiled(self) -> Option<T> {
-        match self { Self::Compile(unit) => Some(unit), _ => None }
+        match self {
+            Self::Compile(unit) => Some(unit),
+            _ => None,
+        }
     }
 }
 
@@ -216,13 +235,18 @@ pub(crate) struct CompiledUnit {
 impl CompiledUnit {
     /// The most machine code the unit may compile to: the specializer's one code-size policy,
     /// by the kind of unit, for every language's compile (`compile_function`'s budget).
-    pub(crate) fn code_ceiling(self) -> usize { self.ceiling }
+    pub(crate) fn code_ceiling(self) -> usize {
+        self.ceiling
+    }
 }
 
 /// The code-size policy of a unit of `kind`: a JavaScript function's numeric entry, a regexp
 /// program's search, or a lane body or region (every other kind).
 fn code_ceiling(kind: UnitKind) -> usize {
-    use quench_runtime::vm::tier_policy::{AHEAD_BODY_MAX_CODE_BYTES, JS_COMPILED_MAX_CODE_BYTES, LANE_BODY_MAX_CODE_BYTES, REGEXP_NATIVE_MAX_CODE_BYTES};
+    use quench_runtime::vm::tier_policy::{
+        AHEAD_BODY_MAX_CODE_BYTES, JS_COMPILED_MAX_CODE_BYTES, LANE_BODY_MAX_CODE_BYTES,
+        REGEXP_NATIVE_MAX_CODE_BYTES,
+    };
     match kind {
         UnitKind::Entry => JS_COMPILED_MAX_CODE_BYTES,
         UnitKind::Regexp => REGEXP_NATIVE_MAX_CODE_BYTES,
@@ -245,19 +269,30 @@ pub(crate) fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
     // Each kind's gates run in the order its entry always ran them; the first that refuses decides.
     let cleared = match kind {
         UnitKind::Base => {
-            if !facts.covers { return Decision::Declined; }
-            if !facts.amortizes && !facts.called_by_bodies { return Decision::Short; }
+            if !facts.covers {
+                return Decision::Declined;
+            }
+            if !facts.amortizes && !facts.called_by_bodies {
+                return Decision::Short;
+            }
             !facts.indexes_typed
         }
         UnitKind::WasmEager => facts.wasm_first_entry,
-        UnitKind::Claim => (facts.cranelift_allowed || facts.base_lane_allowed) && !facts.wasm_program,
+        UnitKind::Claim => {
+            (facts.cranelift_allowed || facts.base_lane_allowed) && !facts.wasm_program
+        }
         UnitKind::Entry => facts.cranelift_allowed,
         UnitKind::WasmModule => facts.wasm_program && facts.root_ok,
         // Phase A: the compile bound, then the pick, then the looped iterations.
         UnitKind::LanePlan => {
-            if !facts.compiles_left { return Decision::Declined; }
+            if !facts.compiles_left {
+                return Decision::Declined;
+            }
             match facts.pick {
-                Some(Pick::Interpreter) if !facts.called_by_regions => { record(Refusal::NotAmortized); return Decision::Unpaid; }
+                Some(Pick::Interpreter) if !facts.called_by_regions => {
+                    record(Refusal::NotAmortized);
+                    return Decision::Unpaid;
+                }
                 Some(Pick::Base) => return Decision::Base,
                 _ => {}
             }
@@ -265,25 +300,53 @@ pub(crate) fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
         }
         // Phase B, during planning: the entry gate.
         UnitKind::LaneEntry(_) => {
-            if facts.entry_none && !facts.called_by_bodies && !facts.recursive && !facts.amortizes_entry { return Decision::Short; }
+            if facts.entry_none
+                && !facts.called_by_bodies
+                && !facts.recursive
+                && !facts.amortizes_entry
+            {
+                return Decision::Short;
+            }
             true
         }
         // Phase B, after planning: the install gate.
         UnitKind::LaneInstall(_) => {
-            if facts.entry_none && !facts.called_by_regions && facts.observed_none && facts.looped_none && !facts.recursive && !facts.amortizes_entry { return Decision::Short; }
+            if facts.entry_none
+                && !facts.called_by_regions
+                && facts.observed_none
+                && facts.looped_none
+                && !facts.recursive
+                && !facts.amortizes_entry
+            {
+                return Decision::Short;
+            }
             true
         }
-        UnitKind::Body | UnitKind::Region(_) | UnitKind::Ahead(_) | UnitKind::Wasm | UnitKind::Regexp => may_compile(kind),
+        UnitKind::Body
+        | UnitKind::Region(_)
+        | UnitKind::Ahead(_)
+        | UnitKind::Wasm
+        | UnitKind::Regexp => may_compile(kind),
     };
-    if cleared && bisected_out() { return Decision::Declined; }
-    if cleared { Decision::Compile(CompiledUnit { ceiling: code_ceiling(kind) }) } else { Decision::Declined }
+    if cleared && bisected_out() {
+        return Decision::Declined;
+    }
+    if cleared {
+        Decision::Compile(CompiledUnit {
+            ceiling: code_ceiling(kind),
+        })
+    } else {
+        Decision::Declined
+    }
 }
 
 /// Whether the `unit-bisect` range leaves out the unit `specialize` is about to clear: each cleared
 /// unit takes the next number, and only numbers in the range compile.
 fn bisected_out() -> bool {
     use quench_runtime::trace::Dev::UnitBisect;
-    if !UnitBisect.on() { return false; }
+    if !UnitBisect.on() {
+        return false;
+    }
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if UnitBisect.value().is_none_or(str::is_empty) {
@@ -299,20 +362,28 @@ pub(crate) use quench_runtime::jit_mode::Tier;
 /// Whether the process's JIT mode lets `tiers` run: the specializer's one reading of the mode,
 /// which every other tier decision of the engine takes from here.
 #[inline]
-pub(crate) fn tier_runs(tiers: &[Tier]) -> bool { quench_runtime::jit_mode::tiers_allowed(tiers) }
+pub(crate) fn tier_runs(tiers: &[Tier]) -> bool {
+    quench_runtime::jit_mode::tiers_allowed(tiers)
+}
 
 /// Whether the stencil tier runs beneath the u-jit (the default mode): a body the u-jit gives up on
 /// falls back to it (`LaneBodyHistory::base_fallback`).
 #[inline]
-pub(crate) fn stencil_below() -> bool { tier_runs(&[Tier::Base]) && tier_runs(&[Tier::Ultra]) }
+pub(crate) fn stencil_below() -> bool {
+    tier_runs(&[Tier::Base]) && tier_runs(&[Tier::Ultra])
+}
 
 /// Whether the stencil tier is the only tier (`--b-jit`).
 #[inline]
-pub(crate) fn stencil_only() -> bool { quench_runtime::jit_mode::base_only() }
+pub(crate) fn stencil_only() -> bool {
+    quench_runtime::jit_mode::base_only()
+}
 
 /// Whether loop regions take the stencil tier in place of Cranelift (`jit_mode::base_regions`).
 #[inline]
-pub(crate) fn stencil_regions() -> bool { quench_runtime::jit_mode::base_regions() }
+pub(crate) fn stencil_regions() -> bool {
+    quench_runtime::jit_mode::base_regions()
+}
 
 /// How a function's interpreter records specialize (`dispatch_fast::derive_lane_view`): the
 /// interpreter's own projection of the function, decided here as every compiled unit is.
@@ -328,7 +399,10 @@ pub(crate) struct RecordPlan {
 
 /// The record plan of a function whose tiers may run (`tiers_run`: `Vm::tier_may_run`, any tier).
 pub(crate) fn record_plan(tiers_run: bool) -> RecordPlan {
-    RecordPlan { loop_sites: tiers_run, speculates: crate::dispatch_fast::int_kinds::speculation_allowed() }
+    RecordPlan {
+        loop_sites: tiers_run,
+        speculates: crate::dispatch_fast::int_kinds::speculation_allowed(),
+    }
 }
 
 /// Retires the speculative int32 kinds (`RecordPlan::speculates`) after native code handed the lane what it may have
@@ -368,10 +442,15 @@ pub(crate) struct LaneRouteFacts {
 
 /// The route of a function's lane body: the specializer decides it, as it decides each unit after.
 pub(crate) fn route_for_lane(facts: LaneRouteFacts) -> LaneRoute {
-    if facts.ahead_image { LaneRoute::Ahead }
-    else if facts.base_only { LaneRoute::Base }
-    else if facts.callees_compiling { LaneRoute::Deferred }
-    else { LaneRoute::Lane }
+    if facts.ahead_image {
+        LaneRoute::Ahead
+    } else if facts.base_only {
+        LaneRoute::Base
+    } else if facts.callees_compiling {
+        LaneRoute::Deferred
+    } else {
+        LaneRoute::Lane
+    }
 }
 
 /// How a callee would run: inlined into a lane unit under the call's `CalleeBinding`, or called
@@ -386,16 +465,25 @@ pub(crate) enum CalleeUse {
 /// call's guard; a function-bound one must be a plain activation the compiled tier takes. A
 /// frameless callee runs in a loop with registers only, and takes no rest parameters. A refusal
 /// is counted.
-pub(crate) fn admit_callee(program: &ResidualProgram, callee: &Function, how: CalleeUse) -> Result<(), Refusal> {
+pub(crate) fn admit_callee(
+    program: &ResidualProgram,
+    callee: &Function,
+    how: CalleeUse,
+) -> Result<(), Refusal> {
     let admitted = match how {
-        CalleeUse::Inlined(binding) => binding != CalleeBinding::Function
-            || (callee.plain_activation(program) && crate::js_compiled::eligible(callee, program)),
+        CalleeUse::Inlined(binding) => {
+            binding != CalleeBinding::Function
+                || (callee.plain_activation(program)
+                    && crate::js_compiled::eligible(callee, program))
+        }
         CalleeUse::Frameless => {
             let plan = callee.call_plan(program);
             plan.in_loop && plan.registers_only && !callee.rest
         }
     };
-    if admitted { Ok(()) } else {
+    if admitted {
+        Ok(())
+    } else {
         record(Refusal::CalleeNotEligible);
         Err(Refusal::CalleeNotEligible)
     }
@@ -404,10 +492,30 @@ pub(crate) fn admit_callee(program: &ResidualProgram, callee: &Function, how: Ca
 /// The compile level of `function`'s u-jit body, admitted at `entries` with `ir` planned
 /// instructions: `Quick` where the entries to come gain more from its cheaper compile than they
 /// lose to its slower code (`tier_model::compiles_quick`), else `Optimized`.
-pub(crate) fn compile_level(tiers: &Tiers, program: &ResidualProgram, function: u32, entries: u32, ir: usize, caller: &LaneView) -> CompileLevel {
-    let length = program.function_get(function as usize).map_or(0, |body| body.code.len()) as u64;
-    let observed = Observed { length, loop_work: caller.loop_work(), entries, region_runs: caller.region_runs(), ir, recursive: false };
-    if super::tier_model::compiles_quick(tiers, &observed, true) { CompileLevel::Quick } else { CompileLevel::Optimized }
+pub(crate) fn compile_level(
+    tiers: &Tiers,
+    program: &ResidualProgram,
+    function: u32,
+    entries: u32,
+    ir: usize,
+    caller: &LaneView,
+) -> CompileLevel {
+    let length = program
+        .function_get(function as usize)
+        .map_or(0, |body| body.code.len()) as u64;
+    let observed = Observed {
+        length,
+        loop_work: caller.loop_work(),
+        entries,
+        region_runs: caller.region_runs(),
+        ir,
+        recursive: false,
+    };
+    if super::tier_model::compiles_quick(tiers, &observed, true) {
+        CompileLevel::Quick
+    } else {
+        CompileLevel::Optimized
+    }
 }
 
 impl From<super::osr_loop::RegionRejection> for Refusal {

@@ -1,45 +1,66 @@
-
 use quench::aot::SourceManifest;
-use quench_runtime::{HostScriptOptions, NativeJsCompiler, NativeSourceKey};
 use quench_layers::engine::{emit_native_module, lower_native_js_module};
+use quench_runtime::{HostScriptOptions, NativeJsCompiler, NativeSourceKey};
 use std::path::Path;
-#[path = "aot_bootstrap/bootstrap_images.rs"] mod bootstrap_images;
-#[path = "aot_bootstrap/native_capabilities.rs"] mod native_capabilities;
-#[path = "aot_bootstrap/commonjs_sources.rs"] mod commonjs_sources;
-#[path = "aot_bootstrap/dynamic_import_scope.rs"] mod dynamic_import_scope;
-#[path = "aot_bootstrap/framework_images.rs"] mod framework_images;
-#[path = "aot_bootstrap/execution_only_pinned.rs"] mod execution_only_pinned;
-#[path = "aot_bootstrap/wasm_modules.rs"] mod wasm_modules;
-#[path = "aot_bootstrap/static_esm_graph.rs"] mod static_esm_graph;
-#[path = "aot_bootstrap/typescript_esm.rs"] mod typescript_esm;
-#[path = "aot_bootstrap/captured_references.rs"] mod captured_references;
-#[path = "aot_bootstrap/literal_function_constructors.rs"] mod literal_function_constructors;
-#[path = "aot_bootstrap/process_and_streams.rs"] mod process_and_streams;
-#[path = "aot_bootstrap/loader_aliases.rs"] mod loader_aliases;
-#[path = "aot_bootstrap/filesystem_watch.rs"] mod filesystem_watch;
-#[path = "aot_bootstrap/filesystem_namespace.rs"] mod filesystem_namespace;
-#[path = "aot_bootstrap/framework_html_responses.rs"] mod framework_html_responses;
-
+#[path = "aot_bootstrap/bootstrap_images.rs"]
+mod bootstrap_images;
+#[path = "aot_bootstrap/captured_references.rs"]
+mod captured_references;
+#[path = "aot_bootstrap/commonjs_sources.rs"]
+mod commonjs_sources;
+#[path = "aot_bootstrap/dynamic_import_scope.rs"]
+mod dynamic_import_scope;
+#[path = "aot_bootstrap/execution_only_pinned.rs"]
+mod execution_only_pinned;
+#[path = "aot_bootstrap/filesystem_namespace.rs"]
+mod filesystem_namespace;
+#[path = "aot_bootstrap/filesystem_watch.rs"]
+mod filesystem_watch;
+#[path = "aot_bootstrap/framework_html_responses.rs"]
+mod framework_html_responses;
+#[path = "aot_bootstrap/framework_images.rs"]
+mod framework_images;
+#[path = "aot_bootstrap/literal_function_constructors.rs"]
+mod literal_function_constructors;
+#[path = "aot_bootstrap/loader_aliases.rs"]
+mod loader_aliases;
+#[path = "aot_bootstrap/native_capabilities.rs"]
+mod native_capabilities;
+#[path = "aot_bootstrap/process_and_streams.rs"]
+mod process_and_streams;
+#[path = "aot_bootstrap/static_esm_graph.rs"]
+mod static_esm_graph;
+#[path = "aot_bootstrap/typescript_esm.rs"]
+mod typescript_esm;
+#[path = "aot_bootstrap/wasm_modules.rs"]
+mod wasm_modules;
 
 fn pinned_support_report() -> String {
     use std::fs;
-    let report = fs::read_to_string(std::env::var_os("QUENCH_NATIVE_BUILD_REPORT").expect("Cargo artifact report")).unwrap();
+    let report = fs::read_to_string(
+        std::env::var_os("QUENCH_NATIVE_BUILD_REPORT").expect("Cargo artifact report"),
+    )
+    .unwrap();
     // The producer rebuild can replace Cargo's top-level copy after the SDK
     // report was captured. The harness pins its exact dependency artifacts.
-    report.lines().map(|line| {
-        let mut artifact: serde_json::Value = serde_json::from_str(line).unwrap();
-        if artifact["reason"] == "compiler-artifact" {
-            let variable = match artifact["target"]["name"].as_str() {
-                Some("quench") => Some("QUENCH_NATIVE_NODE_RLIB"),
-                Some("quench_runtime") => Some("QUENCH_NATIVE_RUNTIME_RLIB"),
-                _ => None,
-            };
-            if let Some(variable) = variable {
-                artifact["filenames"] = serde_json::json!([std::env::var(variable).unwrap()]);
+    report
+        .lines()
+        .map(|line| {
+            let mut artifact: serde_json::Value = serde_json::from_str(line).unwrap();
+            if artifact["reason"] == "compiler-artifact" {
+                let variable = match artifact["target"]["name"].as_str() {
+                    Some("quench") => Some("QUENCH_NATIVE_NODE_RLIB"),
+                    Some("quench_runtime") => Some("QUENCH_NATIVE_RUNTIME_RLIB"),
+                    _ => None,
+                };
+                if let Some(variable) = variable {
+                    artifact["filenames"] = serde_json::json!([std::env::var(variable).unwrap()]);
+                }
             }
-        }
-        serde_json::to_string(&artifact).unwrap()
-    }).collect::<Vec<_>>().join("\n")
+            serde_json::to_string(&artifact).unwrap()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn assert_reduced_payload(report: &serde_json::Value, executable: &Path) {
@@ -48,12 +69,21 @@ fn assert_reduced_payload(report: &serde_json::Value, executable: &Path) {
     let footprint = &report["footprint_before_symbol_removal"];
     let code_bytes = footprint["code_bytes"].as_u64().unwrap();
     assert!(code_bytes > 0);
-    assert_eq!(footprint["code_spans_by_symbol_root"].as_object().unwrap()
-        .values().map(|bytes| bytes.as_u64().unwrap()).sum::<u64>(), code_bytes);
+    assert_eq!(
+        footprint["code_spans_by_symbol_root"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|bytes| bytes.as_u64().unwrap())
+            .sum::<u64>(),
+        code_bytes
+    );
     let interface = &report["dynamic_interface"];
     let linked = interface["linked"].as_array().unwrap();
     let required = interface["required"].as_array().unwrap();
-    for name in required { assert!(linked.contains(name), "missing ABI export {name}"); }
+    for name in required {
+        assert!(linked.contains(name), "missing ABI export {name}");
+    }
     #[cfg(target_os = "macos")]
     assert_eq!(linked, required);
     let payload = &report["payload_reduction"];
@@ -61,28 +91,49 @@ fn assert_reduced_payload(report: &serde_json::Value, executable: &Path) {
     assert_eq!(report["binary_bytes"], bytes);
     assert_eq!(payload["binary_bytes"], bytes);
     assert!(bytes < payload["unstripped_bytes"].as_u64().unwrap());
-    assert!(payload["symbols_after"].as_u64().unwrap() < payload["symbols_before"].as_u64().unwrap());
+    assert!(
+        payload["symbols_after"].as_u64().unwrap() < payload["symbols_before"].as_u64().unwrap()
+    );
     assert!(payload["preserved_runtime_sections"].as_u64().unwrap() > 0);
 }
 
 fn link_images(inputs: &quench::aot::NativeImageInputs, executable: &Path) {
     let support = quench::aot::NativeSupport::from_cargo_report(&pinned_support_report()).unwrap();
-    support.link(inputs, &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aot-bootstrap/driver.rs"), executable).unwrap();
+    support
+        .link(
+            inputs,
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aot-bootstrap/driver.rs"),
+            executable,
+        )
+        .unwrap();
 }
 
 fn qualify_compile_command_frameworks(profile: &str, support: Option<String>) {
     use std::{fs, process::Command};
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/npm-perf/workloads");
     let app_root = fixtures.parent().unwrap().canonicalize().unwrap();
-    let node = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into())).args(["-p", "process.execPath"]).output().unwrap();
+    let node = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .args(["-p", "process.execPath"])
+        .output()
+        .unwrap();
     assert!(node.status.success());
     let node = String::from_utf8(node.stdout).unwrap().trim().to_owned();
     // Exercise spaces and commas through rustc and the platform linker.
-    let directory = std::env::temp_dir().join(format!("quench cli, frameworks-{profile}-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!(
+        "quench cli, frameworks-{profile}-{}",
+        std::process::id()
+    ));
     fs::create_dir(&directory).unwrap();
     let sdk_report = directory.join("support.jsonl");
-    if let Some(support) = &support { fs::write(&sdk_report, support).unwrap(); }
-    for fixture in ["react-ssr.cjs", "react-ssr.cts", "next-route-generate.cjs", "next-route-generate.cts"] {
+    if let Some(support) = &support {
+        fs::write(&sdk_report, support).unwrap();
+    }
+    for fixture in [
+        "react-ssr.cjs",
+        "react-ssr.cts",
+        "next-route-generate.cjs",
+        "next-route-generate.cts",
+    ] {
         let original = fixtures.join(fixture).canonicalize().unwrap();
         let mut manifest = SourceManifest::default();
         let graph = manifest.add_module_graph(&original).unwrap();
@@ -92,16 +143,44 @@ fn qualify_compile_command_frameworks(profile: &str, support: Option<String>) {
         let executable = directory.join(fixture);
         let report = directory.join(format!("{fixture}.json"));
         let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
-        compiler.arg("compile").arg(&entry).arg("-o").arg(&executable).arg("--report").arg(&report);
-        if support.is_some() { compiler.args(["--profile", profile]).arg("--sdk-report").arg(&sdk_report); }
+        compiler
+            .arg("compile")
+            .arg(&entry)
+            .arg("-o")
+            .arg(&executable)
+            .arg("--report")
+            .arg(&report);
+        if support.is_some() {
+            compiler
+                .args(["--profile", profile])
+                .arg("--sdk-report")
+                .arg(&sdk_report);
+        }
         let compiled = compiler.output().unwrap();
-        assert!(compiled.status.success(), "compile {fixture}: {}", String::from_utf8_lossy(&compiled.stderr));
+        assert!(
+            compiled.status.success(),
+            "compile {fixture}: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
         let run = |command: &mut Command| {
-            let result = command.env_clear().env("NODE_ENV", "release")
-                .env("QUENCH_BENCH_ROUNDS", "20").env("QUENCH_BENCH_WARMUPS", "5")
-                .current_dir(&directory).output().unwrap();
-            assert!(result.status.success(), "{fixture}: {}", String::from_utf8_lossy(&result.stderr));
-            assert!(result.stderr.is_empty(), "{fixture}: {}", String::from_utf8_lossy(&result.stderr));
+            let result = command
+                .env_clear()
+                .env("NODE_ENV", "release")
+                .env("QUENCH_BENCH_ROUNDS", "20")
+                .env("QUENCH_BENCH_WARMUPS", "5")
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{fixture}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            assert!(
+                result.stderr.is_empty(),
+                "{fixture}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
             let mut value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
             value.as_object_mut().unwrap().remove("elapsedMs");
             value.as_object_mut().unwrap().remove("operationsPerSecond");
@@ -121,11 +200,18 @@ fn qualify_compile_command_frameworks(profile: &str, support: Option<String>) {
         assert_eq!(report["payload_minimal"], false);
         assert!(report["sdk_source_views"].as_u64().unwrap() > 0);
         assert!(!report["retained_support"].as_array().unwrap().is_empty());
-        eprintln!("compile command {fixture}: Node parity after source removal; executable={}", executable.display());
+        eprintln!(
+            "compile command {fixture}: Node parity after source removal; executable={}",
+            executable.display()
+        );
     }
 }
 
-fn copy_graph_sources(graph: &quench::aot::DependencyGraph, original_root: &Path, target_root: &Path) {
+fn copy_graph_sources(
+    graph: &quench::aot::DependencyGraph,
+    original_root: &Path,
+    target_root: &Path,
+) {
     use std::{collections::BTreeSet, fs};
     let mut packages = BTreeSet::new();
     for (path, file) in &graph.files {
@@ -135,7 +221,9 @@ fn copy_graph_sources(graph: &quench::aot::DependencyGraph, original_root: &Path
         let mut directory = path.parent();
         while let Some(parent) = directory.filter(|parent| parent.starts_with(original_root)) {
             let package = parent.join("package.json");
-            if package.is_file() { packages.insert(package); }
+            if package.is_file() {
+                packages.insert(package);
+            }
             directory = parent.parent();
         }
     }
@@ -173,12 +261,25 @@ console.log(JSON.stringify({count,answer,legacy:legacy.answer,json:data.answer,
     entry
 }
 
-fn write_typescript_esm_fixture(directory: &std::path::Path, extension: &str) -> std::path::PathBuf {
+fn write_typescript_esm_fixture(
+    directory: &std::path::Path,
+    extension: &str,
+) -> std::path::PathBuf {
     use std::fs;
     fs::create_dir_all(directory).unwrap();
-    fs::write(directory.join("package.json"), if extension == "mts" { r#"{"type":"commonjs"}"# } else { r#"{"type":"module"}"# }).unwrap();
+    fs::write(
+        directory.join("package.json"),
+        if extension == "mts" {
+            r#"{"type":"commonjs"}"#
+        } else {
+            r#"{"type":"module"}"#
+        },
+    )
+    .unwrap();
     let entry = directory.join(format!("entry.{extension}"));
-    fs::write(&entry, r#"
+    fs::write(
+        &entry,
+        r#"
 import type { Missing } from './never-present.mts';
 export type { MissingAgain } from './also-missing.mts';
 export type * from './missing-star.mts';
@@ -195,64 +296,136 @@ bump();
 console.log(JSON.stringify({result, asserted:asserted(false as unknown as number),
   value, keys:Object.keys(ns), effects:globalThis.typedSideEffects,
   requireType:typeof require, descriptor:Object.getOwnPropertyDescriptor(ns, 'value')}));
-"#).unwrap();
-    fs::write(directory.join("dep.mts"), r#"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        directory.join("dep.mts"),
+        r#"
 export interface Shape { value: number }
 export let value: number = 40;
 export function bump(): void { value++; }
 export function erased(input: number): number { return input + 1; }
 export function asserted(input: unknown): number { return (input as number) + 1; }
-"#).unwrap();
-    fs::write(directory.join("side.mts"), "export interface Side {}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        directory.join("side.mts"),
+        "export interface Side {}
 globalThis.typedSideEffects = (globalThis.typedSideEffects || 0) + 1;
-").unwrap();
+",
+    )
+    .unwrap();
     entry
 }
 
 #[cfg(unix)]
 fn qualify_runtime_loaded_node_api(profile: &str, support: Option<String>) {
     use std::{fs, process::Command};
-    let directory = std::env::temp_dir().join(format!("quench node api image, {profile}-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!(
+        "quench node api image, {profile}-{}",
+        std::process::id()
+    ));
     let sources = directory.join("sources");
     fs::create_dir_all(&sources).unwrap();
     let addon = directory.join("addon.node");
     let mut rustc = Command::new("rustc");
-    rustc.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aot-bootstrap/napi-addon.rs"))
-        .args(["--edition=2024", "--crate-type=cdylib", "--crate-name=quench_napi_fixture", "-C", "panic=abort", "-o"]).arg(&addon)
+    rustc
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aot-bootstrap/napi-addon.rs"))
+        .args([
+            "--edition=2024",
+            "--crate-type=cdylib",
+            "--crate-name=quench_napi_fixture",
+            "-C",
+            "panic=abort",
+            "-o",
+        ])
+        .arg(&addon)
         .env("QUENCH_FIXTURE_NODE_API_VERSION", "8");
     #[cfg(target_os = "macos")]
     rustc.args(["-C", "link-arg=-Wl,-undefined,dynamic_lookup"]);
     let built = rustc.output().unwrap();
-    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
     let entry = sources.join("entry.cjs");
-    fs::write(&entry, r#"
+    fs::write(
+        &entry,
+        r#"
 const target = { exports: {} };
 process.dlopen(target, process.argv[2]);
 const increment = target.exports.increment;
 console.log(JSON.stringify({answer:target.exports.answer, result:increment(41),
   name:increment.name, length:increment.length, keys:Object.keys(target.exports),
   descriptor:Object.getOwnPropertyDescriptor(target.exports, 'answer')}));
-"#).unwrap();
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into())).arg(&entry).arg(&addon).output().unwrap();
-    assert!(oracle.status.success(), "{}", String::from_utf8_lossy(&oracle.stderr));
+"#,
+    )
+    .unwrap();
+    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .arg(&entry)
+        .arg(&addon)
+        .output()
+        .unwrap();
+    assert!(
+        oracle.status.success(),
+        "{}",
+        String::from_utf8_lossy(&oracle.stderr)
+    );
     let sdk = directory.join("support.jsonl");
-    if let Some(support) = &support { fs::write(&sdk, support).unwrap(); }
+    if let Some(support) = &support {
+        fs::write(&sdk, support).unwrap();
+    }
     let binary = directory.join("program");
     let report = directory.join("report.json");
     let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
-    compiler.arg("compile").arg(&entry).arg("-o").arg(&binary).args(["--profile", profile]).arg("--report").arg(&report);
-    if support.is_some() { compiler.arg("--sdk-report").arg(&sdk); }
+    compiler
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", profile])
+        .arg("--report")
+        .arg(&report);
+    if support.is_some() {
+        compiler.arg("--sdk-report").arg(&sdk);
+    }
     let compiled = compiler.output().unwrap();
-    assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
     fs::remove_dir_all(&sources).unwrap();
-    let native = Command::new(&binary).arg(&addon).env_clear().current_dir(&directory).output().unwrap();
-    assert_eq!(native.status.code(), oracle.status.code(), "{}", String::from_utf8_lossy(&native.stderr));
+    let native = Command::new(&binary)
+        .arg(&addon)
+        .env_clear()
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    assert_eq!(
+        native.status.code(),
+        oracle.status.code(),
+        "{}",
+        String::from_utf8_lossy(&native.stderr)
+    );
     assert_eq!(native.stdout, oracle.stdout);
     assert_eq!(native.stderr, oracle.stderr);
     let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
     assert_reduced_payload(&report, &binary);
-    assert!(report["dynamic_interface"]["linked"].as_array().unwrap().iter().any(|name| name == "napi_create_int32"));
-    eprintln!("Node-API dynamic registration/callback/value/descriptors matched Node after source removal: {}", binary.display());
+    assert!(
+        report["dynamic_interface"]["linked"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name == "napi_create_int32")
+    );
+    eprintln!(
+        "Node-API dynamic registration/callback/value/descriptors matched Node after source removal: {}",
+        binary.display()
+    );
 }
 
 fn write_literal_import_fixture(directory: &Path, extension: &str) -> std::path::PathBuf {
@@ -309,47 +482,102 @@ main().catch(error => { console.error(error); process.exitCode = 1; });
 "#;
     let source = if matches!(extension, "cts" | "mts") {
         source.replace("import(('./dep.mts'))", "import(('./dep.mts' as string))")
-    } else { source.to_owned() };
+    } else {
+        source.to_owned()
+    };
     fs::write(&entry, source).unwrap();
     fs::write(directory.join("dep.mts"), "importEvents.push('evaluate'); export let value: number = 40; export function bump(): void { value++; } export function add(value: number): number { return value + 1; }\n").unwrap();
     fs::write(directory.join("data.json"), r#"{"answer":42}"#).unwrap();
     fs::write(directory.join("legacy.cjs"), "exports.answer = 43;\n").unwrap();
     fs::write(directory.join("instance.mjs"), "globalThis.instanceCount = (globalThis.instanceCount || 0) + 1; export const id = globalThis.instanceCount; export const url = import.meta.url;\n").unwrap();
-    fs::write(directory.join("thenable.mjs"), "export function then(resolve) { importEvents.push('then'); resolve(57); }\n").unwrap();
-    fs::write(directory.join("throws.mjs"), "importEvents.push('throw-evaluate'); throw new TypeError('literal import rejection');\n").unwrap();
-    fs::write(directory.join("uncalled.mjs"), "globalThis.uncalledEvaluated = true; throw Error('uncalled import must not evaluate');\n").unwrap();
+    fs::write(
+        directory.join("thenable.mjs"),
+        "export function then(resolve) { importEvents.push('then'); resolve(57); }\n",
+    )
+    .unwrap();
+    fs::write(
+        directory.join("throws.mjs"),
+        "importEvents.push('throw-evaluate'); throw new TypeError('literal import rejection');\n",
+    )
+    .unwrap();
+    fs::write(
+        directory.join("uncalled.mjs"),
+        "globalThis.uncalledEvaluated = true; throw Error('uncalled import must not evaluate');\n",
+    )
+    .unwrap();
     entry
 }
 
 fn qualify_literal_import_graphs(profile: &str, support: Option<String>) {
     use std::{fs, process::Command};
-    let directory = std::env::temp_dir().join(format!("quench literal native, {profile}-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!(
+        "quench literal native, {profile}-{}",
+        std::process::id()
+    ));
     fs::create_dir(&directory).unwrap();
     let sdk = directory.join("support.jsonl");
-    if let Some(support) = &support { fs::write(&sdk, support).unwrap(); }
+    if let Some(support) = &support {
+        fs::write(&sdk, support).unwrap();
+    }
     for extension in ["cjs", "cts", "mjs", "mts"] {
         let sources = directory.join(format!("{extension}-sources"));
         let entry = write_literal_import_fixture(&sources, extension);
-        let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into())).arg(&entry).output().unwrap();
-        assert!(oracle.status.success(), "{}", String::from_utf8_lossy(&oracle.stderr));
+        let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+            .arg(&entry)
+            .output()
+            .unwrap();
+        assert!(
+            oracle.status.success(),
+            "{}",
+            String::from_utf8_lossy(&oracle.stderr)
+        );
         let binary = directory.join(extension);
         let report = directory.join(format!("{extension}.json"));
         let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
-        compiler.arg("compile").arg(&entry).arg("-o").arg(&binary).args(["--profile", profile]).arg("--report").arg(&report);
-        if support.is_some() { compiler.arg("--sdk-report").arg(&sdk); }
+        compiler
+            .arg("compile")
+            .arg(&entry)
+            .arg("-o")
+            .arg(&binary)
+            .args(["--profile", profile])
+            .arg("--report")
+            .arg(&report);
+        if support.is_some() {
+            compiler.arg("--sdk-report").arg(&sdk);
+        }
         let compiled = compiler.output().unwrap();
-        assert!(compiled.status.success(), "{extension}: {}", String::from_utf8_lossy(&compiled.stderr));
+        assert!(
+            compiled.status.success(),
+            "{extension}: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
         fs::remove_dir_all(&sources).unwrap();
-        let native = Command::new(&binary).env_clear().current_dir(&directory).output().unwrap();
-        assert_eq!(native.status.code(), oracle.status.code(), "{extension}: {}", String::from_utf8_lossy(&native.stderr));
-        assert_eq!(serde_json::from_slice::<serde_json::Value>(&native.stdout).unwrap(), serde_json::from_slice::<serde_json::Value>(&oracle.stdout).unwrap(), "{extension}");
+        let native = Command::new(&binary)
+            .env_clear()
+            .current_dir(&directory)
+            .output()
+            .unwrap();
+        assert_eq!(
+            native.status.code(),
+            oracle.status.code(),
+            "{extension}: {}",
+            String::from_utf8_lossy(&native.stderr)
+        );
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&native.stdout).unwrap(),
+            serde_json::from_slice::<serde_json::Value>(&oracle.stdout).unwrap(),
+            "{extension}"
+        );
         assert_eq!(native.stderr, oracle.stderr);
         let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
         assert_reduced_payload(&report, &binary);
         assert_eq!(report["requested_support_profile"], profile);
         assert_eq!(report["bytecode_interpreter"], false);
         assert_eq!(report["js_source_frontend"], false);
-        eprintln!("Literal dynamic imports ({extension}, {profile}) matched Node after source removal: {}", binary.display());
+        eprintln!(
+            "Literal dynamic imports ({extension}, {profile}) matched Node after source removal: {}",
+            binary.display()
+        );
     }
 }
 
@@ -357,7 +585,9 @@ fn write_captured_reference_fixture(directory: &Path, extension: &str) -> std::p
     use std::fs;
     fs::create_dir_all(directory).unwrap();
     let entry = directory.join(format!("entry.{extension}"));
-    fs::write(&entry, r#"
+    fs::write(
+        &entry,
+        r#"
 function exercise() {
   'use strict';
   const errors = [], effects = [];
@@ -376,7 +606,9 @@ function exercise() {
   return {errors, effects, assigned, initialized, sameCause};
 }
 console.log(JSON.stringify(exercise()));
-"#).unwrap();
+"#,
+    )
+    .unwrap();
     entry
 }
 
@@ -387,37 +619,80 @@ fn captured_reference_expectation() -> serde_json::Value {
 
 fn qualify_captured_references(profile: &str, support: Option<String>) {
     use std::{fs, process::Command};
-    let directory = std::env::temp_dir().join(format!("quench captured reference native, {profile}-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!(
+        "quench captured reference native, {profile}-{}",
+        std::process::id()
+    ));
     fs::create_dir(&directory).unwrap();
     let sdk = directory.join("support.jsonl");
-    if let Some(support) = &support { fs::write(&sdk, support).unwrap(); }
+    if let Some(support) = &support {
+        fs::write(&sdk, support).unwrap();
+    }
     for extension in ["cjs", "cts", "mjs", "mts"] {
         let sources = directory.join(format!("{extension}-sources"));
         let entry = write_captured_reference_fixture(&sources, extension);
         let binary = directory.join(extension);
         let report = directory.join(format!("{extension}.json"));
         let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
-        compiler.arg("compile").arg(&entry).arg("-o").arg(&binary).args(["--profile", profile])
-            .arg("--report").arg(&report);
-        if support.is_some() { compiler.arg("--sdk-report").arg(&sdk); }
+        compiler
+            .arg("compile")
+            .arg(&entry)
+            .arg("-o")
+            .arg(&binary)
+            .args(["--profile", profile])
+            .arg("--report")
+            .arg(&report);
+        if support.is_some() {
+            compiler.arg("--sdk-report").arg(&sdk);
+        }
         let compiled = compiler.output().unwrap();
-        assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+        assert!(
+            compiled.status.success(),
+            "{}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
         fs::remove_dir_all(sources).unwrap();
-        let actual = Command::new(&binary).env_clear().current_dir(&directory).output().unwrap();
-        assert!(actual.status.success(), "{}", String::from_utf8_lossy(&actual.stderr));
-        assert!(actual.stderr.is_empty(), "{}", String::from_utf8_lossy(&actual.stderr));
-        assert_eq!(serde_json::from_slice::<serde_json::Value>(&actual.stdout).unwrap(), captured_reference_expectation());
-        assert_reduced_payload(&serde_json::from_slice(&fs::read(report).unwrap()).unwrap(), &binary);
-        eprintln!("Captured references ({extension}, {profile}) matched Test262 semantics after source removal: {}", binary.display());
+        let actual = Command::new(&binary)
+            .env_clear()
+            .current_dir(&directory)
+            .output()
+            .unwrap();
+        assert!(
+            actual.status.success(),
+            "{}",
+            String::from_utf8_lossy(&actual.stderr)
+        );
+        assert!(
+            actual.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&actual.stderr)
+        );
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&actual.stdout).unwrap(),
+            captured_reference_expectation()
+        );
+        assert_reduced_payload(
+            &serde_json::from_slice(&fs::read(report).unwrap()).unwrap(),
+            &binary,
+        );
+        eprintln!(
+            "Captured references ({extension}, {profile}) matched Test262 semantics after source removal: {}",
+            binary.display()
+        );
     }
 }
 
 fn qualify_literal_function_constructors(profile: &str, support: Option<String>) {
     use std::{fs, process::Command};
-    let directory = std::env::temp_dir().join(format!("quench function native, {profile}-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!(
+        "quench function native, {profile}-{}",
+        std::process::id()
+    ));
     fs::create_dir(&directory).unwrap();
     let sdk = directory.join("support.jsonl");
-    if let Some(support) = &support { fs::write(&sdk, support).unwrap(); }
+    if let Some(support) = &support {
+        fs::write(&sdk, support).unwrap();
+    }
     for extension in ["cjs", "cts", "mjs", "mts"] {
         let sources = directory.join(extension);
         fs::create_dir(&sources).unwrap();
@@ -445,19 +720,47 @@ fn qualify_literal_function_constructors(profile: &str, support: Option<String>)
             }
             exercise();
         "#).unwrap();
-        let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into())).arg(&entry).output().unwrap();
-        assert!(oracle.status.success(), "{}", String::from_utf8_lossy(&oracle.stderr));
+        let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+            .arg(&entry)
+            .output()
+            .unwrap();
+        assert!(
+            oracle.status.success(),
+            "{}",
+            String::from_utf8_lossy(&oracle.stderr)
+        );
         let binary = directory.join(format!("{extension}-native"));
         let report = directory.join(format!("{extension}.json"));
         let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
-        compiler.arg("compile").arg(&entry).arg("-o").arg(&binary).args(["--profile", profile, "--static-source"])
-            .arg("--report").arg(&report);
-        if support.is_some() { compiler.arg("--sdk-report").arg(&sdk); }
+        compiler
+            .arg("compile")
+            .arg(&entry)
+            .arg("-o")
+            .arg(&binary)
+            .args(["--profile", profile, "--static-source"])
+            .arg("--report")
+            .arg(&report);
+        if support.is_some() {
+            compiler.arg("--sdk-report").arg(&sdk);
+        }
         let compiled = compiler.output().unwrap();
-        assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+        assert!(
+            compiled.status.success(),
+            "{}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
         fs::remove_dir_all(sources).unwrap();
-        let native = Command::new(&binary).env_clear().current_dir(&directory).output().unwrap();
-        assert_eq!(native.status.code(), oracle.status.code(), "{}", String::from_utf8_lossy(&native.stderr));
+        let native = Command::new(&binary)
+            .env_clear()
+            .current_dir(&directory)
+            .output()
+            .unwrap();
+        assert_eq!(
+            native.status.code(),
+            oracle.status.code(),
+            "{}",
+            String::from_utf8_lossy(&native.stderr)
+        );
         assert_eq!(native.stdout, oracle.stdout);
         assert_eq!(native.stderr, oracle.stderr);
         let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
@@ -465,6 +768,9 @@ fn qualify_literal_function_constructors(profile: &str, support: Option<String>)
         assert_eq!(report["source_support_selection"], "static");
         assert_eq!(report["requested_support_profile"], profile);
         assert_reduced_payload(&report, &binary);
-        eprintln!("Function constructors ({extension}, {profile}) matched Node after source removal: {}", binary.display());
+        eprintln!(
+            "Function constructors ({extension}, {profile}) matched Node after source removal: {}",
+            binary.display()
+        );
     }
 }

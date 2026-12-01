@@ -1339,9 +1339,8 @@ fn median_sub_scores(sub_scores: &[SubScores], requested_rounds: usize) -> Optio
     if sub_scores.len() != requested_rounds {
         return None;
     }
-    let median_of = |select: fn(&SubScores) -> f64| {
-        median(&sub_scores.iter().map(select).collect::<Vec<_>>())
-    };
+    let median_of =
+        |select: fn(&SubScores) -> f64| median(&sub_scores.iter().map(select).collect::<Vec<_>>());
     Some(SubScores {
         first: median_of(|scores| scores.first),
         worst: median_of(|scores| scores.worst),

@@ -44,7 +44,11 @@ impl Vm {
     }
 
     #[cfg(feature = "profile-aggregate")]
-    pub(super) fn snapshot_method_cache_entries(&mut self, entries: Vec<(usize, MethodCache)>, reason: usize) {
+    pub(super) fn snapshot_method_cache_entries(
+        &mut self,
+        entries: Vec<(usize, MethodCache)>,
+        reason: usize,
+    ) {
         let records: Vec<_> = entries
             .into_iter()
             .filter_map(|(site, entry)| {
@@ -95,7 +99,13 @@ impl Vm {
     }
 
     #[cfg(feature = "profile-aggregate")]
-    pub(super) fn profile_method_refill(&mut self, site: usize, shape: u32, proto: Value, target: CallTarget) {
+    pub(super) fn profile_method_refill(
+        &mut self,
+        site: usize,
+        shape: u32,
+        proto: Value,
+        target: CallTarget,
+    ) {
         let invalidated = self
             .invalidated_methods
             .remove(&MethodCacheKey { site, shape, proto });

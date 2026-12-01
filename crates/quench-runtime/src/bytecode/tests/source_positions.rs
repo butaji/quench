@@ -11,17 +11,31 @@ fn fused_field_source_locations_survive_binary_round_trip_and_validate_coordinat
             crate::Engine::specialize_unspecialized(source, "fused-field-binary.js")
         } else {
             crate::Engine::specialize(source, "fused-field-binary.js")
-        }.unwrap();
-        let path = std::env::temp_dir().join(format!("quench-fused-source-{}-{generic}", std::process::id()));
+        }
+        .unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "quench-fused-source-{}-{generic}",
+            std::process::id()
+        ));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path).unwrap();
-        crate::Runtime::new(crate::SystemHost).execute(&decoded).unwrap();
-        let site = program.field_sites.iter().position(|site| site.second.is_some()).expect("nested field site");
+        crate::Runtime::new(crate::SystemHost)
+            .execute(&decoded)
+            .unwrap();
+        let site = program
+            .field_sites
+            .iter()
+            .position(|site| site.second.is_some())
+            .expect("nested field site");
         for offset in [u32::MAX - 1] {
             let mut invalid = program.clone();
             invalid.field_sites[site].sources[0] = offset;
             invalid.write_binary(&path).unwrap();
-            assert!(ResidualProgram::read_binary(&path).unwrap_err().contains("invalid field site"));
+            assert!(
+                ResidualProgram::read_binary(&path)
+                    .unwrap_err()
+                    .contains("invalid field site")
+            );
         }
         std::fs::remove_file(path).unwrap();
     }
@@ -30,7 +44,10 @@ fn fused_field_source_locations_survive_binary_round_trip_and_validate_coordinat
 #[test]
 fn source_lines_share_javascript_boundaries_and_preserve_wrapper_origins() {
     let text = "a\r\nb\rc\nd\u{2028}e\u{2029}";
-    assert_eq!(super::super::source_line_starts(text).collect::<Vec<_>>(), [0, 3, 5, 7, 11, 15]);
+    assert_eq!(
+        super::super::source_line_starts(text).collect::<Vec<_>>(),
+        [0, 3, 5, 7, 11, 15]
+    );
     let source = super::super::ProgramSource {
         text: super::super::SourceText::Shared(text.into()),
         typescript: false,
@@ -83,10 +100,22 @@ fn source_layout_maps_offsets_to_utf16_lines_and_columns() {
     let text = "ab\n\u{1F600}c\r\nd";
     let layout = SourceLayout::of(text);
     let expected = [
-        (0, (1, 1)), (1, (1, 2)), (2, (1, 3)), (3, (2, 1)), (7, (2, 3)), (8, (2, 4)), (9, (2, 5)), (10, (3, 1)), (11, (3, 2)),
+        (0, (1, 1)),
+        (1, (1, 2)),
+        (2, (1, 3)),
+        (3, (2, 1)),
+        (7, (2, 3)),
+        (8, (2, 4)),
+        (9, (2, 5)),
+        (10, (3, 1)),
+        (11, (3, 2)),
     ];
     for (offset, (line, column)) in expected {
-        assert_eq!(layout.line_column(offset), SourcePosition { line, column }, "offset {offset}");
+        assert_eq!(
+            layout.line_column(offset),
+            SourcePosition { line, column },
+            "offset {offset}"
+        );
     }
 }
 
@@ -95,9 +124,18 @@ fn source_positions_round_trip_every_delta_shape() {
     let positions = [
         SourceOffset { pc: 0, offset: 40 },
         SourceOffset { pc: 1, offset: 7 },
-        SourceOffset { pc: 9, offset: 200_000 },
-        SourceOffset { pc: 300, offset: 200_001 },
-        SourceOffset { pc: u32::MAX, offset: u32::MAX },
+        SourceOffset {
+            pc: 9,
+            offset: 200_000,
+        },
+        SourceOffset {
+            pc: 300,
+            offset: 200_001,
+        },
+        SourceOffset {
+            pc: u32::MAX,
+            offset: u32::MAX,
+        },
     ];
     let table = positions.into_iter().collect::<SourcePositions>();
     assert_eq!(table.iter().collect::<Vec<_>>(), positions);

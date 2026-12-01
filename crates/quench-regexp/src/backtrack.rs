@@ -32,16 +32,17 @@ use matcher::{Admission, AssertionTest};
 mod insts;
 pub use insts::{Assertion, Inst, UnitTest};
 pub(crate) use insts::{FOLDED_WORD_UNITS, LINE_TERMINATORS, WORD_UNITS};
-use native::NativeSlot;
 pub use machine::CAPTURE_REGISTERS;
-use specialize::{replay, step, Concrete, Cursor, Replay, Step};
+use native::NativeSlot;
+use specialize::{Concrete, Cursor, Replay, Step, replay, step};
 pub(crate) use workspace::recycle_captures;
 use workspace::{AnchoredRun, ClassRun, anchored_run_of, class_run_of};
 
 use super::{
-    canonical, canonical_preimages_of, class_is_single_unit, class_match_widths, class_max_width, class_item_matches, class_matches, equal, escape_matches, is_line_terminator, merge_flags,
-    literal_finder, Backreference, ClassExpr, ClassItem, ClassKind, Expr, Flags, LiteralFinder, Lookaround,
-    Unit, ASCII_MAX,
+    ASCII_MAX, Backreference, ClassExpr, ClassItem, ClassKind, Expr, Flags, LiteralFinder,
+    Lookaround, Unit, canonical, canonical_preimages_of, class_is_single_unit, class_item_matches,
+    class_match_widths, class_matches, class_max_width, equal, escape_matches, is_line_terminator,
+    literal_finder, merge_flags,
 };
 
 /// A register holding no position: an unset capture bound.
@@ -139,7 +140,9 @@ impl AsciiTable {
 }
 
 fn ascii_table(ascii: u128) -> AsciiTable {
-    AsciiTable(std::array::from_fn(|word| (ascii >> (word as u32 * u64::BITS)) as u64))
+    AsciiTable(std::array::from_fn(|word| {
+        (ascii >> (word as u32 * u64::BITS)) as u64
+    }))
 }
 
 /// A set a program's instructions test units against: the set with its `AsciiTable`.
@@ -229,8 +232,14 @@ impl UnitSet {
             // Two sets of exact member ranges are one: a fold over an alternation of classes
             // tests one sorted range list rather than every branch's.
             (
-                Beyond::Ranges { ranges: left, negative: false },
-                Beyond::Ranges { ranges: right, negative: false },
+                Beyond::Ranges {
+                    ranges: left,
+                    negative: false,
+                },
+                Beyond::Ranges {
+                    ranges: right,
+                    negative: false,
+                },
             ) => Beyond::Ranges {
                 ranges: coalesced_ranges(left.iter().chain(right.iter()).copied().collect()),
                 negative: false,
@@ -286,7 +295,9 @@ impl Beyond {
     fn ascii_mask(&self) -> u128 {
         match self {
             Self::Never => 0,
-            Self::Either(either) => either.iter().fold(0, |bits, beyond| bits | beyond.ascii_mask()),
+            Self::Either(either) => either
+                .iter()
+                .fold(0, |bits, beyond| bits | beyond.ascii_mask()),
             Self::Ranges { ranges, negative } => {
                 let members = ranges
                     .iter()
@@ -295,7 +306,11 @@ impl Beyond {
                 if *negative { !members } else { members }
             }
             Self::Literal { value, unicode } => folded_ascii_mask(*value, *unicode),
-            Self::Class { class, ignore_case, unicode } => class_ascii_mask(class, *ignore_case, *unicode),
+            Self::Class {
+                class,
+                ignore_case,
+                unicode,
+            } => class_ascii_mask(class, *ignore_case, *unicode),
             _ => (0..ASCII_UNITS)
                 .filter(|value| self.matches(*value))
                 .fold(0u128, |bits, value| bits | 1 << value),
@@ -356,7 +371,10 @@ fn folded_ascii_mask(value: u32, unicode: bool) -> u128 {
 /// The ASCII units `class` admits (`class_matches`), combined from each item's as its kind
 /// combines their tests.
 fn class_ascii_mask(class: &ClassExpr, ignore_case: bool, unicode: bool) -> u128 {
-    let mut items = class.items.iter().map(|item| class_item_ascii_mask(item, ignore_case, unicode));
+    let mut items = class
+        .items
+        .iter()
+        .map(|item| class_item_ascii_mask(item, ignore_case, unicode));
     let members = match class.kind {
         ClassKind::Union => items.fold(0, |bits, item| bits | item),
         ClassKind::Intersection => items.fold(u128::MAX, |bits, item| bits & item),
@@ -392,19 +410,29 @@ fn folded_range_ascii_mask(min: u32, max: u32, unicode: bool) -> u128 {
         static MASKS: RefCell<std::collections::HashMap<(u32, u32, bool), u128>> = RefCell::new(Default::default());
     }
     MASKS.with(|masks| {
-        *masks.borrow_mut().entry((min, max, unicode)).or_insert_with(|| {
-            let range = ClassItem::Range(min, max);
-            (0..ASCII_UNITS)
-                .filter(|unit| class_item_matches(&range, *unit, true, unicode))
-                .fold(0u128, |bits, unit| bits | 1 << unit)
-        })
+        *masks
+            .borrow_mut()
+            .entry((min, max, unicode))
+            .or_insert_with(|| {
+                let range = ClassItem::Range(min, max);
+                (0..ASCII_UNITS)
+                    .filter(|unit| class_item_matches(&range, *unit, true, unicode))
+                    .fold(0u128, |bits, unit| bits | 1 << unit)
+            })
     })
 }
 
 /// The class escapes, in `escape_ascii_mask`'s table order.
 const CLASS_ESCAPES: [oxc::regular_expression::ast::CharacterClassEscapeKind; 6] = {
     use oxc::regular_expression::ast::CharacterClassEscapeKind as Escape;
-    [Escape::D, Escape::NegativeD, Escape::S, Escape::NegativeS, Escape::W, Escape::NegativeW]
+    [
+        Escape::D,
+        Escape::NegativeD,
+        Escape::S,
+        Escape::NegativeS,
+        Escape::W,
+        Escape::NegativeW,
+    ]
 };
 
 /// One mask per flag pair, indexed by `ignore_case` then `unicode`.
@@ -434,8 +462,15 @@ const ESCAPE_ASCII_MASKS: [FlagMasks; CLASS_ESCAPES.len()] = {
 };
 
 /// The ASCII units a class escape admits under the flags (`ESCAPE_ASCII_MASKS`).
-fn escape_ascii_mask(escape: oxc::regular_expression::ast::CharacterClassEscapeKind, ignore_case: bool, unicode: bool) -> u128 {
-    let index = CLASS_ESCAPES.iter().position(|known| *known == escape).expect("every class escape has a mask");
+fn escape_ascii_mask(
+    escape: oxc::regular_expression::ast::CharacterClassEscapeKind,
+    ignore_case: bool,
+    unicode: bool,
+) -> u128 {
+    let index = CLASS_ESCAPES
+        .iter()
+        .position(|known| *known == escape)
+        .expect("every class escape has a mask");
     ESCAPE_ASCII_MASKS[index][usize::from(ignore_case)][usize::from(unicode)]
 }
 
@@ -625,9 +660,18 @@ impl Compiler {
             return Inst::Split { alternative };
         }
         match starts(body, flags) {
-            Some(Starts { at_start, at_end, units, .. }) => {
+            Some(Starts {
+                at_start,
+                at_end,
+                units,
+                ..
+            }) => {
                 let units = self.add_set(units);
-                self.guards.push(Admission { at_start, at_end, units });
+                self.guards.push(Admission {
+                    at_start,
+                    at_end,
+                    units,
+                });
                 Inst::GuardedSplit {
                     alternative,
                     guard: self.guards.len() as u32 - 1,
@@ -657,7 +701,9 @@ impl Compiler {
             Expr::Dot => self.set(Beyond::Dot {
                 dot_all: flags.dot_all,
             }),
-            Expr::Class(class) if class_is_single_unit(class) => self.set(Beyond::class(class, flags.ignore_case, flags.unicode)),
+            Expr::Class(class) if class_is_single_unit(class) => {
+                self.set(Beyond::class(class, flags.ignore_case, flags.unicode))
+            }
             _ => return Ok(None),
         }))
     }
@@ -681,8 +727,14 @@ impl PrefixUnit {
     fn of(ascii: u128) -> Option<Self> {
         let low = ascii.trailing_zeros() as u8;
         match ascii.count_ones() {
-            1 => Some(Self { folded: low, case_bit: 0 }),
-            2 if ascii == Self::case_pair(low) => Some(Self { folded: low | ASCII_CASE_BIT, case_bit: ASCII_CASE_BIT }),
+            1 => Some(Self {
+                folded: low,
+                case_bit: 0,
+            }),
+            2 if ascii == Self::case_pair(low) => Some(Self {
+                folded: low | ASCII_CASE_BIT,
+                case_bit: ASCII_CASE_BIT,
+            }),
             _ => None,
         }
     }
@@ -722,9 +774,14 @@ impl Prefix {
             return None;
         }
         if units.iter().all(|unit| unit.case_bit == 0) {
-            return Some(Self::Exact(literal_finder(&units.iter().map(|unit| unit.folded).collect::<Vec<_>>())));
+            return Some(Self::Exact(literal_finder(
+                &units.iter().map(|unit| unit.folded).collect::<Vec<_>>(),
+            )));
         }
-        let anchor = units.iter().position(|unit| unit.case_bit == 0).unwrap_or(0);
+        let anchor = units
+            .iter()
+            .position(|unit| unit.case_bit == 0)
+            .unwrap_or(0);
         Some(Self::Folded {
             units: units.into(),
             anchor,
@@ -739,9 +796,16 @@ impl Prefix {
             Self::Exact(finder) => {
                 // A start after `last` is no answer, so the scan stops where such a match begins.
                 let end = last.saturating_add(finder.needle().len()).min(bytes.len());
-                bytes.get(from..end).and_then(|window| finder.find(window)).map(|offset| from + offset)
+                bytes
+                    .get(from..end)
+                    .and_then(|window| finder.find(window))
+                    .map(|offset| from + offset)
             }
-            Self::Folded { units, anchor, scan } => Self::find_folded(units, *anchor, *scan, bytes, from, last),
+            Self::Folded {
+                units,
+                anchor,
+                scan,
+            } => Self::find_folded(units, *anchor, *scan, bytes, from, last),
         }
     }
 
@@ -761,7 +825,11 @@ impl Prefix {
                 return None;
             }
             let candidate = bytes.get(start..start + units.len())?;
-            if candidate.iter().zip(units).all(|(unit, prefix)| prefix.admits(*unit)) {
+            if candidate
+                .iter()
+                .zip(units)
+                .all(|(unit, prefix)| prefix.admits(*unit))
+            {
                 return Some(start);
             }
             from = start + 1;
@@ -769,7 +837,6 @@ impl Prefix {
         None
     }
 }
-
 
 /// Where a match can start: at the subject's start when `at_start`, at its end when
 /// `at_end`, and wherever the unit there is in `units`. `only_at_start` is derived: no unit
@@ -851,7 +918,11 @@ const SCAN_BLOCK: usize = 16;
 
 impl StartRanges {
     fn of(ascii: u128) -> Option<Self> {
-        let mut ranges = Self { low: [0; START_SCAN_RANGES], high: [0; START_SCAN_RANGES], count: 0 };
+        let mut ranges = Self {
+            low: [0; START_SCAN_RANGES],
+            high: [0; START_SCAN_RANGES],
+            count: 0,
+        };
         // Each step takes the lowest run of set bits, then clears it: adding the run's
         // lowest bit carries through the whole run.
         let mut rest = ascii;
@@ -896,7 +967,10 @@ impl StartBytes {
             return None;
         }
         let mut bytes = [0; START_SCAN_BYTES];
-        for (slot, unit) in bytes.iter_mut().zip((0..ASCII_UNITS).filter(|unit| ascii >> unit & 1 != 0)) {
+        for (slot, unit) in bytes
+            .iter_mut()
+            .zip((0..ASCII_UNITS).filter(|unit| ascii >> unit & 1 != 0))
+        {
             *slot = unit as u8;
         }
         Some(Self { bytes, count })
@@ -1022,7 +1096,10 @@ impl Lookahead {
                 }
             }
         }
-        Some(Box::new(Self { table, length: units.len() }))
+        Some(Box::new(Self {
+            table,
+            length: units.len(),
+        }))
     }
 
     /// The first start from `from` through `last` in `bytes`, an ASCII subject, that
@@ -1049,7 +1126,9 @@ impl Lookahead {
             return false;
         };
         units.iter().enumerate().all(|(position, unit)| {
-            self.table.get(usize::from(*unit)).is_some_and(|bits| bits >> position & 1 != 0)
+            self.table
+                .get(usize::from(*unit))
+                .is_some_and(|bits| bits >> position & 1 != 0)
         })
     }
 }
@@ -1067,7 +1146,9 @@ fn lookahead_units(expr: &Expr, flags: Flags, units: &mut Vec<u128>) -> Option<K
         Expr::Sequence(parts) => sequence_units(parts, flags, units),
         Expr::Alternation(alternatives) => alternation_units(alternatives, flags, units),
         Expr::Capture { body, .. } => lookahead_units(body, flags, units),
-        Expr::Mode { body, flags: local } => lookahead_units(body, merge_flags(flags, *local), units),
+        Expr::Mode { body, flags: local } => {
+            lookahead_units(body, merge_flags(flags, *local), units)
+        }
         Expr::Repeat { body, min, max, .. } => repeat_units(body, (*min, *max), flags, units),
         Expr::Assertion(_) | Expr::Lookaround { .. } => Some(Known::Whole),
         Expr::Backreference(_) => Some(Known::Partly),
@@ -1129,13 +1210,22 @@ fn alternation_units(alternatives: &[Expr], flags: Flags, units: &mut Vec<u128>)
 
 /// `lookahead_units` for a repeat of `body` between `bounds` (`min`, `max`): its `min` copies,
 /// and whole only for a fixed count.
-fn repeat_units(body: &Expr, (min, max): (usize, Option<usize>), flags: Flags, units: &mut Vec<u128>) -> Option<Known> {
+fn repeat_units(
+    body: &Expr,
+    (min, max): (usize, Option<usize>),
+    flags: Flags,
+    units: &mut Vec<u128>,
+) -> Option<Known> {
     for _ in 0..min {
         if lookahead_units(body, flags, units)? == Known::Partly {
             return Some(Known::Partly);
         }
     }
-    Some(if max == Some(min) { Known::Whole } else { Known::Partly })
+    Some(if max == Some(min) {
+        Known::Whole
+    } else {
+        Known::Partly
+    })
 }
 
 /// Whether `lookahead_units` knew every unit of an expression's matches (a fixed number of
@@ -1197,12 +1287,13 @@ fn consuming_starts(expr: &Expr, flags: Flags) -> Option<Starts> {
         Expr::Class(class) if class_is_single_unit(class) => {
             units(Beyond::class(class, flags.ignore_case, flags.unicode))
         }
-        Expr::Sequence(parts) => {
-            sequence_consuming_starts(parts, flags).map(|(found, _)| found.unwrap_or_else(Starts::none))
-        }
-        Expr::Alternation(alternatives) => alternatives.iter().try_fold(Starts::none(), |all, alternative| {
-            Some(all.union(consuming_starts(alternative, flags)?))
-        }),
+        Expr::Sequence(parts) => sequence_consuming_starts(parts, flags)
+            .map(|(found, _)| found.unwrap_or_else(Starts::none)),
+        Expr::Alternation(alternatives) => alternatives
+            .iter()
+            .try_fold(Starts::none(), |all, alternative| {
+                Some(all.union(consuming_starts(alternative, flags)?))
+            }),
         Expr::Capture { body, .. } | Expr::Repeat { body, .. } => consuming_starts(body, flags),
         Expr::Mode { body, flags: local } => consuming_starts(body, merge_flags(flags, *local)),
         Expr::Assertion(_) | Expr::Lookaround { .. } => Some(Starts::none()),
@@ -1219,7 +1310,6 @@ fn sequence_starts(parts: &[Expr], flags: Flags) -> Option<Starts> {
         (_, false) => None,
     }
 }
-
 
 /// The units a match of a pattern anchored at the subject's start can consume first: the
 /// starts (`sequence_consuming_starts`) of the parts after its leading anchor, when they
@@ -1255,10 +1345,22 @@ fn nullable(expr: &Expr) -> bool {
 /// `sets` with a byte table for each set a unit repeat scans (`Program::run_end`).
 fn scanned_sets(mut sets: Vec<MatchSet>, instructions: &[Inst]) -> Box<[MatchSet]> {
     for instruction in instructions {
-        if let Inst::UnitRepeat { test: UnitTest::Set(set), .. } | Inst::UnitRepeatBack { test: UnitTest::Set(set), .. } = *instruction {
+        if let Inst::UnitRepeat {
+            test: UnitTest::Set(set),
+            ..
+        }
+        | Inst::UnitRepeatBack {
+            test: UnitTest::Set(set),
+            ..
+        } = *instruction
+        {
             let set = &mut sets[set as usize];
             let ascii = set.table;
-            set.bytes.get_or_insert_with(|| Box::new(std::array::from_fn(|unit| unit < ASCII_UNITS as usize && ascii.contains(unit as u8))));
+            set.bytes.get_or_insert_with(|| {
+                Box::new(std::array::from_fn(|unit| {
+                    unit < ASCII_UNITS as usize && ascii.contains(unit as u8)
+                }))
+            });
         }
     }
     sets.into_boxed_slice()
@@ -1268,14 +1370,21 @@ fn scanned_sets(mut sets: Vec<MatchSet>, instructions: &[Inst]) -> Box<[MatchSet
 /// non-empty and its first instructions are all units.
 fn prefix_entry(prefix_length: usize, anchored: bool, instructions: &[Inst]) -> Option<u32> {
     u32::try_from(prefix_length).ok().filter(|length| {
-        !anchored && *length > 0 && instructions[..prefix_length].iter().all(|instruction| matches!(instruction, Inst::Unit(_)))
+        !anchored
+            && *length > 0
+            && instructions[..prefix_length]
+                .iter()
+                .all(|instruction| matches!(instruction, Inst::Unit(_)))
     })
 }
 
 impl Program {
     /// The program for `expr`, or `None` when it uses a construct this matcher does not run.
     pub(crate) fn compile(expr: &Expr, flags: Flags, capture_count: usize) -> Option<Self> {
-        let mut compiler = Compiler { registers: u32::try_from(2 * capture_count).ok()?, ..Compiler::default() };
+        let mut compiler = Compiler {
+            registers: u32::try_from(2 * capture_count).ok()?,
+            ..Compiler::default()
+        };
         compiler.compile(expr, flags).ok()?;
         compiler.emit(Inst::Match);
         let mut prefix = Vec::new();
@@ -1285,8 +1394,13 @@ impl Program {
         let entry = prefix_entry(prefix.len(), anchored, &compiler.instructions);
         let class_run = class_run_of(&compiler.instructions, &compiler.sets, capture_count);
         possessive::mark(&mut compiler.instructions, &compiler.sets);
-        let restart_skip = possessive::restart_skip(&compiler.instructions, anchored || !prefix.is_empty());
-        let inner_literal = possessive::run_then_literal(&compiler.instructions, &compiler.sets, anchored || !prefix.is_empty());
+        let restart_skip =
+            possessive::restart_skip(&compiler.instructions, anchored || !prefix.is_empty());
+        let inner_literal = possessive::run_then_literal(
+            &compiler.instructions,
+            &compiler.sets,
+            anchored || !prefix.is_empty(),
+        );
         Some(Self {
             class_run,
             restart_skip,
@@ -1302,11 +1416,21 @@ impl Program {
             capture_count,
             register_count: compiler.registers as usize,
             anchored,
-            anchored_first: anchored.then(|| anchored_first_units(expr, flags)).flatten().map(|units| Box::new(MatchSet::from(units))),
-            scan: starts.as_ref().map_or(AsciiScan::Nothing, |starts| AsciiScan::of(starts.units.ascii)),
+            anchored_first: anchored
+                .then(|| anchored_first_units(expr, flags))
+                .flatten()
+                .map(|units| Box::new(MatchSet::from(units))),
+            scan: starts.as_ref().map_or(AsciiScan::Nothing, |starts| {
+                AsciiScan::of(starts.units.ascii)
+            }),
             starts: starts.map(MatchStarts::from),
-            literal_length: (whole_literal && capture_count == 0 && !prefix.is_empty()).then_some(prefix.len()),
-            lookahead: if prefix.is_empty() { Lookahead::of(expr, flags) } else { None },
+            literal_length: (whole_literal && capture_count == 0 && !prefix.is_empty())
+                .then_some(prefix.len()),
+            lookahead: if prefix.is_empty() {
+                Lookahead::of(expr, flags)
+            } else {
+                None
+            },
             prefix: Prefix::of(&prefix),
             entry,
         })
@@ -1375,11 +1499,13 @@ impl Program {
                 debug_assert!(table.is_some());
                 // SAFETY: as above, a scanned set has its table.
                 let table = unsafe { table.unwrap_unchecked() };
-                bytes[from..to].iter().position(|unit| !table[usize::from(*unit)])
+                bytes[from..to]
+                    .iter()
+                    .position(|unit| !table[usize::from(*unit)])
             }
-            (UnitTest::Exact(expected), Some(bytes)) => {
-                bytes[from..to].iter().position(|unit| u32::from(*unit) != expected)
-            }
+            (UnitTest::Exact(expected), Some(bytes)) => bytes[from..to]
+                .iter()
+                .position(|unit| u32::from(*unit) != expected),
             (test, None) => (from..to).position(|index| !self.test(test, text.unit(index))),
         };
         taken.map_or(to, |taken| from + taken)
@@ -1387,16 +1513,26 @@ impl Program {
 
     /// `run_end` read backward: the start of the run of units that pass `test` ending at
     /// `from`, going down to at most `to` (`to <= from`).
-    fn run_start_back<T: Text + ?Sized>(&self, test: UnitTest, text: &T, from: usize, to: usize) -> usize {
+    fn run_start_back<T: Text + ?Sized>(
+        &self,
+        test: UnitTest,
+        text: &T,
+        from: usize,
+        to: usize,
+    ) -> usize {
         let kept = match (test, text.bytes()) {
             (UnitTest::Set(set), Some(bytes)) => {
                 let table = self.sets[set as usize].bytes.as_deref();
                 debug_assert!(table.is_some());
                 // SAFETY: a scanned set has its table (`Program::compile`).
                 let table = unsafe { table.unwrap_unchecked() };
-                bytes[to..from].iter().rposition(|unit| !table[usize::from(*unit)])
+                bytes[to..from]
+                    .iter()
+                    .rposition(|unit| !table[usize::from(*unit)])
             }
-            (UnitTest::Exact(expected), Some(bytes)) => bytes[to..from].iter().rposition(|unit| u32::from(*unit) != expected),
+            (UnitTest::Exact(expected), Some(bytes)) => bytes[to..from]
+                .iter()
+                .rposition(|unit| u32::from(*unit) != expected),
             (test, None) => (to..from).rposition(|index| !self.test(test, text.unit(index))),
         };
         kept.map_or(to, |failed| to + failed + 1)
@@ -1404,13 +1540,21 @@ impl Program {
 
     /// The first match at a position from `first`, trying only `first` when `sticky`, with
     /// its captures collected where `captures` asks for them.
-    pub(crate) fn find<T: Text + ?Sized>(&self, text: &T, first: usize, sticky: bool, captures: bool) -> Option<Found> {
+    pub(crate) fn find<T: Text + ?Sized>(
+        &self,
+        text: &T,
+        first: usize,
+        sticky: bool,
+        captures: bool,
+    ) -> Option<Found> {
         self.search(text, first, sticky, |registers, spare| {
             if !captures || self.capture_count == 0 {
                 return Vec::new();
             }
             let bounds = registers[..2 * self.capture_count]
-                .as_chunks::<2>().0.iter()
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|bounds| (bounds[0] != UNSET).then(|| bounds[0]..bounds[1]));
             let mut collected = std::mem::take(spare);
             collected.clear();
@@ -1420,15 +1564,28 @@ impl Program {
     }
 
     /// `find`'s match bounds alone: its captures are never collected.
-    pub(crate) fn find_bounds<T: Text + ?Sized>(&self, text: &T, first: usize, sticky: bool) -> Option<Range<usize>> {
-        self.find(text, first, sticky, false).map(|found| found.start..found.end)
+    pub(crate) fn find_bounds<T: Text + ?Sized>(
+        &self,
+        text: &T,
+        first: usize,
+        sticky: bool,
+    ) -> Option<Range<usize>> {
+        self.find(text, first, sticky, false)
+            .map(|found| found.start..found.end)
     }
 
     /// Where a run of a search from `first` starts, once the start scan has found it: `None`
     /// where no run can match (`next_start`, and an anchored pattern's first units).
     #[inline(always)]
-    fn run_start<T: Text + ?Sized>(&self, text: &T, first: usize, sticky: bool) -> Option<(usize, Search)> {
-        let search = Search { last: if sticky { first } else { text.len() } };
+    fn run_start<T: Text + ?Sized>(
+        &self,
+        text: &T,
+        first: usize,
+        sticky: bool,
+    ) -> Option<(usize, Search)> {
+        let search = Search {
+            last: if sticky { first } else { text.len() },
+        };
         let start = self.next_start(text, first, search.last)?;
         // An anchored search has the one start, which a first unit outside the anchored
         // pattern's first units fails before a run.
@@ -1457,7 +1614,10 @@ impl Program {
                 captures: Vec::new(),
             });
         }
-        if let Some(found) = self.class_run_found(text, first, sticky).or_else(|| self.anchored_run_found(text, first)) {
+        if let Some(found) = self
+            .class_run_found(text, first, sticky)
+            .or_else(|| self.anchored_run_found(text, first))
+        {
             return found;
         }
         let (start, search) = self.run_start(text, first, sticky)?;
@@ -1478,7 +1638,13 @@ impl Program {
     /// `literal` (`inner_literal`): the start of the run, from `from` on, before the first
     /// occurrence of the byte that has one.
     #[inline(always)]
-    fn inner_literal_start(&self, bytes: &[u8], (run, literal): (UnitTest, u8), from: usize, last: usize) -> Option<usize> {
+    fn inner_literal_start(
+        &self,
+        bytes: &[u8],
+        (run, literal): (UnitTest, u8),
+        from: usize,
+        last: usize,
+    ) -> Option<usize> {
         let mut at = from;
         loop {
             let found = at + find_byte(literal, bytes.get(at..)?)?;
@@ -1497,7 +1663,9 @@ impl Program {
     #[inline(always)]
     pub(crate) fn refuses_start(&self, bytes: &[u8], at: usize) -> bool {
         match &self.starts {
-            Some(starts) if !starts.at_start && !starts.at_end => bytes.get(at).is_none_or(|unit| !starts.units.table.contains(*unit)),
+            Some(starts) if !starts.at_start && !starts.at_end => bytes
+                .get(at)
+                .is_none_or(|unit| !starts.units.table.contains(*unit)),
             _ => false,
         }
     }
@@ -1546,7 +1714,9 @@ impl Program {
         }
         match &self.starts {
             None => Some(from),
-            Some(starts) if let Some(bytes) = text.bytes() => self.next_scanned_start(bytes, from, last),
+            Some(starts) if let Some(bytes) = text.bytes() => {
+                self.next_scanned_start(bytes, from, last)
+            }
             Some(starts) => (from..=last).find(|position| starts.admits(text, *position)),
         }
     }
@@ -1559,7 +1729,10 @@ impl Program {
             Some(starts) => {
                 // A start right here, as in a run of matches, needs no scan; a start at the
                 // subject's start is found here or first in the scan.
-                if bytes.get(from).is_some_and(|unit| starts.units.table.contains(*unit)) {
+                if bytes
+                    .get(from)
+                    .is_some_and(|unit| starts.units.table.contains(*unit))
+                {
                     return Some(from);
                 }
                 // A one-position search, as a sticky one, has no further unit to scan for.
@@ -1576,7 +1749,13 @@ impl Program {
     /// `next_start` by a `memchr` scan of an ASCII subject for one to `START_SCAN_BYTES`
     /// start units, out of line so `run`, whose restarts call it, keeps its registers.
     #[inline(never)]
-    fn scan_start_bytes(starts: &MatchStarts, scan: AsciiScan, bytes: &[u8], from: usize, last: usize) -> Option<usize> {
+    fn scan_start_bytes(
+        starts: &MatchStarts,
+        scan: AsciiScan,
+        bytes: &[u8],
+        from: usize,
+        last: usize,
+    ) -> Option<usize> {
         // The positions admitted in order: the subject's start, a start byte, its end.
         if starts.at_start && from == 0 {
             return Some(0);
@@ -1600,7 +1779,12 @@ impl Program {
         registers: &mut [usize],
         stack: &mut Vec<Frame>,
     ) -> Option<(usize, usize)> {
-        let mut stage = Concrete { program: self, text, registers, stack };
+        let mut stage = Concrete {
+            program: self,
+            text,
+            registers,
+            stack,
+        };
         let mut at = Cursor::at(pc, position);
         loop {
             match step(&mut stage, self.instructions[at.pc as usize], at) {
@@ -1615,7 +1799,12 @@ impl Program {
 
     /// Backtracks to the latest choice of this run (`specialize::replay`): at the run's barrier
     /// a search moves on to its next start while a run of a body fails.
-    fn resume<T: Text + ?Sized>(&self, stage: &mut Concrete<'_, T>, search: Option<Search>, start: &mut usize) -> Option<Cursor> {
+    fn resume<T: Text + ?Sized>(
+        &self,
+        stage: &mut Concrete<'_, T>,
+        search: Option<Search>,
+        start: &mut usize,
+    ) -> Option<Cursor> {
         loop {
             match replay(stage) {
                 Replay::Undone => {}
@@ -1624,7 +1813,13 @@ impl Program {
                     if stage.stack.capacity() >= MAXIMUM_STACK_FRAMES && EXHAUSTED.get() {
                         return None;
                     }
-                    let next = search.and_then(|search| self.next_start(stage.text, self.next_candidate(stage.text, *start), search.last))?;
+                    let next = search.and_then(|search| {
+                        self.next_start(
+                            stage.text,
+                            self.next_candidate(stage.text, *start),
+                            search.last,
+                        )
+                    })?;
                     stage.stack.push(Frame::Barrier);
                     *start = next;
                     let (pc, position) = self.entry(stage.text, next);
@@ -1635,7 +1830,7 @@ impl Program {
     }
 }
 
+mod prefix;
 #[cfg(test)]
 mod tests;
-mod prefix;
 use prefix::{literal_prefix, sequence_consuming_starts};

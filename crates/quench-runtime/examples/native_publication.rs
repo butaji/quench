@@ -9,7 +9,9 @@
 //! Reported per publication: median compile time, executable anonymous
 //! mapping bytes the compile added, and median execution time.
 
-use quench_runtime::{Engine, ExecutionMode, NativeJsProgram, ResidualProgram, Runtime, SystemHost};
+use quench_runtime::{
+    Engine, ExecutionMode, NativeJsProgram, ResidualProgram, Runtime, SystemHost,
+};
 use std::time::{Duration, Instant};
 
 const DEFAULT_ROUNDS: usize = 11;
@@ -49,7 +51,9 @@ fn run(subject: Subject, program: &ResidualProgram, samples: &mut Samples) -> Re
     let mut runtime = Runtime::new(SystemHost);
     if subject == Subject::Interpreter {
         let started = Instant::now();
-        runtime.execute(program).map_err(|error| format!("{error:?}"))?;
+        runtime
+            .execute(program)
+            .map_err(|error| format!("{error:?}"))?;
         samples.execute.push(started.elapsed());
         return Ok(());
     }
@@ -57,13 +61,19 @@ fn run(subject: Subject, program: &ResidualProgram, samples: &mut Samples) -> Re
     let started = Instant::now();
     let native = NativeJsProgram::compile_eager(program.clone())?;
     samples.compile.push(started.elapsed());
-    samples.mapped.push(executable_anonymous_bytes().saturating_sub(mapped_before));
+    samples
+        .mapped
+        .push(executable_anonymous_bytes().saturating_sub(mapped_before));
     runtime.set_execution_mode(ExecutionMode::NativeOnly);
     let started = Instant::now();
-    runtime.execute_native(&native).map_err(|error| format!("{error:?}"))?;
+    runtime
+        .execute_native(&native)
+        .map_err(|error| format!("{error:?}"))?;
     samples.execute.push(started.elapsed());
     if runtime.native_execution_rejections() != 0 {
-        return Err(format!("{subject:?}: native execution rejected an operation"));
+        return Err(format!(
+            "{subject:?}: native execution rejected an operation"
+        ));
     }
     Ok(())
 }
@@ -76,10 +86,17 @@ fn median<T: Copy + Ord>(values: &[T]) -> Option<T> {
 
 fn measure() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
-    let path = args.next().ok_or("usage: native_publication SCRIPT [ROUNDS]")?;
-    let rounds = args.next().map(|rounds| rounds.parse::<usize>().map_err(|error| error.to_string())).transpose()?.unwrap_or(DEFAULT_ROUNDS);
+    let path = args
+        .next()
+        .ok_or("usage: native_publication SCRIPT [ROUNDS]")?;
+    let rounds = args
+        .next()
+        .map(|rounds| rounds.parse::<usize>().map_err(|error| error.to_string()))
+        .transpose()?
+        .unwrap_or(DEFAULT_ROUNDS);
     let source = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
-    let program = Engine::specialize_unspecialized(&source, &path).map_err(|errors| format!("{errors:?}"))?;
+    let program =
+        Engine::specialize_unspecialized(&source, &path).map_err(|errors| format!("{errors:?}"))?;
     let order = [Subject::Interpreter, Subject::Aot];
     let mut samples: [Samples; 2] = Default::default();
     for round in 0..rounds {
@@ -88,13 +105,31 @@ fn measure() -> Result<(), String> {
             run(order[index], &program, &mut samples[index])?;
         }
     }
-    println!("script {path}: {} functions, {rounds} rounds", program.function_count());
-    println!("{:<12} {:>12} {:>14} {:>12}", "subject", "compile ms", "mapped KiB", "execute ms");
+    println!(
+        "script {path}: {} functions, {rounds} rounds",
+        program.function_count()
+    );
+    println!(
+        "{:<12} {:>12} {:>14} {:>12}",
+        "subject", "compile ms", "mapped KiB", "execute ms"
+    );
     for (subject, samples) in order.iter().zip(&samples) {
-        let compile = median(&samples.compile).map_or_else(|| "-".into(), |value| format!("{:.3}", value.as_secs_f64() * 1e3));
-        let mapped = median(&samples.mapped).map_or_else(|| "-".into(), |value| format!("{:.1}", value as f64 / 1024.0));
-        let execute = median(&samples.execute).map_or_else(|| "-".into(), |value| format!("{:.3}", value.as_secs_f64() * 1e3));
-        println!("{:<12} {compile:>12} {mapped:>14} {execute:>12}", format!("{subject:?}"));
+        let compile = median(&samples.compile).map_or_else(
+            || "-".into(),
+            |value| format!("{:.3}", value.as_secs_f64() * 1e3),
+        );
+        let mapped = median(&samples.mapped).map_or_else(
+            || "-".into(),
+            |value| format!("{:.1}", value as f64 / 1024.0),
+        );
+        let execute = median(&samples.execute).map_or_else(
+            || "-".into(),
+            |value| format!("{:.3}", value.as_secs_f64() * 1e3),
+        );
+        println!(
+            "{:<12} {compile:>12} {mapped:>14} {execute:>12}",
+            format!("{subject:?}")
+        );
     }
     Ok(())
 }

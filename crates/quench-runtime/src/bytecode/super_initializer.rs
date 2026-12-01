@@ -1,8 +1,8 @@
 //! A derived constructor whose body constructs its parent, then only initializes `this`
 //! (`Function::super_initializer`).
 use super::{
-    AtomTable, Constant, ConstructArguments, Function, ImmediateLayout, InitializerConstant, InitializerStore,
-    InitializerValue, Register, SUPER_BASE_BINDING, Traits, WideInstruction,
+    AtomTable, Constant, ConstructArguments, Function, ImmediateLayout, InitializerConstant,
+    InitializerStore, InitializerValue, Register, SUPER_BASE_BINDING, Traits, WideInstruction,
 };
 use smallvec::SmallVec;
 
@@ -29,9 +29,15 @@ pub(super) fn calls_super_base(
 ) -> bool {
     active.op().traits().has(Traits::CAPTURE_LOAD)
         && base.op().traits().has(Traits::NAME_LEAF)
-        && usize::try_from(base.atom_index()).ok().and_then(|atom| atoms.get(atom)) == Some(SUPER_BASE_BINDING)
+        && usize::try_from(base.atom_index())
+            .ok()
+            .and_then(|atom| atoms.get(atom))
+            == Some(SUPER_BASE_BINDING)
         && receiver.op().traits().has(Traits::CONSTANT_LOAD)
-        && matches!(constants.get(receiver.constant_index()), Some(Constant::Undefined))
+        && matches!(
+            constants.get(receiver.constant_index()),
+            Some(Constant::Undefined)
+        )
         && call.op().traits().has(Traits::PLAIN_CALL)
         && call.b() == base.result_register()
         && call.c() == receiver.result_register()
@@ -49,7 +55,11 @@ struct Temporaries<'a> {
 
 impl Temporaries<'_> {
     fn value(&self, register: Register) -> Option<InitializerValue> {
-        self.written.iter().rev().find(|(written, _)| *written == register).map(|(_, value)| *value)
+        self.written
+            .iter()
+            .rev()
+            .find(|(written, _)| *written == register)
+            .map(|(_, value)| *value)
     }
 
     /// Records `instruction` when it writes a temporary these model, which writes nothing else.
@@ -62,25 +72,43 @@ impl Temporaries<'_> {
             u16::try_from(instruction.local_slot())
                 .ok()
                 .filter(|parameter| *parameter < self.params)
-                .map(|parameter| InitializerValue::Parameter { parameter, fallback: None })
+                .map(|parameter| InitializerValue::Parameter {
+                    parameter,
+                    fallback: None,
+                })
         } else if op.traits().has(Traits::CONSTANT_LOAD) {
-            InitializerConstant::of(self.constants, instruction.constant_index()).map(InitializerValue::Constant)
+            InitializerConstant::of(self.constants, instruction.constant_index())
+                .map(InitializerValue::Constant)
         } else {
             None
         };
-        value.map(|value| self.written.push((instruction.result_register(), value))).is_some()
+        value
+            .map(|value| self.written.push((instruction.result_register(), value)))
+            .is_some()
     }
 
     /// Records the temporaries `records` writes next, and returns the record after them.
-    fn written_until(&mut self, records: &mut impl Iterator<Item = WideInstruction>) -> Option<WideInstruction> {
+    fn written_until(
+        &mut self,
+        records: &mut impl Iterator<Item = WideInstruction>,
+    ) -> Option<WideInstruction> {
         records.find(|record| !self.write(record))
     }
 }
 
 /// The register a body's first records leave the active function's parent in
 /// (`calls_super_base`), whose window the rewrite may have filled with a copy.
-fn super_base(records: &mut impl Iterator<Item = WideInstruction>, atoms: &AtomTable, constants: &[Constant]) -> Option<Register> {
-    let (active, base, receiver, mut call) = (records.next()?, records.next()?, records.next()?, records.next()?);
+fn super_base(
+    records: &mut impl Iterator<Item = WideInstruction>,
+    atoms: &AtomTable,
+    constants: &[Constant],
+) -> Option<Register> {
+    let (active, base, receiver, mut call) = (
+        records.next()?,
+        records.next()?,
+        records.next()?,
+        records.next()?,
+    );
     // A body that does not start with this shape is not a super initializer; reading a
     // result register before proving the opcode would ask a field the layout does not have.
     if !active.op().traits().has(Traits::CAPTURE_LOAD)
@@ -90,11 +118,20 @@ fn super_base(records: &mut impl Iterator<Item = WideInstruction>, atoms: &AtomT
         return None;
     }
     let mut window = active.result_register();
-    if call.op().traits().has(Traits::REGISTER_COPY) && call.result_flags() == 0 && call.register_b() == window {
+    if call.op().traits().has(Traits::REGISTER_COPY)
+        && call.result_flags() == 0
+        && call.register_b() == window
+    {
         window = call.result_register();
         call = records.next()?;
     }
-    calls_super_base(atoms, constants, [&active, &base, &receiver, &call], Some(window)).then(|| call.result_register())
+    calls_super_base(
+        atoms,
+        constants,
+        [&active, &base, &receiver, &call],
+        Some(window),
+    )
+    .then(|| call.result_register())
 }
 
 impl Function {
@@ -102,9 +139,15 @@ impl Function {
     /// or with an empty one has it.
     pub fn only_returns_undefined(&self, constants: &[Constant]) -> bool {
         let mut records = self.instructions();
-        let mut temporaries = Temporaries { params: self.params, constants, written: SmallVec::new() };
+        let mut temporaries = Temporaries {
+            params: self.params,
+            constants,
+            written: SmallVec::new(),
+        };
         self.handlers.is_empty()
-            && temporaries.written_until(&mut records).is_some_and(|record| returns_undefined(&temporaries, &record))
+            && temporaries
+                .written_until(&mut records)
+                .is_some_and(|record| returns_undefined(&temporaries, &record))
             && records.next().is_none()
     }
 
@@ -136,7 +179,11 @@ impl Function {
     /// no fields or private elements of its own (`instance_initializer`): the parent read
     /// (`super_base`), the `super(...)` construction of parameters and primitive constants,
     /// the receiver's binding, stores of such values to `this`, and the return of `undefined`.
-    pub fn super_initializer(&self, atoms: &AtomTable, constants: &[Constant]) -> Option<SuperInitializer> {
+    pub fn super_initializer(
+        &self,
+        atoms: &AtomTable,
+        constants: &[Constant],
+    ) -> Option<SuperInitializer> {
         if self.constructs_parent_with_rest() {
             return self.rest_super_initializer(atoms, constants);
         }
@@ -145,8 +192,14 @@ impl Function {
         }
         let mut records = self.instructions();
         let parent = super_base(&mut records, atoms, constants)?;
-        let mut temporaries = Temporaries { params: self.params, constants, written: SmallVec::new() };
-        let construct = temporaries.written_until(&mut records).filter(|record| record.op().traits().has(Traits::CONSTRUCTION))?;
+        let mut temporaries = Temporaries {
+            params: self.params,
+            constants,
+            written: SmallVec::new(),
+        };
+        let construct = temporaries
+            .written_until(&mut records)
+            .filter(|record| record.op().traits().has(Traits::CONSTRUCTION))?;
         let ConstructArguments::Registers(window) = construct.construct_arguments() else {
             return None;
         };
@@ -154,9 +207,15 @@ impl Function {
         if !binds_parent_construct(parent, [&construct, &check, &binds]) {
             return None;
         }
-        let arguments = (0..window.count).map(|index| temporaries.value(window.base + index)).collect::<Option<_>>()?;
+        let arguments = (0..window.count)
+            .map(|index| temporaries.value(window.base + index))
+            .collect::<Option<_>>()?;
         let stores = this_stores(&mut temporaries, &mut records)?;
-        Some(SuperInitializer { arguments, stores, forwards: false })
+        Some(SuperInitializer {
+            arguments,
+            stores,
+            forwards: false,
+        })
     }
 
     /// The body of `constructor(...args) { super(...args); this.f = 1; }` as a
@@ -164,25 +223,42 @@ impl Function {
     /// argument array made from the rest list (`rest_spread`), the construction spreading it,
     /// the receiver's binding, and stores of primitive constants to `this`. A store of the
     /// list itself, which a parameter names, is no constant, so it declines.
-    fn rest_super_initializer(&self, atoms: &AtomTable, constants: &[Constant]) -> Option<SuperInitializer> {
+    fn rest_super_initializer(
+        &self,
+        atoms: &AtomTable,
+        constants: &[Constant],
+    ) -> Option<SuperInitializer> {
         let mut records = self.instructions();
         let parent = super_base(&mut records, atoms, constants)?;
         let array = rest_spread(&mut records)?;
         let (construct, check, binds) = (records.next()?, records.next()?, records.next()?);
         let spreads = matches!(construct.construct_arguments(), ConstructArguments::Array(spread) if spread == array);
-        let mut temporaries = Temporaries { params: 0, constants, written: SmallVec::new() };
+        let mut temporaries = Temporaries {
+            params: 0,
+            constants,
+            written: SmallVec::new(),
+        };
         let stores: SmallVec<[InitializerStore; 4]> = this_stores(&mut temporaries, &mut records)
-            .filter(|_| spreads && binds_parent_construct(parent, [&construct, &check, &binds]))?;
+            .filter(|_| {
+            spreads && binds_parent_construct(parent, [&construct, &check, &binds])
+        })?;
         stores
             .iter()
             .all(|store| matches!(store.value, InitializerValue::Constant(_)))
-            .then(|| SuperInitializer { arguments: SmallVec::new(), stores, forwards: true })
+            .then(|| SuperInitializer {
+                arguments: SmallVec::new(),
+                stores,
+                forwards: true,
+            })
     }
 }
 
 /// Whether `construct`, `check` and `binds` are the `super(...)` construction of the parent in
 /// register `parent`, the check it makes, and the binding of its result as the receiver.
-fn binds_parent_construct(parent: Register, [construct, check, binds]: [&WideInstruction; 3]) -> bool {
+fn binds_parent_construct(
+    parent: Register,
+    [construct, check, binds]: [&WideInstruction; 3],
+) -> bool {
     construct.op().traits().has(Traits::CONSTRUCTION)
         && construct.is_super_construct()
         && construct.result_flags() == 0
@@ -208,18 +284,28 @@ fn rest_spread(records: &mut impl Iterator<Item = WideInstruction>) -> Option<Re
 
 /// Whether `record` returns a temporary holding `undefined`.
 fn returns_undefined(temporaries: &Temporaries<'_>, record: &WideInstruction) -> bool {
-    record.op().traits().has(Traits::RETURN_VALUE) && temporaries.value(record.register_a()) == Some(InitializerValue::Constant(InitializerConstant::Undefined))
+    record.op().traits().has(Traits::RETURN_VALUE)
+        && temporaries.value(record.register_a())
+            == Some(InitializerValue::Constant(InitializerConstant::Undefined))
 }
 
 /// The stores to `this` of the temporaries `records` writes, up to the return of `undefined`
 /// that ends them.
-fn this_stores(temporaries: &mut Temporaries<'_>, records: &mut impl Iterator<Item = WideInstruction>) -> Option<SmallVec<[InitializerStore; 4]>> {
+fn this_stores(
+    temporaries: &mut Temporaries<'_>,
+    records: &mut impl Iterator<Item = WideInstruction>,
+) -> Option<SmallVec<[InitializerStore; 4]>> {
     let mut stores = SmallVec::new();
     loop {
         let record = temporaries.written_until(records)?;
         if !record.stores_to_this() {
-            return (returns_undefined(temporaries, &record) && records.next().is_none()).then_some(stores);
+            return (returns_undefined(temporaries, &record) && records.next().is_none())
+                .then_some(stores);
         }
-        stores.push(InitializerStore { atom: record.imm(), site: record.c(), value: temporaries.value(record.register_a())? });
+        stores.push(InitializerStore {
+            atom: record.imm(),
+            site: record.c(),
+            value: temporaries.value(record.register_a())?,
+        });
     }
 }

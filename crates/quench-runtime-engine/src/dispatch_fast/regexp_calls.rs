@@ -1,7 +1,7 @@
 //! `String.prototype.replace` whose result only `.length` reads.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 script_handler! {
     /// A `Call` site whose callee was `String.prototype.replace` and whose result only the
@@ -71,7 +71,9 @@ pub(crate) fn length_read(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> 
     let field = body.widened(*packed);
     let result = i.a & quench_runtime::bytecode::REGISTER_MASK;
     let reads_length = match field.field_lookup() {
-        Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) => atom == vm.length_atom && base.register_index() == Some(result),
+        Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) => {
+            atom == vm.length_atom && base.register_index() == Some(result)
+        }
         _ => false,
     };
     if !quench_runtime::staged::reads_named_field(field.op())
@@ -87,7 +89,9 @@ pub(crate) fn length_read(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> 
         || code
             .register_root_masks(function)
             .and_then(|masks| masks.get(pc + AFTER_CALL_READ))
-            .is_some_and(|after| quench_runtime::compile::liveness::register_dead(after, usize::from(result)))
+            .is_some_and(|after| {
+                quench_runtime::compile::liveness::register_dead(after, usize::from(result))
+            })
 }
 
 /// `RegExp.prototype.exec` or `test`, or `String.prototype.replace` or `match` of a RegExp, made in
@@ -119,14 +123,24 @@ pub(super) fn regexp_call_in_lane(
 /// The steady call of `regexp_call_in_lane` at the call record `i` (`Vm::steady_regexp_call`, `Vm::steady_string_replace`,
 /// `Vm::steady_string_match`), which a compiled body's native call makes too (`body_native_call_in_lane`); `None` for any other.
 #[inline]
-pub(crate) fn steady_regexp_in_lane(cx: *mut LaneContext, i: &LaneInstruction, native: Native, receiver: Value, args: &[Value]) -> Option<Result<Value, JsError>> {
+pub(crate) fn steady_regexp_in_lane(
+    cx: *mut LaneContext,
+    i: &LaneInstruction,
+    native: Native,
+    receiver: Value,
+    args: &[Value],
+) -> Option<Result<Value, JsError>> {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let result_used = ImmediateLayout::call_result_used_in_lane(i.imm());
     let steady = match (native, args) {
-        (Native::StringReplace, _) => vm.steady_string_replace(code, native, receiver, args, result_used),
-        (Native::StringMatch, [search, ..]) => vm.steady_string_match(code, receiver, *search, result_used),
+        (Native::StringReplace, _) => {
+            vm.steady_string_replace(code, native, receiver, args, result_used)
+        }
+        (Native::StringMatch, [search, ..]) => {
+            vm.steady_string_match(code, receiver, *search, result_used)
+        }
         (_, [subject, ..]) => vm.steady_regexp_call(code, native, receiver, *subject, result_used),
         _ => None,
     }?;

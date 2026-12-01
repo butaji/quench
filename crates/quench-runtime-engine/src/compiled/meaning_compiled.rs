@@ -6,11 +6,11 @@
 //! outside the family is an exact no, and a record with no staged operation is no member of any
 //! family. Nothing here asks the opcode's identity.
 
+use crate::compiled::performed;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Op, Register, WideInstruction};
 use quench_runtime::staged::{NumberOperation, Operation, Protocol};
-use crate::compiled::performed;
 
 pub(crate) use quench_runtime::staged::CallForm;
 
@@ -76,7 +76,10 @@ pub(crate) fn is_binary(instruction: WideInstruction) -> bool {
     match crate::compiled::decoded(instruction) {
         Some(Operation::Equality { .. } | Operation::Binary { .. }) => true,
         Some(_) => false,
-        None => quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Binary),
+        None => quench_runtime::staged::meaning::means(
+            instruction,
+            quench_runtime::staged::meaning::Meaning::Binary,
+        ),
     }
 }
 
@@ -87,17 +90,28 @@ pub(crate) fn is_binary_arithmetic(instruction: WideInstruction) -> bool {
     // a plain one that decodes to its Number operation (`numeric::binary_operation`): `a * b`, `x | 0`.
     match crate::compiled::decoded(instruction) {
         Some(Operation::Equality { .. } | Operation::Binary { .. }) => true,
-        Some(Operation::Number(_)) => quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary),
+        Some(Operation::Number(_)) => quench_runtime::staged::meaning::means(
+            instruction,
+            quench_runtime::staged::meaning::Meaning::NumericBinary,
+        ),
         Some(_) => false,
-        None => quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary),
+        None => quench_runtime::staged::meaning::means(
+            instruction,
+            quench_runtime::staged::meaning::Meaning::NumericBinary,
+        ),
     }
 }
 
 /// A unary operation (`Unary`): a logical not, a `typeof` index, `void` or a bitwise not.
 pub(crate) fn is_unary(instruction: WideInstruction) -> bool {
     match performed(instruction) {
-        Some(Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } | Operation::Void { .. } | Operation::Unary { .. }
-            | Operation::Number(NumberOperation::BitwiseNot { .. })) => true,
+        Some(
+            Operation::LogicalNot { .. }
+            | Operation::TypeofIndex { .. }
+            | Operation::Void { .. }
+            | Operation::Unary { .. }
+            | Operation::Number(NumberOperation::BitwiseNot { .. }),
+        ) => true,
         _ => false,
     }
 }
@@ -105,7 +119,9 @@ pub(crate) fn is_unary(instruction: WideInstruction) -> bool {
 /// A numeric increment or decrement (`IncDec`), into a register or a numeric local.
 pub(crate) fn is_inc_dec(instruction: WideInstruction) -> bool {
     match performed(instruction) {
-        Some(Operation::Number(NumberOperation::IncDec { .. }) | Operation::IncDecLocal { .. }) => true,
+        Some(Operation::Number(NumberOperation::IncDec { .. }) | Operation::IncDecLocal { .. }) => {
+            true
+        }
         _ => false,
     }
 }
@@ -242,8 +258,16 @@ pub(crate) fn is_throw(instruction: WideInstruction) -> bool {
 /// A read of a frame-resident local (`LoadLocal`, `LoadLocalPlain`), the catalog's `loads_frame_local`.
 pub(crate) fn loads_frame_local(instruction: WideInstruction) -> bool {
     match performed(instruction) {
-        Some(Operation::LoadLocalPlain { .. }
-            | Operation::Protocol { step: Protocol::Owned(quench_runtime::staged::protocol_owned::OwnedVarStep::LoadLocal { .. }), .. }) => true,
+        Some(
+            Operation::LoadLocalPlain { .. }
+            | Operation::Protocol {
+                step:
+                    Protocol::Owned(quench_runtime::staged::protocol_owned::OwnedVarStep::LoadLocal {
+                        ..
+                    }),
+                ..
+            },
+        ) => true,
         _ => false,
     }
 }
@@ -251,14 +275,22 @@ pub(crate) fn loads_frame_local(instruction: WideInstruction) -> bool {
 /// A record a stitched inline admits: a register move, a conversion to a number, a constant load,
 /// a binary or unary operation, an increment or decrement, a jump, a return or a capture read.
 pub(crate) fn stitchable(instruction: WideInstruction) -> bool {
-    is_move(instruction) || is_to_numeric(instruction) || is_binary_arithmetic(instruction)
-        || is_inc_dec(instruction) || is_unary(instruction) || is_jump_binary_false(instruction)
-        || is_jump_true(instruction) || is_jump_false(instruction) || stitchable_control(instruction)
+    is_move(instruction)
+        || is_to_numeric(instruction)
+        || is_binary_arithmetic(instruction)
+        || is_inc_dec(instruction)
+        || is_unary(instruction)
+        || is_jump_binary_false(instruction)
+        || is_jump_true(instruction)
+        || is_jump_false(instruction)
+        || stitchable_control(instruction)
 }
 
 /// The jumps, returns, capture reads and constant loads a stitched inline admits (`stitchable`).
 fn stitchable_control(instruction: WideInstruction) -> bool {
-    is_jump(instruction) || is_return(instruction) || is_load_capture(instruction)
+    is_jump(instruction)
+        || is_return(instruction)
+        || is_load_capture(instruction)
         || quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction).is_some()
 }
 
@@ -274,13 +306,19 @@ pub(crate) fn stores_name(instruction: WideInstruction) -> bool {
 /// of the opcode, which `numeric_binary` rows and the stage admit by their operator.
 #[inline(always)]
 pub(crate) fn is_numeric_binary(instruction: WideInstruction) -> bool {
-    quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary)
+    quench_runtime::staged::meaning::means(
+        instruction,
+        quench_runtime::staged::meaning::Meaning::NumericBinary,
+    )
 }
 
 /// A unary operation of the numeric lowering (the catalog's numeric-unary denotation), as `is_numeric_binary`.
 #[inline(always)]
 pub(crate) fn is_numeric_unary(instruction: WideInstruction) -> bool {
-    quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericUnary)
+    quench_runtime::staged::meaning::means(
+        instruction,
+        quench_runtime::staged::meaning::Meaning::NumericUnary,
+    )
 }
 
 /// Whether a region rejection's opcode is a plain call (`Operation::encode_call`), the stop the inliner takes over
@@ -364,7 +402,10 @@ pub(crate) fn is_super_construct(instruction: WideInstruction) -> bool {
 /// Whether the record's `a` operand names a register it writes (the catalog's field layout).
 #[inline(always)]
 pub(crate) fn writes_register_a(instruction: WideInstruction) -> bool {
-    instruction.op().field_layout(quench_runtime::bytecode::InstructionField::A).is_register_field()
+    instruction
+        .op()
+        .field_layout(quench_runtime::bytecode::InstructionField::A)
+        .is_register_field()
 }
 
 /// The number of catalog opcodes: one past the last opcode index, the index a table keeps for a
@@ -402,16 +443,23 @@ pub(crate) fn is_wasm(instruction: WideInstruction) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use quench_runtime::bytecode::{Op, Operand, WideInstruction, RETURN_REGISTER};
     use oxc_ast::ast::BinaryOperator;
+    use quench_runtime::bytecode::{Op, Operand, RETURN_REGISTER, WideInstruction};
 
     #[test]
     fn a_plain_numeric_binary_is_stitchable_as_its_completing_form_is() {
         // `a * b` into a temporary decodes to its Number operation; a stitched inline admits it as it admits
         // the same record returning (c_call_leaf's callee: `(a * b) | 0`).
         let (b, c) = (Operand::register(0).0, Operand::register(1).0);
-        let plain = WideInstruction::new(Op::Binary, 2, b, c, BinaryOperator::Multiplication as u32);
-        let returning = WideInstruction::new(Op::Binary, RETURN_REGISTER | 2, b, c, BinaryOperator::BitwiseOR as u32);
+        let plain =
+            WideInstruction::new(Op::Binary, 2, b, c, BinaryOperator::Multiplication as u32);
+        let returning = WideInstruction::new(
+            Op::Binary,
+            RETURN_REGISTER | 2,
+            b,
+            c,
+            BinaryOperator::BitwiseOR as u32,
+        );
         assert!(super::is_binary_arithmetic(plain) && super::stitchable(plain));
         assert!(super::is_binary_arithmetic(returning) && super::stitchable(returning));
     }

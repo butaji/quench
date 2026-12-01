@@ -119,7 +119,8 @@ pub enum Class {
     DefinePropertyRecord,
     Delete,
     InitializeTdz,
-    GetIterator, IteratorClose,
+    GetIterator,
+    IteratorClose,
     IteratorCleanupPop,
     IteratorCleanupPush,
     LoadCallee,
@@ -169,7 +170,9 @@ pub enum Class {
 
 impl Class {
     /// Equality usable in a `const` context (the derived `PartialEq` is not const).
-    pub(crate) const fn eq(self, other: Self) -> bool { self as u8 == other as u8 }
+    pub(crate) const fn eq(self, other: Self) -> bool {
+        self as u8 == other as u8
+    }
 }
 
 /// The decoder of an opcode's staged operation (`Operation::decode`): the one column that
@@ -605,8 +608,12 @@ impl Traits {
     pub(crate) const DEFINES_NOTHING: Self = Self(0, 1 << 20);
 
     #[inline(always)]
-    pub const fn has(self, other: Self) -> bool { self.0 & other.0 != 0 || self.1 & other.1 != 0 }
-    pub const fn union(self, other: Self) -> Self { Self(self.0 | other.0, self.1 | other.1) }
+    pub const fn has(self, other: Self) -> bool {
+        self.0 & other.0 != 0 || self.1 & other.1 != 0
+    }
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0, self.1 | other.1)
+    }
 }
 
 pub use super::denotation::JsDenotation;

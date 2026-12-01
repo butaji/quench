@@ -30,18 +30,30 @@ impl Vm {
         self.install_throw_type_error_for_realm(global)?;
         self.define_global_constants(global)?;
         let (type_error, type_error_prototype) = self.install_global_type_error(program, global)?;
-        let (function, object_prototype) = self.install_eval_function_and_object_prototype(program, global)?;
+        let (function, object_prototype) =
+            self.install_eval_function_and_object_prototype(program, global)?;
         self.install_fundamental_prototypes(program, global, object_prototype, function)?;
         let (set, set_prototype) = self.install_set_and_proxy(program, global, object_prototype)?;
         self.install_primitive_wrappers(program, global, object_prototype)?;
         self.install_dispose_and_finalization(program, global, object_prototype)?;
         let (realm_generator_proto, realm_async_generator_proto) =
             self.install_iterator_intrinsics(global, object_prototype)?;
-        self.install_function_kind_constructors(global, function, realm_generator_proto, realm_async_generator_proto)?;
+        self.install_function_kind_constructors(
+            global,
+            function,
+            realm_generator_proto,
+            realm_async_generator_proto,
+        )?;
         self.install_object_constructor(program, global, object_prototype)?;
         self.install_array_and_collections(program, global, object_prototype, set, set_prototype)?;
         self.install_regexp_and_array_buffer(program, global, object_prototype)?;
-        self.link_realm_error_intrinsics(program, global, object_prototype, type_error, type_error_prototype)?;
+        self.link_realm_error_intrinsics(
+            program,
+            global,
+            object_prototype,
+            type_error,
+            type_error_prototype,
+        )?;
         self.install_realm_default_tail(program, global, object_prototype)?;
         Ok(global)
     }
@@ -89,9 +101,7 @@ impl Vm {
         global: Value,
     ) -> Result<(Value, Value), JsError> {
         let type_error = self.native_with_realm(Native::RealmTypeError, global, global);
-        let type_error_prototype = self
-            .heap
-            .alloc_object(Self::empty_object(Value::NULL));
+        let type_error_prototype = self.heap.alloc_object(Self::empty_object(Value::NULL));
         self.realm
             .intrinsics
             .builtin_prototypes
@@ -124,9 +134,7 @@ impl Vm {
         let function = self.native_with_realm(Native::Function, global, global);
         self.set_named(program, global, "Function", function)?;
         // %Object.prototype% ends every prototype chain of the realm.
-        let object_prototype = self
-            .heap
-            .alloc_object(Self::empty_object(Value::NULL));
+        let object_prototype = self.heap.alloc_object(Self::empty_object(Value::NULL));
         self.realm
             .intrinsics
             .builtin_prototypes
@@ -190,19 +198,13 @@ impl Vm {
         let bigint = self.native_with_realm(Native::BigInt, global, global);
         self.install_bigint_for_realm(program, global, object_prototype, bigint)?;
         let data_view = self.native_with_realm(Native::DataView, global, global);
-        let data_view_prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let data_view_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_data_view_for_realm(program, global, data_view, data_view_prototype)?;
         let date = self.native_with_realm(Native::Date, global, global);
-        let date_prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let date_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_date_for_realm(program, global, date, date_prototype)?;
         let promise = self.native_with_realm(Native::Promise, global, global);
-        let promise_prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let promise_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_promise_for_realm(program, promise, promise_prototype, Some(global))
     }
 
@@ -243,7 +245,11 @@ impl Vm {
             PropertyKey::string(prototype_atom),
             hidden_attributes(false),
         );
-        self.install_realm_native_rows(object, super::super::native_rows::Holder::ObjectConstructor, global)?;
+        self.install_realm_native_rows(
+            object,
+            super::super::native_rows::Holder::ObjectConstructor,
+            global,
+        )?;
         self.set_builtin_value_named(global, "Object", object)?;
         let object_name = self.intern_atom("Object");
         self.set_property_attributes(
@@ -272,14 +278,12 @@ impl Vm {
         set_prototype: Value,
     ) -> Result<(), JsError> {
         let array_prototype = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(object_prototype),
-                Vec::new(),
-            ));
+            Self::empty_object(object_prototype),
+            Vec::new(),
+        ));
         self.install_array_for_realm(program, global, array_prototype)?;
         let map = self.native_with_realm(Native::Map, global, global);
-        let map_prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let map_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_map(program, global, map, map_prototype)?;
         self.set_builtin_value_named(global, "Map", map)?;
         let prototype_atom = self.prototype_atom();
@@ -310,9 +314,7 @@ impl Vm {
         let regexp_escape = self.native_with_realm(Native::RegExpEscape, global, global);
         self.set_builtin_function_name(regexp_escape, "escape")?;
         self.set_builtin_value_named(regexp, "escape", regexp_escape)?;
-        let regexp_prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let regexp_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_regexp_intrinsics(global, regexp, regexp_prototype)?;
         self.install_regexp_accessors(program, regexp_prototype, global)?;
         self.install_regexp_legacy_accessors(program, regexp, global)?;
@@ -342,7 +344,12 @@ impl Vm {
             .expect("realm TypeError constructor")
             .set_proto(realm_error_constructor);
         self.set_builtin_function_name(type_error, "TypeError")?;
-        self.install_error_constructor_rows(program, global, realm_error_prototype, realm_error_constructor)
+        self.install_error_constructor_rows(
+            program,
+            global,
+            realm_error_prototype,
+            realm_error_constructor,
+        )
     }
 
     /// Installs the realm's `Error` constructor and prototype, returning both.
@@ -352,9 +359,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(Value, Value), JsError> {
-        let realm_error_prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let realm_error_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .builtin_prototypes
@@ -372,7 +377,12 @@ impl Vm {
             "constructor",
             realm_error_constructor,
         )?;
-        self.install_realm_error_members(program, global, realm_error_prototype, realm_error_constructor)?;
+        self.install_realm_error_members(
+            program,
+            global,
+            realm_error_prototype,
+            realm_error_constructor,
+        )?;
         Ok((realm_error_prototype, realm_error_constructor))
     }
 

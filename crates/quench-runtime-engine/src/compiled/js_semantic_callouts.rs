@@ -3,14 +3,25 @@
 
 use super::*;
 
-pub(crate) fn native_js_start_pc(builder: &mut FunctionBuilder<'_>, context: ir::Value) -> ir::Value {
+pub(crate) fn native_js_start_pc(
+    builder: &mut FunctionBuilder<'_>,
+    context: ir::Value,
+) -> ir::Value {
     use quench_runtime::staged::machine::Lane;
     let pointer = emit_machine::of_in_lane(builder.func.signature.params[0].value_type);
     let mut stage = object_slots::emit(builder);
-    let payload = stage.raw_load(pointer, MemFlagsData::trusted(), context,
-        std::mem::offset_of!(CallContext, head.adapter_payload) as i32);
-    stage.raw_load(Lane::I64, MemFlagsData::trusted(), payload,
-        std::mem::offset_of!(JsStepDispatch, start_pc) as i32)
+    let payload = stage.raw_load(
+        pointer,
+        MemFlagsData::trusted(),
+        context,
+        std::mem::offset_of!(CallContext, head.adapter_payload) as i32,
+    );
+    stage.raw_load(
+        Lane::I64,
+        MemFlagsData::trusted(),
+        payload,
+        std::mem::offset_of!(JsStepDispatch, start_pc) as i32,
+    )
 }
 
 /// Execute one compile-time-selected semantic operation and return its exact
@@ -40,9 +51,13 @@ pub unsafe extern "C" fn native_js_operation_entry<const OPCODE: usize>(
 /// the program that was running when the code was entered is not made active again over it.
 #[cfg(feature = "native-execution")]
 pub(super) fn pushed_a_frame<E>(called: &Result<Result<JsCalloutStep, JsError>, E>) -> bool {
-    matches!(called, Ok(Ok(JsCalloutStep::Stop(JsNativeStep {
-        result: Ok(StepResult::PushFrame { .. } | StepResult::ResumeFrames(_)), ..
-    }))))
+    matches!(
+        called,
+        Ok(Ok(JsCalloutStep::Stop(JsNativeStep {
+            result: Ok(StepResult::PushFrame { .. } | StepResult::ResumeFrames(_)),
+            ..
+        })))
+    )
 }
 
 #[cfg(feature = "native-execution")]
@@ -69,7 +84,11 @@ pub(super) unsafe fn js_semantic_callout<const SINGLE_OPERATION: bool, const OPC
         }
     };
     // SAFETY: forwarded from this callout's contract.
-    unsafe { js_semantic_callout_with::<SINGLE_OPERATION>(operation, context, function, arguments, result) }
+    unsafe {
+        js_semantic_callout_with::<SINGLE_OPERATION>(
+            operation, context, function, arguments, result,
+        )
+    }
 }
 
 /// `js_semantic_callout`'s body, with the operation its opcode resolved (`None` for the dynamic entry).
@@ -111,28 +130,42 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
             frame.pc = pc;
             frame.pc_is_resume = true;
             return Ok(JsCalloutStep::Stop(JsNativeStep {
-                instruction_pc: pc, next_pc: pc, result: Ok(StepResult::Continue),
+                instruction_pc: pc,
+                next_pc: pc,
+                result: Ok(StepResult::Continue),
             }));
         }
-        let packed = *body.code.get(pc).ok_or_else(|| JsError::validation("native JS PC is outside function".into()))?;
+        let packed = *body
+            .code
+            .get(pc)
+            .ok_or_else(|| JsError::validation("native JS PC is outside function".into()))?;
         let instruction = if SINGLE_OPERATION {
-            let selected = operation.as_ref().ok_or_else(||
-                JsError::validation("invalid native semantic opcode".into()))?;
+            let selected = operation
+                .as_ref()
+                .ok_or_else(|| JsError::validation("invalid native semantic opcode".into()))?;
             // Linked operands are already resolved. Admission needs only the
             // source opcode, not a second decoding of every operand field.
             let source_opcode = body.op_of(packed);
             if selected.opcode != source_opcode {
-                return Err(JsError::validation("native semantic opcode does not match instruction".into()));
+                return Err(JsError::validation(
+                    "native semantic opcode does not match instruction".into(),
+                ));
             }
             if arguments.is_null() {
-                return Err(JsError::validation("native semantic operands are missing".into()));
+                return Err(JsError::validation(
+                    "native semantic operands are missing".into(),
+                ));
             }
             #[cfg(feature = "profile-native-ops")]
             {
                 let source_instruction = body.widened(packed);
                 quench_runtime::vm::native_op_profile::record_site(
-                    dispatch.program_id.raw(), vm.frames[dispatch.frame].function, pc, source_instruction,
-                    body.name.or(body.inferred_name)
+                    dispatch.program_id.raw(),
+                    vm.frames[dispatch.frame].function,
+                    pc,
+                    source_instruction,
+                    body.name
+                        .or(body.inferred_name)
                         .and_then(|atom| program.atoms.get(atom as usize)),
                     || native_operation_fallback_kind(vm, dispatch.frame, source_instruction),
                 );
@@ -144,7 +177,9 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
         } else {
             body.widened(packed)
         };
-        let next_pc = pc.checked_add(1).ok_or_else(|| JsError::validation("native JS PC overflow".into()))?;
+        let next_pc = pc
+            .checked_add(1)
+            .ok_or_else(|| JsError::validation("native JS PC overflow".into()))?;
 
         let frame = &mut vm.frames[dispatch.frame];
         // Entry admits these homes, and every effectful continuation validates
@@ -160,15 +195,14 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
             }));
         }
 
-        if !SINGLE_OPERATION && quench_runtime::staged::Operation::<u64, ()>::is_field_read(instruction)
+        if !SINGLE_OPERATION
+            && quench_runtime::staged::Operation::<u64, ()>::is_field_read(instruction)
             && (instruction.result_flags() == 0
                 || instruction.result_flags() == quench_runtime::bytecode::RETURN_REGISTER)
             && !instruction.writes_current_this()
             && (instruction.returns_from_frame() || next_pc < body.code.len())
             && let Some(FieldLookup::Atom {
-                base,
-                cache_site,
-                ..
+                base, cache_site, ..
             }) = instruction.field_lookup()
             && let Some(receiver_register) = base.register_index()
             && let Some(receiver) = vm.frames[dispatch.frame]
@@ -210,8 +244,11 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
         }
 
         // merge: HEAD's js field store is a named store through a register receiver (`base: Some`).
-        if !SINGLE_OPERATION && matches!(quench_runtime::staged::Operation::<u64, ()>::of(instruction),
-            Some(quench_runtime::staged::Operation::SetField { base: Some(_), .. }))
+        if !SINGLE_OPERATION
+            && matches!(
+                quench_runtime::staged::Operation::<u64, ()>::of(instruction),
+                Some(quench_runtime::staged::Operation::SetField { base: Some(_), .. })
+            )
             && instruction.result_flags() == 0
             && !instruction.returns_from_frame()
             && next_pc < body.code.len()
@@ -281,8 +318,10 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
                     current_instruction.op(),
                 );
             let call_sample_started = sample_call.then(std::time::Instant::now);
-            let capture = if matches!(quench_runtime::staged::Operation::<u64, ()>::of(current_instruction),
-                Some(quench_runtime::staged::Operation::LoadCapture { .. })) {
+            let capture = if matches!(
+                quench_runtime::staged::Operation::<u64, ()>::of(current_instruction),
+                Some(quench_runtime::staged::Operation::LoadCapture { .. })
+            ) {
                 vm.cached_direct_capture(
                     dispatch.frame,
                     current_instruction.capture_depth(),
@@ -299,22 +338,35 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
                 None
             };
             // A pushed call is the shared frame transition however it then completes.
-            let pushed = diagnostics_enabled && matches!(in_loop_call, Some(Ok(quench_runtime::vm::StepResult::PushFrame { .. })));
-            let in_loop_call = in_loop_call.map(|step| vm.complete_pushed_call(program, dispatch.frame, current_instruction, step));
+            let pushed = diagnostics_enabled
+                && matches!(
+                    in_loop_call,
+                    Some(Ok(quench_runtime::vm::StepResult::PushFrame { .. }))
+                );
+            let in_loop_call = in_loop_call.map(|step| {
+                vm.complete_pushed_call(program, dispatch.frame, current_instruction, step)
+            });
             let step = if let Some(value) = capture {
                 let destination = vm.frames[dispatch.frame]
                     .registers
                     .get_mut(usize::from(current_instruction.result_register()))
-                    .ok_or_else(|| JsError::validation(
-                        "native JS capture result register is invalid".into(),
-                    ))?;
+                    .ok_or_else(|| {
+                        JsError::validation("native JS capture result register is invalid".into())
+                    })?;
                 *destination = value;
                 Ok(quench_runtime::vm::StepResult::Continue)
             } else if let Some(step) = in_loop_call {
                 step
             } else if SINGLE_OPERATION {
-                (operation.as_ref().expect("validated semantic operation").execute)(
-                    vm, program, dispatch.frame, current_instruction, &mut next,
+                (operation
+                    .as_ref()
+                    .expect("validated semantic operation")
+                    .execute)(
+                    vm,
+                    program,
+                    dispatch.frame,
+                    current_instruction,
+                    &mut next,
                     dispatch.allow_inline_calls,
                 )
             } else {
@@ -328,9 +380,13 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
                 )
             };
             // A construction the operation pushed completes as a pushed call does.
-            let step = if meaning_compiled::is_construct(current_instruction) && dispatch.allow_inline_calls {
+            let step = if meaning_compiled::is_construct(current_instruction)
+                && dispatch.allow_inline_calls
+            {
                 vm.complete_pushed_call(program, dispatch.frame, current_instruction, step)
-            } else { step };
+            } else {
+                step
+            };
             if is_call && diagnostics_enabled {
                 let outcome = match &step {
                     _ if pushed => quench_runtime::vm::program_store::JsJitCallOutcome::PushFrame,
@@ -340,18 +396,19 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
                     Ok(quench_runtime::vm::StepResult::TailCall) => {
                         quench_runtime::vm::program_store::JsJitCallOutcome::TailCall
                     }
-                    Ok(quench_runtime::vm::StepResult::PushFrame { .. } | quench_runtime::vm::StepResult::ResumeFrames(_)) => {
-                        quench_runtime::vm::program_store::JsJitCallOutcome::PushFrame
-                    }
+                    Ok(
+                        quench_runtime::vm::StepResult::PushFrame { .. }
+                        | quench_runtime::vm::StepResult::ResumeFrames(_),
+                    ) => quench_runtime::vm::program_store::JsJitCallOutcome::PushFrame,
                     Ok(quench_runtime::vm::StepResult::Return(_)) => {
                         quench_runtime::vm::program_store::JsJitCallOutcome::Return
                     }
-                    Ok(quench_runtime::vm::StepResult::Suspend(quench_runtime::vm::Suspended::Await { .. })) => {
-                        quench_runtime::vm::program_store::JsJitCallOutcome::Await
-                    }
-                    Ok(quench_runtime::vm::StepResult::Suspend(quench_runtime::vm::Suspended::Yield { .. })) => {
-                        quench_runtime::vm::program_store::JsJitCallOutcome::Yield
-                    }
+                    Ok(quench_runtime::vm::StepResult::Suspend(
+                        quench_runtime::vm::Suspended::Await { .. },
+                    )) => quench_runtime::vm::program_store::JsJitCallOutcome::Await,
+                    Ok(quench_runtime::vm::StepResult::Suspend(
+                        quench_runtime::vm::Suspended::Yield { .. },
+                    )) => quench_runtime::vm::program_store::JsJitCallOutcome::Yield,
                     Err(_) => quench_runtime::vm::program_store::JsJitCallOutcome::Error,
                 };
                 vm.programs.record_js_jit_call_site(
@@ -425,8 +482,7 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
                             )),
                         }));
                     };
-                    current_instruction =
-                        body.widened(packed);
+                    current_instruction = body.widened(packed);
                     next = current_pc
                         .checked_add(1)
                         .ok_or_else(|| JsError::validation("native JS PC overflow".into()))?;
@@ -469,7 +525,11 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
         }
         Ok(Err(error)) => {
             let pc = usize::try_from(function).unwrap_or(0);
-            let step = JsNativeStep { instruction_pc: pc, next_pc: pc.saturating_add(1), result: Err(error) };
+            let step = JsNativeStep {
+                instruction_pc: pc,
+                next_pc: pc.saturating_add(1),
+                result: Err(error),
+            };
             // SAFETY: as above.
             unsafe { stopped::<SINGLE_OPERATION>(context_ref, step, result) }
         }
@@ -486,7 +546,11 @@ pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
 /// # Safety
 /// The context's VM and adapter payload are live and unborrowed; `result` is writable.
 #[cfg(feature = "native-execution")]
-pub(super) unsafe fn stopped<const SINGLE_OPERATION: bool>(context: &mut CallContext, step: JsNativeStep, result: *mut u64) -> i64 {
+pub(super) unsafe fn stopped<const SINGLE_OPERATION: bool>(
+    context: &mut CallContext,
+    step: JsNativeStep,
+    result: *mut u64,
+) -> i64 {
     // SAFETY: as the caller promises.
     let dispatch = unsafe { &mut *context.adapter_payload.cast::<JsStepDispatch>() };
     let (status, word) = if SINGLE_OPERATION {

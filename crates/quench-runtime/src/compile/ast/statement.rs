@@ -1,9 +1,9 @@
 use super::*;
 
-mod return_and_exits;
-mod loops;
-mod switch_lowering;
 mod jumps_and_labels;
+mod loops;
+mod return_and_exits;
+mod switch_lowering;
 
 impl FunctionCompiler<'_, '_> {
     pub(crate) fn statements(&mut self, body: &[Statement<'_>]) {
@@ -17,7 +17,9 @@ impl FunctionCompiler<'_, '_> {
     /// construct reading registers across its body holds them (`with_registers_held`). So
     /// the branches of an `if` chain share one run of registers.
     pub(super) fn statement(&mut self, statement: &Statement<'_>) {
-        let previous = self.current_source_position.replace(self.owner.source_offset(statement.span().start));
+        let previous = self
+            .current_source_position
+            .replace(self.owner.source_offset(statement.span().start));
         self.statement_at_current_position(statement);
         self.current_source_position = previous;
         self.release_temporaries();
@@ -114,7 +116,10 @@ impl FunctionCompiler<'_, '_> {
                 // A host wrapper is a script of one function expression, which the host
                 // calls as soon as the script runs.
                 if self.function_id == crate::vm::ROOT_FUNCTION_ID
-                    && matches!(item.expression.without_parentheses(), Expression::FunctionExpression(_))
+                    && matches!(
+                        item.expression.without_parentheses(),
+                        Expression::FunctionExpression(_)
+                    )
                 {
                     self.owner.note_invoked_callee(&item.expression);
                 }
@@ -210,7 +215,9 @@ impl FunctionCompiler<'_, '_> {
     /// Numbers alone (`DeclaredTypes::declared_local_elements`).
     fn declares_number_elements(&self, name: &str) -> bool {
         let numbers = crate::typed_ir::Languages::of(crate::ValueType::Number).bits();
-        self.declared_key.and_then(|key| self.owner.declared_types.declared_local_elements(key, name)) == Some(numbers)
+        self.declared_key
+            .and_then(|key| self.owner.declared_types.declared_local_elements(key, name))
+            == Some(numbers)
     }
 
     pub(super) fn initializer_value(
@@ -225,7 +232,8 @@ impl FunctionCompiler<'_, '_> {
                 self.named_class_expression(class, identifier.name.as_str())
             }
             (Expression::ArrayExpression(array), BindingPattern::BindingIdentifier(identifier))
-                if array.elements.is_empty() && self.declares_number_elements(identifier.name.as_str()) =>
+                if array.elements.is_empty()
+                    && self.declares_number_elements(identifier.name.as_str()) =>
             {
                 // `MakeArray`'s flag: the array starts with a double backing (`Vm::make_array`).
                 let dst = self.reg();
@@ -234,8 +242,14 @@ impl FunctionCompiler<'_, '_> {
             }
             _ => {
                 let debug_name = if !Self::anonymous_function_definition(initializer) {
-                    if let BindingPattern::BindingIdentifier(identifier) = binding { Some(self.owner.atom(identifier.name.as_str())) } else { None }
-                } else { None };
+                    if let BindingPattern::BindingIdentifier(identifier) = binding {
+                        Some(self.owner.atom(identifier.name.as_str()))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
                 self.expression_with_debug_name(initializer, debug_name)
             }
         };
@@ -274,5 +288,4 @@ impl FunctionCompiler<'_, '_> {
             _ => self.statement(statement),
         }
     }
-
 }

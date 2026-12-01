@@ -78,9 +78,18 @@ impl Vm {
 
     /// Whether `view` is the full, live view of the unshared Wasm memory `current_memory`, whose
     /// length is `memory_length`: a Uint8 view at offset zero of the memory's own buffer.
-    fn is_full_live_view_of_memory(&self, view: Value, current_memory: Value, memory_length: usize) -> bool {
+    fn is_full_live_view_of_memory(
+        &self,
+        view: Value,
+        current_memory: Value,
+        memory_length: usize,
+    ) -> bool {
         let (view_buffer, view_offset) = match self.heap.get(view) {
-            Some(Cell::TypedArray { buffer, object, .. }) if object.native.kind() == crate::heap::TypedArrayKind::Uint8 => (*buffer, object.offset),
+            Some(Cell::TypedArray { buffer, object, .. })
+                if object.native.kind() == crate::heap::TypedArrayKind::Uint8 =>
+            {
+                (*buffer, object.offset)
+            }
             _ => return false,
         };
         if view_offset != 0 {

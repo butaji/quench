@@ -73,10 +73,17 @@ fn shared_osr_reads_initialized_captured_environment_locals_and_deopts_non_numbe
     let function_id = program
         .functions
         .iter()
-        .position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "run"))
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "run")
+        })
         .expect("captured local loop function");
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
     let expected = interpreted_output.borrow().clone();
     assert_eq!(expected.len(), 2);
     assert_eq!(expected[0], "257600");
@@ -89,9 +96,18 @@ fn shared_osr_reads_initialized_captured_environment_locals_and_deopts_non_numbe
     assert_eq!(compiled_output.borrow().as_slice(), expected.as_slice());
 
     let diagnostics = main_osr(&compiled, function_id);
-    assert!(diagnostics.compile_successes > 0, "environment-local boundary was not compiled: {diagnostics:?}");
-    assert!(diagnostics.native_region_runs > 0, "environment-local boundary never ran natively: {diagnostics:?}");
-    assert!(diagnostics.exits > 0, "a non-Number local did not fall back at its load: {diagnostics:?}");
+    assert!(
+        diagnostics.compile_successes > 0,
+        "environment-local boundary was not compiled: {diagnostics:?}"
+    );
+    assert!(
+        diagnostics.native_region_runs > 0,
+        "environment-local boundary never ran natively: {diagnostics:?}"
+    );
+    assert!(
+        diagnostics.exits > 0,
+        "a non-Number local did not fall back at its load: {diagnostics:?}"
+    );
 }
 
 /// Creates dead shape IDs in bulk, then collects, so the shape table compacts.
@@ -110,7 +126,8 @@ fn compact_dead_shapes(vm: &mut Vm, program: &crate::ResidualProgram) {
 #[cfg(not(quench_profiled))]
 fn shared_osr_shape_invalidation_retires_only_dependent_code() {
     crate::vm::tier_policy::force_admission();
-    let program = Engine::specialize(r#"
+    let program = Engine::specialize(
+        r#"
         function sum(node) {
             let result = 0;
             while (node !== null) { result += node.value; node = node.next; }
@@ -129,14 +146,34 @@ fn shared_osr_shape_invalidation_retires_only_dependent_code() {
         globalThis.nativeOwnHead = head;
         for (let i = 0; i < 300; i++) if (sum(head) !== 528) throw 'sum';
         if (scalar(3000) !== 4498500) throw 'scalar';
-    "#, "osr-reactive-shapes.js").unwrap();
-    let function_id = |name| program.functions.iter().position(|function|
-        function.header().name.is_some_and(|atom| &program.atoms[atom as usize] == name)).unwrap();
+    "#,
+        "osr-reactive-shapes.js",
+    )
+    .unwrap();
+    let function_id = |name| {
+        program
+            .functions
+            .iter()
+            .position(|function| {
+                function
+                    .header()
+                    .name
+                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
+            })
+            .unwrap()
+    };
     let sum_id = function_id("sum");
     let scalar_id = function_id("scalar");
     let state = |vm: &Vm, function| {
-        let views = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap();
-        views.get(function).and_then(super::super::program_store::derived_lane_view).unwrap().osr_diagnostics()
+        let views = vm
+            .programs
+            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .unwrap();
+        views
+            .get(function)
+            .and_then(super::super::program_store::derived_lane_view)
+            .unwrap()
+            .osr_diagnostics()
     };
     let mut vm = Vm::new(TestHost::default());
     vm.programs.disable_js_entry_specializations();
@@ -151,18 +188,32 @@ fn shared_osr_shape_invalidation_retires_only_dependent_code() {
     // prototype values, not the global epoch.
     let mutate_atom = vm.intern_atom("mutatePrototype");
     let mutate = vm.own_property(vm.realm.globals, mutate_atom).unwrap();
-    vm.call_value(&program, mutate, Value::UNDEFINED, &[]).unwrap();
+    vm.call_value(&program, mutate, Value::UNDEFINED, &[])
+        .unwrap();
     let sum_atom = vm.intern_atom("sum");
     let sum = vm.own_property(vm.realm.globals, sum_atom).unwrap();
     let head_atom = vm.intern_atom("nativeOwnHead");
     let head = vm.own_property(vm.realm.globals, head_atom).unwrap();
-    assert_eq!(vm.call_value(&program, sum, Value::UNDEFINED, &[head]).unwrap(), Value::number(528.0));
-    assert_eq!(state(&vm, sum_id).compile_successes, before.compile_successes,
-        "an unrelated prototype change does not invalidate own-field shape/slot facts");
+    assert_eq!(
+        vm.call_value(&program, sum, Value::UNDEFINED, &[head])
+            .unwrap(),
+        Value::number(528.0)
+    );
+    assert_eq!(
+        state(&vm, sum_id).compile_successes,
+        before.compile_successes,
+        "an unrelated prototype change does not invalidate own-field shape/slot facts"
+    );
 
     compact_dead_shapes(&mut vm, &program);
-    assert_eq!(state(&vm, sum_id).currently_compiled_sites, 0,
-        "shape-dependent code is retired by compaction before its next entry");
-    assert_eq!(state(&vm, scalar_id).currently_compiled_sites, 1,
-        "scalar code has no shape-ID dependency");
+    assert_eq!(
+        state(&vm, sum_id).currently_compiled_sites,
+        0,
+        "shape-dependent code is retired by compaction before its next entry"
+    );
+    assert_eq!(
+        state(&vm, scalar_id).currently_compiled_sites,
+        1,
+        "scalar code has no shape-ID dependency"
+    );
 }

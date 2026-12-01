@@ -15,9 +15,7 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         self.set_builtin_function_name(constructor, "Boolean")?;
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .builtin_prototypes
@@ -40,7 +38,11 @@ impl Vm {
             },
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.install_realm_native_rows(prototype, super::native_rows::Holder::BooleanPrototype, global)?;
+        self.install_realm_native_rows(
+            prototype,
+            super::native_rows::Holder::BooleanPrototype,
+            global,
+        )?;
         if global == self.realm.globals {
             self.global(p, "Boolean", constructor)
         } else {

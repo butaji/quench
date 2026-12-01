@@ -4,7 +4,7 @@
 //! parser callbacks Node's `_http_common.js` defines.
 
 use super::parser::{Event, Head, HeadOutcome, Kind, ParseError, Parser};
-use super::{class, get_slot, put_slot, Class, Slot};
+use super::{Class, Slot, class, get_slot, put_slot};
 use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, node_state, put};
 use crate::modules::stream_shared_vm::{put_bool, put_number};
 use quench_runtime::{RootId, RootedError};
@@ -28,14 +28,28 @@ pub(crate) enum Executed {
 /// defers to `--insecure-http-parser`.
 pub(crate) fn create(c: &mut Context<'_>, kind: Kind, socket: RootId, owner: RootId) -> Outcome {
     let max_header_size = get(c, owner, "maxHeaderSize")?;
-    let max_header_size = if is_nullish(c, max_header_size) { 0.0 } else { c.to_number(max_header_size)? };
-    let limit = if max_header_size > 0.0 { max_header_size } else { super::max_header_size(c) };
+    let max_header_size = if is_nullish(c, max_header_size) {
+        0.0
+    } else {
+        c.to_number(max_header_size)?
+    };
+    let limit = if max_header_size > 0.0 {
+        max_header_size
+    } else {
+        super::max_header_size(c)
+    };
     let insecure = get(c, owner, "insecureHTTPParser")?;
     let lenient = match c.rooted_value(insecure).and_then(|value| value.as_bool()) {
         Some(lenient) => lenient,
-        None => node_state(c).borrow().cli_options.enabled(INSECURE_PARSER_FLAG),
+        None => node_state(c)
+            .borrow()
+            .cli_options
+            .enabled(INSECURE_PARSER_FLAG),
     };
-    let id = node_state(c).borrow_mut().http.add_parser(Parser::new(kind, limit as usize, lenient));
+    let id = node_state(c)
+        .borrow_mut()
+        .http
+        .add_parser(Parser::new(kind, limit as usize, lenient));
     let parser = c.object_rooted()?;
     let id = c.number(id as f64);
     put_slot(c, parser, Slot::ParserId, id)?;
@@ -54,11 +68,22 @@ fn parser_id(c: &mut Context<'_>, parser: RootId) -> Result<Option<u64>, RootedE
         return Ok(None);
     }
     let id = get_slot(c, parser, Slot::ParserId)?;
-    Ok(c.rooted_value(id).and_then(|value| value.as_number()).map(|id| id as u64))
+    Ok(c.rooted_value(id)
+        .and_then(|value| value.as_number())
+        .map(|id| id as u64))
 }
 
-fn with_parser<T>(c: &mut Context<'_>, id: u64, operation: impl FnOnce(&mut Parser) -> T) -> Option<T> {
-    node_state(c).borrow_mut().http.parsers.get_mut(&id).map(operation)
+fn with_parser<T>(
+    c: &mut Context<'_>,
+    id: u64,
+    operation: impl FnOnce(&mut Parser) -> T,
+) -> Option<T> {
+    node_state(c)
+        .borrow_mut()
+        .http
+        .parsers
+        .get_mut(&id)
+        .map(operation)
 }
 
 /// Whether the parser is inside a message: a connection that is not idle.
@@ -70,7 +95,12 @@ pub(crate) fn in_message(c: &mut Context<'_>, parser: RootId) -> Result<bool, Ro
 }
 
 /// Whether the current message has outlived its server's head or request timeout.
-pub(crate) fn expired(c: &mut Context<'_>, parser: RootId, headers_timeout: f64, request_timeout: f64) -> Result<bool, RootedError> {
+pub(crate) fn expired(
+    c: &mut Context<'_>,
+    parser: RootId,
+    headers_timeout: f64,
+    request_timeout: f64,
+) -> Result<bool, RootedError> {
     let Some(id) = parser_id(c, parser)? else {
         return Ok(false);
     };
@@ -88,7 +118,11 @@ pub(crate) fn expired(c: &mut Context<'_>, parser: RootId, headers_timeout: f64,
 use crate::modules::net_socket_options::MILLISECONDS_PER_SECOND;
 
 /// `parser.execute(data)` with Node's callbacks.
-pub(crate) fn execute(c: &mut Context<'_>, parser: RootId, data: RootId) -> Result<Executed, RootedError> {
+pub(crate) fn execute(
+    c: &mut Context<'_>,
+    parser: RootId,
+    data: RootId,
+) -> Result<Executed, RootedError> {
     let Some(id) = parser_id(c, parser)? else {
         return Ok(Executed::Consumed);
     };
@@ -120,7 +154,9 @@ pub(crate) fn execute(c: &mut Context<'_>, parser: RootId, data: RootId) -> Resu
             }
             Ok(Some(Event::Body(body))) => {
                 let incoming = get(c, parser, "incoming")?;
-                if !is_nullish(c, incoming) && !crate::modules::stream_shared_vm::truthy_member(c, incoming, "_dumped")? {
+                if !is_nullish(c, incoming)
+                    && !crate::modules::stream_shared_vm::truthy_member(c, incoming, "_dumped")?
+                {
                     let chunk = crate::modules::buffer_shared_vm::from_vec(c, body)?;
                     let accepted = call_method(c, incoming, "push", &[chunk])?;
                     if !c.truthy_rooted(accepted)? {
@@ -163,7 +199,12 @@ fn parse_error(c: &mut Context<'_>, failure: &ParseError) -> Outcome {
 }
 
 /// `freeParser(parser, req, socket)`: the host parser goes; the object forgets its peers.
-pub(crate) fn free(c: &mut Context<'_>, parser: RootId, request: Option<RootId>, socket: RootId) -> Result<(), RootedError> {
+pub(crate) fn free(
+    c: &mut Context<'_>,
+    parser: RootId,
+    request: Option<RootId>,
+    socket: RootId,
+) -> Result<(), RootedError> {
     if let Some(id) = parser_id(c, parser)? {
         node_state(c).borrow_mut().http.parsers.remove(&id);
         let undefined = c.undefined();
@@ -184,7 +225,11 @@ pub(crate) fn free(c: &mut Context<'_>, parser: RootId, request: Option<RootId>,
 }
 
 /// Tell a response parser its request was `HEAD`: the response has no body.
-pub(crate) fn set_head_request(c: &mut Context<'_>, parser: RootId, head_request: bool) -> Result<(), RootedError> {
+pub(crate) fn set_head_request(
+    c: &mut Context<'_>,
+    parser: RootId,
+    head_request: bool,
+) -> Result<(), RootedError> {
     if let Some(id) = parser_id(c, parser)? {
         with_parser(c, id, |parser| parser.set_head_request(head_request));
     }
@@ -192,19 +237,44 @@ pub(crate) fn set_head_request(c: &mut Context<'_>, parser: RootId, head_request
 }
 
 /// `parserOnHeadersComplete`: the message object, then the side's `onIncoming`.
-fn headers_complete(c: &mut Context<'_>, parser: RootId, kind: Kind, head: Head) -> Result<HeadOutcome, RootedError> {
+fn headers_complete(
+    c: &mut Context<'_>,
+    parser: RootId,
+    kind: Kind,
+    head: Head,
+) -> Result<HeadOutcome, RootedError> {
     let socket = get(c, parser, "socket")?;
-    let server = if is_nullish(c, socket) { c.undefined() } else { get(c, socket, "server")? };
-    let custom = if is_nullish(c, server) { c.undefined() } else { get_slot(c, server, Slot::IncomingMessageClass)? };
-    let constructor = if c.truthy_rooted(custom)? { custom } else { class(c, Class::IncomingMessage)? };
+    let server = if is_nullish(c, socket) {
+        c.undefined()
+    } else {
+        get(c, socket, "server")?
+    };
+    let custom = if is_nullish(c, server) {
+        c.undefined()
+    } else {
+        get_slot(c, server, Slot::IncomingMessageClass)?
+    };
+    let constructor = if c.truthy_rooted(custom)? {
+        custom
+    } else {
+        class(c, Class::IncomingMessage)?
+    };
     let incoming = c.construct_rooted(constructor, constructor, &[socket])?;
     put(c, parser, "incoming", incoming)?;
     put_number(c, incoming, "httpVersionMajor", f64::from(head.major))?;
     put_number(c, incoming, "httpVersionMinor", f64::from(head.minor))?;
     let version = c.string_rooted(&format!("{}.{}", head.major, head.minor));
     put(c, incoming, "httpVersion", version)?;
-    let server_join = if is_nullish(c, server) { c.undefined() } else { get(c, server, "joinDuplicateHeaders")? };
-    let join = if c.truthy_rooted(server_join)? { server_join } else { get(c, parser, "joinDuplicateHeaders")? };
+    let server_join = if is_nullish(c, server) {
+        c.undefined()
+    } else {
+        get(c, server, "joinDuplicateHeaders")?
+    };
+    let join = if c.truthy_rooted(server_join)? {
+        server_join
+    } else {
+        get(c, parser, "joinDuplicateHeaders")?
+    };
     put(c, incoming, "joinDuplicateHeaders", join)?;
     let url = c.string_rooted(&head.url);
     put(c, incoming, "url", url)?;
@@ -215,8 +285,15 @@ fn headers_complete(c: &mut Context<'_>, parser: RootId, kind: Kind, head: Head)
         lines.push(c.string_rooted(value));
     }
     let maximum = get(c, parser, "maxHeaderPairs")?;
-    let maximum = c.rooted_value(maximum).and_then(|value| value.as_number()).unwrap_or(0.0);
-    let count = if maximum > 0.0 { (lines.len() as f64).min(maximum) } else { lines.len() as f64 };
+    let maximum = c
+        .rooted_value(maximum)
+        .and_then(|value| value.as_number())
+        .unwrap_or(0.0);
+    let count = if maximum > 0.0 {
+        (lines.len() as f64).min(maximum)
+    } else {
+        lines.len() as f64
+    };
     let lines = c.array_rooted(&lines)?;
     let count = c.number(count);
     call_method(c, incoming, "_addHeaderLines", &[lines, count])?;
@@ -236,7 +313,12 @@ fn headers_complete(c: &mut Context<'_>, parser: RootId, kind: Kind, head: Head)
 }
 
 /// `parserOnMessageComplete`: the message completes with its trailers and ends.
-fn message_complete(c: &mut Context<'_>, id: u64, parser: RootId, trailers: Vec<(String, String)>) -> Result<(), RootedError> {
+fn message_complete(
+    c: &mut Context<'_>,
+    id: u64,
+    parser: RootId,
+    trailers: Vec<(String, String)>,
+) -> Result<(), RootedError> {
     with_parser(c, id, |parser| parser.started = None);
     let incoming = get(c, parser, "incoming")?;
     if !is_nullish(c, incoming) {

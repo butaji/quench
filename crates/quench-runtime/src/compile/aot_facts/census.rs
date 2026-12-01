@@ -40,10 +40,20 @@ impl Census {
                 // A method read's guess is the one closure stored under its name: a store of anything else (an
                 // instance's data field of the same name, `this.queue = q`) is never the callee a call reaches, and the
                 // call's record guards the callee it does reach (`target`).
-                Key::Member(atom) => if let Some(closure) = stored { members.entry(atom).or_default().insert(closure); }
-                Key::MemberOn { class, instance, atom } => {
+                Key::Member(atom) => {
+                    if let Some(closure) = stored {
+                        members.entry(atom).or_default().insert(closure);
+                    }
+                }
+                Key::MemberOn {
+                    class,
+                    instance,
+                    atom,
+                } => {
                     let entry = members_on.entry((class, instance, atom)).or_insert(stored);
-                    if *entry != stored { *entry = None; }
+                    if *entry != stored {
+                        *entry = None;
+                    }
                 }
                 _ => {}
             }
@@ -70,12 +80,18 @@ impl Census {
     /// The closures stored under name `atom` (`members`): the closed set a method call of that name may
     /// reach, where it holds at least one and at most `MAX_CANDIDATES`.
     pub(super) fn method_closures(&self, atom: u32) -> Option<&BTreeSet<u32>> {
-        self.members.get(&atom).filter(|set| (1..=MAX_CANDIDATES).contains(&set.len()))
+        self.members
+            .get(&atom)
+            .filter(|set| (1..=MAX_CANDIDATES).contains(&set.len()))
     }
 
     /// Whether `target(callee)` is a method read's guess rather than a proof.
     pub(super) fn guessed(&self, callee: Fact) -> bool {
-        callee.ty.body_index().is_none() && matches!(callee.origin, Some(Origin::Member(_) | Origin::MemberOn { guess: true, .. }))
+        callee.ty.body_index().is_none()
+            && matches!(
+                callee.origin,
+                Some(Origin::Member(_) | Origin::MemberOn { guess: true, .. })
+            )
     }
 
     /// The closure `key` holds, when it is written once, with a closure, and no write the
@@ -95,10 +111,15 @@ impl Census {
 
     /// Every binding the census proves holds one closure, which the second flow pass resolves.
     pub(super) fn singles(&self) -> BTreeMap<Key, u32> {
-        self.writes.iter().filter_map(|(&key, &(count, fact))| {
-            let Some(function) = fact.ty.body_index() else { return None };
-            (count == 1 && self.single(key) == Some(function)).then_some((key, function))
-        }).collect()
+        self.writes
+            .iter()
+            .filter_map(|(&key, &(count, fact))| {
+                let Some(function) = fact.ty.body_index() else {
+                    return None;
+                };
+                (count == 1 && self.single(key) == Some(function)).then_some((key, function))
+            })
+            .collect()
     }
 
     /// The function a callee fact names: a closure, or the single closure of a binding.
@@ -111,8 +132,21 @@ impl Census {
             // A method read: the one closure every store of its name writes. The call's record still guards the
             // callee it reaches (a builtin's property of that name, a closure made again, a store through a computed
             // key, `member_wild`), so the proof only picks the callee its direct row tries first.
-            Origin::Member(atom) => self.members.get(&atom).filter(|set| set.len() == 1).and_then(|set| set.first().copied()),
-            Origin::MemberOn { class, instance, atom, .. } => self.members_on.get(&(class, instance, atom)).copied().flatten(),
+            Origin::Member(atom) => self
+                .members
+                .get(&atom)
+                .filter(|set| set.len() == 1)
+                .and_then(|set| set.first().copied()),
+            Origin::MemberOn {
+                class,
+                instance,
+                atom,
+                ..
+            } => self
+                .members_on
+                .get(&(class, instance, atom))
+                .copied()
+                .flatten(),
             _ => None,
         }
     }
@@ -121,9 +155,15 @@ impl Census {
     /// under its name (`members`), as `target`'s one closure is. The call's records still guard the callee each
     /// arm reaches, and a callee none names takes the VM's call.
     pub(super) fn candidates(&self, callee: Fact) -> Option<&BTreeSet<u32>> {
-        if callee.ty.body_index().is_some() { return None; }
-        let Some(Origin::Member(atom)) = callee.origin else { return None };
-        self.members.get(&atom).filter(|set| (2..=MAX_CANDIDATES).contains(&set.len()))
+        if callee.ty.body_index().is_some() {
+            return None;
+        }
+        let Some(Origin::Member(atom)) = callee.origin else {
+            return None;
+        };
+        self.members
+            .get(&atom)
+            .filter(|set| (2..=MAX_CANDIDATES).contains(&set.len()))
     }
 
     /// The function whose `prototype` a `prototype` read off `base` takes.

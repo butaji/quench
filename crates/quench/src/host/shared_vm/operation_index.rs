@@ -40,7 +40,9 @@ pub(super) const fn operation_bits<const WORDS: usize>(policies: &[bool]) -> [u6
     let mut words = [0; WORDS];
     let mut index = 0;
     while index < policies.len() {
-        if policies[index] { words[index / u64::BITS as usize] |= 1 << (index % u64::BITS as usize); }
+        if policies[index] {
+            words[index / u64::BITS as usize] |= 1 << (index % u64::BITS as usize);
+        }
         index += 1;
     }
     words
@@ -67,6 +69,9 @@ pub(super) mod host_rows {
     /// `HostRow::PlainText`: past the first `bound` arguments, strings alone are first written
     /// by operation `plain`.
     pub(in crate::host::shared_vm) const fn plain_text(bound: u8, plain: &str) -> HostRow {
-        HostRow::PlainText { bound, plain: super::static_operation(plain).0 }
+        HostRow::PlainText {
+            bound,
+            plain: super::static_operation(plain).0,
+        }
     }
 }

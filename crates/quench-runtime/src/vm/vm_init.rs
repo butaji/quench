@@ -8,25 +8,44 @@ impl Vm {
     /// A VM that runs only code its image archived: it installs no JIT routes and no source
     /// routes, so a static executable links neither compiler.
     pub(crate) fn new_static<T: crate::Host>(host: T) -> Self {
-        Self::with_statics(host, crate::ExecutionInterrupt::default(), crate::host::HostStatics::of::<T>())
+        Self::with_statics(
+            host,
+            crate::ExecutionInterrupt::default(),
+            crate::host::HostStatics::of::<T>(),
+        )
     }
 
     /// `new_static` for an image that proved some intrinsic families unreachable: the realm
     /// installs only `builtins`' families, and a family whose installer is `None` keeps its
     /// code out of the image.
-    pub(crate) fn new_static_with_builtins<T: crate::Host>(host: T, builtins: &'static super::BuiltinTable) -> Self {
-        let mut vm = Self::with_statics(host, crate::ExecutionInterrupt::default(), crate::host::HostStatics::of::<T>());
+    pub(crate) fn new_static_with_builtins<T: crate::Host>(
+        host: T,
+        builtins: &'static super::BuiltinTable,
+    ) -> Self {
+        let mut vm = Self::with_statics(
+            host,
+            crate::ExecutionInterrupt::default(),
+            crate::host::HostStatics::of::<T>(),
+        );
         vm.builtins = builtins;
         vm
     }
 
     /// A VM only ever restored from a runtime saved at rest (`HostStatics::at_rest`).
     pub(crate) fn new_at_rest<T: crate::Host>(host: T) -> Self {
-        Self::with_statics(host, crate::ExecutionInterrupt::default(), crate::host::HostStatics::at_rest::<T>())
+        Self::with_statics(
+            host,
+            crate::ExecutionInterrupt::default(),
+            crate::host::HostStatics::at_rest::<T>(),
+        )
     }
 
     pub(crate) fn new_restored<T: crate::Host>(host: T) -> Self {
-        Self::with_statics(host, crate::ExecutionInterrupt::default(), crate::host::HostStatics::restored::<T>())
+        Self::with_statics(
+            host,
+            crate::ExecutionInterrupt::default(),
+            crate::host::HostStatics::restored::<T>(),
+        )
     }
 
     pub(crate) fn new_with_execution_interrupt<T: crate::Host>(
@@ -41,7 +60,11 @@ impl Vm {
         // A static image's support (no `source`) links no parser: its routes never install.
         #[cfg(feature = "source")]
         crate::compile::source_routes::enable();
-        Self::with_statics(host, execution_interrupt, crate::host::HostStatics::of::<T>())
+        Self::with_statics(
+            host,
+            execution_interrupt,
+            crate::host::HostStatics::of::<T>(),
+        )
     }
 
     fn with_statics<T: crate::Host>(
@@ -100,13 +123,20 @@ impl Vm {
             weak_set_proto: Value::NULL,
             weak_ref_proto: Value::NULL,
             kept_alive: rustc_hash::FxHashMap::default(),
-            finalization_registry_proto: Value::NULL, iterator_proto: Value::NULL,
-            string_iterator_proto: Value::NULL, regexp_string_iterator_proto: Value::NULL,
-            generator_proto: Value::NULL, iterator_helper_proto: Value::NULL,
-            wrap_for_valid_iterator_proto: Value::NULL, async_iterator_proto: Value::NULL,
-            async_generator_proto: Value::NULL, async_from_sync_iterator_proto: Value::NULL,
-            regexp_proto: Value::NULL, temporal_plain_date_proto: Value::NULL,
-            temporal_plain_time_proto: Value::NULL, temporal_plain_month_day_proto: Value::NULL,
+            finalization_registry_proto: Value::NULL,
+            iterator_proto: Value::NULL,
+            string_iterator_proto: Value::NULL,
+            regexp_string_iterator_proto: Value::NULL,
+            generator_proto: Value::NULL,
+            iterator_helper_proto: Value::NULL,
+            wrap_for_valid_iterator_proto: Value::NULL,
+            async_iterator_proto: Value::NULL,
+            async_generator_proto: Value::NULL,
+            async_from_sync_iterator_proto: Value::NULL,
+            regexp_proto: Value::NULL,
+            temporal_plain_date_proto: Value::NULL,
+            temporal_plain_time_proto: Value::NULL,
+            temporal_plain_month_day_proto: Value::NULL,
             temporal_plain_year_month_proto: Value::NULL,
             natives: Default::default(),
             main_realm: Value::NULL,
@@ -135,7 +165,9 @@ impl Vm {
             prepared_roots: vec![],
             step_native_proofs: Default::default(),
             with_stack: vec![],
-            with_scope_entered: false, this_trust: std::cell::Cell::new(1), scope_names: Default::default(),
+            with_scope_entered: false,
+            this_trust: std::cell::Cell::new(1),
+            scope_names: Default::default(),
             test262_agent: Default::default(),
             shared_async_waiters: Vec::new(),
             programs: ProgramStore::default(),
@@ -146,7 +178,8 @@ impl Vm {
             row_stop: None,
             lane_completion: LaneCompletion::None,
             lane_raise_site: 0,
-            lane_deferred: None, running_window: None,
+            lane_deferred: None,
+            running_window: None,
             resolved_module_requests: Default::default(),
             resolved_module_names: Default::default(),
             lane_native: None,
@@ -199,20 +232,24 @@ impl Vm {
             atom_classes: vec![],
             intrinsic_natives: Vec::new(),
             native_families: Vec::new(),
-            first_chunks: Default::default(), streamed_stubs: Default::default(),
+            first_chunks: Default::default(),
+            streamed_stubs: Default::default(),
             dynamic_strings: None,
             typeof_names: [Value::UNDEFINED; super::TYPEOF_NAMES],
             symbol_registry: FxHashMap::default(),
             well_known_symbols: WellKnownSymbols::default(),
             bound_parts_layout: std::cell::Cell::new(None),
             call_targets: lazy_table::LazyTable::new(&NO_CALL_TARGETS),
-            construct_targets: lazy_table::LazyEntries::new(super::EMPTY_CONSTRUCT_TARGET), frameless: Default::default(),
+            construct_targets: lazy_table::LazyEntries::new(super::EMPTY_CONSTRUCT_TARGET),
+            frameless: Default::default(),
             field_caches: Default::default(),
             inherited_field_indices: Default::default(),
             accessor_field_indices: Default::default(),
             accessor_fields: Vec::new(),
             field_add_indices: Default::default(),
-            field_add_sets: vec![], field_add_chains: Default::default(), json_parse_cache: Default::default(),
+            field_add_sets: vec![],
+            field_add_chains: Default::default(),
+            json_parse_cache: Default::default(),
             keyed_adds: lazy_table::LazyEntries::new(FieldAddCache::EMPTY),
             megamorphic_field_indices: Default::default(),
             field_cache_writes: Some(Vec::new()),
@@ -226,7 +263,9 @@ impl Vm {
             instanceof_constructor_layouts: [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
             in_presences: [None; in_presence::IN_PRESENCES],
             instanceof_inheriting_holders: [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
-            instanceof_proofs: std::array::from_fn(|_| (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None)),
+            instanceof_proofs: std::array::from_fn(|_| {
+                (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None)
+            }),
             closure_shapes: [None; CLOSURE_SHAPE_SLOTS],
             resolver_function_shape: None,
             bound_function_shape: None,
@@ -248,9 +287,14 @@ impl Vm {
             to_fixed_atom: u32::MAX,
             to_precision_atom: u32::MAX,
             runtime_atoms: RuntimeAtoms::default(),
-            constructed_shapes: [provenance::ConstructedShape::EMPTY; provenance::CONSTRUCTED_SHAPE_ENTRIES],
-            preshaped_receivers: lazy_table::LazyEntries::new(preshaped_receiver::PreshapedReceiver::EMPTY),
-            learned_receivers: lazy_table::LazyEntries::new(preshaped_receiver::LearnedReceiver::EMPTY),
+            constructed_shapes: [provenance::ConstructedShape::EMPTY;
+                provenance::CONSTRUCTED_SHAPE_ENTRIES],
+            preshaped_receivers: lazy_table::LazyEntries::new(
+                preshaped_receiver::PreshapedReceiver::EMPTY,
+            ),
+            learned_receivers: lazy_table::LazyEntries::new(
+                preshaped_receiver::LearnedReceiver::EMPTY,
+            ),
             object_templates: Vec::new(),
             method_caches: Default::default(),
             megamorphic_methods: vec![],

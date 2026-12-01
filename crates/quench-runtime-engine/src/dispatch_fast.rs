@@ -62,7 +62,10 @@ macro_rules! chain_rows {
 
 macro_rules! generated_row {
     ($op:expr, $acc:expr, $flag:expr) => {
-        const { crate::dispatch_fast::lane_frame::generated_row_handler::<{ $op }, { $acc }, { $flag }>() }
+        const {
+            crate::dispatch_fast::lane_frame::generated_row_handler::<{ $op }, { $acc }, { $flag }>(
+            )
+        }
     };
 }
 
@@ -70,26 +73,60 @@ macro_rules! generated_row {
 /// const generic argument can name a leaf form a const expression computes.
 macro_rules! by_leaf {
     ($leaf:expr, |$l:ident| $body:expr) => {{
-        if const { $leaf == 0 } { const $l: u8 = 0; $body }
-        else if const { $leaf == 1 } { const $l: u8 = 1; $body }
-        else if const { $leaf == 2 } { const $l: u8 = 2; $body }
-        else if const { $leaf == 3 } { const $l: u8 = 3; $body }
-        else { const $l: u8 = 4; $body }
+        if const { $leaf == 0 } {
+            const $l: u8 = 0;
+            $body
+        } else if const { $leaf == 1 } {
+            const $l: u8 = 1;
+            $body
+        } else if const { $leaf == 2 } {
+            const $l: u8 = 2;
+            $body
+        } else if const { $leaf == 3 } {
+            const $l: u8 = 3;
+            $body
+        } else {
+            const $l: u8 = 4;
+            $body
+        }
     }};
 }
 
 /// Return `value` from the record `ip` as `Return` would: one op (`lane_return_one_op`), else the
 /// activation's completion past its op (`complete_past_op_in_lane`), else the frame's return.
 macro_rules! lane_return_value {
-    ($cx:expr, $ip:expr, $value:expr) => { lane_return_value!($cx, $ip, $value, NOT_LEAF) };
+    ($cx:expr, $ip:expr, $value:expr) => {
+        lane_return_value!($cx, $ip, $value, NOT_LEAF)
+    };
     ($cx:expr, $ip:expr, $value:expr, $leaf:expr) => {{
         let (cx, ip, value): (*mut LaneContext, Ip, Value) = ($cx, $ip, $value);
         let window = Registers(unsafe { vm(cx) }.lane_stack.plain.registers.get());
-        if let Some((registers, next)) = by_leaf!($leaf, |L| crate::dispatch_fast::lane_return_one_op::<L>(cx, window, value)) {
-            next!(cx, registers, next, Carried { memory: MemoryView::script(cx), integers: quench_runtime::value::IntegerEncoding::TAG, acc: Slot::of(Value::UNDEFINED) })
+        if let Some((registers, next)) =
+            by_leaf!($leaf, |L| crate::dispatch_fast::lane_return_one_op::<L>(
+                cx, window, value
+            ))
+        {
+            next!(
+                cx,
+                registers,
+                next,
+                Carried {
+                    memory: MemoryView::script(cx),
+                    integers: quench_runtime::value::IntegerEncoding::TAG,
+                    acc: Slot::of(Value::UNDEFINED)
+                }
+            )
         }
-        if let Some(resumed) = by_leaf!($leaf, |L| crate::dispatch_fast::complete_past_op_in_lane::<L>(cx, value)) { resume!(cx, resumed) }
-        resume!(cx, crate::dispatch_fast::return_value_general_in_lane(cx, ip, value));
+        if let Some(resumed) = by_leaf!(
+            $leaf,
+            |L| crate::dispatch_fast::complete_past_op_in_lane::<L>(cx, value)
+        ) {
+            resume!(cx, resumed)
+        }
+        resume!(
+            cx,
+            crate::dispatch_fast::return_value_general_in_lane(cx, ip, value)
+        );
     }};
 }
 
@@ -97,7 +134,9 @@ macro_rules! lane_return_value {
 /// (`protocol_misses::returning_code`): the record runs its staged row, then its miss body.
 macro_rules! return_row {
     ($op:expr, $code:expr) => {
-        protocol_row!({ $op as u16 }, ACC_NONE, { protocol_family::RETURN | ($code as u16) })
+        protocol_row!({ $op as u16 }, ACC_NONE, {
+            protocol_family::RETURN | ($code as u16)
+        })
     };
 }
 
@@ -106,7 +145,9 @@ macro_rules! return_row {
 /// (`returning_miss` of `$kind`) completes.
 macro_rules! returning_row_of {
     ($op:expr, $kind:expr, $leaf:expr) => {
-        returning_row!({ $op as u16 }, { $leaf }, { protocol_family::RETURN | (returning_code($kind, $leaf) as u16) })
+        returning_row!({ $op as u16 }, { $leaf }, {
+            protocol_family::RETURN | (returning_code($kind, $leaf) as u16)
+        })
     };
 }
 
@@ -115,31 +156,36 @@ macro_rules! returning_row_of {
 /// `operator_return_code($op, $leaf)`, which its miss body (`returning_operator_miss_of`) completes.
 macro_rules! returning_operator_row_of {
     ($op:expr, $leaf:expr, $int32:expr) => {
-        returning_operator_row::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, { $op as u8 }, { $leaf }, { $int32 },
-            { operator_return_code($op as u8, $leaf) }> as Handler
+        returning_operator_row::<
+            { quench_runtime::bytecode::BINARY_ROW as u16 },
+            { $op as u8 },
+            { $leaf },
+            { $int32 },
+            { operator_return_code($op as u8, $leaf) },
+        > as Handler
     };
 }
 
-
-use quench_runtime::staged::compare::{IN_OPERATOR, INSTANCEOF_OPERATOR};
-use quench_runtime::staged::Form;
 use crate::compiled::tier_policy::Tiers;
-use quench_runtime::vm::tier_events::Event;
 use crate::compiled::{CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
-use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
-use quench_runtime::vm::iterators::InPlaceStep;
-use smallvec::SmallVec;
+use crate::engine_prelude::*;
+use quench_runtime::bytecode::{
+    FieldLayout, FieldStore, Function, ImmediateLayout, ImmediateRole, InstructionField,
+    StoreReceiver, WideInstruction,
+};
+use quench_runtime::bytecode::{RegisterList, Traits};
+use quench_runtime::staged::Form;
+use quench_runtime::staged::compare::{IN_OPERATOR, INSTANCEOF_OPERATOR};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
-use crate::engine_prelude::*;
-use quench_runtime::bytecode::{RegisterList, Traits};
-use quench_runtime::bytecode::{
-    FieldLayout, FieldStore, Function, ImmediateLayout, ImmediateRole, InstructionField, StoreReceiver, WideInstruction,
-};
+use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
+use quench_runtime::vm::iterators::InPlaceStep;
+use quench_runtime::vm::tier_events::Event;
 #[cfg(feature = "jit")]
 use quench_runtime::wasm::float::F64UnaryOperator;
 use quench_runtime::wasm::integer::I32BinaryOperator;
 use quench_runtime::wasm::memory::{MemoryLoad, MemoryStore};
+use smallvec::SmallVec;
 
 /// The arithmetic operators the lane decides per operator (`lane_operator`,
 /// `returning_operator_miss`): `$pick!(OPERATOR)` of `$operator`'s, else `None`; or with
@@ -217,11 +263,9 @@ const CONTEXT_LEAF: LeafForm = quench_runtime::staged::call_leaf::CONTEXT_LEAF;
 /// and keeps the caller's environment, which only a materialization makes the callee's.
 const THIS_LEAF: LeafForm = quench_runtime::staged::call_leaf::THIS_LEAF;
 
-
 pub(crate) use quench_runtime::vm::engine_types::LaneInstruction;
 
 use quench_runtime::vm::engine_types::NOTED_SITE_CALLEES;
-
 
 use quench_runtime::vm::engine_types::NO_CALL_LINK;
 /// The bit of a call link the plain call proved (`script_call_prove_miss`): its target activates
@@ -229,10 +273,15 @@ use quench_runtime::vm::engine_types::NO_CALL_LINK;
 /// identity. The index is the link without it (`link_index`); a link without the bit is out of
 /// range for `script_call_prove_miss`, which proves it first.
 const PLAIN_LINK: u16 = 1 << 15;
-const _: () = assert!(SCRIPT_CALL_TARGETS[0] < PLAIN_LINK as usize && SCRIPT_CALL_TARGETS[1] < PLAIN_LINK as usize);
+const _: () = assert!(
+    SCRIPT_CALL_TARGETS[0] < PLAIN_LINK as usize && SCRIPT_CALL_TARGETS[1] < PLAIN_LINK as usize
+);
 
 const _: () = assert!(std::mem::size_of::<LaneInstruction>() == 4 * std::mem::size_of::<u64>());
-const _: () = assert!(std::mem::offset_of!(LaneInstruction, a) == 8 && std::mem::offset_of!(LaneInstruction, call_link) + 2 <= 16);
+const _: () = assert!(
+    std::mem::offset_of!(LaneInstruction, a) == 8
+        && std::mem::offset_of!(LaneInstruction, call_link) + 2 <= 16
+);
 
 use quench_runtime::vm::engine_types::LaneOperand;
 
@@ -273,7 +322,10 @@ impl LaneInstruction {
     fn field_hint(&self) -> quench_runtime::vm::FieldCache {
         // SAFETY: the view writes `field` for every `GetField` and `SetField` record, the only
         // records whose handlers read the hint.
-        quench_runtime::vm::FieldCache::own(unsafe { self.operand.field.shape }, self.call_link.get())
+        quench_runtime::vm::FieldCache::own(
+            unsafe { self.operand.field.shape },
+            self.call_link.get(),
+        )
     }
 
     #[inline(always)]
@@ -299,7 +351,9 @@ impl LaneInstruction {
     /// `a`, `b` and `c`, which a jump record leaves unused, so the operand keeps the jump's distance.
     #[inline(always)]
     fn loop_site(&self) -> &LoopSite {
-        let address = u64::from(self.a) | u64::from(self.b) << LOOP_SITE_B_SHIFT | u64::from(self.c) << LOOP_SITE_C_SHIFT;
+        let address = u64::from(self.a)
+            | u64::from(self.b) << LOOP_SITE_B_SHIFT
+            | u64::from(self.c) << LOOP_SITE_C_SHIFT;
         // SAFETY: `install_loop_sites` writes the address of a live site of the view, which holds this record.
         unsafe { &*(address as usize as *const LoopSite) }
     }
@@ -327,8 +381,6 @@ impl LaneInstruction {
 
 pub(crate) use quench_runtime::vm::engine_types::RegionDecline;
 
-
-
 #[quench_macros::ext(LoopSiteOps1)]
 impl LoopSite {
     /// Counts an attempt that entered nothing for `reason`. Under `QUENCH_TRACE=js-jit` the first
@@ -336,7 +388,12 @@ impl LoopSite {
     fn count_decline(&self, reason: RegionDecline) {
         let count = &self.declines[reason.index()];
         if count.get() == 0 && self.diagnostics {
-            eprintln!("QUENCH_JS_JIT_REGION_DECLINE function={} header={} reason={}", self.function, self.header, reason.name());
+            eprintln!(
+                "QUENCH_JS_JIT_REGION_DECLINE function={} header={} reason={}",
+                self.function,
+                self.header,
+                reason.name()
+            );
         }
         count.set(count.get().saturating_add(1));
     }
@@ -352,7 +409,9 @@ pub(crate) use quench_runtime::vm::engine_types::LoopSite;
 
 #[quench_macros::ext(LoopSiteOps2)]
 impl LoopSite {
-    pub(crate) fn function(&self) -> u32 { self.function }
+    pub(crate) fn function(&self) -> u32 {
+        self.function
+    }
 
     /// Whether native code may still run the loop: its runs have paid for their entries, its
     /// entries are not declining, and it has code or may compile it. A site without it
@@ -368,7 +427,10 @@ impl LoopSite {
     /// Whether its loop runs in a region entered from the lane: a closed one that still enters and
     /// has run natively (a region that never ran makes none of the loop's work native).
     pub(crate) fn runs_region(&self) -> bool {
-        self.call_boundary_pcs.is_empty() && self.active_region().is_some() && self.enters() && self.tier.borrow().runs() > 0
+        self.call_boundary_pcs.is_empty()
+            && self.active_region().is_some()
+            && self.enters()
+            && self.tier.borrow().runs() > 0
     }
 }
 
@@ -378,13 +440,16 @@ use quench_runtime::vm::engine_types::IndirectSlot;
 
 #[quench_macros::ext(IndirectSlotOps1)]
 impl IndirectSlot {
-    const NONE: Self = Self { next: std::ptr::null(), register: 0, reference: 0, entry: 0, instance: 0 };
+    const NONE: Self = Self {
+        next: std::ptr::null(),
+        register: 0,
+        reference: 0,
+        entry: 0,
+        instance: 0,
+    };
 }
 
 pub(crate) use quench_runtime::vm::engine_types::LaneView;
-
-
-
 
 /// The records a leaf's return forms, per leaf form, for `specialize_leaf_returns`.
 #[cfg(feature = "jit")]
@@ -444,23 +509,29 @@ impl LaneView {
     /// return tests for one, and a leaf's return restores only what its call replaced.
     fn specialize_leaf_returns(&self, form: LeafForm) {
         // An execution-only runtime never dispatches records: no leaf return runs.
-        #[cfg(not(feature = "jit"))] { let _ = form; }
+        #[cfg(not(feature = "jit"))]
+        {
+            let _ = form;
+        }
         #[cfg(feature = "jit")]
         {
-        let forms = match form {
-            CONTEXT_LEAF => forms!(CONTEXT_LEAF),
-            CAPTURE_LEAF => forms!(CAPTURE_LEAF),
-            THIS_LEAF => forms!(THIS_LEAF),
-            _ => forms!(PLAIN_LEAF),
-        };
-        for record in self.records.iter() {
-            // SAFETY: as `requicken`: the lane runs on the view's thread, and no reference to
-            // the handler field is live.
-            let record = unsafe { &mut *record.get() };
-            if let Some((_, leaf)) = forms.iter().find(|(plain, _)| *plain as *const () == record.handler) {
-                record.handler = *leaf as *const ();
+            let forms = match form {
+                CONTEXT_LEAF => forms!(CONTEXT_LEAF),
+                CAPTURE_LEAF => forms!(CAPTURE_LEAF),
+                THIS_LEAF => forms!(THIS_LEAF),
+                _ => forms!(PLAIN_LEAF),
+            };
+            for record in self.records.iter() {
+                // SAFETY: as `requicken`: the lane runs on the view's thread, and no reference to
+                // the handler field is live.
+                let record = unsafe { &mut *record.get() };
+                if let Some((_, leaf)) = forms
+                    .iter()
+                    .find(|(plain, _)| *plain as *const () == record.handler)
+                {
+                    record.handler = *leaf as *const ();
+                }
             }
-        }
         }
     }
 }
@@ -484,25 +555,43 @@ const SCRIPT_FILL_BLOCK: usize = 2 * ACTIVATION_FILL_BLOCK;
 pub(crate) mod closure_targets;
 use closure_targets::target_entry;
 pub(crate) mod window_records;
-use window_records::{window_local_handler, window_record, WindowRecord};
-pub(crate) mod lane_stack_growth;
+use window_records::{WindowRecord, window_local_handler, window_record};
 pub(crate) mod lane_generations;
+pub(crate) mod lane_stack_growth;
 pub(crate) mod native_frames;
-use quench_runtime::vm::lane_values::{self, HEAP_WINDOW};
 use quench_runtime::vm::lane_activations::LaneActivations;
+use quench_runtime::vm::lane_values::{self, HEAP_WINDOW};
 pub(crate) mod this_binding;
 use this_binding::ThisBinding;
-pub(crate) mod loop_fields; use loop_fields::loop_field_stores;
-pub(crate) mod construct_plan; pub(crate) mod super_chain; use super_chain::super_construction; pub(crate) mod setters; pub(crate) mod proxy_traps; pub(crate) mod accessor_protocol; pub(crate) mod completions; use completions::*;
-use construct_plan::{ConstructPlan, ConstructPlanKind, EMPTY_CONSTRUCT_PLAN, initialize_stores_in_lane, add_stores_in_lane, return_constructed_in_lane, planned_construction_in_lane, planned_construction, planned_inline_quick_in_lane, construct_argument_in_lane, construct_plan_index, holding_construct_plan, holding_construct_plan_index, watch_construct_plan, record_forwarded_resolution};
-pub(crate) use construct_plan::{body_construction_in_lane, body_receiver_in_lane, context_constructs_in_lane, scalar_construct_plan, construct_plan_holds};
+pub(crate) mod loop_fields;
+use loop_fields::loop_field_stores;
+pub(crate) mod construct_plan;
+pub(crate) mod super_chain;
+use super_chain::super_construction;
+pub(crate) mod accessor_protocol;
+pub(crate) mod completions;
+pub(crate) mod proxy_traps;
+pub(crate) mod setters;
 use accessor_protocol::AccessorCall;
+use completions::*;
+use construct_plan::{
+    ConstructPlan, ConstructPlanKind, EMPTY_CONSTRUCT_PLAN, add_stores_in_lane,
+    construct_argument_in_lane, construct_plan_index, holding_construct_plan,
+    holding_construct_plan_index, initialize_stores_in_lane, planned_construction,
+    planned_construction_in_lane, planned_inline_quick_in_lane, record_forwarded_resolution,
+    return_constructed_in_lane, watch_construct_plan,
+};
+pub(crate) use construct_plan::{
+    body_construction_in_lane, body_receiver_in_lane, construct_plan_holds,
+    context_constructs_in_lane, scalar_construct_plan,
+};
+pub(crate) mod lane_capture_store;
 pub(crate) mod list_calls;
 pub(crate) mod loop_runs;
 pub(crate) mod unary_values;
-pub(crate) mod lane_capture_store; use lane_capture_store::{store_to_capture, store_to_environment};
-use unary_values::{unary_value, unary_values};
+use lane_capture_store::{store_to_capture, store_to_environment};
 use list_calls::{apply_activation_in_lane, list_activation_in_lane, spread_native_call_in_lane};
+use unary_values::{unary_value, unary_values};
 
 #[cfg(all(test, feature = "bench-primitives"))]
 #[path = "dispatch_fast/primitive_bench/windows.rs"]
@@ -524,10 +613,10 @@ pub(crate) mod indexed_forwarding_primitives;
 #[path = "dispatch_fast/primitive_bench/indexed_compositions.rs"]
 pub(crate) mod indexed_compositions;
 
-#[path = "lane_body_stats.rs"]
-pub(crate) mod lane_body_stats;
 pub(crate) mod body_calls;
 pub(crate) mod body_forms;
+#[path = "lane_body_stats.rs"]
+pub(crate) mod lane_body_stats;
 pub(crate) mod proven_callees;
 pub(crate) use body_calls::{body_call_helper, body_construct_helper};
 #[path = "lane_leaves.rs"]
@@ -535,17 +624,16 @@ pub(crate) mod lane_leaves;
 #[path = "operand_feedback.rs"]
 pub(crate) mod operand_feedback;
 #[cfg(feature = "jit")]
-use operand_feedback::{has_operand_feedback, seed_declared_feedback};
-#[cfg(feature = "jit")]
 use operand_feedback::Records;
 use operand_feedback::note_operands;
+#[cfg(feature = "jit")]
+use operand_feedback::{has_operand_feedback, seed_declared_feedback};
 #[path = "body_tier_in_lane.rs"]
 pub(crate) mod body_tier_in_lane;
 #[path = "loop_tier.rs"]
 pub(crate) mod loop_tier;
-use loop_tier::loop_compile_in_lane;
 use lane_leaves::LaneLeaves;
-
+use loop_tier::loop_compile_in_lane;
 
 use quench_runtime::vm::engine_types::FIXED_ARGUMENT_COPIES;
 
@@ -555,24 +643,24 @@ use quench_runtime::vm::engine_types::WINDOW_FILL_BLOCK;
 
 pub use quench_runtime::vm::engine_types::fill_window;
 
-
 use quench_runtime::vm::engine_types::ActivationShape;
 
 #[quench_macros::ext(ActivationShapeOps1)]
 impl ActivationShape {
     /// The window of `function`, when its parameters have registers and it keeps no locals.
     fn of(function: &Function) -> Option<Self> {
-        function.parameter_registers.filter(|_| function.locals == 0).map(|parameters| Self {
-            registers: function.registers,
-            parameters,
-            params: function.params,
-            initial: function.initial_register.value(),
-            fill: entry_fill_known(function),
-        })
+        function
+            .parameter_registers
+            .filter(|_| function.locals == 0)
+            .map(|parameters| Self {
+                registers: function.registers,
+                parameters,
+                params: function.params,
+                initial: function.initial_register.value(),
+                fill: entry_fill_known(function),
+            })
     }
 }
-
-
 
 pub(crate) use quench_runtime::vm::engine_types::LaneRecoverySpace;
 
@@ -585,10 +673,15 @@ impl LaneRecoverySpace {
         let mut chains = smallvec::SmallVec::<[Self; 1]>::new();
         let mut space = Self::default();
         for frame in frames {
-            let parent = frame.parent.map_or_else(Self::default, |parent| chains[parent]);
-            let window = fill_room::<SCRIPT_FILL_BLOCK>(usize::from(frame.registers)) + lane_values::CONTEXT;
-            let chain = Self { values: parent.values + window,
-                activations: parent.activations + 1 };
+            let parent = frame
+                .parent
+                .map_or_else(Self::default, |parent| chains[parent]);
+            let window =
+                fill_room::<SCRIPT_FILL_BLOCK>(usize::from(frame.registers)) + lane_values::CONTEXT;
+            let chain = Self {
+                values: parent.values + window,
+                activations: parent.activations + 1,
+            };
             space.values = space.values.max(chain.values);
             space.activations = space.activations.max(chain.activations);
             chains.push(chain);
@@ -598,15 +691,18 @@ impl LaneRecoverySpace {
 
     /// Room for `registers` frame slots past the caller's, which a body's rows name beyond its inlined windows (its scratch).
     pub(crate) fn reaching(self, registers: usize) -> Self {
-        if registers == 0 { self } else { Self { values: self.values.max(fill_room::<SCRIPT_FILL_BLOCK>(registers)), ..self } }
+        if registers == 0 {
+            self
+        } else {
+            Self {
+                values: self.values.max(fill_room::<SCRIPT_FILL_BLOCK>(registers)),
+                ..self
+            }
+        }
     }
 }
 
 use quench_runtime::vm::engine_types::LaneBody;
-
-
-
-
 
 #[quench_macros::ext(LaneViewOps2)]
 impl LaneView {
@@ -617,17 +713,32 @@ impl LaneView {
         // execution or recovery can reenter and change the view's publication.
         match unsafe { &*self.tier().tier_lane.get() } {
             LaneBody::Specialized { method, .. } => method.lease(),
-            LaneBody::Unspecialized { .. } | LaneBody::Compiling { .. } | LaneBody::Declined => None,
+            LaneBody::Unspecialized { .. } | LaneBody::Compiling { .. } | LaneBody::Declined => {
+                None
+            }
         }
     }
 
     /// The published closed body a direct caller pins (`compiled::DirectCallee::method`, `body`), which a
     /// caller of the function itself, or of one with none, leaves to the entry cell it calls through
     /// (the stub enters nothing).
-    fn pinned_callee(&self, own: bool) -> (Option<std::rc::Rc<crate::compiled::PublishedLaneMethod>>, Option<std::rc::Rc<crate::compiled::LaneMethod>>) {
+    fn pinned_callee(
+        &self,
+        own: bool,
+    ) -> (
+        Option<std::rc::Rc<crate::compiled::PublishedLaneMethod>>,
+        Option<std::rc::Rc<crate::compiled::LaneMethod>>,
+    ) {
         let method = self.published_lane_body().filter(|_| !own);
-        let body = method.as_ref().and_then(|method| method.lease()).filter(|body| body.calls_only_natively());
-        if body.is_some() { (method, body) } else { (None, None) }
+        let body = method
+            .as_ref()
+            .and_then(|method| method.lease())
+            .filter(|body| body.calls_only_natively());
+        if body.is_some() {
+            (method, body)
+        } else {
+            (None, None)
+        }
     }
 
     /// The body its entry cell holds, which every caller enters through the cell's one entry
@@ -653,7 +764,8 @@ impl LaneView {
     #[inline(always)]
     fn cell_method(&self) -> Option<&crate::compiled::LaneMethod> {
         // SAFETY: a published cell's `body` is `Rc::as_ptr` of a body `pinned` keeps (`EntryCell::publish`).
-        self.entry_published().then(|| unsafe { &*(self.entry.body.get() as *const crate::compiled::LaneMethod) })
+        self.entry_published()
+            .then(|| unsafe { &*(self.entry.body.get() as *const crate::compiled::LaneMethod) })
     }
 
     /// Whether its prologue says the body reads its receiver (`claim_for_tier`'s `binds_this`).
@@ -682,7 +794,9 @@ impl LaneView {
     }
 
     /// The address of its entry cell, which native callers name (`compiled::DirectCallee::cell`).
-    pub(crate) fn entry_cell(&self) -> usize { std::ptr::from_ref(&self.entry).addr() }
+    pub(crate) fn entry_cell(&self) -> usize {
+        std::ptr::from_ref(&self.entry).addr()
+    }
 
     /// The publication of the specialized body, which a direct caller holds
     /// (`compiled::DirectCallee::method`).
@@ -700,7 +814,11 @@ impl LaneView {
     fn settle_retired_body(&self) {
         // SAFETY: as `lane_body`; settling runs no lane body.
         let body = unsafe { &mut *self.tier().tier_lane.get() };
-        if let LaneBody::Specialized { method, tier_prologue, .. } = body
+        if let LaneBody::Specialized {
+            method,
+            tier_prologue,
+            ..
+        } = body
             && !method.is_published()
         {
             // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
@@ -708,7 +826,6 @@ impl LaneView {
             self.drop_body(body);
         }
     }
-
 
     /// Whether its body specializes again at its next entry: it left too often, or its quick body (an ahead
     /// image's included) repaid the optimizing compile (`optimize_due`).
@@ -724,7 +841,9 @@ impl LaneView {
     /// `None` where the record holds no own hint, or is no hinted field record.
     pub(crate) fn own_field_hint(&self, pc: usize) -> Option<u32> {
         let pc = u32::try_from(pc).ok()?;
-        if !self.field_records.contains(&pc) { return None; }
+        if !self.field_records.contains(&pc) {
+            return None;
+        }
         // SAFETY: each listed record's operand is `field` (`holds_field_hint`).
         let shape = unsafe { (*self.records[pc as usize].get()).operand.field.shape };
         (shape < HOLDER_HINT).then_some(shape)
@@ -755,7 +874,10 @@ impl LaneView {
     #[cfg(feature = "profile-lane-exits")]
     pub(crate) fn record_range(&self) -> (usize, usize) {
         let start = self.records().addr();
-        (start, start + self.records.len() * std::mem::size_of::<LaneInstruction>())
+        (
+            start,
+            start + self.records.len() * std::mem::size_of::<LaneInstruction>(),
+        )
     }
 
     /// The record a frameless activation starts at: the first, or the tier prologue.
@@ -798,13 +920,12 @@ impl LaneView {
     fn reclaim_for_tier(&self) {
         // A function no call claimed (`LaneView::claim_for_tier`) has no prologue to start at.
         // SAFETY: as `claim_for_tier`.
-        if unsafe { (*self.prologue.get()).handler }.is_null() { return; }
+        if unsafe { (*self.prologue.get()).handler }.is_null() {
+            return;
+        }
         self.start.set(self.prologue.get().cast_const());
     }
 }
-
-
-
 
 /// `this` trust (`Vm::this_trust`): trusted from the start, retired for good.
 const THIS_TRUSTED: u8 = 1;
@@ -813,20 +934,27 @@ const THIS_RETIRED: u8 = 2;
 /// The generated rows of the hot `this` sites (a `this` own read, a formed `this` store, a `this`
 /// nested read's first hop) and their trusted forms (`lane_frame::trusted_this_rows`).
 const TRUSTED_THIS_ROWS: [(Handler, Handler); 3] = [
-    (generated_row!(53, ACC_NONE, 14), lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 14>),
-    (generated_row!(62, ACC_NONE, 42), lane_frame::trusted_this_rows::generated_row::<62, ACC_NONE, 42>),
-    (generated_row!(53, ACC_NONE, 8), lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 8>),
+    (
+        generated_row!(53, ACC_NONE, 14),
+        lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 14>,
+    ),
+    (
+        generated_row!(62, ACC_NONE, 42),
+        lane_frame::trusted_this_rows::generated_row::<62, ACC_NONE, 42>,
+    ),
+    (
+        generated_row!(53, ACC_NONE, 8),
+        lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 8>,
+    ),
 ];
 
-
-
-
-
 /// The context words below register 0 (`staged::frame`, the one source of the frame layout).
-use quench_runtime::staged::frame::{CONTEXT_BODY, CONTEXT_CALL, CONTEXT_CALLEE, CONTEXT_CALLER_BASE, CONTEXT_CALLER_REGISTERS, CONTEXT_CAPTURE, CONTEXT_ENV, CONTEXT_PACKED, CONTEXT_THIS};
+use quench_runtime::staged::frame::{
+    CONTEXT_BODY, CONTEXT_CALL, CONTEXT_CALLEE, CONTEXT_CALLER_BASE, CONTEXT_CALLER_REGISTERS,
+    CONTEXT_CAPTURE, CONTEXT_ENV, CONTEXT_PACKED, CONTEXT_THIS,
+};
 const _: () = assert!(CONTEXT_BODY == quench_runtime::vm::register_file::FRAME_CONTEXT);
 const _: () = assert!(CAPTURE_STORES as u64 == quench_bjit::shared_words::CAPTURE_STORES_BIT);
-
 
 use quench_runtime::vm::engine_types::Registers;
 
@@ -881,7 +1009,11 @@ impl Registers {
             // by their rows' own branch of `LaneStack::spill_plain` once those rows write them.
             // A native header (NATIVE_FLAG) is plain: it names its callee in the same word until linked.
             debug_assert!(packed & quench_runtime::staged::frame::BODY_FLAG == 0);
-            (packed as u32, (packed >> quench_runtime::staged::frame::ARGC_SHIFT) as u16, *self.0.sub(CONTEXT_CALLEE))
+            (
+                packed as u32,
+                (packed >> quench_runtime::staged::frame::ARGC_SHIFT) as u16,
+                *self.0.sub(CONTEXT_CALLEE),
+            )
         }
     }
 
@@ -892,7 +1024,9 @@ impl Registers {
     fn int(self, register: u16) -> Option<quench_runtime::staged::Int32<u64>> {
         // SAFETY: as for `get`; a Value is two dwords, the tag in the high one (little endian).
         let halves = unsafe { self.0.add(usize::from(register)) }.cast::<u32>();
-        quench_runtime::staged::Int32::guard_halves(unsafe { halves.add(1).read() }, || unsafe { halves.read() })
+        quench_runtime::staged::Int32::guard_halves(unsafe { halves.add(1).read() }, || unsafe {
+            halves.read()
+        })
     }
 
     #[inline(always)]
@@ -958,7 +1092,10 @@ const RESULT_A_OPS: [bool; quench_runtime::bytecode::Op::COUNT] = {
     let mut index = 0;
     while index < quench_runtime::bytecode::Op::COUNT {
         table[index] = match quench_runtime::bytecode::Op::from_index(index) {
-            Some(op) => matches!(op.field_layout(InstructionField::A), FieldLayout::ResultRegister),
+            Some(op) => matches!(
+                op.field_layout(InstructionField::A),
+                FieldLayout::ResultRegister
+            ),
             None => panic!("catalog index is below the opcode count"),
         };
         index += 1;
@@ -996,7 +1133,10 @@ impl Carried {
     /// copy of it for the next.
     #[inline(always)]
     fn script_in(cx: *mut LaneContext, incoming: Carried) -> Self {
-        Self { integers: incoming.integers, ..Self::script(cx) }
+        Self {
+            integers: incoming.integers,
+            ..Self::script(cx)
+        }
     }
 
     /// What a record that writes its result register carries on: `incoming` with no accumulator, since
@@ -1004,17 +1144,32 @@ impl Carried {
     /// (`WasmI32AddImmediateJumpNonZero`) runs where later records address linear memory through it.
     #[inline(always)]
     fn past_result(incoming: Carried) -> Self {
-        Self { acc: Slot::unset(), ..incoming }
+        Self {
+            acc: Slot::unset(),
+            ..incoming
+        }
     }
 
     /// What the general step of `instruction` carries on: `script_in`, with the accumulator its
     /// result register now holds, since the record was selected as an accumulator producer
     /// (`LaneHandler::produces`) and the next record may read the accumulator for it.
     #[inline(always)]
-    fn stepped(cx: *mut LaneContext, incoming: Carried, r: Registers, instruction: WideInstruction) -> Self {
+    fn stepped(
+        cx: *mut LaneContext,
+        incoming: Carried,
+        r: Registers,
+        instruction: WideInstruction,
+    ) -> Self {
         let produced = RESULT_A_OPS[instruction.op() as usize];
-        let acc = if produced { Slot::of(r.get(instruction.result_register())) } else { Slot::unset() };
-        Self { acc, ..Self::script_in(cx, incoming) }
+        let acc = if produced {
+            Slot::of(r.get(instruction.result_register()))
+        } else {
+            Slot::unset()
+        };
+        Self {
+            acc,
+            ..Self::script_in(cx, incoming)
+        }
     }
 }
 
@@ -1026,8 +1181,12 @@ pub(crate) use quench_runtime::vm::engine_types::Activation;
 /// word of the kind (`NATIVE_TAG`) and the lane reads to tell a native frame from an activation.
 pub(crate) use quench_bjit::shared_words::KIND_NATIVE;
 pub(crate) use quench_runtime::vm::engine_types::KIND_OFFSET;
-const _: () = assert!(KIND_OFFSET == quench_runtime::staged::frame::ACTIVATION_KIND_OFFSET && KIND_NATIVE == quench_runtime::staged::frame::KIND_NATIVE);
-const _: () = assert!(std::mem::size_of::<Activation>() == quench_runtime::staged::frame::ACTIVATION_BYTES);
+const _: () = assert!(
+    KIND_OFFSET == quench_runtime::staged::frame::ACTIVATION_KIND_OFFSET
+        && KIND_NATIVE == quench_runtime::staged::frame::KIND_NATIVE
+);
+const _: () =
+    assert!(std::mem::size_of::<Activation>() == quench_runtime::staged::frame::ACTIVATION_BYTES);
 const _: () = {
     use quench_runtime::staged::frame;
     assert!(std::mem::offset_of!(Activation, callee) == frame::CALLEE);
@@ -1050,14 +1209,16 @@ impl Activation {
     /// (`caller_base`); `None` for a native frame, which keeps no link state.
     fn caller_pc(&self) -> Option<usize> {
         // SAFETY: a linked activation's call record lies in its caller's body.
-        (!matches!(self.kind, ActivationKind::Native)).then(|| unsafe { pc_in_view(self.caller_base, self.call) })
+        (!matches!(self.kind, ActivationKind::Native))
+            .then(|| unsafe { pc_in_view(self.caller_base, self.call) })
     }
 
     /// The program and noted record of a Wasm activation (`LaneStack::note_wasm_pc`); `None`
     /// for any other kind.
     pub(crate) fn wasm_site(&self) -> Option<(ProgramId, usize)> {
         match self.kind {
-            ActivationKind::Wasm { program, pc, .. } | ActivationKind::WasmEntry { program, pc, .. } => Some((program, pc as usize)),
+            ActivationKind::Wasm { program, pc, .. }
+            | ActivationKind::WasmEntry { program, pc, .. } => Some((program, pc as usize)),
             ActivationKind::Native | ActivationKind::Script(_) => None,
         }
     }
@@ -1066,15 +1227,25 @@ impl Activation {
     /// whose view carries the context (`MemoryView::script`).
     fn caller_memory(&self, cx: *mut LaneContext) -> MemoryView {
         match self.kind {
-            ActivationKind::Native | ActivationKind::Script(_) | ActivationKind::WasmEntry { .. } => MemoryView::script(cx),
+            ActivationKind::Native
+            | ActivationKind::Script(_)
+            | ActivationKind::WasmEntry { .. } => MemoryView::script(cx),
             ActivationKind::Wasm { memory, .. } => memory,
         }
     }
 
-    #[inline] fn frame_storage_bytes(&self) -> usize {
+    #[inline]
+    fn frame_storage_bytes(&self) -> usize {
         match self.kind {
             ActivationKind::Native | ActivationKind::Script(_) => 0,
-            ActivationKind::Wasm { frame_storage_bytes, .. } | ActivationKind::WasmEntry { frame_storage_bytes, .. } => frame_storage_bytes,
+            ActivationKind::Wasm {
+                frame_storage_bytes,
+                ..
+            }
+            | ActivationKind::WasmEntry {
+                frame_storage_bytes,
+                ..
+            } => frame_storage_bytes,
         }
     }
 }
@@ -1089,11 +1260,31 @@ use quench_runtime::vm::engine_types::ScriptActivation;
 impl Activation {
     /// An activation of `kind` with no frame prefix: no callee, receiver or body, and no window yet.
     #[inline(always)]
-    fn of_parts(function: u32, call: Ip, caller_base: Ip,
-        caller_registers: Registers, caller_program: ProgramId, kind: ActivationKind) -> Self {
-        Self { callee: std::ptr::null(), this: 0, body: 0, window: 0, function, call, caller_base, caller_registers, caller_program, kind }
+    fn of_parts(
+        function: u32,
+        call: Ip,
+        caller_base: Ip,
+        caller_registers: Registers,
+        caller_program: ProgramId,
+        kind: ActivationKind,
+    ) -> Self {
+        Self {
+            callee: std::ptr::null(),
+            this: 0,
+            body: 0,
+            window: 0,
+            function,
+            call,
+            caller_base,
+            caller_registers,
+            caller_program,
+            kind,
+        }
     }
-    #[inline(always)] fn kind_mut(&mut self) -> &mut ActivationKind { &mut self.kind }
+    #[inline(always)]
+    fn kind_mut(&mut self) -> &mut ActivationKind {
+        &mut self.kind
+    }
 }
 
 /// A JavaScript activation's own receiver and environment, which it does not store
@@ -1139,7 +1330,13 @@ impl ActivationState {
     /// state the next script activation above it saved. A Wasm activation changes neither
     /// receiver nor environment; every activation names its caller's program.
     fn of(activations: &[Activation], cx: *mut LaneContext) -> Vec<Self> {
-        let mut current = unsafe { Self { this: Value::UNDEFINED, env: (*cx).registers.env(), program: (*cx).program } };
+        let mut current = unsafe {
+            Self {
+                this: Value::UNDEFINED,
+                env: (*cx).registers.env(),
+                program: (*cx).program,
+            }
+        };
         let mut states = vec![current; activations.len()];
         for (state, activation) in states.iter_mut().zip(activations).rev() {
             *state = current;
@@ -1177,8 +1374,12 @@ impl Completion {
     /// The completion of an activation a `new` made or not, of the caller's program or not,
     /// of a target whose return settles its call's promise or not. Only a plain call of the
     /// caller's program settles one (`script_call_settles_miss`).
-    #[inline] fn of(constructs: bool, cross: bool, settles: bool) -> Self {
-        debug_assert!(!settles || !constructs && !cross, "only a plain call of its own program settles");
+    #[inline]
+    fn of(constructs: bool, cross: bool, settles: bool) -> Self {
+        debug_assert!(
+            !settles || !constructs && !cross,
+            "only a plain call of its own program settles"
+        );
         match (constructs, cross, settles) {
             (false, false, true) => Self::SettlesPromise,
             (false, false, false) => Self::Plain,
@@ -1190,36 +1391,48 @@ impl Completion {
 
     /// Whether a `new` made the activation, whose completion substitutes its receiver for a
     /// non-object result.
-    #[inline] fn constructs(self) -> bool {
-        matches!(self, Self::Constructs | Self::CrossConstructs | Self::ConstructsToBody)
+    #[inline]
+    fn constructs(self) -> bool {
+        matches!(
+            self,
+            Self::Constructs | Self::CrossConstructs | Self::ConstructsToBody
+        )
     }
 
     /// Whether the activation runs a generator over its record's register file.
-    #[inline] fn is_generator(self) -> bool {
-        matches!(self, Self::Generates | Self::Delegates | Self::Steps | Self::StepReads(_))
+    #[inline]
+    fn is_generator(self) -> bool {
+        matches!(
+            self,
+            Self::Generates | Self::Delegates | Self::Steps | Self::StepReads(_)
+        )
     }
 
     /// Whether a generator's step yields this realm's reused iterator result, which only the
     /// step's own reads observe: a delegate's step makes it fresh, as `Steps` returns it fresh.
-    #[inline] fn reuses_result(self) -> bool {
+    #[inline]
+    fn reuses_result(self) -> bool {
         matches!(self, Self::Generates | Self::StepReads(_))
     }
 
     /// Whether the activation runs over the register file of a heap record's frame, a
     /// generator's or a job's, which names its owner as its callee.
-    #[inline] fn is_windowed(self) -> bool {
+    #[inline]
+    fn is_windowed(self) -> bool {
         self.is_generator() || matches!(self, Self::ResumesJob | Self::AsyncRequest)
     }
 
     /// Whether the activation's return makes the caller's program the lane's again.
-    #[inline] fn crosses(self) -> bool {
+    #[inline]
+    fn crosses(self) -> bool {
         matches!(self, Self::Cross | Self::CrossConstructs)
     }
 
     /// Whether a header of this completion carries the completion side flag
     /// (`frame::COMPLETION_FLAG`): every completion past `Plain` and `Cross`, which a return
     /// completes by the header's side record rather than the plain pop.
-    #[inline] fn needs_completion_flag(self) -> bool {
+    #[inline]
+    fn needs_completion_flag(self) -> bool {
         !matches!(self, Self::Plain | Self::Cross)
     }
 }
@@ -1290,7 +1503,11 @@ impl ScriptCallTarget {
     /// `u8::MAX`, else every register.
     #[inline(always)]
     fn entry_registers(&self) -> usize {
-        if self.fill < u8::MAX { usize::from(self.fill) } else { usize::from(self.registers) }
+        if self.fill < u8::MAX {
+            usize::from(self.fill)
+        } else {
+            usize::from(self.registers)
+        }
     }
 
     /// No legacy `arguments` reflection observes its activation: a strict function's or an
@@ -1405,11 +1622,18 @@ const SCRIPT_CALL_TARGETS: [usize; quench_runtime::MemoryPolicy::ALL.len()] = [4
 use quench_runtime::vm::engine_types::SCRIPT_CALL_TARGETS_INITIAL;
 const SCRIPT_CALL_TARGETS_GROWTH: usize = 4;
 const _: () = {
-    assert!(SCRIPT_CALL_TARGETS_INITIAL.is_power_of_two() && SCRIPT_CALL_TARGETS_GROWTH.is_power_of_two());
+    assert!(
+        SCRIPT_CALL_TARGETS_INITIAL.is_power_of_two()
+            && SCRIPT_CALL_TARGETS_GROWTH.is_power_of_two()
+    );
     let mut policy = 0;
     while policy < SCRIPT_CALL_TARGETS.len() {
         let most = SCRIPT_CALL_TARGETS[policy];
-        assert!(most.is_power_of_two() && SCRIPT_CALL_TARGETS_INITIAL <= most && most <= NO_CALL_LINK as usize);
+        assert!(
+            most.is_power_of_two()
+                && SCRIPT_CALL_TARGETS_INITIAL <= most
+                && most <= NO_CALL_LINK as usize
+        );
         policy += 1;
     }
 };
@@ -1426,7 +1650,12 @@ impl ScriptTargets {
     /// stride, which a multiplicative hash of the index alone crowds into a few sets.
     #[inline(always)]
     fn set(&self, callee: Value) -> Option<usize> {
-        Some(quench_runtime::vm::shape_memo::direct_mapped_index_by_shift(callee.heap_index()?, self.set_shift) * SCRIPT_TARGET_WAYS)
+        Some(
+            quench_runtime::vm::shape_memo::direct_mapped_index_by_shift(
+                callee.heap_index()?,
+                self.set_shift,
+            ) * SCRIPT_TARGET_WAYS,
+        )
     }
 
     /// Record `target` first in its set, the entry it displaces moving second; a cache that
@@ -1452,8 +1681,6 @@ impl ScriptTargets {
     }
 }
 
-
-
 use quench_runtime::vm::engine_types::FUNCTION_TARGETS;
 const _: () = assert!(FUNCTION_TARGETS.is_power_of_two());
 
@@ -1469,16 +1696,17 @@ use quench_runtime::vm::engine_types::CONSTRUCT_PLANS;
 const _: () = assert!(CONSTRUCT_PLANS.is_power_of_two());
 
 /// A `ConstructPlan::epoch` no epoch reaches: the entry plans nothing.
-
 pub(crate) use quench_runtime::vm::engine_types::LaneStack;
-
 
 pub(crate) use quench_runtime::vm::engine_types::PlainFrames;
 pub(crate) const PLAIN_DEPTH_OFFSET: usize = std::mem::offset_of!(PlainFrames, depth);
 pub(crate) const PLAIN_REGISTERS_OFFSET: usize = std::mem::offset_of!(PlainFrames, registers);
 const _: () = {
     use quench_runtime::staged::frame;
-    assert!(PLAIN_DEPTH_OFFSET == frame::PLAIN_DEPTH_AT && PLAIN_REGISTERS_OFFSET == frame::PLAIN_REGISTERS_AT);
+    assert!(
+        PLAIN_DEPTH_OFFSET == frame::PLAIN_DEPTH_AT
+            && PLAIN_REGISTERS_OFFSET == frame::PLAIN_REGISTERS_AT
+    );
     assert!(std::mem::offset_of!(PlainFrames, program) == frame::PLAIN_PROGRAM_AT);
 };
 
@@ -1523,7 +1751,9 @@ impl LaneStack {
     /// `/mnt/project-files/calls-frames/call-protocol-v2.md`).
     #[inline(always)]
     pub(crate) fn activations(&self) -> &LaneActivations {
-        if self.has_plain_frames() { self.spill_plain(); }
+        if self.has_plain_frames() {
+            self.spill_plain();
+        }
         // SAFETY: only `spill_plain` writes through a shared reference, and never while a
         // reference it returned lives: plain activations are pushed through `&mut self` only.
         unsafe { &*self.activation_records.get() }
@@ -1531,7 +1761,9 @@ impl LaneStack {
     /// `activations` for writing.
     #[inline(always)]
     pub(crate) fn activations_mut(&mut self) -> &mut LaneActivations {
-        if self.has_plain_frames() { self.spill_plain(); }
+        if self.has_plain_frames() {
+            self.spill_plain();
+        }
         // The records may change, or the values move (`reserve_values`): the proved calls'
         // bound (`PlainFrames::bound`) names neither any more.
         self.plain.bound.set(0);
@@ -1540,7 +1772,9 @@ impl LaneStack {
 
     /// Whether any frame is a plain header, innermost or sealed below a record.
     #[inline(always)]
-    pub(crate) fn has_plain_frames(&self) -> bool { self.plain.depth.get() != 0 || self.sealed.get() != 0 }
+    pub(crate) fn has_plain_frames(&self) -> bool {
+        self.plain.depth.get() != 0 || self.sealed.get() != 0
+    }
 
     /// The innermost activation's function, read from its header where it is plain, so the
     /// read makes no record.
@@ -1550,7 +1784,9 @@ impl LaneStack {
             return Some(Registers(self.plain.registers.get()).plain_callee().0);
         }
         // SAFETY: no plain activation remains, so the records are every activation.
-        unsafe { &*self.activation_records.get() }.last().map(|activation| activation.function())
+        unsafe { &*self.activation_records.get() }
+            .last()
+            .map(|activation| activation.function())
     }
 
     /// The address of the plain activations' words (`PlainFrames`).
@@ -1563,7 +1799,9 @@ impl LaneStack {
     /// Records that Rust changed the frames: the emitted native push's bound is void until the next
     /// binding (`Vm::stack_words_in_lane`), so emitted calls take the helper row meanwhile.
     #[inline(always)]
-    pub(crate) fn frames_changed(&self) { self.plain_depth_limit.set(0); }
+    pub(crate) fn frames_changed(&self) {
+        self.plain_depth_limit.set(0);
+    }
 
     /// Make every frame a record, outermost first, as their pushes would have: the plain
     /// headers, innermost and sealed alike, each the record the frame view reads it as
@@ -1584,15 +1822,21 @@ impl LaneStack {
         let mut frames = frame_walk::SpilledFrames::new();
         let (floor, sides_below) = self.frames_to_spill(&mut frames);
         // SAFETY: the walk above ended; no reference into the records or side records lives.
-        let (records, sides) = unsafe { (&mut *self.activation_records.get(), &mut *self.sides.get()) };
-        debug_assert!(floor + frames.len() <= records.capacity(), "the activation limit counts plain activations");
+        let (records, sides) =
+            unsafe { (&mut *self.activation_records.get(), &mut *self.sides.get()) };
+        debug_assert!(
+            floor + frames.len() <= records.capacity(),
+            "the activation limit counts plain activations"
+        );
         sides.truncate(sides_below);
         // SAFETY: records hold no drop glue; the activation limit keeps every frame within the
         // capacity, so each push has its slot.
         unsafe { records.set_len(floor) };
         for frame in frames.iter().rev() {
             let activation = frame.record();
-            if Self::record_sided(&activation) { sides.push(Self::record_side(&activation, frame.payload())); }
+            if Self::record_sided(&activation) {
+                sides.push(Self::record_side(&activation, frame.payload()));
+            }
             // SAFETY: as above.
             unsafe { records.push_unchecked(activation) };
         }
@@ -1615,8 +1859,14 @@ impl LaneStack {
             0
         } else {
             let word = std::mem::size_of::<Value>();
-            let end = self.values.top().addr().wrapping_add(self.values.room() * word);
-            floor.saturating_add((allowed - 1).saturating_mul(lane_values::CONTEXT * word)).min(end)
+            let end = self
+                .values
+                .top()
+                .addr()
+                .wrapping_add(self.values.room() * word);
+            floor
+                .saturating_add((allowed - 1).saturating_mul(lane_values::CONTEXT * word))
+                .min(end)
         };
         self.plain.bound.set(bound);
     }
@@ -1629,7 +1879,11 @@ impl LaneStack {
     /// exact test decides (`plain_room_exact`). It makes no call on the fast path.
     #[inline(always)]
     fn plain_room(&self, depth: usize, room: u16) -> bool {
-        let end = self.values.top().addr().wrapping_add(usize::from(room) * std::mem::size_of::<Value>());
+        let end = self
+            .values
+            .top()
+            .addr()
+            .wrapping_add(usize::from(room) * std::mem::size_of::<Value>());
         end <= self.plain.bound.get() || self.plain_room_exact(depth, room)
     }
 
@@ -1640,9 +1894,14 @@ impl LaneStack {
     #[inline(never)]
     fn plain_room_exact(&self, depth: usize, room: u16) -> bool {
         let records = self.frames_below_plain();
-        if depth == 0 { self.refresh_plain_bound(self.values.top().addr()); }
+        if depth == 0 {
+            self.refresh_plain_bound(self.values.top().addr());
+        }
         records + depth < self.activation_limit.get()
-            && quench_runtime::staged::call::concrete_fits(self.values.room() as u64, u64::from(room))
+            && quench_runtime::staged::call::concrete_fits(
+                self.values.room() as u64,
+                u64::from(room),
+            )
     }
 
     /// The side-record flags of `activation` pushed as a header (one-frame-one-call.md F4,
@@ -1651,7 +1910,9 @@ impl LaneStack {
     /// Wasm, a window over a heap register file), which stays a record.
     #[inline(always)]
     fn header_flags(activation: &Activation, window: *mut Value) -> Option<u64> {
-        let ActivationKind::Script(script) = activation.kind() else { return None };
+        let ActivationKind::Script(script) = activation.kind() else {
+            return None;
+        };
         if script.record.is_null()
             && activation.callee.is_null()
             && activation.body == 0
@@ -1676,16 +1937,26 @@ impl LaneStack {
     /// `window`, the values' top.
     #[inline(always)]
     unsafe fn push_callback_header(&mut self, header: &CallbackHeader, window: *mut Value) {
-        debug_assert_eq!(self.plain.depth.get(), 0, "a native's callback runs over records alone");
+        debug_assert_eq!(
+            self.plain.depth.get(),
+            0,
+            "a native's callback runs over records alone"
+        );
         // The first plain activation over the records names their count to the proved calls
         // above it (`plain_room`), from its window up.
         self.refresh_plain_bound(window.addr());
         self.callback_return.call.set(header.call);
-        self.callback_return.caller_registers.set(header.caller_registers);
+        self.callback_return
+            .caller_registers
+            .set(header.caller_registers);
         // At depth 0, which the push need not load.
         quench_runtime::staged::protocol::push_plain_at(
             &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-            self.plain_frames_word() as u64, window.expose_provenance() as u64, header.plain, header.program, 0,
+            self.plain_frames_word() as u64,
+            window.expose_provenance() as u64,
+            header.plain,
+            header.program,
+            0,
         );
     }
 
@@ -1705,46 +1976,75 @@ impl LaneStack {
         // A first plain activation over the records names their count to the proved calls
         // above it (`plain_room`), as `push_callback_header` does; above one, the bound already
         // counts this window, which starts at the values' top and takes at least `CONTEXT` words.
-        if depth == 0 { self.refresh_plain_bound(window.addr()); }
+        if depth == 0 {
+            self.refresh_plain_bound(window.addr());
+        }
         quench_runtime::staged::protocol::push_plain_at(
             &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-            self.plain_frames_word() as u64, window.expose_provenance() as u64, header.plain, header.program, depth as u64,
+            self.plain_frames_word() as u64,
+            window.expose_provenance() as u64,
+            header.plain,
+            header.program,
+            depth as u64,
         );
     }
 }
-
-
-
 
 #[quench_macros::ext(LaneStackOps2)]
 impl LaneStack {
     /// Records a target of the running program's callee (`script_targets`), the cache
     /// growing up to what `policy` allows.
-    fn remember_script_target(&mut self, target: ScriptCallTarget, policy: quench_runtime::MemoryPolicy) {
-        self.script_targets.remember(target, script_call_targets(policy));
+    fn remember_script_target(
+        &mut self,
+        target: ScriptCallTarget,
+        policy: quench_runtime::MemoryPolicy,
+    ) {
+        self.script_targets
+            .remember(target, script_call_targets(policy));
     }
 
     /// `remember_script_target` of another program's callee (`cross_targets`).
-    fn remember_cross_target(&mut self, target: ScriptCallTarget, policy: quench_runtime::MemoryPolicy) {
-        self.cross_targets.remember(target, script_call_targets(policy));
+    fn remember_cross_target(
+        &mut self,
+        target: ScriptCallTarget,
+        policy: quench_runtime::MemoryPolicy,
+    ) {
+        self.cross_targets
+            .remember(target, script_call_targets(policy));
     }
 
     /// The target `function_targets` holds for a closure of `function` of `program` in this
     /// generation, or `cross_function_targets` for calls from another program, whose closure
     /// fields the caller rebinds.
-    fn function_target(&self, program: ProgramId, function: u32, cross: bool) -> Option<ScriptCallTarget> {
-        let targets = if cross { &self.cross_function_targets } else { &self.function_targets };
+    fn function_target(
+        &self,
+        program: ProgramId,
+        function: u32,
+        cross: bool,
+    ) -> Option<ScriptCallTarget> {
+        let targets = if cross {
+            &self.cross_function_targets
+        } else {
+            &self.function_targets
+        };
         let known = targets[function as usize & (FUNCTION_TARGETS - 1)];
         // A target made under other diagnostics (`Admission::DIAGNOSED`) is admitted by no link
         // test (`Admission::admits`): resolving it again would loop, so it is made anew.
-        (known.generation() == self.generation && known.program() == program && known.function == function
+        (known.generation() == self.generation
+            && known.program() == program
+            && known.function == function
             && (known.admission.0 ^ self.admission.0) & Admission::DIAGNOSED == 0)
             .then_some(known)
     }
 
     /// Record `target` in its set and as its function's (`function_targets`), or a `cross`
     /// one in the other programs' tables.
-    fn remember_function_target(&mut self, target: ScriptCallTarget, cross: bool, policy: quench_runtime::MemoryPolicy) {
+    fn remember_function_target(
+        &mut self,
+        target: ScriptCallTarget,
+        cross: bool,
+        policy: quench_runtime::MemoryPolicy,
+    ) {
         let index = target.function as usize & (FUNCTION_TARGETS - 1);
         if cross {
             self.cross_function_targets[index] = target;
@@ -1757,8 +2057,15 @@ impl LaneStack {
 
     /// The index of `method` in `forwarded_methods`, recording it when new, or
     /// `NO_FORWARDED_METHOD` once the index space is spent.
-    fn forwarded_method_index(&mut self, method: quench_runtime::bytecode::ForwardedThisMethod) -> u16 {
-        if let Some(index) = self.forwarded_methods.iter().position(|known| *known == method) {
+    fn forwarded_method_index(
+        &mut self,
+        method: quench_runtime::bytecode::ForwardedThisMethod,
+    ) -> u16 {
+        if let Some(index) = self
+            .forwarded_methods
+            .iter()
+            .position(|known| *known == method)
+        {
             return index as u16;
         }
         match u16::try_from(self.forwarded_methods.len()) {
@@ -1788,21 +2095,33 @@ impl LaneStack {
             // Its window is filled already, so the bound counts from the window, not the top.
             // Every header's window is the lane stack's, at least `CONTEXT` words, as the
             // bound assumes.
-            if self.plain.depth.get() == 0 { self.refresh_plain_bound(window.addr()); }
-            let ActivationKind::Script(script) = activation.kind() else { unreachable!() };
-            use quench_runtime::staged::protocol::{push_plain, PlainHeader};
+            if self.plain.depth.get() == 0 {
+                self.refresh_plain_bound(window.addr());
+            }
+            let ActivationKind::Script(script) = activation.kind() else {
+                unreachable!()
+            };
+            use quench_runtime::staged::protocol::{PlainHeader, push_plain};
             let header = PlainHeader::new(
                 activation.call().expose_provenance() as u64,
                 activation.caller_registers().0.expose_provenance() as u64,
                 activation.caller_base().expose_provenance() as u64,
-                activation.function(), script.argc, flags, script.callee.to_bits(),
+                activation.function(),
+                script.argc,
+                flags,
+                script.callee.to_bits(),
             );
             let side = lane_frames::Side::of(script, activation.caller_program(), flags);
             push_plain(
                 &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-                self.plain_frames_word() as u64, window.expose_provenance() as u64, header, u64::from(activation.caller_program().raw()),
+                self.plain_frames_word() as u64,
+                window.expose_provenance() as u64,
+                header,
+                u64::from(activation.caller_program().raw()),
             );
-            if let Some(side) = side { self.sides.get_mut().push(side); }
+            if let Some(side) = side {
+                self.sides.get_mut().push(side);
+            }
             return;
         }
         activation.window = window.addr();
@@ -1811,10 +2130,15 @@ impl LaneStack {
         // no spill.
         self.seal_plain();
         let records = self.records_mut();
-        debug_assert!(records.len() < records.capacity(), "lane activations stay within capacity");
+        debug_assert!(
+            records.len() < records.capacity(),
+            "lane activations stay within capacity"
+        );
         // SAFETY: the slot at `len` lies within capacity and is uninitialized; the top
         // covers it only once written.
-        unsafe { records.push_unchecked(activation); }
+        unsafe {
+            records.push_unchecked(activation);
+        }
         self.wasm_storage_bytes += frame_storage_bytes;
     }
 
@@ -1845,7 +2169,6 @@ impl LaneStack {
         Some(ActivationView::of_record(&activation, payload))
     }
 
-
     /// Drops what the activations from index `depth` on owned, which completed: their loops'
     /// iterators, their `with` objects and eval records (a trap's check pops with its side
     /// record).
@@ -1867,14 +2190,17 @@ impl LaneStack {
     /// Derive `activation_limit` from the activations' capacity, the guest calls the
     /// thread admits beyond the frames and activations already counted, and a due
     /// collection.
-    #[inline(always)] fn refresh_activation_limit(&self) {
-        let limit = if floor_in_lane().load(std::sync::atomic::Ordering::Relaxed) == COLLECTION_DUE_FLOOR {
-            0
-        } else {
-            let admitted = self.activation_count() + quench_runtime::stack::GuestCallGuard::remaining();
-            // SAFETY: reads the capacity alone.
-            unsafe { (*self.activation_records.get()).capacity() }.min(admitted)
-        };
+    #[inline(always)]
+    fn refresh_activation_limit(&self) {
+        let limit =
+            if floor_in_lane().load(std::sync::atomic::Ordering::Relaxed) == COLLECTION_DUE_FLOOR {
+                0
+            } else {
+                let admitted =
+                    self.activation_count() + quench_runtime::stack::GuestCallGuard::remaining();
+                // SAFETY: reads the capacity alone.
+                unsafe { (*self.activation_records.get()).capacity() }.min(admitted)
+            };
         self.activation_limit.set(limit);
         // Above depth 0 this clears the bound (`refresh_plain_bound`).
         self.refresh_plain_bound(self.values.top().addr());
@@ -1890,7 +2216,9 @@ impl LaneStack {
     /// The activations still admitted past `pending` more (`admits_activations`).
     #[inline(always)]
     fn activations_left(&self, pending: usize) -> usize {
-        self.activation_limit.get().saturating_sub(self.activation_count() + pending)
+        self.activation_limit
+            .get()
+            .saturating_sub(self.activation_count() + pending)
     }
 
     /// Records `target` as a callee of the call record whose link is `link`, in the order
@@ -1933,7 +2261,8 @@ impl LaneStack {
     /// word every link's admission is compared with; the diagnostics bit (`Admission::DIAGNOSED`) refuses only proved links.
     #[inline(always)]
     pub(crate) fn admits_program(&self, program: ProgramId) -> bool {
-        (self.admission.0 & !Admission::DIAGNOSED) >> Admission::PROGRAM_SHIFT == program.raw() as u64
+        (self.admission.0 & !Admission::DIAGNOSED) >> Admission::PROGRAM_SHIFT
+            == program.raw() as u64
     }
 
     /// Whether any condition refuses every unlinked activation (`Admission::CONDITIONS`).
@@ -1955,7 +2284,12 @@ impl LaneStack {
     /// Takes the proof (`Admission::UNPROVEN`) from every script call entry of `view`, whose
     /// entry cell just published a body: a proved call of it would skip the body.
     pub(crate) fn unprove_view_entries(&mut self, view: *const LaneView) {
-        for entry in self.script_targets.entries.iter_mut().filter(|entry| std::ptr::eq(entry.view, view)) {
+        for entry in self
+            .script_targets
+            .entries
+            .iter_mut()
+            .filter(|entry| std::ptr::eq(entry.view, view))
+        {
             entry.admission.0 |= Admission::UNPROVEN;
         }
     }
@@ -1989,15 +2323,15 @@ pub(crate) use quench_runtime::vm::engine_types::LaneNativeCall;
 
 use quench_runtime::vm::engine_types::LaneBinding;
 
-
-
-
 use quench_runtime::vm::engine_types::LaneContext;
 
 use quench_runtime::vm::engine_types::LeafCall;
 
 const _: () = {
-    use quench_runtime::staged::call_leaf::{LEAF_ARGC_AT, LEAF_CALLER_BASE_AT, LEAF_CALLER_REGISTERS_AT, LEAF_CALL_AT, LEAF_FORM_AT, LEAF_TARGET_AT};
+    use quench_runtime::staged::call_leaf::{
+        LEAF_ARGC_AT, LEAF_CALL_AT, LEAF_CALLER_BASE_AT, LEAF_CALLER_REGISTERS_AT, LEAF_FORM_AT,
+        LEAF_TARGET_AT,
+    };
     assert!(std::mem::offset_of!(LeafCall, call) == LEAF_CALL_AT as usize);
     assert!(std::mem::offset_of!(LeafCall, caller_registers) == LEAF_CALLER_REGISTERS_AT as usize);
     assert!(std::mem::offset_of!(LeafCall, caller_base) == LEAF_CALLER_BASE_AT as usize);
@@ -2018,14 +2352,19 @@ const NO_LEAF_CALL: LeafCall = LeafCall {
 
 use quench_runtime::vm::engine_types::FrameStorage;
 
-const NO_FRAME_STORAGE: FrameStorage =
-    FrameStorage { frame: usize::MAX, env: Value::DELETED, slots: std::ptr::null_mut() };
-
-
+const NO_FRAME_STORAGE: FrameStorage = FrameStorage {
+    frame: usize::MAX,
+    env: Value::DELETED,
+    slots: std::ptr::null_mut(),
+};
 
 use quench_runtime::vm::engine_types::OuterWalk;
 
-const NO_OUTER_WALK: OuterWalk = OuterWalk { env: Value::DELETED, depth: 0, slots: std::ptr::null() };
+const NO_OUTER_WALK: OuterWalk = OuterWalk {
+    env: Value::DELETED,
+    depth: 0,
+    slots: std::ptr::null(),
+};
 
 /// The tag of a `LaneContext::capture` whose every dense slot a store may write directly:
 /// its environment admits every direct store (`Vm::admits_every_direct_store`) and is in the
@@ -2033,11 +2372,6 @@ const NO_OUTER_WALK: OuterWalk = OuterWalk { env: Value::DELETED, depth: 0, slot
 /// retires the target that tagged it.
 pub(crate) const CAPTURE_STORES: usize = 1;
 const _: () = assert!(std::mem::align_of::<usize>() > CAPTURE_STORES);
-
-
-
-
-
 
 /// A lane handler returns the next record for the lane loop, tagged with
 /// [`EXIT_TAG`] when the general path must execute it. The carried state is
@@ -2051,7 +2385,14 @@ const _: () = assert!(std::mem::align_of::<usize>() > CAPTURE_STORES);
 /// (V8-v7 no-JIT, static production build, pinned, 3 interleaved runs, x86_64 4 vCPU,
 /// 2026-11-01: Score DeltaBlue 1936 -> 2097, NavierStokes 4638 -> 4963, RayTrace 5083 -> 5348,
 /// Richards within spread).
-type Handler = extern "rust-preserve-none" fn(Registers, Ip, *mut u8, Slot<isize>, quench_runtime::value::IntegerEncoding, Slot<Value>) -> Ip;
+type Handler = extern "rust-preserve-none" fn(
+    Registers,
+    Ip,
+    *mut u8,
+    Slot<isize>,
+    quench_runtime::value::IntegerEncoding,
+    Slot<Value>,
+) -> Ip;
 
 /// A plain `#[thread_local]` cell. `thread_local!` in this position-independent rlib reads
 /// through a `__tls_get_addr` call that only the linker relaxes, so LLVM gave every handler
@@ -2060,7 +2401,9 @@ type Handler = extern "rust-preserve-none" fn(Registers, Ip, *mut u8, Slot<isize
 struct TlsCell<T: Copy>(std::cell::Cell<T>);
 impl<T: Copy> TlsCell<T> {
     #[inline(always)]
-    fn with<R>(&self, f: impl FnOnce(&std::cell::Cell<T>) -> R) -> R { f(&self.0) }
+    fn with<R>(&self, f: impl FnOnce(&std::cell::Cell<T>) -> R) -> R {
+        f(&self.0)
+    }
 }
 /// The context of this thread's running lane. A lane run never calls out, so runs nest
 /// only through the general path, and each run restores the outer context when it returns.
@@ -2070,7 +2413,8 @@ static LANE_CONTEXT: TlsCell<*mut ()> = TlsCell(std::cell::Cell::new(std::ptr::n
 /// safepoint jump below it returns to the lane loop. The maximum address marks a due
 /// collection or a termination request.
 #[thread_local]
-static LANE_FLOOR: TlsCell<*const std::sync::atomic::AtomicUsize> = TlsCell(std::cell::Cell::new(std::ptr::null()));
+static LANE_FLOOR: TlsCell<*const std::sync::atomic::AtomicUsize> =
+    TlsCell(std::cell::Cell::new(std::ptr::null()));
 
 /// The running lane's fuel (`LaneContext::fuel`), for the handlers that do not carry the
 /// context and for `note_allocation`; null while no lane runs.
@@ -2081,8 +2425,6 @@ static LANE_FUEL: TlsCell<*mut u32> = TlsCell(std::cell::Cell::new(std::ptr::nul
 /// termination request from another thread waits (it raises the floor, which the visit reads).
 const LANE_FUEL_BATCH: u32 = 4096;
 
-
-
 /// A lane run's raised floor (`Vm::enter_lane_floor`): the VM's floor cell, and the cell and
 /// floor of the run it nests in, which leaving restores.
 pub(crate) struct LaneFloor {
@@ -2091,7 +2433,6 @@ pub(crate) struct LaneFloor {
     pub(crate) outer_floor: usize,
 }
 
-
 /// Stack a lane run may use below its entry before a safepoint jump returns
 /// to the lane loop; only reachable should a build not form sibling calls.
 const LANE_STACK_SLACK: usize = 64 * 1024;
@@ -2099,21 +2440,10 @@ const LANE_STACK_SLACK: usize = 64 * 1024;
 /// The floor that sends the next safepoint jump through the slow path.
 const COLLECTION_DUE_FLOOR: usize = quench_runtime::execution_interrupt::LANE_FLOOR_RAISED;
 
-
-
-
-
-
-
 /// Records are word aligned, so the low address bit is free to mark a lane
 /// exit.
 const EXIT_TAG: usize = 1;
 const _: () = assert!(std::mem::align_of::<LaneInstruction>() > EXIT_TAG);
-
-
-
-
-
 
 /// Continue with the handler of the record at `ip`.
 #[cfg(quench_lane_tail_calls)]
@@ -2213,11 +2543,19 @@ macro_rules! jump_on_edge {
     };
     ($cx:expr, $r:expr, $ip:expr, $backward:expr, $edge:expr, $carried:expr) => {{
         match $edge {
-            quench_runtime::staged::Edge::Target => resume!($cx, take_jump($cx, $r, $ip, $backward, $carried, None)),
+            quench_runtime::staged::Edge::Target => {
+                resume!($cx, take_jump($cx, $r, $ip, $backward, $carried, None))
+            }
             quench_runtime::staged::Edge::Following => next!($cx, $r, following($ip), $carried),
-            quench_runtime::staged::Edge::Entry(_) => unreachable!("a comparison jump takes no table entry"),
-            quench_runtime::staged::Edge::Leave => unreachable!("a comparison jump leaves no lane run"),
-            quench_runtime::staged::Edge::Transfer => unreachable!("a comparison jump transfers no control"),
+            quench_runtime::staged::Edge::Entry(_) => {
+                unreachable!("a comparison jump takes no table entry")
+            }
+            quench_runtime::staged::Edge::Leave => {
+                unreachable!("a comparison jump leaves no lane run")
+            }
+            quench_runtime::staged::Edge::Transfer => {
+                unreachable!("a comparison jump transfers no control")
+            }
         }
     }};
 }
@@ -2273,7 +2611,6 @@ macro_rules! view_handler {
     };
 }
 
-
 /// `lane_handler!` (or `script_handler!`, `$kind`) for a handler with many const instances: rustc keeps all
 /// instances of one generic function in its module's codegen unit, so the body is defined in 12 shard modules
 /// (`$mods::s*`) and `$handler::<..>()` names the instance of the shard its parameters pick, as
@@ -2306,8 +2643,6 @@ macro_rules! sharded_handler {
     };
 }
 
-
-
 /// `lane_handler!` for a return record of any view that has a leaf form
 /// (`LaneView::specialize_leaf_returns`): a leaf's records are JavaScript, so its form takes
 /// the context as `script_handler!` does, and only the others load it.
@@ -2339,9 +2674,6 @@ const ACC_PAIR: u8 = 4;
 /// Accumulator positions a record may read: none, A, B, C and the pair.
 pub(crate) const ACC_POSITIONS: usize = 5;
 
-
-
-
 /// Write an accumulator producer's result and continue with it carried.
 macro_rules! produce {
     ($cx:expr, $r:expr, $ip:expr, $register:expr, $value:expr, $view:expr) => {{
@@ -2359,7 +2691,6 @@ macro_rules! produce {
     }};
 }
 
-
 view_handler! {
     /// Not a lane instruction: the general path executes it.
     fn exit_lane<>(cx, r, ip, i, view) {
@@ -2369,7 +2700,8 @@ view_handler! {
 
 #[path = "dispatch_fast/lane_frame.rs"]
 pub(crate) mod lane_frame;
-pub(crate) mod protocol_misses; use protocol_misses::*;
+pub(crate) mod protocol_misses;
+use protocol_misses::*;
 pub(crate) mod derived_frames;
 pub(crate) mod local_fields;
 use local_fields::{local_field_handler, local_field_miss};
@@ -2378,22 +2710,17 @@ pub(crate) use window_bodies::{LocalsOf, body_locals};
 pub(crate) mod lane_reads;
 pub(crate) mod loop_body;
 pub(crate) mod loop_resume;
+use lane_frame::{
+    FLAG_LOOP, FLAG_NAME_GLOBAL, FLAG_NAME_GLOBAL_SCOPED, FLAG_NAME_INTRINSIC, FLAG_NAME_LEXICAL,
+    FLAG_NAME_NATIVE, FLAG_NAME_UNDEFINED, FLAG_ROOT, FLAG_SCOPE, FLAG_SET, FLAG_UNREAD,
+    FLAG_WINDOW, admits_row, is_row, jump_row, jumps_by_row, name_row, operator_row, plain_row,
+    protocol_family, protocol_handler, returning_operator_row, row_miss, row_near, row_produces,
+};
 use loop_body::LoopBody;
-use lane_frame::{protocol_handler, returning_operator_row, operator_row, protocol_family, is_row, jump_row, jumps_by_row, plain_row, row_miss, row_near, row_produces, FLAG_LOOP, FLAG_ROOT, FLAG_SET, FLAG_UNREAD, FLAG_WINDOW, admits_row, name_row, FLAG_NAME_GLOBAL, FLAG_NAME_GLOBAL_SCOPED, FLAG_NAME_LEXICAL, FLAG_NAME_INTRINSIC, FLAG_NAME_NATIVE, FLAG_NAME_UNDEFINED, FLAG_SCOPE};
-
 
 pub(crate) mod capture_append;
 pub(crate) mod mapped_windows;
 pub(crate) mod string_case_filter;
-
-
-
-
-
-
-
-
-
 
 script_handler! {
     /// An instruction whose general step only continues or throws (`Op::steps_in_lane`),
@@ -2522,11 +2849,6 @@ script_handler! {
     }
 }
 
-
-
-
-
-
 /// Where an operation made in place (`made_in_place`) ran, as its raise needs to know.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum InPlaceMade {
@@ -2537,30 +2859,6 @@ enum InPlaceMade {
     /// Beside activations that guest code or a stack capture made frames.
     Materialized,
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 script_handler! {
     /// A present dense array element; any other read takes the general path.
@@ -2634,10 +2932,6 @@ script_handler! {
     }
 }
 
-
-
-
-
 script_handler! {
     /// `delete base[key]` by the staged row: a string key on an ordinary object runs no guest
     /// code (`delete_value_in_lane`); any other deletion takes the general path.
@@ -2649,7 +2943,6 @@ script_handler! {
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
-
 
 script_handler! {
     /// Replacing a present dense element; any other write takes the general path.
@@ -2679,14 +2972,6 @@ script_handler! {
         resume!(cx, row_set_index_activation(cx, r, ip, i));
     }
 }
-
-
-
-
-
-
-
-
 
 script_handler! {
     /// `lane_load_capture` before the running function's slots are known: the walk from
@@ -2735,29 +3020,6 @@ script_handler! {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 use quench_runtime::staged::HINTED_FORM;
 
 script_handler! {
@@ -2802,14 +3064,19 @@ script_handler! {
     }
 }
 
-
 /// The opcode of the catalog's field leaf read (`Traits::FIELD_LEAF`), whose generated row
 /// (`generated_row`) an own-field read's record runs once its hint is bound (`own_formed_handler`).
 const FIELD_LEAF_READ: u16 = {
     let mut index = 0;
     loop {
         match Op::from_index(index) {
-            Some(op) if op.traits().has(quench_runtime::bytecode::Traits::FIELD_LEAF) => break index as u16,
+            Some(op)
+                if op
+                    .traits()
+                    .has(quench_runtime::bytecode::Traits::FIELD_LEAF) =>
+            {
+                break index as u16;
+            }
             Some(_) => index += 1,
             None => panic!("the catalog names a field leaf read"),
         }
@@ -2822,7 +3089,8 @@ const FIELD_LEAF_READ: u16 = {
 /// no dispatch on the kind; a miss takes the host path (`row_index_read_miss`, `row_index_write`),
 /// which records the kind again.
 const TYPED_KIND_SITES: [u8; quench_runtime::staged::typed_elements::NATIVE_KINDS] = {
-    const FORMS: [usize; quench_runtime::staged::typed_elements::NATIVE_KINDS] = [26, 27, 28, 29, 51, 52, 53, 54, 55];
+    const FORMS: [usize; quench_runtime::staged::typed_elements::NATIVE_KINDS] =
+        [26, 27, 28, 29, 51, 52, 53, 54, 55];
     let mut sites = [0; quench_runtime::staged::typed_elements::NATIVE_KINDS];
     let mut index = 0;
     while index < FORMS.len() {
@@ -2832,17 +3100,10 @@ const TYPED_KIND_SITES: [u8; quench_runtime::staged::typed_elements::NATIVE_KIND
     sites
 };
 
-
-
-
-
 const FIELD_STORE: u16 = field_store_opcode(StoreReceiver::Register, false);
 const FIELD_STORE_STRICT: u16 = field_store_opcode(StoreReceiver::Register, true);
 const THIS_FIELD_STORE: u16 = field_store_opcode(StoreReceiver::This, false);
 const THIS_FIELD_STORE_STRICT: u16 = field_store_opcode(StoreReceiver::This, true);
-
-
-
 
 /// The storage forms a store's own-field instance fixes, as `own_site` form indexes that `own_site_form`
 /// decodes: the flat run (`0`) and packed inline values (`INLINE_FORM`). Their sites (41 to 44) are below
@@ -2850,19 +3111,24 @@ const THIS_FIELD_STORE_STRICT: u16 = field_store_opcode(StoreReceiver::This, tru
 const STORE_FLAT: usize = OWN_FORMS.len() + 11;
 const STORE_INLINE: usize = OWN_FORMS.len() + 12;
 
-
-
-
 /// The storage forms an own-field read's hint fixes, by index: the generated row's site fact
 /// (`own_site`) names one, so the row folds the layout it reads (`concrete_hinted_own_field_hit`).
 /// `HINTED_FORM` reads the hint layout's own bits.
 const OWN_FORMS: [u32; 9] = {
     use quench_runtime::staged::TAGGED_SLOTS;
     use quench_runtime::value_vec::{EXTRAS_FORM, INLINE_FORM, NARROW_FORM};
-    [HINTED_FORM, 0, EXTRAS_FORM, INLINE_FORM, EXTRAS_FORM | INLINE_FORM, NARROW_FORM,
-        TAGGED_SLOTS, EXTRAS_FORM | TAGGED_SLOTS, EXTRAS_FORM | INLINE_FORM | TAGGED_SLOTS]
+    [
+        HINTED_FORM,
+        0,
+        EXTRAS_FORM,
+        INLINE_FORM,
+        EXTRAS_FORM | INLINE_FORM,
+        NARROW_FORM,
+        TAGGED_SLOTS,
+        EXTRAS_FORM | TAGGED_SLOTS,
+        EXTRAS_FORM | INLINE_FORM | TAGGED_SLOTS,
+    ]
 };
-
 
 /// The site facts of a generated read through a prototype hint (`IcOp::Held`), of `this` and of
 /// a register: past every own-field site.
@@ -2880,7 +3146,6 @@ pub(crate) const HELD_OTHER_REGISTER: u8 = HELD_OTHER_THIS;
 /// (`IcOp::HeldString`), as `s.charCodeAt`.
 pub(crate) const STRING_SITE: u8 = own_site(false, OWN_FORMS.len() + 2);
 
-
 /// The site fact of a held read at a site whose receivers live outside the object records, as
 /// `a.push` or `f.call` (`FieldSiteTier::Holder` of a cell): the held-other read from the first,
 /// whose miss takes the site's holder entry (`row_get_field_holder_cell_refresh`).
@@ -2893,7 +3158,6 @@ pub(crate) const INHERITED_THIS: u8 = own_site(true, OWN_FORMS.len() + 4);
 pub(crate) const INHERITED_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 4);
 pub(crate) const INHERITED_OTHER_THIS: u8 = own_site(false, OWN_FORMS.len() + 5);
 pub(crate) const INHERITED_OTHER_REGISTER: u8 = INHERITED_OTHER_THIS;
-
 
 /// The site fact of an own read of a receiver outside the object records, as a function's static
 /// field (`Strength.REQUIRED`): the record's hint is the receiver's layout id and slot
@@ -2967,19 +3231,12 @@ pub(crate) const NESTED_FLAT_INLINE: u8 = own_site(false, NESTED_PAIR_BASE + 1);
 pub(crate) const NESTED_INLINE_FLAT: u8 = own_site(false, NESTED_PAIR_BASE + 2);
 pub(crate) const NESTED_INLINE_INLINE: u8 = own_site(false, NESTED_PAIR_BASE + 3);
 
-
-
-
-
 /// The site facts of the general read (`FieldPlan::Host`): the record names no plan the row
 /// runs, so its hit is the VM's cached read of the atom through the site's cache
 /// (`general_field_read`, the value `lane_get_field` made), of `this` and of a register. Its miss
 /// is `row_get_field_general`, the general read's activation path.
 pub(crate) const GENERAL_THIS: u8 = own_site(true, OWN_FORMS.len() + 18);
 pub(crate) const GENERAL_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 18);
-
-
-
 
 /// The site fact of a named store that may add its property (`StorePlan::Add`, `RecordPlan::own_add`):
 /// its row runs the VM's adds, and a refused add takes the general cached write.
@@ -3016,10 +3273,6 @@ pub(crate) const MATH_CALL2_CONST_SITE: u8 = own_site(false, OWN_FORMS.len() + 4
 /// read's flag `SET_THIS_REGISTER` its row's store (`PropertyFrame::sink_store`).
 pub(crate) const SINK_SITE: u8 = own_site(false, OWN_FORMS.len() + 47);
 
-
-
-
-
 /// The site facts of the generated entry reads (`FieldPlan::Hinted`, `FieldPlan::Entry`): each
 /// one hit shape of the VM's entry lookups, which the row calls by the kind it names
 /// (`LaneFrame::field_entry`).
@@ -3034,8 +3287,6 @@ pub(crate) const HOLDER_SITE: u8 = own_site(false, OWN_FORMS.len() + 40);
 /// The site's inherited entry walked past the immediate prototype (`Vm::inherited_field_entry_hit`), whose answer
 /// becomes the record's inherited hint.
 pub(crate) const INHERITED_WALK_SITE: u8 = own_site(false, OWN_FORMS.len() + 41);
-
-
 
 /// The site facts of a private name's read of `this` and of a register (`FieldPlan::Private`):
 /// the record's private field at its own address (`LaneFrame::private_value`). A method, accessor
@@ -3056,37 +3307,31 @@ pub(crate) const CACHED_FIELD_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 4
 const RETURNING_FORM: usize = OWN_FORMS.len() + 50;
 const RETURNING_BASE: u8 = own_site(false, RETURNING_FORM);
 
-
-
-
-
-
-
-
-
 /// Every generated own-field read: `$each!(site)` for each site, `this` and register alike.
 macro_rules! own_sites {
     ($each:ident) => {
-        [$each!(own_site(true, 0)), $each!(own_site(false, 0)), $each!(own_site(true, 1)), $each!(own_site(false, 1)),
-            $each!(own_site(true, 2)), $each!(own_site(false, 2)), $each!(own_site(true, 3)), $each!(own_site(false, 3)),
-            $each!(own_site(true, 4)), $each!(own_site(false, 4)), $each!(own_site(true, 5)), $each!(own_site(false, 5)),
-            $each!(own_site(true, 6)), $each!(own_site(false, 6)), $each!(own_site(true, 7)), $each!(own_site(false, 7)),
-            $each!(own_site(true, 8)), $each!(own_site(false, 8))]
+        [
+            $each!(own_site(true, 0)),
+            $each!(own_site(false, 0)),
+            $each!(own_site(true, 1)),
+            $each!(own_site(false, 1)),
+            $each!(own_site(true, 2)),
+            $each!(own_site(false, 2)),
+            $each!(own_site(true, 3)),
+            $each!(own_site(false, 3)),
+            $each!(own_site(true, 4)),
+            $each!(own_site(false, 4)),
+            $each!(own_site(true, 5)),
+            $each!(own_site(false, 5)),
+            $each!(own_site(true, 6)),
+            $each!(own_site(false, 6)),
+            $each!(own_site(true, 7)),
+            $each!(own_site(false, 7)),
+            $each!(own_site(true, 8)),
+            $each!(own_site(false, 8)),
+        ]
     };
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 script_handler! {
     /// The polymorphic row's miss (`POLYMORPHIC_SITE`): a site whose entries moved to the hash
@@ -3453,21 +3698,7 @@ script_handler! {
     }
 }
 
-
-
 pub(crate) use quench_runtime::vm::engine_types::FieldSiteTier;
-
-
-
-
-
-
-
-
-
-
-
-
 
 script_handler! {
     /// A nested `GetField` whose steps hit their entries without guest code
@@ -3554,7 +3785,6 @@ script_handler! {
     }
 }
 
-
 script_handler! {
     /// `lane_get_field` past its caches within a frameless activation
     /// (`field_read_beside_activations_in_lane`): the general read made in place
@@ -3578,14 +3808,10 @@ script_handler! {
     }
 }
 
-
-
 /// The private-name site keys of a nested read's two steps, as offsets from its record's
 /// address (`LaneFrame::private_slot`): a record spans more bytes than steps, so no other
 /// record's key is one of them.
 const NESTED_STEPS: [usize; 2] = [1, 2];
-
-
 
 script_handler! {
     /// A nested `GetField` that also stores its value to a field of `this` (`this.a =
@@ -3614,23 +3840,12 @@ script_handler! {
     }
 }
 
-
-
-
-
-
 /// What a lane read of a private name of an object resolves to (`get_private_field_miss`).
 enum PrivateRead {
     Value(Value),
     /// A private accessor's getter, called with the object.
     Getter(Value, Value),
 }
-
-
-
-
-
-
 
 script_handler! {
     /// `DefineField` (`Vm::define_field_cached`), as the general step defines it. A Proxy
@@ -3732,7 +3947,6 @@ script_handler! {
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
-
 
 script_handler! {
     /// `DefinePropertyRecord`, whose computed key's conversion or a proxy's define may run
@@ -3949,7 +4163,6 @@ script_handler! {
     }
 }
 
-
 script_handler! {
     /// The comparison jump's miss arm (`Miss::CompareChain`), for a pair its generated row leaves:
     /// the relations the lane decides without guest code (`relation_other`); any other takes
@@ -3970,21 +4183,8 @@ script_handler! {
     }
 }
 
-
-
-
-
 /// The strict operators `lane_jump_strict_constant_false` decides.
 const STRICT_INEQUALITY_OPERATOR: u32 = oxc_ast::ast::BinaryOperator::StrictInequality as u32;
-
-
-
-
-
-
-
-
-
 
 script_handler! {
     /// A loop's backward jump in compiled execution (`LoopSite`): the jump's safepoint, then
@@ -4124,11 +4324,6 @@ enum LoopAttempt {
     Carry(Registers, Ip, Carried),
 }
 
-
-
-
-
-
 script_handler! {
     /// A loop's header record while its site holds it (`loop_hold_header_in_lane`): arriving at
     /// the header enters the loop's native code as its backward jump does, and otherwise
@@ -4157,9 +4352,6 @@ script_handler! {
     }
 }
 
-
-
-
 #[quench_macros::ext(DispatchFastVm)]
 impl Vm {
     /// `LaneStack::unprove_view_entries` on every lane stack that may run again: the live one,
@@ -4170,17 +4362,19 @@ impl Vm {
     fn unprove_view_entries(&mut self, view: &LaneView) {
         let view = std::ptr::from_ref(view);
         self.lane_stack.unprove_view_entries(view);
-        for parked in &mut self.lane_roots { parked.stack.unprove_view_entries(view); }
-        for spare in &mut self.spare_lane_stacks { spare.unprove_view_entries(view); }
+        for parked in &mut self.lane_roots {
+            parked.stack.unprove_view_entries(view);
+        }
+        for spare in &mut self.spare_lane_stacks {
+            spare.unprove_view_entries(view);
+        }
     }
 }
-
 
 /// Restore the semantic header at the event that replaces its native owner.
 /// `LoopSite::header_handler` of a retired site (`loop_retire_in_lane`): no record, so the site
 /// never holds its header again.
 pub(crate) const RETIRED_HEADER: *const () = std::ptr::without_provenance(1);
-
 
 /// Where the lane goes after a loop site's native attempt.
 pub(crate) enum LoopContinuation {
@@ -4191,7 +4385,10 @@ pub(crate) enum LoopContinuation {
     Exit(u32),
     /// The general path executes callee PC `pc` of inlined frame `frame`, in the activation
     /// its call makes (`LaneExit::Inlined`).
-    Inlined { frame: usize, pc: u32 },
+    Inlined {
+        frame: usize,
+        pc: u32,
+    },
     /// Native code of a stitched region left inside an inlined callee, and the lane recovered the
     /// activations around it (`inlined_continuation_in_lane`).
     Recovered(LaneBodyLeft),
@@ -4207,32 +4404,11 @@ pub(crate) enum LoopContinuation {
     Callee,
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[path = "vector_region.rs"]
 pub(crate) mod vector_region;
 pub(crate) mod wasm_instance;
 #[cfg(feature = "jit")]
 use wasm_instance::lane_instance_binding_memory;
-
 
 script_handler! {
     /// f64 square root: an arithmetic operator, so a NaN operand matters
@@ -4243,21 +4419,10 @@ script_handler! {
     }
 }
 
-
-
-
-
-
-
-
 // The lane holds 64-bit payloads only in place (`Value::from_bits64`): a
 // boxed operand or a result that needs a box leaves the lane, and the
 // general loop, which boxes, runs the instruction. The handlers then make
 // no calls.
-
-
-
-
 
 #[quench_macros::ext(DispatchFastVm2)]
 impl Vm {
@@ -4270,10 +4435,14 @@ impl Vm {
         if native != Native::HostFunction {
             return native.runs_beside_activations();
         }
-        let Some(index) = self.function_record(callee).and_then(|function| self.host_operation_index(function.env)) else {
+        let Some(index) = self
+            .function_record(callee)
+            .and_then(|function| self.host_operation_index(function.env))
+        else {
             return false;
         };
-        self.host.host_function_runs_beside_activations(index as usize)
+        self.host
+            .host_function_runs_beside_activations(index as usize)
     }
 
     /// Whether `native` called on `receiver` runs beside activations as the natives of
@@ -4283,21 +4452,24 @@ impl Vm {
     fn steps_beside_activations(&self, native: Native, receiver: Value) -> bool {
         use quench_runtime::tier_surface::IteratorKind;
         native == Native::IteratorNext
-            && self.heap_reads().iterator(receiver).is_some_and(|iterator| {
-                matches!(
-                    iterator.kind,
-                    IteratorKind::Array
-                        | IteratorKind::ArrayKeys
-                        | IteratorKind::ArrayValues
-                        | IteratorKind::ArrayEntries
-                        | IteratorKind::String
-                        | IteratorKind::MapKeys
-                        | IteratorKind::MapValues
-                        | IteratorKind::MapEntries
-                        | IteratorKind::SetValues
-                        | IteratorKind::SetEntries
-                )
-            })
+            && self
+                .heap_reads()
+                .iterator(receiver)
+                .is_some_and(|iterator| {
+                    matches!(
+                        iterator.kind,
+                        IteratorKind::Array
+                            | IteratorKind::ArrayKeys
+                            | IteratorKind::ArrayValues
+                            | IteratorKind::ArrayEntries
+                            | IteratorKind::String
+                            | IteratorKind::MapKeys
+                            | IteratorKind::MapValues
+                            | IteratorKind::MapEntries
+                            | IteratorKind::SetValues
+                            | IteratorKind::SetEntries
+                    )
+                })
     }
 
     /// Whether the innermost lane activation runs over a suspended frame's record (a generator's
@@ -4305,7 +4477,10 @@ impl Vm {
     /// that record's state as a frame, which a call waiting for its callee's view would do. The
     /// innermost is the caller deciding; a window further out only tunes when a callee lowers.
     pub(crate) fn runs_windows_in_lane(&self) -> bool {
-        self.lane_stack.top_frame().and_then(|frame| frame.script()).is_some_and(|script| !script.record.is_null())
+        self.lane_stack
+            .top_frame()
+            .and_then(|frame| frame.script())
+            .is_some_and(|script| !script.record.is_null())
     }
 
     /// Whether `callee` is a native that runs beside a lane's activations
@@ -4313,9 +4488,10 @@ impl Vm {
     /// without making them frames.
     pub(crate) fn callee_runs_beside_activations(&self, callee: Value) -> bool {
         match self.function_record(callee) {
-            Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) => {
-                self.runs_beside_activations(*native, callee)
-            }
+            Some(FunctionRecord {
+                kind: FunctionKind::Native(native),
+                ..
+            }) => self.runs_beside_activations(*native, callee),
             _ => false,
         }
     }
@@ -4330,7 +4506,10 @@ impl Vm {
         // SAFETY: the deferred call's lane runs, so its context lives.
         let innermost = unsafe { (*cx.cast::<LaneContext>()).program };
         innermost == program
-            || self.lane_stack.frames().any(|activation| activation.caller_program() == program)
+            || self
+                .lane_stack
+                .frames()
+                .any(|activation| activation.caller_program() == program)
     }
 
     /// Make a deferred lane native call's activations frames (`DeferredLaneCall`), as
@@ -4376,16 +4555,23 @@ impl Vm {
     }
 
     fn materialize_lane_activations(&mut self, cx: *mut LaneContext) {
-        debug_assert!(unsafe { (*cx).leaf.call }.is_null(), "a running leaf materializes at the lane's exit");
+        debug_assert!(
+            unsafe { (*cx).leaf.call }.is_null(),
+            "a running leaf materializes at the lane's exit"
+        );
         self.link_natives(cx);
         if !self.lane_stack.has_frames() {
             return;
         }
         #[cfg(feature = "profile-lane-exits")]
-        quench_runtime::vm::lane_exits::record_detail(format!("materialize depth {}", self.lane_stack.activation_count()));
+        quench_runtime::vm::lane_exits::record_detail(format!(
+            "materialize depth {}",
+            self.lane_stack.activation_count()
+        ));
         // Every frame taken off the stack where it is, each as the record its frame becomes reads
         // it, with what its side record carries (one-frame-one-call.md F4 (3)): no spill.
-        let (activations, payloads): (Vec<Activation>, Vec<SidePayload>) = self.lane_stack.take_frames().into_iter().unzip();
+        let (activations, payloads): (Vec<Activation>, Vec<SidePayload>) =
+            self.lane_stack.take_frames().into_iter().unzip();
         let lane_wasm_storage_bytes = std::mem::take(&mut self.lane_stack.wasm_storage_bytes);
         debug_assert_eq!(
             lane_wasm_storage_bytes,
@@ -4395,7 +4581,12 @@ impl Vm {
                 .sum::<usize>()
         );
         let (mut run, states) = self.take_materialization(cx, &activations);
-        for (depth, ((activation, payload), state)) in activations.into_iter().zip(payloads).zip(states).enumerate() {
+        for (depth, ((activation, payload), state)) in activations
+            .into_iter()
+            .zip(payloads)
+            .zip(states)
+            .enumerate()
+        {
             self.materialize_activation(&mut run, depth, activation, payload, state);
         }
         self.finish_materialization(cx, &mut run);
@@ -4403,7 +4594,11 @@ impl Vm {
 
     /// Takes the lane's stacks that materialization rebuilds the frames from, with each activation's state
     /// (`ActivationState::of`), and the frame count before any frame is made.
-    fn take_materialization(&mut self, cx: *mut LaneContext, activations: &[Activation]) -> (MaterializeRun, Vec<ActivationState>) {
+    fn take_materialization(
+        &mut self,
+        cx: *mut LaneContext,
+        activations: &[Activation],
+    ) -> (MaterializeRun, Vec<ActivationState>) {
         let root = unsafe { (*cx).root };
         let caller = root.caller_of_first(self.frames.len());
         let steps = std::mem::take(&mut self.lane_stack.steps).into_iter();
@@ -4416,17 +4611,36 @@ impl Vm {
         // pending calls and executing program (`NativeBoundary`).
         let boundary = self.lane_stack.native_boundary.take();
         let before = self.frames.len();
-        (MaterializeRun { cx, root, caller, steps, iterators, scopes, records, boundary, before }, states)
+        (
+            MaterializeRun {
+                cx,
+                root,
+                caller,
+                steps,
+                iterators,
+                scopes,
+                records,
+                boundary,
+                before,
+            },
+            states,
+        )
     }
 
     /// Ends a materialization: a deferred native's caller frames are its boundary's, the lane's values are
     /// cleared, and the lane continues in the innermost frame.
     fn finish_materialization(&mut self, cx: *mut LaneContext, run: &mut MaterializeRun) {
-        debug_assert!(run.steps.next().is_none(), "every array step belongs to an activation");
+        debug_assert!(
+            run.steps.next().is_none(),
+            "every array step belongs to an activation"
+        );
         if let Some(boundary) = run.boundary {
             // The native's caller is now the innermost of its activations' frames, as when
             // its deferred call is observed (`materialize_deferred_lane_now`).
-            let added = *self.lane_stack.boundary_frames.get_or_insert(self.frames.len() - run.before);
+            let added = *self
+                .lane_stack
+                .boundary_frames
+                .get_or_insert(self.frames.len() - run.before);
             let natives = boundary.natives.min(self.realm.promise.active_native.len());
             self.shift_beside_natives(natives, boundary.deferred.frames, added);
         }
@@ -4457,16 +4671,25 @@ impl Vm {
 
     /// Makes the frame of `activation`, the `depth`th of the lane's activations from the bottom, and its
     /// pending call from the record its caller frame holds (`run.caller`, then the frame after it).
-    fn materialize_activation(&mut self, run: &mut MaterializeRun, depth: usize, activation: Activation, payload: SidePayload, state: ActivationState) {
+    fn materialize_activation(
+        &mut self,
+        run: &mut MaterializeRun,
+        depth: usize,
+        activation: Activation,
+        payload: SidePayload,
+        state: ActivationState,
+    ) {
         let cx = run.cx;
         let below = run.boundary.filter(|boundary| depth < boundary.activation);
         self.note_boundary_frame(run, depth);
         // SAFETY: the pending calls and executing program outlive the lane run.
         let pending = unsafe { &mut *below.map_or((*cx).pending, |boundary| boundary.pending) };
-        let executing_program = below.map_or(unsafe { (*cx).executing }, |boundary| boundary.executing);
+        let executing_program =
+            below.map_or(unsafe { (*cx).executing }, |boundary| boundary.executing);
         let program = state.program;
         let code = self.activation_code(program);
-        let caller_program = self.activation_caller_program(executing_program, &activation, program);
+        let caller_program =
+            self.activation_caller_program(executing_program, &activation, program);
         // SAFETY: a call record lies in its caller's view.
         let call_pc = unsafe { pc_in_view(activation.caller_base(), activation.call()) };
         let (result, resume_pc) = activation.caller_resume(call_pc);
@@ -4476,9 +4699,22 @@ impl Vm {
         // its frame takes them.
         let window = unsafe { activation.window(count) };
         let completion = self.activation_completion(&mut run.steps, &activation, payload, state);
-        let to_native = body_calls::enters_as_frame(&mut self.lane_stack, &activation, self.frames.len());
-        let frame = ActivationFrame { depth, code, activation: &activation, payload, state, count, window };
-        let mut ret = ReturnRecord { caller: run.caller, call_pc, result };
+        let to_native =
+            body_calls::enters_as_frame(&mut self.lane_stack, &activation, self.frames.len());
+        let frame = ActivationFrame {
+            depth,
+            code,
+            activation: &activation,
+            payload,
+            state,
+            count,
+            window,
+        };
+        let mut ret = ReturnRecord {
+            caller: run.caller,
+            call_pc,
+            result,
+        };
         let call_guard = self.push_activation_frame(run, &frame, pending, &mut ret);
         if !to_native {
             pending.push(PendingGeneralCall {
@@ -4518,7 +4754,12 @@ impl Vm {
 
     /// The program a materialized activation's caller ran in, set aside when the activation runs another
     /// program (`SavedProgram`), with the executing program taking the activation's.
-    fn activation_caller_program(&mut self, executing_program: *mut quench_runtime::vm::dispatch_frame::ExecutingProgram, activation: &Activation, program: ProgramId) -> Option<quench_runtime::vm::dispatch_frame::SavedProgram> {
+    fn activation_caller_program(
+        &mut self,
+        executing_program: *mut quench_runtime::vm::dispatch_frame::ExecutingProgram,
+        activation: &Activation,
+        program: ProgramId,
+    ) -> Option<quench_runtime::vm::dispatch_frame::SavedProgram> {
         (program != activation.caller_program()).then(|| {
             // SAFETY: the general loop's executing program outlives the lane run.
             let executing = unsafe { &mut *executing_program };
@@ -4534,14 +4775,30 @@ impl Vm {
     }
 
     /// The completion of a materialized activation's frame, which its kind and side payload name.
-    fn activation_completion(&mut self, steps: &mut std::vec::IntoIter<LaneArrayStep>, activation: &Activation, payload: SidePayload, state: ActivationState) -> CallCompletion {
+    fn activation_completion(
+        &mut self,
+        steps: &mut std::vec::IntoIter<LaneArrayStep>,
+        activation: &Activation,
+        payload: SidePayload,
+        state: ActivationState,
+    ) -> CallCompletion {
         match activation.script().map(|script| script.completion) {
             Some(completion) if completion.constructs() => CallCompletion::Constructor(state.this),
-            Some(Completion::SettlesPromise) => CallCompletion::Promise(self.settling_root(payload.settles())),
-            Some(Completion::AsyncRequest) => CallCompletion::AsyncRequest(self.settling_root(payload.settles())),
+            Some(Completion::SettlesPromise) => {
+                CallCompletion::Promise(self.settling_root(payload.settles()))
+            }
+            Some(Completion::AsyncRequest) => {
+                CallCompletion::AsyncRequest(self.settling_root(payload.settles()))
+            }
             Some(Completion::ArrayStep) => {
-                let step = steps.next().expect("each array step activation has its entry");
-                CallCompletion::ArrayStep(Box::new(self.array_step_call(step.iteration, step.element, step.index)))
+                let step = steps
+                    .next()
+                    .expect("each array step activation has its entry");
+                CallCompletion::ArrayStep(Box::new(self.array_step_call(
+                    step.iteration,
+                    step.element,
+                    step.index,
+                )))
             }
             Some(Completion::ToWasm) => CallCompletion::ToWasm(payload.to_wasm().result),
             other => match *activation.kind() {
@@ -4552,32 +4809,67 @@ impl Vm {
     }
 
     /// The frame of a materialized activation, by its kind; its guest-call guard, which the pending call takes.
-    fn push_activation_frame(&mut self, run: &MaterializeRun, frame: &ActivationFrame, pending: &mut Vec<PendingGeneralCall>, ret: &mut ReturnRecord) -> Option<quench_runtime::stack::GuestCallGuard> {
+    fn push_activation_frame(
+        &mut self,
+        run: &MaterializeRun,
+        frame: &ActivationFrame,
+        pending: &mut Vec<PendingGeneralCall>,
+        ret: &mut ReturnRecord,
+    ) -> Option<quench_runtime::stack::GuestCallGuard> {
         match *frame.activation.kind() {
             // A windowed activation's frame is its owner's, which takes the iterators its loops pushed.
-            ActivationKind::Script(script) if script.completion.is_windowed() => self.push_windowed_frame(run, frame, script),
-            ActivationKind::Script(script) => self.push_script_frame(run, frame, script, pending, ret),
-            ActivationKind::Native => unreachable!("native frames link before the activations become frames"),
+            ActivationKind::Script(script) if script.completion.is_windowed() => {
+                self.push_windowed_frame(run, frame, script)
+            }
+            ActivationKind::Script(script) => {
+                self.push_script_frame(run, frame, script, pending, ret)
+            }
+            ActivationKind::Native => {
+                unreachable!("native frames link before the activations become frames")
+            }
             ActivationKind::Wasm { .. } => {
                 // The lane reserved this payload while it was frameless; its materialized
                 // frame holds the same weighted guard until the call returns.
                 let env = self.frames[run.caller].env;
-                Some(self.push_wasm_frame_with_registers(frame.code, env, frame.activation.function(), frame.window))
+                Some(self.push_wasm_frame_with_registers(
+                    frame.code,
+                    env,
+                    frame.activation.function(),
+                    frame.window,
+                ))
             }
             // The export's frame, as `lane_wasm_export_frame` pushes it when it cannot
             // activate the callee: over the instance environment, with the pending call
             // that converts its result.
             ActivationKind::WasmEntry { instance, .. } => {
-                Some(self.push_wasm_frame_with_registers(frame.code, instance, frame.activation.function(), frame.window))
+                Some(self.push_wasm_frame_with_registers(
+                    frame.code,
+                    instance,
+                    frame.activation.function(),
+                    frame.window,
+                ))
             }
         }
     }
 
     /// The frame of a windowed script activation, which is its owner's: it takes the iterators and scope
     /// objects its loops pushed, and its guest-call guard.
-    fn push_windowed_frame(&mut self, run: &MaterializeRun, frame: &ActivationFrame, script: ScriptActivation) -> Option<quench_runtime::stack::GuestCallGuard> {
-        let owned = run.iterators.iter().filter(|(owner, _)| *owner == frame.depth).map(|(_, iterator)| *iterator);
-        let entered = run.scopes.iter().filter(|(owner, _)| *owner == frame.depth).map(|(_, object)| *object);
+    fn push_windowed_frame(
+        &mut self,
+        run: &MaterializeRun,
+        frame: &ActivationFrame,
+        script: ScriptActivation,
+    ) -> Option<quench_runtime::stack::GuestCallGuard> {
+        let owned = run
+            .iterators
+            .iter()
+            .filter(|(owner, _)| *owner == frame.depth)
+            .map(|(_, iterator)| *iterator);
+        let entered = run
+            .scopes
+            .iter()
+            .filter(|(owner, _)| *owner == frame.depth)
+            .map(|(_, object)| *object);
         self.push_window_frame(run.root, &script, owned, entered);
         quench_runtime::stack::GuestCallGuard::enter().ok()
     }
@@ -4594,7 +4886,12 @@ impl Vm {
             // After its environment and locals (`activate_environment_in_lane`).
             let kept = frame.count
                 + usize::from(WINDOW_LOCALS)
-                + usize::from(frame.code.function(frame.activation.function() as usize).locals);
+                + usize::from(
+                    frame
+                        .code
+                        .function(frame.activation.function() as usize)
+                        .locals,
+                );
             // SAFETY: the window holds them, then the `argc` kept values.
             &(unsafe { frame.activation.window(kept + argc) })[kept..]
         } else {
@@ -4604,7 +4901,14 @@ impl Vm {
 
     /// The frame of a script activation that is not windowed: a construction's forwarder first makes its
     /// skipped constructor's frame, then the activation's own, with its environment, iterators and scope objects.
-    fn push_script_frame(&mut self, run: &MaterializeRun, frame: &ActivationFrame, script: ScriptActivation, pending: &mut Vec<PendingGeneralCall>, ret: &mut ReturnRecord) -> Option<quench_runtime::stack::GuestCallGuard> {
+    fn push_script_frame(
+        &mut self,
+        run: &MaterializeRun,
+        frame: &ActivationFrame,
+        script: ScriptActivation,
+        pending: &mut Vec<PendingGeneralCall>,
+        ret: &mut ReturnRecord,
+    ) -> Option<quench_runtime::stack::GuestCallGuard> {
         let argc = usize::from(script.argc);
         let passed = Self::passed_values(frame, script);
         if script.completion == Completion::Forwarder {
@@ -4624,13 +4928,31 @@ impl Vm {
             frame.window,
         );
         if script.environment {
-            self.materialize_environment_frame(frame.code, frame.activation, (frame.state.program, frame.state.env, frame.state.this), argc);
+            self.materialize_environment_frame(
+                frame.code,
+                frame.activation,
+                (frame.state.program, frame.state.env, frame.state.this),
+                argc,
+            );
         }
         // Its frame closes the iterators its loops pushed (`LaneStack::iterators`).
-        let pushed = self.frames.last_mut().expect("the activation pushed a frame");
-        pushed.active_iterators.extend(run.iterators.iter().filter(|(owner, _)| *owner == frame.depth).map(|(_, iterator)| *iterator));
+        let pushed = self
+            .frames
+            .last_mut()
+            .expect("the activation pushed a frame");
+        pushed.active_iterators.extend(
+            run.iterators
+                .iter()
+                .filter(|(owner, _)| *owner == frame.depth)
+                .map(|(_, iterator)| *iterator),
+        );
         // The scope chain it entered sits on the VM's scope stack above its base.
-        self.with_stack.extend(run.scopes.iter().filter(|(owner, _)| *owner == frame.depth).map(|(_, object)| *object));
+        self.with_stack.extend(
+            run.scopes
+                .iter()
+                .filter(|(owner, _)| *owner == frame.depth)
+                .map(|(_, object)| *object),
+        );
         // The activation counted within `LaneStack::activation_limit`; its frame
         // takes the guest-call guard its push would have.
         quench_runtime::stack::GuestCallGuard::enter().ok()
@@ -4639,16 +4961,23 @@ impl Vm {
     /// A construction's forwarder activation becomes the frame its forwarding constructor would have been,
     /// pending at its forwarding call, whose dead registers hold `undefined`; the method's frame then runs
     /// inside it, so the return record moves to the method's call.
-    fn push_forwarder_frame(&mut self, frame: &ActivationFrame, passed: &[Value], pending: &mut Vec<PendingGeneralCall>, ret: &mut ReturnRecord) {
+    fn push_forwarder_frame(
+        &mut self,
+        frame: &ActivationFrame,
+        passed: &[Value],
+        pending: &mut Vec<PendingGeneralCall>,
+        ret: &mut ReturnRecord,
+    ) {
         // A native frame's is its descriptor's (`NativeFrames`), which no entry holds.
         // SAFETY: a native frame's callee outlives the run.
         let forwarder = unsafe { frame.activation.callee.as_ref() }
             .map_or_else(|| frame.payload.forwarder(), |callee| callee.forwarder)
             .expect("each forwarder activation has its skipped constructor");
-        let constructor_registers = vec![
-            Value::UNDEFINED;
-            usize::from(frame.code.function(forwarder.function as usize).registers)
-        ];
+        let constructor_registers =
+            vec![
+                Value::UNDEFINED;
+                usize::from(frame.code.function(forwarder.function as usize).registers)
+            ];
         self.push_script_frame_with_registers(
             frame.code,
             forwarder.function,
@@ -4677,13 +5006,33 @@ impl Vm {
 
     /// Gives the frame an environment activation became its environment and locals: the frame its
     /// promotion would have made, `argc` values having been passed to `activation`.
-    fn materialize_environment_frame(&mut self, code: &ResidualProgram, activation: &Activation, (program, env, this): (ProgramId, Value, Value), argc: usize) {
+    fn materialize_environment_frame(
+        &mut self,
+        code: &ResidualProgram,
+        activation: &Activation,
+        (program, env, this): (ProgramId, Value, Value),
+        argc: usize,
+    ) {
         // The frame its promotion would have made: the environment it holds,
         // and its locals.
         let held = usize::from(code.function(activation.function() as usize).registers);
         // SAFETY: the activation's window, intact.
-        let environment = unsafe { window_environment(self, code, activation.window_ptr().add(held), activation.function(), env, program, this, None) };
-        let frame = self.frames.last_mut().expect("the activation pushed a frame");
+        let environment = unsafe {
+            window_environment(
+                self,
+                code,
+                activation.window_ptr().add(held),
+                activation.function(),
+                env,
+                program,
+                this,
+                None,
+            )
+        };
+        let frame = self
+            .frames
+            .last_mut()
+            .expect("the activation pushed a frame");
         frame.env = environment;
         frame.captured = true;
         let locals = held + usize::from(WINDOW_LOCALS);
@@ -4696,13 +5045,16 @@ impl Vm {
         let arguments = body.arguments_slot.map(usize::from);
         let object = arguments.map(|slot| frame.locals[slot]);
         // SAFETY: the window holds the environment's locals after the registers.
-        frame.locals.copy_from_slice(&unsafe { activation.window(locals + count) }[locals..]);
+        frame
+            .locals
+            .copy_from_slice(&unsafe { activation.window(locals + count) }[locals..]);
         if let (Some(slot), Some(object)) = (arguments, object) {
             frame.locals[slot] = object;
             if body.arguments_alias_parameters() {
                 for parameter in 0..usize::from(body.params).min(argc) {
                     // SAFETY: as the locals' read.
-                    let value = unsafe { activation.window(locals + parameter + 1) }[locals + parameter];
+                    let value =
+                        unsafe { activation.window(locals + parameter + 1) }[locals + parameter];
                     self.store_mapped_argument(object, parameter, value);
                 }
             }
@@ -4726,7 +5078,8 @@ impl Vm {
     /// replaces it, which no activation makes.
     #[inline(always)]
     fn script_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
-        self.script_call_index(callee).map(|index| &self.lane_stack.script_targets[index] as *const ScriptCallTarget)
+        self.script_call_index(callee)
+            .map(|index| &self.lane_stack.script_targets[index] as *const ScriptCallTarget)
     }
 
     /// The index of `script_call_entry`'s entry in `LaneStack::script_targets`.
@@ -4747,9 +5100,13 @@ impl Vm {
     /// generation and the running program.
     #[inline(always)]
     fn script_call_holds(&self, index: usize, callee: Value) -> bool {
-        self.lane_stack.script_targets.entries.get(index).is_some_and(|cached| {
-            cached.callee == callee && cached.admission.admits(self.lane_stack.admission)
-        })
+        self.lane_stack
+            .script_targets
+            .entries
+            .get(index)
+            .is_some_and(|cached| {
+                cached.callee == callee && cached.admission.admits(self.lane_stack.admission)
+            })
     }
 
     /// `script_call_entry` for the call record whose hint is `link` (`LaneInstruction::call_link`):
@@ -4757,7 +5114,11 @@ impl Vm {
     /// the set's, which the hint names from then on. A cache that grew or another callee only
     /// costs the hash again.
     #[inline(always)]
-    fn linked_script_call_entry(&mut self, callee: Value, link: &std::cell::Cell<u16>) -> Option<*const ScriptCallTarget> {
+    fn linked_script_call_entry(
+        &mut self,
+        callee: Value,
+        link: &std::cell::Cell<u16>,
+    ) -> Option<*const ScriptCallTarget> {
         let linked = link_index(link.get());
         let index = if self.script_call_holds(linked, callee) {
             linked
@@ -4774,7 +5135,10 @@ impl Vm {
             index
         };
         // SAFETY: `script_call_holds` found the entry within the cache.
-        Some(unsafe { self.lane_stack.script_targets.entries.get_unchecked(index) } as *const ScriptCallTarget)
+        Some(
+            unsafe { self.lane_stack.script_targets.entries.get_unchecked(index) }
+                as *const ScriptCallTarget,
+        )
     }
 
     /// `linked_script_call_entry`'s target for a closure no cache set holds: a fresh closure
@@ -4820,8 +5184,13 @@ impl Vm {
         let current = &self.lane_stack.script_targets.entries[index];
         // Where no tier runs, no region reads the record: the pair is marked only.
         if self.tier_may_run(crate::compiled::admission::Tier::ANY) {
-            self.note_site_callee(link, crate::compiled::CallTarget {
-                callee: crate::compiled::CalleeBinding::Identity(current.callee), function: current.function });
+            self.note_site_callee(
+                link,
+                crate::compiled::CallTarget {
+                    callee: crate::compiled::CalleeBinding::Identity(current.callee),
+                    function: current.function,
+                },
+            );
         }
         self.lane_stack.linked[noted_slot(address, index as u32)].set((address, current.callee));
     }
@@ -4843,16 +5212,24 @@ impl Vm {
     /// generation, for a caller in another program than the callee's.
     #[inline(always)]
     fn cross_call_holds(&self, index: usize, callee: Value) -> bool {
-        self.lane_stack.cross_targets.entries.get(index).is_some_and(|cached| {
-            cached.callee == callee && cached.admission.admits_across(self.lane_stack.admission)
-        })
+        self.lane_stack
+            .cross_targets
+            .entries
+            .get(index)
+            .is_some_and(|cached| {
+                cached.callee == callee && cached.admission.admits_across(self.lane_stack.admission)
+            })
     }
 
     /// `cross_call_entry` for the call record whose hint is `link` (`LaneInstruction::call_link`),
     /// as `linked_script_call_entry` is for the running program's targets: the entry the hint
     /// names when it holds `callee`'s target, else the set's, which the hint names from then on.
     #[inline(always)]
-    fn linked_cross_call_entry(&self, callee: Value, link: &std::cell::Cell<u16>) -> Option<*const ScriptCallTarget> {
+    fn linked_cross_call_entry(
+        &self,
+        callee: Value,
+        link: &std::cell::Cell<u16>,
+    ) -> Option<*const ScriptCallTarget> {
         let linked = usize::from(link.get());
         let index = if self.cross_call_holds(linked, callee) {
             linked
@@ -4863,33 +5240,49 @@ impl Vm {
             index
         };
         // SAFETY: `cross_call_holds` found the entry within the cache.
-        Some(unsafe { self.lane_stack.cross_targets.entries.get_unchecked(index) } as *const ScriptCallTarget)
+        Some(
+            unsafe { self.lane_stack.cross_targets.entries.get_unchecked(index) }
+                as *const ScriptCallTarget,
+        )
     }
 
     /// `cross_call_index`'s entry, in place.
     #[inline(always)]
     fn cross_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
-        self.cross_call_index(callee).map(|index| &self.lane_stack.cross_targets[index] as *const ScriptCallTarget)
+        self.cross_call_index(callee)
+            .map(|index| &self.lane_stack.cross_targets[index] as *const ScriptCallTarget)
     }
 
     /// Whether `callee` activates as `function` in place, in the active program, with an
     /// ordinary `this`: the facts an inlined frame's recovery relies on
     /// (`body_inlined_activation_in_lane`), admitted once when its body is published; a
     /// lifecycle edge retires the body before they can expire.
-    pub(crate) fn inlined_target_admitted_in_lane(&mut self, code: &ResidualProgram, callee: Value, function: u32) -> bool {
-        self.resolve_script_call_target(code, callee).is_some_and(|target| target.program() == self.active_program
+    pub(crate) fn inlined_target_admitted_in_lane(
+        &mut self,
+        code: &ResidualProgram,
+        callee: Value,
+        function: u32,
+    ) -> bool {
+        self.resolve_script_call_target(code, callee)
+            .is_some_and(|target| {
+                target.program() == self.active_program
             && target.function == function
             && target.entry.activates_registers_only()
             // An arrow that reads none of its maker's bindings has no receiver to bind.
             && (target.this_binding.binds_receiver() || (target.this_binding == ThisBinding::Lexical
-                && !quench_runtime::bytecode::arrow_chain_reads_implicit_bindings(code, function))))
+                && !quench_runtime::bytecode::arrow_chain_reads_implicit_bindings(code, function)))
+            })
     }
 
     /// Resolve and cache `callee` as a lane call target: frameless when its activation is its
     /// registers (`CallPlan::registers_only`), else a `CallEntry::Frame` entry, so its calls
     /// take a frame without resolving it again.
     #[inline(never)]
-    pub(crate) fn resolve_script_call_target(&mut self, code: &ResidualProgram, callee: Value) -> Option<ScriptCallTarget> {
+    pub(crate) fn resolve_script_call_target(
+        &mut self,
+        code: &ResidualProgram,
+        callee: Value,
+    ) -> Option<ScriptCallTarget> {
         self.resolve_call_target_in_lane(code, callee, false)
     }
 
@@ -4897,20 +5290,36 @@ impl Vm {
     /// activation recovery makes (`body_inlined_activation_in_lane`) for a callee whose runs
     /// all ran inlined, so none counted toward its view (`call_derives_in_lane`).
     #[inline(never)]
-    pub(crate) fn resolve_call_target_in_lane(&mut self, code: &ResidualProgram, callee: Value, now: bool) -> Option<ScriptCallTarget> {
+    pub(crate) fn resolve_call_target_in_lane(
+        &mut self,
+        code: &ResidualProgram,
+        callee: Value,
+        now: bool,
+    ) -> Option<ScriptCallTarget> {
         callee.heap_index()?;
         let (program, function, env) = self.user_target_in_lane(callee)?;
         // Only plain closures' functions are known (`remember_target`): a hit needs no class or admission.
-        if program == self.active_program && let Some(known) = self.lane_stack.function_target(program, function, false) {
+        if program == self.active_program
+            && let Some(known) = self.lane_stack.function_target(program, function, false)
+        {
             let target = self.closure_target(code, program, callee, env, known)?;
-            self.lane_stack.remember_script_target(target, self.heap_reads().memory_policy());
+            self.lane_stack
+                .remember_script_target(target, self.heap_reads().memory_policy());
             return Some(target);
         }
         let numeric = self.numeric_body(program, function);
         #[cfg(feature = "profile-lane-exits")]
-        if let Some(body) = self.programs.residual(program).and_then(|code| { let body = code.function_get(function as usize)?;
-            Some(format!("resolve {} span={:?} cross={}", body.name.map(|atom| code.atoms[atom as usize].to_string()).unwrap_or_default(),
-                body.source_span.map(|span| span.start), program != self.active_program)) }) {
+        if let Some(body) = self.programs.residual(program).and_then(|code| {
+            let body = code.function_get(function as usize)?;
+            Some(format!(
+                "resolve {} span={:?} cross={}",
+                body.name
+                    .map(|atom| code.atoms[atom as usize].to_string())
+                    .unwrap_or_default(),
+                body.source_span.map(|span| span.start),
+                program != self.active_program
+            ))
+        }) {
             quench_runtime::vm::lane_exits::record_detail(body);
         }
         // A callee of another program runs its own residual, which the program store keeps
@@ -4920,12 +5329,18 @@ impl Vm {
         let code: &ResidualProgram = if cross {
             // SAFETY: as above; no program is installed or retired while a call resolves.
             let callee_code = unsafe { &*std::ptr::from_ref(self.programs.residual(program)?) };
-            if !self.admits_in_lane(program, callee_code) { return None; }
+            if !self.admits_in_lane(program, callee_code) {
+                return None;
+            }
             callee_code
-        } else { code };
+        } else {
+            code
+        };
         // The JavaScript tier enters a frameless activation at its prologue as it enters a
         // frame (`tier_prologue_in_lane`), so a function it may claim is cached like any other.
-        if function == quench_runtime::vm::ROOT_FUNCTION_ID { return None; }
+        if function == quench_runtime::vm::ROOT_FUNCTION_ID {
+            return None;
+        }
         // A numeric body's target differs from its plain closures' (below), so only plain
         // closures share their function's.
         if !numeric && let Some(known) = self.lane_stack.function_target(program, function, cross) {
@@ -4938,7 +5353,13 @@ impl Vm {
             }
             return Some(target);
         }
-        if !(if now { self.call_derives_in_lane(program, function, true) } else { self.call_may_derive_in_lane(program, function) }) { return None; }
+        if !(if now {
+            self.call_derives_in_lane(program, function, true)
+        } else {
+            self.call_may_derive_in_lane(program, function)
+        }) {
+            return None;
+        }
         let body = code.function_get(function as usize)?;
         let plan = body.call_plan(code);
         // An arrow binds the `this` of its environment, found once here: one still
@@ -4961,7 +5382,8 @@ impl Vm {
         // A settling call is a plain call of the running program, under a host that observes no
         // promise lifecycle; an async body whose locals and closures ride a window settles from
         // an environment activation (`settles_in_environment`).
-        let (may_settle, settles_in_environment) = self.settling_calls(body, &plan, cross || numeric);
+        let (may_settle, settles_in_environment) =
+            self.settling_calls(body, &plan, cross || numeric);
         let environment = !plan.registers_only
             && (plan.environment_activation || settles_in_environment)
             && !numeric
@@ -4989,14 +5411,33 @@ impl Vm {
         };
         #[cfg(feature = "profile-lane-exits")]
         if view.is_none() {
-            let closures = body.code.iter().any(|packed| body.widened(*packed).op().makes_closure());
+            let closures = body
+                .code
+                .iter()
+                .any(|packed| body.widened(*packed).op().makes_closure());
             quench_runtime::vm::lane_exits::record_detail(format!(
                 "frame entry {} plain={} registers_only={} env_activation={} environment={} arrow={} rest={} closures={} arguments={} handlers={} class_ctor={} derived={} async={} generator={} locals_promoted={} simple_params={} selective={} cross={} numeric={}",
-                body.name.map(|atom| code.atoms[atom as usize].to_string()).unwrap_or_default(),
-                plan.plain, plan.registers_only, plan.environment_activation, environment, body.is_arrow, body.rest, closures,
-                body.arguments_slot.is_some(), !body.handlers.is_empty(), body.is_class_constructor, body.derived_constructor,
-                body.is_async, body.is_generator, body.local_registers.len(), body.simple_parameters,
-                body.selective_capture_slots.is_some(), cross, numeric,
+                body.name
+                    .map(|atom| code.atoms[atom as usize].to_string())
+                    .unwrap_or_default(),
+                plan.plain,
+                plan.registers_only,
+                plan.environment_activation,
+                environment,
+                body.is_arrow,
+                body.rest,
+                closures,
+                body.arguments_slot.is_some(),
+                !body.handlers.is_empty(),
+                body.is_class_constructor,
+                body.derived_constructor,
+                body.is_async,
+                body.is_generator,
+                body.local_registers.len(),
+                body.simple_parameters,
+                body.selective_capture_slots.is_some(),
+                cross,
+                numeric,
             ));
         }
         let Some(view) = view else {
@@ -5021,7 +5462,14 @@ impl Vm {
             // frame; only its constructions activate frameless (`script_construct_miss`).
             let entry = body_entry(body, &code.constants);
             // SAFETY: the program store keeps a derived view alive with its program.
-            unsafe { &*view }.entry.set_facts(quench_runtime::staged::call::CellFacts::of_function(body.registers, body.params, entry_fill(code, body), entry == CallEntry::Activates && !environment));
+            unsafe { &*view }.entry.set_facts(
+                quench_runtime::staged::call::CellFacts::of_function(
+                    body.registers,
+                    body.params,
+                    entry_fill(code, body),
+                    entry == CallEntry::Activates && !environment,
+                ),
+            );
             TargetBody {
                 entry,
                 constructs,
@@ -5050,7 +5498,12 @@ impl Vm {
             && (!self.programs.js_jit_lane_methods_enabled() || unsafe { &*view }.tier_unclaimed_in_lane())
         {
             // SAFETY: the program store keeps a derived view alive with its program.
-            unsafe { &*view }.claim_for_tier(tier_prologue_row(), function, body.params, !body.is_arrow);
+            unsafe { &*view }.claim_for_tier(
+                tier_prologue_row(),
+                function,
+                body.params,
+                !body.is_arrow,
+            );
         }
         let capture = self.target_capture(code, program, env);
         let target = ScriptCallTarget {
@@ -5065,7 +5518,9 @@ impl Vm {
             room: u16::try_from(fill_room::<SCRIPT_FILL_BLOCK>(
                 usize::from(body.registers)
                     + if environment {
-                        usize::from(WINDOW_LOCALS) + usize::from(body.locals) + usize::from(body.params)
+                        usize::from(WINDOW_LOCALS)
+                            + usize::from(body.locals)
+                            + usize::from(body.params)
                     } else {
                         0
                     },
@@ -5088,11 +5543,25 @@ impl Vm {
             // forwarding one runs its program's keeping construction
             // (`construct_keeping_activation_in_lane`), which another program's caller does not.
             // An environment activation's window has no record to hold the `new.target` an arrow reads.
-            forms: u8::from(shape.constructs && !(environment && body.activation_bindings_observable(code)) && !settles && !body.rest && !(cross && plan.keeps_arguments)) * TARGET_CONSTRUCTS
-                | u8::from(shape.initializes && !environment && !settles && !cross && !body.rest) * TARGET_INITIALIZES
-                | u8::from(body.rest && (plan.keeps_arguments || plan.legacy_reflection || (lexical_this.is_none() && !body.strict))) * TARGET_GATHERS_KEEPING
+            forms: u8::from(
+                shape.constructs
+                    && !(environment && body.activation_bindings_observable(code))
+                    && !settles
+                    && !body.rest
+                    && !(cross && plan.keeps_arguments),
+            ) * TARGET_CONSTRUCTS
+                | u8::from(shape.initializes && !environment && !settles && !cross && !body.rest)
+                    * TARGET_INITIALIZES
+                | u8::from(
+                    body.rest
+                        && (plan.keeps_arguments
+                            || plan.legacy_reflection
+                            || (lexical_this.is_none() && !body.strict)),
+                ) * TARGET_GATHERS_KEEPING
                 | u8::from(body.rest_view()) * TARGET_REST_VIEW
-                | u8::from(lexical_this.is_some() && body.arrow_reads_implicit_bindings(code, function)) * TARGET_READS_IMPLICIT
+                | u8::from(
+                    lexical_this.is_some() && body.arrow_reads_implicit_bindings(code, function),
+                ) * TARGET_READS_IMPLICIT
                 | u8::from(settles_in_environment) * TARGET_SETTLES_IN_ENVIRONMENT,
             fill: u8::try_from(code.entry_fill(body)).unwrap_or(u8::MAX),
             // A read target answers its call through the callee's own field sites, which
@@ -5130,7 +5599,8 @@ impl Vm {
                 self.lane_stack.remember_script_target(target, policy);
             }
         } else {
-            self.lane_stack.remember_function_target(target, cross, policy);
+            self.lane_stack
+                .remember_function_target(target, cross, policy);
         }
     }
 
@@ -5146,14 +5616,22 @@ impl Vm {
         // A frameless activation's function has no environment of its own: its depth-0
         // captures are the closure environment's dense slots (`Vm::environment_capture_slots`),
         // read here with the facts the store tag needs from the same cell.
-        let Some(quench_runtime::tier_surface::EnvironmentRecord { function, slots, scope, .. }) = self.heap_reads().environment(env) else {
+        let Some(quench_runtime::tier_surface::EnvironmentRecord {
+            function,
+            slots,
+            scope,
+            ..
+        }) = self.heap_reads().environment(env)
+        else {
             return std::ptr::null();
         };
         // A root environment's slot may project a global var, a global lexical binding or an
         // import, which reads go through; one whose every slot is the binding (a strict
         // eval's) is read as any other.
         if *function == u32::MAX
-            || (*function == quench_runtime::vm::ROOT_FUNCTION_ID && (scope.program() != Some(program.raw()) || !self.programs.root_slots_are_bindings(program)))
+            || (*function == quench_runtime::vm::ROOT_FUNCTION_ID
+                && (scope.program() != Some(program.raw())
+                    || !self.programs.root_slots_are_bindings(program)))
         {
             return std::ptr::null();
         }
@@ -5173,17 +5651,20 @@ impl Vm {
     /// Wasm always, JavaScript where it and the VM are specialized. A lane run keeps its program and the VM's specialization, so the
     /// lane's field caches (`Vm::primary_own_field_hit` and its kin) need not test them.
     pub(crate) fn specialized_operations_enabled(&self, program: &ResidualProgram) -> bool {
-        program.kind == quench_runtime::bytecode::ProgramKind::Wasm || (self.specialized && program.specialized)
+        program.kind == quench_runtime::bytecode::ProgramKind::Wasm
+            || (self.specialized && program.specialized)
     }
 
     /// Whether the lane may run program `id`: every program in a dynamic build, else one with a loaded AOT image.
     pub(crate) fn may_run_in_lane(&self, id: ProgramId, code: &ResidualProgram) -> bool {
-        self.execution_mode.allows_dynamic_execution() || self.programs.ahead_images(id, code).is_some()
+        self.execution_mode.allows_dynamic_execution()
+            || self.programs.ahead_images(id, code).is_some()
     }
 
     /// Whether an AOT image's bodies run where the lane enters them: with lane bodies, or as the only code.
     pub(crate) fn images_run_in_lane(&self) -> bool {
-        self.programs.js_jit_lane_methods_enabled() || !self.execution_mode.allows_dynamic_execution()
+        self.programs.js_jit_lane_methods_enabled()
+            || !self.execution_mode.allows_dynamic_execution()
     }
 
     pub(crate) fn admits_in_lane(&self, id: ProgramId, code: &ResidualProgram) -> bool {
@@ -5194,7 +5675,10 @@ impl Vm {
     /// per-entry words (`stack_entry_in_lane`) and the storage's addresses (`stack_storage_in_lane`).
     pub(crate) fn stack_words_in_lane(&mut self, frames: usize) -> LaneStackWords {
         let entry = self.stack_entry_in_lane(frames);
-        LaneStackWords { entry, storage: self.stack_storage_in_lane() }
+        LaneStackWords {
+            entry,
+            storage: self.stack_storage_in_lane(),
+        }
     }
 
     /// The per-entry words a lane run's direct calls push onto (`stack_words_in_lane`): the end of the
@@ -5203,7 +5687,12 @@ impl Vm {
     /// run's emitted pushes check, which change at every entry.
     pub(crate) fn stack_entry_in_lane(&mut self, frames: usize) -> LaneStackEntry {
         let stack = &mut self.lane_stack;
-        let frames = frames.min(stack.activation_limit.get().saturating_sub(stack.activation_count() + 1));
+        let frames = frames.min(
+            stack
+                .activation_limit
+                .get()
+                .saturating_sub(stack.activation_count() + 1),
+        );
         // A run's direct calls push native frames (plain headers with a body-table entry) over the
         // plain frames where they are: no spill at entry. A run admitting no frames pushes none
         // (its bound is the top itself, so every push refuses to the helper row).
@@ -5215,7 +5704,10 @@ impl Vm {
         // Emitted pushes keep body_top at the total count between bindings. A record the general
         // loop stepped may push an ordinary frame, which the lane's counter does not see (an image
         // body steps records it cannot run), so the counter may trail the total; it never runs ahead of it.
-        debug_assert!(stack.body_top.get() <= stack.activation_count(), "body_top names at most the total frame count at binding");
+        debug_assert!(
+            stack.body_top.get() <= stack.activation_count(),
+            "body_top names at most the total frame count at binding"
+        );
         stack.body_top.set(stack.activation_count());
         stack.frames_below.set(stack.frames_below_plain());
         // A binding that admits no direct-call frames admits no native headers either: a run with a
@@ -5223,8 +5715,15 @@ impl Vm {
         // has its caller still unmaterialized, and a header pushed over it would end above the
         // activation the leaf becomes, with a stale caller (earley-boyer under --u-jit). Its calls
         // take the helper row, which materializes the leaf first (`native_frames::in_innermost_frame`).
-        stack.plain_depth_limit.set(if frames != 0 { stack.activation_limit.get().min(LANE_STACK_ACTIVATIONS) } else { 0 });
-        LaneStackEntry { frames_end, values_end }
+        stack.plain_depth_limit.set(if frames != 0 {
+            stack.activation_limit.get().min(LANE_STACK_ACTIVATIONS)
+        } else {
+            0
+        });
+        LaneStackEntry {
+            frames_end,
+            values_end,
+        }
     }
 
     /// The addresses of the lane stack's storage a lane run's direct calls push through
@@ -5247,17 +5746,27 @@ impl Vm {
 
     /// The lane view a hot loop of `function` runs with (`Vm::note_back_edge`), or null.
     pub(crate) fn hot_loop_lane_view(&self, program: ProgramId, function: u32) -> *const LaneView {
-        self.view_any_in_lane(program, function).unwrap_or(std::ptr::null())
+        self.view_any_in_lane(program, function)
+            .unwrap_or(std::ptr::null())
     }
 
     /// The lane view of `function`, derived on first use.
-    pub(crate) fn view_any_in_lane(&self, program: ProgramId, function: u32) -> Option<*const LaneView> {
+    pub(crate) fn view_any_in_lane(
+        &self,
+        program: ProgramId,
+        function: u32,
+    ) -> Option<*const LaneView> {
         let code = self.programs.residual(program)?;
-        if !self.runs_lane || !self.may_run_in_lane(program, code) { return None; }
+        if !self.runs_lane || !self.may_run_in_lane(program, code) {
+            return None;
+        }
         let image = self.programs.ahead_images(program, code).is_some();
-        self.programs.view_in_lane(program, function, |code, constants, kind, live, sites| {
-            crate::ahead_runner::view_in_lane(self, function, code, constants, kind, live, sites, image)
-        })
+        self.programs
+            .view_in_lane(program, function, |code, constants, kind, live, sites| {
+                crate::ahead_runner::view_in_lane(
+                    self, function, code, constants, kind, live, sites, image,
+                )
+            })
     }
 }
 
@@ -5270,25 +5779,49 @@ impl Vm {
     /// the handler the stored view holds after the run (`-` where no run derived one).
     #[cfg(feature = "jit")]
     pub(crate) fn report_lane_plan(&mut self) {
-        if quench_runtime::trace::Channel::Bytecode.value() != Some(quench_runtime::vm::inspection::LANE_PLAN) {
+        if quench_runtime::trace::Channel::Bytecode.value()
+            != Some(quench_runtime::vm::inspection::LANE_PLAN)
+        {
             return;
         }
         // A function whose load deferred its compilation (`CallFirstChunk`) compiles its chunk
         // now, as its first call would, so the plan holds its body.
         let mut stubs = Vec::new();
         for index in 0..self.programs.len() {
-            let Some(residual) = self.programs.get(ProgramId::from_raw(index as u32)) else { continue };
+            let Some(residual) = self.programs.get(ProgramId::from_raw(index as u32)) else {
+                continue;
+            };
             residual.compile_released();
             for function in 0..residual.functions.len() as u32 {
-                if residual.function_get(function as usize).is_some_and(|code| code.instructions().any(|instruction| instruction.op().traits().has(quench_runtime::bytecode::Traits::FIRST_CALL_CHUNK))) {
-                    stubs.push((residual.clone(), ProgramId::from_raw(index as u32), function));
+                if residual
+                    .function_get(function as usize)
+                    .is_some_and(|code| {
+                        code.instructions().any(|instruction| {
+                            instruction
+                                .op()
+                                .traits()
+                                .has(quench_runtime::bytecode::Traits::FIRST_CALL_CHUNK)
+                        })
+                    })
+                {
+                    stubs.push((
+                        residual.clone(),
+                        ProgramId::from_raw(index as u32),
+                        function,
+                    ));
                 }
             }
         }
         eprintln!("LANEPLAN-ANCHOR {:x}", plan_anchor_in_lane as fn() as usize);
         for (residual, id, function) in stubs {
-            if let Ok(FunctionKind::User(chunk, body)) = self.compile_first_chunk(&residual, (id, function)) {
-                eprintln!("LANEPLAN-CHUNK {} {function} {} {body}", id.raw(), chunk.raw());
+            if let Ok(FunctionKind::User(chunk, body)) =
+                self.compile_first_chunk(&residual, (id, function))
+            {
+                eprintln!(
+                    "LANEPLAN-CHUNK {} {function} {} {body}",
+                    id.raw(),
+                    chunk.raw()
+                );
             }
         }
         for index in 0..self.programs.len() {
@@ -5300,29 +5833,56 @@ impl Vm {
     #[cfg(feature = "jit")]
     fn report_program_plans(&mut self, index: usize) {
         let id = ProgramId::from_raw(index as u32);
-        let Some(residual) = self.programs.get(id) else { return };
+        let Some(residual) = self.programs.get(id) else {
+            return;
+        };
         residual.compile_released();
         for function in 0..residual.functions.len() as u32 {
-            let Some(code) = residual.function_get(function as usize) else { continue };
-            let name = code.name.map_or("<anonymous>", |atom| residual.atoms[atom as usize].as_ref());
+            let Some(code) = residual.function_get(function as usize) else {
+                continue;
+            };
+            let name = code
+                .name
+                .map_or("<anonymous>", |atom| residual.atoms[atom as usize].as_ref());
             let proper_tail_calls = self.host.proper_tail_calls();
-            let plan = self.programs.plan_lane_view(id, function, |code, constants, kind, live, sites| {
-                derive_lane_view(function, code, constants, self.heap_reads(), kind, live, sites, crate::compiled::admission::record_plan(false), false,
-                    proper_tail_calls, self.programs.tiers())
-            });
-            let Some((fresh, settled)) = plan else { continue };
+            let plan =
+                self.programs
+                    .plan_lane_view(id, function, |code, constants, kind, live, sites| {
+                        derive_lane_view(
+                            function,
+                            code,
+                            constants,
+                            self.heap_reads(),
+                            kind,
+                            live,
+                            sites,
+                            crate::compiled::admission::record_plan(false),
+                            false,
+                            proper_tail_calls,
+                            self.programs.tiers(),
+                        )
+                    });
+            let Some((fresh, settled)) = plan else {
+                continue;
+            };
             eprintln!("LANEPLAN-FUNCTION {index} {function} {name}");
             for (pc, instruction) in code.instructions().enumerate() {
                 // SAFETY: `pc` names a record of each view (both derived from `code`); no
                 // lane runs while the report reads them.
                 let handler = unsafe { (*fresh.records[pc].get()).handler };
-                let settled = settled.map_or_else(|| "-".to_owned(), |view| format!("{:x}", unsafe { (*view.records[pc].get()).handler }.addr()));
-                eprintln!("LANEPLAN {index} {function} {pc} {:x} {settled} | {}", handler.addr(), instruction.text()); // merge: HEAD-only fused_width column dropped.
+                let settled = settled.map_or_else(
+                    || "-".to_owned(),
+                    |view| format!("{:x}", unsafe { (*view.records[pc].get()).handler }.addr()),
+                );
+                eprintln!(
+                    "LANEPLAN {index} {function} {pc} {:x} {settled} | {}",
+                    handler.addr(),
+                    instruction.text()
+                ); // merge: HEAD-only fused_width column dropped.
             }
         }
     }
 }
-
 
 script_handler! {
     /// The miss of a linked target whose entry is not a plain activation: the site
@@ -5347,8 +5907,6 @@ script_handler! {
         sibling!(handler, r, ip, Carried::script_in(cx, view))
     }
 }
-
-
 
 script_handler! {
     /// The miss of a call row (`script_call_row`) whose entry the row does not admit: the target the
@@ -5405,23 +5963,15 @@ script_handler! {
     }
 }
 
-
-pub(crate) mod leaf_calls;
 pub(crate) mod inlined_views;
-use leaf_calls::{complete_leaf_in_lane, lane_enter_leaf, AdmittedWindow, materialize_running_leaf_in_lane, leaf_call_handler};
-
-
+pub(crate) mod leaf_calls;
+use leaf_calls::{
+    AdmittedWindow, complete_leaf_in_lane, lane_enter_leaf, leaf_call_handler,
+    materialize_running_leaf_in_lane,
+};
 
 /// The `script_call_prove_miss` argument count of a record its view did not resolve.
 const ANY_ARGC: u16 = u16::MAX;
-
-
-
-
-
-
-
-
 
 script_handler! {
     /// The out-of-line form of a call row, so the plain call keeps its registers: a receiver
@@ -5578,7 +6128,6 @@ script_handler! {
         }
     }
 }
-
 
 script_handler! {
     /// `script_call_full_miss` of a non-suspending async target (`CallEntry::Settles`), out of
@@ -5801,8 +6350,6 @@ script_handler! {
 
 use quench_runtime::staged::call_iteration;
 
-
-
 script_handler! {
     /// A JavaScript `Call` of another program's frameless callee (`LaneStack::cross_targets`):
     /// its activation runs in the callee's program, which its return leaves
@@ -5909,7 +6456,6 @@ script_handler! {
     }
 }
 
-
 script_handler! {
     /// `script_call_prove_miss` of a callee its target cache does not hold: resolving it
     /// (`Vm::resolve_script_call_target`) makes a call, so it runs out of line and the call
@@ -5988,7 +6534,6 @@ enum NameResolution {
     General,
 }
 
-
 script_handler! {
     /// A by-name load's first run, the miss its generated row takes (`name_load_miss`): the VM's
     /// resolution of its name (`name_resolution`) fills the record, whose handler from then on
@@ -6030,7 +6575,6 @@ script_handler! {
         sibling!(bound, r, ip, Carried::script_in(cx, view))
     }
 }
-
 
 /// The global value property `name_resolution` answers without a lookup.
 const UNDEFINED_GLOBAL: &str = "undefined";
@@ -6296,17 +6840,6 @@ script_handler! {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
 /// The values a frame call passes its callee (`push_frame_call_in_lane`).
 #[derive(Clone, Copy)]
 enum FrameCallArguments<'a> {
@@ -6385,7 +6918,6 @@ script_handler! {
     }
 }
 
-
 script_handler! {
     /// A call of one spread (`CallSpread`), whose window holds the iterable: an intact array
     /// (`Vm::array_iteration_intact`) of present own data elements (`present_dense_elements`)
@@ -6435,8 +6967,6 @@ script_handler! {
 /// Values an applied frame call copies out without allocating their list.
 const FRAME_CALL_INLINE_ARGUMENTS: usize = 8;
 
-
-
 script_handler! {
     /// `CallRest`: the spread of a rest parameter kept as a view. Its window holds the rest
     /// register; `undefined` there means the keeping activation's entry kept the values passed,
@@ -6467,42 +6997,50 @@ script_handler! {
     }
 }
 
-
-
-
-
 pub(crate) mod named_keys;
 pub(crate) mod wasm_calls;
-pub(crate) mod wasm_exports; use wasm_exports::LaneExportCall;
-use wasm_calls::{known_call_handler, reference_call_handler};
+pub(crate) mod wasm_exports;
 use named_keys::named_key_element;
+use wasm_calls::{known_call_handler, reference_call_handler};
+use wasm_exports::LaneExportCall;
 pub(crate) mod in_place_natives;
 pub(crate) mod root_bindings;
 use root_bindings::frame_capture_at_root;
-pub mod native_calls; pub(crate) mod regexp_calls; pub(crate) mod getters; pub(crate) mod generator_yields;
+pub(crate) mod generator_yields;
+pub(crate) mod getters;
+pub(crate) mod lane_frames;
 pub(crate) mod lane_roots;
-pub(crate) mod lane_trace;
 pub(crate) mod lane_stack_trace;
-pub(crate) mod lane_frames; use lane_frames::{ActivationView, SidePayload};
+pub(crate) mod lane_trace;
+pub mod native_calls;
+pub(crate) mod regexp_calls;
+use lane_frames::{ActivationView, SidePayload};
 pub(crate) mod frame_walk;
-pub(crate) mod with_scopes;
-pub mod scoped_names; pub(crate) mod window_owner; 
 pub(crate) mod lane_eval;
+pub mod scoped_names;
+pub(crate) mod window_owner;
+pub(crate) mod with_scopes;
+use lane_roots::LaneRoot;
 #[cfg(feature = "jit")]
 use lane_roots::LaneStart;
-use lane_roots::LaneRoot;
 pub(crate) mod async_requests;
-pub(crate) mod generator_windows; use generator_windows::{generator_returned_in_lane, resume_generator_step_in_lane}; 
-pub(crate) mod raised_windows;
+pub(crate) mod generator_windows;
+use generator_windows::{generator_returned_in_lane, resume_generator_step_in_lane};
 pub(crate) mod array_steps;
-pub(crate) mod name_probe; use name_probe::probe_handler; 
-#[cfg_attr(not(feature = "jit"), allow(unreachable_code, unused_variables))] pub(crate) mod vm_steps;
+pub(crate) mod name_probe;
+pub(crate) mod raised_windows;
+use name_probe::probe_handler;
 pub(crate) mod family_helpers;
 pub(crate) mod value_steps;
-pub(crate) use vm_steps::{body_general_step, body_string_concat, decide_comparison, lane_allocate_step, lane_body_step_packed, owner_step, vm_operation_step};
+#[cfg_attr(not(feature = "jit"), allow(unreachable_code, unused_variables))]
+pub(crate) mod vm_steps;
+pub(crate) use vm_steps::{
+    body_general_step, body_string_concat, decide_comparison, lane_allocate_step,
+    lane_body_step_packed, owner_step, vm_operation_step,
+};
 pub(crate) mod handler_edges;
-pub(crate) use handler_edges::handler_edge;
 use array_steps::*;
+pub(crate) use handler_edges::handler_edge;
 use native_calls::{math_field_call_handlers, native_call_handler, reflect_get_call_handler};
 pub(crate) mod wasm_gc;
 
@@ -6513,7 +7051,12 @@ impl Vm {
     /// collection lookup, `Array.isArray`, `JSON.stringify` of plain data (a new string).
     /// `None` leaves the call to the native itself, whose own steps begin with the same cases.
     #[inline(always)]
-    fn steady_native_value(&mut self, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
+    fn steady_native_value(
+        &mut self,
+        native: Native,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Value> {
         // A new attempt clears any flag a previous attempt left for its general native.
         self.declined_fast = None;
         let first = args.first().copied();
@@ -6523,27 +7066,35 @@ impl Vm {
             Native::StringCharCodeAt => self.string_char_code_at_core(receiver, first?),
             Native::StringCharAt => self.string_char_at_core(receiver, first?),
             Native::MapGet | Native::MapHas => {
-                let found = self.pure_collection_lookup(native, receiver, first.unwrap_or(Value::UNDEFINED));
+                let found = self.pure_collection_lookup(
+                    native,
+                    receiver,
+                    first.unwrap_or(Value::UNDEFINED),
+                );
                 self.fast_declined(native, found)
             }
-            Native::SetHas | Native::WeakMapGet | Native::WeakMapHas
-            | Native::WeakSetHas => self.pure_collection_lookup(native, receiver, first.unwrap_or(Value::UNDEFINED)),
+            Native::SetHas | Native::WeakMapGet | Native::WeakMapHas | Native::WeakSetHas => {
+                self.pure_collection_lookup(native, receiver, first.unwrap_or(Value::UNDEFINED))
+            }
             Native::MapSet if self.map_set(receiver, args) => Some(receiver),
-            Native::ArrayIsArray => self.steady_is_array(first.unwrap_or(Value::UNDEFINED)).map(Value::boolean),
+            Native::ArrayIsArray => self
+                .steady_is_array(first.unwrap_or(Value::UNDEFINED))
+                .map(Value::boolean),
             Native::JsonStringify => {
                 let text = self.json_stringify_steady(args);
                 self.fast_declined(native, text)
             }
             Native::DateNow => Some(self.date_now()),
-            Native::BigIntAsIntN | Native::BigIntAsUintN =>
-                self.bigint_as_n_steady(first?, args.get(1).copied()?, native == Native::BigIntAsIntN),
+            Native::BigIntAsIntN | Native::BigIntAsUintN => self.bigint_as_n_steady(
+                first?,
+                args.get(1).copied()?,
+                native == Native::BigIntAsIntN,
+            ),
             Native::BigInt => self.bigint_of_safe_integer(first?),
             _ => None,
         }
     }
-
 }
-
 
 script_handler! {
     /// A `Call` site whose callee was an array's callback method (`native_call_handler`,
@@ -6579,7 +7130,6 @@ script_handler! {
     }
 }
 
-
 script_handler! {
     /// A `Call` site whose callee was a Math function of Numbers (`native_call_handler`): the
     /// call of Number arguments in place (`number::math_inline_call`). Any other callee or
@@ -6600,19 +7150,6 @@ script_handler! {
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 script_handler! {
     /// `new` of a frameless target that `Vm::inline_construct_target` would push: the
@@ -6819,9 +7356,6 @@ script_handler! {
     }
 }
 
-
-
-
 script_handler! {
     /// `script_construct_miss` of a target that keeps its passed values
     /// (`ScriptCallTarget::forwards`), which `script_construct_miss` moves a site to: the
@@ -6869,15 +7403,6 @@ enum KeepingConstruction {
     Finished(Value),
 }
 
-
-
-
-
-
-
-
-
-
 script_handler! {
     /// `f.apply(this, arguments)` of the running activation's forwarded `arguments`
     /// (`CallForwardingArguments`): `f` runs frameless with the values the activation, or
@@ -6891,24 +7416,7 @@ script_handler! {
     }
 }
 
-
 use quench_runtime::bytecode::FORWARDED_APPLY_ARGUMENTS;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 script_handler! {
     /// The tier prologue a frameless activation of a function the tier may claim starts at
@@ -6935,17 +7443,6 @@ script_handler! {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
 #[quench_macros::ext(DispatchFastVm5)]
 impl Vm {
     /// The dense capture slots of `callee`'s environment (`EnvironmentSlots::native_dense_view`),
@@ -6953,18 +7450,16 @@ impl Vm {
     pub(crate) fn callee_capture_slots(&self, callee: Value) -> (usize, usize) {
         self.script_call_entry(callee)
             // SAFETY: as `Vm::script_call_entry`; a live environment's slots never move.
-            .and_then(|target| unsafe { quench_runtime::tier_surface::EnvironmentSlots::native_storage_view(capture_reads((*target).capture)) })
+            .and_then(|target| unsafe {
+                quench_runtime::tier_surface::EnvironmentSlots::native_storage_view(capture_reads(
+                    (*target).capture,
+                ))
+            })
             .map_or((0, 0), |(values, len)| (values.addr(), len))
     }
 }
 
 pub(crate) use crate::compiled::direct_callee::{direct_callee_in_lane, direct_callees_in_lane};
-
-
-
-
-
-
 
 /// The calls native code runs as their callees' rows: a lane body's (`LaneMethod`) or a loop region's
 /// (`CallCode`), their frames, whether the frames' registers are in the activation's register file past
@@ -6979,22 +7474,22 @@ struct InlinedRun<'a> {
 
 impl<'a> InlinedRun<'a> {
     fn of_body(method: &'a crate::compiled::LaneMethod) -> Self {
-        Self { frames: &method.inlined, framed: method.framed(), caller_registers: method.caller_registers() }
+        Self {
+            frames: &method.inlined,
+            framed: method.framed(),
+            caller_registers: method.caller_registers(),
+        }
     }
 
     /// A BaseJIT region's: its frames' registers are in the register file.
     fn of_region(calls: &'a crate::compiled::CallCode) -> Self {
-        Self { frames: &calls.inlined, framed: true, caller_registers: calls.caller_registers() }
+        Self {
+            frames: &calls.inlined,
+            framed: true,
+            caller_registers: calls.caller_registers(),
+        }
     }
 }
-
-
-
-
-
-
-
-
 
 /// Where the lane continues after a run of `method`, `own`'s body, on the activation whose
 /// registers are `r`: the activations of the native frames it left inside first
@@ -7011,44 +7506,8 @@ pub(crate) enum LaneBodyLeft {
     Completed(Ip, Value),
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /// Lane-stack room a frameless call's growth reserves at least: a common window.
 const LANE_SCRIPT_WINDOW: usize = 4 * ACTIVATION_FILL_BLOCK;
-
 
 lane_handler! {
     /// A Wasm view's return: the Wasm activation's completion first, which a Wasm callee
@@ -7061,7 +7520,6 @@ lane_handler! {
         sibling!(return_general_in_lane, r, ip, view)
     }
 }
-
 
 return_handler! {
     /// `LoadConst` of the register the next record, a `Return`, returns
@@ -7113,14 +7571,12 @@ lane_handler! {
     }
 }
 
-
-
-
-
-
 /// The lane's primitives of a Wasm activation's and a JavaScript import's return (`WasmReturn`):
 /// `ip` is the returning record.
-struct LaneReturn { cx: *mut LaneContext, ip: Ip }
+struct LaneReturn {
+    cx: *mut LaneContext,
+    ip: Ip,
+}
 
 impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn {
     type Resume = Resumed;
@@ -7132,52 +7588,79 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn {
     fn innermost(&mut self) -> Option<(bool, u64)> {
         let top = unsafe { vm(self.cx) }.lane_stack.top_frame()?;
         // SAFETY: the call record belongs to the caller's live view.
-        Some((top.completion().is_some(), u64::from(unsafe { (*top.call()).a })))
+        Some((
+            top.completion().is_some(),
+            u64::from(unsafe { (*top.call()).a }),
+        ))
     }
     #[inline(always)]
     fn pop(&mut self) -> Self::Popped {
-        let frame = unsafe { vm(self.cx) }.lane_stack.pop_activation().expect("the returning activation is the innermost");
+        let frame = unsafe { vm(self.cx) }
+            .lane_stack
+            .pop_activation()
+            .expect("the returning activation is the innermost");
         let memory = restore_caller_in_lane(self.cx, &frame).0;
         (frame, memory)
     }
-    fn export_result(&mut self, popped: &Self::Popped) -> Option<Self::Export> { popped.0.export_result() }
+    fn export_result(&mut self, popped: &Self::Popped) -> Option<Self::Export> {
+        popped.0.export_result()
+    }
     #[inline(always)]
     fn enter_script_caller(&mut self, popped: &Self::Popped) {
         enter_program_in_lane(self.cx, popped.0.caller_program());
-        unsafe { ((*self.cx).inline_calls, (*self.cx).instance) = (false, Value::DELETED); set_script_calls_in_lane(self.cx, true) };
+        unsafe {
+            ((*self.cx).inline_calls, (*self.cx).instance) = (false, Value::DELETED);
+            set_script_calls_in_lane(self.cx, true)
+        };
     }
     fn export_value(&mut self, value: Value, export: Self::Export) -> Value {
         unsafe { vm(self.cx) }.wasm_export_result(value, export)
     }
     #[inline(always)]
     fn import(&mut self) -> ToWasmCall {
-        unsafe { vm(self.cx) }.lane_stack.top_frame().expect("the import's activation is the innermost").payload().to_wasm()
+        unsafe { vm(self.cx) }
+            .lane_stack
+            .top_frame()
+            .expect("the import's activation is the innermost")
+            .payload()
+            .to_wasm()
     }
     #[inline(always)]
     fn import_value(&mut self, call: ToWasmCall, value: Value) -> Option<Value> {
         let vm = unsafe { vm(self.cx) };
         match call.result {
             None => Some(Value::UNDEFINED),
-            Some(ty) => value.as_number().and_then(|number| quench_runtime::staged::wasm_activation::import_result(ty, number)).map(|wasm| vm.encode_wasm_value(wasm)),
+            Some(ty) => value
+                .as_number()
+                .and_then(|number| {
+                    quench_runtime::staged::wasm_activation::import_result(ty, number)
+                })
+                .map(|wasm| vm.encode_wasm_value(wasm)),
         }
     }
     #[inline(always)]
     fn enter_wasm_caller(&mut self, call: ToWasmCall, popped: &mut Self::Popped) {
-        let cx = self.cx; enter_program_in_lane(cx, popped.0.caller_program());
+        let cx = self.cx;
+        enter_program_in_lane(cx, popped.0.caller_program());
         let memory = call.memory.map_or(MemoryView::NONE, |binding| {
             let fresh = memory_view(unsafe { vm(cx) }, binding);
             unsafe { (*cx).resolved = (binding, fresh) };
             fresh
         });
-        unsafe { ((*cx).inline_calls, (*cx).instance, (*cx).memory) = (true, call.instance, memory); set_script_calls_in_lane(cx, false) };
+        unsafe {
+            ((*cx).inline_calls, (*cx).instance, (*cx).memory) = (true, call.instance, memory);
+            set_script_calls_in_lane(cx, false)
+        };
         popped.1 = memory;
     }
-    fn return_from_frame(&mut self, value: Value) -> Resumed { Resumed::Exit(frame_return(unsafe { vm(self.cx) }, self.ip, value)) }
+    fn return_from_frame(&mut self, value: Value) -> Resumed {
+        Resumed::Exit(frame_return(unsafe { vm(self.cx) }, self.ip, value))
+    }
     #[inline(always)]
-    fn resume_caller(&mut self, (frame, memory): Self::Popped, value: Value) -> Resumed { resume_after_call_in_lane(&frame, memory, value) }
+    fn resume_caller(&mut self, (frame, memory): Self::Popped, value: Value) -> Resumed {
+        resume_after_call_in_lane(&frame, memory, value)
+    }
 }
-
-
 
 /// The value-producing records that may return their result from the frame
 /// (`returns_in_lane`), as `returning_miss` parameters.
@@ -7210,11 +7693,6 @@ const RETURNING_FIELD_PRIVATE: u8 = 11;
 /// activation first, as `get_field_getter_miss` makes it, so no cached data probe precedes it.
 const RETURNING_FIELD_GETTER: u8 = 12;
 
-
-
-
-
-
 /// Passed arguments stay in the call window; missing parameters read as absent.
 #[derive(Clone, Copy)]
 struct ReadArguments {
@@ -7225,7 +7703,11 @@ struct ReadArguments {
 
 impl ReadArguments {
     /// A call that passes nothing, as `[[Get]]` calls a getter: `get` reads no register.
-    const NONE: Self = Self { registers: Registers(std::ptr::null_mut()), base: 0, passed: 0 };
+    const NONE: Self = Self {
+        registers: Registers(std::ptr::null_mut()),
+        base: 0,
+        passed: 0,
+    };
 
     #[inline(always)]
     fn get(self, parameter: u16) -> Option<Value> {
@@ -7235,7 +7717,10 @@ impl ReadArguments {
     /// The arguments a body of `params` parameters passes on in order.
     #[inline(always)]
     fn within(self, params: u16) -> Self {
-        Self { passed: self.passed.min(params), ..self }
+        Self {
+            passed: self.passed.min(params),
+            ..self
+        }
     }
 }
 
@@ -7248,14 +7733,12 @@ enum FieldHit {
     Holder(u16),
 }
 
-
 impl FieldHit {
     /// The hit `record`'s quickened handler names; `None` for any other record state.
     #[inline(always)]
     fn of(record: &LaneInstruction) -> Option<Self> {
         let handler = record.handler;
-        if own_bound_handlers().contains(&handler)
-            || math_field_call_handlers().contains(&handler)
+        if own_bound_handlers().contains(&handler) || math_field_call_handlers().contains(&handler)
         {
             Some(Self::Own(record.c))
         } else if handler == generated_row!(FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS) as *const ()
@@ -7287,10 +7770,20 @@ enum LeafRead {
     /// Its nested own read (`nested_own_field_hit`) of field site `site`.
     Nested { site: u32 },
     /// Its field record's hit, then the dense element the parameter `index` names.
-    Element { base: u16, field: FieldHit, index: u16 },
+    Element {
+        base: u16,
+        field: FieldHit,
+        index: u16,
+    },
     /// Its returning private field read (`RETURNING_FIELD_PRIVATE`) of `atom` at its record
     /// `site`, under the home the callee's environment `environment` finds.
-    Private { base: u16, atom: quench_runtime::bytecode::Atom, site: usize, environment: Value, function: u32 },
+    Private {
+        base: u16,
+        atom: quench_runtime::bytecode::Atom,
+        site: usize,
+        environment: Value,
+        function: u32,
+    },
 }
 
 impl LeafRead {
@@ -7306,13 +7799,29 @@ impl LeafRead {
         if target.entry == CallEntry::ReadsElement {
             // SAFETY: as the function's contract.
             let element = unsafe { &*(*target.view).records().add(1) };
-            return Some(Self::Element { base: entry.b, field: FieldHit::of(entry)?, index: element.c });
+            return Some(Self::Element {
+                base: entry.b,
+                field: FieldHit::of(entry)?,
+                index: element.c,
+            });
         }
         let handler = entry.handler;
-        if handler == returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, NOT_LEAF) as *const () {
+        if handler
+            == returning_row_of!(
+                quench_runtime::bytecode::FIELD_READ,
+                RETURNING_FIELD_NESTED,
+                NOT_LEAF
+            ) as *const ()
+        {
             return Some(Self::Nested { site: entry.imm() });
         }
-        if handler == returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, NOT_LEAF) as *const () {
+        if handler
+            == returning_row_of!(
+                quench_runtime::bytecode::FIELD_READ,
+                RETURNING_FIELD_PRIVATE,
+                NOT_LEAF
+            ) as *const ()
+        {
             return Some(Self::Private {
                 base: entry.b,
                 atom: entry.imm(),
@@ -7321,18 +7830,47 @@ impl LeafRead {
                 function: target.function,
             });
         }
-        let kind = if handler == returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, NOT_LEAF) as *const () {
+        let kind = if handler
+            == returning_row_of!(
+                quench_runtime::bytecode::FIELD_READ,
+                RETURNING_FIELD_POLYMORPHIC,
+                NOT_LEAF
+            ) as *const ()
+        {
             RETURNING_FIELD_POLYMORPHIC
-        } else if returning_own_row(handler) || handler == returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, NOT_LEAF) as *const () {
+        } else if returning_own_row(handler)
+            || handler
+                == returning_row_of!(
+                    quench_runtime::bytecode::FIELD_READ,
+                    RETURNING_FIELD_OWN,
+                    NOT_LEAF
+                ) as *const ()
+        {
             RETURNING_FIELD_OWN
-        } else if handler == returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, NOT_LEAF) as *const () {
+        } else if handler
+            == returning_row_of!(
+                quench_runtime::bytecode::FIELD_READ,
+                RETURNING_FIELD_HOLDER,
+                NOT_LEAF
+            ) as *const ()
+        {
             RETURNING_FIELD_HOLDER
-        } else if handler == returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, NOT_LEAF) as *const () {
+        } else if handler
+            == returning_row_of!(
+                quench_runtime::bytecode::FIELD_READ,
+                RETURNING_FIELD_INHERITED,
+                NOT_LEAF
+            ) as *const ()
+        {
             RETURNING_FIELD_INHERITED
         } else {
             return None;
         };
-        Some(Self::Field { base: entry.b, kind, cache: entry.c })
+        Some(Self::Field {
+            base: entry.b,
+            kind,
+            cache: entry.c,
+        })
     }
 
     /// The read's value for a call passing `arguments` on `this`; `None` for a miss.
@@ -7344,31 +7882,60 @@ impl LeafRead {
         arguments: ReadArguments,
         this: Value,
     ) -> Option<Value> {
-        let base = |base: u16| read_base_in_lane(quench_runtime::bytecode::FieldBase(base), arguments, this);
+        let base = |base: u16| {
+            read_base_in_lane(quench_runtime::bytecode::FieldBase(base), arguments, this)
+        };
         match self {
-            Self::Element { base: field_base, field, index } => {
+            Self::Element {
+                base: field_base,
+                field,
+                index,
+            } => {
                 let array = field.run(vm, code, base(field_base)?)?;
                 vm.direct_dense_element(array, arguments.get(index)?)
             }
             Self::Nested { site } => {
                 // SAFETY: a nested record of the running program names its site.
                 let site = unsafe { code.field_sites.get_unchecked(site as usize) };
-                nested_own_field_hit(vm, code, site, read_base_in_lane(site.base, arguments, this)?)
+                nested_own_field_hit(
+                    vm,
+                    code,
+                    site,
+                    read_base_in_lane(site.base, arguments, this)?,
+                )
             }
             // The callee runs frameless, capturing from its closure's environment.
-            Self::Private { base: field_base, atom, site, environment, function } => {
-                vm.site_private_field(code, site, (environment, function, false), base(field_base)?, atom)
-            }
-            Self::Field { base: field_base, kind, cache } => {
+            Self::Private {
+                base: field_base,
+                atom,
+                site,
+                environment,
+                function,
+            } => vm.site_private_field(
+                code,
+                site,
+                (environment, function, false),
+                base(field_base)?,
+                atom,
+            ),
+            Self::Field {
+                base: field_base,
+                kind,
+                cache,
+            } => {
                 let object = base(field_base)?;
                 match kind {
                     RETURNING_FIELD_POLYMORPHIC => {
                         returning_field_hit::<RETURNING_FIELD_POLYMORPHIC>(vm, code, object, cache)
                     }
-                    RETURNING_FIELD_OWN => returning_field_hit::<RETURNING_FIELD_OWN>(vm, code, object, cache),
+                    RETURNING_FIELD_OWN => {
+                        returning_field_hit::<RETURNING_FIELD_OWN>(vm, code, object, cache)
+                    }
                     // A record prototype's method, read with no call; any other declines the
                     // read, and the activation's own record reads it.
-                    RETURNING_FIELD_HOLDER => vm.primary_record_holder_field_hit(code, object, cache),
+                    RETURNING_FIELD_HOLDER => {
+                        vm.primary_record_holder_field_hit(code, object, cache)
+                    }
                     _ => returning_field_hit::<RETURNING_FIELD_INHERITED>(vm, code, object, cache),
                 }
             }
@@ -7398,7 +7965,11 @@ impl ForwardRead {
             let records = (*target.view).records();
             (&*records, &*records.add(1))
         };
-        Some(Self { base: field.b, field: FieldHit::of(field)?, method: FieldHit::of(method)? })
+        Some(Self {
+            base: field.b,
+            field: FieldHit::of(field)?,
+            method: FieldHit::of(method)?,
+        })
     }
 
     /// The method the body calls and its receiver, for a call passing `arguments` on `this`.
@@ -7410,7 +7981,11 @@ impl ForwardRead {
         arguments: ReadArguments,
         this: Value,
     ) -> Option<(Value, Value)> {
-        let base = read_base_in_lane(quench_runtime::bytecode::FieldBase(self.base), arguments, this)?;
+        let base = read_base_in_lane(
+            quench_runtime::bytecode::FieldBase(self.base),
+            arguments,
+            this,
+        )?;
         let receiver = self.field.run(vm, code, base)?;
         Some((self.method.run(vm, code, receiver)?, receiver))
     }
@@ -7446,16 +8021,31 @@ impl MemoLeaf {
             FieldHit::Own(cache) | FieldHit::Holder(cache) => vm.field_cache_entry(cache),
         };
         Some(match read {
-            LeafRead::Field { base, kind: RETURNING_FIELD_OWN | RETURNING_FIELD_HOLDER, cache } => {
-                Self::Field { base, field: vm.field_cache_entry(cache) }
-            }
+            LeafRead::Field {
+                base,
+                kind: RETURNING_FIELD_OWN | RETURNING_FIELD_HOLDER,
+                cache,
+            } => Self::Field {
+                base,
+                field: vm.field_cache_entry(cache),
+            },
             LeafRead::Field { .. } => return None,
             // The memo holds for its callee alone, whose environment fixes the home, so the
             // site's shape and slot under it are a plain own field step.
-            LeafRead::Private { base, site, environment, .. } => {
-                Self::Field { base, field: vm.site_private_field_entry(site, environment)? }
-            }
-            LeafRead::Element { base, field, index } => Self::Element { base, field: entry(field), index },
+            LeafRead::Private {
+                base,
+                site,
+                environment,
+                ..
+            } => Self::Field {
+                base,
+                field: vm.site_private_field_entry(site, environment)?,
+            },
+            LeafRead::Element { base, field, index } => Self::Element {
+                base,
+                field: entry(field),
+                index,
+            },
             LeafRead::Nested { site } => {
                 // SAFETY: a nested record of the running program names its site.
                 let site = unsafe { code.field_sites.get_unchecked(site as usize) };
@@ -7463,7 +8053,11 @@ impl MemoLeaf {
                 match site.second {
                     None => Self::Field { base, field },
                     Some((atom, _)) if atom == vm.length_atom => Self::Length { base, field },
-                    Some((_, second)) => Self::Nested { base, field, second: vm.field_cache_entry(second) },
+                    Some((_, second)) => Self::Nested {
+                        base,
+                        field,
+                        second: vm.field_cache_entry(second),
+                    },
                 }
             }
         })
@@ -7473,16 +8067,39 @@ impl MemoLeaf {
     /// `arguments` on `this` reads, which its steps just answered: each step then proves its
     /// shapes and storage forms by whole-word compares (`Vm::record_field_formed_hit`).
     fn formed(self, vm: &Vm, arguments: ReadArguments, this: Value) -> Self {
-        let base_of = |base: u16| read_base_in_lane(quench_runtime::bytecode::FieldBase(base), arguments, this);
-        let formed = |field: quench_runtime::vm::FieldCache, base: u16| base_of(base).map_or(field, |object| vm.formed_entry(field, object));
+        let base_of = |base: u16| {
+            read_base_in_lane(quench_runtime::bytecode::FieldBase(base), arguments, this)
+        };
+        let formed = |field: quench_runtime::vm::FieldCache, base: u16| {
+            base_of(base).map_or(field, |object| vm.formed_entry(field, object))
+        };
         match self {
-            Self::Field { base, field } => Self::Field { base, field: formed(field, base) },
-            Self::Element { base, field, index } => Self::Element { base, field: formed(field, base), index },
-            Self::Length { base, field } => Self::Length { base, field: formed(field, base) },
-            Self::Nested { base, field, second } => {
-                let object = base_of(base).and_then(|object| vm.record_field_entry_hit(field, object));
+            Self::Field { base, field } => Self::Field {
+                base,
+                field: formed(field, base),
+            },
+            Self::Element { base, field, index } => Self::Element {
+                base,
+                field: formed(field, base),
+                index,
+            },
+            Self::Length { base, field } => Self::Length {
+                base,
+                field: formed(field, base),
+            },
+            Self::Nested {
+                base,
+                field,
+                second,
+            } => {
+                let object =
+                    base_of(base).and_then(|object| vm.record_field_entry_hit(field, object));
                 let second = object.map_or(second, |object| vm.formed_entry(second, object));
-                Self::Nested { base, field: formed(field, base), second }
+                Self::Nested {
+                    base,
+                    field: formed(field, base),
+                    second,
+                }
             }
         }
     }
@@ -7499,31 +8116,54 @@ impl MemoLeaf {
         this_record: Option<&quench_runtime::tier_surface::Object>,
     ) -> Option<Value> {
         match *self {
-            Self::Field { base: field_base, field } if shape == MEMO_FIELD => memo_first_step(vm, field, field_base, arguments, this, this_record),
-            Self::Element { base: field_base, field, index } if shape == MEMO_ELEMENT => {
+            Self::Field {
+                base: field_base,
+                field,
+            } if shape == MEMO_FIELD => {
+                memo_first_step(vm, field, field_base, arguments, this, this_record)
+            }
+            Self::Element {
+                base: field_base,
+                field,
+                index,
+            } if shape == MEMO_ELEMENT => {
                 let array = memo_first_step(vm, field, field_base, arguments, this, this_record)?;
                 vm.direct_dense_element(array, arguments.get(index)?)
             }
-            Self::Length { base: field_base, field } if shape == MEMO_LENGTH => {
+            Self::Length {
+                base: field_base,
+                field,
+            } if shape == MEMO_LENGTH => {
                 let array = memo_first_step(vm, field, field_base, arguments, this, this_record)?;
                 vm.array_length_field(array, vm.length_atom)
             }
-            Self::Nested { base: field_base, field, second } if shape == MEMO_NESTED => {
+            Self::Nested {
+                base: field_base,
+                field,
+                second,
+            } if shape == MEMO_NESTED => {
                 #[cfg(feature = "profile-field-primitives")]
-                vm.profile.field_primitives.hit(quench_runtime::profile::field_primitives::Path::MemoPairAttempt);
+                vm.profile
+                    .field_primitives
+                    .hit(quench_runtime::profile::field_primitives::Path::MemoPairAttempt);
                 let object = memo_first_step(vm, field, field_base, arguments, this, this_record)?;
                 #[cfg(feature = "profile-field-primitives")]
-                vm.profile.field_primitives.hit(quench_runtime::profile::field_primitives::Path::MemoPairFirstHit);
+                vm.profile
+                    .field_primitives
+                    .hit(quench_runtime::profile::field_primitives::Path::MemoPairFirstHit);
                 let value = vm.record_field_formed_hit(second, object);
                 #[cfg(feature = "profile-field-primitives")]
-                if value.is_some() { vm.profile.field_primitives.hit(quench_runtime::profile::field_primitives::Path::MemoPairHit); }
+                if value.is_some() {
+                    vm.profile
+                        .field_primitives
+                        .hit(quench_runtime::profile::field_primitives::Path::MemoPairHit);
+                }
                 value
             }
             _ => None,
         }
     }
 }
-
 
 use quench_runtime::vm::engine_types::MemoRead;
 
@@ -7538,16 +8178,11 @@ impl MemoRead {
     }
 }
 
-
 use quench_runtime::vm::engine_types::ReadMemo;
 
 /// Slots of the read memo table (`LaneStack::read_memos`): it bounds the table's memory, and a
 /// table that fills starts again empty, so the sites that read since make their memos again.
 const READ_MEMOS: usize = 4096;
-
-
-
-
 
 script_handler! {
     /// `script_call_full_miss` at a site whose read call made a memo (`memoize_read_in_lane`): the
@@ -7572,8 +8207,6 @@ script_handler! {
         lane_return_value!(cx, ip, value)
     }
 }
-
-
 
 script_handler! {
     /// A value record that returns its result from the frame (`returning_kind`): the value
@@ -7661,7 +8294,6 @@ script_handler! {
     }
 }
 
-
 script_handler! {
     /// A returning `Binary` of arithmetic operator `OP` on a register and a register or, where
     /// `CONSTANT`, a constant, resolved when the view was derived
@@ -7676,7 +8308,6 @@ script_handler! {
         lane_return_value!(cx, ip, value, LEAF)
     }
 }
-
 
 script_handler! {
     /// `returning_operator_miss` of operands other than two integers: other Numbers, then the
@@ -7708,8 +8339,6 @@ script_handler! {
         sibling!(handler, r, ip, Carried::script_in(cx, view))
     }
 }
-
-
 
 script_handler! {
     /// A miss of a single-entry returning read (`RETURNING_FIELD_OWN`, `_HOLDER`,
@@ -7791,18 +8420,6 @@ script_handler! {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 /// A lane opcode's handler, and whether that handler is an accumulator
 /// producer: whenever it falls through to the next record, it has written
 /// its result register and carries the written value into that record.
@@ -7827,8 +8444,17 @@ pub(crate) const ELEMENT_READ: u16 = {
     let mut index = 0;
     loop {
         match Op::from_index(index) {
-            Some(op) if matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Element))
-                && matches!(op.field_layout(InstructionField::A), FieldLayout::ResultRegister) => break index as u16,
+            Some(op)
+                if matches!(
+                    op.staged(),
+                    Some(quench_runtime::bytecode::Decoder::Element)
+                ) && matches!(
+                    op.field_layout(InstructionField::A),
+                    FieldLayout::ResultRegister
+                ) =>
+            {
+                break index as u16;
+            }
             Some(_) => index += 1,
             None => panic!("the catalog names a keyed read"),
         }
@@ -7841,17 +8467,22 @@ pub(crate) const ELEMENT_WRITE: u16 = {
     let mut index = 0;
     loop {
         match Op::from_index(index) {
-            Some(op) if matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Element))
-                && !matches!(op.field_layout(InstructionField::A), FieldLayout::ResultRegister) => break index as u16,
+            Some(op)
+                if matches!(
+                    op.staged(),
+                    Some(quench_runtime::bytecode::Decoder::Element)
+                ) && !matches!(
+                    op.field_layout(InstructionField::A),
+                    FieldLayout::ResultRegister
+                ) =>
+            {
+                break index as u16;
+            }
             Some(_) => index += 1,
             None => panic!("the catalog names a keyed store"),
         }
     }
 };
-
-
-
-
 
 /// Dense fast handlers cover every opcode, in whole table rows: a generated row
 /// (`admits_row`) runs from its table entry whatever its index.
@@ -7861,7 +8492,10 @@ pub(crate) const TABLE_SLOTS: usize = Op::COUNT.next_multiple_of(TABLE_ROW as us
 pub(crate) const TABLE_ROW: u16 = 16;
 pub(crate) const TABLE_ROWS: usize = TABLE_SLOTS / TABLE_ROW as usize;
 // `lane_table` lists one generated row per sixteen opcodes.
-const _: () = assert!(TABLE_ROWS == 19, "add a `table_row!` to `lane_table` per sixteen new opcodes");
+const _: () = assert!(
+    TABLE_ROWS == 19,
+    "add a `table_row!` to `lane_table` per sixteen new opcodes"
+);
 
 macro_rules! table_row {
     ($backward:literal, $acc:expr, $row:literal) => {
@@ -7885,7 +8519,6 @@ macro_rules! table_row {
         ]
     };
 }
-
 
 /// One handler table: the opcode's handler for one jump direction and one
 /// accumulator field.
@@ -7940,13 +8573,6 @@ impl LaneTable {
     ];
 }
 
-
-
-
-
-
-
-
 /// The records of a for-of step after its iteration `Call` (`for_of_step_in_lane`), by offset
 /// from it: the `done` read of the step's result, then its test.
 /// The for-of step's `RequireIteratorResult`, whose otherwise unused `a` the compiler sets
@@ -7986,7 +8612,6 @@ impl ForOfTest {
     }
 }
 
-
 /// The records of a destructuring step after its iteration `Call` (`binding_step_in_lane`), by
 /// offset from it: the `done` read, its move to the pattern's done flag, the threaded test
 /// leaving the step, and the `value` read.
@@ -7995,45 +8620,20 @@ const BINDING_DONE_MOVE: usize = 3;
 const BINDING_DONE_TEST: usize = 4;
 const BINDING_VALUE_READ: usize = 5;
 
-
-
-
-
-
-
-
-
 #[cfg(feature = "jit")]
-use crate::compiled::tier_policy::{LANE_ENTRY_MIN_RUN, LANE_ENTRY_MIN_CALL_RUN};
+use crate::compiled::tier_policy::{LANE_ENTRY_MIN_CALL_RUN, LANE_ENTRY_MIN_RUN};
 /// Whether records may read the accumulator. Without sibling calls every
 /// handler returns to the lane loop, which carries no accumulator.
 const ACCUMULATOR: bool = cfg!(quench_lane_tail_calls);
-
-
 
 /// Derive a function's lane view from its bytecode and its program's
 /// constants.
 #[cfg(feature = "jit")]
 use crate::jit_routes::handler_in_lane;
 
-
-
-
-
-
-
-
-
-
-
-
+pub(crate) mod int_kinds;
+pub(crate) mod int_steps;
 pub(crate) mod loop_kernel;
-pub(crate) mod int_kinds; pub(crate) mod int_steps;
-
-
-
-
-
 
 /// The `FUSED_ROWS` pairs whose second row is `Jump`, by their index in that table: a row followed
 /// by a backward jump, which `FUSED_TARGET` may fuse with the target run at the jump's target.
@@ -8043,7 +8643,11 @@ const BACK_EDGE_PAIRS: [usize; 3] = [31, 32, 37];
 const _: () = {
     let mut k = 0;
     while k < BACK_EDGE_PAIRS.len() {
-        assert!(quench_runtime::staged::FUSED_ROWS[BACK_EDGE_PAIRS[k]].1 == quench_runtime::staged::JUMP_ROW, "a BACK_EDGE_PAIRS entry is not a Jump pair");
+        assert!(
+            quench_runtime::staged::FUSED_ROWS[BACK_EDGE_PAIRS[k]].1
+                == quench_runtime::staged::JUMP_ROW,
+            "a BACK_EDGE_PAIRS entry is not a Jump pair"
+        );
         k += 1;
     }
 };
@@ -8052,15 +8656,6 @@ const _: () = {
 /// `target` is the target record's handler and `after(k)` the handler of the record `k` places after it,
 /// read only by a form with a prefix row), and the handler the back edge's record takes for it.
 type TargetForm = (fn(*const (), &dyn Fn(usize) -> *const ()) -> bool, Handler);
-
-
-
-
-
-
-
-
-
 
 /// The twelve forms of a back edge's target run, in the order: no prefix, then each
 /// `FUSED_TARGET_PREFIX_ROWS` row; each with each `FUSED_TARGET_ROWS` test. `$form` takes the
@@ -8084,22 +8679,10 @@ macro_rules! target_forms {
     };
 }
 
-
-
-
-
-
-
-
-
-
-
 /// An environment-window record's immediate: its own (a local slot or closure function, at
 /// most `ENVIRONMENT_WINDOW_FIELD`) below, the function's register count above.
 const ENVIRONMENT_WINDOW_SHIFT: u32 = u16::BITS;
 const ENVIRONMENT_WINDOW_FIELD: u32 = (1 << ENVIRONMENT_WINDOW_SHIFT) - 1;
-
-
 
 /// The `arguments` count row the view gives its kept-arguments fact (`row_near`).
 const ARGUMENTS_COUNT: u16 = quench_runtime::staged::ARGUMENTS_COUNT_ROW;
@@ -8112,22 +8695,9 @@ const JUMP: u16 = quench_runtime::staged::JUMP_ROW;
 const CAPTURE_READ: u16 = quench_runtime::staged::LOAD_CAPTURE_ROW;
 const CAPTURE_WRITE: u16 = quench_runtime::staged::STORE_CAPTURE_ROW;
 
-
-
 // merge: theirs' fused capture update (`specialize_capture_updates`, `lane_update_capture_int32`)
 // is not ported: it fuses `lane_operator_int32` and `lane_store_capture_load`, which ours does not
 // have. Its records run unfused, with the same semantics.
-
-
-
-
-
-
-
-
-
-
-
 
 /// Two inline words cover 128 instruction PCs without a heap allocation;
 /// larger functions spill to contiguous words without limiting their size.
@@ -8150,23 +8720,32 @@ impl InstructionSet {
     }
 }
 
-
-
 #[quench_macros::ext(DispatchFastVm6)]
 impl Vm {
     /// The lane view a general-loop entry of `function` runs with, or null when it runs
     /// without one (`ProgramStore::entry_lane_view`).
     pub(crate) fn entry_lane_view(&self, program: ProgramId, function: u32) -> *const LaneView {
-        let Some(code) = self.programs.residual(program) else { return std::ptr::null() };
-        if !self.runs_lane || !self.may_run_in_lane(program, code) { return std::ptr::null(); }
+        let Some(code) = self.programs.residual(program) else {
+            return std::ptr::null();
+        };
+        if !self.runs_lane || !self.may_run_in_lane(program, code) {
+            return std::ptr::null();
+        }
         // A Wasm function that may loop, or one of a program with an AOT image, gets its view at entry; any
         // other derives it once a loop turns hot (`Vm::note_back_edge`).
         let wasm = code.kind == quench_runtime::bytecode::ProgramKind::Wasm;
         let image = self.programs.ahead_images(program, code).is_some();
         self.programs
-            .entry_lane_view(program, function, |code| image || wasm && may_loop(code), |code, constants, kind, live, sites| {
-                crate::ahead_runner::view_in_lane(self, function, code, constants, kind, live, sites, image)
-            })
+            .entry_lane_view(
+                program,
+                function,
+                |code| image || wasm && may_loop(code),
+                |code, constants, kind, live, sites| {
+                    crate::ahead_runner::view_in_lane(
+                        self, function, code, constants, kind, live, sites, image,
+                    )
+                },
+            )
             .unwrap_or(std::ptr::null())
     }
 
@@ -8187,8 +8766,8 @@ impl Vm {
         !view.is_null()
             && unsafe {
                 let entries: &[u64] = &(*view).entries;
-                *entries.get_unchecked(pc / u64::BITS as usize)
-                    & (1 << (pc % u64::BITS as usize)) != 0
+                *entries.get_unchecked(pc / u64::BITS as usize) & (1 << (pc % u64::BITS as usize))
+                    != 0
             }
     }
 
@@ -8250,7 +8829,11 @@ impl Vm {
             // SAFETY: `cx` is the only access path to the context during the run. A frame at its first
             // instruction enters its published body as an activation does.
             unsafe { (*cx).memory = frame_memory_view(cx, view, registers) };
-            if pc == 0 && let Some(start) = body_calls::enter_frame_body(cx, function) { return start; }
+            if pc == 0
+                && let Some(start) = body_calls::enter_frame_body(cx, function)
+            {
+                return start;
+            }
             // SAFETY: the view has one record per instruction, and residual
             // validation establishes every reachable PC.
             unsafe { base.add(pc) }
@@ -8266,7 +8849,11 @@ impl Vm {
     /// interrupt state, where a termination request raises it; entry sets it before reading
     /// the request, the request raises it after setting itself, so one of the two sees the
     /// other.
-    pub(crate) fn enter_lane_floor(&mut self, code: &ResidualProgram, program: ProgramId) -> LaneFloor {
+    pub(crate) fn enter_lane_floor(
+        &mut self,
+        code: &ResidualProgram,
+        program: ProgramId,
+    ) -> LaneFloor {
         let floor = if self.collection_due() || self.credits_backedges_in_lane(code, program) {
             COLLECTION_DUE_FLOOR
         } else {
@@ -8279,7 +8866,11 @@ impl Vm {
         if self.execution_interrupt.is_termination_requested() {
             unsafe { &*cell }.store(COLLECTION_DUE_FLOOR, std::sync::atomic::Ordering::SeqCst);
         }
-        LaneFloor { cell, outer_cell, outer_floor }
+        LaneFloor {
+            cell,
+            outer_cell,
+            outer_floor,
+        }
     }
 
     /// Restores the floor `entered` raised: an enclosing run of this VM keeps a raised floor
@@ -8309,7 +8900,9 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        if !self.execution_mode.allows_dynamic_execution() { return None; }
+        if !self.execution_mode.allows_dynamic_execution() {
+            return None;
+        }
         let site = self.lane_native?;
         let cx: *mut LaneContext = site.cx.cast();
         // The native runs from the lane's frame, the innermost, with no activation above it:
@@ -8321,11 +8914,13 @@ impl Vm {
         // whose exhaustion the general path raises.
         let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
         // A collection since the lane entered retires the targets it resolved.
-        self.lane_stack.enter_generation((self.cache_epochs.gc, self.realm.globals));
+        self.lane_stack
+            .enter_generation((self.cache_epochs.gc, self.realm.globals));
         let (target, crosses) = native_callback_target_in_lane(cx, callee)?;
         let this = call_this_in_lane(self, &target, receiver)?;
         let registers = self.active_registers;
-        let (mut run, start) = self.start_native_callback(cx, site, &target, this, args, crosses)?;
+        let (mut run, start) =
+            self.start_native_callback(cx, site, &target, this, args, crosses)?;
         let outcome = self.run_native_callback(cx, &mut run, site, &target, crosses, start);
         self.end_callback_run(run, registers);
         Some(outcome)
@@ -8333,7 +8928,15 @@ impl Vm {
 
     /// Makes a native callback's run over the lane's copy and pushes its activation at `start`; `None` when
     /// the push found no room, after the callers are restored.
-    fn start_native_callback(&mut self, cx: *mut LaneContext, site: LaneNativeCall, target: &ScriptCallTarget, this: Value, args: &[Value], crosses: bool) -> Option<(CallbackRun, Ip)> {
+    fn start_native_callback(
+        &mut self,
+        cx: *mut LaneContext,
+        site: LaneNativeCall,
+        target: &ScriptCallTarget,
+        this: Value,
+        args: &[Value],
+        crosses: bool,
+    ) -> Option<(CallbackRun, Ip)> {
         // SAFETY: as above; the context holds no drop glue. A completion to the native restores
         // the state of the native's caller (`restore_caller_in_lane`), so only an exit, which makes
         // frames, writes the copy back.
@@ -8350,7 +8953,15 @@ impl Vm {
 
     /// The outcome of a native callback's activations, run from `start`: a return restores the native's caller,
     /// and an exit finishes the callback's frames (`finish_native_callback`).
-    fn run_native_callback(&mut self, cx: *mut LaneContext, run: &mut CallbackRun, site: LaneNativeCall, target: &ScriptCallTarget, crosses: bool, start: Ip) -> Result<Value, JsError> {
+    fn run_native_callback(
+        &mut self,
+        cx: *mut LaneContext,
+        run: &mut CallbackRun,
+        site: LaneNativeCall,
+        target: &ScriptCallTarget,
+        crosses: bool,
+        start: Ip,
+    ) -> Result<Value, JsError> {
         unsafe { (*cx).memory = MemoryView::script(cx) };
         let exit = dispatch_in_lane(cx, start);
         match self.lane_completion.take_native_returned() {
@@ -8364,7 +8975,6 @@ impl Vm {
             None => self.finish_native_callback(cx, run, site, target, crosses, exit),
         }
     }
-
 
     /// Ends a callback's run in the lane: its pending calls return to the stack they came from, and the lane's
     /// registers and program are its caller's again.
@@ -8411,13 +9021,18 @@ impl Vm {
         // The callback's frame runs in its own program, which the general loop
         // finishes it in.
         let code = if crosses {
-            self.programs.residual(target.program()).map_or(run.saved.code, std::ptr::from_ref)
+            self.programs
+                .residual(target.program())
+                .map_or(run.saved.code, std::ptr::from_ref)
         } else {
             run.saved.code
         };
         self.materialize_lane_exit(cx);
         let frame = unsafe { (*cx).frame() };
-        debug_assert!(frame >= site.frames, "the callback's activation became a frame");
+        debug_assert!(
+            frame >= site.frames,
+            "the callback's activation became a frame"
+        );
         self.frames[frame].pc = pc;
         let raised = self.lane_completion.take_raised();
         // SAFETY: as above; the copy holds no drop glue.
@@ -8431,8 +9046,13 @@ impl Vm {
         };
         let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
         let result = self.run_frames_after_lane_exit(code, frame, &mut run.pending, exited);
-        debug_assert_eq!(self.frames.len(), site.frames + 1, "the loop leaves the callback's frame");
-        self.complete_user_frame(result, false).and_then(FrameOutcome::into_value)
+        debug_assert_eq!(
+            self.frames.len(),
+            site.frames + 1,
+            "the loop leaves the callback's frame"
+        );
+        self.complete_user_frame(result, false)
+            .and_then(FrameOutcome::into_value)
     }
 
     /// `Vm::call_value` of `callee` from a native running beside the lane's activations
@@ -8450,14 +9070,17 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        if !self.execution_mode.allows_dynamic_execution() { return None; }
+        if !self.execution_mode.allows_dynamic_execution() {
+            return None;
+        }
         let deferred = self.lane_deferred?;
         let cx: *mut LaneContext = deferred.cx.cast();
         if !self.deferred_callback_admitted(deferred, cx) {
             return None;
         }
         let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
-        self.lane_stack.enter_generation((self.cache_epochs.gc, self.realm.globals));
+        self.lane_stack
+            .enter_generation((self.cache_epochs.gc, self.realm.globals));
         let target = script_target_in_lane(cx, callee)?;
         // A callback of another program would enter it from the native's caller's view.
         if target.program() != unsafe { (*cx).program } {
@@ -8465,13 +9088,21 @@ impl Vm {
         }
         let this = call_this_in_lane(self, &target, receiver)?;
         let registers = self.active_registers;
-        let (run, lower, start) = self.start_deferred_callback(cx, deferred, &target, this, args)?;
+        let (run, lower, start) =
+            self.start_deferred_callback(cx, deferred, &target, this, args)?;
         Some(self.run_deferred_callback(cx, deferred, run, lower, start, registers))
     }
 
     /// Makes a deferred callback's run over the lane's copy and pushes its activation at `start` above the
     /// caller's `lower` activations; `None` when the push found no room, after the deferred call is abandoned.
-    fn start_deferred_callback(&mut self, cx: *mut LaneContext, deferred: DeferredLaneCall, target: &ScriptCallTarget, this: Value, args: &[Value]) -> Option<(CallbackRun, usize, Ip)> {
+    fn start_deferred_callback(
+        &mut self,
+        cx: *mut LaneContext,
+        deferred: DeferredLaneCall,
+        target: &ScriptCallTarget,
+        this: Value,
+        args: &[Value],
+    ) -> Option<(CallbackRun, usize, Ip)> {
         // SAFETY: as `native_callback_in_lane`'s; the copy is the innermost caller activation's
         // state, which an in-lane completion restores and an exit rebuilds as a frame's.
         let saved = unsafe { std::ptr::read(cx) };
@@ -8499,7 +9130,15 @@ impl Vm {
 
     /// Runs a deferred callback's activation, started at `start` above its caller's `lower` activations, with
     /// the native's boundary open: it completes in the lane, or its exit finishes as frames.
-    fn run_deferred_callback(&mut self, cx: *mut LaneContext, deferred: DeferredLaneCall, mut run: CallbackRun, lower: usize, start: Ip, registers: *mut Value) -> Result<Value, JsError> {
+    fn run_deferred_callback(
+        &mut self,
+        cx: *mut LaneContext,
+        deferred: DeferredLaneCall,
+        mut run: CallbackRun,
+        lower: usize,
+        start: Ip,
+        registers: *mut Value,
+    ) -> Result<Value, JsError> {
         run.point_lane_at_run(cx);
         self.lane_stack.native_boundary = Some(NativeBoundary {
             activation: lower,
@@ -8516,7 +9155,8 @@ impl Vm {
         unsafe { (*cx).memory = MemoryView::script(cx) };
         let exit = dispatch_in_lane(cx, start);
         let returned = self.lane_completion.take_native_returned();
-        let boundary_frames = std::mem::replace(&mut self.lane_stack.boundary_frames, outer_boundary_frames);
+        let boundary_frames =
+            std::mem::replace(&mut self.lane_stack.boundary_frames, outer_boundary_frames);
         if let (Some(value), None) = (returned, boundary_frames) {
             // Completed in the lane above its caller's activations: the call stays deferred.
             self.lane_stack.native_boundary = None;
@@ -8526,18 +9166,33 @@ impl Vm {
             self.end_callback_run(run, registers);
             return Ok(value);
         }
-        self.finish_deferred_callback(cx, &mut run, deferred, exit, returned, boundary_frames, outer_boundary_frames)
+        self.finish_deferred_callback(
+            cx,
+            &mut run,
+            deferred,
+            exit,
+            returned,
+            boundary_frames,
+            outer_boundary_frames,
+        )
     }
-
 
     /// The frame a deferred callback's exit records, and the boundary's frames it made (`boundary_frames`), which
     /// its materialization counts from the frames it began with.
-    fn exit_deferred_callback(&mut self, cx: *mut LaneContext, exit: Ip, boundary_frames: &mut Option<usize>, outer_boundary_frames: Option<usize>) -> usize {
+    fn exit_deferred_callback(
+        &mut self,
+        cx: *mut LaneContext,
+        exit: Ip,
+        boundary_frames: &mut Option<usize>,
+        outer_boundary_frames: Option<usize>,
+    ) -> usize {
         // SAFETY: handlers only return records of the active view.
         let pc = unsafe { record_pc(cx, exit) } as usize;
         self.lane_stack.boundary_frames = None;
         self.materialize_lane_exit(cx);
-        if let Some(made) = std::mem::replace(&mut self.lane_stack.boundary_frames, outer_boundary_frames) {
+        if let Some(made) =
+            std::mem::replace(&mut self.lane_stack.boundary_frames, outer_boundary_frames)
+        {
             *boundary_frames = Some(made);
         }
         let frame = unsafe { (*cx).frame() };
@@ -8568,7 +9223,12 @@ impl Vm {
 
     /// The result of a deferred callback's run: its return, or, after an exit, the callback's frame completes in
     /// the general loop from the exit (`run_frames_after_lane_exit`).
-    fn deferred_result(&mut self, run: &mut CallbackRun, returned: Option<Value>, exit_pc: Option<usize>) -> Result<Value, JsError> {
+    fn deferred_result(
+        &mut self,
+        run: &mut CallbackRun,
+        returned: Option<Value>,
+        exit_pc: Option<usize>,
+    ) -> Result<Value, JsError> {
         match (returned, exit_pc) {
             (Some(value), _) => Ok(value),
             (None, Some(frame)) => {
@@ -8581,12 +9241,12 @@ impl Vm {
                 };
                 let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
                 let result = self.run_frames_after_lane_exit(code, frame, &mut run.pending, exited);
-                self.complete_user_frame(result, false).and_then(FrameOutcome::into_value)
+                self.complete_user_frame(result, false)
+                    .and_then(FrameOutcome::into_value)
             }
             (None, None) => unreachable!("an exit records its frame"),
         }
     }
-
 
     /// Whether a deferred callback may run for `deferred` in `cx`: the native runs at its frame count
     /// above the lane's activations, with no boundary or scope of its own above them, and the lane's
@@ -8618,7 +9278,9 @@ impl Vm {
         outer_boundary_frames: Option<usize>,
     ) -> Result<Value, JsError> {
         let mut boundary_frames = boundary_frames;
-        let exit_pc = returned.is_none().then(|| self.exit_deferred_callback(cx, exit, &mut boundary_frames, outer_boundary_frames));
+        let exit_pc = returned.is_none().then(|| {
+            self.exit_deferred_callback(cx, exit, &mut boundary_frames, outer_boundary_frames)
+        });
         // The caller's activations are frames: the lane continues in the innermost,
         // the native's caller, once the callback's frames finish.
         let caller = deferred.frames
@@ -8628,16 +9290,15 @@ impl Vm {
         self.restore_deferred_caller(cx, run, caller);
         let result = self.deferred_result(run, returned, exit_pc);
         run.pending.clear();
-        self.pending_call_stacks.push(std::mem::take(&mut run.pending));
+        self.pending_call_stacks
+            .push(std::mem::take(&mut run.pending));
         self.active_registers = self.frames[caller].registers.as_mut_ptr();
         if self.active_program != run.program {
             self.set_active_program(run.program);
         }
         result
     }
-
 }
-
 
 pub(crate) use quench_runtime::vm::engine_types::PreparedLaneCallback;
 
@@ -8657,7 +9318,11 @@ impl PreparedShape {
         let keeps = target.forwards() || argc > params && !target.drops_extra_arguments();
         let size = if keeps { registers + argc } else { registers };
         let activation = Activation::of_parts(
-            target.function, call, caller.base, caller.registers, caller.program,
+            target.function,
+            call,
+            caller.base,
+            caller.registers,
+            caller.program,
             ActivationKind::Script(ScriptActivation {
                 callee: target.callee,
                 argc: if keeps { argc } else { argc.min(params) } as u16,
@@ -8676,20 +9341,33 @@ impl PreparedShape {
             let (trampoline, result) = unsafe { (*caller.vm).lane_stack.callback_return.bind() };
             CallbackHeader {
                 plain: quench_runtime::staged::protocol::PlainHeader::new(
-                    trampoline, result, caller.base.expose_provenance() as u64,
-                    target.function, argc.min(params) as u16, 0, target.callee.to_bits(),
+                    trampoline,
+                    result,
+                    caller.base.expose_provenance() as u64,
+                    target.function,
+                    argc.min(params) as u16,
+                    0,
+                    target.callee.to_bits(),
                 ),
                 program: u64::from(caller.program.raw()),
                 call,
                 caller_registers: caller.registers,
             }
         });
-        Some(Self { argc, activation, header, registers, passed: argc.min(params), keeps, size, room })
+        Some(Self {
+            argc,
+            activation,
+            header,
+            registers,
+            passed: argc.min(params),
+            keeps,
+            size,
+            room,
+        })
     }
 }
 
 use quench_runtime::vm::engine_types::CallbackHeader;
-
 
 use quench_runtime::vm::engine_types::CallbackTrampoline;
 
@@ -8709,7 +9387,10 @@ impl CallbackTrampoline {
         for record in &mut self.steps {
             record.handler = stepping;
         }
-        (self.records.as_ptr().expose_provenance() as u64, self.result.as_ptr().expose_provenance() as u64)
+        (
+            self.records.as_ptr().expose_provenance() as u64,
+            self.result.as_ptr().expose_provenance() as u64,
+        )
     }
 
     /// The call record word an array step's header names (`steps[0]`), whose `following` is the
@@ -8748,7 +9429,10 @@ impl PreparedEntry {
     #[inline(always)]
     fn window(&self) -> quench_runtime::staged::call_callback::CallbackWindow {
         quench_runtime::staged::call_callback::CallbackWindow {
-            registers: self.registers as u16, passed: self.passed, argc: self.argc, keeps: self.keeps,
+            registers: self.registers as u16,
+            passed: self.passed,
+            argc: self.argc,
+            keeps: self.keeps,
         }
     }
 
@@ -8756,7 +9440,9 @@ impl PreparedEntry {
     #[inline(always)]
     fn context(&self) -> quench_runtime::staged::call_callback::CallbackContext<u64> {
         quench_runtime::staged::call_callback::CallbackContext {
-            this: self.this.to_bits(), env: self.env.to_bits(), capture: self.capture.expose_provenance() as u64,
+            this: self.this.to_bits(),
+            env: self.env.to_bits(),
+            capture: self.capture.expose_provenance() as u64,
         }
     }
 }
@@ -8782,22 +9468,15 @@ impl PreparedShape {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
 #[quench_macros::ext(DispatchFastVm7)]
 impl Vm {
     /// `native_callback_in_lane`'s tests and resolution, made once for a native's loop of calls
     /// of `callee` with `receiver`: `None` where none of them would run in the lane.
-    pub(crate) fn prepare_lane_callback(&mut self, callee: Value, receiver: Value) -> Option<PreparedLaneCallback> {
+    pub(crate) fn prepare_lane_callback(
+        &mut self,
+        callee: Value,
+        receiver: Value,
+    ) -> Option<PreparedLaneCallback> {
         if !self.execution_mode.allows_dynamic_execution() || self.lane_deferred.is_some() {
             return None;
         }
@@ -8814,7 +9493,8 @@ impl Vm {
         }
         let stack = quench_runtime::stack::StackGuard::enter().ok()?;
         let epoch = self.cache_epochs.gc;
-        self.lane_stack.enter_generation((epoch, self.realm.globals));
+        self.lane_stack
+            .enter_generation((epoch, self.realm.globals));
         let target = script_target_in_lane(cx, callee)?;
         let this = call_this_in_lane(self, &target, receiver)?;
         Some(PreparedLaneCallback {
@@ -8829,7 +9509,10 @@ impl Vm {
             shape: None,
             pending: self.pending_call_stacks.pop().unwrap_or_default(),
             // SAFETY: as above.
-            executing: quench_runtime::vm::dispatch_frame::ExecutingProgram { id: unsafe { (*cx).program }, retained: None },
+            executing: quench_runtime::vm::dispatch_frame::ExecutingProgram {
+                id: unsafe { (*cx).program },
+                retained: None,
+            },
             _stack: stack,
         })
     }
@@ -8871,7 +9554,10 @@ impl Vm {
         let exit = dispatch_in_lane(cx, start);
         let outcome = match self.lane_completion.take_native_returned() {
             Some(value) => {
-                debug_assert!(prepared.executing.retained.is_none(), "a completed callback's run retains no program");
+                debug_assert!(
+                    prepared.executing.retained.is_none(),
+                    "a completed callback's run retains no program"
+                );
                 Ok(value)
             }
             None => self.finish_prepared_callback(prepared, site, program, exit),
@@ -8886,7 +9572,11 @@ impl Vm {
     /// Points the lane's pending and executing state at a prepared callback's run and starts its activation.
     /// Named past the call until the loop ends (`finish_lane_callback`) or an exit restores
     /// the caller's: between calls no run of this lane reads them, and a nested one restores them.
-    fn enter_prepared_callback(prepared: &mut PreparedLaneCallback, cx: *mut LaneContext, args: &[Value]) -> Option<Ip> {
+    fn enter_prepared_callback(
+        prepared: &mut PreparedLaneCallback,
+        cx: *mut LaneContext,
+        args: &[Value],
+    ) -> Option<Ip> {
         // SAFETY: as `lane_native_callback`'s.
         unsafe {
             (*cx).pending = &mut prepared.pending;
@@ -8899,8 +9589,13 @@ impl Vm {
 
     /// The activation shape a prepared callback's calls push, made once for each argument count (`PreparedShape`).
     fn refresh_prepared_shape(prepared: &mut PreparedLaneCallback, argc: usize) {
-        if prepared.shape.as_ref().is_none_or(|shape| shape.argc != argc) {
-            prepared.shape = PreparedShape::of(&prepared.caller, prepared.site.call, &prepared.target, argc);
+        if prepared
+            .shape
+            .as_ref()
+            .is_none_or(|shape| shape.argc != argc)
+        {
+            prepared.shape =
+                PreparedShape::of(&prepared.caller, prepared.site.call, &prepared.target, argc);
         }
     }
 
@@ -8921,7 +9616,8 @@ impl Vm {
         let cx = prepared.cx;
         if self.cache_epochs.gc != prepared.epoch {
             prepared.epoch = self.cache_epochs.gc;
-            self.lane_stack.enter_generation((prepared.epoch, self.realm.globals));
+            self.lane_stack
+                .enter_generation((prepared.epoch, self.realm.globals));
             let callee = prepared.target.callee;
             prepared.target = script_target_in_lane(cx, callee)?;
             prepared.this = call_this_in_lane(self, &prepared.target, prepared.receiver)?;
@@ -8935,7 +9631,12 @@ impl Vm {
     fn start_prepared_callback(prepared: &PreparedLaneCallback, args: &[Value]) -> Option<Ip> {
         let cx = prepared.cx;
         let pushed = match &prepared.shape {
-            Some(shape) => push_prepared_in_lane(cx, shape, &shape.entry(&prepared.target, prepared.this), args),
+            Some(shape) => push_prepared_in_lane(
+                cx,
+                shape,
+                &shape.entry(&prepared.target, prepared.this),
+                args,
+            ),
             None => None,
         };
         // A match, not `Option::or_else`: the closure's captured words were spilled and its
@@ -8943,7 +9644,14 @@ impl Vm {
         // always succeeds.
         match pushed {
             Some(start) => Some(start),
-            None => push_callback_in_lane(cx, prepared.site.call, &prepared.target, args, prepared.this, false),
+            None => push_callback_in_lane(
+                cx,
+                prepared.site.call,
+                &prepared.target,
+                args,
+                prepared.this,
+                false,
+            ),
         }
     }
 
@@ -8961,7 +9669,10 @@ impl Vm {
         let pc = unsafe { record_pc(cx, exit) } as usize;
         self.materialize_lane_exit(cx);
         let frame = unsafe { (*cx).frame() };
-        debug_assert!(frame >= site.frames, "the callback's activation became a frame");
+        debug_assert!(
+            frame >= site.frames,
+            "the callback's activation became a frame"
+        );
         self.frames[frame].pc = pc;
         let raised = self.lane_completion.take_raised();
         // SAFETY: as `native_callback_in_lane`'s; the copy holds no drop glue.
@@ -8976,16 +9687,24 @@ impl Vm {
         };
         let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
         let result = self.run_frames_after_lane_exit(code, frame, &mut prepared.pending, exited);
-        debug_assert_eq!(self.frames.len(), site.frames + 1, "the loop leaves the callback's frame");
+        debug_assert_eq!(
+            self.frames.len(),
+            site.frames + 1,
+            "the loop leaves the callback's frame"
+        );
         prepared.pending.clear();
-        self.complete_user_frame(result, false).and_then(FrameOutcome::into_value)
+        self.complete_user_frame(result, false)
+            .and_then(FrameOutcome::into_value)
     }
 }
 
 /// The script target a native's callback calls, and whether it crosses into another program: a library's
 /// function a benchmark's native call reaches runs as that program's activation, whose completion leaves
 /// the program to re-enter (`cross_callback_target_in_lane`).
-fn native_callback_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<(ScriptCallTarget, bool)> {
+fn native_callback_target_in_lane(
+    cx: *mut LaneContext,
+    callee: Value,
+) -> Option<(ScriptCallTarget, bool)> {
     match script_target_in_lane(cx, callee) {
         Some(target) => Some((target, false)),
         None => cross_callback_target_in_lane(cx, callee),
@@ -9045,7 +9764,10 @@ impl CallbackRun {
             saved,
             program,
             pending,
-            executing: quench_runtime::vm::dispatch_frame::ExecutingProgram { id: program, retained: None },
+            executing: quench_runtime::vm::dispatch_frame::ExecutingProgram {
+                id: program,
+                retained: None,
+            },
         }
     }
 
@@ -9068,15 +9790,16 @@ impl CallbackRun {
     }
 }
 
-pub(crate) mod lane_dispatch; use lane_dispatch::dispatch_in_lane;
+pub(crate) mod lane_dispatch;
+use lane_dispatch::dispatch_in_lane;
 
-#[cfg(test)]
-pub(crate) mod instruction_set_tests;
 #[cfg(test)]
 pub(crate) mod call_site_history_tests;
 #[cfg(test)]
-pub(crate) mod update_fusion_tests;
+pub(crate) mod instruction_set_tests;
 pub(crate) mod on_demand_metadata;
+#[cfg(test)]
+pub(crate) mod update_fusion_tests;
 use on_demand_metadata::{lane_completes_return, record_late_call};
 
 #[cfg(test)]

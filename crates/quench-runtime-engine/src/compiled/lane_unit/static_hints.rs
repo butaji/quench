@@ -4,7 +4,10 @@
 //! its own body guard.
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::bytecode::{Atom, Constant, ControlFlowLayout, FieldLookup, Function, PropertyDefinitionMode, WideInstruction};
+use quench_runtime::bytecode::{
+    Atom, Constant, ControlFlowLayout, FieldLookup, Function, PropertyDefinitionMode,
+    WideInstruction,
+};
 
 /// The bodies a call site's callee may name statically: a superset of the callees it meets,
 /// which the unit's inlining budgets choose among, each behind its own body guard. A name,
@@ -12,7 +15,10 @@ use quench_runtime::bytecode::{Atom, Constant, ControlFlowLayout, FieldLookup, F
 pub(crate) type StaticTargets = smallvec::SmallVec<[u32; super::super::tier_policy::POLYMORPHISM]>;
 
 #[derive(Clone, Copy)]
-enum Definition { Closure(u32), Name(Atom) }
+enum Definition {
+    Closure(u32),
+    Name(Atom),
+}
 
 /// The distinct bodies stored to one name or slot, every one: a call site narrows them to the
 /// targets it guards (`Hints::narrow`).
@@ -33,50 +39,88 @@ struct Hints {
 }
 
 /// Static call targets of every function of `program`, per PC.
-pub(crate) fn static_call_targets(program: &quench_runtime::ResidualProgram) -> Vec<Vec<StaticTargets>> {
+pub(crate) fn static_call_targets(
+    program: &quench_runtime::ResidualProgram,
+) -> Vec<Vec<StaticTargets>> {
     let mut hints = Hints::new(program);
     for id in 0..program.function_count() {
         program.with_record(id, |function| hints.record(id, function));
     }
     hints.offsets.push(hints.captured.len());
-    (0..program.function_count()).map(|id| program.with_record(id, |function| hints.targets(id, function))).collect()
+    (0..program.function_count())
+        .map(|id| program.with_record(id, |function| hints.targets(id, function)))
+        .collect()
 }
 
 /// Every register output retires the previous hypothesis before its new value is recorded.
 fn clear_written_hints<T>(hints: &mut [Option<T>], instruction: WideInstruction) {
-    for register in instruction.written_registers() { hints[usize::from(register)] = None; }
+    for register in instruction.written_registers() {
+        hints[usize::from(register)] = None;
+    }
 }
 
 fn observe(slot: &mut Candidates, target: u32) {
-    if !slot.contains(&target) { slot.push(target) }
+    if !slot.contains(&target) {
+        slot.push(target)
+    }
 }
 
 /// The one body `targets` names, as a definition.
 fn single(targets: Option<&Candidates>) -> Option<Definition> {
-    match targets.map(|targets| targets.as_slice()) { Some(&[target]) => Some(Definition::Closure(target)), _ => None }
+    match targets.map(|targets| targets.as_slice()) {
+        Some(&[target]) => Some(Definition::Closure(target)),
+        _ => None,
+    }
 }
 
 impl Hints {
     fn new(program: &quench_runtime::ResidualProgram) -> Self {
-        let mut names: Vec<_> = program.atoms.iter().enumerate().map(|(atom, name)|
-            (name, Atom::try_from(atom).expect("validated atom index"))).collect();
+        let mut names: Vec<_> = program
+            .atoms
+            .iter()
+            .enumerate()
+            .map(|(atom, name)| (name, Atom::try_from(atom).expect("validated atom index")))
+            .collect();
         names.sort_unstable_by_key(|&(name, _)| name);
-        let constant_names = program.constants.iter().map(|constant| match constant {
-            Constant::String(name) => names.binary_search_by(|(candidate, _)| candidate.cmp(&name.as_ref())).ok().map(|index| names[index].1),
-            _ => None,
-        }).collect();
+        let constant_names = program
+            .constants
+            .iter()
+            .map(|constant| match constant {
+                Constant::String(name) => names
+                    .binary_search_by(|(candidate, _)| candidate.cmp(&name.as_ref()))
+                    .ok()
+                    .map(|index| names[index].1),
+                _ => None,
+            })
+            .collect();
         let atoms = vec![Candidates::new(); program.atoms.len()];
-        Self { methods: atoms.clone(), named: atoms, captured: Vec::new(), offsets: Vec::with_capacity(program.function_count() + 1),
-            parents: Vec::with_capacity(program.function_count()), params: Vec::with_capacity(program.function_count()), constant_names }
+        Self {
+            methods: atoms.clone(),
+            named: atoms,
+            captured: Vec::new(),
+            offsets: Vec::with_capacity(program.function_count() + 1),
+            parents: Vec::with_capacity(program.function_count()),
+            params: Vec::with_capacity(program.function_count()),
+            constant_names,
+        }
     }
 
     /// The bodies the slot a capture of function `id` reads holds. The lexical owner and
     /// source slot come from the same layout as capture execution: this identifies a possible
     /// body, never the closure; admission checks its body, and captures read its environment.
     fn captured(&self, id: usize, instruction: WideInstruction) -> Option<&Candidates> {
-        let owner = (0..=instruction.capture_depth()).try_fold(id, |owner, _|
-            self.parents.get(owner).copied().flatten().map(|parent| parent as usize))?;
-        let end = self.offsets.get(owner + 1).copied().unwrap_or(self.captured.len());
+        let owner = (0..=instruction.capture_depth()).try_fold(id, |owner, _| {
+            self.parents
+                .get(owner)
+                .copied()
+                .flatten()
+                .map(|parent| parent as usize)
+        })?;
+        let end = self
+            .offsets
+            .get(owner + 1)
+            .copied()
+            .unwrap_or(self.captured.len());
         self.captured[self.offsets[owner]..end].get(usize::from(instruction.capture_slot()))
     }
 
@@ -86,25 +130,49 @@ impl Hints {
         self.offsets.push(start);
         self.parents.push(function.parent);
         self.params.push(function.params);
-        self.captured.resize(start + usize::from(function.locals), Candidates::new());
+        self.captured
+            .resize(start + usize::from(function.locals), Candidates::new());
         let mut definitions = vec![None; usize::from(function.registers)];
         for instruction in function.instructions() {
             self.note_store(start, function, instruction, &definitions);
             let value = self.definition(id, instruction, &definitions);
             clear_written_hints(&mut definitions, instruction);
-            if let Some(register) = instruction.defined_register() { definitions[usize::from(register)] = value; }
-            if instruction.op().control_flow_layout() != ControlFlowLayout::Fallthrough { definitions.fill(None); }
+            if let Some(register) = instruction.defined_register() {
+                definitions[usize::from(register)] = value;
+            }
+            if instruction.op().control_flow_layout() != ControlFlowLayout::Fallthrough {
+                definitions.fill(None);
+            }
         }
     }
 
     /// Notes the body a store of a closure names: a method's (`note_method`), a local's, or a
     /// global's by name (a script root's function is both its global's and its same-named
     /// slot's, which its functions capture).
-    fn note_store(&mut self, start: usize, function: &Function, instruction: WideInstruction, definitions: &[Option<Definition>]) {
-        if !crate::compiled::meaning_compiled::writes_register_a(instruction) { return; }
-        let Some(Definition::Closure(target)) = definitions.get(usize::from(instruction.register_a())).copied().flatten() else { return };
+    fn note_store(
+        &mut self,
+        start: usize,
+        function: &Function,
+        instruction: WideInstruction,
+        definitions: &[Option<Definition>],
+    ) {
+        if !crate::compiled::meaning_compiled::writes_register_a(instruction) {
+            return;
+        }
+        let Some(Definition::Closure(target)) = definitions
+            .get(usize::from(instruction.register_a()))
+            .copied()
+            .flatten()
+        else {
+            return;
+        };
         self.note_method(instruction, target, definitions);
-        if let Some(slot) = function.stored_slot(instruction).and_then(|slot| self.captured[start..].get_mut(slot)) { observe(slot, target); }
+        if let Some(slot) = function
+            .stored_slot(instruction)
+            .and_then(|slot| self.captured[start..].get_mut(slot))
+        {
+            observe(slot, target);
+        }
         if super::super::meaning_compiled::stores_name(instruction) {
             observe(&mut self.named[instruction.atom_index() as usize], target);
         }
@@ -113,39 +181,106 @@ impl Hints {
     /// Notes `target` stored as a data property, or as a method record's of a literal name:
     /// class definitions use an explicit key register, and a computed key or accessor
     /// result remains dynamic.
-    fn note_method(&mut self, instruction: WideInstruction, target: u32, definitions: &[Option<Definition>]) {
+    fn note_method(
+        &mut self,
+        instruction: WideInstruction,
+        target: u32,
+        definitions: &[Option<Definition>],
+    ) {
         let decoded = crate::compiled::decoded(instruction);
         let atom = if let Some(quench_runtime::staged::Operation::SetField { base, .. }) = decoded {
             // A store to a register receiver names its atom; a store to `this` names none.
             base.map(|_| instruction.atom_index())
-        } else if matches!(decoded, Some(quench_runtime::staged::Operation::Protocol {
-            step: quench_runtime::staged::Protocol::Class(quench_runtime::staged::protocol_classes::ClassStep::DefineField { .. }), .. })) {
+        } else if matches!(
+            decoded,
+            Some(quench_runtime::staged::Operation::Protocol {
+                step: quench_runtime::staged::Protocol::Class(
+                    quench_runtime::staged::protocol_classes::ClassStep::DefineField { .. }
+                ),
+                ..
+            })
+        ) {
             Some(instruction.atom_index())
-        } else if matches!(decoded, Some(quench_runtime::staged::Operation::Protocol {
-                step: quench_runtime::staged::Protocol::Literal(quench_runtime::staged::protocol_literals::LiteralStep::DefinePropertyRecord { .. }), .. }))
-            && matches!(instruction.property_definition_mode(), Some(PropertyDefinitionMode::Method | PropertyDefinitionMode::ReadonlyMethod))
-            && let Some(Definition::Name(atom)) = definitions[usize::from(instruction.register_c())] {
+        } else if matches!(
+            decoded,
+            Some(quench_runtime::staged::Operation::Protocol {
+                step: quench_runtime::staged::Protocol::Literal(
+                    quench_runtime::staged::protocol_literals::LiteralStep::DefinePropertyRecord { .. }
+                ),
+                ..
+            })
+        ) && matches!(
+            instruction.property_definition_mode(),
+            Some(PropertyDefinitionMode::Method | PropertyDefinitionMode::ReadonlyMethod)
+        ) && let Some(Definition::Name(atom)) =
+            definitions[usize::from(instruction.register_c())]
+        {
             Some(atom)
-        } else { None };
-        if let Some(atom) = atom { observe(&mut self.methods[atom as usize], target); }
+        } else {
+            None
+        };
+        if let Some(atom) = atom {
+            observe(&mut self.methods[atom as usize], target);
+        }
     }
 
     /// What `instruction` of function `id` defines its result as.
-    fn definition(&self, id: usize, instruction: WideInstruction, definitions: &[Option<Definition>]) -> Option<Definition> {
+    fn definition(
+        &self,
+        id: usize,
+        instruction: WideInstruction,
+        definitions: &[Option<Definition>],
+    ) -> Option<Definition> {
         let decoded = crate::compiled::decoded(instruction);
         match () {
-            _ if matches!(decoded, Some(quench_runtime::staged::Operation::Protocol {
-                    step: quench_runtime::staged::Protocol::Literal(quench_runtime::staged::protocol_literals::LiteralStep::Closure { .. }), .. })) =>
-                Some(Definition::Closure(instruction.closure_function_index())),
-            _ if quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction).is_some() =>
-                self.constant_names.get(instruction.constant_index()).copied().flatten().map(Definition::Name),
-            _ if matches!(decoded, Some(quench_runtime::staged::Operation::Move { .. })) => definitions.get(usize::from(instruction.register_b())).copied().flatten(),
-            _ if quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()).is_some()
-                || matches!(decoded, Some(quench_runtime::staged::Operation::GlobalTypeof { .. })) =>
-                single(self.named.get(instruction.atom_index() as usize)),
+            _ if matches!(
+                decoded,
+                Some(quench_runtime::staged::Operation::Protocol {
+                    step: quench_runtime::staged::Protocol::Literal(
+                        quench_runtime::staged::protocol_literals::LiteralStep::Closure { .. }
+                    ),
+                    ..
+                })
+            ) =>
+            {
+                Some(Definition::Closure(instruction.closure_function_index()))
+            }
+            _ if quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)
+                .is_some() =>
+            {
+                self.constant_names
+                    .get(instruction.constant_index())
+                    .copied()
+                    .flatten()
+                    .map(Definition::Name)
+            }
+            _ if matches!(
+                decoded,
+                Some(quench_runtime::staged::Operation::Move { .. })
+            ) =>
+            {
+                definitions
+                    .get(usize::from(instruction.register_b()))
+                    .copied()
+                    .flatten()
+            }
+            _ if quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ())
+                .is_some()
+                || matches!(
+                    decoded,
+                    Some(quench_runtime::staged::Operation::GlobalTypeof { .. })
+                ) =>
+            {
+                single(self.named.get(instruction.atom_index() as usize))
+            }
             // A store's definition defines no register, so only a load's reaches `definitions`.
-            _ if matches!(crate::compiled::decoded_completed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) =>
-                single(self.captured(id, instruction)),
+            _ if matches!(
+                crate::compiled::decoded_completed(instruction),
+                Some(quench_runtime::staged::Operation::LoadCapture { .. })
+            ) =>
+            {
+                single(self.captured(id, instruction))
+            }
             _ => None,
         }
     }
@@ -156,10 +291,20 @@ impl Hints {
     /// is sound: each target sits behind its body guard and every other callee calls generically.
     fn narrow(&self, candidates: &[u32], argc: u16) -> StaticTargets {
         let width = super::super::tier_policy::POLYMORPHISM;
-        if candidates.len() <= width { return candidates.iter().copied().collect(); }
-        let matching: StaticTargets = candidates.iter().copied()
-            .filter(|&target| self.params.get(target as usize) == Some(&argc)).take(width + 1).collect();
-        if matching.len() <= width { matching } else { StaticTargets::new() }
+        if candidates.len() <= width {
+            return candidates.iter().copied().collect();
+        }
+        let matching: StaticTargets = candidates
+            .iter()
+            .copied()
+            .filter(|&target| self.params.get(target as usize) == Some(&argc))
+            .take(width + 1)
+            .collect();
+        if matching.len() <= width {
+            matching
+        } else {
+            StaticTargets::new()
+        }
     }
 
     /// The targets of function `id`'s calls, per PC.

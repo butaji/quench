@@ -30,7 +30,10 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { iterations: DEFAULT_ITERATIONS, sink: Sink::Print }
+        Self {
+            iterations: DEFAULT_ITERATIONS,
+            sink: Sink::Print,
+        }
     }
 }
 
@@ -67,7 +70,11 @@ fn driver(blocks: usize, iterations: u32, in_function: bool) -> String {
         .map(|k| format!("    try {{ mix(f{k}(i)); }} catch (e) {{ mix(e.name); }}\n"))
         .collect();
     let body = format!("for (let i = 0; i < {iterations}; i++) {{\n{calls}}}\n");
-    if in_function { format!("function main() {{\n{body}}}\nmain();\n") } else { body }
+    if in_function {
+        format!("function main() {{\n{body}}}\nmain();\n")
+    } else {
+        body
+    }
 }
 
 fn sink(sink: Sink) -> &'static str {
@@ -81,7 +88,9 @@ fn sink(sink: Sink) -> &'static str {
 pub fn generate(seed: u64, options: Options) -> Program {
     let mut rng = Rng::new(seed);
     let blocks = rng.range(MIN_BLOCKS, MAX_BLOCKS) as usize;
-    let chosen: Vec<&Feature> = (0..blocks).map(|_| &FEATURES[rng.below(FEATURES.len())]).collect();
+    let chosen: Vec<&Feature> = (0..blocks)
+        .map(|_| &FEATURES[rng.below(FEATURES.len())])
+        .collect();
     let mut source = String::from(PRELUDE);
     for (block, feature) in chosen.iter().enumerate() {
         source.push_str(&fill(feature, block, &mut rng));
@@ -89,7 +98,11 @@ pub fn generate(seed: u64, options: Options) -> Program {
     }
     source.push_str(&driver(blocks, options.iterations, rng.chance()));
     source.push_str(sink(options.sink));
-    Program { seed, features: chosen.iter().map(|feature| feature.name).collect(), source }
+    Program {
+        seed,
+        features: chosen.iter().map(|feature| feature.name).collect(),
+        source,
+    }
 }
 
 /// Every feature name, for coverage reports.
@@ -106,14 +119,18 @@ mod tests {
     #[test]
     fn a_seed_fixes_the_program() {
         for seed in 0..SEEDS {
-            assert_eq!(generate(seed, Options::default()), generate(seed, Options::default()));
+            assert_eq!(
+                generate(seed, Options::default()),
+                generate(seed, Options::default())
+            );
         }
     }
 
     #[test]
     fn different_seeds_give_different_programs() {
-        let distinct: std::collections::HashSet<String> =
-            (0..SEEDS).map(|seed| generate(seed, Options::default()).source).collect();
+        let distinct: std::collections::HashSet<String> = (0..SEEDS)
+            .map(|seed| generate(seed, Options::default()).source)
+            .collect();
         assert!(distinct.len() > SEEDS as usize * 9 / 10);
     }
 
@@ -133,15 +150,30 @@ mod tests {
 
     #[test]
     fn the_corpus_reaches_every_feature() {
-        let seen: std::collections::HashSet<&str> =
-            (0..SEEDS).flat_map(|seed| generate(seed, Options::default()).features).collect();
+        let seen: std::collections::HashSet<&str> = (0..SEEDS)
+            .flat_map(|seed| generate(seed, Options::default()).features)
+            .collect();
         assert_eq!(seen.len(), feature_names().count());
     }
 
     #[test]
     fn the_sink_and_iterations_are_options() {
-        let print = generate(1, Options { iterations: 5, sink: Sink::Print }).source;
-        let answer = generate(1, Options { iterations: 5, sink: Sink::Answer }).source;
+        let print = generate(
+            1,
+            Options {
+                iterations: 5,
+                sink: Sink::Print,
+            },
+        )
+        .source;
+        let answer = generate(
+            1,
+            Options {
+                iterations: 5,
+                sink: Sink::Answer,
+            },
+        )
+        .source;
         assert!(print.contains("console.log") && print.contains("i < 5;"));
         assert!(answer.contains("globalThis.answer = h"));
     }

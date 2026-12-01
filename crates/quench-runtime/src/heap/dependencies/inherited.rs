@@ -82,14 +82,18 @@ impl InternedChains {
         }
         let hash = Self::hash(shapes);
         let words = &self.words;
-        if let Some(&offset) = self.index.find(hash, |&offset| Self::at(words, offset) == shapes) {
+        if let Some(&offset) = self
+            .index
+            .find(hash, |&offset| Self::at(words, offset) == shapes)
+        {
             return offset;
         }
         self.words.push(shapes.len() as u32);
         let offset = u32::try_from(self.words.len()).expect("interned chains fit u32");
         self.words.extend_from_slice(shapes);
         let words = &self.words;
-        self.index.insert_unique(hash, offset, |&offset| Self::hash(Self::at(words, offset)));
+        self.index
+            .insert_unique(hash, offset, |&offset| Self::hash(Self::at(words, offset)));
         offset
     }
 
@@ -97,7 +101,10 @@ impl InternedChains {
     /// starts at.
     #[inline(always)]
     pub(crate) fn get(&self, offset: u32, len: usize) -> &[u32] {
-        self.words.get(offset as usize..).and_then(|chain| chain.get(..len)).unwrap_or(&[])
+        self.words
+            .get(offset as usize..)
+            .and_then(|chain| chain.get(..len))
+            .unwrap_or(&[])
     }
 
     /// Drops every chain: no entry names one any more.
@@ -156,7 +163,9 @@ impl Dependencies {
     /// The prototype shapes `cache`'s chain names, nearest first.
     #[inline(always)]
     pub(crate) fn inherited_chain(&self, cache: &InheritedFieldCache) -> &[u32] {
-        self.table().inherited_chains.get(cache.chain, usize::from(cache.depth))
+        self.table()
+            .inherited_chains
+            .get(cache.chain, usize::from(cache.depth))
     }
 
     /// Adds `cache` as a new inherited entry, and its index.

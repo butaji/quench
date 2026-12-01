@@ -21,7 +21,10 @@ fn lane_global_undefined_reads_keep_binding_semantics() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "lane-global-undefined.js").unwrap();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["1 w  undefinedtrue undefinedtrue"]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["1 w  undefinedtrue undefinedtrue"]
+    );
 }
 
 #[test]
@@ -54,7 +57,11 @@ fn legacy_date_strings_parse_like_node() {
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_static_global_name_loads_keep_exact_fallbacks() {
-    assert_lane_matches_interpreter(LANE_STATIC_GLOBAL_NAME_LOADS_KEEP_EXACT_FALLBACKS_SOURCE, "js-jit-general-static-names.js", &["nameLoadResult"]);
+    assert_lane_matches_interpreter(
+        LANE_STATIC_GLOBAL_NAME_LOADS_KEEP_EXACT_FALLBACKS_SOURCE,
+        "js-jit-general-static-names.js",
+        &["nameLoadResult"],
+    );
 }
 
 #[test]
@@ -81,7 +88,11 @@ fn lexical_slots_read_only_after_initialization_become_plain_and_keep_their_dead
     let proven = program
         .functions
         .iter()
-        .find(|function| function.name.is_some_and(|atom| program.atoms[atom as usize] == *"proven"))
+        .find(|function| {
+            function
+                .name
+                .is_some_and(|atom| program.atoms[atom as usize] == *"proven")
+        })
         .unwrap();
     assert!(
         proven
@@ -116,8 +127,14 @@ print(JSON.stringify(out));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "typeof-pairs.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r#"[1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,false,"xy",true,false,"if-same","if-diff"]"#]);
+    vm.execute(&Engine::specialize(source, "typeof-pairs.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r#"[1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,0,1,0,1,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,false,"xy",true,false,"if-same","if-diff"]"#
+        ]
+    );
 }
 
 #[cfg(not(quench_profiled))]
@@ -202,11 +219,14 @@ check(hot(readG), 12000, 'property after lexical declarations');
     };
     assert!(held(&vm) > 0, "the hot reads hold global-object hints");
     // A later Script's `let` shadows the global property; reading it first is a TDZ error.
-    let error = vm.eval_script_source(&program, "readL(); let L = 20;", "global-lexical.js").unwrap_err();
+    let error = vm
+        .eval_script_source(&program, "readL(); let L = 20;", "global-lexical.js")
+        .unwrap_err();
     assert!(vm.format_error(&program, &error).contains("ReferenceError"));
     // Declaring `L` cleared every hint, whatever name it holds (`Vm::note_global_lexical_names`).
     assert_eq!(held(&vm), 0);
-    vm.eval_script_source(&program, later, "global-reads-later.js").unwrap();
+    vm.eval_script_source(&program, later, "global-reads-later.js")
+        .unwrap();
 }
 
 #[test]
@@ -214,7 +234,11 @@ fn global_lexical_name_reads_follow_their_binding() {
     // Scripts share one realm's global lexical scope. The second script reads `x` by name (a
     // free name there) in a hot loop, reassigns it, declares `y`, and reads `later` in its TDZ;
     // the third reads `x` after the reassignment. Node prints "2014 ReferenceError 3".
-    let first = Engine::specialize("let x = 1; function f() { return x; } var result = f();", "global-lexical-names.js").unwrap();
+    let first = Engine::specialize(
+        "let x = 1; function f() { return x; } var result = f();",
+        "global-lexical-names.js",
+    )
+    .unwrap();
     let later = r#"
 function readX() { return x; }
 let total = 0;
@@ -232,11 +256,20 @@ result = [total, early].join(' ');
 "#;
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&first).unwrap();
-    vm.eval_script_source(&first, later, "global-lexical-names-later.js").unwrap();
-    vm.eval_script_source(&first, "let z = readX() + 1; result += ' ' + z;", "global-lexical-names-last.js").unwrap();
+    vm.eval_script_source(&first, later, "global-lexical-names-later.js")
+        .unwrap();
+    vm.eval_script_source(
+        &first,
+        "let z = readX() + 1; result += ' ' + z;",
+        "global-lexical-names-last.js",
+    )
+    .unwrap();
     let name = vm.intern_atom("result");
     let value = vm.own_property(vm.realm.globals, name).unwrap();
-    assert_eq!(vm.to_string(&first, value).unwrap(), "2014 ReferenceError 3");
+    assert_eq!(
+        vm.to_string(&first, value).unwrap(),
+        "2014 ReferenceError 3"
+    );
 }
 
 #[test]
@@ -244,13 +277,20 @@ fn global_declarations_survive_abrupt_script_evaluation() {
     let program = Engine::specialize_unspecialized("", "initial-script.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let error = vm.eval_script_source(&program, "throw 1; let laterBinding;", "later-script.js").unwrap_err();
+    let error = vm
+        .eval_script_source(&program, "throw 1; let laterBinding;", "later-script.js")
+        .unwrap_err();
     assert_eq!(error.thrown_value(), Some(Value::number(1.0)));
     let atom = vm.lookup_atom("laterBinding").unwrap();
     assert!(vm.realm.global_lexical_declarations.contains(&atom));
-    assert_eq!(vm.realm.global_lexical_bindings.get(&atom), Some(&Value::DELETED));
+    assert_eq!(
+        vm.realm.global_lexical_bindings.get(&atom),
+        Some(&Value::DELETED)
+    );
     let reference = vm.resolve_name(&program, atom, true).unwrap();
-    let error = vm.store_resolved_name(&program, reference, atom, Value::number(2.0), true).unwrap_err();
+    let error = vm
+        .store_resolved_name(&program, reference, atom, Value::number(2.0), true)
+        .unwrap_err();
     assert!(vm.format_error(&program, &error).contains("ReferenceError"));
 }
 

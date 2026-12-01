@@ -27,7 +27,10 @@ impl Vm {
 
     /// The `WeakRef` constructor and its prototype, built when script first observes the global
     /// `WeakRef`.
-    pub(in crate::vm) fn install_weak_ref(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_weak_ref(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let weak_ref = self.native_value(Native::WeakRef);
         self.weak_ref_proto = self.object();
         self.install_weak_ref_prototype(program, weak_ref, self.weak_ref_proto)?;
@@ -85,9 +88,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let weak_map = self.native_with_realm(Native::WeakMap, Value::NULL, global);
         self.set_builtin_function_name(weak_map, "WeakMap")?;
-        let weak_map_prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let weak_map_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_weak_map_prototype(program, weak_map, weak_map_prototype)?;
         self.set_builtin_value_named(weak_map, "prototype", weak_map_prototype)?;
         self.set_constructor_prototype_attributes(weak_map);
@@ -95,9 +96,7 @@ impl Vm {
 
         let weak_set = self.native_with_realm(Native::WeakSet, Value::NULL, global);
         self.set_builtin_function_name(weak_set, "WeakSet")?;
-        let weak_set_prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let weak_set_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.set_builtin_value_named(weak_set, "prototype", weak_set_prototype)?;
         self.set_builtin_value_named(weak_set_prototype, "constructor", weak_set)?;
         self.install_native_rows(program, weak_set_prototype, Holder::WeakSetPrototype)?;
@@ -106,9 +105,7 @@ impl Vm {
 
         let weak_ref = self.native_with_realm(Native::WeakRef, Value::NULL, global);
         self.set_builtin_function_name(weak_ref, "WeakRef")?;
-        let weak_ref_prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let weak_ref_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_weak_ref_prototype(program, weak_ref, weak_ref_prototype)?;
         self.install_builtin_to_string_tag(weak_ref_prototype, "WeakRef")?;
         self.set_builtin_value_named(weak_ref, "prototype", weak_ref_prototype)?;
@@ -116,7 +113,10 @@ impl Vm {
         self.set_builtin_value_named(global, "WeakRef", weak_ref)
     }
 
-    pub(in crate::vm) fn install_collections(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_collections(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let map = self.native_value(Native::Map);
         self.map_proto = self.object();
         self.install_map(program, self.realm.globals, map, self.map_proto)?;
@@ -180,9 +180,7 @@ impl Vm {
         set: Value,
         prototype_parent: Value,
     ) -> Result<Value, JsError> {
-        let set_proto = self
-            .heap
-            .alloc_object(Self::empty_object(prototype_parent));
+        let set_proto = self.heap.alloc_object(Self::empty_object(prototype_parent));
         let global = self.function_realm(program, set)?;
         self.realm
             .intrinsics

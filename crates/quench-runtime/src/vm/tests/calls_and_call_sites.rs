@@ -67,7 +67,8 @@ fn lane_forwarded_calls_run_callees_of_other_programs_in_their_program() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-cross-program-forwarded.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-cross-program-forwarded.js").unwrap())
+        .unwrap();
     let expected = (0..24)
         .map(|i| format!("global,global,object,key{0}+key{0}x", i % 2))
         .collect::<Vec<_>>()
@@ -111,8 +112,14 @@ print(JSON.stringify(out));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "cross-program-applies.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r#"["object:0:x:2","u:0::1","object:0:y:2","object:::0","object:0:z:3","object:0:1","object:0:1","object::0","t0:0:1","t0:0:2",6,"RangeErrorr0","RangeErrorr0","TypeError","TypeError","object:al:b:2","object::hole:2","g","object:got:2:2","object:B:0:2","object:B:c:2","object:B:d:2","object:A1:A2:2","object:1:x:2","u:1::1","object:1:y:2","object:::0","object:1:z:3","object:1:1","object:1:1","object::0","t1:1:1","t1:1:2",6,"RangeErrorr1","RangeErrorr1","TypeError","TypeError","object:al:b:2","object::hole:2","g","object:got:2:2","object:B:1:2","object:B:c:2","object:B:d:2","object:A1:A2:2","object:2:x:2","u:2::1","object:2:y:2","object:::0","object:2:z:3","object:2:1","object:2:1","object::0","t2:2:1","t2:2:2",6,"RangeErrorr2","RangeErrorr2","TypeError","TypeError","object:al:b:2","object::hole:2","g","object:got:2:2","object:B:2:2","object:B:c:2","object:B:d:2","object:A1:A2:2","0-0,1-1,2-2"]"#]);
+    vm.execute(&Engine::specialize(source, "cross-program-applies.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r#"["object:0:x:2","u:0::1","object:0:y:2","object:::0","object:0:z:3","object:0:1","object:0:1","object::0","t0:0:1","t0:0:2",6,"RangeErrorr0","RangeErrorr0","TypeError","TypeError","object:al:b:2","object::hole:2","g","object:got:2:2","object:B:0:2","object:B:c:2","object:B:d:2","object:A1:A2:2","object:1:x:2","u:1::1","object:1:y:2","object:::0","object:1:z:3","object:1:1","object:1:1","object::0","t1:1:1","t1:1:2",6,"RangeErrorr1","RangeErrorr1","TypeError","TypeError","object:al:b:2","object::hole:2","g","object:got:2:2","object:B:1:2","object:B:c:2","object:B:d:2","object:A1:A2:2","object:2:x:2","u:2::1","object:2:y:2","object:::0","object:2:z:3","object:2:1","object:2:1","object::0","t2:2:1","t2:2:2",6,"RangeErrorr2","RangeErrorr2","TypeError","TypeError","object:al:b:2","object::hole:2","g","object:got:2:2","object:B:2:2","object:B:c:2","object:B:d:2","object:A1:A2:2","0-0,1-1,2-2"]"#
+        ]
+    );
 }
 
 #[test]
@@ -126,50 +133,124 @@ fn inlined_recovery_keeps_parameters_observable_through_legacy_arguments() {
       for (let i = 0; i < 2000; i++) sum += step.call(receiver, 1);
       globalThis.answer = sum;
     })();"#, "inline-legacy-recovery.js").unwrap();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
         let atom = vm.intern_atom("answer");
-        assert_eq!(vm.own_property(vm.realm.globals, atom), Some(Value::number(28000.0)));
+        assert_eq!(
+            vm.own_property(vm.realm.globals, atom),
+            Some(Value::number(28000.0))
+        );
         let atom = vm.intern_atom("receiver");
         let receiver = vm.own_property(vm.realm.globals, atom).unwrap();
         let atom = vm.intern_atom("entry");
         let caller = vm.own_property(vm.realm.globals, atom).unwrap();
         let atom = vm.intern_atom("add");
         let callee = vm.own_property(receiver, atom).unwrap();
-        let crate::heap::FunctionKind::User(_, caller_id) = vm.heap.function(caller).unwrap().kind else { panic!("script caller") };
-        let crate::heap::FunctionKind::User(_, callee_id) = vm.heap.function(callee).unwrap().kind else { panic!("script callee") };
+        let crate::heap::FunctionKind::User(_, caller_id) = vm.heap.function(caller).unwrap().kind
+        else {
+            panic!("script caller")
+        };
+        let crate::heap::FunctionKind::User(_, callee_id) = vm.heap.function(callee).unwrap().kind
+        else {
+            panic!("script callee")
+        };
         let body = program.function(caller_id as usize);
         let callee_body = program.function(callee_id as usize);
-        let call = body.instructions().position(|instruction| instruction.op() == crate::bytecode::Op::Call).unwrap();
+        let call = body
+            .instructions()
+            .position(|instruction| instruction.op() == crate::bytecode::Op::Call)
+            .unwrap();
         let mut targets = vec![None; body.code.len()];
-        targets[call] = Some(crate::vm::engine_types::CallTarget { callee: crate::vm::engine_types::CalleeBinding::Identity(callee), function: callee_id });
+        targets[call] = Some(crate::vm::engine_types::CallTarget {
+            callee: crate::vm::engine_types::CalleeBinding::Identity(callee),
+            function: callee_id,
+        });
         let callee_captures = vm.callee_capture_slots(callee);
-        let method = vm.compile_lane_method(&program, caller_id, &|function, pc| if function == caller_id { targets.get(pc as usize).copied().flatten().into_iter().collect() } else { Vec::new() }, &|_| callee_captures, Vec::new(), &[])
+        let method = vm
+            .compile_lane_method(
+                &program,
+                caller_id,
+                &|function, pc| {
+                    if function == caller_id {
+                        targets
+                            .get(pc as usize)
+                            .copied()
+                            .flatten()
+                            .into_iter()
+                            .collect()
+                    } else {
+                        Vec::new()
+                    }
+                },
+                &|_| callee_captures,
+                Vec::new(),
+                &[],
+            )
             .expect("legacy-observable inlined unit");
         let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
-        let parameter = body.parameter_registers.or_else(|| body.promoted_register(0)).unwrap();
+        let parameter = body
+            .parameter_registers
+            .or_else(|| body.promoted_register(0))
+            .unwrap();
         registers[usize::from(parameter)] = Value::number(5.0);
         let env = vm.heap.function(caller).unwrap().env;
         let (slots, _) = vm.environment_capture_slots(env, false, 0).unwrap();
         let slots = slots.dense_storage().unwrap();
-        let exit = vm.run_lane_method(&method, false, super::super::program_store::ProgramId::MAIN,
-            &program, registers.as_mut_ptr(), receiver, slots, std::ptr::null_mut());
-        assert_eq!(registers[usize::from(parameter)], Value::number(6.0), "suspended caller retains its reflected parameter");
-        let crate::vm::engine_types::LaneExit::Inlined { frame, pc } = exit else { panic!("expected exact callee exit, got {exit:?}") };
+        let exit = vm.run_lane_method(
+            &method,
+            false,
+            super::super::program_store::ProgramId::MAIN,
+            &program,
+            registers.as_mut_ptr(),
+            receiver,
+            slots,
+            std::ptr::null_mut(),
+        );
+        assert_eq!(
+            registers[usize::from(parameter)],
+            Value::number(6.0),
+            "suspended caller retains its reflected parameter"
+        );
+        let crate::vm::engine_types::LaneExit::Inlined { frame, pc } = exit else {
+            panic!("expected exact callee exit, got {exit:?}")
+        };
         assert_eq!(frame, 0);
-        assert_eq!(callee_body.instructions().nth(pc as usize).unwrap().op(), crate::bytecode::Op::GetField);
-        let parameter = callee_body.parameter_registers.or_else(|| callee_body.promoted_register(0)).unwrap();
+        assert_eq!(
+            callee_body.instructions().nth(pc as usize).unwrap().op(),
+            crate::bytecode::Op::GetField
+        );
+        let parameter = callee_body
+            .parameter_registers
+            .or_else(|| callee_body.promoted_register(0))
+            .unwrap();
         let mut recovered = Value::UNDEFINED;
         let scratch = usize::from(method.inlined[frame].base - method.caller_registers());
-        Vm::scratch_in_lane(scratch, usize::from(callee_body.registers), |register, value| {
-            if register == parameter { recovered = value; }
-        });
-        assert_eq!(recovered, Value::number(7.0), "recovery retains the changed reflected parameter");
+        Vm::scratch_in_lane(
+            scratch,
+            usize::from(callee_body.registers),
+            |register, value| {
+                if register == parameter {
+                    recovered = value;
+                }
+            },
+        );
+        assert_eq!(
+            recovered,
+            Value::number(7.0),
+            "recovery retains the changed reflected parameter"
+        );
         let atom = vm.intern_atom("calls");
-        assert_eq!(vm.own_property(receiver, atom), Some(Value::number(2001.0)), "store runs exactly once before recovery");
+        assert_eq!(
+            vm.own_property(receiver, atom),
+            Some(Value::number(2001.0)),
+            "store runs exactly once before recovery"
+        );
     }
 }
 
@@ -192,18 +273,31 @@ fn set_function_name_runs_the_staged_naming_row_from_the_site_it_recorded() {
     "#;
     let program = Engine::specialize(source, "function-name-row.js").unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
         let global = vm.realm.globals;
         let atom = vm.intern_atom("answer");
-        let answer = vm.own_property(global, atom).and_then(|value| vm.heap.string(value).map(|text| text.to_string()));
+        let answer = vm
+            .own_property(global, atom)
+            .and_then(|value| vm.heap.string(value).map(|text| text.to_string()));
         answers.push(answer);
     }
-    assert!(answers[0].as_deref().is_some_and(|text| text.starts_with("f,function,f,string,f,string")));
-    assert!(answers[0].as_deref().is_some_and(|text| text.ends_with("|g|false")));
+    assert!(
+        answers[0]
+            .as_deref()
+            .is_some_and(|text| text.starts_with("f,function,f,string,f,string"))
+    );
+    assert!(
+        answers[0]
+            .as_deref()
+            .is_some_and(|text| text.ends_with("|g|false"))
+    );
     assert_eq!(answers[0], answers[1]);
 }
 
@@ -214,11 +308,19 @@ fn non_callable_call_sites_derive_from_source_at_the_first_error() {
         call(); call();\n\
         try { new o.a(); } catch (error) { print(error.message); }";
     let program = Engine::specialize(source, "call-sites.js").unwrap();
-    assert!(program.source.as_ref().unwrap().call_sites.get().is_none(), "compilation parses no call sites");
+    assert!(
+        program.source.as_ref().unwrap().call_sites.get().is_none(),
+        "compilation parses no call sites"
+    );
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&program).unwrap();
-    assert_eq!(*output.borrow(), [
-        "o.a.b is not a function", "o.a.b is not a function", "o.a is not a constructor",
-    ]);
+    assert_eq!(
+        *output.borrow(),
+        [
+            "o.a.b is not a function",
+            "o.a.b is not a function",
+            "o.a is not a constructor",
+        ]
+    );
 }

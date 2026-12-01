@@ -44,13 +44,20 @@ unsafe fn loaded_openssl_version() -> Option<String> {
         return None;
     }
     // SAFETY: the symbol is OpenSSL's `const char *OpenSSL_version(int)`.
-    let version: unsafe extern "C" fn(libc::c_int) -> *const libc::c_char = unsafe { std::mem::transmute(symbol) };
+    let version: unsafe extern "C" fn(libc::c_int) -> *const libc::c_char =
+        unsafe { std::mem::transmute(symbol) };
     let version = unsafe { version(OPENSSL_VERSION) };
     if version.is_null() {
         return None;
     }
     let version = unsafe { std::ffi::CStr::from_ptr(version) }.to_str().ok()?;
-    Some(version.strip_prefix("OpenSSL ").and_then(|version| version.split_whitespace().next()).unwrap_or("3.0.0").to_owned())
+    Some(
+        version
+            .strip_prefix("OpenSSL ")
+            .and_then(|version| version.split_whitespace().next())
+            .unwrap_or("3.0.0")
+            .to_owned(),
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -284,13 +291,15 @@ fn open_directory(path: &std::path::Path) -> std::io::Result<std::sync::Arc<std:
 impl ProcessCwd {
     pub fn from_current_directory() -> Self {
         let path = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/"));
-        Self(std::sync::Arc::new(std::sync::Mutex::new(WorkingDirectory {
-            path,
-            observed_path: None,
-            // The inherited directory can remain valid after its pathname is removed.
-            #[cfg(target_os = "linux")]
-            directory: open_directory(std::path::Path::new(".")).ok(),
-        })))
+        Self(std::sync::Arc::new(std::sync::Mutex::new(
+            WorkingDirectory {
+                path,
+                observed_path: None,
+                // The inherited directory can remain valid after its pathname is removed.
+                #[cfg(target_os = "linux")]
+                directory: open_directory(std::path::Path::new(".")).ok(),
+            },
+        )))
     }
 
     pub fn path(&self) -> std::path::PathBuf {
@@ -301,7 +310,13 @@ impl ProcessCwd {
     /// Node caches successful process.cwd observations until process.chdir.
     /// Relative filesystem and child operations continue to use directory identity.
     pub(crate) fn query_path(&self) -> std::io::Result<std::path::PathBuf> {
-        if let Some(path) = self.0.lock().expect("cwd lock poisoned").observed_path.clone() {
+        if let Some(path) = self
+            .0
+            .lock()
+            .expect("cwd lock poisoned")
+            .observed_path
+            .clone()
+        {
             return Ok(path);
         }
         let path = self.current_path()?;
@@ -534,7 +549,9 @@ impl ProcessControl {
     }
 
     pub(crate) fn uptime(&self) -> f64 {
-        quench_runtime::clock::instant_now().saturating_duration_since(self.0.started).as_secs_f64()
+        quench_runtime::clock::instant_now()
+            .saturating_duration_since(self.0.started)
+            .as_secs_f64()
     }
 
     pub(crate) fn exit_code(&self) -> Option<i32> {
@@ -644,14 +661,8 @@ pub(crate) fn shared_openssl() -> bool {
         if ssl_address.is_null() {
             return false;
         }
-        libc::dladdr(
-            host_address,
-            &mut host,
-        ) != 0
-            && libc::dladdr(
-                ssl_address,
-                &mut ssl,
-            ) != 0
+        libc::dladdr(host_address, &mut host) != 0
+            && libc::dladdr(ssl_address, &mut ssl) != 0
             && host.dli_fbase != ssl.dli_fbase
     }
     #[cfg(not(unix))]
@@ -666,7 +677,9 @@ fn sample_performance_origins() -> Option<(f64, f64)> {
     // `performance.now`'s: a real origin under virtual readings went negative once the
     // host's uptime passed the virtual clock's offset.
     let monotonic = quench_runtime::clock::monotonic_ns()?;
-    let wall = quench_runtime::clock::system_now().duration_since(std::time::UNIX_EPOCH).ok()?;
+    let wall = quench_runtime::clock::system_now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
     Some((monotonic, wall.as_secs_f64() * MICROS_PER_SECOND))
 }
 

@@ -80,31 +80,98 @@ impl Snap for property_key::PropertyKey {
 crate::snapshot::snap_struct!(PropertyAttributes { [writable, enumerable, configurable, accessor]; getter, setter });
 crate::snapshot::snap_struct!(ShapeAttributes { [writable, enumerable, configurable, accessor]; accessors });
 crate::snapshot::snap_struct!(DataAttributes { [writable, enumerable, configurable]; });
-crate::snapshot::snap_struct!(GlobalLexicalState { declarations, bindings, immutable_bindings });
-crate::snapshot::snap_struct!(ParkedRealm { global, state, prototypes, promise_constructor });
-crate::snapshot::snap_struct!(ArgumentsObjectTemplate { anchor, length_slot, callee_slot, iterator_slot });
-crate::snapshot::snap_struct!(IteratorRealmPrototypes { helper, wrapper, generator, async_generator });
-crate::snapshot::snap_struct!(ErrorRealmIntrinsics {
-    host_formatter, constructor, stack_getter, stack_setter, call_site_constructor, call_site_prototype,
+crate::snapshot::snap_struct!(GlobalLexicalState {
+    declarations,
+    bindings,
+    immutable_bindings
 });
-crate::snapshot::snap_struct!(PrivateHomeKey { environment, program, function, name });
+crate::snapshot::snap_struct!(ParkedRealm {
+    global,
+    state,
+    prototypes,
+    promise_constructor
+});
+crate::snapshot::snap_struct!(ArgumentsObjectTemplate {
+    anchor,
+    length_slot,
+    callee_slot,
+    iterator_slot
+});
+crate::snapshot::snap_struct!(IteratorRealmPrototypes {
+    helper,
+    wrapper,
+    generator,
+    async_generator
+});
+crate::snapshot::snap_struct!(ErrorRealmIntrinsics {
+    host_formatter,
+    constructor,
+    stack_getter,
+    stack_setter,
+    call_site_constructor,
+    call_site_prototype,
+});
+crate::snapshot::snap_struct!(PrivateHomeKey {
+    environment,
+    program,
+    function,
+    name
+});
 crate::snapshot::snap_struct!(RuntimeAtoms {
-    lexical_this, new_target, regexp_exec, regexp_flags, last_index, regexp_flag_accessors, then,
-    constructor, value_of, to_string, next, name, empty, value, done, iterator_return, writable, enumerable, configurable,
-    get, set,
-    bound_target, bound_this, bound_args, proxy_traps,
+    lexical_this,
+    new_target,
+    regexp_exec,
+    regexp_flags,
+    last_index,
+    regexp_flag_accessors,
+    then,
+    constructor,
+    value_of,
+    to_string,
+    next,
+    name,
+    empty,
+    value,
+    done,
+    iterator_return,
+    writable,
+    enumerable,
+    configurable,
+    get,
+    set,
+    bound_target,
+    bound_this,
+    bound_args,
+    proxy_traps,
 });
 crate::snapshot::snap_struct!(RealmIntrinsics {
-    arguments_objects, iterator_prototypes, builtin_prototypes, function_constructors,
-    promise_constructors, error_intrinsics, regexp_intrinsics, intl_number_format_constructors,
-    intl_number_format_prototypes, intl_number_format_fallback_symbols, intl_collator_constructors,
-    intl_collator_prototypes, intl_plural_rules_prototypes, intl_datetime_format_constructors,
-    intl_datetime_format_prototypes, intl_datetime_format_fallback_symbols,
-    intl_display_names_constructors, intl_display_names_prototypes,
-    intl_duration_format_constructors, intl_duration_format_prototypes,
-    intl_list_format_constructors, intl_list_format_prototypes,
-    intl_relative_time_format_prototypes, intl_segmenter_prototypes,
-    intl_segment_iterator_prototypes, intl_segments_prototypes, intl_locale_prototypes,
+    arguments_objects,
+    iterator_prototypes,
+    builtin_prototypes,
+    function_constructors,
+    promise_constructors,
+    error_intrinsics,
+    regexp_intrinsics,
+    intl_number_format_constructors,
+    intl_number_format_prototypes,
+    intl_number_format_fallback_symbols,
+    intl_collator_constructors,
+    intl_collator_prototypes,
+    intl_plural_rules_prototypes,
+    intl_datetime_format_constructors,
+    intl_datetime_format_prototypes,
+    intl_datetime_format_fallback_symbols,
+    intl_display_names_constructors,
+    intl_display_names_prototypes,
+    intl_duration_format_constructors,
+    intl_duration_format_prototypes,
+    intl_list_format_constructors,
+    intl_list_format_prototypes,
+    intl_relative_time_format_prototypes,
+    intl_segmenter_prototypes,
+    intl_segment_iterator_prototypes,
+    intl_segments_prototypes,
+    intl_locale_prototypes,
 });
 
 crate::snapshot::snapshot_enum!(dictionary_trigger: DictionaryTrigger {
@@ -146,8 +213,12 @@ const KEY_SHIFT: u32 = 4;
 fn key_words(key: property_key::PropertyKey) -> (u8, u32, u64) {
     match key {
         property_key::PropertyKey::String(atom) => (property_key_tag::STRING, atom, 0),
-        property_key::PropertyKey::Symbol(symbol) => (property_key_tag::SYMBOL, 0, symbol.to_bits()),
-        property_key::PropertyKey::Private(home, atom) => (property_key_tag::PRIVATE, atom, home.to_bits()),
+        property_key::PropertyKey::Symbol(symbol) => {
+            (property_key_tag::SYMBOL, 0, symbol.to_bits())
+        }
+        property_key::PropertyKey::Private(home, atom) => {
+            (property_key_tag::PRIVATE, atom, home.to_bits())
+        }
     }
 }
 
@@ -155,7 +226,9 @@ fn key_of_words(kind: u8, atom: u32, value: u64) -> SnapshotResult<property_key:
     Ok(match kind {
         property_key_tag::STRING => property_key::PropertyKey::String(atom),
         property_key_tag::SYMBOL => property_key::PropertyKey::Symbol(Value::from_bits(value)),
-        property_key_tag::PRIVATE => property_key::PropertyKey::Private(Value::from_bits(value), atom),
+        property_key_tag::PRIVATE => {
+            property_key::PropertyKey::Private(Value::from_bits(value), atom)
+        }
         _ => return Err(SnapshotError("invalid snapshot property key".into())),
     })
 }
@@ -184,7 +257,8 @@ const DICTIONARY_PROTOTYPE_USE: u8 = DictionaryTrigger::PrototypeUse as u8;
 const DICTIONARY_MODULE_NAMESPACE: u8 = DictionaryTrigger::ModuleNamespace as u8;
 
 fn data_bits(attributes: DataAttributes) -> u8 {
-    u8::from(attributes.writable) | u8::from(attributes.enumerable) * ENUMERABLE_FLAG
+    u8::from(attributes.writable)
+        | u8::from(attributes.enumerable) * ENUMERABLE_FLAG
         | u8::from(attributes.configurable) * CONFIGURABLE_FLAG
 }
 
@@ -206,27 +280,67 @@ fn transition_fields(shape: &Shape) -> (u8, u8, u32, u32, u64, u32) {
     match shape.transition {
         ShapeTransition::Root => (transition_tag::ROOT, 0, 0, 0, 0, 0),
         ShapeTransition::FunctionName { name } => (transition_tag::FUNCTION_NAME, 0, name, 0, 0, 0),
-        ShapeTransition::FunctionNameReconfigured => (transition_tag::FUNCTION_NAME_RECONFIGURED, 0, 0, 0, 0, 0),
-        ShapeTransition::FunctionLengthReconfigured => (transition_tag::FUNCTION_LENGTH_RECONFIGURED, 0, 0, 0, 0, 0),
-        ShapeTransition::Constructed { constructor, new_target_is_base } => {
-            (transition_tag::CONSTRUCTED, u8::from(new_target_is_base), 0, 0, constructor.to_bits(), 0)
+        ShapeTransition::FunctionNameReconfigured => {
+            (transition_tag::FUNCTION_NAME_RECONFIGURED, 0, 0, 0, 0, 0)
         }
-        ShapeTransition::Add { key, slot, attributes } => {
+        ShapeTransition::FunctionLengthReconfigured => {
+            (transition_tag::FUNCTION_LENGTH_RECONFIGURED, 0, 0, 0, 0, 0)
+        }
+        ShapeTransition::Constructed {
+            constructor,
+            new_target_is_base,
+        } => (
+            transition_tag::CONSTRUCTED,
+            u8::from(new_target_is_base),
+            0,
+            0,
+            constructor.to_bits(),
+            0,
+        ),
+        ShapeTransition::Add {
+            key,
+            slot,
+            attributes,
+        } => {
             let (kind, atom, value) = key_words(key);
-            (transition_tag::ADD, data_bits(attributes) | kind << KEY_SHIFT, atom, slot, value, 0)
+            (
+                transition_tag::ADD,
+                data_bits(attributes) | kind << KEY_SHIFT,
+                atom,
+                slot,
+                value,
+                0,
+            )
         }
         ShapeTransition::Delete { key, slot } => {
             let (kind, atom, value) = key_words(key);
-            (transition_tag::DELETE, kind << KEY_SHIFT, atom, slot, value, 0)
+            (
+                transition_tag::DELETE,
+                kind << KEY_SHIFT,
+                atom,
+                slot,
+                value,
+                0,
+            )
         }
         ShapeTransition::Vacant => (transition_tag::VACANT, 0, 0, 0, 0, 0),
         ShapeTransition::Descriptor { slot, attributes } => {
-            let bits = u8::from(attributes.writable) | u8::from(attributes.enumerable) * ENUMERABLE_FLAG
+            let bits = u8::from(attributes.writable)
+                | u8::from(attributes.enumerable) * ENUMERABLE_FLAG
                 | u8::from(attributes.configurable) * CONFIGURABLE_FLAG
                 | u8::from(attributes.accessor) * ACCESSOR_FLAG;
-            (transition_tag::DESCRIPTOR, bits, 0, slot, 0, attributes.accessors)
+            (
+                transition_tag::DESCRIPTOR,
+                bits,
+                0,
+                slot,
+                0,
+                attributes.accessors,
+            )
         }
-        ShapeTransition::Dictionary { trigger } => (transition_tag::DICTIONARY, trigger as u8, 0, 0, 0, 0),
+        ShapeTransition::Dictionary { trigger } => {
+            (transition_tag::DICTIONARY, trigger as u8, 0, 0, 0, 0)
+        }
     }
 }
 
@@ -272,7 +386,14 @@ fn bare_transition(tag: u8) -> Option<ShapeTransition> {
 }
 
 /// The transition `shape_record` wrote, from its tag, flags and operands.
-fn transition_of_fields(tag: u8, flags: u8, atom: u32, slot: u32, value: u64, extra: u32) -> SnapshotResult<ShapeTransition> {
+fn transition_of_fields(
+    tag: u8,
+    flags: u8,
+    atom: u32,
+    slot: u32,
+    value: u64,
+    extra: u32,
+) -> SnapshotResult<ShapeTransition> {
     Ok(match tag {
         transition_tag::FUNCTION_NAME => ShapeTransition::FunctionName { name: atom },
         transition_tag::CONSTRUCTED => ShapeTransition::Constructed {
@@ -284,7 +405,10 @@ fn transition_of_fields(tag: u8, flags: u8, atom: u32, slot: u32, value: u64, ex
             slot,
             attributes: data_of_bits(flags),
         },
-        transition_tag::DELETE => ShapeTransition::Delete { key: key_of_words(flags >> KEY_SHIFT, atom, value)?, slot },
+        transition_tag::DELETE => ShapeTransition::Delete {
+            key: key_of_words(flags >> KEY_SHIFT, atom, value)?,
+            slot,
+        },
         transition_tag::DESCRIPTOR => ShapeTransition::Descriptor {
             slot,
             attributes: ShapeAttributes {
@@ -295,8 +419,11 @@ fn transition_of_fields(tag: u8, flags: u8, atom: u32, slot: u32, value: u64, ex
                 accessors: extra,
             },
         },
-        transition_tag::DICTIONARY => ShapeTransition::Dictionary { trigger: dictionary_trigger_of_flags(flags)? },
-        _ => bare_transition(tag).ok_or_else(|| SnapshotError("invalid snapshot shape transition".into()))?,
+        transition_tag::DICTIONARY => ShapeTransition::Dictionary {
+            trigger: dictionary_trigger_of_flags(flags)?,
+        },
+        _ => bare_transition(tag)
+            .ok_or_else(|| SnapshotError("invalid snapshot shape transition".into()))?,
     })
 }
 

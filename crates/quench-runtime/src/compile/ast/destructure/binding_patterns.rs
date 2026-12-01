@@ -3,7 +3,11 @@
 use super::*;
 
 impl FunctionCompiler<'_, '_> {
-    pub(in crate::compile::ast) fn bind_pattern(&mut self, pattern: &BindingPattern<'_>, value: Register) {
+    pub(in crate::compile::ast) fn bind_pattern(
+        &mut self,
+        pattern: &BindingPattern<'_>,
+        value: Register,
+    ) {
         self.bind_pattern_with_reference(pattern, value, None);
     }
 
@@ -58,7 +62,8 @@ impl FunctionCompiler<'_, '_> {
         for property in &object.properties {
             let dst = self.reg();
             let Some((key, excluded_key)) = self.pattern_key(&property.key) else {
-                self.owner.reject(property.span, DESTRUCTURING_KEY_UNSUPPORTED);
+                self.owner
+                    .reject(property.span, DESTRUCTURING_KEY_UNSUPPORTED);
                 continue;
             };
             excluded.push(excluded_key);
@@ -74,28 +79,45 @@ impl FunctionCompiler<'_, '_> {
 
     /// The element targets a direct read of `array` stores to, where its elements are holes or
     /// plain locals that stay in the frame. `None` where the pattern needs the iterator.
-    fn direct_array_targets(&mut self, array: &ArrayPattern<'_>, reference: Option<Register>) -> Option<Vec<Option<Atom>>> {
-        if array.rest.is_some() || reference.is_some() || array.elements.is_empty()
-            || array.elements.len() > crate::bytecode::ARRAY_PATTERN_MAX_ELEMENTS as usize { None } else {
-            array.elements.iter().map(|element| match element {
-                None => Some(None),
-                Some(BindingPattern::BindingIdentifier(identifier)) => {
-                    let atom = self.owner.atom(identifier.name.as_str());
-                    self.stores_locally(atom, true).then_some(Some(atom))
-                }
-                Some(_) => None,
-            }).collect::<Option<Vec<_>>>()
+    fn direct_array_targets(
+        &mut self,
+        array: &ArrayPattern<'_>,
+        reference: Option<Register>,
+    ) -> Option<Vec<Option<Atom>>> {
+        if array.rest.is_some()
+            || reference.is_some()
+            || array.elements.is_empty()
+            || array.elements.len() > crate::bytecode::ARRAY_PATTERN_MAX_ELEMENTS as usize
+        {
+            None
+        } else {
+            array
+                .elements
+                .iter()
+                .map(|element| match element {
+                    None => Some(None),
+                    Some(BindingPattern::BindingIdentifier(identifier)) => {
+                        let atom = self.owner.atom(identifier.name.as_str());
+                        self.stores_locally(atom, true).then_some(Some(atom))
+                    }
+                    Some(_) => None,
+                })
+                .collect::<Option<Vec<_>>>()
         }
     }
 
     /// Binds an array pattern's elements from `value`, through a direct read where the pattern
     /// allows one, else through the iterator.
-    fn bind_array_pattern(&mut self, array: &ArrayPattern<'_>, value: Register, reference: Option<Register>) {
+    fn bind_array_pattern(
+        &mut self,
+        array: &ArrayPattern<'_>,
+        value: Register,
+        reference: Option<Register>,
+    ) {
         let targets = self.direct_array_targets(array, reference);
         let direct = targets.map(|targets| self.direct_array_pattern(value, &targets, true));
         let iterator = self.binding_iterator(value);
-        let (protected_start, error_atom) =
-            self.begin_binding_iterator_protection(iterator);
+        let (protected_start, error_atom) = self.begin_binding_iterator_protection(iterator);
         for element in &array.elements {
             let dst = self.binding_iterator_step(iterator);
             if let Some(element) = element {
@@ -119,7 +141,10 @@ impl FunctionCompiler<'_, '_> {
     pub(super) fn pattern_key(&mut self, key: &PropertyKey<'_>) -> Option<(PatternKey, Register)> {
         if let Some(index) = key.as_expression().and_then(Self::literal_index_key) {
             let excluded = self.literal(Constant::String(index.to_string().into()));
-            return Some((PatternKey::Index(self.literal(Constant::Number(f64::from(index)))), excluded));
+            return Some((
+                PatternKey::Index(self.literal(Constant::Number(f64::from(index)))),
+                excluded,
+            ));
         }
         if let Some(name) = Self::static_key(key) {
             let excluded = self.literal(Constant::String(name.into()));

@@ -5,7 +5,11 @@ use super::*;
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_dynamic_properties_run_with_shared_vm_semantics() {
-    assert_lane_matches_interpreter(LANE_DYNAMIC_PROPERTIES_RUN_WITH_SHARED_VM_SEMANTICS_SOURCE, "js-jit-general.js", &[]);
+    assert_lane_matches_interpreter(
+        LANE_DYNAMIC_PROPERTIES_RUN_WITH_SHARED_VM_SEMANTICS_SOURCE,
+        "js-jit-general.js",
+        &[],
+    );
 }
 
 #[cfg(not(quench_profiled))]
@@ -166,8 +170,14 @@ fn lane_fused_loop_records_fall_back_to_each_step() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-fused-loop-records.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["6,3,20,4294967296,3,NaN,9,4,2.25,Infinity,0,2.5,Infinity,NaN,11,1|11|3,21,1|21|3,1.5,0|0|1.5,6,1|2|3,8,4,4,-Infinity,15,3,20,4294967296,3,NaN,9,4,2.25,Infinity,0,2.5,Infinity,NaN,11,1|11|3,21,1|21|3,1.5,0|0|1.5,6,1|2|3,8,4,4,-Infinity,0,3,20,4294967296,3,NaN,9,4,2.25,Infinity,0,2.5,Infinity,NaN,11,1|11|3,21,1|21|3,1.5,0|0|1.5,6,1|2|3,8,4,4,-Infinity"]);
+    vm.execute(&Engine::specialize(source, "lane-fused-loop-records.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            "6,3,20,4294967296,3,NaN,9,4,2.25,Infinity,0,2.5,Infinity,NaN,11,1|11|3,21,1|21|3,1.5,0|0|1.5,6,1|2|3,8,4,4,-Infinity,15,3,20,4294967296,3,NaN,9,4,2.25,Infinity,0,2.5,Infinity,NaN,11,1|11|3,21,1|21|3,1.5,0|0|1.5,6,1|2|3,8,4,4,-Infinity,0,3,20,4294967296,3,NaN,9,4,2.25,Infinity,0,2.5,Infinity,NaN,11,1|11|3,21,1|21|3,1.5,0|0|1.5,6,1|2|3,8,4,4,-Infinity"
+        ]
+    );
 }
 
 #[test]
@@ -194,8 +204,14 @@ fn lane_fused_update_read_and_operator_falls_back_to_each_step() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-update-read-operator.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["17.375,90.875,-1.318359375,17.375,90.875,-1.318359375,17.375,90.875,-1.318359375,1.5a2undefined3,44.5,6,2147483647.5,TypeError,0.5,0.01,NaN"]);
+    vm.execute(&Engine::specialize(source, "lane-update-read-operator.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            "17.375,90.875,-1.318359375,17.375,90.875,-1.318359375,17.375,90.875,-1.318359375,1.5a2undefined3,44.5,6,2147483647.5,TypeError,0.5,0.01,NaN"
+        ]
+    );
 }
 
 #[test]
@@ -247,7 +263,11 @@ fn lane_loops_read_invariant_fields_once_like_the_interpreter() {
 fn lane_builtin_rows_keep_builtin_semantics() {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(LANE_BUILTIN_ROWS_SOURCE, "lane_builtin_rows_keep_builtin_semantics.js").unwrap();
+    let program = Engine::specialize(
+        LANE_BUILTIN_ROWS_SOURCE,
+        "lane_builtin_rows_keep_builtin_semantics.js",
+    )
+    .unwrap();
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), [LANE_BUILTIN_ROWS_EXPECTED]);
 }

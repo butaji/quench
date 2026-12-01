@@ -1,7 +1,7 @@
 //! UDPWrap native objects own genuine sockets and actual async identities.
 use super::udp_transport::{Endpoint, Pending, SendMode, Submission};
-use crate::host::{NodeHost, SharedNodeState};
 use crate::host::shared_vm::marked_operation;
+use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::js::{Context, define, functions, get, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime, Value};
 use std::{
@@ -100,32 +100,48 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let prototype = get(c, constructor, "prototype")?;
         let handle = super::tcp_binding::handle_prototype(c)?;
         c.set_prototype_rooted(prototype, handle)?;
-        functions(c, prototype, &[
-            ("open", marked_operation!("udpOpen")),
-            ("bind", marked_operation!("udpBind")),
-            ("bind6", marked_operation!("udpBind6")),
-            ("connect", marked_operation!("udpConnect")),
-            ("connect6", marked_operation!("udpConnect6")),
-            ("recvStart", marked_operation!("udpRecvStart")),
-            ("recvStop", marked_operation!("udpRecvStop")),
-            ("send", marked_operation!("udpSend")),
-            ("send6", marked_operation!("udpSend6")),
-            ("getsockname", marked_operation!("udpSockName")),
-            ("getpeername", marked_operation!("udpPeerName")),
-            ("getSendQueueSize", marked_operation!("udpQueueSize")),
-            ("getSendQueueCount", marked_operation!("udpQueueCount")),
-            ("setBroadcast", marked_operation!("udpBroadcast")),
-            ("setTTL", marked_operation!("udpTtl")),
-            ("setMulticastTTL", marked_operation!("udpMulticastTtl")),
-            ("setMulticastLoopback", marked_operation!("udpMulticastLoop")),
-            ("bufferSize", marked_operation!("udpBufferSize")),
-            ("disconnect", marked_operation!("udpDisconnect")),
-            ("setMulticastInterface", marked_operation!("udpMulticastInterface")),
-            ("addMembership", marked_operation!("udpJoinMembership")),
-            ("dropMembership", marked_operation!("udpLeaveMembership")),
-            ("addSourceSpecificMembership", marked_operation!("udpJoinSourceMembership")),
-            ("dropSourceSpecificMembership", marked_operation!("udpLeaveSourceMembership")),
-        ])?;
+        functions(
+            c,
+            prototype,
+            &[
+                ("open", marked_operation!("udpOpen")),
+                ("bind", marked_operation!("udpBind")),
+                ("bind6", marked_operation!("udpBind6")),
+                ("connect", marked_operation!("udpConnect")),
+                ("connect6", marked_operation!("udpConnect6")),
+                ("recvStart", marked_operation!("udpRecvStart")),
+                ("recvStop", marked_operation!("udpRecvStop")),
+                ("send", marked_operation!("udpSend")),
+                ("send6", marked_operation!("udpSend6")),
+                ("getsockname", marked_operation!("udpSockName")),
+                ("getpeername", marked_operation!("udpPeerName")),
+                ("getSendQueueSize", marked_operation!("udpQueueSize")),
+                ("getSendQueueCount", marked_operation!("udpQueueCount")),
+                ("setBroadcast", marked_operation!("udpBroadcast")),
+                ("setTTL", marked_operation!("udpTtl")),
+                ("setMulticastTTL", marked_operation!("udpMulticastTtl")),
+                (
+                    "setMulticastLoopback",
+                    marked_operation!("udpMulticastLoop"),
+                ),
+                ("bufferSize", marked_operation!("udpBufferSize")),
+                ("disconnect", marked_operation!("udpDisconnect")),
+                (
+                    "setMulticastInterface",
+                    marked_operation!("udpMulticastInterface"),
+                ),
+                ("addMembership", marked_operation!("udpJoinMembership")),
+                ("dropMembership", marked_operation!("udpLeaveMembership")),
+                (
+                    "addSourceSpecificMembership",
+                    marked_operation!("udpJoinSourceMembership"),
+                ),
+                (
+                    "dropSourceSpecificMembership",
+                    marked_operation!("udpLeaveSourceMembership"),
+                ),
+            ],
+        )?;
         let getter = c.host_function(crate::host::shared_vm::operation!("udpFd"))?;
         let d = c.null_object_rooted()?;
         define(c, d, "get", getter)?;
@@ -134,8 +150,10 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let key = c.string_rooted("fd");
         c.define_property_descriptor_rooted(prototype, key, d)?;
         define(c, b, "UDP", constructor)?;
-        let send =
-            c.host_constructor_named(crate::host::shared_vm::operation!("udpSendWrap"), "SendWrap")?;
+        let send = c.host_constructor_named(
+            crate::host::shared_vm::operation!("udpSendWrap"),
+            "SendWrap",
+        )?;
         let send_prototype = get(c, send, "prototype")?;
         let async_prototype = super::native_async_wrap::prototype(c)?;
         c.set_prototype_rooted(send_prototype, async_prototype)?;
@@ -166,7 +184,10 @@ pub(crate) fn construct(
     {
         let mut state = shared.borrow_mut();
         state.udp.identities.push((weak, id));
-        state.poll_on(crate::host::node_host::PollSlot::Udp, |runtime, _, shared| poll(runtime, shared));
+        state.poll_on(
+            crate::host::node_host::PollSlot::Udp,
+            |runtime, _, shared| poll(runtime, shared),
+        );
         state.udp.endpoints.insert(
             id,
             Socket {
@@ -186,14 +207,10 @@ pub(crate) fn send_wrap(
 ) -> Result<RootId, RootedError> {
     super::native_async_wrap::require_construct(c)?;
     let weak = c.host_weak_root(receiver)?;
-    node_state(c)
-        .borrow_mut()
-        .udp
-        .send_brands
-        .push(SendBrand {
-            weak,
-            resource: Rc::new(Cell::new(None)),
-        });
+    node_state(c).borrow_mut().udp.send_brands.push(SendBrand {
+        weak,
+        resource: Rc::new(Cell::new(None)),
+    });
     Ok(receiver)
 }
 fn bind(

@@ -102,7 +102,11 @@ fn write_field(
         FieldLayout::BinaryOperator => {
             write!(output, " operator={}", instruction.binary_operator_field())
         }
-        FieldLayout::NumericLocalTarget => write!(output, " local-update={:?}", instruction.numeric_local_store_target()),
+        FieldLayout::NumericLocalTarget => write!(
+            output,
+            " local-update={:?}",
+            instruction.numeric_local_store_target()
+        ),
         FieldLayout::Unused
         | FieldLayout::NumericLocalStoreMarker
         | FieldLayout::ConstructArguments
@@ -128,10 +132,18 @@ fn write_scalar_field(
     layout: FieldLayout,
 ) -> fmt::Result {
     if layout.is_register_field() {
-        return write!(output, " {}={}", field_name(field), instruction.field_value(field));
+        return write!(
+            output,
+            " {}={}",
+            field_name(field),
+            instruction.field_value(field)
+        );
     }
     match (field, layout) {
-        (InstructionField::B, FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister) => {
+        (
+            InstructionField::B,
+            FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister,
+        ) => {
             write!(output, " b={:?}", instruction.optional_register_b())
         }
         (InstructionField::B, FieldLayout::FunctionIndex) => {
@@ -152,7 +164,11 @@ fn write_scalar_field(
             write!(output, " cache={}", instruction.cache_site_index())
         }
         (InstructionField::C, FieldLayout::StaticOffset) => {
-            write!(output, " offset={}", instruction.field_value(InstructionField::C))
+            write!(
+                output,
+                " offset={}",
+                instruction.field_value(InstructionField::C)
+            )
         }
         (field, FieldLayout::BooleanFlag) => {
             write!(
@@ -279,7 +295,11 @@ fn write_site_index_immediate(output: &mut String, instruction: WideInstruction)
             )
         }
         ImmediateRole::LiteralTemplateIndex => {
-            write!(output, " literal-template={}", instruction.literal_template_index())
+            write!(
+                output,
+                " literal-template={}",
+                instruction.literal_template_index()
+            )
         }
         ImmediateRole::MethodSiteIndex => {
             write!(output, " method-site={}", instruction.method_site_index())
@@ -294,7 +314,9 @@ fn write_site_index_immediate(output: &mut String, instruction: WideInstruction)
                 instruction.superinstruction_index()
             )
         }
-        ImmediateRole::GlobalLexicalIndex => write!(output, " global-lexical={}", instruction.imm()),
+        ImmediateRole::GlobalLexicalIndex => {
+            write!(output, " global-lexical={}", instruction.imm())
+        }
         _ => Ok(()),
     }
 }
@@ -404,7 +426,11 @@ fn write_wasm_operator_tail(output: &mut String, instruction: WideInstruction) -
 /// The tag, index or field a Wasm immediate of a reference, exception or GC instruction names.
 fn write_wasm_tag_value(output: &mut String, instruction: WideInstruction) -> fmt::Result {
     match instruction.op().immediate_role() {
-        ImmediateRole::WasmGcField => write!(output, " field={:?}", crate::wasm::gc::GcField::from_tag(instruction.imm())),
+        ImmediateRole::WasmGcField => write!(
+            output,
+            " field={:?}",
+            crate::wasm::gc::GcField::from_tag(instruction.imm())
+        ),
         ImmediateRole::WasmExceptionFieldIndex => write!(output, " payload={}", instruction.imm()),
         ImmediateRole::WasmGcTypeIndex => write!(output, " type={}", instruction.imm()),
         ImmediateRole::WasmNonNullCheck => write!(

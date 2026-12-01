@@ -54,7 +54,12 @@ impl Vm {
 
     /// `return` on an async generator: queued behind a running request, else run now. The result is the
     /// request's promise.
-    fn async_generator_return(&mut self, p: &ResidualProgram, generator: Value, value: Value) -> Result<Value, JsError> {
+    fn async_generator_return(
+        &mut self,
+        p: &ResidualProgram,
+        generator: Value,
+        value: Value,
+    ) -> Result<Value, JsError> {
         let promise = self.promise_object()?;
         let running = self
             .generator_record_mut(generator)
@@ -77,7 +82,12 @@ impl Vm {
 
     /// `return` on a suspended generator with no delegation: its suspended iterators are closed, then
     /// it completes with `value`.
-    fn complete_suspended_return(&mut self, p: &ResidualProgram, generator: Value, value: Value) -> Result<Value, JsError> {
+    fn complete_suspended_return(
+        &mut self,
+        p: &ResidualProgram,
+        generator: Value,
+        value: Value,
+    ) -> Result<Value, JsError> {
         let continuation = {
             let Some(record) = self.generator_record_mut(generator) else {
                 return Err(JsError("generator receiver is invalid".into()));
@@ -177,7 +187,14 @@ impl Vm {
 
     /// Writes the return value into the handler's `slot`: the environment `env` when the frame's locals
     /// are captured, else the suspended frame's locals.
-    fn store_return_value_slot(&mut self, generator: Value, captured: bool, env: Value, slot: u16, value: Value) -> Result<(), JsError> {
+    fn store_return_value_slot(
+        &mut self,
+        generator: Value,
+        captured: bool,
+        env: Value,
+        slot: u16,
+        value: Value,
+    ) -> Result<(), JsError> {
         if captured {
             let Some(target_slot) = self.heap.environment_slot_mut(env, usize::from(slot)) else {
                 return Err(JsError("generator return slot is out of bounds".into()));

@@ -1,7 +1,7 @@
 use super::*;
 use crate::Engine;
 use crate::test_host::TestHost;
-use crate::vm::test_oracle::{assert_tier_agrees, Expect, Tier};
+use crate::vm::test_oracle::{Expect, Tier, assert_tier_agrees};
 use crate::vm::tier_events::Event;
 
 /// Cache sites of a program wide enough to outgrow the field cache table's first mapping.
@@ -12,7 +12,8 @@ fn answer(vm: &mut Vm, source: &str, name: &str) -> Option<f64> {
     let program = Engine::specialize(source, name).unwrap();
     vm.execute(&program).unwrap();
     let atom = vm.intern_atom("answer");
-    vm.own_property(vm.realm.globals, atom).and_then(Value::as_number)
+    vm.own_property(vm.realm.globals, atom)
+        .and_then(Value::as_number)
 }
 
 /// A program install grows the field cache table, which moves its mapping; the install itself
@@ -24,16 +25,23 @@ fn a_program_install_that_moves_the_field_cache_table_leaves_lane_entries_readin
     crate::vm::tier_policy::force_admission();
     let hot = "globalThis.hot = function (o) { let s = 0; for (let i = 0; i < 4; i++) { s = (s + o.x + o.y) | 0; } return s; };";
     // Each execution is a fresh realm, so a drive defines its own `hot`.
-    let drive = format!("{hot} globalThis.o = {{ x: 1, y: 2 }}; let t = 0; for (let r = 0; r < 4000; r++) {{ t = (t + hot(o)) | 0; }} globalThis.answer = t;");
+    let drive = format!(
+        "{hot} globalThis.o = {{ x: 1, y: 2 }}; let t = 0; for (let r = 0; r < 4000; r++) {{ t = (t + hot(o)) | 0; }} globalThis.answer = t;"
+    );
     let drive = drive.as_str();
-    let wide: String = (0..WIDE_PROGRAM_SITES).map(|site| format!("w.f{site} = {site};")).collect();
+    let wide: String = (0..WIDE_PROGRAM_SITES)
+        .map(|site| format!("w.f{site} = {site};"))
+        .collect();
     let mut vm = Vm::new(TestHost::default());
     vm.programs.enable_js_lane_methods();
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     let before = answer(&mut vm, drive, "drive.js");
     let epoch = vm.cache_epochs.field_entries;
     answer(&mut vm, &format!("var w = {{}}; {wide}"), "wide.js");
-    assert!(vm.cache_epochs.field_entries > epoch, "installing the wide program grew the table");
+    assert!(
+        vm.cache_epochs.field_entries > epoch,
+        "installing the wide program grew the table"
+    );
     assert!(before.is_some(), "the drive leaves its answer");
     assert_eq!(answer(&mut vm, drive, "drive-again.js"), before);
 }
@@ -54,8 +62,14 @@ const HOT_CALLEE: &str = r#"(function () {
 fn entries_of_one_lane_run_rewrite_no_word_of_the_run() {
     let events = assert_tier_agrees(HOT_CALLEE, Tier::Full, Expect::ENGAGED).events;
     let (entries, binds) = (events.count(Event::Entered), events.count(Event::RunBound));
-    assert!(entries > 1000, "the hot callee runs as a body, entered {entries} times");
-    assert!(binds * 200 < entries, "{binds} runs bound for {entries} entries");
+    assert!(
+        entries > 1000,
+        "the hot callee runs as a body, entered {entries} times"
+    );
+    assert!(
+        binds * 200 < entries,
+        "{binds} runs bound for {entries} entries"
+    );
 }
 
 /// A recursive numeric function calls itself through its scalar entry (`lane_region::scalar`):

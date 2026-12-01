@@ -161,7 +161,10 @@ fn closure_reads_survive_round_trip() {
     let decoded = ResidualProgram::read_binary(&path).unwrap();
     std::fs::remove_file(path).unwrap();
     let demands = |program: &ResidualProgram| -> Vec<String> {
-        let reads = program.closure_reads.as_ref().expect("a compiled program has closure reads");
+        let reads = program
+            .closure_reads
+            .as_ref()
+            .expect("a compiled program has closure reads");
         (0..program.functions.len() as u32)
             .flat_map(|function| (1..=2).map(move |distance| (function, distance)))
             .map(|(function, distance)| format!("{:?}", reads.demand(function, distance)))

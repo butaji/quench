@@ -518,7 +518,12 @@ lane_accesses! {
 /// the SIMD lane rule and the lane.
 fn access_operator(
     operator: &wasmparser::Operator<'_>,
-) -> Option<(Direction, u32, wasmparser::MemArg, Option<(super::simd::SimdOperator, u8)>)> {
+) -> Option<(
+    Direction,
+    u32,
+    wasmparser::MemArg,
+    Option<(super::simd::SimdOperator, u8)>,
+)> {
     MemoryLoad::from_wasm(operator)
         .map(|(load, arg)| (Direction::Load, load as u32, arg, None))
         .or_else(|| {
@@ -644,12 +649,26 @@ impl super::Lowering<'_> {
         let address = self.pop()?;
         let depth = self.depth;
         // Reserve the consumed registers until both operands have been read.
-        self.depth = address + if value.is_some() { OPERAND_DEPTH_WITH_VALUE } else { 1 };
+        self.depth = address
+            + if value.is_some() {
+                OPERAND_DEPTH_WITH_VALUE
+            } else {
+                1
+            };
         let memory = self.memory_binding(arg.memory)?;
         let effective = self.push()?;
         let offset = self.scalar_constant(WasmValue::I64(arg.offset as i64))?;
-        self.emit_emission(wasm_emit::memory_address(effective, address, memory, offset))?;
-        let operands = AddressedAccess { direction, selector, value, address, memory, effective };
+        self.emit_emission(wasm_emit::memory_address(
+            effective, address, memory, offset,
+        ))?;
+        let operands = AddressedAccess {
+            direction,
+            selector,
+            value,
+            address,
+            memory,
+            effective,
+        };
         self.emit_addressed_access(operands, lane)?;
         self.depth = depth;
         if direction == Direction::Load {
@@ -664,7 +683,14 @@ impl super::Lowering<'_> {
         operands: AddressedAccess,
         lane: Option<(super::simd::SimdOperator, u8)>,
     ) -> Result<(), crate::Diagnostic> {
-        let AddressedAccess { direction, selector, value, address, memory, effective } = operands;
+        let AddressedAccess {
+            direction,
+            selector,
+            value,
+            address,
+            memory,
+            effective,
+        } = operands;
         let Some((lane_op, lane)) = lane else {
             let target = value.unwrap_or(address);
             let emission = match direction {
@@ -674,7 +700,16 @@ impl super::Lowering<'_> {
             return self.emit_emission(emission);
         };
         let vector = value.expect("lane access vector operand");
-        let access = LaneAccess { direction, lane_op, lane, selector, address, vector, memory, effective };
+        let access = LaneAccess {
+            direction,
+            lane_op,
+            lane,
+            selector,
+            address,
+            vector,
+            memory,
+            effective,
+        };
         self.lane_memory_access(access)
     }
 
@@ -682,7 +717,10 @@ impl super::Lowering<'_> {
     fn lane_memory_access(&mut self, lane: LaneAccess) -> Result<(), crate::Diagnostic> {
         let lane_selector = lane.lane_op.selector(lane.lane);
         if super::simd::SimdOperator::from_selector(lane_selector).is_none() {
-            return Err(crate::Diagnostic::unsupported(self.name, "invalid SIMD memory lane"));
+            return Err(crate::Diagnostic::unsupported(
+                self.name,
+                "invalid SIMD memory lane",
+            ));
         }
         let scalar = self.push()?;
         let emissions = match lane.direction {
@@ -762,7 +800,6 @@ impl super::Lowering<'_> {
         Ok(self.layout.slot(super::WasmBinding::Data(index as usize)) as u16)
     }
 
-
     /// The bulk operator, its destination memory and its source (a data segment or a memory),
     /// when `operator` is one of the bulk operators that move or fill bytes.
     fn bulk_operands(
@@ -813,6 +850,6 @@ enum BulkOperator {
 
 mod direct;
 pub use direct::addressable_in_place;
+mod bulk;
 #[cfg(test)]
 mod storage_tests;
-mod bulk;

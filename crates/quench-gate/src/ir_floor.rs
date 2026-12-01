@@ -41,10 +41,23 @@ pub struct Floor {
 }
 
 pub fn parse(text: &str) -> BTreeMap<String, Floor> {
-    let rows = text.lines().filter(|line| !line.starts_with('#')).map(|line| line.split_whitespace().collect::<Vec<_>>());
+    let rows = text
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| line.split_whitespace().collect::<Vec<_>>());
     rows.filter_map(|fields| {
-        let number = |index: usize| fields.get(index).and_then(|field| field.parse::<f64>().ok());
-        Some(((*fields.first()?).to_owned(), Floor { records: number(1), jit: [number(B_JIT_COLUMN), number(DEFAULT_JIT_COLUMN)] }))
+        let number = |index: usize| {
+            fields
+                .get(index)
+                .and_then(|field| field.parse::<f64>().ok())
+        };
+        Some((
+            (*fields.first()?).to_owned(),
+            Floor {
+                records: number(1),
+                jit: [number(B_JIT_COLUMN), number(DEFAULT_JIT_COLUMN)],
+            },
+        ))
     })
     .collect()
 }
@@ -56,8 +69,19 @@ const HEADER: &str = "# C floor (quench-gate step `ir-budget`, `crates/quench-ga
 ";
 
 pub fn render(rows: &BTreeMap<String, Floor>) -> String {
-    let field = |value: Option<f64>| value.map_or_else(|| "-".to_owned(), |value| format!("{value:.1}"));
-    let body: String = rows.iter().map(|(name, row)| format!("{name} {} {} {}\n", field(row.records), field(row.jit[0]), field(row.jit[1]))).collect();
+    let field =
+        |value: Option<f64>| value.map_or_else(|| "-".to_owned(), |value| format!("{value:.1}"));
+    let body: String = rows
+        .iter()
+        .map(|(name, row)| {
+            format!(
+                "{name} {} {} {}\n",
+                field(row.records),
+                field(row.jit[0]),
+                field(row.jit[1])
+            )
+        })
+        .collect();
     format!("{HEADER}{body}")
 }
 
@@ -69,7 +93,9 @@ pub fn read(config: &Config) -> (String, BTreeMap<String, Floor>) {
 
 pub fn write(config: &Config, before: &str, rows: &BTreeMap<String, Floor>) -> Result<(), String> {
     let after = render(rows);
-    if after == before { return Ok(()) }
+    if after == before {
+        return Ok(());
+    }
     let path = config.root.join(FLOORS);
     fs::write(&path, after).map_err(|error| format!("{}: {error}", path.display()))
 }
@@ -119,7 +145,10 @@ const OWNERS: &[(&str, &str)] = &[
 
 /// The owner of `handler`'s instructions; the ir-budget kit's own thread triages the rest.
 pub fn owner(handler: &str) -> &'static str {
-    OWNERS.iter().find(|(part, _)| handler.contains(part)).map_or("Cut calls and frames to C", |(_, owner)| owner)
+    OWNERS
+        .iter()
+        .find(|(part, _)| handler.contains(part))
+        .map_or("Cut calls and frames to C", |(_, owner)| owner)
 }
 
 /// One op as the interpreter ran it: name, Ir per iteration, its split, records per iteration.
@@ -133,7 +162,12 @@ pub struct Op<'a> {
 /// The interpreter's floor check: the waste report (every op above C + records x allowance, the
 /// owner of its largest handler), and the ops that dispatch more records than recorded. Ratchets
 /// the records down (a run of every op) and fills missing ones.
-pub fn interpreter(ops: &[Op], c: &BTreeMap<String, f64>, floors: &mut BTreeMap<String, Floor>, every_op: bool) -> (String, Vec<String>) {
+pub fn interpreter(
+    ops: &[Op],
+    c: &BTreeMap<String, f64>,
+    floors: &mut BTreeMap<String, Floor>,
+    every_op: bool,
+) -> (String, Vec<String>) {
     let mut grown = Vec::new();
     let mut rows: Vec<(f64, String)> = Vec::new();
     let (mut total, mut waste_total) = (0.0, 0.0);
@@ -146,32 +180,73 @@ pub fn interpreter(ops: &[Op], c: &BTreeMap<String, f64>, floors: &mut BTreeMap<
                 grown.push(format!("{}: {measured:.1} records/iter dispatched, recorded {recorded:.1} (the C floor's allowance only shrinks) -> {}", op.name, owner(op.split.first().map_or("", |(handler, _)| handler))));
                 recorded
             }
-            Some(recorded) if measured + SAME_RECORDS < recorded && every_op => { floor_row.records = Some(measured); measured }
+            Some(recorded) if measured + SAME_RECORDS < recorded && every_op => {
+                floor_row.records = Some(measured);
+                measured
+            }
             Some(recorded) => recorded.min(measured),
-            None => { floor_row.records = Some(measured); measured }
+            None => {
+                floor_row.records = Some(measured);
+                measured
+            }
         };
         let floor = c + records * DISPATCH_ALLOWANCE;
         let waste = (op.count - floor).max(0.0);
         total += op.count;
         waste_total += waste;
-        let top = op.split.first().map_or("-", |(handler, _)| handler.as_str());
-        rows.push((waste, format!("{:<16}{:>10.1}{:>7.1}{:>8.1}{:>9.1}{:>9.1}{:>6.1}x  {:<36} {top}", op.name, op.count, c, records, floor, waste, op.count / floor.max(1.0), owner(top))));
+        let top = op
+            .split
+            .first()
+            .map_or("-", |(handler, _)| handler.as_str());
+        rows.push((
+            waste,
+            format!(
+                "{:<16}{:>10.1}{:>7.1}{:>8.1}{:>9.1}{:>9.1}{:>6.1}x  {:<36} {top}",
+                op.name,
+                op.count,
+                c,
+                records,
+                floor,
+                waste,
+                op.count / floor.max(1.0),
+                owner(top)
+            ),
+        ));
     }
     rows.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let head = format!("{:<16}{:>10}{:>7}{:>8}{:>9}{:>9}{:>7}  {:<36} {}", "op", "Ir/iter", "C", "records", "floor", "waste", "x", "owner", "largest handler");
-    let summary = format!("C floor: interpreter = C + records x {DISPATCH_ALLOWANCE} (dispatch and decode); {waste_total:.0} of {total:.0} Ir/iter summed over ops is above it");
-    let table = std::iter::once(summary).chain(std::iter::once(head)).chain(rows.into_iter().map(|(_, row)| row)).collect::<Vec<_>>().join("\n");
+    let head = format!(
+        "{:<16}{:>10}{:>7}{:>8}{:>9}{:>9}{:>7}  {:<36} {}",
+        "op", "Ir/iter", "C", "records", "floor", "waste", "x", "owner", "largest handler"
+    );
+    let summary = format!(
+        "C floor: interpreter = C + records x {DISPATCH_ALLOWANCE} (dispatch and decode); {waste_total:.0} of {total:.0} Ir/iter summed over ops is above it"
+    );
+    let table = std::iter::once(summary)
+        .chain(std::iter::once(head))
+        .chain(rows.into_iter().map(|(_, row)| row))
+        .collect::<Vec<_>>()
+        .join("\n");
     (table, grown)
 }
 
 /// The JIT tiers' check (`index` 0 b-jit, 1 default) against each op's `budgets` entry (the budget
 /// `ir_budget.txt` holds, C parity: max(C + 1, 1.25x C)): a count past its ceiling fails; a drop lowers the ceiling (a
 /// run of every op) toward the budget; a missing one is filled.
-pub fn jit(index: usize, mode: &str, measured: &[(String, f64, &[(String, f64)])], c: &BTreeMap<String, f64>, budgets: &BTreeMap<String, f64>, floors: &mut BTreeMap<String, Floor>, every_op: bool) -> (String, Vec<String>) {
+pub fn jit(
+    index: usize,
+    mode: &str,
+    measured: &[(String, f64, &[(String, f64)])],
+    c: &BTreeMap<String, f64>,
+    budgets: &BTreeMap<String, f64>,
+    floors: &mut BTreeMap<String, Floor>,
+    every_op: bool,
+) -> (String, Vec<String>) {
     let mut grown = Vec::new();
     let mut rows: Vec<(f64, String)> = Vec::new();
     for (name, count, split) in measured {
-        let (Some(&c), Some(&budget)) = (c.get(name), budgets.get(name)) else { continue };
+        let (Some(&c), Some(&budget)) = (c.get(name), budgets.get(name)) else {
+            continue;
+        };
         let floor = (count * TENTHS).ceil() / TENTHS;
         let row = floors.entry(name.clone()).or_default();
         let top = split.first().map_or("-", |(handler, _)| handler.as_str());
@@ -181,12 +256,29 @@ pub fn jit(index: usize, mode: &str, measured: &[(String, f64, &[(String, f64)])
             Some(_) => {}
             None => row.jit[index] = Some(floor.max(budget)),
         }
-        rows.push((count / budget, format!("{name:<16}{count:>10.1}{c:>7.1}{budget:>8.1}{:>7.1}x  {:<36} {top}", count / budget, owner(top))));
+        rows.push((
+            count / budget,
+            format!(
+                "{name:<16}{count:>10.1}{c:>7.1}{budget:>8.1}{:>7.1}x  {:<36} {top}",
+                count / budget,
+                owner(top)
+            ),
+        ));
     }
     rows.sort_by(|a, b| b.0.total_cmp(&a.0));
     let over = rows.iter().filter(|(ratio, _)| *ratio > 1.0).count();
-    let head = format!("{:<16}{:>10}{:>7}{:>8}{:>8}  {:<36} {}", "op", "Ir/iter", "C", "budget", "x", "owner", "largest handler");
-    let summary = format!("{mode}: {over} of {} ops above their budget (C parity: max(C + 1, 1.25x C))", rows.len());
-    let table = std::iter::once(summary).chain(std::iter::once(head)).chain(rows.into_iter().map(|(_, row)| row)).collect::<Vec<_>>().join("\n");
+    let head = format!(
+        "{:<16}{:>10}{:>7}{:>8}{:>8}  {:<36} {}",
+        "op", "Ir/iter", "C", "budget", "x", "owner", "largest handler"
+    );
+    let summary = format!(
+        "{mode}: {over} of {} ops above their budget (C parity: max(C + 1, 1.25x C))",
+        rows.len()
+    );
+    let table = std::iter::once(summary)
+        .chain(std::iter::once(head))
+        .chain(rows.into_iter().map(|(_, row)| row))
+        .collect::<Vec<_>>()
+        .join("\n");
     (table, grown)
 }

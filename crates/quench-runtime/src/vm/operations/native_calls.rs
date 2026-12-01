@@ -77,8 +77,10 @@ impl Vm {
         crate::clock::note_step();
         // A Number-only unary Math call neither allocates nor enters guest code. Its
         // ignored receiver and trailing arguments need no roots on that path.
-        let result = if let Some(value) =
-            native.is_math_function().then(|| super::super::number::math_unary_call(native, args)).flatten()
+        let result = if let Some(value) = native
+            .is_math_function()
+            .then(|| super::super::number::math_unary_call(native, args))
+            .flatten()
         {
             Ok(value)
         } else {
@@ -107,19 +109,22 @@ impl Vm {
         // cost each call a callback per value (`call_value_with_target`).
         let start = self.active_call_roots.len();
         if ROOT_ARGUMENTS {
-            self.active_call_roots.reserve(args.len() + CALL_ROOT_RECEIVER_SLOTS);
+            self.active_call_roots
+                .reserve(args.len() + CALL_ROOT_RECEIVER_SLOTS);
             self.active_call_roots.push(this);
             self.active_call_roots.extend_from_slice(args);
         } else {
             self.active_call_roots.push(this);
         }
-        let result = self.string_method_receiver(p, native, this).and_then(|receiver| {
-            if receiver != this {
-                // A boxed receiver only this call holds.
-                self.active_call_roots.push(receiver);
-            }
-            self.call_native_dispatch(p, native, receiver, args)
-        });
+        let result = self
+            .string_method_receiver(p, native, this)
+            .and_then(|receiver| {
+                if receiver != this {
+                    // A boxed receiver only this call holds.
+                    self.active_call_roots.push(receiver);
+                }
+                self.call_native_dispatch(p, native, receiver, args)
+            });
         self.active_call_roots.truncate(start);
         result
     }
@@ -143,7 +148,8 @@ impl Vm {
         let family = Self::native_family(native);
         let index = native as usize;
         if self.native_families.len() <= index {
-            self.native_families.resize(index + 1, NativeFamily::Unresolved);
+            self.native_families
+                .resize(index + 1, NativeFamily::Unresolved);
         }
         self.native_families[index] = family;
         family
@@ -165,13 +171,17 @@ impl Vm {
             NativeFamily::StringHtml => self
                 .string_html_method(p, native, this, args)
                 .expect("an HTML method's family is its own"),
-            NativeFamily::Finalization => self.call_finalization_registry_native(p, native, this, args),
+            NativeFamily::Finalization => {
+                self.call_finalization_registry_native(p, native, this, args)
+            }
             NativeFamily::Disposal => self.call_disposal_native(p, native, this, args),
             NativeFamily::Collection => self.call_collection_native(p, native, this, args),
             #[cfg(feature = "wasm")]
             NativeFamily::WasmJs => self.call_wasm_js_routed(p, native, this, args),
             #[cfg(not(feature = "wasm"))]
-            NativeFamily::WasmJs => Err(self.type_error(p, "WebAssembly is unavailable in this build".into())),
+            NativeFamily::WasmJs => {
+                Err(self.type_error(p, "WebAssembly is unavailable in this build".into()))
+            }
             _ => self.call_native_dispatch_constructors(p, native, family, this, args),
         }
     }
@@ -235,7 +245,12 @@ impl Vm {
     }
 
     /// The reaction natives of async iteration (`NativeFamily::AsyncReaction`), by kind.
-    pub(super) fn call_async_reaction_native(&mut self, p: &ResidualProgram, native: Native, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn call_async_reaction_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::AsyncFromSyncValue => self.async_from_sync_value(args),
             Native::AsyncFromSyncValueRejected => self.async_from_sync_value_rejected(p, args),

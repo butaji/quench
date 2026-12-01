@@ -6,8 +6,14 @@ use crate::staged::protocol_classes::ClassStep;
 impl Vm {
     /// The class, private-name and function-naming `step` of its operand values (`first` is the first operand register's
     /// value, `second` the second's): the value it defines, if any.
-    pub(super) fn class_step(&mut self, p: &ResidualProgram, _site: super::call_out::CallSite, step: ClassStep, first: Option<Value>, second: Option<Value>)
-        -> Result<Option<Value>, JsError> {
+    pub(super) fn class_step(
+        &mut self,
+        p: &ResidualProgram,
+        _site: super::call_out::CallSite,
+        step: ClassStep,
+        first: Option<Value>,
+        second: Option<Value>,
+    ) -> Result<Option<Value>, JsError> {
         match step {
             ClassStep::DefineField { atom, site } => {
                 let object = second.expect("a field definition names its object");
@@ -56,16 +62,22 @@ impl Vm {
                     && self.own_property(object, atom).is_none()
                     && self.property_accessor(object, atom).is_none()
                 {
-                    return Err(self.type_error(p, "private member is not present on this object".into()));
+                    return Err(
+                        self.type_error(p, "private member is not present on this object".into())
+                    );
                 }
                 Ok(None)
             }
             ClassStep::PrivateIn { atom } => {
                 let object = second.expect("a private `in` names its object");
                 if !self.is_object_like(object) {
-                    return Err(self.type_error(p, "right-hand side of 'in' is not an object".into()));
+                    return Err(
+                        self.type_error(p, "right-hand side of 'in' is not an object".into())
+                    );
                 }
-                Ok(Some(Value::boolean(self.has_private_brand(p, object, atom))))
+                Ok(Some(Value::boolean(
+                    self.has_private_brand(p, object, atom),
+                )))
             }
             ClassStep::SetFunctionName { atom, site } => {
                 let function = first.expect("a function naming names its function");
@@ -86,7 +98,8 @@ impl Vm {
             ClassStep::ValidateClassHeritage => {
                 let heritage = first.expect("a class heritage check names its heritage");
                 if !heritage.is_null() && !self.is_constructable(heritage) {
-                    return Err(self.type_error(p, "Class extends value is not a constructor or null".into()));
+                    return Err(self
+                        .type_error(p, "Class extends value is not a constructor or null".into()));
                 }
                 Ok(None)
             }
@@ -102,7 +115,12 @@ impl Vm {
             }
             ClassStep::LoadCallee => {
                 let frame = self.own_frame();
-                Ok(Some(self.frames[frame].context.callee().unwrap_or(Value::UNDEFINED)))
+                Ok(Some(
+                    self.frames[frame]
+                        .context
+                        .callee()
+                        .unwrap_or(Value::UNDEFINED),
+                ))
             }
             ClassStep::LoadImportMeta => {
                 let frame = self.own_frame();
@@ -140,8 +158,12 @@ impl Vm {
             if self.host.initializes_import_meta() {
                 let mut context = crate::NativeContext::new(self);
                 let import_meta = context.scoped_value(value);
-                (context.host_statics().initialize_import_meta)(&mut context, &source_name, import_meta)
-                    .map_err(|error| context.finish_error(error))?;
+                (context.host_statics().initialize_import_meta)(
+                    &mut context,
+                    &source_name,
+                    import_meta,
+                )
+                .map_err(|error| context.finish_error(error))?;
             }
         }
         self.programs.set_import_meta(program, value);

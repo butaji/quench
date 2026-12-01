@@ -1,7 +1,7 @@
 //! `MockTracker` and `MockFunctionContext`: mock functions record each call and run the
 //! current implementation; method mocks replace a property and restore its descriptor.
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use super::{accessor, function, with_state, NodeId};
+use super::{NodeId, accessor, function, with_state};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, define, get, node_state};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
@@ -23,8 +23,14 @@ const TRACKER_METHODS: [(&str, MarkedOperation); 4] = [
 ];
 const CONTEXT_METHODS: [(&str, MarkedOperation); 5] = [
     ("callCount", marked_operation!("nodeTestMockCallCount")),
-    ("mockImplementation", marked_operation!("nodeTestMockImplementation")),
-    ("mockImplementationOnce", marked_operation!("nodeTestMockImplementationOnce")),
+    (
+        "mockImplementation",
+        marked_operation!("nodeTestMockImplementation"),
+    ),
+    (
+        "mockImplementationOnce",
+        marked_operation!("nodeTestMockImplementationOnce"),
+    ),
     ("resetCalls", marked_operation!("nodeTestMockResetCalls")),
     ("restore", marked_operation!("nodeTestMockRestore")),
 ];
@@ -34,13 +40,21 @@ fn slot(c: &mut Context<'_>, object: RootId, name: &str) -> Result<RootId, Roote
         Some(value) => Ok(value),
         None => {
             let error = c.type_error_rooted("Illegal invocation")?;
-            crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
+            crate::modules::node_errors_shared_vm::decorate_type_error(
+                c,
+                error,
+                crate::modules::codes::INVALID_THIS,
+            )?;
             Err(c.throw(error))
         }
     }
 }
 
-fn prototype(c: &mut Context<'_>, methods: &[(&str, MarkedOperation)], getter: Option<(&str, MarkedOperation)>) -> Result<RootId, RootedError> {
+fn prototype(
+    c: &mut Context<'_>,
+    methods: &[(&str, MarkedOperation)],
+    getter: Option<(&str, MarkedOperation)>,
+) -> Result<RootId, RootedError> {
     let prototype = c.object_rooted()?;
     let undefined = c.undefined();
     for (name, operation) in methods {
@@ -87,13 +101,25 @@ fn context_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     if let Some(prototype) = node_state(c).borrow().builtin_cache.get(CACHE).copied() {
         return Ok(prototype);
     }
-    let prototype = prototype(c, &CONTEXT_METHODS, Some(("calls", marked_operation!("nodeTestMockCalls"))))?;
-    node_state(c).borrow_mut().builtin_cache.insert(CACHE.to_owned(), prototype);
+    let prototype = prototype(
+        c,
+        &CONTEXT_METHODS,
+        Some(("calls", marked_operation!("nodeTestMockCalls"))),
+    )?;
+    node_state(c)
+        .borrow_mut()
+        .builtin_cache
+        .insert(CACHE.to_owned(), prototype);
     Ok(prototype)
 }
 
 /// A mock function over `original` running `implementation`, tracked by `tracker`.
-fn create(c: &mut Context<'_>, tracker: RootId, original: RootId, implementation: RootId) -> Result<RootId, RootedError> {
+fn create(
+    c: &mut Context<'_>,
+    tracker: RootId,
+    original: RootId,
+    implementation: RootId,
+) -> Result<RootId, RootedError> {
     let mocks = slot(c, tracker, MOCKS)?;
     let prototype = context_prototype(c)?;
     let context = c.object_rooted()?;
@@ -111,7 +137,12 @@ fn create(c: &mut Context<'_>, tracker: RootId, original: RootId, implementation
     } else {
         String::new()
     };
-    let mock = function(c, crate::host::shared_vm::operation!("nodeTestMockCall"), &name, context)?;
+    let mock = function(
+        c,
+        crate::host::shared_vm::operation!("nodeTestMockCall"),
+        &name,
+        context,
+    )?;
     let key = c.string_rooted("mock");
     c.define_data_property_rooted(mock, key, context, false, false, true)?;
     let push = get(c, mocks, "push")?;
@@ -119,7 +150,11 @@ fn create(c: &mut Context<'_>, tracker: RootId, original: RootId, implementation
     Ok(mock)
 }
 
-fn callable_or(c: &mut Context<'_>, value: Option<RootId>, fallback: RootId) -> Result<RootId, RootedError> {
+fn callable_or(
+    c: &mut Context<'_>,
+    value: Option<RootId>,
+    fallback: RootId,
+) -> Result<RootId, RootedError> {
     match value {
         Some(value) if c.is_callable_rooted(value)? => Ok(value),
         _ => Ok(fallback),
@@ -127,9 +162,18 @@ fn callable_or(c: &mut Context<'_>, value: Option<RootId>, fallback: RootId) -> 
 }
 
 /// `mock.fn([original[, implementation]][, options])`.
-pub(crate) fn fn_mock(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn fn_mock(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
-    let noop = function(c, crate::host::shared_vm::operation!("nodeTestMockNoop"), "", undefined)?;
+    let noop = function(
+        c,
+        crate::host::shared_vm::operation!("nodeTestMockNoop"),
+        "",
+        undefined,
+    )?;
     let original = callable_or(c, args.first().copied(), noop)?;
     let implementation = callable_or(c, args.get(1).copied(), original)?;
     create(c, this, original, implementation)
@@ -140,25 +184,43 @@ pub(crate) fn noop(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
 }
 
 /// `mock.method(object, methodName[, implementation][, options])`.
-pub(crate) fn method_mock(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn method_mock(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let object = args.first().copied().unwrap_or(undefined);
     if !c.is_object_rooted(object)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(c, object, "object", "object")?);
+        return Err(crate::modules::util_shared_vm::argument_type_error(
+            c, object, "object", "object",
+        )?);
     }
     let key = args.get(1).copied().unwrap_or(undefined);
     let mut descriptor = undefined;
     let mut holder = object;
     while c.is_object_rooted(holder)? {
         descriptor = c.own_property_descriptor_rooted(holder, key)?;
-        if !c.rooted_value(descriptor).is_some_and(|value| value.is_undefined()) {
+        if !c
+            .rooted_value(descriptor)
+            .is_some_and(|value| value.is_undefined())
+        {
             break;
         }
         holder = c.prototype_rooted(holder)?;
     }
-    let original = if c.is_object_rooted(descriptor)? { get(c, descriptor, "value")? } else { undefined };
+    let original = if c.is_object_rooted(descriptor)? {
+        get(c, descriptor, "value")?
+    } else {
+        undefined
+    };
     if !c.is_callable_rooted(original)? {
-        return Err(crate::modules::util_shared_vm::argument_value_error(c, key, "methodName", "must be a method")?);
+        return Err(crate::modules::util_shared_vm::argument_value_error(
+            c,
+            key,
+            "methodName",
+            "must be a method",
+        )?);
     }
     let implementation = callable_or(c, args.get(IMPLEMENTATION_ARGUMENT).copied(), original)?;
     let mock = create(c, this, original, implementation)?;
@@ -180,7 +242,11 @@ fn each_mock(c: &mut Context<'_>, tracker: RootId) -> Result<Vec<RootId>, Rooted
     c.array_like_values_rooted(mocks)
 }
 
-pub(crate) fn tracker_reset(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn tracker_reset(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     for context in each_mock(c, this)? {
         restore(c, context)?;
     }
@@ -189,7 +255,11 @@ pub(crate) fn tracker_reset(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> 
     Ok(c.undefined())
 }
 
-pub(crate) fn tracker_restore_all(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn tracker_restore_all(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     for context in each_mock(c, this)? {
         restore(c, context)?;
     }
@@ -211,7 +281,11 @@ fn restore(c: &mut Context<'_>, context: RootId) -> Result<(), RootedError> {
 }
 
 /// A call of a mock function: the next once-implementation or the current one, recorded.
-pub(crate) fn mock_call(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn mock_call(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let context = c.host_function_data()?;
     let calls = slot(c, context, CALLS)?;
     let count = get(c, calls, "length")?;
@@ -229,7 +303,10 @@ pub(crate) fn mock_call(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
     let undefined = c.undefined();
     let (error, value) = match &result {
         Ok(value) => (undefined, *value),
-        Err(RootedError { exception: Some(error), .. }) => (*error, undefined),
+        Err(RootedError {
+            exception: Some(error),
+            ..
+        }) => (*error, undefined),
         Err(_) => (undefined, undefined),
     };
     let call = c.object_rooted()?;
@@ -248,36 +325,65 @@ pub(crate) fn mock_call(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
     result
 }
 
-pub(crate) fn mock_calls(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn mock_calls(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let calls = slot(c, this, CALLS)?;
     let values = c.array_like_values_rooted(calls)?;
     c.array_rooted(&values)
 }
 
-pub(crate) fn mock_call_count(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn mock_call_count(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let calls = slot(c, this, CALLS)?;
     get(c, calls, "length")
 }
 
-pub(crate) fn mock_implementation(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn mock_implementation(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     slot(c, this, CALLS)?;
     let undefined = c.undefined();
     let implementation = args.first().copied().unwrap_or(undefined);
     if !c.is_callable_rooted(implementation)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(c, implementation, "implementation", "function")?);
+        return Err(crate::modules::util_shared_vm::argument_type_error(
+            c,
+            implementation,
+            "implementation",
+            "function",
+        )?);
     }
     private_slots::write(c, this, IMPLEMENTATION, implementation)?;
     Ok(undefined)
 }
 
-pub(crate) fn mock_implementation_once(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn mock_implementation_once(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let calls = slot(c, this, CALLS)?;
     let undefined = c.undefined();
     let implementation = args.first().copied().unwrap_or(undefined);
     if !c.is_callable_rooted(implementation)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(c, implementation, "implementation", "function")?);
+        return Err(crate::modules::util_shared_vm::argument_type_error(
+            c,
+            implementation,
+            "implementation",
+            "function",
+        )?);
     }
-    let call = match args.get(1).copied().filter(|call| !c.rooted_value(*call).is_some_and(|value| value.is_undefined())) {
+    let call = match args.get(1).copied().filter(|call| {
+        !c.rooted_value(*call)
+            .is_some_and(|value| value.is_undefined())
+    }) {
         Some(call) => call,
         None => get(c, calls, "length")?,
     };
@@ -286,14 +392,22 @@ pub(crate) fn mock_implementation_once(c: &mut Context<'_>, this: RootId, args: 
     Ok(undefined)
 }
 
-pub(crate) fn mock_reset_calls(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn mock_reset_calls(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     slot(c, this, CALLS)?;
     let calls = c.array_rooted(&[])?;
     private_slots::write(c, this, CALLS, calls)?;
     Ok(c.undefined())
 }
 
-pub(crate) fn mock_restore(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn mock_restore(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     restore(c, this)?;
     Ok(c.undefined())
 }

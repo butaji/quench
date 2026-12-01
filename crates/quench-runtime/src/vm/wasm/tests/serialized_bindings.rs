@@ -54,8 +54,7 @@ fn serialized_multi_result_bundles_trace_raw_scalars_and_guard_scalar_entry_effe
         }],
     )
     .unwrap();
-    let path =
-        std::env::temp_dir().join(format!("quench-multi-owner-{}.qbc", std::process::id()));
+    let path = std::env::temp_dir().join(format!("quench-multi-owner-{}.qbc", std::process::id()));
     function.module.program.write_binary(&path).unwrap();
     let decoded = ResidualProgram::read_binary(&path).unwrap();
     std::fs::remove_file(path).unwrap();
@@ -157,18 +156,16 @@ fn serialized_memory_bindings_trace_independent_instances_and_raw_bits() {
         }],
     )
     .unwrap();
-    let path =
-        std::env::temp_dir().join(format!("quench-memory-owner-{}.qbc", std::process::id()));
+    let path = std::env::temp_dir().join(format!("quench-memory-owner-{}.qbc", std::process::id()));
     module.program.write_binary(&path).unwrap();
     module.program = Rc::new(ResidualProgram::read_binary(&path).unwrap());
     std::fs::remove_file(path).unwrap();
     let mut invalid = (*module.program).clone();
-    let address = invalid.function(0)
+    let address = invalid
+        .function(0)
         .code
         .iter()
-        .map(|packed| {
-            invalid.function(0).widened(*packed)
-        })
+        .map(|packed| invalid.function(0).widened(*packed))
         .find(|instruction| instruction.op().is_wasm_memory_address())
         .unwrap();
     invalid.constants[address.constant_index()] = crate::bytecode::Constant::Number(0.0);
@@ -299,9 +296,8 @@ fn serialized_bulk_bindings_share_immutable_facts_and_drop_only_the_instance_own
     let mut vm = Vm::new(crate::SystemHost);
     let first = vm.instantiate_wasm_module(&module).unwrap();
     let second = vm.instantiate_wasm_module(&module).unwrap();
-    let environment = |vm: &Vm, instance: &crate::WasmInstance| {
-        vm.root_value(instance.environment).unwrap()
-    };
+    let environment =
+        |vm: &Vm, instance: &crate::WasmInstance| vm.root_value(instance.environment).unwrap();
     let memory = vm
         .heap
         .environment_slot(environment(&vm, &first), 0)

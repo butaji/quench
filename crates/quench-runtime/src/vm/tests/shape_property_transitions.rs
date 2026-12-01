@@ -11,7 +11,9 @@ fn shape_compaction_clears_own_field_hints() {
     // another layout, so the compaction clears every hint (`LaneView::invalidate_shape_bindings`).
     const SITES: usize = 64;
     for body in ["return o.a + 0;", "o.a = v; return v;", "return o.n.a + 0;"] {
-        let reads: String = (0..SITES).map(|k| format!("function read{k}(o, v) {{ {body} }}\n")).collect();
+        let reads: String = (0..SITES)
+            .map(|k| format!("function read{k}(o, v) {{ {body} }}\n"))
+            .collect();
         let calls: String = (0..SITES).map(|k| format!("read{k},")).collect();
         let source = format!(
             r#"
@@ -34,7 +36,10 @@ fn shape_compaction_clears_own_field_hints() {
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         let program = Engine::specialize(&source, "field-hints-compaction.js").unwrap();
         vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), [(50 * (0..SITES).sum::<usize>()).to_string()]);
+        assert_eq!(
+            output.borrow().as_slice(),
+            [(50 * (0..SITES).sum::<usize>()).to_string()]
+        );
         let held = |vm: &Vm| {
             vm.programs
                 .views_in_lane(super::super::program_store::ProgramId::MAIN)
@@ -47,14 +52,18 @@ fn shape_compaction_clears_own_field_hints() {
         assert!(held(&vm) >= SITES);
         let shapes = vm.shapes.len();
         vm.collect_now(&program);
-        assert!(vm.shapes.len() < shapes, "the collection compacted the shape table");
+        assert!(
+            vm.shapes.len() < shapes,
+            "the collection compacted the shape table"
+        );
         assert_eq!(held(&vm), 0);
         // Re-enter the same read sites with `a` in the second slot. A derived slot reader
         // must not keep using its pre-compaction first-slot position.
         let resume = vm.lookup_atom("resume").unwrap();
         let resume = vm.own_property(vm.realm.globals, resume).unwrap();
         assert_eq!(
-            vm.call_value(&program, resume, Value::UNDEFINED, &[]).unwrap(),
+            vm.call_value(&program, resume, Value::UNDEFINED, &[])
+                .unwrap(),
             Value::integer((50 * (0..SITES).sum::<usize>()) as i32),
         );
     }
@@ -89,7 +98,8 @@ fn added_property_shapes_preserve_every_attribute_combination_after_table_growth
                         key,
                         Value::integer(1),
                         super::super::DataAttributes::of(attributes).unwrap(),
-                    ).unwrap();
+                    )
+                    .unwrap();
                     recorded.push((key, attributes, vm.object_data(object).unwrap().shape()));
                 }
             }
@@ -103,7 +113,8 @@ fn added_property_shapes_preserve_every_attribute_combination_after_table_growth
             key,
             Value::integer(2),
             super::super::DataAttributes::of(attributes).unwrap(),
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(vm.object_data(object).unwrap().shape(), shape);
         assert!(vm.property_attributes(object, key) == Some(attributes));
     }
@@ -160,17 +171,23 @@ fn new_accessor_properties_reach_the_two_step_shape_in_one_add() {
     };
     let (first_getter, second_getter, setter) = (vm.object(), vm.object(), vm.object());
     let two_step = vm.object();
-    vm.set_shape_property(two_step, key, Value::UNDEFINED).unwrap();
+    vm.set_shape_property(two_step, key, Value::UNDEFINED)
+        .unwrap();
     vm.set_property_attributes(two_step, key, accessor(first_getter, None));
     let fused = vm.object();
-    vm.create_shape_accessor_property(fused, key, accessor(second_getter, None)).unwrap();
+    vm.create_shape_accessor_property(fused, key, accessor(second_getter, None))
+        .unwrap();
 
-    assert_eq!(vm.object_data(fused).unwrap().shape(), vm.object_data(two_step).unwrap().shape());
+    assert_eq!(
+        vm.object_data(fused).unwrap().shape(),
+        vm.object_data(two_step).unwrap().shape()
+    );
     assert!(vm.property_attributes(fused, key) == Some(accessor(second_getter, None)));
     assert!(vm.property_attributes(two_step, key) == Some(accessor(first_getter, None)));
 
     let both = vm.object();
-    vm.create_shape_accessor_property(both, key, accessor(first_getter, Some(setter))).unwrap();
+    vm.create_shape_accessor_property(both, key, accessor(first_getter, Some(setter)))
+        .unwrap();
     assert!(vm.property_attributes(both, key) == Some(accessor(first_getter, Some(setter))));
 }
 
@@ -216,7 +233,10 @@ fn accessor_descriptor_transitions_do_not_root_values_in_the_cache() {
             .unwrap();
         assert_eq!(first_attributes.getter, Some(first_getter));
         assert_eq!(second_attributes.getter, Some(second_getter));
-        assert_eq!((first_attributes.setter, second_attributes.setter), (setter, setter));
+        assert_eq!(
+            (first_attributes.setter, second_attributes.setter),
+            (setter, setter)
+        );
         assert_eq!(
             vm.object_data(first).unwrap().shape() == vm.object_data(second).unwrap().shape(),
             shared

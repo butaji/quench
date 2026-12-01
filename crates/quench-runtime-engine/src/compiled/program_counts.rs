@@ -121,11 +121,13 @@ impl CompiledProgram {
 
     #[cfg(test)]
     pub(crate) fn native_entries(&self, function: usize) -> Option<u64> {
-        self.function(function).map(|function| function.native_entries.get())
+        self.function(function)
+            .map(|function| function.native_entries.get())
     }
 
     #[cfg(test)]
     pub(crate) fn direct_reference_entries(&self, function: usize) -> Option<u64> {
-        self.function(function).map(|function| function.direct_reference_entries.get())
+        self.function(function)
+            .map(|function| function.direct_reference_entries.get())
     }
 }

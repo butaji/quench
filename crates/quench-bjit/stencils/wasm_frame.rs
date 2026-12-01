@@ -8,13 +8,16 @@
 //! staged ones (`staged::wasm::binary_operator` and kin).
 
 use super::wasm_stage::StencilMemory;
+use crate::WasmTrap;
 use crate::staged::wasm::Width;
 use crate::staged::wasm_float::Float;
 use crate::staged::wasm_instance::Storage;
 use crate::staged::wasm_memory::Access;
 use crate::wasm::WasmType;
-use crate::WasmTrap;
-use crate::words::{FLOAT_REGISTERS, HIGH_SHIFT, HOLE_B, HOLE_FOURTH, MEMORY_LENGTH_SLOT, Out, S, SPARE_PIN_SLOT, hole64, slot};
+use crate::words::{
+    FLOAT_REGISTERS, HIGH_SHIFT, HOLE_B, HOLE_FOURTH, MEMORY_LENGTH_SLOT, Out, S, SPARE_PIN_SLOT,
+    hole64, slot,
+};
 
 /// The low 32 bits of a packed hole: the first of two 32-bit values in one word.
 #[inline(always)]
@@ -31,24 +34,40 @@ pub(crate) const fn high(word: u64) -> u32 {
 /// The integer width a `W` code names: `W32` is i32, any other i64.
 #[inline(always)]
 pub(crate) const fn width_of(width: u8) -> Width {
-    if width == super::W32 { Width::I32 } else { Width::I64 }
+    if width == super::W32 {
+        Width::I32
+    } else {
+        Width::I64
+    }
 }
 
 /// The float width a `W` code names: `W32` is f32, any other f64.
 #[inline(always)]
 pub(crate) const fn float_of(width: u8) -> Float {
-    if width == super::W32 { Float::F32 } else { Float::F64 }
+    if width == super::W32 {
+        Float::F32
+    } else {
+        Float::F64
+    }
 }
 
 /// The storage a global's operator code names.
 #[inline(always)]
 pub(crate) const fn storage_of(op: u32) -> Storage {
-    if op == super::STORAGE_BITS32 { Storage::Bits32 } else { Storage::Bits64 }
+    if op == super::STORAGE_BITS32 {
+        Storage::Bits32
+    } else {
+        Storage::Bits64
+    }
 }
 
 /// The access the operator code `index` names (`ACCESSES`), an out-of-range index naming the first.
 pub(crate) const fn access(index: u32) -> Access {
-    let (ty, bytes, signed) = super::ACCESSES[if (index as usize) < super::ACCESSES.len() { index as usize } else { 0 }];
+    let (ty, bytes, signed) = super::ACCESSES[if (index as usize) < super::ACCESSES.len() {
+        index as usize
+    } else {
+        0
+    }];
     let ty = match ty {
         super::T_I32 => WasmType::I32,
         super::T_I64 => WasmType::I64,
@@ -73,7 +92,11 @@ pub(crate) unsafe fn write<const H: u8>(s: &S, word: u64) {
 /// The second operand: a register's word, or the immediate the row's hole holds.
 #[inline(always)]
 pub(crate) unsafe fn right<const SHAPE: u8>(s: &S) -> u64 {
-    if SHAPE == super::IMMEDIATE { hole64::<HOLE_B>() } else { unsafe { read::<HOLE_B>(s) } }
+    if SHAPE == super::IMMEDIATE {
+        hole64::<HOLE_B>()
+    } else {
+        unsafe { read::<HOLE_B>(s) }
+    }
 }
 
 /// Leaves with `trap`'s status.
@@ -90,7 +113,10 @@ pub(crate) fn trap(mut s: S, trap: WasmTrap) -> Out {
 /// load and store rows read them (`reload_memory` keeps them current after a call).
 #[inline(always)]
 pub(crate) fn memory_of(s: &S) -> StencilMemory {
-    StencilMemory { base: s.p[1] as *mut u8, length: s.p[MEMORY_LENGTH_SLOT] as u64 }
+    StencilMemory {
+        base: s.p[1] as *mut u8,
+        length: s.p[MEMORY_LENGTH_SLOT] as u64,
+    }
 }
 
 /// The context's global area: the context plus hole FOURTH's offset of `globals` (`wasm_rows_global.rs`).
@@ -153,7 +179,11 @@ pub(crate) unsafe fn vector_write<const H: u8>(s: &S, bits: u128) {
 /// The word at frame offset `offset`, or 0 where the operand is absent (`CALLOUT_ABSENT`).
 #[inline(always)]
 pub(crate) unsafe fn operand(frame: usize, offset: u32) -> u64 {
-    if offset == crate::wasm_layout::CALLOUT_ABSENT { 0 } else { unsafe { *((frame + offset as usize) as *const u64) } }
+    if offset == crate::wasm_layout::CALLOUT_ABSENT {
+        0
+    } else {
+        unsafe { *((frame + offset as usize) as *const u64) }
+    }
 }
 
 /// The `NativeRoots` the context names at byte offset `at` of `CallContext` (`native_roots`).

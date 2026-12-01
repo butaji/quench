@@ -1,57 +1,108 @@
 use std::{process::Command, time::Duration};
-#[path = "child_entry/exec_child_process.rs"] mod exec_child_process;
-#[path = "child_entry/console_cli.rs"] mod console_cli;
-#[path = "child_entry/module_resolution.rs"] mod module_resolution;
-#[path = "child_entry/esm_modules.rs"] mod esm_modules;
-#[path = "child_entry/inspection.rs"] mod inspection;
-#[path = "child_entry/string_encodings.rs"] mod string_encodings;
-#[path = "child_entry/error_stacks.rs"] mod error_stacks;
-#[path = "child_entry/sync_child_output.rs"] mod sync_child_output;
-#[path = "child_entry/assertions_gc.rs"] mod assertions_gc;
-#[path = "child_entry/commonjs_cache.rs"] mod commonjs_cache;
-#[path = "child_entry/fs_read.rs"] mod fs_read;
-#[path = "child_entry/process_exit.rs"] mod process_exit;
-#[path = "child_entry/abort_signals.rs"] mod abort_signals;
-#[path = "child_entry/async_hooks.rs"] mod async_hooks;
-#[path = "child_entry/child_stdout_pipes.rs"] mod child_stdout_pipes;
-#[path = "child_entry/process_signals.rs"] mod process_signals;
-#[path = "child_entry/child_stdin.rs"] mod child_stdin;
-#[path = "child_entry/streams.rs"] mod streams;
-#[path = "child_entry/zlib_streams.rs"] mod zlib_streams;
-#[path = "child_entry/stat_watchers.rs"] mod stat_watchers;
-#[path = "child_entry/recursive_watchers.rs"] mod recursive_watchers;
-#[path = "child_entry/fs_metadata.rs"] mod fs_metadata;
-#[path = "child_entry/commonjs_namespaces.rs"] mod commonjs_namespaces;
-#[path = "child_entry/crypto_jobs.rs"] mod crypto_jobs;
-#[path = "child_entry/buffer_construction.rs"] mod buffer_construction;
-#[path = "child_entry/http_protocol.rs"] mod http_protocol;
-#[path = "child_entry/structured_clone.rs"] mod structured_clone;
-#[path = "child_entry/module_loader.rs"] mod module_loader;
-#[path = "child_entry/os_facts.rs"] mod os_facts;
-#[path = "child_entry/child_ipc.rs"] mod child_ipc;
-#[path = "child_entry/child_spawn_options.rs"] mod child_spawn_options;
-#[path = "child_entry/event_listeners.rs"] mod event_listeners;
-#[path = "child_entry/event_emitters.rs"] mod event_emitters;
-#[path = "child_entry/tcp_sockets.rs"] mod tcp_sockets;
-#[path = "child_entry/tracing.rs"] mod tracing;
-#[path = "child_entry/buffer_mutation.rs"] mod buffer_mutation;
-#[path = "child_entry/text_decoders.rs"] mod text_decoders;
-#[path = "child_entry/timers.rs"] mod timers;
-#[path = "child_entry/tls_contexts.rs"] mod tls_contexts;
-#[path = "child_entry/process_facts.rs"] mod process_facts;
-#[path = "child_entry/net_sockets.rs"] mod net_sockets;
-#[path = "child_entry/net_servers.rs"] mod net_servers;
-#[path = "child_entry/dns_lookup.rs"] mod dns_lookup;
-#[path = "child_entry/fs_watchers.rs"] mod fs_watchers;
-#[path = "child_entry/tls_sessions.rs"] mod tls_sessions;
-#[path = "child_entry/fs_write_vfs.rs"] mod fs_write_vfs;
-#[path = "child_entry/function_names.rs"] mod function_names;
-#[path = "child_entry/runtime_policy.rs"] mod runtime_policy;
-#[path = "child_entry/eval_sources.rs"] mod eval_sources;
-#[path = "child_entry/class_private_members.rs"] mod class_private_members;
-#[path = "child_entry/process_capture.rs"] mod process_capture;
-#[path = "child_entry/process_warnings.rs"] mod process_warnings;
-
+#[path = "child_entry/abort_signals.rs"]
+mod abort_signals;
+#[path = "child_entry/assertions_gc.rs"]
+mod assertions_gc;
+#[path = "child_entry/async_hooks.rs"]
+mod async_hooks;
+#[path = "child_entry/buffer_construction.rs"]
+mod buffer_construction;
+#[path = "child_entry/buffer_mutation.rs"]
+mod buffer_mutation;
+#[path = "child_entry/child_ipc.rs"]
+mod child_ipc;
+#[path = "child_entry/child_spawn_options.rs"]
+mod child_spawn_options;
+#[path = "child_entry/child_stdin.rs"]
+mod child_stdin;
+#[path = "child_entry/child_stdout_pipes.rs"]
+mod child_stdout_pipes;
+#[path = "child_entry/class_private_members.rs"]
+mod class_private_members;
+#[path = "child_entry/commonjs_cache.rs"]
+mod commonjs_cache;
+#[path = "child_entry/commonjs_namespaces.rs"]
+mod commonjs_namespaces;
+#[path = "child_entry/console_cli.rs"]
+mod console_cli;
+#[path = "child_entry/crypto_jobs.rs"]
+mod crypto_jobs;
+#[path = "child_entry/dns_lookup.rs"]
+mod dns_lookup;
+#[path = "child_entry/error_stacks.rs"]
+mod error_stacks;
+#[path = "child_entry/esm_modules.rs"]
+mod esm_modules;
+#[path = "child_entry/eval_sources.rs"]
+mod eval_sources;
+#[path = "child_entry/event_emitters.rs"]
+mod event_emitters;
+#[path = "child_entry/event_listeners.rs"]
+mod event_listeners;
+#[path = "child_entry/exec_child_process.rs"]
+mod exec_child_process;
+#[path = "child_entry/fs_metadata.rs"]
+mod fs_metadata;
+#[path = "child_entry/fs_read.rs"]
+mod fs_read;
+#[path = "child_entry/fs_watchers.rs"]
+mod fs_watchers;
+#[path = "child_entry/fs_write_vfs.rs"]
+mod fs_write_vfs;
+#[path = "child_entry/function_names.rs"]
+mod function_names;
+#[path = "child_entry/http_protocol.rs"]
+mod http_protocol;
+#[path = "child_entry/inspection.rs"]
+mod inspection;
+#[path = "child_entry/module_loader.rs"]
+mod module_loader;
+#[path = "child_entry/module_resolution.rs"]
+mod module_resolution;
+#[path = "child_entry/net_servers.rs"]
+mod net_servers;
+#[path = "child_entry/net_sockets.rs"]
+mod net_sockets;
+#[path = "child_entry/os_facts.rs"]
+mod os_facts;
+#[path = "child_entry/process_capture.rs"]
+mod process_capture;
+#[path = "child_entry/process_exit.rs"]
+mod process_exit;
+#[path = "child_entry/process_facts.rs"]
+mod process_facts;
+#[path = "child_entry/process_signals.rs"]
+mod process_signals;
+#[path = "child_entry/process_warnings.rs"]
+mod process_warnings;
+#[path = "child_entry/recursive_watchers.rs"]
+mod recursive_watchers;
+#[path = "child_entry/runtime_policy.rs"]
+mod runtime_policy;
+#[path = "child_entry/stat_watchers.rs"]
+mod stat_watchers;
+#[path = "child_entry/streams.rs"]
+mod streams;
+#[path = "child_entry/string_encodings.rs"]
+mod string_encodings;
+#[path = "child_entry/structured_clone.rs"]
+mod structured_clone;
+#[path = "child_entry/sync_child_output.rs"]
+mod sync_child_output;
+#[path = "child_entry/tcp_sockets.rs"]
+mod tcp_sockets;
+#[path = "child_entry/text_decoders.rs"]
+mod text_decoders;
+#[path = "child_entry/timers.rs"]
+mod timers;
+#[path = "child_entry/tls_contexts.rs"]
+mod tls_contexts;
+#[path = "child_entry/tls_sessions.rs"]
+mod tls_sessions;
+#[path = "child_entry/tracing.rs"]
+mod tracing;
+#[path = "child_entry/zlib_streams.rs"]
+mod zlib_streams;
 
 fn compare_node_stream_source(
     source: &str,
@@ -228,7 +279,8 @@ fn buffer_parity_directory() -> tempfile::TempDir {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(directory.path().join("parity.cjs"), BUFFER_PARITY_SCRIPT).unwrap();
     // Below Node's unpooled size, above it, and within the heap-buffer size.
-    let pattern = |length: u32, modulus: u32| (0..length).map(|i| (i % modulus) as u8).collect::<Vec<_>>();
+    let pattern =
+        |length: u32, modulus: u32| (0..length).map(|i| (i % modulus) as u8).collect::<Vec<_>>();
     std::fs::write(directory.path().join("small.bin"), pattern(7684, 251)).unwrap();
     std::fs::write(directory.path().join("big.bin"), pattern(100_000, 241)).unwrap();
     std::fs::write(directory.path().join("tiny.bin"), pattern(50, 256)).unwrap();
@@ -237,8 +289,17 @@ fn buffer_parity_directory() -> tempfile::TempDir {
 
 fn run_quench(entry: &std::path::Path, args: &[&str]) -> String {
     let mut command = Command::new(env!("CARGO_BIN_EXE_run-parallel"));
-    command.arg(entry).args(args).env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-    let result = quench_node_test::case_process::observe_command(command, Duration::from_secs(20)).unwrap();
-    assert_eq!(result.exit_code, Some(0), "{args:?}: {}", String::from_utf8_lossy(&result.stderr));
+    command
+        .arg(entry)
+        .args(args)
+        .env(quench::shared_run::CHILD_RUNNER_ENV, "1");
+    let result =
+        quench_node_test::case_process::observe_command(command, Duration::from_secs(20)).unwrap();
+    assert_eq!(
+        result.exit_code,
+        Some(0),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     String::from_utf8_lossy(&result.stdout).into_owned()
 }

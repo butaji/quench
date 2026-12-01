@@ -59,7 +59,9 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
         Op::LoadCapture => FrameArm::LoadCapture,
         Op::JumpFalse | Op::JumpTrue => FrameArm::JumpIf,
         Op::JumpBinaryFalse => FrameArm::CompareJump,
-        Op::SetField | Op::SetFieldStrict | Op::SetThisField | Op::SetThisFieldStrict => FrameArm::FieldStore,
+        Op::SetField | Op::SetFieldStrict | Op::SetThisField | Op::SetThisFieldStrict => {
+            FrameArm::FieldStore
+        }
         _ => frame_arm_past_fields(op),
     }
 }

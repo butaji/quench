@@ -61,7 +61,12 @@ impl Vm {
 
     /// Replaces the bytes of the resizable buffer `this` with a zeroed copy of `requested` bytes,
     /// keeping the first bytes it had.
-    fn resize_bytes(&mut self, p: &ResidualProgram, this: Value, requested: usize) -> Result<(), JsError> {
+    fn resize_bytes(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        requested: usize,
+    ) -> Result<(), JsError> {
         let can_resize = matches!(
             self.heap.get(this),
             Some(Cell::ArrayBuffer {
@@ -132,14 +137,20 @@ impl Vm {
 
     /// Grows the SharedArrayBuffer `this` to `requested` bytes through its shared backing, or
     /// resizes an owned buffer's storage.
-    fn grow_bytes(&mut self, p: &ResidualProgram, this: Value, requested: usize) -> Result<(), JsError> {
+    fn grow_bytes(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        requested: usize,
+    ) -> Result<(), JsError> {
         if let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(this)
-            && let Some(backing) = bytes.shared_backing() {
-                backing
-                    .grow(requested)
-                    .map_err(|_| self.range_error(p, "SharedArrayBuffer grow failed".into()))?;
-                return Ok(());
-            }
+            && let Some(backing) = bytes.shared_backing()
+        {
+            backing
+                .grow(requested)
+                .map_err(|_| self.range_error(p, "SharedArrayBuffer grow failed".into()))?;
+            return Ok(());
+        }
         let (before, after) = {
             let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(this) else {
                 unreachable!("grow receiver validated before mutation");

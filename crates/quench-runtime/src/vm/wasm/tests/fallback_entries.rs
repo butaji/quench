@@ -17,11 +17,15 @@ fn compiled_wasm_unrolled_loop_runs_every_trip_count() {
             ty: crate::WasmCallableType::Embedded(signature),
             locals: vec![wasmparser::ValType::I32, wasmparser::ValType::I32],
             operators: vec![
-                Operator::Block { blockty: wasmparser::BlockType::Empty },
+                Operator::Block {
+                    blockty: wasmparser::BlockType::Empty,
+                },
                 Operator::LocalGet { local_index: 0 },
                 Operator::I32Eqz,
                 Operator::BrIf { relative_depth: 0 },
-                Operator::Loop { blockty: wasmparser::BlockType::Empty },
+                Operator::Loop {
+                    blockty: wasmparser::BlockType::Empty,
+                },
                 Operator::LocalGet { local_index: 2 },
                 Operator::LocalGet { local_index: 1 },
                 Operator::I32Add,
@@ -57,7 +61,8 @@ fn compiled_wasm_unrolled_loop_runs_every_trip_count() {
     let instance = vm.instantiate_wasm_module(&module).unwrap();
     for trips in 0..13 {
         assert_eq!(
-            vm.invoke_wasm(&instance, 0, &[crate::WasmValue::I32(trips)]).unwrap(),
+            vm.invoke_wasm(&instance, 0, &[crate::WasmValue::I32(trips)])
+                .unwrap(),
             Some(crate::WasmValue::I32(trips * (trips - 1) / 2)),
             "{trips} trips"
         );
@@ -66,7 +71,11 @@ fn compiled_wasm_unrolled_loop_runs_every_trip_count() {
         .programs
         .find_shared(&module.program)
         .expect("registered Wasm program");
-    let compiled = vm.programs.compiled(program).flatten().expect("compiled loop");
+    let compiled = vm
+        .programs
+        .compiled(program)
+        .flatten()
+        .expect("compiled loop");
     assert_eq!(compiled.native_entries(0), Some(13));
 }
 

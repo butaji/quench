@@ -9,11 +9,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
 
+mod isa;
+pub mod relocatable_code;
 #[cfg(feature = "jit")]
 mod select;
-pub mod relocatable_code;
 mod worker;
-mod isa;
 pub use isa::{IsaBaseline, NativeTarget};
 pub mod builder;
 #[allow(unused_imports)]
@@ -27,7 +27,9 @@ type TargetIsa = dyn cranelift_codegen::isa::TargetIsa;
 /// it makes: in debug builds, where tests check each lowering, and in the tier-stress build,
 /// which compiles everything it can (the ISA is shared by every VM of the process); not in release, where the verifier cost about a quarter
 /// of every JIT compile's instructions (npm semver/browserslist `--jit`, 2026-10-24).
-fn verify_ir() -> bool { cfg!(debug_assertions) || cfg!(feature = "tier-stress") }
+fn verify_ir() -> bool {
+    cfg!(debug_assertions) || cfg!(feature = "tier-stress")
+}
 
 /// Publication determines relocation policy and code-generation effort, not language
 /// semantics or lowering.
@@ -73,7 +75,11 @@ impl CompileLevel {
     /// The level a compile uses unless its caller chooses: `Optimized`, or `Quick` while the
     /// `quick-compile` experiment measures that level.
     pub fn run_default() -> Self {
-        if crate::jit_mode::quick_only() || crate::trace::Dev::QuickCompile.on() { Self::Quick } else { Self::Optimized }
+        if crate::jit_mode::quick_only() || crate::trace::Dev::QuickCompile.on() {
+            Self::Quick
+        } else {
+            Self::Optimized
+        }
     }
 
     /// The Cranelift settings a level fixes, applied after the publication's.
@@ -99,7 +105,11 @@ const JS_JIT_OPT_LEVEL: &str = "speed";
 
 /// Declares the symbol `(namespace, key)` in `function`, a relocation the loader patches: the
 /// one form every position-independent constant takes (stencil holes, `lane_region::relocs`).
-pub fn declare_symbol(function: &mut cranelift_codegen::ir::Function, namespace: u32, key: u32) -> cranelift_codegen::ir::GlobalValue {
+pub fn declare_symbol(
+    function: &mut cranelift_codegen::ir::Function,
+    namespace: u32,
+    key: u32,
+) -> cranelift_codegen::ir::GlobalValue {
     use cranelift_codegen::ir;
     let name = function.declare_imported_user_function(ir::UserExternalName::new(namespace, key));
     function.create_global_value(ir::GlobalValueData::Symbol {
@@ -113,15 +123,27 @@ pub fn declare_symbol(function: &mut cranelift_codegen::ir::Function, namespace:
 /// The function's reference to `signature`: the one it imported already, or a new import.
 /// Cranelift keeps one `SigRef` per imported signature and lowers each one's ABI, so the call
 /// sites of one shape share a reference instead of importing the signature again each.
-pub fn signature_ref(function: &mut cranelift_codegen::ir::Function, signature: cranelift_codegen::ir::Signature) -> cranelift_codegen::ir::SigRef {
-    match function.dfg.signatures.iter().find(|(_, imported)| **imported == signature) {
+pub fn signature_ref(
+    function: &mut cranelift_codegen::ir::Function,
+    signature: cranelift_codegen::ir::Signature,
+) -> cranelift_codegen::ir::SigRef {
+    match function
+        .dfg
+        .signatures
+        .iter()
+        .find(|(_, imported)| **imported == signature)
+    {
         Some((reference, _)) => reference,
         None => function.import_signature(signature),
     }
 }
 
 /// The address of symbol `(namespace, key)` as a 64-bit value built at `cursor`.
-pub fn symbol_in(cursor: &mut cranelift_codegen::cursor::FuncCursor<'_>, namespace: u32, key: u32) -> cranelift_codegen::ir::Value {
+pub fn symbol_in(
+    cursor: &mut cranelift_codegen::cursor::FuncCursor<'_>,
+    namespace: u32,
+    key: u32,
+) -> cranelift_codegen::ir::Value {
     use cranelift_codegen::ir::{InstBuilder, types};
     let symbol = declare_symbol(cursor.func, namespace, key);
     cursor.ins().symbol_value(types::I64, symbol)
@@ -130,9 +152,13 @@ pub fn symbol_in(cursor: &mut cranelift_codegen::cursor::FuncCursor<'_>, namespa
 /// The executable-memory ISA of every JavaScript JIT tier.
 pub fn target_isa() -> Option<Arc<TargetIsa>> {
     #[cfg(feature = "jit")]
-    { target_isa_level(CompileLevel::run_default()) }
+    {
+        target_isa_level(CompileLevel::run_default())
+    }
     #[cfg(not(feature = "jit"))]
-    { None }
+    {
+        None
+    }
 }
 
 /// The ISA of an AOT lane body for `target`: the JIT's, with the frame pointers its leaves' tail
@@ -144,21 +170,37 @@ pub fn ahead_lane_isa(target: &NativeTarget) -> Option<Arc<TargetIsa>> {
     {
         static ISAS: OnceLock<Mutex<Vec<(NativeTarget, Arc<TargetIsa>)>>> = OnceLock::new();
         let mut isas = ISAS.get_or_init(Default::default).lock().ok()?;
-        if let Some((_, isa)) = isas.iter().find(|(built, _)| built == target) { return Some(Arc::clone(isa)); }
-        let isa = build_isa_verified(JS_JIT_OPT_LEVEL, CodePublication::Stencil, CompileLevel::run_default(), target, true).ok()?;
+        if let Some((_, isa)) = isas.iter().find(|(built, _)| built == target) {
+            return Some(Arc::clone(isa));
+        }
+        let isa = build_isa_verified(
+            JS_JIT_OPT_LEVEL,
+            CodePublication::Stencil,
+            CompileLevel::run_default(),
+            target,
+            true,
+        )
+        .ok()?;
         isas.push((target.clone(), Arc::clone(&isa)));
         Some(isa)
     }
     #[cfg(not(feature = "jit"))]
-    { let _ = target; None }
+    {
+        let _ = target;
+        None
+    }
 }
 
 /// The executable-memory ISA at `opt_level`: the Wasm tier's, which picks its own level.
 pub fn target_isa_at(_opt_level: &'static str) -> Option<Arc<TargetIsa>> {
     #[cfg(feature = "jit")]
-    { target_isa_for(_opt_level, CodePublication::ExecutableMemory) }
+    {
+        target_isa_for(_opt_level, CodePublication::ExecutableMemory)
+    }
     #[cfg(not(feature = "jit"))]
-    { None }
+    {
+        None
+    }
 }
 
 pub fn target_isa_for(
@@ -176,7 +218,9 @@ pub fn target_isa_level(level: CompileLevel) -> Option<Arc<TargetIsa>> {
 
 /// Without the JIT no code is published to executable memory.
 #[cfg(not(feature = "jit"))]
-pub fn target_isa_level(_level: CompileLevel) -> Option<Arc<TargetIsa>> { None }
+pub fn target_isa_level(_level: CompileLevel) -> Option<Arc<TargetIsa>> {
+    None
+}
 
 fn target_isa_with(
     opt_level: &'static str,
@@ -205,7 +249,12 @@ fn target_isa_with(
 
 /// The relocatable ISA of AOT code on `target`: its CPU baseline and triple, never the host's CPU.
 pub fn relocatable_isa(target: &NativeTarget) -> Result<Arc<TargetIsa>, String> {
-    build_isa("speed", CodePublication::RelocatableObject, CompileLevel::Optimized, target)
+    build_isa(
+        "speed",
+        CodePublication::RelocatableObject,
+        CompileLevel::Optimized,
+        target,
+    )
 }
 
 /// The ISA of `publication` at `opt_level` and `level` on `target`, with the flags every
@@ -228,7 +277,9 @@ fn build_isa_verified(
     verify: bool,
 ) -> Result<Arc<TargetIsa>, String> {
     let mut flags = settings::builder();
-    flags.set("opt_level", opt_level).map_err(|error| error.to_string())?;
+    flags
+        .set("opt_level", opt_level)
+        .map_err(|error| error.to_string())?;
     for (name, value) in publication.settings().iter().chain(level.settings()) {
         flags.set(name, value).map_err(|error| error.to_string())?;
     }
@@ -307,27 +358,47 @@ pub fn compile_function_reading<T>(
     crate::vm::engine_calls::declare_regions(&mut function);
     #[cfg(feature = "jit")]
     select::convert(&mut function);
-    let mut context = COMPILE_CONTEXT.with(|held| held.take()).unwrap_or_else(cranelift_codegen::Context::new);
+    let mut context = COMPILE_CONTEXT
+        .with(|held| held.take())
+        .unwrap_or_else(cranelift_codegen::Context::new);
     context.clear();
     context.func = function;
     context.release_ir = release_ir;
-    let compiled = context.compile(isa, &mut cranelift_codegen::control::ControlPlane::default()).map(|compiled| compiled.code_buffer().len());
+    let compiled = context
+        .compile(
+            isa,
+            &mut cranelift_codegen::control::ControlPlane::default(),
+        )
+        .map(|compiled| compiled.code_buffer().len());
     let outcome = match compiled {
         Err(_error) => {
             #[cfg(test)]
             eprintln!("shared native compile rejected by Cranelift: {_error:?}");
             if crate::trace::Channel::AotLanes.on() {
                 let text = match &_error.inner {
-                    cranelift_codegen::CodegenError::Verifier(errors) => errors.0.first().map(|error| format!("{}: {}", error.location, error.message)).unwrap_or_default(),
+                    cranelift_codegen::CodegenError::Verifier(errors) => errors
+                        .0
+                        .first()
+                        .map(|error| format!("{}: {}", error.location, error.message))
+                        .unwrap_or_default(),
                     other => format!("{other}"),
-                }.replace('\n', " ");
-                eprintln!("aot-lanes: Cranelift error: {}", text.chars().take(240).collect::<String>());
+                }
+                .replace('\n', " ");
+                eprintln!(
+                    "aot-lanes: Cranelift error: {}",
+                    text.chars().take(240).collect::<String>()
+                );
             }
             Err(NativeCompileRejection::Cranelift)
         }
         Ok(0) => Err(NativeCompileRejection::EmptyCode),
-        Ok(size) if max_code_bytes.is_some_and(|limit| size > limit) => Err(NativeCompileRejection::CodeSizeBudget),
-        Ok(_) => consume(context.compiled_code().expect("successful compilation"), &context.func),
+        Ok(size) if max_code_bytes.is_some_and(|limit| size > limit) => {
+            Err(NativeCompileRejection::CodeSizeBudget)
+        }
+        Ok(_) => consume(
+            context.compiled_code().expect("successful compilation"),
+            &context.func,
+        ),
     };
     // One context per compiling thread keeps its scratch for the next compile, as Cranelift
     // means a `Context` to be reused: `clear` keeps every table's capacity, so the next
@@ -348,7 +419,6 @@ thread_local! {
 pub fn release_compile_context() {
     drop(COMPILE_CONTEXT.with(std::cell::Cell::take));
 }
-
 
 #[cfg(all(test, feature = "jit", target_arch = "x86_64"))]
 mod vendor_patch_tests;
@@ -399,9 +469,8 @@ mod tests {
         compile_function(function(&*isa, true), &*isa, None, |compiled, function| {
             assert!(!compiled.buffer.relocs().is_empty());
             assert!(compiled.buffer.relocs().iter().any(|relocation| {
-                let cranelift_codegen::RelocTarget::ExternalName(ir::ExternalName::User(
-                    name,
-                )) = &relocation.target
+                let cranelift_codegen::RelocTarget::ExternalName(ir::ExternalName::User(name)) =
+                    &relocation.target
                 else {
                     return false;
                 };

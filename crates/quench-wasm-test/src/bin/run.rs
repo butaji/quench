@@ -51,7 +51,14 @@ fn run() -> Result<bool, String> {
     let mut paths = Vec::new();
     let mut mode = String::from("jit");
     while let Some(arg) = args.next() {
-        if let Some(name) = arg.to_str().map(|arg| arg.trim_start_matches('-')).filter(|name| arg.to_str().is_some_and(|arg| arg.starts_with('-')) && quench_wasm_test::mode_named(name).is_some()) {
+        if let Some(name) = arg
+            .to_str()
+            .map(|arg| arg.trim_start_matches('-'))
+            .filter(|name| {
+                arg.to_str().is_some_and(|arg| arg.starts_with('-'))
+                    && quench_wasm_test::mode_named(name).is_some()
+            })
+        {
             mode = name.to_string();
         } else if arg == "--report" {
             report_path = args
@@ -115,10 +122,7 @@ fn run() -> Result<bool, String> {
         let stderr = fs::File::create(&stderr_path).map_err(|error| error.to_string())?;
         let started = Instant::now();
         let mut child = Command::new(env::current_exe().map_err(|error| error.to_string())?)
-            .env(
-                quench_wasm_test::EXECUTION_MODE_VARIABLE,
-                &mode,
-            )
+            .env(quench_wasm_test::EXECUTION_MODE_VARIABLE, &mode)
             .arg("--worker")
             .arg(&file)
             .arg(&worker_report)

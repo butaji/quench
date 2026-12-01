@@ -62,7 +62,8 @@ print(dataW.join("+"));"##,
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     for (index, program) in programs.iter().enumerate() {
         let name = format!("data_script_literals_{index}.js");
-        vm.execute(&Engine::specialize(program, &name).unwrap()).unwrap();
+        vm.execute(&Engine::specialize(program, &name).unwrap())
+            .unwrap();
     }
     assert_eq!(output.borrow().as_slice(), expected);
 }
@@ -99,10 +100,17 @@ fn plain_data_equality_proves_only_plain_data() {
     vm.execute(&program).unwrap();
     let rows_atom = vm.intern_atom("rows");
     let rows = vm.plain_named_get(vm.realm.globals, rows_atom).unwrap();
-    let rows = vm.present_dense_elements(rows, 0..vm.heap.array(rows).unwrap().elements().len()).unwrap().to_vec();
+    let rows = vm
+        .present_dense_elements(rows, 0..vm.heap.array(rows).unwrap().elements().len())
+        .unwrap()
+        .to_vec();
     for (index, row) in rows.into_iter().enumerate() {
         let row = vm.present_dense_elements(row, 0..3).unwrap().to_vec();
-        assert_eq!(Some(vm.plain_data_equal(row[0], row[1])), row[2].as_bool(), "row {index}");
+        assert_eq!(
+            Some(vm.plain_data_equal(row[0], row[1])),
+            row[2].as_bool(),
+            "row {index}"
+        );
     }
 }
 
@@ -130,8 +138,14 @@ print(JSON.stringify(out));
 "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "constant-left.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), [r#"["0f1t0f1t0f1t0f1t0f1t0f0f1t1t1t","0f1t0f1t0f1t0f1t0f1t0f0f1t1t1t","0f0f1t1t1t0f1t0f0f0f0f0f0f0f1t","0f1t0f1t0f1t0f1t0f1t0f0f0f1t1t","1t0f1t0f0f1t0f1t1t0f0f0f0f0f0f","0f0f0f0f0f1t0f1t0f0f0f0f0f0f0f","1t0f1t0f0f1t0f1t1t0f0f0f0f0f0f","0f1t0f1t0f1t0f1t0f1t0f0f0f1t1t","0f0f1t1t1t0f0f1t0f0f0f0f0f0f1t","0f0f0f0f0f1t0f1t1t0f0f0f0f0f0f","0f1t0f1t0f1t0f1t0f1t0f0f0f1t1t","0f1t0f1t0f1t0f1t0f1t1t0f0f1t1t","0f0f0f0f0f1t0f1t0f0f1t0f0f0f0f","0f0f1t1t1t0f0f1t0f0f0f0f0f0f1t","0f1t0f1t0f1t0f1t0f1t0f0f0f1t1t","1t0f1t0f0f1t0f1t1t0f0f0f0f0f0f","1t0f1t0f0f1t0f1t1t0f0f0f0f0f0f","1t0f1t0f0f1t0f1t1t0f0f0f0f0f0f","0f1t0f1t0f1t0f1t0f1t0f0f0f1t1t","EEEEEEEE0f1t0f1tEEEE0fEE0fEEEE",true,false,true,3,67]"#]);
+    vm.execute(&Engine::specialize(source, "constant-left.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            r#"["0f1t0f1t0f1t0f1t0f1t0f0f1t1t1t","0f1t0f1t0f1t0f1t0f1t0f0f1t1t1t","0f0f1t1t1t0f1t0f0f0f0f0f0f0f1t","0f1t0f1t0f1t0f1t0f1t0f0f0f1t1t","1t0f1t0f0f1t0f1t1t0f0f0f0f0f0f","0f0f0f0f0f1t0f1t0f0f0f0f0f0f0f","1t0f1t0f0f1t0f1t1t0f0f0f0f0f0f","0f1t0f1t0f1t0f1t0f1t0f0f0f1t1t","0f0f1t1t1t0f0f1t0f0f0f0f0f0f1t","0f0f0f0f0f1t0f1t1t0f0f0f0f0f0f","0f1t0f1t0f1t0f1t0f1t0f0f0f1t1t","0f1t0f1t0f1t0f1t0f1t1t0f0f1t1t","0f0f0f0f0f1t0f1t0f0f1t0f0f0f0f","0f0f1t1t1t0f0f1t0f0f0f0f0f0f1t","0f1t0f1t0f1t0f1t0f1t0f0f0f1t1t","1t0f1t0f0f1t0f1t1t0f0f0f0f0f0f","1t0f1t0f0f1t0f1t1t0f0f0f0f0f0f","1t0f1t0f0f1t0f1t1t0f0f0f0f0f0f","0f1t0f1t0f1t0f1t0f1t0f0f0f1t1t","EEEEEEEE0f1t0f1tEEEE0fEE0fEEEE",true,false,true,3,67]"#
+        ]
+    );
 }
 
 #[test]
@@ -174,13 +188,29 @@ fn an_own_constant_hint_answers_for_its_object_until_the_object_is_written() {
     };
     let (color, twin) = (global(&mut vm, "Color"), global(&mut vm, "Twin"));
     let green: crate::bytecode::Atom = 7;
-    let index = vm.hold_own_constant_hint(None, green, color, Value::integer(1), 8).expect("a hint");
+    let index = vm
+        .hold_own_constant_hint(None, green, color, Value::integer(1), 8)
+        .expect("a hint");
     assert!(vm.own_constant_hint_live(index));
-    assert_eq!(vm.own_constant_hint_hit(index, green, color), Some(Value::integer(1)));
-    assert_eq!(vm.own_constant_hint_hit(index, green, twin), None, "another object of the layout");
-    assert_eq!(vm.own_constant_hint_hit(index, green + 1, color), None, "another name");
+    assert_eq!(
+        vm.own_constant_hint_hit(index, green, color),
+        Some(Value::integer(1))
+    );
+    assert_eq!(
+        vm.own_constant_hint_hit(index, green, twin),
+        None,
+        "another object of the layout"
+    );
+    assert_eq!(
+        vm.own_constant_hint_hit(index, green + 1, color),
+        None,
+        "another name"
+    );
     let write = Engine::specialize("Color.Blue = 5;", "write.js").unwrap();
     vm.execute(&write).unwrap();
-    assert!(!vm.own_constant_hint_live(index), "a write to the object retires the hint");
+    assert!(
+        !vm.own_constant_hint_live(index),
+        "a write to the object retires the hint"
+    );
     assert_eq!(vm.own_constant_hint_hit(index, green, color), None);
 }

@@ -5,7 +5,11 @@ use super::*;
 /// The edge a decided comparison takes: the jump is taken where it fails.
 #[inline(always)]
 pub(super) const fn holds_edge(holds: bool) -> quench_runtime::staged::Edge {
-    if holds { quench_runtime::staged::Edge::Following } else { quench_runtime::staged::Edge::Target }
+    if holds {
+        quench_runtime::staged::Edge::Following
+    } else {
+        quench_runtime::staged::Edge::Target
+    }
 }
 
 /// The tests the general loop decides past Number comparison without running guest code:
@@ -29,10 +33,17 @@ pub(super) fn relation_other(operator: u32, left: Value, right: Value) -> Option
     // membership, prototype and identity tests below never answer it.
     // `==` and `===` share `Equal` (`NumberRelation::from_operator`), which is no ordering: they take
     // the identity and string tests below.
-    if quench_runtime::vm::operations::NumberRelation::from_operator(operator)
-        .is_some_and(|relation| !matches!(relation, quench_runtime::vm::operations::NumberRelation::Equal | quench_runtime::vm::operations::NumberRelation::NotEqual))
-    {
-        return vm.string_relation(operator, left, right)
+    if quench_runtime::vm::operations::NumberRelation::from_operator(operator).is_some_and(
+        |relation| {
+            !matches!(
+                relation,
+                quench_runtime::vm::operations::NumberRelation::Equal
+                    | quench_runtime::vm::operations::NumberRelation::NotEqual
+            )
+        },
+    ) {
+        return vm
+            .string_relation(operator, left, right)
             .or_else(|| vm.bigint_relation(operator, left, right))
             .or_else(|| vm.primitive_comparison(operator, left, right))
             .or_else(|| vm.number_binary(operator, left, right)?.truthiness());
@@ -99,10 +110,10 @@ pub(super) fn count_backedge(cx: *mut LaneContext) {
     }
     let machine = unsafe { vm(cx) };
     let program = unsafe { (*cx).program };
-    let function = machine
-        .lane_stack
-        .top_frame()
-        .map_or_else(|| machine.frames[unsafe { (*cx).frame() }].function, |activation| activation.function());
+    let function = machine.lane_stack.top_frame().map_or_else(
+        || machine.frames[unsafe { (*cx).frame() }].function,
+        |activation| activation.function(),
+    );
     machine.programs.note_wasm_tier_backedges(program, function);
     unsafe { (*cx).backedges_left = Some(machine.programs.tiers().wasm.backedges_per_entry) };
 }
@@ -117,7 +128,11 @@ pub(super) fn loop_run_native_in_lane(
     region: &crate::compiled::LoopRegion,
     entry: &mut crate::compiled::LoopEntry,
 ) -> Option<LoopContinuation> {
-    let wait = { let mut tier = site.tier.borrow_mut(); tier.awaits_code(unsafe { vm(cx) }, site).then(|| tier.take_wait()) };
+    let wait = {
+        let mut tier = site.tier.borrow_mut();
+        tier.awaits_code(unsafe { vm(cx) }, site)
+            .then(|| tier.take_wait())
+    };
     if let Some(wait) = wait {
         // The code is compiling: the back edges until the next look run the header untried
         // (`skips_entry`) rather than each paying the whole entry attempt (~200 Ir) to count
@@ -137,8 +152,12 @@ pub(super) fn loop_run_native_in_lane(
     // The tier's state is borrowed only here, so the dispatch after it holds no borrow.
     let continuation = loop_run_in_lane(cx, r, site, region, entry, views, site.header);
     count_continuation(cx, &continuation);
-    if quench_runtime::fallback::on() { crate::compiled::fallback_sites::loop_left(cx, site, &continuation); }
-    if matches!(continuation, LoopContinuation::Jump) { site.note_decline(); }
+    if quench_runtime::fallback::on() {
+        crate::compiled::fallback_sites::loop_left(cx, site, &continuation);
+    }
+    if matches!(continuation, LoopContinuation::Jump) {
+        site.note_decline();
+    }
     Some(continuation)
 }
 
@@ -159,25 +178,47 @@ pub(super) fn loop_native_in_lane(
     // SAFETY: the region carries its validated header and latch PCs, and every instruction
     // record remains contiguous in this lane view.
     let at = |pc: u32| unsafe { header.offset(pc as isize - site.header as isize) };
-    if site.skips_entry() { return LoopAttempt::Declined; }
+    if site.skips_entry() {
+        return LoopAttempt::Declined;
+    }
     // The record is filled where it lives, so its words are neither cleared nor copied.
     let mut entry = crate::compiled::LoopEntry::new();
-    let Some(continuation) = loop_run_native_in_lane(cx, r, site, region, &mut entry) else { return LoopAttempt::Declined };
+    let Some(continuation) = loop_run_native_in_lane(cx, r, site, region, &mut entry) else {
+        return LoopAttempt::Declined;
+    };
     loop_hold_header_in_lane(header, site);
     match continuation {
         LoopContinuation::Jump | LoopContinuation::Compiling => LoopAttempt::Declined,
         LoopContinuation::Resume(pc) => LoopAttempt::At(at(pc)),
-        LoopContinuation::Exit(pc) if loop_body::left_for_tier_up(cx, site, pc) => LoopAttempt::At(at(site.header)),
-        LoopContinuation::Exit(pc) => { count_arithmetic_leave(cx, site, pc, region.header..=region.backedge); LoopAttempt::Leave(exit(at(pc))) }
-        LoopContinuation::Inlined { frame, pc } => { let frame = region.inlining.as_ref().expect("an inlining region").frames[frame];
-            LoopAttempt::Leave(exit(inlined_activation_in_lane(cx, r, region, &entry, frame, at(frame.call), pc))) }
+        LoopContinuation::Exit(pc) if loop_body::left_for_tier_up(cx, site, pc) => {
+            LoopAttempt::At(at(site.header))
+        }
+        LoopContinuation::Exit(pc) => {
+            count_arithmetic_leave(cx, site, pc, region.header..=region.backedge);
+            LoopAttempt::Leave(exit(at(pc)))
+        }
+        LoopContinuation::Inlined { frame, pc } => {
+            let frame = region.inlining.as_ref().expect("an inlining region").frames[frame];
+            LoopAttempt::Leave(exit(inlined_activation_in_lane(
+                cx,
+                r,
+                region,
+                &entry,
+                frame,
+                at(frame.call),
+                pc,
+            )))
+        }
         LoopContinuation::Recovered(resumed) => loop_body::loop_attempt(cx, record, resumed),
-        LoopContinuation::Safepoint => LoopAttempt::Leave(safepoint_at(record, header, Slot::unset())),
+        LoopContinuation::Safepoint => {
+            LoopAttempt::Leave(safepoint_at(record, header, Slot::unset()))
+        }
         // SAFETY: the call set the callee's activation and its resume record before the body
         // left (`body_activate_in_lane`), so the run leaves at a record of that view.
         LoopContinuation::Callee => LoopAttempt::Leave(exit(unsafe { (*cx).callee_resume })),
-        LoopContinuation::Completed(pc, value) =>
-            LoopAttempt::Resumed(return_value_general_in_lane(cx, at(pc), value)),
+        LoopContinuation::Completed(pc, value) => {
+            LoopAttempt::Resumed(return_value_general_in_lane(cx, at(pc), value))
+        }
         LoopContinuation::Threw(pc) => LoopAttempt::Leave(raised_exit_in_lane(cx, at(pc))),
     }
 }
@@ -188,25 +229,46 @@ pub(super) fn loop_native_in_lane(
 /// (`Lowering::store_leaves`), or a capture read, whose root-held binding
 /// it can read by helper; a leave at any other guard (a shape, say) widens nothing.
 #[cold]
-pub(super) fn count_arithmetic_leave(cx: *mut LaneContext, site: &LoopSite, pc: u32, region: std::ops::RangeInclusive<u32>) {
-    if !region.contains(&pc) { return; }
+pub(super) fn count_arithmetic_leave(
+    cx: *mut LaneContext,
+    site: &LoopSite,
+    pc: u32,
+    region: std::ops::RangeInclusive<u32>,
+) {
+    if !region.contains(&pc) {
+        return;
+    }
     // SAFETY: the lane's VM is live, and nothing borrows it across the read.
     let machine = unsafe { vm(cx) };
-    let counted = machine.programs.get(machine.active_program).as_deref().and_then(|program| {
-        let body = program.function(site.function() as usize);
-        body.code.get(pc as usize).and_then(|packed| {
-            let instruction = body.widened(*packed);
-            let op = instruction.op();
-            crate::compiled::base_region::leave(site.function(), pc, op);
-            let stores = quench_runtime::staged::stores_field(op) && matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Property)); // what decodes to `SetField` (`decode_property`), with no decode
-            (quench_runtime::staged::computes_numeric_binary(op) || quench_runtime::staged::reads_element(op) || op.stores_element()
-                || stores || quench_runtime::staged::miss(op) == quench_runtime::staged::Miss::WalkScopes)
-                .then(|| (quench_runtime::staged::reads_element(op), stores))
-        })
-    });
+    let counted = machine
+        .programs
+        .get(machine.active_program)
+        .as_deref()
+        .and_then(|program| {
+            let body = program.function(site.function() as usize);
+            body.code.get(pc as usize).and_then(|packed| {
+                let instruction = body.widened(*packed);
+                let op = instruction.op();
+                crate::compiled::base_region::leave(site.function(), pc, op);
+                let stores = quench_runtime::staged::stores_field(op)
+                    && matches!(
+                        op.staged(),
+                        Some(quench_runtime::bytecode::Decoder::Property)
+                    ); // what decodes to `SetField` (`decode_property`), with no decode
+                (quench_runtime::staged::computes_numeric_binary(op)
+                    || quench_runtime::staged::reads_element(op)
+                    || op.stores_element()
+                    || stores
+                    || quench_runtime::staged::miss(op) == quench_runtime::staged::Miss::WalkScopes)
+                    .then(|| (quench_runtime::staged::reads_element(op), stores))
+            })
+        });
     match counted {
         Some((_, true)) => site.tier.borrow_mut().left_store(site.tiers, pc as usize),
-        Some((read, false)) => site.tier.borrow_mut().left_at(site.tiers, pc as usize, read),
+        Some((read, false)) => site
+            .tier
+            .borrow_mut()
+            .left_at(site.tiers, pc as usize, read),
         None => {}
     }
 }
@@ -216,7 +278,8 @@ pub(super) fn count_arithmetic_leave(cx: *mut LaneContext, site: &LoopSite, pc: 
 pub(super) fn loop_hold_header_in_lane(header: Ip, site: &LoopSite) {
     // A retired site (`RETIRED_HEADER`) never holds its header again: its jump record is a plain
     // jump and the header's `call_link` a field hint, so `header_site_in_lane` would read garbage.
-    if !site.hookable || !site.header_handler.get().is_null() || !site.tier.borrow().is_published() {
+    if !site.hookable || !site.header_handler.get().is_null() || !site.tier.borrow().is_published()
+    {
         return;
     }
     // SAFETY: as `requicken`: the record lives in an `UnsafeCell` of the running view.
@@ -242,8 +305,17 @@ pub(super) unsafe fn header_site_in_lane(ip: Ip) -> *const LoopSite {
 /// Counts an entry of `function`'s lane activation toward its lane body (`own`), or, `now`,
 /// specializes it at once, from the targets and callees the program's views hold now. Whether the body
 /// is still warming or specialized (`LaneView::specialize_lane_body`).
-pub(super) fn specialize_in_lane(cx: *mut LaneContext, own: &LaneView, function: u32, now: bool, parameters: &[Value], looped: Option<(u64, u64)>) -> bool {
-    if !now && own.counted_between_attempts(false) { return true; }
+pub(super) fn specialize_in_lane(
+    cx: *mut LaneContext,
+    own: &LaneView,
+    function: u32,
+    now: bool,
+    parameters: &[Value],
+    looped: Option<(u64, u64)>,
+) -> bool {
+    if !now && own.counted_between_attempts(false) {
+        return true;
+    }
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
@@ -252,15 +324,31 @@ pub(super) fn specialize_in_lane(cx: *mut LaneContext, own: &LaneView, function:
     // ladder's first body, no warm-up; one that left too often `respecializes` on the JIT's route), the stencil
     // tier at once, a wait for callees still compiling, or the lane body tier.
     let base_only = crate::compiled::admission::stencil_only();
-    let ahead_image = !own.respecializes() && code.kind != quench_runtime::bytecode::ProgramKind::Wasm && vm.programs.ahead_images(unsafe { (*cx).program }, code).is_some();
-    if crate::compiled::admission::route_for_lane(crate::compiled::admission::LaneRouteFacts { ahead_image, base_only, callees_compiling: false })
-        == crate::compiled::admission::LaneRoute::Ahead
+    let ahead_image = !own.respecializes()
+        && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
+        && vm
+            .programs
+            .ahead_images(unsafe { (*cx).program }, code)
+            .is_some();
+    if crate::compiled::admission::route_for_lane(crate::compiled::admission::LaneRouteFacts {
+        ahead_image,
+        base_only,
+        callees_compiling: false,
+    }) == crate::compiled::admission::LaneRoute::Ahead
     {
         // An image body takes a claimed prologue, whichever entry reached it first: its entry reads the function there.
-        if let Some(body) = code.function_get(function as usize) && unsafe { (*own.prologue.get()).handler }.is_null() { own.claim_for_tier(tier_prologue_row(), function, body.params, !body.is_arrow); }
+        if let Some(body) = code.function_get(function as usize)
+            && unsafe { (*own.prologue.get()).handler }.is_null()
+        {
+            own.claim_for_tier(tier_prologue_row(), function, body.params, !body.is_arrow);
+        }
         let published = own.entry_published();
-        let quick_ir = crate::compiled::ahead_images::ahead_quick_ir(vm.programs.tiers(), code, function);
-        let installed = own.install_ahead_lane_body(body_entry_row(), quick_ir, || crate::compiled::admission::ahead_unit(function).and_then(|unit| vm.install_ahead_body(unit, code, function, None, &[])));
+        let quick_ir =
+            crate::compiled::ahead_images::ahead_quick_ir(vm.programs.tiers(), code, function);
+        let installed = own.install_ahead_lane_body(body_entry_row(), quick_ir, || {
+            crate::compiled::admission::ahead_unit(function)
+                .and_then(|unit| vm.install_ahead_body(unit, code, function, None, &[]))
+        });
         if !published && own.entry_published() {
             unsafe { super::vm(cx) }.unprove_view_entries(own);
         }
@@ -269,7 +357,11 @@ pub(super) fn specialize_in_lane(cx: *mut LaneContext, own: &LaneView, function:
     // The JIT's routes link only into a binary whose runtimes it serves (`jit_routes`): without
     // them, a function with no ahead image declines its lane body, as under `--no-jit`.
     let jit = crate::jit_routes::jit().map(|routes| routes.lane);
-    let specialize = |work: crate::compiled::LaneBodyWork| jit.map_or(crate::compiled::LaneBodyOutcome::Declined, |jit| jit(cx, own, function, parameters, looped, work));
+    let specialize = |work: crate::compiled::LaneBodyWork| {
+        jit.map_or(crate::compiled::LaneBodyOutcome::Declined, |jit| {
+            jit(cx, own, function, parameters, looped, work)
+        })
+    };
     let published = own.entry_published();
     let warming = if now {
         own.specialize_lane_body_now(body_entry_row(), looped.is_some(), specialize);
@@ -287,7 +379,14 @@ pub(super) fn specialize_in_lane(cx: *mut LaneContext, own: &LaneView, function:
 
 /// Works toward `function`'s lane body on the JIT's routes: the stencil tier, a wait for callees
 /// still compiling, or the lane body tier (`admission::route_for_lane`).
-pub(crate) fn jit_lane_body(cx: *mut LaneContext, own: &LaneView, function: u32, parameters: &[Value], looped: Option<(u64, u64)>, work: crate::compiled::LaneBodyWork<'_>) -> crate::compiled::LaneBodyOutcome {
+pub(crate) fn jit_lane_body(
+    cx: *mut LaneContext,
+    own: &LaneView,
+    function: u32,
+    parameters: &[Value],
+    looped: Option<(u64, u64)>,
+    work: crate::compiled::LaneBodyWork<'_>,
+) -> crate::compiled::LaneBodyOutcome {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
@@ -296,46 +395,123 @@ pub(crate) fn jit_lane_body(cx: *mut LaneContext, own: &LaneView, function: u32,
     let arrays = loop_tier::sampled_arrays(vm, parameters.iter().copied());
     let work = match work {
         // A looping caller's trips pay for the body as its own iterations do (`looped`).
-        crate::compiled::LaneBodyWork::Start { generic, shrinks, observed, looped: seen, called, caller, .. } =>
-            crate::compiled::LaneBodyWork::Start { generic, shrinks, observed, looped: looped.or(seen), called, caller, arrays: &arrays },
+        crate::compiled::LaneBodyWork::Start {
+            generic,
+            shrinks,
+            observed,
+            looped: seen,
+            called,
+            caller,
+            ..
+        } => crate::compiled::LaneBodyWork::Start {
+            generic,
+            shrinks,
+            observed,
+            looped: looped.or(seen),
+            called,
+            caller,
+            arrays: &arrays,
+        },
         poll => poll,
     };
-    let direct = |vm: &Vm| code.function_get(function as usize).map(|body| direct_callees_in_lane(vm, own, function, code, body)).unwrap_or_default();
+    let direct = |vm: &Vm| {
+        code.function_get(function as usize)
+            .map(|body| direct_callees_in_lane(vm, own, function, code, body))
+            .unwrap_or_default()
+    };
     let starting = matches!(work, crate::compiled::LaneBodyWork::Start { .. });
     // A start under the lane body tier waits for callees still compiling (`body_tier_in_lane::callees_compiling`).
     // The default mode starts each body on the tier below u-jit: its b-jit body's completions then weigh the
     // u-jit compile over it (`LaneView::promote_base_body`), so the default is never costlier than b-jit.
     let history = own.tier().history.get();
-    let base_first = starting && own.starts_on_base(history) && !vm.programs.tiers().admits_all && crate::compiled::admission::stencil_below();
-    if base_first && !history.base_first { own.tier().history.set(quench_runtime::vm::engine_types::LaneBodyHistory { base_first: true, ..history }); }
-    let callees_compiling = starting && !base_only && !base_first && body_tier_in_lane::callees_compiling(vm, own, code.function_get(function as usize));
-    match crate::compiled::admission::route_for_lane(crate::compiled::admission::LaneRouteFacts { ahead_image: false, base_only: base_only || base_first, callees_compiling }) {
+    let base_first = starting
+        && own.starts_on_base(history)
+        && !vm.programs.tiers().admits_all
+        && crate::compiled::admission::stencil_below();
+    if base_first && !history.base_first {
+        own.tier()
+            .history
+            .set(quench_runtime::vm::engine_types::LaneBodyHistory {
+                base_first: true,
+                ..history
+            });
+    }
+    let callees_compiling = starting
+        && !base_only
+        && !base_first
+        && body_tier_in_lane::callees_compiling(vm, own, code.function_get(function as usize));
+    match crate::compiled::admission::route_for_lane(crate::compiled::admission::LaneRouteFacts {
+        ahead_image: false,
+        base_only: base_only || base_first,
+        callees_compiling,
+    }) {
         // `--b-jit` stitches its body at once: it calls the callees its sites recorded by their entries and waits for none.
         crate::compiled::admission::LaneRoute::Base => {
-            let crate::compiled::LaneBodyWork::Start { generic, .. } = &work else { unreachable!("a stencil body never compiles in the background") };
+            let crate::compiled::LaneBodyWork::Start { generic, .. } = &work else {
+                unreachable!("a stencil body never compiles in the background")
+            };
             match vm.base_unit_or_outcome(code, function, parameters, own) {
-                Ok(unit) => return vm.base_body_work(unit, code, function, generic, parameters, own, &direct),
+                Ok(unit) => {
+                    return vm
+                        .base_body_work(unit, code, function, generic, parameters, own, &direct);
+                }
                 // A body the stencil tier refuses in default starts on the tier above it, never stays in the lane.
-                Err(_) if base_first => own.tier().history.set(quench_runtime::vm::engine_types::LaneBodyHistory { base_first: false, promoted: true, ..own.tier().history.get() }),
+                Err(_) if base_first => {
+                    own.tier()
+                        .history
+                        .set(quench_runtime::vm::engine_types::LaneBodyHistory {
+                            base_first: false,
+                            promoted: true,
+                            ..own.tier().history.get()
+                        })
+                }
                 Err(outcome) => return outcome,
             }
         }
-        crate::compiled::admission::LaneRoute::Deferred => return crate::compiled::LaneBodyOutcome::Deferred,
-        crate::compiled::admission::LaneRoute::Ahead => unreachable!("an ahead image's program returned above"),
+        crate::compiled::admission::LaneRoute::Deferred => {
+            return crate::compiled::LaneBodyOutcome::Deferred;
+        }
+        crate::compiled::admission::LaneRoute::Ahead => {
+            unreachable!("an ahead image's program returned above")
+        }
         crate::compiled::admission::LaneRoute::Lane => {}
     }
-    let started: Option<Vec<crate::compiled::LaneExit>> = match &work { crate::compiled::LaneBodyWork::Start { generic, .. } => Some(generic.to_vec()), _ => None };
-    let outcome = vm.body_work_in_lane(code, function, &|function, pc| unit_targets_in_lane(cx, function, pc), &|function, header| unit_trips_in_lane(cx, function, header), &|callee| callee_captures_in_lane(cx, callee), &direct, work, None);
+    let started: Option<Vec<crate::compiled::LaneExit>> = match &work {
+        crate::compiled::LaneBodyWork::Start { generic, .. } => Some(generic.to_vec()),
+        _ => None,
+    };
+    let outcome = vm.body_work_in_lane(
+        code,
+        function,
+        &|function, pc| unit_targets_in_lane(cx, function, pc),
+        &|function, header| unit_trips_in_lane(cx, function, header),
+        &|callee| callee_captures_in_lane(cx, callee),
+        &direct,
+        work,
+        None,
+    );
     // The tier model picked b-jit for good (`tier_model::Pick::Base`): u-jit stays ahead of
     // b-jit, so a function it would not beat takes the stencil body, stitched at once. A body
     // promoted from b-jit whose u-jit compile is refused goes back to b-jit, never down to the lane.
-    let back_to_base = matches!(outcome, crate::compiled::LaneBodyOutcome::Unpaid | crate::compiled::LaneBodyOutcome::Short | crate::compiled::LaneBodyOutcome::Declined) && crate::compiled::admission::stencil_below();
-    if let Some(generic) = &started && (matches!(outcome, crate::compiled::LaneBodyOutcome::Base) || back_to_base) {
-        let unit = match vm.base_unit_or_outcome(code, function, parameters, own) { Ok(unit) => unit, Err(outcome) => return outcome };
+    let back_to_base = matches!(
+        outcome,
+        crate::compiled::LaneBodyOutcome::Unpaid
+            | crate::compiled::LaneBodyOutcome::Short
+            | crate::compiled::LaneBodyOutcome::Declined
+    ) && crate::compiled::admission::stencil_below();
+    if let Some(generic) = &started
+        && (matches!(outcome, crate::compiled::LaneBodyOutcome::Base) || back_to_base)
+    {
+        let unit = match vm.base_unit_or_outcome(code, function, parameters, own) {
+            Ok(unit) => unit,
+            Err(outcome) => return outcome,
+        };
         return vm.base_body_work(unit, code, function, generic, parameters, own, &direct);
     }
     if diagnostics && let crate::compiled::LaneBodyOutcome::Published(method) = &outcome {
-        if let Some(method) = method.lease() { own.tier().body_stats.compiled(function, &method.inlined); }
+        if let Some(method) = method.lease() {
+            own.tier().body_stats.compiled(function, &method.inlined);
+        }
     }
     outcome
 }
@@ -350,12 +526,23 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
     // wait runs out, so a function whose entries do not advance costs no per-edge checks.
     // SAFETY: the program's views outlive the lane run.
     if unsafe { vm(cx) }.programs.js_jit_lane_methods_enabled()
-        && let Some(own) = unsafe { &*(*cx).views }.get(site.function as usize).and_then(quench_runtime::vm::program_store::derived_lane_view)
+        && let Some(own) = unsafe { &*(*cx).views }
+            .get(site.function as usize)
+            .and_then(quench_runtime::vm::program_store::derived_lane_view)
     {
-        specialize_in_lane(cx, own, site.function, true, &[], Some((site.span(), site.body_iterations())));
+        specialize_in_lane(
+            cx,
+            own,
+            site.function,
+            true,
+            &[],
+            Some((site.span(), site.body_iterations())),
+        );
         // A body the model priced with the loop's work and found unpaid gains nothing from the loop asking
         // again: the loop retires to its plain jump, which costs no countdown per back edge (TOD-2062).
-        if own.warming() && !own.body_unpaid() { return site.refuse_warming(own, site.tiers.loops.warmup_taken); }
+        if own.warming() && !own.body_unpaid() {
+            return site.refuse_warming(own, site.tiers.loops.warmup_taken);
+        }
     }
     // SAFETY: as `requicken`: the record lives in an `UnsafeCell` of the running view, and
     // the jump reads its distance from the operand, which the site kept (`LoopSite::jump`).
@@ -369,8 +556,12 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
     site.entering.set(false);
     // No site holds the header from now on, so its record, which linked this site alone, takes
     // field hints again (`holds_loop_site`).
-    if site.hookable { unsafe { (*header).call_link.set(NO_CALL_LINK) }; }
-    unsafe { (*ip.cast_mut()).operand = LaneOperand { jump: site.jump }; }
+    if site.hookable {
+        unsafe { (*header).call_link.set(NO_CALL_LINK) };
+    }
+    unsafe {
+        (*ip.cast_mut()).operand = LaneOperand { jump: site.jump };
+    }
     requicken(ip, jump_row::<JUMP>(true));
     // The site kept the update before the jump from fusing with it (`install_loop_sites`
     // runs before `fuse_rows`): the plain jump takes the loader's pair fusion now, with the
@@ -396,7 +587,10 @@ fn refuse_fused_back_edge(cx: *mut LaneContext, site: &LoopSite, ip: Ip, header:
     if let Some((fused, mode)) = update_fusion(unsafe { &*update }, unsafe { &*ip }, Some(header)) {
         // SAFETY: the record is the running view's, on this thread; its handler is requickened next.
         unsafe { (*update.cast_mut()).mode = mode };
-        requicken(update, int_steps::retired_step(cx, site, update, unsafe { &*header }, fused));
+        requicken(
+            update,
+            int_steps::retired_step(cx, site, update, unsafe { &*header }, fused),
+        );
     }
 }
 
@@ -404,18 +598,29 @@ pub(super) fn loop_release_header_in_lane(header: Ip, site: &LoopSite) {
     let held = site.header_handler.replace(std::ptr::null());
     if !held.is_null() && held != RETIRED_HEADER {
         // SAFETY: the validated site owns this record on the running view's thread.
-        unsafe { (*header.cast_mut()).handler = held; }
+        unsafe {
+            (*header.cast_mut()).handler = held;
+        }
     }
 }
 
 /// Counts what a loop run came to: in the VM's tier events, and under `QUENCH_TRACE=js-jit` in the report's.
 pub(super) fn count_continuation(cx: *mut LaneContext, continuation: &LoopContinuation) {
-    use crate::compiled::base_region::{count, Event as Region};
+    use crate::compiled::base_region::{Event as Region, count};
     let (region, tier) = match continuation {
         LoopContinuation::Jump | LoopContinuation::Compiling => (Region::Declined, None),
-        LoopContinuation::Exit(_) | LoopContinuation::Inlined { .. } | LoopContinuation::Recovered(_) | LoopContinuation::Safepoint | LoopContinuation::Callee | LoopContinuation::Threw(_) => (Region::Left, Some(Event::OsrLeft)),
-        LoopContinuation::Resume(_) | LoopContinuation::Completed(..) => (Region::Entered, Some(Event::OsrEntered)),
+        LoopContinuation::Exit(_)
+        | LoopContinuation::Inlined { .. }
+        | LoopContinuation::Recovered(_)
+        | LoopContinuation::Safepoint
+        | LoopContinuation::Callee
+        | LoopContinuation::Threw(_) => (Region::Left, Some(Event::OsrLeft)),
+        LoopContinuation::Resume(_) | LoopContinuation::Completed(..) => {
+            (Region::Entered, Some(Event::OsrEntered))
+        }
     };
     count(region);
-    if let Some(event) = tier { unsafe { vm(cx) }.programs.tier_events().record(event); }
+    if let Some(event) = tier {
+        unsafe { vm(cx) }.programs.tier_events().record(event);
+    }
 }
