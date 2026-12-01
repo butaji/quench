@@ -7,7 +7,9 @@ use crate::bytecode::{
 };
 mod copies;
 use copies::forward_move_sources;
+use dead_moves::*;
 mod coalesce;
+mod dead_moves;
 mod loop_constants;
 mod once;
 pub(super) use crate::bytecode::OpSet;
@@ -336,32 +338,6 @@ fn remove_dead_moves(
     )
 }
 
-/// The positions of the removable moves whose destination no later instruction reads: not a
-/// protected position, nor a parameter's register.
-fn unread_move_positions(
-    function: &BcFunction,
-    analysis: &CodeLiveness,
-    protected: &crate::bitset::BitSet,
-    parameter_storage: RegisterSet,
-    removable: &impl Fn(Instr) -> bool,
-) -> Vec<usize> {
-    let mut changed = Vec::new();
-    for (pc, is_protected) in (0..function.code.len()).map(|pc| (pc, protected.contains(pc))) {
-        let mov = function.code[pc];
-        if !removable(mov) || is_protected {
-            continue;
-        }
-        let destination = register_bit(mov.result_register());
-        if destination & parameter_storage != 0
-            || liveness::live_out(&analysis.successors, &analysis.live, pc) & destination != 0
-        {
-            continue;
-        }
-        changed.push(pc);
-    }
-    changed
-}
-
 /// The registers that hold a parameter's value, which a dead move must not clobber.
 fn parameter_register_set(function: &BcFunction) -> RegisterSet {
     function
@@ -428,25 +404,6 @@ pub(super) fn remove_nops(
     );
     function.code = code;
     scratch.recycle_code(old);
-}
-
-/// Appends the non-NOP instructions of `old` to `code`, recording each one's new position in
-/// `map` and carrying its live set along.
-fn keep_live_instructions(
-    old: &[Instr],
-    code: &mut Vec<Instr>,
-    map: &mut [usize],
-    live: &mut Option<Vec<RegisterSet>>,
-) {
-    for (pc, &instruction) in old.iter().enumerate() {
-        map[pc] = code.len();
-        if instruction.op() != NOP {
-            if let Some(live) = live.as_mut() {
-                live[code.len()] = live[pc];
-            }
-            code.push(instruction);
-        }
-    }
 }
 
 /// The liveness of a function's code as it stands: each instruction's transfer masks and the
