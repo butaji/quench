@@ -239,7 +239,6 @@ fn identity_release_and_invoke(
     handle: crate::RootId,
     second: &crate::WasmInstance,
     function: Value,
-    local_function: Value,
 ) {
     assert!(vm.release_root(first.environment));
     assert!(vm.release_root(handle));
@@ -369,14 +368,7 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
     let handle = vm.root(function);
     let (second, local_function) = identity_second(&mut vm, &importer, function, handle);
     identity_release_and_invoke(
-        &mut vm,
-        &importer,
-        &first,
-        owner_env,
-        handle,
-        &second,
-        function,
-        local_function,
+        &mut vm, &importer, &first, owner_env, handle, &second, function,
     );
     let (third, imported_handle) =
         identity_third(&mut vm, &importer, &second, function, local_function);

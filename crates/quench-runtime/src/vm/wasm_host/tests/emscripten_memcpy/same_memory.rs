@@ -14,7 +14,7 @@ fn compiled_emscripten_memcpy_same_memory_direct_copy_matches_copy_within() {
     let (view, imported) = same_memory_import(&mut vm, helper, &signature);
     let (instance, program) = same_memory_instance(&mut vm, &module, imported, memory);
     let hits = same_memory_cases(&mut vm, &instance, memory, program);
-    let original_view = same_memory_alternate(&mut vm, &instance, memory, program, view, hits);
+    let original_view = same_memory_alternate(&mut vm, &instance, program, view, hits);
     same_memory_restore(
         &mut vm,
         &instance,
@@ -171,7 +171,6 @@ fn same_memory_cases(
 fn same_memory_alternate(
     vm: &mut Vm,
     instance: &crate::WasmInstance,
-    memory: Value,
     program: crate::vm::ProgramId,
     view: (Value, usize),
     hits: u64,
@@ -377,7 +376,7 @@ fn same_memory_tail(
     assert_eq!(vm.active_program, crate::vm::ProgramId::MAIN);
 
     same_memory_interrupted_import(
-        vm, interrupt, module, program, imported, helper, signature, view, memory, hits,
+        vm, interrupt, module, program, imported, helper, signature, view, memory,
     );
     let compiled = vm
         .programs
@@ -397,7 +396,6 @@ fn same_memory_interrupted_import(
     signature: &WasmSignature,
     view: (Value, usize),
     memory: Value,
-    hits: u64,
 ) {
     // The compiled-import boundary with cancellation already requested must
     // unwind the stack, roots, activation and realm state before copying.

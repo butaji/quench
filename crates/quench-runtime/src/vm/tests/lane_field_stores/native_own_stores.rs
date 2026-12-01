@@ -179,37 +179,58 @@ fn own_store_accessors(
     function: Value,
     effects: crate::bytecode::Atom,
 ) {
-    let instructions: Vec<_> = body.instructions().collect();
-
     for object_name in ["accessor", "readonly", "proxy"] {
-        let object = own_store_global(vm, object_name);
-        let before = vm.own_property(vm.realm.globals, effects).unwrap();
-        let (pc, _) = own_store_run(vm, program, body, method, object, Value::integer(3));
-        assert!(
-            matches!(instructions[pc].op(), Op::SetField | Op::SetFieldStrict),
-            "{object_name} leaves before writing"
-        );
-        assert_eq!(vm.own_property(vm.realm.globals, effects), Some(before));
-        let result = vm.call_value(
-            &program,
+        own_store_accessor(
+            vm,
+            program,
+            name,
+            body,
+            method,
             function,
-            Value::UNDEFINED,
-            &[object, Value::integer(3)],
-        );
-        assert_eq!(
-            result.is_err(),
-            name == "strictWrite" && object_name == "readonly"
-        );
-        let increment = match object_name {
-            "accessor" => 3,
-            "proxy" => 1,
-            _ => 0,
-        };
-        assert_eq!(
-            vm.own_property(vm.realm.globals, effects),
-            Some(Value::integer(before.as_int().unwrap() + increment))
+            effects,
+            object_name,
         );
     }
+}
+
+fn own_store_accessor(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    name: &str,
+    body: &crate::bytecode::Function,
+    method: &crate::vm::engine_types::LaneMethod,
+    function: Value,
+    effects: crate::bytecode::Atom,
+    object_name: &str,
+) {
+    let instructions: Vec<_> = body.instructions().collect();
+    let object = own_store_global(vm, object_name);
+    let before = vm.own_property(vm.realm.globals, effects).unwrap();
+    let (pc, _) = own_store_run(vm, program, body, method, object, Value::integer(3));
+    assert!(
+        matches!(instructions[pc].op(), Op::SetField | Op::SetFieldStrict),
+        "{object_name} leaves before writing"
+    );
+    assert_eq!(vm.own_property(vm.realm.globals, effects), Some(before));
+    let result = vm.call_value(
+        &program,
+        function,
+        Value::UNDEFINED,
+        &[object, Value::integer(3)],
+    );
+    assert_eq!(
+        result.is_err(),
+        name == "strictWrite" && object_name == "readonly"
+    );
+    let increment = match object_name {
+        "accessor" => 3,
+        "proxy" => 1,
+        _ => 0,
+    };
+    assert_eq!(
+        vm.own_property(vm.realm.globals, effects),
+        Some(Value::integer(before.as_int().unwrap() + increment))
+    );
 }
 
 fn own_store_collection(
