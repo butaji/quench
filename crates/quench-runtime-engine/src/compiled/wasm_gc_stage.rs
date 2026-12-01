@@ -376,6 +376,20 @@ fn transfer_field(
 }
 
 impl Analysis<'_> {
+    /// The kind of a `Test` result: an `i32` for the plain test, a reference for a cast or descriptor test.
+    fn test_result(instruction: WideInstruction) -> Kind {
+        if GcStep::of(instruction.op())
+            == Some(GcStep::Test {
+                cast: false,
+                descriptor: false,
+            })
+        {
+            Kind::I32
+        } else {
+            Kind::Reference
+        }
+    }
+
     /// Checks a GC step and gives its result the kind its operation returns: references are
     /// `Reference` words, a reference test's and a length's operands as named, and a field write's
     /// value the kind of its storage. An allocating operation checks its own operands
@@ -407,16 +421,11 @@ impl Analysis<'_> {
             GcOp::Test => {
                 self.vm.programs.wasm_signatures(self.program)?;
                 reference(state, instruction.b())?;
-                let result = if GcStep::of(instruction.op())
-                    == Some(GcStep::Test {
-                        cast: false,
-                        descriptor: false,
-                    }) {
-                    Kind::I32
-                } else {
-                    Kind::Reference
-                };
-                state.set(instruction.a(), registers, Slot::Value(result))
+                state.set(
+                    instruction.a(),
+                    registers,
+                    Slot::Value(Self::test_result(instruction)),
+                )
             }
             GcOp::Allocating => self.transfer_allocating(function, instruction, state),
         }
