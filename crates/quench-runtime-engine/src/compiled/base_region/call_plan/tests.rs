@@ -46,6 +46,10 @@ fn facts(registers: u16, params: u16) -> DirectFacts {
 }
 
 /// Each call opcode has its form, and an instruction that is no call, or carries a result flag, has none.
+#[path = "tests/assertions.rs"]
+mod assertions;
+use assertions::*;
+
 #[test]
 fn each_call_opcode_has_its_form() {
     use quench_runtime::bytecode::{Op, RETURN_REGISTER};
@@ -73,20 +77,7 @@ fn each_call_opcode_has_its_form() {
         CallForm::of(WideInstruction::new(Op::Call, 1 | RETURN_REGISTER, 2, 3, 0)),
         None
     );
-    let binds_this = WideInstruction::new(
-        Op::Call,
-        1 | quench_runtime::bytecode::SET_THIS_REGISTER,
-        2,
-        3,
-        0,
-    );
-    assert_eq!(
-        CallForm::of(binds_this),
-        binds_this
-            .writes_current_this()
-            .then_some(CallForm::Stepped),
-        "a call that binds `this` is the helper step"
-    );
+    assert_binding_call_is_stepped();
     let [plain, construct, stepped] = [CallForm::Plain, CallForm::Construct, CallForm::Stepped]
         .map(|form| form.helper() as usize);
     assert!(
@@ -148,30 +139,7 @@ fn every_other_call_takes_the_helper_with_its_reason() {
             helper(Declined::Form)
         );
     }
-    let unpublished = DirectFacts {
-        facts: CellFacts {
-            room: 9,
-            ..facts(4, 2).facts
-        },
-        ..facts(4, 2)
-    };
-    assert_eq!(
-        choose(&SHAPE, Some(&unpublished)),
-        helper(Declined::Facts),
-        "the cell describes another window"
-    );
-    let other_kind = DirectFacts {
-        facts: CellFacts {
-            entry: 1,
-            ..facts(4, 2).facts
-        },
-        ..facts(4, 2)
-    };
-    assert_eq!(
-        choose(&SHAPE, Some(&other_kind)),
-        helper(Declined::Facts),
-        "not a plain activation"
-    );
+    assert_stale_cells_decline();
 }
 
 fn plan<'a>(
@@ -211,14 +179,7 @@ fn a_direct_chain_is_spills_direct_helper_reloads_with_the_direct_row_skipping_t
         "completion skips the helper row"
     );
     assert_eq!(chain.parts[direct_at].exits, [Exit::Status]);
-    assert_eq!(
-        chain.parts[helper_at].exits,
-        [Exit::At(SHAPE.call_pc), Exit::Status]
-    );
-    assert_eq!(
-        chain.parts[helper_at].holes[..2],
-        [u64::from(SHAPE.call_pc), 0x4000]
-    );
+    assert_helper_row(&chain, helper_at);
     let record = chain
         .records
         .into_iter()
@@ -352,42 +313,8 @@ fn a_dead_pinned_argument_is_passed_by_its_pin_and_spilled_before_the_call() {
 fn call_protocol_matches_the_runtime() {
     use super::super::super as compiled;
     use compiled::entry_cell::EntryCell;
-    use quench_bjit::call_record::LANE_BODY_NOT_ENTERED;
     use stencil_layout as mirror;
-    assert_eq!(
-        [
-            compiled::LANE_CALL_COMPLETED,
-            compiled::LANE_CALL_MISSED,
-            compiled::LANE_CALL_LEFT,
-            compiled::LANE_CALL_TERMINATED,
-            compiled::LANE_CALL_BRANCHED,
-            compiled::LaneExit::Callee.word()
-        ],
-        [
-            protocol::LANE_CALL_COMPLETED,
-            protocol::LANE_CALL_MISSED,
-            protocol::LANE_CALL_LEFT,
-            protocol::LANE_CALL_TERMINATED,
-            protocol::LANE_CALL_BRANCHED,
-            protocol::CALLEE_EXIT
-        ]
-    );
-    assert_eq!(
-        [
-            compiled::RETURN_STATUS_BASE,
-            compiled::LANE_BODY_RETURNED,
-            LANE_BODY_NOT_ENTERED,
-            compiled::NATIVE_JS_STOPPED,
-            compiled::TERMINATED_STATUS as u32
-        ],
-        [
-            protocol::GENERAL_RETURN_STATUS_BASE,
-            protocol::LANE_BODY_RETURNED,
-            protocol::LANE_BODY_NOT_ENTERED,
-            protocol::NATIVE_JS_STOPPED,
-            protocol::TERMINATED_STATUS
-        ]
-    );
+    statuses_match_the_protocol();
     assert_eq!(
         protocol::REGISTER_BYTES,
         std::mem::size_of::<quench_runtime::value::Value>()
@@ -446,17 +373,7 @@ fn a_method_site_reads_its_callee_before_the_direct_row() {
     };
     let direct = facts(4, 2);
     assert_eq!(choose(&shape, Some(&direct)), Choice::Direct);
-    assert_eq!(
-        choose(
-            &CallShape {
-                method: None,
-                ..shape
-            },
-            Some(&direct)
-        ),
-        Choice::Helper(Declined::Form),
-        "a method form needs its read"
-    );
+    assert_method_form_needs_read(shape, &direct);
     let read = quench_bjit::call::stencil(quench_bjit::call::CallRow::Reload(
         quench_bjit::numeric::Place::Pin(0),
     ))
@@ -474,21 +391,7 @@ fn a_method_site_reads_its_callee_before_the_direct_row() {
         std::ptr::eq(chain.parts[1].stencil, read),
         "the read follows the spills"
     );
-    assert_eq!(
-        chain.parts[1].exits,
-        vec![super::super::Exit::Ahead(2)],
-        "a miss takes the helper row behind the direct row"
-    );
-    assert_eq!(
-        chain.parts[2].taken,
-        Some(4),
-        "the direct row completes past the helper row"
-    );
-    assert_eq!(
-        chain.records.first().map(|record| record.callee_register),
-        Some(7),
-        "the direct row checks the scratch register"
-    );
+    assert_method_chain_rows(&chain);
 }
 
 /// The stencils' layout numbers, mounted as the stencil crate mounts them (`call_protocol_matches_the_runtime`).
