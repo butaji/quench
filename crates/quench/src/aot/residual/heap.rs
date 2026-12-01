@@ -37,6 +37,9 @@ pub(super) struct Facts {
     /// its words are a record of its length, its values' address and their capacity (`GROWN_*`), the values a word
     /// each, which the push edge grows.
     pub(super) grown: Vec<((u32, u32), Val)>,
+    /// Each array literal an indexed store (`SetIndex`) writes after its definitions, by its site: its elements
+    /// are joined over those stores too, so no read keeps one in a variable (`Emitter::element_key`).
+    pub(super) stored: Vec<(u32, u32)>,
     /// Per function, whether its environment is a record its closures share: a capture reads a slot of it that
     /// differs between activations, or writes one. The entry's (the module body's, which runs once) is a static
     /// record; any other function's is allocated at its entry, and a closure it makes holds its address
@@ -64,6 +67,7 @@ impl Facts {
             arrays: Vec::new(),
             statics: vec![Vec::new(); functions + 1],
             grown: Vec::new(),
+            stored: Vec::new(),
             boxed: vec![false; functions],
             entry,
         }
@@ -464,6 +468,11 @@ pub(super) fn store_field(
     match store_target(cx, state, instruction)? {
         _ if matches!(value, Val::Method(_)) => return Err("a store of a union's method".into()),
         Val::Object(class) => facts.store_field(class, instruction.atom_index(), &value),
+        // A maybe-null object's store, as its read, faults on the first page where it is null (its fields lie
+        // under `NULL_FAULT_BYTES`), and that fault is the TypeError: no test.
+        Val::Ref(class) if cx.facts.size(class) <= NULL_FAULT_BYTES => {
+            facts.store_field(class, instruction.atom_index(), &value)
+        }
         Val::Union(classes) => {
             super::union::store_field(facts, &classes, instruction.atom_index(), &value)
         }
@@ -549,6 +558,67 @@ pub(super) fn define_element(
     }
     elements[index] = elements[index].join(&value);
     Ok(())
+}
+
+/// Joins a `SetIndex`'s value into each element of its array literal the key may name: the key's fact bounds it
+/// into the literal (an int32 range at or above 0 whose largest is below the literal's length, or an index a
+/// comparison bounded below its length), so the store replaces a present element and never adds one.
+pub(super) fn store_element(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+    facts: &mut Facts,
+) -> Result<(), String> {
+    let value = register(state, instruction.register_a())?;
+    if matches!(value, Val::Method(_)) {
+        return Err("an element store of a union's method".into());
+    }
+    let site = match register(state, instruction.register_b())? {
+        Val::Array(function, pc) => (function, pc),
+        // A base no round has solved yet stores nothing so far.
+        Val::Unset => return Ok(()),
+        other => return Err(format!("an element store into {other:?}")),
+    };
+    if facts.grown(site).is_some() {
+        return Err("an element store into an array literal a push grows".into());
+    }
+    let length = cx
+        .bodies
+        .code(site.0)
+        .get(site.1 as usize)
+        .map_or(0, |make| make.imm() as usize);
+    let (low, high) = match register(state, instruction.register_c())? {
+        Val::Unset => return Ok(()),
+        Val::Below(at, range) if at == site => (range.min.max(0) as usize, length.saturating_sub(1)),
+        Val::Int(range) if range.min >= 0 && (range.max as i64) < length as i64 => {
+            (range.min as usize, range.max as usize)
+        }
+        other => return Err(format!("an element store at {other:?}, not bounded into its literal")),
+    };
+    if !facts.stored.contains(&site) {
+        facts.stored.push(site);
+    }
+    let elements = match facts.arrays.iter_mut().find(|(at, _)| *at == site) {
+        Some((_, elements)) => elements,
+        None => {
+            facts.arrays.push((site, Vec::new()));
+            &mut facts.arrays.last_mut().ok_or("no array")?.1
+        }
+    };
+    if elements.len() < length {
+        elements.resize(length, Val::Unset);
+    }
+    for element in &mut elements[low..=high] {
+        *element = element.join(&value);
+    }
+    Ok(())
+}
+
+/// Whether an indexed store writes the array literal at `site` after its definitions (`Facts::stored`).
+impl Facts {
+    pub(super) fn stored(&self, site: (u32, u32)) -> bool {
+        self.stored.contains(&site)
+    }
 }
 
 /// The equalities a comparison of pointers keeps: an object's identity, or null.

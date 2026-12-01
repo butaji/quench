@@ -209,6 +209,10 @@ fn write<S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     (value, base, key): (Register, Register, Register),
 ) -> Option<S::Word> {
+    #[cfg(not(stencil_build))]
+    if let Some(word) = frame.planned_element_store(stage, base, key, value) {
+        return Some(word);
+    }
     let miss = frame.miss();
     let object = frame.tagged(stage, base);
     if let Some(ElementView::Typed(view)) = frame.kept_view(stage, object, true) {

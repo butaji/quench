@@ -145,6 +145,16 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
         return a;
     }
     let hull = a.join(b);
+    // A bound that grew stops first at the nearest int32 constant of the program past it (widening with
+    // thresholds): a join of the constants a program passes (ids, sizes) keeps their hull, which an index into a
+    // literal of that size needs, and a chain of joins still ends, the thresholds being finite.
+    let (low, high) = THRESHOLDS.with(|thresholds| {
+        let thresholds = thresholds.borrow();
+        (
+            thresholds.iter().rev().copied().find(|t| *t <= hull.min && *t >= 0),
+            thresholds.iter().copied().find(|t| *t >= hull.max && *t > 0),
+        )
+    });
     // The power of two past the magnitude `bound` (its bit length's), saturating.
     let width = |bound: i64| {
         1_i64
@@ -155,7 +165,7 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
     IntRange {
         min: match hull.min {
             min if min == a.min => min,
-            min if min >= 0 => 0,
+            min if min >= 0 => low.unwrap_or(0),
             min => (min + 1)
                 .checked_neg()
                 .map_or(i64::MIN, |magnitude| -width(magnitude)),
@@ -163,7 +173,9 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
         max: match hull.max {
             max if max == a.max => max,
             max if max <= 0 => 0,
-            max => width(max).saturating_sub(1),
+            max => high
+                .filter(|t| *t < width(max).saturating_sub(1))
+                .unwrap_or_else(|| width(max).saturating_sub(1)),
         },
     }
 }
@@ -590,10 +602,28 @@ const MOST_COPIES: usize = 16;
 /// The most passes over the program's functions before the analysis gives up.
 const MOST_ROUNDS: usize = 64;
 
+std::thread_local! {
+    /// The int32 constants of the program under analysis, sorted: the thresholds a widening bound stops at
+    /// (`widened`), set by `analyze` for its run.
+    static THRESHOLDS: std::cell::RefCell<Vec<i64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`bodies::Bodies::unfolded`), where that solution holds.
+
 pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
+    let mut thresholds: Vec<i64> = program
+        .constants
+        .iter()
+        .filter_map(|constant| match constant {
+            Constant::Number(number) if is_int32(*number) => Some(*number as i64),
+            _ => None,
+        })
+        .collect();
+    thresholds.sort_unstable();
+    thresholds.dedup();
+    THRESHOLDS.with(|cell| *cell.borrow_mut() = thresholds);
     // A call site whose arguments clash with the callee's other calls gets a copy of the callee, and the program is
     // solved again: each round adds copies, so it ends within `MOST_COPIES`.
     let mut clones: Vec<super::bodies::Specialized> = Vec::new();
@@ -995,6 +1025,11 @@ pub(super) fn transfer(
         }
         Op::DefineArrayElement => {
             super::heap::define_element(state, instruction, &mut out.facts)?;
+            return Ok(None);
+        }
+        // An indexed store (the catalog's element-store column).
+        _ if instruction.op().stores_element() => {
+            super::heap::store_element(cx, state, instruction, &mut out.facts)?;
             return Ok(None);
         }
         Op::Call => {
