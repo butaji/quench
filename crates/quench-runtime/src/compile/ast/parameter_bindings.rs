@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The binary operator code of `===` (`Binary`'s operand selects it).
+const STRICT_EQUALITY_OPERATOR: u32 = 2;
+
 impl<'a, 'b> FunctionCompiler<'a, 'b> {
     pub(in crate::compile) fn params_from_formals<'c>(
         params: &'c oxc_ast::ast::FormalParameters<'c>,
@@ -186,7 +189,11 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         pattern: &BindingPattern<'_>,
     ) {
         let undefined = self.literal(Constant::Undefined);
-        let missing = self.emit_binary(2, Operand::register(current), Operand::register(undefined));
+        let missing = self.emit_binary(
+            STRICT_EQUALITY_OPERATOR,
+            Operand::register(current),
+            Operand::register(undefined),
+        );
         let skip = self.emit(Op::JumpFalse, missing, 0, 0, 0);
         let previous = self.parameter_context;
         self.parameter_context = true;

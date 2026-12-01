@@ -70,16 +70,13 @@ pub(super) fn role_coverage(
     roles: &Option<Roles>,
     definitions: RegisterSet,
 ) -> (RegisterSet, RegisterSet, Option<u32>) {
-    let mut covered_uses = RegisterSet::default();
-    let mut covered_definitions = RegisterSet::default();
-    let mut group = None;
     match roles {
         Some(Roles::Wide {
             uses: wide_uses,
             definitions: wide_definitions,
             neutral_uses,
         }) => {
-            let (wide_covered_uses, wide_covered_definitions, wide) = wide_coverage(
+            let (covered_uses, covered_definitions, wide) = wide_coverage(
                 classes,
                 defined,
                 row,
@@ -87,19 +84,17 @@ pub(super) fn role_coverage(
                 wide_definitions,
                 neutral_uses,
             );
-            covered_uses = wide_covered_uses;
-            covered_definitions = wide_covered_definitions;
-            group = Some(wide);
+            (covered_uses, covered_definitions, Some(wide))
         }
         Some(Roles::Copy {
             destination,
             sources,
         }) => {
-            (covered_uses, covered_definitions) =
+            let (covered_uses, covered_definitions) =
                 copy_coverage(classes, defined, row, *destination, sources);
+            (covered_uses, covered_definitions, None)
         }
-        Some(Roles::Neutral) => covered_definitions = definitions,
-        None => {}
+        Some(Roles::Neutral) => (RegisterSet::default(), definitions, None),
+        None => (RegisterSet::default(), RegisterSet::default(), None),
     }
-    (covered_uses, covered_definitions, group)
 }
