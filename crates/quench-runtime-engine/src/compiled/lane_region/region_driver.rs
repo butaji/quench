@@ -96,67 +96,16 @@ pub(crate) struct BodyRequest<'a> {
 /// Lowers `request`'s unit (`lane_unit::unit`) as a lane body, whose field cache sites `fields`
 /// gives the proved shapes and slots of; `None` where it does not lower.
 pub(crate) fn lower_body(request: BodyRequest<'_>) -> Option<LoweredLane> {
-    let BodyRequest {
-        program,
-        function_id,
-        unit,
-        helpers,
-        fields,
-        global_reads,
-        vm,
-        generic,
-        direct,
-        frame_captures,
-        entry,
-        number_reads,
-        views,
-        admitted,
-    } = request;
     let isa = super::super::jit_backend::target_isa()?;
     reset_lowering_notes();
-    let body = RegionSpecializer {
-        function_id,
-        unit,
-        helpers,
-        fields,
-        global_reads,
-        facts: vm,
-        generic,
-        direct,
-        frame_captures,
-        isa: &*isa,
-        entry_fields: &NO_ENTRY_FIELDS,
-        number_reads,
-        int_entries: &[],
-        number_entries: &[],
-        string_entries: &[],
-        typed_captures: &[],
-        int_captures: &[],
-        typed_kinds: &[],
-        admitted,
-        plan: RegionPlan {
-            entry_bounds: true,
-            coverage: entry.map_or(Coverage::Prefix, Coverage::PrefixFrom),
-            completion: Completion::Body,
-            views,
-        },
-    };
-    // The scalar entry lowers first: the body calls it only where it exists.
-    let abi = scalar::ScalarAbi::of(program, function_id, unit, direct).filter(|_| entry.is_none());
-    let scalar = abi.and_then(|abi| {
-        scalar::lowered(
-            program,
-            RegionSpecializer {
-                generic: &[],
-                facts: VmFacts {
-                    scalar: Some(abi),
-                    ..vm
-                },
-                plan: scalar::plan(abi),
-                ..body
-            },
-        )
-    });
+    let program = request.program;
+    let function_id = request.function_id;
+    let unit = request.unit;
+    let helpers = request.helpers;
+    let vm = request.vm;
+    let entry = request.entry;
+    let body = body_specializer(request, &*isa);
+    let (abi, scalar) = scalar_entry(program, &body, entry);
     let region = RegionSpecializer {
         facts: VmFacts {
             scalar: abi.filter(|_| scalar.is_some()),
@@ -176,6 +125,66 @@ pub(crate) fn lower_body(request: BodyRequest<'_>) -> Option<LoweredLane> {
         scalar,
         proven,
     })
+}
+
+/// The region specializer for `request`'s unit, before its scalar entry or its region is chosen.
+fn body_specializer<'p>(
+    request: BodyRequest<'p>,
+    isa: &'p dyn cranelift_codegen::isa::TargetIsa,
+) -> RegionSpecializer<'p> {
+    RegionSpecializer {
+        function_id: request.function_id,
+        unit: request.unit,
+        helpers: request.helpers,
+        fields: request.fields,
+        global_reads: request.global_reads,
+        facts: request.vm,
+        generic: request.generic,
+        direct: request.direct,
+        frame_captures: request.frame_captures,
+        isa,
+        entry_fields: &NO_ENTRY_FIELDS,
+        number_reads: request.number_reads,
+        int_entries: &[],
+        number_entries: &[],
+        string_entries: &[],
+        typed_captures: &[],
+        int_captures: &[],
+        typed_kinds: &[],
+        admitted: request.admitted,
+        plan: RegionPlan {
+            entry_bounds: true,
+            coverage: request.entry.map_or(Coverage::Prefix, Coverage::PrefixFrom),
+            completion: Completion::Body,
+            views: request.views,
+        },
+    }
+}
+
+/// The scalar entry of `body`'s function, lowered first: the body calls it only where it exists.
+/// Returns the scalar ABI it lowers to (`None` where there is no scalar entry) and the entry itself.
+fn scalar_entry(
+    program: &ResidualProgram,
+    body: &RegionSpecializer<'_>,
+    entry: Option<usize>,
+) -> (Option<scalar::ScalarAbi>, Option<ir::Function>) {
+    let abi = scalar::ScalarAbi::of(program, body.function_id, body.unit, body.direct)
+        .filter(|_| entry.is_none());
+    let scalar = abi.and_then(|abi| {
+        scalar::lowered(
+            program,
+            RegionSpecializer {
+                generic: &[],
+                facts: VmFacts {
+                    scalar: Some(abi),
+                    ..body.facts
+                },
+                plan: scalar::plan(abi),
+                ..*body
+            },
+        )
+    });
+    (abi, scalar)
 }
 
 /// Clears this thread's notes of the last lowering: why it declined, the opcodes it left at, and any mismatch.
