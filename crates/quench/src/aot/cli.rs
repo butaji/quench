@@ -1,4 +1,4 @@
-use super::{NativeSupport, SourceManifest, variant};
+use super::{DependencyGraph, NativeImageInputs, NativeSupport, SourceManifest, variant};
 use quench_runtime::{NativeImageSupport, NativeTarget};
 use serde_json::{Value, json};
 use std::{
@@ -63,65 +63,39 @@ impl Options {
         let mut target_triple = None;
         while let Some(argument) = arguments.next() {
             match argument.as_str() {
-                "-o" | "--output" | "--report" | "--profile" | "--sdk-report" | "--target-cpu"
-                | "--target" => {
-                    let value = arguments
-                        .next()
-                        .ok_or_else(|| format!("missing value for {argument}"))?;
-                    match argument.as_str() {
-                        "-o" | "--output" => {
-                            set_once(&mut output, PathBuf::from(value), "output specified twice")?
-                        }
-                        "--report" => {
-                            set_once(&mut report, PathBuf::from(value), "report specified twice")?
-                        }
-                        "--sdk-report" => set_once(
-                            &mut sdk_report,
-                            PathBuf::from(value),
-                            "SDK report specified twice",
-                        )?,
-                        "--profile" => set_once(&mut profile, value, "profile specified twice")?,
-                        "--target-cpu" => {
-                            set_once(&mut target_cpu, value, "target CPU specified twice")?
-                        }
-                        "--target" => {
-                            set_once(&mut target_triple, value, "target specified twice")?
-                        }
-                        _ => unreachable!(),
-                    }
+                "-o" | "--output" | "--report" | "--sdk-report" => {
+                    store_path_option(
+                        &argument,
+                        &mut arguments,
+                        (&mut output, &mut report, &mut sdk_report),
+                    )?;
+                }
+                "--profile" | "--target-cpu" | "--target" => {
+                    store_text_option(
+                        &argument,
+                        &mut arguments,
+                        (&mut profile, &mut target_cpu, &mut target_triple),
+                    )?;
                 }
                 "--strict-aot" => strict = true,
                 "--dynamic-source" | "--static-source" => {
-                    let selected = if argument == "--dynamic-source" {
-                        SourceSupport::Dynamic
-                    } else {
-                        SourceSupport::Static
-                    };
                     set_once(
                         &mut support,
-                        selected,
+                        source_support_flag(&argument),
                         "source support specified more than once",
                     )?;
                 }
                 option if option.starts_with('-') => {
                     return Err(format!("unknown compile option {option}\n{USAGE}"));
                 }
-                _ => {
-                    if entry.replace(PathBuf::from(argument)).is_some() {
-                        return Err(format!("multiple entry files\n{USAGE}"));
-                    }
-                }
+                _ => set_once(
+                    &mut entry,
+                    PathBuf::from(argument),
+                    &format!("multiple entry files\n{USAGE}"),
+                )?,
             }
         }
-        let profile = profile.unwrap_or_else(|| "release".to_owned());
-        if !matches!(
-            profile.as_str(),
-            "experiment" | "release" | "iteration" | "aot-compact"
-        ) {
-            return Err(
-                "compile profile must be experiment, release, iteration or aot-compact".into(),
-            );
-        }
+        let profile = checked_profile(profile)?;
         Ok(Self {
             entry: entry.ok_or(USAGE)?,
             output: output.ok_or("compile requires -o BINARY")?,
@@ -133,6 +107,75 @@ impl Options {
             target: NativeTarget::from_names(target_cpu.as_deref(), target_triple.as_deref())?,
         })
     }
+}
+
+/// The value that follows the valued option `argument`, or the missing-value error.
+fn option_value(
+    arguments: &mut impl Iterator<Item = String>,
+    argument: &str,
+) -> Result<String, String> {
+    arguments
+        .next()
+        .ok_or_else(|| format!("missing value for {argument}"))
+}
+
+/// Stores a path option's value, one of `(output, report, sdk_report)` by its flag.
+fn store_path_option(
+    argument: &str,
+    arguments: &mut impl Iterator<Item = String>,
+    (output, report, sdk_report): (
+        &mut Option<PathBuf>,
+        &mut Option<PathBuf>,
+        &mut Option<PathBuf>,
+    ),
+) -> Result<(), String> {
+    let value = PathBuf::from(option_value(arguments, argument)?);
+    match argument {
+        "-o" | "--output" => set_once(output, value, "output specified twice"),
+        "--report" => set_once(report, value, "report specified twice"),
+        "--sdk-report" => set_once(sdk_report, value, "SDK report specified twice"),
+        _ => unreachable!(),
+    }
+}
+
+/// Stores a text option's value, one of `(profile, target_cpu, target_triple)` by its flag.
+fn store_text_option(
+    argument: &str,
+    arguments: &mut impl Iterator<Item = String>,
+    (profile, target_cpu, target_triple): (
+        &mut Option<String>,
+        &mut Option<String>,
+        &mut Option<String>,
+    ),
+) -> Result<(), String> {
+    let value = option_value(arguments, argument)?;
+    match argument {
+        "--profile" => set_once(profile, value, "profile specified twice"),
+        "--target-cpu" => set_once(target_cpu, value, "target CPU specified twice"),
+        "--target" => set_once(target_triple, value, "target specified twice"),
+        _ => unreachable!(),
+    }
+}
+
+/// The source-support choice a `--dynamic-source` or `--static-source` flag names.
+fn source_support_flag(argument: &str) -> SourceSupport {
+    if argument == "--dynamic-source" {
+        SourceSupport::Dynamic
+    } else {
+        SourceSupport::Static
+    }
+}
+
+/// The compile profile: `profile`, or `release` when none was given, if it is a known one.
+fn checked_profile(profile: Option<String>) -> Result<String, String> {
+    let profile = profile.unwrap_or_else(|| "release".to_owned());
+    if !matches!(
+        profile.as_str(),
+        "experiment" | "release" | "iteration" | "aot-compact"
+    ) {
+        return Err("compile profile must be experiment, release, iteration or aot-compact".into());
+    }
+    Ok(profile)
 }
 
 enum Work {
@@ -305,18 +348,7 @@ fn compile(options: Options) -> Result<(), String> {
         options.sdk_report.as_deref(),
     )?;
     let mut report = compile_report(&entry, &output, &options, variant, support, &graph);
-    if graph
-        .requirements
-        .iter()
-        .any(|requirement| variant::blocks(support, requirement))
-    {
-        report["status"] = json!("unsupported_requirements");
-        write_report(report_path.as_deref(), &report)?;
-        return Err(format!(
-            "native compilation has unresolved requirements:\n{}",
-            report["requirements"]
-        ));
-    }
+    reject_unresolved_requirements(&graph, support, report_path.as_deref(), &mut report)?;
     let work = BuildDirectory::new(output.parent().ok_or("output has no parent")?)?;
     // Every compile first evaluates the program at build time: one that reads no dynamic input
     // folds to a strict image, which links no support. One that reads a dynamic input links its
@@ -362,14 +394,7 @@ fn compile(options: Options) -> Result<(), String> {
         super::compiler::ImageHost::of(core),
     )?;
     // A program that loads no native addon and nothing at run time needs no dynamic interface.
-    let inputs = if graph.requirements.iter().any(|requirement| {
-        requirement.is_dynamic_load()
-            || matches!(requirement, super::GraphRequirement::NativeAddon { .. })
-    }) {
-        inputs
-    } else {
-        inputs.self_contained()
-    };
+    let inputs = without_unneeded_interface(&graph, inputs);
     report["self_contained"] = json!(inputs.is_self_contained());
     let native_entry = images.join(format!("{}.bin", super::compiler::NATIVE_ENTRY_UNIT));
     let (inputs, held, saved_waits) = super::image::stage_image(
@@ -401,45 +426,19 @@ fn compile(options: Options) -> Result<(), String> {
     report["dynamic_interface"] = json!(audit.dynamic_interface);
     report["footprint_before_symbol_removal"] = json!(audit.footprint);
     let dumps = super::image::dump_saved_waits(&staged, &saved_waits, &work.0, &mut report);
-    // `QUENCH_KEEP_SYMBOLS` keeps the symbol table, so a profiler or debugger names the runtime's functions.
-    if std::env::var_os("QUENCH_KEEP_SYMBOLS").is_none() {
-        let payload = quench_runtime::native_link::remove_offline_symbols(&staged)?;
-        report["symbol_audit_stage"] = json!("before_symbol_removal");
-        report["binary_bytes"] = json!(payload.binary_bytes);
-        report["payload_reduction"] = json!(payload);
-    }
+    remove_offline_symbols_unless_kept(&staged, &mut report)?;
     if !dumps.is_empty() {
         super::image_dump::append(&staged, &dumps)?;
     }
     report["native_dependencies"] = json!(super::image::native_dependencies(&staged)?);
     report["status"] = json!("compiled");
-    // Publish only an audited executable. A failed compile leaves existing output intact.
-    let report_build = report_path
-        .as_ref()
-        .map(|path| BuildDirectory::new(path.parent().ok_or("report has no parent")?))
-        .transpose()?;
-    if let Some(directory) = &report_build {
-        write_report(Some(&directory.0.join("report.json")), &report)?;
-    }
-    fs::rename(&staged, &output).map_err(|error| error.to_string())?;
-    if let (Some(directory), Some(path)) = (&report_build, report_path) {
-        if path.canonicalize().ok().as_ref() == Some(&output) {
-            return Err(format!(
-                "native image published at {}; report aliases the executable and was not published",
-                output.display()
-            ));
-        }
-        fs::rename(directory.0.join("report.json"), &path).map_err(|error| {
-            format!(
-                "native image published at {}; report publication failed: {error}",
-                output.display()
-            )
-        })?;
-    }
+    publish_image(&staged, &output, report_path.as_deref(), &report)?;
     eprintln!("compiled {} -> {}", entry.display(), output.display());
     Ok(())
 }
 
+mod image_output;
+use image_output::*;
 mod build;
 use build::*;
 mod build_directory;
