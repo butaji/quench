@@ -16,6 +16,21 @@ fn assert_entry_projection_admitted(
     header: usize,
     captures: usize,
 ) {
+    let (function, addresses) = lower_capture_loop(&program, caller, &unit, header);
+    let cfg = cranelift_codegen::flowgraph::ControlFlowGraph::with_function(&function);
+    let dom = cranelift_codegen::dominator_tree::DominatorTree::with_function(&function, &cfg);
+    let mut loops = cranelift_codegen::loop_analysis::LoopAnalysis::new();
+    loops.compute(&function, &cfg, &dom);
+    assert_capture_projection_count(&function, &loops, addresses, captures);
+    assert_loop_body_admits_capture(&function, &cfg, &loops);
+}
+
+fn lower_capture_loop(
+    program: &ResidualProgram,
+    caller: usize,
+    unit: &super::super::lane_unit::Unit,
+    header: usize,
+) -> (ir::Function, &'static [*const (); LaneHelper::COUNT]) {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
     let region = lower(
@@ -41,11 +56,15 @@ fn assert_entry_projection_admitted(
         true,
     )
     .expect("capture loop region");
-    let function = region.function;
-    let cfg = cranelift_codegen::flowgraph::ControlFlowGraph::with_function(&function);
-    let dom = cranelift_codegen::dominator_tree::DominatorTree::with_function(&function, &cfg);
-    let mut loops = cranelift_codegen::loop_analysis::LoopAnalysis::new();
-    loops.compute(&function, &cfg, &dom);
+    (region.function, addresses)
+}
+
+fn assert_capture_projection_count(
+    function: &ir::Function,
+    loops: &cranelift_codegen::loop_analysis::LoopAnalysis,
+    addresses: &[*const (); LaneHelper::COUNT],
+    captures: usize,
+) {
     let calls = capture_calls(
         &function,
         addresses[LaneHelper::FunctionCapture as usize] as usize,
@@ -61,6 +80,13 @@ fn assert_entry_projection_admitted(
             "capture admission must precede the loop"
         );
     }
+}
+
+fn assert_loop_body_admits_capture(
+    function: &ir::Function,
+    cfg: &cranelift_codegen::flowgraph::ControlFlowGraph,
+    loops: &cranelift_codegen::loop_analysis::LoopAnalysis,
+) {
     let body: Vec<_> = function
         .layout
         .blocks()

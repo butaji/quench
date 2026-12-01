@@ -7,15 +7,39 @@ fn comparison_boolean_proofs_survive_branch_joins() {
     let program = quench_runtime::Engine::specialize(
         "function predicate(x){let result;if(x<0)result=x===-1;else result=x===1;if(result)return 7;return 9;}",
         "boolean-join.js").unwrap();
-    let unit = super::super::lane_unit::unit(
+    let unit = caller_unit_without_calls(&program);
+    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let function = lower_comparison_join(&program, &unit, &*isa);
+    let code = compile_native_function(function, &*isa, usize::MAX, CodeMemory::new).unwrap();
+    // SAFETY: the lowered function uses the shared lane-entry ABI and only live frame/register storage.
+    let entry = unsafe { std::mem::transmute::<*mut u8, super::super::BodyEntry>(code.pointer()) };
+    let mut frame = super::super::BodyRunContext::new();
+    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
+    frame.dispatch.refresh_object_bases(&vm);
+    frame.dispatch.bind_native_storage(&mut vm);
+    frame.context.adapter_payload = (&mut frame.dispatch as *mut JsStepDispatch).cast();
+    assert_comparison_join_results(entry, &mut frame, &unit);
+    assert_recovering_numbers_leave(entry, &mut frame, usize::from(unit.caller_registers));
+}
+
+/// The lane unit of a caller that has no call sites to resolve.
+fn caller_unit_without_calls(program: &ResidualProgram) -> super::super::lane_unit::Unit {
+    super::super::lane_unit::unit(
         &program,
         1,
         program.function(1),
         &|_, _| Vec::new(),
         &|_| None,
     )
-    .unwrap();
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    .unwrap()
+}
+
+/// The boolean join lowered to its native function, with coverage of the whole body.
+fn lower_comparison_join(
+    program: &ResidualProgram,
+    unit: &super::super::lane_unit::Unit,
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+) -> ir::Function {
     let region = lower(
         &program,
         1,
@@ -39,15 +63,15 @@ fn comparison_boolean_proofs_survive_branch_joins() {
         true,
     )
     .unwrap();
-    let code =
-        compile_native_function(region.function, &*isa, usize::MAX, CodeMemory::new).unwrap();
-    // SAFETY: the lowered function uses the shared lane-entry ABI and only live frame/register storage.
-    let entry = unsafe { std::mem::transmute::<*mut u8, super::super::BodyEntry>(code.pointer()) };
-    let mut frame = super::super::BodyRunContext::new();
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-    frame.dispatch.refresh_object_bases(&vm);
-    frame.dispatch.bind_native_storage(&mut vm);
-    frame.context.adapter_payload = (&mut frame.dispatch as *mut JsStepDispatch).cast();
+    region.function
+}
+
+/// Each input of the boolean join returns its branch value natively.
+fn assert_comparison_join_results(
+    entry: super::super::BodyEntry,
+    frame: &mut super::super::BodyRunContext,
+    unit: &super::super::lane_unit::Unit,
+) {
     for input in [-2.0, -1.0, 0.0, 1.0, 2.0] {
         let mut registers = comparison_framed(usize::from(unit.caller_registers));
         registers[COMPARISON_FRAME] = Value::number(input);
@@ -76,9 +100,9 @@ fn comparison_boolean_proofs_survive_branch_joins() {
             })
         );
     }
-    assert_recovering_numbers_leave(entry, &mut frame, usize::from(unit.caller_registers));
 }
 
+#[test]
 #[test]
 fn native_to_int32_keeps_number_inputs_unboxed_and_misses_exactly() {
     let program = quench_runtime::Engine::specialize(
@@ -86,15 +110,23 @@ fn native_to_int32_keeps_number_inputs_unboxed_and_misses_exactly() {
         "unboxed-word-input.js",
     )
     .unwrap();
-    let unit = super::super::lane_unit::unit(
-        &program,
-        1,
-        program.function(1),
-        &|_, _| Vec::new(),
-        &|_| None,
-    )
-    .unwrap();
+    let unit = caller_unit_without_calls(&program);
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let (number_result, function) = lower_int32_region(&program, &unit, &*isa);
+    assert_eq!(number_result, Some(NativeNumberResult::Int32));
+    assert_int32_results_unboxed(&function);
+    let code = compile_native_function(function, &*isa, usize::MAX, CodeMemory::new).unwrap();
+    // SAFETY: the region has the lane body ABI and borrows one tagged Number.
+    let entry = unsafe { std::mem::transmute::<*mut u8, super::super::BodyEntry>(code.pointer()) };
+    assert_int32_samples(entry);
+}
+
+/// The lowered `ToInt32` region of a word-conversion caller: its number result and its function.
+fn lower_int32_region(
+    program: &ResidualProgram,
+    unit: &super::super::lane_unit::Unit,
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+) -> (Option<NativeNumberResult>, ir::Function) {
     let region = lower(
         &program,
         1,
@@ -118,26 +150,29 @@ fn native_to_int32_keeps_number_inputs_unboxed_and_misses_exactly() {
         true,
     )
     .unwrap();
-    assert_eq!(region.number_result, Some(NativeNumberResult::Int32));
-    for instruction in region
-        .function
+    (region.number_result, region.function)
+}
+
+/// No float round trip: every bitcast of the lowered region is an int32 result, not an f64 one.
+fn assert_int32_results_unboxed(function: &ir::Function) {
+    for instruction in function
         .layout
         .blocks()
-        .flat_map(|block| region.function.layout.block_insts(block))
+        .flat_map(|block| function.layout.block_insts(block))
     {
-        if region.function.dfg.insts[instruction].opcode() == ir::Opcode::Bitcast {
-            let result = region.function.dfg.first_result(instruction);
+        if function.dfg.insts[instruction].opcode() == ir::Opcode::Bitcast {
+            let result = function.dfg.first_result(instruction);
             assert_ne!(
-                region.function.dfg.value_type(result),
+                function.dfg.value_type(result),
                 types::I64,
                 "int32 result must not round trip through f64"
             );
         }
     }
-    let code =
-        compile_native_function(region.function, &*isa, usize::MAX, CodeMemory::new).unwrap();
-    // SAFETY: the region has the lane body ABI and borrows one tagged Number.
-    let entry = unsafe { std::mem::transmute::<*mut u8, super::super::BodyEntry>(code.pointer()) };
+}
+
+/// Each sample converts to its unsigned word natively, or misses when it is out of exact range.
+fn assert_int32_samples(entry: super::super::BodyEntry) {
     let interrupt = quench_runtime::ExecutionInterrupt::default();
     let mut context = CallContext::interrupt_only(&interrupt);
     for number in int32_samples() {

@@ -56,14 +56,23 @@ fn callback_edges_retire_only_reachable_interrupt_ownership_proofs() {
         }
         builder.seal_all_blocks();
         builder.finalize(isa.frontend_config());
-        for (edge, kept) in [
-            (blocks[0], 0),
-            (blocks[2], if callback_returns_to_loop { 1 } else { 2 }),
-            (blocks[3], 3),
-        ] {
-            let mut selected = polls.clone();
-            retain_closed_polls(&function, &[edge], &mut selected);
-            assert_eq!(selected.as_slice(), &polls[..kept]);
-        }
+        assert_polls_retired_per_edge(&function, &polls, blocks, callback_returns_to_loop);
+    }
+}
+
+fn assert_polls_retired_per_edge(
+    function: &ir::Function,
+    polls: &smallvec::SmallVec<[ir::Inst; INLINE_EFFECT_EDGES]>,
+    blocks: [ir::Block; 4],
+    callback_returns_to_loop: bool,
+) {
+    for (edge, kept) in [
+        (blocks[0], 0),
+        (blocks[2], if callback_returns_to_loop { 1 } else { 2 }),
+        (blocks[3], 3),
+    ] {
+        let mut selected = polls.clone();
+        retain_closed_polls(&function, &[edge], &mut selected);
+        assert_eq!(selected.as_slice(), &polls[..kept]);
     }
 }

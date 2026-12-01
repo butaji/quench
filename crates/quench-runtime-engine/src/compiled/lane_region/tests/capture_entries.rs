@@ -19,81 +19,11 @@ fn inlined_capture_reads_require_an_admitted_invariant_callee() {
     };
     let caller = named("run");
     let other = named("other") as u32;
-    let targets = static_call_targets(&program);
-    let unit_for = |polymorphic| {
-        super::super::lane_unit::unit(
-            &program,
-            caller as u32,
-            program.function(caller),
-            &|function, pc| {
-                let mut found: Vec<_> = targets[function as usize]
-                    .get(pc as usize)
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .next()
-                    .map(|function| super::super::lane_unit::CallTarget {
-                        function,
-                        callee: CalleeBinding::Function,
-                    })
-                    .into_iter()
-                    .collect();
-                if polymorphic && !found.is_empty() {
-                    found.push(super::super::lane_unit::CallTarget {
-                        function: other,
-                        callee: CalleeBinding::Function,
-                    });
-                }
-                found
-            },
-            &|id| program.function_get(id as usize),
-        )
-        .unwrap()
-    };
     for polymorphic in [false, true] {
-        let unit = unit_for(polymorphic);
+        let unit = lane_unit_for_program(&program, caller, other, polymorphic);
         assert_eq!(unit.frames.len(), if polymorphic { 2 } else { 1 });
-        let header = unit
-            .instructions
-            .iter()
-            .enumerate()
-            .filter_map(|(pc, instruction)| {
-                instruction
-                    .op()
-                    .control_flow_layout()
-                    .jumps()
-                    .then(|| instruction.jump_target() as usize)
-                    .filter(|target| *target <= pc)
-            })
-            .min()
-            .unwrap();
-        let loops = local_loops(
-            &unit,
-            &program.constants,
-            header,
-            &vec![None; unit.instructions.len()],
-            &Default::default(),
-        );
-        let reads = invariant_reads(
-            &program,
-            &unit,
-            &loops,
-            &vec![None; unit.instructions.len()],
-            &|_| false,
-            &Default::default(),
-        );
-        let captures: Vec<_> = reads
-            .values()
-            .flatten()
-            .map(|read| read.pc)
-            .filter(|&pc| {
-                unit.instructions[pc].op().is_load_capture()
-                    && matches!(
-                        unit.origins[pc],
-                        super::super::lane_unit::Origin::Inlined { .. }
-                    )
-            })
-            .collect();
+        let header = loop_header_of(&unit);
+        let captures = inlined_load_captures(&program, &unit, header);
         assert_eq!(
             captures.len(),
             if polymorphic { 0 } else { 2 },
@@ -105,6 +35,99 @@ fn inlined_capture_reads_require_an_admitted_invariant_callee() {
         }
         assert_entry_projection_admitted(source, &program, caller, &unit, header, captures.len());
     }
+}
+
+/// The lane unit for `caller` with its static call sites resolved to `other` when `polymorphic`.
+fn lane_unit_for_program(
+    program: &ResidualProgram,
+    caller: usize,
+    other: u32,
+    polymorphic: bool,
+) -> super::super::lane_unit::Unit {
+    let targets = static_call_targets(&program);
+    super::super::lane_unit::unit(
+        &program,
+        caller as u32,
+        program.function(caller),
+        &|function, pc| {
+            let mut found: Vec<_> = targets[function as usize]
+                .get(pc as usize)
+                .into_iter()
+                .flatten()
+                .copied()
+                .next()
+                .map(|function| super::super::lane_unit::CallTarget {
+                    function,
+                    callee: CalleeBinding::Function,
+                })
+                .into_iter()
+                .collect();
+            if polymorphic && !found.is_empty() {
+                found.push(super::super::lane_unit::CallTarget {
+                    function: other,
+                    callee: CalleeBinding::Function,
+                });
+            }
+            found
+        },
+        &|id| program.function_get(id as usize),
+    )
+    .unwrap()
+}
+
+/// The first instruction that jumps back to itself or earlier: the loop header.
+fn loop_header_of(unit: &super::super::lane_unit::Unit) -> usize {
+    let header = unit
+        .instructions
+        .iter()
+        .enumerate()
+        .filter_map(|(pc, instruction)| {
+            instruction
+                .op()
+                .control_flow_layout()
+                .jumps()
+                .then(|| instruction.jump_target() as usize)
+                .filter(|target| *target <= pc)
+        })
+        .min()
+        .unwrap();
+    header
+}
+
+/// The inlined capture loads that the loop's invariant reads admit.
+fn inlined_load_captures(
+    program: &ResidualProgram,
+    unit: &super::super::lane_unit::Unit,
+    header: usize,
+) -> Vec<usize> {
+    let loops = local_loops(
+        &unit,
+        &program.constants,
+        header,
+        &vec![None; unit.instructions.len()],
+        &Default::default(),
+    );
+    let reads = invariant_reads(
+        &program,
+        &unit,
+        &loops,
+        &vec![None; unit.instructions.len()],
+        &|_| false,
+        &Default::default(),
+    );
+    let captures: Vec<_> = reads
+        .values()
+        .flatten()
+        .map(|read| read.pc)
+        .filter(|&pc| {
+            unit.instructions[pc].op().is_load_capture()
+                && matches!(
+                    unit.origins[pc],
+                    super::super::lane_unit::Origin::Inlined { .. }
+                )
+        })
+        .collect();
+    captures
 }
 
 #[test]
@@ -145,61 +168,79 @@ fn capture_entry_does_not_follow_a_copy_across_a_diamond() {
                     .is_some_and(|atom| &program.atoms[atom as usize] == name)
             })
             .unwrap();
-        let unit = super::super::lane_unit::unit(
-            &program,
-            caller as u32,
-            program.function(caller),
-            &|function, pc| {
-                targets[function as usize]
-                    .get(pc as usize)
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .next()
-                    .map(|function| super::super::lane_unit::CallTarget {
-                        function,
-                        callee: CalleeBinding::Function,
-                    })
-                    .into_iter()
-                    .collect()
-            },
-            &|id| program.function_get(id as usize),
-        )
-        .unwrap();
-        assert_eq!(
-            unit.frames.len(),
-            1,
-            "exercise an actual inline marker: {name}"
-        );
-        let loops = local_loops(
-            &unit,
-            &program.constants,
-            0,
-            &vec![None; unit.instructions.len()],
-            &Default::default(),
-        );
-        assert!(!loops.is_empty(), "exercise an eligible loop: {name}");
-        let reads = invariant_reads(
-            &program,
-            &unit,
-            &loops,
-            &vec![None; unit.instructions.len()],
-            &|_| false,
-            &Default::default(),
-        );
-        assert!(
-            !reads
-                .values()
-                .flatten()
-                .any(|read| unit.instructions[read.pc].op().is_load_capture()
-                    && matches!(
-                        unit.origins[read.pc],
-                        super::super::lane_unit::Origin::Inlined { .. }
-                    )),
-            "a skipped copy cannot prove the closure environment: {name}\n{}",
-            program.disassemble()
-        );
+        let unit = unit_of_diamond_caller(&program, &targets, caller);
+        assert_skipped_copy_proves_nothing(&program, &unit, name);
     }
+}
+
+/// The lane unit of a diamond caller, with its static call sites resolved from `targets`.
+fn unit_of_diamond_caller(
+    program: &ResidualProgram,
+    targets: &[Vec<super::super::lane_unit::static_hints::StaticTargets>],
+    caller: usize,
+) -> super::super::lane_unit::Unit {
+    super::super::lane_unit::unit(
+        &program,
+        caller as u32,
+        program.function(caller),
+        &|function, pc| {
+            targets[function as usize]
+                .get(pc as usize)
+                .into_iter()
+                .flatten()
+                .copied()
+                .next()
+                .map(|function| super::super::lane_unit::CallTarget {
+                    function,
+                    callee: CalleeBinding::Function,
+                })
+                .into_iter()
+                .collect()
+        },
+        &|id| program.function_get(id as usize),
+    )
+    .unwrap()
+}
+
+/// A copy that the diamond skips proves no inlined capture for `name`'s loop.
+fn assert_skipped_copy_proves_nothing(
+    program: &ResidualProgram,
+    unit: &super::super::lane_unit::Unit,
+    name: &str,
+) {
+    assert_eq!(
+        unit.frames.len(),
+        1,
+        "exercise an actual inline marker: {name}"
+    );
+    let loops = local_loops(
+        &unit,
+        &program.constants,
+        0,
+        &vec![None; unit.instructions.len()],
+        &Default::default(),
+    );
+    assert!(!loops.is_empty(), "exercise an eligible loop: {name}");
+    let reads = invariant_reads(
+        &program,
+        &unit,
+        &loops,
+        &vec![None; unit.instructions.len()],
+        &|_| false,
+        &Default::default(),
+    );
+    assert!(
+        !reads
+            .values()
+            .flatten()
+            .any(|read| unit.instructions[read.pc].op().is_load_capture()
+                && matches!(
+                    unit.origins[read.pc],
+                    super::super::lane_unit::Origin::Inlined { .. }
+                )),
+        "a skipped copy cannot prove the closure environment: {name}\n{}",
+        program.disassemble()
+    );
 }
 
 #[test]
@@ -212,24 +253,7 @@ fn capture_entry_preserves_distinct_environments_and_mutations() {
             quench_runtime::Engine::specialize(&source, "capture-entry.cjs")
         }
         .unwrap();
-        {
-            // Exercise the linked unit/inliner path too: execution through
-            // the dynamic VM alone need not select the same region entries.
-            let module = crate::api::lower_native_js_module(&program, "capture_entry").unwrap();
-            let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-            for function in module.functions {
-                if let crate::native_object::NativeFunction::Definition { function, .. } = function
-                {
-                    quench_runtime::vm::jit_backend::compile_function(
-                        function,
-                        &*isa,
-                        None,
-                        |_, _| Ok(()),
-                    )
-                    .unwrap();
-                }
-            }
-        }
+        compile_linked_unit(&program);
         for mode in [
             quench_runtime::ExecutionMode::Interpreted,
             quench_runtime::ExecutionMode::Compiled,
@@ -246,6 +270,20 @@ fn capture_entry_preserves_distinct_environments_and_mutations() {
                 Some(Value::integer(42)),
                 "{mode:?}: {error}"
             );
+        }
+    }
+}
+
+/// Compiles every native function of the linked unit, so the inliner runs as it does in the image.
+fn compile_linked_unit(program: &ResidualProgram) {
+    // Exercise the linked unit/inliner path too: execution through
+    // the dynamic VM alone need not select the same region entries.
+    let module = crate::api::lower_native_js_module(&program, "capture_entry").unwrap();
+    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    for function in module.functions {
+        if let crate::native_object::NativeFunction::Definition { function, .. } = function {
+            quench_runtime::vm::jit_backend::compile_function(function, &*isa, None, |_, _| Ok(()))
+                .unwrap();
         }
     }
 }
