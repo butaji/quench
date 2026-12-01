@@ -388,13 +388,7 @@ fn ic_plan(
     else {
         return Ok(site);
     };
-    let receiver = if heap == Heap::Site {
-        a_hole
-    } else {
-        decoded.base.map_or(0, |register| {
-            u64::from(homes.orig[usize::from(register)]) * SLOT
-        })
-    };
+    let receiver = receiver_word(decoded, homes, heap, a_hole);
     let proof = (!decoded.completes)
         .then(|| proof_row(receiver, pc))
         .transpose()?;
@@ -411,6 +405,17 @@ fn ic_plan(
     site.post.extend(proof);
     site.post.extend(delivered);
     Ok(super::steps::behind(fast, site))
+}
+
+/// The frame word of an inline-cache site's receiver: its operand's hole for a get, its base's home for a set.
+fn receiver_word(decoded: &Decoded, homes: &Homes, heap: Heap, a_hole: u64) -> u64 {
+    if heap == Heap::Site {
+        a_hole
+    } else {
+        decoded.base.map_or(0, |register| {
+            u64::from(homes.orig[usize::from(register)]) * SLOT
+        })
+    }
 }
 
 /// The proof a typed object read's destination takes on the site row's path as well (`proofs::typed_object`):

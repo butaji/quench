@@ -41,9 +41,7 @@ impl Vm {
             .then(|| self.ahead_lane_method(program, &images, function))
             .flatten()
         else {
-            if traced {
-                eprintln!("aot-lanes: install function {function}: no lane body, its records step");
-            }
+            trace_no_lane_body(traced, function);
             return None;
         };
         self.publish_ahead_method(program, &images, function, method)
@@ -427,6 +425,13 @@ fn trace_entry_refusal(traced: bool, function: u32, entry: Option<u32>, generic:
             "aot-lanes: install function {function}: refused, entry {entry:?}, {} generic leaves",
             generic.len()
         );
+    }
+}
+
+/// The trace of an install whose image has no lane body for the function, so its records step.
+fn trace_no_lane_body(traced: bool, function: u32) {
+    if traced {
+        eprintln!("aot-lanes: install function {function}: no lane body, its records step");
     }
 }
 
