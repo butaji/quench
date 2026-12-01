@@ -28,18 +28,16 @@ impl Vm {
         if self.html_dda_refused(function) {
             return None;
         }
-        let lanes_allowed = super::super::admission::within_trace_range(
-            quench_runtime::trace::Dev::AotLanes,
-            function,
-        );
         // An image's base body does not run a lane activation (`fbits9`), so it installs nothing:
         // a function without a usable lane body runs its records in the general loop, which
         // resumes the lane at the next record it can take (`ExecutionMode::NativeOnly` admits
         // that one step, `Vm::may_run_in_lane`).
-        let Some(method) = lanes_allowed
-            .then(|| self.ahead_lane_method(program, &images, function))
-            .flatten()
-        else {
+        let Some(method) = super::super::admission::within_trace_range(
+            quench_runtime::trace::Dev::AotLanes,
+            function,
+        )
+        .then(|| self.ahead_lane_method(program, &images, function))
+        .flatten() else {
             trace_no_lane_body(traced, function);
             return None;
         };
