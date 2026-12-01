@@ -71,11 +71,13 @@
 ../../quench-runtime-engine/src/call_body_forms.rs Operation:Return 1
 ../../quench-runtime-engine/src/call_body_forms.rs Operation:SetField 1
 ../../quench-runtime-engine/src/call_body_forms.rs Operation:StoreCapture 1
-../../quench-runtime-engine/src/compiled/ahead_images.rs Meaning:Call 4
+../../quench-runtime-engine/src/compiled/ahead_images.rs Meaning:Call 3
 ../../quench-runtime-engine/src/compiled/ahead_images.rs Meaning:Construct 1
 ../../quench-runtime-engine/src/compiled/ahead_images.rs Meaning:LoadConst 1
-../../quench-runtime-engine/src/compiled/ahead_images.rs Meaning:MethodCall 4
-../../quench-runtime-engine/src/compiled/ahead_images.rs fn:lane_* 1
+../../quench-runtime-engine/src/compiled/ahead_images.rs Meaning:MethodCall 3
+../../quench-runtime-engine/src/compiled/ahead_images/call_sites.rs Meaning:Call 1
+../../quench-runtime-engine/src/compiled/ahead_images/call_sites.rs Meaning:MethodCall 1
+../../quench-runtime-engine/src/compiled/ahead_images/call_sites.rs fn:lane_* 1
 ../../quench-runtime-engine/src/compiled/base_body.rs Meaning:BranchTable 1
 ../../quench-runtime-engine/src/compiled/base_body.rs Meaning:LoadConst 1
 ../../quench-runtime-engine/src/compiled/base_body.rs Operation:DefineElement 1
@@ -233,8 +235,8 @@
 ../../quench-runtime-engine/src/compiled/lane_region/entry_proofs.rs Operation:SetField 4
 ../../quench-runtime-engine/src/compiled/lane_region/field_accesses.rs Operation:FieldGetHost 1
 ../../quench-runtime-engine/src/compiled/lane_region/field_accesses.rs Operation:GetField 2
-../../quench-runtime-engine/src/compiled/lane_region/field_accesses.rs Operation:IndexSetHelper 1
 ../../quench-runtime-engine/src/compiled/lane_region/field_accesses.rs Operation:StoreField 2
+../../quench-runtime-engine/src/compiled/lane_region/field_accesses/dense_writes.rs Operation:IndexSetHelper 1
 ../../quench-runtime-engine/src/compiled/lane_region/field_reads.rs Meaning:NamedFieldAccess 1
 ../../quench-runtime-engine/src/compiled/lane_region/field_reads.rs Operation:GetField 1
 ../../quench-runtime-engine/src/compiled/lane_region/fixed_arrays.rs Operation:Binary 1
