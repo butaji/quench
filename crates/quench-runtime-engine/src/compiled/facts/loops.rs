@@ -36,30 +36,17 @@ pub(crate) fn inductive(
             raises,
             Seeds::observing(observed),
         );
-        let mut rejected: quench_runtime::dataflow::BitSet =
-            quench_runtime::dataflow::BitSet::with_capacity(initial.len());
-        for register in candidates.iter() {
-            if !facts
-                .backedge()
-                .get(register)
-                .is_some_and(|ty| ty.is_subtype(required))
-            {
-                rejected.insert(register);
-            }
-        }
-        facts.for_each_definition(
+        let rejected = rejections(
+            &facts,
+            &candidates,
+            required,
+            initial.len(),
             instructions,
             leaders,
             constants,
             written,
             native_calls,
             body.clone(),
-            |pc, register, ty| {
-                let index = usize::from(register);
-                if body.contains(&pc) && candidates.contains(index) && !ty.is_subtype(required) {
-                    rejected.insert(index);
-                }
-            },
         );
         if rejected.is_empty() {
             initial.copy_from_slice(&inputs);
@@ -70,6 +57,46 @@ pub(crate) fn inductive(
         }
     }
     None
+}
+
+fn rejections(
+    facts: &Facts,
+    candidates: &quench_runtime::dataflow::BitSet,
+    required: Type,
+    len: usize,
+    instructions: &[WideInstruction],
+    leaders: &quench_runtime::dataflow::BitSet,
+    constants: &[Constant],
+    written: &dyn Fn(WideInstruction) -> Writes,
+    native_calls: bool,
+    body: std::ops::RangeInclusive<usize>,
+) -> quench_runtime::dataflow::BitSet {
+    let mut rejected: quench_runtime::dataflow::BitSet =
+        quench_runtime::dataflow::BitSet::with_capacity(len);
+    for register in candidates.iter() {
+        if !facts
+            .backedge()
+            .get(register)
+            .is_some_and(|ty| ty.is_subtype(required))
+        {
+            rejected.insert(register);
+        }
+    }
+    facts.for_each_definition(
+        instructions,
+        leaders,
+        constants,
+        written,
+        native_calls,
+        body.clone(),
+        |pc, register, ty| {
+            let index = usize::from(register);
+            if body.contains(&pc) && candidates.contains(index) && !ty.is_subtype(required) {
+                rejected.insert(index);
+            }
+        },
+    );
+    rejected
 }
 
 /// Prove int32 header contracts of inner loops by induction: each candidate (a loop header
@@ -107,29 +134,15 @@ pub(crate) fn loop_int32(
             raises,
             seeds,
         );
-        let mut rejected = vec![false; candidates.len()];
-        let span = candidates.iter().map(|(_, body)| body);
-        let (first, last) = (
-            span.clone()
-                .map(|body| *body.start())
-                .min()
-                .unwrap_or(entry),
-            span.map(|body| *body.end()).max().unwrap_or(entry),
-        );
-        facts.for_each_definition(
+        let rejected = rejected_contracts(
+            entry,
+            &candidates,
+            &facts,
             instructions,
             leaders,
             constants,
             written,
             native_calls,
-            first..=last,
-            |pc, register, ty| {
-                for (index, ((_, candidate, required), body)) in candidates.iter().enumerate() {
-                    if *candidate == register && body.contains(&pc) && !ty.is_subtype(*required) {
-                        rejected[index] = true;
-                    }
-                }
-            },
         );
         if !rejected.contains(&true) {
             return Some(facts);
@@ -141,4 +154,41 @@ pub(crate) fn loop_int32(
         });
     }
     None
+}
+
+fn rejected_contracts(
+    entry: usize,
+    candidates: &[(Contract, std::ops::RangeInclusive<usize>)],
+    facts: &Facts,
+    instructions: &[WideInstruction],
+    leaders: &quench_runtime::dataflow::BitSet,
+    constants: &[Constant],
+    written: &dyn Fn(WideInstruction) -> Writes,
+    native_calls: bool,
+) -> Vec<bool> {
+    let mut rejected = vec![false; candidates.len()];
+    let span = candidates.iter().map(|(_, body)| body);
+    let (first, last) = (
+        span.clone()
+            .map(|body| *body.start())
+            .min()
+            .unwrap_or(entry),
+        span.map(|body| *body.end()).max().unwrap_or(entry),
+    );
+    facts.for_each_definition(
+        instructions,
+        leaders,
+        constants,
+        written,
+        native_calls,
+        first..=last,
+        |pc, register, ty| {
+            for (index, ((_, candidate, required), body)) in candidates.iter().enumerate() {
+                if *candidate == register && body.contains(&pc) && !ty.is_subtype(*required) {
+                    rejected[index] = true;
+                }
+            }
+        },
+    );
+    rejected
 }
