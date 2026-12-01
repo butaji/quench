@@ -327,9 +327,9 @@ impl Val {
                 closures(left, right)
             }
             (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => concat(a, b),
-            // Two indices below one array's length stay below it.
+            // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
             (Self::Below(site, a), Self::Below(other, b)) if site == other => {
-                let indices = IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL);
+                let indices = IntRange::bounds(0, IntRange::FULL.max - 1).unwrap_or(IntRange::FULL);
                 Self::Below(*site, widened(*a, *b).intersect(indices).unwrap_or(indices))
             }
             (left, right)

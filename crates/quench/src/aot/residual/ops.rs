@@ -325,8 +325,11 @@ pub(super) fn to_number(
         kind if kind.held_rank().is_some() => Ok(Val::Number),
         Val::Unset => Ok(Val::Unset),
         Val::Object(class) => {
-            let function = value_of(cx.program, cx.facts, *class)
-                .ok_or_else(|| format!("ToNumber of an object of class {class} with no valueOf"))?;
+            // No round has joined the class's `valueOf` yet (its prototype store), or it has none: the emitter
+            // declines one it never finds (`Emitter::math_call`).
+            let Some(function) = value_of(cx.program, cx.facts, *class) else {
+                return Ok(Val::Unset);
+            };
             calls.push((function, Vec::new(), kind.clone(), None));
             match cx.functions.get(function as usize).and_then(Option::as_ref) {
                 Some(known) if known.returns.rank().is_some() || known.returns == Val::Unset => {
