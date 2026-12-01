@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "sum_truncation/definitions.rs"]
+mod definitions;
 #[path = "sum_truncation/helpers.rs"]
 mod helpers;
 
@@ -693,21 +695,8 @@ impl Lowering<'_, '_> {
         leaders: &BitSet,
         written: &dyn Fn(WideInstruction) -> super::super::facts::Writes,
     ) -> Type {
+        let defined = self.definitions_at(instructions, leaders, written);
         let native_calls = self.analysis.native_calls;
-        let mut defined: Vec<Option<Type>> = vec![None; instructions.len()];
-        self.analysis.facts.for_each_definition(
-            instructions,
-            leaders,
-            &self.inputs.program.constants,
-            written,
-            native_calls,
-            0..=instructions.len().saturating_sub(1),
-            |pc, register, ty| {
-                if register == instructions[pc].result_register() {
-                    defined[pc] = Some(ty);
-                }
-            },
-        );
         let mut returned = Type::NEVER;
         for (pc, instruction) in instructions.iter().enumerate() {
             if !matches!(
