@@ -232,31 +232,51 @@ impl Facts {
             };
             types.clear();
             types.extend_from_slice(entry);
-            for (pc, instruction) in instructions.iter().copied().enumerate().skip(start) {
-                if pc != start && leaders.contains(pc) {
-                    break;
-                }
-                let flow = transfer_observed(
-                    &mut types,
-                    instruction,
-                    constants,
-                    written,
-                    native_calls,
-                    self.observed_at(pc),
+            self.replay_block(
+                start,
+                (instructions, leaders),
+                (constants, written, native_calls),
+                (&mut types, &mut visit),
+            );
+        }
+    }
+
+    /// Replays the block that begins at `start` from its entry types, which `types` holds, visiting
+    /// each definition of its instructions in order until the block ends.
+    fn replay_block(
+        &self,
+        start: usize,
+        (instructions, leaders): (&[WideInstruction], &quench_runtime::dataflow::BitSet),
+        (constants, written, native_calls): (&[Constant], &dyn Fn(WideInstruction) -> Writes, bool),
+        (types, visit): (
+            &mut smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]>,
+            &mut impl FnMut(usize, Register, Type),
+        ),
+    ) {
+        for (pc, instruction) in instructions.iter().copied().enumerate().skip(start) {
+            if pc != start && leaders.contains(pc) {
+                break;
+            }
+            let flow = transfer_observed(
+                types,
+                instruction,
+                constants,
+                written,
+                native_calls,
+                self.observed_at(pc),
+            );
+            for register in written(instruction) {
+                visit(
+                    pc,
+                    register,
+                    types
+                        .get(usize::from(register))
+                        .copied()
+                        .unwrap_or(Type::ANY),
                 );
-                for register in written(instruction) {
-                    visit(
-                        pc,
-                        register,
-                        types
-                            .get(usize::from(register))
-                            .copied()
-                            .unwrap_or(Type::ANY),
-                    );
-                }
-                if !matches!(flow, Flow::Next) {
-                    break;
-                }
+            }
+            if !matches!(flow, Flow::Next) {
+                break;
             }
         }
     }
