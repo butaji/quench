@@ -2206,6 +2206,75 @@ pub(crate) fn wide_entry_mut(wide: &mut [WideInstruction], packed: Instr) -> &mu
     &mut wide[packed.wide_index()]
 }
 
+/// Whether `record` has no result flags.
+fn has_plain_result(record: &WideInstruction) -> bool {
+    record.result_flags() == 0
+}
+
+/// Whether the records `method`, `apply`, `this`, `arguments` and `call` read `this.<method>`,
+/// read `apply` from it, and make the forwarding call with `this` and the forwarded `arguments`
+/// (the binding in `arguments_slot`) loaded into its window.
+fn forwards_this_method(
+    method: &WideInstruction,
+    apply: &WideInstruction,
+    this: &WideInstruction,
+    arguments: &WideInstruction,
+    call: &WideInstruction,
+    arguments_slot: u16,
+) -> bool {
+    reads_method_and_apply(method, apply)
+        && loads_this_and_arguments(this, arguments, call, arguments_slot)
+        && call.op() == Op::CallForwardingArguments
+        && call.b() == apply.result_register()
+        && call.c() == method.result_register()
+        && ImmediateLayout::argument_count(call.imm()) == FORWARDED_APPLY_ARGUMENTS
+        && has_plain_result(call)
+}
+
+/// Whether the records `method` and `apply` read `this.<method>`, then `apply` from it.
+fn reads_method_and_apply(method: &WideInstruction, apply: &WideInstruction) -> bool {
+    method.op() == Op::GetField
+        && method.b() == FieldBase::THIS.0
+        && has_plain_result(method)
+        && apply.op() == Op::GetField
+        && apply.b() == method.result_register()
+        && has_plain_result(apply)
+}
+
+/// Whether the records `this` and `arguments` load `this` and the `arguments` binding in
+/// `arguments_slot` into the window of the call `call` makes.
+fn loads_this_and_arguments(
+    this: &WideInstruction,
+    arguments: &WideInstruction,
+    call: &WideInstruction,
+    arguments_slot: u16,
+) -> bool {
+    let window = ImmediateLayout::call_window_base(call.imm());
+    this.op() == Op::LoadThis
+        && has_plain_result(this)
+        && this.result_register() == window
+        && arguments.op() == Op::LoadLocalPlain
+        && has_plain_result(arguments)
+        && arguments.result_register() == window + 1
+        && arguments.local_slot() == usize::from(arguments_slot)
+}
+
+/// Whether the records `undefined` and `completion` load `undefined` and return it.
+fn returns_undefined(
+    undefined: &WideInstruction,
+    completion: &WideInstruction,
+    constants: &[Constant],
+) -> bool {
+    undefined.op() == Op::LoadConst
+        && has_plain_result(undefined)
+        && matches!(
+            constants.get(undefined.constant_index()),
+            Some(Constant::Undefined)
+        )
+        && completion.op() == Op::Return
+        && completion.register_a() == undefined.result_register()
+}
+
 impl Function {
     /// Releases the spare capacity of the tables a compilation grew, once it is finished.
     pub(crate) fn shrink_to_fit(&mut self) {
@@ -3650,34 +3719,8 @@ impl Function {
         else {
             return None;
         };
-        let window = ImmediateLayout::call_window_base(call.imm());
-        let plain_result = |record: &WideInstruction| record.result_flags() == 0;
-        let shaped = method.op() == Op::GetField
-            && method.b() == FieldBase::THIS.0
-            && plain_result(method)
-            && apply.op() == Op::GetField
-            && apply.b() == method.result_register()
-            && plain_result(apply)
-            && this.op() == Op::LoadThis
-            && plain_result(this)
-            && this.result_register() == window
-            && arguments.op() == Op::LoadLocalPlain
-            && plain_result(arguments)
-            && arguments.result_register() == window + 1
-            && arguments.local_slot() == usize::from(arguments_slot)
-            && call.op() == Op::CallForwardingArguments
-            && call.b() == apply.result_register()
-            && call.c() == method.result_register()
-            && ImmediateLayout::argument_count(call.imm()) == FORWARDED_APPLY_ARGUMENTS
-            && plain_result(call)
-            && undefined.op() == Op::LoadConst
-            && plain_result(undefined)
-            && matches!(
-                constants.get(undefined.constant_index()),
-                Some(Constant::Undefined)
-            )
-            && completion.op() == Op::Return
-            && completion.register_a() == undefined.result_register();
+        let shaped = forwards_this_method(method, apply, this, arguments, call, arguments_slot)
+            && returns_undefined(undefined, completion, constants);
         shaped.then(|| ForwardedThisMethod {
             method: (method.imm(), method.c()),
             apply: (apply.imm(), apply.c()),
