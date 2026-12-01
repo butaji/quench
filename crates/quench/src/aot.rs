@@ -255,7 +255,7 @@ fn finish_native(
 /// instantiating every helper, and all they reach, in its own crate (about 2 minutes per row).
 #[cfg(feature = "native-execution")]
 #[unsafe(export_name = "quench_lane_helper_symbols")]
-pub extern "C" fn lane_helper_symbols() {
+pub extern "C" fn export_lane_helper_symbols() {
     quench_runtime::define_lane_helper_symbols()
 }
 

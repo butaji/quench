@@ -31,7 +31,7 @@ pub(crate) struct LaneMethodFacts {
 /// lowering or its machine IR.
 pub(crate) fn finish_lane_method(memory: CodeMemory, scalar: Option<usize>, proven: Option<(usize, Box<[quench_runtime::typed_ir::Type]>)>, facts: LaneMethodFacts) -> Option<LaneMethod> {
     let LaneMethodFacts { unit, stable, fields, direct, closed, function, invalidation, tiers, fault_poll, exits, summary, clif, proven_calls } = facts;
-    let amortizes = amortizes_entry(tiers, &unit, function, &direct);
+    let amortizes = amortizes_entry(tiers, &unit, &direct);
     let (dependencies, recovery_space) = (LaneDependencies::of(fields.iter().flatten().flatten().copied(), &direct), super::dispatch_fast::LaneRecoverySpace::inlined(&unit.frames));
     let (scratch_width, caller_registers) = (usize::from(unit.registers - unit.caller_registers), unit.caller_registers);
     let names_shapes = !fields.is_empty() || !direct.is_empty();

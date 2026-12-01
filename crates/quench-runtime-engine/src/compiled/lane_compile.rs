@@ -622,7 +622,7 @@ impl Vm {
         let gate = |vm: &Self, unit: &lane_unit::Unit, fields: &dyn std::fmt::Debug, direct: &[DirectCallee]| {
             // Phase B during planning: the entry gate, on the planned unit (`LaneEntry`). Its amortization is read only where the gate reads it.
             let entry_facts = super::admission::UnitFacts { entry_none: entry.is_none(), called_by_bodies: called, recursive,
-                amortizes_entry: entry.is_some() || called || recursive || amortizes_entry(tiers, unit, function, direct), ..Default::default() };
+                amortizes_entry: entry.is_some() || called || recursive || amortizes_entry(tiers, unit, direct), ..Default::default() };
             if super::admission::specialize(super::admission::UnitRequest { kind: super::admission::UnitKind::LaneEntry(plan_unit), facts: entry_facts }).compiled().is_none() {
                 *stopped.borrow_mut() = Some(Unstarted::Short); return false;
             }
@@ -651,7 +651,7 @@ impl Vm {
         // Phase B after planning: the install gate on the plan's unit (`LaneInstall`). The callees bind, and the
         // installed and admission checks run, only with that unit.
         let install_facts = super::admission::UnitFacts { entry_none: entry.is_none(), called_by_regions: caller.called_by_regions(), observed_none: observed.is_none(),
-            looped_none: looped.is_none(), recursive, amortizes_entry: entry.is_some() || recursive || amortizes_entry(tiers, &unit, function, &direct), ..Default::default() };
+            looped_none: looped.is_none(), recursive, amortizes_entry: entry.is_some() || recursive || amortizes_entry(tiers, &unit, &direct), ..Default::default() };
         let Some(_install) = super::admission::specialize(super::admission::UnitRequest { kind: super::admission::UnitKind::LaneInstall(plan_unit), facts: install_facts }).compiled() else {
             refuse(self, Refusal::NotAmortized); return Err(Unstarted::Short);
         };

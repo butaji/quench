@@ -51,12 +51,6 @@ fn staged_coverage_layout_decodes_outside_staged_only_shrink() {
 // file and token; it may only shrink. `QUENCH_DEBT_WRITE=1` rewrites it after a shrink.
 // ---------------------------------------------------------------------------------------------
 
-/// The trees whose code may execute, lower, profile or link opcodes, relative to `src`: this crate's
-/// whole source, the engine crate that holds the lane and compiled tiers, and the b-jit crate. The
-/// scan covers each tree whole, so a tier in any file of them is debt; a directory list would miss
-/// a tier that a crate split moved out of it.
-const DEBT_ROOTS: &[&str] = &["", "../../quench-runtime-engine/src", "../../quench-bjit/src", "../../quench-bjit/stencils", "../../quench/src/aot"];
-
 /// Directories of this crate's source the scan leaves out: `staged/` holds the rows, `bytecode/` is
 /// the catalog that defines the vocabulary, and `compile/` emits opcodes.
 const DEBT_EXEMPT_DIRECTORIES: &[&str] = &["staged", "bytecode", "compile"];
@@ -437,10 +431,12 @@ fn calls_function(body: &str, name: &str) -> bool {
 fn derivation_debt() -> std::collections::BTreeMap<(String, String), usize> {
     let root = src_root();
     let words = vocabulary();
-    let mut pending: Vec<std::path::PathBuf> = DEBT_ROOTS.iter().map(|directory| root.join(directory)).collect();
+    let mut pending: Vec<std::path::PathBuf> = super::debt_scope::debt_roots(&root).iter().map(|directory| root.join(directory)).collect();
     // Keyed by path relative to `src`, so a file both walked and listed in `DEBT_FILES` counts once.
     let mut files: std::collections::BTreeSet<String> = DEBT_FILES.iter().map(|file| file.to_string()).collect();
     while let Some(directory) = pending.pop() {
+        // A crate's top-level source file (`build.rs`) is a root of its own.
+        if directory.is_file() { files.insert(directory.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/")); continue; }
         // A missing root is a moved tree: the scan must fail there, not read nothing.
         let entries = std::fs::read_dir(&directory)
             .unwrap_or_else(|error| panic!("derivation debt root {}: {error}", directory.display()));

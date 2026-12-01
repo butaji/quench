@@ -402,6 +402,7 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
     // Behind the body: the leave rows, then each stub's rows and jump (`place_stubs`), then the proven entry's.
     let exits = row_exits(&entry, body_exits, leaves.0.len(), &stubs, &proven, failed_row);
     debug_assert_eq!(exits.len(), rows.len());
+    crate::compiled::checks_certificate::b_jit(layout.id, layout.ending == Ending::Region, exits[..g + n].iter().map(Vec::len));
     let mut symbols = vec![NO_SYMBOLS; g];
     symbols.extend(body.iter().map(|row| row.symbolic));
     symbols.resize(rows.len(), NO_SYMBOLS);

@@ -44,7 +44,7 @@ impl ImageHost {
         matches!(self, Self::Node)
     }
 
-    /// Whether the host library exports the lane helpers (the Node host does, from `aot::lane_helper_symbols`).
+    /// Whether the host library exports the lane helpers (the Node host does, from `aot::export_lane_helper_symbols`).
     pub const fn exports_lane_helpers(self) -> bool {
         matches!(self, Self::Core)
     }
@@ -158,7 +158,7 @@ impl CompiledSources {
         if host.carries_modules() { write_module_assets(&mut catalog, &directory, &self.assets, &pool)?; }
         fs::write(directory.join(REQUIRED_EXPORTS_FILENAME), required_exports.iter().map(String::as_str).collect::<Vec<_>>().join("\n") + "\n")
             .map_err(|error| error.to_string())?;
-        // The image's lane helper imports are defined by this library (`aot::lane_helper_symbols`), and the
+        // The image's lane helper imports are defined by this library (`aot::export_lane_helper_symbols`), and the
         // attention byte its polls read and the narrow decode's table by the runtime (exported by name).
         let mut exports = required_exports.iter()
             .filter(|name| !name.starts_with("quench_lane_helper_")
@@ -166,7 +166,7 @@ impl CompiledSources {
                 && *name != quench_runtime::staged::value_encoding::NARROW_UPPER_WORDS_SYMBOL)
             .map(|name| format!("{name:?}")).collect::<Vec<_>>();
         // The Node host defines the lane helper trampolines from its own library
-        // (`aot::lane_helper_symbols`); a core image has no host library, so its catalog does.
+        // (`aot::export_lane_helper_symbols`); a core image has no host library, so its catalog does.
         if host.exports_lane_helpers() { exports.push("\"quench_lane_helper_symbols\"".to_owned()); }
         writeln!(catalog, "quench_runtime::export_native_js_operations!({}, semantic_exports, [{}]);", host.host_type(), exports.join(","))
             .map_err(|error| error.to_string())?;

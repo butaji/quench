@@ -85,14 +85,29 @@ pub(crate) fn closes_loop(code: &[quench_runtime::bytecode::WideInstruction]) ->
         instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::JumpTarget && (instruction.imm() as usize) <= pc)
 }
 
-/// Whether one entry of `unit` repays the body's entry cost (`Priors::body_entry_ns`): the one
-/// such predicate, shared by every compile gate and by the published method. A body has work
-/// that amortizes an entry, which costs a few hundred instructions the lane's own run of a short
-/// leaf never pays: a loop, an inlined call, a call of itself (its recursion runs natively inside
-/// the entry), or length (`Tiers::amortizing_instructions`, which counts the inlined callees'
-/// instructions too, as they are in `unit.instructions`).
-pub(crate) fn amortizes_entry(tiers: &Tiers, unit: &lane_unit::Unit, function: u32, direct: &[DirectCallee]) -> bool {
-    closes_loop(&unit.instructions) || !unit.frames.is_empty() || calls_itself(direct, function) || unit.instructions.len() >= tiers.amortizing_instructions(tier_policy::body_tier_in_lane())
+/// What a body offers one native entry to repay its cost (`Priors::body_entry_ns`): the inputs of
+/// `entry_repays`, read off whichever form the body has when a tier asks.
+#[derive(Clone, Copy)]
+pub(crate) struct EntryShape {
+    /// It closes a loop, or holds inlined frames: one entry runs more than one straight line.
+    pub(crate) loops: bool,
+    /// It calls other bodies: compiled, each such call stays native instead of crossing back.
+    pub(crate) calls: bool,
+    /// Its instructions, inlined callees' included.
+    pub(crate) length: usize,
+}
+
+/// The one cost query for every native entry (lane method, base body, compile gates): an entry
+/// costs a few hundred instructions, repaid by a loop, by the crossings a compiled caller
+/// removes, or by length (`Tiers::amortizing_instructions` of `tier`).
+pub(crate) fn entry_repays(tiers: &Tiers, tier: crate::compiled::admission::Tier, shape: EntryShape) -> bool {
+    shape.loops || shape.calls || shape.length >= tiers.amortizing_instructions(tier)
+}
+
+/// `entry_repays` for a lane unit and its direct callees, at the lane's body tier.
+pub(crate) fn amortizes_entry(tiers: &Tiers, unit: &lane_unit::Unit, direct: &[DirectCallee]) -> bool {
+    let shape = EntryShape { loops: closes_loop(&unit.instructions) || !unit.frames.is_empty(), calls: !direct.is_empty(), length: unit.instructions.len() };
+    entry_repays(tiers, tier_policy::body_tier_in_lane(), shape)
 }
 
 use tier_policy::RECURSION_DEPTH;
@@ -133,13 +148,6 @@ pub(crate) fn recursion_cycle(program: &ResidualProgram, function: u32, targets:
         }
     }
     cycle
-}
-
-/// Whether a body of `function` calls itself directly: one entry then runs a native call tree
-/// rather than one straight line, as a loop does. Recursion through other functions is
-/// `recursion_cycle`'s.
-fn calls_itself(direct: &[DirectCallee], function: u32) -> bool {
-    direct.iter().any(|callee| callee.target.function == function)
 }
 
 /// What a compile of a plan comes to, as one number: its unit, the leaves and entry it was

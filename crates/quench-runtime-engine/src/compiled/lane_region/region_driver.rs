@@ -241,6 +241,7 @@ pub(crate) fn lower(program: &ResidualProgram, request: &RegionSpecializer<'_>) 
     super::super::jit_backend::builder::keep_context(builder_context);
     optimize_native(&mut native, helpers, prepared.interrupt_owner, &mut taken);
     if naming.folded() { declined("a slow path no helper names", usize::MAX); return None; }
+    super::super::checks_certificate::u_jit(function_id, &exits);
     Some(taken.into_region(native, fault_poll, proven_types, exits))
 }
 

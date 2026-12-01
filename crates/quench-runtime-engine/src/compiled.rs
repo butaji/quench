@@ -158,6 +158,7 @@ pub use ahead_images::{AHEAD_BUILD_ID, AHEAD_BUILD_ID_PREFIX, ahead_program_fing
 #[path = "compiled/lane_body_abi.rs"] pub(crate) mod lane_body_abi; use lane_body_abi::{BodyEntry, BodyReturn};
 #[path = "compiled/lane_facts.rs"]
 pub(crate) mod lane_facts;
+pub(crate) mod checks_certificate;
 #[path = "compiled/tier_model.rs"] pub(crate) mod tier_model;
 #[path = "compiled/loop_model.rs"] pub(crate) mod loop_model;
 #[path = "compiled/loop_tier_up.rs"] pub(crate) mod loop_tier_up;
@@ -4551,8 +4552,8 @@ pub(crate) fn body_may_amortize_in_lane(tiers: &Tiers, body: &quench_runtime::by
 
 /// `body_may_amortize_in_lane` for the body of `tier`, whose length that tier must reach.
 pub(crate) fn body_may_amortize(tiers: &Tiers, body: &quench_runtime::bytecode::Function, tier: crate::compiled::admission::Tier) -> bool {
-    body.loops() || body.code.len() >= tiers.amortizing_instructions(tier)
-        || body.code.iter().any(|packed| quench_runtime::staged::Operation::<u64, ()>::is_plain_call(body.widened(*packed)))
+    let calls = body.code.iter().any(|packed| quench_runtime::staged::Operation::<u64, ()>::is_plain_call(body.widened(*packed)));
+    lane_facts::entry_repays(tiers, tier, lane_facts::EntryShape { loops: body.loops(), calls, length: body.code.len() })
 }
 
 /// Whether native entries of `body` can pay: a loop-free body shorter than an entry's
