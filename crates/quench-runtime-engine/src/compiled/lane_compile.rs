@@ -285,7 +285,7 @@ mod pending;
 #[path = "lane_compile/planning.rs"]
 mod planning;
 pub use planning::CompiledLanePlanningVm;
-pub use pending::{LaneMethodOps4, PendingLaneMethodOps1};
+pub use pending::PendingLaneMethodOps1;
 
 #[quench_macros::ext(CompiledLaneCompileVm)]
 impl Vm {
@@ -439,3 +439,29 @@ pub(crate) use dependencies::LaneDependencies;
 
 
 #[cfg(test)] #[path = "lane_compile/tests.rs"] pub(crate) mod tests;
+
+#[quench_macros::ext(LaneMethodOps4)]
+impl LaneMethod {
+    /// A leave as the next body's feedback (`LaneLeaves`): one at an inlined call whose
+    /// callee was none of the alternatives it inlined is the leave of the caller's call that
+    /// inlined its frame, which the next body then makes itself (`Vm::bindings_in_lane`), so its
+    /// callees run in their own bodies instead of the whole caller's remainder in the lane.
+    /// A leave at a construction inside an inlined frame is the same: a construction no plan
+    /// makes is generic only at a caller record (`Lowering::construct`), so the callee that
+    /// holds it keeps its own body.
+    #[inline]
+    pub(crate) fn feedback(&self, exit: LaneExit, program: &ResidualProgram) -> LaneExit {
+        let LaneExit::Inlined { frame, pc } = exit else { return exit };
+        let Some(inlined) = self.inlined.get(frame) else { return exit };
+        let calls_here = self.inlined.iter().any(|call| call.parent == Some(frame) && call.call == pc);
+        let constructs_here = program.function_get(inlined.target.function as usize)
+            .and_then(|body| body.instructions().nth(pc as usize))
+            .is_some_and(|instruction| quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Construct));
+        if !calls_here && !constructs_here {
+            return exit;
+        }
+        let mut root = inlined;
+        while let Some(parent) = root.parent { root = &self.inlined[parent]; }
+        LaneExit::At(root.call as usize)
+    }
+}

@@ -37,26 +37,6 @@ impl Vm {
         native_poll_page(&self.execution_interrupt)
     }
 
-    /// Whether any compiled tier may run (`tier_may_run` of every tier), decided once per execution
-    /// mode and memory policy rather than at every lane entry.
-    #[inline]
-    pub(crate) fn tiers_run_in_lanes(&mut self) -> bool {
-        match self.lane_tiers_run {
-            Some(run) => run,
-            None => *self.lane_tiers_run.insert(self.tier_may_run(crate::compiled::admission::Tier::ANY)),
-        }
-    }
-
-    /// Whether any of `tiers` runs: compiled execution under a memory policy
-    /// that compiles them (`PolicyTiers::js_function_tiers`) and a JIT mode that allows one, in a build whose profiles do not count
-    /// interpreted work exactly.
-    #[inline]
-    pub(crate) fn tier_may_run(&self, tiers: &[crate::compiled::admission::Tier]) -> bool {
-        !cfg!(quench_profiled)
-            && self.execution_mode == ExecutionMode::Compiled
-            && tier_policy::tier_may_run(self.memory_policy(), tiers)
-    }
-
     /// Whether the entry paths claim `function`: a numeric candidate that pays for a native
     /// entry, or a body a lane body may take.
     pub(crate) fn js_tier_may_claim(
@@ -221,13 +201,6 @@ impl Vm {
             }
             _ => Err(JsError::validation("an in-loop body completed without its value".into())),
         }
-    }
-
-    /// Entry obligations for a selected no-frame callee, before its first effect.
-    #[inline(always)]
-    pub(super) fn enter_guarded_call(&self) -> Option<quench_runtime::stack::GuestCallGuard> {
-        let guard = quench_runtime::stack::GuestCallGuard::enter().ok()?;
-        (!self.execution_interrupt.atomic_flag().load(std::sync::atomic::Ordering::Relaxed)).then_some(guard)
     }
 
     /// The JavaScript tier at the entry of `frame`, an initialized frame at PC zero, made
