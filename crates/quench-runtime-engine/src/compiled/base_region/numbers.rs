@@ -92,6 +92,32 @@ pub(crate) fn proven_operands(
     ending: Ending,
     entries: &[(u32, u32)],
 ) -> Vec<bool> {
+    let state = operand_states(span, decoded, homes, webs, reads, kinds, ending, entries);
+    decoded
+        .iter()
+        .enumerate()
+        .map(|(k, row)| {
+            let (true, Some(Source::Register(web))) = (reached.contains(k) && row.checked, row.a)
+            else {
+                return false;
+            };
+            state[k]
+                .as_ref()
+                .is_some_and(|held| held.contains(usize::from(homes.orig[usize::from(web)])))
+        })
+        .collect()
+}
+
+fn operand_states(
+    span: &Span,
+    decoded: &[Decoded],
+    homes: &Homes,
+    webs: &Webs,
+    reads: &EntryReads,
+    kinds: &[Option<OperandKinds>],
+    ending: Ending,
+    entries: &[(u32, u32)],
+) -> Vec<Option<Held>> {
     let state = solve(
         span,
         decoded,
@@ -107,19 +133,7 @@ pub(crate) fn proven_operands(
             )
         },
     );
-    decoded
-        .iter()
-        .enumerate()
-        .map(|(k, row)| {
-            let (true, Some(Source::Register(web))) = (reached.contains(k) && row.checked, row.a)
-            else {
-                return false;
-            };
-            state[k]
-                .as_ref()
-                .is_some_and(|held| held.contains(usize::from(homes.orig[usize::from(web)])))
-        })
-        .collect()
+    state
 }
 
 /// Per row, whether each operand (`a`, `b`) is an int32 on every path into it: the int32 counterpart of
