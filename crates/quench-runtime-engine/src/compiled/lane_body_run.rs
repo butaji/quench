@@ -123,36 +123,6 @@ impl Vm {
         exit
     }
 
-    /// The lane run that `run` binds, from this VM's state.
-    fn run_record_of(&self, run: &BodyRun) -> LaneRun {
-        LaneRun {
-            vm: std::ptr::from_ref(self).addr(),
-            program_id: run.program,
-            lane_context: run.lane_context.addr(),
-            residual: std::ptr::from_ref(run.residual).addr(),
-            stores_specialized: usize::from(self.specialized && run.residual.specialized),
-            stack: self.lane_stack.values.top_word().addr(),
-        }
-    }
-
-    /// Binds `bound` as the run of `frame`, which records the bind when it is new.
-    ///
-    /// # Safety
-    /// `frame` is the thread's lane frame; no reference into it is live.
-    unsafe fn bind_frame_run(&mut self, frame: *mut BodyRunContext, bound: LaneRun, run: &BodyRun) {
-        // SAFETY: as the caller promises.
-        unsafe {
-            if (*frame).bind_run(
-                bound,
-                &self.execution_interrupt,
-                || self.program_field_entries(run.program).unwrap_or(0),
-                || self.stack_storage_in_lane(),
-            ) {
-                self.programs.tier_events().record(Event::RunBound);
-            }
-        }
-    }
-
     /// The words an entry of `run` binds in the thread's lane frame: those of its run
     /// (`BodyRunContext::bind_run`), its registers and its stack's room, past the `pending`
     /// activations. The frame's context.
@@ -171,10 +141,24 @@ impl Vm {
                 "a body's publication sized the scratch window"
             );
             let dispatch = &raw mut (*frame).dispatch;
-            let bound = self.run_record_of(run);
+            let bound = LaneRun {
+                vm: std::ptr::from_ref(self).addr(),
+                program_id: run.program,
+                lane_context: run.lane_context.addr(),
+                residual: std::ptr::from_ref(run.residual).addr(),
+                stores_specialized: usize::from(self.specialized && run.residual.specialized),
+                stack: self.lane_stack.values.top_word().addr(),
+            };
             // A run's field cache entries and lane stack storage are bound once per run (`bind_run`), not per entry;
             // the frame's word follows a moved field table from then on (`Vm::rebind_lane_field_entries`).
-            self.bind_frame_run(frame, bound, run);
+            if (*frame).bind_run(
+                bound,
+                &self.execution_interrupt,
+                || self.program_field_entries(run.program).unwrap_or(0),
+                || self.stack_storage_in_lane(),
+            ) {
+                self.programs.tier_events().record(Event::RunBound);
+            }
             debug_assert_eq!(
                 (*dispatch).head.field_entries,
                 self.program_field_entries(run.program).unwrap_or(0),
