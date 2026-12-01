@@ -440,17 +440,7 @@ impl Heap {
                 GcTraceKind::Collection,
                 &mut last_proto,
             );
-            match cell {
-                Cell::WeakMap { entries, .. } => {
-                    held.extend(entries.iter().flat_map(|(key, value)| [key, value]))
-                }
-                Cell::WeakSet { entries, .. } => held.extend(entries.iter()),
-                Cell::WeakRef {
-                    target: Some(target),
-                    ..
-                } => held.push(target.value),
-                _ => {}
-            }
+            push_weak_references(cell, &mut held);
             work.extend(held.drain(..).filter(unmarked));
         }
         if let Some(arrays) = &self.sparse_arrays {
@@ -541,3 +531,18 @@ impl Heap {
 
 mod full;
 mod verify;
+
+/// Pushes the references a weak `cell` holds, which a collection does not count, into `held`.
+fn push_weak_references(cell: &Cell, held: &mut Vec<Value>) {
+    match cell {
+        Cell::WeakMap { entries, .. } => {
+            held.extend(entries.iter().flat_map(|(key, value)| [key, value]))
+        }
+        Cell::WeakSet { entries, .. } => held.extend(entries.iter()),
+        Cell::WeakRef {
+            target: Some(target),
+            ..
+        } => held.push(target.value),
+        _ => {}
+    }
+}

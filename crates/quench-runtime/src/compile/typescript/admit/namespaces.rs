@@ -25,11 +25,7 @@ impl<'a> Admit<'a, '_> {
             }
         };
         let first = seen.insert(names[0].clone());
-        let kind = if self.lexical {
-            VariableDeclarationKind::Let
-        } else {
-            VariableDeclarationKind::Var
-        };
+        let kind = self.namespace_declaration_kind();
         let mut produced: Vec<Produced<'a>> =
             namespace_ast::head(self.allocator, span, &names[0], first, how, kind)
                 .into_iter()
@@ -44,6 +40,15 @@ impl<'a> Admit<'a, '_> {
             true,
         ));
         produced
+    }
+
+    /// The declaration kind of a namespace's objects: `let` in a lexical scope, `var` otherwise.
+    fn namespace_declaration_kind(&self) -> VariableDeclarationKind {
+        if self.lexical {
+            VariableDeclarationKind::Let
+        } else {
+            VariableDeclarationKind::Var
+        }
     }
 }
 

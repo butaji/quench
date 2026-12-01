@@ -4958,6 +4958,24 @@ impl ResidualProgram {
         function
     }
 
+    /// The record of a lazily lowered Wasm function, or `None` for a function that is not one.
+    fn wasm_lazy_record(&self, index: usize) -> Option<Function> {
+        #[cfg(feature = "jit")]
+        if let Some(lazy) = &self.wasm_lazy {
+            let function = lazy.lower(index, &self.constants);
+            function.decoded.prime_loop(&function.code, &function.wide);
+            return Some(function);
+        }
+        #[cfg(not(feature = "jit"))]
+        if self.wasm_lazy.is_some() {
+            panic!(
+                "native Wasm function {index} of {} was not lowered before linking",
+                self.source_name
+            );
+        }
+        None
+    }
+
     fn build_record(&self, index: usize, purpose: RecordUse) -> Function {
         let unlowered = self.take_unlowered(index, purpose);
         if let Some(unlowered) = unlowered {
@@ -4974,18 +4992,8 @@ impl ResidualProgram {
         }
         // A Wasm module's function lowers from its bytes through the frontend, which a build
         // without `jit` does not carry: its images archive every record.
-        #[cfg(feature = "jit")]
-        if let Some(lazy) = &self.wasm_lazy {
-            let function = lazy.lower(index, &self.constants);
-            function.decoded.prime_loop(&function.code, &function.wide);
+        if let Some(function) = self.wasm_lazy_record(index) {
             return function;
-        }
-        #[cfg(not(feature = "jit"))]
-        if self.wasm_lazy.is_some() {
-            panic!(
-                "native Wasm function {index} of {} was not lowered before linking",
-                self.source_name
-            );
         }
         let deferred = self
             .encoded_records

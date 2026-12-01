@@ -75,19 +75,11 @@ impl Compiler<'_> {
         let allocator = lazy_bodies::arena(&text);
         let parsed = oxc_parser::Parser::new(&allocator, &text, self.source_type).parse();
         // The body checked whole at load; a parse that fails now claims nothing.
-        if parsed.stack_exhausted
-            || !parsed.diagnostics.is_empty()
-            || crate::compile::stack::validate(&parsed.program).is_err()
-        {
+        if !parse_is_clean(&parsed) {
             return;
         }
-        let built = oxc_semantic::SemanticBuilder::new().build(&parsed.program);
         let delta = span.start.wrapping_sub(offset);
-        let facts = super::prototype_unobservable_functions(
-            &built.semantic,
-            &parsed.program,
-            &Default::default(),
-        );
+        let facts = deferred_prototype_facts(&parsed.program);
         self.prototype_unobservable
             .extend(facts.into_iter().map(|start| start.wrapping_add(delta)));
     }
@@ -142,4 +134,17 @@ mod span_tests {
         assert_eq!(spans, vec![(0, 100), (120, 170), (200, 300)]);
         assert!(spans_contain(&spans, 151, 159));
     }
+}
+
+/// Whether a lazily parsed body parsed without error and within the stack limits.
+fn parse_is_clean(parsed: &oxc_parser::ParserReturn<'_>) -> bool {
+    !parsed.stack_exhausted
+        && parsed.diagnostics.is_empty()
+        && crate::compile::stack::validate(&parsed.program).is_ok()
+}
+
+/// The prototype-unobservable function starts of a lazily parsed body, in its own coordinates.
+fn deferred_prototype_facts(program: &Program<'_>) -> rustc_hash::FxHashSet<u32> {
+    let built = oxc_semantic::SemanticBuilder::new().build(program);
+    super::prototype_unobservable_functions(&built.semantic, program, &Default::default())
 }
