@@ -642,8 +642,38 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
             Val::Push(site) => self.push(state, site, receiver, window),
             Val::MathFunction(index) => self.math_call(state, index, window),
+            Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
             callee => Err(format!("a call of {callee:?}")),
         }
+    }
+
+    /// A call of `Number.prototype` method `index` (`ops::NUMBER_METHODS`) on the Number in `receiver`: its edge row
+    /// writes the text into the arena and answers its bytes, their length in a frame slot.
+    fn number_method(
+        &mut self,
+        state: &[Val],
+        index: u8,
+        receiver: u16,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        let (_, edge, _) = ops::NUMBER_METHODS
+            .get(usize::from(index))
+            .copied()
+            .ok_or("a Number method past the table")?;
+        let value = match self.read(usize::from(receiver), &kinds::register(state, receiver)?) {
+            Held::Number(value, rank) => self.widen(value, rank, RANK_NUMBER),
+            _ => return Err("a Number method of no Number".into()),
+        };
+        let digits = match self.read(usize::from(window.base), &kinds::register(state, window.base)?)
+        {
+            Held::Number(digits, RANK_INT32) if window.count > 0 => digits,
+            _ => return Err("a Number method's digits that are no int32".into()),
+        };
+        let pointer = self.module.pointer;
+        let length_at = self.length_slot();
+        let bytes = self.edge_call(edge, &[value, digits, length_at])[0];
+        let length = code::slot_word(self.b, pointer, length_at);
+        Ok(Held::Bytes(bytes, length))
     }
 
     /// A call of `Math` function `index` (`ops::MATH_FUNCTIONS`): its edge row of the window's Numbers as binary64s,

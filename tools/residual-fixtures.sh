@@ -1,6 +1,6 @@
 #!/bin/sh
 # Residual-program fixtures: each "file args|status|output line|aot or engine" of quench-bench/residual-fixtures/expected.txt
-# must hold in every mode and as a compiled AOT binary. Covers the implicit null check (a null field read ends the
+# must hold in every mode and as a compiled AOT binary (an output line of "=node": node's whole output). Covers the implicit null check (a null field read ends the
 # run as the TypeError, status 1) and a prototype method redefined mid-run (the closed-world method fact no longer
 # holds, so the residual declines and the engine runs it).
 # Usage: tools/residual-fixtures.sh QUENCH_BINARY
@@ -15,6 +15,8 @@ while IFS='|' read -r run status line kind; do
       *) out=$(XDG_CACHE_HOME="$W/xdg" "$Q" $m "$D/$file" $args 2>&1);; esac
     code=$?; last=$(printf '%s\n' "$out" | grep -v '^$' | grep -v '^Node.js' | tail -1)
     # The engine names the error with its source excerpt and stack; the residual and AOT runs print the error line.
+    # An expected line of "=node" asks for node's whole output, line for line.
+    if [ "$line" = "=node" ]; then want=$(node "$D/$file" $args 2>&1 </dev/null); [ "$out" = "$want" ] && [ "$code" = "$status" ] || { echo "FAIL $run $m: status $code, output differs from node's"; fail=1; }; continue; fi
     printf '%s\n' "$out" | grep -qF "$line" && [ "$code" = "$status" ] || { echo "FAIL $run $m: status $code, last '$last'"; fail=1; }
   done
 done < "$D/expected.txt"

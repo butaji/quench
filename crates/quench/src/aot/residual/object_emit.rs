@@ -20,6 +20,16 @@ const LENGTH_SLOT_ALIGN_SHIFT: u8 = 3;
 const WORD_ALIGN_SHIFT: u8 = 3;
 
 impl Emitter<'_, '_> {
+    /// The address of a frame slot an edge row writes a text's length into (an out parameter).
+    pub(super) fn length_slot(&mut self) -> ir::Value {
+        let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
+            ir::StackSlotKind::ExplicitSlot,
+            LENGTH_SLOT_BYTES,
+            LENGTH_SLOT_ALIGN_SHIFT,
+        ));
+        code::slot_address(self.b, self.module.pointer, slot)
+    }
+
     /// `process.argv[index]`: the edge row's bytes and length.
     fn argument(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let (Held::Number(index, rank), _) = self.operand(state, instruction.operand_c())? else {
@@ -27,12 +37,7 @@ impl Emitter<'_, '_> {
         };
         let index = self.widen(index, rank, RANK_NUMBER);
         let pointer = self.module.pointer;
-        let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            LENGTH_SLOT_BYTES,
-            LENGTH_SLOT_ALIGN_SHIFT,
-        ));
-        let length_at = code::slot_address(self.b, pointer, slot);
+        let length_at = self.length_slot();
         let entry = self.module.entry_path.clone();
         let entry_length = code::constant(self.b, pointer, entry.len() as i64);
         let entry = self.data.address(self.b, entry, pointer);

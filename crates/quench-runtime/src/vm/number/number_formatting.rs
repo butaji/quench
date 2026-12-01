@@ -2,7 +2,6 @@
 
 use super::*;
 
-const FIXED_NOTATION_MIN_EXPONENT: i32 = -6;
 
 impl Vm {
     pub(in crate::vm) fn number_receiver_value(
@@ -37,13 +36,21 @@ impl Vm {
             .map(|value| self.number_format_digits(p, value))
             .transpose()?;
         let text = match kind {
-            Native::NumberFixed if number.abs() < FIXED_EXPONENTIAL_FROM => {
-                return Ok(with_fixed_text(number, digits.unwrap_or(0), |text| {
-                    self.heap.alloc_ascii_run(text)
-                }));
+            Native::NumberFixed if number.abs() < crate::number_format::FIXED_EXPONENTIAL_FROM => {
+                let mut text = [0; crate::number_format::FORMAT_BYTES];
+                let length = crate::number_format::fixed(number, digits.unwrap_or(0), &mut text);
+                return Ok(self.heap.alloc_ascii_run(&text[..length]));
             }
             Native::NumberFixed => number_to_decimal(number),
-            Native::NumberPrecision => self.number_precision_text(p, number, digits)?,
+            Native::NumberPrecision => match digits {
+                None => number_to_decimal(number),
+                Some(0) => return Err(self.range_error(p, "Invalid precision".into())),
+                Some(digits) => {
+                    let mut text = [0; crate::number_format::FORMAT_BYTES];
+                    let length = crate::number_format::precision(number, digits, &mut text);
+                    return Ok(self.heap.alloc_ascii_run(&text[..length]));
+                }
+            },
             _ => unreachable!(),
         };
         Ok(self.heap.alloc_string(text.into()))
@@ -65,20 +72,6 @@ impl Vm {
             }
         }
         Ok(self.heap.alloc_string(number_to_decimal(number).into()))
-    }
-
-    /// The text of `toPrecision` for a finite number with its digits argument, if given.
-    fn number_precision_text(
-        &mut self,
-        p: &ResidualProgram,
-        number: f64,
-        digits: Option<usize>,
-    ) -> Result<String, JsError> {
-        match digits {
-            None => Ok(number_to_decimal(number)),
-            Some(0) => Err(self.range_error(p, "Invalid precision".into())),
-            Some(digits) => Ok(precision_text(number, digits)),
-        }
     }
 
     pub(super) fn number_format_digits(
@@ -133,23 +126,6 @@ impl Vm {
                 Ok(Some(digits))
             }
         }
-    }
-}
-
-/// The text of `toPrecision` for a finite number at `digits` significant digits.
-fn precision_text(number: f64, digits: usize) -> String {
-    let magnitude = if number == 0.0 {
-        0
-    } else {
-        number.abs().log10().floor() as i32
-    };
-    if magnitude >= digits as i32 || magnitude < FIXED_NOTATION_MIN_EXPONENT {
-        format_scientific(number, digits - 1)
-    } else {
-        format!(
-            "{number:.precision$}",
-            precision = (digits as i32 - magnitude - 1) as usize
-        )
     }
 }
 
