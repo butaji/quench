@@ -27,13 +27,7 @@ impl Emitter {
         let target_of = |target: u32| flat.get(target as usize).copied();
         let register = |register: Register| base + register;
         for (pc, (instruction, calls)) in plan.code.iter().copied().zip(&plan.calls).enumerate() {
-            let origin = match frame {
-                None => Origin::Caller(pc as u32),
-                Some(frame) => Origin::Inlined {
-                    frame,
-                    pc: pc as u32,
-                },
-            };
+            let origin = origin_of(frame, pc as u32);
             if !calls.is_empty() {
                 self.emit_call(
                     plan,
@@ -310,6 +304,14 @@ impl Emitter {
             self.unit.origins.push(origin);
         }
         Some(())
+    }
+}
+
+/// Where the instruction at `pc` of a plan's code sits: in the caller, or in the inlined frame `frame`.
+fn origin_of(frame: Option<usize>, pc: u32) -> Origin {
+    match frame {
+        None => Origin::Caller(pc),
+        Some(frame) => Origin::Inlined { frame, pc },
     }
 }
 
