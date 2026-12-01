@@ -202,18 +202,13 @@ impl NativeSupport {
     /// The runtime, and for a Node image its host; a core image names the shared layer facade
     /// instead, so the engine, intl and stencil symbols of its `extern "Rust"` calls link.
     fn add_externs(&self, command: &mut Command, node_host: bool) -> Result<(), String> {
-        let parent = |path: &Path, what: &str| {
-            path.parent()
-                .ok_or_else(|| format!("{what} has no parent"))
-                .map(Path::to_path_buf)
-        };
         command
             .arg("--extern")
             .arg(format!("quench_runtime={}", self.runtime.display()))
             .arg("-L")
             .arg(format!(
                 "dependency={}",
-                parent(&self.runtime, "runtime library")?.display()
+                parent_dir(&self.runtime, "runtime library")?.display()
             ));
         if node_host {
             command
@@ -222,35 +217,41 @@ impl NativeSupport {
                 .arg("-L")
                 .arg(format!(
                     "dependency={}",
-                    parent(&self.host, "support library")?.display()
+                    parent_dir(&self.host, "support library")?.display()
                 ));
         } else {
-            let layers = self
-                .layers
-                .as_ref()
-                .ok_or("Cargo report has no layer support library")?;
-            command
-                .arg("--extern")
-                .arg(format!("quench_layers={}", layers.display()))
-                .arg("-L")
-                .arg(format!(
-                    "dependency={}",
-                    parent(layers, "layer library")?.display()
-                ));
-            // The runtime's own allocator: a core image's global allocator.
-            let alloc = self
-                .alloc
-                .as_ref()
-                .ok_or("Cargo report has no allocator support library")?;
-            command
-                .arg("--extern")
-                .arg(format!("quench_alloc={}", alloc.display()))
-                .arg("-L")
-                .arg(format!(
-                    "dependency={}",
-                    parent(alloc, "allocator library")?.display()
-                ));
+            self.add_core_externs(command)?;
         }
+        Ok(())
+    }
+
+    /// A core image's externs: the shared layer facade, and the runtime's own allocator as its
+    /// global allocator.
+    fn add_core_externs(&self, command: &mut Command) -> Result<(), String> {
+        let layers = self
+            .layers
+            .as_ref()
+            .ok_or("Cargo report has no layer support library")?;
+        command
+            .arg("--extern")
+            .arg(format!("quench_layers={}", layers.display()))
+            .arg("-L")
+            .arg(format!(
+                "dependency={}",
+                parent_dir(layers, "layer library")?.display()
+            ));
+        let alloc = self
+            .alloc
+            .as_ref()
+            .ok_or("Cargo report has no allocator support library")?;
+        command
+            .arg("--extern")
+            .arg(format!("quench_alloc={}", alloc.display()))
+            .arg("-L")
+            .arg(format!(
+                "dependency={}",
+                parent_dir(alloc, "allocator library")?.display()
+            ));
         Ok(())
     }
 
@@ -394,6 +395,14 @@ impl NativeSupport {
 // actual archive contents instead of inferring LTO from a profile's name.
 const LLVM_RAW_BITCODE_MAGIC: [u8; size_of::<u32>()] = *b"BC\xc0\xde";
 const LLVM_WRAPPED_BITCODE_MAGIC: [u8; size_of::<u32>()] = 0x0B17_C0DEu32.to_le_bytes();
+
+/// The directory a support library sits in, for its `-L dependency=` path (`what` names it in
+/// the error).
+fn parent_dir(path: &Path, what: &str) -> Result<PathBuf, String> {
+    path.parent()
+        .ok_or_else(|| format!("{what} has no parent"))
+        .map(Path::to_path_buf)
+}
 
 fn requires_rust_lto(library: &Path) -> Result<bool, String> {
     use std::io::Read;
