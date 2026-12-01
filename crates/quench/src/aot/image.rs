@@ -63,9 +63,7 @@ pub(super) fn stage_image(
     report: &mut Value,
 ) -> Result<(NativeImageInputs, Option<BTreeSet<u32>>, Vec<SavedWait>), String> {
     if core {
-        report["unlinked_host_operations"] = json!(0);
-        report["bootstrap"] = json!({"status": "not_required", "reason": "Variant::Core runs on the runtime's own host"});
-        return Ok((inputs, None, Vec::new()));
+        return Ok(core_stage(inputs, report));
     }
     // A program whose build-time runs wait for input before reading any resumes the run whose
     // answers hold as it starts: no entry run and no installation, so no startup snapshot.
@@ -78,10 +76,7 @@ pub(super) fn stage_image(
     // A strict image whose entry reads a process input runs it from the startup snapshot alone.
     let restored = strict && startup_held.is_some();
     // The heaps the image starts from: each saved run's, else the startup snapshot's.
-    let heaps: Vec<super::prefix::HeldOperations> = match startup_held {
-        Some(held) => vec![held],
-        None => saved.iter().map(|wait| wait.held.clone()).collect(),
-    };
+    let heaps = start_heaps(startup_held, &saved);
     let lane_opcodes = lane_opcodes_of(&heaps, !saved.is_empty());
     append_image_flags(&inputs, &saved, lane_opcodes.as_deref(), restored, graph)?;
     // An image that starts from a saved heap (a saved run's, or the startup snapshot's) starts
@@ -89,6 +84,28 @@ pub(super) fn stage_image(
     // name only as it runs (`require`, a lazy global's module): every one the graph names.
     let held = (!heaps.is_empty()).then(|| kept_operations(&heaps, graph, report));
     Ok((inputs, held, saved))
+}
+
+/// A Core image's stage: no bootstrap and no host operations to link, recorded in the report.
+fn core_stage(
+    inputs: NativeImageInputs,
+    report: &mut Value,
+) -> (NativeImageInputs, Option<BTreeSet<u32>>, Vec<SavedWait>) {
+    report["unlinked_host_operations"] = json!(0);
+    report["bootstrap"] =
+        json!({"status": "not_required", "reason": "Variant::Core runs on the runtime's own host"});
+    (inputs, None, Vec::new())
+}
+
+/// The heaps an image starts from: the startup snapshot's, else each saved run's.
+fn start_heaps(
+    startup_held: Option<super::prefix::HeldOperations>,
+    saved: &[SavedWait],
+) -> Vec<super::prefix::HeldOperations> {
+    match startup_held {
+        Some(held) => vec![held],
+        None => saved.iter().map(|wait| wait.held.clone()).collect(),
+    }
 }
 
 /// Appends the image's build flags to its catalog: whether it makes code, runs WebAssembly,
@@ -480,22 +497,35 @@ pub(crate) fn finish_dumps(
     let block = tls_memory.next_multiple_of(tls_align);
     let (keep_statics, keep_tls) = kept_ranges(&file, block);
     let initial = |address: u64, length: usize| initial_bytes(&file, address, length);
-    let tls_initial = |below: u64, length: usize| -> Vec<u8> {
-        let offset = block - below;
-        (0..length as u64)
-            .map(|index| {
-                let at = offset + index;
-                if at < tls_file {
-                    bytes[(tls_offset + at) as usize]
-                } else {
-                    0
-                }
-            })
-            .collect()
+    let tls_initial = |below: u64, length: usize| {
+        tls_initial_bytes(&bytes, (tls_offset, tls_file), block, below, length)
     };
     raws.iter()
         .map(|(raw, again)| {
             super::image_dump::finish(raw, again, &keep_statics, &keep_tls, &initial, &tls_initial)
+        })
+        .collect()
+}
+
+/// The `length` initial bytes of the thread-local block `below` bytes under its end (`block`): the
+/// segment's file bytes (`tls`: offset and size) where it has them, else zeros.
+fn tls_initial_bytes(
+    bytes: &[u8],
+    tls: (u64, u64),
+    block: u64,
+    below: u64,
+    length: usize,
+) -> Vec<u8> {
+    let (tls_offset, tls_file) = tls;
+    let offset = block - below;
+    (0..length as u64)
+        .map(|index| {
+            let at = offset + index;
+            if at < tls_file {
+                bytes[(tls_offset + at) as usize]
+            } else {
+                0
+            }
         })
         .collect()
 }
