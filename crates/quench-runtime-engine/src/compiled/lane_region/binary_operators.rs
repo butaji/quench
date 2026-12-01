@@ -122,6 +122,19 @@ impl Lowering<'_, '_> {
         self.emit_store_atom_admission(atom)
     }
 
+    /// The arithmetic domain of a unary operation over `source`: int32 where the source is an int32, else a double.
+    fn source_domain(state: &State, source: u16) -> quench_runtime::staged::Domain {
+        if state.values[usize::from(source)]
+            .value
+            .ty
+            .is_subtype(Type::INT32)
+        {
+            quench_runtime::staged::Domain::Int32
+        } else {
+            quench_runtime::staged::Domain::Float64
+        }
+    }
+
     /// `+source` or `-source` of a Number: the shared Number unary denotation, with the
     /// source's representation. A non-Number source leaves at its exact PC for the general
     /// coercion, and an int32 negation that overflows widens and leaves.
@@ -138,15 +151,7 @@ impl Lowering<'_, '_> {
         }
         let operation = crate::compiled::number_unary(instruction, instruction.unary_operator())?;
         let source = instruction.register_b();
-        let domain = if state.values[usize::from(source)]
-            .value
-            .ty
-            .is_subtype(Type::INT32)
-        {
-            quench_runtime::staged::Domain::Int32
-        } else {
-            quench_runtime::staged::Domain::Float64
-        };
+        let domain = Self::source_domain(state, source);
         let exit = self.guard_exit(state, pc as u32);
         let operation = quench_runtime::staged::Operation::Number(
             quench_runtime::staged::NumberOperation::Unary {
