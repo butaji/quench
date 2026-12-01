@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[test]
-fn regression_source_text_modules_reject_source_imports_before_execution() {
-    let source = r#"async function checkSources(){
+const SOURCE_TEXT_IMPORT_SOURCE: &str = r#"async function checkSources(){
   globalThis.qq_source_runs=0;globalThis.qq_bad_runs=0;globalThis.qq_effect_runs=0;
   var leaf='./task20-module-source-fixtures/leaf.mjs', reasons=[];
   for(var i=0;i<2;i++){var promise=import.source(leaf);print(promise instanceof Promise);try{await promise;print(false);}catch(e){$262.gc();print(e instanceof SyntaxError);reasons.push(e);}}
@@ -26,6 +24,10 @@ fn regression_source_text_modules_reject_source_imports_before_execution() {
 }
 checkSources().then(()=>print('done'),e=>{print('unexpected');print(e);});
 "#;
+
+#[test]
+fn regression_source_text_modules_reject_source_imports_before_execution() {
+    let source = SOURCE_TEXT_IMPORT_SOURCE;
     const MODULES: &[(&str, &str)] = &[
         (
             "bad.mjs",
