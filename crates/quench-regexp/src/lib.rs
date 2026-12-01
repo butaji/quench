@@ -1778,23 +1778,7 @@ fn class_item_widths(
             })
             .map_or_else(Vec::new, |_| vec![expected.len()]),
         ClassItem::Property { name, .. } if name == "Emoji_Keycap_Sequence" => {
-            let mut sequences: Vec<[u32; KEYCAP_SEQUENCE_UNITS]> =
-                vec![[b'#' as u32, 0xFE0F, 0x20E3], [b'*' as u32, 0xFE0F, 0x20E3]];
-            sequences.extend((b'0'..=b'9').map(|digit| [u32::from(digit), 0xFE0F, 0x20E3]));
-            sequences
-                .into_iter()
-                .filter(|expected| {
-                    input
-                        .get(position..position + expected.len())
-                        .is_some_and(|actual| {
-                            actual
-                                .iter()
-                                .zip(expected)
-                                .all(|(actual, expected)| actual.value == *expected)
-                        })
-                })
-                .map(|expected| expected.len())
-                .collect()
+            keycap_sequence_widths(input, position)
         }
         ClassItem::Property { name, .. } if is_string_property(name) => {
             string_property_widths(name, input, position)
@@ -2329,3 +2313,5 @@ mod tests;
 
 #[cfg(test)]
 mod canonical_preimage_tests;
+mod keycap;
+use keycap::keycap_sequence_widths;
