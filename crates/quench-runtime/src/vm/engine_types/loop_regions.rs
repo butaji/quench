@@ -230,6 +230,8 @@ pub struct LoopTier {
     /// promotion publishes is measured against (`LoopTier::weigh_run`).
     pub tier_runs: u32,
     pub tier_left: u32,
+    /// The current code's entries its guards declined, which ran no iteration (`LoopTier::weigh_declines`).
+    pub tier_declined: u32,
     /// The b-jit region's share of runs that left, per mille, measured when the u-jit region took its
     /// place; none before a promotion publishes.
     pub base_left_permille: Option<u32>,

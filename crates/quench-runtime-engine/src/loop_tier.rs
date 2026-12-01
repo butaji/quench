@@ -36,16 +36,7 @@ impl LoopTier {
         };
         self.tier_runs = self.tier_runs.saturating_add(1);
         self.tier_left = self.tier_left.saturating_add(u32::from(left));
-        if self.demotes(tiers) {
-            // Measured: the u-jit region leaves more often than the b-jit region it replaced, so each of its
-            // runs pays more exits than its code saves. The site goes back to b-jit for good.
-            self.demoted = true;
-            self.base = true;
-            self.promote_at = None;
-            if let Some(code) = self.code.take() {
-                code.retire();
-            }
-        }
+        self.demote_if_worse(tiers);
         if self.fruitless >= tiers.loops.widen_after_leaves {
             self.compilations = tiers.loops.max_compilations;
             if let Some(code) = self.code.take() {
@@ -53,6 +44,24 @@ impl LoopTier {
             }
         }
         self.promote(tiers);
+    }
+
+    /// Measured: the u-jit region leaves more often than the b-jit region it replaced (`demotes`), so
+    /// each of its runs pays more exits than its code saves. The site goes back to b-jit for good.
+    fn demote_if_worse(&mut self, tiers: &Tiers) {
+        if self.demotes(tiers) {
+            self.demote();
+        }
+    }
+
+    /// The site goes back to its b-jit region for good: the current code retires.
+    fn demote(&mut self) {
+        self.demoted = true;
+        self.base = true;
+        self.promote_at = None;
+        if let Some(code) = self.code.take() {
+            code.retire();
+        }
     }
 
     /// The run share that left inside the loop, per mille, of the current code's runs.
@@ -129,8 +138,21 @@ impl LoopTier {
         retires
     }
 
-    pub(crate) fn weigh_declines(&mut self, declines: u32) {
+    pub(crate) fn weigh_declines(&mut self, tiers: &Tiers, declines: u32) {
         self.declined = self.declined.saturating_add(declines);
+        self.tier_declined = self.tier_declined.saturating_add(declines);
+        // A u-jit region whose every entry declined, over the window a promoted one is measured on,
+        // ran nothing its code was for: the site takes the b-jit region (richards' schedule loop
+        // declined each entry of its u-jit region and ran interpreted from then on).
+        if !self.base
+            && !self.demoted
+            && !self.stencil_declined
+            && self.tier_runs == 0
+            && self.tier_declined >= tiers.loops.warmup_taken
+            && self.compilations < tiers.loops.max_compilations
+        {
+            self.demote();
+        }
     }
 
     /// The entries made, native runs and declined ones, and the iterations the runs took.
@@ -359,7 +381,7 @@ impl LoopTier {
         if self.promoting {
             self.base_left_permille = Some(self.left_permille());
         }
-        (self.tier_runs, self.tier_left) = (0, 0);
+        (self.tier_runs, self.tier_left, self.tier_declined) = (0, 0, 0);
         self.promoting = false;
         self.code = Some({
             let (mut facts, programs) = vm.fact_watch();

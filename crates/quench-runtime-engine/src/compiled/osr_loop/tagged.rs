@@ -166,11 +166,13 @@ pub(crate) fn store_tags(instructions: &[WideInstruction]) -> impl Iterator<Item
             })
         })
         // Any store of a value only field reads give stores it tagged: it may be an object,
-        // which the entry's barrier on the receiver covers (`loop_entry_in_lane`).
+        // which the entry's barrier on the receiver covers (`loop_entry_in_lane`). A strict
+        // store to `this` too (richards' schedule: `this.currentTcb = this.currentTcb.link`),
+        // whose value an untagged read would take for a Number and decline every entry on.
         .chain(
             instructions
                 .iter()
-                .filter(|instruction| admitted_store(**instruction))
+                .filter(|instruction| quench_runtime::staged::stores_field(instruction.op()))
                 .filter_map(move |instruction| {
                     let value = instruction.register_a();
                     field_reads_alone_define(instructions, value).then_some(value)
