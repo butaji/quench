@@ -281,28 +281,40 @@ fn test262_cases(options: &Options) -> Result<(Vec<Case>, usize), String> {
             .unwrap()
             .to_string_lossy()
             .into_owned();
-        let mut quench = vec![options.quench.display().to_string(), "--case".into()];
-        if !jit {
-            quench.push("--no-jit".into());
-        }
-        quench.push(file.display().to_string());
-        let mut node = vec![options.node.display().to_string()];
-        if !jit {
-            node.push("--jitless".into());
-        }
-        node.extend([runner.display().to_string(), relative.clone()]);
-        let bun = vec![
-            options.bun.display().to_string(),
-            runner.display().to_string(),
-            relative.clone(),
-        ];
+        let commands = test262_commands(options, &runner, &file, &relative, jit);
         cases.push(Case {
             area: area_of(&relative),
             id: relative,
-            commands: [quench, node, bun],
+            commands,
         });
     }
     Ok((cases, excluded))
+}
+
+/// The three commands of a test262 case (quench, node, bun), run in `jit` or interpreter mode.
+fn test262_commands(
+    options: &Options,
+    runner: &Path,
+    file: &Path,
+    relative: &str,
+    jit: bool,
+) -> [Vec<String>; 3] {
+    let mut quench = vec![options.quench.display().to_string(), "--case".into()];
+    if !jit {
+        quench.push("--no-jit".into());
+    }
+    quench.push(file.display().to_string());
+    let mut node = vec![options.node.display().to_string()];
+    if !jit {
+        node.push("--jitless".into());
+    }
+    node.extend([runner.display().to_string(), relative.to_owned()]);
+    let bun = vec![
+        options.bun.display().to_string(),
+        runner.display().to_string(),
+        relative.to_owned(),
+    ];
+    [quench, node, bun]
 }
 
 /// Whether the case's frontmatter flags it as a module.
