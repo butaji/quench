@@ -155,22 +155,7 @@ fn a_callee_the_plan_declines_for_the_budget_stays_a_call() {
     )
     .unwrap();
     let (caller, leaf) = (named(&program, "run"), named(&program, "leaf"));
-    let targets = |function: u32, pc: u32| {
-        if function == caller
-            && program
-                .function(caller as usize)
-                .instructions()
-                .nth(pc as usize)
-                .is_some_and(|call| call.op().is_call())
-        {
-            vec![CallTarget {
-                function: leaf,
-                callee: CalleeBinding::Identity(Value::integer(0)),
-            }]
-        } else {
-            Vec::new()
-        }
-    };
+    let targets = |function: u32, pc: u32| call_targets(&program, caller, leaf, function, pc);
     let body = |id: u32| program.function_get(id as usize);
     let inlined = unit(
         &program,
@@ -199,4 +184,28 @@ fn a_callee_the_plan_declines_for_the_budget_stays_a_call() {
         program.function(caller as usize).code.len(),
         "the call stays the caller's own instruction"
     );
+}
+
+/// The call targets of a call site: the leaf at the caller's call, nothing anywhere else.
+fn call_targets(
+    program: &quench_runtime::ResidualProgram,
+    caller: u32,
+    leaf: u32,
+    function: u32,
+    pc: u32,
+) -> Vec<CallTarget> {
+    if function == caller
+        && program
+            .function(caller as usize)
+            .instructions()
+            .nth(pc as usize)
+            .is_some_and(|call| call.op().is_call())
+    {
+        vec![CallTarget {
+            function: leaf,
+            callee: CalleeBinding::Identity(Value::integer(0)),
+        }]
+    } else {
+        Vec::new()
+    }
 }
