@@ -179,12 +179,6 @@ fn same_array_accesses(
     unit: &super::lane_unit::Unit,
     mut observed: Vec<super::facts::ObservedRead>,
 ) -> Vec<super::facts::ObservedRead> {
-    use quench_runtime::staged::Operation;
-    let base_of = |instruction| match crate::compiled::performed(instruction) {
-        Some(Operation::ElementRead { base, .. }) => Some((base, true)),
-        Some(Operation::ElementWrite { base, .. }) => Some((base, false)),
-        _ => None,
-    };
     // A register's array: the register a sole `Move` copied into it, followed back (each written once).
     let copied = copy_sources(unit);
     let root = |register| array_root(&copied, register);
@@ -193,39 +187,73 @@ fn same_array_accesses(
         quench_runtime::tier_surface::TypedArrayKind,
     )> = observed
         .iter()
-        .filter_map(|read| Some((root(base_of(unit.instructions[read.pc])?.0), read.kind?)))
+        .filter_map(|read| Some((root(access_base(unit.instructions[read.pc])?.0), read.kind?)))
         .collect();
     let mut added = Vec::new();
     for (pc, instruction) in unit.instructions.iter().enumerate() {
         if observed.iter().any(|read| read.pc == pc) {
             continue;
         }
-        let Some((base, reads)) = base_of(*instruction) else {
+        let Some((base, reads)) = access_base(*instruction) else {
             continue;
         };
-        let base = root(base);
-        let mut same = kinds
-            .iter()
-            .filter(|(known, _)| *known == base)
-            .map(|(_, kind)| *kind);
-        let Some(kind) = same.next() else { continue };
-        if same.any(|other| other != kind) {
+        let Some(kind) = shared_kind(&kinds, root(base)) else {
             continue;
+        };
+        if let Some(read) = kind_read(pc, reads, kind) {
+            added.push(read);
         }
-        let Some(native) = quench_runtime::staged::typed_elements::NativeKind::new(kind) else {
-            continue;
-        };
-        added.push(super::facts::ObservedRead {
-            pc,
-            ty: if reads {
-                native.element_type()
-            } else {
-                quench_runtime::typed_ir::Type::ANY
-            },
-            kind: Some(kind),
-        });
     }
     observed.extend(added);
     observed.sort_by_key(|read| read.pc);
     observed
+}
+
+/// The array an element access reads or writes, and whether it reads.
+fn access_base(
+    instruction: quench_runtime::bytecode::WideInstruction,
+) -> Option<(quench_runtime::bytecode::Register, bool)> {
+    use quench_runtime::staged::Operation;
+    match crate::compiled::performed(instruction) {
+        Some(Operation::ElementRead { base, .. }) => Some((base, true)),
+        Some(Operation::ElementWrite { base, .. }) => Some((base, false)),
+        _ => None,
+    }
+}
+
+/// The element kind every known access of `base`'s array shares, if they share one.
+fn shared_kind(
+    kinds: &[(
+        quench_runtime::bytecode::Register,
+        quench_runtime::tier_surface::TypedArrayKind,
+    )],
+    base: quench_runtime::bytecode::Register,
+) -> Option<quench_runtime::tier_surface::TypedArrayKind> {
+    let mut same = kinds
+        .iter()
+        .filter(|(known, _)| *known == base)
+        .map(|(_, kind)| *kind);
+    let kind = same.next()?;
+    if same.any(|other| other != kind) {
+        return None;
+    }
+    Some(kind)
+}
+
+/// The read of the access at `pc` of element kind `kind`, where the kind has a native form.
+fn kind_read(
+    pc: usize,
+    reads: bool,
+    kind: quench_runtime::tier_surface::TypedArrayKind,
+) -> Option<super::facts::ObservedRead> {
+    let native = quench_runtime::staged::typed_elements::NativeKind::new(kind)?;
+    Some(super::facts::ObservedRead {
+        pc,
+        ty: if reads {
+            native.element_type()
+        } else {
+            quench_runtime::typed_ir::Type::ANY
+        },
+        kind: Some(kind),
+    })
 }
