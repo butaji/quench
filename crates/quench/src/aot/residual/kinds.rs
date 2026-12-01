@@ -860,6 +860,8 @@ fn solve(
     let mut entry = vec![Val::Undefined; registers + usize::from(function.locals)];
     // Past the locals, what each capture last read or wrote (`heap::capture_home`): nothing known at entry.
     entry.resize(entry.len() + super::heap::captures(code).len(), Val::Top);
+    // Past the captures, what each field of `this` holds and whether this activation stored it (`heap::this_home`).
+    entry.extend(super::heap::entry_fields(facts, &current.this, code));
     for (slot, param) in entry.iter_mut().zip(params) {
         *slot = param.clone();
     }
@@ -881,9 +883,13 @@ fn solve(
         let mut state = states[pc]
             .clone()
             .ok_or("an unreached instruction was queued")?;
-        match transfer(&cx, pc, code[pc], &mut state, out)
-            .map_err(|reason| format!("{reason} (function {index} pc {pc})"))?
-        {
+        let returned = transfer(&cx, pc, code[pc], &mut state, out)
+            .map_err(|reason| format!("{reason} (function {index} pc {pc})"))?;
+        // Whatever leaves the activation by a return, a value's or a store's that returns, publishes its stores.
+        if returned.is_some() || code[pc].split_return().1 {
+            super::heap::publish(&cx, &mut state, &mut out.facts);
+        }
+        match returned {
             Some(value) => returns = returns.join(&value),
             None => propagate(&cx, &mut work, &mut states, (pc, code[pc]), &state)?,
         }
@@ -985,6 +991,13 @@ pub(super) fn transfer(
     if let Some(()) = local(cx, instruction, state, out)? {
         return Ok(None);
     }
+    // A read of a field through another reference than `this` may read `this`'s: what the activation stored there is
+    // published first (`heap::this_home`).
+    if let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, .. }) = instruction.field_lookup() {
+        if super::heap::this_atom(instruction).is_none() && super::heap::this_home(cx, atom).is_some() {
+            super::heap::publish(cx, state, &mut out.facts);
+        }
+    }
     // A named field write, a store's or a literal's definition (the catalog's field-write columns).
     if instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
         super::heap::store_field(cx, state, instruction, &mut out.facts)?;
@@ -1033,11 +1046,11 @@ pub(super) fn transfer(
             return Ok(None);
         }
         Op::Call => {
-            super::heap::forget_captures(cx, state);
+            super::heap::called_out(cx, state, &mut out.facts);
             super::ops::call(cx, state, pc, instruction, out)?
         }
         Op::Construct => {
-            super::heap::forget_captures(cx, state);
+            super::heap::called_out(cx, state, &mut out.facts);
             super::heap::construct(cx, pc, state, instruction, &mut out.calls)?
         }
         // A closure of a function whose maker keeps a record holds the record's address (`Facts::bound`).
@@ -1051,7 +1064,13 @@ pub(super) fn transfer(
         _ if super::heap::object_literal(instruction).is_some() => {
             super::heap::define_literal(cx, pc, state, instruction, &mut out.facts)?
         }
-        _ => super::ops::value(cx, pc, instruction, state)?,
+        _ => {
+            let value = super::ops::value(cx, pc, instruction, state)?;
+            match super::heap::this_atom(instruction) {
+                Some(atom) => super::heap::forwarded(cx, state, atom, value),
+                None => value,
+            }
+        }
     };
     // A returning instruction defines its result register too: a row's step writes it there, and the return reads it.
     *state
