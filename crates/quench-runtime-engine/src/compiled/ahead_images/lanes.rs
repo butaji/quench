@@ -18,8 +18,7 @@ impl Vm {
         // The unit is the gate's proof that the trace range admits `function` (`admission::ahead_unit`).
         let _ = unit;
         let traced = quench_runtime::trace::Channel::AotLanes.on();
-        if entry.is_some() || !generic.is_empty() {
-            trace_entry_refusal(traced, function, entry, generic);
+        if entry_refused(traced, function, entry, generic) {
             return None;
         }
         let Some(images) = self.programs.ahead_images(self.active_program, program) else {
@@ -416,6 +415,15 @@ fn ahead_exit_table(lane: &LaneImage) -> ExitTable {
             .map(|_| std::cell::Cell::new(0))
             .collect(),
     }
+}
+
+/// Whether an install is refused for an entry or generic leaves, which it traces.
+fn entry_refused(traced: bool, function: u32, entry: Option<u32>, generic: &[LaneExit]) -> bool {
+    let refused = entry.is_some() || !generic.is_empty();
+    if refused {
+        trace_entry_refusal(traced, function, entry, generic);
+    }
+    refused
 }
 
 /// The trace of an install refused for its entry or its generic leaves.
