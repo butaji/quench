@@ -479,26 +479,7 @@ impl SourceManifest {
             _ => compiler.compile_script("", NATIVE_ENTRY_NAME, Default::default()),
         }
         .map_err(|errors| format!("{errors:?}"))?;
-        let mut units = Vec::new();
-        let mut syntax_errors = Vec::new();
-        for key in self.units {
-            let compiled = if key.is_function_constructor() {
-                compiler.compile_function_source(&key)
-            } else {
-                compiler
-                    .compile_source(&key)
-                    .map(NativeSourceCompilation::Program)
-            }
-            .map_err(|error| format!("{}: {error}", key.name()))?;
-            match compiled {
-                NativeSourceCompilation::Program(program) => {
-                    units.push(CompiledSource { key, program })
-                }
-                NativeSourceCompilation::SyntaxError(message) => {
-                    syntax_errors.push(DeferredSourceSyntaxError { key, message })
-                }
-            }
-        }
+        let (units, syntax_errors) = compile_units(&mut compiler, self.units)?;
         Ok(CompiledSources {
             entry: compiler.finish(entry)?,
             units,
@@ -506,6 +487,35 @@ impl SourceManifest {
             assets: self.assets,
         })
     }
+}
+
+/// Compiles each recorded unit with `compiler`, splitting the compiled units from the deferred
+/// syntax errors, in the units' order.
+fn compile_units(
+    compiler: &mut NativeJsCompiler,
+    keys: BTreeSet<NativeSourceKey>,
+) -> Result<(Vec<CompiledSource>, Vec<DeferredSourceSyntaxError>), String> {
+    let mut units = Vec::new();
+    let mut syntax_errors = Vec::new();
+    for key in keys {
+        let compiled = if key.is_function_constructor() {
+            compiler.compile_function_source(&key)
+        } else {
+            compiler
+                .compile_source(&key)
+                .map(NativeSourceCompilation::Program)
+        }
+        .map_err(|error| format!("{}: {error}", key.name()))?;
+        match compiled {
+            NativeSourceCompilation::Program(program) => {
+                units.push(CompiledSource { key, program })
+            }
+            NativeSourceCompilation::SyntaxError(message) => {
+                syntax_errors.push(DeferredSourceSyntaxError { key, message })
+            }
+        }
+    }
+    Ok((units, syntax_errors))
 }
 
 #[cfg(test)]
