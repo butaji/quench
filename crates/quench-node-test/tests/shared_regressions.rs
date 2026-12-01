@@ -381,7 +381,6 @@ setTimeout(() => console.log(log.join(' ')), 0);
     assert_eq!(quench.stdout, node.stdout);
 }
 
-/// The program source of `promise_jobs_isolate_async_local_storage_and_keep_order_like_node`.
 const PROMISE_JOBS_ISOLATE_ASYNC_LOCAL_STORAGE_AND_KEEP_ORDER_LIKE_NODE_SOURCE: &str = r#"
 const { AsyncLocalStorage, executionAsyncId, triggerAsyncId } = require('async_hooks');
 const out = [];
