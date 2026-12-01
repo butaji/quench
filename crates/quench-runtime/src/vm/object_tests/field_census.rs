@@ -3,142 +3,7 @@
 use super::*;
 
 #[cfg(feature = "profile-field-primitives")]
-/// The hint a child reads through: the child's own shape, with the warmed entry's holder and slot.
-fn inherited_holder_hint(vm: &Vm, child: Value, hint: FieldCache) -> FieldCache {
-    FieldCache {
-        receiver: vm.heap.object(child).unwrap().exact_shape(),
-        holder: hint.receiver,
-        slot: hint.slot,
-        holder_id: NO_FIELD_HOLDER_LAYOUT,
-    }
-}
-
-#[cfg(feature = "profile-field-primitives")]
-#[test]
-fn field_primitive_census_counts_successes_and_preserves_shape_rejections() {
-    use crate::profile::field_primitives::Path;
-    let program = Engine::specialize(
-        "var receiver = {value: 0}; var other = {different: 0, value: 0};
-         var third = {third: 0, different: 0, value: 0}; var child = Object.create(receiver);
-         function write(o, v) { o.value = v; } write(receiver, 0);",
-        "field-primitive-census.js",
-    )
-    .unwrap();
-    program.compile_released();
-    let instruction = program
-        .functions
-        .iter()
-        .flat_map(|f| f.instructions())
-        .find(|i| i.op() == Op::SetField)
-        .unwrap();
-    let (atom, site) = (instruction.atom_index(), instruction.cache_site_index());
-    let mut vm = Vm::new(TestHost::default());
-    vm.set_execution_mode(crate::ExecutionMode::Interpreted);
-    vm.execute(&program).unwrap();
-    let receiver = vm
-        .own_property(vm.realm.globals, vm.lookup_atom("receiver").unwrap())
-        .unwrap();
-    let other = vm
-        .own_property(vm.realm.globals, vm.lookup_atom("other").unwrap())
-        .unwrap();
-    let child = vm
-        .own_property(vm.realm.globals, vm.lookup_atom("child").unwrap())
-        .unwrap();
-    let third = vm
-        .own_property(vm.realm.globals, vm.lookup_atom("third").unwrap())
-        .unwrap();
-    let hint = vm.field_cache_entry(site);
-    vm.profile.field_primitives = Default::default();
-    assert_eq!(
-        vm.record_field_entry_hit(hint, receiver),
-        Some(Value::integer(0))
-    );
-    assert_eq!(vm.record_field_entry_hit(hint, other), None);
-    assert_eq!(vm.profile.field_primitives.count(Path::HintOwnRead), 1);
-    // The child inherits exactly the own data slot the warmed entry proves.
-    let holder_hint = inherited_holder_hint(&vm, child, hint);
-    assert_eq!(
-        vm.record_field_entry_hit(holder_hint, child),
-        Some(Value::integer(0))
-    );
-    assert_eq!(vm.record_field_entry_hit(holder_hint, other), None);
-    assert_eq!(vm.profile.field_primitives.count(Path::HintHolderRead), 1);
-    assert_eq!(
-        vm.primary_own_field_hit(&program, receiver, site),
-        Some(Value::integer(0))
-    );
-    assert_eq!(vm.primary_own_field_hit(&program, other, site), None);
-    assert_eq!(vm.profile.field_primitives.count(Path::PrimaryOwnRead), 1);
-    assert!(vm.primary_own_field_store_hit::<false>(
-        &program,
-        receiver,
-        atom,
-        Value::integer(1),
-        site,
-        crate::heap::PropertyStoreLayout::Preserve
-    ));
-    assert!(!vm.primary_own_field_store_hit::<false>(
-        &program,
-        other,
-        atom,
-        Value::integer(1),
-        site,
-        crate::heap::PropertyStoreLayout::Preserve
-    ));
-    assert_eq!(
-        vm.profile.field_primitives.count(Path::PrimaryStoreNoLog),
-        1
-    );
-    assert!(vm.primary_own_field_store_hit::<true>(
-        &program,
-        receiver,
-        atom,
-        Value::integer(2),
-        site,
-        crate::heap::PropertyStoreLayout::MayWiden
-    ));
-    assert_eq!(
-        vm.profile.field_primitives.count(Path::PrimaryStoreLogged),
-        1
-    );
-    assert!(vm.hinted_primary_field_store_hit::<false>(hint, receiver, atom, Value::integer(2)));
-    assert!(!vm.hinted_primary_field_store_hit::<false>(hint, other, atom, Value::integer(2)));
-    assert_eq!(
-        vm.profile.field_primitives.count(Path::HintedPrimaryStore),
-        1
-    );
-    assert!(vm.hinted_own_field_store_hit(hint, receiver, atom, Value::integer(3)));
-    assert!(!vm.hinted_own_field_store_hit(hint, other, atom, Value::integer(3)));
-    assert_eq!(vm.profile.field_primitives.count(Path::HintedStore), 1);
-    assert!(vm.cached_field_store_hit(&program, receiver, atom, Value::integer(4), site));
-    assert_eq!(vm.profile.field_primitives.count(Path::CachedStore), 1);
-    assert!(vm.set_field_cache_hit(&program, receiver, atom, Value::integer(5), site, true));
-    assert_eq!(vm.profile.field_primitives.count(Path::GeneralStore), 1);
-    assert_eq!(vm.own_property(receiver, atom), Some(Value::integer(5)));
-    assert_eq!(vm.own_property(other, atom), Some(Value::integer(0)));
-    // Real reads install the other two shape/slot pairs at this same site.
-    assert_eq!(
-        vm.get_field_cached(&program, other, atom, site).unwrap(),
-        Value::integer(0)
-    );
-    assert_eq!(
-        vm.get_field_cached(&program, third, atom, site).unwrap(),
-        Value::integer(0)
-    );
-    assert!(
-        vm.polymorphic_own_field_store_hit(
-            &program,
-            other,
-            atom,
-            Value::integer(6),
-            site,
-            crate::heap::PropertyStoreLayout::MayWiden
-        )
-        .is_some()
-    );
-    assert_eq!(vm.profile.field_primitives.count(Path::PolymorphicStore), 1);
-    assert_eq!(vm.own_property(other, atom), Some(Value::integer(6)));
-}
+mod primitive_census;
 
 #[cfg(all(
     feature = "profile-field-primitives",
@@ -220,6 +85,14 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
     let receiver_atom = vm.intern_atom("receiver");
     let receiver = vm.own_property(vm.realm.globals, receiver_atom).unwrap();
     vm.collect_now(&program);
+    let (shape, slot) = install_int32_slot_cache(&mut vm, receiver, atom, site);
+    widen_slot_to_number(&mut vm, &program, receiver, (atom, site), (shape, slot));
+    write_numbers_through_pointer(&mut vm, &program, receiver, (atom, site));
+    check_reference_barrier(&mut vm, &program, receiver, (atom, site), slot);
+}
+
+/// Records the receiver's `value` slot as the site's cache and proves that slot is `INT32`.
+fn install_int32_slot_cache(vm: &mut Vm, receiver: Value, atom: u32, site: u16) -> (u32, usize) {
     let shape = vm.heap.object(receiver).unwrap().shape();
     let slot = vm.shape_slot(shape, atom).unwrap();
     vm.record_field_cache(
@@ -233,12 +106,23 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
     );
     vm.heap.track_slot_representations(&vm.shape_layouts());
     assert_eq!(vm.heap.slot_type(shape, slot), crate::typed_ir::Type::INT32);
+    (shape, slot)
+}
+
+/// Widens the slot to NUMBER, and declines a raw writer while a native caller is active.
+fn widen_slot_to_number(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    receiver: Value,
+    (atom, site): (u32, u16),
+    (shape, slot): (u32, usize),
+) {
     // SAFETY: the receiver remains rooted by its global binding; no allocation
     // or collection happens between obtaining this slot and the Number write.
     assert!(
         unsafe {
             vm.cached_field_store_pointer(
-                &program,
+                program,
                 receiver,
                 atom,
                 site,
@@ -257,15 +141,18 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
             .property_get(vm.heap.object(receiver).unwrap(), slot),
         Some(Value::integer(1))
     );
+}
+
+/// Writes Number values through the raw pointer the already-widened slot admits.
+fn write_numbers_through_pointer(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    receiver: Value,
+    (atom, site): (u32, u16),
+) {
     // The next admission consumes the already-widened domain.
     let pointer = unsafe {
-        vm.cached_field_store_pointer(
-            &program,
-            receiver,
-            atom,
-            site,
-            crate::typed_ir::Type::NUMBER,
-        )
+        vm.cached_field_store_pointer(program, receiver, atom, site, crate::typed_ir::Type::NUMBER)
     }
     .unwrap();
     for value in [
@@ -280,6 +167,16 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
         assert_eq!(unsafe { pointer.read() }.to_bits(), value.to_bits());
     }
     assert_eq!(vm.heap.unrepresented_slots(), 0);
+}
+
+/// A reference store through the slot still logs its owner and keeps the collector's child live.
+fn check_reference_barrier(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    receiver: Value,
+    (atom, site): (u32, u16),
+    slot: usize,
+) {
     let hint = vm.field_cache_entry(site);
     let child = vm.object();
     assert!(
@@ -299,7 +196,18 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
         },
         "a Number pointer store must not consume the owner's reference barrier"
     );
-    // A real reference store still logs its owner, and the collector follows it.
+    check_logged_reference_store(vm, program, receiver, slot, child);
+}
+
+/// A real reference store still logs its owner, and the collector follows it.
+fn check_logged_reference_store(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    receiver: Value,
+    slot: usize,
+    child: Value,
+) {
+    let record = receiver.direct_object_index().unwrap();
     assert!(unsafe {
         vm.heap.record_property_set_flat::<true>(
             record,
@@ -308,7 +216,7 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
             crate::heap::PropertyStoreLayout::MayWiden,
         )
     });
-    vm.collect_slow(&program, false);
+    vm.collect_slow(program, false);
     assert!(vm.heap.is_live(child));
     assert_eq!(
         vm.heap

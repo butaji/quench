@@ -8,10 +8,9 @@ mod environments_and_arguments;
 mod forwarded_and_inlined_calls;
 mod loops_and_warm_up;
 
-/// The frames `step`'s lane body inlines where its site called `add` through
-/// `Function.prototype.call`, read under `spelling`.
-fn forwarded_frames(spelling: &str) -> usize {
-    let source = format!(
+/// The source of a program whose `step` calls `add` through `spelling`.
+fn forwarded_call_source(spelling: &str) -> String {
+    format!(
         r#"
       function add(x) {{ return this.base + x; }}
       Function.prototype.via = Function.prototype.call;
@@ -21,7 +20,13 @@ fn forwarded_frames(spelling: &str) -> usize {
       for (let i = 0; i < 2000; i++) total += step(box, i);
       print(total);
     "#
-    );
+    )
+}
+
+/// The frames `step`'s lane body inlines where its site called `add` through
+/// `Function.prototype.call`, read under `spelling`.
+fn forwarded_frames(spelling: &str) -> usize {
+    let source = forwarded_call_source(spelling);
     let program = Engine::specialize(&source, "forwarded-call.js").unwrap();
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -31,6 +36,31 @@ fn forwarded_frames(spelling: &str) -> usize {
         (2000 + 1999 * 1000).to_string(),
         "{spelling}"
     );
+    let (step_id, site, target) = forwarding_call_target(&mut vm, &program);
+    vm.compile_lane_method(
+        &program,
+        step_id,
+        &|function, pc| {
+            if (function, pc) == (step_id, site) {
+                vec![target]
+            } else {
+                Vec::new()
+            }
+        },
+        &|_| (0, 0),
+        Vec::new(),
+        &[],
+    )
+    .expect("the forwarding caller compiles")
+    .inlined
+    .len()
+}
+
+/// The id of `step`, its `call` site, and the target that site forwards to `add`.
+fn forwarding_call_target(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+) -> (u32, u32, crate::vm::engine_types::CallTarget) {
     let mut global = |name: &str| {
         let atom = vm.intern_atom(name);
         vm.own_property(vm.realm.globals, atom).unwrap()
@@ -55,23 +85,7 @@ fn forwarded_frames(spelling: &str) -> usize {
         },
         function: add_id,
     };
-    vm.compile_lane_method(
-        &program,
-        step_id,
-        &|function, pc| {
-            if (function, pc) == (step_id, site) {
-                vec![target]
-            } else {
-                Vec::new()
-            }
-        },
-        &|_| (0, 0),
-        Vec::new(),
-        &[],
-    )
-    .expect("the forwarding caller compiles")
-    .inlined
-    .len()
+    (step_id, site, target)
 }
 
 /// What `source`, wrapped in a function, prints when run in `mode`, with lane bodies where

@@ -525,8 +525,6 @@ complexity crates/quench-runtime/src/vm/eval.rs::only_trivia 12
 complexity crates/quench-runtime/src/vm/eval.rs::strip_v8_optimization_intrinsics 17
 complexity crates/quench-runtime/src/vm/jit_backend/select.rs::arm 23
 complexity crates/quench-runtime/src/vm/jit_backend/select.rs::convert 14
-complexity crates/quench-runtime/src/vm/jit_backend/select/tests/select_factoring.rs::complementary_selects_preserve_arbitrary_bytes_and_integer_boundaries 20
-complexity crates/quench-runtime/src/vm/jit_backend/select/tests/select_factoring.rs::conditional_increments_preserve_width_wrap_and_nonzero_conditions 17
 complexity crates/quench-runtime/src/vm/json.rs::JsonParser<'a,'b,T,B>::escape 11
 complexity crates/quench-runtime/src/vm/json.rs::JsonSyntax::positioned_message 14
 complexity crates/quench-runtime/src/vm/primitive_bench/captures.rs::dense_read 14
@@ -1915,16 +1913,12 @@ function-lines crates/quench-runtime/src/vm/eval.rs::strip_v8_optimization_intri
 function-lines crates/quench-runtime/src/vm/gc.rs::rebuild_shape 53
 function-lines crates/quench-runtime/src/vm/jit_backend/select.rs::arm 50
 function-lines crates/quench-runtime/src/vm/jit_backend/select.rs::convert 49
-function-lines crates/quench-runtime/src/vm/jit_backend/select/tests/select_factoring.rs::complementary_selects_preserve_arbitrary_bytes_and_integer_boundaries 45
-function-lines crates/quench-runtime/src/vm/jit_backend/select/tests/select_factoring.rs::conditional_increments_preserve_width_wrap_and_nonzero_conditions 84
 function-lines crates/quench-runtime/src/vm/lane_exits.rs::report 67
 function-lines crates/quench-runtime/src/vm/name_atom_memo/primitive_bench.rs::query_pair 65
 function-lines crates/quench-runtime/src/vm/object_tests.rs::field_cache_entries 49
-function-lines crates/quench-runtime/src/vm/object_tests/field_census.rs::field_primitive_census_counts_successes_and_preserves_shape_rejections 58
 function-lines crates/quench-runtime/src/vm/object_tests/accessor_and_closure_slots.rs::getter_only_accessors_keep_their_getters_in_slots_and_share_shapes 42
 function-lines crates/quench-runtime/src/vm/object_tests/reentry_fallbacks.rs::method_cache_fallback_preserves_proxy_get_trap_and_receiver 56
 function-lines crates/quench-runtime/src/vm/object_tests.rs::method_cache_program 42
-function-lines crates/quench-runtime/src/vm/object_tests/field_census.rs::numeric_field_pointer_keeps_the_reference_store_barrier_intact 51
 function-lines crates/quench-runtime/src/vm/object_tests/optional_method_calls.rs::optional_method_cache_executes_megamorphic_receiver_shapes 65
 function-lines crates/quench-runtime/src/vm/object_tests/optional_method_calls.rs::optional_method_cache_observes_callable_replacement_without_shape_change 44
 function-lines crates/quench-runtime/src/vm/object_tests/reentry_fallbacks.rs::optional_method_lookup_reenters_accessor_once_and_preserves_receiver 53
@@ -1968,7 +1962,6 @@ function-lines crates/quench-runtime/src/vm/tests/intl_collator_roots.rs::collat
 function-lines crates/quench-runtime/src/vm/tests/collection_roots.rs::collection_construction_survives_gc_in_iterator_and_entry_callbacks 48
 function-lines crates/quench-runtime/src/vm/tests/typed_array_roots.rs::completed_typed_array_iterators_release_source_and_backing 50
 function-lines crates/quench-runtime/src/vm/tests/object_property_semantics.rs::data_script_literals_evaluate_as_their_object_and_array_literals 47
-function-lines crates/quench-runtime/src/vm/tests/default_osr_and_loops.rs::default_osr_keeps_self_contained_loop_regions 45
 function-lines crates/quench-runtime/src/vm/tests/default_osr_and_loops.rs::default_osr_proves_the_whole_inlined_guest_call_depth 44
 function-lines crates/quench-runtime/src/vm/tests/definition_batch_roots.rs::definition_batch_roots_release_after_each_completion 83
 function-lines crates/quench-runtime/src/vm/tests/definition_batch_roots.rs::definition_record_roots_release_across_target_kinds 74
@@ -1989,7 +1982,6 @@ function-lines crates/quench-runtime/src/vm/tests/enumeration_roots.rs::for_in_r
 function-lines crates/quench-runtime/src/vm/tests/integrity_and_builder_roots.rs::from_entries_roots_release_after_iterator_and_entry_completion 64
 function-lines crates/quench-runtime/src/vm/tests/integrity_and_builder_roots.rs::group_by_roots_release_after_iterator_and_callback_completion 60
 function-lines crates/quench-runtime/src/vm/tests/coercion_and_instanceof_roots.rs::in_operator_decides_ordinary_objects_and_leaves_other_receivers_to_general_semantics 100
-function-lines crates/quench-runtime/src/vm/tests/calls_and_call_sites.rs::inlined_recovery_keeps_parameters_observable_through_legacy_arguments 57
 function-lines crates/quench-runtime/src/vm/tests/coercion_and_instanceof_roots.rs::instanceof_roots_detached_prototype_and_restores_cursor_after_throw 67
 function-lines crates/quench-runtime/src/vm/tests/coercion_and_instanceof_roots.rs::instanceof_roots_fresh_inputs_across_lookup_and_traversal 75
 function-lines crates/quench-runtime/src/vm/tests/integrity_and_builder_roots.rs::integrity_operation_roots_release_after_each_completion 140
