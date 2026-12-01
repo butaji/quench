@@ -58,8 +58,6 @@ fn summing_body() -> WasmFunctionBody<Vec<Result<Operator<'static>, BinaryReader
     )
 }
 
-/// Function 0 sums `0..n` in a loop; function 1 divides signed; function 2 is `rotl(a * b, a)`
-/// on i64; function 3 counts the set bits of `n` and tests it for zero.
 fn summing_types() -> WasmTypes {
     WasmTypes::from_functions([
         FuncType::new([ValType::I32], [ValType::I32]),
@@ -68,6 +66,8 @@ fn summing_types() -> WasmTypes {
     ])
 }
 
+/// Function 0 sums `0..n` in a loop; function 1 divides signed; function 2 is `rotl(a * b, a)`
+/// on i64; function 3 counts the set bits of `n` and tests it for zero.
 fn module() -> quench_runtime::WasmModule {
     use Operator::*;
     let get = |local_index| LocalGet { local_index };
