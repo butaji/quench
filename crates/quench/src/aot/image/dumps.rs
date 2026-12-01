@@ -78,6 +78,23 @@ pub(super) fn dump_run(
 /// Each pair of dumping runs' raw dumps (`image_dump::write`) of the executable at `image`,
 /// which still has its symbol table, finished (`image_dump::finish`): of its statics and
 /// thread-locals only the runtime's own (`UNDUMPED`) that the run changed are kept.
+/// The file offset and file size of the thread-local segment, and its block's size below the
+/// thread pointer (its memory size rounded to its alignment).
+fn thread_local_segment(bytes: &[u8]) -> Result<(u64, u64, u64), String> {
+    use object::read::elf::ProgramHeader;
+    let elf = object::read::elf::ElfFile64::<object::Endianness>::parse(bytes)
+        .map_err(|error| error.to_string())?;
+    let endian = elf.endian();
+    let header = elf
+        .elf_program_headers()
+        .iter()
+        .find(|header| header.p_type(endian) == object::elf::PT_TLS)
+        .ok_or("the image has no thread-local segment")?;
+    let align = header.p_align(endian).max(1);
+    let block = header.p_memsz(endian).next_multiple_of(align);
+    Ok((header.p_offset(endian), header.p_filesz(endian), block))
+}
+
 pub(crate) fn finish_dumps(
     image: &Path,
     raws: &[(Vec<u8>, Vec<u8>)],
@@ -85,22 +102,7 @@ pub(crate) fn finish_dumps(
     let bytes = fs::read(image).map_err(|error| error.to_string())?;
     let file = object::File::parse(&*bytes).map_err(|error| error.to_string())?;
     // The thread-local segment: its initial image and its block's size below the thread pointer.
-    let elf = object::read::elf::ElfFile64::<object::Endianness>::parse(&*bytes)
-        .map_err(|error| error.to_string())?;
-    use object::read::elf::ProgramHeader;
-    let endian = elf.endian();
-    let header = elf
-        .elf_program_headers()
-        .iter()
-        .find(|header| header.p_type(endian) == object::elf::PT_TLS)
-        .ok_or("the image has no thread-local segment")?;
-    let (tls_offset, tls_file, tls_memory, tls_align) = (
-        header.p_offset(endian),
-        header.p_filesz(endian),
-        header.p_memsz(endian),
-        header.p_align(endian).max(1),
-    );
-    let block = tls_memory.next_multiple_of(tls_align);
+    let (tls_offset, tls_file, block) = thread_local_segment(&bytes)?;
     let (keep_statics, keep_tls) = kept_ranges(&file, block);
     let initial = |address: u64, length: usize| initial_bytes(&file, address, length);
     let tls_initial = |below: u64, length: usize| {
