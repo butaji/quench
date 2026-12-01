@@ -44,7 +44,6 @@ fn objects_of_every_form(heap: &mut Heap) -> Vec<(Value, Vec<Value>)> {
     objects
 }
 
-/// Native code reading `slot` of a record proved to be in `form`, or `DELETED` where it leaves.
 fn two_word_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signature {
     let mut signature = Signature::new(isa.default_call_conv());
     signature.params.extend([AbiParam::new(types::I64); 2]);
@@ -109,6 +108,7 @@ fn call_sig_helper(
         .call_indirect(helper, target, &[payload, index]);
 }
 
+/// Native code reading `slot` of a record proved to be in `form`, or `DELETED` where it leaves.
 fn compiled_own_read(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     form: Form,
@@ -312,8 +312,6 @@ fn record_base_loads_kept(
     (inside, outside)
 }
 
-/// Native code running `record.slot0 -= dx * record.slot1 * mag` over a record whose arena values
-/// are raw doubles (`Representation::Float64`), and its CLIF.
 fn float_update_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signature {
     let mut signature = Signature::new(isa.default_call_conv());
     signature.params.extend([
@@ -351,6 +349,8 @@ fn integrate_velocity(
     store_flat(stage, payload, 0, (updated, Representation::Float64));
 }
 
+/// Native code running `record.slot0 -= dx * record.slot1 * mag` over a record whose arena values
+/// are raw doubles (`Representation::Float64`), and its CLIF.
 fn compiled_float_update(isa: &dyn cranelift_codegen::isa::TargetIsa) -> (CodeMemory, String) {
     let signature = float_update_signature(isa);
     let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
