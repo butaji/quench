@@ -4,6 +4,8 @@
 //! over the frame's proofs of the array (`frame_elements`), with the exit, the join and the
 //! views a store retires left to this lowering.
 use super::*;
+#[path = "element_rows/values.rs"]
+mod values;
 #[path = "element_rows/writes.rs"]
 mod writes;
 
@@ -87,30 +89,7 @@ impl Lowering<'_, '_> {
         // A hoisted array's hole leaves, until the read has left often enough to be widened
         // (`LoopTier::left_at`), whose recompile then takes the VM's read.
         self.flow.hole_leaves = array.is_some() && !self.inputs.generic.contains(&pc);
-        let value = match (array, key.register_index()) {
-            // A base no loop array holds, read by a register key: a string's unit (`string_or_row`).
-            (None, Some(index)) => {
-                let string_within = self.analysis.ranges.string_in_bounds(pc);
-                self.string_or_row(
-                    state,
-                    pc,
-                    (destination, base, index, key),
-                    string_within,
-                    exit,
-                )
-            }
-            _ => self.element_read_row(
-                state,
-                pc,
-                array.is_some(),
-                exit,
-                Operation::ElementRead {
-                    base,
-                    key,
-                    destination,
-                },
-            ),
-        };
+        let value = self.element_value(state, pc, (destination, base, key), array, exit);
         self.define_element_read(state, pc, destination, array, value, exit);
         true
     }
