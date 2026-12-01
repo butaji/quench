@@ -267,23 +267,8 @@ console.log(JSON.stringify({complete:true,out}));
     assert_eq!(observations[0].stdout, observations[1].stdout);
 }
 
-#[test]
-fn commonjs_cache_mutation_replacement_and_esm_reload_match_node() {
-    let directory = tempfile::tempdir().unwrap();
-    for (name, source) in [
-        (
-            "value.cjs",
-            "globalThis.loads=(globalThis.loads||0)+1;module.exports={n:loads,cache:require.cache};",
-        ),
-        ("data.json", "{\"n\":1}"),
-        ("failure.cjs", "throw globalThis.failure;"),
-        ("default.mjs", "export default 42;"),
-        ("namespace.mjs", "export const n=42;"),
-    ] {
-        std::fs::write(directory.path().join(name), source).unwrap();
-    }
-    let entry = directory.path().join("entry.cjs");
-    std::fs::write(&entry, r#"
+/// The CommonJS entry of the cache mutation test: its cache, record, reload and ESM checks as JSON.
+const COMMONJS_CACHE_SCRIPT: &str = r#"
 const Module=require('node:module');const original=Module._cache;const out=[];
 out.push(['identity',require.cache===original,Object.getPrototypeOf(original)===null,original[__filename]===module]);
 out.push(['private',Object.keys(original).every(key=>!key.includes('/lib/internal/')&&!key.includes('\0'))]);
@@ -315,7 +300,25 @@ for(const name of ['default','namespace']){
  out.push(['esm',name,first===second,Object.getPrototypeOf(second)===null]);
 }
 console.log(JSON.stringify({complete:true,out}));
-"#).unwrap();
+"#;
+
+#[test]
+fn commonjs_cache_mutation_replacement_and_esm_reload_match_node() {
+    let directory = tempfile::tempdir().unwrap();
+    for (name, source) in [
+        (
+            "value.cjs",
+            "globalThis.loads=(globalThis.loads||0)+1;module.exports={n:loads,cache:require.cache};",
+        ),
+        ("data.json", "{\"n\":1}"),
+        ("failure.cjs", "throw globalThis.failure;"),
+        ("default.mjs", "export default 42;"),
+        ("namespace.mjs", "export const n=42;"),
+    ] {
+        std::fs::write(directory.path().join(name), source).unwrap();
+    }
+    let entry = directory.path().join("entry.cjs");
+    std::fs::write(&entry, COMMONJS_CACHE_SCRIPT).unwrap();
     let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
         let mut command = Command::new(executable);
         command.arg(&entry);
