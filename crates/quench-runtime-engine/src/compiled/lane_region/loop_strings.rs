@@ -95,10 +95,7 @@ fn hold_loop_strings(
     intrinsics: &super::native_calls::Intrinsics,
 ) {
     let body = &unit.instructions[header..=back];
-    let written: BTreeSet<Register> = body
-        .iter()
-        .flat_map(|candidate| writes(*candidate))
-        .collect();
+    let written = loop_body_writes(body);
     let receivers = (header..)
         .zip(body)
         .filter(|(pc, _)| super::native_calls::reads_string(intrinsics, *pc))
@@ -126,6 +123,13 @@ fn hold_loop_strings(
             hoisted: false,
         });
     }
+}
+
+/// The registers a loop's body writes.
+fn loop_body_writes(body: &[WideInstruction]) -> BTreeSet<Register> {
+    body.iter()
+        .flat_map(|candidate| writes(*candidate))
+        .collect()
 }
 
 /// Drops the strings a loop holds when an enclosing loop holds the same register: the inner loop reads the facts the
