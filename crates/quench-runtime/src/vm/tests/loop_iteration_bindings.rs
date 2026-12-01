@@ -2,9 +2,8 @@
 
 use super::*;
 
-#[test]
-fn loop_calls_to_numeric_closures_run_initialization_once() {
-    let source = r#"
+/// The program source of `loop_calls_to_numeric_closures_run_initialization_once`.
+const LOOP_CALLS_TO_NUMERIC_CLOSURES_RUN_INITIALIZATION_ONCE_SOURCE: &str = r#"
         globalThis.effects=0;
         function pipe(){
             globalThis.effects++;
@@ -18,6 +17,10 @@ fn loop_calls_to_numeric_closures_run_initialization_once() {
         for(let pass=0;pass<96;pass++)result=pipe(4000);
         globalThis.answer=result;
     "#;
+
+#[test]
+fn loop_calls_to_numeric_closures_run_initialization_once() {
+    let source = LOOP_CALLS_TO_NUMERIC_CLOSURES_RUN_INITIALIZATION_ONCE_SOURCE;
     let program = Engine::specialize(source, "default-osr-calls.js").unwrap();
     let mut answers = Vec::new();
     for mode in [
