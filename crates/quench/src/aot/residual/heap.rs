@@ -3,9 +3,9 @@
 //! constructor and later stores write, in the order of their first store, each a word of the
 //! kind joined over every store to it. A function that hands no object to its caller owns the
 //! objects it allocates, which die when it returns (`mark_regions`).
-use super::kinds::{Call, Context, FunctionKinds, Val, operand, register};
+use super::kinds::{operand, register, Call, Context, FunctionKinds, Val};
 use oxc_ast::ast::BinaryOperator as B;
-use quench_runtime::bytecode::{ConstructArguments, Op, WideInstruction};
+use quench_runtime::bytecode::{ConstructArguments, Op, Traits, WideInstruction};
 
 /// The bytes of an object field: a word, whatever its kind (the sealed record rows' own).
 pub(super) use quench_runtime::staged::sealed::FIELD_BYTES;
@@ -33,17 +33,30 @@ pub(super) struct Facts {
     /// the order of the first store, and their kinds joined over every store. A field whose kind is a value the
     /// build holds whole folds; any other is a word of the closure's static record (`Emitter::statics`).
     pub(super) statics: Vec<Vec<(u32, Val)>>,
+    /// Each array literal a `push` grows, by its site (function, pc), and the kind joined over every value pushed:
+    /// its words are a record of its length, its values' address and their capacity (`GROWN_*`), the values a word
+    /// each, which the push edge grows.
+    pub(super) grown: Vec<((u32, u32), Val)>,
 }
 
+/// The word of a grown array's record that holds its length, an int32.
+pub(super) const GROWN_LENGTH: usize = 0;
+/// The word that holds the address of its values.
+pub(super) const GROWN_VALUES: usize = 1;
+/// The words of its record: its length, its values' address, their capacity.
+pub(super) const GROWN_WORDS: usize = 3;
+
 impl Facts {
-    pub(super) fn new(functions: usize) -> Self {
+    /// The facts of a program of `functions` functions and `classes` classes (`Bodies::classes`), before any store.
+    pub(super) fn new(functions: usize, classes: usize) -> Self {
         Self {
             parents: vec![None; functions],
             env: vec![Vec::new(); functions],
-            classes: vec![Vec::new(); functions],
-            methods: vec![Vec::new(); functions],
+            classes: vec![Vec::new(); classes],
+            methods: vec![Vec::new(); classes],
             arrays: Vec::new(),
-            statics: vec![Vec::new(); functions],
+            statics: vec![Vec::new(); functions + 1],
+            grown: Vec::new(),
         }
     }
 
@@ -80,6 +93,16 @@ impl Facts {
         }
     }
 
+    /// The static record of a value the build holds whole whose own fields the program stores: a closure's (its
+    /// function index), or `Math`'s (the one past every function).
+    pub(super) fn record(&self, value: &Val) -> Option<u32> {
+        match value {
+            Val::Closure(function) => Some(*function),
+            Val::Math => Some(self.statics.len() as u32 - 1),
+            _ => None,
+        }
+    }
+
     /// The index and kind of own field `atom` of closure `function`.
     pub(super) fn static_field(&self, function: u32, atom: u32) -> Option<(usize, &Val)> {
         self.statics
@@ -108,6 +131,37 @@ impl Facts {
             .iter()
             .find(|(method, _)| *method == atom)
             .map(|(_, kind)| kind)
+    }
+
+    /// Joins `value` into the values the array literal at `site` grows by.
+    pub(super) fn push(&mut self, site: (u32, u32), value: &Val) {
+        match self.grown.iter_mut().find(|(at, _)| *at == site) {
+            Some((_, kind)) => *kind = kind.join(value),
+            None => self.grown.push((site, value.clone())),
+        }
+    }
+
+    /// The kind of every value the array literal at `site` grows by, where a `push` grows it.
+    pub(super) fn grown(&self, site: (u32, u32)) -> Option<&Val> {
+        self.grown
+            .iter()
+            .find(|(at, _)| *at == site)
+            .map(|(_, kind)| kind)
+    }
+
+    /// The kind of every value of the array literal at `site`: those a push grows it by, or its elements joined.
+    pub(super) fn values(&self, site: (u32, u32)) -> Val {
+        match self.grown(site) {
+            Some(kind) => kind.clone(),
+            None => self.arrays.iter().find(|(at, _)| *at == site).map_or(
+                Val::Unset,
+                |(_, elements)| {
+                    elements
+                        .iter()
+                        .fold(Val::Unset, |kind, element| kind.join(element))
+                },
+            ),
+        }
     }
 
     /// The kind of element `index` of the array literal built at `site`.
@@ -187,10 +241,24 @@ fn store_target(
     state: &[Val],
     instruction: WideInstruction,
 ) -> Result<Val, String> {
-    if instruction.op() == Op::SetThisField {
-        return Ok(cx.this.clone());
+    match written_object(instruction) {
+        Some(object) => register(state, object),
+        None => Ok(cx.this.clone()),
     }
-    register(state, instruction.register_b())
+}
+
+/// The register of the object a named field write writes, `None` for `this`: a store with no receiver register
+/// writes `this`; a definition's object, as a store's, is field B's register.
+pub(super) fn written_object(
+    instruction: WideInstruction,
+) -> Option<quench_runtime::bytecode::Register> {
+    match (
+        instruction.op().field_store(),
+        instruction.field_store_register(),
+    ) {
+        (Some(_), None) => None,
+        _ => Some(instruction.register_b()),
+    }
 }
 
 /// Joins a field store's value into its class's field.
@@ -215,7 +283,11 @@ pub(super) fn store_field(
         {
             return Err("a store of a closure's prototype".into());
         }
-        Val::Closure(function) => facts.store_static(function, instruction.atom_index(), &value),
+        target @ (Val::Closure(_) | Val::Math) => {
+            if let Some(record) = facts.record(&target) {
+                facts.store_static(record, instruction.atom_index(), &value)
+            }
+        }
         Val::Unset | Val::Null => {}
         other => return Err(format!("a field store to {other:?}")),
     }
@@ -241,6 +313,12 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
             .field(*class, atom)
             .map_or(Val::Unset, |(_, kind)| kind.clone())),
         Val::Union(classes) => super::union::load_field(cx.facts, classes, atom),
+        // An array literal's length, and its `push`, a Static method of the array.
+        Val::Array(function, pc) => match cx.program.atoms.get(atom as usize) {
+            Some("length") => Ok(Val::Length((*function, *pc))),
+            Some("push") => Ok(Val::Push((*function, *pc))),
+            name => Err(format!("the field {name:?} of an array")),
+        },
         Val::Null | Val::Unset => Ok(Val::Unset),
         other => Err(format!("a field of {other:?}, which may be null")),
     }
@@ -259,6 +337,9 @@ pub(super) fn define_element(
     let Val::Array(function, pc) = register(state, instruction.register_b())? else {
         return Err("an element of no array literal".into());
     };
+    if facts.grown((function, pc)).is_some() {
+        return Err("an element of an array literal a push grows".into());
+    }
     let index = instruction.imm() as usize;
     let elements = match facts
         .arrays
@@ -304,6 +385,17 @@ pub(super) fn narrowed(
     instruction: WideInstruction,
     taken: bool,
 ) -> Option<Vec<Val>> {
+    // A truthiness branch the register's kind decides follows its one edge (`Val::truth`).
+    let traits = instruction.op().traits();
+    if traits.has(Traits::TRUTHINESS_JUMP) {
+        let truth = register(state, instruction.register_a())
+            .ok()
+            .and_then(|kind| kind.truth());
+        return match truth {
+            Some(truth) if (truth == traits.has(Traits::JUMPS_ON_TRUE)) != taken => None,
+            _ => Some(state.to_vec()),
+        };
+    }
     let mut state = state.to_vec();
     if instruction.op() != Op::JumpBinaryFalse {
         return Some(state);
@@ -359,5 +451,64 @@ pub(super) fn mark_regions(
             .chain([&kinds.this, &kinds.returns])
             .any(Val::is_pointer);
         kinds.region = constructs && !carries;
+    }
+    // A function that pushes, or calls one that may, owns nothing: the push edge allocates the values of an
+    // array that outlives the function (an arena release at its return would free them).
+    let pushes = pushing(bodies, functions);
+    for (kinds, pushes) in functions.iter_mut().zip(pushes) {
+        if let Some(kinds) = kinds {
+            kinds.region &= !pushes;
+        }
+    }
+}
+
+/// Per function, whether a call it makes may push onto a growing array: it calls a push, or a closure that may,
+/// or a union's method (any function, as far as this knows).
+fn pushing(bodies: &super::bodies::Bodies, functions: &[Option<FunctionKinds>]) -> Vec<bool> {
+    let calls: Vec<(bool, Vec<u32>, bool)> = functions
+        .iter()
+        .enumerate()
+        .map(|(index, kinds)| {
+            let (mut push, mut callees, mut any) = (false, Vec::new(), false);
+            let Some(kinds) = kinds else {
+                return (push, callees, any);
+            };
+            for (pc, instruction) in bodies.code(index as u32).iter().enumerate() {
+                if instruction.op().control_flow_layout()
+                    != quench_runtime::bytecode::ControlFlowLayout::Call
+                {
+                    continue;
+                }
+                let Some(Some(state)) = kinds.states.get(pc) else {
+                    continue;
+                };
+                match state.get(usize::from(instruction.register_b())) {
+                    Some(Val::Push(_)) => push = true,
+                    Some(Val::Closure(function)) => callees.push(*function),
+                    Some(Val::Method(_)) => any = true,
+                    _ => {}
+                }
+            }
+            (push, callees, any)
+        })
+        .collect();
+    let mut pushes: Vec<bool> = calls.iter().map(|(push, ..)| *push).collect();
+    loop {
+        let anyone = pushes.iter().any(|push| *push);
+        let next: Vec<bool> = calls
+            .iter()
+            .zip(&pushes)
+            .map(|((_, callees, any), push)| {
+                *push
+                    || (*any && anyone)
+                    || callees
+                        .iter()
+                        .any(|callee| pushes.get(*callee as usize) == Some(&true))
+            })
+            .collect();
+        if next == pushes {
+            return pushes;
+        }
+        pushes = next;
     }
 }

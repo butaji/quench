@@ -12,6 +12,7 @@ use quench_runtime::bytecode::{
     ResidualProgram, Traits, WideInstruction,
 };
 use quench_runtime::compile::aot_facts::truncated;
+use quench_runtime::staged::{Allocation, InlineEmpty};
 
 /// The longest callee unfolded, in bytecodes: the accessors and predicates whose call costs more
 /// than their work (`tier_policy::Stitch::max_instructions`' bound for the b-jit stitcher).
@@ -27,6 +28,9 @@ pub(super) struct Bodies {
     /// on its own instructions; an unfolding adds no local access (`unfold` declines a callee with locals), so
     /// the fact holds of its unfolded body too.
     initialized: Vec<Initialized>,
+    /// Each empty object literal's site (function, pc), in program order: its class is the one past every function's
+    /// at its index (`literal_class`), so a literal is an object of a class the analysis solves as a constructor's.
+    literals: Vec<(u32, u32)>,
 }
 
 impl Bodies {
@@ -38,6 +42,7 @@ impl Bodies {
             .map(|index| program.function(index).instructions().collect())
             .collect();
         Self {
+            literals: literals(&code),
             truncated: code.iter().map(|code| truncated(code)).collect(),
             initialized: functions
                 .clone()
@@ -71,6 +76,20 @@ impl Bodies {
         self.initialized[function as usize].slot(slot)
     }
 
+    /// The class of the empty object literal the instruction at `pc` of `function` builds.
+    pub(super) fn literal_class(&self, function: u32, pc: usize) -> Option<u32> {
+        let at = self
+            .literals
+            .iter()
+            .position(|site| *site == (function, pc as u32))?;
+        Some((self.code.len() + at) as u32)
+    }
+
+    /// The classes of the program: a constructor's per function, then a literal's per site.
+    pub(super) fn classes(&self) -> usize {
+        self.code.len() + self.literals.len()
+    }
+
     pub(super) fn registers(&self, function: u32) -> usize {
         usize::from(self.registers[function as usize])
     }
@@ -87,8 +106,25 @@ impl Bodies {
                 any = true;
             }
         }
+        bodies.literals = literals(&bodies.code);
         any.then_some(bodies)
     }
+}
+
+/// The site (function, pc) of each empty object literal of `code`, in program order.
+fn literals(code: &[Vec<WideInstruction>]) -> Vec<(u32, u32)> {
+    code.iter()
+        .enumerate()
+        .flat_map(|(function, code)| {
+            code.iter()
+                .enumerate()
+                .filter_map(move |(pc, instruction)| {
+                    let (_, allocation) = Allocation::decode(*instruction, &[])?;
+                    (allocation.inline_empty() == Some(InlineEmpty::Object))
+                        .then_some((function as u32, pc as u32))
+                })
+        })
+        .collect()
 }
 
 /// `function`'s instructions with its unfoldable calls unfolded, and its registers with their windows; `None` where none unfolds.

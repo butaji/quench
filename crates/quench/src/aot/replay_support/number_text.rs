@@ -73,7 +73,11 @@ pub(super) fn parse(text: &[u8]) -> f64 {
     } else {
         decimal(body).unwrap_or(f64::NAN)
     };
-    if negative { -magnitude } else { magnitude }
+    if negative {
+        -magnitude
+    } else {
+        magnitude
+    }
 }
 
 /// The UTF-8 encodings of the white space and line terminators past ASCII that StringToNumber trims.

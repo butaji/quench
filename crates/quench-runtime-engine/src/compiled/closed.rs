@@ -118,6 +118,12 @@ pub enum StoreAt {
 pub enum ElementAt {
     Sealed(staged::sealed::Place),
     Indexed(staged::sealed::Place),
+    /// The element at the index of a growing array, whose record holds its values' address at `values`: the
+    /// element at that index of those values, at `element`.
+    Through {
+        values: staged::sealed::Place,
+        element: staged::sealed::Place,
+    },
     Known(ir::Value, Rep),
 }
 
@@ -153,6 +159,11 @@ pub struct ClosedPlans {
     /// The definite-initialization fact of the running function (`bytecode::Initialized`), proven at the edge:
     /// a checked local row on a slot it holds is the plain row (`Operation::initialized`), with no test.
     pub initialized: Option<quench_runtime::bytecode::InitializedSlot>,
+    /// The Static truthiness of a conditional jump's register (a value the build holds whole, as `undefined` or
+    /// a closure): the jump is decided (`Operation::decided`), with no test.
+    pub truth: Option<bool>,
+    /// The row reads the closed function's `this`, an object the caller holds (`Homes::this`): `LoadThis`.
+    pub this: bool,
     /// The address of the array literal the instruction allocates, where the caller placed it (an arena or a
     /// stack slot, by the literal's lifetime): the row's allocation is that word (`Frame::allocate_value`).
     pub allocated: Option<ir::Value>,
@@ -193,7 +204,11 @@ impl ClosedPlans {
             return None;
         }
         match self.element_read {
-            Some(ElementAt::Sealed(place) | ElementAt::Indexed(place)) => {
+            Some(
+                ElementAt::Sealed(place)
+                | ElementAt::Indexed(place)
+                | ElementAt::Through { element: place, .. },
+            ) => {
                 return Some((word, held_rep(place.held)));
             }
             Some(ElementAt::Known(_, rep)) => return Some((word, rep)),
@@ -308,6 +323,13 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
     fn this(&mut self, _stage: &mut Emit<'_, '_>) -> ir::Value {
         unreachable!("a closed register row reads no this")
+    }
+    /// A closed function's object `this` is the word the caller holds for it: no test.
+    fn this_value(&mut self, stage: &mut Emit<'_, '_>) -> Option<(ir::Value, Rep)> {
+        if !self.plans.this {
+            return None;
+        }
+        Some((self.homes.this(stage.builder)?, Rep::Word))
     }
     fn define_this(&mut self, _stage: &mut Emit<'_, '_>, _destination: Register, _this: ir::Value) {
         unreachable!("a closed register row reads no this")
@@ -481,6 +503,15 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 let address = staged::sealed::element(stage, array, index);
                 Some(staged::sealed::read(stage, address, place))
             }
+            ElementAt::Through { values, element } => {
+                let array = self.word(stage, base);
+                let (index, Rep::Int32) = self.operand(stage, key)? else {
+                    return None;
+                };
+                let values = staged::sealed::read(stage, array, values);
+                let address = staged::sealed::element(stage, values, index);
+                Some(staged::sealed::read(stage, address, element))
+            }
         }
     }
 }
@@ -514,6 +545,18 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             FieldAt::Known(Some((word, _))) => Some(word),
             FieldAt::Known(None) => Some(stage.constant(0)),
             FieldAt::Sealed(_) => None,
+        }
+    }
+    /// A local base (a local read fused into the lookup) is the address the caller's frame slot holds.
+    fn local_base(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        slot: u16,
+        _miss: ir::Block,
+    ) -> Option<ir::Value> {
+        match self.homes.local_load(stage.builder, slot)? {
+            (word, Rep::Word) => Some(word),
+            _ => None,
         }
     }
     /// A binary64 place takes the Number word of an int32 or binary64 register.
@@ -688,8 +731,8 @@ pub fn step(
         Some(Decoder::Property) => plans.field.is_some() || plans.store.is_some(),
         Some(Decoder::Call) => plans.call,
         Some(Decoder::Generic) => plans.generic || plans.number.is_some(),
-        Some(Decoder::Value) => plans.number.is_some(),
-        Some(Decoder::Names | Decoder::Local) => plans.environment,
+        Some(Decoder::Value) => plans.number.is_some() || plans.this,
+        Some(Decoder::Names | Decoder::Local) => plans.environment || plans.store.is_some(),
         Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
         Some(Decoder::Element) => plans.element_read.is_some(),
         _ => false,
@@ -706,7 +749,12 @@ pub fn step(
         ),
         _ => staged::Operation::<ir::Value, EmitProof>::decode(instruction, context),
     };
-    let Some(operation) = decoded.map(|operation| operation.initialized(plans.initialized)) else {
+    let Some(operation) = decoded.map(|operation| {
+        operation
+            .initialized(plans.initialized)
+            .defined(&plans)
+            .decided(plans.truth)
+    }) else {
         return Ok(None);
     };
     let mut stage = Emit {

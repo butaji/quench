@@ -5,11 +5,11 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
 use super::lower::{Edge, Key};
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir};
+use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
-    ControlFlowLayout, Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow,
+    ControlFlowLayout, Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow, Traits,
     WideInstruction,
 };
 use quench_runtime::staged::sealed;
@@ -45,15 +45,14 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
-    /// The place of field `atom` of an object of kind `object` (one class, or a union whose classes
-    /// keep it at one place), and the field's kind.
-    fn field_place(&self, object: &Val, atom: u32) -> Result<(sealed::Place, Val), String> {
+    /// The byte offset and kind of field `atom` of an object of kind `object` (one class, or a union whose classes
+    /// keep it at one place).
+    fn field_of(&self, object: &Val, atom: u32) -> Result<(usize, Val), String> {
         let classes: Vec<u32> = match object {
             Val::Union(classes) => classes.to_vec(),
             object => vec![object.class().ok_or("a field of no object")?],
         };
-        let (offset, kind) = self.module.analysis.field_place(&classes, atom)?;
-        Ok((super::object_emit::place(offset, &kind)?, kind))
+        self.module.analysis.field_place(&classes, atom)
     }
 
     /// Where own field `atom` of closure `function` is in the closure's static record (`statics`): its place where
@@ -65,8 +64,8 @@ impl Emitter<'_, '_> {
             .analysis
             .facts
             .static_field(function, atom)
-            .ok_or("a closure's field no store wrote")?;
-        if kind.rank().is_none() && !kind.is_pointer() {
+            .ok_or("a field no store wrote (a closure's, or an intrinsic of Math)")?;
+        if kind.whole() {
             return Ok(None);
         }
         super::object_emit::place(index * super::heap::FIELD_BYTES, kind).map(Some)
@@ -83,12 +82,22 @@ impl Emitter<'_, '_> {
         if instruction.op().staged() != Some(Decoder::Property) {
             return Ok(None);
         }
+        // The base's home: a register, or a local (a fused local read) past the registers.
+        let registers = self.registers;
         let base = match instruction.field_lookup() {
-            Some(FieldLookup::Atom { base, .. }) => base.register_index(),
-            _ => instruction.field_store_register(),
+            Some(FieldLookup::Atom { base, .. }) => base
+                .register_index()
+                .map(usize::from)
+                .or_else(|| base.local_index().map(|slot| registers + usize::from(slot))),
+            _ => instruction.field_store_register().map(usize::from),
         };
         let Some(base) = base else { return Ok(None) };
-        let Val::Closure(function) = kinds::register(state, base)? else {
+        let Some(function) = self
+            .module
+            .analysis
+            .facts
+            .record(state.get(base).ok_or("a base past the frame")?)
+        else {
             return Ok(None);
         };
         let fields = self
@@ -104,7 +113,7 @@ impl Emitter<'_, '_> {
             fields * super::heap::FIELD_BYTES,
             self.module.pointer,
         );
-        Ok(Some((usize::from(base), record)))
+        Ok(Some((base, record)))
     }
 
     /// The property plans of the instruction at `pc` (`closed::ClosedPlans`), read off the layout facts: a
@@ -140,9 +149,23 @@ impl Emitter<'_, '_> {
                     ..ClosedPlans::default()
                 });
             }
+            // `this` of a function whose `this` is an object: the word the frame holds (`Homes::this`).
+            Some(Decoder::Value) if instruction.op().traits().has(Traits::THIS_LEAF) => {
+                return Ok(ClosedPlans {
+                    this: self.kinds.this.is_pointer(),
+                    ..ClosedPlans::default()
+                });
+            }
             Some(Decoder::Value) => return self.value_plan(pc, state, instruction),
             // An environment local and a frame local are frame slots; a checked row on a slot the edge proved
             // initialized is its plain row (the fact names its slot, so it applies to that slot's local rows alone).
+            // A literal's field definition writes the field's place, as a store does (`Operation::defined`).
+            Some(Decoder::Names) if instruction.op().traits().has(Traits::OWN_FIELD_WRITE) => {
+                return Ok(ClosedPlans {
+                    store: Some(self.field_store(state, instruction)?),
+                    ..ClosedPlans::default()
+                });
+            }
             Some(Decoder::Names | Decoder::Local) => {
                 let initialized = self.module.analysis.bodies.initialized(
                     self.index,
@@ -155,6 +178,13 @@ impl Emitter<'_, '_> {
                 });
             }
             Some(Decoder::Literal) => return self.literal_plan(pc, state, instruction),
+            // A truthiness branch on a register whose kind decides it is decided (`Operation::decided`).
+            Some(Decoder::Flow) if instruction.op().traits().has(Traits::TRUTHINESS_JUMP) => {
+                return Ok(ClosedPlans {
+                    truth: kinds::register(state, instruction.register_a())?.truth(),
+                    ..ClosedPlans::default()
+                });
+            }
             Some(Decoder::Element) => return self.element_plan(pc, state, instruction),
             _ => return Ok(ClosedPlans::default()),
         }
@@ -182,15 +212,41 @@ impl Emitter<'_, '_> {
             return Err("a field read by site".into());
         };
         let result = self.after(pc)?[usize::from(instruction.result_register())].clone();
-        if matches!(result, Val::Closure(_) | Val::Prototype(_) | Val::Method(_)) {
+        if matches!(
+            result,
+            Val::Closure(_) | Val::Prototype(_) | Val::Method(_) | Val::Push(_)
+        ) {
             return Ok(FieldAt::Known(None));
         }
-        let kind = match base.register_index() {
-            Some(register) => kinds::register(state, register)?,
-            None => self.kinds.this.clone(),
+        // An array's length: a growing array's record holds it; a fixed literal's is its count, Static.
+        if let Val::Length(site) = result {
+            if self.module.analysis.facts.grown(site).is_some() {
+                return Ok(FieldAt::Sealed(sealed::Place::word(
+                    super::heap::GROWN_LENGTH,
+                    sealed::Held::Int32,
+                )));
+            }
+            let code = self.module.analysis.bodies.code(site.0);
+            let Some((_, quench_runtime::staged::Allocation::Array { length, .. })) = code
+                .get(site.1 as usize)
+                .and_then(|literal| quench_runtime::staged::Allocation::decode(*literal, &[]))
+            else {
+                return Err("a length of no array literal".into());
+            };
+            let length = code::constant(self.b, ir::types::I32, i64::from(length));
+            return Ok(FieldAt::Known(Some((length, Rep::Int32))));
+        }
+        let registers = self.registers;
+        let kind = match (base.register_index(), base.local_index()) {
+            (Some(register), _) => kinds::register(state, register)?,
+            (None, Some(slot)) => state
+                .get(registers + usize::from(slot))
+                .cloned()
+                .ok_or("a local past the frame")?,
+            (None, None) => self.kinds.this.clone(),
         };
-        if let Val::Closure(function) = kind {
-            return Ok(match self.static_place(function, atom)? {
+        if let Some(record) = self.module.analysis.facts.record(&kind) {
+            return Ok(match self.static_place(record, atom)? {
                 Some(place) => FieldAt::Sealed(place),
                 None => FieldAt::Known(None),
             });
@@ -201,28 +257,36 @@ impl Emitter<'_, '_> {
                 _ => None,
             }));
         }
-        Ok(FieldAt::Sealed(self.field_place(&kind, atom)?.0))
+        let (offset, field) = self.field_of(&kind, atom)?;
+        // A field every write fills with one value the build holds whole folds, as its stores do.
+        if field.whole() {
+            return Ok(FieldAt::Known(None));
+        }
+        Ok(FieldAt::Sealed(super::object_emit::place(offset, &field)?))
     }
 
     /// Where a named store goes: its field's place, where the value's kind is one the field holds; a
     /// store to a prototype writes a method, a Static fact the build folded (`heap::Facts::methods`).
     fn field_store(&self, state: &[Val], instruction: WideInstruction) -> Result<StoreAt, String> {
-        let target = match instruction.field_store_register() {
+        let target = match super::heap::written_object(instruction) {
             Some(register) => kinds::register(state, register)?,
             None => self.kinds.this.clone(),
         };
         if matches!(target, Val::Prototype(_)) {
             return Ok(StoreAt::Folded);
         }
-        if let Val::Closure(function) = target {
-            return Ok(
-                match self.static_place(function, instruction.atom_index())? {
-                    Some(place) => StoreAt::Sealed(place),
-                    None => StoreAt::Folded,
-                },
-            );
+        if let Some(record) = self.module.analysis.facts.record(&target) {
+            return Ok(match self.static_place(record, instruction.atom_index())? {
+                Some(place) => StoreAt::Sealed(place),
+                None => StoreAt::Folded,
+            });
         }
-        let (place, field) = self.field_place(&target, instruction.atom_index())?;
+        let (offset, field) = self.field_of(&target, instruction.atom_index())?;
+        // A field every write fills with one value the build holds whole (a closure, a text) folds.
+        if field.whole() {
+            return Ok(StoreAt::Folded);
+        }
+        let place = super::object_emit::place(offset, &field)?;
         let value = kinds::register(state, instruction.register_a())?;
         let holds = match (value.rank(), field.rank()) {
             (Some(from), Some(to)) => from <= to,

@@ -1,9 +1,11 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
-use super::kinds::{Context, INT32, Piece, RANK_INT32, Val, constant, operand, register};
+use super::kinds::{constant, operand, register, Context, Piece, Val, INT32, RANK_INT32};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
-use quench_runtime::staged::{Domain, NegativeZero, NumberOperation, Overflow, numeric};
+use quench_runtime::staged::{
+    numeric, Allocation, Domain, NegativeZero, NumberOperation, Overflow,
+};
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 
@@ -175,6 +177,18 @@ pub(super) fn value(
     {
         return local(cx, state, instruction);
     }
+    // An array literal is its site's words; an empty object literal an object of its site's class (`Bodies::literals`).
+    match Allocation::decode(instruction, &[]) {
+        Some((_, Allocation::Array { .. })) => return Ok(Val::Array(cx.function, pc as u32)),
+        Some((_, Allocation::Empty)) => {
+            return cx
+                .bodies
+                .literal_class(cx.function, pc)
+                .map(Val::Object)
+                .ok_or_else(|| "an object literal at no site".into());
+        }
+        _ => {}
+    }
     Ok(match instruction.op() {
         Op::LoadConst => constant(cx.program, instruction.constant_index()),
         Op::Move => register(state, instruction.register_b())?,
@@ -185,7 +199,6 @@ pub(super) fn value(
         Op::IncDec => inc_dec(state, instruction)?,
         Op::Binary => binary(cx, pc, instruction, state)?,
         Op::LoadThis => cx.this.clone(),
-        Op::MakeArray => Val::Array(cx.function, pc as u32),
         _ => host_value(cx, state, instruction)?,
     })
 }
@@ -219,6 +232,7 @@ fn load_name(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, Stri
     match cx.program.atoms.get(instruction.atom_index() as usize) {
         Some("process") => Ok(Val::Process),
         Some("console") => Ok(Val::Console),
+        Some("Math") => Ok(Val::Math),
         name => Err(format!("the global {name:?}")),
     }
 }
@@ -233,7 +247,14 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
     let base = match base.register_index() {
         Some(register) => super::kinds::register(state, register)?,
         None if base == quench_runtime::bytecode::FieldBase::THIS => cx.this.clone(),
-        None => return Err("a field of no register".into()),
+        // A local base (a local read fused into the lookup): the frame's local, past its registers.
+        None => match base.local_index() {
+            Some(slot) => state
+                .get(cx.registers + usize::from(slot))
+                .cloned()
+                .ok_or("a local past the frame")?,
+            None => return Err("a field of no register".into()),
+        },
     };
     if base.is_pointer() {
         return super::heap::load_field(cx, &base, atom);
@@ -244,6 +265,13 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         (Val::Closure(function), _) => cx
             .facts
             .static_field(function, atom)
+            .map_or(Val::Unset, |(_, kind)| kind.clone()),
+        // A field the program stored on `Math`, nothing before its store is joined; an intrinsic no store writes
+        // (`Math.floor`) has no place, so its read declines where it is emitted (`Emitter::static_place`).
+        (Val::Math, _) => cx
+            .facts
+            .record(&Val::Math)
+            .and_then(|record| cx.facts.static_field(record, atom))
             .map_or(Val::Unset, |(_, kind)| kind.clone()),
         // A base no round has solved yet (an element before its definitions are joined).
         (Val::Unset, _) => Val::Unset,
@@ -264,6 +292,20 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
     ) {
         (Val::Argv, index) if index.rank().is_some() => Ok(Val::Argument),
         // At an index the build fixes, the element there; at one a range bounds, the join of those it may read.
+        // A growing array's index must be one a comparison bounded below its length (`Val::Below`).
+        (Val::Array(function, pc), Val::Int(_)) if cx.facts.grown((function, pc)).is_some() => {
+            Err("an index of a growing array no comparison bounded below its length".into())
+        }
+        // An index below the array's length reads one of its values: the join of their kinds.
+        (Val::Array(function, pc), Val::Below(site, _)) if site == (function, pc) => {
+            Ok(cx.facts.values(site))
+        }
+        // An array of no element yet, which a later round may find a push grows: nothing so far.
+        (Val::Array(function, pc), Val::Int(_))
+            if cx.facts.element((function, pc), 0).is_none() =>
+        {
+            Ok(Val::Unset)
+        }
         (Val::Array(function, pc), Val::Int(range)) => {
             match static_index(cx, instruction.operand_c()) {
                 Some(index) => Ok(cx
@@ -323,7 +365,7 @@ pub(super) fn masked(range: IntRange) -> Result<u32, String> {
 pub(super) fn bounded(
     cx: &Context<'_>,
     state: &[Val],
-    instruction: WideInstruction,
+    (pc, instruction): (usize, WideInstruction),
     taken: bool,
 ) -> Vec<Val> {
     let mut state = state.to_vec();
@@ -351,10 +393,59 @@ pub(super) fn bounded(
         if let Some(range) =
             IntRange::bounds(i64::MIN, above.max - 1).and_then(|bound| below.intersect(bound))
         {
-            state[usize::from(register)] = Val::Int(range);
+            // At least 0 and below an array's length: an index in its bounds (`Val::Below`).
+            let kind = match operand(cx, &state, high) {
+                Ok(Val::Length(site)) if range.min >= 0 => Val::Below(site, range),
+                _ => Val::Int(range),
+            };
+            // The local the register was loaded from holds the same value until the comparison.
+            if let Some(local) = loaded_local(cx, pc, register) {
+                state[local] = kind.clone();
+            }
+            state[usize::from(register)] = kind;
         }
     }
     state
+}
+
+/// The home past the registers of the local that the instruction before `pc` in its block loaded into `register`,
+/// where nothing between rewrote the register or the local and no jump lands between: the comparison at `pc` reads
+/// the local's value, so what it proves of the register it proves of the local.
+fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option<usize> {
+    let code = cx.bodies.code(cx.function);
+    let lands = |at: usize| {
+        code.iter().enumerate().any(|(from, instruction)| {
+            let mut hit = false;
+            quench_runtime::bytecode::for_each_instruction_successor(from, *instruction, |to| {
+                hit |= to == at && from + 1 != at;
+            });
+            hit
+        })
+    };
+    let mut at = pc;
+    while at > 0 {
+        if lands(at) {
+            return None;
+        }
+        at -= 1;
+        let instruction = code[at];
+        let traits = instruction.op().traits();
+        if traits.has(Traits::FRAME_LOCAL_LOAD) && instruction.result_register() == register {
+            let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
+            let rewritten = code[at + 1..pc].iter().any(|later| {
+                later.op().traits().has(Traits::STORES_LOCAL_SLOT)
+                    && usize::from(quench_runtime::staged::window_slot(later.imm())) == slot
+            });
+            return (!rewritten).then_some(cx.registers + slot);
+        }
+        if instruction.result_register() == register
+            || instruction.op().control_flow_layout()
+                != quench_runtime::bytecode::ControlFlowLayout::Fallthrough
+        {
+            return None;
+        }
+    }
+    None
 }
 
 /// The kind `++` or `--` defines: an int32 where the operand's range keeps the step inside int32's (a
@@ -366,10 +457,13 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
             register(state, instruction.register_b())?,
             instruction.boolean_flag(),
         ) {
-            (Val::Int(range), Some(decrement)) => match if decrement {
-                range.subtract(one)
-            } else {
-                range.add(one)
+            (kind @ (Val::Int(_) | Val::Below(..) | Val::Length(_)), Some(decrement)) => match {
+                let range = kind.range().unwrap_or(IntRange::FULL);
+                if decrement {
+                    range.subtract(one)
+                } else {
+                    range.add(one)
+                }
             } {
                 Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
                 _ => Val::Number,
@@ -387,6 +481,15 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
         (Val::Argument, op) if op == U::UnaryPlus as u32 => Ok(Val::Number),
         (value, op) if op == U::UnaryPlus as u32 && value.rank().is_some() => Ok(value),
         (value, op) if op == U::UnaryNegation as u32 && value.rank().is_some() => Ok(Val::Number),
+        // `~` of an int32 is an int32 (ToInt32 is the identity on it): `-x - 1` over its range.
+        (value, op)
+            if op == U::BitwiseNot as u32
+                && value.rank() == Some(RANK_INT32)
+                && !matches!(value, Val::Wrapped(_)) =>
+        {
+            let range = value.range().unwrap_or(IntRange::FULL);
+            Ok(IntRange::bounds(-range.max - 1, -range.min - 1).map_or(INT32, Val::Int))
+        }
         (value, op) => Err(format!("unary operator {op} of {value:?}")),
     }
 }
@@ -436,7 +539,7 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         Val::Text(text) => vec![Piece::Text(text)],
         Val::Concat(pieces) => pieces.to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
-        Val::Int(_) | Val::Argument => vec![Piece::Value {
+        Val::Int(_) | Val::Length(_) | Val::Below(..) | Val::Argument => vec![Piece::Value {
             pc: pc as u32,
             side,
             kind: value,
@@ -451,7 +554,7 @@ pub(super) fn call(
     state: &[Val],
     pc: usize,
     instruction: WideInstruction,
-    calls: &mut Vec<super::kinds::Call>,
+    out: &mut super::kinds::Out,
 ) -> Result<Val, String> {
     if instruction.direct_eval() {
         return Err("a direct eval".into());
@@ -474,14 +577,33 @@ pub(super) fn call(
             } else {
                 Val::Undefined
             };
-            calls.push((function, arguments, this));
+            out.calls.push((function, arguments, this));
             Ok(cx
                 .functions
                 .get(function as usize)
                 .and_then(Option::as_ref)
                 .map_or(Val::Unset, |known| known.returns.clone()))
         }
-        Val::Method(atom) => super::union::call(cx, state, pc, instruction, atom, arguments, calls),
+        Val::Method(atom) => {
+            super::union::call(cx, state, pc, instruction, atom, arguments, &mut out.calls)
+        }
+        // A push appends one value the array's words hold (a number or a pointer) to an array literal of no
+        // elements, and answers its new length.
+        Val::Push(site) => {
+            let [value] = arguments.as_slice() else {
+                return Err("a push of other than one value".into());
+            };
+            if cx.facts.element(site, 0).is_some() {
+                return Err("a push to an array literal with elements".into());
+            }
+            if value.rank().is_none() && !value.is_pointer() && *value != Val::Unset {
+                return Err(format!("a push of {value:?}"));
+            }
+            out.facts.push(site, value);
+            Ok(Val::Int(
+                IntRange::bounds(1, IntRange::FULL.max).unwrap_or(IntRange::FULL),
+            ))
+        }
         Val::Unset => Ok(Val::Unset),
         callee => Err(format!("a call of {callee:?}")),
     }
@@ -501,6 +623,8 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
         Val::Text(_)
         | Val::Concat(_)
         | Val::Int(_)
+        | Val::Length(_)
+        | Val::Below(..)
         | Val::Argument
         | Val::Undefined
         | Val::Unset => Ok(()),

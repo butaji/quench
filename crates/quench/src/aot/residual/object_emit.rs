@@ -3,14 +3,14 @@
 //! as `this`; a comparison's value is a byte; an array literal is its words, each read at the
 //! index the build fixes (`ops::static_index`) with no bounds test.
 use super::emit::{Emitter, Held};
-use super::heap::FIELD_BYTES;
-use super::kinds::{self, RANK_NUMBER, Val};
+use super::heap::{FIELD_BYTES, GROWN_VALUES, GROWN_WORDS};
+use super::kinds::{self, Val, RANK_NUMBER};
 use super::lower::{Edge, Key};
 use super::ops;
-use quench_layers::engine::closed::{ClosedPlans, ElementAt, ElementWrite, Rep};
+use quench_layers::engine::closed::{self, ClosedPlans, ElementAt, ElementWrite, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
-use quench_runtime::staged::{Allocation, sealed};
+use quench_runtime::staged::{sealed, Allocation};
 
 /// Bytes of the stack slot an argument's length is read from: the length is a 64-bit count.
 const LENGTH_SLOT_BYTES: u32 = 8;
@@ -39,15 +39,6 @@ impl Emitter<'_, '_> {
         let bytes = self.edge_call(Edge::Argument, &[index, length_at, entry, entry_length])[0];
         let length = code::slot_word(self.b, pointer, length_at);
         Ok(Held::Bytes(bytes, length))
-    }
-
-    /// The function's object `this`.
-    pub(super) fn this(&mut self) -> Held {
-        if !self.kinds.this.is_pointer() {
-            return Held::Known;
-        }
-        let var = self.vars.get(self.b, Key::This);
-        Held::Pointer(self.b.use_var(var))
     }
 
     /// `bytes` for the object the instruction at `pc` builds. A function that owns its objects
@@ -89,8 +80,48 @@ impl Emitter<'_, '_> {
         instruction: WideInstruction,
     ) -> Result<ClosedPlans, String> {
         match Allocation::decode(instruction, &[]) {
+            // A growing array is its record (length, values' address, capacity), empty: the push edge grows it.
+            Some((_, Allocation::Array { .. }))
+                if self
+                    .module
+                    .analysis
+                    .facts
+                    .grown((self.index, pc as u32))
+                    .is_some() =>
+            {
+                let allocated = self.allocate(pc, GROWN_WORDS * FIELD_BYTES);
+                let zero = code::constant(self.b, self.module.pointer, 0);
+                for word in 0..GROWN_WORDS {
+                    closed::field_write(
+                        self.b,
+                        allocated,
+                        sealed::Place::word(word, sealed::Held::Word),
+                        zero,
+                    );
+                }
+                return Ok(ClosedPlans {
+                    allocated: Some(allocated),
+                    ..ClosedPlans::default()
+                });
+            }
             Some((_, Allocation::Array { length, .. })) => {
                 let allocated = self.allocate(pc, (length as usize).max(1) * FIELD_BYTES);
+                return Ok(ClosedPlans {
+                    allocated: Some(allocated),
+                    ..ClosedPlans::default()
+                });
+            }
+            // An empty object literal is an object of its site's class (`Bodies::literal_class`), allocated as a
+            // construction's is; its definitions then write its fields' places.
+            Some((_, Allocation::Empty)) => {
+                let class = self
+                    .module
+                    .analysis
+                    .bodies
+                    .literal_class(self.index, pc)
+                    .ok_or("an object literal at no site")?;
+                let allocated = self.allocate(pc, self.module.analysis.object_bytes(class));
+                self.tag(allocated, class);
                 return Ok(ClosedPlans {
                     allocated: Some(allocated),
                     ..ClosedPlans::default()
@@ -169,6 +200,27 @@ impl Emitter<'_, '_> {
         else {
             return self.argument_plan(at, state, instruction);
         };
+        // An index a comparison bounded below the array's length reads one of its values, with no test: a fixed
+        // literal's words, or a growing array's values through its record.
+        let below = match kinds::operand(&self.context(), state, instruction.operand_c()) {
+            Ok(Val::Below(site, _)) => site == (function, pc),
+            _ => false,
+        };
+        if below {
+            let site = (function, pc);
+            let element = place(0, &self.module.analysis.facts.values(site))?;
+            let at = match self.module.analysis.facts.grown(site) {
+                Some(_) => ElementAt::Through {
+                    values: sealed::Place::word(GROWN_VALUES, sealed::Held::Word),
+                    element,
+                },
+                None => ElementAt::Indexed(element),
+            };
+            return Ok(ClosedPlans {
+                element_read: Some(at),
+                ..ClosedPlans::default()
+            });
+        }
         let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
             // A key whose range is masked into the literal reads the union of the elements it reaches.
             let Ok(Val::Int(range)) =
