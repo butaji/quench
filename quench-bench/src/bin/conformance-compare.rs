@@ -164,20 +164,8 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
                 .ok_or_else(|| format!("{argument} needs a value"))
         };
         match argument.as_str() {
-            "--suite" => {
-                suite = Some(match value()?.as_str() {
-                    "test262" => Suite::Test262,
-                    "wasm" => Suite::Wasm,
-                    other => return Err(format!("unknown suite {other}")),
-                })
-            }
-            "--mode" => {
-                mode = Some(match value()?.as_str() {
-                    "no-jit" => Mode::NoJit,
-                    "jit" => Mode::Jit,
-                    other => return Err(format!("unknown mode {other}")),
-                })
-            }
+            "--suite" => suite = Some(suite_named(&value()?)?),
+            "--mode" => mode = Some(mode_named(&value()?)?),
             "--out" => out = Some(PathBuf::from(value()?)),
             "--quench" => quench = Some(PathBuf::from(value()?)),
             "--node" => node = Some(PathBuf::from(value()?)),
@@ -216,6 +204,24 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
             .map_err(|error| error.to_string())?
             .with_file_name("rss-exec"),
     })
+}
+
+/// The suite a `--suite` value names.
+fn suite_named(name: &str) -> Result<Suite, String> {
+    match name {
+        "test262" => Ok(Suite::Test262),
+        "wasm" => Ok(Suite::Wasm),
+        other => Err(format!("unknown suite {other}")),
+    }
+}
+
+/// The mode a `--mode` value names.
+fn mode_named(name: &str) -> Result<Mode, String> {
+    match name {
+        "no-jit" => Ok(Mode::NoJit),
+        "jit" => Ok(Mode::Jit),
+        other => Err(format!("unknown mode {other}")),
+    }
 }
 
 /// The output directory must not exist yet: a run never reuses another's results.
