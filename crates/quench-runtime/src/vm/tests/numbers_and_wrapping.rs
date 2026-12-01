@@ -155,11 +155,7 @@ if(!threw)throw Error('strict synthetic self binding');
     }
 }
 
-#[test]
-fn json_parse_values_follow_layouts_strings_numbers_and_depth() {
-    // Keys the parse predicts from earlier objects (prefixes, escapes, alternation, repeats,
-    // index keys) build the layouts Node does; repeated strings stay equal values while
-    // containers stay distinct; numbers round as Node's; nesting is bounded by memory only.
+fn source_literal_of_json_parse_values_follow_layouts_strings_numbers_and_depth() -> &'static str {
     let source = r##"
 const out = [];
 const keys = (text) => JSON.parse(text).map((o) => Object.keys(o).join('|') + '=' + Object.values(o).join('|')).join(' ');
@@ -197,6 +193,15 @@ while (value !== null) { value = value.a; depth++; }
 out.push(depth);
 print(JSON.stringify(out));
 "##;
+    source
+}
+
+#[test]
+fn json_parse_values_follow_layouts_strings_numbers_and_depth() {
+    // Keys the parse predicts from earlier objects (prefixes, escapes, alternation, repeats,
+    // index keys) build the layouts Node does; repeated strings stay equal values while
+    // containers stay distinct; numbers round as Node's; nesting is bounded by memory only.
+    let source = source_literal_of_json_parse_values_follow_layouts_strings_numbers_and_depth();
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(
