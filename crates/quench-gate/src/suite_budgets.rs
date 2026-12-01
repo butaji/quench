@@ -264,54 +264,67 @@ fn judge_metric(
 ) -> Reading {
     let name = format!("{bench} {mode} {}", metric.name());
     match (missed, listed) {
-        (None, _) => Reading {
-            failure: None,
-            word: "no peer",
-            rank: RANK_NO_PEER,
-            miss: None,
-            met: false,
-        },
-        (Some(false), None) => Reading {
-            failure: None,
-            word: "ok",
-            rank: RANK_OK,
-            miss: None,
-            met: false,
-        },
-        (Some(false), Some(_)) => Reading {
-            failure: Some(format!(
+        (None, _) => reading(None, "no peer", RANK_NO_PEER, None, false),
+        (Some(false), None) => reading(None, "ok", RANK_OK, None, false),
+        (Some(false), Some(_)) => reading(
+            Some(format!(
                 "{name}: {current} meets its target; remove it from {debt_file}"
             )),
-            word: "remove it",
-            rank: RANK_FAILURE,
-            miss: None,
-            met: true,
-        },
-        (Some(true), None) => Reading {
-            failure: Some(format!(
+            "remove it",
+            RANK_FAILURE,
+            None,
+            true,
+        ),
+        (Some(true), listed) => judge_miss(&name, debt_file, metric, current, listed),
+    }
+}
+
+/// A missed target: a new miss, a regression of a listed one, or the listed debt itself.
+fn judge_miss(
+    name: &str,
+    debt_file: &str,
+    metric: Metric,
+    current: f64,
+    listed: Option<f64>,
+) -> Reading {
+    match listed {
+        None => reading(
+            Some(format!(
                 "{name}: {current} misses its target and is not listed in {debt_file}"
             )),
-            word: "NEW MISS",
-            rank: RANK_FAILURE,
-            miss: Some(current),
-            met: false,
-        },
-        (Some(true), Some(recorded)) if worse(metric, current, recorded) => Reading {
-            failure: Some(format!(
+            "NEW MISS",
+            RANK_FAILURE,
+            Some(current),
+            false,
+        ),
+        Some(recorded) if worse(metric, current, recorded) => reading(
+            Some(format!(
                 "{name}: {current} is worse than the recorded {recorded}"
             )),
-            word: "REGRESSED",
-            rank: RANK_FAILURE,
-            miss: Some(current),
-            met: false,
-        },
-        (Some(true), Some(_)) => Reading {
-            failure: None,
-            word: "debt",
-            rank: RANK_DEBT,
-            miss: Some(current),
-            met: false,
-        },
+            "REGRESSED",
+            RANK_FAILURE,
+            Some(current),
+            false,
+        ),
+        Some(_) => reading(None, "debt", RANK_DEBT, Some(current), false),
+    }
+}
+
+/// A metric's reading with its failure (if any), report word, row rank, missed value and whether
+/// it meets its target.
+fn reading(
+    failure: Option<String>,
+    word: &'static str,
+    rank: u8,
+    miss: Option<f64>,
+    met: bool,
+) -> Reading {
+    Reading {
+        failure,
+        word,
+        rank,
+        miss,
+        met,
     }
 }
 
@@ -353,7 +366,6 @@ fn judge(
     comparators: &Comparators,
     debt: &Debt,
 ) -> Judgement {
-    let debt_file = suite.debt;
     let mut rows = Vec::new();
     let mut failures = Vec::new();
     let mut misses = BTreeMap::new();
@@ -376,21 +388,45 @@ fn judge(
         );
         rows.push(row);
     }
-    failures.extend(stale(debt, scores, ir, debt_file));
-    // Worst first: failures, then listed misses, then rows without a peer, then ok; within a rank,
-    // the lowest score ratio first.
-    let worst = |row: &Row| row.score_ratio.unwrap_or(f64::NEG_INFINITY);
-    rows.sort_by(|a, b| {
-        a.rank
-            .cmp(&b.rank)
-            .then_with(|| worst(a).total_cmp(&worst(b)))
-    });
+    failures.extend(stale(debt, scores, ir, suite.debt));
+    sort_worst_first(&mut rows);
     Judgement {
         rows,
         failures,
         misses,
         met,
     }
+}
+
+/// Rewrites the debt file with `next` (under its header, or the suite's default for a new file)
+/// when that changes its text `before`.
+fn write_debt_file(
+    path: &std::path::Path,
+    before: &str,
+    suite: &Suite,
+    next: &Debt,
+) -> Result<(), String> {
+    let head = if before.is_empty() {
+        suite.default_header()
+    } else {
+        header(before)
+    };
+    let text = render_debt(&head, next);
+    if text != before {
+        fs::write(path, &text).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// Worst first: failures, then listed misses, then rows without a peer, then ok; within a rank,
+/// the lowest score ratio first.
+fn sort_worst_first(rows: &mut [Row]) {
+    let worst = |row: &Row| row.score_ratio.unwrap_or(f64::NEG_INFINITY);
+    rows.sort_by(|a, b| {
+        a.rank
+            .cmp(&b.rank)
+            .then_with(|| worst(a).total_cmp(&worst(b)))
+    });
 }
 
 /// The entries of the debt list this sweep did not measure: they are stale, and the list must drop them.
@@ -586,16 +622,7 @@ fn budgets(config: &Config, suite: &Suite) -> Verdict {
     }
 
     let next = shrink::shrink(&recorded, &judgement, &ir);
-    let head = if before.is_empty() {
-        suite.default_header()
-    } else {
-        header(&before)
-    };
-    let text = render_debt(&head, &next);
-    if text != before {
-        fs::write(&debt_path, &text)
-            .map_err(|error| format!("{}: {error}", debt_path.display()))?;
-    }
+    write_debt_file(&debt_path, &before, suite, &next)?;
     // The written list is judged too: a miss it still does not hold fails the write.
     let rewritten = judge(suite, &scores, &ir, &comparators, &next);
     let note = format!(
