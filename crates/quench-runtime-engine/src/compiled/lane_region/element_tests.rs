@@ -370,10 +370,6 @@ fn version_compares(function: &ir::Function, instructions: &[ir::Inst]) -> usize
         .count()
 }
 
-/// The region of the innermost loop of `source` over `views`, with the feedback a previous body left:
-/// `left_header` records that the loop's header is one a previous body left at (`generic`), and
-/// `entry_bounds` is false once its entries were declined (`LoopTier::missed_entry`): either way the
-/// loop's entry proves no index.
 fn generic_headers(left_header: bool, header: usize) -> Vec<usize> {
     if left_header {
         vec![header]
@@ -382,6 +378,10 @@ fn generic_headers(left_header: bool, header: usize) -> Vec<usize> {
     }
 }
 
+/// The region of the innermost loop of `source` over `views`, with the feedback a previous body left:
+/// `left_header` records that the loop's header is one a previous body left at (`generic`), and
+/// `entry_bounds` is false once its entries were declined (`LoopTier::missed_entry`): either way the
+/// loop's entry proves no index.
 fn region_with_feedback(
     source: &str,
     views: ElementViews,
