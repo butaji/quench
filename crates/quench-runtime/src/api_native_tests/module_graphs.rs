@@ -3,6 +3,44 @@
 use super::*;
 use crate::ext_traits::*;
 
+/// Requires that the prepared script's secrets, prototypes and error stacks keep each
+/// realm's objects apart while the same realm reuses its own secret.
+fn assert_prepared_script_objects_are_separate(
+    context: &mut NativeContext<'_>,
+    left: RootId,
+    again: RootId,
+    right: RootId,
+) -> Result<(), RootedError> {
+    let property = |context: &mut NativeContext<'_>, object, name| {
+        let key = context.string_rooted(name);
+        context.get_property_rooted(object, key)
+    };
+    let left_secret = property(context, left, "secret")?;
+    let same_secret = property(context, again, "secret")?;
+    let right_secret = property(context, right, "secret")?;
+    assert_eq!(
+        context.rooted_value(left_secret),
+        context.rooted_value(same_secret)
+    );
+    assert_ne!(
+        context.rooted_value(left_secret),
+        context.rooted_value(right_secret)
+    );
+    for name in ["array", "error"] {
+        let left = property(context, left, name)?;
+        let right = property(context, right, name)?;
+        let left = context.prototype_rooted(left)?;
+        let right = context.prototype_rooted(right)?;
+        assert_ne!(context.rooted_value(left), context.rooted_value(right));
+    }
+    for object in [left, right] {
+        let error = property(context, object, "error")?;
+        let stack = property(context, error, "stack")?;
+        assert!(context.to_string(stack)?.contains("prepared-host.js"));
+    }
+    Ok(())
+}
+
 pub(super) fn prepared_script_host(state: Rc<RefCell<PreparedScriptState>>) -> TestHost {
     TestHost::default()
         .with_state(state)
@@ -34,30 +72,27 @@ pub(super) fn prepared_script_host(state: Rc<RefCell<PreparedScriptState>>) -> T
             let again = context.call_rooted(left_factory, undefined, &[two])?;
             let right = context.call_rooted(right_factory, undefined, &[two])?;
             context.collect()?;
-            let property = |context: &mut NativeContext<'_>, object, name| {
-                let key = context.string_rooted(name);
-                context.get_property_rooted(object, key)
-            };
-            let left_secret = property(context, left, "secret")?;
-            let same_secret = property(context, again, "secret")?;
-            let right_secret = property(context, right, "secret")?;
-            assert_eq!(context.rooted_value(left_secret), context.rooted_value(same_secret));
-            assert_ne!(context.rooted_value(left_secret), context.rooted_value(right_secret));
-            for name in ["array", "error"] {
-                let left = property(context, left, name)?;
-                let right = property(context, right, name)?;
-                let left = context.prototype_rooted(left)?;
-                let right = context.prototype_rooted(right)?;
-                assert_ne!(context.rooted_value(left), context.rooted_value(right));
-            }
-            for object in [left, right] {
-                let error = property(context, object, "error")?;
-                let stack = property(context, error, "stack")?;
-                assert!(context.to_string(stack)?.contains("prepared-host.js"));
-            }
+            assert_prepared_script_objects_are_separate(context, left, again, right)?;
             state.borrow_mut().script = Some(prepared);
             Ok(())
         })
+}
+
+/// Requires that `error` captured `source` as its line `line` of `same-source-name.js`.
+fn assert_captured_source_position(
+    context: &mut NativeContext<'_>,
+    error: RootId,
+    source: &str,
+    line: u32,
+) -> Result<(), RootedError> {
+    let position = context
+        .error_source_position_rooted(error)?
+        .expect("captured source");
+    assert_eq!(position.source_line.as_deref(), Some(source));
+    assert_eq!(position.script_name.as_deref(), Some("same-source-name.js"));
+    assert_eq!(position.line_number, line);
+    assert_eq!(position.column_number, 1);
+    Ok(())
 }
 
 pub(super) fn error_source_host() -> TestHost {
@@ -80,18 +115,8 @@ pub(super) fn error_source_host() -> TestHost {
             // The metadata owns immutable source text, not a lookup by a reusable filename
             // or a borrowed Script slot. Collection and later compilation must preserve it.
             context.collect()?;
-            for (error, source, line) in [
-                (first, first_source, 1),
-                (second, second_source.trim_start(), 2),
-            ] {
-                let position = context
-                    .error_source_position_rooted(error)?
-                    .expect("captured source");
-                assert_eq!(position.source_line.as_deref(), Some(source));
-                assert_eq!(position.script_name.as_deref(), Some("same-source-name.js"));
-                assert_eq!(position.line_number, line);
-                assert_eq!(position.column_number, 1);
-            }
+            assert_captured_source_position(context, first, first_source, 1)?;
+            assert_captured_source_position(context, second, second_source.trim_start(), 2)?;
             let eval = context.evaluate_script_rooted("new Error('eval')", "named-eval.js")?;
             context.collect()?;
             let position = context
@@ -102,6 +127,29 @@ pub(super) fn error_source_host() -> TestHost {
             assert_eq!((position.line_number, position.column_number), (1, 1));
             Ok(())
         })
+}
+
+/// Requires that the class from two evaluations of one compiled script yields distinct
+/// classes whose instances keep their own private fields.
+fn assert_compiled_class_instances_are_fresh(
+    context: &mut NativeContext<'_>,
+    left: RootId,
+    again: RootId,
+) -> Result<(), RootedError> {
+    let get = |context: &mut NativeContext<'_>, object, name| {
+        let key = context.string_rooted(name);
+        context.get_property_rooted(object, key)
+    };
+    let first_class = get(context, left, "Class")?;
+    let second_class = get(context, again, "Class")?;
+    assert!(!context.strict_equal_rooted(first_class, second_class)?);
+    let first_instance = context.construct_rooted(first_class, first_class, &[])?;
+    let second_instance = context.construct_rooted(second_class, second_class, &[])?;
+    let read = get(context, first_instance, "read")?;
+    let one = context.call_rooted(read, first_instance, &[])?;
+    assert_eq!(context.rooted_value(one), Some(Value::number(1.0)));
+    assert!(context.call_rooted(read, second_instance, &[]).is_err());
+    Ok(())
 }
 
 pub(super) fn compiled_script_host(state: Rc<RefCell<CompiledScriptStateForTest>>) -> TestHost {
@@ -154,15 +202,7 @@ pub(super) fn compiled_script_host(state: Rc<RefCell<CompiledScriptStateForTest>
                 let c = context.prototype_rooted(c)?;
                 assert!(!context.strict_equal_rooted(a, c)?);
             }
-            let first_class = get(context, left, "Class")?;
-            let second_class = get(context, again, "Class")?;
-            assert!(!context.strict_equal_rooted(first_class, second_class)?);
-            let first_instance = context.construct_rooted(first_class, first_class, &[])?;
-            let second_instance = context.construct_rooted(second_class, second_class, &[])?;
-            let read = get(context, first_instance, "read")?;
-            let one = context.call_rooted(read, first_instance, &[])?;
-            assert_eq!(context.rooted_value(one), Some(Value::number(1.0)));
-            assert!(context.call_rooted(read, second_instance, &[]).is_err());
+            assert_compiled_class_instances_are_fresh(context, left, again)?;
             let after = context.evaluate_compiled_script_in_realm_rooted(first, &script)?;
             let old = get(context, left, "identity")?;
             let fresh = get(context, after, "identity")?;
@@ -244,6 +284,14 @@ fn compiled_entry_is_kept_and_decodes_to_the_same_program() {
     );
     assert_eq!(outputs[0], outputs[1]);
     assert_eq!(outputs[0], ["2,4,6 function 70"]);
+    assert_module_goal_is_a_different_entry(&kept, source);
+}
+
+/// Requires that compiling `source` as a module adds a second kept entry beside the script.
+fn assert_module_goal_is_a_different_entry(
+    kept: &Rc<RefCell<std::collections::HashMap<(String, Vec<String>), Vec<u8>>>>,
+    source: &str,
+) {
     // A different goal or text is a different entry.
     let lines = Rc::new(RefCell::new(Vec::new()));
     let mut runtime = Runtime::new(EntryCacheHost {
@@ -336,6 +384,24 @@ if (effects.join(",") !== "rhs,create,plain") throw Error(effects.join(","));
     }
 }
 
+/// Requires that the native module of `program` defines more functions than the program has.
+fn assert_native_regions_lower_to_definitions(program: &crate::ResidualProgram) {
+    let module = crate::native_object::lower_native_js_module(program, "native_regions").unwrap();
+    assert!(
+        module
+            .functions
+            .iter()
+            .filter(|function| matches!(
+                function,
+                crate::native_object::NativeFunction::Definition { .. }
+            ))
+            .count()
+            > program.function_count()
+    );
+    crate::native_object::emit_native_module("native_regions", module.functions, module.data)
+        .unwrap();
+}
+
 #[test]
 fn native_regions_preserve_cross_region_calls_backedges_exceptions_jobs_and_owners() {
     let program = Engine::specialize_unspecialized(
@@ -357,20 +423,7 @@ fn native_regions_preserve_cross_region_calls_backedges_exceptions_jobs_and_owne
         "native-regions.js",
     )
     .unwrap();
-    let module = crate::native_object::lower_native_js_module(&program, "native_regions").unwrap();
-    assert!(
-        module
-            .functions
-            .iter()
-            .filter(|function| matches!(
-                function,
-                crate::native_object::NativeFunction::Definition { .. }
-            ))
-            .count()
-            > program.function_count()
-    );
-    crate::native_object::emit_native_module("native_regions", module.functions, module.data)
-        .unwrap();
+    assert_native_regions_lower_to_definitions(&program);
     let native = crate::NativeJsProgram::compile_eager(program.clone()).unwrap();
     let mut runtime = Runtime::new(TestHost::default());
     runtime.set_execution_mode(crate::ExecutionMode::NativeOnly);

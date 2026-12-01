@@ -20,6 +20,16 @@ const LENGTH_SLOT_ALIGN_SHIFT: u8 = 3;
 const WORD_ALIGN_SHIFT: u8 = 3;
 
 impl Emitter<'_, '_> {
+    /// The address of a frame slot an edge row writes a text's length into (an out parameter).
+    pub(super) fn length_slot(&mut self) -> ir::Value {
+        let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
+            ir::StackSlotKind::ExplicitSlot,
+            LENGTH_SLOT_BYTES,
+            LENGTH_SLOT_ALIGN_SHIFT,
+        ));
+        code::slot_address(self.b, self.module.pointer, slot)
+    }
+
     /// `process.argv[index]`: the edge row's bytes and length.
     fn argument(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let (Held::Number(index, rank), _) = self.operand(state, instruction.operand_c())? else {
@@ -27,12 +37,7 @@ impl Emitter<'_, '_> {
         };
         let index = self.widen(index, rank, RANK_NUMBER);
         let pointer = self.module.pointer;
-        let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            LENGTH_SLOT_BYTES,
-            LENGTH_SLOT_ALIGN_SHIFT,
-        ));
-        let length_at = code::slot_address(self.b, pointer, slot);
+        let length_at = self.length_slot();
         let entry = self.module.entry_path.clone();
         let entry_length = code::constant(self.b, pointer, entry.len() as i64);
         let entry = self.data.address(self.b, entry, pointer);
@@ -70,6 +75,45 @@ impl Emitter<'_, '_> {
         Ok((index * FIELD_BYTES, kind))
     }
 
+    /// The array the literal or construction at `pc` builds with `length` elements: a growing array is its record
+    /// (length, values' address, capacity), empty, which the push edge grows; any other its words.
+    pub(super) fn array_at(&mut self, pc: usize, length: usize) -> ir::Value {
+        if self
+            .module
+            .analysis
+            .facts
+            .grown((self.index, pc as u32))
+            .is_none()
+        {
+            return self.allocate(pc, length.max(1) * FIELD_BYTES);
+        }
+        let allocated = self.allocate(pc, GROWN_WORDS * FIELD_BYTES);
+        let zero = code::constant(self.b, self.module.pointer, 0);
+        for word in 0..GROWN_WORDS {
+            closed::field_write(
+                self.b,
+                allocated,
+                sealed::Place::word(word, sealed::Held::Word),
+                zero,
+            );
+        }
+        allocated
+    }
+
+    /// The empty object the literal or construction at `pc` builds: an object of its site's class
+    /// (`Bodies::literal_class`), allocated as a construction's is; its definitions then write its fields' places.
+    pub(super) fn object_at(&mut self, pc: usize) -> Result<ir::Value, String> {
+        let class = self
+            .module
+            .analysis
+            .bodies
+            .literal_class(self.index, pc)
+            .ok_or("an object literal at no site")?;
+        let allocated = self.allocate(pc, self.module.analysis.object_bytes(class));
+        self.tag(allocated, class);
+        Ok(allocated)
+    }
+
     /// The plan of an array literal's row (`closed::ClosedPlans`): the words its allocation takes (an
     /// arena block, or a stack slot where the function builds it at most once), or the sealed place and
     /// kept variable of the element a definition writes. A literal row that allocates nothing defines an element.
@@ -81,49 +125,17 @@ impl Emitter<'_, '_> {
     ) -> Result<ClosedPlans, String> {
         match Allocation::decode(instruction, &[]) {
             // A growing array is its record (length, values' address, capacity), empty: the push edge grows it.
-            Some((_, Allocation::Array { .. }))
-                if self
-                    .module
-                    .analysis
-                    .facts
-                    .grown((self.index, pc as u32))
-                    .is_some() =>
-            {
-                let allocated = self.allocate(pc, GROWN_WORDS * FIELD_BYTES);
-                let zero = code::constant(self.b, self.module.pointer, 0);
-                for word in 0..GROWN_WORDS {
-                    closed::field_write(
-                        self.b,
-                        allocated,
-                        sealed::Place::word(word, sealed::Held::Word),
-                        zero,
-                    );
-                }
-                return Ok(ClosedPlans {
-                    allocated: Some(allocated),
-                    ..ClosedPlans::default()
-                });
-            }
             Some((_, Allocation::Array { length, .. })) => {
-                let allocated = self.allocate(pc, (length as usize).max(1) * FIELD_BYTES);
                 return Ok(ClosedPlans {
-                    allocated: Some(allocated),
+                    allocated: Some(self.array_at(pc, length as usize)),
                     ..ClosedPlans::default()
                 });
             }
             // An empty object literal is an object of its site's class (`Bodies::literal_class`), allocated as a
             // construction's is; its definitions then write its fields' places.
             Some((_, Allocation::Empty)) => {
-                let class = self
-                    .module
-                    .analysis
-                    .bodies
-                    .literal_class(self.index, pc)
-                    .ok_or("an object literal at no site")?;
-                let allocated = self.allocate(pc, self.module.analysis.object_bytes(class));
-                self.tag(allocated, class);
                 return Ok(ClosedPlans {
-                    allocated: Some(allocated),
+                    allocated: Some(self.object_at(pc)?),
                     ..ClosedPlans::default()
                 });
             }

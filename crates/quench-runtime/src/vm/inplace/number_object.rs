@@ -2,7 +2,7 @@
 //! and for `Object.getPrototypeOf` of an ordinary object: each completes the call with no guest
 //! code and no raised error, or answers `None` so the general native runs.
 use super::super::*;
-use crate::vm::number::{FIXED_EXPONENTIAL_FROM, with_fixed_text};
+use crate::number_format::{FIXED_EXPONENTIAL_FROM, FORMAT_BYTES, fixed};
 use smallvec::SmallVec;
 
 /// The largest digit count `toFixed` takes here; the general path takes up to 100.
@@ -20,16 +20,16 @@ use super::super::string_extra::with_radix_text;
 impl Vm {
     /// `Number.prototype.toFixed(digits)` of a Number receiver (a double or an int32) with
     /// `digits` absent or an int32 in 0..=20. Finite magnitudes below 1e21 are written by
-    /// `with_fixed_text`; NaN, the infinities, larger magnitudes and any other case answer `None`.
+    /// `number_format::fixed`; NaN, the infinities, larger magnitudes and any other case answer `None`.
     pub fn plain_number_to_fixed(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
         let number = receiver.as_number()?;
         if !number.is_finite() || number.abs() >= FIXED_EXPONENTIAL_FROM {
             return None;
         }
         let digits = fixed_digit_count(args.first().copied())?;
-        Some(with_fixed_text(number, digits, |text| {
-            self.heap.alloc_ascii_run(text)
-        }))
+        let mut text = [0; FORMAT_BYTES];
+        let length = fixed(number, digits, &mut text);
+        Some(self.heap.alloc_ascii_run(&text[..length]))
     }
 
     /// `Number.prototype.toString(radix)` of a Number receiver. Radix 10 or absent writes the

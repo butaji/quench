@@ -1,6 +1,6 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
-use super::kinds::{constant, operand, register, Context, Piece, Val, INT32, RANK_INT32};
+use super::kinds::{constant, operand, register, Context, Intrinsic, Piece, Val, INT32, RANK_INT32};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::{
@@ -286,6 +286,23 @@ pub(super) const MATH_CONSTANTS: [(&str, f64); 8] = [
     ("SQRT2", std::f64::consts::SQRT_2),
 ];
 
+/// The methods of `Number.prototype` a residual image calls as edge rows, by name: the row, and the least digits
+/// argument it takes (`toFixed` takes 0..=100 fraction digits, `toPrecision` 1..=100 significant ones; outside that
+/// they throw a RangeError, which the residual declines).
+pub(super) const NUMBER_METHODS: [(&str, super::lower::Edge, i64); 2] = [
+    ("toFixed", super::lower::Edge::NumberFixed, 0),
+    ("toPrecision", super::lower::Edge::NumberPrecision, 1),
+];
+/// The most digits `toFixed` and `toPrecision` take.
+pub(super) const MOST_FORMAT_DIGITS: i64 = 100;
+
+/// The index of method `name` of `Number.prototype` in `NUMBER_METHODS`.
+fn number_method(name: &str) -> Option<usize> {
+    NUMBER_METHODS
+        .iter()
+        .position(|(method, ..)| *method == name)
+}
+
 /// The value of intrinsic property `name` of `Math`, where no store replaced it: a constant's Number, or a
 /// function the image calls as an edge row.
 pub(super) fn math_intrinsic(name: &str) -> Option<Val> {
@@ -343,13 +360,28 @@ pub(super) fn to_number(
     }
 }
 
+/// The global names of the intrinsic constructors (`Val::Constructor`).
+pub(super) const INTRINSICS: [(&str, Intrinsic); 3] = [
+    ("Date", Intrinsic::Date),
+    ("Array", Intrinsic::Array),
+    ("Object", Intrinsic::Object),
+];
+
+/// The intrinsic constructor global `name` binds.
+fn intrinsic(name: &str) -> Option<Intrinsic> {
+    INTRINSICS
+        .iter()
+        .find(|(global, _)| *global == name)
+        .map(|(_, intrinsic)| *intrinsic)
+}
+
 /// The host object a global name reads.
 fn load_name(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, String> {
     match cx.program.atoms.get(instruction.atom_index() as usize) {
         Some("process") => Ok(Val::Process),
         Some("console") => Ok(Val::Console),
         Some("Math") => Ok(Val::Math),
-        Some("Date") => Ok(Val::DateClass),
+        Some(name) if intrinsic(name).is_some() => Ok(intrinsic(name).map_or(Val::Top, Val::Constructor)),
         // `typeof` of a global object's name only a web host binds reads it unresolved: `undefined`.
         Some(name)
             if instruction.op().loads_name_for_typeof()
@@ -407,6 +439,10 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
             Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL))
         }
         (Val::Console, Some("log")) => Val::Log,
+        // A method of `Number.prototype` read from a Number (no program writes the intrinsic prototype).
+        (base, Some(name)) if base.rank().is_some() && number_method(name).is_some() => {
+            number_method(name).map_or(Val::Unset, |index| Val::NumberMethod(index as u8))
+        }
         (base, name) => return Err(format!("the field {name:?} of {base:?}")),
     })
 }
@@ -691,6 +727,10 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
     }
     match (operand, operator) {
         (Val::Unset, _) => Ok(Val::Unset),
+        // `typeof` of a kind that decides it: the text, which the build holds whole.
+        (value, op) if op == U::Typeof as u32 => typeof_name(&value)
+            .map(|name| Val::Text(name.into()))
+            .ok_or_else(|| format!("typeof of {value:?}")),
         (Val::Argument, op) if op == U::UnaryPlus as u32 => Ok(Val::Number),
         (value, op) if op == U::UnaryPlus as u32 && value.rank().is_some() => Ok(value),
         (value, op) if op == U::UnaryNegation as u32 && value.rank().is_some() => Ok(Val::Number),
@@ -712,14 +752,15 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
     Some(match kind {
         Val::Undefined => "undefined",
         Val::Boolean | Val::Bool(_) => "boolean",
-        Val::Text(_) | Val::Concat(_) | Val::Argument => "string",
+        Val::Text(_) | Val::Concat(_) | Val::Argument | Val::Bytes => "string",
         Val::Closure(_)
         | Val::Bound(_)
         | Val::Closures(_, false)
         | Val::Push(_)
         | Val::Log
         | Val::MathFunction(_)
-        | Val::DateClass => "function",
+        | Val::NumberMethod(_)
+        | Val::Constructor(_) => "function",
         kind if kind.rank().is_some() => "number",
         kind if kind.class().is_some() || kind.objects().is_some() => "object",
         Val::Null
@@ -779,7 +820,7 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         Val::Text(text) => vec![Piece::Text(text)],
         Val::Concat(pieces) => pieces.to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
-        Val::Int(_) | Val::Length(_) | Val::Below(..) | Val::Argument => vec![Piece::Value {
+        Val::Int(_) | Val::Length(_) | Val::Below(..) | Val::Argument | Val::Bytes => vec![Piece::Value {
             pc: pc as u32,
             side,
             kind: value,
@@ -849,6 +890,27 @@ pub(super) fn call(
         Val::Method(atom) => {
             super::union::call(cx, state, pc, instruction, atom, arguments, &mut out.calls)
         }
+        // A method of `Number.prototype` formats its Number receiver at the digits its argument names, which a range
+        // proves in the method's domain: a text an edge row writes.
+        Val::NumberMethod(index) => {
+            let receiver = register(state, instruction.register_c())?;
+            let least = NUMBER_METHODS
+                .get(usize::from(index))
+                .map_or(0, |(_, _, least)| *least);
+            match (receiver, arguments.first()) {
+                (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
+                (receiver, Some(Val::Int(digits)))
+                    if receiver.rank().is_some()
+                        && digits.min >= least
+                        && digits.max <= MOST_FORMAT_DIGITS =>
+                {
+                    Ok(Val::Bytes)
+                }
+                (receiver, digits) => Err(format!(
+                    "a Number method of {receiver:?} at digits {digits:?}"
+                )),
+            }
+        }
         // A function of `Math` reads the Numbers of its arguments (`to_number`) and answers one.
         Val::MathFunction(_) => {
             for argument in &arguments {
@@ -895,6 +957,7 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
         | Val::Length(_)
         | Val::Below(..)
         | Val::Argument
+        | Val::Bytes
         | Val::Undefined
         | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),

@@ -57,7 +57,9 @@ pub(super) fn read_slot(
         b.use_var(var)
     };
     match kind {
-        Val::Argument => Held::Bytes(use_key(Key::Bytes(slot)), use_key(Key::Length(slot))),
+        kind if kind.held_bytes() => {
+            Held::Bytes(use_key(Key::Bytes(slot)), use_key(Key::Length(slot)))
+        }
         kind if kind.is_pointer() => Held::Pointer(use_key(Key::Pointer(slot))),
         Val::Boolean => Held::Boolean(use_key(Key::Boolean(slot))),
         kind => kind.held_rank().map_or(Held::Known, |rank| {
@@ -79,7 +81,7 @@ pub(super) fn write_slot(
         b.def_var(var, value)
     };
     match (kind, held) {
-        (Val::Argument, Held::Bytes(bytes, length)) => {
+        (kind, Held::Bytes(bytes, length)) if kind.held_bytes() => {
             def(b, Key::Bytes(slot), bytes);
             def(b, Key::Length(slot), length);
         }
@@ -115,7 +117,7 @@ impl Registers<'_> {
     /// The representation a register or local of kind `kind` holds its value in.
     fn fact_of(&self, kind: &Val) -> Rep {
         match kind {
-            Val::Argument => Rep::Static,
+            kind if kind.held_bytes() => Rep::Static,
             Val::Null => Rep::Word,
             kind if kind.is_pointer() => Rep::Word,
             Val::Boolean => Rep::Byte,
@@ -274,8 +276,9 @@ impl Emitter<'_, '_> {
         let stepped =
             closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| {
                 format!(
-                    "a {} row that leaves residue on its facts (pc {pc})",
-                    quench_runtime::bytecode::Op::NAMES[instruction.op() as usize]
+                    "a {} row that leaves residue on its facts (function {} pc {pc})",
+                    quench_runtime::bytecode::Op::NAMES[instruction.op() as usize],
+                    self.index
                 )
             })?;
         match stepped {

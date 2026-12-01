@@ -118,6 +118,17 @@ fn call_spread_sources_stay_rooted_through_the_loop() {
         crate::compile::liveness::register_in(call_roots, window as usize),
         "the call drops its window register {window}"
     );
+    assert_source_rooted_through_loop(&program, function_id, function, call_pc, source_register);
+}
+
+/// Requires that `source_register` stays rooted at every pc of the loop that ends at `call_pc`.
+fn assert_source_rooted_through_loop(
+    program: &crate::ResidualProgram,
+    function_id: usize,
+    function: &crate::bytecode::Function,
+    call_pc: usize,
+    source_register: Register,
+) {
     let (back_edge, head) = function
         .code
         .iter()

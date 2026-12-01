@@ -6,7 +6,6 @@ use crate::staged::math::{FloatUnary, float_extreme};
 use num_bigint::{BigInt, Sign};
 use smallvec::SmallVec;
 
-const FIXED_TEXT_MAX_DIGITS: usize = 20;
 const BINARY_MATH_ARGUMENTS: usize = 2;
 
 const MINIMUM_SUBNORMAL_BIT_PATTERN: u64 = 1;
@@ -96,146 +95,6 @@ pub(super) fn parse_float_bytes(bytes: &[u8]) -> f64 {
     scan_decimal(text).map_or(f64::NAN, |decimal| decimal_value(&decimal))
 }
 
-/// The magnitude from which `Number.prototype.toFixed` writes exponential form (`number_to_decimal`).
-pub(super) const FIXED_EXPONENTIAL_FROM: f64 = 1e21;
-/// Inline capacity of a `toFixed` text: a sign, 21 integer digits, a point and 20 digits.
-const FIXED_INLINE_LEN: usize = 64;
-/// 10^0 through 10^20, each exact in a u128: the scales `fixed_rounded` multiplies by.
-const POWERS_OF_TEN: [u128; 21] = {
-    let mut powers = [1u128; 21];
-    let mut index = 1;
-    while index < powers.len() {
-        powers[index] = powers[index - 1] * 10;
-        index += 1;
-    }
-    powers
-};
-
-/// Calls `use_text` with the `toFixed(digits)` text of a finite `number` below 1e21, with `digits`
-/// at most 100: a sign for a negative number (a negative that rounds to zero keeps it, as the spec's
-/// step 6 gives it), the magnitude rounded half up at `digits` places, and its point. A zero is
-/// written unsigned. A rounded magnitude that fits 64 bits with `digits` at most 20 is written into a
-/// stack buffer (`write_fixed_u64`); any other text is built by `fixed_text_wide`.
-pub(super) fn with_fixed_text<T>(
-    number: f64,
-    digits: usize,
-    use_text: impl FnOnce(&[u8]) -> T,
-) -> T {
-    // A zero rounds to 0 at any `digits`, but its text is `digits + 1` places: only `digits` at most 20 fits the buffer.
-    if let Some(rounded) = fixed_rounded(number, digits)
-        .filter(|_| digits <= FIXED_TEXT_MAX_DIGITS)
-        .and_then(|value| u64::try_from(value).ok())
-    {
-        let mut buffer = [0u8; FIXED_INLINE_LEN];
-        let length = write_fixed_u64(number < 0.0, rounded, digits, &mut buffer);
-        return use_text(&buffer[..length]);
-    }
-    use_text(&fixed_text_wide(number, digits))
-}
-
-/// Writes the `toFixed` text of `rounded`, the magnitude already scaled by 10^`digits` (`digits` at
-/// most 20), into `out`: a sign when `negative`, the decimal digits zero-padded to `digits + 1`
-/// places, and the point before the last `digits` of them. Returns the text's length.
-fn write_fixed_u64(
-    negative: bool,
-    rounded: u64,
-    digits: usize,
-    out: &mut [u8; FIXED_INLINE_LEN],
-) -> usize {
-    /// One more than the 20 digits of a u64, the most a padded digit run takes.
-    const PADDED_DIGITS: usize = 21;
-    let mut padded = [b'0'; PADDED_DIGITS];
-    let mut itoa_buffer = itoa::Buffer::new();
-    let integer = itoa_buffer.format(rounded).as_bytes();
-    padded[PADDED_DIGITS - integer.len()..].copy_from_slice(integer);
-    let width = integer.len().max(digits + 1);
-    let digit_text = &padded[PADDED_DIGITS - width..];
-    let mut length = 0;
-    if negative {
-        out[0] = b'-';
-        length = 1;
-    }
-    if digits == 0 {
-        out[length..length + width].copy_from_slice(digit_text);
-        return length + width;
-    }
-    let head = width - digits;
-    out[length..length + head].copy_from_slice(&digit_text[..head]);
-    out[length + head] = b'.';
-    out[length + head + 1..length + width + 1].copy_from_slice(&digit_text[head..]);
-    length + width + 1
-}
-
-/// The `toFixed(digits)` text of `number` as `with_fixed_text` writes it, built in a SmallVec for
-/// the rounded magnitudes that do not fit 64 bits or the digit counts `fixed_rounded` does not hold.
-fn fixed_text_wide(number: f64, digits: usize) -> SmallVec<[u8; FIXED_INLINE_LEN]> {
-    let mut buffer = itoa::Buffer::new();
-    let exact;
-    let integer: &[u8] = match fixed_rounded(number, digits) {
-        Some(rounded) => buffer.format(rounded).as_bytes(),
-        None => {
-            exact = fixed_rounded_exact(number, digits).to_string();
-            exact.as_bytes()
-        }
-    };
-    let mut text: SmallVec<[u8; FIXED_INLINE_LEN]> = SmallVec::new();
-    if number < 0.0 {
-        text.push(b'-');
-    }
-    if digits == 0 {
-        text.extend_from_slice(integer);
-        return text;
-    }
-    // At least one integer digit: leading zeros pad a short text before the point.
-    let start = text.len();
-    let width = integer.len().max(digits + 1);
-    text.resize(start + width - integer.len(), b'0');
-    text.extend_from_slice(integer);
-    text.insert(start + width - digits, b'.');
-    text
-}
-
-/// `round(|number| * 10^digits)` as an integer, a tie taking the larger, from the exact significand
-/// and binary exponent in 128 bits. `None` when the product or its shift does not fit, which
-/// `fixed_rounded_exact` then computes.
-fn fixed_rounded(number: f64, digits: usize) -> Option<u128> {
-    /// Right shifts at or past this bit count are left to the exact path.
-    const MAX_RIGHT_SHIFT: u32 = 127;
-    let (significand, exponent) = crate::float_layout::binary64_parts(number);
-    if significand == 0 {
-        return Some(0);
-    }
-    let scaled = u128::from(significand).checked_mul(*POWERS_OF_TEN.get(digits)?)?;
-    if exponent >= 0 {
-        let shift = exponent as u32;
-        return (shift < scaled.leading_zeros()).then(|| scaled << shift);
-    }
-    let shift = exponent.unsigned_abs();
-    if shift >= MAX_RIGHT_SHIFT {
-        return None;
-    }
-    Some((scaled + (1u128 << (shift - 1))) >> shift)
-}
-
-/// `round(|number| * 10^digits)` in exact big-integer arithmetic, for the values and digit counts
-/// `fixed_rounded` does not hold.
-fn fixed_rounded_exact(number: f64, digits: usize) -> BigInt {
-    let (significand, exponent) = crate::float_layout::binary64_parts(number);
-    let scaled =
-        BigInt::from(significand) * BigInt::from(crate::units::DECIMAL_RADIX).pow(digits as u32);
-    if exponent >= 0 {
-        return scaled << exponent as usize;
-    }
-    let shift = (-exponent) as usize;
-    let quotient = &scaled >> shift;
-    let remainder = &scaled - (&quotient << shift);
-    if (&remainder << 1_usize) >= (BigInt::from(1_u8) << shift) {
-        quotient + 1_u8
-    } else {
-        quotient
-    }
-}
-
 impl Vm {
     pub(super) fn call_number_native(
         &mut self,
@@ -299,12 +158,6 @@ pub fn number_predicate(native: Native, value: Value) -> Option<bool> {
 fn scientific_parts(value: &str) -> (&str, i32) {
     let (coefficient, exponent) = value.split_once('e').unwrap_or((value, "0"));
     (coefficient, exponent.parse::<i32>().unwrap_or_default())
-}
-
-fn format_scientific(number: f64, digits: usize) -> String {
-    let value = format!("{number:.digits$e}");
-    let (coefficient, exponent) = scientific_parts(&value);
-    format!("{coefficient}e{exponent:+}")
 }
 
 pub(super) fn number_to_decimal(number: f64) -> String {

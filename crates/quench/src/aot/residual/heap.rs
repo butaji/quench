@@ -3,7 +3,7 @@
 //! constructor and later stores write, in the order of their first store, each a word of the
 //! kind joined over every store to it. A function that hands no object to its caller owns the
 //! objects it allocates, which die when it returns (`mark_regions`).
-use super::kinds::{operand, register, Call, Context, FunctionKinds, Val};
+use super::kinds::{operand, register, Call, Context, FunctionKinds, Intrinsic, Val};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::{ConstructArguments, Op, Traits, WideInstruction};
 
@@ -354,7 +354,8 @@ pub(super) fn forget_captures(cx: &Context<'_>, state: &mut [Val]) {
 /// The object a construction of a known closure builds; the construction calls the closure
 /// with the object as its `this`.
 pub(super) fn construct(
-    _cx: &Context<'_>,
+    cx: &Context<'_>,
+    pc: usize,
     state: &[Val],
     instruction: WideInstruction,
     calls: &mut Vec<Call>,
@@ -365,7 +366,18 @@ pub(super) fn construct(
     let class = match register(state, instruction.register_b())? {
         Val::Closure(class) => class,
         // `new Date()`: a Date of the time the clock edge reads (`lower::Edge::TimeValue`).
-        Val::DateClass if window.count == 0 => return Ok(Val::Date),
+        Val::Constructor(Intrinsic::Date) if window.count == 0 => return Ok(Val::Date),
+        // `new Array()` and `new Object()` are the literals `[]` and `{}` of the construction's site.
+        Val::Constructor(Intrinsic::Array) if window.count == 0 => {
+            return Ok(Val::Array(cx.function, pc as u32))
+        }
+        Val::Constructor(Intrinsic::Object) if window.count == 0 => {
+            return cx
+                .bodies
+                .literal_class(cx.function, pc)
+                .map(Val::Object)
+                .ok_or_else(|| "an object construction at no site".into())
+        }
         callee => return Err(format!("a construction of {callee:?}")),
     };
     let arguments = (0..window.count)
@@ -720,8 +732,8 @@ pub(super) fn mark_regions(
             .any(Val::is_pointer);
         kinds.region = constructs && !carries;
     }
-    // A function that pushes or keeps an environment record, or calls one that may, owns nothing: the push edge
-    // allocates the values of an array that outlives the function, and a record outlives it in its closures (an
+    // A function that pushes, formats a Number or keeps an environment record, or calls one that may, owns nothing:
+    // the push edge allocates the values of an array that outlives the function, a format edge its text, and a record outlives it in its closures (an
     // arena release at its return would free them).
     let pushes = pushing(bodies, functions, facts);
     for (kinds, pushes) in functions.iter_mut().zip(pushes) {
@@ -756,7 +768,8 @@ fn pushing(
                     continue;
                 };
                 match state.get(usize::from(instruction.register_b())) {
-                    Some(Val::Push(_)) => push = true,
+                    // A push's values and a Number method's text are arena memory that outlives the call.
+                    Some(Val::Push(_) | Val::NumberMethod(_)) => push = true,
                     Some(Val::Closure(function) | Val::Bound(function)) => callees.push(*function),
                     Some(Val::Method(_)) => any = true,
                     _ => {}
