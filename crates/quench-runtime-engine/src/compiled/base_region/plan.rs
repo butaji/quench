@@ -536,23 +536,13 @@ fn planned_row(
     let (b, b_hole) = operand(homes, decoded.b);
     let (dst, dst_hole) = operand(homes, decoded.dst.map(Source::Register));
     let ((a, a_hole), (b, b_hole)) = double_operands(decoded, dst, (a, a_hole), (b, b_hole));
+    let operands = [(dst, dst_hole), (a, a_hole), (b, b_hole)];
     if let Some(heap) = decoded.heap {
-        return heap_row(
-            decoded,
-            layout,
-            pc,
-            helpers,
-            heap,
-            [(dst, dst_hole), (a, a_hole), (b, b_hole)],
-        );
+        return heap_row(decoded, layout, pc, helpers, heap, operands);
     }
-    if let Some(planned) = proven_int_row(
-        decoded,
-        layout,
-        pc,
-        (general, variant, helpers),
-        [(dst, dst_hole), (a, a_hole), (b, b_hole)],
-    ) {
+    if let Some(planned) =
+        proven_int_row(decoded, layout, pc, (general, variant, helpers), operands)
+    {
         return Ok(planned);
     }
     number_plan(
