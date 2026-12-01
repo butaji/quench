@@ -33,7 +33,9 @@ pub struct Initialized(BitSet);
 impl Initialized {
     /// The fact for slot `slot`, where its binding is initialized before every read of it.
     pub fn slot(&self, slot: u16) -> Option<InitializedSlot> {
-        self.0.contains(usize::from(slot)).then_some(InitializedSlot(slot))
+        self.0
+            .contains(usize::from(slot))
+            .then_some(InitializedSlot(slot))
     }
 }
 
@@ -43,7 +45,9 @@ pub struct InitializedSlot(u16);
 
 impl InitializedSlot {
     /// The slot whose binding is initialized before every read.
-    pub fn index(self) -> u16 { self.0 }
+    pub fn index(self) -> u16 {
+        self.0
+    }
 }
 
 impl Function {
@@ -55,8 +59,16 @@ impl Function {
         for instruction in self.instructions_of(|op| op.traits().has(Traits::TDZ_INITIALIZE)) {
             dead_zone.insert(instruction.local_slot());
         }
-        let initialized = initialized_before_reads(self, superinstructions, &dead_zone, &BitSet::default(), &FlowCell::new());
-        Initialized(BitSet::from_fn(usize::from(self.locals), |slot| !dead_zone.contains(slot) || initialized.contains(slot)))
+        let initialized = initialized_before_reads(
+            self,
+            superinstructions,
+            &dead_zone,
+            &BitSet::default(),
+            &FlowCell::new(),
+        );
+        Initialized(BitSet::from_fn(usize::from(self.locals), |slot| {
+            !dead_zone.contains(slot) || initialized.contains(slot)
+        }))
     }
 }
 

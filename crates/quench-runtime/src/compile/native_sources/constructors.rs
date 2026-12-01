@@ -115,6 +115,28 @@ struct Discovery<'s> {
     constraints: Vec<Constraint>,
     requests: Vec<Request>,
 }
+/// The constructor term of `object.constructor` for a function or arrow literal `object`, by its
+/// kind; `None` for any other object.
+fn constructor_term(object: &Expression<'_>) -> Option<Term> {
+    let kind = match object {
+        Expression::FunctionExpression(function) => match (function.r#async, function.generator) {
+            (false, false) => Kind::Ordinary,
+            (true, false) => Kind::Async,
+            (false, true) => Kind::Generator,
+            (true, true) => Kind::AsyncGenerator,
+        },
+        Expression::ArrowFunctionExpression(function) => {
+            if function.r#async {
+                Kind::Async
+            } else {
+                Kind::Ordinary
+            }
+        }
+        _ => return None,
+    };
+    Some(Term::Constructor(kind))
+}
+
 impl Discovery<'_> {
     fn symbol(&self, name: &IdentifierReference<'_>) -> Option<SymbolId> {
         self.scoping
@@ -123,14 +145,7 @@ impl Discovery<'_> {
     }
     fn expression(&self, expression: &Expression<'_>) -> Option<Term> {
         match expression.get_inner_expression() {
-            Expression::Identifier(name) => {
-                let alias = self.symbol(name).map(Term::Binding);
-                if name.name == "Function" {
-                    Term::union(std::iter::once(Term::Constructor(Kind::Ordinary)).chain(alias))
-                } else {
-                    alias
-                }
-            }
+            Expression::Identifier(name) => self.identifier_term(name),
             Expression::StaticMemberExpression(member)
                 if member.property.name == "Function"
                     && matches!(member.object.get_inner_expression(), Expression::Identifier(name) if name.name == "globalThis") =>
@@ -138,41 +153,9 @@ impl Discovery<'_> {
                 Some(Term::Constructor(Kind::Ordinary))
             }
             Expression::StaticMemberExpression(member) if member.property.name == "constructor" => {
-                let kind = match member.object.get_inner_expression() {
-                    Expression::FunctionExpression(function) => {
-                        match (function.r#async, function.generator) {
-                            (false, false) => Kind::Ordinary,
-                            (true, false) => Kind::Async,
-                            (false, true) => Kind::Generator,
-                            (true, true) => Kind::AsyncGenerator,
-                        }
-                    }
-                    Expression::ArrowFunctionExpression(function) => {
-                        if function.r#async {
-                            Kind::Async
-                        } else {
-                            Kind::Ordinary
-                        }
-                    }
-                    _ => return None,
-                };
-                Some(Term::Constructor(kind))
+                constructor_term(member.object.get_inner_expression())
             }
-            Expression::ArrayExpression(array) => {
-                let terms: Vec<_> = array
-                    .elements
-                    .iter()
-                    .filter_map(|element| match element {
-                        ArrayExpressionElement::SpreadElement(spread) => self
-                            .expression(&spread.argument)
-                            .map(|value| Term::Iterated(Box::new(value))),
-                        _ => element
-                            .as_expression()
-                            .and_then(|value| self.expression(value)),
-                    })
-                    .collect();
-                (!terms.is_empty()).then_some(Term::Array(terms))
-            }
+            Expression::ArrayExpression(array) => self.array_term(array),
             Expression::ConditionalExpression(branch) => Term::union(
                 [&branch.consequent, &branch.alternate]
                     .into_iter()
@@ -194,6 +177,36 @@ impl Discovery<'_> {
             _ => None,
         }
     }
+
+    /// The term of an identifier: its binding, and for `Function` also the ordinary constructor
+    /// of the global `Function`.
+    fn identifier_term(&self, name: &IdentifierReference<'_>) -> Option<Term> {
+        let alias = self.symbol(name).map(Term::Binding);
+        if name.name == "Function" {
+            Term::union(std::iter::once(Term::Constructor(Kind::Ordinary)).chain(alias))
+        } else {
+            alias
+        }
+    }
+
+    /// The term of an array literal: its elements' terms, a spread element's values iterated;
+    /// `None` for an empty array.
+    fn array_term(&self, array: &ArrayExpression<'_>) -> Option<Term> {
+        let terms: Vec<_> = array
+            .elements
+            .iter()
+            .filter_map(|element| match element {
+                ArrayExpressionElement::SpreadElement(spread) => self
+                    .expression(&spread.argument)
+                    .map(|value| Term::Iterated(Box::new(value))),
+                _ => element
+                    .as_expression()
+                    .and_then(|value| self.expression(value)),
+            })
+            .collect();
+        (!terms.is_empty()).then_some(Term::Array(terms))
+    }
+
     fn request(&mut self, callee: &Expression<'_>, arguments: &[Argument<'_>], offset: u32) {
         let Some(callee) = self.expression(callee) else {
             return;

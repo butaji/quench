@@ -51,22 +51,32 @@ impl Compiler {
                 max,
                 greedy,
                 captures,
-            } => {
-                let (first, count) = self.list(captures.iter().copied())?;
-                let max = max.map_or(UNBOUNDED, bound);
-                let quantifier = Quantifier {
-                    min: bound(*min),
-                    max,
-                    greedy: *greedy,
-                    first,
-                    count,
-                };
-                self.repeat(body, quantifier, flags)?;
-            }
+            } => self.quantified(body, (*min, *max, *greedy), captures, flags)?,
             Expr::Mode { body, flags: local } => self.compile(body, merge_flags(flags, *local))?,
             atom => self.atom(atom, flags)?,
         }
         Ok(())
+    }
+
+    /// A quantified `body` with the captures it holds, its bounds `(min, max, greedy)` as the
+    /// parser gives them (`max` unbounded when `None`), compiled as a repeat.
+    fn quantified(
+        &mut self,
+        body: &Expr,
+        (min, max, greedy): (usize, Option<usize>, bool),
+        captures: &[usize],
+        flags: Flags,
+    ) -> Result<(), Unsupported> {
+        let (first, count) = self.list(captures.iter().copied())?;
+        let max = max.map_or(UNBOUNDED, bound);
+        let quantifier = Quantifier {
+            min: bound(min),
+            max,
+            greedy,
+            first,
+            count,
+        };
+        self.repeat(body, quantifier, flags)
     }
 
     /// The atoms that are not a single unit: assertions, lookarounds, backreferences and
@@ -136,31 +146,45 @@ impl Compiler {
         if max == 0 {
             return Ok(());
         }
-        if count == 0 {
-            if let Some(test) = self.unit_test(body, flags)? {
-                self.emit(if self.backward {
-                    Inst::UnitRepeatBack {
-                        test,
-                        min,
-                        max,
-                        greedy,
-                    }
-                } else {
-                    Inst::UnitRepeat {
-                        test,
-                        min,
-                        max,
-                        greedy,
-                        atomic: false,
-                    }
-                });
-                return Ok(());
-            }
+        if count == 0 && self.unit_repeat(body, min, max, greedy, flags)? {
+            return Ok(());
         }
         if min == 0 && max == 1 {
             return self.optional(body, quantifier, flags);
         }
         self.counted(body, quantifier, flags)
+    }
+
+    /// A repeat of a single-unit body without captures, emitted as a unit repeat; `false` when
+    /// the body is not one, with nothing emitted.
+    fn unit_repeat(
+        &mut self,
+        body: &Expr,
+        min: u32,
+        max: u32,
+        greedy: bool,
+        flags: Flags,
+    ) -> Result<bool, Unsupported> {
+        let Some(test) = self.unit_test(body, flags)? else {
+            return Ok(false);
+        };
+        self.emit(if self.backward {
+            Inst::UnitRepeatBack {
+                test,
+                min,
+                max,
+                greedy,
+            }
+        } else {
+            Inst::UnitRepeat {
+                test,
+                min,
+                max,
+                greedy,
+                atomic: false,
+            }
+        });
+        Ok(true)
     }
 
     /// A maximum of one: one iteration, or none, in the quantifier's order; once it is taken
@@ -195,6 +219,20 @@ impl Compiler {
             self.emit(Inst::EmptyCheck { start });
         }
         let exit = self.pc();
+        self.patch_optional(split, skip, body_start, (body, flags), exit);
+        Ok(())
+    }
+
+    /// Points an optional iteration's split at its body and exit in the quantifier's order:
+    /// greedy takes the iteration first, lazy the exit first, with the iteration on backtracking.
+    fn patch_optional(
+        &mut self,
+        split: u32,
+        skip: Option<u32>,
+        body_start: u32,
+        (body, flags): (&Expr, Flags),
+        exit: u32,
+    ) {
         match skip {
             // Greedy: the iteration first, the exit on backtracking.
             None => self.instructions[split as usize] = self.split(exit, body, flags),
@@ -206,7 +244,6 @@ impl Compiler {
                 self.instructions[skip as usize] = Inst::Jump(exit);
             }
         }
-        Ok(())
     }
 
     /// A counted loop: the head decides each iteration, the tail counts it and rejects an
@@ -214,15 +251,45 @@ impl Compiler {
     fn counted(
         &mut self,
         body: &Expr,
-        Quantifier {
+        quantifier: Quantifier,
+        flags: Flags,
+    ) -> Result<(), Unsupported> {
+        let Quantifier {
+            min, max, greedy, ..
+        } = quantifier;
+        let (counter, start, head) = self.counted_head(body, quantifier);
+        self.repeated += 1;
+        let compiled = self.compile(body, flags);
+        self.repeated -= 1;
+        compiled?;
+        self.emit(Inst::LoopTail {
+            counter,
+            start,
+            min,
+            head,
+        });
+        let exit = self.pc();
+        self.instructions[head as usize] = Inst::LoopHead {
+            counter,
+            min,
+            max,
+            greedy,
+            exit,
+        };
+        Ok(())
+    }
+
+    /// The head of a counted loop: its counter and, for a nullable body, the start of each
+    /// iteration (else `NO_START`), then the `LoopHead` whose exit is patched once the body is
+    /// compiled. Returns the counter, the start and the head's position.
+    fn counted_head(&mut self, body: &Expr, quantifier: Quantifier) -> (u32, u32, u32) {
+        let Quantifier {
             min,
             max,
             greedy,
             first,
             count,
-        }: Quantifier,
-        flags: Flags,
-    ) -> Result<(), Unsupported> {
+        } = quantifier;
         // A body that cannot match empty never ends an iteration where it began, so only a
         // nullable one keeps each iteration's start for the empty check.
         let counter = self.register();
@@ -245,25 +312,7 @@ impl Compiler {
         if count > 0 {
             self.emit(Inst::ResetCaptures { first, count });
         }
-        self.repeated += 1;
-        let compiled = self.compile(body, flags);
-        self.repeated -= 1;
-        compiled?;
-        self.emit(Inst::LoopTail {
-            counter,
-            start,
-            min,
-            head,
-        });
-        let exit = self.pc();
-        self.instructions[head as usize] = Inst::LoopHead {
-            counter,
-            min,
-            max,
-            greedy,
-            exit,
-        };
-        Ok(())
+        (counter, start, head)
     }
 
     /// A lookaround: its body runs nested, backward for a lookbehind.

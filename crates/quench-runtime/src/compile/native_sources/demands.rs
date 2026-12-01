@@ -434,6 +434,10 @@ mod tests {
         ] {
             assert!(requires(source), "{source}");
         }
+    }
+
+    #[test]
+    fn computed_reads_alone_are_not_dynamic_sources() {
         // A computed read alone is an index, not a name the program proves dynamic.
         for source in ["o[k]", "o[`${k}`]", "a[i + 1]", "shapes[n].position"] {
             assert!(!requires(source), "{source}");

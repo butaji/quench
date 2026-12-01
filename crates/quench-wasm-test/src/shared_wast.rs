@@ -135,19 +135,22 @@ fn spectest_module() -> Module<'static> {
     Module::from_validated(bytes)
 }
 
+/// Configures `runtime` for the execution mode the spec runner selects for its workers.
+fn configure_execution_mode(runtime: &mut Runtime<ScriptHost>) {
+    let mode = std::env::var(EXECUTION_MODE_VARIABLE)
+        .ok()
+        .and_then(|name| mode_named(&name));
+    if let Some(mode) = mode.filter(|mode| *mode != quench_runtime::ExecutionMode::Interpreted) {
+        runtime.set_execution_mode(mode);
+        // Every module's compiled code, not only its hot roots: a conformance run.
+        runtime.compile_wasm_eagerly();
+    }
+}
+
 impl Store {
     pub(crate) fn new() -> Self {
         let mut runtime = Runtime::new(ScriptHost);
-        // The spec runner selects the execution mode for its workers.
-        let mode = std::env::var(EXECUTION_MODE_VARIABLE)
-            .ok()
-            .and_then(|name| mode_named(&name));
-        if let Some(mode) = mode.filter(|mode| *mode != quench_runtime::ExecutionMode::Interpreted)
-        {
-            runtime.set_execution_mode(mode);
-            // Every module's compiled code, not only its hot roots: a conformance run.
-            runtime.compile_wasm_eagerly();
-        }
+        configure_execution_mode(&mut runtime);
         let mut store = Self {
             runtime,
             current: None,

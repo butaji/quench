@@ -186,14 +186,21 @@ impl<'a> Admit<'a, '_> {
                 );
                 Vec::new()
             }
-            statement if statement.is_declaration() => {
-                let declaration = Declaration::try_from(statement)
-                    .unwrap_or_else(|()| unreachable!("a declaration"));
-                let span = declaration.span();
-                self.declaration(declaration, span, Export::None, None, seen)
-            }
+            statement if statement.is_declaration() => self.bare_declaration(statement, seen),
             statement => vec![(statement, false)],
         }
+    }
+
+    /// A declaration statement admitted with no `export` wrapper.
+    fn bare_declaration(
+        &mut self,
+        statement: Statement<'a>,
+        seen: &mut FxHashSet<String>,
+    ) -> Vec<Produced<'a>> {
+        let declaration =
+            Declaration::try_from(statement).unwrap_or_else(|()| unreachable!("a declaration"));
+        let span = declaration.span();
+        self.declaration(declaration, span, Export::None, None, seen)
     }
 
     /// Record a declaration that has no run-time meaning; false when it has one.
@@ -246,21 +253,34 @@ impl<'a> Admit<'a, '_> {
                 };
                 let bindings = bound_names(&declaration);
                 seen.extend(bindings.iter().cloned());
-                match (how, export) {
-                    (Export::Namespace(namespace), _) => {
-                        let mut produced = vec![(Statement::from(declaration), false)];
-                        let published =
-                            namespace_ast::publish(self.allocator, span, namespace, &bindings);
-                        produced.extend(published.into_iter().map(|statement| (statement, true)));
-                        produced
-                    }
-                    (_, Some(mut export)) => {
-                        export.declaration = declaration;
-                        vec![(Statement::ExportDeclaration(export), false)]
-                    }
-                    (_, None) => vec![(Statement::from(declaration), false)],
-                }
+                self.produced_declaration(declaration, span, how, export, &bindings)
             }
+        }
+    }
+
+    /// The statements a declaration admitted with `bindings` produces: the declaration itself,
+    /// in its `export` wrapper when it has one, followed by the namespace's published bindings
+    /// when it is a namespace's export.
+    fn produced_declaration(
+        &self,
+        declaration: Declaration<'a>,
+        span: Span,
+        how: Export<'_>,
+        export: Option<ArenaBox<'a, ExportDeclaration<'a>>>,
+        bindings: &[String],
+    ) -> Vec<Produced<'a>> {
+        match (how, export) {
+            (Export::Namespace(namespace), _) => {
+                let mut produced = vec![(Statement::from(declaration), false)];
+                let published = namespace_ast::publish(self.allocator, span, namespace, bindings);
+                produced.extend(published.into_iter().map(|statement| (statement, true)));
+                produced
+            }
+            (_, Some(mut export)) => {
+                export.declaration = declaration;
+                vec![(Statement::ExportDeclaration(export), false)]
+            }
+            (_, None) => vec![(Statement::from(declaration), false)],
         }
     }
 
