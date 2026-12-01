@@ -132,24 +132,40 @@ impl<'a> Admit<'a, '_> {
                 }
             }
         }
+        if let Some(decoration) =
+            Self::class_decoration(class, constructor_parameters, constructor_types)
+        {
+            statics.push(decoration);
+        }
+        instance.extend(statics);
+        instance
+    }
+
+    /// The class's own decoration, when it has class decorators or constructor parameter
+    /// decorators: the class's decorators, and the constructor's parameter decorators with the
+    /// constructor's parameter types.
+    fn class_decoration(
+        class: &mut Class<'a>,
+        constructor_parameters: Vec<(usize, Expression<'a>)>,
+        constructor_types: Option<Runtime>,
+    ) -> Option<Decoration<'a>> {
         let class_decorators: Vec<_> = class
             .decorators
             .drain(..)
             .map(|decorator| decorator.expression)
             .collect();
-        if !class_decorators.is_empty() || !constructor_parameters.is_empty() {
-            let types = constructor_types.unwrap_or_else(|| Runtime::Array(Vec::new()));
-            statics.push(Decoration {
-                is_static: true,
-                key: None,
-                has_descriptor: false,
-                decorators: class_decorators,
-                parameters: constructor_parameters,
-                metadata: vec![("design:paramtypes", types)],
-            });
+        if class_decorators.is_empty() && constructor_parameters.is_empty() {
+            return None;
         }
-        instance.extend(statics);
-        instance
+        let types = constructor_types.unwrap_or_else(|| Runtime::Array(Vec::new()));
+        Some(Decoration {
+            is_static: true,
+            key: None,
+            has_descriptor: false,
+            decorators: class_decorators,
+            parameters: constructor_parameters,
+            metadata: vec![("design:paramtypes", types)],
+        })
     }
 
     /// A method's decoration: its decorators and its parameters' (none for a method with neither).
