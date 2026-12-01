@@ -19,6 +19,9 @@ use quench_layers::engine::{
 use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
 use std::path::Path;
 
+/// The `cpuid` leaf of the extended features.
+const EXTENDED_FEATURES_LEAF: u32 = 7;
+
 /// The alignment of each function in the mapping.
 const FUNCTION_ALIGNMENT: usize = 16;
 /// Where every image is linked and mapped: far from the executable, its heap and the kernel's
@@ -135,7 +138,7 @@ fn processor_features() -> u64 {
         use std::hash::{Hash, Hasher};
         let (basic, extended) = (
             std::arch::x86_64::__cpuid(1),
-            std::arch::x86_64::__cpuid_count(7, 0),
+            std::arch::x86_64::__cpuid_count(EXTENDED_FEATURES_LEAF, 0),
         );
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (

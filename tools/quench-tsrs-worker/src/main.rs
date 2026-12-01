@@ -18,6 +18,9 @@ use std::sync::Arc;
 use tsrs_api::{Handler, Response, Session, SessionOptions};
 use tsrs_checker::TypeFlags as F;
 
+/// The nesting depth past which a type's language is not judged.
+const LANGUAGE_DEPTH_LIMIT: u32 = 4;
+
 #[path = "../../../crates/quench/src/host/ts_checker/protocol.rs"]
 #[allow(dead_code)]
 mod protocol;
@@ -217,7 +220,7 @@ impl Query<'_> {
         };
         let flags = F::from_bits_truncate(flags as u32);
         if flags.intersects(F::UnionOrIntersection) {
-            if depth > 4 {
+            if depth > LANGUAGE_DEPTH_LIMIT {
                 return LANGUAGE_ANY;
             }
             let Ok(Value::Array(members)) = call(

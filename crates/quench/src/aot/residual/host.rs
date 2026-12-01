@@ -153,6 +153,7 @@ mod system {
     /// asked for, down to `LEAST_RESERVED_BYTES`.
     const RESERVED_BYTES: usize = 1 << 36;
     const LEAST_RESERVED_BYTES: usize = 1 << 24;
+    const SHRINK_DIVISOR: usize = 2;
     static BASE: AtomicUsize = AtomicUsize::new(0);
     static RESERVED: AtomicUsize = AtomicUsize::new(0);
 
@@ -220,7 +221,7 @@ mod system {
                 BASE.store(base as usize, Ordering::Relaxed);
                 return base as usize;
             }
-            size /= 2;
+            size /= SHRINK_DIVISOR;
         }
         0
     }
