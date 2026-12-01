@@ -9,6 +9,9 @@ mod lowered;
 #[path = "planning/units.rs"]
 mod units;
 use holds::*;
+#[path = "planning/publish.rs"]
+mod publish;
+use publish::*;
 use units::*;
 
 #[quench_macros::ext(CompiledLanePlanningVm)]
@@ -516,14 +519,7 @@ impl Vm {
         pending: Box<dyn std::any::Any>,
     ) -> Result<LaneBodyOutcome, (Vec<LaneExit>, usize)> {
         let pending = crate::compiled::pending_lane(pending);
-        if !pending.watch.is_published()
-            || pending.plan.direct.iter().any(|callee| {
-                callee
-                    .method
-                    .as_ref()
-                    .is_some_and(|method| !method.is_published())
-            })
-        {
+        if plan_is_stale(&pending) {
             return Ok(LaneBodyOutcome::Stale);
         }
         let key = pending.key;
@@ -540,35 +536,13 @@ impl Vm {
                     return Ok(LaneBodyOutcome::Stale);
                 }
                 pending.plan.lowered = lowered;
-                let watch = pending.watch.clone();
-                let (mut facts, _) = self.fact_watch();
-                facts.hold_roots(&watch, pending.plan.lowered.region.stable.roots.clone());
-                let watcher: Rc<dyn quench_runtime::code_dependencies::DependentCode> =
-                    watch.clone();
-                if !pending.plan.dependencies().subscribe(
-                    &pending.plan.lowered.region.stable,
-                    &watcher,
-                    &mut facts,
-                ) {
-                    refuse(self, Refusal::Dependencies);
+                if !subscribe_lowered(self, &pending) {
                     return Ok(LaneBodyOutcome::Declined);
                 }
                 let PendingLaneMethod { plan, .. } = *pending;
-                plan.finish(&code.code, code.scalar, code.proven)
-                    .and_then(|method| {
-                        let (mut facts, programs) = self.fact_watch();
-                        programs.publish_lane_method(method, &mut facts)
-                    })
-                    .inspect(|published| self.programs.note_installed_lane(key, published))
-                    .map_or(LaneBodyOutcome::Declined, LaneBodyOutcome::Published)
+                publish_finished(self, key, plan.finish(&code.code, code.scalar, code.proven))
             }
-            Ok(LaneCompile::Done(method)) => method
-                .and_then(|method| {
-                    let (mut facts, programs) = self.fact_watch();
-                    programs.publish_lane_method(method, &mut facts)
-                })
-                .inspect(|published| self.programs.note_installed_lane(key, published))
-                .map_or(LaneBodyOutcome::Declined, LaneBodyOutcome::Published),
+            Ok(LaneCompile::Done(method)) => publish_finished(self, key, method),
         })
     }
     /// Whether the VM answers now what `pending`'s plan took from it (`TakenFacts`): the facts
