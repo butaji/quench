@@ -512,6 +512,20 @@ pub(super) struct Prepared<'a> {
     pub(super) interrupt_owner: Option<ir::Inst>,
 }
 
+/// The dispatch payload word of an entry: zero for a numeric completion, else the context's adapter payload.
+fn entry_payload(stage: &mut Emit<'_, '_>, numeric: bool, context: ir::Value) -> ir::Value {
+    if numeric {
+        stage.raw_const(Lane::I64, 0)
+    } else {
+        stage.raw_load(
+            Lane::I64,
+            regions::dispatch(),
+            context,
+            std::mem::offset_of!(CallContext, head.adapter_payload) as i32,
+        )
+    }
+}
+
 /// The entry words of a region's native function, and what its entry needs: its words and registers, the entry
 /// parameters, the linked helpers and the interrupt owner's call.
 pub(super) fn entry_values(
@@ -527,16 +541,7 @@ pub(super) fn entry_values(
     let (parameters, [context, entry_this, entry_captures, registers_base]) =
         open_entry(builder, completion)?;
     let mut stage = emit(builder);
-    let payload = if completion.numeric() {
-        stage.raw_const(Lane::I64, 0)
-    } else {
-        stage.raw_load(
-            Lane::I64,
-            regions::dispatch(),
-            context,
-            std::mem::offset_of!(CallContext, head.adapter_payload) as i32,
-        )
-    };
+    let payload = entry_payload(&mut stage, completion.numeric(), context);
     // An image body is linked away from its compile, so a fault poll would name the compiling
     // process's fault address: its back edge polls `context.interrupt` instead (no trapping check).
     let fault_poll = fault_poll_for(request.helpers, coverage, unit);
