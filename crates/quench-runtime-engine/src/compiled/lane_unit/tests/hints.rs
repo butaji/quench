@@ -94,6 +94,36 @@ fn method_hints_follow_definition_records_and_bound_conflicting_bodies() {
     }
 }
 
+fn assert_captured_hint(binding: &str, expected: &[&str]) {
+    let source = format!(
+        "function outer(flag) {{{binding} function middle() {{function caller(x) {{return target(x);}} return caller;}} return middle();}}"
+    );
+    let program = quench_runtime::Engine::specialize(&source, "capture-depth.js").unwrap();
+    let caller = program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == "caller")
+        })
+        .unwrap();
+    assert!(
+        program
+            .function(caller)
+            .instructions()
+            .any(|instruction| instruction.op().is_load_capture()
+                && instruction.capture_depth() == 1)
+    );
+    let targets = static_call_targets(&program);
+    let names: Vec<&str> = targets[caller]
+        .iter()
+        .flatten()
+        .map(|target| &program.atoms[program.function(*target as usize).name.unwrap() as usize])
+        .collect();
+    assert_eq!(names, expected);
+}
+
 #[test]
 fn captured_hints_resolve_lexical_depth_and_bound_conflicting_bodies() {
     for (binding, expected) in [
@@ -106,32 +136,6 @@ fn captured_hints_resolve_lexical_depth_and_bound_conflicting_bodies() {
             &["first", "second"][..],
         ),
     ] {
-        let source = format!(
-            "function outer(flag) {{{binding} function middle() {{function caller(x) {{return target(x);}} return caller;}} return middle();}}"
-        );
-        let program = quench_runtime::Engine::specialize(&source, "capture-depth.js").unwrap();
-        let caller = program
-            .functions
-            .iter()
-            .position(|body| {
-                body.header()
-                    .name
-                    .is_some_and(|atom| &program.atoms[atom as usize] == "caller")
-            })
-            .unwrap();
-        assert!(
-            program
-                .function(caller)
-                .instructions()
-                .any(|instruction| instruction.op().is_load_capture()
-                    && instruction.capture_depth() == 1)
-        );
-        let targets = static_call_targets(&program);
-        let names: Vec<&str> = targets[caller]
-            .iter()
-            .flatten()
-            .map(|target| &program.atoms[program.function(*target as usize).name.unwrap() as usize])
-            .collect();
-        assert_eq!(names, expected);
+        assert_captured_hint(binding, expected);
     }
 }
