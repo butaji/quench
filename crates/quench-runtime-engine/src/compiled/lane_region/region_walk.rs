@@ -109,18 +109,7 @@ impl Lowering<'_, '_> {
         } = *request;
         let own_shape =
             |pc: usize| own_field_shape(&prepared.instructions, global_reads, fields, pc);
-        self.analysis.facts = super::super::facts::analyze(
-            prepared.entry_pc,
-            &initial,
-            &prepared.instructions,
-            &prepared.leaders,
-            &self.inputs.program.constants,
-            &writes,
-            &own_shape,
-            self.analysis.native_calls,
-            &self.analysis.raises,
-            super::super::facts::Seeds::observing(self.inputs.observed),
-        );
+        self.analyze_facts(request, prepared, &initial);
         self.hoists.intrinsics =
             native_calls::intrinsic_calls(self.inputs.unit, global_reads, |pc| {
                 direct.contains_key(&pc)
@@ -137,6 +126,34 @@ impl Lowering<'_, '_> {
             self.refine_selected_entry(prepared, &loops, &own_shape, &mut initial);
         }
         self.prepare_loops(request, prepared, &loops, &initial, &own_shape);
+    }
+
+    /// The region's facts from its entry types at each leader (`facts::analyze`).
+    fn analyze_facts(
+        &mut self,
+        request: &RegionSpecializer<'_>,
+        prepared: &Prepared<'_>,
+        initial: &Vec<Type>,
+    ) {
+        let RegionSpecializer {
+            fields,
+            global_reads,
+            ..
+        } = *request;
+        let own_shape =
+            |pc: usize| own_field_shape(&prepared.instructions, global_reads, fields, pc);
+        self.analysis.facts = super::super::facts::analyze(
+            prepared.entry_pc,
+            initial,
+            &prepared.instructions,
+            &prepared.leaders,
+            &self.inputs.program.constants,
+            &writes,
+            &own_shape,
+            self.analysis.native_calls,
+            &self.analysis.raises,
+            super::super::facts::Seeds::observing(self.inputs.observed),
+        );
     }
 
     /// One entry query of the call depth replaces each binding's helper with its cached

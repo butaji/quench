@@ -643,11 +643,7 @@ pub(super) fn lowering_analysis<'a>(
     } = plan;
     let demands = demand::analyze(inputs.program, inputs.unit, leaders, &live);
     // A static typed region's calls are guarded leaves (`guarded_call_instruction`); here any call-like one is native.
-    let native_calls = completion.status_and_pc()
-        && inputs.unit.instructions.iter().any(|instruction| {
-            instruction.op().control_flow_layout()
-                == quench_runtime::bytecode::ControlFlowLayout::Call
-        });
+    let native_calls = has_native_calls(inputs, &completion);
     let raises = catches::raises(&catches);
     Analysis {
         coverage,
@@ -665,6 +661,15 @@ pub(super) fn lowering_analysis<'a>(
         leave,
         stop,
     }
+}
+
+/// Whether the region has a call-like instruction, which exits to the native caller.
+fn has_native_calls(inputs: &Inputs<'_>, completion: &Completion) -> bool {
+    completion.status_and_pc()
+        && inputs.unit.instructions.iter().any(|instruction| {
+            instruction.op().control_flow_layout()
+                == quench_runtime::bytecode::ControlFlowLayout::Call
+        })
 }
 
 /// The region's inputs from its caller, as `lower` gathers them.
