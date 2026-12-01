@@ -1,3 +1,4 @@
+use super::callgrind::Dump;
 use super::*;
 
 /// Instructions per iteration of each op, in `ops` order (every op of ops.js when empty). Each op
@@ -89,6 +90,49 @@ pub(super) fn measure_in(
     let scratch = scratch.to_path_buf();
     let _ = fs::remove_dir_all(&scratch);
     fs::create_dir_all(&scratch).map_err(|error| format!("{}: {error}", scratch.display()))?;
+    let mut command = callgrind_command(config, mode, ops, &host, &scratch);
+    let run = process::run(&mut command)?;
+    let names: Vec<String> = run
+        .stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix(LINE_PREFIX))
+        .map(str::to_owned)
+        .collect();
+    if !run.success || names.is_empty() {
+        return Err(format!(
+            "{RUNNER} failed under callgrind\n{}",
+            run.excerpt()
+        ));
+    }
+    let totals = dumps(&scratch)?;
+    let _ = fs::remove_dir_all(&scratch);
+    let marks = MARKS_PER_PAIR * pairs(mode);
+    if totals.len() < names.len() * marks {
+        return Err(format!(
+            "{} callgrind dumps for {} ops; expected {} marks each",
+            totals.len(),
+            names.len(),
+            marks
+        ));
+    }
+    Ok(names
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let (count, split, records) = measured_window(&totals, marks, mode, index);
+            (name, count, split, records)
+        })
+        .collect())
+}
+
+/// The valgrind command that runs the op runner under callgrind, dumping into `scratch`.
+fn callgrind_command(
+    config: &Config,
+    mode: &str,
+    ops: &[String],
+    host: &Path,
+    scratch: &Path,
+) -> std::process::Command {
     let mut command = config.command("valgrind");
     command
         .arg("--tool=callgrind")
@@ -121,53 +165,24 @@ pub(super) fn measure_in(
         .env("IRBUDGET_PAIRS", pairs(mode).to_string())
         .env("QUENCH_COMPILE_CACHE", "")
         .env("QUENCH_STARTUP_SNAPSHOT", "off")
-        .env("XDG_CACHE_HOME", &scratch);
-    let run = process::run(&mut command)?;
-    let names: Vec<String> = run
-        .stdout
-        .lines()
-        .filter_map(|line| line.strip_prefix(LINE_PREFIX))
-        .map(str::to_owned)
-        .collect();
-    if !run.success || names.is_empty() {
-        return Err(format!(
-            "{RUNNER} failed under callgrind\n{}",
-            run.excerpt()
-        ));
-    }
-    let totals = dumps(&scratch)?;
-    let _ = fs::remove_dir_all(&scratch);
-    let marks = MARKS_PER_PAIR * pairs(mode);
-    if totals.len() < names.len() * marks {
-        return Err(format!(
-            "{} callgrind dumps for {} ops; expected {} marks each",
-            totals.len(),
-            names.len(),
-            marks
-        ));
-    }
-    let measured = |index: usize| {
-        // Dump k holds the counts from mark k-1 to mark k: per pair, op(n) then op(2n).
-        let window = |offset: usize| {
-            (0..pairs(mode))
-                .map(|pair| &totals[index * marks + pair * MARKS_PER_PAIR + offset])
-                .min_by_key(|dump| dump.total)
-                .unwrap()
-        };
-        let (shorter, longer) = (window(SHORT_WINDOW), window(LONG_WINDOW));
-        let records = (longer.entries as f64 - shorter.entries as f64) / ITERATIONS as f64;
-        (
-            (longer.total as f64 - shorter.total as f64) / ITERATIONS as f64,
-            split(shorter, longer),
-            records,
-        )
+        .env("XDG_CACHE_HOME", scratch);
+    command
+}
+
+/// The count, split and records of the op at `index`, from the cheapest pair of its windows.
+fn measured_window(totals: &[Dump], marks: usize, mode: &str, index: usize) -> (f64, Split, f64) {
+    // Dump k holds the counts from mark k-1 to mark k: per pair, op(n) then op(2n).
+    let window = |offset: usize| {
+        (0..pairs(mode))
+            .map(|pair| &totals[index * marks + pair * MARKS_PER_PAIR + offset])
+            .min_by_key(|dump| dump.total)
+            .unwrap()
     };
-    Ok(names
-        .into_iter()
-        .enumerate()
-        .map(|(index, name)| {
-            let (count, split, records) = measured(index);
-            (name, count, split, records)
-        })
-        .collect())
+    let (shorter, longer) = (window(SHORT_WINDOW), window(LONG_WINDOW));
+    let records = (longer.entries as f64 - shorter.entries as f64) / ITERATIONS as f64;
+    (
+        (longer.total as f64 - shorter.total as f64) / ITERATIONS as f64,
+        split(shorter, longer),
+        records,
+    )
 }
