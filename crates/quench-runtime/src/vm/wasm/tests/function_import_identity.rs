@@ -2,6 +2,11 @@
 
 use super::*;
 
+use crate::{
+    Engine, WasmFunctionBody, WasmFunctionImport, WasmGlobal, WasmImportName, WasmSignature,
+    WasmType, WasmValue,
+};
+
 /// The reference type of the importer's own module-zero function type, as a value type.
 fn module_zero_reference() -> wasmparser::ValType {
     wasmparser::ValType::Ref(
@@ -13,16 +18,7 @@ fn module_zero_reference() -> wasmparser::ValType {
     )
 }
 
-#[test]
-fn serialized_function_imports_preserve_identity_capture_and_index_domains_through_gc() {
-    use crate::{
-        Engine, WasmFunctionBody, WasmFunctionImport, WasmGlobal, WasmImportName, WasmSignature,
-        WasmType, WasmValue,
-    };
-    let signature = WasmSignature {
-        params: vec![],
-        results: vec![WasmType::I64],
-    };
+fn identity_owner(signature: &WasmSignature) -> crate::WasmModule {
     let owner = Engine::lower_wasm_module_definition(
         "function-owner",
         [WasmFunctionBody {
@@ -39,6 +35,10 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
         }],
     )
     .unwrap();
+    owner
+}
+
+fn identity_imports(signature: &WasmSignature) -> Vec<WasmFunctionImport> {
     let imports: Vec<_> = (0..3)
         .map(|index| WasmFunctionImport {
             exact: false,
@@ -50,6 +50,10 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
             },
         })
         .collect();
+    imports
+}
+
+fn identity_globals() -> Vec<WasmGlobal> {
     let mut globals = Vec::new();
     for operator in [
         Operator::RefFunc { function_index: 2 },
@@ -75,32 +79,56 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
             initial: crate::WasmGlobalInitializer::Expression(expression),
         });
     }
-    let importer = Engine::lower_wasm_module_with_imports(
+    globals
+}
+
+fn identity_entry_operators() -> Vec<Operator<'static>> {
+    vec![
+        Operator::Block {
+            blockty: wasmparser::BlockType::Type(wasmparser::ValType::Ref(
+                wasmparser::RefType::FUNC,
+            )),
+        },
+        Operator::RefFunc { function_index: 2 },
+        Operator::BrOnNonNull { relative_depth: 0 },
+        Operator::Unreachable,
+        Operator::End,
+        Operator::RefAsNonNull,
+        Operator::Drop,
+        Operator::RefFunc { function_index: 2 },
+        Operator::LocalSet { local_index: 0 },
+        Operator::LocalGet { local_index: 0 },
+        Operator::ReturnCallRef { type_index: 0 },
+        Operator::End,
+    ]
+}
+
+fn identity_tail_operators() -> Vec<Operator<'static>> {
+    vec![
+        Operator::LocalGet { local_index: 0 },
+        Operator::ReturnCallRef { type_index: 0 },
+        Operator::End,
+    ]
+}
+
+fn identity_types() -> crate::WasmTypes {
+    crate::WasmTypes::from_functions([
+        wasmparser::FuncType::new([], [wasmparser::ValType::I64]),
+        wasmparser::FuncType::new([], [module_zero_reference()]),
+        wasmparser::FuncType::new([module_zero_reference()], [wasmparser::ValType::I64]),
+    ])
+}
+
+fn identity_importer(signature: WasmSignature) -> crate::WasmModule {
+    let globals = identity_globals();
+    let imports = identity_imports(&signature);
+    Engine::lower_wasm_module_with_imports(
         "function-importer",
         [
             WasmFunctionBody {
                 ty: crate::WasmCallableType::Embedded(signature),
                 locals: vec![module_zero_reference()],
-                operators: vec![
-                    Operator::Block {
-                        blockty: wasmparser::BlockType::Type(wasmparser::ValType::Ref(
-                            wasmparser::RefType::FUNC,
-                        )),
-                    },
-                    Operator::RefFunc { function_index: 2 },
-                    Operator::BrOnNonNull { relative_depth: 0 },
-                    Operator::Unreachable,
-                    Operator::End,
-                    Operator::RefAsNonNull,
-                    Operator::Drop,
-                    Operator::RefFunc { function_index: 2 },
-                    Operator::LocalSet { local_index: 0 },
-                    Operator::LocalGet { local_index: 0 },
-                    Operator::ReturnCallRef { type_index: 0 },
-                    Operator::End,
-                ]
-                .into_iter()
-                .map(Ok),
+                operators: identity_entry_operators().into_iter().map(Ok),
             },
             WasmFunctionBody {
                 ty: crate::WasmCallableType::Declared(1),
@@ -112,20 +140,10 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
             WasmFunctionBody {
                 ty: crate::WasmCallableType::Declared(2),
                 locals: vec![],
-                operators: vec![
-                    Operator::LocalGet { local_index: 0 },
-                    Operator::ReturnCallRef { type_index: 0 },
-                    Operator::End,
-                ]
-                .into_iter()
-                .map(Ok),
+                operators: identity_tail_operators().into_iter().map(Ok),
             },
         ],
-        &crate::WasmTypes::from_functions([
-            wasmparser::FuncType::new([], [wasmparser::ValType::I64]),
-            wasmparser::FuncType::new([], [module_zero_reference()]),
-            wasmparser::FuncType::new([module_zero_reference()], [wasmparser::ValType::I64]),
-        ]),
+        &identity_types(),
         &globals,
         &[],
         &[],
@@ -133,21 +151,10 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
         &[],
         &imports,
     )
-    .unwrap();
-    assert_eq!(importer.program.function_count(), 3);
-    assert_eq!(importer.signatures.function_count(), 6);
-    let path = std::env::temp_dir().join(format!(
-        "quench-wasm-function-imports-{}.qvm",
-        std::process::id()
-    ));
-    importer.residual().write_binary(&path).unwrap();
-    let residual = crate::ResidualProgram::read_binary(&path).unwrap();
-    std::fs::remove_file(path).unwrap();
-    let importer = crate::WasmModule {
-        program: Rc::new(residual),
-        ..importer
-    };
-    let mut vm = Vm::new(crate::SystemHost);
+    .unwrap()
+}
+
+fn identity_corrupt_program(importer: &crate::WasmModule) -> crate::ResidualProgram {
     let mut corrupt = (*importer.program).clone();
     let reference = corrupt.functions[0]
         .code
@@ -164,8 +171,11 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
     );
     // Residual validation knows the operand layout; pool attachment owns source indices.
     assert_eq!(corrupt.validate(), Ok(()));
-    let first = vm.instantiate_wasm_module(&owner).unwrap();
-    let owner_env = vm.root_value(first.environment).unwrap();
+    corrupt
+}
+
+fn identity_reject_corrupt(importer: &crate::WasmModule) {
+    let corrupt = identity_corrupt_program(importer);
     let mut signature_validation_vm = Vm::new(crate::SystemHost);
     let rejected = signature_validation_vm
         .programs
@@ -176,9 +186,29 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
             .programs
             .attach_wasm_signatures(rejected, &importer.signatures)
     );
+}
 
-    let function = vm.wasm_function(&first, 0).unwrap();
-    let handle = vm.root(function);
+fn identity_reload(importer: crate::WasmModule) -> crate::WasmModule {
+    let path = std::env::temp_dir().join(format!(
+        "quench-wasm-function-imports-{}.qvm",
+        std::process::id()
+    ));
+    importer.residual().write_binary(&path).unwrap();
+    let residual = crate::ResidualProgram::read_binary(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let importer = crate::WasmModule {
+        program: Rc::new(residual),
+        ..importer
+    };
+    importer
+}
+
+fn identity_second(
+    vm: &mut Vm,
+    importer: &crate::WasmModule,
+    function: Value,
+    handle: crate::RootId,
+) -> (crate::WasmInstance, Value) {
     let second = vm
         .instantiate_wasm_module_with_imports(&importer, &[handle; 3])
         .unwrap();
@@ -198,6 +228,19 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
             WasmValue::FuncRef(local_function)
         );
     }
+    (second, local_function)
+}
+
+fn identity_release_and_invoke(
+    vm: &mut Vm,
+    importer: &crate::WasmModule,
+    first: &crate::WasmInstance,
+    owner_env: Value,
+    handle: crate::RootId,
+    second: &crate::WasmInstance,
+    function: Value,
+    local_function: Value,
+) {
     assert!(vm.release_root(first.environment));
     assert!(vm.release_root(handle));
     vm.collect_now(importer.residual());
@@ -223,6 +266,15 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
         vm.invoke_wasm(&second, 5, &[WasmValue::FuncRef(Value::NULL)])
             .is_err()
     );
+}
+
+fn identity_third(
+    vm: &mut Vm,
+    importer: &crate::WasmModule,
+    second: &crate::WasmInstance,
+    function: Value,
+    local_function: Value,
+) -> (crate::WasmInstance, crate::RootId) {
     let wrong_signature = vm.wasm_function(&second, 4).unwrap();
     assert!(
         vm.invoke_wasm(&second, 5, &[WasmValue::FuncRef(wrong_signature)])
@@ -241,13 +293,10 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
         vm.wasm_global(&third, 3).unwrap(),
         WasmValue::FuncRef(third_function)
     );
+    (third, imported_handle)
+}
 
-    assert!(vm.release_root(second.environment));
-    vm.collect_now(importer.residual());
-    assert_eq!(
-        vm.invoke_wasm(&third, 3, &[]).unwrap(),
-        Some(WasmValue::I64(i64::MAX))
-    );
+fn identity_mismatch() -> crate::WasmModule {
     let mismatch = Engine::lower_wasm_module_with_imports::<
         std::iter::Empty<Result<Operator<'static>, wasmparser::BinaryReaderError>>,
     >(
@@ -273,9 +322,18 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
         }],
     )
     .unwrap();
+    mismatch
+}
+
+fn identity_mismatch_checks(
+    vm: &mut Vm,
+    importer: &crate::WasmModule,
+    imported_handle: crate::RootId,
+) {
+    let mismatch = identity_mismatch();
     let roots = vm.heap.root_count_for_test();
     assert!(
-        vm.instantiate_wasm_module_with_imports(&mismatch, &[imported_handle])
+        vm.instantiate_wasm_module_with_imports(mismatch, &[imported_handle])
             .err()
             .unwrap()
             .wasm_link_error()
@@ -290,6 +348,45 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
             .wasm_link_error()
             .is_some()
     );
+}
+
+#[test]
+fn serialized_function_imports_preserve_identity_capture_and_index_domains_through_gc() {
+    let signature = WasmSignature {
+        params: vec![],
+        results: vec![WasmType::I64],
+    };
+    let owner = identity_owner(&signature);
+    let importer = identity_importer(signature);
+    assert_eq!(importer.program.function_count(), 3);
+    assert_eq!(importer.signatures.function_count(), 6);
+    let importer = identity_reload(importer);
+    let mut vm = Vm::new(crate::SystemHost);
+    identity_reject_corrupt(&importer);
+    let first = vm.instantiate_wasm_module(&owner).unwrap();
+    let owner_env = vm.root_value(first.environment).unwrap();
+    let function = vm.wasm_function(&first, 0).unwrap();
+    let handle = vm.root(function);
+    let (second, local_function) = identity_second(&mut vm, &importer, function, handle);
+    identity_release_and_invoke(
+        &mut vm,
+        &importer,
+        &first,
+        owner_env,
+        handle,
+        &second,
+        function,
+        local_function,
+    );
+    let (third, imported_handle) =
+        identity_third(&mut vm, &importer, &second, function, local_function);
+    assert!(vm.release_root(second.environment));
+    vm.collect_now(importer.residual());
+    assert_eq!(
+        vm.invoke_wasm(&third, 3, &[]).unwrap(),
+        Some(WasmValue::I64(i64::MAX))
+    );
+    identity_mismatch_checks(&mut vm, &importer, imported_handle);
     assert!(vm.release_root(third.environment));
     vm.collect_now(importer.residual());
     assert!(!vm.heap.is_live(owner_env));
