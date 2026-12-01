@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "relations_and_calls/helpers.rs"]
+mod helpers;
+
 #[path = "relations_and_calls/inlined_calls.rs"]
 mod inlined_calls;
 
@@ -126,21 +129,6 @@ impl Lowering<'_, '_> {
         let value = self.tagged(state, instruction.result_register());
         self.return_value(record, value);
         false
-    }
-
-    /// The first language kind of the known kinds that a value of type `ty` is a subtype of.
-    fn known_typeof_kind(ty: Type) -> Option<quench_runtime::ValueType> {
-        [
-            quench_runtime::ValueType::Number,
-            quench_runtime::ValueType::Boolean,
-            quench_runtime::ValueType::Null,
-            quench_runtime::ValueType::Undefined,
-            quench_runtime::ValueType::String,
-            quench_runtime::ValueType::BigInt,
-            quench_runtime::ValueType::Symbol,
-        ]
-        .into_iter()
-        .find(|kind| ty != Type::NEVER && ty.is_subtype(Type::language(*kind)))
     }
 
     pub(super) fn typeof_index(

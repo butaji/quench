@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "admission/helpers.rs"]
+mod helpers;
+use helpers::*;
+
 /// The arithmetic and comparison a region lowers, by the operator's tag.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Arithmetic {
@@ -332,37 +336,6 @@ pub(crate) fn block_starts(
         .filter(|instruction| instruction.op().control_flow_layout().jumps())
         .map(|instruction| (instruction.jump_target() as usize).wrapping_sub(header as usize))
         .collect()
-}
-
-/// The definitions of `register` that reach its receiver reads: each read's nearest local definition, else all of them.
-fn reaching_definitions(
-    instructions: &[WideInstruction],
-    register: Register,
-    definitions: &[usize],
-    block_starts: &std::collections::BTreeSet<usize>,
-) -> std::collections::BTreeSet<usize> {
-    let accesses = instructions
-        .iter()
-        .enumerate()
-        .filter(|(_, instruction)| {
-            quench_runtime::staged::indexes_receiver(instruction.op())
-                && object_reads(**instruction) == Some(register)
-        })
-        .map(|(offset, _)| offset);
-    let mut reaching = std::collections::BTreeSet::new();
-    for access in accesses {
-        let local = (0..access)
-            .rev()
-            .find(|at| definitions.contains(at) || block_starts.contains(at))
-            .filter(|at| definitions.contains(at));
-        match local {
-            Some(at) => {
-                reaching.insert(at);
-            }
-            None => reaching.extend(definitions.iter().copied()),
-        }
-    }
-    reaching
 }
 
 /// Whether an access of `register` is reached by a definition that makes it no array: `None`

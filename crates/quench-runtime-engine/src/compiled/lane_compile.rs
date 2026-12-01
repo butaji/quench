@@ -4,6 +4,9 @@
 //! generator's thread (`jit_backend::OffThread`) while the program runs on.
 
 use super::*;
+#[path = "lane_compile/helpers.rs"]
+mod helpers;
+
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::program_store::lane_publication::LaneKey;
@@ -99,15 +102,6 @@ pub(crate) struct LoweringJob<'p> {
 }
 
 impl LoweringJob<'_> {
-    /// The body's unit admitted without facts, or none when admission refuses it.
-    fn admit_body(&self) -> Option<CompiledUnit> {
-        super::admission::specialize(super::admission::UnitRequest {
-            kind: super::admission::UnitKind::Body,
-            facts: Default::default(),
-        })
-        .compiled()
-    }
-
     /// The lowered body, `None` where it does not lower.
     pub(crate) fn run(&self) -> Option<lane_region::LoweredLane> {
         let instanceofs = |constructor: Value| self.tables.instanceof(constructor);

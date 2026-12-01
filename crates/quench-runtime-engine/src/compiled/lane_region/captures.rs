@@ -3,6 +3,10 @@
 //! where they miss. The lowering decides, per read, what its slow case reaches (`CaptureSite`);
 //! the frame emits the access.
 use super::*;
+#[path = "captures/helpers.rs"]
+mod helpers;
+use helpers::*;
+
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
@@ -148,38 +152,6 @@ fn capture_get(
         emit(builder).raw_compare_imm(Relation::NotEqual, value, Value::DELETED.to_bits() as i64);
     emit_js_guard(builder, hit, exit);
     value
-}
-
-/// The store of a dense capture when its site is held at the frame's own depth, else the jump to `slow`; a held store joins at `join`.
-fn dense_capture_store(
-    builder: &mut FunctionBuilder<'_>,
-    site: &CaptureSite,
-    at: (u16, u16),
-    value: ir::Value,
-    (slow, join): (ir::Block, ir::Block),
-) {
-    match site.dense {
-        Dense::Held(values, len, stores) if at.0 == 0 => {
-            let mut stage = Emit {
-                builder: &mut *builder,
-                property_values: None,
-                gate: None,
-                payload: None,
-            };
-            quench_runtime::staged::environment::dense_immediate_capture_store(
-                &mut stage,
-                (values, len, stores),
-                at.1,
-                value,
-                slow,
-            )
-            .expect("the emit stage continues past its guards");
-            emit(builder).goto(join, &[]);
-        }
-        _ => {
-            emit(builder).goto(slow, &[]);
-        }
-    }
 }
 
 /// A capture's store: into the running activation's dense slot where they admit every direct

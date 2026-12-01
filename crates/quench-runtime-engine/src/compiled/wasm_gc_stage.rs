@@ -17,6 +17,9 @@ use super::wasm_stage::infallible;
 use super::{
     Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, Slot, Value, Vm, finish_callout,
 };
+#[path = "wasm_gc_stage/helpers.rs"]
+mod helpers;
+
 #[path = "wasm_gc_stage/records.rs"]
 mod records;
 
@@ -376,20 +379,6 @@ fn transfer_field(
 }
 
 impl Analysis<'_> {
-    /// The kind of a `Test` result: an `i32` for the plain test, a reference for a cast or descriptor test.
-    fn test_result(instruction: WideInstruction) -> Kind {
-        if GcStep::of(instruction.op())
-            == Some(GcStep::Test {
-                cast: false,
-                descriptor: false,
-            })
-        {
-            Kind::I32
-        } else {
-            Kind::Reference
-        }
-    }
-
     /// Checks a GC step and gives its result the kind its operation returns: references are
     /// `Reference` words, a reference test's and a length's operands as named, and a field write's
     /// value the kind of its storage. An allocating operation checks its own operands

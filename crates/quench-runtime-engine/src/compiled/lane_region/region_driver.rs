@@ -1,5 +1,9 @@
 use super::*;
 
+#[path = "region_driver/helpers.rs"]
+mod helpers;
+use helpers::*;
+
 /// The flat table holding each `(key, value)` at its key, sized to the largest key.
 pub(crate) fn flat_table<T>(entries: impl IntoIterator<Item = (usize, T)>) -> Vec<Option<T>> {
     let entries: Vec<(usize, T)> = entries.into_iter().collect();
@@ -512,20 +516,6 @@ pub(super) struct Prepared<'a> {
     pub(super) interrupt_owner: Option<ir::Inst>,
 }
 
-/// The dispatch payload word of an entry: zero for a numeric completion, else the context's adapter payload.
-fn entry_payload(stage: &mut Emit<'_, '_>, numeric: bool, context: ir::Value) -> ir::Value {
-    if numeric {
-        stage.raw_const(Lane::I64, 0)
-    } else {
-        stage.raw_load(
-            Lane::I64,
-            regions::dispatch(),
-            context,
-            std::mem::offset_of!(CallContext, head.adapter_payload) as i32,
-        )
-    }
-}
-
 /// The entry words of a region's native function, and what its entry needs: its words and registers, the entry
 /// parameters, the linked helpers and the interrupt owner's call.
 pub(super) fn entry_values(
@@ -666,15 +656,6 @@ pub(super) fn lowering_analysis<'a>(
         leave,
         stop,
     }
-}
-
-/// Whether the region has a call-like instruction, which exits to the native caller.
-fn has_native_calls(inputs: &Inputs<'_>, completion: &Completion) -> bool {
-    completion.status_and_pc()
-        && inputs.unit.instructions.iter().any(|instruction| {
-            instruction.op().control_flow_layout()
-                == quench_runtime::bytecode::ControlFlowLayout::Call
-        })
 }
 
 /// The region's inputs from its caller, as `lower` gathers them.

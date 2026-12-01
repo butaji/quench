@@ -3,6 +3,9 @@
 //! that has only held int32 values proves: by the code's dependency on the slot's observation
 //! (an online body), else by a tag test.
 use super::*;
+#[path = "field_reads/helpers.rs"]
+mod helpers;
+
 #[path = "field_reads/frozen.rs"]
 mod frozen;
 
@@ -314,25 +317,6 @@ impl Lowering<'_, '_> {
             Self::retain_field_proof(state, read);
         }
         self.define_read_value(state, (pc, instruction), (value, ty), exit);
-    }
-
-    /// A slot that has held doubles, read only by Number operations: prove Number here,
-    /// once, and keep the double view, so its arithmetic takes the double operation first.
-    fn prove_number_read(
-        &mut self,
-        state: &mut State,
-        (pc, instruction): (usize, WideInstruction),
-        (destination, ty): (Register, Type),
-        exit: ir::Block,
-    ) {
-        if ty != Type::INT32
-            && number_read(self.inputs.program, self.inputs.fields, instruction)
-            && self
-                .demand_from(pc + 1, usize::from(destination))
-                .numeric_only()
-        {
-            self.number(state, destination, exit);
-        }
     }
 
     /// Defines `instruction`'s register as the `value` it read, of the slots' type `ty`: a raw

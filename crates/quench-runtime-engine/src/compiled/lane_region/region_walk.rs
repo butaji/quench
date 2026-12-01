@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "region_walk/helpers.rs"]
+mod helpers;
+
 #[path = "region_walk/entry_types.rs"]
 mod entry_types;
 
@@ -126,34 +129,6 @@ impl Lowering<'_, '_> {
             self.refine_selected_entry(prepared, &loops, &own_shape, &mut initial);
         }
         self.prepare_loops(request, prepared, &loops, &initial, &own_shape);
-    }
-
-    /// The region's facts from its entry types at each leader (`facts::analyze`).
-    fn analyze_facts(
-        &mut self,
-        request: &RegionSpecializer<'_>,
-        prepared: &Prepared<'_>,
-        initial: &Vec<Type>,
-    ) {
-        let RegionSpecializer {
-            fields,
-            global_reads,
-            ..
-        } = *request;
-        let own_shape =
-            |pc: usize| own_field_shape(&prepared.instructions, global_reads, fields, pc);
-        self.analysis.facts = super::super::facts::analyze(
-            prepared.entry_pc,
-            initial,
-            &prepared.instructions,
-            &prepared.leaders,
-            &self.inputs.program.constants,
-            &writes,
-            &own_shape,
-            self.analysis.native_calls,
-            &self.analysis.raises,
-            super::super::facts::Seeds::observing(self.inputs.observed),
-        );
     }
 
     /// One entry query of the call depth replaces each binding's helper with its cached
@@ -486,30 +461,6 @@ impl Lowering<'_, '_> {
         self.prove_loop_ranges(prepared, loops, initial, own_shape);
     }
 
-    /// The arrays that the loops index, from a preliminary run of the facts without their captured reads (`loop_arrays`
-    /// before the hoists): a typed or double view's store the run proves a Number store changes no length, so it does not
-    /// keep a loop's `length` from its entry (`invariant_reads`).
-    fn note_loop_arrays(
-        &mut self,
-        request: &RegionSpecializer<'_>,
-        prepared: &Prepared<'_>,
-        loops: &[(usize, usize)],
-    ) {
-        let (unit, coverage) = (self.inputs.unit, self.analysis.coverage);
-        self.loops.loop_arrays = loop_arrays::loop_arrays(
-            unit,
-            loops,
-            &prepared.leaders,
-            |_, _| false,
-            |at| self.held_field(at),
-            self.analysis.views,
-            request.typed_kinds,
-            request.typed_captures,
-            &self.hoists.intrinsics,
-            |pc| coverage.lowered(pc),
-        );
-    }
-
     /// The loops' invariant reads from a preliminary run of the facts over the arrays they index without their captured reads.
     pub(super) fn preliminary_hoists(
         &mut self,
@@ -615,27 +566,6 @@ impl Lowering<'_, '_> {
                 });
         }
         self.order_hoisted_reads(instructions);
-    }
-
-    /// Orders each header's hoisted reads, so that callee reads and bindings precede their inlined captures.
-    fn order_hoisted_reads(&mut self, instructions: &[WideInstruction]) {
-        let unit = self.inputs.unit;
-        // Field admissions establish the actual counterpart types used to select
-        // capture views. Callee reads/bindings must precede their inlined captures.
-        for reads in self.hoists.hoists.values_mut() {
-            reads.sort_by_key(|read| {
-                (
-                    matches!(
-                        crate::compiled::performed(&instructions[read.pc]),
-                        Some(quench_runtime::staged::Operation::LoadCapture { .. })
-                    ),
-                    matches!(
-                        unit.origins[read.pc],
-                        super::super::lane_unit::Origin::Inlined { .. }
-                    ),
-                )
-            });
-        }
     }
 
     /// Whether the unit's origin at `pc` is a caller's PC, which an entry starts at.
