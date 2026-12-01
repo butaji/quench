@@ -223,12 +223,8 @@ fn accessor_descriptor_transitions_do_not_root_values_in_the_cache() {
             );
         }
 
-        let first_attributes = vm
-            .property_attributes(first, PropertyKey::string(atom))
-            .unwrap();
-        let second_attributes = vm
-            .property_attributes(second, PropertyKey::string(atom))
-            .unwrap();
+        let (first_attributes, second_attributes) =
+            accessor_pair_attributes(&vm, first, second, atom);
         assert_eq!(first_attributes.getter, Some(first_getter));
         assert_eq!(second_attributes.getter, Some(second_getter));
         assert_eq!(
@@ -240,6 +236,24 @@ fn accessor_descriptor_transitions_do_not_root_values_in_the_cache() {
             shared
         );
     }
+}
+
+fn accessor_pair_attributes(
+    vm: &Vm,
+    first: Value,
+    second: Value,
+    atom: crate::bytecode::Atom,
+) -> (
+    super::super::PropertyAttributes,
+    super::super::PropertyAttributes,
+) {
+    let first_attributes = vm
+        .property_attributes(first, PropertyKey::string(atom))
+        .unwrap();
+    let second_attributes = vm
+        .property_attributes(second, PropertyKey::string(atom))
+        .unwrap();
+    (first_attributes, second_attributes)
 }
 
 /// The `source` text of `accessor_descriptors_share_get_and_set_property_semantics`.
