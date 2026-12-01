@@ -37,7 +37,7 @@ unsafe extern "C" fn nested_outer_entry(
     }
     vm.execution_interrupt.request_termination();
     // The restored outer landing must own this fault, after the inner landing died.
-    let poll = unsafe { (*context).poll_start as *const std::sync::atomic::AtomicBool };
+    let poll = unsafe { (&(*context)).poll_start as *const std::sync::atomic::AtomicBool };
     unsafe {
         (*poll).load(std::sync::atomic::Ordering::Acquire);
     }
@@ -129,7 +129,7 @@ fn program_binding(frame: *mut BodyRunContext) -> (ProgramId, usize) {
     unsafe {
         (
             (*frame).dispatch.program_id,
-            (*frame).dispatch.field_entries,
+            (&(*frame).dispatch).field_entries,
         )
     }
 }
@@ -139,7 +139,7 @@ fn set_program_binding(frame: *mut BodyRunContext, binding: (ProgramId, usize)) 
     unsafe {
         (
             (*frame).dispatch.program_id,
-            (*frame).dispatch.field_entries,
+            (&mut (*frame).dispatch).field_entries,
         ) = binding;
     }
 }
@@ -168,7 +168,7 @@ fn assert_outer_binding_kept<B: PartialEq + std::fmt::Debug>(
         unsafe {
             (
                 (*frame).dispatch.program_id,
-                (*frame).dispatch.field_entries,
+                (&(*frame).dispatch).field_entries,
             )
         },
         outer_program,
