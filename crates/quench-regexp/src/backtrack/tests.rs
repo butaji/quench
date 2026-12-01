@@ -1,86 +1,8 @@
 //! The VM against the answers recorded from the retired reference matcher, on every text form.
 use super::super::{Flags, Regex, units_from_str};
 use super::{ASCII_UNITS, Beyond};
-
-/// A ranges test's derived ASCII mask: the units its per-unit test admits.
-#[test]
-fn ranges_ascii_mask_matches_each_unit() {
-    let cases: [&[(u32, u32)]; 5] = [
-        &[],
-        &[(0, 0)],
-        &[(0x30, 0x39), (0x41, 0x5a), (0x61, 0x7a)],
-        &[(0x7f, 0x7f), (0x80, 0x10ffff)],
-        &[(0x20, 0x2000)],
-    ];
-    for ranges in cases {
-        for negative in [false, true] {
-            let beyond = Beyond::Ranges {
-                ranges: ranges.into(),
-                negative,
-            };
-            let each = (0..ASCII_UNITS)
-                .filter(|value| beyond.matches(*value))
-                .fold(0u128, |bits, value| bits | 1 << value);
-            assert_eq!(beyond.ascii_mask(), each, "{ranges:?} negative={negative}");
-        }
-    }
-}
-
-/// A case-folded literal's derived ASCII mask: the units its per-unit test admits, for
-/// literals that fold with ASCII letters (the Kelvin sign, long s) and others.
-#[test]
-fn literal_ascii_mask_matches_each_unit() {
-    const LITERALS_CHECKED: u32 = 0x2200;
-    for value in 0..LITERALS_CHECKED {
-        for unicode in [false, true] {
-            let beyond = Beyond::Literal { value, unicode };
-            let each = (0..ASCII_UNITS)
-                .filter(|unit| beyond.matches(*unit))
-                .fold(0u128, |bits, unit| bits | 1 << unit);
-            assert_eq!(beyond.ascii_mask(), each, "{value:#x} unicode={unicode}");
-        }
-    }
-}
-
-/// A class test's derived ASCII mask: the units its per-unit test admits, for each class
-/// kind, negation and flag set, over characters (some folding with ASCII letters),
-/// ranges, escapes and a nested class.
-#[test]
-fn class_ascii_mask_matches_each_unit() {
-    use super::super::ClassKind;
-    for kind in [
-        ClassKind::Union,
-        ClassKind::Intersection,
-        ClassKind::Subtraction,
-    ] {
-        for take in 0..=mask_items().len() {
-            for negative in [false, true] {
-                for ignore_case in [false, true] {
-                    for unicode in [false, true] {
-                        let class = super::super::ClassExpr {
-                            negative,
-                            kind,
-                            items: mask_items().into_iter().skip(take % 3).take(take).collect(),
-                        };
-                        let beyond = Beyond::Class {
-                            class: Box::new(class),
-                            ignore_case,
-                            unicode,
-                        };
-                        let each = (0..ASCII_UNITS)
-                            .filter(|unit| beyond.matches(*unit))
-                            .fold(0u128, |bits, unit| bits | 1 << unit);
-                        assert_eq!(
-                            beyond.ascii_mask(),
-                            each,
-                            "take={take} negative={negative} i={ignore_case} u={unicode}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-}
+mod ascii_masks;
+mod text_forms;
 
 /// Class items around the ASCII mask's edges: case forms past ASCII, ranges across it,
 /// escapes and a negated nested class.
@@ -294,40 +216,6 @@ const SUBJECTS: &[&str] = &[
     "\u{1F1EB}\u{1F1F7}x\u{1F1E9}\u{1F1EA}x \u{1F600}\u{1F600}",
 ];
 
-#[test]
-fn matches_classes_of_strings() {
-    // (pattern, subject, expected match in UTF-8 offsets), checked against V8's results.
-    let cases: &[(&str, &str, Option<(usize, usize)>)] = &[
-        (r"[\q{abc|ab|a}]c?", "abc", Some((0, 3))),
-        (r"[\q{abc|ab|a}]c?", "abd", Some((0, 2))),
-        (r"[\q{abc|ab|a}]+?b", "ab", Some((0, 2))),
-        (r"[\q{abc|ab|a}]+b", "abcab", Some((0, 5))),
-        (r"(?<=[\q{ab|b}])c", "xabc", Some((3, 4))),
-        (r"(?<=[\q{ab|b}])c", "xc", None),
-        (r"(?<=(?:^|x)[\q{ab|b}])c", "xabc", Some((3, 4))),
-        (r"(?<![\q{ab}])c", "abc ac", Some((5, 6))),
-        (
-            r"\p{RGI_Emoji_Flag_Sequence}x",
-            "\u{1F1EB}\u{1F1F7}x",
-            Some((0, 9)),
-        ),
-        (r"[[\q{bc}a]&&\q{bc}]", "abc", Some((1, 3))),
-    ];
-    for &(pattern, subject, expected) in cases {
-        let regex = Regex::with_flags(pattern, Flags::from("v")).unwrap();
-        let found = regex
-            .find_from(subject, 0)
-            .next()
-            .map(|found| (found.range.start, found.range.end));
-        assert_eq!(found, expected, "/{pattern}/v on {subject:?}");
-    }
-}
-
-#[test]
-fn matches_the_recorded_answers() {
-    golden_check();
-}
-
 /// FNV-1a over the bytes of `text`.
 fn fnv(hash: u64, text: &str) -> u64 {
     text.bytes().fold(hash, |hash, byte| {
@@ -369,32 +257,6 @@ fn golden_check() {
         assert_eq!(line, expected);
     }
     assert_eq!(lines.len(), recorded.lines().count());
-}
-
-#[test]
-/// One search's answer on every form of a subject: decoded units, code units, ASCII bytes,
-/// and sticky searches at the match's start.
-fn matches_on_every_text_form() {
-    for flags in ["", "i", "m", "s", "u", "im", "iu", "v", "iv"] {
-        for &pattern in PATTERNS {
-            let Ok(regex) = Regex::with_flags(pattern, Flags::from(flags)) else {
-                continue;
-            };
-            for &subject in SUBJECTS {
-                let units =
-                    units_from_str(subject, regex.flags.unicode || regex.flags.unicode_sets);
-                for first in 0..=units.len() {
-                    check_text_forms(
-                        &regex,
-                        subject,
-                        &units,
-                        first,
-                        &format!("/{pattern}/{flags} on {subject:?} from {first}"),
-                    );
-                }
-            }
-        }
-    }
 }
 
 /// A match's bounds and captures in the subject's own positions.
