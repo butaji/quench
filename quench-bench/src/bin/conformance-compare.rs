@@ -68,6 +68,10 @@ const STDERR_FILE_MODE: libc::mode_t = 0o600;
 const RSS_EXEC_PREFIX: &str = "rss-exec maxrss_kib=";
 const MICROS_PER_MILLI: f64 = 1000.0;
 
+#[path = "conformance-compare/markdown.rs"]
+mod markdown;
+use markdown::markdown;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Suite {
     Test262,
@@ -800,83 +804,4 @@ fn git_head() -> String {
         .output()
         .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
         .unwrap_or_default()
-}
-
-fn markdown(summary: &Value) -> String {
-    let mut text = format!(
-        "# {} {} — Quench vs Node vs Bun\n\nhost: {} CPUs, {}; jobs {}; rounds {}; elapsed {:.0}s; excluded {} cases\n\
-         versions: quench {} · node {} · bun {}\n\n",
-        summary["suite"].as_str().unwrap_or(""),
-        summary["mode"].as_str().unwrap_or(""),
-        summary["host"]["cpus"],
-        summary["host"]["cpu_model"].as_str().unwrap_or(""),
-        summary["jobs"],
-        summary["rounds"],
-        summary["elapsed_s"].as_f64().unwrap_or(0.0),
-        summary["excluded_cases"],
-        summary["versions"]["quench"].as_str().unwrap_or(""),
-        summary["versions"]["node"].as_str().unwrap_or(""),
-        summary["versions"]["bun"].as_str().unwrap_or(""),
-    );
-    text.push_str("| engine | cases | passed | timeouts | CPU s | wall s | RSS median MiB | RSS p95 MiB | RSS max MiB |\n|---|---|---|---|---|---|---|---|---|\n");
-    for engine in ENGINES {
-        let totals = &summary["overall"]["engines"][engine];
-        text.push_str(&format!(
-            "| {engine} | {} | {} | {} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} |\n",
-            totals["cases"],
-            totals["passed"],
-            totals["timeouts"],
-            totals["cpu_s"].as_f64().unwrap_or(0.0),
-            totals["wall_s"].as_f64().unwrap_or(0.0),
-            totals["rss_median_mib"].as_f64().unwrap_or(0.0),
-            totals["rss_p95_mib"].as_f64().unwrap_or(0.0),
-            totals["rss_max_mib"].as_f64().unwrap_or(0.0),
-        ));
-    }
-    text.push_str("\nQuench / other (lower is better; a win needs <= 0.80):\n\n| metric | vs node | vs bun |\n|---|---|---|\n");
-    for metric in METRICS {
-        let ratio = |engine: &str| {
-            summary["overall"]["quench_ratio"][format!("{metric}/{engine}")]
-                .as_f64()
-                .unwrap_or(0.0)
-        };
-        text.push_str(&format!(
-            "| {metric} | {:.2} | {:.2} |\n",
-            ratio("node"),
-            ratio("bun")
-        ));
-    }
-    let losing = summary["areas"]
-        .as_object()
-        .map(|areas| {
-            areas
-                .iter()
-                .filter(|(_, area)| {
-                    area["below_margin"]
-                        .as_array()
-                        .is_some_and(|l| !l.is_empty())
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    text.push_str(&format!(
-        "\nAreas where Quench is not 20% better than every engine on every metric: {} of {}\n\n",
-        losing.len(),
-        summary["areas"].as_object().map_or(0, |areas| areas.len())
-    ));
-    text.push_str("| area | cases | short of the margin |\n|---|---|---|\n");
-    for (area, value) in losing {
-        let reasons = value["below_margin"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>()
-            .join("; ");
-        text.push_str(&format!(
-            "| {area} | {} | {reasons} |\n",
-            value["engines"]["quench"]["cases"]
-        ));
-    }
-    text
 }
