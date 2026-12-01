@@ -213,9 +213,12 @@ impl LaneView {
             let costly = runs >= u64::from(self.tiers.lane_body.retire_after_runs)
                 && leaves * PERCENT > runs * u64::from(self.tiers.lane_body.retire_share);
             if !completed.get() || costly {
-                let (completed, leaves_at, recompiles, stuck) =
-                    (completed.get(), leaves_at.get(), *recompiles, *stuck);
-                return self.retire_stuck_body(body, completed, leaves_at, recompiles, stuck);
+                // A body that leaves on more than `retire_share` of its runs costs its entry and
+                // exit on each: it retires even where some runs complete (richards' TaskControlBlock.run
+                // left on 85% of its calls and was kept because the rest completed).
+                let (keeps, leaves_at, recompiles, stuck) =
+                    (completed.get() && !costly, leaves_at.get(), *recompiles, *stuck);
+                return self.retire_stuck_body(body, keeps, leaves_at, recompiles, stuck);
             }
             return false;
         };
@@ -265,7 +268,8 @@ impl LaneView {
     }
 
     /// A body that keeps leaving where no other body would, and has never completed, or leaves
-    /// too often to keep: it falls back to the tier below, or retires. Whether the body was retired.
+    /// too often to keep: it falls back to the tier below, or retires. `completed`: its runs
+    /// complete often enough to keep a stencil body that took over. Whether the body was retired.
     fn retire_stuck_body(
         &self,
         body: &mut LaneBody,
