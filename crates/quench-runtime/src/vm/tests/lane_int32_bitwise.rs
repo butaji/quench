@@ -180,12 +180,8 @@ fn lane_int_stores_to_packed_objects_keep_their_narrow_form_like_the_interpreter
     assert_eq!(answers, [Some(598804650.0); 2]);
 }
 
-#[test]
-fn lane_raw_sums_of_element_reads_store_canonical_numbers() {
-    // Chained sums of element reads keep raw double intermediates (`raw_results`), a NaN
-    // as the machine leaves it; what is stored, compared or used as a key is canonical: an
-    // integral sum is an int (=== and Map keys), a NaN is the one NaN (Map and Object.is).
-    let source = r#"
+/// The program source of `lane_raw_sums_of_element_reads_store_canonical_numbers`.
+const LANE_RAW_SUMS_OF_ELEMENT_READS_STORE_CANONICAL_NUMBERS_SOURCE: &str = r#"
       function run(x, out, n) {
         for (var i = 1; i < n - 3; i++) {
           var k = i - 1;
@@ -205,6 +201,13 @@ fn lane_raw_sums_of_element_reads_store_canonical_numbers() {
       }
       globalThis.answer = keys.size * 1000000 + ints * 10000 + nans * 100 + same;
     "#;
+
+#[test]
+fn lane_raw_sums_of_element_reads_store_canonical_numbers() {
+    // Chained sums of element reads keep raw double intermediates (`raw_results`), a NaN
+    // as the machine leaves it; what is stored, compared or used as a key is canonical: an
+    // integral sum is an int (=== and Map keys), a NaN is the one NaN (Map and Object.is).
+    let source = LANE_RAW_SUMS_OF_ELEMENT_READS_STORE_CANONICAL_NUMBERS_SOURCE;
     let program = Engine::specialize(source, "lane-raw-sums.js").unwrap();
     let mut answers = Vec::new();
     for mode in [

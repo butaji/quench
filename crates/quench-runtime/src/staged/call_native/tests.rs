@@ -136,25 +136,7 @@ fn extremes_order_int32s_and_numbers_and_fold_from_their_identity() {
         .map(Value::to_bits),
         Some(Value::number(-0.0).to_bits())
     );
-    assert_eq!(
-        call(MathCall::Extreme(true), &[Value::integer(1), Value::NAN]),
-        Some(Value::NAN)
-    );
-    assert_eq!(
-        call(MathCall::Extreme(true), &[]),
-        Some(Value::number(f64::NEG_INFINITY))
-    );
-    assert_eq!(
-        call(MathCall::Extreme(false), &[Value::number(2.5)]),
-        Some(Value::number(2.5))
-    );
-    assert_eq!(
-        call(
-            MathCall::Extreme(true),
-            &[Value::integer(1), Value::UNDEFINED]
-        ),
-        None
-    );
+    assert_extreme_edge_cases();
 }
 
 #[test]
@@ -193,4 +175,27 @@ fn binary_functions_read_a_missing_argument_as_nan() {
             .is_some_and(|value| value.as_number().is_some_and(f64::is_nan))
     );
     assert_eq!(call(pow, &[Value::UNDEFINED, Value::integer(1)]), None);
+}
+
+/// Extremes of NaN, of no arguments and of an undefined operand.
+fn assert_extreme_edge_cases() {
+    assert_eq!(
+        call(MathCall::Extreme(true), &[Value::integer(1), Value::NAN]),
+        Some(Value::NAN)
+    );
+    assert_eq!(
+        call(MathCall::Extreme(true), &[]),
+        Some(Value::number(f64::NEG_INFINITY))
+    );
+    assert_eq!(
+        call(MathCall::Extreme(false), &[Value::number(2.5)]),
+        Some(Value::number(2.5))
+    );
+    assert_eq!(
+        call(
+            MathCall::Extreme(true),
+            &[Value::integer(1), Value::UNDEFINED]
+        ),
+        None
+    );
 }

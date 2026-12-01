@@ -128,6 +128,18 @@ fn a_mutable_word_read_in_a_loop_stays_in_the_loop() {
     );
 }
 
+fn assert_one_cold_block(function: &ir::Function, isa: &dyn cranelift_codegen::isa::TargetIsa) {
+    cranelift_codegen::verify_function(&function, &*isa).unwrap();
+    assert_eq!(
+        function
+            .layout
+            .blocks()
+            .filter(|block| function.layout.is_cold(*block))
+            .count(),
+        1
+    );
+}
+
 /// The barrier-log path of a store's gate is a guard failure: the only cold block the
 /// gate adds.
 #[test]
@@ -159,15 +171,7 @@ fn the_barrier_log_path_of_a_store_gate_is_cold() {
     builder.ins().return_(&[open]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
-    cranelift_codegen::verify_function(&function, &*isa).unwrap();
-    assert_eq!(
-        function
-            .layout
-            .blocks()
-            .filter(|block| function.layout.is_cold(*block))
-            .count(),
-        1
-    );
+    assert_one_cold_block(&function, &*isa);
 }
 
 /// The base of a record reservation is read once, before the loop, whether or not the

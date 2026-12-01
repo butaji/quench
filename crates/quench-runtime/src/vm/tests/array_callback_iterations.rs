@@ -74,16 +74,8 @@ fn lane_array_callback_sites_keep_iteration_semantics() {
     );
 }
 
-#[test]
-fn for_each_of_one_element_with_a_dead_result_keeps_callback_semantics() {
-    // A `forEach` site whose result nothing reads calls the callback of a one-element array as
-    // a plain call (`call_for_each_once_in_lane`), and an array step re-enters its callback in
-    // place (`reenter_prepared_values_in_lane`): a live or returned result, the arguments and
-    // this passed, a callback mutating its array, a hole, a length past the storage with an
-    // inherited index, a throwing callback's error and frames, generator, async and bound
-    // callbacks, a redefined forEach and nested iterations keep the generic steps. Expected
-    // value is Node's (v22), whose frames also name the native's.
-    let source = r#"
+/// The program source of `for_each_of_one_element_with_a_dead_result_keeps_callback_semantics`.
+const FOR_EACH_OF_ONE_ELEMENT_WITH_A_DEAD_RESULT_KEEPS_CALLBACK_SEMANTICS_SOURCE: &str = r#"
       var out = [];
       var sum = 0;
       function add(x) { sum = (sum + x) | 0; return "ignored"; }
@@ -149,6 +141,17 @@ fn for_each_of_one_element_with_a_dead_result_keeps_callback_semantics() {
       out.push(nested.join(","));
       print(out.join("|"));
     "#;
+
+#[test]
+fn for_each_of_one_element_with_a_dead_result_keeps_callback_semantics() {
+    // A `forEach` site whose result nothing reads calls the callback of a one-element array as
+    // a plain call (`call_for_each_once_in_lane`), and an array step re-enters its callback in
+    // place (`reenter_prepared_values_in_lane`): a live or returned result, the arguments and
+    // this passed, a callback mutating its array, a hole, a length past the storage with an
+    // inherited index, a throwing callback's error and frames, generator, async and bound
+    // callbacks, a redefined forEach and nested iterations keep the generic steps. Expected
+    // value is Node's (v22), whose frames also name the native's.
+    let source = FOR_EACH_OF_ONE_ELEMENT_WITH_A_DEAD_RESULT_KEEPS_CALLBACK_SEMANTICS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(

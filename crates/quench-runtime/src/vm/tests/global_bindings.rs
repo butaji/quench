@@ -239,17 +239,8 @@ check(hot(readG), 12000, 'property after lexical declarations');
         .unwrap();
 }
 
-#[test]
-fn global_lexical_name_reads_follow_their_binding() {
-    // Scripts share one realm's global lexical scope. The second script reads `x` by name (a
-    // free name there) in a hot loop, reassigns it, declares `y`, and reads `later` in its TDZ;
-    // the third reads `x` after the reassignment. Node prints "2014 ReferenceError 3".
-    let first = Engine::specialize(
-        "let x = 1; function f() { return x; } var result = f();",
-        "global-lexical-names.js",
-    )
-    .unwrap();
-    let later = r#"
+/// The guest source of `global_lexical_name_reads_follow_their_binding`.
+const GLOBAL_LATER_READS_SOURCE: &str = r#"
 function readX() { return x; }
 let total = 0;
 for (let i = 0; i < 2000; i++) total += readX();
@@ -264,6 +255,18 @@ let later = 7;
 total += readLater();
 result = [total, early].join(' ');
 "#;
+
+#[test]
+fn global_lexical_name_reads_follow_their_binding() {
+    // Scripts share one realm's global lexical scope. The second script reads `x` by name (a
+    // free name there) in a hot loop, reassigns it, declares `y`, and reads `later` in its TDZ;
+    // the third reads `x` after the reassignment. Node prints "2014 ReferenceError 3".
+    let first = Engine::specialize(
+        "let x = 1; function f() { return x; } var result = f();",
+        "global-lexical-names.js",
+    )
+    .unwrap();
+    let later = GLOBAL_LATER_READS_SOURCE;
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&first).unwrap();
     vm.eval_script_source(&first, later, "global-lexical-names-later.js")

@@ -27,22 +27,7 @@ fn young_runs_reclaim_the_dead_at_once_and_move_survivors_below_the_floor() {
     // A dead young run releases nothing.
     arena.release(runs[1]);
     assert_eq!(arena.stats().2, 0);
-    // Survivors 3 and 6 move down to the floor in start order; the rest is reclaimed.
-    for index in [3, 6] {
-        arena.evacuate_young(&mut runs[index], false);
-    }
-    arena.finish_young_cycle();
-    assert_eq!(
-        (runs[3].start(), runs[6].start()),
-        (floor, floor + MIN_CAPACITY)
-    );
-    for index in [3, 6] {
-        assert!(!arena.holds_young_run(runs[index]));
-        assert_eq!(
-            arena.get(runs[index], 2).unwrap().as_number(),
-            Some(index as f64 + 0.25)
-        );
-    }
+    assert_survivors_move_down(&mut arena, &mut runs, floor);
     reclaimed_ranges_are_reused(&mut arena, floor, runs[3]);
 }
 
@@ -107,4 +92,24 @@ fn reserved_young_runs_grow_in_place_until_their_reservation_or_cycle_ends() {
     assert_eq!(arena.get(run, 10).unwrap().as_number(), Some(10.0));
     assert_eq!(arena.get(run, 3).unwrap().as_number(), Some(3.0));
     end_of_cycle_expires_reservations(&mut arena);
+}
+
+/// Survivors 3 and 6 move down to the floor in start order; the rest is reclaimed.
+fn assert_survivors_move_down(arena: &mut ValueArena, runs: &mut [ValueVec], floor: usize) {
+    // Survivors 3 and 6 move down to the floor in start order; the rest is reclaimed.
+    for index in [3, 6] {
+        arena.evacuate_young(&mut runs[index], false);
+    }
+    arena.finish_young_cycle();
+    assert_eq!(
+        (runs[3].start(), runs[6].start()),
+        (floor, floor + MIN_CAPACITY)
+    );
+    for index in [3, 6] {
+        assert!(!arena.holds_young_run(runs[index]));
+        assert_eq!(
+            arena.get(runs[index], 2).unwrap().as_number(),
+            Some(index as f64 + 0.25)
+        );
+    }
 }

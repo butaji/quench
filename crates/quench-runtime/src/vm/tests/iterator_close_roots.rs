@@ -260,11 +260,8 @@ fn iterator_close_retains_forwarded_wrappers_and_restores_scopes() {
     }
 }
 
-#[test]
-fn lane_in_place_steps_keep_iterator_closing_and_throws() {
-    // Iterator steps run in place in a frame's lane run: break, return and throw close
-    // iterators, next() throws and non-object results raise, destructuring and spread stay exact.
-    let source = r#"
+/// The program source of `lane_in_place_steps_keep_iterator_closing_and_throws`.
+const LANE_IN_PLACE_STEPS_KEEP_ITERATOR_CLOSING_AND_THROWS_SOURCE: &str = r#"
       const out = [];
       function userIter(n, log, opts = {}) {
         return { [Symbol.iterator]() { let i = 0; return { next() { if (opts.badResult && i === 1) return 5; if (opts.throwAt === i) throw new Error("next" + i); return { value: i, done: i++ >= n }; }, return() { log.push("ret"); return {}; } }; } };
@@ -291,6 +288,12 @@ fn lane_in_place_steps_keep_iterator_closing_and_throws() {
       for (let k = 0; k < 3; k++) run(k);
       print(out.join("|"));
     "#;
+
+#[test]
+fn lane_in_place_steps_keep_iterator_closing_and_throws() {
+    // Iterator steps run in place in a frame's lane run: break, return and throw close
+    // iterators, next() throws and non-object results raise, destructuring and spread stay exact.
+    let source = LANE_IN_PLACE_STEPS_KEEP_ITERATOR_CLOSING_AND_THROWS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "lane-iterators.js").unwrap())

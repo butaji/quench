@@ -133,19 +133,7 @@ fn shared_osr_number_comparison_results_are_booleans() {
             ]
         );
         if compiled {
-            let views = vm
-                .programs
-                .views_in_lane(super::super::program_store::ProgramId::MAIN)
-                .unwrap();
-            let diagnostics = views
-                .get(function_id)
-                .and_then(super::super::program_store::derived_lane_view)
-                .unwrap()
-                .osr_diagnostics();
-            assert!(
-                diagnostics.native_region_runs > 0,
-                "comparison results must run natively: {diagnostics:?}"
-            );
+            assert_comparison_region_ran_natively(&vm, function_id);
         }
     }
 }
@@ -216,7 +204,12 @@ fn shared_osr_float_unary_uses_shared_number_denotation() {
 
     assert_eq!(output.borrow().as_slice(), ["ok"]);
     let function_id = function_index_named(&program, "negate");
-    let osr = main_osr(&vm, function_id);
+    assert_unary_loop_compiled(&vm, function_id);
+}
+
+/// Requires that the `negate` loop was admitted to OSR and compiled natively.
+fn assert_unary_loop_compiled(vm: &Vm, function_id: usize) {
+    let osr = main_osr(vm, function_id);
     assert_eq!(
         osr.admitted_sites,
         1,
@@ -227,5 +220,22 @@ fn shared_osr_float_unary_uses_shared_number_denotation() {
         osr.currently_compiled_sites, 1,
         "unary loop did not compile natively (admitted: {})",
         osr.admitted_sites
+    );
+}
+
+/// Requires that the comparison function `function_id` ran a native region in `vm`.
+fn assert_comparison_region_ran_natively(vm: &Vm, function_id: usize) {
+    let views = vm
+        .programs
+        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .unwrap();
+    let diagnostics = views
+        .get(function_id)
+        .and_then(super::super::program_store::derived_lane_view)
+        .unwrap()
+        .osr_diagnostics();
+    assert!(
+        diagnostics.native_region_runs > 0,
+        "comparison results must run natively: {diagnostics:?}"
     );
 }

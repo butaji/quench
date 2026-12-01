@@ -143,6 +143,13 @@ fn string_sweep_run(on_worker: bool) -> (usize, usize) {
         })
         .collect();
     heap.collect_with_object_roots(kept.iter().copied(), |_, _, _, _, _| {}, None, None, true);
+    assert_sweep_survivors(&heap, &kept, &dead, &texts);
+    assert_eq!(shared.to_host_owned(), "s".repeat(200));
+    (heap.string_records.live_count(), heap.payload_bytes)
+}
+
+/// After the sweep the kept strings are live with their atoms and text, the dead ones are gone.
+fn assert_sweep_survivors(heap: &Heap, kept: &[Value], dead: &[Value], texts: &[String]) {
     assert!(kept.iter().all(|&value| heap.is_live(value)));
     assert!(dead.iter().all(|&value| !heap.is_live(value)));
     assert!(
@@ -150,7 +157,7 @@ fn string_sweep_run(on_worker: bool) -> (usize, usize) {
         "a dead string's atom is forgotten"
     );
     assert!(kept.iter().all(|&value| heap.string_atom(value).is_some()));
-    for (&value, text) in kept.iter().zip(&texts) {
+    for (&value, text) in kept.iter().zip(texts) {
         assert_eq!(
             &heap
                 .string(value)
@@ -158,6 +165,4 @@ fn string_sweep_run(on_worker: bool) -> (usize, usize) {
             text
         );
     }
-    assert_eq!(shared.to_host_owned(), "s".repeat(200));
-    (heap.string_records.live_count(), heap.payload_bytes)
 }

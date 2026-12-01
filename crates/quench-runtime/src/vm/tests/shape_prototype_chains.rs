@@ -79,13 +79,8 @@ print(s);
     assert_eq!(run.outcome.printed, ["27000"]);
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn index_free_chain_proof_retires_when_a_prototype_gains_an_index() {
-    // The proof that no prototype holds an array index (`Heap::dependencies`) is held across
-    // warm native stores; an index setter, and then an element, on `Array.prototype` each
-    // retire it, so the stores after each change take the prototype's index into account.
-    let source = r#"
+/// The program source of `index_free_chain_proof_retires_when_a_prototype_gains_an_index`.
+const INDEX_FREE_CHAIN_PROOF_RETIRES_WHEN_A_PROTOTYPE_GAINS_AN_INDEX_SOURCE: &str = r#"
 (function () {
 var log = 0;
 function fill(a, n) { for (var i = 0; i < n; i++) a[i] = i; return a; }
@@ -102,6 +97,14 @@ delete Array.prototype[7];
 print(log + " " + hole + " " + a.length + " " + inherited + " " + fill([], 40)[7]);
 })();
 "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn index_free_chain_proof_retires_when_a_prototype_gains_an_index() {
+    // The proof that no prototype holds an array index (`Heap::dependencies`) is held across
+    // warm native stores; an index setter, and then an element, on `Array.prototype` each
+    // retire it, so the stores after each change take the prototype's index into account.
+    let source = INDEX_FREE_CHAIN_PROOF_RETIRES_WHEN_A_PROTOTYPE_GAINS_AN_INDEX_SOURCE;
     let program = Engine::specialize(source, "index-free-chain-proof.js").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))

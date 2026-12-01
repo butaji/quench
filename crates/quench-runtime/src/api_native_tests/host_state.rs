@@ -303,9 +303,7 @@ fn native_descriptor_fields_match_get_own_property_and_define_property() {
     }
 }
 
-#[test]
-fn native_module_graph_shares_cycles_live_bindings_await_and_namespace_identity() {
-    const ENTRY: &str = r#"
+const ENTRY: &str = r#"
         import { count, bump } from './barrel.mjs';
         import * as first from './dep.mjs';
         export function seed() { return 41; }
@@ -318,7 +316,10 @@ fn native_module_graph_shares_cycles_live_bindings_await_and_namespace_identity(
             globalThis.moduleJobFinished = true;
         });
     "#;
-    const BARREL: &str = "export { count, bump } from './dep.mjs';";
+const BARREL: &str = "export { count, bump } from './dep.mjs';";
+
+#[test]
+fn native_module_graph_shares_cycles_live_bindings_await_and_namespace_identity() {
     for awaited in [false, true] {
         let dependency = format!(
             "import {{ seed }} from './entry.mjs'; export let count = {}seed(); export function bump() {{ count++; }}",

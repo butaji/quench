@@ -129,6 +129,21 @@ fn native_countdown_keeps_dynamic_starts_and_exit_values_exact() {
     );
 }
 
+/// The program source of `default_osr_proves_the_whole_inlined_guest_call_depth`.
+const DEFAULT_OSR_PROVES_THE_WHOLE_INLINED_GUEST_CALL_DEPTH_SOURCE: &str = r#"(function(){
+        function leaf(x){return (x+1)|0;}
+        const object={calls:0,leaf,outer(x){this.calls=this.calls+1;return this.leaf(x);}};
+        let error='none';
+        try{
+            for(let i=0;i<4000;i=(i+1)|0){
+                if(i===1200){shrink();continue;}
+                object.outer(i);
+            }
+        }catch(e){error=e.name;}
+        globalThis.answer=error;
+        globalThis.calls=object.calls;
+    })();"#;
+
 #[test]
 fn default_osr_proves_the_whole_inlined_guest_call_depth() {
     const TEST_GUEST_LIMIT: usize = 64;
@@ -144,19 +159,7 @@ fn default_osr_proves_the_whole_inlined_guest_call_depth() {
             Some(crate::stack::GuestCallLimitGuard::enter(active + 1));
         Ok(context.undefined())
     }
-    let source = r#"(function(){
-        function leaf(x){return (x+1)|0;}
-        const object={calls:0,leaf,outer(x){this.calls=this.calls+1;return this.leaf(x);}};
-        let error='none';
-        try{
-            for(let i=0;i<4000;i=(i+1)|0){
-                if(i===1200){shrink();continue;}
-                object.outer(i);
-            }
-        }catch(e){error=e.name;}
-        globalThis.answer=error;
-        globalThis.calls=object.calls;
-    })();"#;
+    let source = DEFAULT_OSR_PROVES_THE_WHOLE_INLINED_GUEST_CALL_DEPTH_SOURCE;
     let program = Engine::specialize(source, "osr-depth-budget.js").unwrap();
     let mut answers = Vec::new();
     for mode in [
