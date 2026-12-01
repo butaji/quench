@@ -102,12 +102,10 @@ impl Vm {
                 &[value(input)],
             ),
             DelegationStep::Done { result } => {
-                let atom = self.runtime_atoms.done;
-                self.delegation_result_property(p, value(result), atom)
+                self.delegation_result_property(p, value(result), self.runtime_atoms.done)
             }
             DelegationStep::Value { result } => {
-                let atom = self.runtime_atoms.value;
-                self.delegation_result_property(p, value(result), atom)
+                self.delegation_result_property(p, value(result), self.runtime_atoms.value)
             }
             DelegationStep::Truthy { value: word } => Ok(Value::boolean(self.truthy(value(word)))),
         }

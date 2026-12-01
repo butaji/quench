@@ -277,15 +277,25 @@ impl Vm {
         {
             return Ok(false);
         }
-        let descriptor = if self.symbol_property(receiver, key).is_some() {
+        let descriptor = self.host_private_value_descriptor(receiver, key, value);
+        self.define_own_property_record(p, receiver, key, descriptor)
+    }
+
+    /// The descriptor that defines a host-private symbol's `value`: a value alone over an existing property, else a non-enumerable data property.
+    fn host_private_value_descriptor(
+        &self,
+        receiver: Value,
+        key: Value,
+        value: Value,
+    ) -> super::super::object_descriptors::PropertyDescriptorRecord {
+        if self.symbol_property(receiver, key).is_some() {
             super::super::object_descriptors::PropertyDescriptorRecord::value(value)
         } else {
             let mut descriptor =
                 super::super::object_descriptors::PropertyDescriptorRecord::data(value);
             descriptor.enumerable = Some(false);
             descriptor
-        };
-        self.define_own_property_record(p, receiver, key, descriptor)
+        }
     }
 
     /// Walks the prototype chain from `target` for the symbol `key`. `Some` is the result the
