@@ -207,21 +207,7 @@ fn a_prediction_stands_in_for_an_unmeasured_kernel_only() {
         .find(|checked| checked.row == "heap::add_row")
         .unwrap();
     assert!(!add_row.predicted && add_row.measured == 9.0);
-    // A listed row is kept unjudged and never written from a prediction.
-    let allowed = map(&[("Operation::GetField", 30.0)]);
-    let held = judge(
-        &rows(),
-        &c(),
-        &predicted,
-        &map(&[("int_add", 9.0)]),
-        &allowed,
-        true,
-    );
-    assert!(
-        held.failures.is_empty() && held.shrinks.is_empty(),
-        "{held:?}"
-    );
-    assert_eq!(held.kept[&"Operation::GetField".to_owned()], (30.0, 15.0));
+    listed_rows_are_kept();
     assert!(report(&judgement).starts_with("c-bound: 2 rows checked (1 by static prediction)"));
 }
 
@@ -276,4 +262,25 @@ fn the_checked_in_files_agree() {
             "{PREDICTIONS}: {row} is not a staged row"
         );
     }
+}
+
+/// A listed row is kept unjudged, and no prediction writes it.
+fn listed_rows_are_kept() {
+    let predicted = parse_counts(
+        "# h\nOperation::GetField 40 int32\nheap::add_row 5 int32\nOperation::Call - unresolved\n",
+    );
+    let allowed = map(&[("Operation::GetField", 30.0)]);
+    let held = judge(
+        &rows(),
+        &c(),
+        &predicted,
+        &map(&[("int_add", 9.0)]),
+        &allowed,
+        true,
+    );
+    assert!(
+        held.failures.is_empty() && held.shrinks.is_empty(),
+        "{held:?}"
+    );
+    assert_eq!(held.kept[&"Operation::GetField".to_owned()], (30.0, 15.0));
 }

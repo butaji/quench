@@ -33,37 +33,10 @@ fn a_return_inside_a_loop_completes_through_the_lane_unit() {
          }
          print(s);",
         "lane-osr-return.js").unwrap();
-    let expected = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    quench_runtime::test_support::execute(
-        &mut quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::writing_to(
-            expected.clone(),
-        )),
-        &program,
-    )
-    .unwrap();
-    let output = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::writing_to(
-        output.clone(),
-    ));
-    quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(
-        &mut vm,
-        quench_runtime::ExecutionMode::Compiled,
-    );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
-    quench_runtime::test_support::execute(&mut vm, &program).unwrap();
-    assert_eq!(*output.borrow(), *expected.borrow());
-    let function_id = function_index_named(&program, "cmp");
-    let views = vm
-        .programs
-        .views_in_lane(super::super::super::program_store::ProgramId::MAIN)
-        .unwrap();
-    let osr = views
-        .get(function_id)
-        .and_then(super::super::super::program_store::derived_lane_view)
-        .unwrap()
-        .osr_diagnostics();
+    let expected = super::interpreted_lines(&program);
+    let (vm, output) = super::compiled_run(&program);
+    assert_eq!(*output.borrow(), expected);
+    let osr = super::native_osr_diagnostics(&vm, &program, "cmp");
     assert!(
         osr.native_region_runs > 0,
         "the return loop ran natively: {osr:?}"
@@ -81,28 +54,11 @@ fn an_inlining_region_maps_onto_a_lane_unit() {
     let program = quench_runtime::Engine::specialize(
         "function callee(o){ return o.x; } function caller(o){ let s=0; for(let i=0;i<10;i++){ s += o.callee(o); } return s; } caller({callee: callee, x: 1});",
         "inlining-unit.js").unwrap();
-    let named = |wanted: &str| {
-        program
-            .functions
-            .iter()
-            .position(|body| {
-                body.header()
-                    .name
-                    .is_some_and(|name| &program.atoms[name as usize] == wanted)
-            })
-            .unwrap() as u32
-    };
-    let (caller_id, callee_id) = (named("caller"), named("callee"));
+    let caller_id = function_id_named(&program, "caller");
+    let callee_id = function_id_named(&program, "callee");
     let function = program.function(caller_id as usize);
     let decoded: Vec<_> = function.instructions().collect();
-    let constants: Vec<quench_runtime::Value> = program
-        .constants
-        .iter()
-        .map(|constant| {
-            super::super::super::facts::immediate(constant)
-                .unwrap_or(quench_runtime::Value::UNDEFINED)
-        })
-        .collect();
+    let constants = immediate_constants(&program);
     let live = program.register_root_masks(caller_id).unwrap();
     let callee = program.function(callee_id as usize);
     let mut resolve = |_chain: &[super::super::super::FieldUse],
@@ -116,16 +72,7 @@ fn an_inlining_region_maps_onto_a_lane_unit() {
             live: program.register_root_masks(callee_id).unwrap(),
         })
     };
-    let (header, backedge) = decoded
-        .iter()
-        .enumerate()
-        .find_map(|(pc, instruction)| {
-            (instruction.op().immediate_role()
-                == quench_runtime::bytecode::ImmediateRole::JumpTarget
-                && (instruction.jump_target() as usize) <= pc)
-                .then(|| (instruction.jump_target(), pc as u32))
-        })
-        .expect("the caller has a loop");
+    let (header, backedge) = caller_loop_edges(&program, caller_id);
     let region = super::super::super::osr_loop::inline_region(
         function,
         &decoded,
@@ -138,6 +85,45 @@ fn an_inlining_region_maps_onto_a_lane_unit() {
     )
     .expect("the loop inlines");
     let (unit, _) = inlining_unit(&region, &program).expect("the region maps onto a lane unit");
+    assert_inlined_unit(&unit);
+}
+
+/// The immediate values of `program`'s constants, undefined where a constant is not immediate.
+fn immediate_constants(program: &quench_runtime::ResidualProgram) -> Vec<quench_runtime::Value> {
+    program
+        .constants
+        .iter()
+        .map(|constant| {
+            super::super::super::facts::immediate(constant)
+                .unwrap_or(quench_runtime::Value::UNDEFINED)
+        })
+        .collect()
+}
+
+/// The id of the function named `name` in `program`, as the lane units address functions.
+fn function_id_named(program: &quench_runtime::ResidualProgram, name: &str) -> u32 {
+    function_index_named(program, name) as u32
+}
+
+/// The header and the back edge of the loop of the caller function `caller_id`.
+fn caller_loop_edges(program: &quench_runtime::ResidualProgram, caller_id: u32) -> (u32, u32) {
+    let function = program.function(caller_id as usize);
+    let decoded: Vec<_> = function.instructions().collect();
+    let (header, backedge) = decoded
+        .iter()
+        .enumerate()
+        .find_map(|(pc, instruction)| {
+            (instruction.op().immediate_role()
+                == quench_runtime::bytecode::ImmediateRole::JumpTarget
+                && (instruction.jump_target() as usize) <= pc)
+                .then(|| (instruction.jump_target(), pc as u32))
+        })
+        .expect("the caller has a loop");
+    (header, backedge)
+}
+
+/// Checks a lane unit inlined from a loop region: one frame, inlined origins and a call marker.
+fn assert_inlined_unit(unit: &lane_unit::Unit) {
     assert_eq!(unit.frames.len(), 1, "one inlined frame");
     assert!(
         unit.origins

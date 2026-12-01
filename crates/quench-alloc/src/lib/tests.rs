@@ -97,15 +97,40 @@ fn released_empty_pages_return_zeroed_before_fresh_ones() {
     for block in &blocks {
         unsafe { allocator.dealloc(*block, layout) };
     }
-    let empty_pages = |state: &Heap| {
-        let mut count = 0;
-        let mut page = state.empty;
-        while !page.is_null() {
-            count += 1;
-            page = unsafe { (*page).next };
-        }
-        count
-    };
+    let (empty_before, returned_before) = release_intervals_return_pages();
+    let state = unsafe { &*thread_heap() };
+    // The returned pages serve the next pages a class takes, zeroed, and the chunk's
+    // untouched remainder stays untouched.
+    let reserved_before = state.chunk_next;
+    let other = Layout::from_size_align(256, 16).unwrap();
+    let reused: Vec<*mut u8> = (0..empty_before * ((PAGE_BYTES - PAGE_HEADER_BYTES) / 256))
+        .map(|_| unsafe { allocator.alloc(other) })
+        .collect();
+    let state = unsafe { &*thread_heap() };
+    assert_eq!(state.chunk_next, reserved_before);
+    // Every block of a returned page reads as zero.
+    let zeroed = zeroed_blocks(&reused, other);
+    assert!(zeroed >= (empty_before - 1) * ((PAGE_BYTES - PAGE_HEADER_BYTES) / 256));
+    assert_eq!(state.taken, empty_before);
+    for block in &reused {
+        unsafe { allocator.dealloc(*block, other) };
+    }
+}
+
+/// The number of empty pages on the chain of `state`.
+fn empty_pages(state: &Heap) -> usize {
+    let mut count = 0;
+    let mut page = state.empty;
+    while !page.is_null() {
+        count += 1;
+        page = unsafe { (*page).next };
+    }
+    count
+}
+
+/// Releases the empty pages across intervals until two pass with none taken, and returns the count
+/// of empty pages before and the decommitted count before the releases.
+fn release_intervals_return_pages() -> (usize, usize) {
     let state = unsafe { &*thread_heap() };
     let (empty_before, returned_before) = (empty_pages(state), state.decommitted_len);
     assert!(empty_before > 1);
@@ -125,29 +150,19 @@ fn released_empty_pages_return_zeroed_before_fresh_ones() {
     let state = unsafe { &*thread_heap() };
     assert_eq!(empty_pages(state), 0);
     assert_eq!(state.decommitted_len, returned_before + empty_before);
-    // The returned pages serve the next pages a class takes, zeroed, and the chunk's
-    // untouched remainder stays untouched.
-    let reserved_before = state.chunk_next;
-    let other = Layout::from_size_align(256, 16).unwrap();
-    let reused: Vec<*mut u8> = (0..empty_before * ((PAGE_BYTES - PAGE_HEADER_BYTES) / 256))
-        .map(|_| unsafe { allocator.alloc(other) })
-        .collect();
-    let state = unsafe { &*thread_heap() };
-    assert_eq!(state.chunk_next, reserved_before);
-    // Every block of a returned page reads as zero.
-    let zeroed = reused
+    (empty_before, returned_before)
+}
+
+/// The number of `reused` blocks that read as zero, each of `other`'s layout.
+fn zeroed_blocks(reused: &[*mut u8], other: Layout) -> usize {
+    reused
         .iter()
         .filter(|block| {
             unsafe { std::slice::from_raw_parts(**block, other.size()) }
                 .iter()
                 .all(|byte| *byte == 0)
         })
-        .count();
-    assert!(zeroed >= (empty_before - 1) * ((PAGE_BYTES - PAGE_HEADER_BYTES) / 256));
-    assert_eq!(state.taken, empty_before);
-    for block in &reused {
-        unsafe { allocator.dealloc(*block, other) };
-    }
+        .count()
 }
 
 #[test]

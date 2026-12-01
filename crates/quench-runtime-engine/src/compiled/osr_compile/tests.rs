@@ -51,6 +51,21 @@ pub(crate) fn osr_run(
     quench_runtime::vm::engine_types::OsrDiagnostics,
 ) {
     let program = quench_runtime::Engine::specialize(source, "lane-osr-admission.js").unwrap();
+    let expected = interpreted_lines(&program);
+    let (vm, output) = compiled_run(&program);
+    assert_eq!(
+        *output.borrow(),
+        expected,
+        "compiled output matches the interpreter"
+    );
+    let osr = native_osr_diagnostics(&vm, &program, function);
+    assert!(osr.native_region_runs > 0, "the loop ran natively: {osr:?}");
+    let lines = output.borrow().clone();
+    (lines, osr)
+}
+
+/// The lines `program` prints when interpreted.
+fn interpreted_lines(program: &quench_runtime::ResidualProgram) -> Vec<String> {
     let expected = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     quench_runtime::test_support::execute(
         &mut quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::writing_to(
@@ -59,6 +74,17 @@ pub(crate) fn osr_run(
         &program,
     )
     .unwrap();
+    let lines = expected.borrow().clone();
+    lines
+}
+
+/// Runs `program` compiled with lane OSR, and returns the VM and the lines it prints.
+fn compiled_run(
+    program: &quench_runtime::ResidualProgram,
+) -> (
+    quench_runtime::vm::Vm,
+    std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+) {
     let output = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::writing_to(
         output.clone(),
@@ -71,11 +97,15 @@ pub(crate) fn osr_run(
     vm.programs.enable_js_lane_methods();
     vm.programs.disable_js_entry_specializations();
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
-    assert_eq!(
-        *output.borrow(),
-        *expected.borrow(),
-        "compiled output matches the interpreter"
-    );
+    (vm, output)
+}
+
+/// The OSR diagnostics of the function named `function` in the lane views of `vm`'s main program.
+fn native_osr_diagnostics(
+    vm: &quench_runtime::vm::Vm,
+    program: &quench_runtime::ResidualProgram,
+    function: &str,
+) -> quench_runtime::vm::engine_types::OsrDiagnostics {
     let id = program
         .functions
         .iter()
@@ -94,7 +124,5 @@ pub(crate) fn osr_run(
         .and_then(super::super::program_store::derived_lane_view)
         .unwrap()
         .osr_diagnostics();
-    assert!(osr.native_region_runs > 0, "the loop ran natively: {osr:?}");
-    let lines = output.borrow().clone();
-    (lines, osr)
+    osr
 }

@@ -32,8 +32,18 @@ fn lowered_entered(source: &str, name: &str, entering: Option<IntRange>) -> ir::
     )
     .unwrap();
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let addresses = LaneHelper::addresses();
-    let (coverage, observed) = match entering {
+    let (coverage, observed) = entry_coverage(&unit, entering);
+    let region = lowered_observed_region(&program, caller, &unit, &*isa, coverage, observed);
+    cranelift_codegen::verify_function(&region.function, &*isa).unwrap();
+    region.function
+}
+
+/// The coverage of a lowering of `unit` entered with `entering`, and the registers it observes.
+fn entry_coverage(
+    unit: &super::super::lane_unit::Unit,
+    entering: Option<IntRange>,
+) -> (Coverage, Vec<(u16, IntRange)>) {
+    match entering {
         None => (Coverage::Full, Vec::new()),
         Some(range) => {
             let (header, backedge) = unit
@@ -58,7 +68,20 @@ fn lowered_entered(source: &str, name: &str, entering: Option<IntRange>) -> ir::
                     .collect(),
             )
         }
-    };
+    }
+}
+
+/// Lowers `program`'s function `caller` over `unit` with `coverage`, the registers in `observed`
+/// entering it.
+fn lowered_observed_region(
+    program: &quench_runtime::ResidualProgram,
+    caller: usize,
+    unit: &super::super::lane_unit::Unit,
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    coverage: Coverage,
+    observed: Vec<(u16, IntRange)>,
+) -> LoweredRegion {
+    let addresses = LaneHelper::addresses();
     let region = lower(
         &program,
         caller as u32,
@@ -82,8 +105,7 @@ fn lowered_entered(source: &str, name: &str, entering: Option<IntRange>) -> ir::
         true,
     )
     .expect("loop region");
-    cranelift_codegen::verify_function(&region.function, &*isa).unwrap();
-    region.function
+    region
 }
 
 fn instructions(function: &ir::Function) -> impl Iterator<Item = ir::Inst> + '_ {

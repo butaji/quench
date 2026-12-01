@@ -244,34 +244,21 @@ fn a_folded_global_value_retires_its_readers_when_written_and_folds_no_more_once
         "the global's write retires the code that folded its value"
     );
     assert!(invalidation.is_set());
-    let function = program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "read")
-        })
-        .unwrap() as u32;
-    let recompile = |vm: &mut Vm| {
-        vm.compile_lane_method(
-            &program,
-            function,
-            &|_, _| Vec::new(),
-            &|_| (0, 0),
-            Vec::new(),
-            &[],
-        )
-        .unwrap()
-    };
+    let function = function_named_id(&program, "read");
     assert_eq!(
-        recompile(&mut vm).stable.globals.len(),
+        compile_read(&mut vm, &program, function)
+            .stable
+            .globals
+            .len(),
         1,
         "written once, the global still folds"
     );
     vm.store_property_slot(globals, slot, value);
     assert!(
-        recompile(&mut vm).stable.globals.is_empty(),
+        compile_read(&mut vm, &program, function)
+            .stable
+            .globals
+            .is_empty(),
         "written twice, the global is read at run time"
     );
 }
@@ -349,4 +336,33 @@ fn global_bindings_changed_under_compiled_bodies_read_as_the_interpreter_reads()
             "{mode:?}"
         );
     }
+}
+/// The id of the function named `name` in `program`.
+fn function_named_id(program: &quench_runtime::ResidualProgram, name: &str) -> u32 {
+    program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap() as u32
+}
+
+/// Compiles the lane method of `program`'s function `function` against the current facts of `vm`.
+fn compile_read(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    function: u32,
+) -> LaneMethod {
+    vm.compile_lane_method(
+        program,
+        function,
+        &|_, _| Vec::new(),
+        &|_| (0, 0),
+        Vec::new(),
+        &[],
+    )
+    .unwrap()
 }

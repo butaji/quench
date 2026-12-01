@@ -12,7 +12,36 @@ fn builtin_esm_exports_keep_node_snapshots_of_lazy_members() {
         "export * from 'node:fs';",
     )
     .unwrap();
-    for (name, source, expected) in [
+    for (name, source, expected) in builtin_esm_cases() {
+        let entry = directory.path().join(format!("{name}.mjs"));
+        std::fs::write(&entry, source).unwrap();
+        for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
+            let mut command = Command::new(executable);
+            command.arg(&entry);
+            if executable != "node" {
+                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
+            }
+            let result =
+                quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
+                    .unwrap();
+            assert_eq!(
+                result.exit_code,
+                Some(0),
+                "{name} {executable}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            assert_eq!(
+                String::from_utf8_lossy(&result.stdout),
+                expected,
+                "{name} {executable}"
+            );
+        }
+    }
+}
+
+/// The `node:fs` ESM cases: each one's name, module source and the output Node prints for it.
+fn builtin_esm_cases() -> [(&'static str, &'static str, &'static str); 4] {
+    [
         (
             "read",
             "import * as fs from 'node:fs'; import { ReadStream as R } from './reexport.mjs';
@@ -48,18 +77,7 @@ fn builtin_esm_exports_keep_node_snapshots_of_lazy_members() {
              cjs.WriteStream = 2; console.log(fs.WriteStream === original, cjs.WriteStream);",
             "true 2\n",
         ),
-    ] {
-        let entry = directory.path().join(format!("{name}.mjs"));
-        std::fs::write(&entry, source).unwrap();
-        for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-            let mut command = Command::new(executable);
-            command.arg(&entry);
-            if executable != "node" { command.env(quench::shared_run::CHILD_RUNNER_ENV, "1"); }
-            let result = quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap();
-            assert_eq!(result.exit_code, Some(0), "{name} {executable}: {}", String::from_utf8_lossy(&result.stderr));
-            assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{name} {executable}");
-        }
-    }
+    ]
 }
 
 #[test]
@@ -214,6 +232,24 @@ fn wasm_files_are_es_modules_as_in_node() {
     // instance's exports (globals unwrapped), whose import modules are module specifiers,
     // and which instantiates when it evaluates; an entry `.wasm` runs the same way.
     let directory = tempfile::tempdir().unwrap();
+    write_wasm_modules(&directory);
+    write_wasm_scripts(&directory);
+    let warning = "ExperimentalWarning: Importing WebAssembly module instances is an experimental feature and might change at any time";
+    for (entry, expected, warnings) in [
+        (
+            "namespace.mjs",
+            "[ 'add', 'g', 'm', 'mem' ] 42 7 function 5 true [object Module]\nlog 43\n[ 'start' ] true\n",
+            1,
+        ),
+        ("main.wasm", "log 43\n", 1),
+        ("patched.mjs", "ExperimentalWarning\n42\n", 0),
+    ] {
+        check_wasm_entry(&directory, entry, expected, warnings, warning);
+    }
+}
+
+/// Writes the WebAssembly modules the wasm ES module test imports and instantiates.
+fn write_wasm_modules(directory: &tempfile::TempDir) {
     let wat = |name: &str, text: &str| {
         let buffer = wast::parser::ParseBuffer::new(text).unwrap();
         let mut module: wast::Wat = wast::parser::parse(&buffer).unwrap();
@@ -242,6 +278,10 @@ fn wasm_files_are_es_modules_as_in_node() {
         "reserved-export.wasm",
         r#"(module (func (export "wasm:f")))"#,
     );
+}
+
+/// Writes the host module, the ES module scripts and the warning script of the wasm ES module test.
+fn write_wasm_scripts(directory: &tempfile::TempDir) {
     std::fs::write(
         directory.path().join("bad.wasm"),
         b"\0asm\x01\0\0\0\x01\x05",
@@ -272,61 +312,63 @@ fn wasm_files_are_es_modules_as_in_node() {
         console.log((await import('./lib.wasm')).g);",
     )
     .unwrap();
-    let warning = "ExperimentalWarning: Importing WebAssembly module instances is an experimental feature and might change at any time";
-    for (entry, expected, warnings) in [
-        (
-            "namespace.mjs",
-            "[ 'add', 'g', 'm', 'mem' ] 42 7 function 5 true [object Module]\nlog 43\n[ 'start' ] true\n",
-            1,
-        ),
-        ("main.wasm", "log 43\n", 1),
-        ("patched.mjs", "ExperimentalWarning\n42\n", 0),
-    ] {
-        for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-            let mut command = Command::new(executable);
-            command.arg(directory.path().join(entry));
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            let result =
-                quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
-                    .unwrap();
-            let stdout = String::from_utf8_lossy(&result.stdout);
-            let stderr = String::from_utf8_lossy(&result.stderr);
-            assert_eq!(result.exit_code, Some(0), "{entry} {executable}: {stderr}");
-            let errors: Vec<_> = stdout.lines().skip(expected.lines().count()).collect();
-            assert!(
-                stdout.starts_with(expected),
-                "{entry} {executable}: {stdout}"
-            );
-            assert_eq!(
-                stderr.matches(warning).count(),
-                warnings,
-                "{entry} {executable}: {stderr}"
-            );
-            if entry == "namespace.mjs" {
-                assert_eq!(errors.len(), 4, "{executable}: {stdout}");
-                assert!(
-                    errors[0].starts_with("bad CompileError true "),
-                    "{executable}: {}",
-                    errors[0]
-                );
-                assert!(
-                    errors[1].starts_with("missing LinkError false "),
-                    "{executable}: {}",
-                    errors[1]
-                );
-                assert_eq!(
-                    errors[2],
-                    "reserved-import LinkError false Invalid Wasm import \"wasm-js:x\" in <url>",
-                    "{executable}"
-                );
-                assert_eq!(
-                    errors[3],
-                    "reserved-export LinkError false Invalid Wasm export name \"wasm:f\" in <url>",
-                    "{executable}"
-                );
-            }
+}
+
+/// Runs `entry` under Node and under the runner, and checks its output, exit, errors and warnings.
+fn check_wasm_entry(
+    directory: &tempfile::TempDir,
+    entry: &str,
+    expected: &str,
+    warnings: usize,
+    warning: &str,
+) {
+    for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
+        let mut command = Command::new(executable);
+        command.arg(directory.path().join(entry));
+        if executable != "node" {
+            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
+        }
+        let result =
+            quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
+                .unwrap();
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.exit_code, Some(0), "{entry} {executable}: {stderr}");
+        let errors: Vec<_> = stdout.lines().skip(expected.lines().count()).collect();
+        assert!(
+            stdout.starts_with(expected),
+            "{entry} {executable}: {stdout}"
+        );
+        assert_eq!(
+            stderr.matches(warning).count(),
+            warnings,
+            "{entry} {executable}: {stderr}"
+        );
+        if entry == "namespace.mjs" {
+            assert_namespace_errors(&errors, executable, &stdout);
         }
     }
+}
+
+/// Checks the errors the namespace entry prints for its invalid imports: their kinds, their order and their text.
+fn assert_namespace_errors(errors: &[&str], executable: &str, stdout: &str) {
+    assert_eq!(errors.len(), 4, "{executable}: {stdout}");
+    assert!(
+        errors[0].starts_with("bad CompileError true "),
+        "{executable}: {}",
+        errors[0]
+    );
+    assert!(
+        errors[1].starts_with("missing LinkError false "),
+        "{executable}: {}",
+        errors[1]
+    );
+    assert_eq!(
+        errors[2], "reserved-import LinkError false Invalid Wasm import \"wasm-js:x\" in <url>",
+        "{executable}"
+    );
+    assert_eq!(
+        errors[3], "reserved-export LinkError false Invalid Wasm export name \"wasm:f\" in <url>",
+        "{executable}"
+    );
 }

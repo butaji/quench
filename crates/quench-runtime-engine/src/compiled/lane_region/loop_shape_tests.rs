@@ -8,6 +8,7 @@ use crate::ext_traits::*;
 use cranelift_codegen::{
     dominator_tree::DominatorTree, flowgraph::ControlFlowGraph, loop_analysis::LoopAnalysis,
 };
+use quench_runtime::tier_surface::TypedArrayKind as Kind;
 
 /// The blocks a loop region's hot path may span: the bounds test, the element and the sum, the
 /// fault poll and the loop's own test.
@@ -16,7 +17,6 @@ const HOT_LOOP_BLOCKS: usize = 4;
 /// The region of `SUM`'s loop over a Float64Array, entered at its header as the loop tier enters it
 /// (every register but the array holding the int32 it had), and how many registers the loop writes.
 fn sum_loop() -> (ir::Function, usize) {
-    use quench_runtime::tier_surface::TypedArrayKind as Kind;
     let program = quench_runtime::Engine::specialize(SUM, "loop-shape.js").unwrap();
     let unit = super::super::lane_unit::unit(
         &program,
@@ -26,6 +26,16 @@ fn sum_loop() -> (ir::Function, usize) {
         &|_| None,
     )
     .unwrap();
+    let (header, backedge) = loop_bounds(&unit);
+    let written: BTreeSet<Register> = unit.instructions[header..=backedge]
+        .iter()
+        .flat_map(|instruction| writes(*instruction))
+        .collect();
+    let function = sum_loop_function(&program, &unit, header, backedge);
+    (function, written.len())
+}
+
+fn loop_bounds(unit: &super::super::lane_unit::Unit) -> (usize, usize) {
     let (header, backedge) = unit
         .instructions
         .iter()
@@ -36,10 +46,15 @@ fn sum_loop() -> (ir::Function, usize) {
                 .then(|| (instruction.jump_target() as usize, pc))
         })
         .expect("the function has a loop");
-    let written: BTreeSet<Register> = unit.instructions[header..=backedge]
-        .iter()
-        .flat_map(|instruction| writes(*instruction))
-        .collect();
+    (header, backedge)
+}
+
+fn sum_loop_function(
+    program: &quench_runtime::ResidualProgram,
+    unit: &super::super::lane_unit::Unit,
+    header: usize,
+    backedge: usize,
+) -> ir::Function {
     let entering: Vec<_> = (1..unit.registers)
         .map(|register| (register, IntRange::FULL))
         .collect();
@@ -72,7 +87,7 @@ fn sum_loop() -> (ir::Function, usize) {
         true,
     )
     .expect("the loop lowers");
-    (region.function, written.len())
+    region.function
 }
 
 /// A loop's header, its blocks, and the edges entering the header from inside it.

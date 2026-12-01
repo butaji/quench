@@ -9,7 +9,38 @@ use quench_runtime::bytecode::Class;
 fn lowered(source: &str, names: &[&str], ty: Type, invalidation: Option<usize>) -> ir::Function {
     let program = quench_runtime::Engine::specialize(source, "slot-proof.js").unwrap();
     let function = program.function(1);
-    let fields = flat_table(function.instructions().filter_map(|instruction| {
+    let fields = slot_field_loads(&program, function, names, ty);
+    let atoms = quench_runtime::bitset::BitSet::default();
+    let facts = match invalidation {
+        Some(invalidation) => VmFacts {
+            online: Some(OnlineFacts {
+                method_cache_atoms: &atoms,
+                invalidation,
+                constants: &[],
+                instanceofs: &|_| None,
+                shape_stable: &|_| false,
+                names: None,
+                own_constant: &|_| None,
+                root_constant: &|_| None,
+            }),
+            ..VmFacts::STATIC
+        },
+        None => VmFacts::STATIC,
+    };
+    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let unit = super::super::lane_unit::unit(&program, 1, function, &|_, _| Vec::new(), &|_| None)
+        .unwrap();
+    lowered_slot_region(&program, &unit, fields, facts, &*isa)
+}
+
+/// The field loads of `function`'s sites that read one of `names` as a slot of type `ty`.
+fn slot_field_loads(
+    program: &quench_runtime::ResidualProgram,
+    function: &quench_runtime::bytecode::Function,
+    names: &[&str],
+    ty: Type,
+) -> Vec<Option<Vec<NativeFieldLoad>>> {
+    flat_table(function.instructions().filter_map(|instruction| {
         if instruction.op().class().eq(&Class::GetField)
             && let Some(FieldLookup::Atom {
                 atom, cache_site, ..
@@ -37,27 +68,17 @@ fn lowered(source: &str, names: &[&str], ty: Type, invalidation: Option<usize>) 
         } else {
             None
         }
-    }));
-    let atoms = quench_runtime::bitset::BitSet::default();
-    let facts = match invalidation {
-        Some(invalidation) => VmFacts {
-            online: Some(OnlineFacts {
-                method_cache_atoms: &atoms,
-                invalidation,
-                constants: &[],
-                instanceofs: &|_| None,
-                shape_stable: &|_| false,
-                names: None,
-                own_constant: &|_| None,
-                root_constant: &|_| None,
-            }),
-            ..VmFacts::STATIC
-        },
-        None => VmFacts::STATIC,
-    };
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let unit = super::super::lane_unit::unit(&program, 1, function, &|_, _| Vec::new(), &|_| None)
-        .unwrap();
+    }))
+}
+
+/// Lowers `program`'s function 1 over `unit` and `fields` under `facts`, as a prefix region.
+fn lowered_slot_region(
+    program: &quench_runtime::ResidualProgram,
+    unit: &super::super::lane_unit::Unit,
+    fields: Vec<Option<Vec<NativeFieldLoad>>>,
+    facts: VmFacts<'_>,
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+) -> ir::Function {
     lower(
         &program,
         1,

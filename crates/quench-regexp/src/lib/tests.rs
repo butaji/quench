@@ -172,22 +172,7 @@ fn duplicate_group_properties_pattern_matches() {
 fn subjects_shorter_than_every_match_fail_and_longer_ones_still_match() {
     // The minimum length gates every search path: ASCII and wide subjects, sticky and
     // ranged searches, with case folding, optional tails, and empty-matching parts.
-    let find = |pattern: &str, flags: &str, text: &str, start: usize| {
-        let regex = Regex::with_flags(pattern, Flags::from(flags)).unwrap();
-        let units: std::rc::Rc<[u16]> = text.encode_utf16().collect::<Vec<_>>().into();
-        let subject = Subject::new(units);
-        let found = regex
-            .find_in_subject(&subject, start)
-            .next()
-            .map(|m| m.range);
-        let sticky = regex
-            .find_sticky_in_subject(&subject, start)
-            .next()
-            .map(|m| m.range);
-        let range = regex.find_range_in_subject(&subject, start, false);
-        assert_eq!(found, range, "{pattern} on {text:?}");
-        (found, sticky)
-    };
+    let find = find_both;
     let route = r"^(?:\/users\/profile)(?:\/$)?$";
     assert_eq!(find(route, "i", "/", 0), (None, None));
     assert_eq!(
@@ -211,4 +196,31 @@ fn subjects_shorter_than_every_match_fail_and_longer_ones_still_match() {
         (Some(1..3), Some(1..3))
     );
     assert_eq!(find(".", "u", "\u{1F600}", 0), (Some(0..2), Some(0..2)));
+}
+
+/// The first match of `pattern` in `text` from `start` by a search and its sticky search, which
+/// must agree on the same range.
+fn find_both(
+    pattern: &str,
+    flags: &str,
+    text: &str,
+    start: usize,
+) -> (
+    Option<std::ops::Range<usize>>,
+    Option<std::ops::Range<usize>>,
+) {
+    let regex = Regex::with_flags(pattern, Flags::from(flags)).unwrap();
+    let units: std::rc::Rc<[u16]> = text.encode_utf16().collect::<Vec<_>>().into();
+    let subject = Subject::new(units);
+    let found = regex
+        .find_in_subject(&subject, start)
+        .next()
+        .map(|m| m.range);
+    let sticky = regex
+        .find_sticky_in_subject(&subject, start)
+        .next()
+        .map(|m| m.range);
+    let range = regex.find_range_in_subject(&subject, start, false);
+    assert_eq!(found, range, "{pattern} on {text:?}");
+    (found, sticky)
 }

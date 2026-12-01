@@ -53,10 +53,28 @@ fn process_warnings_match_node_without_loading_the_warning_module_graph() {
     // imports (`process_warning_shared_vm`): forms, validation errors, listener payloads,
     // option handling and the console the listener writes with match Node.
     let directory = tempfile::tempdir().unwrap();
-    let scripts = [
-        (
-            "forms.mjs",
-            r#"
+    let scripts = warning_scripts();
+    for (name, source) in scripts {
+        std::fs::write(directory.path().join(name), source).unwrap();
+    }
+    for flags in [
+        &[][..],
+        &["--no-warnings"],
+        &[
+            "--disable-warning=CustomType",
+            "--disable-warning=DeprecationWarning",
+        ],
+        &["--no-deprecation"],
+    ] {
+        for (name, _) in scripts {
+            compare_script(&directory, name, flags);
+        }
+    }
+}
+
+/// The scripts of the process warning test: each one's name and source.
+/// The `forms.mjs` script of the process warning test: every form of `process.emitWarning`.
+const FORMS_SCRIPT: &str = r#"
 const seen = [];
 process.on('warning', (w) => seen.push([w.name, w.message, w.code, w.detail, w instanceof Error, w.stack.split('\n')[0]]));
 const source = process.emitWarning.toString();
@@ -73,8 +91,11 @@ for (const args of [['eight', 5], [5]]) {
   try { process.emitWarning(...args); } catch (e) { console.log(e.code, e.message); }
 }
 setTimeout(() => console.log(JSON.stringify(seen)), 10);
-"#,
-        ),
+"#;
+
+fn warning_scripts() -> [(&'static str, &'static str); 5] {
+    [
+        ("forms.mjs", FORMS_SCRIPT),
         (
             "replaced.mjs",
             "console.error = (m) => console.log('replaced:', m); process.emitWarning('a');",
@@ -91,63 +112,53 @@ setTimeout(() => console.log(JSON.stringify(seen)), 10);
             "custom.mjs",
             "const w = new Error('custom'); w.name = 'Mine'; w.toString = () => 'TOSTRING'; process.emitWarning(w); const v = new Error('z'); v.toString = 1; process.emitWarning(v); process.emitWarning('x', 'Mine');",
         ),
-    ];
-    for (name, source) in scripts {
-        std::fs::write(directory.path().join(name), source).unwrap();
+    ]
+}
+
+/// The output of a run with the process id and the trace hint's program name made fixed.
+fn normalize_output(text: &[u8]) -> String {
+    let text = String::from_utf8_lossy(text);
+    let mut normalized = String::new();
+    for line in text.lines() {
+        // The process id, and the program name in the trace hint (`process.argv0`).
+        let line = match (line.find("(node:"), line.find(") ")) {
+            (Some(start), Some(end)) if start < end => {
+                format!("{}(node:PID{}", &line[..start], &line[end..])
+            }
+            _ => line.to_owned(),
+        };
+        let line = match (line.find("(Use `"), line.find(" --trace")) {
+            (Some(start), Some(end)) if start < end => format!("(Use `PROGRAM{}", &line[end..]),
+            _ => line,
+        };
+        normalized.push_str(&line);
+        normalized.push('\n');
     }
-    let normalize = |text: &[u8]| {
-        let text = String::from_utf8_lossy(text);
-        let mut normalized = String::new();
-        for line in text.lines() {
-            // The process id, and the program name in the trace hint (`process.argv0`).
-            let line = match (line.find("(node:"), line.find(") ")) {
-                (Some(start), Some(end)) if start < end => {
-                    format!("{}(node:PID{}", &line[..start], &line[end..])
-                }
-                _ => line.to_owned(),
-            };
-            let line = match (line.find("(Use `"), line.find(" --trace")) {
-                (Some(start), Some(end)) if start < end => format!("(Use `PROGRAM{}", &line[end..]),
-                _ => line,
-            };
-            normalized.push_str(&line);
-            normalized.push('\n');
+    normalized
+}
+
+/// Checks that the script `name` run with `flags` behaves the same under Node and the runner.
+fn compare_script(directory: &tempfile::TempDir, name: &str, flags: &[&str]) {
+    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
+        let mut command = Command::new(executable);
+        command.args(flags).arg(directory.path().join(name));
+        if executable != "node" {
+            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
         }
-        normalized
-    };
-    for flags in [
-        &[][..],
-        &["--no-warnings"],
-        &[
-            "--disable-warning=CustomType",
-            "--disable-warning=DeprecationWarning",
-        ],
-        &["--no-deprecation"],
-    ] {
-        for (name, _) in scripts {
-            let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-                let mut command = Command::new(executable);
-                command.args(flags).arg(directory.path().join(name));
-                if executable != "node" {
-                    command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-                }
-                quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
-                    .unwrap()
-            });
-            assert_eq!(
-                observations[0].exit_code, observations[1].exit_code,
-                "{name} {flags:?}"
-            );
-            assert_eq!(
-                normalize(&observations[0].stdout),
-                normalize(&observations[1].stdout),
-                "{name} {flags:?}"
-            );
-            assert_eq!(
-                normalize(&observations[0].stderr),
-                normalize(&observations[1].stderr),
-                "{name} {flags:?}"
-            );
-        }
-    }
+        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
+    });
+    assert_eq!(
+        observations[0].exit_code, observations[1].exit_code,
+        "{name} {flags:?}"
+    );
+    assert_eq!(
+        normalize_output(&observations[0].stdout),
+        normalize_output(&observations[1].stdout),
+        "{name} {flags:?}"
+    );
+    assert_eq!(
+        normalize_output(&observations[0].stderr),
+        normalize_output(&observations[1].stderr),
+        "{name} {flags:?}"
+    );
 }
