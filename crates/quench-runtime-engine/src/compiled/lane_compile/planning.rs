@@ -150,7 +150,7 @@ impl Vm {
             arrays,
             &construct,
         );
-        let (lowered, native) = self.lowered_native(job)?;
+        let (lowered, native) = lowered::CompiledLanePlanningLoweredVm::lowered_native(self, job)?;
         Some((
             LanePlan {
                 unit,
