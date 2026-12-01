@@ -41,58 +41,77 @@ fn commonjs_graph_keeps_cycles_json_dynamic_edges_and_original_bytes() {
 
 #[test]
 fn literal_dynamic_imports_close_graph_without_evaluating_modules() {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory =
         std::env::temp_dir().join(format!("quench literal imports, {}", std::process::id()));
     for extension in ["cjs", "cts", "mjs", "mts"] {
         let entry = write_literal_import_fixture(&directory.join(extension), extension);
-        let mut manifest = SourceManifest::default();
-        let graph = manifest.add_module_graph(&entry).unwrap();
-        assert!(graph.requirements.is_empty(), "{:?}", graph.requirements);
-        assert_eq!(graph.files.len(), 8);
-        assert!(
-            manifest
-                .assets()
-                .imports
-                .keys()
-                .any(|(_, specifier)| specifier == "./uncalled.mjs")
-        );
-        manifest.compile().unwrap();
-        let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-            .arg(&entry)
-            .output()
-            .unwrap();
-        assert!(
-            oracle.status.success(),
-            "{}",
-            String::from_utf8_lossy(&oracle.stderr)
-        );
-        for jit in [false, true] {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
-            if !jit {
-                command.arg("--no-jit");
-            }
-            let actual = command.arg(&entry).output().unwrap();
-            assert_eq!(
-                actual.status.code(),
-                oracle.status.code(),
-                "{}",
-                String::from_utf8_lossy(&actual.stderr)
-            );
-            assert_eq!(
-                serde_json::from_slice::<serde_json::Value>(&actual.stdout).unwrap(),
-                serde_json::from_slice::<serde_json::Value>(&oracle.stdout).unwrap(),
-                "{extension} jit={jit}"
-            );
-            assert_eq!(actual.stderr, oracle.stderr);
-        }
+        compile_literal_graph(&entry);
+        let oracle = run_literal_oracle(&entry);
+        assert_literal_jit_modes(&entry, &oracle, extension);
     }
     fs::remove_dir_all(directory).unwrap();
 }
 
+fn compile_literal_graph(entry: &std::path::PathBuf) {
+    let mut manifest = SourceManifest::default();
+    let graph = manifest.add_module_graph(&entry).unwrap();
+    assert!(graph.requirements.is_empty(), "{:?}", graph.requirements);
+    assert_eq!(graph.files.len(), 8);
+    assert!(
+        manifest
+            .assets()
+            .imports
+            .keys()
+            .any(|(_, specifier)| specifier == "./uncalled.mjs")
+    );
+    manifest.compile().unwrap();
+}
+
+fn run_literal_oracle(entry: &std::path::PathBuf) -> std::process::Output {
+    use std::process::Command;
+    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .arg(&entry)
+        .output()
+        .unwrap();
+    assert!(
+        oracle.status.success(),
+        "{}",
+        String::from_utf8_lossy(&oracle.stderr)
+    );
+    oracle
+}
+
+fn assert_literal_jit_modes(
+    entry: &std::path::PathBuf,
+    oracle: &std::process::Output,
+    extension: &str,
+) {
+    use std::process::Command;
+    for jit in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
+        if !jit {
+            command.arg("--no-jit");
+        }
+        let actual = command.arg(&entry).output().unwrap();
+        assert_eq!(
+            actual.status.code(),
+            oracle.status.code(),
+            "{}",
+            String::from_utf8_lossy(&actual.stderr)
+        );
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&actual.stdout).unwrap(),
+            serde_json::from_slice::<serde_json::Value>(&oracle.stdout).unwrap(),
+            "{extension} jit={jit}"
+        );
+        assert_eq!(actual.stderr, oracle.stderr);
+    }
+}
+
 #[test]
 fn shadow_realm_dynamic_imports_keep_the_requesting_realm() {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory =
         std::env::temp_dir().join(format!("quench import realm, {}", std::process::id()));
     fs::create_dir(&directory).unwrap();
@@ -117,6 +136,14 @@ fn shadow_realm_dynamic_imports_keep_the_requesting_realm() {
         ),
     )
     .unwrap();
+    let oracle = run_shadow_oracle(&entry);
+    assert_eq!(oracle.stdout, b"inner\n");
+    assert_shadow_jit_modes(&entry, &oracle);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+fn run_shadow_oracle(entry: &std::path::PathBuf) -> std::process::Output {
+    use std::process::Command;
     let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
         .arg("--harmony-shadow-realm")
         .arg(&entry)
@@ -127,7 +154,11 @@ fn shadow_realm_dynamic_imports_keep_the_requesting_realm() {
         "{}",
         String::from_utf8_lossy(&oracle.stderr)
     );
-    assert_eq!(oracle.stdout, b"inner\n");
+    oracle
+}
+
+fn assert_shadow_jit_modes(entry: &std::path::PathBuf, oracle: &std::process::Output) {
+    use std::process::Command;
     for jit in [false, true] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
         if !jit {
@@ -143,7 +174,6 @@ fn shadow_realm_dynamic_imports_keep_the_requesting_realm() {
         assert_eq!(actual.stdout, oracle.stdout, "jit={jit}");
         assert_eq!(actual.stderr, oracle.stderr);
     }
-    fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
