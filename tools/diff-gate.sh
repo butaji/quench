@@ -11,7 +11,20 @@ set -e
 Q=$1; REF=${2:-origin/v2-merged}; ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CACHE=${GATE_CACHE:-/mnt/project-files/gate-cache}; MODE=${BUILD_MODE:-experiment-incremental}
 tools=$(cat "$ROOT/tools/ir-gate.sh" "$ROOT/tools/tier-ir.sh" "$ROOT/tools/diff-gate.sh" | sha256sum | cut -c1-12)
-key() { echo "$CACHE/$(git -C "$ROOT" rev-parse "$1")-$tools-$MODE.ir"; }
+# Input manifest (R-ae): the fixtures and V8 v7 sources the gauges read are part of the key, so a run over a different
+# input set (a missing submodule, an edited fixture) misses the cache instead of comparing unlike measurements.
+V8=$ROOT/quench-bench/js-engine-benchmark/v8-v7; P=$ROOT/quench-bench/primitives
+inputs=$(for b in base richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do cat "$V8/$b.js"; done |
+  cat - "$ROOT/quench-bench/richards-ir.js" "$P"/p[1-5]_*.js | sha256sum | cut -c1-12)
+key() { echo "$CACHE/$(git -C "$ROOT" rev-parse "$1")-$tools-$inputs-$MODE.ir"; }
+# Freshness (R-af): a binary older than any source cargo built it from (its dep-info, QUENCH.d) measures other code.
+[ -s "$Q.d" ] || { echo "STALE BINARY: no dep-info $Q.d; rebuild with cargo quench"; exit 9; }
+stale=$(cut -d: -f2- "$Q.d" | tr ' ' '\n' | grep -v '^$' | while read -r dep; do [ -e "$dep" ] && [ "$dep" -nt "$Q" ] && { echo "$dep"; break; }; done)
+[ -z "$stale" ] || { echo "STALE BINARY: $stale is newer than $Q; rebuild with cargo quench"; exit 9; }
+# AOT support (R-ab): the feature set a residual image's support builds with must compile; the measured fixtures reuse
+# a cached support artifact, so nothing else here rebuilds it.
+(cd "$ROOT" && RUSTC_BOOTSTRAP=1 cargo check -q -j2 -p quench --no-default-features --features native-execution --lib) >/dev/null 2>&1 ||
+  { echo "AOT SUPPORT FAIL: cargo check -p quench --no-default-features --features native-execution --lib"; exit 8; }
 parent=$(key "$REF"); mkdir -p "$CACHE"
 if [ ! -s "$parent" ]; then
   [ -n "$PARENT_BIN" ] || { echo "NO PARENT: no cached measurement of $REF ($parent); set PARENT_BIN"; exit 5; }
