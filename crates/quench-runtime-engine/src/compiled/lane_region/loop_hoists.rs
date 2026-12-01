@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "loop_hoists/helpers.rs"]
+mod helpers;
+
 #[path = "loop_hoists/dense_views.rs"]
 mod dense_views;
 
@@ -215,19 +218,7 @@ impl Lowering<'_, '_> {
         let Some(target) = target else {
             return Type::ANY;
         };
-        let (matched, admitted) = match target.callee {
-            CalleeBinding::Function => (
-                self.function_binding(value, target.function),
-                Type::function_body(target.function),
-            ),
-            CalleeBinding::Identity(identity)
-            | CalleeBinding::Forwarded {
-                callee: identity, ..
-            } => (
-                self.is_identity(value, identity),
-                Type::function(identity).expect("admitted callee locator"),
-            ),
-        };
+        let (matched, admitted) = self.candidate_callee(value, target);
         emit_js_guard(&mut self.builder, matched, site.exit);
         admitted
     }

@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "instruction_steps/helpers.rs"]
+mod helpers;
+
 #[path = "instruction_steps/instructions.rs"]
 mod instructions;
 
@@ -209,15 +212,7 @@ impl Lowering<'_, '_> {
                     quench_runtime::staged::meaning::Meaning::LoadConst,
                 ) =>
             {
-                let Some(constant) = self
-                    .inputs
-                    .program
-                    .constants
-                    .get(instruction.constant_index())
-                else {
-                    return Some(Step::Leave(false));
-                };
-                Step::Ran(self.load_constant(state, pc, instruction, constant))
+                self.load_constant_step(state, pc, instruction)
             }
             _ if matches!(
                 crate::compiled::decoded(instruction),

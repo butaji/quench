@@ -3,6 +3,9 @@
 //! that has only held int32 values proves: by the code's dependency on the slot's observation
 //! (an online body), else by a tag test.
 use super::*;
+#[path = "field_reads/helpers.rs"]
+mod helpers;
+
 #[path = "field_reads/frozen.rs"]
 mod frozen;
 
@@ -348,16 +351,7 @@ impl Lowering<'_, '_> {
             value,
             RegisterFact::definition(described, Representation::Tagged),
         );
-        // A slot that has held doubles, read only by Number operations: prove Number here,
-        // once, and keep the double view, so its arithmetic takes the double operation first.
-        if ty != Type::INT32
-            && number_read(self.inputs.program, self.inputs.fields, instruction)
-            && self
-                .demand_from(pc + 1, usize::from(destination))
-                .numeric_only()
-        {
-            self.number(state, destination, exit);
-        }
+        self.prove_number_read(state, (pc, instruction), (destination, ty), exit);
         if ty == Type::INT32 {
             let int = self.raw_unary(Unary::Narrow(Lane::I32), value);
             self.define_int_view(state, destination, value, int);

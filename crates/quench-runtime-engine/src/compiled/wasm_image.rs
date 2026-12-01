@@ -151,6 +151,30 @@ fn named_symbols(named: Vec<(usize, u64)>, symbols: Vec<Symbol>) -> Option<Vec<(
         .collect()
 }
 
+/// Patches one relocation of a wasm function's `code` with the address of its callee's entry cell, when the
+/// callee is callable and has a cell.
+fn patch_wasm_relocation(
+    image: &crate::aot_image::AotImage,
+    relocation: &quench_runtime::vm::jit_backend::relocatable_code::Relocation,
+    (cells, callable): (&[std::cell::Cell<usize>], &[bool]),
+    code: &mut [u8],
+) -> Option<()> {
+    let Some(Symbol::EntryCell(callee)) =
+        crate::aot_image::symbols::SymbolTable::decode(image, relocation.namespace, relocation.key)
+    else {
+        return None;
+    };
+    if relocation.kind != cranelift_codegen::binemit::Reloc::Abs8
+        || !callable.get(callee as usize).copied().unwrap_or(false)
+    {
+        return None;
+    }
+    let word = (cells.get(callee as usize)?.as_ptr() as i64).wrapping_add(relocation.addend) as u64;
+    code.get_mut(relocation.offset..relocation.offset + RELOC_WORD_BYTES)?
+        .copy_from_slice(&word.to_le_bytes());
+    Some(())
+}
+
 /// Function `index`'s rows from the image of program `analysis.program`, linked for this instance's compile:
 /// each callee's entry cell (`cells`) written where the rows name it. `None` where the image has no rows for
 /// it, was planned for another memory slot, or names a callee that is not `callable` here (the live plan may
@@ -173,22 +197,7 @@ pub(crate) fn linked(
     let rows = wasm.functions.get(index)?.as_ref()?;
     let mut code = rows.code.to_vec();
     for relocation in rows.relocations.iter() {
-        let Some(Symbol::EntryCell(callee)) = crate::aot_image::symbols::SymbolTable::decode(
-            image,
-            relocation.namespace,
-            relocation.key,
-        ) else {
-            return None;
-        };
-        if relocation.kind != cranelift_codegen::binemit::Reloc::Abs8
-            || !callable.get(callee as usize).copied().unwrap_or(false)
-        {
-            return None;
-        }
-        let word =
-            (cells.get(callee as usize)?.as_ptr() as i64).wrapping_add(relocation.addend) as u64;
-        code.get_mut(relocation.offset..relocation.offset + RELOC_WORD_BYTES)?
-            .copy_from_slice(&word.to_le_bytes());
+        patch_wasm_relocation(image, relocation, (cells, callable), &mut code)?;
     }
     if quench_runtime::trace::Channel::AotLanes.on() {
         eprintln!("aot-lanes: wasm function {index}: image rows");

@@ -94,6 +94,57 @@ impl FieldSlot {
     }
 }
 
+/// The object records of a field binding: the checked table's base, else the payload's object record base.
+fn field_records(
+    builder: &mut FunctionBuilder<'_>,
+    payload: ir::Value,
+    table: Option<object_slots::CheckedObjectTable>,
+) -> ir::Value {
+    table.map(|table| table.base()).unwrap_or_else(|| {
+        emit_js_payload_word(
+            builder,
+            payload,
+            std::mem::offset_of!(JsStepDispatch, head.object_record_base),
+        )
+    })
+}
+
+/// One word of a field cache entry at `offset`, decoded with its `complement`.
+fn cache_word(
+    stage: &mut object_slots::Emit<'_, '_>,
+    entry: ir::Value,
+    offset: usize,
+    complement: u32,
+) -> ir::Value {
+    use quench_runtime::staged::machine::{Binary, Lane};
+    let stored = stage.raw_load(Lane::I32, MemFlagsData::trusted(), entry, offset as i32);
+    let complement = stage.raw_const(Lane::I32, i64::from(complement));
+    stage.raw_binary(Binary::Xor, stored, complement)
+}
+
+/// The field cache entries of the dispatch payload.
+fn field_entries(builder: &mut FunctionBuilder<'_>, payload: ir::Value) -> ir::Value {
+    emit_js_payload_word(
+        builder,
+        payload,
+        std::mem::offset_of!(JsStepDispatch, head.field_entries),
+    )
+}
+
+/// Guards that each of the field binding's `bases` is present, else leaves to `miss`. ObjectHeader owns record-base
+/// admission, including reused region proofs.
+fn guard_field_bases(
+    stage: &mut object_slots::Emit<'_, '_>,
+    bases: [ir::Value; 2],
+    miss: ir::Block,
+) {
+    use quench_runtime::staged::machine::Relation;
+    for base in bases {
+        let present = stage.raw_compare_imm(Relation::NotEqual, base, 0);
+        stage.guard(present, miss);
+    }
+}
+
 pub(super) fn emit_js_field_binding(
     builder: &mut FunctionBuilder<'_>,
     payload: ir::Value,
@@ -101,35 +152,25 @@ pub(super) fn emit_js_field_binding(
     miss: ir::Block,
     table: Option<object_slots::CheckedObjectTable>,
 ) -> FieldSlotBinding {
-    use quench_runtime::staged::machine::{Binary, Lane, Relation};
     use quench_runtime::vm::NATIVE_FIELD_CACHE_LAYOUT as CACHE;
-    let entries = emit_js_payload_word(
-        builder,
-        payload,
-        std::mem::offset_of!(JsStepDispatch, head.field_entries),
-    );
-    let records = table.map(|table| table.base()).unwrap_or_else(|| {
-        emit_js_payload_word(
-            builder,
-            payload,
-            std::mem::offset_of!(JsStepDispatch, head.object_record_base),
-        )
-    });
+    let entries = field_entries(builder, payload);
+    let records = field_records(builder, payload, table);
     let (values, length) = emit_js_property_values(builder, payload);
     let mut stage = object_slots::emit(builder);
-    // ObjectHeader owns record-base admission, including reused region proofs.
-    for base in [entries, values] {
-        let present = stage.raw_compare_imm(Relation::NotEqual, base, 0);
-        stage.guard(present, miss);
-    }
+    guard_field_bases(&mut stage, [entries, values], miss);
     let entry = stage.add_imm(entries, (usize::from(site) * CACHE.entry_size) as u64);
-    let mut word = |offset: usize, complement: u32| {
-        let stored = stage.raw_load(Lane::I32, MemFlagsData::trusted(), entry, offset as i32);
-        let complement = stage.raw_const(Lane::I32, i64::from(complement));
-        stage.raw_binary(Binary::Xor, stored, complement)
-    };
-    let receiver = word(CACHE.receiver_offset, CACHE.receiver_complement);
-    let holder = word(CACHE.holder_offset, CACHE.holder_complement);
+    let receiver = cache_word(
+        &mut stage,
+        entry,
+        CACHE.receiver_offset,
+        CACHE.receiver_complement,
+    );
+    let holder = cache_word(
+        &mut stage,
+        entry,
+        CACHE.holder_offset,
+        CACHE.holder_complement,
+    );
     FieldSlotBinding {
         receiver,
         holder,

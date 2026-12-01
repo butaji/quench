@@ -1,6 +1,10 @@
 //! Building Wasm functions: the Cranelift function of each planned function, ready to compile.
 
 use super::*;
+#[path = "wasm_build/helpers.rs"]
+mod helpers;
+use helpers::*;
+
 /// The entry's parameter slots for its length, its argument words and its output.
 const LENGTH_PARAM: usize = 2;
 const ARGS_PARAM: usize = 3;
@@ -465,13 +469,7 @@ fn emit_entry(
         (index * ENTRY_WORD_BYTES) as i32,
     );
     let results = stage.call_signature(target_signature, target, &call_args);
-    if let Some(ty) = plan.result {
-        let value = match Kind::of(ty).expect("planned") {
-            Kind::I32 => stage.raw_unary(Unary::ZeroExtend(Lane::I64), results[1]),
-            Kind::I64 | Kind::Reference => results[1],
-        };
-        stage.raw_store(Lane::I64, MemFlagsData::trusted(), (value, false), out, 0);
-    }
+    store_entry_result(&mut stage, plan, &results, out);
     let status = stage.raw_unary(Unary::Narrow(Lane::I32), results[0]);
     stage.leave(&[status]);
 }

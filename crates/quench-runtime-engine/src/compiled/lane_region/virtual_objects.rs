@@ -12,6 +12,9 @@
 
 use super::super::{PlanCallee, ScalarConstructPlan, ScalarField};
 use super::*;
+#[path = "virtual_objects/helpers.rs"]
+mod helpers;
+
 #[path = "virtual_objects/virtual_fields.rs"]
 mod virtual_fields;
 
@@ -97,25 +100,8 @@ impl Lowering<'_, '_> {
         if window.count > MAX_ARGUMENTS {
             return None;
         }
-        let plans = self.inputs.vm.construct_plans?;
-        let (function, at) = match self.inputs.unit.origins.get(pc).copied()? {
-            super::super::lane_unit::Origin::Caller(record) => (self.inputs.function_id, record),
-            super::super::lane_unit::Origin::Inlined { frame, pc } => {
-                (self.inputs.unit.frames[frame].target.function, pc)
-            }
-        };
-        let plan = plans(function, at)?;
-        // The register must be read as an object by nothing before its first field read: a
-        // construction whose result is live into its own next instruction as anything else
-        // allocates there anyway.
-        // A construction that ends its block (`inner = new P(..)` as a branch's last
-        // instruction) would carry the kept receiver into a join, where no state keeps it.
-        if self
-            .analysis
-            .blocks
-            .get(pc + 1)
-            .is_some_and(Option::is_some)
-        {
+        let plan = self.construct_plan_at(pc)?;
+        if self.ends_block(pc) {
             return None;
         }
         let result = instruction.result_register();

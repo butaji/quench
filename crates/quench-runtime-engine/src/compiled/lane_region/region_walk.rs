@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "region_walk/helpers.rs"]
+mod helpers;
+
 #[path = "region_walk/entry_types.rs"]
 mod entry_types;
 
@@ -109,18 +112,7 @@ impl Lowering<'_, '_> {
         } = *request;
         let own_shape =
             |pc: usize| own_field_shape(&prepared.instructions, global_reads, fields, pc);
-        self.analysis.facts = super::super::facts::analyze(
-            prepared.entry_pc,
-            &initial,
-            &prepared.instructions,
-            &prepared.leaders,
-            &self.inputs.program.constants,
-            &writes,
-            &own_shape,
-            self.analysis.native_calls,
-            &self.analysis.raises,
-            super::super::facts::Seeds::observing(self.inputs.observed),
-        );
+        self.analyze_facts(request, prepared, &initial);
         self.hoists.intrinsics =
             native_calls::intrinsic_calls(self.inputs.unit, global_reads, |pc| {
                 direct.contains_key(&pc)
@@ -480,22 +472,8 @@ impl Lowering<'_, '_> {
     ) {
         let (instructions, leaders, entry_pc) =
             (&prepared.instructions, &prepared.leaders, prepared.entry_pc);
-        let (unit, coverage) = (self.inputs.unit, self.analysis.coverage);
-        // A preliminary run of the facts over the arrays the loops index without their captured reads
-        // (`loop_arrays` before the hoists): a typed or double view's store the run proves a Number store
-        // changes no length, so it does not keep a loop's `length` from its entry (`invariant_reads`).
-        self.loops.loop_arrays = loop_arrays::loop_arrays(
-            unit,
-            loops,
-            leaders,
-            |_, _| false,
-            |at| self.held_field(at),
-            self.analysis.views,
-            request.typed_kinds,
-            request.typed_captures,
-            &self.hoists.intrinsics,
-            |pc| coverage.lowered(pc),
-        );
+        let unit = self.inputs.unit;
+        self.note_loop_arrays(request, prepared, loops);
         self.flow.entering = self.entering_ranges(entry_pc);
         self.flow.entering =
             self.kept_entering(entry_pc, initial, instructions, leaders, own_shape);
@@ -587,22 +565,7 @@ impl Lowering<'_, '_> {
                     callee: None,
                 });
         }
-        // Field admissions establish the actual counterpart types used to select
-        // capture views. Callee reads/bindings must precede their inlined captures.
-        for reads in self.hoists.hoists.values_mut() {
-            reads.sort_by_key(|read| {
-                (
-                    matches!(
-                        crate::compiled::performed(&instructions[read.pc]),
-                        Some(quench_runtime::staged::Operation::LoadCapture { .. })
-                    ),
-                    matches!(
-                        unit.origins[read.pc],
-                        super::super::lane_unit::Origin::Inlined { .. }
-                    ),
-                )
-            });
-        }
+        self.order_hoisted_reads(instructions);
     }
 
     /// Whether the unit's origin at `pc` is a caller's PC, which an entry starts at.

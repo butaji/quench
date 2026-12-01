@@ -155,16 +155,20 @@ impl Lowering<'_, '_> {
         nest.unwritten(span, &[source]).then_some(source)
     }
 
-    /// The operations whose loop is the one at `header`, evaluated on its entering edge from `state`.
-    pub(crate) fn hoist_pure(&mut self, state: &mut State, header: usize) {
-        let pcs: Vec<usize> = self
-            .analysis
+    /// The program counters of the pure hoists whose loop is the one at `header`.
+    fn header_hoists(&self, header: usize) -> Vec<usize> {
+        self.analysis
             .ranges
             .hoisted()
             .iter()
             .filter(|hoist| hoist.header == header)
             .map(|hoist| hoist.pc)
-            .collect();
+            .collect()
+    }
+
+    /// The operations whose loop is the one at `header`, evaluated on its entering edge from `state`.
+    pub(crate) fn hoist_pure(&mut self, state: &mut State, header: usize) {
+        let pcs = self.header_hoists(header);
         if pcs.is_empty() {
             return;
         }

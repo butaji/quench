@@ -69,6 +69,28 @@ impl CalleeAdmissions {
     }
 }
 
+/// The capture values and length that the admitted call entry `entry` records.
+fn admitted_captures(
+    builder: &mut FunctionBuilder<'_>,
+    entry: ir::Value,
+) -> (ir::Value, ir::Value) {
+    let word = |field: usize| i32::try_from(field).expect("entry field offset fits i32");
+    (
+        emit(builder).raw_load(
+            Lane::I64,
+            regions::heap_meta(),
+            entry,
+            word(std::mem::offset_of!(CallEntry, capture_values)),
+        ),
+        emit(builder).raw_load(
+            Lane::I64,
+            regions::heap_meta(),
+            entry,
+            word(std::mem::offset_of!(CallEntry, capture_len)),
+        ),
+    )
+}
+
 /// The dense capture slots (values, length) of `callee`'s admission (`emit_entry`), which a
 /// frameless activation of it reads, from the payload's call cache word `cache`. A declined
 /// admission, or a payload that binds none (a lane run's), gives an empty run, so each read
@@ -93,21 +115,7 @@ pub(crate) fn emit_admitted_captures(
     );
     builder.switch_to_block(bound);
     let entry = emit_entry(builder, payload, callee, cache, declined);
-    let word = |field: usize| i32::try_from(field).expect("entry field offset fits i32");
-    let admitted = (
-        emit(builder).raw_load(
-            Lane::I64,
-            regions::heap_meta(),
-            entry,
-            word(std::mem::offset_of!(CallEntry, capture_values)),
-        ),
-        emit(builder).raw_load(
-            Lane::I64,
-            regions::heap_meta(),
-            entry,
-            word(std::mem::offset_of!(CallEntry, capture_len)),
-        ),
-    );
+    let admitted = admitted_captures(builder, entry);
     emit(builder).goto(done, &[admitted.0, admitted.1]);
     builder.switch_to_block(declined);
     let none = emit(builder).raw_const(Lane::I64, 0);
