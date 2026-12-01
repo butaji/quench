@@ -1,14 +1,6 @@
 use super::*;
 
-pub(super) fn write_call_site(writer: &mut Writer, record: &CallSiteRecord) {
-    let CallSiteRecord {
-        location,
-        name,
-        this_value,
-        hide_identity,
-        is_constructor,
-        eval_origin,
-    } = record;
+fn write_call_site_location(writer: &mut Writer, location: &CallSiteLocation) {
     match location {
         CallSiteLocation::Source {
             file_name,
@@ -22,6 +14,9 @@ pub(super) fn write_call_site(writer: &mut Writer, record: &CallSiteRecord) {
         }
         CallSiteLocation::Native => writer.u8(1),
     }
+}
+
+fn write_call_site_name(writer: &mut Writer, name: &CallSiteName) {
     match name {
         CallSiteName::Callable(value) => {
             writer.u8(0);
@@ -33,6 +28,19 @@ pub(super) fn write_call_site(writer: &mut Writer, record: &CallSiteRecord) {
         }
         CallSiteName::Anonymous => writer.u8(2),
     }
+}
+
+pub(super) fn write_call_site(writer: &mut Writer, record: &CallSiteRecord) {
+    let CallSiteRecord {
+        location,
+        name,
+        this_value,
+        hide_identity,
+        is_constructor,
+        eval_origin,
+    } = record;
+    write_call_site_location(writer, location);
+    write_call_site_name(writer, name);
     writer.value(*this_value);
     writer.bool(*hide_identity);
     writer.bool(*is_constructor);

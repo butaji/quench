@@ -62,12 +62,7 @@ fn collect_regions(
             *numeric_dispatch_binaries += binary_count(function, counts);
             continue;
         }
-        for (&(site_program, function_id, _), counts) in &profile.regional_binary_inputs {
-            if site_program == program_id && function_id as usize == id {
-                general[0] += counts[0];
-                general[1] += counts[1];
-            }
-        }
+        add_general_binaries(profile, program_id, id, general);
         for (source, target) in function.back_edges() {
             // A wide record's packed word holds its index, not a jump, so the packed scan this
             // replaces never saw a wide back edge: keep it out.
@@ -75,6 +70,16 @@ fn collect_regions(
                 continue;
             }
             regions.push(region(profile, program_id, id, target, source, counts));
+        }
+    }
+}
+
+/// Adds the general binary counts that the profile recorded for function `id` of `program_id`.
+fn add_general_binaries(profile: &Profile, program_id: u32, id: usize, general: &mut [u64; 2]) {
+    for (&(site_program, function_id, _), counts) in &profile.regional_binary_inputs {
+        if site_program == program_id && function_id as usize == id {
+            general[0] += counts[0];
+            general[1] += counts[1];
         }
     }
 }

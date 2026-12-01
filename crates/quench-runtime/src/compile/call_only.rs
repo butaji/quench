@@ -23,7 +23,7 @@ use oxc_ast::ast::{
 use oxc_ast_visit::{Visit, walk};
 use oxc_semantic::{ReferenceId, Scoping, Semantic, SymbolId};
 use oxc_span::Span;
-use oxc_syntax::scope::ScopeFlags;
+use oxc_syntax::scope::{ScopeFlags, ScopeId};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// How one identifier reference uses its binding.
@@ -44,6 +44,15 @@ enum Initial {
     Other,
 }
 
+/// The scopes a direct `eval` reads: each one that holds a direct `eval`, and the scopes around it.
+fn direct_eval_scopes(scoping: &Scoping) -> FxHashSet<ScopeId> {
+    scoping
+        .scope_descendants_from_root()
+        .filter(|scope| scoping.scope_flags(*scope).contains(ScopeFlags::DirectEval))
+        .flat_map(|scope| scoping.scope_ancestors(scope))
+        .collect()
+}
+
 /// The source starts of the function expressions whose `prototype` is unobservable.
 pub(super) fn prototype_unobservable_functions<'a>(
     semantic: &Semantic<'a>,
@@ -51,12 +60,7 @@ pub(super) fn prototype_unobservable_functions<'a>(
     reached: &FxHashSet<Box<str>>,
 ) -> FxHashSet<u32> {
     let scoping = semantic.scoping();
-    // A direct `eval` reads any binding of the scopes around it.
-    let evaluated: FxHashSet<_> = scoping
-        .scope_descendants_from_root()
-        .filter(|scope| scoping.scope_flags(*scope).contains(ScopeFlags::DirectEval))
-        .flat_map(|scope| scoping.scope_ancestors(scope))
-        .collect();
+    let evaluated = direct_eval_scopes(scoping);
     let mut uses = References::default();
     uses.visit_program(program);
     let root = scoping.root_scope_id();

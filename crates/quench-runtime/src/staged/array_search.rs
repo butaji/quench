@@ -208,18 +208,16 @@ pub fn scan_dense<S: NumericStage>(
     stage.add_imm(index, u64::MAX)
 }
 
-/// The offset in `range` of the first element that a word-kind `needle` matches or that is a hole, found by
-/// `scan_dense` on `Concrete` over the backing's own words. A narrow backing compares its narrow key; a wide or
-/// double backing compares its words, which hold each element's exact bits: a double element equal to a
-/// Number's value has the bits of that Number's word (the needle's words hold them, `-0` and `+0` both).
-fn scan_forward(elements: &ArrayElements, range: Range<usize>, needle: &Needle) -> Option<usize> {
-    let mut stage = Concrete::new(std::ptr::null());
-    let key = needle.narrow.map(|key| [u64::from(key)]);
-    // A backing with no hole (`holds_no_hole`) has no hole word for the walk to stop on.
-    let holed = !elements.holds_no_hole();
-    let (base, step, words, hole) = match elements.narrow_words() {
+/// The base address, element stride, words to match and hole word that `scan_forward` walks `elements` with.
+fn scan_layout<'a>(
+    elements: &ArrayElements,
+    needle: &'a Needle,
+    key: &'a Option<[u64; 1]>,
+    holed: bool,
+) -> (u64, u32, &'a [u64], Option<u64>) {
+    match elements.narrow_words() {
         Some(narrow) => {
-            let words: &[u64] = match &key {
+            let words: &[u64] = match key {
                 Some(key) => &key[..],
                 None => &[],
             };
@@ -244,7 +242,19 @@ fn scan_forward(elements: &ArrayElements, range: Range<usize>, needle: &Needle) 
                 holed.then(|| Value::DELETED.to_bits()),
             )
         }
-    };
+    }
+}
+
+/// The offset in `range` of the first element that a word-kind `needle` matches or that is a hole, found by
+/// `scan_dense` on `Concrete` over the backing's own words. A narrow backing compares its narrow key; a wide or
+/// double backing compares its words, which hold each element's exact bits: a double element equal to a
+/// Number's value has the bits of that Number's word (the needle's words hold them, `-0` and `+0` both).
+fn scan_forward(elements: &ArrayElements, range: Range<usize>, needle: &Needle) -> Option<usize> {
+    let mut stage = Concrete::new(std::ptr::null());
+    let key = needle.narrow.map(|key| [u64::from(key)]);
+    // A backing with no hole (`holds_no_hole`) has no hole word for the walk to stop on.
+    let holed = !elements.holds_no_hole();
+    let (base, step, words, hole) = scan_layout(elements, needle, &key, holed);
     let (from, to) = (range.start as u64, range.end as u64);
     let found = scan_needle(&mut stage, (base, step, hole), (from, to), words);
     (found != range.end as u64).then(|| found as usize - range.start)
