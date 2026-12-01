@@ -399,6 +399,27 @@ pub(crate) fn analyze(
         rows: Vec::new(),
         registers: usize::from(unit.registers),
     };
+    let blocks = demand_blocks(leaders, length);
+    let mut block_of = vec![usize::MAX; length];
+    for (index, (start, _)) in blocks.iter().enumerate() {
+        block_of[*start] = index;
+        demands.set(*start, &vec![Demand::default(); demands.registers]);
+    }
+    let predecessors = block_predecessors(unit, &blocks, &block_of);
+    let mut solver = DemandSolve {
+        program,
+        unit,
+        masks,
+        blocks,
+        predecessors,
+        demands,
+    };
+    solve(&mut solver);
+    solver.demands
+}
+
+/// The unit's blocks as `(start, end)` pairs, one per leader below `length`, last block first.
+fn demand_blocks(leaders: &quench_runtime::dataflow::BitSet, length: usize) -> Vec<(usize, usize)> {
     let starts: Vec<usize> = leaders.iter().filter(|pc| *pc < length).collect();
     let mut blocks: Vec<(usize, usize)> = starts
         .iter()
@@ -406,11 +427,16 @@ pub(crate) fn analyze(
         .map(|(start, end)| (*start, end))
         .collect();
     blocks.reverse();
-    let mut block_of = vec![usize::MAX; length];
-    for (index, (start, _)) in blocks.iter().enumerate() {
-        block_of[*start] = index;
-        demands.set(*start, &vec![Demand::default(); demands.registers]);
-    }
+    blocks
+}
+
+/// Per block, the blocks whose last instruction's successors enter it (by `block_of`, the block index of
+/// each leader).
+fn block_predecessors(
+    unit: &super::super::lane_unit::Unit,
+    blocks: &[(usize, usize)],
+    block_of: &[usize],
+) -> Vec<Vec<usize>> {
     let mut predecessors: Vec<Vec<usize>> = vec![Vec::new(); blocks.len()];
     for (index, (_, end)) in blocks.iter().enumerate() {
         let last = unit.instructions[end - 1];
@@ -422,16 +448,7 @@ pub(crate) fn analyze(
             }
         }
     }
-    let mut solver = DemandSolve {
-        program,
-        unit,
-        masks,
-        blocks,
-        predecessors,
-        demands,
-    };
-    solve(&mut solver);
-    solver.demands
+    predecessors
 }
 
 impl Lowering<'_, '_> {

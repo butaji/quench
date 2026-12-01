@@ -690,24 +690,7 @@ impl Lowering<'_, '_> {
             .iter()
             .filter(|(header, _)| *header != self.analysis.coverage.entry())
         {
-            let Some(types) = self.analysis.facts.at(header) else {
-                continue;
-            };
-            let mut defined: BitSet = BitSet::with_capacity(types.len());
-            for instruction in &instructions[header..=back] {
-                for register in writes(*instruction) {
-                    defined.insert(usize::from(register));
-                }
-            }
-            for (index, ty) in types.iter().enumerate() {
-                if *ty == Type::NUMBER
-                    && defined.contains(index)
-                    && self.is_live(header, index as Register)
-                {
-                    candidates.push(((header, index as Register, Type::INT32), header..=back));
-                }
-            }
-            self.number_inputs(header, back, &defined, &mut candidates);
+            self.loop_contracts(header, back, instructions, &mut candidates);
         }
         if let Some(facts) = super::super::facts::loop_int32(
             entry,
@@ -724,6 +707,39 @@ impl Lowering<'_, '_> {
         ) {
             self.analysis.facts = facts;
         }
+    }
+
+    /// The int32 contracts of the loop from `header` to `back`: its header's live number registers the
+    /// body defines, then the number inputs its body defines (`number_inputs`). None where the facts have no
+    /// header row.
+    fn loop_contracts(
+        &self,
+        header: usize,
+        back: usize,
+        instructions: &[WideInstruction],
+        candidates: &mut Vec<(
+            super::super::facts::Contract,
+            std::ops::RangeInclusive<usize>,
+        )>,
+    ) {
+        let Some(types) = self.analysis.facts.at(header) else {
+            return;
+        };
+        let mut defined: BitSet = BitSet::with_capacity(types.len());
+        for instruction in &instructions[header..=back] {
+            for register in writes(*instruction) {
+                defined.insert(usize::from(register));
+            }
+        }
+        for (index, ty) in types.iter().enumerate() {
+            if *ty == Type::NUMBER
+                && defined.contains(index)
+                && self.is_live(header, index as Register)
+            {
+                candidates.push(((header, index as Register, Type::INT32), header..=back));
+            }
+        }
+        self.number_inputs(header, back, &defined, candidates);
     }
 
     /// The type already proved for an operand at a use. Feedback is not enough:

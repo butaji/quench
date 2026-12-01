@@ -37,20 +37,7 @@ impl Lowering<'_, '_> {
         else {
             return None;
         };
-        let completes = match (
-            instruction.returns_from_frame(),
-            self.inputs.unit.origins.get(pc).copied(),
-        ) {
-            (false, _) if instruction.result_flags() == 0 => None,
-            // A static region returns its source PC alone, so the frame's return stays its own.
-            (true, Some(super::super::lane_unit::Origin::Caller(record)))
-                if self.analysis.completion.status_and_pc()
-                    && instruction.result_flags() == quench_runtime::bytecode::RETURN_REGISTER =>
-            {
-                Some(record)
-            }
-            _ => return None,
-        };
+        let completes = self.construct_completion(instruction, pc)?;
         let exit = self.guard_exit_for(state, pc as u32, ExitFact::Callee);
         let arguments = self.construct_arguments(state, window);
         let callee = self.tagged(state, instruction.register_b());
@@ -66,6 +53,26 @@ impl Lowering<'_, '_> {
         }
         self.set_tagged(state, instruction.result_register(), this);
         Some(true)
+    }
+
+    /// Where the construction at `pc` completes: `Some(None)` into its own result register, or
+    /// `Some(Some(record))` returned to the caller's record; `None` for a construction this
+    /// lowering does not take.
+    fn construct_completion(&self, instruction: WideInstruction, pc: usize) -> Option<Option<u32>> {
+        match (
+            instruction.returns_from_frame(),
+            self.inputs.unit.origins.get(pc).copied(),
+        ) {
+            (false, _) if instruction.result_flags() == 0 => Some(None),
+            // A static region returns its source PC alone, so the frame's return stays its own.
+            (true, Some(super::super::lane_unit::Origin::Caller(record)))
+                if self.analysis.completion.status_and_pc()
+                    && instruction.result_flags() == quench_runtime::bytecode::RETURN_REGISTER =>
+            {
+                Some(Some(record))
+            }
+            _ => None,
+        }
     }
 
     /// The address of `window`'s values for the construct helper, which only reads them. The
