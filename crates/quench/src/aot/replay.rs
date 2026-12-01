@@ -221,6 +221,8 @@ fn ask(
 pub(super) struct Data {
     pub(super) records: Vec<NativeData>,
     index: HashMap<Vec<u8>, u32>,
+    /// The writable record of each key the entry names (`cell`), each once: a dense id (a function index).
+    cells: Vec<Option<u32>>,
 }
 
 impl Data {
@@ -248,6 +250,38 @@ impl Data {
             });
             (records.len() - 1) as u32
         });
+        Self::symbol(builder, index, pointer)
+    }
+
+    /// The address of writable record `key` of `bytes` zero bytes (word-aligned), one record per key over the
+    /// whole entry: a closed program's static storage, as a closure's own fields.
+    pub(crate) fn cell(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        key: u32,
+        bytes: usize,
+        pointer: ir::Type,
+    ) -> ir::Value {
+        if self.cells.len() <= key as usize {
+            self.cells.resize(key as usize + 1, None)
+        }
+        let records = &mut self.records;
+        let index = *self.cells[key as usize].get_or_insert_with(|| {
+            records.push(NativeData {
+                name: format!("quench_strict_cell_{key}"),
+                bytes: vec![0; bytes.max(1)],
+                alignment: std::mem::size_of::<u64>() as u64,
+                writable: true,
+                function_addresses: Vec::new(),
+                data_addresses: Vec::new(),
+            });
+            (records.len() - 1) as u32
+        });
+        Self::symbol(builder, index, pointer)
+    }
+
+    /// The address of data record `index` in the function `builder` emits.
+    fn symbol(builder: &mut FunctionBuilder<'_>, index: u32, pointer: ir::Type) -> ir::Value {
         let name = builder
             .func
             .declare_imported_user_function(ir::UserExternalName::new(

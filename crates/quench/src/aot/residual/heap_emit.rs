@@ -56,6 +56,57 @@ impl Emitter<'_, '_> {
         Ok((super::object_emit::place(offset, &kind)?, kind))
     }
 
+    /// Where own field `atom` of closure `function` is in the closure's static record (`statics`): its place where
+    /// its kind is a word; `None` where it is a value the build holds whole (a text, a closure), whose stores and
+    /// reads fold.
+    fn static_place(&self, function: u32, atom: u32) -> Result<Option<sealed::Place>, String> {
+        let (index, kind) = self
+            .module
+            .analysis
+            .facts
+            .static_field(function, atom)
+            .ok_or("a closure's field no store wrote")?;
+        if kind.rank().is_none() && !kind.is_pointer() {
+            return Ok(None);
+        }
+        super::object_emit::place(index * super::heap::FIELD_BYTES, kind).map(Some)
+    }
+
+    /// The address of closure `function`'s static record, which holds its own fields (`heap::Facts::statics`) a
+    /// word each, where `instruction` is a named field step whose base is that closure: the base's word for
+    /// the row (`Homes::read`).
+    pub(super) fn statics(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<Option<(usize, ir::Value)>, String> {
+        if instruction.op().staged() != Some(Decoder::Property) {
+            return Ok(None);
+        }
+        let base = match instruction.field_lookup() {
+            Some(FieldLookup::Atom { base, .. }) => base.register_index(),
+            _ => instruction.field_store_register(),
+        };
+        let Some(base) = base else { return Ok(None) };
+        let Val::Closure(function) = kinds::register(state, base)? else {
+            return Ok(None);
+        };
+        let fields = self
+            .module
+            .analysis
+            .facts
+            .statics
+            .get(function as usize)
+            .map_or(0, Vec::len);
+        let record = self.data.cell(
+            self.b,
+            function,
+            fields * super::heap::FIELD_BYTES,
+            self.module.pointer,
+        );
+        Ok(Some((usize::from(base), record)))
+    }
+
     /// The property plans of the instruction at `pc` (`closed::ClosedPlans`), read off the layout facts: a
     /// named read's place or the value the build holds for it, a named store's place or nothing to do.
     pub(super) fn plans(
@@ -90,9 +141,16 @@ impl Emitter<'_, '_> {
                 });
             }
             Some(Decoder::Value) => return self.value_plan(pc, state, instruction),
-            Some(Decoder::Names) => {
+            // An environment local and a frame local are frame slots; a checked row on a slot the edge proved
+            // initialized is its plain row (the fact names its slot, so it applies to that slot's local rows alone).
+            Some(Decoder::Names | Decoder::Local) => {
+                let initialized = self.module.analysis.bodies.initialized(
+                    self.index,
+                    quench_runtime::staged::window_slot(instruction.imm()),
+                );
                 return Ok(ClosedPlans {
                     environment: true,
+                    initialized,
                     ..ClosedPlans::default()
                 });
             }
@@ -131,6 +189,12 @@ impl Emitter<'_, '_> {
             Some(register) => kinds::register(state, register)?,
             None => self.kinds.this.clone(),
         };
+        if let Val::Closure(function) = kind {
+            return Ok(match self.static_place(function, atom)? {
+                Some(place) => FieldAt::Sealed(place),
+                None => FieldAt::Known(None),
+            });
+        }
         if kind.class().is_none() && !matches!(kind, Val::Union(_)) {
             return Ok(FieldAt::Known(match result {
                 Val::Int(_) => Some((self.edge_call(Edge::ArgumentCount, &[])[0], Rep::Int32)),
@@ -149,6 +213,14 @@ impl Emitter<'_, '_> {
         };
         if matches!(target, Val::Prototype(_)) {
             return Ok(StoreAt::Folded);
+        }
+        if let Val::Closure(function) = target {
+            return Ok(
+                match self.static_place(function, instruction.atom_index())? {
+                    Some(place) => StoreAt::Sealed(place),
+                    None => StoreAt::Folded,
+                },
+            );
         }
         let (place, field) = self.field_place(&target, instruction.atom_index())?;
         let value = kinds::register(state, instruction.register_a())?;

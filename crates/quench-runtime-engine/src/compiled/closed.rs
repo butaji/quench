@@ -71,12 +71,23 @@ pub trait Homes {
     ) -> Option<(ir::Value, Rep)> {
         None
     }
-    /// Copies register `source` into environment local `slot`'s frame slot, with every fact it carries.
+    /// Copies register `source` into local `slot`'s frame slot, with every fact it carries: the word copied
+    /// (no meaningful word for a value the build holds whole).
     fn local_store(
         &mut self,
         _builder: &mut FunctionBuilder<'_>,
         _slot: u16,
         _source: Register,
+    ) -> Option<ir::Value> {
+        None
+    }
+    /// Defines local `slot`'s frame slot as `value`, in the representation the slot's fact after the step
+    /// names (nothing for a slot that holds no word, as one in its temporal dead zone).
+    fn local_define(
+        &mut self,
+        _builder: &mut FunctionBuilder<'_>,
+        _slot: u16,
+        _value: ir::Value,
     ) -> Option<()> {
         None
     }
@@ -135,9 +146,13 @@ pub struct ClosedPlans {
     /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
     /// int32 operand reads decline, so the row takes its binary64 arm.
     pub float: bool,
-    /// The row's environment steps (`CallOut::LoadEnvLocal`, `StoreEnvLocal`) are the caller's frame slots
-    /// (`Homes::local_load`, `local_store`): a closed function's environment is scalar-replaced into its frame.
+    /// The row's environment steps (`CallOut::LoadEnvLocal`, `StoreEnvLocal`) and frame-local rows are the
+    /// caller's frame slots (`Homes::local_load`, `local_store`): a closed function's environment is
+    /// scalar-replaced into its frame, as its own locals are.
     pub environment: bool,
+    /// The definite-initialization fact of the running function (`bytecode::Initialized`), proven at the edge:
+    /// a checked local row on a slot it holds is the plain row (`Operation::initialized`), with no test.
+    pub initialized: Option<quench_runtime::bytecode::InitializedSlot>,
     /// The address of the array literal the instruction allocates, where the caller placed it (an arena or a
     /// stack slot, by the literal's lifetime): the row's allocation is that word (`Frame::allocate_value`).
     pub allocated: Option<ir::Value>,
@@ -377,6 +392,46 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         slot: u16,
         source: Register,
     ) -> Option<()> {
+        if !self.plans.environment {
+            return None;
+        }
+        self.homes
+            .local_store(stage.builder, slot, source)
+            .map(|_| ())
+    }
+    /// A frame local is the caller's frame slot (`Homes::local_load`), as an environment local is.
+    fn load_local(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        slot: u16,
+        _miss: Option<ir::Block>,
+    ) -> Option<(ir::Value, Rep)> {
+        if !self.plans.environment {
+            return None;
+        }
+        self.homes.local_load(stage.builder, slot)
+    }
+    fn store_local(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        slot: u16,
+        value: ir::Value,
+        _miss: Option<ir::Block>,
+    ) -> bool {
+        self.plans.environment
+            && self
+                .homes
+                .local_define(stage.builder, slot, value)
+                .is_some()
+    }
+    /// A copy into a frame local keeps the register's every fact, a value the build holds whole included.
+    fn copy_to_local(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        slot: u16,
+        source: Register,
+        _miss: Option<ir::Block>,
+    ) -> Option<ir::Value> {
         if !self.plans.environment {
             return None;
         }
@@ -634,7 +689,7 @@ pub fn step(
         Some(Decoder::Call) => plans.call,
         Some(Decoder::Generic) => plans.generic || plans.number.is_some(),
         Some(Decoder::Value) => plans.number.is_some(),
-        Some(Decoder::Names) => plans.environment,
+        Some(Decoder::Names | Decoder::Local) => plans.environment,
         Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
         Some(Decoder::Element) => plans.element_read.is_some(),
         _ => false,
@@ -651,7 +706,7 @@ pub fn step(
         ),
         _ => staged::Operation::<ir::Value, EmitProof>::decode(instruction, context),
     };
-    let Some(operation) = decoded else {
+    let Some(operation) = decoded.map(|operation| operation.initialized(plans.initialized)) else {
         return Ok(None);
     };
     let mut stage = Emit {

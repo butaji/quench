@@ -333,7 +333,7 @@ impl Traits {
     /// An op that loads the frame local slot its immediate names (`LocalSlot`) into its result register A, and
     /// writes no other register. `LoadEnvLocal` names an environment slot, so it is not one.
     /// Tagged: `LoadLocal`, `LoadLocalPlain`.
-    pub(crate) const FRAME_LOCAL_LOAD: Self = Self(1 << 33, 0);
+    pub const FRAME_LOCAL_LOAD: Self = Self(1 << 33, 0);
     /// An op that jumps to its `JumpTarget` when its register A is falsy, and falls through otherwise.
     /// `JumpTrue` jumps on the opposite test, and `JumpBinaryFalse` fuses its operator into the test, so
     /// neither is one. Tagged: `JumpFalse`.
@@ -383,7 +383,7 @@ impl Traits {
     /// The op that copies a whole activation environment for a per-iteration or block scope. Tagged: `CloneEnv`.
     pub(crate) const ENVIRONMENT_CLONE: Self = Self(1 << 71, 0);
     /// The op that loads an environment-resident local slot into its result register. Tagged: `LoadEnvLocal`.
-    pub(crate) const ENV_LOCAL_LOAD: Self = Self(1 << 72, 0);
+    pub const ENV_LOCAL_LOAD: Self = Self(1 << 72, 0);
     /// The op that stores its register A into an environment-resident local slot. Tagged: `StoreEnvLocal`.
     pub(crate) const ENV_LOCAL_STORE: Self = Self(1 << 73, 0);
     /// The op that loads a captured slot into its result register. Tagged: `LoadCapture`.
@@ -425,7 +425,7 @@ impl Traits {
     /// The family of an array element write, boxed or raw. Tagged: `WasmArraySet`, `WasmArraySetRaw`.
     pub(crate) const ARRAY_SET_FAMILY: Self = Self(1 << 114, 0);
     /// The op that puts a frame local slot into its temporal-dead-zone state. Tagged: `InitializeTdz`.
-    pub(crate) const TDZ_INITIALIZE: Self = Self(1 << 91, 0);
+    pub const TDZ_INITIALIZE: Self = Self(1 << 91, 0);
     /// The op that checks a class's `extends` value before the class is built. Tagged: `ValidateClassHeritage`.
     pub(crate) const CLASS_HERITAGE_CHECK: Self = Self(1 << 92, 0);
     /// The op that marks a private method or accessor name onto its home object. Tagged: `MarkPrivateName`.
@@ -479,7 +479,7 @@ impl Traits {
     /// An op that captures the current environment: a closure or an environment clone. Tagged: `MakeClosure`, `CloneEnv`.
     pub(crate) const ENVIRONMENT_CAPTURE: Self = Self(1 << 59, 0);
     /// A load or store of an environment-resident local. Tagged: `LoadEnvLocal`, `StoreEnvLocal`.
-    pub(crate) const ENV_LOCAL_ACCESS: Self = Self(1 << 60, 0);
+    pub const ENV_LOCAL_ACCESS: Self = Self(1 << 60, 0);
     /// A frame local access that a capture layout can move into the environment. Tagged: `LoadLocal`, `StoreLocal`.
     pub(crate) const RELOCATABLE_LOCAL: Self = Self(1 << 61, 0);
     /// A load or store of a captured slot. Tagged: `LoadCapture`, `StoreCapture`.
@@ -589,7 +589,7 @@ impl Traits {
     /// An access to a local slot of the frame or the environment: a load, a store or an initialization.
     pub(crate) const ACCESSES_LOCAL_SLOT: Self = Self(0, 1 << 11);
     /// A store to a local slot of the frame or the environment.
-    pub(crate) const STORES_LOCAL_SLOT: Self = Self(0, 1 << 12);
+    pub const STORES_LOCAL_SLOT: Self = Self(0, 1 << 12);
     /// A call through its callee register, with positional or forwarded arguments.
     pub(crate) const CALLS_POSITIONAL: Self = Self(0, 1 << 13);
     /// A call in any form other than a construction.

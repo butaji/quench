@@ -29,6 +29,10 @@ pub(super) struct Facts {
     pub(super) methods: Vec<Vec<(u32, Val)>>,
     /// Each array literal's elements by its site (function, pc), joined over every definition.
     pub(super) arrays: Vec<((u32, u32), Vec<Val>)>,
+    /// Each closure's own fields (`C.x = v` on a function the build knows whole), by function: their atoms, in
+    /// the order of the first store, and their kinds joined over every store. A field whose kind is a value the
+    /// build holds whole folds; any other is a word of the closure's static record (`Emitter::statics`).
+    pub(super) statics: Vec<Vec<(u32, Val)>>,
 }
 
 impl Facts {
@@ -39,6 +43,7 @@ impl Facts {
             classes: vec![Vec::new(); functions],
             methods: vec![Vec::new(); functions],
             arrays: Vec::new(),
+            statics: vec![Vec::new(); functions],
         }
     }
 
@@ -62,6 +67,27 @@ impl Facts {
             Some((_, kind)) => *kind = kind.join(value),
             None => fields.push((atom, value.clone())),
         }
+    }
+
+    /// Joins `value` into own field `atom` of closure `function`, which gains the field at its end.
+    fn store_static(&mut self, function: u32, atom: u32, value: &Val) {
+        let Some(fields) = self.statics.get_mut(function as usize) else {
+            return;
+        };
+        match fields.iter_mut().find(|(field, _)| *field == atom) {
+            Some((_, kind)) => *kind = kind.join(value),
+            None => fields.push((atom, value.clone())),
+        }
+    }
+
+    /// The index and kind of own field `atom` of closure `function`.
+    pub(super) fn static_field(&self, function: u32, atom: u32) -> Option<(usize, &Val)> {
+        self.statics
+            .get(function as usize)?
+            .iter()
+            .enumerate()
+            .find(|(_, (field, _))| *field == atom)
+            .map(|(at, (_, kind))| (at, kind))
     }
 
     /// Joins `value` into method `atom` of `class`'s prototype.
@@ -184,6 +210,12 @@ pub(super) fn store_field(
         Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => {
             facts.store_method(class, instruction.atom_index(), &value)
         }
+        Val::Closure(_)
+            if cx.program.atoms.get(instruction.atom_index() as usize) == Some("prototype") =>
+        {
+            return Err("a store of a closure's prototype".into());
+        }
+        Val::Closure(function) => facts.store_static(function, instruction.atom_index(), &value),
         Val::Unset | Val::Null => {}
         other => return Err(format!("a field store to {other:?}")),
     }

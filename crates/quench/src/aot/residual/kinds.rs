@@ -4,7 +4,7 @@
 //! functions until call sites and returns agree. An instruction outside the forms below
 //! makes the program not residual, and the compile keeps its engine image.
 use quench_runtime::ResidualProgram;
-use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, WideInstruction};
+use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::typed_ir::IntRange;
 use std::rc::Rc;
 
@@ -565,6 +565,9 @@ pub(super) fn transfer(
     if !returning && instruction.result_flags() != 0 {
         return Err(format!("{:?} with result flags", instruction.op()));
     }
+    if let Some(()) = local(cx, instruction, state, out)? {
+        return Ok(None);
+    }
     let value = match instruction.op() {
         Op::Return => return Ok(Some(register(state, instruction.register_a())?)),
         Op::Jump => return Ok(None),
@@ -574,15 +577,6 @@ pub(super) fn transfer(
                 &operand(cx, state, instruction.operand_b())?,
                 &operand(cx, state, instruction.operand_c())?,
             )?;
-            return Ok(None);
-        }
-        Op::StoreEnvLocal => {
-            let value = register(state, instruction.register_a())?;
-            out.facts
-                .store_env(cx.function, instruction.local_slot(), &value);
-            *state
-                .get_mut(cx.registers + instruction.local_slot())
-                .ok_or("an environment local past the frame")? = value;
             return Ok(None);
         }
         Op::SetThisField | Op::SetField => {
@@ -607,13 +601,50 @@ pub(super) fn transfer(
         }
         _ => super::ops::value(cx, pc, instruction, state)?,
     };
-    if returning {
-        return Ok(Some(value));
-    }
+    // A returning instruction defines its result register too: a row's step writes it there, and the return reads it.
     *state
         .get_mut(usize::from(instruction.result_register()))
-        .ok_or("a result past the frame")? = value;
-    Ok(None)
+        .ok_or("a result past the frame")? = value.clone();
+    Ok(returning.then_some(value))
+}
+
+/// Applies a store to a local slot or the opening of its temporal dead zone (the catalog's slot columns:
+/// `Traits::STORES_LOCAL_SLOT`, `TDZ_INITIALIZE`) to `state`, whose slots past the registers are the frame's
+/// locals: a store copies its register's kind into the slot (and into its result register where it has
+/// one), and an environment local's store joins the kind into the environment its captures read. A slot in
+/// its dead zone holds nothing (`Unset`): no read reaches it there (`bytecode::Initialized`, which the
+/// emitter's rows take). `None` for any other instruction.
+fn local(
+    cx: &Context<'_>,
+    instruction: WideInstruction,
+    state: &mut [Val],
+    out: &mut Out,
+) -> Result<Option<()>, String> {
+    let traits = instruction.op().traits();
+    let value = if traits.has(Traits::STORES_LOCAL_SLOT) {
+        register(state, instruction.register_a())?
+    } else if traits.has(Traits::TDZ_INITIALIZE) {
+        Val::Unset
+    } else {
+        return Ok(None);
+    };
+    let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
+    if traits.has(Traits::ENV_LOCAL_ACCESS) {
+        out.facts.store_env(cx.function, slot, &value);
+    }
+    if let Some(result) = traits
+        .has(Traits::STORES_LOCAL_SLOT)
+        .then(|| instruction.optional_register_b())
+        .flatten()
+    {
+        *state
+            .get_mut(usize::from(result))
+            .ok_or("a result past the frame")? = value.clone();
+    }
+    *state
+        .get_mut(cx.registers + slot)
+        .ok_or("a local past the frame")? = value;
+    Ok(Some(()))
 }
 
 /// The value of `register` in `state`, which must be defined.

@@ -24,8 +24,14 @@ const FUNCTION_ALIGNMENT: usize = 16;
 /// Where every image is linked and mapped: far from the executable, its heap and the kernel's
 /// own placements, which start below the top of the address space.
 const IMAGE_BASE: usize = 0x2000_0000_0000;
-/// The bytes after an image's code and data: the entry's offset.
-const TRAILER_BYTES: usize = std::mem::size_of::<u64>();
+/// The bytes after an image's code and data: the offset of its writable records (`NativeData::writable`, a closed
+/// program's static storage), then the entry's offset.
+const TRAILER_BYTES: usize = 2 * std::mem::size_of::<u64>();
+/// The page an image's protection changes at: its writable records start on one and end before the trailer's.
+use quench_alloc::PAGE_BYTES;
+/// The trailer's words, counted back from its end: the writable records' offset, then the entry's.
+const WRITABLE_WORD: usize = 2;
+const ENTRY_WORD: usize = 1;
 /// The name of the cache's residual images (`CompileCache::entry`).
 const CACHE_NAME: &str = "residual-image";
 
@@ -116,15 +122,30 @@ fn cached(path: &Path) -> Cached {
     if base as usize != IMAGE_BASE {
         return Cached::Absent;
     }
-    // SAFETY: the trailer, the mapping's last word.
-    let offset =
-        unsafe { std::ptr::read_unaligned((IMAGE_BASE + size - TRAILER_BYTES) as *const u64) }
-            as usize;
-    if offset < size {
-        Cached::Program(IMAGE_BASE + offset)
-    } else {
-        Cached::Absent
+    // SAFETY: the trailer, the mapping's last two words.
+    let [writable, offset] = [WRITABLE_WORD, ENTRY_WORD].map(|word| unsafe {
+        std::ptr::read_unaligned(
+            (IMAGE_BASE + size - word * std::mem::size_of::<u64>()) as *const u64,
+        )
+    } as usize);
+    let trailer = size - TRAILER_BYTES;
+    if offset >= size || writable > trailer || (writable < trailer && writable % PAGE_BYTES != 0) {
+        return Cached::Absent;
     }
+    // The writable records' pages, private to this process (copied on write, never written to the file).
+    // SAFETY: pages inside the mapping just made.
+    if writable < trailer
+        && unsafe {
+            libc::mprotect(
+                (IMAGE_BASE + writable) as *mut libc::c_void,
+                trailer - writable,
+                libc::PROT_READ | libc::PROT_WRITE,
+            )
+        } != 0
+    {
+        return Cached::Absent;
+    }
+    Cached::Program(IMAGE_BASE + offset)
 }
 
 /// The features of this processor that the code may use (`cpuid` leaves 1 and 7), which a
@@ -176,17 +197,32 @@ fn link(
     isa: &dyn TargetIsa,
 ) -> Result<Mapping, String> {
     let mut layout = compile(functions, isa)?;
-    layout.data = records
-        .iter()
-        .map(|record| {
+    // The read-only records after the code, then the writable ones on pages of their own up to the trailer's page.
+    layout.data = vec![0; records.len()];
+    let place = |layout: &mut Layout, writable: bool| {
+        for (index, record) in records
+            .iter()
+            .enumerate()
+            .filter(|(_, record)| record.writable == writable)
+        {
             let at = layout
                 .size
                 .next_multiple_of(record.alignment.max(1) as usize);
             layout.size = at + record.bytes.len();
-            at
-        })
-        .collect();
-    let trailer = layout.size.next_multiple_of(TRAILER_BYTES);
+            layout.data[index] = at;
+        }
+    };
+    place(&mut layout, false);
+    // An image with no writable record keeps every page sealed: its writable range is empty, at the trailer.
+    let unit = if records.iter().any(|record| record.writable) {
+        PAGE_BYTES
+    } else {
+        std::mem::size_of::<u64>()
+    };
+    layout.size = layout.size.next_multiple_of(unit);
+    let writable = layout.size;
+    place(&mut layout, true);
+    let trailer = layout.size.next_multiple_of(unit);
     let mapping = Mapping::new(trailer + TRAILER_BYTES)?;
     for place in &layout.placed {
         layout.addresses[place.index] = mapping.address(place.offset);
@@ -209,8 +245,9 @@ fn link(
         mapping.write(place.offset, &linked);
     }
     let main = layout.addresses[layout.main.ok_or("no main")?] - mapping.address(0);
-    mapping.write(trailer, &main.to_ne_bytes());
-    mapping.seal()?;
+    mapping.write(trailer, &(writable as u64).to_ne_bytes());
+    mapping.write(trailer + std::mem::size_of::<u64>(), &main.to_ne_bytes());
+    mapping.seal(writable..trailer)?;
     Ok(mapping)
 }
 
@@ -292,7 +329,7 @@ impl Mapping {
     /// The entry's address: the offset the image's trailer holds.
     fn entry(&self) -> usize {
         let bytes = self.bytes();
-        let trailer = bytes[bytes.len() - TRAILER_BYTES..]
+        let trailer = bytes[bytes.len() - std::mem::size_of::<u64>()..]
             .try_into()
             .unwrap_or_default();
         self.base as usize + u64::from_ne_bytes(trailer) as usize
@@ -315,17 +352,26 @@ impl Mapping {
         };
     }
 
-    /// Makes the mapping executable and read-only.
-    fn seal(&self) -> Result<(), String> {
-        // SAFETY: the whole mapping, which this owns.
+    /// Makes the mapping executable and read-only, but for the pages of its writable records (`writable`), which
+    /// stay readable and writable.
+    fn seal(&self, writable: std::ops::Range<usize>) -> Result<(), String> {
+        // SAFETY: the whole mapping, which this owns, then pages inside it.
         let sealed = unsafe {
             libc::mprotect(
                 self.base.cast(),
                 self.size,
                 libc::PROT_READ | libc::PROT_EXEC,
             )
-        };
-        if sealed == 0 {
+        } == 0
+            && (writable.is_empty()
+                || unsafe {
+                    libc::mprotect(
+                        self.base.add(writable.start).cast(),
+                        writable.len(),
+                        libc::PROT_READ | libc::PROT_WRITE,
+                    )
+                } == 0);
+        if sealed {
             Ok(())
         } else {
             Err("the program's code cannot be made executable".into())

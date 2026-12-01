@@ -1217,6 +1217,18 @@ impl<W, P> Operation<W, P> {
 }
 
 impl<W, P> Operation<W, P> {
+    /// The operation under the edge fact `initialized` (`bytecode::Initialized`): a checked local row on its slot
+    /// is the plain row (rule 1, fact elimination), so no tier re-tests the deleted marker the fact rules out.
+    #[cfg(not(stencil_build))]
+    pub fn initialized(self, initialized: Option<crate::bytecode::InitializedSlot>) -> Self {
+        let holds = |slot: u16| initialized.is_some_and(|fact| fact.index() == slot);
+        match self {
+            Self::LoadLocalChecked { destination, slot, .. } if holds(slot) => Self::LoadLocalPlain { destination, slot },
+            Self::StoreLocalChecked { source, slot, result, .. } if holds(slot) => Self::StoreLocalPlain { source, slot, result },
+            other => other,
+        }
+    }
+
     /// The operation as a root read where it is a `LoadCapture` (`root`), else unchanged: a row whose
     /// record a walk settled on a root binding decodes its read so (`FLAG_ROOT`).
     pub fn rooted(self) -> Self {

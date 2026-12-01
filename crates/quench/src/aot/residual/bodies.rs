@@ -8,8 +8,8 @@
 use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold::{self, Body, Site};
 use quench_runtime::bytecode::{
-    ControlFlowLayout, ImmediateLayout, ImmediateRole, Op, Register, ResidualProgram, Traits,
-    WideInstruction,
+    ControlFlowLayout, ImmediateLayout, ImmediateRole, Initialized, InitializedSlot, Op, Register,
+    ResidualProgram, Traits, WideInstruction,
 };
 use quench_runtime::compile::aot_facts::truncated;
 
@@ -23,6 +23,10 @@ pub(super) struct Bodies {
     registers: Vec<u16>,
     /// Per function and instruction, whether every use of its integer value truncates (`aot_facts::truncated`).
     truncated: Vec<Vec<bool>>,
+    /// Per function, the local slots initialized before every read (`bytecode::Initialized`), proven at the edge
+    /// on its own instructions; an unfolding adds no local access (`unfold` declines a callee with locals), so
+    /// the fact holds of its unfolded body too.
+    initialized: Vec<Initialized>,
 }
 
 impl Bodies {
@@ -35,6 +39,14 @@ impl Bodies {
             .collect();
         Self {
             truncated: code.iter().map(|code| truncated(code)).collect(),
+            initialized: functions
+                .clone()
+                .map(|index| {
+                    program
+                        .function(index)
+                        .initialized_locals(&program.superinstructions)
+                })
+                .collect(),
             code,
             registers: functions
                 .map(|index| program.function(index).registers)
@@ -52,6 +64,11 @@ impl Bodies {
             .get(pc)
             .copied()
             .unwrap_or(false)
+    }
+
+    /// The definite-initialization fact of local `slot` of `function`, where it holds.
+    pub(super) fn initialized(&self, function: u32, slot: u16) -> Option<InitializedSlot> {
+        self.initialized[function as usize].slot(slot)
     }
 
     pub(super) fn registers(&self, function: u32) -> usize {

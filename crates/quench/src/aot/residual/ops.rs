@@ -2,7 +2,7 @@
 //! kinds, which the lowering emits by the same rules (`lower`).
 use super::kinds::{Context, INT32, Piece, RANK_INT32, Val, constant, operand, register};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
-use quench_runtime::bytecode::{Op, Operand, OperandKind, WideInstruction};
+use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::{Domain, NegativeZero, NumberOperation, Overflow, numeric};
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
@@ -169,10 +169,15 @@ pub(super) fn value(
     instruction: WideInstruction,
     state: &[Val],
 ) -> Result<Val, String> {
+    // A read of a local slot, a frame's or its environment's (the catalog's slot-load columns).
+    if instruction.op().traits().has(Traits::FRAME_LOCAL_LOAD)
+        || instruction.op().traits().has(Traits::ENV_LOCAL_LOAD)
+    {
+        return local(cx, state, instruction);
+    }
     Ok(match instruction.op() {
         Op::LoadConst => constant(cx.program, instruction.constant_index()),
         Op::Move => register(state, instruction.register_b())?,
-        Op::LoadEnvLocal => env_local(cx, state, instruction)?,
         Op::Unary => unary(
             instruction.unary_operator(),
             register(state, instruction.register_b())?,
@@ -185,12 +190,12 @@ pub(super) fn value(
     })
 }
 
-/// The value of an environment local, which the frame holds past its registers.
-fn env_local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
+/// The value of a local, which the frame holds past its registers.
+fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
     state
-        .get(cx.registers + instruction.local_slot())
+        .get(cx.registers + usize::from(quench_runtime::staged::window_slot(instruction.imm())))
         .cloned()
-        .ok_or_else(|| "an environment local past the frame".into())
+        .ok_or_else(|| "a local past the frame".into())
 }
 
 /// The value of a read of the host: a global name, a field of a host object, or an element of
@@ -235,6 +240,11 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
     }
     Ok(match (base, cx.program.atoms.get(atom as usize)) {
         (Val::Closure(class), Some("prototype")) => Val::Prototype(class),
+        // A closure's own field: the kind its stores joined (`heap::Facts::statics`), nothing before any store.
+        (Val::Closure(function), _) => cx
+            .facts
+            .static_field(function, atom)
+            .map_or(Val::Unset, |(_, kind)| kind.clone()),
         // A base no round has solved yet (an element before its definitions are joined).
         (Val::Unset, _) => Val::Unset,
         (Val::Process, Some("argv")) => Val::Argv,

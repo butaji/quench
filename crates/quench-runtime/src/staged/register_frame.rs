@@ -676,6 +676,19 @@ pub trait Frame<S: Stage> {
     ) -> bool {
         false
     }
+
+    /// Copy `source` into local slot `slot` with every fact it carries (`move_register`'s, into a slot): the word.
+    #[inline(always)]
+    fn copy_to_local(
+        &mut self,
+        stage: &mut S,
+        slot: u16,
+        source: Register,
+        miss: Option<S::Miss>,
+    ) -> Option<S::Word> {
+        let value = self.tagged(stage, source);
+        self.store_local(stage, slot, value, miss).then_some(value)
+    }
 }
 
 /// The Wasm scalar word of `register` in `rep`: a raw word through `Frame::raw_read` where `rep` is
@@ -821,8 +834,7 @@ pub fn write_local<S: Stage, F: Frame<S>>(
     slot: u16,
     miss: Option<S::Miss>,
 ) -> Option<S::Word> {
-    let value = frame.tagged(stage, source);
-    frame.store_local(stage, slot, value, miss).then_some(value)
+    frame.copy_to_local(stage, slot, source, miss)
 }
 
 /// `destination` defined from local slot `slot` where its binding is initialized (not the deleted
