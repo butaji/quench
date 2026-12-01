@@ -175,31 +175,12 @@ impl Vm {
         gate: &PlanGate<'_>,
     ) -> Option<LanePrepared> {
         let unit = self.plan_unit_in_lane(program, function, targets, trips, generic, budget)?;
-        let entry = entry_pc(&unit, entry).or_else(|| {
-            refuse(self, Refusal::NoEntry);
-            None
-        })?;
+        let entry = entry_or_refuse(self, &unit, entry)?;
         let (left_at, entry_left) = left_places(&unit, generic, entry.unwrap_or(0));
-        let mut fields = self.unit_fields_in_lane(program, &unit, &left_at, view);
-        // Admitting the stores' writes once, here, widens what they widen; the fields then read the widened slots.
-        if !self.admit_lane_stores(lane_region::store_domains(&unit.instructions, |site| {
-            lane_region::site_loads(&fields, site).map(Vec::as_slice)
-        })) {
-            fields = self.unit_fields_in_lane(program, &unit, &left_at, view);
-        }
+        let fields = unit_fields_admitting_stores(self, program, &unit, &left_at, view);
         let global_reads = self.global_reads_in_lane(program, function, &unit);
-        let (direct, direct_sites) = unit_direct_calls(&unit, direct);
-        // What decides against a plan from its unit alone decides before its lowering, the most
-        // of a plan's cost (`PlanGate`).
-        if !gate(self, &unit, &fields, &direct) {
-            return None;
-        }
-        let closed = unit_closed(
-            &unit,
-            function,
-            |pc| direct_sites.contains_key(&pc),
-            targets,
-        );
+        let (direct, direct_sites) = gated_direct_calls(self, gate, &unit, &fields, direct)?;
+        let closed = unit_closed_with(&unit, function, &direct_sites, targets);
         Some(LanePrepared {
             unit,
             fields,
