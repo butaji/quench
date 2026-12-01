@@ -183,3 +183,23 @@ pub(crate) fn returns_or_keeps(instruction: WideInstruction) -> bool {
         0 | quench_runtime::bytecode::RETURN_REGISTER
     )
 }
+
+/// How an inlined callee recovers from a fault: by restarting the call where its body is restartable,
+/// else by materializing the frame.
+pub(super) fn inline_recovery(
+    program: &quench_runtime::ResidualProgram,
+    callee: &Function,
+    target: &CallTarget,
+    code: &[WideInstruction],
+) -> CallRecovery {
+    if super::super::lane_region::restartable_numeric_function(
+        program,
+        callee,
+        code.iter().copied(),
+    ) || (target.callee == CalleeBinding::Function && restartable(program, callee, code))
+    {
+        CallRecovery::RestartCall
+    } else {
+        CallRecovery::Materialize
+    }
+}

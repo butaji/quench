@@ -23,7 +23,7 @@ use quench_runtime::value::Value;
 pub(crate) mod admission;
 use super::admission::{CalleeUse, admit_callee};
 pub(crate) use admission::{InlineScope, inlinable};
-use admission::{restartable, returns_or_keeps};
+use admission::{inline_recovery, returns_or_keeps};
 #[cfg(test)]
 #[path = "lane_unit/static_hints.rs"]
 pub(crate) mod static_hints;
@@ -628,17 +628,7 @@ impl Planner<'_, '_> {
         {
             return None;
         }
-        let recovery = if super::lane_region::restartable_numeric_function(
-            self.program,
-            callee,
-            code.iter().copied(),
-        ) || (target.callee == CalleeBinding::Function
-            && restartable(self.program, callee, &code))
-        {
-            CallRecovery::RestartCall
-        } else {
-            CallRecovery::Materialize
-        };
+        let recovery = inline_recovery(self.program, callee, &target, &code);
         // The callee's registers and budget are reserved before its own calls plan, and given
         // back if one of them is not inlined.
         let (registers, budget) = (self.registers, self.budget);
