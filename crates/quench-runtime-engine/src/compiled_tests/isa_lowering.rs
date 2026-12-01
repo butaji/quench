@@ -4,6 +4,10 @@ use super::*;
 
 #[cfg(target_arch = "aarch64")]
 use quench_runtime::vm::operations::NumberBitwise;
+#[path = "isa_lowering/conditional_masks.rs"]
+mod conditional_masks;
+#[path = "isa_lowering/private_stores.rs"]
+mod private_stores;
 
 #[test]
 fn native_narrow_store_encoding_matches_shared_values() {
@@ -127,46 +131,6 @@ fn native_narrow_decoder_matches_value_bits() {
 #[path = "isa_lowering/logical_shift.rs"]
 mod logical_shift;
 
-#[test]
-fn private_store_commits_preserve_overlapping_bytes_and_zero_trips() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    const BYTE_XOR: u8 = 7;
-    const BYTE_OFFSET: usize = 1;
-    let function = private_store_function(&*isa, BYTE_XOR, BYTE_OFFSET);
-    let mut compiler = cranelift_codegen::Context::for_function(function);
-    let code = compiler.compile(&*isa, &mut Default::default()).unwrap();
-    let memory = CodeMemory::new(code.buffer.data()).unwrap();
-    compiler.compute_cfg();
-    compiler.compute_domtree();
-    compiler.compute_loop_analysis();
-    assert!(
-        !compiler
-            .func
-            .layout
-            .blocks()
-            .filter(|block| compiler.loop_analysis.innermost_loop(*block).is_some())
-            .flat_map(|block| compiler.func.layout.block_insts(block))
-            .any(|inst| compiler.func.dfg.insts[inst].opcode().can_store()),
-        "{}",
-        compiler.func
-    );
-    // SAFETY: the verified signature receives an aligned, live word and a count.
-    let run: unsafe extern "C" fn(*mut u64, u64) = unsafe { std::mem::transmute(memory.pointer()) };
-    const SENTINEL: u64 = 0x9182_7364_5546_3728;
-    for count in [0, 1, 2, 17, 257] {
-        let mut actual = SENTINEL;
-        let mut expected = SENTINEL.to_ne_bytes();
-        if count != 0 {
-            expected[..size_of::<u32>()].copy_from_slice(&1_u32.to_ne_bytes());
-            expected[BYTE_OFFSET] = 1 ^ BYTE_XOR;
-        }
-        unsafe {
-            run(&mut actual, count);
-        }
-        assert_eq!(actual.to_ne_bytes(), expected, "count={count}");
-    }
-}
-
 /// Stores the low word and the xored low byte of `count` at `address`, and marks both stores private.
 fn push_private_stores(
     builder: &mut FunctionBuilder<'_>,
@@ -221,44 +185,6 @@ fn private_store_function(
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
     function
-}
-
-#[test]
-fn conditional_xor_masks_preserve_integer_words_and_bit_positions() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    for ty in [types::I8, types::I16, types::I32, types::I64] {
-        let word = u64::MAX >> (u64::BITS - ty.bits());
-        let sign = 1_u64 << (ty.bits() - 1);
-        for tested in (0..ty.bits()).map(|bit| 1_u64 << bit).chain([0, word]) {
-            for invert in [false, true] {
-                for comparison in [None, Some(IntCC::Equal), Some(IntCC::NotEqual)] {
-                    for factored in [false, true] {
-                        let function = conditional_xor_function(
-                            &*isa, ty, tested, invert, comparison, factored,
-                        );
-                        let mut compiler = cranelift_codegen::Context::for_function(function);
-                        compiler.compile(&*isa, &mut Default::default()).unwrap();
-                        if tested.is_power_of_two() {
-                            assert_no_select(&compiler, ty, tested, invert);
-                        }
-                        let (_memory, run) = load_three_word_function(&compiler);
-                        assert_conditional_xor_results(
-                            run,
-                            ConditionalXor {
-                                ty,
-                                tested,
-                                invert,
-                                comparison,
-                                factored,
-                                word,
-                                sign,
-                            },
-                        );
-                    }
-                }
-            }
-        }
-    }
 }
 
 /// The parameters of one conditional-xor function: its word type, the bits it tests, and its shape.
@@ -416,29 +342,6 @@ fn assert_conditional_xor_results(
 
 #[path = "isa_lowering/signed_shift.rs"]
 mod signed_shift;
-
-#[test]
-fn masked_integer_conditions_preserve_width_polarity_and_other_uses() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    for ty in [types::I8, types::I16, types::I32, types::I64] {
-        let word_mask = u64::MAX >> (u64::BITS - ty.bits());
-        let sign_bit = 1_u64 << (ty.bits() - 1);
-        for mask in [0, 1, sign_bit, sign_bit | 1, word_mask, 0x55 & word_mask] {
-            for condition in [None, Some(IntCC::Equal), Some(IntCC::NotEqual)] {
-                let function = masked_condition_function(&*isa, ty, mask, condition);
-                let code =
-                    compile_native_function(function, isa.as_ref(), usize::MAX, CodeMemory::new)
-                        .unwrap();
-                let run = unsafe {
-                    std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64, u64) -> u64>(
-                        code.pointer(),
-                    )
-                };
-                assert_masked_condition_results(run, ty, mask, condition, sign_bit, word_mask);
-            }
-        }
-    }
-}
 
 /// The function of a masked condition: the first argument masked by `mask` selects between the other
 /// two arguments, through a comparison with zero when `condition` is set, and the masked value is
