@@ -592,13 +592,6 @@ impl Compiler<'_> {
         self.set_stub_length(id, &function.params);
         id
     }
-
-    /// Sets the stub's `length` to the formal parameters' expected argument count.
-    pub(super) fn set_stub_length(&mut self, id: u32, params: &FormalParameters<'_>) {
-        if let Some(stub) = self.functions.get_mut(id) {
-            stub.length = Self::formal_length(params) as u16;
-        }
-    }
 }
 
 impl Compiler<'_> {

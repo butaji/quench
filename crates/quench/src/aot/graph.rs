@@ -15,6 +15,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod builtins;
+use builtins::*;
 mod loader_bindings;
 use loader_bindings::{Base, LoaderBindings};
 
@@ -549,13 +551,6 @@ impl<'a> Visit<'a> for Requests<'_> {
 /// Records one request `specifier` of the module `name` at `path`: a builtin is recorded when
 /// the module loads it, a resolved file is queued when the module loads it, and a request that
 /// does not resolve is a requirement.
-/// A builtin specifier: recorded as a load's builtin only.
-fn record_builtin(graph: &mut DependencyGraph, specifier: String, kind: RequestKind) {
-    if matches!(kind, RequestKind::Load) {
-        graph.builtins.insert(specifier);
-    }
-}
-
 fn record_specifier(
     graph: &mut DependencyGraph,
     host: &mut crate::NodeHost,
