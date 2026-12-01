@@ -18,14 +18,43 @@ pub(super) fn judge_bench(
         .zip(best)
         .map(|(score, (_, peer))| score / peer);
     let rss_ratio = quench.rss.zip(best_rss).map(|(rss, peer)| rss / peer);
+    let ir_count = ir_count_of(ir, bench, mode);
+    let readings = readings_of(
+        suite,
+        debt,
+        mode,
+        bench,
+        quench,
+        (score_ratio, rss_ratio),
+        ir_count,
+    );
+    let row = Row {
+        bench: bench.to_owned(),
+        mode: mode.to_owned(),
+        score: quench.score,
+        best_peer: best,
+        score_ratio,
+        rss_ratio,
+        ir: ir_count,
+        verdict: verdict_of(&readings),
+        rank: rank_of(&readings),
+    };
+    (row, readings)
+}
+
+/// One bench's readings in one mode: score and RSS, and the Ir count in no-jit.
+fn readings_of(
+    suite: &Suite,
+    debt: &Debt,
+    mode: &str,
+    bench: &str,
+    quench: &Run,
+    (score_ratio, rss_ratio): (Option<f64>, Option<f64>),
+    ir_count: Option<f64>,
+) -> Vec<(&'static str, Reading)> {
     let score = score_reading(suite, debt, mode, bench, quench.score, score_ratio);
     let rss = rss_reading(suite, debt, mode, bench, quench.rss, rss_ratio);
     let mut readings = vec![("score", score), ("rss", rss)];
-    let ir_count = if mode == "no-jit" {
-        ir.get(bench).copied().flatten()
-    } else {
-        None
-    };
     if mode == "no-jit" {
         readings.push((
             "ir",
@@ -37,26 +66,34 @@ pub(super) fn judge_bench(
             ),
         ));
     }
-    let row = Row {
-        bench: bench.to_owned(),
-        mode: mode.to_owned(),
-        score: quench.score,
-        best_peer: best,
-        score_ratio,
-        rss_ratio,
-        ir: ir_count,
-        verdict: readings
-            .iter()
-            .map(|(label, reading)| format!("{label} {}", reading.word))
-            .collect::<Vec<_>>()
-            .join(", "),
-        rank: readings
-            .iter()
-            .map(|(_, reading)| reading.rank)
-            .min()
-            .unwrap_or(RANK_OK),
-    };
-    (row, readings)
+    readings
+}
+
+/// The Ir count of one bench, read only in no-jit.
+fn ir_count_of(ir: &IrCounts, bench: &str, mode: &str) -> Option<f64> {
+    if mode == "no-jit" {
+        ir.get(bench).copied().flatten()
+    } else {
+        None
+    }
+}
+
+/// The verdict words of the readings, comma-separated, as the row shows them.
+fn verdict_of(readings: &[(&'static str, Reading)]) -> String {
+    readings
+        .iter()
+        .map(|(label, reading)| format!("{label} {}", reading.word))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The worst rank among the readings.
+fn rank_of(readings: &[(&'static str, Reading)]) -> u8 {
+    readings
+        .iter()
+        .map(|(_, reading)| reading.rank)
+        .min()
+        .unwrap_or(RANK_OK)
 }
 
 /// The best peer score of `bench` in `mode` (the engine and its score), and the lowest peer RSS.
