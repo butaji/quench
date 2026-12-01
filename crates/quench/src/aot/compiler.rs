@@ -17,6 +17,8 @@ use std::{
 
 mod source_pool;
 use source_pool::SourcePool;
+mod catalog;
+use catalog::*;
 
 pub(super) const NATIVE_ENTRY_NAME: &str = "<quench:aot-entry>";
 pub(super) const NATIVE_ENTRY_UNIT: &str = "entry";
@@ -110,95 +112,35 @@ impl CompiledSources {
         let directory = directory
             .canonicalize()
             .map_err(|error| error.to_string())?;
-        let mut texts = Vec::new();
-        for unit in &self.units {
-            texts.extend(unit.key.parts());
-            texts.extend(unit.program.source_text());
-        }
-        for error in &self.syntax_errors {
-            texts.extend(error.key.parts());
-            texts.push(&error.message);
-        }
-        for file in self.assets.files.values() {
-            if let Ok(text) = std::str::from_utf8(&file.bytes) {
-                texts.push(text);
-            }
-            if let Some(PreparedModuleSource::Projected(source)) = &file.prepared {
-                texts.push(source.as_ref());
-            }
-        }
-        texts.extend(self.assets.views.values().map(|source| source.as_ref()));
-        texts.extend(
-            self.assets
-                .modules
-                .values()
-                .map(|(source, _)| source.as_ref()),
-        );
-        let pool = SourcePool::new(texts);
+        let pool = SourcePool::new(pool_texts(&self));
         let pool_path = directory.join("source_pool.utf8");
         fs::write(&pool_path, pool.text()).map_err(|error| error.to_string())?;
         let mut required_exports = BTreeSet::new();
         let mut objects = Vec::new();
         let namespace = quench_runtime::NativeProgramNamespace::from_entry(&self.entry)?;
-        let mut write = |program: &ResidualProgram,
-                         name: &str,
-                         namespace: Option<&quench_runtime::NativeProgramNamespace>|
-         -> Result<(PathBuf, String), String> {
-            program.freeze_native_diagnostics();
-            let module = lower_native_js_module_for(program, &format!("quench_{name}"), target)?;
-            let symbol = module.entry_table_symbol().to_owned();
-            for function in &module.functions {
-                if let quench_layers::engine::NativeFunction::Import { name, .. } = function {
-                    required_exports.insert(name.clone());
-                }
-            }
-            let object = emit_native_module_for(name, module.functions, module.data, target)?;
-            let object_path = directory.join(format!("{name}.o"));
-            fs::write(&object_path, object).map_err(|error| error.to_string())?;
-            objects.push(object_path);
-            let metadata = directory.join(format!("{name}.bin"));
-            match namespace {
-                Some(namespace) => {
-                    fs::write(&metadata, namespace.encode_with_external_source(program)?)
-                        .map_err(|error| error.to_string())?
-                }
-                None => program.write_binary(&metadata)?,
-            }
-            Ok((metadata, symbol))
-        };
+        let mut write =
+            |program: &ResidualProgram,
+             name: &str,
+             namespace: Option<&quench_runtime::NativeProgramNamespace>| {
+                write_program(
+                    program,
+                    name,
+                    namespace,
+                    target,
+                    &directory,
+                    &mut required_exports,
+                    &mut objects,
+                )
+            };
         let (entry, entry_symbol) = write(&self.entry, NATIVE_ENTRY_UNIT, None)?;
         let mut catalog = fs::File::create(directory.join(CATALOG_FILENAME))
             .map_err(|error| error.to_string())?;
-        writeln!(
-            catalog,
-            "{}::linked_source_pool!(quench_native_source_text, {:?});",
-            host.crate_path(),
-            pool_path.to_str().ok_or("source pool path is not UTF-8")?
-        )
-        .map_err(|error| error.to_string())?;
-        writeln!(catalog, "const _: () = assert!(quench_runtime::ResidualProgram::RUNTIME_ABI_FINGERPRINT == {:#x}, \"native metadata ABI mismatch\");", ResidualProgram::RUNTIME_ABI_FINGERPRINT)
-            .map_err(|error| error.to_string())?;
-        if host == ImageHost::Core {
-            write_builtin_table(&mut catalog, families)?;
-        }
-        let sources_macro = match host {
-            ImageHost::Node => "quench::linked_native_sources! {".to_owned(),
-            ImageHost::Core => {
-                "quench_runtime::linked_native_sources! {\nhost quench_runtime::SystemHost;"
-                    .to_owned()
-            }
-        };
-        writeln!(catalog, "{sources_macro}\nentry bind_entry: entry_table => ({entry_symbol:?}, {:?});\nresolver resolve {{", entry.to_str().ok_or("native image path is not UTF-8")?)
-            .map_err(|error| error.to_string())?;
+        write_pool_header(&mut catalog, host, &pool_path, families)?;
+        write_entry_head(&mut catalog, host, &entry_symbol, &entry)?;
         for (index, unit) in self.units.iter().enumerate() {
             let (metadata, symbol) =
                 write(&unit.program, &format!("unit_{index}"), Some(&namespace))?;
-            let parts = unit
-                .key
-                .parts()
-                .map(|part| pool.reference(part))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let parts = part_references(&pool, unit.key.parts());
             let source = unit.program.source_text().map_or_else(
                 || "None".to_owned(),
                 |text| format!("Some({})", pool.reference(text)),
@@ -213,12 +155,7 @@ impl CompiledSources {
         }
         writeln!(catalog, "}} errors {{").map_err(|error| error.to_string())?;
         for error in &self.syntax_errors {
-            let parts = error
-                .key
-                .parts()
-                .map(|part| pool.reference(part))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let parts = part_references(&pool, error.key.parts());
             writeln!(
                 catalog,
                 "({:?}, [{parts}]) => {},",
@@ -231,49 +168,19 @@ impl CompiledSources {
         if host.carries_modules() {
             write_module_assets(&mut catalog, &directory, &self.assets, &pool)?;
         }
-        fs::write(
-            directory.join(REQUIRED_EXPORTS_FILENAME),
-            required_exports
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                .join("\n")
-                + "\n",
-        )
-        .map_err(|error| error.to_string())?;
-        // The image's lane helper imports are defined by this library (`aot::lane_helper_symbols`), and the
-        // attention byte its polls read and the narrow decode's table by the runtime (exported by name).
-        let mut exports = required_exports
-            .iter()
-            .filter(|name| {
-                !name.starts_with("quench_lane_helper_")
-                    && *name != quench_runtime::execution_interrupt::ATTENTION_SYMBOL
-                    && *name != quench_runtime::staged::value_encoding::NARROW_UPPER_WORDS_SYMBOL
-            })
-            .map(|name| format!("{name:?}"))
-            .collect::<Vec<_>>();
-        // The Node host defines the lane helper trampolines from its own library
-        // (`aot::lane_helper_symbols`); a core image has no host library, so its catalog does.
-        if host.exports_lane_helpers() {
-            exports.push("\"quench_lane_helper_symbols\"".to_owned());
-        }
+        write_required_exports(&directory, &required_exports)?;
         writeln!(
             catalog,
             "quench_runtime::export_native_js_operations!({}, semantic_exports, [{}]);",
             host.host_type(),
-            exports.join(",")
+            native_exports(&required_exports, host).join(",")
         )
         .map_err(|error| error.to_string())?;
-        let host_exports = match host {
-            ImageHost::Node => crate::modules::napi::exported_symbol_names()
-                .map(str::to_owned)
-                .chain(std::iter::once(
-                    crate::host::resident_pages::COMPILED_ENTRY_SYMBOL.to_owned(),
-                ))
-                .collect(),
-            ImageHost::Core => std::collections::BTreeSet::new(),
-        };
-        Ok(NativeImageInputs::new(directory, objects, host_exports))
+        Ok(NativeImageInputs::new(
+            directory,
+            objects,
+            host_exports(host),
+        ))
     }
 }
 
