@@ -529,23 +529,7 @@ fn support_report_text(
             // A dynamic-source image links the standard build's library (`cargo build -p quench`, default
             // features), which that build left fresh: this cargo run only reports it. A static image's
             // support leaves out the JIT and the bundled sources, a build of its own.
-            let mut cargo = Command::new("cargo");
-            cargo
-                .current_dir(&workspace)
-                .env("RUSTC_BOOTSTRAP", "1")
-                .args([
-                    "build",
-                    "--locked",
-                    "--profile",
-                    &options.profile,
-                    "-p",
-                    "quench",
-                ]);
-            if !support.allows_dynamic_source() {
-                let features = support_features(&graph, support);
-                cargo.args(["--no-default-features", "--features", &features]);
-            }
-            cargo.args(["--lib", "--message-format=json"]);
+            let mut cargo = support_build_command(options, support, graph, &workspace);
             String::from_utf8(quench_runtime::native_link::checked_output(
                 &mut cargo,
                 "native execution support build",
@@ -553,6 +537,34 @@ fn support_report_text(
             .map_err(|error| error.to_string())?
         }
     })
+}
+
+/// The cargo command that builds the native execution support in `workspace`: the `quench`
+/// library, with the features the image's support needs.
+fn support_build_command(
+    options: &Options,
+    support: NativeImageSupport,
+    graph: &super::DependencyGraph,
+    workspace: &Path,
+) -> Command {
+    let mut cargo = Command::new("cargo");
+    cargo
+        .current_dir(workspace)
+        .env("RUSTC_BOOTSTRAP", "1")
+        .args([
+            "build",
+            "--locked",
+            "--profile",
+            &options.profile,
+            "-p",
+            "quench",
+        ]);
+    if !support.allows_dynamic_source() {
+        let features = support_features(graph, support);
+        cargo.args(["--no-default-features", "--features", &features]);
+    }
+    cargo.args(["--lib", "--message-format=json"]);
+    cargo
 }
 
 fn absolute_output(path: &Path) -> Result<PathBuf, String> {
