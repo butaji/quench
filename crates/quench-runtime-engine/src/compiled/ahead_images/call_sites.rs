@@ -1,3 +1,4 @@
+#[cfg(feature = "jit")]
 use super::*;
 
 /// Pushes the unbound call site of `function`'s record `record` to `callee`, unless `calls` or `sites` holds it.

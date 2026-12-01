@@ -17,6 +17,7 @@ mod loop_shapes;
 use loop_shapes::*;
 
 mod loop_job;
+#[cfg(feature = "jit")]
 use loop_job::*;
 
 pub(crate) mod calls;
