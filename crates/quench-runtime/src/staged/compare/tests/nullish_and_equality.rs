@@ -108,34 +108,11 @@ fn nullish_values() -> [Value; 5] {
 /// takes the other edge.
 #[test]
 fn a_strict_nullish_test_is_identity_and_refines_the_edge_where_it_holds() {
-    let values = nullish_values();
     for (expected, constant) in [
         (ValueType::Null, Value::NULL),
         (ValueType::Undefined, Value::UNDEFINED),
     ] {
-        for (negated, negate) in [(false, false), (false, true), (true, false), (true, true)] {
-            for value in values {
-                let mut frame = Probe::of(&[value, constant]);
-                let step = run(&mut frame, nullish_test(expected, true, negated), negate);
-                let equal = value == constant;
-                let taken = equal ^ negated ^ negate;
-                assert!(
-                    matches!(step, Step::Control(edge) if edge == if taken { Edge::Target } else { Edge::Following }),
-                    "{expected:?} {negated} {negate} {value:?}"
-                );
-                let equal_edge = if negated == negate {
-                    Edge::Target
-                } else {
-                    Edge::Following
-                };
-                assert_eq!(
-                    frame.refined,
-                    [(0, Type::language(expected), equal_edge)],
-                    "the equal edge carries the exact type"
-                );
-                assert!(frame.calls.is_empty());
-            }
-        }
+        assert_strict_nullish_edges(expected, constant);
     }
 }
 
@@ -233,18 +210,7 @@ fn a_bitwise_jump_tests_the_bits_the_operator_makes_of_the_truncated_operands() 
         NumberBitwise::ShiftRight,
         NumberBitwise::ShiftRightUnsigned,
     ];
-    let operands = [
-        (Value::integer(0), 0),
-        (Value::integer(1), 1),
-        (Value::integer(-1), -1),
-        (Value::integer(5), 5),
-        (Value::integer(i32::MIN), i32::MIN),
-        (Value::integer(32), 32),
-        (Value::integer(33), 33),
-        (Value::number(4294967297.0), 1),
-        (Value::number(-4294967296.0), 0),
-        (Value::number(2.5), 2),
-    ];
+    let operands = bitwise_operands();
     for operation in operations {
         for (left, left_bits) in operands {
             for (right, right_bits) in operands {
@@ -298,4 +264,48 @@ fn a_boolean_test_is_identity_with_its_constant() {
             }
         }
     }
+}
+
+/// A strict nullish test against `constant` is identity, and refines its equal edge with the exact type.
+fn assert_strict_nullish_edges(expected: ValueType, constant: Value) {
+    let values = nullish_values();
+    for (negated, negate) in [(false, false), (false, true), (true, false), (true, true)] {
+        for value in values {
+            let mut frame = Probe::of(&[value, constant]);
+            let step = run(&mut frame, nullish_test(expected, true, negated), negate);
+            let equal = value == constant;
+            let taken = equal ^ negated ^ negate;
+            assert!(
+                matches!(step, Step::Control(edge) if edge == if taken { Edge::Target } else { Edge::Following }),
+                "{expected:?} {negated} {negate} {value:?}"
+            );
+            let equal_edge = if negated == negate {
+                Edge::Target
+            } else {
+                Edge::Following
+            };
+            assert_eq!(
+                frame.refined,
+                [(0, Type::language(expected), equal_edge)],
+                "the equal edge carries the exact type"
+            );
+            assert!(frame.calls.is_empty());
+        }
+    }
+}
+
+/// Operands of each bitwise test, with the number each truncates to.
+fn bitwise_operands() -> [(Value, i32); 10] {
+    [
+        (Value::integer(0), 0),
+        (Value::integer(1), 1),
+        (Value::integer(-1), -1),
+        (Value::integer(5), 5),
+        (Value::integer(i32::MIN), i32::MIN),
+        (Value::integer(32), 32),
+        (Value::integer(33), 33),
+        (Value::number(4294967297.0), 1),
+        (Value::number(-4294967296.0), 0),
+        (Value::number(2.5), 2),
+    ]
 }
