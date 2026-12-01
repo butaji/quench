@@ -156,3 +156,36 @@ pub(crate) fn place_rows(
         sites,
     ))
 }
+
+/// The rows of a linked region in placement order: its entry's rows, its body's, and its leaves', each
+/// with its hole words; the body's rows take their branch targets.
+pub(super) fn placed_rows<'a>(
+    entry: &'a [EntryRow],
+    body: &[&'a Planned],
+    leaves: &'a Leaves,
+    holes: &'a [[u64; HOLES]],
+    targets: &[Option<usize>],
+    failed_row: usize,
+) -> Vec<Placed<'a>> {
+    let (g, n) = (entry.len(), body.len());
+    let mut rows: Vec<Placed> = Vec::with_capacity(g + n + leaves.0.len());
+    rows.extend(entry.iter().enumerate().map(|(k, row)| Placed {
+        stencil: row.stencil,
+        hole: &holes[k],
+        taken: row.taken(failed_row),
+        cold: false,
+    }));
+    rows.extend(body.iter().enumerate().map(|(k, row)| Placed {
+        stencil: row.stencil,
+        hole: &holes[g + k],
+        taken: targets[k],
+        cold: row.cold,
+    }));
+    rows.extend(leaves.0.iter().enumerate().map(|(k, (_, stencil))| Placed {
+        stencil,
+        hole: &holes[g + n + k],
+        taken: None,
+        cold: false,
+    }));
+    rows
+}

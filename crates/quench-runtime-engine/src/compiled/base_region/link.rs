@@ -16,6 +16,7 @@ pub(crate) use exits::Target;
 use exits::{Leave, Leaves, append_routines, exit_addresses, exit_targets};
 pub(crate) use place::SymbolSite;
 pub(crate) use place::place_rows;
+use place::placed_rows;
 use proven::Proven;
 
 /// `jmp rel32`: a resume stub's last row, which jumps to its PC's first row.
@@ -509,25 +510,7 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
     let jump = leave_row(jump_row());
     let (holes, proven_at) = hole_words(&entry, &body, leaves.0.len(), &stubs, &proven);
     let failed_row = g + n + failed;
-    let mut rows: Vec<Placed> = Vec::with_capacity(g + n + leaves.0.len());
-    rows.extend(entry.iter().enumerate().map(|(k, row)| Placed {
-        stencil: row.stencil,
-        hole: &holes[k],
-        taken: row.taken(failed_row),
-        cold: false,
-    }));
-    rows.extend(body.iter().enumerate().map(|(k, row)| Placed {
-        stencil: row.stencil,
-        hole: &holes[g + k],
-        taken: targets[k],
-        cold: row.cold,
-    }));
-    rows.extend(leaves.0.iter().enumerate().map(|(k, (_, stencil))| Placed {
-        stencil,
-        hole: &holes[g + n + k],
-        taken: None,
-        cold: false,
-    }));
+    let mut rows = placed_rows(&entry, &body, &leaves, &holes, &targets, failed_row);
     let jumps = place_stubs(&mut rows, &stubs, &jump, &holes, failed_row);
     let proven_row = rows.len();
     if let Some(proven) = &proven {
