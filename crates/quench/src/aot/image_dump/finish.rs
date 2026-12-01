@@ -32,22 +32,7 @@ pub(crate) fn finish(
         .collect();
     // The thread-local block is kept as distances below the thread pointer: as addresses of a
     // block whose base is 0, its patches' places are negated back.
-    let tls = std::mem::take(&mut dump.tls);
-    dump.tls = tls
-        .iter()
-        .flat_map(|(size, bytes)| {
-            let keep: Vec<_> = keep_tls
-                .iter()
-                .map(|&(below, above)| (size - below, size - above))
-                .collect();
-            changed_words(0, bytes, &keep, &|start, length| {
-                tls_initial(size - start, length)
-            })
-            .into_iter()
-            .map(|(at, patch)| (size - at, patch))
-            .collect::<Vec<_>>()
-        })
-        .collect();
+    dump.tls = tls_patches(&std::mem::take(&mut dump.tls), keep_tls, tls_initial);
     stray.retain(|(_, count)| *count != 0);
     if !stray.is_empty() {
         return Err(format!(
@@ -114,6 +99,29 @@ fn stray_words(
         count_stray_words(&dump.foreign, &mut stray, 0, &a.1, &b.1, &kept);
     }
     stray
+}
+
+/// The changed words of a dump's thread-local blocks that its kept ranges name, as distances below
+/// each block's end, with the patch bytes.
+fn tls_patches(
+    tls: &[(u64, Vec<u8>)],
+    keep_tls: &[(u64, u64)],
+    tls_initial: &dyn Fn(u64, usize) -> Vec<u8>,
+) -> Vec<(u64, Vec<u8>)> {
+    tls.iter()
+        .flat_map(|(size, bytes)| {
+            let keep: Vec<_> = keep_tls
+                .iter()
+                .map(|&(below, above)| (size - below, size - above))
+                .collect();
+            changed_words(0, bytes, &keep, &|start, length| {
+                tls_initial(size - start, length)
+            })
+            .into_iter()
+            .map(|(at, patch)| (size - at, patch))
+            .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// Counts, into `stray`, each word of `a` (at `base`) that differs from `b`, lies where `kept`
