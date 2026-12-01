@@ -104,6 +104,23 @@ fn bigint_operations_match_num_bigint() {
     }
 }
 
+fn check_bigint_powers_and_limits_match_num_bigint() {
+    assert_eq!(
+        js(&BigInt::from(-1))
+            .pow(&js(&((BigInt::from(1) << 70) + 1)))
+            .unwrap(),
+        js(&BigInt::from(-1))
+    );
+    assert_eq!(
+        js(&BigInt::from(2)).pow(&JsBigInt::from(0)).unwrap(),
+        JsBigInt::from(1_u8)
+    );
+    assert_eq!(
+        js(&BigInt::from(-2)).pow(&js(&BigInt::from(-1))).err(),
+        Some(Error::NegativeExponent)
+    );
+}
+
 #[test]
 fn bigint_powers_and_limits_match_num_bigint() {
     let mut random = Random(7);
@@ -124,20 +141,7 @@ fn bigint_powers_and_limits_match_num_bigint() {
         js(&BigInt::from(-1)).pow(&huge).unwrap(),
         JsBigInt::from(1_u8)
     );
-    assert_eq!(
-        js(&BigInt::from(-1))
-            .pow(&js(&((BigInt::from(1) << 70) + 1)))
-            .unwrap(),
-        js(&BigInt::from(-1))
-    );
-    assert_eq!(
-        js(&BigInt::from(2)).pow(&JsBigInt::from(0)).unwrap(),
-        JsBigInt::from(1_u8)
-    );
-    assert_eq!(
-        js(&BigInt::from(-2)).pow(&js(&BigInt::from(-1))).err(),
-        Some(Error::NegativeExponent)
-    );
+    check_bigint_powers_and_limits_match_num_bigint();
     let max_shift = js(&BigInt::from(super::value::MAX_BITS));
     assert_eq!(
         JsBigInt::from(1).shift(&max_shift, true).err(),
