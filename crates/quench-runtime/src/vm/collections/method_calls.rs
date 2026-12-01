@@ -392,6 +392,28 @@ impl Vm {
         }
     }
 
+    /// `Set.prototype.forEach`: calls `args[0]` with each value of the set `this`, in order.
+    fn set_for_each(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
+        self.require_brand(p, this, Brand::Set, "Set.prototype.forEach")?;
+        if !self.is_function(callback) {
+            return Err(self.type_error(p, "callback is not callable".into()));
+        }
+        let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+        self.with_prepared_callback(callback, this_arg, |vm, prepared| {
+            vm.walk_collection(this, |vm, value, _| {
+                vm.call_prepared(p, prepared, &[value, value, this])?;
+                Ok(true)
+            })
+        })?;
+        Ok(Value::UNDEFINED)
+    }
+
     fn collection_set_iteration(
         &mut self,
         p: &ResidualProgram,
@@ -408,21 +430,7 @@ impl Vm {
                 self.require_brand(p, this, Brand::Set, "Set.prototype.entries")?;
                 self.collection_iterator(this, IteratorKind::SetEntries)
             }
-            Native::SetForEach => {
-                let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
-                self.require_brand(p, this, Brand::Set, "Set.prototype.forEach")?;
-                if !self.is_function(callback) {
-                    return Err(self.type_error(p, "callback is not callable".into()));
-                }
-                let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-                self.with_prepared_callback(callback, this_arg, |vm, prepared| {
-                    vm.walk_collection(this, |vm, value, _| {
-                        vm.call_prepared(p, prepared, &[value, value, this])?;
-                        Ok(true)
-                    })
-                })?;
-                Ok(Value::UNDEFINED)
-            }
+            Native::SetForEach => self.set_for_each(p, this, args),
             Native::SetDifference
             | Native::SetIntersection
             | Native::SetSymmetricDifference

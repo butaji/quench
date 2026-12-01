@@ -508,6 +508,21 @@ impl Engine {
         Some(resolved)
     }
 
+    /// Records the default export of a static module, whose value is `expression` as its bindings give it.
+    fn static_module_default_export(
+        expression: &Expression<'_>,
+        bindings: &mut FxHashMap<String, Constant>,
+        exports: &mut Vec<(String, String)>,
+    ) -> Option<()> {
+        let value = match expression {
+            Expression::Identifier(identifier) => bindings.get(identifier.name.as_str())?.clone(),
+            expression => binding_time::expression(expression)?,
+        };
+        exports.push(("\0quench:module-default".into(), "default".into()));
+        bindings.insert("\0quench:module-default".into(), value);
+        Some(())
+    }
+
     /// Records the bindings and the exports (local name, exported name) of one top-level statement.
     fn static_module_export_statement(
         statement: &Statement<'_>,
@@ -537,14 +552,7 @@ impl Engine {
             }
             Statement::ExportDefaultDeclaration(export) => {
                 let expression = export.declaration.as_expression()?;
-                let value = match expression {
-                    Expression::Identifier(identifier) => {
-                        bindings.get(identifier.name.as_str())?.clone()
-                    }
-                    expression => binding_time::expression(expression)?,
-                };
-                exports.push(("\0quench:module-default".into(), "default".into()));
-                bindings.insert("\0quench:module-default".into(), value);
+                Self::static_module_default_export(expression, bindings, exports)?;
             }
             _ => return None,
         }
