@@ -41,17 +41,7 @@ pub(super) fn report(functions: &[Function]) {
         .map(|(id, _)| functions[id].locals as usize)
         .sum::<usize>();
     let captured_slots = captured.iter().flatten().filter(|slot| **slot).count();
-    let closures_without_direct_free_variables = functions
-        .iter()
-        .enumerate()
-        .skip(1)
-        .filter(|(_, function)| {
-            !function
-                .code
-                .iter()
-                .any(|instruction| instruction.op().addresses_capture())
-        })
-        .count();
+    let closures_without_direct_free_variables = closures_without_direct_free_variables(functions);
     eprintln!(
         "{{\"kind\":\"quench-capture-census\",\"functions\":{},\"closure_sites\":{},\"defining_functions\":{},\"promoted_slots\":{promoted_slots},\"captured_slots\":{captured_slots},\"avoidable_slots\":{},\"promoted_bytes\":{},\"captured_bytes\":{},\"environment_loads\":{environment_loads},\"environment_stores\":{environment_stores},\"capture_loads\":{capture_loads},\"capture_stores\":{capture_stores},\"max_capture_depth\":{max_depth},\"closures_without_direct_free_variables\":{closures_without_direct_free_variables}}}",
         functions.len(),
@@ -64,6 +54,21 @@ pub(super) fn report(functions: &[Function]) {
         promoted_slots * size_of::<crate::value::Value>(),
         captured_slots * size_of::<crate::value::Value>(),
     );
+}
+
+/// The functions after the first (the script) that address no capture of their own.
+fn closures_without_direct_free_variables(functions: &[Function]) -> usize {
+    functions
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter(|(_, function)| {
+            !function
+                .code
+                .iter()
+                .any(|instruction| instruction.op().addresses_capture())
+        })
+        .count()
 }
 
 fn ancestor(functions: &[Function], mut function: usize, distance: usize) -> Option<usize> {

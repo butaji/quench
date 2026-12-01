@@ -236,11 +236,7 @@ fn remove_dead_moves(
         return false;
     };
     let protected = function_protected_positions(function);
-    let parameter_storage = function
-        .local_registers
-        .iter()
-        .filter(|entry| entry.local < function.params)
-        .fold(RegisterSet::default(), |mask, entry| mask | register_bit(entry.register));
+    let parameter_storage = parameter_register_set(function);
     let mut changed = Vec::new();
     for (pc, is_protected) in (0..function.code.len()).map(|pc| (pc, protected.contains(pc))) {
         let mov = function.code[pc];
@@ -257,6 +253,15 @@ fn remove_dead_moves(
         changed.push(pc);
     }
     hand_on(analysis, &changed, function, methods, field_sites, superinstructions, current)
+}
+
+/// The registers that hold a parameter's value, which a dead move must not clobber.
+fn parameter_register_set(function: &BcFunction) -> RegisterSet {
+    function
+        .local_registers
+        .iter()
+        .filter(|entry| entry.local < function.params)
+        .fold(RegisterSet::default(), |mask, entry| mask | register_bit(entry.register))
 }
 
 /// Hands `analysis` on to the next pass after the instructions at `changed` were rewritten in
