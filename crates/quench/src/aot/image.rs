@@ -132,23 +132,6 @@ fn kept_operations(
     // A compression stream builds `zlib` by name (`commonjs::zlib_module_named`): kept where
     // the program can reach the class, by its global or `stream/web`.
     let compresses = names_any || compresses_streams(graph);
-    let named = graph
-        .snapshot_builtins()
-        .into_iter()
-        .chain(crate::modules::util_lazy_shared_vm::lazy_global_modules().map(str::to_owned))
-        .chain(compresses.then(|| "zlib".to_owned()))
-        .chain(
-            crate::host::shared_vm::commonjs::replaceable_lazy_global_modules()
-                .filter(|(name, _)| {
-                    names_any
-                        || graph.global_names.contains(*name)
-                        || crate::host::shared_vm::HOST_READ_GLOBALS.contains(name)
-                })
-                .map(|(_, module)| module.to_owned()),
-        );
-    let builders = named
-        .filter_map(|name| crate::host::shared_vm::commonjs::builtin_operation_of(&name))
-        .map(|operation| operation.0);
     // A group is read where the program names one of its globals, or where host code reads
     // one by name as it runs (`shared_vm::HOST_READ_GLOBALS`).
     let kept = |names: &Vec<String>| {
@@ -158,15 +141,7 @@ fn kept_operations(
                     || crate::host::shared_vm::HOST_READ_GLOBALS.contains(&name.as_str())
             })
     };
-    report["unnamed_globals"] = json!(
-        heaps
-            .iter()
-            .flat_map(|heap| &heap.1)
-            .map(|(names, operations)| json!({
-                "names": names, "operations": operations.len(), "kept": kept(names),
-            }))
-            .collect::<Vec<_>>()
-    );
+    record_unnamed_globals(report, heaps, &kept);
     let lazy = heaps
         .iter()
         .flat_map(|heap| &heap.1)
@@ -176,9 +151,50 @@ fn kept_operations(
         .iter()
         .flat_map(|heap| heap.0.iter().copied())
         .chain(lazy)
-        .chain(builders)
+        .chain(builtin_builders(graph, names_any, compresses))
         .chain(bound_operations(graph))
         .collect()
+}
+
+/// The operations of the builtins the program may name as it runs, by name.
+fn builtin_builders(
+    graph: &DependencyGraph,
+    names_any: bool,
+    compresses: bool,
+) -> impl Iterator<Item = u32> + '_ {
+    graph
+        .snapshot_builtins()
+        .into_iter()
+        .chain(crate::modules::util_lazy_shared_vm::lazy_global_modules().map(str::to_owned))
+        .chain(compresses.then(|| "zlib".to_owned()))
+        .chain(
+            crate::host::shared_vm::commonjs::replaceable_lazy_global_modules()
+                .filter(move |(name, _)| {
+                    names_any
+                        || graph.global_names.contains(*name)
+                        || crate::host::shared_vm::HOST_READ_GLOBALS.contains(name)
+                })
+                .map(|(_, module)| module.to_owned()),
+        )
+        .filter_map(|name| crate::host::shared_vm::commonjs::builtin_operation_of(&name))
+        .map(|operation| operation.0)
+}
+
+/// The `unnamed_globals` report: each held group's names, operation count and whether it is kept.
+fn record_unnamed_globals(
+    report: &mut Value,
+    heaps: &[super::prefix::HeldOperations],
+    kept: &dyn Fn(&Vec<String>) -> bool,
+) {
+    report["unnamed_globals"] = json!(
+        heaps
+            .iter()
+            .flat_map(|heap| &heap.1)
+            .map(|(names, operations)| json!({
+                "names": names, "operations": operations.len(), "kept": kept(names),
+            }))
+            .collect::<Vec<_>>()
+    );
 }
 
 /// Whether the program may read a global by a name it computes or loads code that may, so that
