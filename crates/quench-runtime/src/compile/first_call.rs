@@ -560,12 +560,7 @@ impl Compiler<'_> {
         self.first_call
             .room
             .add_stub(function.span.end - function.span.start);
-        let strict = context.inherited_strict
-            || function.body.as_ref().is_some_and(|body| {
-                body.directives
-                    .iter()
-                    .any(|directive| directive.directive == "use strict")
-            });
+        let strict = forwarding_stub_strict(function, context.inherited_strict);
         let name = function.id.as_ref().map(|id| id.name.as_str());
         let source_span = self.source_span(function.span);
         let own = StubOwn {
@@ -592,11 +587,26 @@ impl Compiler<'_> {
                 },
             )
         });
-        if let Some(stub) = self.functions.get_mut(id) {
-            stub.length = Self::formal_length(&function.params) as u16;
-        }
+        self.set_stub_length(id, &function.params);
         id
     }
+
+    /// Sets the stub's `length` to the formal parameters' expected argument count.
+    fn set_stub_length(&mut self, id: u32, params: &FormalParameters<'_>) {
+        if let Some(stub) = self.functions.get_mut(id) {
+            stub.length = Self::formal_length(params) as u16;
+        }
+    }
+}
+
+/// Whether a first-call stub is strict: inherited, or its own body has a `"use strict"` directive.
+fn forwarding_stub_strict(function: &oxc_ast::ast::Function<'_>, inherited: bool) -> bool {
+    inherited
+        || function.body.as_ref().is_some_and(|body| {
+            body.directives
+                .iter()
+                .any(|directive| directive.directive == "use strict")
+        })
 }
 
 impl Compiler<'_> {

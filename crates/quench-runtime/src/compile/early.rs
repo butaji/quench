@@ -1967,7 +1967,28 @@ pub(super) fn arguments_alias<'a>(
     params: Option<&FormalParameters<'a>>,
     body: &[Statement<'a>],
 ) -> Option<String> {
-    let (declared_at, alias) = body.iter().find_map(|statement| {
+    let (declared_at, alias) = alias_declaration(body)?;
+    let mut uses = AliasUses {
+        alias,
+        declared_at,
+        bindings: 0,
+        references: 0,
+        reads: 0,
+        safe: true,
+    };
+    if let Some(params) = params {
+        uses.visit_formal_parameters(params);
+    }
+    for statement in body {
+        uses.visit_statement(statement);
+    }
+    (uses.safe && uses.bindings == 1 && uses.references == uses.reads).then(|| alias.to_owned())
+}
+
+/// The `var alias = arguments` declaration that makes `arguments` an alias: its end offset and
+/// the alias name.
+fn alias_declaration<'a>(body: &'a [Statement<'_>]) -> Option<(u32, &'a str)> {
+    body.iter().find_map(|statement| {
         let Statement::VariableDeclaration(declaration) = statement else {
             return None;
         };
@@ -1984,22 +2005,7 @@ pub(super) fn arguments_alias<'a>(
             }
             _ => None,
         }
-    })?;
-    let mut uses = AliasUses {
-        alias,
-        declared_at,
-        bindings: 0,
-        references: 0,
-        reads: 0,
-        safe: true,
-    };
-    if let Some(params) = params {
-        uses.visit_formal_parameters(params);
-    }
-    for statement in body {
-        uses.visit_statement(statement);
-    }
-    (uses.safe && uses.bindings == 1 && uses.references == uses.reads).then(|| alias.to_owned())
+    })
 }
 
 pub(crate) const ARGUMENTS: &str = "arguments";
