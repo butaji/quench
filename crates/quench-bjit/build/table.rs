@@ -62,16 +62,9 @@ pub(super) fn checked_row(arch: Arch, row: &ObjectRow, counts: &mut Counts) -> (
     )
 }
 
-/// The static `RawLibrary` named `table`: what `checks` counted over its rows, and the rows as files of bytes in
-/// `out` that rustc reads as they are (`include_bytes!`, the layout `quench_bjit::rustc::RawLibrary` reads). As Rust
-/// literals the table was ~47 MB of source with two pointers a row, ~25 s of writing and compiling on every
-/// stencil edit.
-pub(super) fn library_source(
-    out: &Path,
-    table: &str,
-    counts: Counts,
-    rows: &[(String, TableRow)],
-) -> String {
+/// The rows packed into the byte tables `library_source` writes, in order: the index, the names,
+/// the code and the relocations. Rows with the same code bytes share them.
+fn pack_rows(rows: &[(String, TableRow)]) -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
     let (mut index, mut names, mut code, mut relocs) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut placed = std::collections::HashMap::new();
@@ -106,6 +99,20 @@ pub(super) fn library_source(
             );
         }
     }
+    (index, names, code, relocs)
+}
+
+/// The static `RawLibrary` named `table`: what `checks` counted over its rows, and the rows as files of bytes in
+/// `out` that rustc reads as they are (`include_bytes!`, the layout `quench_bjit::rustc::RawLibrary` reads). As Rust
+/// literals the table was ~47 MB of source with two pointers a row, ~25 s of writing and compiling on every
+/// stencil edit.
+pub(super) fn library_source(
+    out: &Path,
+    table: &str,
+    counts: Counts,
+    rows: &[(String, TableRow)],
+) -> String {
+    let (index, names, code, relocs) = pack_rows(rows);
     let part = |what: &str, bytes: &[u8]| {
         let file = out.join(format!("stencils_{table}_{what}.bin"));
         fs::write(&file, bytes).unwrap();

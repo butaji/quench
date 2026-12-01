@@ -1,7 +1,10 @@
 //! Copy propagation over the bytecode: a read of a `Move`'s destination takes its source.
 use super::*;
-use crate::bytecode::{FieldLayout, ImmediateLayout, InstructionField, WideInstruction};
+use crate::bytecode::WideInstruction;
 use crate::compile::CompileScratch;
+use reads::forward_read;
+
+mod reads;
 
 #[cfg(test)]
 #[path = "copies_tests.rs"]
@@ -387,39 +390,56 @@ fn scan_reads(
     let destination_bit = register_bit(destination);
     let dead_before = |at: usize| analysis.live[at] & destination_bit == 0;
     let mut live_seen = 0;
-    let mut dead = false;
     for at in pc + 1..function.code.len() {
         if scope.protected.contains(at) {
-            dead = dead_before(at);
-            break;
+            return dead_before(at);
         }
-        let instruction = function.code[at];
-        if instruction.op() == NOP {
+        if function.code[at].op() == NOP {
             continue;
         }
         if parameter_source && live_seen == 1 {
-            dead = dead_before(at);
-            break;
+            return dead_before(at);
         }
         live_seen += 1;
-        // Bounds the scan so that a long straight-line block costs linear load time; the Move
-        // stays, and the readers forwarded so far are still valid.
-        if live_seen > SCAN_LIMIT {
-            break;
-        }
-        if let Some(stops_dead) = scan_step(
+        if let Some(stops_dead) = scan_live_step(
             function,
             analysis,
+            live_seen,
             at,
             (source, destination),
             (uses, definitions),
             readers,
         ) {
-            dead = stops_dead;
-            break;
+            return stops_dead;
         }
     }
-    dead
+    false
+}
+
+/// The scan's step at `at`, the `live_seen`th live instruction it looks at: `Some(dead)` ends
+/// the scan, `None` goes on. Past `SCAN_LIMIT` the scan ends with `dead` unset, which is
+/// `Some(false)`: it bounds a long straight-line block to linear load time, and the Move stays
+/// with the readers forwarded so far, which are still valid.
+fn scan_live_step(
+    function: &BcFunction,
+    analysis: &CodeLiveness,
+    live_seen: usize,
+    at: usize,
+    (source, destination): (Register, Register),
+    (uses, definitions): Masks<'_>,
+    readers: &mut Vec<(usize, Instr)>,
+) -> Option<bool> {
+    if live_seen > SCAN_LIMIT {
+        return Some(false);
+    }
+    scan_step(
+        function,
+        analysis,
+        at,
+        (source, destination),
+        (uses, definitions),
+        readers,
+    )
 }
 
 /// One instruction of a move's scan at `at`: the reader it forwards when it reads the move's
@@ -458,40 +478,4 @@ fn scan_step(
         return Some(dead_after(at));
     }
     None
-}
-
-/// `instruction` with its reads of `destination` moved to `source`, when that is one rewrite of
-/// single-register fields: `None` for a wide instruction, a window or a register pair, or when
-/// the rewritten read and definition masks are not exactly the original ones with that change.
-fn forward_read(
-    instruction: Instr,
-    destination: Register,
-    source: Register,
-    (uses, definitions): Masks<'_>,
-) -> Option<Instr> {
-    if instruction.is_wide() || reads_window(instruction.op()) {
-        return None;
-    }
-    let rewritten = substitute_register_read(instruction, destination, source)?;
-    let (original, changed) = (instruction.as_wide(), rewritten.as_wide());
-    let expected = (uses(original) & !register_bit(destination)) | register_bit(source);
-    (uses(changed) == expected && definitions(changed) == definitions(original))
-        .then_some(rewritten)
-}
-
-/// Whether `op` reads a register window or a register pair, which no single register replaces.
-/// A `ConstructArguments` field is treated the same way, since it may read a window.
-fn reads_window(op: Op) -> bool {
-    matches!(
-        op.immediate_layout(),
-        ImmediateLayout::CallWindow
-            | ImmediateLayout::CallWindowWithEvalFlags
-            | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags
-            | ImmediateLayout::RegisterPair
-    ) || InstructionField::ALL.iter().any(|&field| {
-        matches!(
-            op.field_layout(field),
-            FieldLayout::RegisterWindowBase | FieldLayout::ConstructArguments
-        )
-    })
 }

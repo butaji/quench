@@ -76,6 +76,17 @@ struct Symbol {
     value: usize,
 }
 
+/// The symbol table's offsets of the `LC_SYMTAB` command at `at`: its symbols, their count and
+/// their strings.
+fn symtab_offsets(data: &[u8], at: usize) -> [usize; 3] {
+    let word = |field: usize| u32_at(data, at + field) as usize;
+    [
+        word(SYMTAB_SYMBOL_OFFSET),
+        word(SYMTAB_SYMBOL_COUNT),
+        word(SYMTAB_STRING_OFFSET),
+    ]
+}
+
 /// The `__text` section and the symbol table's offsets, found by walking the load commands.
 fn commands(data: &[u8]) -> (Text, [usize; 3]) {
     let (mut at, mut text, mut symtab) = (HEADER_SIZE, None, None);
@@ -86,12 +97,7 @@ fn commands(data: &[u8]) -> (Text, [usize; 3]) {
             u32_at(data, at + COMMAND_SIZE_AT) as usize,
         );
         if cmd == LC_SYMTAB {
-            let word = |field: usize| u32_at(data, at + field) as usize;
-            symtab = Some([
-                word(SYMTAB_SYMBOL_OFFSET),
-                word(SYMTAB_SYMBOL_COUNT),
-                word(SYMTAB_STRING_OFFSET),
-            ]);
+            symtab = Some(symtab_offsets(data, at));
         }
         if cmd == LC_SEGMENT_64 {
             for k in 0..u32_at(data, at + SEGMENT_SECTION_COUNT_AT) as usize {
