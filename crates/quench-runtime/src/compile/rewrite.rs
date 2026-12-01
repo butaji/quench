@@ -315,6 +315,36 @@ fn remove_dead_moves(
     };
     let protected = function_protected_positions(function);
     let parameter_storage = parameter_register_set(function);
+    let changed = unread_move_positions(
+        function,
+        &analysis,
+        &protected,
+        parameter_storage,
+        &removable,
+    );
+    for &pc in &changed {
+        function.code[pc] = Instr::new(NOP, 0, 0, 0, 0);
+    }
+    hand_on(
+        analysis,
+        &changed,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        current,
+    )
+}
+
+/// The positions of the removable moves whose destination no later instruction reads: not a
+/// protected position, nor a parameter's register.
+fn unread_move_positions(
+    function: &BcFunction,
+    analysis: &CodeLiveness,
+    protected: &crate::bitset::BitSet,
+    parameter_storage: RegisterSet,
+    removable: &impl Fn(Instr) -> bool,
+) -> Vec<usize> {
     let mut changed = Vec::new();
     for (pc, is_protected) in (0..function.code.len()).map(|pc| (pc, protected.contains(pc))) {
         let mov = function.code[pc];
@@ -327,18 +357,9 @@ fn remove_dead_moves(
         {
             continue;
         }
-        function.code[pc] = Instr::new(NOP, 0, 0, 0, 0);
         changed.push(pc);
     }
-    hand_on(
-        analysis,
-        &changed,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        current,
-    )
+    changed
 }
 
 /// The registers that hold a parameter's value, which a dead move must not clobber.
@@ -389,15 +410,7 @@ pub(super) fn remove_nops(
     let old = std::mem::take(&mut function.code);
     let mut code = scratch.code_buffer(old.len());
     let map = scratch.remap(old.len());
-    for (pc, &instruction) in old.iter().enumerate() {
-        map[pc] = code.len();
-        if instruction.op() != NOP {
-            if let Some(live) = live.as_mut() {
-                live[code.len()] = live[pc];
-            }
-            code.push(instruction);
-        }
-    }
+    keep_live_instructions(&old, &mut code, map, live);
     map[old.len()] = code.len();
     if let Some(live) = live.as_mut() {
         live[code.len()] = live[old.len()];
@@ -415,6 +428,25 @@ pub(super) fn remove_nops(
     );
     function.code = code;
     scratch.recycle_code(old);
+}
+
+/// Appends the non-NOP instructions of `old` to `code`, recording each one's new position in
+/// `map` and carrying its live set along.
+fn keep_live_instructions(
+    old: &[Instr],
+    code: &mut Vec<Instr>,
+    map: &mut [usize],
+    live: &mut Option<Vec<RegisterSet>>,
+) {
+    for (pc, &instruction) in old.iter().enumerate() {
+        map[pc] = code.len();
+        if instruction.op() != NOP {
+            if let Some(live) = live.as_mut() {
+                live[code.len()] = live[pc];
+            }
+            code.push(instruction);
+        }
+    }
 }
 
 /// The liveness of a function's code as it stands: each instruction's transfer masks and the
