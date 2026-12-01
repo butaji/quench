@@ -10,8 +10,6 @@ use super::Induction;
 use crate::ext_traits::*;
 
 impl Lowering<'_, '_> {
-    /// The products whose loop is the one at `header`, held from the counter's value on its entering
-    /// edge from `state`.
     /// The inductions whose span starts at the loop `header`.
     fn header_inductions(&self, header: usize) -> Vec<Induction> {
         self.analysis
@@ -23,6 +21,8 @@ impl Lowering<'_, '_> {
             .collect()
     }
 
+    /// The products whose loop is the one at `header`, held from the counter's value on its entering
+    /// edge from `state`.
     pub(crate) fn start_inductions(&mut self, state: &mut State, header: usize) {
         let inductions = self.header_inductions(header);
         if inductions.is_empty() {

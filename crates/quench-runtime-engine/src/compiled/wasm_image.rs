@@ -151,10 +151,6 @@ fn named_symbols(named: Vec<(usize, u64)>, symbols: Vec<Symbol>) -> Option<Vec<(
         .collect()
 }
 
-/// Function `index`'s rows from the image of program `analysis.program`, linked for this instance's compile:
-/// each callee's entry cell (`cells`) written where the rows name it. `None` where the image has no rows for
-/// it, was planned for another memory slot, or names a callee that is not `callable` here (the live plan may
-/// keep fewer functions than the module's declarations did), and the function then stitches as usual.
 /// Patches one relocation of a wasm function's `code` with the address of its callee's entry cell, when the
 /// callee is callable and has a cell.
 fn patch_wasm_relocation(
@@ -179,6 +175,10 @@ fn patch_wasm_relocation(
     Some(())
 }
 
+/// Function `index`'s rows from the image of program `analysis.program`, linked for this instance's compile:
+/// each callee's entry cell (`cells`) written where the rows name it. `None` where the image has no rows for
+/// it, was planned for another memory slot, or names a callee that is not `callable` here (the live plan may
+/// keep fewer functions than the module's declarations did), and the function then stitches as usual.
 pub(crate) fn linked(
     analysis: &Analysis<'_>,
     index: usize,
