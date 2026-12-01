@@ -1494,67 +1494,96 @@ fn collect_annex_b_collisions<'a>(
                     collect_annex_b_one(alternate, visible, collisions);
                 }
             }
-            Statement::ForStatement(statement) => with_names(
-                visible,
-                |names| {
-                    if let Some(oxc_ast::ast::ForStatementInit::VariableDeclaration(declaration)) =
-                        &statement.init
-                        && declaration.kind != VariableDeclarationKind::Var
-                    {
-                        declaration
-                            .declarations
-                            .iter()
-                            .for_each(|item| pattern_names(&item.id, &mut |name| names.push(name)));
-                    }
-                },
-                |visible| collect_annex_b_one(&statement.body, visible, collisions),
-            ),
             Statement::ForInStatement(statement) => {
                 collect_loop_collisions(&statement.left, &statement.body, visible, collisions);
             }
             Statement::ForOfStatement(statement) => {
                 collect_loop_collisions(&statement.left, &statement.body, visible, collisions);
             }
-            Statement::LabeledStatement(statement) => {
-                collect_annex_b_one(&statement.body, visible, collisions)
-            }
-            Statement::WithStatement(statement) => {
-                collect_annex_b_one(&statement.body, visible, collisions)
-            }
-            Statement::WhileStatement(statement) => {
-                collect_annex_b_one(&statement.body, visible, collisions)
-            }
-            Statement::DoWhileStatement(statement) => {
-                collect_annex_b_one(&statement.body, visible, collisions)
-            }
-            Statement::SwitchStatement(statement) => {
-                let cases = || statement.cases.iter().map(|case| &case.consequent[..]);
-                collect_scope_collisions(cases, visible, collisions);
-            }
-            Statement::TryStatement(statement) => {
-                collect_block_collisions(&statement.block.body, visible, collisions);
-                if let Some(handler) = &statement.handler {
-                    with_names(
-                        visible,
-                        |names| {
-                            if let Some(parameter) = &handler.param
-                                && !matches!(
-                                    parameter.pattern,
-                                    BindingPattern::BindingIdentifier(_)
-                                )
-                            {
-                                pattern_names(&parameter.pattern, &mut |name| names.push(name));
-                            }
-                        },
-                        |visible| collect_block_collisions(&handler.body.body, visible, collisions),
-                    );
-                }
-                if let Some(finalizer) = &statement.finalizer {
-                    collect_block_collisions(&finalizer.body, visible, collisions);
-                }
-            }
-            _ => {}
+            _ => collect_nested_collisions(statement, visible, collisions),
         }
+    }
+}
+
+/// The collisions of a statement whose bodies nest in a loop head, a label, a scope or a `try`.
+fn collect_nested_collisions<'a>(
+    statement: &Statement<'a>,
+    visible: &mut Vec<&'a str>,
+    collisions: &mut Vec<u32>,
+) {
+    match statement {
+        Statement::ForStatement(statement) => {
+            collect_for_collisions(statement, visible, collisions)
+        }
+        Statement::LabeledStatement(statement) => {
+            collect_annex_b_one(&statement.body, visible, collisions)
+        }
+        Statement::WithStatement(statement) => {
+            collect_annex_b_one(&statement.body, visible, collisions)
+        }
+        Statement::WhileStatement(statement) => {
+            collect_annex_b_one(&statement.body, visible, collisions)
+        }
+        Statement::DoWhileStatement(statement) => {
+            collect_annex_b_one(&statement.body, visible, collisions)
+        }
+        Statement::SwitchStatement(statement) => {
+            let cases = || statement.cases.iter().map(|case| &case.consequent[..]);
+            collect_scope_collisions(cases, visible, collisions);
+        }
+        Statement::TryStatement(statement) => {
+            collect_try_collisions(statement, visible, collisions)
+        }
+        _ => {}
+    }
+}
+
+/// The collisions of a `for` statement's head bindings with the names its body's functions take.
+fn collect_for_collisions<'a>(
+    statement: &oxc_ast::ast::ForStatement<'a>,
+    visible: &mut Vec<&'a str>,
+    collisions: &mut Vec<u32>,
+) {
+    with_names(
+        visible,
+        |names| {
+            if let Some(oxc_ast::ast::ForStatementInit::VariableDeclaration(declaration)) =
+                &statement.init
+                && declaration.kind != VariableDeclarationKind::Var
+            {
+                declaration
+                    .declarations
+                    .iter()
+                    .for_each(|item| pattern_names(&item.id, &mut |name| names.push(name)));
+            }
+        },
+        |visible| collect_annex_b_one(&statement.body, visible, collisions),
+    )
+}
+
+/// The collisions of a `try` statement: its block, its catch parameter's names and body, and its
+/// `finally` block.
+fn collect_try_collisions<'a>(
+    statement: &oxc_ast::ast::TryStatement<'a>,
+    visible: &mut Vec<&'a str>,
+    collisions: &mut Vec<u32>,
+) {
+    collect_block_collisions(&statement.block.body, visible, collisions);
+    if let Some(handler) = &statement.handler {
+        with_names(
+            visible,
+            |names| {
+                if let Some(parameter) = &handler.param
+                    && !matches!(parameter.pattern, BindingPattern::BindingIdentifier(_))
+                {
+                    pattern_names(&parameter.pattern, &mut |name| names.push(name));
+                }
+            },
+            |visible| collect_block_collisions(&handler.body.body, visible, collisions),
+        );
+    }
+    if let Some(finalizer) = &statement.finalizer {
+        collect_block_collisions(&finalizer.body, visible, collisions);
     }
 }
 
