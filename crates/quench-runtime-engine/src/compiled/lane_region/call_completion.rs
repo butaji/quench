@@ -836,24 +836,7 @@ impl Lowering<'_, '_> {
         aliases: &BitSet,
         boundaries: &BitSet,
     ) -> bool {
-        let operator = match () {
-            _ if matches!(
-                crate::compiled::decoded(instruction),
-                Some(quench_runtime::staged::Operation::CompareJump { .. })
-            ) =>
-            {
-                Some(instruction.binary_operator_field())
-            }
-            _ if quench_runtime::staged::meaning::means(
-                instruction,
-                quench_runtime::staged::meaning::Meaning::NumericBinary,
-            ) =>
-            {
-                Some(instruction.binary_operator())
-            }
-            _ => None,
-        };
-        let Some(operator) = operator else {
+        let Some(operator) = numbers::int32_operator(instruction) else {
             return false;
         };
         let operands = [instruction.operand_b(), instruction.operand_c()];
