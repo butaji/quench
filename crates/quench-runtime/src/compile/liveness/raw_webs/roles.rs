@@ -24,15 +24,7 @@ fn wasm_operation_roles(instruction: WideInstruction, operation: WasmOperation) 
         // `Value` alike (a boxed payload's bits are a NaN, `Value::float_bits64`): its
         // operands join no web and box none.
         operation if nan_agnostic(operation) => {
-            let read = match operation {
-                WasmOperation::FloatBinary { .. } => vec![b, instruction.c()],
-                _ => vec![b],
-            };
-            return Some(Roles::Wide {
-                uses,
-                definitions,
-                neutral_uses: read,
-            });
+            return Some(nan_agnostic_roles(instruction, operation, definitions));
         }
         WasmOperation::Unary { .. }
         | WasmOperation::FloatUnary { .. }
@@ -53,6 +45,24 @@ fn wasm_operation_roles(instruction: WideInstruction, operation: WasmOperation) 
         definitions,
         neutral_uses: vec![],
     });
+}
+
+/// The roles of a NaN-agnostic float operator: its operands are read neutrally and define `definitions`.
+fn nan_agnostic_roles(
+    instruction: WideInstruction,
+    operation: WasmOperation,
+    definitions: Vec<u16>,
+) -> Roles {
+    let b = instruction.b();
+    let read = match operation {
+        WasmOperation::FloatBinary { .. } => vec![b, instruction.c()],
+        _ => vec![b],
+    };
+    Roles::Wide {
+        uses: vec![],
+        definitions,
+        neutral_uses: read,
+    }
 }
 
 /// The roles of `instruction`, or `None` where it touches every register boxed. `constant_neutral`
@@ -90,9 +100,15 @@ fn trait_roles(
     returns_wide: bool,
     rewritten: bool,
 ) -> Option<Roles> {
-    let op = instruction.op();
+    copy_roles(instruction)
+        .or_else(|| neutral_roles(instruction, constant_neutral, rewritten))
+        .or_else(|| return_roles(instruction, returns_wide, rewritten))
+}
+
+/// The roles of a register copy or a select: the destination takes each source.
+fn copy_roles(instruction: WideInstruction) -> Option<Roles> {
     let (a, b) = (instruction.a(), instruction.b());
-    let traits = op.traits();
+    let traits = instruction.op().traits();
     if traits.has(Traits::REGISTER_COPY) {
         Some(Roles::Copy {
             destination: a,
@@ -103,11 +119,36 @@ fn trait_roles(
             destination: a,
             sources: vec![b, instruction.c()],
         })
-    } else if (traits.has(Traits::CONSTANT_LOAD) || traits.has(Traits::REGISTER_FILL))
+    } else {
+        None
+    }
+}
+
+/// The roles of a constant load or a register fill whose word is neutral.
+fn neutral_roles(
+    instruction: WideInstruction,
+    constant_neutral: &dyn Fn(usize) -> bool,
+    rewritten: bool,
+) -> Option<Roles> {
+    let traits = instruction.op().traits();
+    if (traits.has(Traits::CONSTANT_LOAD) || traits.has(Traits::REGISTER_FILL))
         && (rewritten || constant_neutral(instruction.constant_index()))
     {
         Some(Roles::Neutral)
-    } else if (traits.has(Traits::RETURN_VALUE) && returns_wide && !rewritten)
+    } else {
+        None
+    }
+}
+
+/// The roles of a return of a wide value.
+fn return_roles(
+    instruction: WideInstruction,
+    returns_wide: bool,
+    rewritten: bool,
+) -> Option<Roles> {
+    let a = instruction.a();
+    let traits = instruction.op().traits();
+    if (traits.has(Traits::RETURN_VALUE) && returns_wide && !rewritten)
         || (traits.has(Traits::RETURN_FAMILY) && traits.has(Traits::RAW_FORM))
     {
         Some(Roles::Wide {

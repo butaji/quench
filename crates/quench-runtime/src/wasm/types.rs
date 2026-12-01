@@ -308,42 +308,12 @@ impl WasmTypes {
                 HeapType::Concrete(UnpackedIndex::Module(source))
                 | HeapType::Exact(UnpackedIndex::Module(source)),
                 HeapType::Abstract { shared: false, ty },
-            ) => self.get(source as usize).is_some_and(|declaration| {
-                !declaration.composite_type.shared
-                    && matches!(
-                        (ty, &declaration.composite_type.inner),
-                        (
-                            wasmparser::AbstractHeapType::Func,
-                            CompositeInnerType::Func(_)
-                        ) | (
-                            wasmparser::AbstractHeapType::Any | wasmparser::AbstractHeapType::Eq,
-                            CompositeInnerType::Struct(_) | CompositeInnerType::Array(_),
-                        ) | (
-                            wasmparser::AbstractHeapType::Struct,
-                            CompositeInnerType::Struct(_)
-                        ) | (
-                            wasmparser::AbstractHeapType::Array,
-                            CompositeInnerType::Array(_)
-                        )
-                    )
-            }),
+            ) => self.module_type_within_abstract(source, ty),
             (
                 HeapType::Abstract { shared: false, ty },
                 HeapType::Concrete(UnpackedIndex::Module(target))
                 | HeapType::Exact(UnpackedIndex::Module(target)),
-            ) => other.get(target as usize).is_some_and(|declaration| {
-                !declaration.composite_type.shared
-                    && matches!(
-                        (ty, &declaration.composite_type.inner),
-                        (
-                            wasmparser::AbstractHeapType::None,
-                            CompositeInnerType::Struct(_) | CompositeInnerType::Array(_)
-                        ) | (
-                            wasmparser::AbstractHeapType::NoFunc,
-                            CompositeInnerType::Func(_)
-                        )
-                    )
-            }),
+            ) => Self::abstract_within_module_type(other, ty, target),
             (
                 HeapType::Abstract {
                     shared: false,
@@ -353,25 +323,57 @@ impl WasmTypes {
                     shared: false,
                     ty: target,
                 },
-            ) => {
-                use wasmparser::AbstractHeapType::*;
-                source == target
-                    || matches!(
-                        (source, target),
-                        (Eq | I31 | Struct | Array | None, Any)
-                            | (I31 | Struct | Array | None, Eq)
-                            | (None, I31 | Struct | Array)
-                            | (NoFunc, Func)
-                            | (NoExtern, Extern)
-                            | (NoExn, Exn)
-                    )
-            }
+            ) => abstract_heap_subtype(source, target),
             (
                 HeapType::Exact(UnpackedIndex::Module(source)),
                 HeapType::Exact(UnpackedIndex::Module(target)),
             ) => self.equivalent(source as usize, other, target as usize),
             _ => false,
         }
+    }
+
+    /// Whether the declaration at `index` is an unshared type within the abstract heap type `ty`.
+    fn module_type_within_abstract(&self, index: u32, ty: wasmparser::AbstractHeapType) -> bool {
+        self.get(index as usize).is_some_and(|declaration| {
+            !declaration.composite_type.shared
+                && matches!(
+                    (ty, &declaration.composite_type.inner),
+                    (
+                        wasmparser::AbstractHeapType::Func,
+                        CompositeInnerType::Func(_)
+                    ) | (
+                        wasmparser::AbstractHeapType::Any | wasmparser::AbstractHeapType::Eq,
+                        CompositeInnerType::Struct(_) | CompositeInnerType::Array(_),
+                    ) | (
+                        wasmparser::AbstractHeapType::Struct,
+                        CompositeInnerType::Struct(_)
+                    ) | (
+                        wasmparser::AbstractHeapType::Array,
+                        CompositeInnerType::Array(_)
+                    )
+                )
+        })
+    }
+
+    /// Whether the abstract heap type `ty` is within the unshared declaration at `target` of `other`.
+    fn abstract_within_module_type(
+        other: &Self,
+        ty: wasmparser::AbstractHeapType,
+        target: u32,
+    ) -> bool {
+        other.get(target as usize).is_some_and(|declaration| {
+            !declaration.composite_type.shared
+                && matches!(
+                    (ty, &declaration.composite_type.inner),
+                    (
+                        wasmparser::AbstractHeapType::None,
+                        CompositeInnerType::Struct(_) | CompositeInnerType::Array(_)
+                    ) | (
+                        wasmparser::AbstractHeapType::NoFunc,
+                        CompositeInnerType::Func(_)
+                    )
+                )
+        })
     }
 
     /// Whether a declaration is equivalent to an embedding's implicit final
@@ -471,4 +473,22 @@ impl WasmTypes {
 enum Edge {
     Local(usize),
     External { origin: usize, member: usize },
+}
+
+/// Whether the unshared abstract heap type `source` is a subtype of `target`.
+fn abstract_heap_subtype(
+    source: wasmparser::AbstractHeapType,
+    target: wasmparser::AbstractHeapType,
+) -> bool {
+    use wasmparser::AbstractHeapType::*;
+    source == target
+        || matches!(
+            (source, target),
+            (Eq | I31 | Struct | Array | None, Any)
+                | (I31 | Struct | Array | None, Eq)
+                | (None, I31 | Struct | Array)
+                | (NoFunc, Func)
+                | (NoExtern, Extern)
+                | (NoExn, Exn)
+        )
 }

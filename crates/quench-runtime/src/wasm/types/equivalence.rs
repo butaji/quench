@@ -112,26 +112,36 @@ impl Equivalence<'_> {
                 right_composite.describes_idx,
                 origins,
             )
-            && match (&left_composite.inner, &right_composite.inner) {
-                (CompositeInnerType::Func(left), CompositeInnerType::Func(right)) => {
-                    self.values(left.params(), right.params(), origins)
-                        && self.values(left.results(), right.results(), origins)
-                }
-                (CompositeInnerType::Struct(left), CompositeInnerType::Struct(right)) => {
-                    left.fields.len() == right.fields.len()
-                        && left
-                            .fields
-                            .iter()
-                            .zip(&right.fields)
-                            .all(|(left, right)| self.field(left, right, origins))
-                }
-                (CompositeInnerType::Array(left), CompositeInnerType::Array(right)) => {
-                    self.field(&left.0, &right.0, origins)
-                }
-                (CompositeInnerType::Cont(left), CompositeInnerType::Cont(right)) => {
-                    self.indices([left.0.unpack(), right.0.unpack()], origins)
-                }
-                _ => false,
+            && self.composite_inner(&left_composite.inner, &right_composite.inner, origins)
+    }
+
+    /// Whether two composite inner types of the same kind are subtypes of each other.
+    fn composite_inner(
+        &mut self,
+        left: &CompositeInnerType,
+        right: &CompositeInnerType,
+        origins: [usize; 2],
+    ) -> bool {
+        match (left, right) {
+            (CompositeInnerType::Func(left), CompositeInnerType::Func(right)) => {
+                self.values(left.params(), right.params(), origins)
+                    && self.values(left.results(), right.results(), origins)
             }
+            (CompositeInnerType::Struct(left), CompositeInnerType::Struct(right)) => {
+                left.fields.len() == right.fields.len()
+                    && left
+                        .fields
+                        .iter()
+                        .zip(&right.fields)
+                        .all(|(left, right)| self.field(left, right, origins))
+            }
+            (CompositeInnerType::Array(left), CompositeInnerType::Array(right)) => {
+                self.field(&left.0, &right.0, origins)
+            }
+            (CompositeInnerType::Cont(left), CompositeInnerType::Cont(right)) => {
+                self.indices([left.0.unpack(), right.0.unpack()], origins)
+            }
+            _ => false,
+        }
     }
 }
