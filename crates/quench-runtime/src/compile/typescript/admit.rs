@@ -661,6 +661,14 @@ fn declared_kind<'d>(
 fn ambient_kind<'d>(
     declaration: &'d Declaration<'_>,
 ) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
+    ambient_callable_or_enum_kind(declaration)
+        .or_else(|| ambient_namespace_or_alias_kind(declaration))
+}
+
+/// The kind, name and span of an ambient function, class or enum.
+fn ambient_callable_or_enum_kind<'d>(
+    declaration: &'d Declaration<'_>,
+) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
     Some(match declaration {
         Declaration::FunctionDeclaration(function)
             if function.declare || function.body.is_none() =>
@@ -681,6 +689,15 @@ fn ambient_kind<'d>(
             Some(enumeration.id.name.as_str()),
             enumeration.span,
         ),
+        _ => return None,
+    })
+}
+
+/// The kind, name and span of an ambient namespace or an import-type alias.
+fn ambient_namespace_or_alias_kind<'d>(
+    declaration: &'d Declaration<'_>,
+) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
+    Some(match declaration {
         Declaration::TSNamespaceDeclaration(namespace)
             if namespace.declare || !namespace_instantiated(namespace) =>
         {

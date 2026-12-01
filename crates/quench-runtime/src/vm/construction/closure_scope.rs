@@ -366,14 +366,24 @@ impl Vm {
             name: name_shape,
             prototype: prototype_shapes,
         };
+        self.record_shared_closure_shapes(parts, prototype_atom, recorded);
+        self.capture_fresh_closure_name(function, parts.plan_name);
+        Ok(())
+    }
+
+    /// Records `recorded` as the shapes of the closures `parts` describes, when they are ordinary and shared.
+    fn record_shared_closure_shapes(
+        &mut self,
+        parts: &ClosureParts,
+        prototype_atom: Option<Atom>,
+        recorded: ClosureShapes,
+    ) {
         if parts.ordinary
             && (parts.prototype.is_none() || prototype_atom.is_some())
             && self.closure_shapes_shared(recorded)
         {
             self.closure_shapes[parts.shapes_key] = Some(recorded);
         }
-        self.capture_fresh_closure_name(function, parts.plan_name);
-        Ok(())
     }
 
     /// Defines `function`'s own `prototype` as `prototype`, and for a non-generator its

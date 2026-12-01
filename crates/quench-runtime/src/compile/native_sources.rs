@@ -299,19 +299,23 @@ impl NativeJsCompiler {
         self.compile_source_request(key)
     }
 
+    /// Whether the first part of a native source request names this compiler's specialization.
+    fn specialization_matches(&self, parts: &[&str]) -> bool {
+        parts.first().copied()
+            == Some(if self.specialized {
+                "specialized"
+            } else {
+                "unspecialized"
+            })
+    }
+
     /// Syntax errors are residual guest failures; producer failures stop emission.
     pub fn compile_source_request(
         &mut self,
         key: &NativeSourceKey,
     ) -> Result<NativeSourceCompilation, String> {
         let parts: Vec<_> = key.parts().collect();
-        if parts.first().copied()
-            != Some(if self.specialized {
-                "specialized"
-            } else {
-                "unspecialized"
-            })
-        {
+        if !self.specialization_matches(&parts) {
             return Err("native source specialization does not match compiler".into());
         }
         let compiled = match parts.as_slice() {
