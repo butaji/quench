@@ -62,16 +62,7 @@ impl Dump {
         let runs = cut_runs(&pages, data);
         debug_assert_eq!(runs.len(), count);
         put(&mut header, runs.len() as u64);
-        for (address, length, place, mapped) in &runs {
-            put(
-                &mut header,
-                address | (u64::from(*mapped) << MAPPED_FLAG_BIT),
-            );
-            put(
-                &mut header,
-                (length << RUN_LENGTH_SHIFT) | (place / PAGE as u64),
-            );
-        }
+        put_runs(&mut header, &runs);
         let length = header.len() as u64;
         header[HEADER_LENGTH_FIELD].copy_from_slice(&length.to_le_bytes());
         let mut out = header;
@@ -317,5 +308,13 @@ fn hole_before(pages: &[(u64, bool, Place)], address: u64, mapped: bool) -> u64 
             address - last - PAGE as u64
         }
         _ => u64::MAX,
+    }
+}
+
+/// Appends each run's address and mapped flag, then its length and place, to `header`.
+fn put_runs(header: &mut Vec<u8>, runs: &[(u64, u64, u64, bool)]) {
+    for (address, length, place, mapped) in runs {
+        put(header, address | (u64::from(*mapped) << MAPPED_FLAG_BIT));
+        put(header, (length << RUN_LENGTH_SHIFT) | (place / PAGE as u64));
     }
 }
