@@ -64,7 +64,7 @@ impl Vm {
         self.set_builtin_value_named(prototype, "constructor", constructor)
     }
 
-    pub(super) fn set_constructor_prototype_attributes(&mut self, constructor: Value) {
+    pub(in crate::vm) fn set_constructor_prototype_attributes(&mut self, constructor: Value) {
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
             constructor,
