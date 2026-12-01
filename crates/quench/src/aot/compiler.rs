@@ -302,9 +302,11 @@ fn write_builtin_table(
 /// Write the Node loader's module assets into the catalog: the entry, files, resolutions,
 /// views and linked module sources. A core image has no loader, so it writes none.
 mod module_assets;
+mod units;
 use module_assets::{
     write_file_assets, write_imports, write_modules, write_resolutions, write_views,
 };
+use units::*;
 
 fn write_module_assets(
     catalog: &mut fs::File,
@@ -487,35 +489,6 @@ impl SourceManifest {
             assets: self.assets,
         })
     }
-}
-
-/// Compiles each recorded unit with `compiler`, splitting the compiled units from the deferred
-/// syntax errors, in the units' order.
-fn compile_units(
-    compiler: &mut NativeJsCompiler,
-    keys: BTreeSet<NativeSourceKey>,
-) -> Result<(Vec<CompiledSource>, Vec<DeferredSourceSyntaxError>), String> {
-    let mut units = Vec::new();
-    let mut syntax_errors = Vec::new();
-    for key in keys {
-        let compiled = if key.is_function_constructor() {
-            compiler.compile_function_source(&key)
-        } else {
-            compiler
-                .compile_source(&key)
-                .map(NativeSourceCompilation::Program)
-        }
-        .map_err(|error| format!("{}: {error}", key.name()))?;
-        match compiled {
-            NativeSourceCompilation::Program(program) => {
-                units.push(CompiledSource { key, program })
-            }
-            NativeSourceCompilation::SyntaxError(message) => {
-                syntax_errors.push(DeferredSourceSyntaxError { key, message })
-            }
-        }
-    }
-    Ok((units, syntax_errors))
 }
 
 #[cfg(test)]
