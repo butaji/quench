@@ -440,10 +440,11 @@
 ../../quench-runtime-engine/src/compiled/static_loops.rs Operation:CompareJump 4
 ../../quench-runtime-engine/src/compiled/static_loops.rs Operation:Jump 2
 ../../quench-runtime-engine/src/compiled/static_loops.rs Operation:JumpIf 1
-../../quench-runtime-engine/src/compiled/static_loops.rs Operation:LoadLocalChecked 1
-../../quench-runtime-engine/src/compiled/static_loops.rs Operation:LoadLocalPlain 1
-../../quench-runtime-engine/src/compiled/static_loops.rs Operation:Move 2
-../../quench-runtime-engine/src/compiled/static_loops.rs Operation:Number 4
+../../quench-runtime-engine/src/compiled/static_loops.rs Operation:Number 2
+../../quench-runtime-engine/src/compiled/static_loops/fold.rs Operation:LoadLocalChecked 1
+../../quench-runtime-engine/src/compiled/static_loops/fold.rs Operation:LoadLocalPlain 1
+../../quench-runtime-engine/src/compiled/static_loops/fold.rs Operation:Move 2
+../../quench-runtime-engine/src/compiled/static_loops/fold.rs Operation:Number 2
 ../../quench-runtime-engine/src/dispatch_fast.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/array_steps.rs fn:lane_* 2
 ../../quench-runtime-engine/src/dispatch_fast/captures_and_literals.rs fn:lane_* 1
