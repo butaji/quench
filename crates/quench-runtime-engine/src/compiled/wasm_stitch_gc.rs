@@ -162,17 +162,22 @@ fn allocating(pc: usize, instruction: WideInstruction, world: &World<'_>) -> Opt
         descriptor.as_ptr() as usize as u64,
         0,
     ];
+    Some(vec![allocation_row(holes)])
+}
+
+/// The row of the GC allocation callout, with its `holes`.
+fn allocation_row(holes: [u64; 5]) -> Planned {
     let name = leak(codes::wasm_name((
         codes::GC_ALLOCATE,
         0,
         codes::W64,
         codes::REGISTER,
     )));
-    Some(vec![Planned {
+    Planned {
         stencil: name,
         holes: padded_holes(holes),
         taken: None,
-    }])
+    }
 }
 
 /// The rows of the GC operation `op` of `instruction` at `pc`, or `None` where it has none (a
