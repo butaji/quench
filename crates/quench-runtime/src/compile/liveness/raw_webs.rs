@@ -294,8 +294,7 @@ fn wide_groups(
     wide_group
 }
 
-/// One instruction's share of the webs: its definitions flow on, its roles join their nodes, and
-/// what they leave uncovered is boxed. Returns its wide group, if it has one.
+/// One instruction's share of the webs, returning its wide group if it has one.
 fn web_step(
     classes: &mut Classes,
     defined: &mut [Option<u32>],

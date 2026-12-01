@@ -25,13 +25,7 @@ fn validate_statement(statement: &Statement<'_>, inherited_strict: bool) -> Opti
             return Some("SyntaxError: strict-reserved function name".into());
         }
         Statement::VariableDeclaration(declaration) if inherited_strict => {
-            let mut names = Vec::new();
-            for item in &declaration.declarations {
-                collect_pattern_names(&item.id, &mut names);
-            }
-            if names.iter().any(|name| strict_reserved(name)) {
-                return Some("SyntaxError: strict-reserved binding identifier".into());
-            }
+            return reserved_binding_error(declaration);
         }
         Statement::FunctionDeclaration(function) => {
             return function_body_error(function, inherited_strict);
@@ -48,6 +42,18 @@ fn validate_statement(statement: &Statement<'_>, inherited_strict: bool) -> Opti
         _ => {}
     }
     None
+}
+
+/// The early error of a strict declaration whose bindings name a reserved word, if any.
+fn reserved_binding_error(declaration: &oxc_ast::ast::VariableDeclaration<'_>) -> Option<String> {
+    let mut names = Vec::new();
+    for item in &declaration.declarations {
+        collect_pattern_names(&item.id, &mut names);
+    }
+    names
+        .iter()
+        .any(|name| strict_reserved(name))
+        .then(|| "SyntaxError: strict-reserved binding identifier".into())
 }
 
 /// The early error of a function declaration's body, strict if the function is.
