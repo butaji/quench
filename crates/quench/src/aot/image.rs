@@ -584,35 +584,38 @@ fn bootstrap_inputs(
         .arg(&bootstrap)
         .args(graph.snapshot_builtins());
     crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut worker);
-    Ok(
-        match quench_runtime::native_link::checked_output(
-            &mut worker,
-            "native bootstrap preparation",
-        ) {
-            Ok(_) => {
-                let mut catalog = fs::OpenOptions::new()
-                    .append(true)
-                    .open(inputs.catalog())
-                    .map_err(|error| error.to_string())?;
-                writeln!(catalog, "const _: () = assert!(quench::aot::BOOTSTRAP_ABI == {:#x}, \"native bootstrap host ABI mismatch\");", super::BOOTSTRAP_ABI)
-                .map_err(|error| error.to_string())?;
-                report["bootstrap"] = json!({"status": "prepared", "builtins": graph.snapshot_builtins(), "bytes": fs::metadata(&bootstrap).map_err(|error| error.to_string())?.len(),
-                "configuration": "neutral", "namespace": "native entry atom IDs preserved", "host_abi": format!("{:#x}", super::BOOTSTRAP_ABI),
-                // The code the startup heap's programs carry, which runs on the interpreter.
-                "heap_code": fs::read(bootstrap.with_extension("code")).ok().and_then(|code| serde_json::from_slice::<Value>(&code).ok())});
-                let held = serde_json::from_slice(
-                    &fs::read(bootstrap.with_extension("operations"))
-                        .map_err(|error| error.to_string())?,
-                )
-                .map_err(|error| error.to_string())?;
-                (inputs.with_bootstrap(bootstrap), Some(held))
-            }
-            Err(error) => {
-                report["bootstrap"] = json!({"status": "unavailable", "diagnostic": error});
-                (inputs, None)
-            }
-        },
+    match quench_runtime::native_link::checked_output(&mut worker, "native bootstrap preparation") {
+        Ok(_) => record_bootstrap(graph, bootstrap, inputs, report),
+        Err(error) => {
+            report["bootstrap"] = json!({"status": "unavailable", "diagnostic": error});
+            Ok((inputs, None))
+        }
+    }
+}
+
+/// Records a prepared bootstrap: the catalog's ABI assertion, the report, and the held operations of
+/// the snapshot's heap, with the bootstrap file as the inputs' own.
+fn record_bootstrap(
+    graph: &DependencyGraph,
+    bootstrap: PathBuf,
+    inputs: NativeImageInputs,
+    report: &mut Value,
+) -> Result<(NativeImageInputs, Option<super::prefix::HeldOperations>), String> {
+    let mut catalog = fs::OpenOptions::new()
+        .append(true)
+        .open(inputs.catalog())
+        .map_err(|error| error.to_string())?;
+    writeln!(catalog, "const _: () = assert!(quench::aot::BOOTSTRAP_ABI == {:#x}, \"native bootstrap host ABI mismatch\");", super::BOOTSTRAP_ABI)
+        .map_err(|error| error.to_string())?;
+    report["bootstrap"] = json!({"status": "prepared", "builtins": graph.snapshot_builtins(), "bytes": fs::metadata(&bootstrap).map_err(|error| error.to_string())?.len(),
+        "configuration": "neutral", "namespace": "native entry atom IDs preserved", "host_abi": format!("{:#x}", super::BOOTSTRAP_ABI),
+        // The code the startup heap's programs carry, which runs on the interpreter.
+        "heap_code": fs::read(bootstrap.with_extension("code")).ok().and_then(|code| serde_json::from_slice::<Value>(&code).ok())});
+    let held = serde_json::from_slice(
+        &fs::read(bootstrap.with_extension("operations")).map_err(|error| error.to_string())?,
     )
+    .map_err(|error| error.to_string())?;
+    Ok((inputs.with_bootstrap(bootstrap), Some(held)))
 }
 
 /// Link the staged image with the driver of its host: the Node host's loader image, or the
