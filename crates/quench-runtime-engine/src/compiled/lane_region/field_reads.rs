@@ -316,6 +316,25 @@ impl Lowering<'_, '_> {
         self.define_read_value(state, (pc, instruction), (value, ty), exit);
     }
 
+    /// A slot that has held doubles, read only by Number operations: prove Number here,
+    /// once, and keep the double view, so its arithmetic takes the double operation first.
+    fn prove_number_read(
+        &mut self,
+        state: &mut State,
+        (pc, instruction): (usize, WideInstruction),
+        (destination, ty): (Register, Type),
+        exit: ir::Block,
+    ) {
+        if ty != Type::INT32
+            && number_read(self.inputs.program, self.inputs.fields, instruction)
+            && self
+                .demand_from(pc + 1, usize::from(destination))
+                .numeric_only()
+        {
+            self.number(state, destination, exit);
+        }
+    }
+
     /// Defines `instruction`'s register as the `value` it read, of the slots' type `ty`: a raw
     /// double's Number, an int32 view, or a tagged value proved Number where only Number
     /// operations read it.
@@ -348,16 +367,7 @@ impl Lowering<'_, '_> {
             value,
             RegisterFact::definition(described, Representation::Tagged),
         );
-        // A slot that has held doubles, read only by Number operations: prove Number here,
-        // once, and keep the double view, so its arithmetic takes the double operation first.
-        if ty != Type::INT32
-            && number_read(self.inputs.program, self.inputs.fields, instruction)
-            && self
-                .demand_from(pc + 1, usize::from(destination))
-                .numeric_only()
-        {
-            self.number(state, destination, exit);
-        }
+        self.prove_number_read(state, (pc, instruction), (destination, ty), exit);
         if ty == Type::INT32 {
             let int = self.raw_unary(Unary::Narrow(Lane::I32), value);
             self.define_int_view(state, destination, value, int);

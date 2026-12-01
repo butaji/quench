@@ -614,6 +614,12 @@ impl Lowering<'_, '_> {
                     callee: None,
                 });
         }
+        self.order_hoisted_reads(instructions);
+    }
+
+    /// Orders each header's hoisted reads, so that callee reads and bindings precede their inlined captures.
+    fn order_hoisted_reads(&mut self, instructions: &[WideInstruction]) {
+        let unit = self.inputs.unit;
         // Field admissions establish the actual counterpart types used to select
         // capture views. Callee reads/bindings must precede their inlined captures.
         for reads in self.hoists.hoists.values_mut() {
