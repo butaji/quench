@@ -63,22 +63,14 @@ fn compile_command_preserves_pooled_source_reflection() {
 #[test]
 #[ignore = "explicit source-deleted typed field region qualification"]
 fn compile_command_preserves_typed_field_regions() {
-    use std::{fs, process::Command};
+    use std::fs;
     let source = include_str!("../../../quench-runtime/tests/fixtures/aot-field-regions.js");
     let directory =
         std::env::temp_dir().join(format!("quench-typed-fields-{}", std::process::id()));
     fs::create_dir(&directory).unwrap();
     let oracle_source = directory.join("oracle.cjs");
     fs::write(&oracle_source, source).unwrap();
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&oracle_source)
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
+    let oracle = run_field_region_oracle(&oracle_source);
     fs::remove_file(oracle_source).unwrap();
     let sdk = directory.join("support.jsonl");
     fs::write(&sdk, pinned_support_report()).unwrap();
@@ -97,49 +89,94 @@ fn compile_command_preserves_typed_field_regions() {
         fs::write(&entry, guest).unwrap();
         let binary = directory.join(format!("fields-{extension}"));
         let report = directory.join(format!("fields-{extension}.json"));
-        let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
-            .arg("compile")
-            .arg(&entry)
-            .arg("-o")
-            .arg(&binary)
-            .args(["--profile", "iteration", "--sdk-report"])
-            .arg(&sdk)
-            .arg("--report")
-            .arg(&report)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
+        compile_field_region_guest(&entry, &sdk, &binary, &report);
         fs::remove_dir_all(sources).unwrap();
-        let native = Command::new(&binary)
-            .env_clear()
-            .current_dir(&directory)
-            .output()
-            .unwrap();
-        assert_eq!(
-            native.status.code(),
-            oracle.status.code(),
-            "{}",
-            String::from_utf8_lossy(&native.stderr)
-        );
-        assert_eq!(native.stdout, oracle.stdout, "{extension}");
-        assert_eq!(native.stderr, oracle.stderr, "{extension}");
+        let native = run_field_region_binary(&binary, &directory);
+        assert_native_matches_oracle(&native, &oracle, extension);
         let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-        assert_eq!(report["execution_mode"], "native_only");
-        for capability in [
-            "source_compilation",
-            "js_source_frontend",
-            "bytecode_interpreter",
-            "jit",
-        ] {
-            assert_eq!(report[capability], false, "{capability}");
-        }
+        assert_field_region_report(&report);
         assert_reduced_payload(&report, &binary);
     }
     fs::remove_dir_all(directory).unwrap();
+}
+
+fn run_field_region_oracle(oracle_source: &std::path::PathBuf) -> std::process::Output {
+    use std::process::Command;
+    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .arg(&oracle_source)
+        .output()
+        .unwrap();
+    assert!(
+        oracle.status.success(),
+        "{}",
+        String::from_utf8_lossy(&oracle.stderr)
+    );
+    oracle
+}
+
+fn compile_field_region_guest(
+    entry: &std::path::PathBuf,
+    sdk: &std::path::PathBuf,
+    binary: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+) {
+    use std::process::Command;
+    let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", "iteration", "--sdk-report"])
+        .arg(&sdk)
+        .arg("--report")
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+}
+
+fn run_field_region_binary(
+    binary: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+) -> std::process::Output {
+    use std::process::Command;
+    let native = Command::new(&binary)
+        .env_clear()
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    native
+}
+
+fn assert_native_matches_oracle(
+    native: &std::process::Output,
+    oracle: &std::process::Output,
+    extension: &str,
+) {
+    assert_eq!(
+        native.status.code(),
+        oracle.status.code(),
+        "{}",
+        String::from_utf8_lossy(&native.stderr)
+    );
+    assert_eq!(native.stdout, oracle.stdout, "{extension}");
+    assert_eq!(native.stderr, oracle.stderr, "{extension}");
+}
+
+fn assert_field_region_report(report: &serde_json::Value) {
+    assert_eq!(report["execution_mode"], "native_only");
+    for capability in [
+        "source_compilation",
+        "js_source_frontend",
+        "bytecode_interpreter",
+        "jit",
+    ] {
+        assert_eq!(report[capability], false, "{capability}");
+    }
 }
 
 #[test]
