@@ -2098,21 +2098,8 @@ fn run_fixture(
     rounds: usize,
     timeout_ms: u64,
 ) -> FixtureRecord {
-    let (supported, unsupported): (Vec<_>, Vec<_>) = engines
-        .iter()
-        .map(|engine| (engine, suite.unsupported_reason(file, engine)))
-        .partition(|(_, reason)| reason.is_none());
-    let unsupported_engines = unsupported
-        .into_iter()
-        .filter_map(|(engine, reason)| Some((engine.name.to_string(), reason?)))
-        .collect::<BTreeMap<_, _>>();
-    let engines = &supported
-        .into_iter()
-        .map(|(engine, _)| engine.clone())
-        .collect::<Vec<_>>()[..];
+    let (mut engines, mut unsupported_engines) = split_supported(suite, file, engines);
     let materialized = suite.materialize(file);
-    let mut unsupported_engines: BTreeMap<String, String> = unsupported_engines;
-    let mut engines = engines.to_vec();
     let mut results = Vec::with_capacity(rounds);
     for round in 0..rounds {
         let order = rotated_order(&engines, round);
@@ -2161,6 +2148,28 @@ fn run_fixture(
         unsupported_engines,
         rounds: results,
     }
+}
+
+/// The engines that support `file` in `suite`, and the reasons, by engine name, that the others
+/// do not.
+fn split_supported(
+    suite: Suite,
+    file: &Path,
+    engines: &[EngineSpec],
+) -> (Vec<EngineSpec>, BTreeMap<String, String>) {
+    let (supported, unsupported): (Vec<_>, Vec<_>) = engines
+        .iter()
+        .map(|engine| (engine, suite.unsupported_reason(file, engine)))
+        .partition(|(_, reason)| reason.is_none());
+    let unsupported_engines = unsupported
+        .into_iter()
+        .filter_map(|(engine, reason)| Some((engine.name.to_string(), reason?)))
+        .collect::<BTreeMap<_, _>>();
+    let engines = supported
+        .into_iter()
+        .map(|(engine, _)| engine.clone())
+        .collect();
+    (engines, unsupported_engines)
 }
 
 /// A suite's runnable sources and the arguments that run them, per engine.
