@@ -53,18 +53,7 @@ pub fn load(manifest: &Path) -> Listed {
     let table =
         fs::read_to_string(manifest.join(OPCODE_TABLE)).expect("read the runtime's opcode table");
     let opcodes = opcode_names(&table);
-    let mut families = Vec::new();
-    let mut entries = Vec::new();
-    for line in LIST
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-    {
-        match line.strip_prefix(FAMILY_PREFIX) {
-            Some(rest) => families.push(family(line, rest, &opcodes)),
-            None => entries.push(line),
-        }
-    }
+    let (families, entries) = split_list(&opcodes);
     let refs: Vec<(&str, Family)> = families
         .iter()
         .map(|(name, family)| (name.as_str(), *family))
@@ -88,6 +77,23 @@ pub fn load(manifest: &Path) -> Listed {
         families,
         supernodes,
     }
+}
+
+/// The list's family lines, read as families, and its other lines, as the entries to read.
+fn split_list(opcodes: &[String]) -> (Vec<(String, Family)>, Vec<&'static str>) {
+    let mut families = Vec::new();
+    let mut entries = Vec::new();
+    for line in LIST
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    {
+        match line.strip_prefix(FAMILY_PREFIX) {
+            Some(rest) => families.push(family(line, rest, opcodes)),
+            None => entries.push(line),
+        }
+    }
+    (families, entries)
 }
 
 /// The rows the stencil library builds for the list: one per variant of each entry.
@@ -151,20 +157,7 @@ fn entry(
             "supernodes.txt: `{line}` is not `pattern | feeds | first places | second places | evidence`"
         )
     };
-    let labels = pattern
-        .rsplit_once(LINKS_OPEN)
-        .map_or(pattern, |(labels, _)| labels);
-    for label in labels.split(LABEL_SEPARATOR) {
-        let name = rules::opcode_of_label(label);
-        assert!(
-            opcodes.iter().any(|opcode| opcode == name),
-            "supernodes.txt: `{name}` in `{pattern}` is no opcode of the table"
-        );
-    }
-    assert!(
-        rules::parse(pattern, families).is_some(),
-        "supernodes.txt: `{pattern}` is not a pattern the library builds"
-    );
+    check_pattern(pattern, opcodes, families);
     let feeds = rules::feeds_of(feeds)
         .unwrap_or_else(|| panic!("supernodes.txt: `{line}` names no feeds of A or B"));
     let place = |name: &str| {
@@ -181,15 +174,45 @@ fn entry(
         places: [place(first), place(second)],
         evidence,
     };
+    let text = supernode_line(pattern, &feeds, first, second, evidence);
+    (supernode, text)
+}
+
+/// Checks that every label of `pattern` names an opcode of the table, and that the library builds
+/// the pattern.
+fn check_pattern(pattern: &str, opcodes: &[String], families: &[(&str, Family)]) {
+    let labels = pattern
+        .rsplit_once(LINKS_OPEN)
+        .map_or(pattern, |(labels, _)| labels);
+    for label in labels.split(LABEL_SEPARATOR) {
+        let name = rules::opcode_of_label(label);
+        assert!(
+            opcodes.iter().any(|opcode| opcode == name),
+            "supernodes.txt: `{name}` in `{pattern}` is no opcode of the table"
+        );
+    }
+    assert!(
+        rules::parse(pattern, families).is_some(),
+        "supernodes.txt: `{pattern}` is not a pattern the library builds"
+    );
+}
+
+/// The generated list's line of one supernode: its pattern, feeds, places and evidence.
+fn supernode_line(
+    pattern: &str,
+    feeds: &[impl std::fmt::Debug],
+    first: &str,
+    second: &str,
+    evidence: &str,
+) -> String {
     let feed_text: Vec<String> = feeds
         .iter()
         .map(|feed| format!("Operand::{feed:?}"))
         .collect();
-    let text = format!(
+    format!(
         "    Supernode {{ pattern: {pattern:?}, feeds: &[{}], places: [{first}, {second}], evidence: {evidence:?} }},\n",
         feed_text.join(", ")
-    );
-    (supernode, text)
+    )
 }
 
 /// The generated file: `FAMILIES`, then `SUPERNODES` with the entries' lines.

@@ -32,15 +32,7 @@ fn check_binding_prefix(body: &str, recovery: CallRecovery) {
         "let o={{}};o.unsafeProbe=function(){{{body}}};function run(o){{let r=o.unsafeProbe();if(r)return 11;return 12;}}"
     );
     let program = quench_runtime::Engine::specialize(&source, "non-restartable.js").unwrap();
-    let caller = program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
-        })
-        .unwrap();
+    let caller = binding_prefix_caller(&program);
     let targets = static_call_targets(&program);
     assert!(
         targets[caller].iter().any(|site| !site.is_empty()),
@@ -69,6 +61,19 @@ fn check_binding_prefix(body: &str, recovery: CallRecovery) {
     .unwrap();
     assert_eq!(unit.frames.len(), 1, "exact recovery admits {body}");
     assert_eq!(unit.frames[0].recovery, recovery, "{body}");
+}
+
+fn binding_prefix_caller(program: &quench_runtime::ResidualProgram) -> usize {
+    let caller = program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "run")
+        })
+        .unwrap();
+    caller
 }
 
 #[test]

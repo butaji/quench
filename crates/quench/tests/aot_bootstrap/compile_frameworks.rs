@@ -79,12 +79,57 @@ pub(super) fn qualify_compile_command_frameworks(profile: &str, support: Option<
     use std::{fs, process::Command};
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/npm-perf/workloads");
     let app_root = fixtures.parent().unwrap().canonicalize().unwrap();
+    let node = framework_node_path();
+    let (directory, sdk_report) = prepare_framework_directory(profile, &support);
+    for fixture in [
+        "react-ssr.cjs",
+        "react-ssr.cts",
+        "next-route-generate.cjs",
+        "next-route-generate.cts",
+    ] {
+        let original = fixtures.join(fixture).canonicalize().unwrap();
+        let sources = directory.join(format!("{fixture}-sources"));
+        copy_framework_fixture(&original, &app_root, &sources);
+        let entry = sources.join(original.strip_prefix(&app_root).unwrap());
+        let executable = directory.join(fixture);
+        let report = directory.join(format!("{fixture}.json"));
+        compile_framework_entry(
+            &entry,
+            &executable,
+            &report,
+            &sdk_report,
+            &support,
+            profile,
+            fixture,
+        );
+        let oracle = run_framework_native(Command::new(&node).arg(&entry), &directory, fixture);
+        fs::remove_dir_all(&sources).unwrap();
+        assert_eq!(
+            run_framework_native(&mut Command::new(&executable), &directory, fixture),
+            oracle
+        );
+        let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+        assert_framework_report(&report, &executable, profile);
+        report_framework_parity(fixture, &executable);
+    }
+}
+
+fn framework_node_path() -> String {
+    use std::process::Command;
     let node = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
         .args(["-p", "process.execPath"])
         .output()
         .unwrap();
     assert!(node.status.success());
     let node = String::from_utf8(node.stdout).unwrap().trim().to_owned();
+    node
+}
+
+fn prepare_framework_directory(
+    profile: &str,
+    support: &Option<String>,
+) -> (std::path::PathBuf, std::path::PathBuf) {
+    use std::fs;
     // Exercise spaces and commas through rustc and the platform linker.
     let directory = std::env::temp_dir().join(format!(
         "quench cli, frameworks-{profile}-{}",
@@ -95,83 +140,102 @@ pub(super) fn qualify_compile_command_frameworks(profile: &str, support: Option<
     if let Some(support) = &support {
         fs::write(&sdk_report, support).unwrap();
     }
-    for fixture in [
-        "react-ssr.cjs",
-        "react-ssr.cts",
-        "next-route-generate.cjs",
-        "next-route-generate.cts",
-    ] {
-        let original = fixtures.join(fixture).canonicalize().unwrap();
-        let mut manifest = SourceManifest::default();
-        let graph = manifest.add_module_graph(&original).unwrap();
-        let sources = directory.join(format!("{fixture}-sources"));
-        copy_graph_sources(&graph, &app_root, &sources);
-        let entry = sources.join(original.strip_prefix(&app_root).unwrap());
-        let executable = directory.join(fixture);
-        let report = directory.join(format!("{fixture}.json"));
-        let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
+    (directory, sdk_report)
+}
+
+fn report_framework_parity(fixture: &str, executable: &std::path::PathBuf) {
+    eprintln!(
+        "compile command {fixture}: Node parity after source removal; executable={}",
+        executable.display()
+    );
+}
+
+fn copy_framework_fixture(
+    original: &std::path::PathBuf,
+    app_root: &std::path::PathBuf,
+    sources: &std::path::PathBuf,
+) {
+    let mut manifest = SourceManifest::default();
+    let graph = manifest.add_module_graph(&original).unwrap();
+    copy_graph_sources(&graph, &app_root, &sources);
+}
+
+fn compile_framework_entry(
+    entry: &std::path::PathBuf,
+    executable: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+    sdk_report: &std::path::PathBuf,
+    support: &Option<String>,
+    profile: &str,
+    fixture: &str,
+) {
+    use std::process::Command;
+    let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
+    compiler
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&executable)
+        .arg("--report")
+        .arg(&report);
+    if support.is_some() {
         compiler
-            .arg("compile")
-            .arg(&entry)
-            .arg("-o")
-            .arg(&executable)
-            .arg("--report")
-            .arg(&report);
-        if support.is_some() {
-            compiler
-                .args(["--profile", profile])
-                .arg("--sdk-report")
-                .arg(&sdk_report);
-        }
-        let compiled = compiler.output().unwrap();
-        assert!(
-            compiled.status.success(),
-            "compile {fixture}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let run = |command: &mut Command| {
-            let result = command
-                .env_clear()
-                .env("NODE_ENV", "release")
-                .env("QUENCH_BENCH_ROUNDS", "20")
-                .env("QUENCH_BENCH_WARMUPS", "5")
-                .current_dir(&directory)
-                .output()
-                .unwrap();
-            assert!(
-                result.status.success(),
-                "{fixture}: {}",
-                String::from_utf8_lossy(&result.stderr)
-            );
-            assert!(
-                result.stderr.is_empty(),
-                "{fixture}: {}",
-                String::from_utf8_lossy(&result.stderr)
-            );
-            let mut value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
-            value.as_object_mut().unwrap().remove("elapsedMs");
-            value.as_object_mut().unwrap().remove("operationsPerSecond");
-            value
-        };
-        let oracle = run(Command::new(&node).arg(&entry));
-        fs::remove_dir_all(&sources).unwrap();
-        assert_eq!(run(&mut Command::new(&executable)), oracle);
-        let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-        assert_reduced_payload(&report, &executable);
-        assert_eq!(report["status"], "compiled");
-        assert_eq!(report["execution_mode"], "native_only");
-        assert_eq!(report["source_compilation"], false);
-        assert_eq!(report["js_source_frontend"], false);
-        assert_eq!(report["bytecode_interpreter"], false);
-        assert_eq!(report["requested_support_profile"], profile);
-        assert_eq!(report["payload_minimal"], false);
-        assert!(report["sdk_source_views"].as_u64().unwrap() > 0);
-        assert!(!report["retained_support"].as_array().unwrap().is_empty());
-        eprintln!(
-            "compile command {fixture}: Node parity after source removal; executable={}",
-            executable.display()
-        );
+            .args(["--profile", profile])
+            .arg("--sdk-report")
+            .arg(&sdk_report);
     }
+    let compiled = compiler.output().unwrap();
+    assert!(
+        compiled.status.success(),
+        "compile {fixture}: {}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+}
+
+fn assert_framework_report(
+    report: &serde_json::Value,
+    executable: &std::path::PathBuf,
+    profile: &str,
+) {
+    assert_reduced_payload(&report, &executable);
+    assert_eq!(report["status"], "compiled");
+    assert_eq!(report["execution_mode"], "native_only");
+    assert_eq!(report["source_compilation"], false);
+    assert_eq!(report["js_source_frontend"], false);
+    assert_eq!(report["bytecode_interpreter"], false);
+    assert_eq!(report["requested_support_profile"], profile);
+    assert_eq!(report["payload_minimal"], false);
+    assert!(report["sdk_source_views"].as_u64().unwrap() > 0);
+    assert!(!report["retained_support"].as_array().unwrap().is_empty());
+}
+
+fn run_framework_native(
+    command: &mut std::process::Command,
+    directory: &std::path::Path,
+    fixture: &str,
+) -> serde_json::Value {
+    let result = command
+        .env_clear()
+        .env("NODE_ENV", "release")
+        .env("QUENCH_BENCH_ROUNDS", "20")
+        .env("QUENCH_BENCH_WARMUPS", "5")
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{fixture}: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        result.stderr.is_empty(),
+        "{fixture}: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let mut value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    value.as_object_mut().unwrap().remove("elapsedMs");
+    value.as_object_mut().unwrap().remove("operationsPerSecond");
+    value
 }
 
 pub(super) fn copy_graph_sources(
@@ -234,15 +298,7 @@ pub(super) fn write_typescript_esm_fixture(
 ) -> std::path::PathBuf {
     use std::fs;
     fs::create_dir_all(directory).unwrap();
-    fs::write(
-        directory.join("package.json"),
-        if extension == "mts" {
-            r#"{"type":"commonjs"}"#
-        } else {
-            r#"{"type":"module"}"#
-        },
-    )
-    .unwrap();
+    write_typescript_package_json(directory, extension);
     let entry = directory.join(format!("entry.{extension}"));
     fs::write(
         &entry,
@@ -266,6 +322,25 @@ console.log(JSON.stringify({result, asserted:asserted(false as unknown as number
 "#,
     )
     .unwrap();
+    write_typescript_support_modules(directory);
+    entry
+}
+
+fn write_typescript_package_json(directory: &std::path::Path, extension: &str) {
+    use std::fs;
+    fs::write(
+        directory.join("package.json"),
+        if extension == "mts" {
+            r#"{"type":"commonjs"}"#
+        } else {
+            r#"{"type":"module"}"#
+        },
+    )
+    .unwrap();
+}
+
+fn write_typescript_support_modules(directory: &std::path::Path) {
+    use std::fs;
     fs::write(
         directory.join("dep.mts"),
         r#"
@@ -284,5 +359,4 @@ globalThis.typedSideEffects = (globalThis.typedSideEffects || 0) + 1;
 ",
     )
     .unwrap();
-    entry
 }

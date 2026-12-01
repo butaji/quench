@@ -112,6 +112,11 @@ fn exits_land_in_the_cold_area_behind_the_hot_rows() {
     let head = thunk(Ending::Body, 0, 0).expect("a thunk").len();
     let (second, leave_at) = (head + hot.code.len(), head + 2 * hot.code.len());
     let stub = leave_at + leave.code.len() + routines[0].len();
+    assert_exit_landings(&code, head, second, leave_at, stub);
+    assert_eq!(code.len(), stub + EXIT_STUB_LEN);
+}
+
+fn assert_exit_landings(code: &[u8], head: usize, second: usize, leave_at: usize, stub: usize) {
     assert_eq!(
         jump_target(&code, head),
         stub,
@@ -122,5 +127,4 @@ fn exits_land_in_the_cold_area_behind_the_hot_rows() {
         leave_at,
         "the second row's exit is the leave row"
     );
-    assert_eq!(code.len(), stub + EXIT_STUB_LEN);
 }

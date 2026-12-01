@@ -132,6 +132,25 @@ fn c_string(argument: &OsString) -> Result<CString, String> {
     CString::new(argument.as_bytes()).map_err(|_| format!("{argument:?} contains a NUL byte"))
 }
 
+/// Waits for the child `pid` to be reaped, returning its wait status and its usage.
+fn wait_for_child(pid: libc::pid_t) -> Result<(i32, libc::rusage), String> {
+    let mut status = 0;
+    // SAFETY: an all-zero rusage is a valid value for wait4 to overwrite.
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    loop {
+        // SAFETY: wait4 writes the status and usage of the child it reaps.
+        let reaped = unsafe { libc::wait4(pid, &mut status, 0, &mut usage) };
+        if reaped == pid {
+            break;
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(format!("wait4: {error}"));
+        }
+    }
+    Ok((status, usage))
+}
+
 /// Spawns `command`, searching PATH, and waits for it; returns its status and peak RSS.
 fn run(command: &[OsString]) -> Result<(i32, i64), String> {
     let arguments = command
@@ -166,20 +185,7 @@ fn run(command: &[OsString]) -> Result<(i32, i64), String> {
             std::io::Error::from_raw_os_error(spawned)
         ));
     }
-    let mut status = 0;
-    // SAFETY: an all-zero rusage is a valid value for wait4 to overwrite.
-    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-    loop {
-        // SAFETY: wait4 writes the status and usage of the child it reaps.
-        let reaped = unsafe { libc::wait4(pid, &mut status, 0, &mut usage) };
-        if reaped == pid {
-            break;
-        }
-        let error = std::io::Error::last_os_error();
-        if error.kind() != std::io::ErrorKind::Interrupted {
-            return Err(format!("wait4: {error}"));
-        }
-    }
+    let (status, usage) = wait_for_child(pid)?;
     let code = if libc::WIFEXITED(status) {
         libc::WEXITSTATUS(status)
     } else {

@@ -2,8 +2,17 @@
 
 use super::*;
 
+#[path = "planning/holds.rs"]
+mod holds;
 #[path = "planning/lowered.rs"]
 mod lowered;
+#[path = "planning/units.rs"]
+mod units;
+use holds::*;
+#[path = "planning/publish.rs"]
+mod publish;
+use publish::*;
+use units::*;
 
 #[quench_macros::ext(CompiledLanePlanningVm)]
 impl Vm {
@@ -81,22 +90,7 @@ impl Vm {
             refuse(self, Refusal::InvalidBindings);
             return None;
         }
-        unit.frames
-            .iter()
-            .all(|frame| match frame.target.callee {
-                CalleeBinding::Identity(callee) | CalleeBinding::Forwarded { callee, .. } => {
-                    self.inlined_target_admitted_in_lane(program, callee, frame.target.function)
-                }
-                CalleeBinding::Function => {
-                    frame.recovery == lane_unit::CallRecovery::RestartCall
-                        && numeric_restartable(program, frame.target.function)
-                }
-            })
-            .then_some(unit)
-            .or_else(|| {
-                refuse(self, Refusal::FrameNotAdmitted);
-                None
-            })
+        admit_frames(self, program, unit)
     }
     /// Plans `function`'s lane body at `budget`: its unit, proofs and lowering, and the
     /// function the code generator compiles. `None` where it does not lower or runs nothing
@@ -184,31 +178,12 @@ impl Vm {
         gate: &PlanGate<'_>,
     ) -> Option<LanePrepared> {
         let unit = self.plan_unit_in_lane(program, function, targets, trips, generic, budget)?;
-        let entry = entry_pc(&unit, entry).or_else(|| {
-            refuse(self, Refusal::NoEntry);
-            None
-        })?;
+        let entry = entry_or_refuse(self, &unit, entry)?;
         let (left_at, entry_left) = left_places(&unit, generic, entry.unwrap_or(0));
-        let mut fields = self.unit_fields_in_lane(program, &unit, &left_at, view);
-        // Admitting the stores' writes once, here, widens what they widen; the fields then read the widened slots.
-        if !self.admit_lane_stores(lane_region::store_domains(&unit.instructions, |site| {
-            lane_region::site_loads(&fields, site).map(Vec::as_slice)
-        })) {
-            fields = self.unit_fields_in_lane(program, &unit, &left_at, view);
-        }
+        let fields = unit_fields_admitting_stores(self, program, &unit, &left_at, view);
         let global_reads = self.global_reads_in_lane(program, function, &unit);
-        let (direct, direct_sites) = unit_direct_calls(&unit, direct);
-        // What decides against a plan from its unit alone decides before its lowering, the most
-        // of a plan's cost (`PlanGate`).
-        if !gate(self, &unit, &fields, &direct) {
-            return None;
-        }
-        let closed = unit_closed(
-            &unit,
-            function,
-            |pc| direct_sites.contains_key(&pc),
-            targets,
-        );
+        let (direct, direct_sites) = gated_direct_calls(self, gate, &unit, &fields, direct)?;
+        let closed = unit_closed_with(&unit, function, &direct_sites, targets);
         Some(LanePrepared {
             unit,
             fields,
@@ -544,14 +519,7 @@ impl Vm {
         pending: Box<dyn std::any::Any>,
     ) -> Result<LaneBodyOutcome, (Vec<LaneExit>, usize)> {
         let pending = crate::compiled::pending_lane(pending);
-        if !pending.watch.is_published()
-            || pending.plan.direct.iter().any(|callee| {
-                callee
-                    .method
-                    .as_ref()
-                    .is_some_and(|method| !method.is_published())
-            })
-        {
+        if plan_is_stale(&pending) {
             return Ok(LaneBodyOutcome::Stale);
         }
         let key = pending.key;
@@ -568,35 +536,13 @@ impl Vm {
                     return Ok(LaneBodyOutcome::Stale);
                 }
                 pending.plan.lowered = lowered;
-                let watch = pending.watch.clone();
-                let (mut facts, _) = self.fact_watch();
-                facts.hold_roots(&watch, pending.plan.lowered.region.stable.roots.clone());
-                let watcher: Rc<dyn quench_runtime::code_dependencies::DependentCode> =
-                    watch.clone();
-                if !pending.plan.dependencies().subscribe(
-                    &pending.plan.lowered.region.stable,
-                    &watcher,
-                    &mut facts,
-                ) {
-                    refuse(self, Refusal::Dependencies);
+                if !subscribe_lowered(self, &pending) {
                     return Ok(LaneBodyOutcome::Declined);
                 }
                 let PendingLaneMethod { plan, .. } = *pending;
-                plan.finish(&code.code, code.scalar, code.proven)
-                    .and_then(|method| {
-                        let (mut facts, programs) = self.fact_watch();
-                        programs.publish_lane_method(method, &mut facts)
-                    })
-                    .inspect(|published| self.programs.note_installed_lane(key, published))
-                    .map_or(LaneBodyOutcome::Declined, LaneBodyOutcome::Published)
+                publish_finished(self, key, plan.finish(&code.code, code.scalar, code.proven))
             }
-            Ok(LaneCompile::Done(method)) => method
-                .and_then(|method| {
-                    let (mut facts, programs) = self.fact_watch();
-                    programs.publish_lane_method(method, &mut facts)
-                })
-                .inspect(|published| self.programs.note_installed_lane(key, published))
-                .map_or(LaneBodyOutcome::Declined, LaneBodyOutcome::Published),
+            Ok(LaneCompile::Done(method)) => publish_finished(self, key, method),
         })
     }
     /// Whether the VM answers now what `pending`'s plan took from it (`TakenFacts`): the facts
@@ -620,24 +566,6 @@ impl Vm {
                     crate::dispatch_fast::scalar_construct_plan(self, plan.callee.live()?)
                 })
         };
-        // A field's formed layout id (the view's own-field hint) is guarded where the code reads
-        // it, so a hint that moved since only leaves: the fields compare without it.
-        let unformed = |fields: &[Option<Vec<NativeFieldLoad>>]| {
-            fields
-                .iter()
-                .map(|loads| {
-                    loads.as_ref().map(|loads| {
-                        loads
-                            .iter()
-                            .map(|load| NativeFieldLoad {
-                                formed: None,
-                                ..*load
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .collect::<Vec<_>>()
-        };
         // A callee whose summary a withdrawal ended since the plan took it types a result the code no longer may.
         plan.direct
             .iter()
@@ -652,25 +580,10 @@ impl Vm {
                 &construct,
             ) == taken.tables
             && self.global_reads_in_lane(program, plan.function, &plan.unit) == taken.global_reads
-            && unformed(&self.unit_fields_in_lane(program, &plan.unit, &taken.left_at, None))
-                == unformed(&plan.fields)
-            && plan
-                .unit
-                .frames
-                .iter()
-                .map(|frame| {
-                    frame
-                        .target
-                        .identity()
-                        .map_or((0, 0), |callee| self.callee_capture_slots(callee))
-                })
-                .eq(taken.frame_captures.iter().copied())
-            && lowered
-                .region
-                .stable
-                .atoms
-                .iter()
-                .all(|atom| !self.method_cache_atoms.bits().contains(*atom as usize))
+            && unformed_fields(&self.unit_fields_in_lane(program, &plan.unit, &taken.left_at, None))
+                == unformed_fields(&plan.fields)
+            && frame_captures_hold(self, &plan.unit, &taken.frame_captures)
+            && method_cache_clear(self, lowered)
     }
     /// The scalar plan the construction at `pc` of `function` builds its receiver by: that of
     /// the one callee its site named (`dispatch_fast::scalar_construct_plan`).

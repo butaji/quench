@@ -45,22 +45,7 @@ pub(crate) fn recompile_source(
     program: &crate::bytecode::ResidualProgram,
     id: u32,
 ) -> Result<Recompiled, String> {
-    let replay = program
-        .replay
-        .as_deref()
-        .ok_or("the program keeps no replay")?;
-    let function_replay = replay
-        .functions
-        .get(&id)
-        .ok_or("the function is not replayable")?;
-    let source = program
-        .source
-        .as_ref()
-        .ok_or("the program keeps no source")?;
-    if source.base != 0 {
-        return Err("the program keeps part of its compiled source".into());
-    }
-    let text: &str = &source.text;
+    let (replay, function_replay, text) = replayed_function(program, id)?;
     let header = program
         .functions
         .get(id as usize)
@@ -88,6 +73,31 @@ pub(crate) fn recompile_source(
     // The function making this one named it after compiling it.
     function.inferred_name = header.inferred_name;
     Ok(Recompiled { function, entries })
+}
+
+/// The replay of function `id` of `program`, with the program's text, which the replay needs
+/// whole: a program that keeps only part of its source has no replay to recompile from.
+fn replayed_function(
+    program: &crate::bytecode::ResidualProgram,
+    id: u32,
+) -> Result<(&ProgramReplay, &FunctionReplay, &str), String> {
+    let replay = program
+        .replay
+        .as_deref()
+        .ok_or("the program keeps no replay")?;
+    let function_replay = replay
+        .functions
+        .get(&id)
+        .ok_or("the function is not replayable")?;
+    let source = program
+        .source
+        .as_ref()
+        .ok_or("the program keeps no source")?;
+    if source.base != 0 {
+        return Err("the program keeps part of its compiled source".into());
+    }
+    let text: &str = &source.text;
+    Ok((replay, function_replay, text))
 }
 
 /// The snippet of a replayed function parsed again, with its spans moved into the program's text,

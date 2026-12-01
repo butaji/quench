@@ -123,50 +123,14 @@ pub(crate) fn insert_markers(
     let mut markers: Vec<usize> = inserted.iter().map(|(at, _)| *at).collect();
     // The frame each instruction runs in, before the markers move them.
     let running = running_frames(origins);
-    for &(at, call) in inserted.iter().rev() {
-        instructions.insert(
-            at,
-            quench_runtime::staged::Operation::<u64, ()>::encode_nop(),
-        );
-        origins.insert(at, lane_unit::Origin::Caller(call));
-    }
+    insert_nops(instructions, origins, &inserted);
     // A jump target lands on the marker at its own position, as the call's PC did: an
     // insertion at the target itself is that marker, so only earlier ones move it. A callee's
     // own jump to its first instruction (a loop at its entry) is no call: it lands past its
     // frame's marker, which would bind the call's arguments to the parameters again.
-    let shift = |target: usize, from: Option<usize>| {
-        target
-            + inserted
-                .iter()
-                .filter(|(at, _)| {
-                    *at < target
-                        || (*at == target
-                            && from.is_some_and(|inner| {
-                                running
-                                    .get(target)
-                                    .copied()
-                                    .flatten()
-                                    .is_some_and(|frame| within_frame(frames, frame, inner))
-                            }))
-                })
-                .count()
-    };
-    let mut original = 0;
-    for (unit_pc, instruction) in instructions.iter_mut().enumerate() {
-        if inserted.iter().any(|(at, _)| {
-            *at + inserted.iter().filter(|(before, _)| before < at).count() == unit_pc
-        }) {
-            continue;
-        }
-        let from = running.get(original).copied().flatten();
-        original += 1;
-        if instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::JumpTarget
-        {
-            instruction.set_jump_target(shift(instruction.imm() as usize, from) as u32);
-        }
-    }
+    shift_jumps(instructions, &inserted, &running, frames);
     for marker in &mut markers {
-        *marker = shift(*marker, None);
+        *marker = shift_target(&inserted, &running, frames, *marker, None);
     }
     (inserted, markers)
 }
@@ -267,4 +231,75 @@ pub(crate) fn inlining_unit(
         },
         entry_fields,
     ))
+}
+
+/// Inserts a `Nop` where each of `inserted`'s markers stands, with the caller origin of its call.
+fn insert_nops(
+    instructions: &mut Vec<WideInstruction>,
+    origins: &mut Vec<lane_unit::Origin>,
+    inserted: &[(usize, u32)],
+) {
+    for &(at, call) in inserted.iter().rev() {
+        instructions.insert(
+            at,
+            quench_runtime::staged::Operation::<u64, ()>::encode_nop(),
+        );
+        origins.insert(at, lane_unit::Origin::Caller(call));
+    }
+}
+
+/// Where a jump to `target` lands once the markers are inserted: past each marker before it, and past the
+/// marker at it too when the jump comes from inside that marker's frame (`from`).
+fn shift_target(
+    inserted: &[(usize, u32)],
+    running: &[Option<usize>],
+    frames: &[lane_unit::InlinedCall],
+    target: usize,
+    from: Option<usize>,
+) -> usize {
+    target
+        + inserted
+            .iter()
+            .filter(|(at, _)| {
+                *at < target
+                    || (*at == target
+                        && from.is_some_and(|inner| {
+                            running
+                                .get(target)
+                                .copied()
+                                .flatten()
+                                .is_some_and(|frame| within_frame(frames, frame, inner))
+                        }))
+            })
+            .count()
+}
+
+/// Moves each jump target of `instructions` past the markers `inserted` before it (`shift_target`), where the
+/// instructions are the unit's own, by their original PCs' frames (`running`).
+fn shift_jumps(
+    instructions: &mut [WideInstruction],
+    inserted: &[(usize, u32)],
+    running: &[Option<usize>],
+    frames: &[lane_unit::InlinedCall],
+) {
+    let mut original = 0;
+    for (unit_pc, instruction) in instructions.iter_mut().enumerate() {
+        if inserted.iter().any(|(at, _)| {
+            *at + inserted.iter().filter(|(before, _)| before < at).count() == unit_pc
+        }) {
+            continue;
+        }
+        let from = running.get(original).copied().flatten();
+        original += 1;
+        if instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::JumpTarget
+        {
+            instruction.set_jump_target(shift_target(
+                inserted,
+                running,
+                frames,
+                instruction.imm() as usize,
+                from,
+            ) as u32);
+        }
+    }
 }

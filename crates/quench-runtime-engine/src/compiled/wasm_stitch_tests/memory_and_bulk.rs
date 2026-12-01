@@ -66,6 +66,22 @@ fn stitched_float_select_and_unreachable_rows_agree_with_the_interpreter() {
         );
     }
     let (_code, f32s) = stitched(&vm, &module, 1);
+    assert_f32_rows(&mut vm, &instance, f32s);
+    let (_code, trap) = stitched(&vm, &module, 2);
+    for a in [0_i32, 5] {
+        assert_eq!(
+            run(trap, &[u64::from(a as u32)]),
+            interpreted(&mut vm, &instance, 2, &[WasmValue::I32(a)]),
+            "trap {a}"
+        );
+    }
+}
+
+fn assert_f32_rows(
+    mut vm: &mut quench_runtime::vm::Vm,
+    instance: &quench_runtime::WasmInstance,
+    f32s: Entry,
+) {
     for (a, b) in [(4.0_f32, 1.0_f32), (2.0, -0.5), (-1.0, 0.0)] {
         let words = [u64::from(a.to_bits()), u64::from(b.to_bits())];
         let expected = interpreted(
@@ -75,14 +91,6 @@ fn stitched_float_select_and_unreachable_rows_agree_with_the_interpreter() {
             &[WasmValue::F32(a.to_bits()), WasmValue::F32(b.to_bits())],
         );
         assert_eq!(run(f32s, &words), expected, "f32 {a} {b}");
-    }
-    let (_code, trap) = stitched(&vm, &module, 2);
-    for a in [0_i32, 5] {
-        assert_eq!(
-            run(trap, &[u64::from(a as u32)]),
-            interpreted(&mut vm, &instance, 2, &[WasmValue::I32(a)]),
-            "trap {a}"
-        );
     }
 }
 

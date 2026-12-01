@@ -1,7 +1,11 @@
 mod initializer_names;
 mod instance_fields;
+mod keys;
 mod method_name;
+mod source_span;
+use keys::*;
 pub(super) use method_name::class_method_function_name;
+pub(super) use source_span::class_method_source_span;
 
 use super::*;
 use crate::bytecode::{
@@ -146,33 +150,7 @@ impl FunctionCompiler<'_, '_> {
             .copied()
             .filter(|field| !class_field_static(*field))
             .collect();
-        let instance_private_method_spans: Vec<_> = class
-            .body
-            .body
-            .iter()
-            .flat_map(|element| {
-                let (name, backing) = match element {
-                    ClassElement::MethodDefinition(method) if !method.r#static => (
-                        matches!(&method.key, PropertyKey::PrivateIdentifier(_))
-                            .then(|| method.key.span()),
-                        None,
-                    ),
-                    ClassElement::AccessorProperty(accessor) if !accessor.r#static => (
-                        matches!(&accessor.key, PropertyKey::PrivateIdentifier(_))
-                            .then(|| accessor.key.span()),
-                        Some(accessor.span),
-                    ),
-                    _ => (None, None),
-                };
-                name.into_iter().chain(backing)
-            })
-            .collect();
-        let mut installed_private_names = FxHashSet::default();
-        let instance_private_methods: Vec<_> = instance_private_method_spans
-            .iter()
-            .map(|span| self.owner.private_name_atom(*span))
-            .filter(|atom| installed_private_names.insert(*atom))
-            .collect();
+        let instance_private_methods = self.instance_private_methods(class);
         let constructor = class.body.body.iter().find_map(|element| match element {
             ClassElement::MethodDefinition(method)
                 if method.kind == MethodDefinitionKind::Constructor =>
@@ -698,6 +676,38 @@ impl FunctionCompiler<'_, '_> {
         class_value
     }
 
+    /// The private names of the class's instance methods and accessors, each installed once,
+    /// in element order.
+    fn instance_private_methods(&mut self, class: &Class<'_>) -> Vec<Atom> {
+        let instance_private_method_spans: Vec<_> = class
+            .body
+            .body
+            .iter()
+            .flat_map(|element| {
+                let (name, backing) = match element {
+                    ClassElement::MethodDefinition(method) if !method.r#static => (
+                        matches!(&method.key, PropertyKey::PrivateIdentifier(_))
+                            .then(|| method.key.span()),
+                        None,
+                    ),
+                    ClassElement::AccessorProperty(accessor) if !accessor.r#static => (
+                        matches!(&accessor.key, PropertyKey::PrivateIdentifier(_))
+                            .then(|| accessor.key.span()),
+                        Some(accessor.span),
+                    ),
+                    _ => (None, None),
+                };
+                name.into_iter().chain(backing)
+            })
+            .collect();
+        let mut installed_private_names = FxHashSet::default();
+        instance_private_method_spans
+            .iter()
+            .map(|span| self.owner.private_name_atom(*span))
+            .filter(|atom| installed_private_names.insert(*atom))
+            .collect()
+    }
+
     fn initialize_class_binding(&mut self, binding: Atom, value: Register) {
         let slot = self.local_slots[&binding];
         self.emit(
@@ -811,6 +821,15 @@ impl FunctionCompiler<'_, '_> {
             _ => None,
         }
     }
+}
+
+/// The statements of a method's body, none when it has no body.
+fn method_statements<'m>(method: &'m MethodDefinition<'_>) -> &'m [Statement<'m>] {
+    method
+        .value
+        .body
+        .as_ref()
+        .map_or(&[][..], |body| body.statements.as_slice())
 }
 
 fn class_field_key<'a>(field: ClassField<'a>) -> &'a PropertyKey<'a> {
@@ -1036,11 +1055,7 @@ impl Compiler<'_> {
             return self.compile_released_method(method, place);
         }
         let params = FunctionCompiler::params_from_formals(&method.value.params, self);
-        let body = method
-            .value
-            .body
-            .as_ref()
-            .map_or(&[][..], |body| body.statements.as_slice());
+        let body = method_statements(method);
         let name = class_method_function_name(method);
         self.compile_function(
             name.as_deref(),
@@ -1051,10 +1066,7 @@ impl Compiler<'_> {
             FunctionOptions {
                 directive_completion: None,
                 defaults: Some(&method.value.params),
-                source_span: source_span.and_then(|span| {
-                    class_method_source_span(self.text, span, method.key.span().start)
-                        .and_then(|span| self.source_span(span))
-                }),
+                source_span: self.method_source_span(source_span, method),
                 name_binding: None,
                 async_function: method.value.r#async,
                 generator: method.value.generator,
@@ -1075,6 +1087,18 @@ impl Compiler<'_> {
                 strict: true,
             },
         )
+    }
+
+    /// The source span of a method's function: its text from the element's span start to its key.
+    fn method_source_span(
+        &self,
+        source_span: Option<Span>,
+        method: &MethodDefinition<'_>,
+    ) -> Option<crate::bytecode::SourceSpan> {
+        source_span.and_then(|span| {
+            class_method_source_span(self.text, span, method.key.span().start)
+                .and_then(|span| self.source_span(span))
+        })
     }
 
     fn compile_class_static_block(
@@ -1115,98 +1139,4 @@ impl Compiler<'_> {
             },
         )
     }
-}
-
-pub(super) fn class_method_source_span(mut text: &str, span: Span, key_start: u32) -> Option<Span> {
-    let mut start = span.start as usize;
-    let key_start = key_start as usize;
-    if start > key_start || key_start > text.len() {
-        return None;
-    }
-    text = text.get(start..key_start)?;
-    let leading = skip_source_trivia(text, 0);
-    start += leading;
-    text = text.get(leading..)?;
-    if text.starts_with("static")
-        && text
-            .as_bytes()
-            .get("static".len())
-            .is_none_or(|byte| !is_identifier_continue(*byte))
-    {
-        let after_static = "static".len();
-        start += skip_source_trivia(text, after_static);
-    }
-    Some(Span::new(u32::try_from(start).ok()?, span.end))
-}
-
-fn skip_source_trivia(text: &str, mut offset: usize) -> usize {
-    const COMMENT_PREFIX_LEN: usize = 2;
-    const BLOCK_COMMENT_SUFFIX_LEN: usize = 2;
-    let bytes = text.as_bytes();
-    loop {
-        while bytes
-            .get(offset)
-            .is_some_and(|byte| byte.is_ascii_whitespace())
-        {
-            offset += 1;
-        }
-        match (bytes.get(offset), bytes.get(offset + 1)) {
-            (Some(b'/'), Some(b'*')) => {
-                let Some(end) = text
-                    .get(offset + COMMENT_PREFIX_LEN..)
-                    .and_then(|tail| tail.find("*/"))
-                else {
-                    return offset;
-                };
-                offset += end + COMMENT_PREFIX_LEN + BLOCK_COMMENT_SUFFIX_LEN;
-            }
-            (Some(b'/'), Some(b'/')) => {
-                let end = text
-                    .get(offset + COMMENT_PREFIX_LEN..)
-                    .and_then(|tail| tail.find(['\n', '\r']))
-                    .map_or(text.len(), |end| offset + COMMENT_PREFIX_LEN + end);
-                offset = end;
-            }
-            _ => return offset,
-        }
-    }
-}
-
-fn is_identifier_continue(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$')
-}
-
-fn class_method_name(key: &PropertyKey<'_>) -> Option<String> {
-    match key {
-        PropertyKey::StaticIdentifier(id) => Some(id.name.to_string()),
-        PropertyKey::PrivateIdentifier(id) => Some(id.name.to_string()),
-        PropertyKey::StringLiteral(value) if super::string::is_well_formed(value) => {
-            Some(value.value.to_string())
-        }
-        PropertyKey::NumericLiteral(value) => Some(crate::number_to_string::format(value.value)),
-        PropertyKey::BigIntLiteral(value) => Some(value.value.to_string()),
-        _ => None,
-    }
-}
-
-fn class_field_storage_name(compiler: &mut Compiler<'_>, key: &PropertyKey<'_>) -> Option<String> {
-    match key {
-        PropertyKey::PrivateIdentifier(identifier) => {
-            Some(compiler.private_name_text(identifier.span))
-        }
-        _ => class_method_name(key),
-    }
-}
-
-/// Whether a field key could name an array index or another canonical numeric string, which
-/// a receiver's layout of constant fields leaves out: every one starts with a digit or `-`,
-/// or is `Infinity` or `NaN`.
-fn numeric_like_key(key: &str) -> bool {
-    key.starts_with(|first: char| first.is_ascii_digit() || first == '-')
-        || key == "Infinity"
-        || key == "NaN"
-}
-
-pub(super) fn computed_field_key_name(start: u32) -> String {
-    format!("\0quench:computed-field-key:{start}")
 }

@@ -45,23 +45,7 @@ fn run(
     initial: quench_runtime::WasmValue,
     operators: Vec<Operator<'static>>,
 ) -> (quench_runtime::WasmValue, quench_runtime::WasmValue) {
-    let module = quench_runtime::Engine::lower_wasm_module_definition(
-        "tier-global-loop",
-        [quench_runtime::WasmFunctionBody {
-            ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
-                params: vec![],
-                results: vec![ty],
-            }),
-            locals: vec![wasmparser::ValType::I32],
-            operators: operators.into_iter().map(Ok),
-        }],
-        &quench_runtime::WasmTypes::default(),
-        &[quench_runtime::WasmGlobal {
-            initial: initial.into(),
-            mutable: true,
-        }],
-    )
-    .unwrap();
+    let module = lower_global_loop(ty, initial, operators);
     let mut vm = quench_runtime::test_support::vm(quench_runtime::SystemHost);
     if compiled {
         vm.programs.compile_wasm_modules_at_first_entry();
@@ -81,6 +65,31 @@ fn run(
         assert_eq!(artifact.native_entries(0), Some(1));
     }
     (result, vm.wasm_global(&instance, 0).unwrap())
+}
+
+fn lower_global_loop(
+    ty: quench_runtime::WasmType,
+    initial: quench_runtime::WasmValue,
+    operators: Vec<Operator<'static>>,
+) -> quench_runtime::WasmModule {
+    let module = quench_runtime::Engine::lower_wasm_module_definition(
+        "tier-global-loop",
+        [quench_runtime::WasmFunctionBody {
+            ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
+                params: vec![],
+                results: vec![ty],
+            }),
+            locals: vec![wasmparser::ValType::I32],
+            operators: operators.into_iter().map(Ok),
+        }],
+        &quench_runtime::WasmTypes::default(),
+        &[quench_runtime::WasmGlobal {
+            initial: initial.into(),
+            mutable: true,
+        }],
+    )
+    .unwrap();
+    module
 }
 
 /// `run`'s pair with every NaN's payload dropped: a NaN's payload after arithmetic is the
