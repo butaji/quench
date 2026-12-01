@@ -107,7 +107,7 @@ pub(super) fn rewrite_once(
 }
 
 /// The pcs a pass may not fuse across or into: the protected positions of `function`.
-fn protected_of(function: &BcFunction) -> crate::bitset::BitSet {
+pub(super) fn protected_of(function: &BcFunction) -> crate::bitset::BitSet {
     protected_positions(
         &function.code,
         &function.wide,
