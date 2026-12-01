@@ -5,12 +5,23 @@
 use super::*;
 use oxc_ast::builder::AstBuilder;
 
+mod builders;
+
 /// What a decoration's calls receive: the class itself (`C`), or a member of the class (its
 /// target `$$quench_t` at the member's key).
 #[derive(Clone, Copy)]
 enum Site<'s> {
     Class(&'s str),
     Member(&'s str),
+}
+
+/// Each parameter decorator's slot after the `count` decorators, with its parameter index.
+fn parameter_slots(count: usize, parameters: &[(usize, Expression<'_>)]) -> Vec<(usize, usize)> {
+    parameters
+        .iter()
+        .enumerate()
+        .map(|(offset, (index, _))| (count + offset, *index))
+        .collect()
 }
 
 /// `import * as N from "source";` for each metadata namespace, at the head of a program.
@@ -96,11 +107,7 @@ impl<'a> Emit<'a> {
             metadata,
         } = decoration;
         let count = decorators.len();
-        let slots: Vec<(usize, usize)> = parameters
-            .iter()
-            .enumerate()
-            .map(|(offset, (index, _))| (count + offset, *index))
-            .collect();
+        let slots = parameter_slots(count, &parameters);
         let values: Vec<Expression<'a>> = decorators
             .into_iter()
             .chain(parameters.into_iter().map(|(_, value)| value))
@@ -386,141 +393,5 @@ impl<'a> Emit<'a> {
             .fold(self.binding(&reference.binding), |object, member| {
                 self.member(object, member)
             })
-    }
-
-    fn text(&self, text: &str) -> &'a str {
-        self.allocator.alloc_str(text)
-    }
-
-    fn one<T>(&self, item: T) -> ArenaVec<'a, T> {
-        let mut items = ArenaVec::with_capacity_in(1, &self.allocator);
-        items.push(item);
-        items
-    }
-
-    fn many<T>(&self, items: Vec<T>) -> ArenaVec<'a, T> {
-        let mut list = ArenaVec::with_capacity_in(items.len(), &self.allocator);
-        for item in items {
-            list.push(item);
-        }
-        list
-    }
-
-    fn identifier(&self, name: &str) -> Expression<'a> {
-        Expression::new_identifier(self.span, self.text(name), &self.ast)
-    }
-
-    fn string(&self, value: &str) -> Expression<'a> {
-        Expression::new_string_literal(
-            self.span,
-            self.text(value),
-            Some(self.text(&enums::quote(value)).into()),
-            &self.ast,
-        )
-    }
-
-    fn number(&self, value: usize) -> Expression<'a> {
-        let text = self.text(&value.to_string());
-        Expression::new_numeric_literal(
-            self.span,
-            value as f64,
-            Some(text.into()),
-            NumberBase::Decimal,
-            &self.ast,
-        )
-    }
-
-    fn void_zero(&self) -> Expression<'a> {
-        let zero = self.number(0);
-        Expression::new_unary_expression(self.span, UnaryOperator::Void, zero, &self.ast)
-    }
-
-    fn typeof_(&self, operand: Expression<'a>) -> Expression<'a> {
-        Expression::new_unary_expression(self.span, UnaryOperator::Typeof, operand, &self.ast)
-    }
-
-    fn compare(
-        &self,
-        left: Expression<'a>,
-        operator: BinaryOperator,
-        right: Expression<'a>,
-    ) -> Expression<'a> {
-        Expression::new_binary_expression(self.span, left, operator, right, &self.ast)
-    }
-
-    fn and(&self, left: Expression<'a>, right: Expression<'a>) -> Expression<'a> {
-        Expression::new_logical_expression(self.span, left, LogicalOperator::And, right, &self.ast)
-    }
-
-    fn or(&self, left: Expression<'a>, right: Expression<'a>) -> Expression<'a> {
-        Expression::new_logical_expression(self.span, left, LogicalOperator::Or, right, &self.ast)
-    }
-
-    fn conditional(
-        &self,
-        test: Expression<'a>,
-        consequent: Expression<'a>,
-        alternate: Expression<'a>,
-    ) -> Expression<'a> {
-        Expression::new_conditional_expression(self.span, test, consequent, alternate, &self.ast)
-    }
-
-    fn member(&self, object: Expression<'a>, property: &str) -> Expression<'a> {
-        let property = IdentifierName::new(self.span, self.text(property), &self.ast);
-        Expression::new_static_member_expression(self.span, object, property, false, &self.ast)
-    }
-
-    fn computed(&self, object: Expression<'a>, key: Expression<'a>) -> Expression<'a> {
-        Expression::new_computed_member_expression(self.span, object, key, false, &self.ast)
-    }
-
-    fn call(&self, callee: Expression<'a>, arguments: Vec<Expression<'a>>) -> Expression<'a> {
-        let arguments: Vec<Argument<'a>> = arguments.into_iter().map(Argument::from).collect();
-        Expression::new_call_expression(
-            self.span,
-            callee,
-            None,
-            self.many(arguments),
-            false,
-            &self.ast,
-        )
-    }
-
-    fn assign(&self, name: &str, value: Expression<'a>) -> Expression<'a> {
-        let target = AssignmentTarget::new_assignment_target_identifier(
-            self.span,
-            self.text(name),
-            &self.ast,
-        );
-        Expression::new_assignment_expression(
-            self.span,
-            AssignmentOperator::Assign,
-            target,
-            value,
-            &self.ast,
-        )
-    }
-
-    fn declarator(&self, name: &str, init: Expression<'a>) -> VariableDeclarator<'a> {
-        let id = BindingPattern::new_binding_identifier(self.span, self.text(name), &self.ast);
-        VariableDeclarator::new(self.span, id, None, Some(init), false, &self.ast)
-    }
-
-    fn variables(
-        &self,
-        kind: VariableDeclarationKind,
-        declarators: Vec<VariableDeclarator<'a>>,
-    ) -> Statement<'a> {
-        Statement::new_variable_declaration(
-            self.span,
-            kind,
-            self.many(declarators),
-            false,
-            &self.ast,
-        )
-    }
-
-    fn statement(&self, expression: Expression<'a>) -> Statement<'a> {
-        Statement::new_expression_statement(self.span, expression, &self.ast)
     }
 }
