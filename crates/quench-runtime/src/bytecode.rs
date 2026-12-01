@@ -3713,6 +3713,22 @@ impl Function {
         {
             return None;
         }
+        let (forwarded, passes) = Self::scan_arguments_uses(&instructions, slot)?;
+        if passes.is_empty() {
+            return forwarded.then_some(KeptArguments::Forwards);
+        }
+        self.arguments_passed_last(&instructions, slot, &passes)
+            .then_some(KeptArguments::Passes)
+    }
+
+    /// The uses of the `arguments` binding in local `slot` among `instructions`: whether a use
+    /// forwards or reads the kept values, and the positions of the loads that only pass it on.
+    /// `None` when a use can observe the object any other way, or a function captures the
+    /// environment.
+    fn scan_arguments_uses(
+        instructions: &[WideInstruction],
+        slot: u16,
+    ) -> Option<(bool, SmallVec<[usize; 2]>)> {
         let mut forwarded = false;
         let mut passes = SmallVec::<[usize; 2]>::new();
         for (pc, instruction) in instructions.iter().enumerate() {
@@ -3740,11 +3756,7 @@ impl Function {
                 return None;
             }
         }
-        if passes.is_empty() {
-            return forwarded.then_some(KeptArguments::Forwards);
-        }
-        self.arguments_passed_last(&instructions, slot, &passes)
-            .then_some(KeptArguments::Passes)
+        Some((forwarded, passes))
     }
 
     /// Whether no read of the `arguments` binding in local `slot`, `passes` among them, can
