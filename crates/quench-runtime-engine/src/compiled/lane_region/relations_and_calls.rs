@@ -2,6 +2,9 @@ use super::*;
 
 #[path = "relations_and_calls/decided.rs"]
 mod decided;
+#[path = "relations_and_calls/direct.rs"]
+mod direct;
+use direct::direct_site;
 #[path = "relations_and_calls/helpers.rs"]
 mod helpers;
 
@@ -783,24 +786,8 @@ impl Lowering<'_, '_> {
         (completed, missed, raised): (ir::Block, ir::Block, ir::Block),
     ) -> Option<(Type, ir::Block)> {
         use quench_runtime::staged::{CallOperation, Operation};
-        let proven = arms.first().copied().filter(|_| arms.len() == 1);
-        let callee = owned
-            .map(DirectSite::Owned)
-            .or(proven.map(DirectSite::Proven));
-        let mut typed = None;
-        if callee.is_some()
-            && !site.returns
-            && !site.constructs()
-            && let Some(ty) = self
-                .inputs
-                .observed
-                .at(pc)
-                .filter(|ty| self.typed_native_result(pc, *ty))
-        {
-            let returned = self.builder.create_block();
-            self.builder.append_block_param(returned, types::I64);
-            typed = Some((ty, returned));
-        }
+        let callee = direct_site(owned, arms);
+        let typed = self.typed_return_block(pc, site, callee.is_some());
         let generic = self.builder.create_block();
         let initializing = self.initializing_window(site, owned);
         let returned = typed.map(|(_, returned)| returned);
