@@ -199,13 +199,7 @@ impl Hoister {
         if destination >= self.base || !(register_bit(destination) & self.parameters).is_empty() {
             return;
         }
-        let Some(head) = self
-            .usable
-            .iter()
-            .copied()
-            .find(|lp| lp.contains(pc))
-            .map(|lp| lp.head)
-        else {
+        let Some(head) = self.loop_head_at(pc) else {
             return;
         };
         let constant = packed.constant_index() as u32;
@@ -224,6 +218,15 @@ impl Hoister {
         if let Some(rewrites) = walk.run(pc, tables) {
             self.commit(function, pc, head, constant, register, rewrites);
         }
+    }
+
+    /// The head of the first usable loop containing `pc`.
+    fn loop_head_at(&self, pc: usize) -> Option<usize> {
+        self.usable
+            .iter()
+            .copied()
+            .find(|lp| lp.contains(pc))
+            .map(|lp| lp.head)
     }
 
     /// The register `constant` is hoisted into: its own, or a new one while the budget lasts.
