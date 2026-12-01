@@ -204,6 +204,24 @@ impl Dump {
     }
 }
 
+/// The static and thread-local patch lists of a dump: each entry a place and the byte range of its
+/// patch.
+fn take_patches(
+    bytes: &[u8],
+    at: &mut usize,
+) -> Result<[Vec<(u64, std::ops::Range<usize>)>; 2], String> {
+    let mut patches = [Vec::new(), Vec::new()];
+    for list in &mut patches {
+        for _ in 0..take(bytes, at)? {
+            let place = take(bytes, at)?;
+            let length = take(bytes, at)? as usize;
+            list.push((place, *at..*at + length));
+            *at = (*at + length).next_multiple_of(WORD_BYTES);
+        }
+    }
+    Ok(patches)
+}
+
 /// A dump's header: what the image reads before it maps anything.
 pub(super) struct Header {
     pub(super) wait: u64,
@@ -234,16 +252,7 @@ impl Header {
                 take(bytes, &mut at)?,
             ));
         }
-        let mut patches = [Vec::new(), Vec::new()];
-        for list in &mut patches {
-            for _ in 0..take(bytes, &mut at)? {
-                let place = take(bytes, &mut at)?;
-                let length = take(bytes, &mut at)? as usize;
-                list.push((place, at..at + length));
-                at = (at + length).next_multiple_of(WORD_BYTES);
-            }
-        }
-        let [statics, tls] = patches;
+        let [statics, tls] = take_patches(bytes, &mut at)?;
         let foreign = take_foreign(bytes, &mut at)?;
         let runs = take_runs(bytes, &mut at)?;
         if bytes.len() < at
