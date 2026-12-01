@@ -2231,6 +2231,11 @@ fn rest_super_construct(
         )
 }
 
+/// Whether `binds` binds `this` to the result of `construct`.
+fn binds_this(binds: &WideInstruction, construct: &WideInstruction) -> bool {
+    binds.op() == Op::InitializeThis && binds.a() == construct.result_register()
+}
+
 /// Whether `load` loads `undefined` from the constant pool, with no result flags.
 fn undefined_const_load(load: &WideInstruction, constants: &[Constant]) -> bool {
     load.op() == Op::LoadConst
@@ -3664,8 +3669,7 @@ impl Function {
             && list.local_slot() == 0
             && parent_of(active, base, receiver, call)
             && rest_super_construct(construct, list, call)
-            && binds.op() == Op::InitializeThis
-            && binds.a() == construct.result_register()
+            && binds_this(binds, construct)
             && completion.op() == Op::Return
             && completion.register_a() == construct.result_register();
         shaped
@@ -3714,11 +3718,8 @@ impl Function {
             && construct.b() == parent.result_register()
             && forwards_parameters
             && check.op() == Op::SuperCallCheck
-            && binds.op() == Op::InitializeThis
-            && binds.a() == construct.result_register()
-            && undefined_const_load(undefined, constants)
-            && completion.op() == Op::Return
-            && completion.register_a() == undefined.result_register();
+            && binds_this(binds, construct)
+            && returns_undefined(undefined, completion, constants);
         shaped
     }
 
