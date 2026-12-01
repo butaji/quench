@@ -71,23 +71,13 @@ pub(super) fn configure(
     let (policy, option, contents) = (
         ExportPolicy::RestrictedMachO,
         "-exported_symbols_list",
-        required
-            .iter()
-            .map(|name| format!("_{name}\n"))
-            .collect::<String>(),
+        exported_symbols_list(&required),
     );
     #[cfg(target_os = "linux")]
     let (policy, option, contents) = (
         ExportPolicy::RequiredElf,
         "--dynamic-list",
-        format!(
-            "{{\n{}\n}};\n",
-            required
-                .iter()
-                .map(|name| format!("  {name};"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        ),
+        dynamic_list(&required),
     );
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     return Err("native export interfaces support Mach-O and ELF targets".into());
@@ -101,6 +91,28 @@ pub(super) fn configure(
             .arg(format!("link-arg={}", Path::new(&path).display()));
         Ok(ExportPlan { policy, required })
     }
+}
+
+/// The Mach-O export list: each required name with the C ABI's leading underscore.
+#[cfg(target_os = "macos")]
+fn exported_symbols_list(required: &BTreeSet<String>) -> String {
+    required
+        .iter()
+        .map(|name| format!("_{name}\n"))
+        .collect::<String>()
+}
+
+/// The ELF dynamic list: the required names in one `{ ... };` block.
+#[cfg(target_os = "linux")]
+fn dynamic_list(required: &BTreeSet<String>) -> String {
+    format!(
+        "{{\n{}\n}};\n",
+        required
+            .iter()
+            .map(|name| format!("  {name};"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    )
 }
 
 impl ExportPlan {
@@ -154,20 +166,31 @@ fn macho_exports<'a, Mach: object::read::macho::MachHeader>(
         if info.datasize.get(endian) == 0 {
             continue;
         }
-        for export in info
-            .exports_trie(endian, file.data())
-            .map_err(|error| error.to_string())?
-        {
-            let export = export.map_err(|error| error.to_string())?;
-            let name = std::str::from_utf8(export.name()).map_err(|error| error.to_string())?;
-            names.insert(
-                name.strip_prefix('_')
-                    .ok_or("Mach-O C ABI export has no leading underscore")?
-                    .into(),
-            );
-        }
+        trie_exports(file, &info, &mut names)?;
     }
     Ok(names)
+}
+
+/// Adds the names of one export trie to `names`, each without the C ABI's leading underscore.
+fn trie_exports<Mach: object::read::macho::MachHeader>(
+    file: &object::read::macho::MachOFile<'_, Mach>,
+    info: &object::macho::LinkeditDataCommand<Mach::Endian>,
+    names: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let endian = file.endian();
+    for export in info
+        .exports_trie(endian, file.data())
+        .map_err(|error| error.to_string())?
+    {
+        let export = export.map_err(|error| error.to_string())?;
+        let name = std::str::from_utf8(export.name()).map_err(|error| error.to_string())?;
+        names.insert(
+            name.strip_prefix('_')
+                .ok_or("Mach-O C ABI export has no leading underscore")?
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 pub(super) fn dynamic_exports(bytes: &[u8]) -> Result<BTreeSet<String>, String> {
