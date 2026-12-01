@@ -2,8 +2,11 @@
 
 use super::*;
 
+#[path = "planning/holds.rs"]
+mod holds;
 #[path = "planning/lowered.rs"]
 mod lowered;
+use holds::*;
 
 #[quench_macros::ext(CompiledLanePlanningVm)]
 impl Vm {
@@ -620,24 +623,6 @@ impl Vm {
                     crate::dispatch_fast::scalar_construct_plan(self, plan.callee.live()?)
                 })
         };
-        // A field's formed layout id (the view's own-field hint) is guarded where the code reads
-        // it, so a hint that moved since only leaves: the fields compare without it.
-        let unformed = |fields: &[Option<Vec<NativeFieldLoad>>]| {
-            fields
-                .iter()
-                .map(|loads| {
-                    loads.as_ref().map(|loads| {
-                        loads
-                            .iter()
-                            .map(|load| NativeFieldLoad {
-                                formed: None,
-                                ..*load
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .collect::<Vec<_>>()
-        };
         // A callee whose summary a withdrawal ended since the plan took it types a result the code no longer may.
         plan.direct
             .iter()
@@ -652,25 +637,10 @@ impl Vm {
                 &construct,
             ) == taken.tables
             && self.global_reads_in_lane(program, plan.function, &plan.unit) == taken.global_reads
-            && unformed(&self.unit_fields_in_lane(program, &plan.unit, &taken.left_at, None))
-                == unformed(&plan.fields)
-            && plan
-                .unit
-                .frames
-                .iter()
-                .map(|frame| {
-                    frame
-                        .target
-                        .identity()
-                        .map_or((0, 0), |callee| self.callee_capture_slots(callee))
-                })
-                .eq(taken.frame_captures.iter().copied())
-            && lowered
-                .region
-                .stable
-                .atoms
-                .iter()
-                .all(|atom| !self.method_cache_atoms.bits().contains(*atom as usize))
+            && unformed_fields(&self.unit_fields_in_lane(program, &plan.unit, &taken.left_at, None))
+                == unformed_fields(&plan.fields)
+            && frame_captures_hold(self, &plan.unit, &taken.frame_captures)
+            && method_cache_clear(self, lowered)
     }
     /// The scalar plan the construction at `pc` of `function` builds its receiver by: that of
     /// the one callee its site named (`dispatch_fast::scalar_construct_plan`).
