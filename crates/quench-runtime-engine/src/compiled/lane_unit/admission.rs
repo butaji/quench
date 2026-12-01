@@ -76,6 +76,14 @@ fn inlinable_pure(instruction: WideInstruction, plain: bool) -> Option<bool> {
         {
             plain && ImmediateLayout::capture_depth(instruction.imm()) == 0
         }
+        _ => return inlinable_access(instruction, plain),
+    })
+}
+
+/// Whether `instruction` is an inlinable field or unary operation, given whether it is `plain`
+/// (see `inlinable_pure`); `None` for the other instructions.
+fn inlinable_access(instruction: WideInstruction, plain: bool) -> Option<bool> {
+    Some(match () {
         // A nested lookup's chain names its base by the function's registers; the lowering
         // renames it through the frame (`Lowering::get_field`), and its sink stores to `this`.
         _ if matches!(
