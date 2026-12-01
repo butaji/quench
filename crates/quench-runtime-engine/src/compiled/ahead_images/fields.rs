@@ -233,19 +233,12 @@ fn guessed_holder_load(
     let holder = symbols
         .guard_shape(holder, slot, GuardAccess::Holder)
         .filter(|key| *key < symbolic)?;
-    Some(NativeFieldLoad {
-        shape: symbolic | receiver,
-        holder: Some(symbolic | holder),
+    Some(holder_field_load(
+        symbolic | receiver,
+        symbolic | holder,
         slot,
-        storage_len: len,
-        storage: None,
-        ty: quench_runtime::typed_ir::Type::ANY,
-        inherited: None,
-        function_shape: false,
-        raw_double: false,
-        formed: None,
-        holder_id: None,
-    })
+        len,
+    ))
 }
 
 fn holder_recipes(
@@ -340,4 +333,21 @@ fn held_loads(
             })
             .collect::<Option<Vec<_>>>()
     })
+}
+
+/// The load of a field a prototype holds: its shape and holder, the holder's own storage slot and length.
+fn holder_field_load(shape: u32, holder: u32, slot: u16, storage_len: usize) -> NativeFieldLoad {
+    NativeFieldLoad {
+        shape,
+        holder: Some(holder),
+        slot,
+        storage_len,
+        storage: None,
+        ty: quench_runtime::typed_ir::Type::ANY,
+        inherited: None,
+        function_shape: false,
+        raw_double: false,
+        formed: None,
+        holder_id: None,
+    }
 }

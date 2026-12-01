@@ -265,9 +265,7 @@ pub(crate) fn kernel_entries(
         return Ok(());
     }
     for &header in heads {
-        let Some(row) = (1..decoded.len() as u32)
-            .find(|&row| !layout.inlined(row) && layout.record(row) == header)
-        else {
+        let Some(row) = entered_row(layout, decoded.len(), header) else {
             continue;
         };
         let before = row as usize - 1;
@@ -303,4 +301,9 @@ fn falls_into_head(
         && !leaves(layout, &decoded[before])
         && planned[before].stop.is_none()
         && !matches!(planned[before].branch, Some(Branch::Part(_)))
+}
+
+/// The first row past the entry (`1..count`) that is not inlined and records `header`.
+fn entered_row(layout: &Layout, count: usize, header: u32) -> Option<u32> {
+    (1..count as u32).find(|&row| !layout.inlined(row) && layout.record(row) == header)
 }
