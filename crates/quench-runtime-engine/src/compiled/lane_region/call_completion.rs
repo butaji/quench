@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "call_completion/held.rs"]
+mod held;
+
 #[path = "call_completion/numbers.rs"]
 mod numbers;
 
@@ -901,13 +904,7 @@ impl Lowering<'_, '_> {
             return Ok(None);
         };
         if let Some(register) = held {
-            // The closure the entry holds, admitted by its function on this edge: the capture view
-            // every iteration reads through is the one it resolves here.
-            let callee = self.tagged(state, register);
-            let function = self.inputs.unit.frames[frame].target.function;
-            let matched = self.function_binding(callee, function);
-            emit_js_guard(&mut self.builder, matched, exit);
-            return Ok(Some(callee));
+            return Ok(Some(self.held_callee(state, register, frame, exit)));
         }
         let read = invariant_callee_read(
             self.inputs.unit,
