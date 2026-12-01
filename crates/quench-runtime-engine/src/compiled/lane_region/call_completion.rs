@@ -244,11 +244,7 @@ impl Lowering<'_, '_> {
         // A record is bound by the VM's call, which runs between this body's runs and inside its calls out: read it at each test.
         let record_flags = regions::flags(quench_runtime::staged::Region::EntryCell.mutable());
         if quench_runtime::trace::Channel::AotLanes.on() {
-            eprintln!(
-                "aot-lanes: function {} closed-set call at record {record}: arms {:?}",
-                self.inputs.function_id,
-                arms.iter().map(|arm| arm.function).collect::<Vec<_>>()
-            );
+            self.trace_closed_set(record, arms);
         }
         let Some((&last, tested)) = arms.split_last() else {
             return;
@@ -283,6 +279,15 @@ impl Lowering<'_, '_> {
             Some(DirectSite::Proven(last)),
             (record, completed, missed, raised),
             (stop, leave, context, registers),
+        );
+    }
+
+    /// Prints the arms of a closed-set call at `record`, when the `AotLanes` trace channel is on.
+    fn trace_closed_set(&self, record: u32, arms: &[ProvenCall]) {
+        eprintln!(
+            "aot-lanes: function {} closed-set call at record {record}: arms {:?}",
+            self.inputs.function_id,
+            arms.iter().map(|arm| arm.function).collect::<Vec<_>>()
         );
     }
 
