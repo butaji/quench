@@ -11,6 +11,9 @@ use super::{BindingTime, Fact, Projection, Proof, RegisterFact, Representation, 
 use crate::compiled::regions;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+#[path = "frame_calls/allocation.rs"]
+mod allocation;
+use allocation::allocate_slow;
 #[path = "frame_calls/writes.rs"]
 mod writes;
 use cranelift_codegen::ir;
@@ -377,17 +380,7 @@ fn allocate_template(
     let value = bump_record(stage, cursor, bump, slow).expect("an Emit guard always continues");
     stage.goto(joined, &[value]);
 
-    stage.builder.switch_to_block(slow);
-    stage.builder.seal_block(slow);
-    let address = frame.helpers.target(&mut stage.builder, helper);
-    // The allocators take the payload after the VM and residual (`compiled_new_object`, `new_array_in_lane`), as `allocate` passes it.
-    let value = emit_lane_helper_call(
-        stage.builder,
-        payload,
-        address,
-        &[&[payload], arguments].concat(),
-    );
-    stage.goto(joined, &[value]);
+    allocate_slow(frame, stage, helper, arguments, (slow, joined));
 
     stage.builder.switch_to_block(joined);
     stage.builder.seal_block(joined);
