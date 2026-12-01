@@ -70,31 +70,35 @@ pub(super) fn dynamic_function_source_shape(
         }
         ParsedProgramShape::DynamicFunction {
             parameter_list_end, ..
-        } => {
-            match program.body.as_mut_slice() {
-                [Statement::ExpressionStatement(statement)] => match &mut statement.expression {
-                    Expression::ParenthesizedExpression(expression) => {
-                        match &mut expression.expression {
-                            Expression::FunctionExpression(function) => {
-                                let valid = function.id.as_ref().is_some_and(|identifier| {
-                                    identifier.name == DYNAMIC_FUNCTION_PUBLIC_NAME
-                                }) && function.body.is_some()
-                                    && function.params.span.end as usize == parameter_list_end;
-                                // The generated public source name is not a dynamic
-                                // Function self binding. OXC still owns the grammar.
-                                if valid {
-                                    function.id = None;
-                                }
-                                valid
-                            }
-                            _ => false,
+        } => dynamic_function_shape(program, parameter_list_end),
+    }
+}
+
+/// Whether `program` is the generated `Function` wrapper of a dynamic function whose parameter
+/// list ends at `parameter_list_end`, its self binding removed.
+fn dynamic_function_shape(program: &mut Program<'_>, parameter_list_end: usize) -> bool {
+    match program.body.as_mut_slice() {
+        [Statement::ExpressionStatement(statement)] => match &mut statement.expression {
+            Expression::ParenthesizedExpression(expression) => {
+                match &mut expression.expression {
+                    Expression::FunctionExpression(function) => {
+                        let valid = function.id.as_ref().is_some_and(|identifier| {
+                            identifier.name == DYNAMIC_FUNCTION_PUBLIC_NAME
+                        }) && function.body.is_some()
+                            && function.params.span.end as usize == parameter_list_end;
+                        // The generated public source name is not a dynamic
+                        // Function self binding. OXC still owns the grammar.
+                        if valid {
+                            function.id = None;
                         }
+                        valid
                     }
                     _ => false,
-                },
-                _ => false,
+                }
             }
-        }
+            _ => false,
+        },
+        _ => false,
     }
 }
 
@@ -109,40 +113,52 @@ pub(super) fn eval_context_of<'a>(
 ) -> Result<Option<EvalContext>, Vec<Diagnostic>> {
     let eval_context = if let ParsedProgramShape::Eval(context, _) = expected_shape {
         if wrapped_eval {
-            let body = eval_method_body(program, ordinary_private_context)
-                .expect("validated eval context shape");
-            let statements = std::mem::replace(
-                &mut body.statements,
-                oxc_allocator::Vec::new_in(&&*allocator),
-            );
-            let directives = std::mem::replace(
-                &mut body.directives,
-                oxc_allocator::Vec::new_in(&&*allocator),
-            );
-            program.body = statements;
-            program.directives = directives;
-            if let Some(span) = checks::walk(
-                &program,
-                checks::Passes {
-                    eval_return: true,
-                    ..Default::default()
-                },
-            )
-            .eval_return
-            {
-                return Err(vec![Diagnostic {
-                    kind: DiagnosticKind::Syntax,
-                    source: name.into(),
-                    message: RETURN_OUTSIDE_FUNCTION_IN_EVAL.into(),
-                    span,
-                }]);
-            }
+            unwrap_wrapped_eval(program, allocator, name, ordinary_private_context)?;
         }
         Some(context)
     } else {
         None
     };
     Ok(eval_context)
+}
+
+/// Removes the wrapper of a wrapped eval's `program`, leaving its body as the program, and fails
+/// with the eval's `return` outside a function, if the body has one.
+fn unwrap_wrapped_eval<'a>(
+    program: &mut Program<'a>,
+    allocator: &'a Allocator,
+    name: &str,
+    ordinary_private_context: bool,
+) -> Result<(), Vec<Diagnostic>> {
+    let body =
+        eval_method_body(program, ordinary_private_context).expect("validated eval context shape");
+    let statements = std::mem::replace(
+        &mut body.statements,
+        oxc_allocator::Vec::new_in(&&*allocator),
+    );
+    let directives = std::mem::replace(
+        &mut body.directives,
+        oxc_allocator::Vec::new_in(&&*allocator),
+    );
+    program.body = statements;
+    program.directives = directives;
+    if let Some(span) = checks::walk(
+        &program,
+        checks::Passes {
+            eval_return: true,
+            ..Default::default()
+        },
+    )
+    .eval_return
+    {
+        return Err(vec![Diagnostic {
+            kind: DiagnosticKind::Syntax,
+            source: name.into(),
+            message: RETURN_OUTSIDE_FUNCTION_IN_EVAL.into(),
+            span,
+        }]);
+    }
+    Ok(())
 }
 
 /// The source of an eval whose body is wrapped in a method or function for its context.
