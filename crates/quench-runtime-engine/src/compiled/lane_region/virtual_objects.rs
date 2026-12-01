@@ -268,34 +268,18 @@ impl Lowering<'_, '_> {
             .virtuals
             .iter()
             .any(|kept| uses.contains(usize::from(kept.register)));
-        let ends_block = self
-            .analysis
-            .blocks
-            .get(pc + 1)
-            .is_some_and(Option::is_some)
-            || !matches!(
-                instruction.op().control_flow_layout(),
-                quench_runtime::bytecode::ControlFlowLayout::Fallthrough
-            )
-            || instruction.returns_from_frame();
-        if ends_block
-            && state
-                .virtuals
-                .iter()
-                .any(|kept| self.is_live(pc + 1, kept.register))
-        {
+        if self.kept_past_block_end(state, pc, instruction) {
             return false;
         }
         if virtual_use {
             return self.virtual_use_kept(state, pc, instruction);
         }
-        let op = instruction.op();
         let numbers = || {
             (0..state.values.len())
                 .filter(|register| uses.contains(*register))
                 .all(|register| state.values[register].value.ty.is_subtype(Type::NUMBER))
         };
-        op.copies_register()
+        instruction.op().copies_register()
             || quench_runtime::staged::meaning::means(
                 instruction,
                 quench_runtime::staged::meaning::Meaning::LoadConst,
@@ -307,6 +291,25 @@ impl Lowering<'_, '_> {
                 instruction,
                 quench_runtime::staged::meaning::Meaning::NumericUnary,
             )) && numbers()
+    }
+
+    /// Whether the instruction at `pc` ends its block while a kept receiver is live in the next PC.
+    fn kept_past_block_end(&self, state: &State, pc: usize, instruction: WideInstruction) -> bool {
+        let ends_block = self
+            .analysis
+            .blocks
+            .get(pc + 1)
+            .is_some_and(Option::is_some)
+            || !matches!(
+                instruction.op().control_flow_layout(),
+                quench_runtime::bytecode::ControlFlowLayout::Fallthrough
+            )
+            || instruction.returns_from_frame();
+        ends_block
+            && state
+                .virtuals
+                .iter()
+                .any(|kept| self.is_live(pc + 1, kept.register))
     }
 
     /// Whether the instruction at `pc`, which reads a kept receiver, leaves it kept: a field read the receiver's kept values
