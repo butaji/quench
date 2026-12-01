@@ -37,6 +37,9 @@ pub(super) struct Facts {
     /// its words are a record of its length, its values' address and their capacity (`GROWN_*`), the values a word
     /// each, which the push edge grows.
     pub(super) grown: Vec<((u32, u32), Val)>,
+    /// Each array literal an indexed store (`SetIndex`) writes after its definitions, by its site: its elements
+    /// are joined over those stores too, so no read keeps one in a variable (`Emitter::element_key`).
+    pub(super) stored: Vec<(u32, u32)>,
     /// Per function, whether its environment is a record its closures share: a capture reads a slot of it that
     /// differs between activations, or writes one. The entry's (the module body's, which runs once) is a static
     /// record; any other function's is allocated at its entry, and a closure it makes holds its address
@@ -64,6 +67,7 @@ impl Facts {
             arrays: Vec::new(),
             statics: vec![Vec::new(); functions + 1],
             grown: Vec::new(),
+            stored: Vec::new(),
             boxed: vec![false; functions],
             entry,
         }
@@ -339,11 +343,136 @@ pub(super) fn store_capture(
 }
 
 /// Forgets what this activation read of its captures (`capture_home`), as a call may write them.
-pub(super) fn forget_captures(cx: &Context<'_>, state: &mut [Val]) {
+fn forget_captures(cx: &Context<'_>, state: &mut [Val]) {
     let start =
         cx.registers + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals);
-    for home in state.iter_mut().skip(start) {
+    let end = field_homes(cx);
+    for home in state.iter_mut().take(end).skip(start) {
         *home = Val::Top;
+    }
+}
+
+/// A call or construction leaves this activation: what it wrote of `this` is published first (`publish`), as the
+/// callee may read it, and what it knew of its captures and `this`'s fields is what the heap holds after it.
+pub(super) fn called_out(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts) {
+    publish(cx, state, facts);
+    forget_captures(cx, state);
+    let Some(class) = this_class(cx) else {
+        return;
+    };
+    for (at, atom) in this_fields(cx.bodies.code(cx.function)).into_iter().enumerate() {
+        if let Some(home) = state.get_mut(field_homes(cx) + 2 * at) {
+            *home = facts.field(class, atom).map_or(Val::Unset, |(_, kind)| kind.clone());
+        }
+    }
+}
+
+/// The fields of `this` that `code` reads or writes by name, sorted: each has two homes past the captures'
+/// (`this_home`).
+pub(super) fn this_fields(code: &[WideInstruction]) -> Vec<u32> {
+    let mut atoms: Vec<u32> = code
+        .iter()
+        .filter_map(|instruction| this_atom(*instruction))
+        .collect();
+    atoms.sort_unstable();
+    atoms.dedup();
+    atoms
+}
+
+/// The field of `this` that `instruction` reads or writes by name.
+pub(super) fn this_atom(instruction: WideInstruction) -> Option<u32> {
+    if instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
+        return written_object(instruction)
+            .is_none()
+            .then(|| instruction.atom_index());
+    }
+    match instruction.field_lookup()? {
+        quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }
+            if base == quench_runtime::bytecode::FieldBase::THIS =>
+        {
+            Some(atom)
+        }
+        _ => None,
+    }
+}
+
+/// The class of the object this activation runs on, whose fields it keeps in its homes (`this_home`).
+fn this_class(cx: &Context<'_>) -> Option<u32> {
+    match cx.this {
+        Val::Object(class) => Some(*class),
+        _ => None,
+    }
+}
+
+/// The first home past the captures' (`capture_home`).
+fn field_homes(cx: &Context<'_>) -> usize {
+    let code = cx.bodies.code(cx.function);
+    cx.registers
+        + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals)
+        + captures(code).len()
+}
+
+/// The home where the analysis keeps what field `atom` of `this` holds in this activation: at entry and after a call,
+/// the heap's kind of the field; after a store, the value stored. The home after it says whether this activation
+/// stored the field since it last published it (`Val::Bool(true)`), or not (`Val::Unset`). A store through `this` is
+/// published (joined into the heap's field) only where another can read it, at a call, a return, or a read of the
+/// field through another reference (`publish`), so a value the activation overwrites first (a counter past its
+/// bound before the wrap) is no value of the heap's.
+pub(super) fn this_home(cx: &Context<'_>, atom: u32) -> Option<usize> {
+    this_class(cx)?;
+    let at = this_fields(cx.bodies.code(cx.function))
+        .iter()
+        .position(|field| *field == atom)?;
+    Some(field_homes(cx) + 2 * at)
+}
+
+/// The homes of `this`'s fields a function's entry starts with: each field's kind in the heap, not yet stored.
+pub(super) fn entry_fields(facts: &Facts, this: &Val, code: &[WideInstruction]) -> Vec<Val> {
+    let Val::Object(class) = this else {
+        return Vec::new();
+    };
+    this_fields(code)
+        .into_iter()
+        .flat_map(|atom| {
+            let kind = facts.field(*class, atom).map_or(Val::Unset, |(_, kind)| kind.clone());
+            [kind, Val::Unset]
+        })
+        .collect()
+}
+
+/// Joins what this activation stored of `this`'s fields since it last published them into the heap's fields.
+pub(super) fn publish(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts) {
+    let Some(class) = this_class(cx) else {
+        return;
+    };
+    let start = field_homes(cx);
+    for (at, atom) in this_fields(cx.bodies.code(cx.function)).into_iter().enumerate() {
+        let home = start + 2 * at;
+        if state.get(home + 1) == Some(&Val::Bool(true)) {
+            facts.store_field(class, atom, &state[home]);
+            state[home + 1] = Val::Unset;
+        }
+    }
+}
+
+/// The value a read of field `atom` of `this` defines, `heap` the field's kind in the heap: what the activation
+/// keeps in the field's home where both are int32s (one word representation, the narrower range), else the heap's.
+pub(super) fn forwarded(cx: &Context<'_>, state: &mut [Val], atom: u32, heap: Val) -> Val {
+    let Some(home) = this_home(cx, atom) else {
+        return heap;
+    };
+    let int32 = |kind: &Val| {
+        kind.rank() == Some(super::kinds::RANK_INT32) && !matches!(kind, Val::Wrapped(_))
+    };
+    match state.get(home) {
+        Some(kept) if int32(kept) && int32(&heap) => kept.clone(),
+        // A home that holds nothing yet (an entry before the heap knows the field) learns the heap's kind; one that
+        // holds a store keeps it, for its publication.
+        Some(Val::Unset) => {
+            state[home] = heap.clone();
+            heap
+        }
+        _ => heap,
     }
 }
 
@@ -456,14 +585,32 @@ pub(super) fn define_literal(
 /// Joins a field store's value into its class's field.
 pub(super) fn store_field(
     cx: &Context<'_>,
-    state: &[Val],
+    state: &mut [Val],
     instruction: WideInstruction,
     facts: &mut Facts,
 ) -> Result<(), String> {
     let value = register(state, instruction.register_a())?;
+    let atom = instruction.atom_index();
+    if !matches!(value, Val::Method(_)) {
+        if let Some(home) = this_home(cx, atom) {
+            // A store through `this` is the field's value from here on, published where another can read it.
+            if this_atom(instruction).is_some() {
+                state[home] = value;
+                state[home + 1] = Val::Bool(true);
+                return Ok(());
+            }
+            // A store through another reference may be to `this`: the field holds either.
+            state[home] = state[home].join(&value);
+        }
+    }
     match store_target(cx, state, instruction)? {
         _ if matches!(value, Val::Method(_)) => return Err("a store of a union's method".into()),
         Val::Object(class) => facts.store_field(class, instruction.atom_index(), &value),
+        // A maybe-null object's store, as its read, faults on the first page where it is null (its fields lie
+        // under `NULL_FAULT_BYTES`), and that fault is the TypeError: no test.
+        Val::Ref(class) if cx.facts.size(class) <= NULL_FAULT_BYTES => {
+            facts.store_field(class, instruction.atom_index(), &value)
+        }
         Val::Union(classes) => {
             super::union::store_field(facts, &classes, instruction.atom_index(), &value)
         }
@@ -549,6 +696,67 @@ pub(super) fn define_element(
     }
     elements[index] = elements[index].join(&value);
     Ok(())
+}
+
+/// Joins a `SetIndex`'s value into each element of its array literal the key may name: the key's fact bounds it
+/// into the literal (an int32 range at or above 0 whose largest is below the literal's length, or an index a
+/// comparison bounded below its length), so the store replaces a present element and never adds one.
+pub(super) fn store_element(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+    facts: &mut Facts,
+) -> Result<(), String> {
+    let value = register(state, instruction.register_a())?;
+    if matches!(value, Val::Method(_)) {
+        return Err("an element store of a union's method".into());
+    }
+    let site = match register(state, instruction.register_b())? {
+        Val::Array(function, pc) => (function, pc),
+        // A base no round has solved yet stores nothing so far.
+        Val::Unset => return Ok(()),
+        other => return Err(format!("an element store into {other:?}")),
+    };
+    if facts.grown(site).is_some() {
+        return Err("an element store into an array literal a push grows".into());
+    }
+    let length = cx
+        .bodies
+        .code(site.0)
+        .get(site.1 as usize)
+        .map_or(0, |make| make.imm() as usize);
+    let (low, high) = match register(state, instruction.register_c())? {
+        Val::Unset => return Ok(()),
+        Val::Below(at, range) if at == site => (range.min.max(0) as usize, length.saturating_sub(1)),
+        Val::Int(range) if range.min >= 0 && (range.max as i64) < length as i64 => {
+            (range.min as usize, range.max as usize)
+        }
+        other => return Err(format!("an element store at {other:?}, not bounded into its literal")),
+    };
+    if !facts.stored.contains(&site) {
+        facts.stored.push(site);
+    }
+    let elements = match facts.arrays.iter_mut().find(|(at, _)| *at == site) {
+        Some((_, elements)) => elements,
+        None => {
+            facts.arrays.push((site, Vec::new()));
+            &mut facts.arrays.last_mut().ok_or("no array")?.1
+        }
+    };
+    if elements.len() < length {
+        elements.resize(length, Val::Unset);
+    }
+    for element in &mut elements[low..=high] {
+        *element = element.join(&value);
+    }
+    Ok(())
+}
+
+/// Whether an indexed store writes the array literal at `site` after its definitions (`Facts::stored`).
+impl Facts {
+    pub(super) fn stored(&self, site: (u32, u32)) -> bool {
+        self.stored.contains(&site)
+    }
 }
 
 /// The equalities a comparison of pointers keeps: an object's identity, or null.

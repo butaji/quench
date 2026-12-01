@@ -42,6 +42,21 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> {
         None
     }
 
+    /// The store of register `value` to `base[key]` where the frame's facts place the element whole (a closed
+    /// array literal's sealed word at an index its key's fact bounds into the literal): one store, no view and
+    /// no guard; the stored word. `None` where the frame holds no such plan, and the store takes its view.
+    #[cfg(not(stencil_build))]
+    #[inline(always)]
+    fn planned_element_store(
+        &mut self,
+        _stage: &mut S,
+        _base: Register,
+        _key: Register,
+        _value: Register,
+    ) -> Option<S::Word> {
+        None
+    }
+
     /// The VM's store of `value` to `base[key]` where no in-place replacement answers it: an
     /// added element, a typed array, a keyed property, a setter; a failure leaves at `miss`.
     #[inline(always)]
