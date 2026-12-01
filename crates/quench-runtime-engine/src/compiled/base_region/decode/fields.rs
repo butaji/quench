@@ -35,6 +35,18 @@ fn folded_read(known: Known, site: u16) -> Option<(Folded, u64)> {
     ))
 }
 
+/// The row of a read of a class member `instruction` names on `object`, where its lookup is an atom a class holds.
+fn class_member_row(
+    known: Known,
+    object: Option<Register>,
+    instruction: WideInstruction,
+) -> Option<Decoded> {
+    let Some(FieldLookup::Atom { atom, .. }) = instruction.field_lookup() else {
+        return None;
+    };
+    super::super::declared::class_member_read(known, object, atom, instruction.result_register())
+}
+
 /// The row of a named field read of a register (or of the receiver, `this`, which the payload
 /// holds) through the site's cache entry, or a nested lookup's two (`FieldSite`: `base.first.second`,
 /// with no sink field); a read the prototype holds is folded to its value where the code may hold
@@ -62,14 +74,7 @@ fn site_row(known: Known, instruction: WideInstruction) -> Option<Decoded> {
     } else {
         Some(base.register_index()?)
     };
-    if let Some(FieldLookup::Atom { atom, .. }) = instruction.field_lookup()
-        && let Some(row) = super::super::declared::class_member_read(
-            known,
-            object,
-            atom,
-            instruction.result_register(),
-        )
-    {
+    if let Some(row) = class_member_row(known, object, instruction) {
         return Some(row);
     }
     Some(cached_read(

@@ -180,13 +180,7 @@ impl Vm {
             Some(second) => self.read(f, second),
             None => super::Value::UNDEFINED,
         };
-        // `memory.init` writes the memory in register `a` from the segment its binding names
-        // (`b`): the operation takes them as (memory, segment), as the callout passes them.
-        let (first, source) = if op == TableOp::MemoryInit {
-            (self.read(f, i.a()), first)
-        } else {
-            (first, source)
-        };
+        let (first, source) = self.table_source_operands(f, i, op, first, source);
         let [w0, w1, w2] = op.words(i).map(|word| word.map(|word| self.read(f, word)));
         let value = op
             .value(i)
@@ -194,6 +188,23 @@ impl Vm {
         let words = self.table_op_words(op, first, source, [w0, w1, w2])?;
         let word = self.wasm_table_op(op, [first, source], words, value)?;
         self.write_table_result(f, i, op, first, word)
+    }
+
+    /// The operands of `op` as the callout takes them. `memory.init` writes the memory in register `a` from the
+    /// segment its binding names (`b`): the operation takes them as (memory, segment).
+    fn table_source_operands(
+        &mut self,
+        f: usize,
+        i: WideInstruction,
+        op: TableOp,
+        first: super::Value,
+        source: super::Value,
+    ) -> (super::Value, super::Value) {
+        if op == TableOp::MemoryInit {
+            (self.read(f, i.a()), first)
+        } else {
+            (first, source)
+        }
     }
 
     /// The input and length words of an `init` operation: both are i32 operands, after the output.

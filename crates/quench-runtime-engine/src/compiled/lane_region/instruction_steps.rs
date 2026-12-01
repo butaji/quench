@@ -183,6 +183,20 @@ impl Lowering<'_, '_> {
         }))
     }
 
+    /// The row of the instruction at `pc` where it is a call marker: its frame's inline call, else true.
+    fn marker_row(&mut self, state: &mut State, pc: usize) -> bool {
+        match self
+            .inputs
+            .unit
+            .markers
+            .iter()
+            .position(|marker| *marker == pc)
+        {
+            Some(frame) => self.inline_call(state, pc, frame),
+            None => true,
+        }
+    }
+
     /// The register and window rows, a global read, and the call marker's `Nop`.
     pub(super) fn dispatch_rows(
         &mut self,
@@ -211,16 +225,7 @@ impl Lowering<'_, '_> {
                 Some(quench_runtime::staged::Operation::Nop)
             ) && plain =>
             {
-                match self
-                    .inputs
-                    .unit
-                    .markers
-                    .iter()
-                    .position(|marker| *marker == pc)
-                {
-                    Some(frame) => Some(self.inline_call(state, pc, frame)),
-                    None => Some(true),
-                }
+                Some(self.marker_row(state, pc))
             }
             _ => return None,
         }))

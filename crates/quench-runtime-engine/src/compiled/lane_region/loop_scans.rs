@@ -128,6 +128,17 @@ pub(super) fn reads_only(
     })
 }
 
+/// Whether the constant `instruction` loads is an immediate.
+fn loaded_immediate(
+    constants: &[quench_runtime::bytecode::Constant],
+    instruction: WideInstruction,
+) -> bool {
+    constants
+        .get(instruction.constant_index())
+        .and_then(super::super::facts::immediate)
+        .is_some()
+}
+
 /// Whether `instruction` reads only a frame slot, a constant, a capture or a field, where it is
 /// one; `None` for the other instructions.
 pub(super) fn reads_slot(
@@ -141,10 +152,7 @@ pub(super) fn reads_slot(
             quench_runtime::staged::meaning::Meaning::LoadConst,
         ) =>
         {
-            constants
-                .get(instruction.constant_index())
-                .and_then(super::super::facts::immediate)
-                .is_some()
+            loaded_immediate(constants, instruction)
         }
         _ if quench_runtime::staged::meaning::means(
             instruction,

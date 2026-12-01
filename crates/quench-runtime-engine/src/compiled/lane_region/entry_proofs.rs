@@ -351,6 +351,30 @@ impl Lowering<'_, '_> {
         uses
     }
 
+    /// Pushes the cache sites of the field read `instruction` makes: its lookup's site, and a field chain's further sites.
+    fn push_get_field_sites(
+        &self,
+        instruction: &WideInstruction,
+        sites: &mut smallvec::SmallVec<[u16; 3]>,
+    ) {
+        match instruction.field_lookup() {
+            Some(FieldLookup::Atom { cache_site, .. }) => sites.push(cache_site),
+            Some(FieldLookup::Site(site)) => {
+                let site = self.inputs.program.field_sites[site];
+                sites.push(site.first.1);
+                if let Some((_, cache)) = site.second {
+                    sites.push(cache);
+                }
+                if instruction.writes_current_this()
+                    && let Some((_, cache)) = site.sink
+                {
+                    sites.push(cache);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// The field cache sites `instruction` accesses. A field chain names sequential sites, not alternatives for
     /// one polymorphic access. Bind each distinct column once.
     pub(super) fn field_use_sites(
@@ -364,22 +388,7 @@ impl Lowering<'_, '_> {
                 Some(quench_runtime::staged::Operation::GetField { .. })
             ) =>
             {
-                match instruction.field_lookup() {
-                    Some(FieldLookup::Atom { cache_site, .. }) => sites.push(cache_site),
-                    Some(FieldLookup::Site(site)) => {
-                        let site = self.inputs.program.field_sites[site];
-                        sites.push(site.first.1);
-                        if let Some((_, cache)) = site.second {
-                            sites.push(cache);
-                        }
-                        if instruction.writes_current_this()
-                            && let Some((_, cache)) = site.sink
-                        {
-                            sites.push(cache);
-                        }
-                    }
-                    _ => {}
-                }
+                self.push_get_field_sites(instruction, &mut sites);
             }
             _ if matches!(
                 crate::compiled::decoded(instruction),

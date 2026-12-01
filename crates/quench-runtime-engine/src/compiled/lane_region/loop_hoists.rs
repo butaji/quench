@@ -485,6 +485,25 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// The double view of `array`'s backing `bits`, defined as the array's values and length variables.
+    fn hoist_double_view(
+        &mut self,
+        array: LoopArray,
+        bits: ir::Value,
+        variables: ArrayVariables,
+        exit: ir::Block,
+    ) {
+        let (values, length) = super::super::emit_double_array_view(
+            &mut self.builder,
+            self.values.payload,
+            bits,
+            array.writable,
+            exit,
+        );
+        self.builder.def_var(variables.values, values);
+        self.builder.def_var(variables.length, length);
+    }
+
     /// Prove the views of the arrays the loop at `header` indexes without redefining them, on
     /// its entering edge; a base that is no such array leaves at the header.
     pub(super) fn hoist_arrays(&mut self, state: &mut State, header: usize, captured: bool) {
@@ -513,17 +532,7 @@ impl Lowering<'_, '_> {
                 ElementViews::Typed(_) => {
                     self.hoist_typed_array(state, array, bits, variables, exit)
                 }
-                ElementViews::Double => {
-                    let (values, length) = super::super::emit_double_array_view(
-                        &mut self.builder,
-                        self.values.payload,
-                        bits,
-                        array.writable,
-                        exit,
-                    );
-                    self.builder.def_var(variables.values, values);
-                    self.builder.def_var(variables.length, length);
-                }
+                ElementViews::Double => self.hoist_double_view(array, bits, variables, exit),
             }
         }
     }

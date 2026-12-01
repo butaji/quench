@@ -193,6 +193,27 @@ impl Lowering<'_, '_> {
         );
     }
 
+    /// Holds the typed view of `bits` for the arms of a row (`Held::TypedValues`), returning the view held before.
+    fn hold_typed_view(
+        &mut self,
+        (bits, kind): (
+            ir::Value,
+            Option<quench_runtime::staged::typed_elements::NativeKind>,
+        ),
+        destination: Option<Register>,
+        other: ir::Block,
+    ) -> Option<frame_elements::Held> {
+        let view = self.typed_view_here(
+            (bits, kind),
+            destination.is_none(),
+            other,
+            destination.is_some(),
+        );
+        self.flow
+            .held_view
+            .replace(frame_elements::Held::TypedValues(view))
+    }
+
     /// The arms of `row_or_typed` past its direct array test, each from `entry`: the row over the typed view proved here
     /// (`Held::TypedValues`); a base that is no typed array leaves at `exit` for a read (as the row's array proof would),
     /// and takes the row's VM store for a write. The arms' states.
@@ -215,16 +236,7 @@ impl Lowering<'_, '_> {
         } else {
             self.builder.create_block()
         };
-        let view = self.typed_view_here(
-            (bits, kind),
-            destination.is_none(),
-            other,
-            destination.is_some(),
-        );
-        let held = self
-            .flow
-            .held_view
-            .replace(frame_elements::Held::TypedValues(view));
+        let held = self.hold_typed_view((bits, kind), destination, other);
         let mut arms = vec![entry.clone()];
         self.row_arm(&mut arms[0], (row, destination, exit, join));
         self.flow.held_view = held;
