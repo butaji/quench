@@ -643,6 +643,14 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// Whether the unit's origin at `pc` is a caller's PC, which an entry starts at.
+    fn starts_at_caller(&self, pc: usize) -> bool {
+        matches!(
+            self.inputs.unit.origins.get(pc),
+            Some(super::super::lane_unit::Origin::Caller(_))
+        )
+    }
+
     /// The entry block of the selected region: the entry's guards and conformance, and its native admission of the
     /// hoisted reads, which returns the entry types a proven caller established (`lower`).
     pub(super) fn enter_entry(&mut self, prepared: &Prepared<'_>) -> Option<Box<[Type]>> {
@@ -656,10 +664,7 @@ impl Lowering<'_, '_> {
         self.goto(block, &[]);
         self.builder.switch_to_block(block);
         self.begin_trips();
-        if !matches!(
-            self.inputs.unit.origins.get(pc),
-            Some(super::super::lane_unit::Origin::Caller(_))
-        ) {
+        if !self.starts_at_caller(pc) {
             return None;
         }
         self.load_entry_window(

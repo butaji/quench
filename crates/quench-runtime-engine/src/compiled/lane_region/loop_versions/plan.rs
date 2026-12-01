@@ -280,16 +280,7 @@ impl Lowering<'_, '_> {
         let induction = shape.scale.zip(scale).and_then(|((_, multiply), scale)| {
             self.induction(nest, ranges, shape.counter, (multiply, scale))
         });
-        let reach = match (shape.ceiling, shape.bound) {
-            (Some(ceiling), _) => Reach::Ranged { ceiling },
-            (None, Some(bound)) => Reach::Counted {
-                bound,
-                low: shape.low,
-                base,
-                scale,
-            },
-            (None, None) => return None,
-        };
+        let reach = reach_of(shape, base, scale)?;
         Some(Resolved {
             version: Version {
                 pc: shape.pc,
@@ -422,5 +413,19 @@ impl Lowering<'_, '_> {
         let value =
             super::super::super::facts::constant_number(&self.inputs.program.constants, operand)?;
         (value == f64::from(value as i32)).then_some(value as i32)
+    }
+}
+
+/// The reach of a version of `shape`: its ceiling where it has one, else its bound counted over `base` and `scale`.
+fn reach_of(shape: &Shape, base: Option<Term>, scale: Option<Term>) -> Option<Reach> {
+    match (shape.ceiling, shape.bound) {
+        (Some(ceiling), _) => Some(Reach::Ranged { ceiling }),
+        (None, Some(bound)) => Some(Reach::Counted {
+            bound,
+            low: shape.low,
+            base,
+            scale,
+        }),
+        (None, None) => None,
     }
 }
