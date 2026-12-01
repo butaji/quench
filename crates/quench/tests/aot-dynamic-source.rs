@@ -22,6 +22,27 @@ fn compile_command_links_interpreter_and_jit_beside_native_code_for_eval_and_new
     "#,
     )
     .unwrap();
+    let node = run_auto_node(&entry);
+    let binary = directory.join("native");
+    let report = directory.join("report.json");
+    compile_auto_dynamic(&entry, &sdk, &binary, &report);
+    fs::remove_file(&entry).unwrap();
+    let actual = Command::new(&binary)
+        .env_clear()
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    assert_auto_native(&actual, &node);
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(&report).unwrap()).unwrap();
+    assert_eq!(report["source_support_selection"], "automatic");
+    assert_eq!(report["execution_mode"], "native_with_dynamic_source");
+    for capability in ["source_compilation", "bytecode_interpreter", "jit"] {
+        assert_eq!(report[capability], true, "{capability}");
+    }
+}
+
+fn run_auto_node(entry: &std::path::PathBuf) -> std::process::Output {
+    use std::process::Command;
     let node = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
         .arg(&entry)
         .output()
@@ -31,8 +52,26 @@ fn compile_command_links_interpreter_and_jit_beside_native_code_for_eval_and_new
         "{}",
         String::from_utf8_lossy(&node.stderr)
     );
-    let binary = directory.join("native");
-    let report = directory.join("report.json");
+    node
+}
+
+fn assert_auto_native(actual: &std::process::Output, node: &std::process::Output) {
+    assert_eq!(
+        actual.status.code(),
+        node.status.code(),
+        "{}",
+        String::from_utf8_lossy(&actual.stderr)
+    );
+    assert_eq!(actual.stdout, node.stdout);
+}
+
+fn compile_auto_dynamic(
+    entry: &std::path::PathBuf,
+    sdk: &std::ffi::OsString,
+    binary: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+) {
+    use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
         .arg(&entry)
@@ -49,25 +88,6 @@ fn compile_command_links_interpreter_and_jit_beside_native_code_for_eval_and_new
         "{}",
         String::from_utf8_lossy(&compiled.stderr)
     );
-    fs::remove_file(&entry).unwrap();
-    let actual = Command::new(&binary)
-        .env_clear()
-        .current_dir(&directory)
-        .output()
-        .unwrap();
-    assert_eq!(
-        actual.status.code(),
-        node.status.code(),
-        "{}",
-        String::from_utf8_lossy(&actual.stderr)
-    );
-    assert_eq!(actual.stdout, node.stdout);
-    let report: serde_json::Value = serde_json::from_slice(&fs::read(&report).unwrap()).unwrap();
-    assert_eq!(report["source_support_selection"], "automatic");
-    assert_eq!(report["execution_mode"], "native_with_dynamic_source");
-    for capability in ["source_compilation", "bytecode_interpreter", "jit"] {
-        assert_eq!(report[capability], true, "{capability}");
-    }
 }
 
 /// An image's base bodies decode narrow values through, and poll, the running process's statics: a
