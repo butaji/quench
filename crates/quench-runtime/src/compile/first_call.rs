@@ -15,6 +15,8 @@ use oxc_ast_visit::Visit;
 use program_shape::ParsedProgramShape;
 use replay::ShiftSpans;
 mod append;
+mod stub_strictness;
+use stub_strictness::forwarding_stub_strict;
 mod room;
 mod template;
 pub(in crate::compile) use template::StubOwn;
@@ -597,16 +599,6 @@ impl Compiler<'_> {
             stub.length = Self::formal_length(params) as u16;
         }
     }
-}
-
-/// Whether a first-call stub is strict: inherited, or its own body has a `"use strict"` directive.
-fn forwarding_stub_strict(function: &oxc_ast::ast::Function<'_>, inherited: bool) -> bool {
-    inherited
-        || function.body.as_ref().is_some_and(|body| {
-            body.directives
-                .iter()
-                .any(|directive| directive.directive == "use strict")
-        })
 }
 
 impl Compiler<'_> {
