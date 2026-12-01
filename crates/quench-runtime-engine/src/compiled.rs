@@ -219,6 +219,7 @@ pub use ahead_images::{AHEAD_BUILD_ID, AHEAD_BUILD_ID_PREFIX, ahead_program_fing
 #[path = "compiled/lane_body_abi.rs"]
 pub(crate) mod lane_body_abi;
 use lane_body_abi::{BodyEntry, BodyReturn};
+pub(crate) mod checks_certificate;
 #[path = "compiled/lane_facts.rs"]
 pub(crate) mod lane_facts;
 #[path = "compiled/loop_model.rs"]

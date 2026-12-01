@@ -425,6 +425,7 @@ pub(crate) fn lower(
         declined("a slow path no helper names", usize::MAX);
         return None;
     }
+    super::super::checks_certificate::u_jit(function_id, &exits);
     Some(taken.into_region(native, fault_poll, proven_types, exits))
 }
 

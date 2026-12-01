@@ -74,10 +74,15 @@ impl LaneMethod {
             framed: true,
             caller_registers: registers,
             frame_reach: body.scratch,
-            amortizes: body.loops
-                || body.covered
-                    >= tiers.amortizing_instructions(crate::compiled::admission::Tier::Base)
-                || !direct.is_empty(),
+            amortizes: crate::compiled::lane_facts::entry_repays(
+                tiers,
+                crate::compiled::admission::Tier::Base,
+                crate::compiled::lane_facts::EntryShape {
+                    loops: body.loops,
+                    calls: !direct.is_empty(),
+                    length: body.covered,
+                },
+            ),
             direct,
             proven_calls: false,
             closed,
