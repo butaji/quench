@@ -186,16 +186,19 @@ fn load_ops<'a>(
                 holder & !quench_runtime::staged::ic::SYMBOLIC_SHAPE,
             )]
         }
-        Some(holder) => {
-            // The prototype's layout id proves its shape (and storage form) in one compare where
-            // the entry kept it (`holder_id`); else its shape alone is compared.
-            let guard = match holder_id(load) {
-                Some(id) => IcOp::GuardLayout(id),
-                None => IcOp::GuardShape(holder),
-            };
-            vec![IcOp::Prototype, guard, IcOp::LoadPrototypeSlot(load.slot)]
-        }
+        Some(holder) => prototype_load_ops(load, holder),
     }
+}
+
+/// The ops of a load from a prototype `holder`: the prototype's shape guard, then its slot.
+fn prototype_load_ops<'a>(load: &NativeFieldLoad, holder: u32) -> Vec<IcOp<'a>> {
+    // The prototype's layout id proves its shape (and storage form) in one compare where
+    // the entry kept it (`holder_id`); else its shape alone is compared.
+    let guard = match holder_id(load) {
+        Some(id) => IcOp::GuardLayout(id),
+        None => IcOp::GuardShape(holder),
+    };
+    vec![IcOp::Prototype, guard, IcOp::LoadPrototypeSlot(load.slot)]
 }
 
 /// The plan of a single shape's load: the receiver's shape guard, then its ops; a folded
