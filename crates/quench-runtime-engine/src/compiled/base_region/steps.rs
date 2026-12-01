@@ -563,12 +563,7 @@ fn plan_call(
     pc: u32,
     helpers: LaneHelpers,
 ) -> Result<Planned, String> {
-    let helper = if shape.form == CallForm::Plain {
-        layout.ending.call_helper()
-    } else {
-        shape.form.helper()
-    };
-    let helper = call_plan::helper_address(helpers, helper).ok_or("call: no helper address")?;
+    let helper = call_helper_address(layout, shape, helpers)?;
     let (spills, reloads) = (
         layout.spills(pc),
         if shape.returning {
@@ -577,23 +572,8 @@ fn plan_call(
             layout.spills(pc + 1)
         },
     );
-    let proven_args = if layout.inlined(pc) || layout.callees(shape.call_pc).is_empty() {
-        0
-    } else {
-        layout.proven_args.at(shape.call_pc as usize)
-    };
-    let read = shape
-        .method
-        .map(|method| super::plan::method_read(shape.this, method.cache, method.scratch))
-        .transpose()?;
-    let chain = shape.method.map_or_else(Vec::new, |method| {
-        super::plan::chain_reads(layout, shape.this, method.cache, method.scratch)
-    });
-    // The holders the chain's reads answer through: the body subscribes to them, so a change of their values retires it.
-    layout
-        .holders
-        .borrow_mut()
-        .extend(chain.iter().map(|read| read.holder));
+    let proven_args = proven_call_args(layout, shape, pc);
+    let (read, chain) = method_reads(layout, shape)?;
     let plan = CallPlan {
         shape,
         direct: layout.callees(shape.call_pc),
@@ -611,12 +591,74 @@ fn plan_call(
         choice,
     } = call_plan::plan_call(&plan)?;
     // An image's direct rows name the site's record (`name_records`).
-    if helpers == LaneHelpers::Ahead
-        && let Some(callee) = layout.callees(shape.call_pc).first()
-    {
+    if helpers == LaneHelpers::Ahead {
+        name_image_records(layout, shape, &mut parts, &record);
+    }
+    note_call(layout, shape, choice);
+    chained(parts, spills.len(), record)
+}
+
+/// The helper address a call's row runs: the ending's call helper for a plain call, the form's own otherwise.
+fn call_helper_address(
+    layout: &Layout,
+    shape: CallShape,
+    helpers: LaneHelpers,
+) -> Result<call_plan::HelperPlace, String> {
+    let helper = if shape.form == CallForm::Plain {
+        layout.ending.call_helper()
+    } else {
+        shape.form.helper()
+    };
+    let address = call_plan::helper_address(helpers, helper).ok_or("call: no helper address")?;
+    Ok(address)
+}
+
+/// The argument words a call's callee proves, when the call has a callee to prove them for.
+fn proven_call_args(layout: &Layout, shape: CallShape, pc: u32) -> u64 {
+    if layout.inlined(pc) || layout.callees(shape.call_pc).is_empty() {
+        0
+    } else {
+        layout.proven_args.at(shape.call_pc as usize)
+    }
+}
+
+/// The method read of a call's receiver and the chain of reads behind it. The chain's holders are
+/// subscribed to, so a change of their values retires the body.
+fn method_reads(
+    layout: &Layout,
+    shape: CallShape,
+) -> Result<
+    (
+        Option<(&'static Stencil, [u64; HOLES])>,
+        Vec<call_plan::ChainRead>,
+    ),
+    String,
+> {
+    let read = shape
+        .method
+        .map(|method| super::plan::method_read(shape.this, method.cache, method.scratch))
+        .transpose()?;
+    let chain = shape.method.map_or_else(Vec::new, |method| {
+        super::plan::chain_reads(layout, shape.this, method.cache, method.scratch)
+    });
+    layout
+        .holders
+        .borrow_mut()
+        .extend(chain.iter().map(|read| read.holder));
+    Ok((read, chain))
+}
+
+/// An image's direct rows name the site's record (`name_records`).
+fn name_image_records(
+    layout: &Layout,
+    shape: CallShape,
+    parts: &mut [CallPart],
+    record: &[Box<quench_bjit::call_record::CallRecord>],
+) {
+    if let Some(callee) = layout.callees(shape.call_pc).first() {
         name_records(
-            &mut parts,
-            &record,
+            parts,
+            record,
             crate::aot_image::Symbol::CallRecord {
                 function: layout.id,
                 pc: shape.call_pc,
@@ -624,8 +666,6 @@ fn plan_call(
             },
         );
     }
-    note_call(layout, shape, choice);
-    chained(parts, spills.len(), record)
 }
 
 /// Notes a planned call: its direct or helper row in the totals, a helper row at the focus of the fallback trace.
