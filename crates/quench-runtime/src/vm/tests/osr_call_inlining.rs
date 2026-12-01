@@ -24,10 +24,16 @@ fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) 
 fn shared_osr_captured_and_parameter_callees_preserve_gc_throw_and_coercion_once() {
     crate::vm::tier_policy::force_admission();
     for scoped in [false, true] {
-        for captured in [false, true] {
-            let call = if captured { "f()" } else { "g()" };
-            let source = format!(
-                r#"
+        check_captured_callees(scoped);
+    }
+}
+
+/// Checks captured and parameter callees once, for one scope mode.
+fn check_captured_callees(scoped: bool) {
+    for captured in [false, true] {
+        let call = if captured { "f()" } else { "g()" };
+        let source = format!(
+            r#"
             let calls = 0, coercions = 0, caught = 0, seconds = 0;
             const marker = {{ identity: 'original' }};
             const operand = {{ valueOf() {{ coercions++; return 7; }} }};
@@ -50,47 +56,46 @@ fn shared_osr_captured_and_parameter_callees_preserve_gc_throw_and_coercion_once
             const last = f();
             print(calls + ' ' + coercions + ' ' + caught + ' ' + last + ' ' + seconds);
         "#
-            );
-            let source = if scoped {
-                format!("(function scope() {{ {source} }})();")
-            } else {
-                source
-            };
-            let program = Engine::specialize(&source, "osr-captured-call-entry.js").unwrap();
-            let function = function_named(&program, "run");
-            let interpreted = Rc::new(RefCell::new(Vec::new()));
-            Vm::new(TestHost::writing_to(interpreted.clone()).with_test262())
-                .execute(&program)
-                .unwrap();
-            assert_eq!(interpreted.borrow().as_slice(), ["2000 1999 1 7 500"]);
-            let output = Rc::new(RefCell::new(Vec::new()));
-            let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
-            vm.set_execution_mode(crate::ExecutionMode::Compiled);
-            vm.programs.enable_js_jit_diagnostics();
-            vm.execute(&program).unwrap();
-            assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
-            let diagnostics = vm
-                .programs
-                .views_in_lane(super::super::program_store::ProgramId::MAIN)
-                .unwrap()
-                .get(function)
-                .and_then(super::super::program_store::derived_lane_view)
-                .unwrap()
-                .osr_diagnostics();
-            assert!(
-                diagnostics.compile_successes > 0
-                    && diagnostics.native_region_runs > 0
-                    && diagnostics
-                        .sites
-                        .iter()
-                        .any(|site| !site.call_boundary_pcs.is_empty()),
-                "scoped={scoped} captured={captured}: exact-PC call boundary must run natively: {diagnostics:?}"
-            );
-            assert_eq!(
-                diagnostics.entry_guard_misses, 0,
-                "scoped={scoped} captured={captured}: a boxed callee must not be guarded as a Number: {diagnostics:?}"
-            );
-        }
+        );
+        let source = if scoped {
+            format!("(function scope() {{ {source} }})();")
+        } else {
+            source
+        };
+        let program = Engine::specialize(&source, "osr-captured-call-entry.js").unwrap();
+        let function = function_named(&program, "run");
+        let interpreted = Rc::new(RefCell::new(Vec::new()));
+        Vm::new(TestHost::writing_to(interpreted.clone()).with_test262())
+            .execute(&program)
+            .unwrap();
+        assert_eq!(interpreted.borrow().as_slice(), ["2000 1999 1 7 500"]);
+        let output = Rc::new(RefCell::new(Vec::new()));
+        let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
+        vm.set_execution_mode(crate::ExecutionMode::Compiled);
+        vm.programs.enable_js_jit_diagnostics();
+        vm.execute(&program).unwrap();
+        assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
+        let diagnostics = vm
+            .programs
+            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .unwrap()
+            .get(function)
+            .and_then(super::super::program_store::derived_lane_view)
+            .unwrap()
+            .osr_diagnostics();
+        assert!(
+            diagnostics.compile_successes > 0
+                && diagnostics.native_region_runs > 0
+                && diagnostics
+                    .sites
+                    .iter()
+                    .any(|site| !site.call_boundary_pcs.is_empty()),
+            "scoped={scoped} captured={captured}: exact-PC call boundary must run natively: {diagnostics:?}"
+        );
+        assert_eq!(
+            diagnostics.entry_guard_misses, 0,
+            "scoped={scoped} captured={captured}: a boxed callee must not be guarded as a Number: {diagnostics:?}"
+        );
     }
 }
 
