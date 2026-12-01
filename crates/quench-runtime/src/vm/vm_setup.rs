@@ -312,6 +312,29 @@ impl Vm {
 
     /// Resets the call target, field and method caches for the program's sites.
     fn reset_call_and_field_caches(&mut self, program: &Rc<ResidualProgram>) {
+        self.reset_field_caches(program);
+        self.length_atom = self.intern_atom("length");
+        self.prototype_atom = self.intern_atom("prototype");
+        self.to_fixed_atom = self.intern_atom("toFixed");
+        self.to_precision_atom = self.intern_atom("toPrecision");
+        self.method_caches =
+            method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
+        self.megamorphic_methods.clear();
+        self.method_cache_atoms.clear();
+        self.method_cache_sites.clear();
+        self.object_shapes =
+            site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
+        self.descriptors.clear();
+        self.function_values.clear();
+        self.module_functions.clear();
+        self.wasm_exported_functions.clear();
+        self.private_homes.clear();
+        // The heap reset discards every class closure, and so every private home.
+        self.private_classes.clear();
+    }
+
+    /// Resets the property-access caches of `program`'s sites and the inherited, accessor and add tables.
+    fn reset_field_caches(&mut self, program: &Rc<ResidualProgram>) {
         self.field_caches =
             site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
         self.field_cache_writes = Some(Vec::new());
@@ -332,24 +355,6 @@ impl Vm {
         self.megamorphic_fields.clear();
         self.field_stubs.clear();
         self.holder_hints.clear();
-        self.length_atom = self.intern_atom("length");
-        self.prototype_atom = self.intern_atom("prototype");
-        self.to_fixed_atom = self.intern_atom("toFixed");
-        self.to_precision_atom = self.intern_atom("toPrecision");
-        self.method_caches =
-            method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
-        self.megamorphic_methods.clear();
-        self.method_cache_atoms.clear();
-        self.method_cache_sites.clear();
-        self.object_shapes =
-            site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
-        self.descriptors.clear();
-        self.function_values.clear();
-        self.module_functions.clear();
-        self.wasm_exported_functions.clear();
-        self.private_homes.clear();
-        // The heap reset discards every class closure, and so every private home.
-        self.private_classes.clear();
     }
 
     /// Installs the program's table and the first cache layout.
