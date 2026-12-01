@@ -23,59 +23,65 @@ const DEFAULT_OSR_KEEPS_SELF_CONTAINED_LOOP_REGIONS_SOURCE: &str = r#"
 fn default_osr_keeps_self_contained_loop_regions() {
     let source = DEFAULT_OSR_KEEPS_SELF_CONTAINED_LOOP_REGIONS_SOURCE;
     let program = Engine::specialize(source, "default-osr-region-priority.js").unwrap();
-    #[cfg(not(quench_profiled))]
-    let id = program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "pipe")
-        })
-        .unwrap();
     let mut answers = Vec::new();
     for mode in [
         crate::ExecutionMode::Interpreted,
         crate::ExecutionMode::Compiled,
     ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.set_execution_mode(mode);
-        #[cfg(not(quench_profiled))]
-        vm.programs.enable_js_jit_diagnostics();
-        vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
-        let answer = vm.intern_atom("answer");
-        let effects = vm.intern_atom("effects");
-        let expected = vm.intern_atom("expectedEffects");
-        answers.push(vm.own_property(global, answer).unwrap());
-        assert_eq!(
-            vm.own_property(global, effects),
-            vm.own_property(global, expected)
-        );
-        #[cfg(not(quench_profiled))]
-        if mode == crate::ExecutionMode::Compiled {
-            let view = vm
-                .programs
-                .views_in_lane(super::super::program_store::ProgramId::MAIN)
-                .unwrap()
-                .get(id)
-                .and_then(super::super::program_store::derived_lane_view)
-                .unwrap();
-            let osr = view.osr_diagnostics();
-            assert!(
-                osr.currently_compiled_sites > 0 && osr.native_region_runs > 0,
-                "loop region must run: {osr:?}"
-            );
-            assert!(
-                view.tier()
-                    .body_stats
-                    .report(0, view.body_state_in_lane(), &|_, _| None)
-                    .is_none(),
-                "a self-contained region keeps priority over its lane body"
-            );
-        }
+        answers.push(run_self_contained_regions(&program, mode));
     }
     assert_eq!(answers[0], answers[1]);
+}
+
+/// Runs the self-contained loop regions under `mode`, checks their effects, and returns `answer`.
+fn run_self_contained_regions(
+    program: &crate::ResidualProgram,
+    mode: crate::ExecutionMode,
+) -> Value {
+    let mut vm = Vm::new(TestHost::default());
+    vm.set_execution_mode(mode);
+    #[cfg(not(quench_profiled))]
+    vm.programs.enable_js_jit_diagnostics();
+    vm.execute(program).unwrap();
+    let global = vm.realm.globals;
+    let answer = vm.intern_atom("answer");
+    let effects = vm.intern_atom("effects");
+    let expected = vm.intern_atom("expectedEffects");
+    let result = vm.own_property(global, answer).unwrap();
+    assert_eq!(
+        vm.own_property(global, effects),
+        vm.own_property(global, expected)
+    );
+    #[cfg(not(quench_profiled))]
+    if mode == crate::ExecutionMode::Compiled {
+        assert_pipe_region_runs(&mut vm, program);
+    }
+    result
+}
+
+/// The `pipe` loop region of the compiled run runs natively and keeps priority over its body.
+#[cfg(not(quench_profiled))]
+fn assert_pipe_region_runs(vm: &mut Vm, program: &crate::ResidualProgram) {
+    let id = function_named(program, "pipe");
+    let view = vm
+        .programs
+        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .unwrap()
+        .get(id)
+        .and_then(super::super::program_store::derived_lane_view)
+        .unwrap();
+    let osr = view.osr_diagnostics();
+    assert!(
+        osr.currently_compiled_sites > 0 && osr.native_region_runs > 0,
+        "loop region must run: {osr:?}"
+    );
+    assert!(
+        view.tier()
+            .body_stats
+            .report(0, view.body_state_in_lane(), &|_, _| None)
+            .is_none(),
+        "a self-contained region keeps priority over its lane body"
+    );
 }
 
 /// The `source` text of `native_countdown_keeps_dynamic_starts_and_exit_values_exact`.
@@ -363,15 +369,7 @@ fn native_chain_append_completes_without_a_store_handoff() {
     .unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let id = program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "append")
-        })
-        .unwrap();
+    let id = function_named(&program, "append");
     let body = program.function(id);
     let instructions: Vec<_> = body.instructions().collect();
     assert!(
@@ -389,39 +387,70 @@ fn native_chain_append_completes_without_a_store_handoff() {
             &[],
         )
         .unwrap();
-    let left = vm.intern_atom("left");
     for (head_name, item_name) in [("head", "item"), ("arenaHead", "arenaItem")] {
-        let atom = vm.intern_atom(head_name);
-        let head = vm.own_property(vm.realm.globals, atom).unwrap();
-        let tail = vm.own_property(head, left).unwrap();
-        let atom = vm.intern_atom(item_name);
-        let item = vm.own_property(vm.realm.globals, atom).unwrap();
-        let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
-        let parameter = body
-            .parameter_registers
-            .or_else(|| body.promoted_register(0))
-            .unwrap();
-        registers[usize::from(parameter)] = head;
-        let pc = vm
-            .run_lane_method(
-                &method,
-                false,
-                super::super::program_store::ProgramId::MAIN,
-                &program,
-                registers.as_mut_ptr(),
-                item,
-                std::ptr::null(),
-                std::ptr::null_mut(),
-            )
-            .caller_pc()
-            .expect("caller exit");
-        assert_eq!(
-            instructions[pc].op(),
-            Op::Return,
-            "append leaves at {pc}: {instructions:?}"
-        );
-        assert_eq!(registers[usize::from(instructions[pc].register_a())], head);
-        assert_eq!(vm.own_property(tail, left), Some(item));
-        assert_eq!(vm.own_property(item, left), Some(Value::NULL));
+        check_append_leaves_at_return(&mut vm, &program, &method, id, head_name, item_name);
     }
+}
+
+/// Runs `append` from the list head `head_name` onto `item_name`, which must leave at its return.
+#[cfg(not(quench_profiled))]
+fn check_append_leaves_at_return(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    method: &crate::vm::engine_types::LaneMethod,
+    id: usize,
+    head_name: &str,
+    item_name: &str,
+) {
+    use crate::bytecode::Op;
+    let instructions: Vec<_> = program.function(id).instructions().collect();
+    let left = vm.intern_atom("left");
+    let atom = vm.intern_atom(head_name);
+    let head = vm.own_property(vm.realm.globals, atom).unwrap();
+    let tail = vm.own_property(head, left).unwrap();
+    let atom = vm.intern_atom(item_name);
+    let item = vm.own_property(vm.realm.globals, atom).unwrap();
+    let (pc, registers) = run_append(vm, program, method, id, head, item);
+    assert_eq!(
+        instructions[pc].op(),
+        Op::Return,
+        "append leaves at {pc}: {instructions:?}"
+    );
+    assert_eq!(registers[usize::from(instructions[pc].register_a())], head);
+    assert_eq!(vm.own_property(tail, left), Some(item));
+    assert_eq!(vm.own_property(item, left), Some(Value::NULL));
+}
+
+/// Runs the compiled `append` with `head` as its parameter and `item` as its receiver, and returns
+/// the caller exit and the final registers.
+#[cfg(not(quench_profiled))]
+fn run_append(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    method: &crate::vm::engine_types::LaneMethod,
+    id: usize,
+    head: Value,
+    item: Value,
+) -> (usize, Vec<Value>) {
+    let body = program.function(id);
+    let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
+    let parameter = body
+        .parameter_registers
+        .or_else(|| body.promoted_register(0))
+        .unwrap();
+    registers[usize::from(parameter)] = head;
+    let pc = vm
+        .run_lane_method(
+            method,
+            false,
+            super::super::program_store::ProgramId::MAIN,
+            program,
+            registers.as_mut_ptr(),
+            item,
+            std::ptr::null(),
+            std::ptr::null_mut(),
+        )
+        .caller_pc()
+        .expect("caller exit");
+    (pc, registers)
 }

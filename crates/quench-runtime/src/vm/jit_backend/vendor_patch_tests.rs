@@ -327,16 +327,25 @@ fn v6_tail_convention_saves_no_callee_saved_without_unwind_info() {
     );
 }
 
+/// The number of `load.` instructions in the optimized `text`.
+fn loads(text: &str) -> usize {
+    text.lines().filter(|l| l.contains(" = load.")).count()
+}
+
 /// The alias-analysis slot (`LastStores::other`): a load of a frame slot after a store and a call
 /// stays a load, and a region-less load is not forwarded across a store to another region.
 #[test]
 fn alias_untagged_load_sees_tagged_store_and_calls_keep_loads() {
     let isa = isa(false);
-    let loads = |text: &str| text.lines().filter(|l| l.contains(" = load.")).count();
+    call_between_slot_store_and_load_keeps_load(&isa);
+    store_to_other_region_keeps_both_untagged_loads(&isa);
+}
 
+/// A load of a frame slot after a store and a call stays a load.
+fn call_between_slot_store_and_load_keeps_load(isa: &OwnedTargetIsa) {
     // store slot; call; load slot: the call may write the slot, so the load stays.
     let function = build(
-        &isa,
+        isa,
         CallConv::SystemV,
         &[types::I64, types::I64],
         &[types::I64],
@@ -368,10 +377,13 @@ fn alias_untagged_load_sees_tagged_store_and_calls_keep_loads() {
         1,
         "the load after the call was forwarded:\n{text}"
     );
+}
 
+/// An untagged load is not reused across a tagged store to another alias region.
+fn store_to_other_region_keeps_both_untagged_loads(isa: &OwnedTargetIsa) {
     // untagged load; tagged store to another region; untagged load: both loads stay.
     let function = build(
-        &isa,
+        isa,
         CallConv::SystemV,
         &[types::I64, types::I64, types::I64],
         &[types::I64],
