@@ -320,7 +320,7 @@ fn compile_captured_entry(
 }
 
 pub(super) fn qualify_literal_function_constructors(profile: &str, support: Option<String>) {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory = std::env::temp_dir().join(format!(
         "quench function native, {profile}-{}",
         std::process::id()
@@ -334,7 +334,96 @@ pub(super) fn qualify_literal_function_constructors(profile: &str, support: Opti
         let sources = directory.join(extension);
         fs::create_dir(&sources).unwrap();
         let entry = sources.join(format!("entry.{extension}"));
-        fs::write(&entry, r#"
+        write_function_entry(&entry);
+        let oracle = run_function_oracle(&entry);
+        let binary = directory.join(format!("{extension}-native"));
+        let report = directory.join(format!("{extension}.json"));
+        compile_function_entry(&entry, &sdk, &binary, &report, &support, profile);
+        fs::remove_dir_all(sources).unwrap();
+        let native = run_function_native(&binary, &directory);
+        assert_function_native_matches(&native, &oracle);
+        let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+        assert_eq!(report["deferred_syntax_errors"], 2);
+        assert_eq!(report["source_support_selection"], "static");
+        assert_eq!(report["requested_support_profile"], profile);
+        assert_reduced_payload(&report, &binary);
+        eprintln!(
+            "Function constructors ({extension}, {profile}) matched Node after source removal: {}",
+            binary.display()
+        );
+    }
+}
+
+fn run_function_oracle(entry: &std::path::PathBuf) -> std::process::Output {
+    use std::process::Command;
+    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .arg(&entry)
+        .output()
+        .unwrap();
+    assert!(
+        oracle.status.success(),
+        "{}",
+        String::from_utf8_lossy(&oracle.stderr)
+    );
+    oracle
+}
+
+fn run_function_native(
+    binary: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+) -> std::process::Output {
+    use std::process::Command;
+    let native = Command::new(&binary)
+        .env_clear()
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    native
+}
+
+fn compile_function_entry(
+    entry: &std::path::PathBuf,
+    sdk: &std::path::PathBuf,
+    binary: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+    support: &Option<String>,
+    profile: &str,
+) {
+    use std::process::Command;
+    let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
+    compiler
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", profile, "--static-source"])
+        .arg("--report")
+        .arg(&report);
+    if support.is_some() {
+        compiler.arg("--sdk-report").arg(&sdk);
+    }
+    let compiled = compiler.output().unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+}
+
+fn assert_function_native_matches(native: &std::process::Output, oracle: &std::process::Output) {
+    assert_eq!(
+        native.status.code(),
+        oracle.status.code(),
+        "{}",
+        String::from_utf8_lossy(&native.stderr)
+    );
+    assert_eq!(native.stdout, oracle.stdout);
+    assert_eq!(native.stderr, oracle.stderr);
+}
+
+fn write_function_entry(entry: &std::path::PathBuf) {
+    use std::fs;
+    fs::write(&entry, r#"
             globalThis.answer = 40;
             async function exercise() {
                 const first = Function('x', 'return answer + x;');
@@ -357,57 +446,4 @@ pub(super) fn qualify_literal_function_constructors(profile: &str, support: Opti
             }
             exercise();
         "#).unwrap();
-        let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-            .arg(&entry)
-            .output()
-            .unwrap();
-        assert!(
-            oracle.status.success(),
-            "{}",
-            String::from_utf8_lossy(&oracle.stderr)
-        );
-        let binary = directory.join(format!("{extension}-native"));
-        let report = directory.join(format!("{extension}.json"));
-        let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
-        compiler
-            .arg("compile")
-            .arg(&entry)
-            .arg("-o")
-            .arg(&binary)
-            .args(["--profile", profile, "--static-source"])
-            .arg("--report")
-            .arg(&report);
-        if support.is_some() {
-            compiler.arg("--sdk-report").arg(&sdk);
-        }
-        let compiled = compiler.output().unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        fs::remove_dir_all(sources).unwrap();
-        let native = Command::new(&binary)
-            .env_clear()
-            .current_dir(&directory)
-            .output()
-            .unwrap();
-        assert_eq!(
-            native.status.code(),
-            oracle.status.code(),
-            "{}",
-            String::from_utf8_lossy(&native.stderr)
-        );
-        assert_eq!(native.stdout, oracle.stdout);
-        assert_eq!(native.stderr, oracle.stderr);
-        let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-        assert_eq!(report["deferred_syntax_errors"], 2);
-        assert_eq!(report["source_support_selection"], "static");
-        assert_eq!(report["requested_support_profile"], profile);
-        assert_reduced_payload(&report, &binary);
-        eprintln!(
-            "Function constructors ({extension}, {profile}) matched Node after source removal: {}",
-            binary.display()
-        );
-    }
 }
