@@ -237,7 +237,37 @@ fn typed_kinds_match() {
 /// The conversions the stencils make of a binary64's bits are the runtime's own of its value.
 #[test]
 fn stencil_units_match() {
-    let samples = [
+    let samples = unit_samples();
+    for value in samples {
+        assert_eq!(
+            stencil_units::to_int32(value),
+            quench_runtime::units::to_int32(value),
+            "ToInt32 of {value}"
+        );
+        let clamped = if value.is_nan() {
+            0
+        } else {
+            value
+                .clamp(f64::from(u8::MIN), f64::from(u8::MAX))
+                .round_ties_even() as u64
+        };
+        assert_eq!(
+            stencil_units::clamp_u8(value.to_bits()),
+            clamped,
+            "clamp of {value}"
+        );
+        assert_eq!(
+            stencil_units::clamp_u8(value.to_bits()),
+            u64::from(quench_runtime::value::number_to_uint8_clamp(value)),
+            "ToUint8Clamp of {value}"
+        );
+    }
+}
+
+/// The float samples of the unit conversions: the edges of the int32 and uint8 ranges, the rounding
+/// ties and the non-finite values.
+fn unit_samples() -> [f64; 29] {
+    [
         0.0,
         -0.0,
         0.5,
@@ -267,31 +297,7 @@ fn stencil_units_match() {
         f64::INFINITY,
         f64::NEG_INFINITY,
         f64::NAN,
-    ];
-    for value in samples {
-        assert_eq!(
-            stencil_units::to_int32(value),
-            quench_runtime::units::to_int32(value),
-            "ToInt32 of {value}"
-        );
-        let clamped = if value.is_nan() {
-            0
-        } else {
-            value
-                .clamp(f64::from(u8::MIN), f64::from(u8::MAX))
-                .round_ties_even() as u64
-        };
-        assert_eq!(
-            stencil_units::clamp_u8(value.to_bits()),
-            clamped,
-            "clamp of {value}"
-        );
-        assert_eq!(
-            stencil_units::clamp_u8(value.to_bits()),
-            u64::from(quench_runtime::value::number_to_uint8_clamp(value)),
-            "ToUint8Clamp of {value}"
-        );
-    }
+    ]
 }
 
 #[test]
