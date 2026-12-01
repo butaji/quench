@@ -169,7 +169,7 @@ fn lane_safepoint_resumes_a_list_reversal_with_its_carried_register() {
     const WORD: i32 = 4;
     const LIST_HEAD: i32 = WORD;
     // Locals: 1 the list, 2 the reversed list, 3 the current node.
-    let reverse = vec![
+    let mut reverse = vec![
         Operator::I32Const { value: 0 },
         Operator::LocalSet { local_index: 2 },
         Operator::I32Const { value: LIST_HEAD },
@@ -179,6 +179,17 @@ fn lane_safepoint_resumes_a_list_reversal_with_its_carried_register() {
         Operator::Loop {
             blockty: wasmparser::BlockType::Empty,
         },
+    ];
+    reverse.extend(reversal_back_edge_operators());
+    // The reversed list starts at the last node.
+    assert_eq!(
+        walk_list_at_safepoints("list-reversal", NODES, reverse),
+        Some(crate::WasmValue::I32(NODES * WORD))
+    );
+}
+
+fn reversal_back_edge_operators() -> Vec<Operator<'static>> {
+    vec![
         Operator::LocalGet { local_index: 1 },
         Operator::LocalSet { local_index: 3 },
         Operator::LocalGet { local_index: 3 },
@@ -196,10 +207,5 @@ fn lane_safepoint_resumes_a_list_reversal_with_its_carried_register() {
         Operator::LocalGet { local_index: 1 },
         Operator::BrIf { relative_depth: 0 },
         Operator::End,
-    ];
-    // The reversed list starts at the last node.
-    assert_eq!(
-        walk_list_at_safepoints("list-reversal", NODES, reverse),
-        Some(crate::WasmValue::I32(NODES * WORD))
-    );
+    ]
 }

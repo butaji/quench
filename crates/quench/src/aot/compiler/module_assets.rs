@@ -8,29 +8,8 @@ pub(super) fn write_file_assets(
     pool: &SourcePool,
 ) -> Result<(), String> {
     for (index, (path, file)) in assets.files.iter().enumerate() {
-        let bytes = match std::str::from_utf8(&file.bytes) {
-            Ok(text) => format!("{}.as_bytes()", pool.reference(text)),
-            Err(_) => {
-                let bytes_path = directory.join(format!("asset_{index}.bin"));
-                fs::write(&bytes_path, file.bytes.as_ref()).map_err(|error| error.to_string())?;
-                format!(
-                    "include_bytes!({:?})",
-                    bytes_path
-                        .to_str()
-                        .ok_or("native image path is not UTF-8")?
-                )
-            }
-        };
-        let prepared = match &file.prepared {
-            Some(PreparedModuleSource::Original) => {
-                "Some(quench::aot::PreparedModuleSource::Original)".to_owned()
-            }
-            Some(PreparedModuleSource::Projected(source)) => format!(
-                "Some(quench::aot::PreparedModuleSource::Projected({}))",
-                pool.reference(source)
-            ),
-            None => "None".to_owned(),
-        };
+        let bytes = asset_bytes_reference(directory, index, file, pool)?;
+        let prepared = prepared_reference(file, pool);
         writeln!(
             catalog,
             "{:?} => (bytes {bytes}, {:?}, {prepared}),",
@@ -40,6 +19,43 @@ pub(super) fn write_file_assets(
         .map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+/// The Rust expression of a module asset's bytes: its text, or a file beside the catalog that a
+/// non-UTF-8 asset is written to.
+fn asset_bytes_reference(
+    directory: &Path,
+    index: usize,
+    file: &super::super::assets::ModuleFile,
+    pool: &SourcePool,
+) -> Result<String, String> {
+    match std::str::from_utf8(&file.bytes) {
+        Ok(text) => Ok(format!("{}.as_bytes()", pool.reference(text))),
+        Err(_) => {
+            let bytes_path = directory.join(format!("asset_{index}.bin"));
+            fs::write(&bytes_path, file.bytes.as_ref()).map_err(|error| error.to_string())?;
+            Ok(format!(
+                "include_bytes!({:?})",
+                bytes_path
+                    .to_str()
+                    .ok_or("native image path is not UTF-8")?
+            ))
+        }
+    }
+}
+
+/// The Rust expression of a module asset's prepared source, if it has one.
+fn prepared_reference(file: &super::super::assets::ModuleFile, pool: &SourcePool) -> String {
+    match &file.prepared {
+        Some(PreparedModuleSource::Original) => {
+            "Some(quench::aot::PreparedModuleSource::Original)".to_owned()
+        }
+        Some(PreparedModuleSource::Projected(source)) => format!(
+            "Some(quench::aot::PreparedModuleSource::Projected({}))",
+            pool.reference(source)
+        ),
+        None => "None".to_owned(),
+    }
 }
 
 /// The `resolutions` entries: each import of a parent and specifier, resolved to its target.

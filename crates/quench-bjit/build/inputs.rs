@@ -107,8 +107,13 @@ pub(super) fn stencil_sources(
     if !status.success() {
         return None;
     }
-    let text = fs::read_to_string(&deps).ok()?;
-    // The first rule names the output and then every input, separated by spaces (a space in a path is `\ `).
+    read_dep_info(out, &deps)
+}
+
+/// The inputs of a shard's `dep-info` file that lie beyond `out`: the first rule names the output
+/// and then every input, separated by spaces (a space in a path is `\ `).
+fn read_dep_info(out: &Path, deps: &Path) -> Option<std::collections::BTreeSet<PathBuf>> {
+    let text = fs::read_to_string(deps).ok()?;
     let (_, inputs) = text.lines().next()?.split_once(": ")?;
     let manifest = manifest_dir();
     let files = inputs

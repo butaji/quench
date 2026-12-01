@@ -11,12 +11,15 @@ use super::{BindingTime, Fact, Projection, Proof, RegisterFact, Representation, 
 use crate::compiled::regions;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+#[path = "frame_calls/writes.rs"]
+mod writes;
 use cranelift_codegen::ir;
 use cranelift_codegen::ir::types;
 use quench_runtime::Value;
 use quench_runtime::bytecode::{Register, RegisterWindow};
 use quench_runtime::staged::machine::{Lane, MachineAccess, MachineFlow, MachineScalar, Relation};
 use quench_runtime::staged::{Allocation, InlineEmpty};
+use writes::*;
 
 /// A fault-polling body records its poll instruction: the poll page's fault takes it at a set flag. A body that polls
 /// by compare runs the staged back-edge poll instead (`staged::poll::back_edge_poll`, `Lowering::interrupt_check`).
@@ -546,25 +549,7 @@ fn global_read(
         Value::DELETED,
         miss,
     );
-    let fact = if ty == Type::ANY {
-        RegisterFact::definition(ty, Representation::Tagged)
-    } else {
-        RegisterFact::admit(Fact {
-            ty,
-            representation: Representation::Tagged,
-            binding: BindingTime::Stable,
-            proof: Proof::Dependency,
-            projection: Projection::Exact,
-        })
-        .expect("a Stable fact's dependency proves any type")
-    };
-    <EmitFrame<'_> as quench_runtime::staged::Frame<Emit<'_, '_>>>::write(
-        frame,
-        stage,
-        destination,
-        value,
-        fact,
-    );
+    write_global_read(frame, stage, destination, value, ty);
     Some(())
 }
 

@@ -139,23 +139,7 @@ pub(super) fn stored_after_reads(
             continue;
         }
         let atom = store.atom_index();
-        let read = instructions[..at]
-            .iter()
-            .rev()
-            .take_while(|earlier| earlier.defined_register() != Some(receiver))
-            .find_map(|earlier| {
-                match super::super::meaning_compiled::is_get_field(*earlier)
-                    .then(|| earlier.field_lookup())
-                    .flatten()
-                {
-                    Some(FieldLookup::Atom {
-                        atom: read,
-                        cache_site,
-                        ..
-                    }) if read == atom && earlier.register_b() == receiver => Some(cache_site),
-                    _ => None,
-                }
-            });
+        let read = earlier_read_site(&instructions[..at], receiver, atom);
         let Some(loads) = read.and_then(|read| fields.get(usize::from(read)).cloned().flatten())
         else {
             continue;
@@ -165,6 +149,32 @@ pub(super) fn stored_after_reads(
         }
         fields[site] = Some(loads);
     }
+}
+
+/// The cache site of the nearest read of `atom` through `receiver` among `earlier`, which no redefinition of
+/// `receiver` cuts off.
+fn earlier_read_site(
+    earlier: &[quench_runtime::bytecode::WideInstruction],
+    receiver: quench_runtime::bytecode::Register,
+    atom: u32,
+) -> Option<u16> {
+    earlier
+        .iter()
+        .rev()
+        .take_while(|earlier| earlier.defined_register() != Some(receiver))
+        .find_map(|earlier| {
+            match super::super::meaning_compiled::is_get_field(*earlier)
+                .then(|| earlier.field_lookup())
+                .flatten()
+            {
+                Some(FieldLookup::Atom {
+                    atom: read,
+                    cache_site,
+                    ..
+                }) if read == atom && earlier.register_b() == receiver => Some(cache_site),
+                _ => None,
+            }
+        })
 }
 /// The BaseJIT tier's answer for `region`: `Some(code)` where it builds or (under `--b-jit`) declines the
 /// region, `None` where Cranelift compiles it. A region BaseJIT builds skips Cranelift: every instruction has a lowering (`base_region::steps`).

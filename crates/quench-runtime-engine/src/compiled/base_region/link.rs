@@ -514,61 +514,43 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
     let (g, n) = (entry.len(), body.len());
     let proven = Proven::new(layout, &entry);
     let (mut leaves, failed) = Leaves::open(layout)?;
-    let targets = parts
-        .iter()
-        .map(|part| branch_target(layout, &mut leaves, &starts, *part, n, g))
-        .collect::<Result<Vec<_>, _>>()?;
+    let targets = branch_targets(layout, &mut leaves, &starts, &parts, n, g)?;
     let (body_exits, routines) = exit_targets(layout, &body, (g, g + n), &mut leaves)?;
-    let stubs = if layout.ending == Ending::Region {
-        resume_stubs(layout, planned, (g, &starts))?
-    } else {
-        Vec::new()
-    };
+    let stubs = link_stubs(layout, planned, g, &starts)?;
     let jump = leave_row(jump_row());
     let (holes, proven_at) = hole_words(&entry, &body, leaves.0.len(), &stubs, &proven);
     let failed_row = g + n + failed;
     let mut rows = placed_rows(&entry, &body, &leaves, &holes, &targets, failed_row);
     let jumps = place_stubs(&mut rows, &stubs, &jump, &holes, failed_row);
     let proven_row = rows.len();
-    if let Some(proven) = &proven {
-        proven.place(&mut rows, &holes, proven_at)?;
-    }
+    place_proven(&proven, &mut rows, &holes, proven_at)?;
     // Behind the body: the leave rows, then each stub's rows and jump (`place_stubs`), then the proven entry's.
-    let exits = row_exits(
+    let (code, offsets, thunk, sites) = place_linked(
+        layout,
         &entry,
-        body_exits,
+        &body,
+        (body_exits, routines),
         leaves.0.len(),
         &stubs,
         &proven,
-        failed_row,
-    );
-    debug_assert_eq!(exits.len(), rows.len());
-    crate::compiled::checks_certificate::b_jit(
-        layout.id,
-        layout.ending == Ending::Region,
-        exits[..g + n].iter().map(Vec::len),
-    );
-    let mut symbols = vec![NO_SYMBOLS; g];
-    symbols.extend(body.iter().map(|row| row.symbolic));
-    symbols.resize(rows.len(), NO_SYMBOLS);
-    let (code, offsets, thunk, sites) = place_rows(
-        layout.ending,
         &rows,
-        (&exits, &routines),
         &jumps,
-        proven_row,
-        &symbols,
+        (failed_row, proven_row),
     )?;
     let entries = linked_entries(layout, planned, &starts, &offsets, g);
-    let number_guards = proven.as_ref().map_or(u64::MAX, |_| guard_mask(&entry));
     Ok(Linked {
         code,
         resumes: ResumeTable::of(thunk, &stubs, &jumps, &offsets)?,
         entries,
         symbols: sites,
-        number_guards,
+        number_guards: proven.as_ref().map_or(u64::MAX, |_| guard_mask(&entry)),
     })
 }
+
+#[path = "link/linking.rs"]
+mod linking;
+use linking::*;
+
 #[path = "link/linked.rs"]
 mod linked;
 use linked::*;

@@ -89,6 +89,8 @@ pub(crate) mod first_call;
 mod free_names;
 pub mod liveness;
 mod locals;
+mod promotion;
+use promotion::{parameters_only_promotion, promotable_local_slots};
 mod numeric;
 mod program_shape;
 pub(crate) mod source_syntax;
@@ -4295,20 +4297,12 @@ impl<'a> Compiler<'a> {
             own_arguments,
             unaliased_arguments,
         );
-        // A suspension saves the frame's registers with its locals, so an async or generator
-        // body's locals promote as any other body's do.
-        // A body that makes functions keeps its locals for the capture layout to split
-        // (`capture_layout`, `frame_registers`), but a parameter none of them names is the
-        // body's alone: it arrives in a register as in a body that makes none, where the
-        // later passes, which leave parameters in their slots, would keep it in the frame.
-        // An async or generator body keeps its whole frame for its closures (`capture_layout`
-        // splits none).
-        let parameters_only = !async_body
-            && register_local_facts.makes_closures_only()
-            && own_arguments.is_some_and(|(_, parameters)| {
-                register_local_facts
-                    .closures_spare(parameters.iter().map(|atom| &self.atoms[*atom as usize]))
-            });
+        let parameters_only = parameters_only_promotion(
+            &self.atoms,
+            async_body,
+            &register_local_facts,
+            own_arguments,
+        );
         if !eligible
             || !(register_local_facts.safe || parameters_only)
             || !arguments_allow_promotion
@@ -4318,35 +4312,18 @@ impl<'a> Compiler<'a> {
                 ..Default::default()
             };
         }
-        let parameter_count = own_arguments.map_or(0, |(_, parameters)| parameters.len());
         let arguments_atom = self.atom("arguments");
-        let mut latest_local_slot = FxHashMap::default();
-        for (slot, atom) in locals.iter().copied().enumerate() {
-            if let Ok(slot) = u16::try_from(slot) {
-                latest_local_slot.insert(atom, slot);
-            }
-        }
-        let mut promoted_local_slots = latest_local_slot
-            .into_iter()
-            .filter_map(|(atom, slot)| {
-                let promotable = if let Some(arguments) = arguments_only {
-                    // The hidden argument slots lead the locals, one per parameter.
-                    usize::from(slot) < arguments
-                } else if parameters_only {
-                    usize::from(slot) < parameter_count
-                        && own_arguments.is_some_and(|(_, parameters)| parameters.contains(&atom))
-                        && atom != arguments_atom
-                        && self_binding_slot != Some(slot)
-                } else {
-                    function_scope.contains(&atom)
-                        && !lexical_atoms.contains(&atom)
-                        && atom != arguments_atom
-                        && self_binding_slot != Some(slot)
-                        && !self.atoms[atom as usize].starts_with('\0')
-                };
-                promotable.then_some(slot)
-            })
-            .collect::<Vec<_>>();
+        let mut promoted_local_slots = promotable_local_slots(
+            &self.atoms,
+            locals,
+            arguments_only,
+            parameters_only,
+            own_arguments,
+            arguments_atom,
+            function_scope,
+            lexical_atoms,
+            self_binding_slot,
+        );
         // Promoted locals take the lowest registers; past half the register domain a
         // function keeps its locals in frame slots so its temporaries still fit.
         if promoted_local_slots.len() > usize::from(PROMOTED_LOCAL_REGISTER_BUDGET) {

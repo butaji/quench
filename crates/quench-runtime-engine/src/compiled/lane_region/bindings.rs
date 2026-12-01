@@ -65,20 +65,30 @@ impl Lowering<'_, '_> {
             self.builder.switch_to_block(join);
             admitted
         } else {
-            let depth = self.inputs.unit.recovery_depth().max(1) as i64;
-            let depth = self.raw_const(Lane::I64, depth);
-            let helper = self
-                .inputs
-                .helpers
-                .target(&mut self.builder, LaneHelper::FunctionBinding);
-            emit_lane_helper_call(
-                &mut self.builder,
-                self.values.payload,
-                helper,
-                &[program, callee, function, depth],
-            )
+            self.recovering_function_binding(program, callee, function)
         };
         self.raw_compare_imm(Relation::NotEqual, admitted, 0)
+    }
+
+    /// The function binding's helper call of a region without a call budget, given the recovery depth of its unit.
+    fn recovering_function_binding(
+        &mut self,
+        program: ir::Value,
+        callee: ir::Value,
+        function: ir::Value,
+    ) -> ir::Value {
+        let depth = self.inputs.unit.recovery_depth().max(1) as i64;
+        let depth = self.raw_const(Lane::I64, depth);
+        let helper = self
+            .inputs
+            .helpers
+            .target(&mut self.builder, LaneHelper::FunctionBinding);
+        emit_lane_helper_call(
+            &mut self.builder,
+            self.values.payload,
+            helper,
+            &[program, callee, function, depth],
+        )
     }
 
     /// Whether the VM's in-loop call target of `callee` names `function` of `program` with no

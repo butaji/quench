@@ -64,24 +64,8 @@ fn lane_bodies_read_their_arguments_binding() {
         false,
     );
     assert_eq!(interpreted.len(), 1);
-    assert_eq!(
-        printed(
-            kept,
-            "lane-arguments.js",
-            crate::ExecutionMode::Compiled,
-            true
-        ),
-        interpreted
-    );
-    assert_eq!(
-        printed(
-            kept,
-            "lane-arguments.js",
-            crate::ExecutionMode::Compiled,
-            false
-        ),
-        interpreted
-    );
+    assert_compiled_lane_prints_like_interpreter(kept, interpreted.clone());
+    assert_eager_prints_like_interpreter(kept, interpreted.clone());
     // The binding is materialized before the loop reads it: the object's own data answers.
     let materialized = LANE_BODIES_READ_THEIR_ARGUMENTS_BINDING_MATERIALIZED;
     let interpreted = printed(
@@ -96,6 +80,30 @@ fn lane_bodies_read_their_arguments_binding() {
             "lane-arguments-object.js",
             crate::ExecutionMode::Compiled,
             true
+        ),
+        interpreted
+    );
+}
+
+fn assert_compiled_lane_prints_like_interpreter(kept: &str, interpreted: Vec<String>) {
+    assert_eq!(
+        printed(
+            kept,
+            "lane-arguments.js",
+            crate::ExecutionMode::Compiled,
+            true
+        ),
+        interpreted
+    );
+}
+
+fn assert_eager_prints_like_interpreter(kept: &str, interpreted: Vec<String>) {
+    assert_eq!(
+        printed(
+            kept,
+            "lane-arguments.js",
+            crate::ExecutionMode::Compiled,
+            false
         ),
         interpreted
     );

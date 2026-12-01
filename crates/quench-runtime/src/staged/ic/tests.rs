@@ -31,24 +31,12 @@ fn an_op_list_reads_a_prototype_slot_and_misses_past_its_guards() {
         heap.object(object).unwrap().exact_shape(),
         heap.object(prototype).unwrap().exact_shape(),
     );
-    let read = |receiver, holder| {
-        [
-            IcOp::GuardShape(receiver),
-            IcOp::Prototype,
-            IcOp::GuardShape(holder),
-            IcOp::LoadPrototypeSlot(0),
-        ]
-    };
+    let read = read_prototype_slot;
     assert_eq!(
         concrete(&heap, &read(own, holder), object),
         Some(Value::number(1.5))
     );
-    let load = IcOp::LoadSlot {
-        slot: 1,
-        form: Form::Either,
-        storage_len: 2,
-        rep: Representation::Tagged,
-    };
+    let load = own_slot_load();
     assert_eq!(
         concrete(&heap, &[IcOp::GuardShape(own), load], object),
         Some(Value::number(8.0))
@@ -60,6 +48,16 @@ fn an_op_list_reads_a_prototype_slot_and_misses_past_its_guards() {
     assert_eq!(concrete(&heap, &read(holder, holder), object), None);
     assert_eq!(concrete(&heap, &read(own, own), object), None);
     assert_eq!(concrete(&heap, &read(holder, holder), prototype), None);
+}
+
+fn own_slot_load() -> IcOp<'static> {
+    let load = IcOp::LoadSlot {
+        slot: 1,
+        form: Form::Either,
+        storage_len: 2,
+        rep: Representation::Tagged,
+    };
+    load
 }
 
 /// A prototype-selected constant answers for the link of the receiver's prototype and
@@ -170,4 +168,13 @@ fn site_values_change_holes_not_the_trace() {
     // Either form reads through one operand, the flat byte offset (`object::site_offset`).
     assert_eq!(first.holes, [5, 8]);
     assert_eq!(second.holes, [6, 0]);
+}
+
+fn read_prototype_slot(receiver: u32, holder: u32) -> [IcOp<'static>; 4] {
+    [
+        IcOp::GuardShape(receiver),
+        IcOp::Prototype,
+        IcOp::GuardShape(holder),
+        IcOp::LoadPrototypeSlot(0),
+    ]
 }

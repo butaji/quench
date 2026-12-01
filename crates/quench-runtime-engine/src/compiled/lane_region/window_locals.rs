@@ -146,6 +146,26 @@ impl Lowering<'_, '_> {
         self.window_access(pc, instruction).is_some()
     }
 
+    /// The window's environment slot read, or stored or defined with `written` by its `access`.
+    fn window_slot_access(
+        stage: &mut Emit<'_, '_>,
+        (storage, slot, miss): (ir::Value, u16, ir::Block),
+        access: Access,
+        written: Option<ir::Value>,
+    ) -> ir::Value {
+        match (access, written) {
+            (Access::Read(_), _) => environment_slot(stage, storage, slot, miss),
+            (Access::Write { define: false, .. }, Some(value)) => {
+                environment_slot_store(stage, storage, slot, value, miss).map(|()| value)
+            }
+            (Access::Write { .. }, Some(value)) => {
+                environment_slot_define(stage, storage, slot, value, miss).map(|()| value)
+            }
+            (_, _) => environment_slot_open(stage, storage, slot, miss).map(|()| storage),
+        }
+        .expect("the emit stage continues past its guards")
+    }
+
     /// The access at `pc` by the staged rows, leaving at `pc` where the row's proof fails.
     pub(crate) fn window_step(
         &mut self,
@@ -170,17 +190,7 @@ impl Lowering<'_, '_> {
             gate: None,
             payload: None,
         };
-        let read = match (access, written) {
-            (Access::Read(_), _) => environment_slot(&mut stage, storage, slot, miss),
-            (Access::Write { define: false, .. }, Some(value)) => {
-                environment_slot_store(&mut stage, storage, slot, value, miss).map(|()| value)
-            }
-            (Access::Write { .. }, Some(value)) => {
-                environment_slot_define(&mut stage, storage, slot, value, miss).map(|()| value)
-            }
-            (_, _) => environment_slot_open(&mut stage, storage, slot, miss).map(|()| storage),
-        }
-        .expect("the emit stage continues past its guards");
+        let read = Self::window_slot_access(&mut stage, (storage, slot, miss), access, written);
         match access {
             Access::Read(destination) => self.set_tagged(state, destination, read),
             Access::Write {

@@ -331,16 +331,21 @@ pub(crate) fn register_number_value(
     };
     let variable = register_float(builder, registers, index);
     builder.def_var(variable, number.word());
-    let ty = if fact.representation == Representation::Tagged {
+    define_number_fact(state, index, fact.representation, fact.ty);
+    number
+}
+
+/// Records register `index` as a Float64 definition, typed as a Number when its prior representation was tagged.
+fn define_number_fact(state: &mut State, index: usize, representation: Representation, ty: Type) {
+    let ty = if representation == Representation::Tagged {
         Type::NUMBER
     } else {
-        fact.ty
+        ty
     };
     state.values[index] = RegisterFact {
         tagged: state.values[index].tagged,
         ..RegisterFact::definition(ty, Representation::Float64)
     };
-    number
 }
 
 /// A tagged register's Number: the view this block already proved, the unboxing its type proves

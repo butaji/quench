@@ -74,19 +74,7 @@ impl FunctionCompiler<'_, '_> {
             self.push_disposal_context();
         }
         let start = self.code.len() as u32;
-        let scoped = match item.init.as_ref() {
-            Some(ForStatementInit::VariableDeclaration(declaration))
-                if super::super::super::is_lexical_binding_declaration(declaration.kind) =>
-            {
-                let mut scope = FxHashMap::default();
-                let mut immutable = FxHashSet::default();
-                self.map_declaration_lexicals(declaration, &mut scope, &mut immutable);
-                self.push_immutable_lexical_bindings(scope, immutable);
-                self.initialize_lexical_scope();
-                true
-            }
-            _ => false,
-        };
+        let scoped = self.enter_loop_head_scope(item.init.as_ref());
         let per_iteration = matches!(item.init.as_ref(), Some(ForStatementInit::VariableDeclaration(declaration)) if declaration.kind == VariableDeclarationKind::Let)
             && super::super::iteration::for_loop_may_capture_bindings(
                 item,
@@ -128,6 +116,24 @@ impl FunctionCompiler<'_, '_> {
             let context = self.finally_contexts.pop().expect("for disposal context");
             self.emit_disposal_scope_exit(start, end, error_atom, Some(context));
             self.pop_disposal_scope();
+        }
+    }
+
+    /// Opens the lexical scope of a `for` head's `let`, `const`, `using` or `await using`
+    /// declaration, binding its names; reports whether it opened one.
+    fn enter_loop_head_scope(&mut self, init: Option<&ForStatementInit<'_>>) -> bool {
+        match init {
+            Some(ForStatementInit::VariableDeclaration(declaration))
+                if super::super::super::is_lexical_binding_declaration(declaration.kind) =>
+            {
+                let mut scope = FxHashMap::default();
+                let mut immutable = FxHashSet::default();
+                self.map_declaration_lexicals(declaration, &mut scope, &mut immutable);
+                self.push_immutable_lexical_bindings(scope, immutable);
+                self.initialize_lexical_scope();
+                true
+            }
+            _ => false,
         }
     }
 

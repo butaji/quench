@@ -1,6 +1,9 @@
 //! Part of the OSR loop analysis (split out of `osr_loop.rs`).
 
 use super::*;
+#[path = "webs_flow/record.rs"]
+mod record;
+use record::*;
 
 /// The observations a compilation starts from: the holderless own-data field reads
 /// the native OSR reader may load directly, by region field index.
@@ -328,7 +331,7 @@ pub(crate) fn successors(region: &LoopRegion, pc: u32) -> Vec<u32> {
 }
 
 pub(crate) fn webs(region: &LoopRegion) -> Webs {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
     let count = region.instructions.len();
     let entries = region.entry_count();
     let bits = entries + count;
@@ -361,28 +364,9 @@ pub(crate) fn webs(region: &LoopRegion) -> Webs {
             (pc, false),
             &mut reads,
         );
-        for successor in successors(region, pc)
-            .into_iter()
-            .filter(|pc| !inside(region, *pc))
-        {
-            // A fallthrough exit sees this instruction's completed definition;
-            // an exit before its effects sees the incoming web instead.
-            record_leave(
-                region,
-                &mut webs,
-                (offset, entries),
-                (successor, true),
-                &mut reads,
-            );
-        }
+        record_successor_leaves(region, &mut webs, offset, entries, pc, &mut reads);
     }
-    let read_webs: BTreeSet<Definition> = reads
-        .iter()
-        .map(|definition| webs.find(*definition))
-        .collect();
-    webs.entry_read = (0..entries)
-        .map(|entry| read_webs.contains(&webs.find(entry)))
-        .collect();
+    set_entry_reads(&mut webs, entries, &reads);
     webs
 }
 

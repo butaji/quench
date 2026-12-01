@@ -76,6 +76,14 @@ fn inlinable_pure(instruction: WideInstruction, plain: bool) -> Option<bool> {
         {
             plain && ImmediateLayout::capture_depth(instruction.imm()) == 0
         }
+        _ => return inlinable_access(instruction, plain),
+    })
+}
+
+/// Whether `instruction` is an inlinable field or unary operation, given whether it is `plain`
+/// (see `inlinable_pure`); `None` for the other instructions.
+fn inlinable_access(instruction: WideInstruction, plain: bool) -> Option<bool> {
+    Some(match () {
         // A nested lookup's chain names its base by the function's registers; the lowering
         // renames it through the frame (`Lowering::get_field`), and its sink stores to `this`.
         _ if matches!(
@@ -174,4 +182,24 @@ pub(crate) fn returns_or_keeps(instruction: WideInstruction) -> bool {
         instruction.result_flags(),
         0 | quench_runtime::bytecode::RETURN_REGISTER
     )
+}
+
+/// How an inlined callee recovers from a fault: by restarting the call where its body is restartable,
+/// else by materializing the frame.
+pub(super) fn inline_recovery(
+    program: &quench_runtime::ResidualProgram,
+    callee: &Function,
+    target: &CallTarget,
+    code: &[WideInstruction],
+) -> CallRecovery {
+    if super::super::lane_region::restartable_numeric_function(
+        program,
+        callee,
+        code.iter().copied(),
+    ) || (target.callee == CalleeBinding::Function && restartable(program, callee, code))
+    {
+        CallRecovery::RestartCall
+    } else {
+        CallRecovery::Materialize
+    }
 }

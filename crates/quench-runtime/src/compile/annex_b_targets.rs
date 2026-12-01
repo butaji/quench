@@ -62,25 +62,49 @@ pub(super) fn parse_program_with<'a>(
         lazy_body_skim.is_some(),
     );
     let mut parsed = Parser::new(allocator, source, source_type)
-        .with_options(ParseOptions {
-            allow_call_assignment_targets: true,
-            lazy_function_bodies: lazy_from,
-            lazy_nested_bodies: nested && lazy_body_check.is_some(),
+        .with_options(lazy_parse_options(
+            lazy_from,
             lazy_body_check,
-            lazy_class_methods: skim_only,
-            lazy_skim_arrows: skim_only,
             lazy_body_skim,
-            inherited_strict,
-            lazy_recognize: recognize,
-            lazy_recognize_verify: recognize
-                && crate::trace::Dev::Recognize.value() == Some("verify"),
-            lazy_recognize_flat: flat,
             lazy_body_skip,
-            ..ParseOptions::default()
-        })
+            inherited_strict,
+            nested,
+            recognize,
+            skim_only,
+            flat,
+        ))
         .parse();
     admit_clean_parse(allocator, &mut parsed, source_type, declared);
     parsed
+}
+
+/// The parser options of `parse_program_with`, from the lazy-body flags it has resolved.
+fn lazy_parse_options(
+    lazy_from: Option<u32>,
+    lazy_body_check: Option<oxc_parser::LazyBodyCheck>,
+    lazy_body_skim: Option<oxc_parser::LazyBodySkim>,
+    lazy_body_skip: Option<oxc_parser::LazyBodySkip>,
+    inherited_strict: bool,
+    nested: bool,
+    recognize: bool,
+    skim_only: bool,
+    flat: bool,
+) -> ParseOptions {
+    ParseOptions {
+        allow_call_assignment_targets: true,
+        lazy_function_bodies: lazy_from,
+        lazy_nested_bodies: nested && lazy_body_check.is_some(),
+        lazy_body_check,
+        lazy_class_methods: skim_only,
+        lazy_skim_arrows: skim_only,
+        lazy_body_skim,
+        inherited_strict,
+        lazy_recognize: recognize,
+        lazy_recognize_verify: recognize && crate::trace::Dev::Recognize.value() == Some("verify"),
+        lazy_recognize_flat: flat,
+        lazy_body_skip,
+        ..ParseOptions::default()
+    }
 }
 
 /// Admits the typed declarations of `parsed` when it parsed cleanly, with no stack exhaustion.

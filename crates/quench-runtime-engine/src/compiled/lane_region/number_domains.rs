@@ -73,6 +73,40 @@ impl Lowering<'_, '_> {
         })
     }
 
+    /// The domain of a remainder, its negative-zero policy and whether its divisor is nonzero: an int32
+    /// remainder's sign is unread where a non-negative dividend or a truncated sum reads it.
+    fn remainder_shape(
+        &self,
+        pc: usize,
+        destination: Register,
+        int: bool,
+    ) -> (
+        quench_runtime::staged::Domain,
+        quench_runtime::staged::NegativeZero,
+        bool,
+    ) {
+        if int {
+            let sign_unread = self.analysis.ranges.non_negative_dividend(pc)
+                || self.truncated_sum_operand(pc, destination);
+            let zero = if sign_unread {
+                quench_runtime::staged::NegativeZero::Ignore
+            } else {
+                quench_runtime::staged::NegativeZero::Exit
+            };
+            (
+                quench_runtime::staged::Domain::Int32,
+                zero,
+                self.analysis.ranges.nonzero_divisor(pc),
+            )
+        } else {
+            (
+                quench_runtime::staged::Domain::Float64,
+                quench_runtime::staged::NegativeZero::Exit,
+                false,
+            )
+        }
+    }
+
     /// `left % right` into `destination` at `pc`, both operands Numbers. Operands proved int32 take
     /// the int32 remainder, as C does; its NaN and `-0` leave at `exit`. The guards the facts prove
     /// redundant are dropped: a dividend no negative makes no `-0`, a sum that only its ToInt32 reads
@@ -99,23 +133,7 @@ impl Lowering<'_, '_> {
             return false;
         }
         let int = self.proved_int(state, [left, right]) && !self.flow.left_here;
-        let domain = if int {
-            quench_runtime::staged::Domain::Int32
-        } else {
-            quench_runtime::staged::Domain::Float64
-        };
-        let (zero, divisor_nonzero) = if int {
-            let sign_unread = self.analysis.ranges.non_negative_dividend(pc)
-                || self.truncated_sum_operand(pc, destination);
-            let zero = if sign_unread {
-                quench_runtime::staged::NegativeZero::Ignore
-            } else {
-                quench_runtime::staged::NegativeZero::Exit
-            };
-            (zero, self.analysis.ranges.nonzero_divisor(pc))
-        } else {
-            (quench_runtime::staged::NegativeZero::Exit, false)
-        };
+        let (domain, zero, divisor_nonzero) = self.remainder_shape(pc, destination, int);
         let operation = quench_runtime::staged::Operation::Number(
             quench_runtime::staged::NumberOperation::Remainder {
                 destination,

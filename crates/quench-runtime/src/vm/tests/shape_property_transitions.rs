@@ -17,23 +17,7 @@ fn shape_compaction_clears_own_field_hints() {
             .map(|k| format!("function read{k}(o, v) {{ {body} }}\n"))
             .collect();
         let calls: String = (0..SITES).map(|k| format!("read{k},")).collect();
-        let source = format!(
-            r#"
-          {reads}
-          var sites = [{calls}], sum = 0;
-          function T(a, b) {{ this.a = a; this.b = b; this.n = this; }}
-          function drive(read, o, n, v) {{ var s = 0; for (var i = 0; i < n; i++) s += read(o, v); return s; }}
-          function resume() {{
-            var result = 0;
-            for (var k = 0; k < sites.length; k++) {{ var r = {{ before: -1, a: k }}; r.n = r; result += drive(sites[k], r, 50, k); }}
-            return result;
-          }}
-          for (var k = 0; k < sites.length; k++) sum += drive(sites[k], new T(k, -1), 50, k);
-          // Layouts no object keeps, so the next full collection compacts the table.
-          for (var k = 0; k < 20000; k++) {{ var o = {{}}; o['junk' + k] = k; }}
-          print(String(sum));
-        "#
-        );
+        let source = compaction_source(reads, calls);
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         let program = Engine::specialize(&source, "field-hints-compaction.js").unwrap();
@@ -69,6 +53,27 @@ fn shape_compaction_clears_own_field_hints() {
             Value::integer((50 * (0..SITES).sum::<usize>()) as i32),
         );
     }
+}
+
+fn compaction_source(reads: String, calls: String) -> String {
+    let source = format!(
+        r#"
+          {reads}
+          var sites = [{calls}], sum = 0;
+          function T(a, b) {{ this.a = a; this.b = b; this.n = this; }}
+          function drive(read, o, n, v) {{ var s = 0; for (var i = 0; i < n; i++) s += read(o, v); return s; }}
+          function resume() {{
+            var result = 0;
+            for (var k = 0; k < sites.length; k++) {{ var r = {{ before: -1, a: k }}; r.n = r; result += drive(sites[k], r, 50, k); }}
+            return result;
+          }}
+          for (var k = 0; k < sites.length; k++) sum += drive(sites[k], new T(k, -1), 50, k);
+          // Layouts no object keeps, so the next full collection compacts the table.
+          for (var k = 0; k < 20000; k++) {{ var o = {{}}; o['junk' + k] = k; }}
+          print(String(sum));
+        "#
+    );
+    source
 }
 
 #[test]
@@ -223,12 +228,8 @@ fn accessor_descriptor_transitions_do_not_root_values_in_the_cache() {
             );
         }
 
-        let first_attributes = vm
-            .property_attributes(first, PropertyKey::string(atom))
-            .unwrap();
-        let second_attributes = vm
-            .property_attributes(second, PropertyKey::string(atom))
-            .unwrap();
+        let (first_attributes, second_attributes) =
+            accessor_pair_attributes(&vm, first, second, atom);
         assert_eq!(first_attributes.getter, Some(first_getter));
         assert_eq!(second_attributes.getter, Some(second_getter));
         assert_eq!(
@@ -240,6 +241,24 @@ fn accessor_descriptor_transitions_do_not_root_values_in_the_cache() {
             shared
         );
     }
+}
+
+fn accessor_pair_attributes(
+    vm: &Vm,
+    first: Value,
+    second: Value,
+    atom: crate::bytecode::Atom,
+) -> (
+    super::super::PropertyAttributes,
+    super::super::PropertyAttributes,
+) {
+    let first_attributes = vm
+        .property_attributes(first, PropertyKey::string(atom))
+        .unwrap();
+    let second_attributes = vm
+        .property_attributes(second, PropertyKey::string(atom))
+        .unwrap();
+    (first_attributes, second_attributes)
 }
 
 /// The `source` text of `accessor_descriptors_share_get_and_set_property_semantics`.

@@ -291,6 +291,19 @@ impl FunctionCompiler<'_, '_> {
             self.emit(Op::ToNumeric, numeric_old, old, 0, 0);
             numeric_old
         };
+        self.store_incremented(value, numeric_old, write_source, reference, result_used)
+    }
+
+    /// Increments `numeric_old` into a fresh register, stores it to the update's reference at its
+    /// source position, and yields the new value for a prefix or unused update, else `numeric_old`.
+    fn store_incremented(
+        &mut self,
+        value: &UpdateExpression<'_>,
+        numeric_old: Register,
+        write_source: u32,
+        reference: AssignmentReference,
+        result_used: bool,
+    ) -> Register {
         let next = self.reg();
         self.emit(
             Op::IncDec,

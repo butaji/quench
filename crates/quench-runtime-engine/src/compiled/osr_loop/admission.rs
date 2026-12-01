@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "admission/helpers.rs"]
+mod helpers;
+use helpers::*;
+
 /// The arithmetic and comparison a region lowers, by the operator's tag.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Arithmetic {
@@ -353,27 +357,7 @@ pub(crate) fn redefinition(
     if definitions.is_empty() {
         return None;
     }
-    let accesses = instructions
-        .iter()
-        .enumerate()
-        .filter(|(_, instruction)| {
-            quench_runtime::staged::indexes_receiver(instruction.op())
-                && object_reads(**instruction) == Some(register)
-        })
-        .map(|(offset, _)| offset);
-    let mut reaching = std::collections::BTreeSet::new();
-    for access in accesses {
-        let local = (0..access)
-            .rev()
-            .find(|at| definitions.contains(at) || block_starts.contains(at))
-            .filter(|at| definitions.contains(at));
-        match local {
-            Some(at) => {
-                reaching.insert(at);
-            }
-            None => reaching.extend(definitions.iter().copied()),
-        }
-    }
+    let reaching = reaching_definitions(instructions, register, &definitions, block_starts);
     Some(reaching.into_iter().find(|offset| {
         let instruction = instructions[*offset];
         !instruction.op().carries_boxed_value()

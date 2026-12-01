@@ -17,6 +17,9 @@ use super::super::declared_checks::{self, ARRAY, EntryCheck, LANE_TESTED, OBJECT
 use super::super::lane_body_abi::body_signature_in_lane;
 use super::super::object_slots::emit;
 use super::*;
+
+#[path = "scalar/arguments.rs"]
+mod arguments;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::ImmediateLayout;
@@ -577,17 +580,7 @@ impl Lowering<'_, '_> {
         let (cell, captures) = (callee.cell, callee.capture_word());
         let miss = self.guard_exit_for(state, pc as u32, ExitFact::NumberKind);
         let window = ImmediateLayout::call_window_base(instruction.imm());
-        let mut arguments = smallvec::SmallVec::<[ir::Value; ARGUMENT_WORDS]>::new();
-        arguments.push(self.values.context);
-        arguments.push(self.reloc(RelocKind::CaptureWords, self.inputs.function_id, captures));
-        for index in 0..abi.params() {
-            let register = window + index as Register;
-            arguments.push(if abi.is_float(index) {
-                self.number(state, register, miss)
-            } else {
-                self.int(state, register, miss)
-            });
-        }
+        let arguments = self.scalar_arguments(state, &abi, window, captures, miss);
         let signature = abi.signature(types::I64, self.builder.func.signature.call_conv);
         let signature =
             quench_runtime::vm::jit_backend::signature_ref(self.builder.func, signature);

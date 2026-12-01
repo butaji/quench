@@ -211,22 +211,8 @@ fn a_tier_admits_the_calls_whose_window_and_registers_it_holds() {
         call.admits(FACTS),
         "a window ending at the last register fits"
     );
-    assert!(
-        !Invocation {
-            arguments: Arguments::Window { first: 7, count: 4 },
-            ..call
-        }
-        .admits(FACTS),
-        "a window past the registers"
-    );
-    assert!(
-        !Invocation {
-            callee: Callee::Register(10),
-            ..call
-        }
-        .admits(FACTS),
-        "a callee the tier does not hold"
-    );
+    assert_window_past_registers_is_refused(call);
+    assert_callee_not_held(call);
     assert!(
         !call.admits(CallFacts {
             activates: false,
@@ -244,6 +230,28 @@ fn a_tier_admits_the_calls_whose_window_and_registers_it_holds() {
                 forwarding: true,
                 ..FACTS
             })
+    );
+}
+
+fn assert_window_past_registers_is_refused(call: Invocation) {
+    assert!(
+        !Invocation {
+            arguments: Arguments::Window { first: 7, count: 4 },
+            ..call
+        }
+        .admits(FACTS),
+        "a window past the registers"
+    );
+}
+
+fn assert_callee_not_held(call: Invocation) {
+    assert!(
+        !Invocation {
+            callee: Callee::Register(10),
+            ..call
+        }
+        .admits(FACTS),
+        "a callee the tier does not hold"
     );
 }
 

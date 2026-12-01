@@ -122,45 +122,48 @@ fn resident_runs(start: u64, end: u64) -> Vec<(u64, u64)> {
 /// The executable's thread-local block (offset below the thread pointer, length) and its
 /// writable segments, from its program headers.
 fn image_layout() -> (u64, Vec<(u64, u64)>) {
-    struct Found {
-        tls: u64,
-        writable: Vec<(u64, u64)>,
-        seen: bool,
-    }
-    unsafe extern "C" fn each(
-        info: *mut libc::dl_phdr_info,
-        _: libc::size_t,
-        data: *mut libc::c_void,
-    ) -> libc::c_int {
-        // SAFETY: `dl_iterate_phdr` passes valid headers and `image_layout`'s `Found`.
-        unsafe {
-            let found = &mut *data.cast::<Found>();
-            if found.seen {
-                return 1;
-            }
-            found.seen = true;
-            let info = &*info;
-            for index in 0..info.dlpi_phnum as usize {
-                let header = &*info.dlpi_phdr.add(index);
-                if header.p_type == libc::PT_TLS {
-                    let align = header.p_align.max(1);
-                    found.tls = header.p_memsz.next_multiple_of(align);
-                } else if header.p_type == libc::PT_LOAD && header.p_flags & libc::PF_W != 0 {
-                    let start = info.dlpi_addr + header.p_vaddr;
-                    found.writable.push((start, start + header.p_memsz));
-                }
-            }
-            1
-        }
-    }
-    let mut found = Found {
+    let mut found = PhdrScan {
         tls: 0,
         writable: Vec::new(),
         seen: false,
     };
-    // SAFETY: `each` reads only what it is passed.
-    unsafe { libc::dl_iterate_phdr(Some(each), (&raw mut found).cast()) };
+    // SAFETY: `scan_phdr` reads only what it is passed.
+    unsafe { libc::dl_iterate_phdr(Some(scan_phdr), (&raw mut found).cast()) };
     (found.tls, found.writable)
+}
+
+/// The accumulator `scan_phdr` fills in for the first object `dl_iterate_phdr` visits.
+struct PhdrScan {
+    tls: u64,
+    writable: Vec<(u64, u64)>,
+    seen: bool,
+}
+
+unsafe extern "C" fn scan_phdr(
+    info: *mut libc::dl_phdr_info,
+    _: libc::size_t,
+    data: *mut libc::c_void,
+) -> libc::c_int {
+    // SAFETY: `dl_iterate_phdr` passes valid headers and `image_layout`'s `PhdrScan`.
+    unsafe {
+        let found = &mut *data.cast::<PhdrScan>();
+        if found.seen {
+            return 1;
+        }
+        found.seen = true;
+        let info = &*info;
+        for index in 0..info.dlpi_phnum as usize {
+            let header = &*info.dlpi_phdr.add(index);
+            if header.p_type == libc::PT_TLS {
+                let align = header.p_align.max(1);
+                found.tls = header.p_memsz.next_multiple_of(align);
+            } else if header.p_type == libc::PT_LOAD && header.p_flags & libc::PF_W != 0 {
+                let start = info.dlpi_addr + header.p_vaddr;
+                found.writable.push((start, start + header.p_memsz));
+            }
+        }
+        1
+    }
 }
 
 /// The calling thread's thread pointer.
@@ -229,14 +232,7 @@ fn capture(wait: usize, root: *mut u8) -> Result<(), String> {
     let (_, used) = quench_alloc::end_dump();
     // Read once the arena is closed, so the dump holds no copy of it.
     let mappings = maps();
-    if !quench_alloc::fixed_layout_held() {
-        return Err("a reservation missed its fixed address".into());
-    }
-    let stack = quench_alloc::FIXED_STACK_BASE as u64;
-    let tp = thread_pointer();
-    if !(stack..ARENA_BASE).contains(&tp) {
-        return Err("the worker does not run on the fixed stack".into());
-    }
+    let (stack, tp) = fixed_stack_and_thread_pointer()?;
     let before = take_before();
     let (tls, writable) = image_layout();
     let mut dump = Dump {
@@ -263,6 +259,20 @@ fn capture(wait: usize, root: *mut u8) -> Result<(), String> {
     push_initial_values(&mut dump, tls, tp, &writable);
     std::fs::write(&path, dump.encode(0, &mut Default::default()))
         .map_err(|error| format!("{path}: {error}"))
+}
+
+/// The fixed stack's base and the thread pointer, once the reservations hold their fixed
+/// addresses and the worker runs on the fixed stack.
+fn fixed_stack_and_thread_pointer() -> Result<(u64, u64), String> {
+    if !quench_alloc::fixed_layout_held() {
+        return Err("a reservation missed its fixed address".into());
+    }
+    let stack = quench_alloc::FIXED_STACK_BASE as u64;
+    let tp = thread_pointer();
+    if !(stack..ARENA_BASE).contains(&tp) {
+        return Err("the worker does not run on the fixed stack".into());
+    }
+    Ok((stack, tp))
 }
 
 /// The dump's path: the part of `DUMP_VARIABLE` after its first colon.

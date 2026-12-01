@@ -13,26 +13,32 @@ pub(super) fn compile_shards(
     let jobs: Vec<&Shard> = jobs.iter().filter(|job| job.cpu == cpu).collect();
     // `QUENCH_STENCIL_WORKERS` caps the rustc processes on a box whose memory, not its cores, bounds them.
     // Unset, one worker per core that the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
-    let parallelism = env::var("QUENCH_STENCIL_WORKERS")
-        .ok()
-        .and_then(|jobs| jobs.parse().ok())
-        .unwrap_or_else(|| {
-            thread::available_parallelism()
-                .map_or(1, std::num::NonZero::get)
-                .min(memory_workers())
-        });
+    let parallelism = worker_count();
     // The shards likely to compile first (no object under the key of their last run), heaviest first so the longest
     // compiles do not start last and run alone; then the likely cached ones, whose rows the workers then read and
     // check beside the last compiles rather than ahead of them.
-    let mut order: Vec<usize> = (0..jobs.len()).collect();
-    order.sort_by_key(|&shard| {
-        (
-            jobs[shard].was_built(),
-            std::cmp::Reverse(jobs[shard].weight),
-        )
-    });
+    let order = compile_order(&jobs);
+    let built = compile_in_workers(&jobs, &order, parallelism, arch, read);
+    // Every shard is checked before the build fails, so one run names every row that breaks a check.
+    assert_rows_pass();
+    let counts = total_counts(&built);
+    (
+        shards::merge(built.into_iter().map(|(rows, _)| rows)),
+        counts,
+    )
+}
+
+/// Compiles the shards of `jobs` in `order` on `parallelism` workers, each reading its object's rows
+/// as `read` decodes them, and returns every worker's rows and counts.
+fn compile_in_workers(
+    jobs: &[&Shard],
+    order: &[usize],
+    parallelism: usize,
+    arch: Arch,
+    read: fn(&[u8]) -> Vec<ObjectRow>,
+) -> Vec<(Rows, Counts)> {
     let next = AtomicUsize::new(0);
-    let built: Vec<(Rows, Counts)> = thread::scope(|scope| {
+    thread::scope(|scope| {
         let workers: Vec<_> = (0..shards::workers(jobs.len(), parallelism))
             .map(|_| {
                 scope.spawn(|| {
@@ -54,8 +60,37 @@ pub(super) fn compile_shards(
             .into_iter()
             .flat_map(|worker| worker.join().expect("a shard worker"))
             .collect()
+    })
+}
+
+/// The rustc processes to run at once: `QUENCH_STENCIL_WORKERS` when it is set, else one per core
+/// the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
+fn worker_count() -> usize {
+    env::var("QUENCH_STENCIL_WORKERS")
+        .ok()
+        .and_then(|jobs| jobs.parse().ok())
+        .unwrap_or_else(|| {
+            thread::available_parallelism()
+                .map_or(1, std::num::NonZero::get)
+                .min(memory_workers())
+        })
+}
+
+/// The order the shards compile in: indices into `jobs`, those without an object under their key
+/// first, and heaviest first within each group.
+fn compile_order(jobs: &[&Shard]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..jobs.len()).collect();
+    order.sort_by_key(|&shard| {
+        (
+            jobs[shard].was_built(),
+            std::cmp::Reverse(jobs[shard].weight),
+        )
     });
-    // Every shard is checked before the build fails, so one run names every row that breaks a check.
+    order
+}
+
+/// Panics, naming every row that failed its checks, when any shard's row failed one.
+fn assert_rows_pass() {
     let failed = FAILED_ROWS.lock().unwrap();
     assert!(
         failed.is_empty(),
@@ -63,15 +98,14 @@ pub(super) fn compile_shards(
         failed.len(),
         failed.join("\n")
     );
-    drop(failed);
-    let counts = built.iter().fold(Counts::default(), |sum, (_, c)| Counts {
+}
+
+/// The counts of every shard's rows, summed.
+fn total_counts(built: &[(Rows, Counts)]) -> Counts {
+    built.iter().fold(Counts::default(), |sum, (_, c)| Counts {
         framed: sum.framed + c.framed,
         unchained: sum.unchained + c.unchained,
-    });
-    (
-        shards::merge(built.into_iter().map(|(rows, _)| rows)),
-        counts,
-    )
+    })
 }
 
 /// Returns the shard's object (`object`, under its key): the one in this build's store, else the shared cache's
@@ -96,13 +130,8 @@ pub(super) fn compile(job: &Shard, shard: usize) -> PathBuf {
     if copy_from_cache(shared.as_ref(), &building, &object) {
         return object;
     }
-    // The shard's own peak from its last compile (`peak_file`), else `SHARD_MEMORY`: shard 0 peaks well past the
-    // estimate, and a compile started on the estimate beside the engine's rustc (~9 GB) was killed three times.
     let peak_file = job.stem.with_extension("peak");
-    let need = fs::read_to_string(&peak_file)
-        .ok()
-        .and_then(|peak| peak.trim().parse::<u64>().ok())
-        .map_or(SHARD_MEMORY, |peak| peak + peak / PEAK_SLACK_DIVISOR);
+    let need = shard_memory_need(&peak_file);
     let peak = AtomicU64::new(0);
     let run = || compile_once(job, &units, &peak);
     let output = run_with_retries(shard, need, &run, &peak);
@@ -118,6 +147,16 @@ pub(super) fn compile(job: &Shard, shard: usize) -> PathBuf {
         publish(&object, out, shared);
     }
     object
+}
+
+/// The memory a shard's compile needs: its own peak from its last compile (`peak_file`), with
+/// slack, else `SHARD_MEMORY`. Shard 0 peaks well past the estimate, and a compile started on the
+/// estimate beside the engine's rustc (~9 GB) was killed three times.
+fn shard_memory_need(peak_file: &Path) -> u64 {
+    fs::read_to_string(peak_file)
+        .ok()
+        .and_then(|peak| peak.trim().parse::<u64>().ok())
+        .map_or(SHARD_MEMORY, |peak| peak + peak / PEAK_SLACK_DIVISOR)
 }
 
 /// Moves the shared cache's object for `shared` to `object` through `building`, if the cache has it; false otherwise.

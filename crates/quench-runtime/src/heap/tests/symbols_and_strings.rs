@@ -80,22 +80,8 @@ fn alloc_string_round(
     use crate::vm::wtf16::Parts;
     let mut rope = JsString::from_str(&"r".repeat(1024));
     rope.push_js_string(shared);
-    let strings = [
-        JsString::from_str("ab"),
-        JsString::from_str(&"x".repeat(40 + i % 7)),
-        shared.clone(),
-        shared.substring(3..150),
-        wide.clone(),
-        rope,
-    ];
-    for (position, string) in strings.into_iter().enumerate() {
-        let value = heap.alloc_string(string);
-        if (i + position) % 2 == 0 {
-            kept.push(value)
-        } else {
-            dead.push(value)
-        }
-    }
+    let strings = test_string_allocations(i, shared, wide, rope);
+    push_string_allocations(heap, i, strings, kept, dead);
     // Parts are ASCII strings (`Vm::string_of_parts`).
     let mut parts = Parts::EMPTY;
     let (first, second) = (
@@ -115,6 +101,40 @@ fn alloc_string_round(
         kept.push(value)
     } else {
         dead.push(value)
+    }
+}
+
+fn test_string_allocations(
+    i: usize,
+    shared: &JsString,
+    wide: &JsString,
+    rope: JsString,
+) -> impl IntoIterator<Item = JsString> {
+    let strings = [
+        JsString::from_str("ab"),
+        JsString::from_str(&"x".repeat(40 + i % 7)),
+        shared.clone(),
+        shared.substring(3..150),
+        wide.clone(),
+        rope,
+    ];
+    strings
+}
+
+fn push_string_allocations(
+    heap: &mut Heap,
+    i: usize,
+    strings: impl IntoIterator<Item = JsString>,
+    kept: &mut Vec<Value>,
+    dead: &mut Vec<Value>,
+) {
+    for (position, string) in strings.into_iter().enumerate() {
+        let value = heap.alloc_string(string);
+        if (i + position) % 2 == 0 {
+            kept.push(value)
+        } else {
+            dead.push(value)
+        }
     }
 }
 

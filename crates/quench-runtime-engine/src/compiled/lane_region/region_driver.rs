@@ -1,5 +1,9 @@
 use super::*;
 
+#[path = "region_driver/helpers.rs"]
+mod helpers;
+use helpers::*;
+
 /// The flat table holding each `(key, value)` at its key, sized to the largest key.
 pub(crate) fn flat_table<T>(entries: impl IntoIterator<Item = (usize, T)>) -> Vec<Option<T>> {
     let entries: Vec<(usize, T)> = entries.into_iter().collect();
@@ -528,16 +532,7 @@ pub(super) fn entry_values(
     let (parameters, [context, entry_this, entry_captures, registers_base]) =
         open_entry(builder, completion)?;
     let mut stage = emit(builder);
-    let payload = if completion.numeric() {
-        stage.raw_const(Lane::I64, 0)
-    } else {
-        stage.raw_load(
-            Lane::I64,
-            regions::dispatch(),
-            context,
-            std::mem::offset_of!(CallContext, head.adapter_payload) as i32,
-        )
-    };
+    let payload = entry_payload(&mut stage, completion.numeric(), context);
     // An image body is linked away from its compile, so a fault poll would name the compiling
     // process's fault address: its back edge polls `context.interrupt` instead (no trapping check).
     let fault_poll = fault_poll_for(request.helpers, coverage, unit);
@@ -644,11 +639,7 @@ pub(super) fn lowering_analysis<'a>(
     } = plan;
     let demands = demand::analyze(inputs.program, inputs.unit, leaders, &live);
     // A static typed region's calls are guarded leaves (`guarded_call_instruction`); here any call-like one is native.
-    let native_calls = completion.status_and_pc()
-        && inputs.unit.instructions.iter().any(|instruction| {
-            instruction.op().control_flow_layout()
-                == quench_runtime::bytecode::ControlFlowLayout::Call
-        });
+    let native_calls = has_native_calls(inputs, &completion);
     let raises = catches::raises(&catches);
     Analysis {
         coverage,
