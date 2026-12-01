@@ -32,6 +32,8 @@ use std::{
 };
 
 use crate::{build::NODE, config::Config, process, step::Verdict, tiers::INTERPRETER};
+use probes::*;
+use scripts::*;
 
 const BUDGETS: &str = "crates/quench-tier-corpus/startup_budgets.txt";
 /// The scratch directory under the cargo target directory: generated scripts, callgrind output.
@@ -211,89 +213,6 @@ fn render(header: &str, rows: &Ceilings) -> String {
     format!("{header}{body}")
 }
 
-/// The source of the generated module: `FUNCTIONS` small functions and an export of all of them.
-fn module_source() -> String {
-    let mut text = String::new();
-    for index in 0..FUNCTIONS {
-        let _ = writeln!(
-            text,
-            "function f{index}(x) {{ return x * {index} + {}; }}",
-            index % 7
-        );
-    }
-    let names: Vec<String> = (0..FUNCTIONS).map(|index| format!("f{index}")).collect();
-    let _ = writeln!(text, "module.exports = {{ {} }};", names.join(", "));
-    text
-}
-
-fn write_file(path: &Path, text: &str) -> Result<(), String> {
-    fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))
-}
-
-/// Writes the scripts into `scratch`: the case name to its entry script.
-fn write_scripts(scratch: &Path) -> Result<BTreeMap<&'static str, PathBuf>, String> {
-    let dir = scratch.join("scripts");
-    let module = dir.join("module");
-    fs::create_dir_all(&module).map_err(|error| format!("{}: {error}", module.display()))?;
-    // The scratch sits inside the repo, whose package.json says "type": "module": the scripts are
-    // CommonJS, so their own package.json says so (otherwise `require` is undefined in module).
-    write_file(&dir.join("package.json"), "{\"type\": \"commonjs\"}\n")?;
-    let empty = dir.join("empty.js");
-    write_file(&empty, "")?;
-    let hello = dir.join("hello.js");
-    write_file(&hello, "console.log(\"hi\")\n")?;
-    write_file(&module.join("lib.js"), &module_source())?;
-    let main = module.join("main.js");
-    write_file(
-        &main,
-        "const lib = require(\"./lib.js\");\nconsole.log(Object.keys(lib).length);\n",
-    )?;
-    Ok(BTreeMap::from([
-        ("empty", empty),
-        ("hello", hello),
-        ("module", main),
-    ]))
-}
-
-/// The suite's fixtures, as its own `run.js` loads them after `base.js`.
-fn v8_fixtures(run: &str) -> Vec<&str> {
-    run.lines()
-        .filter_map(|line| {
-            line.trim()
-                .strip_prefix("load('")?
-                .strip_suffix("');")?
-                .strip_suffix(".js")
-        })
-        .filter(|name| *name != "base")
-        .collect()
-}
-
-/// The V8-v7 fixtures as runnable scripts in `scratch`, by case name (`v8-<fixture>`).
-fn write_v8_scripts(root: &Path, scratch: &Path) -> Result<Vec<(String, PathBuf)>, String> {
-    let suite = root.join(V8_SUITE);
-    let read = |name: &str| {
-        fs::read_to_string(suite.join(name)).map_err(|error| {
-            format!(
-                "{}: {error} (git submodule update --init {V8_SUITE})",
-                suite.join(name).display()
-            )
-        })
-    };
-    let base = read("base.js")?;
-    let run = read("run.js")?;
-    v8_fixtures(&run)
-        .into_iter()
-        .map(|fixture| {
-            let path = scratch.join("scripts").join(format!("v8-{fixture}.js"));
-            write_file(
-                &path,
-                &format!("{base}\n{}\n{V8_RUNNER}", read(&format!("{fixture}.js"))?),
-            )?;
-            Ok((format!("v8-{fixture}"), path))
-        })
-        .collect()
-}
-
 /// The environment every measured run starts with: the mode's JIT flags, no caches, a fresh
 /// cache directory.
 fn environment(command: &mut Command, mode: &str, scratch: &Path) {
@@ -339,159 +258,6 @@ fn instructions(
     let text = fs::read_to_string(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     let _ = fs::remove_file(&out);
     parse_totals(&text).ok_or_else(|| format!("{}: no totals line", out.display()))
-}
-
-/// The size in bytes of each function symbol of `host`, by mangled name (symbols sharing a name
-/// add up).
-fn function_sizes(config: &Config, host: &Path) -> Result<BTreeMap<String, u64>, String> {
-    let listing = process::run(
-        config
-            .command("nm")
-            .arg("-S")
-            .arg("--defined-only")
-            .arg(host),
-    )?;
-    if !listing.success {
-        return Err(listing.excerpt());
-    }
-    let mut sizes = BTreeMap::new();
-    for line in listing.stdout.lines() {
-        if let [_, size, kind, name] = line.split_whitespace().collect::<Vec<_>>()[..]
-            && matches!(kind, "t" | "T" | "w" | "W")
-            && let Ok(size) = u64::from_str_radix(size, NM_SIZE_RADIX)
-        {
-            *sizes.entry(name.to_owned()).or_insert(0) += size;
-        }
-    }
-    Ok(sizes)
-}
-
-/// The functions with instructions in a cachegrind output file.
-fn executed_functions(text: &str) -> std::collections::BTreeSet<&str> {
-    let mut executed = std::collections::BTreeSet::new();
-    let mut function = None;
-    for line in text.lines() {
-        if let Some(name) = line.strip_prefix("fn=") {
-            function = Some(name);
-        } else if let (Some(name), Some(count)) = (function, line.split_whitespace().nth(1))
-            && line.starts_with(|c: char| c.is_ascii_digit())
-            && count != "0"
-        {
-            executed.insert(name);
-        }
-    }
-    executed
-}
-
-/// The kilobytes of `host`'s own functions one run of `host mode script` executes, under cachegrind.
-fn touched_text_kb(
-    config: &Config,
-    host: &Path,
-    mode: &str,
-    script: &Path,
-    scratch: &Path,
-    sizes: &BTreeMap<String, u64>,
-) -> Result<u64, String> {
-    let out = scratch.join("cachegrind.out");
-    let mut command = config.command("valgrind");
-    command
-        .arg("--tool=cachegrind")
-        .arg("--cache-sim=no")
-        .arg("--demangle=no")
-        .arg(format!("--cachegrind-out-file={}", out.display()))
-        .args((mode != INTERPRETER).then_some("--smc-check=all"))
-        .arg(host)
-        .args((mode != DEFAULT).then_some(mode))
-        .arg(script);
-    environment(&mut command, mode, scratch);
-    let run = process::run(&mut command)?;
-    if !run.success {
-        return Err(format!(
-            "{} {mode} {} failed under cachegrind\n{}",
-            host.display(),
-            script.display(),
-            run.excerpt()
-        ));
-    }
-    let text = fs::read_to_string(&out).map_err(|error| format!("{}: {error}", out.display()))?;
-    let _ = fs::remove_file(&out);
-    Ok(executed_functions(&text)
-        .into_iter()
-        .filter_map(|name| sizes.get(name))
-        .sum::<u64>()
-        / BYTES_PER_KB)
-}
-
-/// The `rusage` of a finished child, laid out as glibc's `struct rusage` on 64-bit Linux.
-#[repr(C)]
-#[derive(Default)]
-struct Rusage {
-    utime: [c_long; 2],
-    stime: [c_long; 2],
-    maxrss: c_long,
-    _rest: [c_long; 13],
-}
-
-unsafe extern "C" {
-    fn wait4(pid: c_int, status: *mut c_int, options: c_int, rusage: *mut Rusage) -> c_int;
-}
-
-/// The first argument of a re-run of this gate binary that measures one child (`measure_child`): then the file to
-/// write its peak to and the command.
-const MEASURE_RSS: &str = "--measure-rss";
-
-/// The peak resident set of one run of `host mode script`, in kilobytes. A child's `ru_maxrss`
-/// starts at the high-water mark of the process that spawned it (Linux carries it through `exec`),
-/// and this gate grows past the runs it measures (35 MB after reading cachegrind output), so a fresh
-/// copy of this binary spawns the run (`measure_child`). The output goes to files in `scratch`.
-fn peak_rss_kb(
-    config: &Config,
-    host: &Path,
-    mode: &str,
-    script: &Path,
-    scratch: &Path,
-) -> Result<u64, String> {
-    let open = |name: &str| {
-        File::create(scratch.join(name))
-            .map_err(|error| format!("{}: {error}", scratch.join(name).display()))
-    };
-    let out = scratch.join("peak_rss_kb");
-    let gate = env::current_exe().map_err(|error| format!("current_exe: {error}"))?;
-    let mut command = config.command(gate);
-    command
-        .arg(MEASURE_RSS)
-        .arg(&out)
-        .arg(host)
-        .args((mode != DEFAULT).then_some(mode))
-        .arg(script)
-        .stdout(open("stdout")?)
-        .stderr(open("stderr")?);
-    environment(&mut command, mode, scratch);
-    let status = command
-        .status()
-        .map_err(|error| format!("cannot run {}: {error}", host.display()))?;
-    check_measured_exit(host, mode, script, status)?;
-    let text = fs::read_to_string(&out).map_err(|error| format!("{}: {error}", out.display()))?;
-    text.trim()
-        .parse()
-        .map_err(|error| format!("{}: {error}", out.display()))
-}
-
-/// Fails unless the measured child (`host mode script`) exited successfully.
-fn check_measured_exit(
-    host: &Path,
-    mode: &str,
-    script: &Path,
-    status: std::process::ExitStatus,
-) -> Result<(), String> {
-    if status.success() {
-        return Ok(());
-    }
-    Err(format!(
-        "{} {mode} {} exited with {status}",
-        host.display(),
-        script.display()
-    ))
 }
 
 /// In a copy of this binary started by `peak_rss_kb` (`--measure-rss OUT COMMAND...`): runs the command, writes its
@@ -639,5 +405,7 @@ pub fn run(config: &Config) -> Verdict {
     ))
 }
 
+mod probes;
+mod scripts;
 #[cfg(test)]
 mod tests;
