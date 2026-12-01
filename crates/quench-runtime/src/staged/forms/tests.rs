@@ -159,6 +159,24 @@ fn a_known_call_names_its_function_and_has_no_receiver_register() {
     );
 }
 
+fn check_a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site() {
+    assert_eq!(
+        Invocation::of(instruction(Op::CallMethod, 4, 2), methods()),
+        None,
+        "a site the table lacks"
+    );
+    assert_eq!(
+        Invocation::of(instruction(Op::CallMethod, 4, 0), DecodeContext::EMPTY),
+        None,
+        "a tier with no table"
+    );
+    assert_eq!(
+        RegisterList { start: 2, count: 5 }.registers(&RECORDS),
+        [] as [Register; 0],
+        "records past the table name none"
+    );
+}
+
 #[test]
 fn a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site() {
     let method = Invocation::of(instruction(Op::CallMethod, 4, 0), methods())
@@ -186,21 +204,7 @@ fn a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site() {
             }
         )
     );
-    assert_eq!(
-        Invocation::of(instruction(Op::CallMethod, 4, 2), methods()),
-        None,
-        "a site the table lacks"
-    );
-    assert_eq!(
-        Invocation::of(instruction(Op::CallMethod, 4, 0), DecodeContext::EMPTY),
-        None,
-        "a tier with no table"
-    );
-    assert_eq!(
-        RegisterList { start: 2, count: 5 }.registers(&RECORDS),
-        [] as [Register; 0],
-        "records past the table name none"
-    );
+    check_a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site();
 }
 
 #[test]
