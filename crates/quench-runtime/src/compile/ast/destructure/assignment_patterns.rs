@@ -226,19 +226,25 @@ impl FunctionCompiler<'_, '_> {
             }
         }
         if let Some(rest) = &array.rest {
-            if let Some(target) = rest.target.as_simple_assignment_target() {
-                let reference = self.prepare_assignment_reference(target);
-                let reference = self.canonicalize_assignment_reference(reference, false);
-                let rest_value = self.binding_iterator_rest(iterator);
-                self.store_assignment_reference(reference, rest_value);
-            } else {
-                let rest_value = self.binding_iterator_rest(iterator);
-                self.assign_pattern(&rest.target, rest_value);
-            }
+            self.assign_array_rest(iterator, rest);
         }
         self.end_binding_iterator_protection(iterator, protected_start, error_atom);
         if let Some(done) = direct {
             self.patch(done);
+        }
+    }
+
+    /// The rest element of an array pattern: its value, the iterator's remainder, stored to the
+    /// rest target (through a reference when it is a simple target).
+    fn assign_array_rest(&mut self, iterator: BindingIterator, rest: &AssignmentTargetRest<'_>) {
+        if let Some(target) = rest.target.as_simple_assignment_target() {
+            let reference = self.prepare_assignment_reference(target);
+            let reference = self.canonicalize_assignment_reference(reference, false);
+            let rest_value = self.binding_iterator_rest(iterator);
+            self.store_assignment_reference(reference, rest_value);
+        } else {
+            let rest_value = self.binding_iterator_rest(iterator);
+            self.assign_pattern(&rest.target, rest_value);
         }
     }
 
