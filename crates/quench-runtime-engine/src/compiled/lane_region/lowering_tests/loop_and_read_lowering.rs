@@ -16,40 +16,13 @@ fn unavailable_fault_page_declines_before_changing_canonical_registers() {
     let unit = super::super::lane_unit::unit(&program, 1, function, &|_, _| Vec::new(), &|_| None)
         .unwrap();
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let helpers = LaneHelpers::Process(LaneHelper::addresses());
-    let region = lower(
-        &program,
-        1,
-        &unit,
-        helpers,
-        &[],
-        &Default::default(),
-        VmFacts::STATIC,
-        &[],
-        &BTreeMap::new(),
-        &[],
-        &*isa,
-        &NO_ENTRY_FIELDS,
-        &[],
-        (&[], &[], &[]),
-        &[],
-        &[],
-        Coverage::Full,
-        Completion::Body,
-        ElementViews::Dense,
-        true,
-    )
-    .unwrap();
-    assert!(region.fault_poll);
+    let region = lower_without_poll(&program, &unit, &*isa);
     let code =
         compile_native_function(region.function, &*isa, usize::MAX, CodeMemory::new).unwrap();
     let entry = unsafe { std::mem::transmute::<*mut u8, super::super::BodyEntry>(code.pointer()) };
     let mut frame = super::super::BodyRunContext::new();
     let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-    frame.dispatch.refresh_object_bases(&vm);
-    frame.dispatch.bind_native_storage(&mut vm);
-    frame.context.adapter_payload = (&mut frame.dispatch as *mut JsStepDispatch).cast();
-    assert_eq!(frame.context.poll_start, 0);
+    bind_frame(&mut frame, &mut vm);
     let before = vec![Value::number(7.0); usize::from(unit.caller_registers)];
     let mut registers = before.clone();
     // No resumable page is lent, so this entry must leave before touching a
@@ -315,4 +288,47 @@ fn loop_coverage_lowers_only_the_loop() {
     let mut loops = cranelift_codegen::loop_analysis::LoopAnalysis::new();
     loops.compute(&native, &cfg, &dominators);
     assert_eq!(loops.loops().count(), 1, "one native loop: {native}");
+}
+
+/// Lowers the loop of `program`'s function 1 over `unit` without a resumable fault poll, as the
+/// unavailable-page test enters it.
+fn lower_without_poll(
+    program: &quench_runtime::ResidualProgram,
+    unit: &super::super::lane_unit::Unit,
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+) -> LoweredRegion {
+    let helpers = LaneHelpers::Process(LaneHelper::addresses());
+    let region = lower(
+        &program,
+        1,
+        &unit,
+        helpers,
+        &[],
+        &Default::default(),
+        VmFacts::STATIC,
+        &[],
+        &BTreeMap::new(),
+        &[],
+        &*isa,
+        &NO_ENTRY_FIELDS,
+        &[],
+        (&[], &[], &[]),
+        &[],
+        &[],
+        Coverage::Full,
+        Completion::Body,
+        ElementViews::Dense,
+        true,
+    )
+    .unwrap();
+    assert!(region.fault_poll);
+    region
+}
+
+/// Binds `frame`'s dispatch to `vm`'s native storage, as the entry expects.
+fn bind_frame(frame: &mut super::super::BodyRunContext, vm: &mut quench_runtime::vm::Vm) {
+    frame.dispatch.refresh_object_bases(&vm);
+    frame.dispatch.bind_native_storage(vm);
+    frame.context.adapter_payload = (&mut frame.dispatch as *mut JsStepDispatch).cast();
+    assert_eq!(frame.context.poll_start, 0);
 }
