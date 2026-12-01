@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "wasm_analysis/checks.rs"]
+mod checks;
+
 impl Analysis<'_> {
     fn reject(&self, index: usize, reason: impl FnOnce() -> String) {
         let Some(rejections) = self.compile_rejections else {
@@ -236,25 +239,6 @@ impl Analysis<'_> {
             .map(|packed| function.widened(*packed))
             .collect()
     }
-
-    /// Rejects a signature with a parameter or result type no kind holds.
-    fn checked_kinds(
-        &self,
-        index: usize,
-        params: &[quench_runtime::WasmType],
-        result: Option<quench_runtime::WasmType>,
-    ) -> Option<()> {
-        if let Some(ty) = params
-            .iter()
-            .chain(result.iter())
-            .find(|ty| Kind::of(**ty).is_none())
-        {
-            self.reject(index, || format!("unsupported-signature-type:{ty:?}"));
-            return None;
-        }
-        Some(())
-    }
-
     /// The signature a plan admits for function `index`, with its parameter register base; a
     /// function outside it is rejected with its reason.
     fn checked_signature(
@@ -351,46 +335,6 @@ impl Analysis<'_> {
         }
         Some((states, catches, bound))
     }
-
-    fn transfer_and_join(
-        &self,
-        index: usize,
-        function: &Function,
-        pc: usize,
-        instruction: WideInstruction,
-        state: &mut AnalysisState,
-        callable: &quench_runtime::bitset::BitSet,
-        memory: (Option<u16>, &mut Option<u32>),
-        result: Option<quench_runtime::WasmType>,
-        states: &mut Vec<Option<AnalysisState>>,
-        work: &mut Vec<usize>,
-    ) -> Option<()> {
-        if self
-            .transfer(
-                function,
-                instruction,
-                state,
-                callable,
-                (memory.0, &mut *memory.1),
-                result,
-            )
-            .is_none()
-        {
-            let op = instruction.op();
-            self.reject(index, || format!("unsupported-instruction:{op:?}@{pc}"));
-            return None;
-        }
-        self.join_successors(index, function, pc, instruction, state, states, work)?;
-        Some(())
-    }
-
-    /// The states of a `len`-instruction body with its entry state at pc 0, and the worklist holding that entry.
-    fn seeded_states(len: usize, entry: AnalysisState) -> (Vec<Option<AnalysisState>>, Vec<usize>) {
-        let mut states: Vec<Option<AnalysisState>> = vec![None; len];
-        states[0] = Some(entry);
-        (states, vec![0usize])
-    }
-
     /// Rejects the function where the instruction at `pc` calls a callee it does not compile.
     fn check_callee(
         &self,

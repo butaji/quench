@@ -82,6 +82,9 @@ pub(crate) struct Context {
     policy: &'static Stitch,
 }
 
+#[path = "inline/copies.rs"]
+mod copies;
+
 impl Context {
     /// The context of `caller`, which has `registers` registers.
     pub(crate) fn root(caller: u32, registers: u16, policy: &'static Stitch) -> Self {
@@ -516,24 +519,6 @@ impl Emitter<'_> {
         }
         Ok(row)
     }
-
-    /// Lays out a parameter copy of `instruction`: a move of its source into its result, live with the copies so far.
-    fn push_copy(&mut self, instruction: &WideInstruction, copied: &mut Vec<Register>) {
-        let decoded = Decoded::number(
-            Kind::Move,
-            Some(instruction.result_register()),
-            Some(Source::Register(instruction.register_b())),
-            None,
-            None,
-        );
-        self.rows.push(SiteRow {
-            decoded,
-            pc: None,
-            live: copied.clone(),
-        });
-        copied.push(instruction.result_register());
-    }
-
     /// Lays out `unfolded`: a parameter copy runs before the callee with only the copies so far live; a completion's move
     /// reads the value its instruction defined, live with the rest.
     fn lay_out(&mut self, unfolded: &unfold::Unfolded) -> Result<(), Refused> {

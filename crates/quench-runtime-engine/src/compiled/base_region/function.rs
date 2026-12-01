@@ -779,37 +779,9 @@ fn body_holders(layout: &Layout, decoded: &[Decoded]) -> Box<[u32]> {
         .into_iter()
         .collect()
 }
-
-/// Names by symbol each hole of `row` and its parts that holds a process static a row takes: the narrow
-/// decode's upper-word table (`NarrowLayout::upper_words`: field and element reads) and the attention byte
-/// (`execution_interrupt::attention_address`: polls). An image's loader fills them, as the compiling
-/// process's addresses mean nothing where the image runs.
-fn name_process_statics(row: &mut Planned) -> Result<(), String> {
-    let statics = process_statics();
-    row.pre
-        .iter_mut()
-        .chain(row.post.iter_mut())
-        .try_for_each(name_process_statics)?;
-    for hole in 0..row.holes.len() {
-        let Some(&(_, symbol)) = statics
-            .iter()
-            .find(|(address, _)| row.holes[hole] == *address)
-        else {
-            continue;
-        };
-        if row
-            .symbolic
-            .iter()
-            .flatten()
-            .any(|(named, _)| usize::from(*named) == hole)
-        {
-            continue;
-        }
-        name_hole(row, hole, symbol)?;
-    }
-    Ok(())
-}
-
+#[path = "function/statics.rs"]
+mod statics;
+use statics::*;
 fn process_statics() -> [(u64, crate::aot_image::Symbol); 2] {
     use crate::aot_image::Symbol;
     let statics = [
@@ -824,21 +796,6 @@ fn process_statics() -> [(u64, crate::aot_image::Symbol); 2] {
     ];
     statics
 }
-
-fn name_hole(
-    row: &mut Planned,
-    hole: usize,
-    symbol: crate::aot_image::Symbol,
-) -> Result<(), String> {
-    let free = row
-        .symbolic
-        .iter_mut()
-        .find(|slot| slot.is_none())
-        .ok_or("process static: no symbolic hole left")?;
-    *free = Some((hole as u8, symbol));
-    Ok(())
-}
-
 /// An element row no loop entry proves (`Heap::Index`, `Heap::Store` with no entry hole) whose interpreter
 /// record observed a native typed kind becomes that kind's typed row, which proves the array's view for
 /// the kind on each access (`TYPED_INDEX_ROW`, `TYPED_STORE_ROW` without entry) instead of dispatching on it.
