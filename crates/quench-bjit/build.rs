@@ -449,48 +449,8 @@ impl Shard {
             return key;
         }
         let ll = self.stem.with_extension("ll");
-        let mut args = Vec::new();
-        let mut at = 0;
-        while at < self.args.len() {
-            let arg = &self.args[at];
-            let value = self
-                .args
-                .get(at + 1)
-                .map(String::as_str)
-                .unwrap_or_default();
-            if arg == "-C"
-                && (value.starts_with("opt-level=")
-                    || value.starts_with("passes=")
-                    || value.starts_with("codegen-units="))
-            {
-                at += FLAG_VALUE_STRIDE;
-            } else {
-                if !arg.starts_with("--emit") {
-                    args.push(arg.as_str());
-                }
-                at += 1;
-            }
-        }
-        let status = {
-            let _shared = MEMORY
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            shard_command()
-                .args(args)
-                .args([
-                    "--emit=llvm-ir",
-                    "-C",
-                    "opt-level=0",
-                    "-C",
-                    "no-prepopulate-passes",
-                    "-o",
-                ])
-                .arg(&ll)
-                .arg(SOURCE)
-                .envs(self.envs.iter().map(|(name, path)| (*name, path)))
-                .status()
-                .expect("run rustc")
-        };
+        let args = unoptimized_args(&self.args);
+        let status = self.emit_ir(&args, &ll);
         assert!(
             status.success(),
             "rustc failed on {SOURCE} (shard {shard}, {:?} rows): {status}",
@@ -507,6 +467,29 @@ impl Shard {
         key
     }
 
+    /// Runs rustc on the shard's source with `args` to write its unoptimized LLVM IR to `ll`, holding
+    /// `MEMORY` for reading, and returns its status.
+    fn emit_ir(&self, args: &[&str], ll: &Path) -> std::process::ExitStatus {
+        let _shared = MEMORY
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        shard_command()
+            .args(args)
+            .args([
+                "--emit=llvm-ir",
+                "-C",
+                "opt-level=0",
+                "-C",
+                "no-prepopulate-passes",
+                "-o",
+            ])
+            .arg(ll)
+            .arg(SOURCE)
+            .envs(self.envs.iter().map(|(name, path)| (*name, path)))
+            .status()
+            .expect("run rustc")
+    }
+
     /// Whether the store holds the object of the key this shard had on its last run: likely cached now too.
     fn was_built(&self) -> bool {
         let out = self.stem.parent().expect("OUT_DIR");
@@ -517,6 +500,30 @@ impl Shard {
 
 /// The arguments of every shard compile beyond its instances and output: the target, the flags file's flags, and
 /// the stencil cfgs.
+/// The shard's arguments without the optimization flags that its IR build sets itself, and
+/// without its `--emit` flags.
+fn unoptimized_args(all: &[String]) -> Vec<&str> {
+    let mut args = Vec::new();
+    let mut at = 0;
+    while at < all.len() {
+        let arg = &all[at];
+        let value = all.get(at + 1).map(String::as_str).unwrap_or_default();
+        if arg == "-C"
+            && (value.starts_with("opt-level=")
+                || value.starts_with("passes=")
+                || value.starts_with("codegen-units="))
+        {
+            at += FLAG_VALUE_STRIDE;
+        } else {
+            if !arg.starts_with("--emit") {
+                args.push(arg.as_str());
+            }
+            at += 1;
+        }
+    }
+    args
+}
+
 fn base_args() -> Vec<String> {
     let mut args = vec![
         "--target".to_string(),
