@@ -288,7 +288,9 @@ impl Emitter<'_, '_> {
             Some(Stepped::Call(site)) => {
                 let held = self.called(pc, state, instruction, site)?;
                 if returning {
-                    return self.ret(held).map(|()| true);
+                    return self
+                        .ret(held, &after[usize::from(site.result)])
+                        .map(|()| true);
                 }
                 let result = usize::from(site.result);
                 self.write(result, &after[result], held);
@@ -323,6 +325,6 @@ impl Emitter<'_, '_> {
     fn returned(&mut self, state: &[Val], register: Register) -> Result<(), String> {
         let kind = super::kinds::register(state, register)?;
         let held = self.read(usize::from(register), &kind);
-        self.ret(held)
+        self.ret(held, &kind)
     }
 }

@@ -127,6 +127,16 @@ impl Emitter<'_, '_> {
                     ..ClosedPlans::default()
                 });
             }
+            // A bound closure is its maker's record (`Facts::bound`): this function's.
+            Some((_, Allocation::Closure { function }))
+                if self.module.analysis.facts.bound(function) =>
+            {
+                let record = self.record_of(self.index);
+                return Ok(ClosedPlans {
+                    allocated: Some(record),
+                    ..ClosedPlans::default()
+                });
+            }
             Some(_) => return Ok(ClosedPlans::default()),
             None => {}
         }
@@ -282,6 +292,7 @@ impl Emitter<'_, '_> {
         &mut self,
         state: &[Val],
         function: u32,
+        environment: Option<ir::Value>,
         receiver: u16,
         window: RegisterWindow,
     ) -> Result<Held, String> {
@@ -292,7 +303,7 @@ impl Emitter<'_, '_> {
             },
             _ => None,
         };
-        self.call_function(state, function, this, window)
+        self.call_function(state, function, environment, this, window)
     }
 }
 

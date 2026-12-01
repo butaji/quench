@@ -146,6 +146,11 @@ impl Op {
         matches!(self.staged(), Some(Decoder::Proved))
     }
 
+    /// `typeof`'s load by name: an unresolvable binding reads as `undefined` (ECMA-262 13.5.3.1 step 2).
+    pub const fn loads_name_for_typeof(self) -> bool {
+        self.loads_name() && !self.is_throwing_name_load()
+    }
+
     /// A read of the activation's passed arguments.
     pub const fn reads_arguments(self) -> bool {
         self.traits().has(Traits::ARGUMENTS_READ)

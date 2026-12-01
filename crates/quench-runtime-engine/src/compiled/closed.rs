@@ -127,6 +127,20 @@ pub enum ElementAt {
     Known(ir::Value, Rep),
 }
 
+/// A slot of an environment record (`ClosedPlans::slot`): the record `links` parent links out from `record` (each
+/// link the record's word 0) holds it at `place`, a stored int32 widening to the binary64 it holds where `widen`;
+/// `Known` where every value the slot holds is one the build holds whole, so nothing is read or written.
+#[derive(Debug, Clone, Copy)]
+pub enum SlotAt {
+    Sealed {
+        record: ir::Value,
+        links: u16,
+        place: staged::sealed::Place,
+        widen: bool,
+    },
+    Known,
+}
+
 /// An element definition of a closed array literal: its word in the sealed array, whether the value is an
 /// int32 the element holds as a binary64, and the variable the caller keeps the element in, if any.
 #[derive(Debug, Clone, Copy)]
@@ -162,6 +176,9 @@ pub struct ClosedPlans {
     /// The Static truthiness of a conditional jump's register (a value the build holds whole, as `undefined` or
     /// a closure): the jump is decided (`Operation::decided`), with no test.
     pub truth: Option<bool>,
+    /// The environment slot an environment-local or capture row reads or writes (`SlotAt`): a function whose
+    /// closures share its locals keeps them in a record, as each closure's captures read them.
+    pub slot: Option<SlotAt>,
     /// The row reads the closed function's `this`, an object the caller holds (`Homes::this`): `LoadThis`.
     pub this: bool,
     /// The address of the array literal the instruction allocates, where the caller placed it (an arena or a
@@ -264,6 +281,52 @@ impl<H: Homes> ClosedFrame<'_, H> {
         self.homes.read(stage.builder, operand)
     }
     /// The word of a register a row reads, or residue (and a placeholder) where no word holds it.
+    /// The record holding the planned environment slot (`SlotAt::Sealed`), out `links` parent links, and its place.
+    fn slot_record(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+    ) -> Option<(ir::Value, staged::sealed::Place, bool)> {
+        let SlotAt::Sealed {
+            record,
+            links,
+            place,
+            widen,
+        } = self.plans.slot?
+        else {
+            return None;
+        };
+        let parent = staged::sealed::Place::word(0, staged::sealed::Held::Word);
+        let mut record = record;
+        for _ in 0..links {
+            record = staged::sealed::read(stage, record, parent);
+        }
+        Some((record, place, widen))
+    }
+    /// The planned environment slot's value: its word at its place, or nothing for one the build holds whole.
+    fn slot_read(&mut self, stage: &mut Emit<'_, '_>) -> Option<(ir::Value, Rep)> {
+        if let SlotAt::Known = self.plans.slot? {
+            return Some((stage.constant(0), Rep::Static));
+        }
+        let (record, place, _) = self.slot_record(stage)?;
+        Some((
+            staged::sealed::read(stage, record, place),
+            held_rep(place.held),
+        ))
+    }
+    /// Writes `value` to the planned environment slot, widened where its place holds a binary64.
+    fn slot_write(&mut self, stage: &mut Emit<'_, '_>, value: ir::Value) -> Option<()> {
+        if let SlotAt::Known = self.plans.slot? {
+            return Some(());
+        }
+        let (record, place, widen) = self.slot_record(stage)?;
+        let value = if widen {
+            stage.i32_to_f64(value)
+        } else {
+            value
+        };
+        staged::sealed::write(stage, record, place, value);
+        Some(())
+    }
     fn word(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
         match self.operand(stage, Operand::register(register)) {
             Some((word, _)) => word,
@@ -341,10 +404,12 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> (ir::Value, Rep) {
         constant_word(stage, constant.value)
     }
-    /// A boolean's truthiness is its byte; any other representation's is no Static fact here.
+    /// A boolean's truthiness is its byte; a word's (an object's address, 0 for `null`) whether it is not 0; any
+    /// other representation's is no Static fact here.
     fn truthiness(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> Option<ir::Value> {
         match self.operand(stage, Operand::register(register))? {
             (word, Rep::Byte) => Some(word),
+            (word, Rep::Word) => Some(stage.ne_imm(word, 0u64)),
             _ => None,
         }
     }
@@ -402,6 +467,9 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         _result: Option<Register>,
     ) -> Option<(ir::Value, Rep)> {
         match call {
+            staged::CallOut::LoadEnvLocal { .. } if self.plans.slot.is_some() => {
+                self.slot_read(stage)
+            }
             staged::CallOut::LoadEnvLocal { slot } if self.plans.environment => {
                 self.homes.local_load(stage.builder, slot)
             }
@@ -414,12 +482,38 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         slot: u16,
         source: Register,
     ) -> Option<()> {
+        if self.plans.slot.is_some() {
+            let value = self.word(stage, source);
+            return self.slot_write(stage, value);
+        }
         if !self.plans.environment {
             return None;
         }
         self.homes
             .local_store(stage.builder, slot, source)
             .map(|_| ())
+    }
+    /// A capture is its environment slot (`ClosedPlans::slot`); a root binding is no closed function's.
+    fn capture_slot(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        _depth: u16,
+        _slot: u16,
+        root: bool,
+    ) -> Option<(ir::Value, Rep)> {
+        if root {
+            return None;
+        }
+        self.slot_read(stage)
+    }
+    fn store_capture(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        _depth: u16,
+        _slot: u16,
+        value: ir::Value,
+    ) -> Option<()> {
+        self.slot_write(stage, value)
     }
     /// A frame local is the caller's frame slot (`Homes::local_load`), as an environment local is.
     fn load_local(
@@ -731,8 +825,10 @@ pub fn step(
         Some(Decoder::Property) => plans.field.is_some() || plans.store.is_some(),
         Some(Decoder::Call) => plans.call,
         Some(Decoder::Generic) => plans.generic || plans.number.is_some(),
-        Some(Decoder::Value) => plans.number.is_some() || plans.this,
-        Some(Decoder::Names | Decoder::Local) => plans.environment || plans.store.is_some(),
+        Some(Decoder::Value) => plans.number.is_some() || plans.this || plans.slot.is_some(),
+        Some(Decoder::Names | Decoder::Local) => {
+            plans.environment || plans.store.is_some() || plans.slot.is_some()
+        }
         Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
         Some(Decoder::Element) => plans.element_read.is_some(),
         _ => false,

@@ -387,9 +387,9 @@ impl Traits {
     /// The op that stores its register A into an environment-resident local slot. Tagged: `StoreEnvLocal`.
     pub(crate) const ENV_LOCAL_STORE: Self = Self(1 << 73, 0);
     /// The op that loads a captured slot into its result register. Tagged: `LoadCapture`.
-    pub(crate) const CAPTURE_LOAD: Self = Self(1 << 74, 0);
+    pub const CAPTURE_LOAD: Self = Self(1 << 74, 0);
     /// The op that stores its register A into a captured slot. Tagged: `StoreCapture`.
-    pub(crate) const CAPTURE_STORE: Self = Self(1 << 75, 0);
+    pub const CAPTURE_STORE: Self = Self(1 << 75, 0);
     /// The indexed element read of an operand register (`obj[key]`). Tagged: `GetIndex`.
     pub(crate) const ELEMENT_LOAD: Self = Self(1 << 76, 0);
     /// A call that spreads the array of its one-value argument window. Tagged: `CallSpread`.

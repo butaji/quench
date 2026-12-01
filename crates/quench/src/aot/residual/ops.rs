@@ -177,6 +177,16 @@ pub(super) fn value(
     {
         return local(cx, state, instruction);
     }
+    // ToNumeric of a number (a postfix update's old value) is the number, its kind kept.
+    if let Some(NumberOperation::ToNumeric { source, .. }) =
+        quench_runtime::staged::Operation::<u64, ()>::number_of(instruction)
+    {
+        return match register(state, source)? {
+            kind if kind.rank().is_some() => Ok(kind),
+            Val::Unset => Ok(Val::Unset),
+            other => Err(format!("ToNumeric of {other:?}")),
+        };
+    }
     // An array literal is its site's words; an empty object literal an object of its site's class (`Bodies::literals`).
     match Allocation::decode(instruction, &[]) {
         Some((_, Allocation::Array { .. })) => return Ok(Val::Array(cx.function, pc as u32)),
@@ -205,8 +215,21 @@ pub(super) fn value(
 
 /// The value of a local, which the frame holds past its registers.
 fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
+    let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
+    // A shared record's slot holds what any store wrote, its closures' too: the join of every store to it.
+    if instruction.op().traits().has(Traits::ENV_LOCAL_LOAD)
+        && cx.facts.boxed.get(cx.function as usize) == Some(&true)
+    {
+        return Ok(cx
+            .facts
+            .env
+            .get(cx.function as usize)
+            .and_then(|locals| locals.get(slot))
+            .cloned()
+            .unwrap_or(Val::Unset));
+    }
     state
-        .get(cx.registers + usize::from(quench_runtime::staged::window_slot(instruction.imm())))
+        .get(cx.registers + slot)
         .cloned()
         .ok_or_else(|| "a local past the frame".into())
 }
@@ -219,9 +242,8 @@ fn host_value(
     instruction: WideInstruction,
 ) -> Result<Val, String> {
     match instruction.op() {
-        Op::LoadName => load_name(cx, instruction),
+        _ if instruction.op().loads_name() => load_name(cx, instruction),
         Op::GetField => field(cx, instruction, state),
-        Op::LoadCapture => super::heap::capture(cx, instruction),
         Op::GetIndex => element(cx, state, instruction),
         op => Err(format!("the instruction {op:?}")),
     }
@@ -233,6 +255,13 @@ fn load_name(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, Stri
         Some("process") => Ok(Val::Process),
         Some("console") => Ok(Val::Console),
         Some("Math") => Ok(Val::Math),
+        // `typeof` of a global object's name only a web host binds reads it unresolved: `undefined`.
+        Some(name)
+            if instruction.op().loads_name_for_typeof()
+                && super::super::graph::WEB_GLOBAL_OBJECT_NAMES.contains(&name) =>
+        {
+            Ok(Val::Undefined)
+        }
         name => Err(format!("the global {name:?}")),
     }
 }
@@ -430,6 +459,16 @@ fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option<usize> {
         at -= 1;
         let instruction = code[at];
         let traits = instruction.op().traits();
+        // A capture read is forwarded to its next read (`heap::capture_home`), so the bound holds there too.
+        if traits.has(Traits::CAPTURE_LOAD) && instruction.result_register() == register {
+            let home = super::heap::capture_home(cx, instruction)?;
+            let rewritten = code[at + 1..pc].iter().any(|later| {
+                later.op().traits().has(Traits::CAPTURE_STORE)
+                    && (later.capture_depth(), later.capture_slot())
+                        == (instruction.capture_depth(), instruction.capture_slot())
+            });
+            return (!rewritten).then_some(home);
+        }
         if traits.has(Traits::FRAME_LOCAL_LOAD) && instruction.result_register() == register {
             let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
             let rewritten = code[at + 1..pc].iter().any(|later| {
@@ -476,6 +515,16 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
 }
 
 fn unary(operator: u32, operand: Val) -> Result<Val, String> {
+    // `typeof x === name` of a kind that decides its `typeof`: a boolean the build knows.
+    if let Some((index, negated)) = quench_runtime::bytecode::typeof_test(operator) {
+        if operand == Val::Unset {
+            return Ok(Val::Unset);
+        }
+        let name = typeof_name(&operand).ok_or_else(|| format!("typeof of {operand:?}"))?;
+        return Ok(Val::Bool(
+            (quench_runtime::bytecode::TYPEOF_NAMES[index] == name) != negated,
+        ));
+    }
     match (operand, operator) {
         (Val::Unset, _) => Ok(Val::Unset),
         (Val::Argument, op) if op == U::UnaryPlus as u32 => Ok(Val::Number),
@@ -492,6 +541,27 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
         }
         (value, op) => Err(format!("unary operator {op} of {value:?}")),
     }
+}
+
+/// The name `typeof` yields for a value of `kind`, where the kind decides it.
+fn typeof_name(kind: &Val) -> Option<&'static str> {
+    Some(match kind {
+        Val::Undefined => "undefined",
+        Val::Boolean | Val::Bool(_) => "boolean",
+        Val::Text(_) | Val::Concat(_) | Val::Argument => "string",
+        Val::Closure(_) | Val::Bound(_) | Val::Closures(_, false) | Val::Push(_) | Val::Log => {
+            "function"
+        }
+        kind if kind.rank().is_some() => "number",
+        kind if kind.class().is_some() || kind.objects().is_some() => "object",
+        Val::Null
+        | Val::Array(..)
+        | Val::Prototype(_)
+        | Val::Process
+        | Val::Math
+        | Val::Console => "object",
+        _ => return None,
+    })
 }
 
 /// A binary operator's value: numeric arithmetic, or a string built by `+`.
@@ -570,7 +640,7 @@ pub(super) fn call(
             }
             Ok(Val::Undefined)
         }
-        Val::Closure(function) => {
+        Val::Closure(function) | Val::Bound(function) => {
             // Its `this`: the receiver register (`undefined` for a plain call), as the engine reads it.
             let this = if reads_this(cx, function) {
                 register(state, instruction.register_c())?
@@ -583,6 +653,25 @@ pub(super) fn call(
                 .get(function as usize)
                 .and_then(Option::as_ref)
                 .map_or(Val::Unset, |known| known.returns.clone()))
+        }
+        // One of a closure set: each function's call, the join of what they return.
+        Val::Closures(functions, false) => {
+            let mut returns = Val::Unset;
+            for function in functions.iter().copied() {
+                let this = if reads_this(cx, function) {
+                    register(state, instruction.register_c())?
+                } else {
+                    Val::Undefined
+                };
+                out.calls.push((function, arguments.clone(), this));
+                returns = returns.join(
+                    &cx.functions
+                        .get(function as usize)
+                        .and_then(Option::as_ref)
+                        .map_or(Val::Unset, |known| known.returns.clone()),
+                );
+            }
+            Ok(returns)
         }
         Val::Method(atom) => {
             super::union::call(cx, state, pc, instruction, atom, arguments, &mut out.calls)

@@ -37,6 +37,13 @@ pub(super) struct Facts {
     /// its words are a record of its length, its values' address and their capacity (`GROWN_*`), the values a word
     /// each, which the push edge grows.
     pub(super) grown: Vec<((u32, u32), Val)>,
+    /// Per function, whether its environment is a record its closures share: a capture reads a slot of it that
+    /// differs between activations, or writes one. The entry's (the module body's, which runs once) is a static
+    /// record; any other function's is allocated at its entry, and a closure it makes holds its address
+    /// (`Val::Bound`).
+    pub(super) boxed: Vec<bool>,
+    /// The entry function, the module body.
+    pub(super) entry: u32,
 }
 
 /// The word of a grown array's record that holds its length, an int32.
@@ -48,7 +55,7 @@ pub(super) const GROWN_WORDS: usize = 3;
 
 impl Facts {
     /// The facts of a program of `functions` functions and `classes` classes (`Bodies::classes`), before any store.
-    pub(super) fn new(functions: usize, classes: usize) -> Self {
+    pub(super) fn new(functions: usize, classes: usize, entry: u32) -> Self {
         Self {
             parents: vec![None; functions],
             env: vec![Vec::new(); functions],
@@ -57,7 +64,25 @@ impl Facts {
             arrays: Vec::new(),
             statics: vec![Vec::new(); functions + 1],
             grown: Vec::new(),
+            boxed: vec![false; functions],
+            entry,
         }
+    }
+
+    /// Visits every kind the heap holds: environment locals, fields, methods, elements, statics, pushed values.
+    pub(super) fn each_kind(&self, visit: &mut impl FnMut(&Val)) {
+        self.env.iter().flatten().for_each(&mut *visit);
+        let fields = self
+            .classes
+            .iter()
+            .chain(&self.methods)
+            .chain(&self.statics);
+        fields.flatten().for_each(|(_, kind)| visit(kind));
+        self.arrays
+            .iter()
+            .flat_map(|(_, elements)| elements)
+            .for_each(&mut *visit);
+        self.grown.iter().for_each(|(_, kind)| visit(kind));
     }
 
     /// Joins `value` into environment local `slot` of `function`.
@@ -133,6 +158,29 @@ impl Facts {
             .map(|(_, kind)| kind)
     }
 
+    /// Makes each environment of `scopes` a shared record.
+    fn box_scopes(&mut self, scopes: &[u32]) {
+        for scope in scopes {
+            if let Some(boxed) = self.boxed.get_mut(*scope as usize) {
+                *boxed = true;
+            }
+        }
+    }
+
+    /// Whether `function` allocates its environment record at its entry (boxed, and not the entry's static one).
+    pub(super) fn records(&self, function: u32) -> bool {
+        function != self.entry && self.boxed.get(function as usize) == Some(&true)
+    }
+
+    /// Whether a closure of `function` holds its maker's environment record (`Val::Bound`): its maker records one.
+    pub(super) fn bound(&self, function: u32) -> bool {
+        self.parents
+            .get(function as usize)
+            .copied()
+            .flatten()
+            .is_some_and(|maker| self.records(maker))
+    }
+
     /// Joins `value` into the values the array literal at `site` grows by.
     pub(super) fn push(&mut self, site: (u32, u32), value: &Val) {
         match self.grown.iter_mut().find(|(at, _)| *at == site) {
@@ -185,32 +233,116 @@ impl Facts {
     }
 }
 
-/// The value of a capture: what the environment of the function `depth` frames out holds in
-/// `slot`, which must be a value the build knows whole.
-pub(super) fn capture(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, String> {
-    let mut frame = cx
-        .facts
-        .parents
-        .get(cx.function as usize)
-        .copied()
-        .flatten();
-    for _ in 0..instruction.capture_depth() {
-        frame =
-            frame.and_then(|function| cx.facts.parents.get(function as usize).copied().flatten());
+/// The functions whose environments a capture `depth` scopes out of `function` walks: its maker, then each maker
+/// out, the last the one whose environment holds the slot; empty where a maker is not known yet.
+pub(super) fn scopes(facts: &Facts, function: u32, depth: u16) -> Vec<u32> {
+    let mut scopes = Vec::new();
+    let mut frame = facts.parents.get(function as usize).copied().flatten();
+    for _ in 0..=depth {
+        let Some(at) = frame else {
+            return Vec::new();
+        };
+        scopes.push(at);
+        frame = facts.parents.get(at as usize).copied().flatten();
     }
-    let Some(frame) = frame else {
+    scopes
+}
+
+/// The captures `code` reads or writes, as (depth, slot), each once, in order.
+pub(super) fn captures(code: &[WideInstruction]) -> Vec<(u16, u16)> {
+    let mut captures: Vec<(u16, u16)> = code
+        .iter()
+        .filter(|instruction| {
+            let traits = instruction.op().traits();
+            traits.has(Traits::CAPTURE_LOAD) || traits.has(Traits::CAPTURE_STORE)
+        })
+        .map(|instruction| (instruction.capture_depth(), instruction.capture_slot()))
+        .collect();
+    captures.sort_unstable();
+    captures.dedup();
+    captures
+}
+
+/// The home past the frame's locals where the analysis keeps what the capture of `instruction` last read or wrote in
+/// this activation (`Val::Top` where a call since may have written it): a read forwards it, so what a comparison
+/// proved of the value read (an index below a length) holds at the next read of the same capture.
+pub(super) fn capture_home(cx: &Context<'_>, instruction: WideInstruction) -> Option<usize> {
+    let code = cx.bodies.code(cx.function);
+    let at = captures(code).iter().position(|capture| {
+        *capture == (instruction.capture_depth(), instruction.capture_slot())
+    })?;
+    Some(cx.registers + usize::from(cx.program.function(cx.function as usize).locals) + at)
+}
+
+/// The value a capture reads: what the environment of the function `depth` frames out holds in `slot`, joined
+/// over every store to it. A value the build holds whole (a closure, a text) is the same in every activation; any
+/// other makes each environment on the way a record its closures share (`Facts::boxed`).
+pub(super) fn capture(
+    cx: &Context<'_>,
+    state: &mut [Val],
+    instruction: WideInstruction,
+    facts: &mut Facts,
+) -> Result<Val, String> {
+    let scopes = scopes(cx.facts, cx.function, instruction.capture_depth());
+    let Some(frame) = scopes.last() else {
         return Ok(Val::Unset);
     };
     let value = cx
         .facts
         .env
-        .get(frame as usize)
+        .get(*frame as usize)
         .and_then(|locals| locals.get(usize::from(instruction.capture_slot())))
         .cloned()
         .unwrap_or(Val::Unset);
-    match value {
-        Val::Closure(_) | Val::Text(_) | Val::Unset => Ok(value),
-        other => Err(format!("a capture of {other:?}")),
+    if matches!(value, Val::Method(_) | Val::Top) {
+        return Err(format!("a capture of {value:?}"));
+    }
+    if !value.whole() && value != Val::Unset {
+        facts.box_scopes(&scopes);
+    }
+    // What this activation last read or wrote there, where no call since may have changed it.
+    let Some(home) = capture_home(cx, instruction) else {
+        return Ok(value);
+    };
+    let value = match state.get(home) {
+        Some(Val::Top | Val::Unset) | None => value,
+        Some(known) => known.clone(),
+    };
+    if let Some(slot) = state.get_mut(home) {
+        *slot = value.clone();
+    }
+    Ok(value)
+}
+
+/// Joins a capture store's value into the slot of the environment `depth` frames out, which every environment
+/// on the way keeps in a record its closures share (`Facts::boxed`).
+pub(super) fn store_capture(
+    cx: &Context<'_>,
+    state: &mut [Val],
+    instruction: WideInstruction,
+    facts: &mut Facts,
+) -> Result<(), String> {
+    let value = register(state, instruction.register_a())?;
+    if matches!(value, Val::Method(_)) {
+        return Err("a capture store of a union's method".into());
+    }
+    if let Some(home) = capture_home(cx, instruction) {
+        state[home] = value.clone();
+    }
+    let scopes = scopes(cx.facts, cx.function, instruction.capture_depth());
+    let Some(frame) = scopes.last() else {
+        return Ok(());
+    };
+    facts.store_env(*frame, usize::from(instruction.capture_slot()), &value);
+    facts.box_scopes(&scopes);
+    Ok(())
+}
+
+/// Forgets what this activation read of its captures (`capture_home`), as a call may write them.
+pub(super) fn forget_captures(cx: &Context<'_>, state: &mut [Val]) {
+    let start = cx.registers + usize::from(cx.program.function(cx.function as usize).locals);
+    for home in state.iter_mut().skip(start) {
+        *home = Val::Top;
     }
 }
 
@@ -388,12 +520,24 @@ pub(super) fn narrowed(
     // A truthiness branch the register's kind decides follows its one edge (`Val::truth`).
     let traits = instruction.op().traits();
     if traits.has(Traits::TRUTHINESS_JUMP) {
-        let truth = register(state, instruction.register_a())
-            .ok()
-            .and_then(|kind| kind.truth());
-        return match truth {
+        let kind = register(state, instruction.register_a()).ok();
+        return match kind.as_ref().and_then(Val::truth) {
             Some(truth) if (truth == traits.has(Traits::JUMPS_ON_TRUE)) != taken => None,
-            _ => Some(state.to_vec()),
+            Some(_) => Some(state.to_vec()),
+            // A maybe-null word is an address where it is truthy and `null` where not: each edge narrows it.
+            None => {
+                let mut state = state.to_vec();
+                let truthy = traits.has(Traits::JUMPS_ON_TRUE) == taken;
+                let slot = usize::from(instruction.register_a());
+                state[slot] = match (kind, truthy) {
+                    (Some(Val::Ref(_) | Val::Closures(_, true)), false) => Val::Null,
+                    (Some(Val::Ref(class)), true) => Val::Object(class),
+                    (Some(Val::Closures(functions, true)), true) => Val::Closures(functions, false),
+                    (Some(kind), _) => kind,
+                    (None, _) => return Some(state),
+                };
+                Some(state)
+            }
         };
     }
     let mut state = state.to_vec();
@@ -438,6 +582,7 @@ pub(super) fn narrowed(
 pub(super) fn mark_regions(
     bodies: &super::bodies::Bodies,
     functions: &mut [Option<FunctionKinds>],
+    facts: &Facts,
 ) {
     for (index, kinds) in functions.iter_mut().enumerate() {
         let Some(kinds) = kinds else { continue };
@@ -452,9 +597,10 @@ pub(super) fn mark_regions(
             .any(Val::is_pointer);
         kinds.region = constructs && !carries;
     }
-    // A function that pushes, or calls one that may, owns nothing: the push edge allocates the values of an
-    // array that outlives the function (an arena release at its return would free them).
-    let pushes = pushing(bodies, functions);
+    // A function that pushes or keeps an environment record, or calls one that may, owns nothing: the push edge
+    // allocates the values of an array that outlives the function, and a record outlives it in its closures (an
+    // arena release at its return would free them).
+    let pushes = pushing(bodies, functions, facts);
     for (kinds, pushes) in functions.iter_mut().zip(pushes) {
         if let Some(kinds) = kinds {
             kinds.region &= !pushes;
@@ -464,12 +610,16 @@ pub(super) fn mark_regions(
 
 /// Per function, whether a call it makes may push onto a growing array: it calls a push, or a closure that may,
 /// or a union's method (any function, as far as this knows).
-fn pushing(bodies: &super::bodies::Bodies, functions: &[Option<FunctionKinds>]) -> Vec<bool> {
+fn pushing(
+    bodies: &super::bodies::Bodies,
+    functions: &[Option<FunctionKinds>],
+    facts: &Facts,
+) -> Vec<bool> {
     let calls: Vec<(bool, Vec<u32>, bool)> = functions
         .iter()
         .enumerate()
         .map(|(index, kinds)| {
-            let (mut push, mut callees, mut any) = (false, Vec::new(), false);
+            let (mut push, mut callees, mut any) = (facts.records(index as u32), Vec::new(), false);
             let Some(kinds) = kinds else {
                 return (push, callees, any);
             };
@@ -484,7 +634,7 @@ fn pushing(bodies: &super::bodies::Bodies, functions: &[Option<FunctionKinds>]) 
                 };
                 match state.get(usize::from(instruction.register_b())) {
                     Some(Val::Push(_)) => push = true,
-                    Some(Val::Closure(function)) => callees.push(*function),
+                    Some(Val::Closure(function) | Val::Bound(function)) => callees.push(*function),
                     Some(Val::Method(_)) => any = true,
                     _ => {}
                 }

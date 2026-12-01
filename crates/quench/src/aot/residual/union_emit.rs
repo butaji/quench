@@ -1,8 +1,9 @@
 //! The code of unions and masked indexes in a residual function (`union`): a tagged class's
 //! construction stores its class word; a method call on a union compares the receiver's class
 //! word with each class but the last and calls that class's closure directly (the union is the
-//! exact set of classes, so the last needs no test); an element at a masked index is one load
-//! at the literal's address plus the index's words.
+//! exact set of classes, so the last needs no test), and a call of a closure set does the same
+//! by its word's tag; an element at a masked index is one load at the literal's address plus
+//! the index's words.
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
 use super::lower::rank_type;
@@ -44,22 +45,9 @@ impl Emitter<'_, '_> {
             return Err("a union in no pointer".into());
         };
         let returns = targets.iter().fold(Val::Unset, |kind, (_, function)| {
-            kind.join(
-                &self.module.analysis.functions[*function as usize]
-                    .as_ref()
-                    .map_or(Val::Unset, |known| known.returns.clone()),
-            )
+            kind.join(&self.returns_of(*function))
         });
-        let param = match (returns.rank(), returns.is_pointer(), &returns) {
-            (Some(rank), ..) => Some(rank_type(rank)),
-            (None, true, _) => Some(self.module.pointer),
-            (None, false, Val::Boolean) => Some(types::I8),
-            _ => None,
-        };
-        let merge = self.b.create_block();
-        if let Some(ty) = param {
-            self.b.append_block_param(merge, ty);
-        }
+        let merge = self.merge(&returns);
         let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
         let window = instruction.call_window();
         let (last, tested) = targets
@@ -77,14 +65,115 @@ impl Emitter<'_, '_> {
         }
         self.b.switch_to_block(last_arm);
         self.arm(state, last.1, object, window, &returns, merge)?;
+        Ok(self.merged(merge, &returns))
+    }
+
+    /// A call of the closure set the callee register holds: one direct call per function, picked by the tag of
+    /// the set's word (`Val::Closures`), each with its record, the word's address, where its maker keeps one.
+    pub(super) fn call_closures(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+        functions: &[u32],
+    ) -> Result<Held, String> {
+        let callee = instruction.register_b();
+        let kind = kinds::register(state, callee)?;
+        let Held::Pointer(word) = self.read(usize::from(callee), &kind) else {
+            return Err("a closure set in no word".into());
+        };
+        let receiver = instruction.register_c();
+        let this = match kinds::register(state, receiver)? {
+            kind if kind.is_pointer() => match self.read(usize::from(receiver), &kind) {
+                Held::Pointer(value) => Some(value),
+                _ => None,
+            },
+            _ => None,
+        };
+        let returns = functions.iter().fold(Val::Unset, |kind, function| {
+            kind.join(&self.returns_of(*function))
+        });
+        let (tag, record) = code::untagged(self.b, word);
+        let merge = self.merge(&returns);
+        let (last, tested) = functions
+            .split_last()
+            .ok_or("a closure set of no function")?;
+        let mut arms = Vec::new();
+        for function in tested {
+            let tag = self.module.analysis.closure_tag(*function)?;
+            arms.push((
+                u32::try_from(tag).unwrap_or_default(),
+                self.b.create_block(),
+            ));
+        }
+        let last_arm = self.b.create_block();
+        code::dispatch(self.b, tag, &arms, last_arm);
+        let window = instruction.call_window();
+        let targets = tested.iter().zip(arms.iter().map(|(_, arm)| *arm));
+        for (function, arm) in targets.chain([(last, last_arm)]) {
+            self.b.switch_to_block(arm);
+            let environment = self
+                .module
+                .analysis
+                .facts
+                .bound(*function)
+                .then_some(record);
+            let held = self.call_function(state, *function, environment, this, window)?;
+            self.join_arm(held, &self.returns_of(*function), &returns, merge)?;
+        }
+        Ok(self.merged(merge, &returns))
+    }
+
+    /// What `function` returns.
+    fn returns_of(&self, function: u32) -> Val {
+        self.module.analysis.functions[function as usize]
+            .as_ref()
+            .map_or(Val::Unset, |known| known.returns.clone())
+    }
+
+    /// The block a dispatch's arms join at, with a parameter for the word `returns` holds its value in.
+    fn merge(&mut self, returns: &Val) -> ir::Block {
+        let param = match (returns.rank(), returns.is_pointer(), returns) {
+            (Some(rank), ..) => Some(rank_type(rank)),
+            (None, true, _) => Some(self.module.pointer),
+            (None, false, Val::Boolean) => Some(types::I8),
+            _ => None,
+        };
+        let merge = self.b.create_block();
+        if let Some(ty) = param {
+            self.b.append_block_param(merge, ty);
+        }
+        merge
+    }
+
+    /// The value a dispatch's arms joined at `merge`, as `returns` holds it.
+    fn merged(&mut self, merge: ir::Block, returns: &Val) -> Held {
         self.b.switch_to_block(merge);
         let value = self.b.block_params(merge).first().copied();
-        Ok(match (value, returns.rank()) {
+        match (value, returns.rank()) {
             (Some(value), Some(rank)) => Held::Number(value, rank),
             (Some(value), None) if returns.is_pointer() => Held::Pointer(value),
             (Some(value), None) => Held::Boolean(value),
             (None, _) => Held::Known,
-        })
+        }
+    }
+
+    /// Goes on to `merge` with an arm's value `held`, of kind `kind`, as `returns` holds it.
+    fn join_arm(
+        &mut self,
+        held: Held,
+        kind: &Val,
+        returns: &Val,
+        merge: ir::Block,
+    ) -> Result<(), String> {
+        let held = self.conform(held, kind, returns)?;
+        let value = match (held, returns.rank()) {
+            (Held::Number(value, from), Some(rank)) => Some(self.widen(value, from, rank)),
+            (Held::Pointer(value) | Held::Boolean(value), None) => Some(value),
+            (Held::Known, None) => None,
+            _ => return Err("a dispatch's functions that return unlike values".into()),
+        };
+        code::jump(self.b, merge, &value.into_iter().collect::<Vec<_>>());
+        Ok(())
     }
 
     /// One class's arm of a dispatch: the direct call of `function`, its value as `returns` holds it, then on to `merge`.
@@ -97,14 +186,8 @@ impl Emitter<'_, '_> {
         returns: &Val,
         merge: ir::Block,
     ) -> Result<(), String> {
-        let held = self.call_function(state, function, Some(object), window)?;
-        let value = match (held, returns.rank()) {
-            (Held::Number(value, from), Some(rank)) => Some(self.widen(value, from, rank)),
-            (Held::Pointer(value) | Held::Boolean(value), None) => Some(value),
-            (Held::Known, None) => None,
-            _ => return Err("a union's methods that return unlike values".into()),
-        };
-        code::jump(self.b, merge, &value.into_iter().collect::<Vec<_>>());
-        Ok(())
+        let held = self.call_function(state, function, None, Some(object), window)?;
+        let kind = self.returns_of(function);
+        self.join_arm(held, &kind, returns, merge)
     }
 }

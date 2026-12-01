@@ -64,6 +64,15 @@ pub(super) enum Val {
     /// `push` of the array literal at (function, pc), a Static method: its call appends to the array, whose words
     /// then grow (`heap::Facts::grown`).
     Push((u32, u32)),
+    /// A closure of function `f` whose maker keeps its environment in a record (`heap::Facts::bound`): a pointer
+    /// to that record, which its calls pass and its captures read through.
+    Bound(u32),
+    /// One of two or more closures (sorted functions), or of one closure or `null` where the flag says it may be
+    /// `null`: a word holding the closure's record address (0 for one with none) tagged in its low bits with the
+    /// function's tag (`Analysis::closure_tag`), or 0 for `null`. A call picks its function by the tag.
+    Closures(Rc<[u32]>, bool),
+    /// A boolean the build knows: a test its operand's kind decides (`typeof` of a value the build holds whole).
+    Bool(bool),
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -178,7 +187,13 @@ impl Val {
     pub(super) fn is_pointer(&self) -> bool {
         matches!(
             self,
-            Self::Null | Self::Object(_) | Self::Ref(_) | Self::Array(..) | Self::Union(_)
+            Self::Null
+                | Self::Object(_)
+                | Self::Ref(_)
+                | Self::Array(..)
+                | Self::Union(_)
+                | Self::Bound(_)
+                | Self::Closures(..)
         )
     }
 
@@ -197,6 +212,7 @@ impl Val {
                 | Self::Log
                 | Self::Argv
                 | Self::Push(_)
+                | Self::Bool(_)
         )
     }
 
@@ -205,7 +221,9 @@ impl Val {
     pub(super) fn truth(&self) -> Option<bool> {
         match self {
             Self::Undefined | Self::Null => Some(false),
+            Self::Bool(value) => Some(*value),
             Self::Closure(_)
+            | Self::Bound(_)
             | Self::Object(_)
             | Self::Union(_)
             | Self::Prototype(_)
@@ -214,7 +232,8 @@ impl Val {
             | Self::Math
             | Self::Console
             | Self::Log
-            | Self::Argv => Some(true),
+            | Self::Argv
+            | Self::Closures(_, false) => Some(true),
             Self::Text(text) => Some(!text.is_empty()),
             Self::Int(range) if range.min == 0 && range.max == 0 => Some(false),
             Self::Int(range) if range.min > 0 || range.max < 0 => Some(true),
@@ -248,6 +267,18 @@ impl Val {
         }
     }
 
+    /// The functions a closure kind may be, and whether it may be `null`: `null` itself is none, maybe `null`.
+    pub(super) fn closures(&self) -> Option<(&[u32], bool)> {
+        match self {
+            Self::Closure(function) | Self::Bound(function) => {
+                Some((std::slice::from_ref(function), false))
+            }
+            Self::Closures(functions, null) => Some((functions, *null)),
+            Self::Null => Some((&[], true)),
+            _ => None,
+        }
+    }
+
     pub(super) fn join(&self, other: &Self) -> Self {
         match (self, other) {
             (Self::Unset, value) | (value, Self::Unset) => value.clone(),
@@ -257,6 +288,14 @@ impl Val {
             }
             (left, right) if left.class().is_some() && left.class() == right.class() => {
                 Self::Ref(left.class().unwrap_or_default())
+            }
+            // A closure a later round finds keeps a record (`heap::Facts::records`) is that record's: a round
+            // before the boxing was proven saw it bare, so the bound form is the one above it.
+            (Self::Closure(a), Self::Bound(b)) | (Self::Bound(b), Self::Closure(a)) if a == b => {
+                Self::Bound(*a)
+            }
+            (left, right) if left.closures().is_some() && right.closures().is_some() => {
+                closures(left, right)
             }
             (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => concat(a, b),
             // Two indices below one array's length stay below it.
@@ -276,6 +315,25 @@ impl Val {
             },
         }
     }
+}
+
+/// The most functions a closure set holds: its word's tag has three bits (`closed_code::CLOSURE_TAG_MASK`), 0 for none.
+const MOST_CLOSURES: usize = 7;
+
+/// The join of two closure kinds of which neither is the other's: the set of both's functions, maybe `null` where
+/// either may be; `Top` past `MOST_CLOSURES`.
+fn closures(left: &Val, right: &Val) -> Val {
+    let ((a, a_null), (b, b_null)) = (
+        left.closures().unwrap_or((&[], false)),
+        right.closures().unwrap_or((&[], false)),
+    );
+    let mut functions: Vec<u32> = a.iter().chain(b).copied().collect();
+    functions.sort_unstable();
+    functions.dedup();
+    if functions.len() > MOST_CLOSURES {
+        return Val::Top;
+    }
+    Val::Closures(functions.into(), a_null || b_null)
 }
 
 /// The kinds of one function: its parameters', what it returns, and every register's (then
@@ -323,6 +381,149 @@ pub(super) struct Analysis {
     pub(super) facts: super::heap::Facts,
     /// The classes whose objects carry their class word (`union::tagged`).
     pub(super) tagged: Vec<u32>,
+    /// The functions any closure set holds (`Val::Closures`), sorted: a member's tag is its index here plus 1, one
+    /// tag per function across every set, so a set's word is the same word in every set that holds it.
+    pub(super) closure_tags: Vec<u32>,
+}
+
+impl Analysis {
+    /// The tag of `function` in a closure set's word (`Val::Closures`).
+    pub(super) fn closure_tag(&self, function: u32) -> Result<i64, String> {
+        self.closure_tags
+            .binary_search(&function)
+            .map(|at| at as i64 + 1)
+            .map_err(|_| format!("function {function} in no closure set"))
+    }
+}
+
+/// Proves every `catch` the solved program reaches dead: a function with a handler raises nothing (`raising`),
+/// itself or through any function it calls. The image has no edge that raises into a handler, so a function whose
+/// protected code could raise (a field of an object that may be `null`) keeps the engine image.
+fn caught(
+    program: &ResidualProgram,
+    bodies: &super::bodies::Bodies,
+    functions: &[Option<FunctionKinds>],
+    facts: &super::heap::Facts,
+) -> Result<(), String> {
+    let count = functions.len();
+    let mut raises = vec![false; count];
+    let mut callees: Vec<Vec<u32>> = vec![Vec::new(); count];
+    for (index, known) in functions.iter().enumerate() {
+        let Some(known) = known else { continue };
+        let cx = Context {
+            program,
+            bodies,
+            functions,
+            registers: bodies.registers(index as u32),
+            function: index as u32,
+            this: &known.this,
+            facts,
+        };
+        let code = bodies.code(index as u32);
+        for (pc, state) in known.states.iter().enumerate() {
+            let Some(state) = state else { continue };
+            raises[index] |= raising(&cx, state, code[pc]);
+            match called(&cx, state, pc, code[pc]) {
+                Some(functions) => callees[index].extend(functions),
+                // A call whose functions the kinds do not name may run anything.
+                None => raises[index] = true,
+            }
+        }
+    }
+    // A function raises where one it calls does: to the fixpoint, which a finite call graph reaches.
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for index in 0..count {
+            if !raises[index] && callees[index].iter().any(|callee| raises[*callee as usize]) {
+                raises[index] = true;
+                changed = true;
+            }
+        }
+    }
+    for (index, known) in functions.iter().enumerate() {
+        if known.is_some() && raises[index] && !program.function(index).handlers.is_empty() {
+            return Err(format!("function {index} catches what it may raise"));
+        }
+    }
+    Ok(())
+}
+
+/// Whether `instruction` may raise in the kinds `state`: a named field read or write of an object that may be
+/// `null`, whose fault is the TypeError (`heap::NULL_FAULT_BYTES`).
+fn raising(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
+    let maybe_null = |kind: &Val| matches!(kind, Val::Ref(_) | Val::Null | Val::Closures(_, true));
+    let op = instruction.op();
+    if op.immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup {
+        if let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) =
+            instruction.field_lookup()
+        {
+            let kind = match (base.register_index(), base.local_index()) {
+                (Some(register), _) => state.get(usize::from(register)),
+                (None, Some(slot)) => state.get(cx.registers + usize::from(slot)),
+                (None, None) => Some(cx.this),
+            };
+            return kind.is_some_and(maybe_null);
+        }
+        return false;
+    }
+    if op.traits().has(Traits::OWN_FIELD_WRITE) {
+        let kind = match super::heap::written_object(instruction) {
+            Some(object) => state.get(usize::from(object)),
+            None => Some(cx.this),
+        };
+        return kind.is_some_and(maybe_null);
+    }
+    false
+}
+
+/// The functions a call or construction at `pc` may run, as the callee register's kind names them (none for a
+/// host function, which raises nothing the image admits); `None` where the kinds do not name them.
+fn called(
+    cx: &Context<'_>,
+    state: &[Val],
+    pc: usize,
+    instruction: WideInstruction,
+) -> Option<Vec<u32>> {
+    if instruction.op().control_flow_layout() != quench_runtime::bytecode::ControlFlowLayout::Call {
+        return Some(Vec::new());
+    }
+    match state.get(usize::from(instruction.register_b()))? {
+        Val::Closure(function) | Val::Bound(function) => Some(vec![*function]),
+        Val::Closures(functions, _) => Some(functions.to_vec()),
+        Val::Method(atom) => super::union::targets(cx, state, pc, instruction, *atom)
+            .ok()
+            .map(|targets| targets.into_iter().map(|(_, function)| function).collect()),
+        Val::Log | Val::Push(_) => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+/// The functions any closure set of `functions`' kinds or the heap's holds (`Analysis::closure_tags`); an error past
+/// the tags a word's low bits hold.
+fn closure_tags(
+    functions: &[Option<FunctionKinds>],
+    facts: &super::heap::Facts,
+) -> Result<Vec<u32>, String> {
+    let mut tags: Vec<u32> = Vec::new();
+    let mut add = |kind: &Val| {
+        if let Val::Closures(members, _) = kind {
+            tags.extend(members.iter().copied());
+        }
+    };
+    for known in functions.iter().flatten() {
+        known.params.iter().for_each(&mut add);
+        add(&known.this);
+        add(&known.returns);
+        known.states.iter().flatten().flatten().for_each(&mut add);
+    }
+    facts.each_kind(&mut add);
+    tags.sort_unstable();
+    tags.dedup();
+    if tags.len() > MOST_CLOSURES {
+        return Err(format!("{} functions in closure sets", tags.len()));
+    }
+    Ok(tags)
 }
 
 /// The most passes over the program's functions before the analysis gives up.
@@ -349,7 +550,7 @@ fn analyze_bodies(
     let params = vec![Val::Undefined; usize::from(program.function(entry as usize).params)];
     *functions.get_mut(entry as usize).ok_or("no module body")? =
         Some(FunctionKinds::called(params, Val::Undefined));
-    let mut facts = super::heap::Facts::new(program.function_count(), bodies.classes());
+    let mut facts = super::heap::Facts::new(program.function_count(), bodies.classes(), entry);
     for _ in 0..MOST_ROUNDS {
         let mut out = Out {
             calls: Vec::new(),
@@ -377,18 +578,29 @@ fn analyze_bodies(
         changed |= out.facts != facts;
         facts = out.facts;
         if !changed {
-            super::heap::mark_regions(&bodies, &mut functions);
+            super::heap::mark_regions(&bodies, &mut functions, &facts);
             let tagged = super::union::tagged(&functions, &facts);
+            caught(program, &bodies, &functions, &facts)?;
+            let closure_tags = closure_tags(&functions, &facts)?;
             return Ok(Analysis {
                 entry,
                 bodies,
                 functions,
                 facts,
                 tagged,
+                closure_tags,
             });
         }
     }
     Err("the kinds did not settle".into())
+}
+
+/// The parameters of `function` no register homes (`unfold::parameter_homes`): each is the local slot of its index.
+pub(super) fn unhomed(function: &quench_runtime::bytecode::Function) -> Vec<u16> {
+    let homes = quench_runtime::bytecode::unfold::parameter_homes(function);
+    (0..function.params)
+        .filter(|argument| !homes.iter().any(|(homed, _)| homed == argument))
+        .collect()
 }
 
 /// Joins `call`'s arguments and `this` into its callee's: whether they changed.
@@ -498,8 +710,14 @@ fn solve(
 ) -> Result<FunctionKinds, String> {
     let params = &current.params;
     let function = program.function(index);
-    if function.rest || function.is_async || function.is_generator || !function.handlers.is_empty()
-    {
+    // A `catch` is solved unreachable here, and `caught` proves it once every kind is known: no instruction its
+    // function reaches can raise (`raising`), so none leaves for the handler. A `finally` runs on the normal exit
+    // too, through its return routing, which no row states, so it declines.
+    let finally = function
+        .handlers
+        .iter()
+        .any(|handler| handler.return_target.is_some());
+    if function.rest || function.is_async || function.is_generator || finally {
         return Err(format!("function {index} is not a plain function"));
     }
     let code = bodies.code(index as u32);
@@ -514,8 +732,20 @@ fn solve(
         facts,
     };
     let mut entry = vec![Val::Undefined; registers + usize::from(function.locals)];
+    // Past the locals, what each capture last read or wrote (`heap::capture_home`): nothing known at entry.
+    entry.resize(entry.len() + super::heap::captures(code).len(), Val::Top);
     for (slot, param) in entry.iter_mut().zip(params) {
         *slot = param.clone();
+    }
+    // A parameter no register homes is its local slot's, in the frame or the environment its closures capture.
+    for argument in unhomed(function) {
+        if let Some(param) = params.get(usize::from(argument)) {
+            if let Some(local) = entry.get_mut(registers + usize::from(argument)) {
+                *local = param.clone();
+            }
+            out.facts
+                .store_env(index as u32, usize::from(argument), param);
+        }
     }
     let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
     let mut returns = Val::Unset;
@@ -633,11 +863,25 @@ pub(super) fn transfer(
         super::heap::store_field(cx, state, instruction, &mut out.facts)?;
         return Ok(None);
     }
+    // A capture's read and store (the catalog's capture columns).
+    if instruction.op().traits().has(Traits::CAPTURE_STORE) {
+        super::heap::store_capture(cx, state, instruction, &mut out.facts)?;
+        return Ok(None);
+    }
+    if instruction.op().traits().has(Traits::CAPTURE_LOAD) {
+        let value = super::heap::capture(cx, state, instruction, &mut out.facts)?;
+        *state
+            .get_mut(usize::from(instruction.result_register()))
+            .ok_or("a result past the frame")? = value.clone();
+        return Ok(returning.then_some(value));
+    }
     // A branch on a register's truthiness: a boolean's byte, or a truthiness the kind decides (`Val::truth`).
     if instruction.op().traits().has(Traits::TRUTHINESS_JUMP) {
         return match register(state, instruction.register_a())? {
             Val::Boolean | Val::Unset => Ok(None),
             kind if kind.truth().is_some() => Ok(None),
+            // A word's truthiness is whether it is an address, not `null` (`closed`'s truthiness of a word).
+            kind if kind.is_pointer() => Ok(None),
             other => Err(format!("a branch on {other:?}")),
         };
     }
@@ -656,11 +900,21 @@ pub(super) fn transfer(
             super::heap::define_element(state, instruction, &mut out.facts)?;
             return Ok(None);
         }
-        Op::Call => super::ops::call(cx, state, pc, instruction, out)?,
-        Op::Construct => super::heap::construct(cx, state, instruction, &mut out.calls)?,
+        Op::Call => {
+            super::heap::forget_captures(cx, state);
+            super::ops::call(cx, state, pc, instruction, out)?
+        }
+        Op::Construct => {
+            super::heap::forget_captures(cx, state);
+            super::heap::construct(cx, state, instruction, &mut out.calls)?
+        }
+        // A closure of a function whose maker keeps a record holds the record's address (`Facts::bound`).
         Op::MakeClosure => {
             out.facts.parents[instruction.imm() as usize] = Some(cx.function);
-            Val::Closure(instruction.imm())
+            match cx.facts.records(cx.function) {
+                true => Val::Bound(instruction.imm()),
+                false => Val::Closure(instruction.imm()),
+            }
         }
         _ => super::ops::value(cx, pc, instruction, state)?,
     };

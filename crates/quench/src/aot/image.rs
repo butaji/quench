@@ -4,7 +4,7 @@
 use super::cli::{BOOTSTRAP_WORKER_OPTION, WAIT_WORKER_OPTION};
 use super::{CompiledSources, DependencyGraph, NativeSupport, SourceManifest};
 use quench_runtime::native_link::{NativeImageInputs, NativeLinkAudit};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     collections::BTreeSet,
     fs,
@@ -161,15 +161,13 @@ fn kept_operations(
                     || crate::host::shared_vm::HOST_READ_GLOBALS.contains(&name.as_str())
             })
     };
-    report["unnamed_globals"] = json!(
-        heaps
-            .iter()
-            .flat_map(|heap| &heap.1)
-            .map(|(names, operations)| json!({
-                "names": names, "operations": operations.len(), "kept": kept(names),
-            }))
-            .collect::<Vec<_>>()
-    );
+    report["unnamed_globals"] = json!(heaps
+        .iter()
+        .flat_map(|heap| &heap.1)
+        .map(|(names, operations)| json!({
+            "names": names, "operations": operations.len(), "kept": kept(names),
+        }))
+        .collect::<Vec<_>>());
     let lazy = heaps
         .iter()
         .flat_map(|heap| &heap.1)
@@ -672,7 +670,7 @@ fn makes_code(graph: &DependencyGraph) -> bool {
             .any(|name| COMPILING_MODULES.contains(&name.trim_start_matches("node:")))
         || CODE_NAMES
             .iter()
-            .chain(super::graph::GLOBAL_OBJECT_NAMES)
+            .chain(super::graph::GLOBAL_OBJECT_NAMES.iter())
             .any(|name| graph.global_names.contains(*name))
 }
 

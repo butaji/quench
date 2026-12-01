@@ -8,8 +8,8 @@
 use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold::{self, Body, Site};
 use quench_runtime::bytecode::{
-    ControlFlowLayout, ImmediateLayout, ImmediateRole, Initialized, InitializedSlot, Op, Register,
-    ResidualProgram, Traits, WideInstruction,
+    ControlFlowLayout, FieldBase, FieldLookup, FieldSite, ImmediateLayout, ImmediateRole,
+    Initialized, InitializedSlot, Op, Register, ResidualProgram, Traits, WideInstruction,
 };
 use quench_runtime::compile::aot_facts::truncated;
 use quench_runtime::staged::{Allocation, InlineEmpty};
@@ -37,9 +37,16 @@ impl Bodies {
     /// The program's own instructions.
     pub(super) fn of(program: &ResidualProgram) -> Self {
         let functions = 0..program.function_count();
+        let sites: Vec<FieldSite> = program.field_sites.iter().copied().collect();
         let code: Vec<Vec<WideInstruction>> = functions
             .clone()
-            .map(|index| program.function(index).instructions().collect())
+            .map(|index| {
+                let code: Vec<WideInstruction> = program.function(index).instructions().collect();
+                match nested_reads(&code, &sites) {
+                    Some(split) => relocate(&code, &split),
+                    None => code,
+                }
+            })
             .collect();
         Self {
             literals: literals(&code),
@@ -109,6 +116,44 @@ impl Bodies {
         bodies.literals = literals(&bodies.code);
         any.then_some(bodies)
     }
+}
+
+/// Each nested named read of `code` (`this.a.b`, one instruction over a `FieldSite`) as its two named reads, the
+/// second from the register the first writes; `None` where `code` has none. A nested site is a fusion of the
+/// interpreter's dispatch; the analysis reads each step's object, so it takes the steps the fusion stands for.
+fn nested_reads(
+    code: &[WideInstruction],
+    sites: &[FieldSite],
+) -> Option<Vec<Option<Vec<WideInstruction>>>> {
+    let split: Vec<Option<Vec<WideInstruction>>> = code
+        .iter()
+        .map(|instruction| {
+            if !quench_runtime::staged::reads_named_field(instruction.op()) {
+                return None;
+            }
+            let Some(FieldLookup::Site(index)) = instruction.field_lookup() else {
+                return None;
+            };
+            let site = sites.get(index)?;
+            let ((first, first_cache), Some((second, second_cache)), None) =
+                (site.first, site.second, site.sink)
+            else {
+                return None;
+            };
+            let target = instruction.result_register();
+            Some(vec![
+                WideInstruction::new(instruction.op(), target, site.base.0, first_cache, first),
+                WideInstruction::new(
+                    instruction.op(),
+                    instruction.a(),
+                    FieldBase::register(target).0,
+                    second_cache,
+                    second,
+                ),
+            ])
+        })
+        .collect();
+    split.iter().any(Option::is_some).then_some(split)
 }
 
 /// The site (function, pc) of each empty object literal of `code`, in program order.

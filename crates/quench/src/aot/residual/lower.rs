@@ -137,6 +137,8 @@ impl Module<'_> {
                     .map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])),
             }
         };
+        // A bound closure's maker's record first (`Facts::bound`), then an object `this`, then its parameters.
+        let environment = self.analysis.facts.bound(index).then_some(T::P);
         let this = kinds.this.is_pointer().then_some(T::P);
         let params = kinds
             .params
@@ -144,8 +146,9 @@ impl Module<'_> {
             .map(abi)
             .collect::<Result<Vec<_>, _>>()?;
         let returns = abi(&kinds.returns)?;
-        let params: Vec<T> = this
+        let params: Vec<T> = environment
             .into_iter()
+            .chain(this)
             .chain(params.into_iter().flatten())
             .collect();
         Ok(self.signature(&params, &returns.into_iter().collect::<Vec<_>>()))
@@ -250,6 +253,10 @@ pub(super) enum Key {
     Element(u32, usize, u8),
     /// The arena mark of a function that owns its objects.
     Mark,
+    /// A bound closure's maker's environment record, its first parameter (`Facts::bound`).
+    Environment,
+    /// The environment record a function keeps (`Facts::records`), allocated at its entry.
+    Record,
 }
 
 /// The rank byte of a pointer element (`Key::Element`).
@@ -283,7 +290,9 @@ impl Variables {
                 | Key::PieceLength(..)
                 | Key::Pointer(_)
                 | Key::This
-                | Key::Mark => pointer,
+                | Key::Mark
+                | Key::Environment
+                | Key::Record => pointer,
             };
             builder.declare_var(ty)
         })
