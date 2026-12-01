@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "binary_operators/unary_refusal.rs"]
+mod unary_refusal;
+
 impl Lowering<'_, '_> {
     /// Whether a store of a loop region that its in-place arms miss leaves at its PC rather than
     /// calling the VM's store: the call would spill every value live across the loop and keep the
@@ -127,15 +130,7 @@ impl Lowering<'_, '_> {
     ) -> Option<bool> {
         // A returning result completes the activation as a returning binary's does.
         let returns = instruction.returns_from_frame();
-        if instruction.writes_current_this()
-            || (instruction.result_flags() != 0 && !returns)
-            || (returns
-                && (self.analysis.completion.numeric()
-                    || !matches!(
-                        self.inputs.unit.origins.get(pc),
-                        Some(super::super::lane_unit::Origin::Caller(_))
-                    )))
-        {
+        if self.unary_refused(instruction, pc, returns) {
             return None;
         }
         let operation = crate::compiled::number_unary(instruction, instruction.unary_operator())?;
