@@ -304,6 +304,23 @@ pub(super) fn loop_stays_native(
         })
 }
 
+/// The invariant reads of the inlined captures in a loop's `body`, which start at `header`. An inlined capture
+/// belongs to the actual closure admitted at its marker, not merely to a function body or an observed environment.
+/// Its invariant callee read must run first on the entry edge.
+fn capture_reads(
+    scan: &LoopScan<'_>,
+    header: usize,
+    body: &[WideInstruction],
+    reads: &[InvariantRead],
+) -> Vec<InvariantRead> {
+    body.iter()
+        .enumerate()
+        .filter_map(|(offset, instruction)| {
+            scan.capture_at(header + offset, instruction, body, reads)
+        })
+        .collect()
+}
+
 pub(super) fn invariant_reads(
     program: &ResidualProgram,
     unit: &super::super::lane_unit::Unit,
@@ -328,16 +345,7 @@ pub(super) fn invariant_reads(
             .enumerate()
             .filter_map(|(offset, candidate)| scan.read_at(header + offset, candidate))
             .collect();
-        // An inlined capture belongs to the actual closure admitted at its
-        // marker, not merely to a function body or an observed environment.
-        // Its invariant callee read must run first on the entry edge.
-        let captures: Vec<_> = body
-            .iter()
-            .enumerate()
-            .filter_map(|(offset, instruction)| {
-                scan.capture_at(header + offset, instruction, body, &reads)
-            })
-            .collect();
+        let captures = capture_reads(&scan, header, body, &reads);
         reads.extend(captures);
         if !reads.is_empty() {
             hoists.insert(header, reads);
