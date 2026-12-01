@@ -150,33 +150,7 @@ impl FunctionCompiler<'_, '_> {
             .copied()
             .filter(|field| !class_field_static(*field))
             .collect();
-        let instance_private_method_spans: Vec<_> = class
-            .body
-            .body
-            .iter()
-            .flat_map(|element| {
-                let (name, backing) = match element {
-                    ClassElement::MethodDefinition(method) if !method.r#static => (
-                        matches!(&method.key, PropertyKey::PrivateIdentifier(_))
-                            .then(|| method.key.span()),
-                        None,
-                    ),
-                    ClassElement::AccessorProperty(accessor) if !accessor.r#static => (
-                        matches!(&accessor.key, PropertyKey::PrivateIdentifier(_))
-                            .then(|| accessor.key.span()),
-                        Some(accessor.span),
-                    ),
-                    _ => (None, None),
-                };
-                name.into_iter().chain(backing)
-            })
-            .collect();
-        let mut installed_private_names = FxHashSet::default();
-        let instance_private_methods: Vec<_> = instance_private_method_spans
-            .iter()
-            .map(|span| self.owner.private_name_atom(*span))
-            .filter(|atom| installed_private_names.insert(*atom))
-            .collect();
+        let instance_private_methods = self.instance_private_methods(class);
         let constructor = class.body.body.iter().find_map(|element| match element {
             ClassElement::MethodDefinition(method)
                 if method.kind == MethodDefinitionKind::Constructor =>
@@ -702,6 +676,38 @@ impl FunctionCompiler<'_, '_> {
         class_value
     }
 
+    /// The private names of the class's instance methods and accessors, each installed once,
+    /// in element order.
+    fn instance_private_methods(&mut self, class: &Class<'_>) -> Vec<Atom> {
+        let instance_private_method_spans: Vec<_> = class
+            .body
+            .body
+            .iter()
+            .flat_map(|element| {
+                let (name, backing) = match element {
+                    ClassElement::MethodDefinition(method) if !method.r#static => (
+                        matches!(&method.key, PropertyKey::PrivateIdentifier(_))
+                            .then(|| method.key.span()),
+                        None,
+                    ),
+                    ClassElement::AccessorProperty(accessor) if !accessor.r#static => (
+                        matches!(&accessor.key, PropertyKey::PrivateIdentifier(_))
+                            .then(|| accessor.key.span()),
+                        Some(accessor.span),
+                    ),
+                    _ => (None, None),
+                };
+                name.into_iter().chain(backing)
+            })
+            .collect();
+        let mut installed_private_names = FxHashSet::default();
+        instance_private_method_spans
+            .iter()
+            .map(|span| self.owner.private_name_atom(*span))
+            .filter(|atom| installed_private_names.insert(*atom))
+            .collect()
+    }
+
     fn initialize_class_binding(&mut self, binding: Atom, value: Register) {
         let slot = self.local_slots[&binding];
         self.emit(
@@ -815,6 +821,15 @@ impl FunctionCompiler<'_, '_> {
             _ => None,
         }
     }
+}
+
+/// The statements of a method's body, none when it has no body.
+fn method_statements<'m>(method: &'m MethodDefinition<'_>) -> &'m [Statement<'m>] {
+    method
+        .value
+        .body
+        .as_ref()
+        .map_or(&[][..], |body| body.statements.as_slice())
 }
 
 fn class_field_key<'a>(field: ClassField<'a>) -> &'a PropertyKey<'a> {
@@ -1040,11 +1055,7 @@ impl Compiler<'_> {
             return self.compile_released_method(method, place);
         }
         let params = FunctionCompiler::params_from_formals(&method.value.params, self);
-        let body = method
-            .value
-            .body
-            .as_ref()
-            .map_or(&[][..], |body| body.statements.as_slice());
+        let body = method_statements(method);
         let name = class_method_function_name(method);
         self.compile_function(
             name.as_deref(),
@@ -1055,10 +1066,7 @@ impl Compiler<'_> {
             FunctionOptions {
                 directive_completion: None,
                 defaults: Some(&method.value.params),
-                source_span: source_span.and_then(|span| {
-                    class_method_source_span(self.text, span, method.key.span().start)
-                        .and_then(|span| self.source_span(span))
-                }),
+                source_span: self.method_source_span(source_span, method),
                 name_binding: None,
                 async_function: method.value.r#async,
                 generator: method.value.generator,
@@ -1079,6 +1087,18 @@ impl Compiler<'_> {
                 strict: true,
             },
         )
+    }
+
+    /// The source span of a method's function: its text from the element's span start to its key.
+    fn method_source_span(
+        &self,
+        source_span: Option<Span>,
+        method: &MethodDefinition<'_>,
+    ) -> Option<crate::bytecode::SourceSpan> {
+        source_span.and_then(|span| {
+            class_method_source_span(self.text, span, method.key.span().start)
+                .and_then(|span| self.source_span(span))
+        })
     }
 
     fn compile_class_static_block(
