@@ -5,9 +5,9 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
 use super::lower::{Edge, Key};
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir};
+use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
     ControlFlowLayout, Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow, Traits,
     WideInstruction,
@@ -149,6 +149,13 @@ impl Emitter<'_, '_> {
                     ..ClosedPlans::default()
                 });
             }
+            // `this` of a function whose `this` is an object: the word the frame holds (`Homes::this`).
+            Some(Decoder::Value) if instruction.op().traits().has(Traits::THIS_LEAF) => {
+                return Ok(ClosedPlans {
+                    this: self.kinds.this.is_pointer(),
+                    ..ClosedPlans::default()
+                });
+            }
             Some(Decoder::Value) => return self.value_plan(pc, state, instruction),
             // An environment local and a frame local are frame slots; a checked row on a slot the edge proved
             // initialized is its plain row (the fact names its slot, so it applies to that slot's local rows alone).
@@ -205,8 +212,29 @@ impl Emitter<'_, '_> {
             return Err("a field read by site".into());
         };
         let result = self.after(pc)?[usize::from(instruction.result_register())].clone();
-        if matches!(result, Val::Closure(_) | Val::Prototype(_) | Val::Method(_)) {
+        if matches!(
+            result,
+            Val::Closure(_) | Val::Prototype(_) | Val::Method(_) | Val::Push(_)
+        ) {
             return Ok(FieldAt::Known(None));
+        }
+        // An array's length: a growing array's record holds it; a fixed literal's is its count, Static.
+        if let Val::Length(site) = result {
+            if self.module.analysis.facts.grown(site).is_some() {
+                return Ok(FieldAt::Sealed(sealed::Place::word(
+                    super::heap::GROWN_LENGTH,
+                    sealed::Held::Int32,
+                )));
+            }
+            let code = self.module.analysis.bodies.code(site.0);
+            let Some((_, quench_runtime::staged::Allocation::Array { length, .. })) = code
+                .get(site.1 as usize)
+                .and_then(|literal| quench_runtime::staged::Allocation::decode(*literal, &[]))
+            else {
+                return Err("a length of no array literal".into());
+            };
+            let length = code::constant(self.b, ir::types::I32, i64::from(length));
+            return Ok(FieldAt::Known(Some((length, Rep::Int32))));
         }
         let registers = self.registers;
         let kind = match (base.register_index(), base.local_index()) {

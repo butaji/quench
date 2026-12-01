@@ -5,8 +5,8 @@
 //! call picks its callee by the object's class word among direct calls: no lookup, no cache, no
 //! miss path. A class whose objects flow into a union carries its class in its first word
 //! (`tagged`); the rest keep their layout.
-use super::heap::{FIELD_BYTES, Facts};
-use super::kinds::{Analysis, Context, FunctionKinds, Val, register};
+use super::heap::{Facts, FIELD_BYTES};
+use super::kinds::{register, Analysis, Context, FunctionKinds, Val};
 use quench_runtime::bytecode::{FieldBase, FieldLookup, Op, WideInstruction};
 use std::rc::Rc;
 

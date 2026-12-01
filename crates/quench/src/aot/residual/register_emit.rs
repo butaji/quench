@@ -3,7 +3,7 @@
 //! Moves, constants, jumps and returns are the staged rows run over these homes (`closed::step`); the
 //! residual keeps only where each register lives and realizes the control a row ends in.
 use super::emit::{Emitter, Held};
-use super::kinds::{RANK_INT32, RANK_NUMBER, Val};
+use super::kinds::{Val, RANK_INT32, RANK_NUMBER};
 use super::lower::{Key, Variables};
 use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
 use quench_layers::engine::closed_code::{

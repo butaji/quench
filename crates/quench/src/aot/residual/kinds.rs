@@ -3,9 +3,9 @@
 //! dynamic edge value (an argument's bytes). Solved forward per function, then across
 //! functions until call sites and returns agree. An instruction outside the forms below
 //! makes the program not residual, and the compile keeps its engine image.
-use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::typed_ir::IntRange;
+use quench_runtime::ResidualProgram;
 use std::rc::Rc;
 
 /// A register's value at one instruction, ordered by `join`.
@@ -55,6 +55,15 @@ pub(super) enum Val {
     /// Method `atom` read from a `Union`: the closure is the receiver's class's, which the call
     /// picks by the class word (`union::targets`).
     Method(u32),
+    /// The length of the array literal built at (function, pc) when it was read: an int32 at least 0. Arrays only
+    /// grow (a residual array is never shortened), so an index below it stays below the array's length.
+    Length((u32, u32)),
+    /// An int32 in this range, at least 0 and below a `Length` of the array literal at (function, pc): an index the
+    /// build proved in bounds at the comparison that bounded it (`ops::bounded`), so its element read needs no test.
+    Below((u32, u32), IntRange),
+    /// `push` of the array literal at (function, pc), a Static method: its call appends to the array, whose words
+    /// then grow (`heap::Facts::grown`).
+    Push((u32, u32)),
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -94,7 +103,7 @@ fn integers(left: &Val, right: &Val) -> Val {
 }
 
 /// The join of two ranges: the wider where one holds the other, else their hull rounded out to the
-/// smallest `-2^bits..=2^bits`, so a chain of joins (a loop's) widens a bit a round and ends.
+/// smallest `-2^bits..=2^bits` (`0..=2^bits` for a hull of no negative integer), so a chain of joins (a loop's) widens a bit a round and ends.
 fn widened(a: IntRange, b: IntRange) -> IntRange {
     if a.contains(b) {
         return a;
@@ -113,8 +122,9 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
         .checked_shl(bits)
         .filter(|half| *half > 0)
         .unwrap_or(i64::MAX);
+    // A hull of no negative integer stays one (a counter up from 0): its rounding keeps the sign.
     IntRange {
-        min: -half,
+        min: if hull.min >= 0 { 0 } else { -half },
         max: half,
     }
 }
@@ -150,7 +160,7 @@ impl Val {
     /// The numeric kinds, in widening order.
     pub(super) fn rank(&self) -> Option<u8> {
         match self {
-            Self::Int(_) | Self::Wrapped(_) => Some(RANK_INT32),
+            Self::Int(_) | Self::Wrapped(_) | Self::Length(_) | Self::Below(..) => Some(RANK_INT32),
             Self::Number => Some(RANK_NUMBER),
             _ => None,
         }
@@ -186,6 +196,7 @@ impl Val {
                 | Self::Console
                 | Self::Log
                 | Self::Argv
+                | Self::Push(_)
         )
     }
 
@@ -222,7 +233,8 @@ impl Val {
     /// The integers an integer kind may be.
     pub(super) fn range(&self) -> Option<IntRange> {
         match self {
-            Self::Int(range) | Self::Wrapped(range) => Some(*range),
+            Self::Int(range) | Self::Wrapped(range) | Self::Below(_, range) => Some(*range),
+            Self::Length(_) => IntRange::bounds(0, IntRange::FULL.max),
             _ => None,
         }
     }
@@ -247,6 +259,11 @@ impl Val {
                 Self::Ref(left.class().unwrap_or_default())
             }
             (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => concat(a, b),
+            // Two indices below one array's length stay below it.
+            (Self::Below(site, a), Self::Below(other, b)) if site == other => {
+                let indices = IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL);
+                Self::Below(*site, widened(*a, *b).intersect(indices).unwrap_or(indices))
+            }
             (left, right)
                 if left.rank() == Some(RANK_INT32) && right.rank() == Some(RANK_INT32) =>
             {
@@ -541,7 +558,7 @@ fn propagate(
         let Some(state) = &super::heap::narrowed(cx, state, instruction, next != pc + 1) else {
             continue;
         };
-        let state = &super::ops::bounded(cx, state, instruction, next != pc + 1);
+        let state = &super::ops::bounded(cx, state, (pc, instruction), next != pc + 1);
         let merged = match states.get(next).ok_or("a jump past the function")? {
             Some(old) => old.iter().zip(state).map(|(a, b)| a.join(b)).collect(),
             None => state.to_vec(),
@@ -639,7 +656,7 @@ pub(super) fn transfer(
             super::heap::define_element(state, instruction, &mut out.facts)?;
             return Ok(None);
         }
-        Op::Call => super::ops::call(cx, state, pc, instruction, &mut out.calls)?,
+        Op::Call => super::ops::call(cx, state, pc, instruction, out)?,
         Op::Construct => super::heap::construct(cx, state, instruction, &mut out.calls)?,
         Op::MakeClosure => {
             out.facts.parents[instruction.imm() as usize] = Some(cx.function);

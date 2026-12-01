@@ -1,16 +1,16 @@
 //! One residual function's Cranelift code (`lower`): a block per reached instruction, its
 //! registers as variables of the kind each holds there (`kinds`), and on every edge the
 //! widening its target's kinds ask for (an int32 that joins a Number).
-use super::kinds::{self, Context, FunctionKinds, RANK_INT32, RANK_NUMBER, Val};
-use super::lower::{EDGES, Edge, Key, Module, Variables};
+use super::kinds::{self, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER};
+use super::lower::{Edge, Key, Module, Variables, EDGES};
 use super::ops;
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, Rep};
 use quench_layers::engine::closed_code::{
     self as code,
     frontend::FunctionBuilder,
     ir::{self, types},
 };
+use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
     ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction,
 };
@@ -353,7 +353,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// The value a non-call instruction defines.
     fn value(&mut self, instruction: WideInstruction) -> Result<Held, String> {
         Ok(match instruction.op() {
-            Op::LoadThis => self.this(),
             // A Number row its kinds did not plan (an update of a non-number) has no hand form.
             _ if Operation::<u64, ()>::number_of(instruction).is_some() => {
                 return Err("a Number row of no numbers".into());
@@ -578,8 +577,45 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }
             Val::Closure(function) => self.call_method(state, function, receiver, window),
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
+            Val::Push(site) => self.push(state, site, receiver, window),
             callee => Err(format!("a call of {callee:?}")),
         }
+    }
+
+    /// A push of the window's one value onto the growing array in `receiver`: the value as a word of the kind its
+    /// values are held in, appended by the push edge, which answers the new length.
+    fn push(
+        &mut self,
+        state: &[Val],
+        site: (u32, u32),
+        receiver: u16,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        let values = self
+            .module
+            .analysis
+            .facts
+            .grown(site)
+            .cloned()
+            .ok_or("a push of an array no push grows")?;
+        let array = match self.read(usize::from(receiver), &kinds::register(state, receiver)?) {
+            Held::Pointer(array) => array,
+            _ => return Err("a push to no array".into()),
+        };
+        let kind = kinds::register(state, window.base)?;
+        // The value as its word: an int32 sign-extended, an address as it is; a binary64 by the edge that takes one.
+        let (edge, word) = match (self.read(usize::from(window.base), &kind), values.rank()) {
+            (Held::Number(value, from), Some(RANK_INT32)) if from == RANK_INT32 => {
+                (Edge::ArrayPush, code::sign_extended(self.b, value))
+            }
+            (Held::Number(value, from), Some(rank)) => {
+                (Edge::ArrayPushNumber, self.widen(value, from, rank))
+            }
+            (Held::Pointer(value), None) => (Edge::ArrayPush, value),
+            _ => return Err(format!("a push of {kind:?} to values of {values:?}")),
+        };
+        let length = self.edge_call(edge, &[array, word])[0];
+        Ok(Held::Number(length, kinds::RANK_INT32))
     }
 
     pub(super) fn text(&mut self, text: &str) {

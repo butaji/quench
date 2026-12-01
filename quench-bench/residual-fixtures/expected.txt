@@ -4,3 +4,4 @@ redefine.js 100000|0|redefine 50000|engine
 statics.js 10|0|statics 10 6|aot
 math_fields.js 10|0|math_fields 2702 -5|aot
 literals.js 10|0|literals 30 90|aot
+grow.js 10|0|grow 45 10 1|aot

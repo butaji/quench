@@ -63,6 +63,44 @@ unsafe fn start() {
     }
 }
 
+/// The capacity, in values, of a growing array's first values: a run of small pushes grows it a few times.
+const FIRST_CAPACITY: usize = 4;
+
+/// Appends the value word `value` to the growing array whose record is at `array` (its length, the address of its
+/// values, their capacity: `residual::heap::GROWN_*`), moving its values to twice the room where they are full, and
+/// answers its new length. The values live in the arena: no function that owns its objects pushes
+/// (`residual::heap::mark_regions`), so no release frees them while the array lives.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_array_push(array: *mut usize, value: u64) -> u32 {
+    // SAFETY: `array` is a growing array's record of three words, and its values hold `length` words of
+    // `capacity`; the run's one thread owns the arena.
+    unsafe {
+        let (length, values, capacity) = (*array, *array.add(1) as *mut u64, *array.add(2));
+        let values = if length == capacity {
+            let room = (capacity * 2).max(FIRST_CAPACITY);
+            let moved = quench_arena_allocate(room * 8) as *mut u64;
+            // Word by word: the support object links no `memcpy`.
+            for at in 0..length {
+                *moved.add(at) = *values.add(at);
+            }
+            *array.add(1) = moved as usize;
+            *array.add(2) = room;
+            moved
+        } else {
+            values
+        };
+        *values.add(length) = value;
+        *array = length + 1;
+        (length + 1) as u32
+    }
+}
+
+/// `quench_array_push` of the binary64 `value`, as its bits.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_array_push_number(array: *mut usize, value: f64) -> u32 {
+    quench_array_push(array, value.to_bits())
+}
+
 /// The arena's top, which `quench_arena_release` returns to.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_arena_mark() -> usize {
