@@ -32,6 +32,19 @@ pub(crate) fn guessed_fields(
     if owners.is_empty() && inherited.is_empty() {
         return Vec::new();
     }
+    let sites = guessed_sites(program, unit, facts, &owners, &inherited, symbols);
+    trace_unguessed(program, unit, &owners, &inherited, &sites);
+    lane_region::flat_table(sites)
+}
+
+fn guessed_sites(
+    program: &ResidualProgram,
+    unit: &lane_unit::Unit,
+    facts: &AotFacts,
+    owners: &BTreeMap<u32, Vec<(u32, u16)>>,
+    inherited: &BTreeMap<u32, Vec<(u32, u16, usize)>>,
+    symbols: &mut SymbolTable,
+) -> Vec<(usize, Vec<NativeFieldLoad>)> {
     let sites: Vec<(usize, Vec<NativeFieldLoad>)> = unit
         .instructions
         .iter()
@@ -72,6 +85,16 @@ pub(crate) fn guessed_fields(
             Some((usize::from(site), loads))
         })
         .collect();
+    sites
+}
+
+fn trace_unguessed(
+    program: &ResidualProgram,
+    unit: &lane_unit::Unit,
+    owners: &BTreeMap<u32, Vec<(u32, u16)>>,
+    inherited: &BTreeMap<u32, Vec<(u32, u16, usize)>>,
+    sites: &[(usize, Vec<NativeFieldLoad>)],
+) {
     if quench_runtime::trace::Channel::AotLanes.on() {
         let unguessed: Vec<_> = unit
             .instructions
@@ -87,7 +110,6 @@ pub(crate) fn guessed_fields(
             inherited.len()
         );
     }
-    lane_region::flat_table(sites)
 }
 
 /// The name, field-cache site and kind (a store) of each named field access of `instruction`: a
