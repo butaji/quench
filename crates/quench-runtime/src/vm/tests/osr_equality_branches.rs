@@ -178,6 +178,34 @@ fn shared_osr_compiles_typeof_switch_indices_and_falls_back_for_heap_values() {
 #[cfg(not(quench_profiled))]
 fn shared_osr_tagged_number_equality_keeps_boolean_negation_and_number_semantics() {
     crate::vm::tier_policy::force_admission();
+    let program = tagged_number_equality_program();
+    let function_id = function_index_named(&program, "classify");
+    let interpreted = Rc::new(RefCell::new(Vec::new()));
+    Vm::new(TestHost::writing_to(interpreted.clone()))
+        .execute(&program)
+        .unwrap();
+    assert_eq!(
+        interpreted.borrow().as_slice(),
+        ["8", "8", "16", "16", "16", "16", "16", "816", "16", "16"]
+    );
+
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.programs.disable_js_entry_specializations();
+    vm.set_execution_mode(crate::ExecutionMode::Compiled);
+    vm.programs.enable_js_jit_diagnostics();
+    vm.execute(&program).unwrap();
+    assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
+    let diagnostics = main_osr(&vm, function_id);
+    assert_eq!(diagnostics.currently_compiled_sites, 1, "{diagnostics:?}");
+    assert!(diagnostics.native_region_runs > 0, "{diagnostics:?}");
+    assert_eq!(
+        diagnostics.exits, 0,
+        "strict comparisons must not coerce or exit: {diagnostics:?}"
+    );
+}
+
+fn tagged_number_equality_program() -> crate::ResidualProgram {
     let program = Engine::compile(crate::ExecutionRequest::script(
         r#"
           function classify(value) {
@@ -206,30 +234,7 @@ fn shared_osr_tagged_number_equality_keeps_boolean_negation_and_number_semantics
         "osr-tagged-number-equality.js",
     ))
     .unwrap();
-    let function_id = function_index_named(&program, "classify");
-    let interpreted = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted.clone()))
-        .execute(&program)
-        .unwrap();
-    assert_eq!(
-        interpreted.borrow().as_slice(),
-        ["8", "8", "16", "16", "16", "16", "16", "816", "16", "16"]
-    );
-
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.programs.disable_js_entry_specializations();
-    vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
-    let diagnostics = main_osr(&vm, function_id);
-    assert_eq!(diagnostics.currently_compiled_sites, 1, "{diagnostics:?}");
-    assert!(diagnostics.native_region_runs > 0, "{diagnostics:?}");
-    assert_eq!(
-        diagnostics.exits, 0,
-        "strict comparisons must not coerce or exit: {diagnostics:?}"
-    );
+    program
 }
 
 #[test]
