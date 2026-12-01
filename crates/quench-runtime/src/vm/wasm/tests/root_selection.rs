@@ -171,15 +171,7 @@ fn compiled_wasm_root_first_promotes_a_hot_fallback_callee() {
         })
         .unwrap();
     assert_eq!(result, Some(expected));
-    let root_artifact = root_first_vm
-        .programs
-        .compiled(program)
-        .flatten()
-        .expect("root-first initial artifact");
-    assert!(root_artifact.has_function(0));
-    assert!(!root_artifact.has_function(1));
-    assert!(!root_artifact.has_function(2));
-    assert_eq!(root_artifact.native_entries(0), Some(1));
+    assert_root_first_initial_artifact(&root_first_vm, program);
     assert!(matches!(
         root_first_vm.programs.wasm_tier_state(program, 1),
         Some(
@@ -217,6 +209,21 @@ fn compiled_wasm_root_first_promotes_a_hot_fallback_callee() {
             .wasm_tier(strict_program, 1)
             .is_none()
     );
+}
+
+fn assert_root_first_initial_artifact(
+    root_first_vm: &Vm,
+    program: super::super::super::program_store::ProgramId,
+) {
+    let root_artifact = root_first_vm
+        .programs
+        .compiled(program)
+        .flatten()
+        .expect("root-first initial artifact");
+    assert!(root_artifact.has_function(0));
+    assert!(!root_artifact.has_function(1));
+    assert!(!root_artifact.has_function(2));
+    assert_eq!(root_artifact.native_entries(0), Some(1));
 }
 
 #[test]
