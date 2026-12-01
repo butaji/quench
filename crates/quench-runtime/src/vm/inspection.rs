@@ -7,6 +7,15 @@ fn constructor_name_is_specific(name: &JsString) -> bool {
     !name.units().is_empty() && !name.units().iter().eq("Object".encode_utf16())
 }
 
+/// The class name of a promise: an uncaptured factory's promise keeps its class display.
+fn promise_class_name(uncaptured_factory: bool) -> &'static str {
+    if uncaptured_factory {
+        "Promise"
+    } else {
+        "Object"
+    }
+}
+
 /// The class name of an iterator of `kind`.
 fn iterator_class_name(kind: &IteratorKind) -> &'static str {
     match kind {
@@ -133,11 +142,7 @@ impl Vm {
                 .1
                 .is_none();
         if self.is_promise(value) {
-            return if uncaptured_factory {
-                "Promise"
-            } else {
-                "Object"
-            };
+            return promise_class_name(uncaptured_factory);
         }
         if self.heap.is_function_value(value) {
             return "Function";
