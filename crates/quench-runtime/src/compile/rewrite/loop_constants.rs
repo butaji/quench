@@ -206,18 +206,30 @@ impl Hoister {
         let Some(register) = self.register_for(constant) else {
             return;
         };
+        if let Some(rewrites) = self.walk_hoist(function, pc, destination, register, tables) {
+            self.commit(function, pc, head, constant, register, rewrites);
+        }
+    }
+
+    /// The rewrites that hoisting the load at `pc` into `hoisted` needs, if its walk finds them.
+    fn walk_hoist<M: liveness::MethodArguments + ?Sized>(
+        &self,
+        function: &BcFunction,
+        pc: usize,
+        destination: Register,
+        hoisted: Register,
+        tables: &Tables<'_, M>,
+    ) -> Option<Vec<(usize, Instr)>> {
         let walk = Walk {
-            function: &*function,
+            function,
             analysis: &self.analysis,
             touched: &self.touched,
             protected: &self.protected,
             handled: &self.handled,
             destination,
-            hoisted: register,
+            hoisted,
         };
-        if let Some(rewrites) = walk.run(pc, tables) {
-            self.commit(function, pc, head, constant, register, rewrites);
-        }
+        walk.run(pc, tables)
     }
 
     /// The head of the first usable loop containing `pc`.
