@@ -101,12 +101,12 @@ pub(super) fn qualify_literal_import_graphs(profile: &str, support: Option<Strin
     for extension in ["cjs", "cts", "mjs", "mts"] {
         let sources = directory.join(format!("{extension}-sources"));
         let entry = write_literal_import_fixture(&sources, extension);
-        let oracle = run_literal_import_oracle(&entry);
+        let oracle = run_node_oracle(&entry);
         let binary = directory.join(extension);
         let report = directory.join(format!("{extension}.json"));
         compile_literal_import_entry(&entry, &sdk, &binary, &report, &support, profile, extension);
         fs::remove_dir_all(&sources).unwrap();
-        let native = run_literal_import_native(&binary, &directory);
+        let native = run_native_binary(&binary, &directory);
         assert_literal_import_matches(&native, &oracle, extension);
         let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
         assert_reduced_payload(&report, &binary);
@@ -118,33 +118,6 @@ pub(super) fn qualify_literal_import_graphs(profile: &str, support: Option<Strin
             binary.display()
         );
     }
-}
-
-fn run_literal_import_oracle(entry: &std::path::PathBuf) -> std::process::Output {
-    use std::process::Command;
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    oracle
-}
-
-fn run_literal_import_native(
-    binary: &std::path::PathBuf,
-    directory: &std::path::PathBuf,
-) -> std::process::Output {
-    use std::process::Command;
-    let native = Command::new(&binary)
-        .env_clear()
-        .current_dir(&directory)
-        .output()
-        .unwrap();
-    native
 }
 
 fn compile_literal_import_entry(
@@ -337,12 +310,12 @@ pub(super) fn qualify_literal_function_constructors(profile: &str, support: Opti
         fs::create_dir(&sources).unwrap();
         let entry = sources.join(format!("entry.{extension}"));
         write_function_entry(&entry);
-        let oracle = run_function_oracle(&entry);
+        let oracle = run_node_oracle(&entry);
         let binary = directory.join(format!("{extension}-native"));
         let report = directory.join(format!("{extension}.json"));
         compile_function_entry(&entry, &sdk, &binary, &report, &support, profile);
         fs::remove_dir_all(sources).unwrap();
-        let native = run_function_native(&binary, &directory);
+        let native = run_native_binary(&binary, &directory);
         assert_function_native_matches(&native, &oracle);
         let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
         assert_eq!(report["deferred_syntax_errors"], 2);
@@ -354,33 +327,6 @@ pub(super) fn qualify_literal_function_constructors(profile: &str, support: Opti
             binary.display()
         );
     }
-}
-
-fn run_function_oracle(entry: &std::path::PathBuf) -> std::process::Output {
-    use std::process::Command;
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    oracle
-}
-
-fn run_function_native(
-    binary: &std::path::PathBuf,
-    directory: &std::path::PathBuf,
-) -> std::process::Output {
-    use std::process::Command;
-    let native = Command::new(&binary)
-        .env_clear()
-        .current_dir(&directory)
-        .output()
-        .unwrap();
-    native
 }
 
 fn compile_function_entry(

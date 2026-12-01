@@ -16,7 +16,7 @@ fn compile_command_preserves_wasm_validation_and_module_metadata() {
     let binary = directory.join("program");
     let report = directory.join("report.json");
     compile_wasm_entry(&entry, &sdk, &binary, &report);
-    let oracle = run_wasm_oracle(&entry);
+    let oracle = run_node_oracle(&entry);
     fs::remove_file(entry).unwrap();
     let native = Command::new(&binary)
         .env_clear()
@@ -123,18 +123,4 @@ fn compile_wasm_entry(
         "{}",
         String::from_utf8_lossy(&compiled.stderr)
     );
-}
-
-fn run_wasm_oracle(entry: &std::path::PathBuf) -> std::process::Output {
-    use std::process::Command;
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    oracle
 }
