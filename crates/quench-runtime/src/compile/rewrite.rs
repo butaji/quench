@@ -692,11 +692,7 @@ pub(super) fn return_through_shared_returns(function: &mut BcFunction) {
             function.instruction_at(producer_pc),
             function.instruction_at(pc),
         );
-        if !fuses(producer.op(), RETURN, |recipe| {
-            matches!(recipe, Recipe::ReturnResult)
-        }) || producer.result_flags() != 0
-            || producer.result_register() != next.register_a()
-        {
+        if !feeds_return(producer, next) {
             continue;
         }
         let boundaries = boundaries.get_or_insert_with(|| {
@@ -710,12 +706,26 @@ pub(super) fn return_through_shared_returns(function: &mut BcFunction) {
         if (producer_pc + 1..=pc).any(|at| boundaries.contains(at)) {
             continue;
         }
-        let packed = &mut function.code[producer_pc];
-        if packed.is_wide() {
-            crate::bytecode::wide_entry_mut(&mut function.wide, *packed).set_returns_from_frame();
-        } else {
-            packed.set_returns_from_frame();
-        }
+        set_returns_from_frame(function, producer_pc);
+    }
+}
+
+/// Whether `producer` is a result-carrying instruction without result flags that feeds `next`, a
+/// `Return` of its result register.
+fn feeds_return(producer: WideInstruction, next: WideInstruction) -> bool {
+    fuses(producer.op(), RETURN, |recipe| {
+        matches!(recipe, Recipe::ReturnResult)
+    }) && producer.result_flags() == 0
+        && producer.result_register() == next.register_a()
+}
+
+/// Marks the instruction at `pc` (narrow or wide) as returning from its frame.
+fn set_returns_from_frame(function: &mut BcFunction, pc: usize) {
+    let packed = &mut function.code[pc];
+    if packed.is_wide() {
+        crate::bytecode::wide_entry_mut(&mut function.wide, *packed).set_returns_from_frame();
+    } else {
+        packed.set_returns_from_frame();
     }
 }
 
