@@ -37,6 +37,17 @@ pub(crate) fn of(image: &AotImage, program: &ResidualProgram) -> Demand {
         wasm: image.wasm.is_some(),
         ..Demand::default()
     };
+    relocation_demand(image, &mut demand);
+    demand.generic_records = image
+        .functions
+        .iter()
+        .map(|function| function.base.generic.len())
+        .sum();
+    program_globals(program, &mut demand);
+    demand
+}
+
+fn relocation_demand(image: &AotImage, demand: &mut Demand) {
     let bodies = image.functions.iter().flat_map(|function| {
         std::iter::once(&function.base.code).chain(function.lane.as_ref().map(|lane| &lane.code))
     });
@@ -67,11 +78,9 @@ pub(crate) fn of(image: &AotImage, program: &ResidualProgram) -> Demand {
             _ => {}
         }
     }
-    demand.generic_records = image
-        .functions
-        .iter()
-        .map(|function| function.base.generic.len())
-        .sum();
+}
+
+fn program_globals(program: &ResidualProgram, demand: &mut Demand) {
     for index in 0..program.function_count() {
         let Some(function) = program.function_get(index) else {
             continue;
@@ -87,7 +96,6 @@ pub(crate) fn of(image: &AotImage, program: &ResidualProgram) -> Demand {
             }
         }
     }
-    demand
 }
 
 impl std::fmt::Display for Demand {
