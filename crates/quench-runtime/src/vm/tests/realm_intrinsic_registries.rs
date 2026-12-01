@@ -239,15 +239,16 @@ fn realm_intrinsic_registries_keep_each_realm_rooted() {
     );
 }
 
-#[test]
-fn primitive_intrinsic_prototypes_survive_global_replacement_realms_and_collection() {
-    let setup = r#"
+/// The guest source of `primitive_intrinsic_prototypes_survive_global_replacement_realms_and_collection`.
+const REALM_PRIMITIVE_SETUP_SOURCE: &str = r#"
       globalThis.savedPrimitives={constructors:[Number,Boolean,Symbol,BigInt,String],values:[17,true,Symbol('original'),19n,'text']};
       savedPrimitives.prototypes=savedPrimitives.constructors.map(constructor=>constructor.prototype);
       for(const prototype of savedPrimitives.prototypes)prototype.originalReceiver=function(){'use strict';return this;};
       for(const name of ['Number','Boolean','Symbol','BigInt','String'])globalThis[name]=function Replacement(){};
     "#;
-    let check = r#"
+
+/// The guest source of `primitive_intrinsic_prototypes_survive_global_replacement_realms_and_collection`.
+const REALM_PRIMITIVE_CHECK_SOURCE: &str = r#"
       for(let i=0;i<savedPrimitives.values.length;i++){
         const value=savedPrimitives.values[i],prototype=savedPrimitives.prototypes[i];
         if(value.originalReceiver()!==value||value.valueOf()!==value)throw Error('primitive receiver or prototype changed');
@@ -255,6 +256,11 @@ fn primitive_intrinsic_prototypes_survive_global_replacement_realms_and_collecti
       }
       if((19n).toString()!=='19'||(17).toString()!=='17'||true.toString()!=='true')throw Error('primitive formatting changed');
     "#;
+
+#[test]
+fn primitive_intrinsic_prototypes_survive_global_replacement_realms_and_collection() {
+    let setup = REALM_PRIMITIVE_SETUP_SOURCE;
+    let check = REALM_PRIMITIVE_CHECK_SOURCE;
     for program in [
         Engine::compile(crate::ExecutionRequest {
             source: setup,
