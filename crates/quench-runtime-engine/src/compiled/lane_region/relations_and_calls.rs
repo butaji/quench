@@ -128,15 +128,9 @@ impl Lowering<'_, '_> {
         false
     }
 
-    pub(super) fn typeof_index(
-        &mut self,
-        state: &mut State,
-        _pc: usize,
-        instruction: WideInstruction,
-    ) -> Option<bool> {
-        let source = instruction.register_b();
-        let ty = state.values[usize::from(source)].value.ty;
-        let known = [
+    /// The first language kind of the known kinds that a value of type `ty` is a subtype of.
+    fn known_typeof_kind(ty: Type) -> Option<quench_runtime::ValueType> {
+        [
             quench_runtime::ValueType::Number,
             quench_runtime::ValueType::Boolean,
             quench_runtime::ValueType::Null,
@@ -146,8 +140,18 @@ impl Lowering<'_, '_> {
             quench_runtime::ValueType::Symbol,
         ]
         .into_iter()
-        .find(|kind| ty != Type::NEVER && ty.is_subtype(Type::language(*kind)));
-        let Some(kind) = known else {
+        .find(|kind| ty != Type::NEVER && ty.is_subtype(Type::language(*kind)))
+    }
+
+    pub(super) fn typeof_index(
+        &mut self,
+        state: &mut State,
+        _pc: usize,
+        instruction: WideInstruction,
+    ) -> Option<bool> {
+        let source = instruction.register_b();
+        let ty = state.values[usize::from(source)].value.ty;
+        let Some(kind) = Self::known_typeof_kind(ty) else {
             // A value of no one known kind: the VM names it, a heap value by its cell (`typeof_index_in_lane`).
             // The staged row's heap arm needs a frame that proves a cell's kind, which this one does not.
             let bits = self.tagged(state, source);

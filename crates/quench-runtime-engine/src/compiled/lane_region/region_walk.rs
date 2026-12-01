@@ -486,6 +486,30 @@ impl Lowering<'_, '_> {
         self.prove_loop_ranges(prepared, loops, initial, own_shape);
     }
 
+    /// The arrays that the loops index, from a preliminary run of the facts without their captured reads (`loop_arrays`
+    /// before the hoists): a typed or double view's store the run proves a Number store changes no length, so it does not
+    /// keep a loop's `length` from its entry (`invariant_reads`).
+    fn note_loop_arrays(
+        &mut self,
+        request: &RegionSpecializer<'_>,
+        prepared: &Prepared<'_>,
+        loops: &[(usize, usize)],
+    ) {
+        let (unit, coverage) = (self.inputs.unit, self.analysis.coverage);
+        self.loops.loop_arrays = loop_arrays::loop_arrays(
+            unit,
+            loops,
+            &prepared.leaders,
+            |_, _| false,
+            |at| self.held_field(at),
+            self.analysis.views,
+            request.typed_kinds,
+            request.typed_captures,
+            &self.hoists.intrinsics,
+            |pc| coverage.lowered(pc),
+        );
+    }
+
     /// The loops' invariant reads from a preliminary run of the facts over the arrays they index without their captured reads.
     pub(super) fn preliminary_hoists(
         &mut self,
@@ -497,22 +521,8 @@ impl Lowering<'_, '_> {
     ) {
         let (instructions, leaders, entry_pc) =
             (&prepared.instructions, &prepared.leaders, prepared.entry_pc);
-        let (unit, coverage) = (self.inputs.unit, self.analysis.coverage);
-        // A preliminary run of the facts over the arrays the loops index without their captured reads
-        // (`loop_arrays` before the hoists): a typed or double view's store the run proves a Number store
-        // changes no length, so it does not keep a loop's `length` from its entry (`invariant_reads`).
-        self.loops.loop_arrays = loop_arrays::loop_arrays(
-            unit,
-            loops,
-            leaders,
-            |_, _| false,
-            |at| self.held_field(at),
-            self.analysis.views,
-            request.typed_kinds,
-            request.typed_captures,
-            &self.hoists.intrinsics,
-            |pc| coverage.lowered(pc),
-        );
+        let unit = self.inputs.unit;
+        self.note_loop_arrays(request, prepared, loops);
         self.flow.entering = self.entering_ranges(entry_pc);
         self.flow.entering =
             self.kept_entering(entry_pc, initial, instructions, leaders, own_shape);
