@@ -3,7 +3,6 @@
 //! declaration's span, as the reparsed text did; moved nodes keep theirs.
 
 use super::*;
-use oxc_ast::builder::AstBuilder;
 
 mod builders;
 
@@ -37,21 +36,9 @@ pub(super) fn metadata_imports<'a>(
     emit.many(imports)
 }
 
-pub(super) struct Emit<'a> {
-    allocator: &'a Allocator,
-    ast: AstBuilder<'a>,
-    span: Span,
-}
+pub(super) use crate::compile::typescript::ast_build::Emit;
 
 impl<'a> Emit<'a> {
-    pub(super) fn new(allocator: &'a Allocator, span: Span) -> Self {
-        Self {
-            allocator,
-            ast: AstBuilder::new(allocator),
-            span,
-        }
-    }
-
     /// `let C = class C {…};`, or `export let C = …;` for a module's class.
     pub(super) fn class_binding(
         &self,
@@ -59,7 +46,7 @@ impl<'a> Emit<'a> {
         class: ArenaBox<'a, Class<'a>>,
         how: Export<'_>,
     ) -> Statement<'a> {
-        let declarator = self.declarator(name, Expression::ClassExpression(class));
+        let declarator = self.init_declarator(name, Expression::ClassExpression(class));
         let declaration = Declaration::new_variable_declaration(
             self.span,
             VariableDeclarationKind::Let,
@@ -159,7 +146,7 @@ impl<'a> Emit<'a> {
         };
         statements.push(self.variables(
             VariableDeclarationKind::Let,
-            vec![self.declarator("$$quench_r", descriptor)],
+            vec![self.init_declarator("$$quench_r", descriptor)],
         ));
         statements.extend(self.applications(site, metadata, slots, count));
         statements.push(self.define(site));
@@ -175,10 +162,10 @@ impl<'a> Emit<'a> {
     ) -> Option<Statement<'a>> {
         let mut declarators = Vec::new();
         if let Some(target) = target {
-            declarators.push(self.declarator("$$quench_t", target));
+            declarators.push(self.init_declarator("$$quench_t", target));
         }
         for (slot, value) in values.into_iter().enumerate() {
-            declarators.push(self.declarator(&format!("$$quench_d{slot}"), value));
+            declarators.push(self.init_declarator(&format!("$$quench_d{slot}"), value));
         }
         (!declarators.is_empty())
             .then(|| self.variables(VariableDeclarationKind::Const, declarators))
@@ -187,7 +174,7 @@ impl<'a> Emit<'a> {
     /// `$$quench_r = Object.getOwnPropertyDescriptor($$quench_t, "key");`'s initializer.
     fn descriptor(&self, site: Site<'_>) -> Expression<'a> {
         let callee = self.member(self.identifier("Object"), "getOwnPropertyDescriptor");
-        self.call(callee, vec![self.target(site), self.key(site)])
+        self.call(callee, vec![self.target(site), self.property_key(site)])
     }
 
     /// `if (typeof Reflect === "object" && typeof Reflect.metadata === "function") { … }`
@@ -219,19 +206,20 @@ impl<'a> Emit<'a> {
         let object = self.compare(
             self.typeof_(self.identifier("Reflect")),
             BinaryOperator::StrictEquality,
-            self.string("object"),
+            self.string_literal("object"),
         );
         let function = self.compare(
             self.typeof_(self.member(self.identifier("Reflect"), "metadata")),
             BinaryOperator::StrictEquality,
-            self.string("function"),
+            self.string_literal("function"),
         );
         let applied: Vec<Statement<'a>> = metadata
             .into_iter()
             .rev()
             .map(|(name, value)| {
                 let callee = self.member(self.identifier("Reflect"), "metadata");
-                let metadata = self.call(callee, vec![self.string(name), self.runtime(value)]);
+                let metadata =
+                    self.call(callee, vec![self.string_literal(name), self.runtime(value)]);
                 self.apply(site, metadata)
             })
             .collect();
@@ -244,7 +232,7 @@ impl<'a> Emit<'a> {
         let result = Self::result(site);
         let call = self.call(callee, self.applied_arguments(site));
         let value = self.or(call, self.identifier(result));
-        self.statement(self.assign(result, value))
+        self.statement(self.assign_named(result, value))
     }
 
     /// `$$quench_r && Object.defineProperty($$quench_t, "key", $$quench_r);`
@@ -254,7 +242,7 @@ impl<'a> Emit<'a> {
             callee,
             vec![
                 self.target(site),
-                self.key(site),
+                self.property_key(site),
                 self.identifier("$$quench_r"),
             ],
         );
@@ -292,10 +280,10 @@ impl<'a> Emit<'a> {
     }
 
     /// `void 0` for the class, the member's key otherwise.
-    fn key(&self, site: Site<'_>) -> Expression<'a> {
+    fn property_key(&self, site: Site<'_>) -> Expression<'a> {
         match site {
             Site::Class(_) => self.void_zero(),
-            Site::Member(key) => self.string(key),
+            Site::Member(key) => self.string_literal(key),
         }
     }
 
@@ -312,7 +300,7 @@ impl<'a> Emit<'a> {
             Site::Class(name) => vec![self.identifier(name)],
             Site::Member(_) => vec![
                 self.target(site),
-                self.key(site),
+                self.property_key(site),
                 self.identifier("$$quench_r"),
             ],
         }
@@ -320,7 +308,11 @@ impl<'a> Emit<'a> {
 
     /// The arguments of a parameter decorator: the target, the key and the parameter's index.
     fn parameter_arguments(&self, site: Site<'_>, index: usize) -> Vec<Expression<'a>> {
-        vec![self.target(site), self.key(site), self.number(index)]
+        vec![
+            self.target(site),
+            self.property_key(site),
+            self.number_literal(index),
+        ]
     }
 
     /// A metadata value's expression: a global, `void 0`, or a reference that is a
@@ -353,7 +345,7 @@ impl<'a> Emit<'a> {
         let function = self.compare(
             self.typeof_(self.reference(reference)),
             BinaryOperator::StrictEquality,
-            self.string("function"),
+            self.string_literal("function"),
         );
         let test = match root {
             None => function,
@@ -361,7 +353,7 @@ impl<'a> Emit<'a> {
                 let defined = self.compare(
                     self.typeof_(self.binding(root)),
                     BinaryOperator::StrictInequality,
-                    self.string("undefined"),
+                    self.string_literal("undefined"),
                 );
                 let present = self.compare(
                     self.binding(root),
@@ -381,7 +373,7 @@ impl<'a> Emit<'a> {
             Binding::Name(name) => self.identifier(name),
             Binding::This => Expression::new_this_expression(self.span, &self.ast),
             Binding::Imported { namespace, name } => {
-                self.computed(self.identifier(namespace), self.string(name))
+                self.computed(self.identifier(namespace), self.string_literal(name))
             }
         }
     }
