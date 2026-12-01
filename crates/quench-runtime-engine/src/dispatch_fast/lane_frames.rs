@@ -361,12 +361,9 @@ mod tests {
         )
     }
 
-    /// One-frame-one-call.md F4: every script activation of the lane's windows is a header, its
-    /// side record pushed beside it where its flags name one; the view, the header pop and the
-    /// spill read the same records a record push would have held.
-    #[test]
-    fn a_side_record_rides_with_its_header_and_spills_into_its_record() {
-        let mut stack = LaneStack::default();
+    /// Pushes four script activations into the lane's windows, each calling the one before it,
+    /// and returns the windows.
+    fn push_script_activations(stack: &mut LaneStack) -> [*mut Value; 4] {
         let base = stack.values.as_mut_ptr();
         let windows = [16, 48, 80, 112].map(|at| base.wrapping_add(at));
         let shapes = [(Completion::Plain, 0), (Completion::Plain, 5), (Completion::Cross, 0), (Completion::Constructs, 0)];
@@ -375,6 +372,16 @@ mod tests {
             // SAFETY: the windows lie in the values' reservation, each past the context words.
             unsafe { stack.push_activation(script(index as u32, caller, completion, kept), window) };
         }
+        windows
+    }
+
+    /// One-frame-one-call.md F4: every script activation of the lane's windows is a header, its
+    /// side record pushed beside it where its flags name one; the view, the header pop and the
+    /// spill read the same records a record push would have held.
+    #[test]
+    fn a_side_record_rides_with_its_header_and_spills_into_its_record() {
+        let mut stack = LaneStack::default();
+        let windows = push_script_activations(&mut stack);
         assert_eq!(stack.activation_count(), 4);
         // SAFETY: no walk runs.
         assert_eq!(unsafe { (*stack.sides.get()).len() }, 3, "the plain one carries no side record");

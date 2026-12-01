@@ -133,10 +133,7 @@ pub(super) fn compile_built_functions(
         .min(count);
     let mut bodies: Vec<Option<CompiledBody>> = std::iter::repeat_with(|| None).take(count).collect();
     if workers <= 1 {
-        for built in build {
-            let (index, func, entry) = built?;
-            bodies[index] = Some(compile_body_and_entry(isa, func, entry)?);
-        }
+        compile_in_order(isa, build, &mut bodies)?;
         return Some(bodies);
     }
     let bound = WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT[policy as usize];
@@ -149,53 +146,89 @@ pub(super) fn compile_built_functions(
     let built_all = std::thread::scope(|scope| {
         for _ in 0..workers {
             let (queue, done, failed) = (&queue, done.clone(), &failed);
-            scope.spawn(move || {
-                loop {
-                    let next = queue.lock().ok().and_then(|queue| queue.recv().ok());
-                    let Some((index, func, entry)) = next else { break };
-                    let instructions = func.dfg.num_insts();
-                    let body = if failed.load(std::sync::atomic::Ordering::Relaxed) {
-                        None
-                    } else {
-                        compile_body_and_entry(isa, func, entry)
-                    };
-                    if body.is_none() {
-                        failed.store(true, std::sync::atomic::Ordering::Relaxed);
-                    }
-                    let _ = done.send((index, instructions, body));
-                }
-            });
+            scope.spawn(move || compile_worker(isa, queue, done, failed));
         }
-        drop(done);
-        let mut built_all = true;
-        // The instructions and the count of the functions sent and not yet compiled.
-        let (mut in_flight, mut pending) = (0, 0);
-        for built in build {
-            let Some((index, func, entry)) = built else {
-                built_all = false;
-                break;
-            };
-            let instructions = func.dfg.num_insts();
-            while pending > 0 && bound.is_some_and(|bound| in_flight + instructions > bound) {
-                let Ok(result) = results.recv() else { break };
-                in_flight -= result.1;
-                pending -= 1;
-                place(result);
-            }
-            if failed.load(std::sync::atomic::Ordering::Relaxed) || work.send((index, func, entry)).is_err() {
-                break;
-            }
-            in_flight += instructions;
-            pending += 1;
-        }
-        drop(work);
-        built_all
+        feed_workers(build, bound, work, done, &results, &failed, &mut place)
     });
     if !built_all || failed.into_inner() {
         return None;
     }
     results.into_iter().for_each(place);
     Some(bodies)
+}
+
+/// The sequential compile of `compile_built_functions`: each built function, in order, into `bodies`.
+fn compile_in_order(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    build: impl Iterator<Item = Option<(usize, ir::Function, ir::Function)>>,
+    bodies: &mut [Option<CompiledBody>],
+) -> Option<()> {
+    for built in build {
+        let (index, func, entry) = built?;
+        bodies[index] = Some(compile_body_and_entry(isa, func, entry)?);
+    }
+    Some(())
+}
+
+/// One worker of `compile_built_functions`: compiles the functions it takes from `queue` until it
+/// closes, sending each result back, and compiles none once a function has failed.
+fn compile_worker(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    queue: &std::sync::Mutex<std::sync::mpsc::Receiver<(usize, ir::Function, ir::Function)>>,
+    done: std::sync::mpsc::Sender<CompiledBuilt>,
+    failed: &std::sync::atomic::AtomicBool,
+) {
+    loop {
+        let next = queue.lock().ok().and_then(|queue| queue.recv().ok());
+        let Some((index, func, entry)) = next else { break };
+        let instructions = func.dfg.num_insts();
+        let body = if failed.load(std::sync::atomic::Ordering::Relaxed) {
+            None
+        } else {
+            compile_body_and_entry(isa, func, entry)
+        };
+        if body.is_none() {
+            failed.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let _ = done.send((index, instructions, body));
+    }
+}
+
+/// Sends each built function to the workers through `work`, placing the results they finish
+/// whenever the instructions in flight would exceed `bound`; `false` where a function fails to build.
+fn feed_workers(
+    build: impl Iterator<Item = Option<(usize, ir::Function, ir::Function)>>,
+    bound: Option<usize>,
+    work: std::sync::mpsc::SyncSender<(usize, ir::Function, ir::Function)>,
+    done: std::sync::mpsc::Sender<CompiledBuilt>,
+    results: &std::sync::mpsc::Receiver<CompiledBuilt>,
+    failed: &std::sync::atomic::AtomicBool,
+    place: &mut dyn FnMut(CompiledBuilt),
+) -> bool {
+    drop(done);
+    let mut built_all = true;
+    // The instructions and the count of the functions sent and not yet compiled.
+    let (mut in_flight, mut pending) = (0, 0);
+    for built in build {
+        let Some((index, func, entry)) = built else {
+            built_all = false;
+            break;
+        };
+        let instructions = func.dfg.num_insts();
+        while pending > 0 && bound.is_some_and(|bound| in_flight + instructions > bound) {
+            let Ok(result) = results.recv() else { break };
+            in_flight -= result.1;
+            pending -= 1;
+            place(result);
+        }
+        if failed.load(std::sync::atomic::Ordering::Relaxed) || work.send((index, func, entry)).is_err() {
+            break;
+        }
+        in_flight += instructions;
+        pending += 1;
+    }
+    drop(work);
+    built_all
 }
 
 /// The compiled code of an entry `build_entry` built, which calls only through the table.

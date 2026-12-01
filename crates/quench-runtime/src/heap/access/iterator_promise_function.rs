@@ -21,25 +21,7 @@ impl Heap {
         registered.dedup();
         let mut running = Vec::with_capacity(registered.len());
         for iterator in registered {
-            // The registry does not keep its iterators alive: a collected one's identity
-            // may name a free record now.
-            if !self.is_live(iterator) {
-                continue;
-            }
-            if let Some(IteratorRecord {
-                source,
-                kind,
-                index,
-                done,
-                ext,
-                ..
-            }) = self.iterator_mut(iterator)
-                && *source == collection
-                && !*done
-                && kind.is_collection_iterator()
-            {
-                let position = move_slot(ext.position(*index));
-                ext.store_position(index, position);
+            if self.move_running_iterator(iterator, collection, &move_slot) {
                 running.push(iterator);
             }
         }
@@ -56,6 +38,38 @@ impl Heap {
             }
             None => {}
         }
+    }
+
+    /// Moves one registered iterator of `collection` when it is still live and running over
+    /// it; false for a collected identity or one that no longer names this collection.
+    fn move_running_iterator(
+        &mut self,
+        iterator: Value,
+        collection: Value,
+        move_slot: &impl Fn(usize) -> usize,
+    ) -> bool {
+        // The registry does not keep its iterators alive: a collected one's identity
+        // may name a free record now.
+        if !self.is_live(iterator) {
+            return false;
+        }
+        let Some(IteratorRecord {
+            source,
+            kind,
+            index,
+            done,
+            ext,
+            ..
+        }) = self.iterator_mut(iterator)
+        else {
+            return false;
+        };
+        if *source != collection || *done || !kind.is_collection_iterator() {
+            return false;
+        }
+        let position = move_slot(ext.position(*index));
+        ext.store_position(index, position);
+        true
     }
 
     /// An iterator's record (`IteratorRecord`).

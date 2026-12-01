@@ -15,41 +15,78 @@ mod entries;
 #[path = "compiled_tests/native_arithmetic.rs"]
 mod native_arithmetic;
 
+/// The parameter `value` at the width `ty`: a 64-bit parameter passes through, a narrower one is reduced.
+fn at_width(builder: &mut FunctionBuilder<'_>, ty: ir::Type, value: ir::Value) -> ir::Value {
+    if ty == types::I64 {
+        value
+    } else {
+        builder.ins().ireduce(ty, value)
+    }
+}
+
 #[cfg(target_arch = "aarch64")]
-fn assert_aarch64_cfg_edges(code: &cranelift_codegen::CompiledCode) {
+mod branch_encoding {
     // A64 direct branch encodings; this fixture has no calls, jump tables
     // or literal islands. Compare the metadata with actual branch targets.
-    const B_MASK: u32 = 0xfc00_0000;
-    const B: u32 = 0x1400_0000;
-    const B_COND_MASK: u32 = 0xff00_0010;
-    const B_COND: u32 = 0x5400_0000;
-    const CB_MASK: u32 = 0x7e00_0000;
-    const CB: u32 = 0x3400_0000;
-    const RET_MASK: u32 = 0xffff_fc1f;
-    const RET: u32 = 0xd65f_0000;
-    const RETAA: u32 = 0xd65f_0bff;
-    const RETAB: u32 = 0xd65f_0fff;
-    const BRANCH_BITS: u32 = 26;
-    const CONDITIONAL_BITS: u32 = 19;
-    const CONDITIONAL_SHIFT: u32 = 5;
+    pub(super) const B_MASK: u32 = 0xfc00_0000;
+    pub(super) const B: u32 = 0x1400_0000;
+    pub(super) const B_COND_MASK: u32 = 0xff00_0010;
+    pub(super) const B_COND: u32 = 0x5400_0000;
+    pub(super) const CB_MASK: u32 = 0x7e00_0000;
+    pub(super) const CB: u32 = 0x3400_0000;
+    pub(super) const RET_MASK: u32 = 0xffff_fc1f;
+    pub(super) const RET: u32 = 0xd65f_0000;
+    pub(super) const RETAA: u32 = 0xd65f_0bff;
+    pub(super) const RETAB: u32 = 0xd65f_0fff;
+    pub(super) const BRANCH_BITS: u32 = 26;
+    pub(super) const CONDITIONAL_BITS: u32 = 19;
+    pub(super) const CONDITIONAL_SHIFT: u32 = 5;
+}
+
+#[cfg(target_arch = "aarch64")]
+use branch_encoding::*;
+
+#[cfg(target_arch = "aarch64")]
+/// Scans one physical block of A64 code from `start` to `end`: records each direct branch's target
+/// in `actual`, and reports whether the block ends in a terminal instruction (unconditional branch or return).
+fn scan_block_branches(bytes: &[u8], start: u32, end: u32, actual: &mut Vec<(u32, u32)>) -> bool {
+    let mut terminal = false;
+    for pc in (start..end).step_by(std::mem::size_of::<u32>()) {
+        let word = u32::from_le_bytes(
+            bytes[pc as usize..pc as usize + std::mem::size_of::<u32>()]
+                .try_into()
+                .unwrap(),
+        );
+        let branch = if word & B_MASK == B {
+            terminal = true;
+            Some((word, BRANCH_BITS))
+        } else if word & B_COND_MASK == B_COND || word & CB_MASK == CB {
+            Some((word >> CONDITIONAL_SHIFT, CONDITIONAL_BITS))
+        } else {
+            None
+        };
+        if let Some((immediate, bits)) = branch {
+            let signed = ((immediate << (u32::BITS - bits)) as i32) >> (u32::BITS - bits);
+            actual.push((
+                start,
+                (i64::from(pc) + i64::from(signed) * std::mem::size_of::<u32>() as i64) as u32,
+            ));
+        }
+        terminal |= word & RET_MASK == RET || word == RETAA || word == RETAB;
+        if terminal {
+            break;
+        }
+    }
+    terminal
+}
+
+#[cfg(target_arch = "aarch64")]
+fn assert_aarch64_cfg_edges(code: &cranelift_codegen::CompiledCode) {
     let bytes = code.buffer.data();
     let mut actual = Vec::new();
     for (index, &start) in code.bb_starts.iter().enumerate() {
         let end = code.bb_starts.get(index + 1).copied().unwrap_or(bytes.len() as u32);
-        let mut terminal = false;
-        for pc in (start..end).step_by(std::mem::size_of::<u32>()) {
-            let word = u32::from_le_bytes(bytes[pc as usize..pc as usize + std::mem::size_of::<u32>()].try_into().unwrap());
-            let branch = if word & B_MASK == B { terminal = true; Some((word, BRANCH_BITS)) }
-                else if word & B_COND_MASK == B_COND || word & CB_MASK == CB {
-                    Some((word >> CONDITIONAL_SHIFT, CONDITIONAL_BITS))
-                } else { None };
-            if let Some((immediate, bits)) = branch {
-                let signed = ((immediate << (u32::BITS - bits)) as i32) >> (u32::BITS - bits);
-                actual.push((start, (i64::from(pc) + i64::from(signed) * std::mem::size_of::<u32>() as i64) as u32));
-            }
-            terminal |= word & RET_MASK == RET || word == RETAA || word == RETAB;
-            if terminal { break; }
-        }
+        let terminal = scan_block_branches(bytes, start, end, &mut actual);
         if !terminal && end < bytes.len() as u32 { actual.push((start, end)); }
     }
     actual.sort_unstable(); actual.dedup();

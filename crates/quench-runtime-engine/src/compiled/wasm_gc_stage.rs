@@ -304,14 +304,7 @@ impl Analysis<'_> {
                 reference(state, instruction.b())?;
                 state.set(instruction.a(), registers, Slot::Value(Kind::I32))
             }
-            GcOp::Null => {
-                reference(state, instruction.b())?;
-                if GcStep::of(instruction.op()) == Some(GcStep::AsNonNull) {
-                    NonNullCheck::from_tag(instruction.imm())?;
-                }
-                let result = if GcStep::of(instruction.op()) == Some(GcStep::IsNull) { Kind::I32 } else { Kind::Reference };
-                state.set(instruction.a(), registers, Slot::Value(result))
-            }
+            GcOp::Null => transfer_null(registers, instruction, state),
             GcOp::Equal => {
                 reference(state, instruction.b())?;
                 reference(state, instruction.c())?;
@@ -326,6 +319,16 @@ impl Analysis<'_> {
             GcOp::Allocating => self.transfer_allocating(function, instruction, state),
         }
     }
+}
+
+/// The register state after a null test or cast (`GcOp::Null`): its result, and the reference it reads.
+fn transfer_null(registers: u16, instruction: WideInstruction, state: &mut AnalysisState) -> Option<()> {
+    operand(state, registers, instruction.b(), Kind::Reference)?;
+    if GcStep::of(instruction.op()) == Some(GcStep::AsNonNull) {
+        NonNullCheck::from_tag(instruction.imm())?;
+    }
+    let result = if GcStep::of(instruction.op()) == Some(GcStep::IsNull) { Kind::I32 } else { Kind::Reference };
+    state.set(instruction.a(), registers, Slot::Value(result))
 }
 
 impl Emitter<'_, '_> {

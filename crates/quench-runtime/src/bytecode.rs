@@ -3160,39 +3160,64 @@ impl Function {
             super_initializer::calls_super_base(atoms, constants, [active, base, receiver, call], window_of(active))
         };
         if self.rest {
-            // The implicit constructor spreads its rest list, then returns the receiver; the
-            // records past its return are unreachable.
-            let [list, active, base, receiver, call, construct, binds, completion, ..] = records.as_slice() else {
-                return None;
-            };
-            let shaped = self.params == 1
-                && list.op() == Op::LoadLocalPlain
-                && list.local_slot() == 0
-                && parent_of(active, base, receiver, call)
-                && construct.op() == Op::Construct
-                && construct.is_super_construct()
-                && construct.result_flags() == 0
-                && construct.b() == call.result_register()
-                && matches!(
-                    construct.construct_arguments(),
-                    crate::bytecode::ConstructArguments::Array(spread) if spread == list.result_register()
-                )
-                && binds.op() == Op::InitializeThis
-                && binds.a() == construct.result_register()
-                && completion.op() == Op::Return
-                && completion.register_a() == construct.result_register();
+            let shaped = self.rest_forwarding_shaped(&records, &parent_of);
             return shaped.then_some(SuperForwarded::Passed);
         }
         if !self.simple_parameters {
             return None;
         }
+        let shaped = self.parameter_forwarding_shaped(&records, constants, &parent_of);
+        shaped.then_some(SuperForwarded::Parameters(self.params))
+    }
+
+    /// The implicit constructor's records: its rest list spread into `super(...)`, then the
+    /// receiver returned. The records past its return are unreachable.
+    fn rest_forwarding_shaped(
+        &self,
+        records: &[WideInstruction],
+        parent_of: &impl Fn(&WideInstruction, &WideInstruction, &WideInstruction, &WideInstruction) -> bool,
+    ) -> bool {
+        let [list, active, base, receiver, call, construct, binds, completion, ..] = records else {
+            return false;
+        };
+        let shaped = self.params == 1
+            && list.op() == Op::LoadLocalPlain
+            && list.local_slot() == 0
+            && parent_of(active, base, receiver, call)
+            && construct.op() == Op::Construct
+            && construct.is_super_construct()
+            && construct.result_flags() == 0
+            && construct.b() == call.result_register()
+            && matches!(
+                construct.construct_arguments(),
+                crate::bytecode::ConstructArguments::Array(spread) if spread == list.result_register()
+            )
+            && binds.op() == Op::InitializeThis
+            && binds.a() == construct.result_register()
+            && completion.op() == Op::Return
+            && completion.register_a() == construct.result_register();
+        shaped
+    }
+
+    /// The parameter form's records: a `super(...)` of exactly the parameter loads, then the
+    /// check, the receiver binding and the `undefined` return.
+    fn parameter_forwarding_shaped(
+        &self,
+        records: &[WideInstruction],
+        constants: &[Constant],
+        parent_of: &impl Fn(&WideInstruction, &WideInstruction, &WideInstruction, &WideInstruction) -> bool,
+    ) -> bool {
         let count = usize::from(self.params);
-        let (head, tail) = records.split_at_checked(5)?;
-        let (loads, tail) = tail.split_at_checked(count)?;
+        let Some((head, tail)) = records.split_at_checked(5) else {
+            return false;
+        };
+        let Some((loads, tail)) = tail.split_at_checked(count) else {
+            return false;
+        };
         let ([active, base, receiver, parent, spare], [construct, check, binds, undefined, completion]) =
             (head, tail)
         else {
-            return None;
+            return false;
         };
         let undefined_load = |load: &WideInstruction| {
             load.op() == Op::LoadConst
@@ -3200,10 +3225,10 @@ impl Function {
                 && matches!(constants.get(load.constant_index()), Some(Constant::Undefined))
         };
         if construct.op() != Op::Construct {
-            return None;
+            return false;
         }
         let crate::bytecode::ConstructArguments::Registers(window) = construct.construct_arguments() else {
-            return None;
+            return false;
         };
         let forwards_parameters = usize::from(window.count) == count
             && loads.iter().enumerate().all(|(index, load)| {
@@ -3224,7 +3249,7 @@ impl Function {
             && undefined_load(undefined)
             && completion.op() == Op::Return
             && completion.register_a() == undefined.result_register();
-        shaped.then_some(SuperForwarded::Parameters(self.params))
+        shaped
     }
 
     /// The method a constructor body forwards its construction to, when the body is exactly

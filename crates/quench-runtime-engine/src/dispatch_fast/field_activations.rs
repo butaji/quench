@@ -87,32 +87,19 @@ pub(super) fn activate_getter_in_lane(
     // leaf an activation first. A target the read resolved (`resolved`) is a copy, which
     // that leaves as it was.
     materialize_running_leaf_in_lane(cx);
-    let vm = unsafe { vm(cx) };
     if let Some(target) = resolved.or_else(|| script_target_in_lane(cx, getter)).filter(|target| !target.forwards()) {
-        // A getter is an ordinary call: the one call row where it is plain, else the kept activation.
-        if let Some(entered) = getters::invoke_getter(cx, r, ip, &target, base) {
-            return Ok(entered);
-        }
-        let Some(this) = call_this_in_lane(vm, &target, base) else {
-            return Err(exit(ip));
-        };
-        return activate_kept_in_lane::<false>(cx, r, ip, &target, &[], this);
+        return kept_getter_in_lane(cx, r, ip, target, base);
     }
-    // A getter that makes closures, of this program or another, runs as the environment
-    // activation its plain call makes (`activate_environment_in_lane`), with no arguments, as
-    // Zod's `get error() { ... issues.map((iss) => ...) }` does.
-    // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
-    let environment = vm
-        .script_call_entry(getter)
-        .or_else(|| vm.cross_call_entry(getter))
-        .map(|target| unsafe { *target })
-        .filter(|target| target.entry == CallEntry::Environment && !constructing_in_lane(vm, getter));
-    if let Some(target) = environment {
-        let Some(this) = call_this_in_lane(vm, &target, base) else {
-            return Err(exit(ip));
-        };
-        return activate_environment_in_lane(cx, r, ip, &target, &[], (this, false));
+    if let Some(entered) = environment_getter_in_lane(cx, r, ip, getter, base) {
+        return entered;
     }
+    cross_getter_in_lane(cx, r, ip, getter, base)
+}
+
+/// The getter of a function of another program that activates, or is plain, runs as a kept
+/// activation (`activate_kept_in_lane`), its call the cross entry's.
+fn cross_getter_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip, getter: Value, base: Value) -> Result<(Registers, Ip), Ip> {
+    let vm = unsafe { vm(cx) };
     // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
     let Some(target) = vm
         .cross_call_entry(getter)
@@ -131,6 +118,37 @@ pub(super) fn activate_getter_in_lane(
         return Err(exit(ip));
     };
     activate_kept_in_lane::<true>(cx, r, ip, &target, &[], this)
+}
+
+/// The getter a read resolved to `target` runs as: the one call row where it is plain, else a
+/// kept activation.
+fn kept_getter_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip, target: ScriptCallTarget, base: Value) -> Result<(Registers, Ip), Ip> {
+    let vm = unsafe { vm(cx) };
+    // A getter is an ordinary call: the one call row where it is plain, else the kept activation.
+    if let Some(entered) = getters::invoke_getter(cx, r, ip, &target, base) {
+        return Ok(entered);
+    }
+    let Some(this) = call_this_in_lane(vm, &target, base) else {
+        return Err(exit(ip));
+    };
+    activate_kept_in_lane::<false>(cx, r, ip, &target, &[], this)
+}
+
+/// A getter that makes closures, of this program or another, runs as the environment activation its
+/// plain call makes (`activate_environment_in_lane`), with no arguments, as Zod's
+/// `get error() { ... issues.map((iss) => ...) }` does; `None` where the getter's call is not one.
+fn environment_getter_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip, getter: Value, base: Value) -> Option<Result<(Registers, Ip), Ip>> {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
+    let target = vm
+        .script_call_entry(getter)
+        .or_else(|| vm.cross_call_entry(getter))
+        .map(|target| unsafe { *target })
+        .filter(|target| target.entry == CallEntry::Environment && !constructing_in_lane(vm, getter))?;
+    let Some(this) = call_this_in_lane(vm, &target, base) else {
+        return Some(Err(exit(ip)));
+    };
+    Some(activate_environment_in_lane(cx, r, ip, &target, &[], (this, false)))
 }
 
 /// A `GetField` record's value where caches answer it (`LaneFrame::cached_read`): one read of a

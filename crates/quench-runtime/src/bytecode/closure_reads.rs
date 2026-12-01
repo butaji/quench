@@ -127,6 +127,24 @@ pub(crate) enum MakerReads {
     Outer,
 }
 
+/// Records each capture of each function on every enclosing function it passes through.
+fn record_capture_reads<'f>(functions: &[FunctionReadFacts<'f>], reads: &mut [Option<Vec<(u32, u16)>>]) {
+    for (id, function) in functions.iter().enumerate() {
+        for &(distance, slot) in function.captures {
+            // The capture leaves each enclosing function `levels` out at distance
+            // `distance - levels` from it, until it reaches the owner of the slot.
+            let mut current = Some(id);
+            for levels in 0..distance {
+                let Some(enclosing) = current else { break };
+                if let Some(Some(reads)) = reads.get_mut(enclosing) {
+                    reads.push((distance - levels, slot));
+                }
+                current = functions[enclosing].parent.map(|parent| parent as usize);
+            }
+        }
+    }
+}
+
 impl ClosureReads {
     /// The table for `functions`, indexed by function id.
     pub(crate) fn derive<'f>(functions: &[FunctionReadFacts<'f>]) -> Self {
@@ -134,20 +152,7 @@ impl ClosureReads {
             .iter()
             .map(|function| (!function.dynamic).then(Vec::new))
             .collect();
-        for (id, function) in functions.iter().enumerate() {
-            for &(distance, slot) in function.captures {
-                // The capture leaves each enclosing function `levels` out at distance
-                // `distance - levels` from it, until it reaches the owner of the slot.
-                let mut current = Some(id);
-                for levels in 0..distance {
-                    let Some(enclosing) = current else { break };
-                    if let Some(Some(reads)) = reads.get_mut(enclosing) {
-                        reads.push((distance - levels, slot));
-                    }
-                    current = functions[enclosing].parent.map(|parent| parent as usize);
-                }
-            }
-        }
+        record_capture_reads(functions, &mut reads);
         for (id, function) in functions.iter().enumerate() {
             let Some(initializer) = function.instance_initializer else {
                 continue;

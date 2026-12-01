@@ -168,7 +168,7 @@ pub(super) fn note_frame_this(cx: *mut LaneContext, vm: &Vm, frame: usize, this:
 
 /// Retires the lane's `this` trust (`note_lane_this`): every view's trusted rows take their checked forms.
 /// A linked ahead image retires it too: its bodies run compiled under `--no-jit` and hand activations
-/// back to the lane (`CompiledAheadImagesVm::load_ahead_images`).
+/// back to the lane (`CompiledAheadLanesVm::load_ahead_images`).
 #[cold]
 #[inline(never)]
 pub(crate) fn retire_this_trust(vm: &Vm) {

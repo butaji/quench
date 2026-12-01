@@ -43,16 +43,7 @@ fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
         (referenceTarget.reference === reference) + " " + item.other + " " + proxyTarget.other + " " + frozen.other);
     "#;
     let program = Engine::specialize(source, "osr-field-store-numeric.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "fill")
-        })
-        .unwrap();
+    let function_id = function_named(&program, "fill");
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
@@ -71,16 +62,7 @@ fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
     let osr = main_osr(&compiled, function_id);
     assert!(osr.currently_compiled_sites > 0, "field-store loop did not compile: {osr:?}");
     assert!(osr.native_region_runs > 0, "field-store loop never ran natively: {osr:?}");
-    let reference_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "fillReference")
-        })
-        .unwrap();
+    let reference_id = function_named(&program, "fillReference");
     let reference_osr = main_osr(&compiled, reference_id);
     assert!(reference_osr.currently_compiled_sites > 0, "reference field-store loop did not compile: {reference_osr:?}");
     assert!(reference_osr.native_region_runs > 0, "reference field-store loop never ran natively: {reference_osr:?}");

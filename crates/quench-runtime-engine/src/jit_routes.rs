@@ -50,7 +50,7 @@ fn quench_layer_enable_jit() {
         install_all_lane_rows();
         JIT.get_or_init(|| JitRoutes {
         lane: crate::dispatch_fast::jit_lane_body,
-        body: <quench_runtime::vm::Vm as crate::compiled::lane_compile::CompiledLaneCompileVm>::compile_body_work,
+        body: <quench_runtime::vm::Vm as crate::compiled::lane_compile::CompiledLanePlanningVm>::compile_body_work,
         numeric: crate::js_compiled::start_numeric,
         region: crate::compiled::compile_osr_region,
         wasm: <quench_runtime::vm::Vm as crate::compiled::WasmCompileVm>::compile_wasm_program,

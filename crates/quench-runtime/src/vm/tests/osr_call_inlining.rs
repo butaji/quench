@@ -40,16 +40,7 @@ fn shared_osr_captured_and_parameter_callees_preserve_gc_throw_and_coercion_once
                 source
             };
             let program = Engine::specialize(&source, "osr-captured-call-entry.js").unwrap();
-            let function = program
-                .functions
-                .iter()
-                .position(|function| {
-                    function
-                        .header()
-                        .name
-                        .is_some_and(|name| &program.atoms[name as usize] == "run")
-                })
-                .unwrap();
+            let function = function_named(&program, "run");
             let interpreted = Rc::new(RefCell::new(Vec::new()));
             Vm::new(TestHost::writing_to(interpreted.clone()).with_test262())
                 .execute(&program)
@@ -181,16 +172,7 @@ fn shared_osr_call_result_is_not_an_incoming_number() {
         "#
         );
         let program = Engine::specialize(&source, "osr-call-result-entry.js").unwrap();
-        let function = program
-            .functions
-            .iter()
-            .position(|function| {
-                function
-                    .header()
-                    .name
-                    .is_some_and(|name| &program.atoms[name as usize] == "run")
-            })
-            .unwrap();
+        let function = function_named(&program, "run");
         let interpreted = Rc::new(RefCell::new(Vec::new()));
         Vm::new(TestHost::writing_to(interpreted.clone()).with_test262())
             .execute(&program)

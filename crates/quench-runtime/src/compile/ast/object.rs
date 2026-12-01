@@ -114,64 +114,7 @@ impl FunctionCompiler<'_, '_> {
                 PropertyKind::Set => Some("set"),
                 PropertyKind::Init => None,
             } {
-                let computed = property.computed;
-                let key = if computed {
-                    self.computed_object_key(&property.key).map(|raw_key| {
-                        let key = self.reg();
-                        self.emit(Op::ToPropertyKey, key, raw_key, 0, 0);
-                        key
-                    })
-                } else {
-                    Self::static_key(&property.key)
-                        .map(|name| self.literal(Constant::String(name.into())))
-                        .or_else(|| {
-                            property.key.as_expression().map(|expression| {
-                                let raw_key = self.expression(expression);
-                                let key = self.reg();
-                                self.emit(Op::ToPropertyKey, key, raw_key, 0, 0);
-                                key
-                            })
-                        })
-                };
-                let Some(key) = key else {
-                    self.owner
-                        .reject(property.span, "object accessor key unsupported");
-                    continue;
-                };
-                let item = self.object_method(
-                    &property.value,
-                    super_atom.expect("object accessor has a home binding"),
-                    property.span,
-                );
-                if computed {
-                    self.emit(
-                        Op::SetFunctionNameKey,
-                        item,
-                        key,
-                        0,
-                        if accessor == "get" {
-                            crate::bytecode::FUNCTION_NAME_PREFIX_GETTER
-                        } else {
-                            crate::bytecode::FUNCTION_NAME_PREFIX_SETTER
-                        },
-                    );
-                } else if let Some(name) = Self::static_key(&property.key) {
-                    let name = self.owner.atom(&format!("{accessor} {name}"));
-                    self.emit_function_name(item, name);
-                } else {
-                    self.emit(
-                        Op::SetFunctionNameKey,
-                        item,
-                        key,
-                        0,
-                        if accessor == "get" {
-                            crate::bytecode::FUNCTION_NAME_PREFIX_GETTER
-                        } else {
-                            crate::bytecode::FUNCTION_NAME_PREFIX_SETTER
-                        },
-                    );
-                }
-                self.define_accessor(dst, key, item, accessor);
+                self.object_accessor_property(dst, property, accessor, super_atom);
                 continue;
             }
             if property.computed {
@@ -253,6 +196,73 @@ impl FunctionCompiler<'_, '_> {
         }
         self.next_reg = temporaries;
         dst
+    }
+
+    /// Defines a `get` or `set` accessor of an object literal on `dst`.
+    fn object_accessor_property(&mut self, dst: Register, property: &ObjectProperty<'_>, accessor: &str, super_atom: Option<Atom>) {
+        let computed = property.computed;
+        let key = if computed {
+            self.computed_object_key(&property.key).map(|raw_key| {
+                let key = self.reg();
+                self.emit(Op::ToPropertyKey, key, raw_key, 0, 0);
+                key
+            })
+        } else {
+            Self::static_key(&property.key)
+                .map(|name| self.literal(Constant::String(name.into())))
+                .or_else(|| {
+                    property.key.as_expression().map(|expression| {
+                        let raw_key = self.expression(expression);
+                        let key = self.reg();
+                        self.emit(Op::ToPropertyKey, key, raw_key, 0, 0);
+                        key
+                    })
+                })
+        };
+        let Some(key) = key else {
+            self.owner
+                .reject(property.span, "object accessor key unsupported");
+            return;
+        };
+        let item = self.object_method(
+            &property.value,
+            super_atom.expect("object accessor has a home binding"),
+            property.span,
+        );
+        self.name_accessor_function(property, computed, accessor, item, key);
+        self.define_accessor(dst, key, item, accessor);
+    }
+
+    /// Names the function of an accessor: its key, or its static name with the accessor's kind.
+    fn name_accessor_function(&mut self, property: &ObjectProperty<'_>, computed: bool, accessor: &str, item: Register, key: Register) {
+        if computed {
+            self.emit(
+                Op::SetFunctionNameKey,
+                item,
+                key,
+                0,
+                if accessor == "get" {
+                    crate::bytecode::FUNCTION_NAME_PREFIX_GETTER
+                } else {
+                    crate::bytecode::FUNCTION_NAME_PREFIX_SETTER
+                },
+            );
+        } else if let Some(name) = Self::static_key(&property.key) {
+            let name = self.owner.atom(&format!("{accessor} {name}"));
+            self.emit_function_name(item, name);
+        } else {
+            self.emit(
+                Op::SetFunctionNameKey,
+                item,
+                key,
+                0,
+                if accessor == "get" {
+                    crate::bytecode::FUNCTION_NAME_PREFIX_GETTER
+                } else {
+                    crate::bytecode::FUNCTION_NAME_PREFIX_SETTER
+                },
+            );
+        }
     }
 
     pub(super) fn static_object_data_properties<'property, 'ast>(

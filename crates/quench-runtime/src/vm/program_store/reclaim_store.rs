@@ -31,9 +31,9 @@ impl ProgramStore {
     /// predates the previous pass. A program therefore survives the first pass
     /// after its insertion, while its first closure or frame is still being
     /// created. Returns the reclaimed ids.
-    pub(crate) fn reclaim_unreferenced(&mut self, mut referenced: Vec<bool>) -> Vec<ProgramId> {
-        // Owning a Script retains its code and live-realm execution state. An
-        // escaped function retains its source record even after the owner drops.
+    /// Marks the references an owned script keeps: its source, while it is owned or an instance lives,
+    /// and its instances, while it is owned.
+    fn mark_owned_script_references(&self, referenced: &mut [bool]) {
         for (&source, script) in &self.owned_scripts {
             let owned = script.owner.strong_count() != 0;
             let live_instance = script
@@ -53,6 +53,53 @@ impl ProgramStore {
                 }
             }
         }
+    }
+
+    /// Counts the JIT tiers `entry` releases: its JS and Wasm tiers, and its baselines.
+    fn tally_released_tiers(
+        entry: &ProgramEntry,
+        tiers: &mut (usize, usize, usize),
+        rejected: &mut usize,
+        wasm_tiers: &mut (usize, usize),
+        wasm_baselines: &mut (usize, usize),
+    ) {
+        tiers.0 += entry
+            .jit_tiers
+            .js_values()
+            .filter(|state| !matches!(state, JsTierState::Rejected { .. }))
+            .count();
+        *rejected += entry
+            .jit_tiers
+            .js_values()
+            .filter(|state| matches!(state, JsTierState::Rejected { .. }))
+            .count();
+        for state in entry.jit_tiers.js_values() {
+            if let JsTierState::Compiled(compiled) = state {
+                tiers.1 += 1;
+                tiers.2 += compiled.mapped_bytes();
+            }
+        }
+        wasm_tiers.1 += entry
+            .jit_tiers
+            .wasm_values()
+            .filter_map(WasmTierState::compiled)
+            .map(|compiled| compiled.mapped_bytes())
+            .sum::<usize>();
+        wasm_tiers.0 += entry
+            .jit_tiers
+            .wasm_values()
+            .filter(|state| state.compiled().is_some())
+            .count();
+        if let Some(compiled) = entry.compiled.as_ref().and_then(Option::as_ref) {
+            wasm_baselines.0 += 1;
+            wasm_baselines.1 += compiled.mapped_bytes();
+        }
+    }
+
+    pub(crate) fn reclaim_unreferenced(&mut self, mut referenced: Vec<bool>) -> Vec<ProgramId> {
+        // Owning a Script retains its code and live-realm execution state. An
+        // escaped function retains its source record even after the owner drops.
+        self.mark_owned_script_references(&mut referenced);
         let previous_pass = self.reclaim_passes;
         self.reclaim_passes += 1;
         let mut reclaimed = Vec::new();
@@ -75,37 +122,7 @@ impl ProgramStore {
                 pending += 1;
                 continue;
             }
-            reclaimed_tiers.0 += entry
-                .jit_tiers
-                .js_values()
-                .filter(|state| !matches!(state, JsTierState::Rejected { .. }))
-                .count();
-            reclaimed_rejected += entry
-                .jit_tiers
-                .js_values()
-                .filter(|state| matches!(state, JsTierState::Rejected { .. }))
-                .count();
-            for state in entry.jit_tiers.js_values() {
-                if let JsTierState::Compiled(compiled) = state {
-                    reclaimed_tiers.1 += 1;
-                    reclaimed_tiers.2 += compiled.mapped_bytes();
-                }
-            }
-            reclaimed_wasm_tiers.1 += entry
-                .jit_tiers
-                .wasm_values()
-                .filter_map(WasmTierState::compiled)
-                .map(|compiled| compiled.mapped_bytes())
-                .sum::<usize>();
-            reclaimed_wasm_tiers.0 += entry
-                .jit_tiers
-                .wasm_values()
-                .filter(|state| state.compiled().is_some())
-                .count();
-            if let Some(compiled) = entry.compiled.as_ref().and_then(Option::as_ref) {
-                reclaimed_wasm_baselines.0 += 1;
-                reclaimed_wasm_baselines.1 += compiled.mapped_bytes();
-            }
+            Self::tally_released_tiers(entry, &mut reclaimed_tiers, &mut reclaimed_rejected, &mut reclaimed_wasm_tiers, &mut reclaimed_wasm_baselines);
             if let Some(code) = entry.residual.if_decoded()
                 && let key = Rc::as_ptr(code) as usize
                 && self.shared_ids.get(&key).copied() == ProgramId::from_index(index)
@@ -189,17 +206,21 @@ impl ProgramStore {
             .and_then(ProgramId::from_index)
     }
 
-    pub(crate) fn insert_shared(&mut self, mut program: Rc<ResidualProgram>) -> Option<ProgramId> {
-        let id = ProgramId::from_index(self.programs.len())?;
-        // A function compiles again on its first call; until then it keeps only its header.
-        // A program other owners share keeps its records.
+    /// A function compiles again on its first call; until then it keeps only its header.
+    /// A program other owners share keeps its records.
+    fn release_shared_records(program: &mut Rc<ResidualProgram>) {
         #[cfg(feature = "profile-aggregate")]
         let retain_profile_records = crate::vm::switches::profile_retain_bytecode();
         #[cfg(not(feature = "profile-aggregate"))]
         let retain_profile_records = false;
-        if !retain_profile_records && let Some(program) = Rc::get_mut(&mut program) {
+        if !retain_profile_records && let Some(program) = Rc::get_mut(program) {
             program.release_replayable_records();
         }
+    }
+
+    pub(crate) fn insert_shared(&mut self, mut program: Rc<ResidualProgram>) -> Option<ProgramId> {
+        let id = ProgramId::from_index(self.programs.len())?;
+        Self::release_shared_records(&mut program);
         // Sized by the sites the program has: a chunk's sites, appended later, grow it.
         let regexp_literals = vec![None; program.regexp_literal_sites.len()];
         let function_sources = FxHashMap::default();

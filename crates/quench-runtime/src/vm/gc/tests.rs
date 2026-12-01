@@ -39,6 +39,28 @@ fn shape_compaction_waits_until_reclaim_is_material() {
 
 #[test]
 fn shape_gc_root_fact_is_inherited_from_symbol_and_accessor_transitions() {
+    let (root, string_key) = root_and_string_key();
+    symbol_shapes_keep_gc_roots(&root);
+    let accessor_shape = |getter, setter| accessor_child(&string_key, getter, setter);
+    // A lone setter lives in the shape's accessor table, which the shape roots.
+    let table_accessor = accessor_shape(None, Some(Value::heap(3)));
+    assert!(table_accessor.facts.may_have_gc_roots());
+    assert!(!table_accessor.facts.slot_getters());
+    assert!(table_accessor.facts.accessor_pairs());
+    // A lone getter lives in its object's slot, traced with the object.
+    let slot_getter = accessor_shape(Some(Value::heap(2)), None);
+    assert!(!slot_getter.facts.may_have_gc_roots());
+    assert!(slot_getter.facts.slot_getters());
+    assert!(!slot_getter.facts.accessor_pairs());
+    // A getter and a setter live in the slot as one pair cell, told by its value.
+    let slot_pair = accessor_shape(Some(Value::heap(2)), Some(Value::heap(3)));
+    assert!(!slot_pair.facts.may_have_gc_roots());
+    assert!(!slot_pair.facts.slot_getters());
+    assert!(slot_pair.facts.accessor_pairs());
+}
+
+/// The root shape and a string-keyed child: neither holds GC roots.
+fn root_and_string_key() -> (Shape, Shape) {
     let root = Shape::root();
     assert!(!root.facts.may_have_gc_roots());
     let string_key = Shape::child(
@@ -53,7 +75,34 @@ fn shape_gc_root_fact_is_inherited_from_symbol_and_accessor_transitions() {
         root.facts,
     );
     assert!(!string_key.facts.may_have_gc_roots());
+    (root, string_key)
+}
 
+/// A child of `string_key` whose accessor is the given getter and setter (absent ones are `None`).
+fn accessor_child(string_key: &Shape, getter: Option<Value>, setter: Option<Value>) -> Shape {
+    let attributes = ShapeAttributes::record(
+        PropertyAttributes {
+            accessor: true,
+            getter,
+            setter,
+            ..DEFAULT_PROPERTY_ATTRIBUTES
+        },
+        &mut Vec::new(),
+    );
+    Shape::child(
+        Some(1),
+        ShapeTransition::Descriptor {
+            slot: 0,
+            attributes,
+        },
+        1,
+        Some(DictionaryTrigger::PropertyCount),
+        string_key.facts,
+    )
+}
+
+/// A symbol-keyed child holds GC roots, and so does its deletion.
+fn symbol_shapes_keep_gc_roots(root: &Shape) {
     let symbol_key = PropertyKey::symbol(Value::heap(1));
     let symbol_shape = Shape::child(
         Some(0),
@@ -78,41 +127,4 @@ fn shape_gc_root_fact_is_inherited_from_symbol_and_accessor_transitions() {
         symbol_shape.facts,
     );
     assert!(deleted_symbol_shape.facts.may_have_gc_roots());
-
-    let accessor_shape = |getter, setter| {
-        let attributes = ShapeAttributes::record(
-            PropertyAttributes {
-                accessor: true,
-                getter,
-                setter,
-                ..DEFAULT_PROPERTY_ATTRIBUTES
-            },
-            &mut Vec::new(),
-        );
-        Shape::child(
-            Some(1),
-            ShapeTransition::Descriptor {
-                slot: 0,
-                attributes,
-            },
-            1,
-            Some(DictionaryTrigger::PropertyCount),
-            string_key.facts,
-        )
-    };
-    // A lone setter lives in the shape's accessor table, which the shape roots.
-    let table_accessor = accessor_shape(None, Some(Value::heap(3)));
-    assert!(table_accessor.facts.may_have_gc_roots());
-    assert!(!table_accessor.facts.slot_getters());
-    assert!(table_accessor.facts.accessor_pairs());
-    // A lone getter lives in its object's slot, traced with the object.
-    let slot_getter = accessor_shape(Some(Value::heap(2)), None);
-    assert!(!slot_getter.facts.may_have_gc_roots());
-    assert!(slot_getter.facts.slot_getters());
-    assert!(!slot_getter.facts.accessor_pairs());
-    // A getter and a setter live in the slot as one pair cell, told by its value.
-    let slot_pair = accessor_shape(Some(Value::heap(2)), Some(Value::heap(3)));
-    assert!(!slot_pair.facts.may_have_gc_roots());
-    assert!(!slot_pair.facts.slot_getters());
-    assert!(slot_pair.facts.accessor_pairs());
 }

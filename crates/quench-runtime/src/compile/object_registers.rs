@@ -68,26 +68,9 @@ fn literal_values(make: Instr) -> Option<smallvec::SmallVec<[u16; 4]>> {
     }
 }
 
-fn replacement(
-    function: &Function, allocation: usize, methods: &dyn MethodArguments,
-    fields: &[FieldSite], supers: &[Superinstruction], objects: &[ObjectSite],
-    scratch: &mut CompileScratch,
-) -> Option<Vec<Option<smallvec::SmallVec<[Instr; 2]>>>> {
-    // Reuse the authoritative register-transfer domain. Exhausting its mask
-    // representation leaves the original allocation intact.
-    let make = function.code[allocation];
-    let values = literal_values(make)?;
-    if function.registers.checked_add(values.len() as u16)? > liveness::ROOT_MAP_REGISTERS { return None; }
-    if make.result_flags() != 0 { return None; }
-    let atoms = &objects.get(make.object_site_index())?.atoms;
-    let distinct = atoms.iter().enumerate().all(|(index, atom)| !atoms[..index].contains(atom));
-    if atoms.is_empty() || atoms.len() != values.len() || !distinct { return None; }
-    // The tables are the scratch's own buffers, filled in place for this function.
-    if !liveness::buffers::transfers_into(function, methods, fields, supers, &mut scratch.transfers) { return None; }
-    scratch.successors.refill(function);
-    scratch.incoming.clear();
-    scratch.incoming.resize(function.code.len(), None);
-    scratch.incoming[0] = Some(Aliases { may: RegisterSet::default(), must: RegisterSet::default() });
+/// The registers that may and must hold an alias of the allocation's object at each instruction,
+/// to a fixed point over the function's control flow.
+fn propagate_aliases(function: &Function, allocation: usize, make: Instr, scratch: &mut CompileScratch) {
     loop {
         let mut changed = false;
         for (pc, instruction) in function.instructions().enumerate() {
@@ -114,12 +97,38 @@ fn replacement(
         }
         if !changed { break; }
     }
-    // Legacy arguments reflection can observe promoted parameter registers even
-    // without an explicit bytecode use of the assigned object.
-    let observable = if function.has_restricted_legacy_caller_access() { RegisterSet::default() } else {
+}
+
+/// The parameter registers that legacy arguments reflection can observe.
+fn observable_parameter_registers(function: &Function) -> RegisterSet {
+    if function.has_restricted_legacy_caller_access() { RegisterSet::default() } else {
         function.local_registers.iter().filter(|local| local.local < function.params)
             .fold(RegisterSet::default(), |mask, local| mask | register_bit(local.register))
-    };
+    }
+}
+
+fn replacement(
+    function: &Function, allocation: usize, methods: &dyn MethodArguments,
+    fields: &[FieldSite], supers: &[Superinstruction], objects: &[ObjectSite],
+    scratch: &mut CompileScratch,
+) -> Option<Vec<Option<smallvec::SmallVec<[Instr; 2]>>>> {
+    // Reuse the authoritative register-transfer domain. Exhausting its mask
+    // representation leaves the original allocation intact.
+    let make = function.code[allocation];
+    let values = literal_values(make)?;
+    if function.registers.checked_add(values.len() as u16)? > liveness::ROOT_MAP_REGISTERS { return None; }
+    if make.result_flags() != 0 { return None; }
+    let atoms = &objects.get(make.object_site_index())?.atoms;
+    let distinct = atoms.iter().enumerate().all(|(index, atom)| !atoms[..index].contains(atom));
+    if atoms.is_empty() || atoms.len() != values.len() || !distinct { return None; }
+    // The tables are the scratch's own buffers, filled in place for this function.
+    if !liveness::buffers::transfers_into(function, methods, fields, supers, &mut scratch.transfers) { return None; }
+    scratch.successors.refill(function);
+    scratch.incoming.clear();
+    scratch.incoming.resize(function.code.len(), None);
+    scratch.incoming[0] = Some(Aliases { may: RegisterSet::default(), must: RegisterSet::default() });
+    propagate_aliases(function, allocation, make, scratch);
+    let observable = observable_parameter_registers(function);
     // An allocation a loop repeats makes a fresh object each time; the promoted registers
     // stand for the latest one. That is exact while no other register still names an
     // earlier one where the allocation runs again: the only live alias it may find is the

@@ -107,6 +107,21 @@ fn collator_construction_roots_boxed_locale_and_option_views() {
     }
 }
 
+/// The script that traces one coerced Intl option view: its matcher, its selected value, and an abrupt phase.
+fn coerced_view_source(phase: &str, abrupt: bool, key: &str, expected: &str, kind: &str) -> String {
+    format!(
+        r#"
+                    var trace=[];
+                    function hit(name){{trace.push(name);if(name==='{phase}'){{$262.gc();if({abrupt})throw {{kind:name}};}}}}
+                    function matcher(){{return {{toString(){{hit('convert');return 'lookup';}}}};}}
+                    Object.defineProperty(Number.prototype,'localeMatcher',{{get(){{hit('matcher');return matcher();}},configurable:true}});
+                    Object.defineProperty(Number.prototype,'{key}',{{get(){{hit('selected');return '{expected}';}},configurable:true}});
+                    function inspect(value){{return Intl.{kind}.prototype.resolvedOptions.call(value)['{key}'];}}
+                    function traceLog(){{return trace.join(',');}}
+                    "#
+    )
+}
+
 #[test]
 fn intl_coerced_option_views_survive_fresh_conversion_callbacks() {
     for compile in [
@@ -120,17 +135,7 @@ fn intl_coerced_option_views_survive_fresh_conversion_callbacks() {
         ] {
             for phase in ["convert", "matcher", "selected"] {
                 for abrupt in [false, true] {
-                    let source = format!(
-                        r#"
-                    var trace=[];
-                    function hit(name){{trace.push(name);if(name==='{phase}'){{$262.gc();if({abrupt})throw {{kind:name}};}}}}
-                    function matcher(){{return {{toString(){{hit('convert');return 'lookup';}}}};}}
-                    Object.defineProperty(Number.prototype,'localeMatcher',{{get(){{hit('matcher');return matcher();}},configurable:true}});
-                    Object.defineProperty(Number.prototype,'{key}',{{get(){{hit('selected');return '{expected}';}},configurable:true}});
-                    function inspect(value){{return Intl.{kind}.prototype.resolvedOptions.call(value)['{key}'];}}
-                    function traceLog(){{return trace.join(',');}}
-                    "#
-                    );
+                    let source = coerced_view_source(phase, abrupt, key, expected, kind);
                     let program = compile(&source, "intl-coerced-view.js").unwrap();
                     let mut vm = Vm::new(TestHost::default().with_test262());
                     vm.execute(&program).unwrap();

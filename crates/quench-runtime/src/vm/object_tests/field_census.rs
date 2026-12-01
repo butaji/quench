@@ -3,6 +3,17 @@
 use super::*;
 
 #[cfg(feature = "profile-field-primitives")]
+/// The hint a child reads through: the child's own shape, with the warmed entry's holder and slot.
+fn inherited_holder_hint(vm: &Vm, child: Value, hint: FieldCache) -> FieldCache {
+    FieldCache {
+        receiver: vm.heap.object(child).unwrap().exact_shape(),
+        holder: hint.receiver,
+        slot: hint.slot,
+        holder_id: NO_FIELD_HOLDER_LAYOUT,
+    }
+}
+
+#[cfg(feature = "profile-field-primitives")]
 #[test]
 fn field_primitive_census_counts_successes_and_preserves_shape_rejections() {
     use crate::profile::field_primitives::Path;
@@ -29,12 +40,7 @@ fn field_primitive_census_counts_successes_and_preserves_shape_rejections() {
     assert_eq!(vm.record_field_entry_hit(hint, other), None);
     assert_eq!(vm.profile.field_primitives.count(Path::HintOwnRead), 1);
     // The child inherits exactly the own data slot the warmed entry proves.
-    let holder_hint = FieldCache {
-        receiver: vm.heap.object(child).unwrap().exact_shape(),
-        holder: hint.receiver,
-        slot: hint.slot,
-        holder_id: NO_FIELD_HOLDER_LAYOUT,
-    };
+    let holder_hint = inherited_holder_hint(&vm, child, hint);
     assert_eq!(vm.record_field_entry_hit(holder_hint, child), Some(Value::integer(0)));
     assert_eq!(vm.record_field_entry_hit(holder_hint, other), None);
     assert_eq!(vm.profile.field_primitives.count(Path::HintHolderRead), 1);

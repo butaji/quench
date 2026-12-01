@@ -125,23 +125,7 @@ impl FunctionCompiler<'_, '_> {
                     u32::from(slot),
                 );
             }
-            // A root `var` is the global object's property too, except in strict eval code,
-            // whose vars are the eval's own (`ResidualProgram::root_variables_are_local`).
-            if lexical.is_none()
-                && !compiler_binding
-                && self.function_id == 0
-                && !self.owner.module_goal
-                && !(self.strict && self.owner.eval_context.is_some())
-            {
-                let cache = self.owner.cache_site();
-                self.emit(
-                    Op::StoreName,
-                    value,
-                    u16::from(initializing),
-                    cache,
-                    source_atom,
-                );
-            }
+            self.store_root_var_property(value, initializing, lexical, compiler_binding, source_atom);
         } else if (self.with_depth == 0 || initializing)
             && (self.outer_names_static() || compiler_binding)
             && let Some((depth, slot)) = self.scopes.find(atom)
@@ -159,6 +143,26 @@ impl FunctionCompiler<'_, '_> {
         } else {
             let cache = self.owner.cache_site();
             self.emit(Op::StoreName, value, u16::from(initializing), cache, atom);
+        }
+    }
+
+    /// A root `var` is the global object's property too, except in strict eval code,
+    /// whose vars are the eval's own (`ResidualProgram::root_variables_are_local`).
+    fn store_root_var_property(&mut self, value: Register, initializing: bool, lexical: Option<Atom>, compiler_binding: bool, source_atom: Atom) {
+        if lexical.is_none()
+            && !compiler_binding
+            && self.function_id == 0
+            && !self.owner.module_goal
+            && !(self.strict && self.owner.eval_context.is_some())
+        {
+            let cache = self.owner.cache_site();
+            self.emit(
+                Op::StoreName,
+                value,
+                u16::from(initializing),
+                cache,
+                source_atom,
+            );
         }
     }
 

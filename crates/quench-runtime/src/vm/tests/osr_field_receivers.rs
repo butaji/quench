@@ -121,12 +121,7 @@ print(out);
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
-    crate::vm::tier_policy::force_admission();
-    let program = Engine::compile(crate::ExecutionRequest::script(
-        r#"
+const FIELD_RECEIVERS_EXIT_SOURCE: &str = r#"
           function sumList(node) {
             let total = 0;
             while (node !== null) {
@@ -171,10 +166,22 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
           catch (error) { sameError = error === thrown; }
           print(throwCount);
           print(sameError);
-        "#,
+        "#;
+
+#[cfg(not(quench_profiled))]
+fn field_receivers_exit_program() -> crate::ResidualProgram {
+    Engine::compile(crate::ExecutionRequest::script(
+        FIELD_RECEIVERS_EXIT_SOURCE,
         "osr-changing-field-receiver.js",
     ))
     .unwrap();
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
+    crate::vm::tier_policy::force_admission();
+    let program = field_receivers_exit_program();
     let function_id = program
         .functions
         .iter()
@@ -253,12 +260,7 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
     );
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_reloads_changing_field_receivers_and_enters_native() {
-    crate::vm::tier_policy::force_admission();
-    let program = Engine::compile(crate::ExecutionRequest::script(
-        r#"
+const FIELD_RECEIVERS_NATIVE_SOURCE: &str = r#"
           function sumList(node) {
             let total = 0;
             while (node !== null) {
@@ -310,10 +312,22 @@ fn shared_osr_reloads_changing_field_receivers_and_enters_native() {
           catch (error) { sameError = error === thrown; }
           print(throwCount);
           print(sameError);
-        "#,
+        "#;
+
+#[cfg(not(quench_profiled))]
+fn field_receivers_native_program() -> crate::ResidualProgram {
+    Engine::compile(crate::ExecutionRequest::script(
+        FIELD_RECEIVERS_NATIVE_SOURCE,
         "osr-changing-field-receiver.js",
     ))
     .unwrap();
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_reloads_changing_field_receivers_and_enters_native() {
+    crate::vm::tier_policy::force_admission();
+    let program = field_receivers_native_program();
     let function_id = program
         .functions
         .iter()

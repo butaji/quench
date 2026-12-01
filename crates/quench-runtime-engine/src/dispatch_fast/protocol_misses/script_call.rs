@@ -59,7 +59,20 @@ pub(crate) const CROSS_PLAIN_4: u8 = 24;
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::SCRIPT_CALL | parameters })`).
 pub(crate) const fn script_call_miss_of(parameters: u8) -> Handler {
-    match parameters & !RETURNS {
+    let parameters = parameters & !RETURNS;
+    match argc_miss_of(parameters) {
+        Some(handler) => handler,
+        None => match family_miss_of(parameters) {
+            Some(handler) => handler,
+            None => general_step_in_lane,
+        },
+    }
+}
+
+/// The miss body of the script-call forms that name their argument count, plain or not, of
+/// `parameters` (its `RETURNS` cleared), or `None` for the other forms.
+const fn argc_miss_of(parameters: u8) -> Option<Handler> {
+    Some(match parameters {
         ARGC_0 => script_call_prove_miss::<0, false> as Handler,
         ARGC_1 => script_call_prove_miss::<1, false> as Handler,
         ARGC_2 => script_call_prove_miss::<{ ARGC_2 as u16 }, false> as Handler,
@@ -72,6 +85,14 @@ pub(crate) const fn script_call_miss_of(parameters: u8) -> Handler {
         PLAIN_ARGC_3 => script_call_prove_miss::<{ ARGC_3 as u16 }, true> as Handler,
         PLAIN_ARGC_4 => script_call_prove_miss::<{ ARGC_4 as u16 }, true> as Handler,
         PLAIN_ARGC_ANY => script_call_prove_miss::<ANY_ARGC, true> as Handler,
+        _ => return None,
+    })
+}
+
+/// The miss body of the script-call forms of `parameters` (its `RETURNS` cleared) that are not
+/// counted by their arguments: the full, environment, settling and cross-program forms.
+const fn family_miss_of(parameters: u8) -> Option<Handler> {
+    Some(match parameters {
         FULL => script_call_full_miss as Handler,
         ENVIRONMENT => script_call_environment_miss as Handler,
         SETTLES => script_call_settles_miss as Handler,
@@ -81,6 +102,6 @@ pub(crate) const fn script_call_miss_of(parameters: u8) -> Handler {
         CROSS_PLAIN_2 => script_call_cross_plain_miss::<{ ARGC_2 as u16 }> as Handler,
         CROSS_PLAIN_3 => script_call_cross_plain_miss::<{ ARGC_3 as u16 }> as Handler,
         CROSS_PLAIN_4 => script_call_cross_plain_miss::<{ ARGC_4 as u16 }> as Handler,
-        _ => general_step_in_lane,
-    }
+        _ => return None,
+    })
 }

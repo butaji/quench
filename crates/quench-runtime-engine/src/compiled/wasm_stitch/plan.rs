@@ -1,0 +1,197 @@
+//! The stitch plans: the planned rows of one wasm instruction (their stencil code and holes), the table and compare shapes a control row takes, and the planners for numeric, memory and call instructions.
+
+use super::*;
+
+/// What one instruction places: a row of the library or a routine, its holes and the instruction
+/// its taken successor is.
+pub(super) struct Planned {
+    pub(super) stencil: &'static str,
+    pub(super) holes: [u64; HOLES],
+    pub(super) taken: Option<Target>,
+}
+
+/// Where a row's taken successor is: an instruction's first row, or a row of the same
+/// instruction (a table's search).
+#[derive(Clone, Copy)]
+pub(super) enum Target {
+    Pc(usize),
+    Row(usize),
+}
+
+pub(super) fn row(code: WasmCode, holes: [u64; 3], taken: Option<usize>) -> Planned {
+    Planned { stencil: leak(codes::wasm_name(code)), holes: padded_holes(holes), taken: taken.map(Target::Pc) }
+}
+
+/// A conditional row on the i32 register `selector` against `value`, taken to `target`.
+pub(super) fn compare(operator: Binary, selector: u16, value: u32, target: Target) -> Planned {
+    Planned {
+        stencil: leak(codes::wasm_name((codes::JUMP_IF, operator as u32, codes::W32, codes::IMMEDIATE))),
+        holes: padded_holes([0, slot(selector), u64::from(value)]),
+        taken: Some(target),
+    }
+}
+
+/// The rows of a branch table on `selector`: past the cases, the default; inside, a binary
+/// search down to runs of equality tests.
+pub(super) fn table(selector: u16, cases: &[usize], default: usize) -> Vec<Planned> {
+    fn search(rows: &mut Vec<Planned>, selector: u16, cases: &[usize], low: usize, high: usize) {
+        if high - low <= LINEAR_SEARCH_CASES {
+            for case in low..high - 1 {
+                rows.push(compare(Binary::Equal, selector, case as u32, Target::Pc(cases[case])));
+            }
+            rows.push(row((codes::GOTO, 0, codes::W64, codes::REGISTER), [0; ZEROED_ROW_HOLES], Some(cases[high - 1])));
+            return;
+        }
+        let middle = (low + high) / BINARY_SEARCH_SPLIT;
+        let split = rows.len();
+        rows.push(compare(Binary::GreaterEqualUnsigned, selector, middle as u32, Target::Row(0)));
+        search(rows, selector, cases, low, middle);
+        rows[split].taken = Some(Target::Row(rows.len()));
+        search(rows, selector, cases, middle, high);
+    }
+    let mut rows = Vec::new();
+    if cases.is_empty() {
+        rows.push(row((codes::GOTO, 0, codes::W64, codes::REGISTER), [0; ZEROED_ROW_HOLES], Some(default)));
+        return rows;
+    }
+    rows.push(compare(Binary::GreaterEqualUnsigned, selector, cases.len() as u32, Target::Pc(default)));
+    search(&mut rows, selector, cases, 0, cases.len());
+    rows
+}
+
+/// A row name, interned for the life of the process: the names are a fixed, small set.
+pub(super) fn leak(name: String) -> &'static str {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static NAMES: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    let mut names = NAMES.get_or_init(Default::default).lock().expect("the name table");
+    if let Some(name) = names.get(&name) {
+        return name;
+    }
+    let interned: &'static str = Box::leak(name.clone().into_boxed_str());
+    names.insert(name, interned);
+    interned
+}
+
+/// The rows of `operation`, or `None` for one without rows yet.
+pub(super) fn numeric(instruction: WideInstruction, operation: WasmOperation) -> Option<Vec<Planned>> {
+    let target = || Some(instruction.jump_target() as usize);
+    let (a, b) = (instruction.a(), instruction.b());
+    let binary = |operator: Binary, width, right: Operand, destination: u16, left: u16| {
+        let (shape, right) = match right {
+            Operand::Register(register) => (codes::REGISTER, slot(register)),
+            Operand::Constant(value) => (codes::IMMEDIATE, word(width, value)),
+        };
+        row((codes::BINARY, operator as u32, width_code(width), shape), [slot(destination), slot(left), right], None)
+    };
+    let branch = |operator: Binary, width, left: u16, right: Operand| {
+        let (shape, right) = match right {
+            Operand::Register(register) => (codes::REGISTER, slot(register)),
+            Operand::Constant(value) => (codes::IMMEDIATE, word(width, value)),
+        };
+        row((codes::JUMP_IF, operator as u32, width_code(width), shape), [0, slot(left), right], target())
+    };
+    Some(match operation {
+        WasmOperation::Binary { operator, width, form } if form.branches() => {
+            vec![branch(operator, width, form.left(instruction), form.right(instruction))]
+        }
+        WasmOperation::Binary { operator, width, form } => {
+            vec![binary(operator, width, form.right(instruction), a, form.left(instruction))]
+        }
+        WasmOperation::Unary { operator, width } => {
+            vec![row((codes::UNARY, operator as u32, width_code(width), codes::REGISTER), [slot(a), slot(b), 0], None)]
+        }
+        WasmOperation::Test { nonzero } => {
+            let operator = if nonzero { Binary::NotEqual } else { Binary::Equal };
+            vec![branch(operator, Width::I32, a, Operand::Constant(0))]
+        }
+        WasmOperation::AddBranch => vec![
+            binary(Binary::Add, Width::I32, Operand::Constant(i64::from(instruction.c() as i16)), a, b),
+            branch(Binary::NotEqual, Width::I32, a, Operand::Constant(0)),
+        ],
+        WasmOperation::BitField => vec![
+            binary(Binary::ShiftRightUnsigned, Width::I32, Operand::Constant(i64::from(instruction.c() as i16)), a, b),
+            binary(Binary::And, Width::I32, Operand::Constant(i64::from(instruction.imm() as i32)), a, a),
+        ],
+        WasmOperation::FloatBinary { operator, float } => {
+            vec![row((codes::FLOAT_BINARY, operator as u32, float_code(float), codes::REGISTER), [slot(a), slot(b), slot(instruction.c())], None)]
+        }
+        WasmOperation::FloatUnary { operator, float } => {
+            vec![row((codes::FLOAT_UNARY, operator as u32, float_code(float), codes::REGISTER), [slot(a), slot(b), 0], None)]
+        }
+        WasmOperation::Convert { operator } => {
+            vec![row((codes::CONVERT, operator as u32, codes::W64, codes::REGISTER), [slot(a), slot(b), 0], None)]
+        }
+    })
+}
+
+/// The code of a scalar access in the row library (`ACCESSES`).
+pub(super) fn access_code(access: Access) -> Option<u32> {
+    let ty = match access.ty {
+        quench_runtime::WasmType::I32 => codes::T_I32,
+        quench_runtime::WasmType::I64 => codes::T_I64,
+        quench_runtime::WasmType::F32 => codes::T_F32,
+        quench_runtime::WasmType::F64 => codes::T_F64,
+        _ => return None,
+    };
+    codes::ACCESSES.iter().position(|&code| code == (ty, access.bytes, access.signed)).map(|index| index as u32)
+}
+
+/// The rows of a load or store of the memory the frame runs over: `a = load[b][c + imm]`,
+/// `store[b][c + imm] = a`, `b` naming that memory (`plan` admits no other binding). An offset
+/// past 31 bits, which the row's 32-bit hole cannot hold, has none.
+pub(super) fn memory(instruction: WideInstruction, memory: Memory) -> Option<Vec<Planned>> {
+    let (kind, access) = match memory {
+        Memory::Load(access) => (codes::LOAD, access),
+        Memory::Store(access) => (codes::STORE, access),
+        _ => return None,
+    };
+    let offset = instruction.imm();
+    (offset <= i32::MAX as u32).then_some(())?;
+    let holes = [slot(instruction.a()), slot(instruction.c()), u64::from(offset)];
+    Some(vec![row((kind, access_code(access)?, codes::W64, codes::REGISTER), holes, None)])
+}
+
+/// The row of a direct call (`Call::Known`) of the defined function `callee`: the result to
+/// `destination`, the arguments from `window`. A stitched callee is called through its entry cell
+/// (`CALL`). An unstitched one runs in the VM through the callout (`CALL_VM`: its index in hole
+/// FOURTH, the callout in hole B, the length's offset in hole A's high word). The VM may grow the
+/// memory, so that row is planned only where the base is stable.
+pub(super) fn known_call(destination: u16, window: u16, callee: usize, world: &World<'_>) -> Option<Planned> {
+    let length = u64::try_from(CONTEXT_MEMORY_LENGTH).ok()?;
+    if let Some(cell) = (world.callee)(callee) {
+        let holes = [slot(destination), slot(window), cell];
+        // A callee that may grow the memory makes the row reload the base and length: the length
+        // comes from the context, at hole `HOLE_FOURTH` (`reload_memory`, `wasm_rows.rs`). One that
+        // cannot keeps them (`CALL_KEEP`), and its row reads no length.
+        if world.grows_memory.len() > callee && !world.grows_memory.contains(callee) {
+            return Some(row((codes::CALL_KEEP, 0, codes::W64, codes::REGISTER), holes, None));
+        }
+        let mut call = row((codes::CALL, 0, codes::W64, codes::REGISTER), holes, None);
+        call.holes[EXTRA_HOLE] = length;
+        return Some(call);
+    }
+    if !world.memory_stable {
+        return None;
+    }
+    let holes = [slot(destination), slot(window) | length << HIGH_HALF_SHIFT, world.vm_call, u64::try_from(callee).ok()?];
+    let name = leak(codes::wasm_name((codes::CALL_VM, 0, codes::W64, codes::REGISTER)));
+    Some(Planned { stencil: name, holes: padded_holes(holes), taken: None })
+}
+
+/// The rows of the instruction at `pc`, or `None` where one has no rows yet. `constant` gives a
+/// constant's frame word, `None` for one a row cannot hold (a vector); `memory_slot` is the
+/// instance binding of the memory the entry passes (`WasmEntry`'s base and length), whose
+/// binding instruction then places nothing.
+pub(super) fn plan(
+    pc: usize,
+    instructions: &[WideInstruction],
+    returns: bool,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
+    let instruction = instructions[pc];
+    let Some(step) = Step::of(instruction.op(), instruction.imm()) else {
+        return wasm_stitch_simd_more::simd_more(pc, instruction, world);
+    };
+    quench_runtime::staged::wasm_step::dispatch(&mut Rows { instructions, returns, world }, pc, instruction, step)
+}

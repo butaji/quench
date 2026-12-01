@@ -72,43 +72,9 @@ impl Heap {
         heap.set_memory_policy(policy);
         let slots = reader.len()?;
         for index in 0..slots {
-            let cell = if reader.bool()? { Some(Cell::read_snapshot(reader)?) } else { None };
-            let live = cell.is_some();
-            if cell.as_ref().is_some_and(Cell::has_weak_entries) {
-                heap.weak_cells.push(index as u32);
-            }
-            heap.slots.push(Slot { cell });
-            let (word, bit) = slot_bit(index);
-            if word == heap.marks.len() {
-                heap.marks.push(AtomicU64::new(0));
-            }
-            let slab = index / SLOTS_PER_SLAB;
-            if heap.free_by_slab.len() == slab {
-                heap.free_by_slab.push(FreeSlotBitmap::default());
-            }
-            if live {
-                // Restoration owns the heap exclusively; parallel marking begins
-                // only after publication. No atomic read-modify-write is needed.
-                *heap.marks[word].get_mut() |= bit;
-            } else {
-                if heap.free_by_slab[slab].is_empty() {
-                    heap.free_slabs.push(slab as u32);
-                }
-                heap.free_by_slab[slab].insert(index % SLOTS_PER_SLAB);
-                super::buffer_bytes::bump_view_epoch();
-                heap.free_slots += 1;
-            }
+            Self::read_slot(&mut heap, reader, index)?;
         }
-        read_records(reader, &mut heap.object_records, Object::read_snapshot)?;
-        read_records(reader, &mut heap.array_records, ArrayObject::read_snapshot)?;
-        read_records(reader, &mut heap.function_records, FunctionRecord::read_snapshot)?;
-        read_records(reader, &mut heap.promise_records, PromiseCell::read_snapshot)?;
-        read_records(reader, &mut heap.iterator_records, IteratorRecord::read_snapshot)?;
-        read_records(reader, &mut heap.collection_records, CollectionRecord::read_snapshot)?;
-        read_records(reader, &mut heap.environment_records, EnvironmentRecord::read_snapshot)?;
-        read_records(reader, &mut heap.symbol_records, SymbolData::read_snapshot)?;
-        read_records(reader, &mut heap.string_records, JsString::read_snapshot)?;
-        read_records(reader, &mut heap.small_strings, |reader| Ok(small_strings::SmallParts::written(JsString::read_snapshot(reader)?)))?;
+        Self::read_record_spaces(&mut heap, reader)?;
         heap.properties = crate::value_vec::ValueArena::read_snapshot(reader)?;
         heap.refresh_store_watch();
         heap.roots = root::RootTable::read_snapshot(reader)?;
@@ -122,6 +88,52 @@ impl Heap {
         heap.settle_restored_pacing();
         heap.register_restored_prototypes();
         Ok(heap)
+    }
+
+    /// Restores one slot: its cell, and the marks, free bitmap and free count that name it.
+    fn read_slot(heap: &mut Self, reader: &mut Reader<'_>, index: usize) -> SnapshotResult<()> {
+        let cell = if reader.bool()? { Some(Cell::read_snapshot(reader)?) } else { None };
+        let live = cell.is_some();
+        if cell.as_ref().is_some_and(Cell::has_weak_entries) {
+            heap.weak_cells.push(index as u32);
+        }
+        heap.slots.push(Slot { cell });
+        let (word, bit) = slot_bit(index);
+        if word == heap.marks.len() {
+            heap.marks.push(AtomicU64::new(0));
+        }
+        let slab = index / SLOTS_PER_SLAB;
+        if heap.free_by_slab.len() == slab {
+            heap.free_by_slab.push(FreeSlotBitmap::default());
+        }
+        if live {
+            // Restoration owns the heap exclusively; parallel marking begins
+            // only after publication. No atomic read-modify-write is needed.
+            *heap.marks[word].get_mut() |= bit;
+        } else {
+            if heap.free_by_slab[slab].is_empty() {
+                heap.free_slabs.push(slab as u32);
+            }
+            heap.free_by_slab[slab].insert(index % SLOTS_PER_SLAB);
+            super::buffer_bytes::bump_view_epoch();
+            heap.free_slots += 1;
+        }
+        Ok(())
+    }
+
+    /// Restores every record space in the order `write_snapshot` wrote them.
+    fn read_record_spaces(heap: &mut Self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
+        read_records(reader, &mut heap.object_records, Object::read_snapshot)?;
+        read_records(reader, &mut heap.array_records, ArrayObject::read_snapshot)?;
+        read_records(reader, &mut heap.function_records, FunctionRecord::read_snapshot)?;
+        read_records(reader, &mut heap.promise_records, PromiseCell::read_snapshot)?;
+        read_records(reader, &mut heap.iterator_records, IteratorRecord::read_snapshot)?;
+        read_records(reader, &mut heap.collection_records, CollectionRecord::read_snapshot)?;
+        read_records(reader, &mut heap.environment_records, EnvironmentRecord::read_snapshot)?;
+        read_records(reader, &mut heap.symbol_records, SymbolData::read_snapshot)?;
+        read_records(reader, &mut heap.string_records, JsString::read_snapshot)?;
+        read_records(reader, &mut heap.small_strings, |reader| Ok(small_strings::SmallParts::written(JsString::read_snapshot(reader)?)))?;
+        Ok(())
     }
 
     /// Registers every restored prototype with a subject of its own (a snapshot keeps no

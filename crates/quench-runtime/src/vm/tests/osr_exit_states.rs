@@ -275,12 +275,7 @@ print(t + " " + s.toFixed(6));
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_exits_at_effectful_calls_with_live_state_written_back() {
-    crate::vm::tier_policy::force_admission();
-    let program = Engine::compile(crate::ExecutionRequest::script(
-        r#"
+const EFFECTFUL_CALLS_SOURCE: &str = r#"
           let calls = 0;
           let didThrow = false;
           const sentinel = {};
@@ -316,10 +311,22 @@ fn shared_osr_exits_at_effectful_calls_with_live_state_written_back() {
           print(caught);
           print(calls);
           print(total);
-        "#,
+        "#;
+
+#[cfg(not(quench_profiled))]
+fn effectful_calls_program() -> crate::ResidualProgram {
+    Engine::compile(crate::ExecutionRequest::script(
+        EFFECTFUL_CALLS_SOURCE,
         "osr-effectful-call-boundary.js",
     ))
     .unwrap();
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_exits_at_effectful_calls_with_live_state_written_back() {
+    crate::vm::tier_policy::force_admission();
+    let program = effectful_calls_program();
     let function_id = program
         .functions
         .iter()

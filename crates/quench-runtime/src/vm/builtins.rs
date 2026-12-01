@@ -154,6 +154,21 @@ impl Vm {
         if scope == RealmScope::Core {
             return Ok(());
         }
+        self.install_object_array_and_collections(program)?;
+        self.install_iterators_and_immutable_globals(program)?;
+        self.install_date_regexp_and_host(program)?;
+        let symbol = self.install_symbol_constructor(program)?;
+        self.install_symbol_prototype(program, symbol)?;
+        self.install_function_prototype_has_instance()?;
+        self.install_symbol_globals(program, symbol)?;
+        let string = self.install_disposable_stacks_with_string(program)?;
+        self.install_string_and_global_object(program, string)?;
+        self.install_intl_uri_and_namespaces(program)?;
+        self.install_webassembly_and_temporal(program)?;
+        Ok(())
+    }
+
+    fn install_object_array_and_collections(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         self.install_object(program)?;
         self.install_console(program)?;
         self.install_array(program)?;
@@ -169,6 +184,10 @@ impl Vm {
         }
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_collections");
+        Ok(())
+    }
+
+    fn install_iterators_and_immutable_globals(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         self.install_iterators(program)?;
         let native_iterator_close = self.native_value(Native::IteratorClose);
         self.global(
@@ -198,6 +217,10 @@ impl Vm {
             crate::bytecode::WITH_EXIT_BINDING,
             native_with_exit,
         )?;
+        Ok(())
+    }
+
+    fn install_date_regexp_and_host(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         if let Some(install) = self.builtins.date {
             install(self, program)?;
         }
@@ -211,6 +234,10 @@ impl Vm {
         }
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_date_regexp_realms");
+        Ok(())
+    }
+
+    fn install_symbol_constructor(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
         let symbol = self.native_value(Native::Symbol);
         self.set_builtin_function_name(symbol, "Symbol")?;
         self.install_native_rows(program, symbol, super::native_rows::Holder::SymbolConstructor)?;
@@ -222,6 +249,10 @@ impl Vm {
             self.well_known_symbols.insert(well_known, value);
             self.set_named_constant(program, symbol, name, value)?;
         }
+        Ok(symbol)
+    }
+
+    fn install_symbol_prototype(&mut self, program: &ResidualProgram, symbol: Value) -> Result<(), JsError> {
         let symbol_prototype_atom = self.prototype_atom();
         let symbol_prototype = self.get_property(program, symbol, symbol_prototype_atom)?;
         self.realm
@@ -259,6 +290,10 @@ impl Vm {
                 setter: None,
             },
         );
+        Ok(())
+    }
+
+    fn install_function_prototype_has_instance(&mut self) -> Result<(), JsError> {
         let has_instance_symbol = self.well_known_symbols[WellKnownSymbol::HasInstance];
         let has_instance = self.native_value(Native::FunctionPrototypeHasInstance);
         self.set_builtin_function_name(has_instance, "[Symbol.hasInstance]")?;
@@ -275,6 +310,10 @@ impl Vm {
                 setter: None,
             },
         );
+        Ok(())
+    }
+
+    fn install_symbol_globals(&mut self, program: &ResidualProgram, symbol: Value) -> Result<(), JsError> {
         if self.builtins.collections.is_some() {
             self.install_lazy_builtin_namespace(program, "FinalizationRegistry", Native::FinalizationRegistryInitialize)?;
         }
@@ -283,6 +322,10 @@ impl Vm {
         self.install_abstract_module_source(program)?;
         self.global(program, "Symbol", symbol)?;
         self.install_family_symbols(program)?;
+        Ok(())
+    }
+
+    fn install_disposable_stacks_with_string(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
         let native_disposable_stack = self.native_value(Native::DisposableStack);
         let native_async_disposable_stack = self.native_value(Native::AsyncDisposableStack);
         self.install_disposable_stacks(
@@ -295,6 +338,10 @@ impl Vm {
         let string = self.native_value(Native::String);
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_symbols_disposal");
+        Ok(string)
+    }
+
+    fn install_string_and_global_object(&mut self, program: &ResidualProgram, string: Value) -> Result<(), JsError> {
         self.install_string(program, string)?;
         self.install_native_rows(program, string, super::native_rows::Holder::StringConstructor)?;
         self.global(program, "String", string)?;
@@ -303,6 +350,10 @@ impl Vm {
         self.install_number(program)?;
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_core_builtins");
+        Ok(())
+    }
+
+    fn install_intl_uri_and_namespaces(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         self.install_lazy_builtin_namespace(program, "Intl", Native::IntlInitialize)?;
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_intl");
@@ -330,6 +381,10 @@ impl Vm {
         }
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("runtime_before_webassembly");
+        Ok(())
+    }
+
+    fn install_webassembly_and_temporal(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         #[cfg(feature = "wasm")]
         self.install_lazy_builtin_namespace(program, "WebAssembly", Native::WebAssemblyInitialize)?;
         #[cfg(feature = "profile-memory")]

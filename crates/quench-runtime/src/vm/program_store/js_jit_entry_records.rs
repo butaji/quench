@@ -218,15 +218,7 @@ impl ProgramStore {
                 .as_mut()
                 .and_then(|diagnostics| diagnostics.get_mut(&key))
             {
-                counters.parameter_count = parameter_count;
-                if let Some(numeric) = numeric {
-                    counters.entries = counters.entries.saturating_add(1);
-                    counters.numeric_entries = counters
-                        .numeric_entries
-                        .saturating_add(u64::from(numeric));
-                } else {
-                    counters.lane_entries = counters.lane_entries.saturating_add(1);
-                }
+                update_js_jit_counters(counters, parameter_count, numeric);
             }
             return;
         }
@@ -376,5 +368,17 @@ impl ProgramStore {
         {
             counters.native_entries = counters.native_entries.saturating_add(1);
         }
+    }
+}
+
+fn update_js_jit_counters(counters: &mut JsJitCounters, parameter_count: u16, numeric: Option<bool>) {
+    counters.parameter_count = parameter_count;
+    if let Some(numeric) = numeric {
+        counters.entries = counters.entries.saturating_add(1);
+        counters.numeric_entries = counters
+            .numeric_entries
+            .saturating_add(u64::from(numeric));
+    } else {
+        counters.lane_entries = counters.lane_entries.saturating_add(1);
     }
 }

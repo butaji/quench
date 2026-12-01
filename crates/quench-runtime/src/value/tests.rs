@@ -71,6 +71,14 @@ fn value_is_one_machine_word() {
 
 #[test]
 fn values_round_trip() {
+    numbers_and_legacy_heap_references_round_trip();
+    direct_object_and_array_values_round_trip();
+    direct_function_promise_and_iterator_values_round_trip();
+    direct_symbol_collection_and_await_values_round_trip();
+}
+
+/// Numbers, booleans and the legacy heap index round-trip.
+fn numbers_and_legacy_heap_references_round_trip() {
     for value in [0.0, -0.0, 1.5, f64::INFINITY, f64::NAN] {
         let round = Value::number(value).as_number().unwrap();
         assert!(round == value || round.is_nan() && value.is_nan());
@@ -81,6 +89,10 @@ fn values_round_trip() {
         Value::heap(42).heap_reference(),
         Some(super::HeapReference::LegacySlot(42))
     );
+}
+
+/// Direct object and array values keep their index and record reference.
+fn direct_object_and_array_values_round_trip() {
     let direct_object = Value::direct_object(42);
     assert_eq!(direct_object.heap_index(), Some(42));
     assert_eq!(direct_object.direct_object_index(), Some(42));
@@ -109,6 +121,10 @@ fn values_round_trip() {
     // A function may be the IsHTMLDDA object, so truthiness never answers for one.
     assert!(!direct_function.is_record());
     assert!(direct_object.is_record() && direct_array.is_record());
+}
+
+/// Direct function, promise and iterator values keep their own index and record.
+fn direct_function_promise_and_iterator_values_round_trip() {
     let direct_promise = Value::direct_promise(42);
     assert_eq!(direct_promise.direct_promise_index(), Some(42));
     assert_eq!(direct_promise.direct_object_index(), None);
@@ -133,6 +149,10 @@ fn values_round_trip() {
         direct_symbol.heap_reference(),
         Some(super::HeapReference::SymbolRecord(42))
     );
+}
+
+/// Direct symbol, collection and await values, and integer pairs, round-trip.
+fn direct_symbol_collection_and_await_values_round_trip() {
     let direct_collection = Value::direct_collection(43);
     assert_eq!(direct_collection.direct_collection_index(), Some(43));
     assert_eq!(direct_collection.direct_iterator_index(), None);
@@ -200,22 +220,23 @@ fn length_encoding_matches_number_at_representation_boundaries() {
     }
 }
 
+fn check(number: f64) {
+    let encoded = Value::number(number);
+    let decoded = encoded.as_number().unwrap();
+    if number.is_nan() {
+        assert_eq!(encoded.to_bits(), super::CANONICAL_NAN);
+    } else {
+        assert_eq!(decoded.to_bits(), number.to_bits());
+        let integer = number.fract() == 0.0
+            && number >= f64::from(i32::MIN)
+            && number <= f64::from(i32::MAX)
+            && !(number == 0.0 && number.is_sign_negative());
+        assert_eq!(encoded.as_int().is_some(), integer, "{number:?}");
+    }
+}
+
 #[test]
 fn number_encoding_preserves_arbitrary_float_bits_and_integer_boundaries() {
-    fn check(number: f64) {
-        let encoded = Value::number(number);
-        let decoded = encoded.as_number().unwrap();
-        if number.is_nan() {
-            assert_eq!(encoded.to_bits(), super::CANONICAL_NAN);
-        } else {
-            assert_eq!(decoded.to_bits(), number.to_bits());
-            let integer = number.fract() == 0.0
-                && number >= f64::from(i32::MIN)
-                && number <= f64::from(i32::MAX)
-                && !(number == 0.0 && number.is_sign_negative());
-            assert_eq!(encoded.as_int().is_some(), integer, "{number:?}");
-        }
-    }
     for number in [
         0.0,
         -0.0,

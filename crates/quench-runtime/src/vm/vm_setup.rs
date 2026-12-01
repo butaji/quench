@@ -7,6 +7,19 @@ impl Vm {
         if program.is_module() {
             return Ok(());
         }
+        if program.functions.first().is_none() {
+            return Ok(());
+        }
+        self.check_global_lexical_conflicts(program)?;
+        self.declare_global_lexical_names(program)?;
+        self.declare_global_functions(program)?;
+        self.declare_global_vars(program)?;
+        self.map_global_lexical_slots(program);
+        Ok(())
+    }
+
+    /// Fails the instantiation when a global lexical name exists already or conflicts with a restricted property.
+    fn check_global_lexical_conflicts(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         let Some(root) = program.functions.first() else {
             return Ok(());
         };
@@ -30,6 +43,14 @@ impl Vm {
                     .map(|_| ());
             }
         }
+        Ok(())
+    }
+
+    /// Declares the script's or module's lexical names, and checks them against its var names.
+    fn declare_global_lexical_names(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+        let Some(root) = program.functions.first() else {
+            return Ok(());
+        };
         let declared = root
             .global_lexical_atoms()
             .iter()
@@ -63,28 +84,42 @@ impl Vm {
                 self.bind_global_lexical(atom, Value::DELETED);
             }
         }
+        Ok(())
+    }
+
+    /// Declares a global function whose name the global object lacks: a writable, enumerable data property.
+    fn create_global_function(&mut self, program: &ResidualProgram, atom: Atom, key: PropertyKey) -> Result<(), JsError> {
+        if self
+            .object_data(self.realm.globals)
+            .is_some_and(|object| !object.is_extensible())
+        {
+            return Err(self.type_error(program, "cannot declare global function".into()));
+        }
+        self.set_property(self.realm.globals, atom, Value::UNDEFINED)?;
+        self.set_property_attributes(
+            self.realm.globals,
+            key,
+            PropertyAttributes {
+                writable: true,
+                enumerable: true,
+                configurable: false,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
+        Ok(())
+    }
+
+    /// Declares the script's or module's global functions on the global object.
+    fn declare_global_functions(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+        let Some(root) = program.functions.first() else {
+            return Ok(());
+        };
         for atom in root.global_function_atoms().iter().copied() {
             let key = PropertyKey::string(atom);
             let Some(attributes) = self.property_attributes(self.realm.globals, key) else {
-                if self
-                    .object_data(self.realm.globals)
-                    .is_some_and(|object| !object.is_extensible())
-                {
-                    return Err(self.type_error(program, "cannot declare global function".into()));
-                }
-                self.set_property(self.realm.globals, atom, Value::UNDEFINED)?;
-                self.set_property_attributes(
-                    self.realm.globals,
-                    key,
-                    PropertyAttributes {
-                        writable: true,
-                        enumerable: true,
-                        configurable: false,
-                        accessor: false,
-                        getter: None,
-                        setter: None,
-                    },
-                );
+                self.create_global_function(program, atom, key)?;
                 continue;
             };
             if attributes.configurable {
@@ -104,6 +139,14 @@ impl Vm {
                 return Err(self.type_error(program, "cannot declare global function".into()));
             }
         }
+        Ok(())
+    }
+
+    /// Declares the script's or module's global vars on the global object.
+    fn declare_global_vars(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+        let Some(root) = program.functions.first() else {
+            return Ok(());
+        };
         for atom in root.global_var_atoms().iter().copied() {
             if self.own_property(self.realm.globals, atom).is_some() {
                 continue;
@@ -128,7 +171,6 @@ impl Vm {
                 },
             )?;
         }
-        self.map_global_lexical_slots(program);
         Ok(())
     }
 
@@ -152,6 +194,15 @@ impl Vm {
         self.specialized = program.specialized;
         // Every intrinsic names a value of the heap the reset discards; a new realm can reuse
         // a discarded realm's identity, which must not find the old one's intrinsics.
+        self.reset_realm_intrinsics();
+        self.reset_shapes_and_proofs();
+        self.reset_atom_tables(program);
+        self.reset_call_and_field_caches(program);
+        self.reset_program_tables(program);
+        self.install_fresh_realm(program, scope)
+    }
+    /// Resets the realm's intrinsics and its prototype-free state for the new program.
+    fn reset_realm_intrinsics(&mut self) {
         self.realm.intrinsics = Default::default();
         // The snapshot contains heap values, shapes and atom ids from one realm.
         // A host may build a builtin before sealing the replacement realm.
@@ -179,6 +230,10 @@ impl Vm {
         self.eval_script_context = false;
         self.set_construct_target(None);
         self.realm.promise = Default::default();
+    }
+
+    /// Resets the shape table to its root and forgets the shape proofs and memos.
+    fn reset_shapes_and_proofs(&mut self) {
         self.shapes.truncate(1);
         self.shape_constructors.clear();
         // The kept root forgets its transitions along with the index.
@@ -207,6 +262,10 @@ impl Vm {
         self.promise_then_memo.take();
         self.heap.dependencies_mut().retire_all();
         self.enumerable_keys.clear(); self.enumerable_key_lists.clear(); self.enumerable_key_value_lists.clear(); self.heap.clear_string_atoms(); self.concat_memo.clear();
+    }
+
+    /// Resets the atom tables to the program's atoms and interns the runtime's own.
+    fn reset_atom_tables(&mut self, program: &Rc<ResidualProgram>) {
         // The sealed holders and their shapes belong to the discarded heap.
         self.startup_intrinsics = Default::default();
         self.atom_text = program.atoms.clone();
@@ -231,6 +290,10 @@ impl Vm {
             self.index_atom(Self::atom_hash_str(name), id as Atom, name);
         }
         self.runtime_atoms = self.intern_runtime_atoms();
+    }
+
+    /// Resets the call target, field and method caches for the program's sites.
+    fn reset_call_and_field_caches(&mut self, program: &Rc<ResidualProgram>) {
         self.field_caches = site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
         self.field_cache_writes = Some(Vec::new());
         program.prime_loop_decoding();
@@ -262,6 +325,10 @@ impl Vm {
         self.private_homes.clear();
         // The heap reset discards every class closure, and so every private home.
         self.private_classes.clear();
+    }
+
+    /// Installs the program's table and the first cache layout.
+    fn reset_program_tables(&mut self, program: &Rc<ResidualProgram>) {
         self.programs.reset(program.clone());
         self.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
         self.instanceof_inheriting_holders = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
@@ -292,6 +359,10 @@ impl Vm {
         // The new table moved every pointer into the old one; the layouts now locate its sites.
         self.active_program = ProgramId::MAIN;
         self.field_caches_moved();
+    }
+
+    /// Installs the fresh realm: its global object, its program constants and its builtins.
+    fn install_fresh_realm(&mut self, program: &Rc<ResidualProgram>, scope: builtins::RealmScope) -> Result<(), JsError> {
         self.typed_array_proto = Value::NULL;
         self.finalization_registry_proto = Value::NULL;
         self.temporal_plain_date_proto = Value::NULL;

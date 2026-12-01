@@ -203,101 +203,10 @@ impl Facts {
         self.twice.extend_from_slice(twice);
     }
 }
+#[path = "facts/lattice.rs"]
+mod lattice;
+pub(crate) use lattice::*;
 
-/// Joins the `incoming` types into the `known` row, widening a range that grows where `widening`;
-/// whether the row changed. Most edges bring a row equal to the one held, register by register:
-/// the join of equal types is the type, so only differing registers join.
-fn join_types(known: &mut [Type], incoming: &[Type], widening: bool) -> bool {
-    let mut changed = false;
-    for (known, incoming) in known.iter_mut().zip(incoming) {
-        if *known == *incoming { continue; }
-        let joined = if widening { known.widen(*incoming) } else { known.join(*incoming) };
-        changed |= joined != *known;
-        *known = joined;
-    }
-    changed
-}
-
-/// Meets the relation rows `known` with `theirs`, those of an incoming state, where both hold
-/// rows: a relation the incoming state does not keep is lost; whether one was.
-fn meet_relations(known: [&mut Vec<Option<Register>>; 5], theirs: [&[Option<Register>]; 5]) -> bool {
-    let mut changed = false;
-    for (rows, theirs) in known.into_iter().zip(theirs) {
-        let Some(known) = rows.get_mut(..theirs.len()) else { continue };
-        if known == theirs { continue; }
-        for (known, theirs) in known.iter_mut().zip(theirs) {
-            changed |= lengths::meet(known, *theirs);
-        }
-    }
-    changed
-}
-
-/// Narrows the row `types` of the block led by `pc` to the contracts held there; whether one did.
-fn hold_contracts(contracts: &[Contract], pc: usize, types: &mut [Type]) -> bool {
-    let mut changed = false;
-    for &(_, register, required) in contracts.iter().filter(|(at, _, _)| *at == pc) {
-        let known = &mut types[usize::from(register)];
-        if !known.is_subtype(required) {
-            *known = required;
-            changed = true;
-        }
-    }
-    changed
-}
-
-/// Where control goes after an instruction under the lowering this models.
-enum Flow {
-    /// The next instruction.
-    Next,
-    /// The explicit jump target; conditional fallthrough is handled separately.
-    To(usize),
-    /// Leaves the function's native code.
-    Leaves,
-    /// Each entry of a branch table (`bytecode::branch_table_entries`).
-    Table,
-}
-
-fn register(operand: Operand) -> Option<Register> {
-    (operand.kind()? == OperandKind::Register).then(|| operand.register_index()).flatten()
-}
-
-/// The semantic type of an operand, independent of its selected machine view.
-pub(crate) fn operand_type(constants: &[Constant], operand: Operand, register_type: impl Fn(Register) -> Type) -> Type {
-    match operand.kind() {
-        Some(OperandKind::Register) => register_type(operand.payload()),
-        Some(OperandKind::Constant) => constants.get(usize::from(operand.payload())).map_or(Type::ANY, constant_type),
-        _ => Type::ANY,
-    }
-}
-
-/// Whether a value of type `ty` is known to be no Number (a string, a boolean, `null`): a relation
-/// reading it is no Number comparison.
-pub(crate) fn numberless(ty: Type) -> bool {
-    !ty.is_subtype(Type::NUMBER) && !Type::NUMBER.is_subtype(ty)
-}
-
-pub(crate) fn prove_number(types: &mut [Type], operands: [Operand; 2]) {
-    for register in operands.into_iter().filter_map(register) {
-        if !types.get(usize::from(register)).is_some_and(|ty| ty.is_subtype(Type::NUMBER)) {
-            set(types, register, Type::NUMBER);
-        }
-    }
-}
-
-fn set(types: &mut [Type], register: Register, ty: Type) {
-    if let Some(slot) = types.get_mut(usize::from(register)) {
-        *slot = ty;
-    }
-}
-
-/// Whether a binary `operator` yields a Boolean however it completes: an equality, a
-/// relation, `instanceof` or `in`.
-pub(crate) fn boolean_binary(operator: u32) -> bool {
-    use oxc_ast::ast::BinaryOperator;
-    quench_runtime::vm::operations::equality_operator(operator).is_some()
-        || quench_runtime::vm::operations::NumberRelation::from_operator(operator).is_some()
-        || [BinaryOperator::Instanceof, BinaryOperator::In].iter().any(|relation| *relation as u32 == operator)
-}
 
 /// Applies `instruction` to `types`; returns where control goes next. A call continues where
 /// the region makes native calls (`native_calls`), past which no object keeps its shape.

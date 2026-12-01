@@ -11,9 +11,7 @@ fn direct_field_plans_reject_dictionary_and_missing_receiver_shapes() {
 }
 
 #[cfg(feature = "jit")]
-#[test]
-fn checked_table_admits_once_without_admitting_receiver_handles() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+fn checked_table_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Function {
     let mut signature = Signature::new(isa.default_call_conv());
     signature.params.extend([AbiParam::new(types::I64); 3]);
     signature.returns.push(AbiParam::new(types::I64));
@@ -37,6 +35,14 @@ fn checked_table_admits_once_without_admitting_receiver_handles() {
     builder.ins().return_(&[deleted]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
+    native
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn checked_table_admits_once_without_admitting_receiver_handles() {
+    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let native = checked_table_function(&*isa);
     let guards = native.layout.blocks().flat_map(|block| native.layout.block_insts(block))
         .filter(|inst| native.dfg.insts[*inst].opcode() == ir::Opcode::Brif).count();
     // A receiver's family alone: a direct object's id names a record of the reservation.
@@ -61,9 +67,50 @@ fn checked_table_admits_once_without_admitting_receiver_handles() {
 }
 
 #[cfg(feature = "jit")]
+fn family_admission_function(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    ty: Option<quench_runtime::typed_ir::Type>,
+) -> ir::Function {
+    use quench_runtime::typed_ir::{BindingTime, Fact, Projection, Proof, Representation};
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.extend([AbiParam::new(types::I64); 2]);
+    signature.returns.push(AbiParam::new(types::I64));
+    let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
+    let mut context = FunctionBuilderContext::new();
+    let mut builder = FunctionBuilder::new(&mut native, &mut context);
+    let entry = builder.create_block();
+    builder.append_block_params_for_function_params(entry);
+    builder.switch_to_block(entry);
+    let parameters = builder.block_params(entry).to_vec();
+    let miss = builder.create_block();
+    let known = ty.map(|ty| {
+        Fact {
+            ty,
+            representation: Representation::Tagged,
+            binding: BindingTime::Dynamic,
+            proof: Proof::Definition,
+            projection: Projection::Exact,
+        }
+        .verified()
+        .unwrap()
+    });
+    let record = ObjectRecord::prove(&mut builder, parameters[1], parameters[0], known, miss);
+    let address = record.address(&mut builder);
+    builder.ins().return_(&[address]);
+    builder.switch_to_block(miss);
+    let deleted = builder
+        .ins()
+        .iconst(types::I64, Value::DELETED.to_bits() as i64);
+    builder.ins().return_(&[deleted]);
+    builder.seal_all_blocks();
+    builder.finalize(isa.frontend_config());
+    native
+}
+
+#[cfg(feature = "jit")]
 #[test]
 fn direct_family_admission_tests_the_family_alone() {
-    use quench_runtime::typed_ir::{BindingTime, Fact, Projection, Proof, Representation, Type};
+    use quench_runtime::typed_ir::Type;
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let layout = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT;
     // A direct object's id names a record of the reservation, whose base every native
@@ -76,28 +123,7 @@ fn direct_family_admission_tests_the_family_alone() {
         (Some(Type::direct_object(0).join(Type::language(quench_runtime::ValueType::Null))), 1),
         (Some(Type::direct_object(0).join(Type::language(quench_runtime::ValueType::Null).join(Type::language(quench_runtime::ValueType::Undefined)))), 1),
     ] {
-        let mut signature = Signature::new(isa.default_call_conv());
-        signature.params.extend([AbiParam::new(types::I64); 2]);
-        signature.returns.push(AbiParam::new(types::I64));
-        let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
-        let mut context = FunctionBuilderContext::new();
-        let mut builder = FunctionBuilder::new(&mut native, &mut context);
-        let entry = builder.create_block();
-        builder.append_block_params_for_function_params(entry);
-        builder.switch_to_block(entry);
-        let parameters = builder.block_params(entry).to_vec();
-        let miss = builder.create_block();
-        let known = ty.map(|ty| Fact { ty, representation: Representation::Tagged,
-            binding: BindingTime::Dynamic, proof: Proof::Definition, projection: Projection::Exact }
-            .verified().unwrap());
-        let record = ObjectRecord::prove(&mut builder, parameters[1], parameters[0], known, miss);
-        let address = record.address(&mut builder);
-        builder.ins().return_(&[address]);
-        builder.switch_to_block(miss);
-        let deleted = builder.ins().iconst(types::I64, Value::DELETED.to_bits() as i64);
-        builder.ins().return_(&[deleted]);
-        builder.seal_all_blocks();
-        builder.finalize(isa.frontend_config());
+        let native = family_admission_function(&*isa, ty);
         let guards = native.layout.blocks().flat_map(|block| native.layout.block_insts(block))
             .filter(|inst| native.dfg.insts[*inst].opcode() == ir::Opcode::Brif).count();
         assert_eq!(guards, expected_guards, "{ty:?}: {native}");

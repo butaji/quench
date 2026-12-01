@@ -7,6 +7,12 @@
 //! nothing to the program: each table entry the function makes already exists at the index
 //! the replay reaches, and each function nested in it already has its id and its range.
 
+mod recompile;
+mod verify_replay;
+#[cfg(feature = "verify-replay")]
+pub(crate) use verify_replay::verify;
+pub(super) use recompile::{wrapped_function, wrapped_arrow};
+pub(crate) use recompile::recompile_source;
 use crate::bytecode::Atom;
 pub(crate) use super::settled::Settled;
 use rustc_hash::FxHashMap;
@@ -713,24 +719,6 @@ pub(super) fn single_expression<'s, 'a>(
     }
 }
 
-/// The function `replay_wrapper` placed a plain function's source as.
-pub(super) fn wrapped_function<'s, 'a>(
-    program: &'s oxc_ast::ast::Program<'a>,
-) -> Option<&'s oxc_ast::ast::Function<'a>> {
-    match program.body.as_slice() {
-        [oxc_ast::ast::Statement::FunctionDeclaration(function)] => Some(function),
-        [oxc_ast::ast::Statement::ExportDefaultDeclaration(export)] => match &export.declaration {
-            oxc_ast::ast::ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
-                Some(function)
-            }
-            _ => None,
-        },
-        body => match single_expression(body)? {
-            oxc_ast::ast::Expression::FunctionExpression(function) => Some(function),
-            _ => None,
-        },
-    }
-}
 
 /// The arrow function a first-call chunk's text is, parenthesized.
 pub(super) fn wrapped_arrow_function<'s, 'a>(
@@ -755,31 +743,6 @@ fn wrapped_method_holder<'s, 'a>(
     }
 }
 
-/// The arrow `replay_wrapper` placed in the body of a constructor or method.
-pub(super) fn wrapped_arrow<'s, 'a>(
-    program: &'s oxc_ast::ast::Program<'a>,
-) -> Option<&'s oxc_ast::ast::ArrowFunctionExpression<'a>> {
-    let method = match single_expression(&program.body)? {
-        oxc_ast::ast::Expression::ClassExpression(class) => match class.body.body.as_slice() {
-            [oxc_ast::ast::ClassElement::MethodDefinition(method)] => &method.value,
-            _ => return None,
-        },
-        oxc_ast::ast::Expression::ObjectExpression(object) => match object.properties.as_slice() {
-            [oxc_ast::ast::ObjectPropertyKind::ObjectProperty(property)] => {
-                match &property.value {
-                    oxc_ast::ast::Expression::FunctionExpression(function) => function,
-                    _ => return None,
-                }
-            }
-            _ => return None,
-        },
-        _ => return None,
-    };
-    match single_expression(&method.body.as_ref()?.statements)? {
-        oxc_ast::ast::Expression::ArrowFunctionExpression(arrow) => Some(arrow),
-        _ => None,
-    }
-}
 
 /// A function of a finished program, compiled again, and the table entries it wrote.
 #[cfg_attr(not(feature = "verify-replay"), allow(dead_code))]
@@ -798,43 +761,6 @@ pub(crate) fn recompile(
     super::source_routes::routes().map_or_else(|| Err("source compilation is unavailable".to_owned()), |routes| (routes.recompile)(program, id))
 }
 
-pub(crate) fn recompile_source(
-    program: &crate::bytecode::ResidualProgram,
-    id: u32,
-) -> Result<Recompiled, String> {
-    let replay = program.replay.as_deref().ok_or("the program keeps no replay")?;
-    let function_replay = replay.functions.get(&id).ok_or("the function is not replayable")?;
-    let source = program.source.as_ref().ok_or("the program keeps no source")?;
-    if source.base != 0 {
-        return Err("the program keeps part of its compiled source".into());
-    }
-    let text: &str = &source.text;
-    let header = program.functions.get(id as usize).ok_or("no such function")?.header();
-    let (start, end) = function_replay
-        .call
-        .source_span(header.source_span)
-        .ok_or("the function has no source span")?;
-    let snippet = replay_snippet(program, text, replay, &function_replay.call, start, end)?;
-    // Sized as a program's parse is (`lazy_bodies::arena`, 32 bytes per source byte), so a large
-    // function's tree fits its first chunk instead of adding chunks past the 6 bytes per byte here.
-    let allocator = super::lazy_bodies::arena(&snippet.wrapped);
-    let mut parsed = parse_wrapped(&allocator, &snippet.wrapped, replay.source_type)?;
-    oxc_ast_visit::VisitMut::visit_program(&mut ShiftSpans(snippet.delta), &mut parsed.program);
-    let lazy_bodies = lazy_bodies_within(&replay.lazy_bodies, start, end);
-    super::lazy_bodies::stand_in(&allocator, &mut parsed.program, &lazy_bodies);
-    let atoms = ReplayAtoms { table: &program.atoms, index: &replay.atoms, specialized: replay.specialized };
-    let mut compiler = replay_compiler(program, replay, text, &atoms);
-    configure_replay(&mut compiler, program, replay, &parsed.program, snippet.delta);
-    configure_sites(&mut compiler, program, id, replay);
-    compiler.lazy_bodies = lazy_bodies;
-    compiler.seek(function_replay.entry);
-    compile_replayed_call(&mut compiler, &function_replay.call, &parsed.program, id)?;
-    let mut function = finish_replayed(&mut compiler, program, id, function_replay)?;
-    // The function making this one named it after compiling it.
-    function.inferred_name = header.inferred_name;
-    let entries = replay_entries(&compiler, program);
-    Ok(Recompiled { function, entries })
-}
 
 /// The source a replay of one function parses: its span wrapped as the call needs, and the
 /// shift that puts the parsed spans back at the source's offsets.
@@ -843,29 +769,6 @@ struct ReplaySnippet {
     delta: u32,
 }
 
-fn replay_snippet(
-    program: &crate::bytecode::ResidualProgram,
-    text: &str,
-    replay: &ProgramReplay,
-    call: &ReplayCall,
-    start: u32,
-    end: u32,
-) -> Result<ReplaySnippet, String> {
-    let snippet = text
-        .get(start as usize..end as usize)
-        .ok_or("the source span lies outside the source")?;
-    let strict = replay.module_goal
-        || match call {
-            ReplayCall::Plain(context) => context.inherited_strict,
-            ReplayCall::Arrow(context) => context.inherited_strict,
-            ReplayCall::ObjectMethod(context) => context.inherited_strict,
-            ReplayCall::ClassMethod(_) => true,
-        };
-    let (prefix, suffix) = replay_wrapper(call, strict);
-    let prefix = documented_prefix(program, text, start, prefix);
-    let delta = start.wrapping_sub(prefix.len() as u32);
-    Ok(ReplaySnippet { wrapped: format!("{prefix}{snippet}{suffix}"), delta })
-}
 
 fn parse_wrapped<'a>(
     allocator: &'a oxc_allocator::Allocator,
@@ -961,40 +864,6 @@ fn configure_sites<'p>(compiler: &mut super::Compiler<'p>, program: &'p crate::b
     compiler.name_shared_sites = super::NameSharedSites::Replay(&replay.name_shared_sites);
 }
 
-/// Compiles the wrapped source's function as `call` says the load compiled it: it must be
-/// function `id`, and compile without errors.
-fn compile_replayed_call(
-    compiler: &mut super::Compiler<'_>,
-    call: &ReplayCall,
-    program: &oxc_ast::ast::Program<'_>,
-    id: u32,
-) -> Result<(), String> {
-    let made = match call {
-        ReplayCall::Plain(context) => {
-            let function = wrapped_function(program).ok_or("the wrapped source holds no function")?;
-            compiler.compile_plain_function(function, context.clone())
-        }
-        ReplayCall::Arrow(context) => {
-            let arrow = wrapped_arrow(program).ok_or("the wrapped source holds no arrow")?;
-            compiler.compile_replayable_arrow(arrow, context.clone())
-        }
-        ReplayCall::ObjectMethod(context) => {
-            let function = wrapped_object_method(program).ok_or("the wrapped source holds no method")?;
-            compiler.compile_replayable_object_method(function, context.clone())
-        }
-        ReplayCall::ClassMethod(context) => {
-            let method = wrapped_class_method(program).ok_or("the wrapped source holds no method")?;
-            compiler.compile_replayable_class_method(method, context.clone())
-        }
-    };
-    if made != id {
-        return Err(format!("the replay compiled function {made}, not {id}"));
-    }
-    if let Some(error) = compiler.errors.first() {
-        return Err(format!("the replay failed to compile: {}", error.message));
-    }
-    Ok(())
-}
 
 /// The record of the replayed function, lowered and with its captures and rewrites applied.
 fn finish_replayed<'p>(
@@ -1078,74 +947,6 @@ impl ShiftSpans {
     }
 }
 
-/// Recompiles every replayable function of `program` and appends to the file named by
-/// the `replay` trace channel's path one line per function whose record or table entries differ from the
-/// load's, or that does not recompile, and one summary line.
-#[cfg(feature = "verify-replay")]
-pub(crate) fn verify(program: &crate::bytecode::ResidualProgram) {
-    use std::io::Write as _;
-    let Some(replay) = program.replay.as_deref() else {
-        return;
-    };
-    let Some(path) = crate::trace::Channel::Replay.value() else {
-        return;
-    };
-    let mut ids: Vec<u32> = replay.functions.keys().copied().collect();
-    ids.sort_unstable();
-    let mut lines = Vec::new();
-    let (mut same, mut differ, mut failed) = (0usize, 0usize, 0usize);
-    for id in ids {
-        let loaded = match program.functions[id as usize].record() {
-            Some(record) => format!("{record:?}"),
-            None => format!("{:?}", replay.released[&id]),
-        };
-        match recompile(program, id) {
-            Ok(recompiled) => {
-                let replayed = format!("{:?}", recompiled.function);
-                let entry = recompiled
-                    .entries
-                    .iter()
-                    .find(|(_, _, replayed, loaded)| replayed != loaded);
-                if replayed == loaded && entry.is_none() {
-                    same += 1;
-                    continue;
-                }
-                differ += 1;
-                let at = replayed
-                    .bytes()
-                    .zip(loaded.bytes())
-                    .position(|(a, b)| a != b)
-                    .unwrap_or(replayed.len().min(loaded.len()));
-                let window = |text: &str| {
-                    let start = at.saturating_sub(120);
-                    text.get(start..(at + 240).min(text.len())).unwrap_or("").to_owned()
-                };
-                lines.push(format!(
-                    "{{\"kind\":\"replay-differs\",\"program\":{:?},\"function\":{id},\"replayed\":{:?},\"loaded\":{:?},\"entry\":{:?}}}",
-                    program.source_name,
-                    window(&replayed),
-                    window(&loaded),
-                    entry
-                ));
-            }
-            Err(error) => {
-                failed += 1;
-                lines.push(format!(
-                    "{{\"kind\":\"replay-failed\",\"program\":{:?},\"function\":{id},\"error\":{:?}}}",
-                    program.source_name, error
-                ));
-            }
-        }
-    }
-    lines.push(format!(
-        "{{\"kind\":\"replay-summary\",\"program\":{:?},\"functions\":{},\"same\":{same},\"differ\":{differ},\"failed\":{failed}}}",
-        program.source_name,
-        program.functions.len()
-    ));
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = file.write_all((lines.join("\n") + "\n").as_bytes());
-    }
-}
 
 impl Default for super::NameSharedSites<'_> {
     /// A load's, which has given out none yet.

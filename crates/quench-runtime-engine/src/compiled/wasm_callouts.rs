@@ -93,9 +93,20 @@ pub(super) unsafe extern "C" fn import_callout(
     } else {
         context.import_callouts
     });
-    if !defined && !context.import_callout_counts.is_null() {
-        // SAFETY: this pointer is non-null only when the owning compiled
-        // program enabled diagnostic counters for the full native call.
+    if !defined {
+        note_import_target(context, function);
+    }
+    let called = unsafe { call_import_guarded(vm, context, function, args, out) };
+    refresh_memory_length(context, vm);
+    refresh_wasm_gc_records(context, vm);
+    finish_callout(context, called)
+}
+
+/// Notes the import `function` that a compiled call reaches, where its program counts those.
+fn note_import_target(context: &CallContext, function: u64) {
+    // SAFETY: this pointer is non-null only when the owning compiled
+    // program enabled diagnostic counters for the full native call.
+    if !context.import_callout_counts.is_null() {
         unsafe {
             note_import_callout_target(
                 context.import_callout_counts,
@@ -104,6 +115,17 @@ pub(super) unsafe extern "C" fn import_callout(
             );
         }
     }
+}
+
+/// Makes the VM's import call `function` for a compiled call, with no active context while the VM
+/// runs, and catches a panic.
+unsafe fn call_import_guarded(
+    vm: &mut Vm,
+    context: &CallContext,
+    function: u64,
+    args: *const u64,
+    out: *mut u64,
+) -> std::thread::Result<Result<(), JsError>> {
     // The VM's own code runs outside compiled code: no guard fault is ours.
     let active = ACTIVE_CONTEXT.with(|current| current.replace(std::ptr::null_mut()));
     let program = context.program;
@@ -126,7 +148,5 @@ pub(super) unsafe extern "C" fn import_callout(
         }
     }));
     ACTIVE_CONTEXT.with(|current| current.set(active));
-    refresh_memory_length(context, vm);
-    refresh_wasm_gc_records(context, vm);
-    finish_callout(context, called)
+    called
 }
