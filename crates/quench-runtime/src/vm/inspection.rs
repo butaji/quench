@@ -7,6 +7,19 @@ fn constructor_name_is_specific(name: &JsString) -> bool {
     !name.units().is_empty() && !name.units().iter().eq("Object".encode_utf16())
 }
 
+/// The class name of an iterator of `kind`.
+fn iterator_class_name(kind: &IteratorKind) -> &'static str {
+    match kind {
+        kind if kind.is_array_iterator() => "Array Iterator",
+        IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries => {
+            "Map Iterator"
+        }
+        IteratorKind::SetValues | IteratorKind::SetEntries => "Set Iterator",
+        IteratorKind::Generator | IteratorKind::AsyncGenerator => "Generator",
+        _ => "Object",
+    }
+}
+
 /// The `QUENCH_TRACE=bytecode` value that prints lane views in place of the bytecode.
 pub const LANE_PLAN: &str = "lanes";
 
@@ -44,6 +57,22 @@ impl Vm {
 
     pub(super) fn constructor_name(&self, value: Value) -> Option<JsString> {
         let object = self.object_data(value)?;
+        if let Some(name) = self.proxy_constructor_name(value) {
+            return Some(name);
+        }
+        if let Some(name) = self.constructed_name(value)
+            && constructor_name_is_specific(&name)
+        {
+            return Some(name);
+        }
+        if let Some(name) = self.prototype_chain_name(value) {
+            return Some(name);
+        }
+        Some(JsString::from_str(self.intrinsic_class_name(value, object)))
+    }
+
+    /// The display name of a proxy: `Function` for a callable one, `Object` otherwise.
+    fn proxy_constructor_name(&self, value: Value) -> Option<JsString> {
         if self.proxy_parts(value).is_some() {
             return Some(JsString::from_str(if self.is_function(value) {
                 "Function"
@@ -51,11 +80,12 @@ impl Vm {
                 "Object"
             }));
         }
-        if let Some(name) = self.constructed_name(value)
-            && constructor_name_is_specific(&name)
-        {
-            return Some(name);
-        }
+        None
+    }
+
+    /// The first `Symbol.toStringTag` or specific constructor name along `value`'s prototype
+    /// chain, stopping at a proxy.
+    fn prototype_chain_name(&self, value: Value) -> Option<JsString> {
         let tag = self.well_known_symbols.get(WellKnownSymbol::ToStringTag);
         let constructor = self.lookup_atom("constructor");
         let mut current = value;
@@ -78,7 +108,7 @@ impl Vm {
             }
             current = data.proto();
         }
-        Some(JsString::from_str(self.intrinsic_class_name(value, object)))
+        None
     }
 
     fn intrinsic_class_name(&self, value: Value, object: &Object) -> &'static str {
@@ -92,16 +122,8 @@ impl Vm {
         if self.error_is_error(value) {
             return "Error";
         }
-        if let Some((brand, _)) = self.boxed_primitive_data(value) {
-            use crate::BuiltinBrand as B;
-            return match brand {
-                B::BooleanObject => "Boolean",
-                B::NumberObject => "Number",
-                B::StringObject => "String",
-                B::SymbolObject => "Symbol",
-                B::BigIntObject => "BigInt",
-                _ => unreachable!("boxed primitive brand"),
-            };
+        if let Some(name) = self.boxed_primitive_class_name(value) {
+            return name;
         }
         // Explicit construction/prototype roles have a physical-class fallback.
         // Uncaptured intrinsic factories retain their existing class display;
@@ -121,15 +143,7 @@ impl Vm {
             return "Function";
         }
         if let Some(iterator) = self.heap.iterator(value) {
-            return match iterator.kind {
-                kind if kind.is_array_iterator() => "Array Iterator",
-                IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries => {
-                    "Map Iterator"
-                }
-                IteratorKind::SetValues | IteratorKind::SetEntries => "Set Iterator",
-                IteratorKind::Generator | IteratorKind::AsyncGenerator => "Generator",
-                _ => "Object",
-            };
+            return iterator_class_name(&iterator.kind);
         }
         if self.heap.is_map(value) {
             return "Map";
@@ -137,6 +151,25 @@ impl Vm {
         if self.heap.is_set(value) {
             return "Set";
         }
+        self.cell_class_name(value, uncaptured_factory)
+    }
+
+    /// The class name of a boxed primitive object, or `None` for any other value.
+    fn boxed_primitive_class_name(&self, value: Value) -> Option<&'static str> {
+        let (brand, _) = self.boxed_primitive_data(value)?;
+        use crate::BuiltinBrand as B;
+        Some(match brand {
+            B::BooleanObject => "Boolean",
+            B::NumberObject => "Number",
+            B::StringObject => "String",
+            B::SymbolObject => "Symbol",
+            B::BigIntObject => "BigInt",
+            _ => unreachable!("boxed primitive brand"),
+        })
+    }
+
+    /// The class name of the heap cell that holds `value`, `Object` when it has none.
+    fn cell_class_name(&self, value: Value, uncaptured_factory: bool) -> &'static str {
         match self.heap.get(value) {
             // A DataView made by a captured factory shows as a plain object.
             Some(Cell::DataView { .. }) if !uncaptured_factory => "Object",
