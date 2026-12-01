@@ -176,61 +176,99 @@ pub(crate) fn lower_wasm(
     bindings: &[quench_runtime::WasmBindingType],
 ) -> Result<AotImage, String> {
     let mut symbols = symbols::SymbolTable::new(program);
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    let wasm = {
-        use quench_runtime::vm::jit_backend::relocatable_code::{RelocatableCode, Relocation};
-        let (memory_slot, rows) = crate::compiled::wasm_image::rows(vm, id, program, bindings);
-        if quench_runtime::trace::Channel::AotLanes.on() {
-            let (stitched, named) = (
-                rows.iter().flatten().count(),
-                rows.iter()
-                    .flatten()
-                    .map(|rows| rows.symbols.len())
-                    .sum::<usize>(),
-            );
-            eprintln!(
-                "aot-lanes: {} wasm: {stitched} of {} functions stitch, naming {named} symbols",
-                program.source_name,
-                rows.len()
-            );
-        }
-        let functions = rows
-            .into_iter()
-            .map(|rows| {
-                rows.map(|rows| {
-                    let relocations = rows
-                        .symbols
-                        .iter()
-                        .map(|&(offset, symbol)| {
-                            let (namespace, key) = symbols.intern(symbol);
-                            Relocation {
-                                offset,
-                                kind: cranelift_codegen::binemit::Reloc::Abs8,
-                                namespace,
-                                key,
-                                addend: 0,
-                            }
-                        })
-                        .collect();
-                    RelocatableCode {
-                        code: rows.code.into(),
-                        relocations,
-                    }
-                })
+    let wasm = wasm_rows(vm, id, program, bindings, &mut symbols);
+    let functions = interpreted_functions(program);
+    let mut image = assemble(
+        program,
+        functions,
+        symbols.finish(),
+        &std::collections::BTreeMap::new(),
+    )?;
+    image.wasm = wasm;
+    if quench_runtime::trace::Channel::AotLanes.on() {
+        eprintln!(
+            "aot-lanes: {} demand: {}",
+            program.source_name,
+            demand::of(&image, program)
+        );
+    }
+    Ok(image)
+}
+
+/// The Wasm rows of program `id`: each function's stitched rows, with the symbols they name interned into
+/// `symbols`. None where this target does not stitch Wasm.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn wasm_rows(
+    vm: &quench_runtime::vm::Vm,
+    id: quench_runtime::vm::ProgramId,
+    program: &ResidualProgram,
+    bindings: &[quench_runtime::WasmBindingType],
+    symbols: &mut symbols::SymbolTable,
+) -> Option<quench_runtime::vm::engine_types::WasmRows> {
+    use quench_runtime::vm::jit_backend::relocatable_code::{RelocatableCode, Relocation};
+    let (memory_slot, rows) = crate::compiled::wasm_image::rows(vm, id, program, bindings);
+    if quench_runtime::trace::Channel::AotLanes.on() {
+        let (stitched, named) = (
+            rows.iter().flatten().count(),
+            rows.iter()
+                .flatten()
+                .map(|rows| rows.symbols.len())
+                .sum::<usize>(),
+        );
+        eprintln!(
+            "aot-lanes: {} wasm: {stitched} of {} functions stitch, naming {named} symbols",
+            program.source_name,
+            rows.len()
+        );
+    }
+    let functions = rows
+        .into_iter()
+        .map(|rows| {
+            rows.map(|rows| {
+                let relocations = rows
+                    .symbols
+                    .iter()
+                    .map(|&(offset, symbol)| {
+                        let (namespace, key) = symbols.intern(symbol);
+                        Relocation {
+                            offset,
+                            kind: cranelift_codegen::binemit::Reloc::Abs8,
+                            namespace,
+                            key,
+                            addend: 0,
+                        }
+                    })
+                    .collect();
+                RelocatableCode {
+                    code: rows.code.into(),
+                    relocations,
+                }
             })
-            .collect();
-        Some(quench_runtime::vm::engine_types::WasmRows {
-            memory_slot,
-            functions,
         })
-    };
-    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-    let wasm = {
-        let _ = (vm, id, bindings);
-        None
-    };
-    // The interpreter runs every record of a function the instance's tier did not link rows for.
-    let functions = (0..program.function_count() as u32)
+        .collect();
+    Some(quench_runtime::vm::engine_types::WasmRows {
+        memory_slot,
+        functions,
+    })
+}
+
+/// The Wasm rows of program `id` on a target without Wasm stitching: none.
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn wasm_rows(
+    vm: &quench_runtime::vm::Vm,
+    id: quench_runtime::vm::ProgramId,
+    program: &ResidualProgram,
+    bindings: &[quench_runtime::WasmBindingType],
+    symbols: &mut symbols::SymbolTable,
+) -> Option<quench_runtime::vm::engine_types::WasmRows> {
+    let _ = (vm, id, program, bindings, symbols);
+    None
+}
+
+/// The base bodies of program `program`'s functions, all records generic: the interpreter runs every record
+/// of a function the instance's tier did not link rows for.
+fn interpreted_functions(program: &ResidualProgram) -> Vec<AotFunction> {
+    (0..program.function_count() as u32)
         .map(|function| {
             let records = program.function(function as usize).instructions().count() as u32;
             let code = quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode {
@@ -249,22 +287,7 @@ pub(crate) fn lower_wasm(
                 lane: None,
             }
         })
-        .collect();
-    let mut image = assemble(
-        program,
-        functions,
-        symbols.finish(),
-        &std::collections::BTreeMap::new(),
-    )?;
-    image.wasm = wasm;
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        eprintln!(
-            "aot-lanes: {} demand: {}",
-            program.source_name,
-            demand::of(&image, program)
-        );
-    }
-    Ok(image)
+        .collect()
 }
 
 /// One function: its base body always, its lane body where it lowers native records, the
