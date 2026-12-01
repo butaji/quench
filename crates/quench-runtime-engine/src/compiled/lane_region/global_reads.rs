@@ -5,6 +5,12 @@ use crate::ext_traits::*;
 use quench_runtime::staged::GlobalBinding;
 use quench_runtime::vm::global_facts::{GlobalRead, GlobalSlot};
 
+/// A global read's binding, and the stable fact that holds it when it is held.
+type ReadBinding = (
+    GlobalBinding,
+    Option<(quench_runtime::tier_surface::GlobalFact, Value, i32)>,
+);
+
 impl Lowering<'_, '_> {
     /// `LoadName` or `LoadNameCall` at `pc` of a name the global scope resolves: an immutable
     /// global's constant (`builtins::immutable_globals`); a global cell's value, held as a
@@ -111,12 +117,7 @@ impl Lowering<'_, '_> {
     }
 
     /// The binding of a global read, and the stable fact that holds it when it is held.
-    fn read_binding(
-        read: &GlobalRead,
-    ) -> (
-        GlobalBinding,
-        Option<(quench_runtime::tier_surface::GlobalFact, Value, i32)>,
-    ) {
+    fn read_binding(read: &GlobalRead) -> ReadBinding {
         match *read {
             GlobalRead::Constant(value) => (GlobalBinding::Constant(value), None),
             GlobalRead::Stable {
@@ -155,13 +156,7 @@ impl Lowering<'_, '_> {
 
     /// The binding `pc`'s read takes, and the fact that holds it: what the read's own binding
     /// time (`GlobalBinding::time`) leaves this lowering's division to fold, else the lane's read.
-    fn global_binding(
-        &self,
-        pc: usize,
-    ) -> (
-        GlobalBinding,
-        Option<(quench_runtime::tier_surface::GlobalFact, Value, i32)>,
-    ) {
+    fn global_binding(&self, pc: usize) -> ReadBinding {
         let (binding, held) = Self::read_binding(&self.inputs.global_reads[&pc]);
         if self.division().folds(binding.time()) {
             (binding, held)
