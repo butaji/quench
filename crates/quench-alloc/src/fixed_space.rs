@@ -68,28 +68,40 @@ pub unsafe fn map_anonymous(
             .checked_add(span)
             .is_some_and(|end| end <= FIXED_SPACE_END)
         {
-            // SAFETY: `MAP_FIXED_NOREPLACE` maps only where nothing is mapped.
-            let mapped = unsafe {
-                libc::mmap(
-                    start as *mut libc::c_void,
-                    length,
-                    protection,
-                    flags | MAP_FIXED_NOREPLACE,
-                    -1,
-                    0,
-                )
-            };
+            let mapped = map_at_fixed(start, length, protection, flags);
             if mapped as usize == start {
                 return mapped;
-            }
-            if mapped != libc::MAP_FAILED {
-                // A kernel without `MAP_FIXED_NOREPLACE` takes it as a hint and maps elsewhere.
-                // SAFETY: the mapping just made, which nothing names yet.
-                unsafe { libc::munmap(mapped, length) };
             }
         }
         HELD.store(false, Ordering::Relaxed);
     }
     // SAFETY: the caller's contract.
     unsafe { libc::mmap(std::ptr::null_mut(), length, protection, flags, -1, 0) }
+}
+
+/// Maps `length` bytes at `start` where nothing is mapped; a mapping the kernel put elsewhere
+/// (a kernel without `MAP_FIXED_NOREPLACE` takes the address as a hint) is unmapped again.
+#[cfg(target_os = "linux")]
+fn map_at_fixed(
+    start: usize,
+    length: usize,
+    protection: libc::c_int,
+    flags: libc::c_int,
+) -> *mut libc::c_void {
+    // SAFETY: `MAP_FIXED_NOREPLACE` maps only where nothing is mapped.
+    let mapped = unsafe {
+        libc::mmap(
+            start as *mut libc::c_void,
+            length,
+            protection,
+            flags | MAP_FIXED_NOREPLACE,
+            -1,
+            0,
+        )
+    };
+    if mapped as usize != start && mapped != libc::MAP_FAILED {
+        // SAFETY: the mapping just made, which nothing names yet.
+        unsafe { libc::munmap(mapped, length) };
+    }
+    mapped
 }
