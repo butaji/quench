@@ -76,16 +76,7 @@ impl ScalarAbi {
         {
             return None;
         }
-        let mut written =
-            quench_runtime::dataflow::BitSet::with_capacity(usize::from(unit.registers));
-        for register in unit
-            .instructions
-            .iter()
-            .flat_map(|instruction| writes(*instruction))
-            .filter(|register| *register < unit.registers)
-        {
-            written.insert(usize::from(register));
-        }
+        let written = unit_written_registers(unit);
         let mut initial = vec![Type::ANY; usize::from(unit.registers)];
         require_entry_types(
             program,
@@ -241,6 +232,22 @@ pub(crate) fn numeric_unit(
                             )
                             || callee_capture(unit, direct, pc).is_some())
             })
+}
+
+/// The registers a unit's instructions write, within its register file.
+fn unit_written_registers(
+    unit: &super::super::lane_unit::Unit,
+) -> quench_runtime::dataflow::BitSet {
+    let mut written = quench_runtime::dataflow::BitSet::with_capacity(usize::from(unit.registers));
+    for register in unit
+        .instructions
+        .iter()
+        .flat_map(|instruction| writes(*instruction))
+        .filter(|register| *register < unit.registers)
+    {
+        written.insert(usize::from(register));
+    }
+    written
 }
 
 /// The self-call that takes the callee the capture read at `pc` loads: the first direct call

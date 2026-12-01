@@ -535,14 +535,7 @@ impl Lowering<'_, '_> {
                 Type::function(identity),
             ),
             CalleeBinding::Function => (
-                if state.values[callee_index].value.ty.body_index() == Some(inlined.target.function)
-                    || self
-                        .flow
-                        .entry
-                        .as_ref()
-                        .is_some_and(|entry| entry.calls.contains(frame))
-                    || self.closed_call(state, exit, frame)
-                {
+                if self.body_binding_proven(state, (frame, exit), inlined.target.function) {
                     None
                 } else {
                     Some(self.function_binding(callee, inlined.target.function))
@@ -550,6 +543,24 @@ impl Lowering<'_, '_> {
                 Some(Type::function_body(inlined.target.function)),
             ),
         }
+    }
+
+    /// Whether the callee of the inlined call of `frame` is proved to be the body `function`
+    /// already: by the value it holds, by the entry's call record, or by the call's closed scope.
+    fn body_binding_proven(
+        &mut self,
+        state: &mut State,
+        (frame, exit): (usize, ir::Block),
+        function: u32,
+    ) -> bool {
+        let callee_index = usize::from(self.inputs.unit.frames[frame].callee_register);
+        state.values[callee_index].value.ty.body_index() == Some(function)
+            || self
+                .flow
+                .entry
+                .as_ref()
+                .is_some_and(|entry| entry.calls.contains(frame))
+            || self.closed_call(state, exit, frame)
     }
 
     /// Branches on `same`, the callee test of an inlined call: to its next alternative where the call has one, else a miss through `exit`.

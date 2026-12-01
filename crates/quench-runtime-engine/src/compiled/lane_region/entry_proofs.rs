@@ -439,7 +439,22 @@ impl Lowering<'_, '_> {
         instructions: &[WideInstruction],
     ) -> BTreeMap<Atom, Variable> {
         let mut store_atoms = BTreeMap::new();
-        let stored = instructions
+        let stored = self.stored_field_atoms(instructions);
+        for atom in stored {
+            if let std::collections::btree_map::Entry::Vacant(slot) = store_atoms.entry(atom) {
+                let admitted = self.emit_store_atom_admitted(atom);
+                let variable = self.builder.declare_var(types::I8);
+                self.builder.def_var(variable, admitted);
+                slot.insert(variable);
+            }
+        }
+        store_atoms
+    }
+
+    /// The atoms of the field stores a unit makes: its `SetField`s, and the sinks of its
+    /// `GetField`s on the current receiver, in instruction order.
+    fn stored_field_atoms(&self, instructions: &[WideInstruction]) -> Vec<Atom> {
+        instructions
             .iter()
             .filter_map(|instruction| match () {
                 _ if matches!(
@@ -467,16 +482,7 @@ impl Lowering<'_, '_> {
                 }
                 _ => None,
             })
-            .collect::<Vec<_>>();
-        for atom in stored {
-            if let std::collections::btree_map::Entry::Vacant(slot) = store_atoms.entry(atom) {
-                let admitted = self.emit_store_atom_admitted(atom);
-                let variable = self.builder.declare_var(types::I8);
-                self.builder.def_var(variable, admitted);
-                slot.insert(variable);
-            }
-        }
-        store_atoms
+            .collect()
     }
 
     /// Whether the entry edge admits the inlined call at `pc`, a call a run may skip

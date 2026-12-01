@@ -48,8 +48,13 @@ fn forward_edges(
             };
         }
     }
-    // A latch whose loop's header is a test repeats it (`rotated_bodies`): the test's exit past the latch is one more
-    // edge into its target, from before it.
+    add_repeated_test_edges(instructions, &mut edges);
+    edges
+}
+
+/// The edges a latch's repeated loop-header test adds: a latch whose loop's header is a test repeats it
+/// (`rotated_bodies`), so the test's exit past the latch is one more edge into its target, from before it.
+fn add_repeated_test_edges(instructions: &[WideInstruction], edges: &mut [Option<usize>]) {
     for (latch, header) in quench_runtime::bytecode::back_edges_of(instructions.iter().copied()) {
         let Some(&test) = instructions.get(header) else {
             continue;
@@ -69,7 +74,6 @@ fn forward_edges(
             }
         }
     }
-    edges
 }
 
 /// The first body PC of each loop whose header test a backedge repeats (`Lowering::
