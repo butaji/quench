@@ -93,11 +93,7 @@ fn release_compile_command_preserves_literal_function_constructors() {
 #[test]
 #[ignore = "explicit source-deleted runtime Function constructor qualification"]
 fn compile_command_selects_dynamic_function_without_eval() {
-    use std::{
-        fs,
-        io::Write,
-        process::{Command, Stdio},
-    };
+    use std::fs;
     let directory = std::env::temp_dir().join(format!(
         "quench dynamic constructors, {}",
         std::process::id()
@@ -109,12 +105,22 @@ fn compile_command_selects_dynamic_function_without_eval() {
         let sources = directory.join(extension);
         fs::create_dir(&sources).unwrap();
         let entry = sources.join(format!("entry.{extension}"));
-        let source = if extension == "cts" {
-            "(JSON.parse(require('node:fs').readFileSync(0, 'utf8')) as unknown as { body: number, generator: number })"
-        } else {
-            "JSON.parse(require('node:fs').readFileSync(0, 'utf8'))"
-        };
-        fs::write(&entry, format!(r#"
+        let source = dynamic_source_for(extension);
+        write_dynamic_entry(&entry, source);
+        let expected = run_expected_dynamic(&entry);
+        let binary = directory.join(format!("native-{extension}"));
+        let report = directory.join(format!("{extension}.json"));
+        compile_dynamic_entry(&entry, &sdk, &binary, &report);
+        fs::remove_dir_all(&sources).unwrap();
+        assert_dynamic_native_matches(&binary, &directory, &expected);
+        let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+        assert_dynamic_report(&report, &binary);
+    }
+}
+
+fn write_dynamic_entry(entry: &std::path::PathBuf, source: &str) {
+    use std::fs;
+    fs::write(&entry, format!(r#"
             const input = {source};
             const body = input.body;
             const Alias = Function;
@@ -130,68 +136,98 @@ fn compile_command_selects_dynamic_function_without_eval() {
                 first !== second, generated(40).next(), await asyncFn(40), await asyncGenerator(40).next()])); }}
             main();
         "#)).unwrap();
-        let run = |command: &mut Command| {
-            let mut child = command
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(br#"{"body":"return x + 2;","generator":"yield x + 2;"}"#)
-                .unwrap();
-            child.wait_with_output().unwrap()
-        };
-        let expected = run(Command::new(
-            std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()),
-        )
-        .arg(&entry));
-        assert!(
-            expected.status.success(),
-            "{}",
-            String::from_utf8_lossy(&expected.stderr)
-        );
-        let binary = directory.join(format!("native-{extension}"));
-        let report = directory.join(format!("{extension}.json"));
-        let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
-            .arg("compile")
-            .arg(&entry)
-            .arg("-o")
-            .arg(&binary)
-            .args(["--profile", "iteration", "--sdk-report"])
-            .arg(&sdk)
-            .arg("--report")
-            .arg(&report)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        fs::remove_dir_all(&sources).unwrap();
-        let actual = run(Command::new(&binary).env_clear().current_dir(&directory));
-        assert_eq!(
-            actual.status.code(),
-            expected.status.code(),
-            "{}",
-            String::from_utf8_lossy(&actual.stderr)
-        );
-        assert_eq!(actual.stdout, expected.stdout);
-        assert_eq!(actual.stderr, expected.stderr);
-        let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-        assert!(report["dynamic_eval_sites"].as_array().unwrap().is_empty());
-        assert!(
-            !report["dynamic_function_sites"]
-                .as_array()
-                .unwrap()
-                .is_empty()
-        );
-        assert_eq!(report["source_support_selection"], "automatic");
-        assert_eq!(report["execution_mode"], "native_with_dynamic_source");
-        assert_reduced_payload(&report, &binary);
-    }
+}
+
+fn run_dynamic_constructor(command: &mut std::process::Command) -> std::process::Output {
+    use std::{io::Write, process::Stdio};
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(br#"{"body":"return x + 2;","generator":"yield x + 2;"}"#)
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn dynamic_source_for(extension: &str) -> &'static str {
+    let source = if extension == "cts" {
+        "(JSON.parse(require('node:fs').readFileSync(0, 'utf8')) as unknown as { body: number, generator: number })"
+    } else {
+        "JSON.parse(require('node:fs').readFileSync(0, 'utf8'))"
+    };
+    source
+}
+
+fn run_expected_dynamic(entry: &std::path::PathBuf) -> std::process::Output {
+    use std::process::Command;
+    let expected = run_dynamic_constructor(
+        Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into())).arg(&entry),
+    );
+    assert!(
+        expected.status.success(),
+        "{}",
+        String::from_utf8_lossy(&expected.stderr)
+    );
+    expected
+}
+
+fn compile_dynamic_entry(
+    entry: &std::path::PathBuf,
+    sdk: &std::ffi::OsString,
+    binary: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+) {
+    use std::process::Command;
+    let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", "iteration", "--sdk-report"])
+        .arg(&sdk)
+        .arg("--report")
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+}
+
+fn assert_dynamic_native_matches(
+    binary: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+    expected: &std::process::Output,
+) {
+    use std::process::Command;
+    let actual = run_dynamic_constructor(Command::new(&binary).env_clear().current_dir(&directory));
+    assert_eq!(
+        actual.status.code(),
+        expected.status.code(),
+        "{}",
+        String::from_utf8_lossy(&actual.stderr)
+    );
+    assert_eq!(actual.stdout, expected.stdout);
+    assert_eq!(actual.stderr, expected.stderr);
+}
+
+fn assert_dynamic_report(report: &serde_json::Value, binary: &std::path::PathBuf) {
+    assert!(report["dynamic_eval_sites"].as_array().unwrap().is_empty());
+    assert!(
+        !report["dynamic_function_sites"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(report["source_support_selection"], "automatic");
+    assert_eq!(report["execution_mode"], "native_with_dynamic_source");
+    assert_reduced_payload(&report, &binary);
 }
