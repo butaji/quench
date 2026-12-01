@@ -487,8 +487,12 @@ pub(super) fn masked(range: IntRange) -> Result<u32, String> {
     }
 }
 
-/// `state` on the branch of a comparison jump where its comparison holds (`taken` false): an int32
-/// found below another int32 (`i < n`, `n > i`) is at most one below the other's largest there.
+/// `state` on the branch of a comparison jump `taken` (the jump is taken where its comparison fails): each int32
+/// operand register narrowed by the relation that holds on that branch. `low < high` (or `<=`) holds where the
+/// comparison does, its complement `high <= low` (or `<`) where it fails; under `low < high` the low side is at
+/// most one below the high side's largest, and the high side at least one above the low side's least. A low side
+/// at least 0 and below an array's length is an index in its bounds (`Val::Below`). Int32 operands only, so no
+/// NaN makes both branches fail.
 pub(super) fn bounded(
     cx: &Context<'_>,
     state: &[Val],
@@ -496,47 +500,58 @@ pub(super) fn bounded(
     taken: bool,
 ) -> Vec<Val> {
     let mut state = state.to_vec();
-    if instruction.op() != Op::JumpBinaryFalse || taken {
+    if instruction.op() != Op::JumpBinaryFalse {
         return state;
     }
     let operator = instruction.binary_operator_field();
-    let (low, high) = match operator {
-        op if op == B::LessThan as u32 => (instruction.operand_b(), instruction.operand_c()),
-        op if op == B::GreaterThan as u32 => (instruction.operand_c(), instruction.operand_b()),
+    let (b, c) = (instruction.operand_b(), instruction.operand_c());
+    let (low, high, strict) = match operator {
+        op if op == B::LessThan as u32 => (b, c, true),
+        op if op == B::GreaterThan as u32 => (c, b, true),
+        op if op == B::LessEqualThan as u32 => (b, c, false),
+        op if op == B::GreaterEqualThan as u32 => (c, b, false),
         _ => return state,
     };
-    let int32 = |side| {
-        operand(cx, &state, side)
+    // Where the comparison fails, its complement holds: `!(low < high)` is `high <= low`.
+    let (low, high, strict) = if taken { (high, low, !strict) } else { (low, high, strict) };
+    let int32 = |state: &[Val], side| {
+        operand(cx, state, side)
             .ok()
             .filter(|kind| kind.rank() == Some(RANK_INT32))
             .and_then(|kind| kind.range())
+            .and_then(|range| range.intersect(IntRange::FULL))
     };
-    if let (Some(register), Some(Val::Int(below)), Some(above)) = (
-        low.register_index(),
-        operand(cx, &state, low).ok(),
-        int32(high),
-    ) {
-        let above = above.intersect(IntRange::FULL).unwrap_or(IntRange::FULL);
-        if let Some(range) =
-            IntRange::bounds(i64::MIN, above.max - 1).and_then(|bound| below.intersect(bound))
-        {
-            // At least 0 and below an array's length: an index in its bounds (`Val::Below`).
-            let kind = match operand(cx, &state, high) {
-                Ok(Val::Length(site)) if range.min >= 0 => Val::Below(site, range),
-                _ => Val::Int(range),
-            };
-            // The local the register was loaded from holds the same value until the comparison.
-            if let Some(local) = loaded_local(cx, pc, register) {
-                state[local] = kind.clone();
-            }
-            // So does each register copied from it, or that it was copied from, with neither rewritten since.
-            for copy in register_copies(cx, pc, register) {
-                if let Some(slot) = state.get_mut(usize::from(copy)) {
-                    *slot = kind.clone();
-                }
-            }
-            state[usize::from(register)] = kind;
+    let (Some(below), Some(above)) = (int32(&state, low), int32(&state, high)) else {
+        return state;
+    };
+    let gap = i64::from(strict);
+    let low_range = IntRange::bounds(i64::MIN, above.max - gap).and_then(|bound| below.intersect(bound));
+    let high_range = IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound));
+    let length = match operand(cx, &state, high) {
+        Ok(Val::Length(site)) if strict => Some(site),
+        _ => None,
+    };
+    for (side, range, length) in [(low, low_range, length), (high, high_range, None)] {
+        let (Some(register), Some(range)) = (side.register_index(), range) else {
+            continue;
+        };
+        let kind = match (operand(cx, &state, side).ok(), length) {
+            (_, Some(site)) if range.min >= 0 => Val::Below(site, range),
+            (Some(Val::Int(_)), _) => Val::Int(range),
+            (Some(Val::Below(site, _)), _) => Val::Below(site, range),
+            _ => continue,
+        };
+        // The local the register was loaded from holds the same value until the comparison.
+        if let Some(local) = loaded_local(cx, pc, register) {
+            state[local] = kind.clone();
         }
+        // So does each register copied from it, or that it was copied from, with neither rewritten since.
+        for copy in register_copies(cx, pc, register) {
+            if let Some(slot) = state.get_mut(usize::from(copy)) {
+                *slot = kind.clone();
+            }
+        }
+        state[usize::from(register)] = kind;
     }
     state
 }
