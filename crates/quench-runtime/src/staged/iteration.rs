@@ -5,6 +5,7 @@
 //! `Concrete` (`dispatch_fast::lane_frame`), the b-jit runs it as a stencil row ahead of the
 //! helper step that is its slow arm.
 
+use super::call_native::admit_identity;
 use super::region::Region;
 use super::{Concrete, Frame, Stage, Step, elements, entry, value};
 use crate::bytecode::Register;
@@ -85,19 +86,6 @@ fn state_word<S: Stage>(stage: &mut S, values: S::Word, index: usize) -> S::Word
     )
 }
 
-/// Guards that the raw word `held` is `expected`.
-#[inline(always)]
-fn same_word<S: Stage>(
-    stage: &mut S,
-    held: S::Word,
-    expected: S::Word,
-    miss: S::Miss,
-) -> Option<()> {
-    let moved = stage.sub(held, expected);
-    let same = stage.eq_imm(moved, 0u32);
-    stage.guard(same, miss)
-}
-
 /// The backing of the private array `word` of a state (its snapshot, `FOR_IN_KEYS`, or once
 /// `current_state` proved the memo, its slots, `FOR_IN_SLOTS`): only `Vm::for_in_state` stores
 /// those words, always a direct array no script reaches, so only the record's encoding is
@@ -138,14 +126,14 @@ fn current_state<S: Stage, const WRITE: bool>(
     let whole = stage.not(short);
     stage.guard(whole, miss)?;
     let remembered = state_word(stage, backing.values, FOR_IN_EPOCH);
-    same_word(stage, remembered, epoch, miss)?;
+    admit_identity(stage, remembered, epoch, miss)?;
     let present = stage.ne_imm(objects, 0u32);
     stage.guard(present, miss)?;
     let object = state_word(stage, backing.values, FOR_IN_OBJECT);
     let (_, record) = entry::direct_record(stage, objects, object, miss)?;
     let exact = super::object::exact_shape(stage, record);
     let listed = state_word(stage, backing.values, FOR_IN_SHAPE);
-    same_word(stage, exact, listed, miss)?;
+    admit_identity(stage, exact, listed, miss)?;
     let payload = stage.load_u64(
         Region::Payload.mutable(),
         record,
@@ -210,7 +198,7 @@ pub(crate) fn for_in_keyed_get<S: Stage>(
 ) -> Option<S::Word> {
     let backing = current_state::<S, false>(stage, (arrays, objects), state, epoch, miss)?;
     let object = state_word(stage, backing.values, FOR_IN_OBJECT);
-    same_word(stage, object, base, miss)?;
+    admit_identity(stage, object, base, miss)?;
     // The cursor already names the key after the one the last step yielded.
     let cursor = state_word(stage, backing.values, FOR_IN_CURSOR);
     let past = stage.constant(crate::value::ValueLayout::INT_TAG + 1);
@@ -222,7 +210,7 @@ pub(crate) fn for_in_keyed_get<S: Stage>(
     let snapshot = private_backing(stage, arrays, keys, miss)?;
     let (_, listed) =
         elements::dense_element(stage, snapshot.values, snapshot.length, index, miss)?;
-    same_word(stage, listed, key, miss)?;
+    admit_identity(stage, listed, key, miss)?;
     let slots = state_word(stage, backing.values, FOR_IN_SLOTS);
     let slots = private_backing(stage, arrays, slots, miss)?;
     let (_, slot) = elements::dense_element(stage, slots.values, slots.length, index, miss)?;
