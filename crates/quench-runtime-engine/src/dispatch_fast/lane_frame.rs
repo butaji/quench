@@ -4145,24 +4145,7 @@ pub(crate) fn register_operands(i: &LaneInstruction) -> bool {
 
 /// Opcode `OP`'s row at `FLAG_REGISTERS` for `handler`, its plain row (`FLAG_UNREAD`) at any accumulator field.
 pub(crate) fn registers_row<const OP: u16>(handler: *const ()) -> Option<Handler> {
-    let plain: [Handler; ACC_POSITIONS] = [
-        generated_row!(OP, ACC_NONE, FLAG_UNREAD),
-        generated_row!(OP, ACC_A, FLAG_UNREAD),
-        generated_row!(OP, ACC_B, FLAG_UNREAD),
-        generated_row!(OP, ACC_C, FLAG_UNREAD),
-        generated_row!(OP, ACC_PAIR, FLAG_UNREAD),
-    ];
-    let registers: [Handler; ACC_POSITIONS] = [
-        generated_row!(OP, ACC_NONE, FLAG_REGISTERS),
-        generated_row!(OP, ACC_A, FLAG_REGISTERS),
-        generated_row!(OP, ACC_B, FLAG_REGISTERS),
-        generated_row!(OP, ACC_C, FLAG_REGISTERS),
-        generated_row!(OP, ACC_PAIR, FLAG_REGISTERS),
-    ];
-    plain
-        .iter()
-        .position(|row| *row as *const () == handler)
-        .map(|at| registers[at])
+    row_at_flag::<OP, FLAG_REGISTERS>(handler)
 }
 
 /// Whether `handler` is opcode `OP`'s generated row handler (`generated_row`), at any accumulator field:
@@ -4198,14 +4181,15 @@ pub(crate) fn kept_row(handler: *const (), object: bool) -> Option<Handler> {
 /// `kept_row` for opcode `OP`'s rows.
 fn kept_row_of<const OP: u16>(handler: *const (), object: bool) -> Option<Handler> {
     if object {
-        kept_row_at::<OP, FLAG_KEPT_OBJECT>(handler)
+        row_at_flag::<OP, FLAG_KEPT_OBJECT>(handler)
     } else {
-        kept_row_at::<OP, FLAG_KEPT_MARKER>(handler)
+        row_at_flag::<OP, FLAG_KEPT_MARKER>(handler)
     }
 }
 
-/// `kept_row_of` at one kept `FLAG`: opcode `OP`'s row at `FLAG` for the accumulator field its unread row carries.
-fn kept_row_at<const OP: u16, const FLAG: u8>(handler: *const ()) -> Option<Handler> {
+/// Opcode `OP`'s row at `FLAG` for the accumulator field its unread row (`handler`) carries: the
+/// kept rows (`kept_row_of`) and the registers rows (`registers_row`).
+fn row_at_flag<const OP: u16, const FLAG: u8>(handler: *const ()) -> Option<Handler> {
     let unread: [Handler; ACC_POSITIONS] = [
         generated_row!(OP, ACC_NONE, FLAG_UNREAD),
         generated_row!(OP, ACC_A, FLAG_UNREAD),

@@ -127,7 +127,7 @@ const fn math_slot(row: u8) -> usize {
 
 /// Whether `callee` is `native`, the native of identity slot `slot`: the row's admission, one
 /// compare of the callee word against the identity the lane proved
-/// (`staged::call_native::admit_identity`), else the proof from the callee's record, made once a
+/// (`staged::guard::same_word`), else the proof from the callee's record, made once a
 /// generation (`prove_native_identity`).
 #[inline(always)]
 fn native_admitted(vm: &mut Vm, callee: Value, slot: usize, native: Native) -> bool {
@@ -170,7 +170,7 @@ in_place_rows!(
 
 script_handler! {
     /// A `Call` site whose callee was the native of builtin row `ROW` (`native_call_handler`): the
-    /// native's admission (`native_admitted`, the staged `admit_identity`), then that call in its
+    /// native's admission (`native_admitted`, the staged `guard::same_word`), then that call in its
     /// steady case (`Vm::steady_native_value`). Any other callee or case takes
     /// `native_call_miss`.
     pub(crate) fn builtin_miss<ROW: u8>(cx, r, ip, i, view) {

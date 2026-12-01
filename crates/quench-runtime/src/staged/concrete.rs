@@ -117,17 +117,9 @@ impl Stage for Concrete {
     fn loop_words<const N: usize>(
         &mut self,
         init: [u64; N],
-        mut body: impl FnMut(&mut Self, [u64; N]) -> (bool, [u64; N]),
+        body: impl FnMut(&mut Self, [u64; N]) -> (bool, [u64; N]),
     ) -> [u64; N] {
-        let mut state = init;
-        loop {
-            let (go_on, next) = body(self, state);
-            state = next;
-            if !go_on {
-                break;
-            }
-        }
-        state
+        super::stage::run_words_loop(self, init, body)
     }
     #[inline(always)]
     fn uextend32(&mut self, a: u64) -> u64 {

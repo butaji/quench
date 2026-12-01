@@ -1,5 +1,6 @@
 //! A call site's in-place call of a native, as staged rows: the admission of the native the lane
-//! proved the site's callee to be (`admit_identity`), and the value of a Math function of Number
+//! proved the site's callee to be (`guard::same_word`; the identity is a dependency of the lane's
+//! generation, which a collection or another realm restarts), and the value of a Math function of Number
 //! arguments (`math_call`), the int32 fast paths included. The interpreter runs them on machine
 //! words (`Concrete`, the `concrete_*` wrappers) from the native call handlers
 //! (`vm/dispatch_fast/native_calls.rs`) and from `vm::number::math_inline_call`; a tier that emits
@@ -15,26 +16,10 @@ use crate::Value;
 use crate::bytecode::Register;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 
-/// Admits the call of the native a site's row runs: continuing where the callee word `callee` is
-/// `expected`, the identity the lane proved for the row (one compare). The identity is a
-/// dependency of the lane's generation: a collection, which may free the function and reuse its
-/// id, or another realm starts a new generation, which forgets it.
-#[inline(always)]
-pub(crate) fn admit_identity<S: Stage>(
-    stage: &mut S,
-    callee: S::Word,
-    expected: S::Word,
-    miss: S::Miss,
-) -> Option<()> {
-    let difference = stage.sub(callee, expected);
-    let same = stage.eq_imm(difference, 0u32);
-    stage.guard(same, miss)
-}
-
-/// `admit_identity` on machine words, for the interpreter's native call handlers.
+/// `guard::same_word` on machine words, for the interpreter's native call handlers.
 #[inline(always)]
 pub fn concrete_admit_identity(callee: u64, expected: u64) -> bool {
-    admit_identity(&mut Concrete::new(std::ptr::null()), callee, expected, ()).is_some()
+    super::guard::same_word(&mut Concrete::new(std::ptr::null()), callee, expected, ()).is_some()
 }
 
 /// The registers of a call site's in-place native call: its callee, receiver, first argument (the
@@ -63,7 +48,7 @@ pub trait InPlaceBody<S: Stage> {
 }
 
 /// The in-place call of a native at a site whose registers lie in the file at `registers`: the
-/// callee admitted against the identity the tier proved for it (`admit_identity`), the body over
+/// callee admitted against the identity the tier proved for it (`guard::same_word`; the identity is a dependency of the lane's generation, which a collection or another realm restarts), the body over
 /// the receiver and the argument window where it lies, and its value stored to the result register.
 /// The one step of an in-place native call: the interpreter's in-place handlers
 /// (`lane_call_in_place`) and the b-jit's builtin rows run it. `None` (leaving at `miss`, before any
@@ -78,7 +63,7 @@ pub fn step_in_place_call_of<S: Stage, B: InPlaceBody<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let callee = stage.load_u64(Region::Frame.mutable(), registers, word_offset(call.callee));
-    admit_identity(stage, callee, identity, miss)?;
+    super::guard::same_word(stage, callee, identity, miss)?;
     let receiver = stage.load_u64(
         Region::Frame.mutable(),
         registers,

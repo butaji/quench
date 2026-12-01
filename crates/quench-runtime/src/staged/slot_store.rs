@@ -103,21 +103,16 @@ pub(crate) fn admitted_payload<S: Stage>(
 pub(crate) fn gate_open<S: Stage>(
     stage: &mut S,
     record_id: S::Word,
-    (value, fact): (S::Word, Type),
+    value: (S::Word, Type),
     miss: S::Miss,
 ) -> Option<()> {
-    if fact.is_subtype(Type::IMMEDIATE) {
-        let open = stage.immediate_store_open();
-        return stage.guard(open, miss);
-    }
-    let open = stage.store_gate(super::StagedRecordSpace::Object, record_id, value);
-    stage.guard(open, miss)
+    gate_open_as::<S, false>(stage, record_id, value, miss)
 }
 
-/// `gate_open` of a store whose value the slot's type holds (`Stage::held_store_gate`): the
-/// barrier's log alone, no slot observation.
+/// `gate_open` and `held_gate_open`, one body: `HELD` picks the held store's gate (the barrier's
+/// log alone) over the full one.
 #[inline(always)]
-pub(crate) fn held_gate_open<S: Stage>(
+fn gate_open_as<S: Stage, const HELD: bool>(
     stage: &mut S,
     record_id: S::Word,
     (value, fact): (S::Word, Type),
@@ -127,8 +122,25 @@ pub(crate) fn held_gate_open<S: Stage>(
         let open = stage.immediate_store_open();
         return stage.guard(open, miss);
     }
-    let open = stage.held_store_gate(super::StagedRecordSpace::Object, record_id, value);
+    let space = super::StagedRecordSpace::Object;
+    let open = if HELD {
+        stage.held_store_gate(space, record_id, value)
+    } else {
+        stage.store_gate(space, record_id, value)
+    };
     stage.guard(open, miss)
+}
+
+/// `gate_open` of a store whose value the slot's type holds (`Stage::held_store_gate`): the
+/// barrier's log alone, no slot observation.
+#[inline(always)]
+pub(crate) fn held_gate_open<S: Stage>(
+    stage: &mut S,
+    record_id: S::Word,
+    value: (S::Word, Type),
+    miss: S::Miss,
+) -> Option<()> {
+    gate_open_as::<S, true>(stage, record_id, value, miss)
 }
 
 /// The payload word of the record at `record` once the gate admits `value` (of `fact`) and its
