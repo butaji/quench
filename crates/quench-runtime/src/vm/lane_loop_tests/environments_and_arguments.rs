@@ -122,11 +122,7 @@ fn lane_bodies_read_their_arguments_binding() {
     );
 }
 
-/// `String.prototype.replace(...).length` whose string nothing else reads takes the replacement's
-/// length in the lane (`regexp_calls`): the interpreter's values over ASCII and non-ASCII
-/// subjects, a literal and a `$` template, a match and none.
-#[test]
-fn a_replace_read_only_for_its_length_matches_the_interpreter() {
+fn replace_length_source() -> &'static str {
     let source = r#"
       var inputs = ["abcabc", "xyz", "h\u00e9llo w\u00f6rld", "aaaa"];
       var total = 0;
@@ -137,6 +133,15 @@ fn a_replace_read_only_for_its_length_matches_the_interpreter() {
       }
       print(total);
     "#;
+    source
+}
+
+/// `String.prototype.replace(...).length` whose string nothing else reads takes the replacement's
+/// length in the lane (`regexp_calls`): the interpreter's values over ASCII and non-ASCII
+/// subjects, a literal and a `$` template, a match and none.
+#[test]
+fn a_replace_read_only_for_its_length_matches_the_interpreter() {
+    let source = replace_length_source();
     let interpreted = printed(
         source,
         "replace-length.js",
