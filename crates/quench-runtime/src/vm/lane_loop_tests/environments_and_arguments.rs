@@ -2,13 +2,8 @@
 
 use super::*;
 
-/// A lane body whose activation holds an environment runs it natively: its own locals
-/// (`LoadEnvLocal`/`StoreEnvLocal`) and the closure over them (`MakeClosure`), which
-/// materializes the environment the body then keeps reading and writing. The values are the
-/// interpreter's, before and after the environment is made.
-#[test]
-fn lane_bodies_run_environment_activations() {
-    let source = r#"
+/// The program source of `lane_bodies_run_environment_activations`.
+const LANE_BODIES_RUN_ENVIRONMENT_ACTIVATIONS_SOURCE: &str = r#"
       function counter(start) {
         let value = start;
         const bump = () => { value = value + 1; };
@@ -20,6 +15,14 @@ fn lane_bodies_run_environment_activations() {
       for (let calls = 0; calls < 3000; calls++) total = (total + counter(calls)) | 0;
       print(total);
     "#;
+
+/// A lane body whose activation holds an environment runs it natively: its own locals
+/// (`LoadEnvLocal`/`StoreEnvLocal`) and the closure over them (`MakeClosure`), which
+/// materializes the environment the body then keeps reading and writing. The values are the
+/// interpreter's, before and after the environment is made.
+#[test]
+fn lane_bodies_run_environment_activations() {
+    let source = LANE_BODIES_RUN_ENVIRONMENT_ACTIVATIONS_SOURCE;
     assert_modes_agree(source, "lane-env-activation.js");
 }
 
