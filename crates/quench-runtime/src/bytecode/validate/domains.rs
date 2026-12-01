@@ -58,6 +58,22 @@ fn register_field_in_bounds(
     }
 }
 
+/// Whether an operand field's value is in bounds for the registers, locals, constants and field sites.
+fn operand_value_in_bounds(value: u16, bounds: ValidationBounds) -> bool {
+    operand_in_bounds(
+        value,
+        bounds.registers,
+        bounds.locals,
+        bounds.constants,
+        bounds.field_sites,
+    )
+}
+
+/// Whether a binary operator field's value names an operator of the binary operator enum.
+fn binary_operator_field_in_bounds(value: u16) -> bool {
+    u32::from(value) <= oxc_ast::ast::BinaryOperator::Instanceof as u32
+}
+
 /// The bounds of the remaining field layouts: an operand, an index, a flag or an unused field.
 fn operand_field_in_bounds(
     instruction: super::super::WideInstruction,
@@ -69,17 +85,9 @@ fn operand_field_in_bounds(
     match layout {
         FieldLayout::FunctionIndex => usize::from(value) < bounds.functions,
         FieldLayout::ElementCount => element_count_in_bounds(instruction, value, bounds),
-        FieldLayout::Operand => operand_in_bounds(
-            value,
-            bounds.registers,
-            bounds.locals,
-            bounds.constants,
-            bounds.field_sites,
-        ),
+        FieldLayout::Operand => operand_value_in_bounds(value, bounds),
         FieldLayout::NumericIndexOperand => numeric_index_operand_in_bounds(value, bounds),
-        FieldLayout::BinaryOperator => {
-            u32::from(value) <= oxc_ast::ast::BinaryOperator::Instanceof as u32
-        }
+        FieldLayout::BinaryOperator => binary_operator_field_in_bounds(value),
         FieldLayout::BooleanFlag => instruction.boolean_field(field).is_some(),
         FieldLayout::FieldBase => field_base_domain_in_bounds(instruction, bounds),
         FieldLayout::NumericLocalTarget => numeric_local_target_in_bounds(instruction, bounds),
