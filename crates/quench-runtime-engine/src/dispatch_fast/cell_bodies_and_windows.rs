@@ -63,6 +63,7 @@ pub(super) fn enter_cell_body_in_lane(
     r: Registers,
     ip: Ip,
     target: &ScriptCallTarget,
+    method: &crate::compiled::LaneMethod,
     passed: *const Value,
     argc: u16,
     this: Value,
@@ -70,7 +71,6 @@ pub(super) fn enter_cell_body_in_lane(
     let vm = unsafe { vm(cx) };
     // SAFETY: the program store keeps a derived view alive with its program.
     let own = unsafe { &*target.view };
-    let method = own.cell_method()?;
     let window = fill_window_in_lane(vm, target, passed, argc);
     if !body_admits_in_lane(cx, method, CALLEE_ACTIVATION_PENDING) {
         // SAFETY: the window starts at the stack's top, which the fill moved.

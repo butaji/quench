@@ -4047,8 +4047,8 @@ unsafe fn plain_call_activation<const ARGC: u16>(context: *mut (), r: Registers,
     let mut depth = depth;
     // A callee whose entry cell holds a body that pays its entry runs it before any activation exists;
     // a returning call's completion is its caller's, which no body runs before.
-    if i.a & quench_runtime::bytecode::RETURN_REGISTER == 0 && unsafe { (*target.view).enters_cell_body() } {
-        if let Some(resumed) = super::enter_cell_body_in_lane(cx, r, ip, target, passed, argc, this) {
+    if let Some(method) = (i.a & quench_runtime::bytecode::RETURN_REGISTER == 0).then(|| unsafe { (*target.view).entered_cell_body() }).flatten() {
+        if let Some(resumed) = super::enter_cell_body_in_lane(cx, r, ip, target, method, passed, argc, this) {
             return resumed;
         }
         // A declined body may have made the plain activations records: the push writes over the depth it left.

@@ -7,8 +7,7 @@ use super::kinds::{Val, RANK_INT32, RANK_NUMBER};
 use super::lower::{Key, Variables};
 use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
 use quench_runtime::bytecode::{Constant, Operand, Register, WideInstruction};
-use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
-use quench_runtime::cranelift_frontend::{FunctionBuilder, Variable};
+use quench_layers::engine::closed_code::{self as code, frontend::{FunctionBuilder, Variable}, ir};
 use quench_runtime::staged::DecodeContext;
 
 /// `held`'s word and the representation it is in.
@@ -35,7 +34,7 @@ pub(super) fn held_of(value: ir::Value, rep: Rep) -> Held {
 
 /// `value` of rank `from` as rank `to` (never narrower).
 pub(super) fn widen(b: &mut FunctionBuilder<'_>, value: ir::Value, from: u8, to: u8) -> ir::Value {
-    if from == to { value } else { b.ins().fcvt_from_sint(types::F64, value) }
+    if from == to { value } else { code::widen(b, value) }
 }
 
 /// The value register or local `slot` of kind `kind` holds.
@@ -94,7 +93,7 @@ impl Homes for Registers<'_> {
     fn read(&mut self, builder: &mut FunctionBuilder<'_>, operand: Operand) -> Option<(ir::Value, Rep)> {
         let slot = usize::from(operand.register_index()?);
         let kind = self.before.get(slot)?;
-        if *kind == Val::Null { return Some((builder.ins().iconst(self.pointer, 0), Rep::Word)) }
+        if *kind == Val::Null { return Some((code::constant(builder, self.pointer, 0), Rep::Word)) }
         let (value, rep) = rep_of(read_slot(builder, self.vars, slot, kind));
         Some((value?, rep))
     }
@@ -117,7 +116,7 @@ impl Homes for Registers<'_> {
         let at = self.registers + usize::from(slot);
         match rep_of(read_slot(builder, self.vars, at, self.before.get(at)?)) {
             (Some(value), rep) => Some((value, rep)),
-            (None, _) => Some((builder.ins().iconst(self.pointer, 0), Rep::Static)),
+            (None, _) => Some((code::constant(builder, self.pointer, 0), Rep::Static)),
         }
     }
     fn local_store(&mut self, builder: &mut FunctionBuilder<'_>, slot: u16, source: Register) -> Option<()> {

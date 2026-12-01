@@ -13,7 +13,7 @@ use super::host;
 use super::lower;
 use crate::host::compile_cache::CompileCache;
 use quench_layers::engine::{NativeData, NativeFunction, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE};
-use quench_runtime::cranelift_codegen::isa::TargetIsa;
+use quench_layers::engine::closed_code::ir::TargetIsa;
 use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
 use std::path::Path;
 

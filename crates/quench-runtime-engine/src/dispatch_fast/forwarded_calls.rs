@@ -155,10 +155,10 @@ pub(super) fn forwarded_cell_entry_in_lane(
         && !crosses_in_lane::<true>(cx, target)
         && i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
         && !vm.with_scope_entered
-        && activation_room_in_lane(vm, target)
-        && unsafe { (*target.view).enters_cell_body() })
+        && activation_room_in_lane(vm, target))
     .then_some(())?;
-    enter_cell_body_in_lane(cx, r, ip, target, args.as_ptr(), argc, this)
+    let method = unsafe { (*target.view).entered_cell_body() }?;
+    enter_cell_body_in_lane(cx, r, ip, target, method, args.as_ptr(), argc, this)
 }
 
 /// The frameless target a forwarded or applied call of `callee` with `passed` values

@@ -3,7 +3,7 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{Piece, Val, RANK_INT32};
 use super::lower::{Edge, Key};
-use quench_runtime::cranelift_codegen::ir::InstBuilder;
+use quench_layers::engine::closed_code as code;
 
 /// Writes the value `kind` of frame slot `slot` to the line.
 pub(super) fn print(emitter: &mut Emitter<'_, '_>, slot: usize, kind: &Val) -> Result<(), String> {
@@ -46,7 +46,7 @@ fn write(emitter: &mut Emitter<'_, '_>, held: Held) -> Result<(), String> {
             emitter.edge_call(Edge::LineText, &[bytes, length]);
         }
         Held::Number(value, RANK_INT32) => {
-            let value = emitter.b.ins().sextend(quench_runtime::cranelift_codegen::ir::types::I64, value);
+            let value = code::sign_extended(emitter.b, value);
             emitter.edge_call(Edge::LineInteger, &[value]);
         }
         _ => return Err("console.log of a value residual images do not print".into()),

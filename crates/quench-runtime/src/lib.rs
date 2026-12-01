@@ -51,8 +51,6 @@ pub mod property_names {
 }
 
 pub use vm::value_serializer::DESERIALIZATION_ERROR;
-/// The code generator, for the compiler's own emitted code (a strict image's entry, `quench::aot::replay`).
-pub use {cranelift_codegen, cranelift_frontend};
 pub use execution_interrupt::ExecutionInterrupt;
 #[cfg(unix)]
 pub use vm::NativeFaultHandler;

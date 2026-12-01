@@ -261,6 +261,7 @@ fn forced_or(ok: ir::Block, fail: ir::Block) -> ir::Block {
 pub(crate) mod object_slots;
 /// The closed-world projection: staged rows over an AOT image's Static facts.
 pub mod closed;
+pub mod closed_code;
 pub(crate) mod regions;
 pub(crate) use object_slots::NativeFieldLoad;
 pub(crate) mod residuals;
@@ -2203,6 +2204,7 @@ impl JsStepDispatch {
         // SAFETY: the VM outlives this entry; the eval flags hold through it (`function_matches_in_lane`).
         let vm_ref = unsafe { &*vm };
         self.bind_run_storage(vm_ref);
+        self.proper_tail_calls = u64::from(vm_ref.host.proper_tail_calls());
         self.element_get = general_elements::general_element_get as *const () as usize;
     }
 

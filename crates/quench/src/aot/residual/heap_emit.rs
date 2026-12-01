@@ -9,12 +9,12 @@ use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, StoreAt};
 use quench_runtime::bytecode::{ControlFlowLayout, Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow, WideInstruction};
 use quench_runtime::staged::sealed;
-use quench_runtime::cranelift_codegen::ir::{self, InstBuilder};
+use quench_layers::engine::closed_code::{self as code, ir};
 
 impl Emitter<'_, '_> {
     /// `null`: the address 0.
     pub(super) fn null(&mut self) -> Held {
-        Held::Pointer(self.b.ins().iconst(self.module.pointer, 0))
+        Held::Pointer(code::constant(self.b, self.module.pointer, 0))
     }
 
     /// Binds the function's parameters: its `this` first where it is an object, then each
@@ -140,8 +140,7 @@ impl Emitter<'_, '_> {
         let name = self.b.func.declare_imported_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, index));
         let signature = self.b.import_signature(signature);
         let callee_ref = self.b.import_function(ir::ExtFuncData { name: ir::ExternalName::user(name), signature, colocated: true, patchable: false });
-        let call = self.b.ins().call(callee_ref, &arguments);
-        let result = self.b.inst_results(call).first().copied();
+        let result = code::call(self.b, callee_ref, &arguments).first().copied();
         Ok(match (callee.returns.rank(), result) {
             (Some(rank), Some(value)) => Held::Number(value, rank),
             (None, Some(value)) if callee.returns.is_pointer() => Held::Pointer(value),

@@ -9,7 +9,7 @@ use super::lower::{Edge, Key};
 use super::ops;
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
 use quench_layers::engine::closed::{ClosedPlans, ElementAt, ElementWrite, Rep};
-use quench_runtime::cranelift_codegen::ir::{self, InstBuilder};
+use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::staged::{sealed, Allocation};
 
 /// Bytes of the stack slot an argument's length is read from: the length is a 64-bit count.
@@ -26,12 +26,12 @@ impl Emitter<'_, '_> {
         let index = self.widen(index, rank, RANK_NUMBER);
         let pointer = self.module.pointer;
         let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, LENGTH_SLOT_BYTES, LENGTH_SLOT_ALIGN_SHIFT));
-        let length_at = self.b.ins().stack_addr(pointer, slot, 0);
+        let length_at = code::slot_address(self.b, pointer, slot);
         let entry = self.module.entry_path.clone();
-        let entry_length = self.b.ins().iconst(pointer, entry.len() as i64);
+        let entry_length = code::constant(self.b, pointer, entry.len() as i64);
         let entry = self.data.address(self.b, entry, pointer);
         let bytes = self.edge_call(Edge::Argument, &[index, length_at, entry, entry_length])[0];
-        let length = self.b.ins().load(pointer, ir::MemFlagsData::trusted(), length_at, 0);
+        let length = code::slot_word(self.b, pointer, length_at);
         Ok(Held::Bytes(bytes, length))
     }
 
@@ -50,9 +50,9 @@ impl Emitter<'_, '_> {
     pub(super) fn allocate(&mut self, pc: usize, bytes: usize) -> ir::Value {
         if self.kinds.region && self.built_once(pc) {
             let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, bytes as u32, WORD_ALIGN_SHIFT));
-            return self.b.ins().stack_addr(self.module.pointer, slot, 0);
+            return code::slot_address(self.b, self.module.pointer, slot);
         }
-        let size = self.b.ins().iconst(self.module.pointer, bytes as i64);
+        let size = code::constant(self.b, self.module.pointer, bytes as i64);
         self.edge_call(Edge::ArenaAllocate, &[size])[0]
     }
 
@@ -138,7 +138,7 @@ impl Emitter<'_, '_> {
         let result = usize::from(instruction.result_register());
         let kind = self.after(pc)?.get(result).cloned().ok_or("an argument read past the frame")?;
         self.write(result, &kind, held);
-        let placeholder = self.b.ins().iconst(self.module.pointer, 0);
+        let placeholder = code::constant(self.b, self.module.pointer, 0);
         Ok(ClosedPlans { element_read: Some(ElementAt::Known(placeholder, Rep::Static)), ..ClosedPlans::default() })
     }
 

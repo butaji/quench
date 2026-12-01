@@ -8,14 +8,14 @@ use super::kinds::{self, Val};
 use super::lower::rank_type;
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
 use quench_layers::engine::closed;
-use quench_runtime::cranelift_codegen::ir::{self, condcodes::IntCC, types, InstBuilder};
+use quench_layers::engine::closed_code::{self as code, ir::{self, types}};
 use quench_runtime::staged::sealed;
 
 impl Emitter<'_, '_> {
     /// Stores `class` in the class word of `object` where the class is tagged.
     pub(super) fn tag(&mut self, object: ir::Value, class: u32) {
         if self.module.analysis.is_tagged(class) {
-            let word = self.b.ins().iconst(self.module.pointer, i64::from(class));
+            let word = code::constant(self.b, self.module.pointer, i64::from(class));
             closed::field_write(self.b, object, sealed::Place::word(0, sealed::Held::Word), word);
         }
     }
@@ -41,14 +41,14 @@ impl Emitter<'_, '_> {
         let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
         let window = instruction.call_window();
         let (last, tested) = targets.split_last().ok_or("a union's method with no class")?;
-        for (class, function) in tested {
-            let (arm, next) = (self.b.create_block(), self.b.create_block());
-            let is = self.b.ins().icmp_imm_s(IntCC::Equal, word, i64::from(*class));
-            self.b.ins().brif(is, arm, &[], next, &[]);
-            self.b.switch_to_block(arm);
+        let arms: Vec<(u32, ir::Block)> = tested.iter().map(|(class, _)| (*class, self.b.create_block())).collect();
+        let last_arm = self.b.create_block();
+        code::dispatch(self.b, word, &arms, last_arm);
+        for ((_, function), (_, arm)) in tested.iter().zip(&arms) {
+            self.b.switch_to_block(*arm);
             self.arm(state, *function, object, window, &returns, merge)?;
-            self.b.switch_to_block(next);
         }
+        self.b.switch_to_block(last_arm);
         self.arm(state, last.1, object, window, &returns, merge)?;
         self.b.switch_to_block(merge);
         let value = self.b.block_params(merge).first().copied();
@@ -69,7 +69,7 @@ impl Emitter<'_, '_> {
             (Held::Known, None) => None,
             _ => return Err("a union's methods that return unlike values".into()),
         };
-        self.b.ins().jump(merge, &value.into_iter().map(ir::BlockArg::Value).collect::<Vec<_>>());
+        code::jump(self.b, merge, &value.into_iter().collect::<Vec<_>>());
         Ok(())
     }
 }
