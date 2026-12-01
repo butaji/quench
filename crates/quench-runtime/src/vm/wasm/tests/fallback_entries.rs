@@ -6,6 +6,32 @@ use super::*;
 fn compiled_wasm_unrolled_loop_runs_every_trip_count() {
     // A small program's innermost loop runs as copies of its body; every trip count,
     // a multiple of the copies or not, takes the same values as the loop once.
+    let module = unrolled_loop_module();
+    let mut vm = Vm::new(crate::SystemHost);
+    vm.programs.compile_wasm_modules_at_first_entry();
+    vm.set_execution_mode(crate::ExecutionMode::Compiled);
+    let instance = vm.instantiate_wasm_module(&module).unwrap();
+    for trips in 0..13 {
+        assert_eq!(
+            vm.invoke_wasm(&instance, 0, &[crate::WasmValue::I32(trips)])
+                .unwrap(),
+            Some(crate::WasmValue::I32(trips * (trips - 1) / 2)),
+            "{trips} trips"
+        );
+    }
+    let program = vm
+        .programs
+        .find_shared(&module.program)
+        .expect("registered Wasm program");
+    let compiled = vm
+        .programs
+        .compiled(program)
+        .flatten()
+        .expect("compiled loop");
+    assert_eq!(compiled.native_entries(0), Some(13));
+}
+
+fn unrolled_loop_module() -> crate::WasmModule {
     let signature = crate::WasmSignature {
         params: vec![crate::WasmType::I32],
         results: vec![crate::WasmType::I32],
@@ -55,28 +81,7 @@ fn compiled_wasm_unrolled_loop_runs_every_trip_count() {
         &[],
     )
     .unwrap();
-    let mut vm = Vm::new(crate::SystemHost);
-    vm.programs.compile_wasm_modules_at_first_entry();
-    vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    let instance = vm.instantiate_wasm_module(&module).unwrap();
-    for trips in 0..13 {
-        assert_eq!(
-            vm.invoke_wasm(&instance, 0, &[crate::WasmValue::I32(trips)])
-                .unwrap(),
-            Some(crate::WasmValue::I32(trips * (trips - 1) / 2)),
-            "{trips} trips"
-        );
-    }
-    let program = vm
-        .programs
-        .find_shared(&module.program)
-        .expect("registered Wasm program");
-    let compiled = vm
-        .programs
-        .compiled(program)
-        .flatten()
-        .expect("compiled loop");
-    assert_eq!(compiled.native_entries(0), Some(13));
+    module
 }
 
 #[test]

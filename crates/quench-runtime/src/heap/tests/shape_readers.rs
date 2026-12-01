@@ -177,10 +177,7 @@ fn publish_cell(
 
 #[test]
 fn named_property_publication_retires_readers_for_every_record_family() {
-    use crate::{
-        code_dependencies::{DependentCode, SlotDependency},
-        typed_ir::Type,
-    };
+    use crate::typed_ir::Type;
     for family in [
         PublicationFamily::Array,
         PublicationFamily::Function,
@@ -192,16 +189,7 @@ fn named_property_publication_retires_readers_for_every_record_family() {
             let mut heap = Heap::new();
             heap.track_slot_representations(&[(0, None), (1, None)]);
             heap.alloc_object_with_properties(Value::NULL, 1, &[Value::integer(1)]);
-            let reader: Rc<dyn DependentCode> =
-                Rc::new(PublicationReader(std::cell::Cell::new(true)));
-            assert!(heap.subscribe_slot(
-                SlotDependency {
-                    shape: 1,
-                    slot: 0,
-                    ty: Type::INT32
-                },
-                &reader
-            ));
+            let reader = subscribe_publication_reader(&mut heap);
             // Construct storage without publishing it: the publication boundary
             // must admit its contents, regardless of the allocator's fast path.
             let value = Value::number(0.5);
@@ -224,4 +212,21 @@ fn named_property_publication_retires_readers_for_every_record_family() {
             );
         }
     }
+}
+
+fn subscribe_publication_reader(heap: &mut Heap) -> Rc<dyn DependentCode> {
+    use crate::{
+        code_dependencies::{DependentCode, SlotDependency},
+        typed_ir::Type,
+    };
+    let reader: Rc<dyn DependentCode> = Rc::new(PublicationReader(std::cell::Cell::new(true)));
+    assert!(heap.subscribe_slot(
+        SlotDependency {
+            shape: 1,
+            slot: 0,
+            ty: Type::INT32
+        },
+        &reader
+    ));
+    reader
 }

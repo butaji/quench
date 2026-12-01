@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "entry_proofs/helpers.rs"]
+mod helpers;
+
 #[path = "entry_proofs/field_uses.rs"]
 mod field_uses;
 
@@ -566,11 +569,7 @@ impl Lowering<'_, '_> {
         for owner in owners.iter() {
             let exit = *miss.get_or_insert_with(|| self.builder.create_block());
             admitted[owner] = Some(if owner == count {
-                // emit_lane_receiver already owns family/range/base admission.
-                let record = self.builder.use_var(receiver.object);
-                let present = self.raw_compare_imm(Relation::NotEqual, record, 0);
-                emit_js_guard(&mut self.builder, present, exit);
-                ObjectRecord::Address(record)
+                self.receiver_record(receiver, exit)
             } else {
                 let records = match object_table {
                     Some(table) => ObjectTable::Checked(table),
@@ -582,14 +581,7 @@ impl Lowering<'_, '_> {
                         )
                     })),
                 };
-                // An unwritten register holds its entry value at either start, in the file.
-                let base = self.values.registers_base;
-                let bits = self.raw_load(
-                    Lane::I64,
-                    regions::frame(),
-                    base,
-                    register_offset(owner as Register),
-                );
+                let bits = self.register_entry_bits(owner);
                 ObjectRecord::prove(&mut self.builder, bits, records, None, exit)
             });
         }

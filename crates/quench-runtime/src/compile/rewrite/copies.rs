@@ -27,62 +27,48 @@ pub(super) fn forward_move_sources(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
-    if !function
-        .code
-        .iter()
-        .any(|instruction| instruction.op() == MOVE)
-    {
-        return false;
-    }
-    let Some(mut analysis) = CodeLiveness::of(
-        current,
+    let Some(mut analysis) = move_analysis(
         function,
         methods,
         field_sites,
         superinstructions,
+        current,
         scratch,
     ) else {
         return false;
     };
-    let scope = Scope::of(function);
-    // The changed pcs, the readers of one move, and the readers already forwarded, all taken
-    // from `scratch` and given back below.
-    let mut changed = std::mem::take(&mut scratch.changed);
-    let mut readers = std::mem::take(&mut scratch.readers);
-    let mut rewritten_readers = std::mem::take(&mut scratch.rewritten_readers);
-    changed.clear();
-    rewritten_readers.reset(function.code.len());
-    for pc in 0..function.code.len() {
-        if rewritten_readers.contains(pc) {
-            continue;
-        }
-        let uses = |instruction: WideInstruction| {
-            liveness::uses(instruction, methods, field_sites, superinstructions)
-        };
-        let definitions =
-            |instruction: WideInstruction| liveness::definitions(instruction, superinstructions);
-        let Some(forwarding) = scan_move(
-            function,
-            &analysis,
-            &scope,
-            pc,
-            (&uses, &definitions),
-            &mut readers,
-        ) else {
-            continue;
-        };
-        apply_forwarding(
-            function,
-            &mut analysis,
-            pc,
-            &forwarding,
-            &readers,
-            &mut rewritten_readers,
-            &mut changed,
-        );
-    }
-    scratch.readers = readers;
-    scratch.rewritten_readers = rewritten_readers;
+    let changed = forward_scanned_moves(
+        function,
+        &mut analysis,
+        methods,
+        field_sites,
+        superinstructions,
+        scratch,
+    );
+    finish_forwarded_moves(
+        analysis,
+        changed,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        current,
+        scratch,
+    )
+}
+
+/// Hands the forwarded positions on to the code liveness the rest of the pass uses, sorted and
+/// without repeats; the position buffer goes back to `scratch`.
+fn finish_forwarded_moves(
+    analysis: CodeLiveness,
+    mut changed: Vec<usize>,
+    function: &mut BcFunction,
+    methods: &(impl liveness::MethodArguments + ?Sized),
+    field_sites: &[FieldSite],
+    superinstructions: &[Superinstruction],
+    current: &mut Option<CodeFacts>,
+    scratch: &mut CompileScratch,
+) -> bool {
     changed.sort_unstable();
     changed.dedup();
     let rewrote = hand_on(
@@ -96,6 +82,138 @@ pub(super) fn forward_move_sources(
     );
     scratch.changed = changed;
     rewrote
+}
+
+/// Forwards each move of `function` that `scan_move` finds a forwarding for, returning the
+/// positions it changed, unsorted; the scratch's readers are given back to `scratch`.
+fn forward_scanned_moves(
+    function: &mut BcFunction,
+    analysis: &mut CodeLiveness,
+    methods: &(impl liveness::MethodArguments + ?Sized),
+    field_sites: &[FieldSite],
+    superinstructions: &[Superinstruction],
+    scratch: &mut CompileScratch,
+) -> Vec<usize> {
+    let scope = Scope::of(function);
+    // The changed pcs, the readers of one move, and the readers already forwarded, all taken
+    // from `scratch` and given back below.
+    let mut changed = std::mem::take(&mut scratch.changed);
+    let mut readers = std::mem::take(&mut scratch.readers);
+    let mut rewritten_readers = std::mem::take(&mut scratch.rewritten_readers);
+    changed.clear();
+    rewritten_readers.reset(function.code.len());
+    forward_each_move(
+        function,
+        analysis,
+        &scope,
+        methods,
+        field_sites,
+        superinstructions,
+        &mut readers,
+        &mut rewritten_readers,
+        &mut changed,
+    );
+    scratch.readers = readers;
+    scratch.rewritten_readers = rewritten_readers;
+    changed
+}
+
+/// The liveness of `function`'s code when it has a move to forward, else `None`.
+fn move_analysis(
+    function: &BcFunction,
+    methods: &(impl liveness::MethodArguments + ?Sized),
+    field_sites: &[FieldSite],
+    superinstructions: &[Superinstruction],
+    current: &mut Option<CodeFacts>,
+    scratch: &mut CompileScratch,
+) -> Option<CodeLiveness> {
+    if !function
+        .code
+        .iter()
+        .any(|instruction| instruction.op() == MOVE)
+    {
+        return None;
+    }
+    CodeLiveness::of(
+        current,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        scratch,
+    )
+}
+
+/// Forwards the reads of each move of `function` in code order, `scan_move` finding each one's
+/// readers, which are rewritten as `apply_forwarding` does.
+fn forward_each_move(
+    function: &mut BcFunction,
+    analysis: &mut CodeLiveness,
+    scope: &Scope,
+    methods: &(impl liveness::MethodArguments + ?Sized),
+    field_sites: &[FieldSite],
+    superinstructions: &[Superinstruction],
+    readers: &mut Vec<(usize, Instr)>,
+    rewritten_readers: &mut crate::bitset::BitSet,
+    changed: &mut Vec<usize>,
+) {
+    for pc in 0..function.code.len() {
+        if rewritten_readers.contains(pc) {
+            continue;
+        }
+        forward_at(
+            function,
+            analysis,
+            scope,
+            pc,
+            (methods, field_sites, superinstructions),
+            readers,
+            rewritten_readers,
+            changed,
+        );
+    }
+}
+
+/// Forwards the move at `pc`, if `scan_move` finds a forwarding for it: its readers are
+/// rewritten and the positions changed recorded, as `apply_forwarding` does.
+fn forward_at(
+    function: &mut BcFunction,
+    analysis: &mut CodeLiveness,
+    scope: &Scope,
+    pc: usize,
+    (methods, field_sites, superinstructions): (
+        &(impl liveness::MethodArguments + ?Sized),
+        &[FieldSite],
+        &[Superinstruction],
+    ),
+    readers: &mut Vec<(usize, Instr)>,
+    rewritten_readers: &mut crate::bitset::BitSet,
+    changed: &mut Vec<usize>,
+) {
+    let uses = |instruction: WideInstruction| {
+        liveness::uses(instruction, methods, field_sites, superinstructions)
+    };
+    let definitions =
+        |instruction: WideInstruction| liveness::definitions(instruction, superinstructions);
+    let Some(forwarding) = scan_move(
+        function,
+        analysis,
+        scope,
+        pc,
+        (&uses, &definitions),
+        readers,
+    ) else {
+        return;
+    };
+    apply_forwarding(
+        function,
+        analysis,
+        pc,
+        &forwarding,
+        readers,
+        rewritten_readers,
+        changed,
+    );
 }
 
 /// Rewrites the readers one scan forwarded, extends the source's liveness over the span they
@@ -238,11 +356,36 @@ fn scan_move(
     // Legacy `f.arguments` reflection may rewrite a parameter during the instructions between, so
     // a parameter's source forwards to its first live reader only.
     let parameter_source = source_bit & scope.parameters != 0;
-    let dead_before = |at: usize| analysis.live[at] & destination_bit == 0;
-    let dead_after = |at: usize| {
-        liveness::live_out(&analysis.successors, &analysis.live, at) & destination_bit == 0
-    };
     readers.clear();
+    let dead = scan_reads(
+        function,
+        analysis,
+        scope,
+        pc,
+        (source, destination),
+        parameter_source,
+        (uses, definitions),
+        readers,
+    );
+    Some(Forwarding {
+        source: source_bit,
+        dead,
+    })
+}
+/// The reads a move's scan forwards from `pc` on: the readers of the move's destination up to
+/// where the scan ends, returning whether the destination is dead there (`scan_step`).
+fn scan_reads(
+    function: &BcFunction,
+    analysis: &CodeLiveness,
+    scope: &Scope,
+    pc: usize,
+    (source, destination): (Register, Register),
+    parameter_source: bool,
+    (uses, definitions): Masks<'_>,
+    readers: &mut Vec<(usize, Instr)>,
+) -> bool {
+    let destination_bit = register_bit(destination);
+    let dead_before = |at: usize| analysis.live[at] & destination_bit == 0;
     let mut live_seen = 0;
     let mut dead = false;
     for at in pc + 1..function.code.len() {
@@ -264,38 +407,57 @@ fn scan_move(
         if live_seen > SCAN_LIMIT {
             break;
         }
-        let widened = function.widened(instruction);
-        let (read, written) = (uses(widened), definitions(widened));
-        if read & destination_bit != 0 {
-            let Some(rewritten) =
-                forward_read(instruction, destination, source, (uses, definitions))
-            else {
-                break;
-            };
-            readers.push((at, rewritten));
-        }
-        if !function
-            .widened(instruction)
-            .op()
-            .control_flow_layout()
-            .only_falls_through()
-        {
-            dead = dead_after(at);
-            break;
-        }
-        if written & destination_bit != 0 {
-            dead = true;
-            break;
-        }
-        if written & source_bit != 0 {
-            dead = dead_after(at);
+        if let Some(stops_dead) = scan_step(
+            function,
+            analysis,
+            at,
+            (source, destination),
+            (uses, definitions),
+            readers,
+        ) {
+            dead = stops_dead;
             break;
         }
     }
-    Some(Forwarding {
-        source: source_bit,
-        dead,
-    })
+    dead
+}
+
+/// One instruction of a move's scan at `at`: the reader it forwards when it reads the move's
+/// destination, and `Some(dead)` when the scan ends there (`dead` as `scan_move` reports it),
+/// `None` when it goes on.
+fn scan_step(
+    function: &BcFunction,
+    analysis: &CodeLiveness,
+    at: usize,
+    (source, destination): (Register, Register),
+    (uses, definitions): Masks<'_>,
+    readers: &mut Vec<(usize, Instr)>,
+) -> Option<bool> {
+    let instruction = function.code[at];
+    let (source_bit, destination_bit) = (register_bit(source), register_bit(destination));
+    let dead_after = |at: usize| {
+        liveness::live_out(&analysis.successors, &analysis.live, at) & destination_bit == 0
+    };
+    let widened = function.widened(instruction);
+    let (read, written) = (uses(widened), definitions(widened));
+    if read & destination_bit != 0 {
+        let Some(rewritten) = forward_read(instruction, destination, source, (uses, definitions))
+        else {
+            return Some(false);
+        };
+        readers.push((at, rewritten));
+    }
+    let widened_op = function.widened(instruction).op();
+    if !widened_op.control_flow_layout().only_falls_through() {
+        return Some(dead_after(at));
+    }
+    if written & destination_bit != 0 {
+        return Some(true);
+    }
+    if written & source_bit != 0 {
+        return Some(dead_after(at));
+    }
+    None
 }
 
 /// `instruction` with its reads of `destination` moved to `source`, when that is one rewrite of

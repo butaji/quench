@@ -32,6 +32,38 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// Keeps the proof of `view` for every register that holds the same word `bits` as `base`, in place of their prior proofs.
+    fn keep_typed_proofs(
+        state: &mut State,
+        (base, bits): (Register, ir::Value),
+        native: quench_runtime::staged::typed_elements::NativeKind,
+        view: &TypedView<ir::Value>,
+        writable: bool,
+    ) {
+        // Every register holding the same word (a copy of the base) holds the same view.
+        let same: smallvec::SmallVec<[Register; 4]> = (0..state.values.len())
+            .filter(|&register| {
+                register == usize::from(base)
+                    || state.values[register].tagged == super::TaggedView::Value(bits)
+            })
+            .map(|register| register as Register)
+            .collect();
+        state
+            .proofs
+            .typed
+            .retain(|proof| !same.contains(&proof.register));
+        for register in same {
+            state.proofs.typed.push(super::TypedProof {
+                register,
+                kind: native.kind,
+                values: view.values,
+                length: view.length,
+                writable,
+                kept: false,
+            });
+        }
+    }
+
     /// The view of the typed array `bits` of kind `native` an earlier access proved and no storage change retired
     /// (`Proofs::typed`), else proved here, leaving at `exit`, and kept for the accesses after.
     pub(super) fn typed_view_kept(
@@ -57,28 +89,7 @@ impl Lowering<'_, '_> {
         let publish = !writable;
         let writable = writable || self.typed_stores();
         let view = self.typed_view_here((bits, Some(native)), writable, exit, publish);
-        // Every register holding the same word (a copy of the base) holds the same view.
-        let same: smallvec::SmallVec<[Register; 4]> = (0..state.values.len())
-            .filter(|&register| {
-                register == usize::from(base)
-                    || state.values[register].tagged == super::TaggedView::Value(bits)
-            })
-            .map(|register| register as Register)
-            .collect();
-        state
-            .proofs
-            .typed
-            .retain(|proof| !same.contains(&proof.register));
-        for register in same {
-            state.proofs.typed.push(super::TypedProof {
-                register,
-                kind: native.kind,
-                values: view.values,
-                length: view.length,
-                writable,
-                kept: false,
-            });
-        }
+        Self::keep_typed_proofs(state, (base, bits), native, &view, writable);
         view
     }
 

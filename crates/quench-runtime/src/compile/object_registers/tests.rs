@@ -36,18 +36,22 @@ fn check(source: &str, promoted: bool) {
             runtime.set_execution_mode(mode);
             runtime.execute(&program).unwrap();
         }
-        {
-            let dynamic = (0..program.functions.len())
-                .any(|id| program.function(id).has_dynamic_scope_access());
-            let native = crate::NativeJsProgram::compile_eager(program).unwrap();
-            let mut runtime = crate::Runtime::new(crate::SystemHost);
-            runtime.set_execution_mode(if dynamic {
-                crate::ExecutionMode::Compiled
-            } else {
-                crate::ExecutionMode::NativeOnly
-            });
-            runtime.execute_native(&native).unwrap();
-        }
+        execute_native_checked(program);
+    }
+}
+
+fn execute_native_checked(program: crate::ResidualProgram) {
+    {
+        let dynamic =
+            (0..program.functions.len()).any(|id| program.function(id).has_dynamic_scope_access());
+        let native = crate::NativeJsProgram::compile_eager(program).unwrap();
+        let mut runtime = crate::Runtime::new(crate::SystemHost);
+        runtime.set_execution_mode(if dynamic {
+            crate::ExecutionMode::Compiled
+        } else {
+            crate::ExecutionMode::NativeOnly
+        });
+        runtime.execute_native(&native).unwrap();
     }
 }
 

@@ -216,10 +216,7 @@ fn regexp_entrypoints_root_receivers_and_arguments_through_callbacks() {
                     for owner in owners {
                         vm.heap.release_root(owner);
                     }
-                    let handles = values
-                        .iter()
-                        .map(|value| vm.heap.weak_handle(*value).unwrap())
-                        .collect::<Vec<_>>();
+                    let handles = regexp_entrypoint_weak_handles(&vm, &values);
                     let roots = vm.heap.root_count_for_test();
                     let calls = vm.active_call_roots.len();
                     let outcome = match kind {
@@ -288,6 +285,14 @@ fn regexp_entrypoints_root_receivers_and_arguments_through_callbacks() {
             }
         }
     }
+}
+
+fn regexp_entrypoint_weak_handles(vm: &Vm, values: &[Value]) -> Vec<crate::heap::WeakHandle> {
+    let handles = values
+        .iter()
+        .map(|value| vm.heap.weak_handle(*value).unwrap())
+        .collect::<Vec<_>>();
+    handles
 }
 
 #[test]

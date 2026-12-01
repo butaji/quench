@@ -30,14 +30,7 @@ fn compiled_wasm_selective_tiering_promotes_a_function_by_its_loop_work() {
         Operator::LocalGet { local_index: 1 },
         Operator::End,
     ];
-    let module = crate::Engine::lower_wasm_i32_module(
-        "compiled-wasm-selective-backedge-promotion",
-        0,
-        [(0, 2, true, root)]
-            .into_iter()
-            .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
-    )
-    .unwrap();
+    let module = lower_promotion_module(root);
     let expected = Some((1..=ITERATIONS).fold(0i32, |sum, value| sum.wrapping_add(value)));
     let function = module.select_function(0).unwrap();
     let mut vm = Vm::new(crate::SystemHost);
@@ -67,6 +60,18 @@ fn compiled_wasm_selective_tiering_promotes_a_function_by_its_loop_work() {
         .wasm_tier(program, 0)
         .expect("the next entry promoted the looping function");
     assert_eq!(tier.native_entries(0), Some(1));
+}
+
+fn lower_promotion_module(root: Vec<Operator<'static>>) -> crate::WasmI32Function {
+    let module = crate::Engine::lower_wasm_i32_module(
+        "compiled-wasm-selective-backedge-promotion",
+        0,
+        [(0, 2, true, root)]
+            .into_iter()
+            .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
+    )
+    .unwrap();
+    module
 }
 
 // Loop work is credited at lane safepoints; profiled builds run no lane.
@@ -164,34 +169,7 @@ fn compiled_wasm_selective_tiering_promotes_a_hot_fast_call_known() {
         Operator::LocalGet { local_index: 1 },
         Operator::End,
     ];
-    let module = crate::Engine::lower_wasm_i32_module(
-        "compiled-wasm-selective-fast-call-known",
-        0,
-        [
-            (0, 2, true, root),
-            (
-                0,
-                0,
-                true,
-                vec![Operator::Call { function_index: 2 }, Operator::End],
-            ),
-            (
-                0,
-                0,
-                true,
-                vec![Operator::Call { function_index: 3 }, Operator::End],
-            ),
-            (
-                0,
-                0,
-                true,
-                vec![Operator::I32Const { value: 42 }, Operator::End],
-            ),
-        ]
-        .into_iter()
-        .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
-    )
-    .unwrap();
+    let module = lower_fast_call_known_module(root);
     let root_code = &module.module.program.function(0);
     let root_instructions = root_code
         .code
@@ -234,4 +212,36 @@ fn compiled_wasm_selective_tiering_promotes_a_hot_fast_call_known() {
     // The threshold call enters native code, and the remaining calls in
     // the same loop are routed back through the general native path.
     assert_eq!(tier.native_entries(1), Some(9));
+}
+
+fn lower_fast_call_known_module(root: Vec<Operator<'static>>) -> crate::WasmI32Function {
+    let module = crate::Engine::lower_wasm_i32_module(
+        "compiled-wasm-selective-fast-call-known",
+        0,
+        [
+            (0, 2, true, root),
+            (
+                0,
+                0,
+                true,
+                vec![Operator::Call { function_index: 2 }, Operator::End],
+            ),
+            (
+                0,
+                0,
+                true,
+                vec![Operator::Call { function_index: 3 }, Operator::End],
+            ),
+            (
+                0,
+                0,
+                true,
+                vec![Operator::I32Const { value: 42 }, Operator::End],
+            ),
+        ]
+        .into_iter()
+        .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
+    )
+    .unwrap();
+    module
 }

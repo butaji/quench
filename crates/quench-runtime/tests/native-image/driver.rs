@@ -62,15 +62,7 @@ fn run() -> Result<(), String> {
         }
     }
     let expected = (1 << images.len()) - 1;
-    if ENTRIES.load(Ordering::Relaxed) != expected {
-        return Err("program roots did not enter the linked objects".into());
-    }
-    if BOOLEAN_ENTRIES.load(Ordering::Relaxed) != expected {
-        return Err("guarded boolean calls did not enter both linked objects".into());
-    }
-    if SCALAR_ENTRIES.load(Ordering::Relaxed) != expected {
-        return Err("typed scalar regions did not enter both linked objects".into());
-    }
+    check_entry_counts(expected)?;
     // One cold entry, two non-number captures, a setter, a proxy, 64 stores
     // after descriptor replacement makes a dictionary, and the frozen error.
     const COLD_AND_FALLBACK_STORE_ENTRIES: usize = 70;
@@ -83,6 +75,19 @@ fn run() -> Result<(), String> {
         }
     }
     println!("native JS and TS images passed");
+    Ok(())
+}
+
+fn check_entry_counts(expected: usize) -> Result<(), String> {
+    if ENTRIES.load(Ordering::Relaxed) != expected {
+        return Err("program roots did not enter the linked objects".into());
+    }
+    if BOOLEAN_ENTRIES.load(Ordering::Relaxed) != expected {
+        return Err("guarded boolean calls did not enter both linked objects".into());
+    }
+    if SCALAR_ENTRIES.load(Ordering::Relaxed) != expected {
+        return Err("typed scalar regions did not enter both linked objects".into());
+    }
     Ok(())
 }
 

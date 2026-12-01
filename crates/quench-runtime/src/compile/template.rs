@@ -238,7 +238,21 @@ impl FunctionCompiler<'_, '_> {
         for _ in 0..parts {
             self.reg();
         }
-        let mut slot = base;
+        let slot = self.emit_template_parts(template, last, base);
+        debug_assert_eq!(usize::from(slot - base), parts);
+        self.emit(STRING_CONCAT, base, base, parts as Register, 0);
+        base
+    }
+
+    /// Writes the template's parts into the registers from `slot` on, each text as a constant and
+    /// each substitution converted to a string (the last one by `StringConcat`), and yields the
+    /// register after the last part written.
+    fn emit_template_parts(
+        &mut self,
+        template: &oxc_ast::ast::TemplateLiteral<'_>,
+        last: usize,
+        mut slot: Register,
+    ) -> Register {
         for (index, text) in template.quasis.iter().map(|quasi| &quasi.value).enumerate() {
             if text.cooked.as_ref().is_some_and(|text| !text.is_empty()) {
                 let constant = self.owner.constant(super::string::template_constant(text));
@@ -264,9 +278,7 @@ impl FunctionCompiler<'_, '_> {
             }
             slot += 1;
         }
-        debug_assert_eq!(usize::from(slot - base), parts);
-        self.emit(STRING_CONCAT, base, base, parts as Register, 0);
-        base
+        slot
     }
 }
 

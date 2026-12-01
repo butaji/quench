@@ -54,6 +54,19 @@ impl Demand {
     }
 }
 
+/// Whether a compare jump reads its operands as Numbers: a relational operator, or a strict (in)equality.
+fn compares_numbers(instruction: WideInstruction) -> bool {
+    use super::super::operations::{NumberRelation, equality_operator};
+    matches!(
+        crate::compiled::decoded(instruction),
+        Some(quench_runtime::staged::Operation::CompareJump { .. })
+    ) && (NumberRelation::from_operator(instruction.binary_operator_field()).is_some()
+        && equality_operator(instruction.binary_operator_field()).is_none()
+        // A strict (in)equality reads a Number operand's double (`Lowering::number_strict_equality`).
+        || equality_operator(instruction.binary_operator_field())
+            .is_some_and(|(strict, _)| strict))
+}
+
 /// The view `instruction` reads of its register operand `register`: a bitwise operation reads int32
 /// views, an element read's key an index, the operands of an add, subtraction or product an
 /// index where the demand on its result (`after`) is one, any other Number operation or
@@ -63,26 +76,9 @@ fn read_demand(
     register: usize,
     after: &dyn Fn() -> Demand,
 ) -> Demand {
-    use super::super::operations::{NumberRelation, equality_operator};
     let op = instruction.op();
     match op.class() {
-        _ if matches!(
-            crate::compiled::decoded(instruction),
-            Some(quench_runtime::staged::Operation::CompareJump { .. })
-        ) && NumberRelation::from_operator(instruction.binary_operator_field()).is_some()
-            && equality_operator(instruction.binary_operator_field()).is_none() =>
-        {
-            Demand::NUMBER
-        }
-        // A strict (in)equality reads a Number operand's double (`Lowering::number_strict_equality`).
-        _ if matches!(
-            crate::compiled::decoded(instruction),
-            Some(quench_runtime::staged::Operation::CompareJump { .. })
-        ) && equality_operator(instruction.binary_operator_field())
-            .is_some_and(|(strict, _)| strict) =>
-        {
-            Demand::NUMBER
-        }
+        _ if compares_numbers(instruction) => Demand::NUMBER,
         _ if matches!(
             crate::compiled::performed(instruction),
             Some(quench_runtime::staged::Operation::ElementRead { .. })

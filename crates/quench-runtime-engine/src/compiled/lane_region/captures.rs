@@ -3,6 +3,10 @@
 //! where they miss. The lowering decides, per read, what its slow case reaches (`CaptureSite`);
 //! the frame emits the access.
 use super::*;
+#[path = "captures/helpers.rs"]
+mod helpers;
+use helpers::*;
+
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
@@ -164,28 +168,7 @@ pub(crate) fn store_capture(
 ) {
     let (slow, join) = (builder.create_block(), builder.create_block());
     builder.set_cold_block(slow);
-    match site.dense {
-        Dense::Held(values, len, stores) if at.0 == 0 => {
-            let mut stage = Emit {
-                builder: &mut *builder,
-                property_values: None,
-                gate: None,
-                payload: None,
-            };
-            quench_runtime::staged::environment::dense_immediate_capture_store(
-                &mut stage,
-                (values, len, stores),
-                at.1,
-                value,
-                slow,
-            )
-            .expect("the emit stage continues past its guards");
-            emit(builder).goto(join, &[]);
-        }
-        _ => {
-            emit(builder).goto(slow, &[]);
-        }
-    }
+    dense_capture_store(builder, site, at, value, (slow, join));
     builder.switch_to_block(slow);
     let (context, packed) = capture_operands(builder, reach.0, at);
     let stored = call_helper(

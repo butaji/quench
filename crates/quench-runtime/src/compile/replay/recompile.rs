@@ -74,32 +74,70 @@ pub(crate) fn recompile_source(
     // Sized as a program's parse is (`lazy_bodies::arena`, 32 bytes per source byte), so a large
     // function's tree fits its first chunk instead of adding chunks past the 6 bytes per byte here.
     let allocator = super::super::lazy_bodies::arena(&snippet.wrapped);
-    let mut parsed = parse_wrapped(&allocator, &snippet.wrapped, replay.source_type)?;
+    let (parsed, lazy_bodies) = parse_recompiled(&allocator, &snippet, replay, start, end)?;
+    let (mut function, entries) = compile_recompiled(
+        program,
+        replay,
+        text,
+        id,
+        function_replay,
+        &parsed.program,
+        snippet.delta,
+        lazy_bodies,
+    )?;
+    // The function making this one named it after compiling it.
+    function.inferred_name = header.inferred_name;
+    Ok(Recompiled { function, entries })
+}
+
+/// The snippet of a replayed function parsed again, with its spans moved into the program's text,
+/// and the lazy bodies within it that the replay released.
+fn parse_recompiled<'a>(
+    allocator: &'a oxc_allocator::Allocator,
+    snippet: &'a ReplaySnippet,
+    replay: &ProgramReplay,
+    start: u32,
+    end: u32,
+) -> Result<(oxc_parser::ParserReturn<'a>, rustc_hash::FxHashSet<u32>), String> {
+    let mut parsed = parse_wrapped(allocator, &snippet.wrapped, replay.source_type)?;
     oxc_ast_visit::VisitMut::visit_program(&mut ShiftSpans(snippet.delta), &mut parsed.program);
     let lazy_bodies = lazy_bodies_within(&replay.lazy_bodies, start, end);
-    super::super::lazy_bodies::stand_in(&allocator, &mut parsed.program, &lazy_bodies);
+    super::super::lazy_bodies::stand_in(allocator, &mut parsed.program, &lazy_bodies);
+    Ok((parsed, lazy_bodies))
+}
+
+/// The function `id` compiles to from its replayed call, parsed as `parsed` is with its spans
+/// `delta` past the program's text, and the replay's entries for the compiled function.
+fn compile_recompiled<'a>(
+    program: &'a crate::bytecode::ResidualProgram,
+    replay: &'a ProgramReplay,
+    text: &'a str,
+    id: u32,
+    function_replay: &FunctionReplay,
+    parsed: &oxc_ast::ast::Program<'_>,
+    delta: u32,
+    lazy_bodies: rustc_hash::FxHashSet<u32>,
+) -> Result<
+    (
+        crate::bytecode::Function,
+        Vec<(&'static str, usize, String, String)>,
+    ),
+    String,
+> {
     let atoms = ReplayAtoms {
         table: &program.atoms,
         index: &replay.atoms,
         specialized: replay.specialized,
     };
     let mut compiler = replay_compiler(program, replay, text, &atoms);
-    configure_replay(
-        &mut compiler,
-        program,
-        replay,
-        &parsed.program,
-        snippet.delta,
-    );
+    configure_replay(&mut compiler, program, replay, parsed, delta);
     configure_sites(&mut compiler, program, id, replay);
     compiler.lazy_bodies = lazy_bodies;
     compiler.seek(function_replay.entry);
-    compile_replayed_call(&mut compiler, &function_replay.call, &parsed.program, id)?;
-    let mut function = finish_replayed(&mut compiler, program, id, function_replay)?;
-    // The function making this one named it after compiling it.
-    function.inferred_name = header.inferred_name;
+    compile_replayed_call(&mut compiler, &function_replay.call, parsed, id)?;
+    let function = finish_replayed(&mut compiler, program, id, function_replay)?;
     let entries = replay_entries(&compiler, program);
-    Ok(Recompiled { function, entries })
+    Ok((function, entries))
 }
 pub(super) fn replay_snippet(
     program: &crate::bytecode::ResidualProgram,

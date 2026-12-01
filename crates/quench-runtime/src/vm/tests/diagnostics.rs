@@ -50,15 +50,7 @@ fn module_namespace_operations_share_uninitialized_export_errors() {
                 .0;
             vm.programs
                 .set_module_environment(super::super::program_store::ProgramId::MAIN, environment);
-            let attributes = super::super::PropertyAttributes {
-                configurable: false,
-                ..super::super::DEFAULT_PROPERTY_ATTRIBUTES
-            };
-            vm.set_property_attributes(
-                namespace,
-                super::super::property_key::PropertyKey::string(atom),
-                attributes,
-            );
+            namespace_answer_attributes(&mut vm, namespace, atom);
             let object = vm.object_data_mut(namespace).unwrap();
             object.set_proto(Value::NULL);
             object.set_module_namespace();
@@ -102,6 +94,18 @@ fn module_namespace_operations_share_uninitialized_export_errors() {
             assert_eq!(vm.active_call_roots.len(), calls);
         }
     }
+}
+
+fn namespace_answer_attributes(vm: &mut Vm, namespace: Value, atom: crate::bytecode::Atom) {
+    let attributes = super::super::PropertyAttributes {
+        configurable: false,
+        ..super::super::DEFAULT_PROPERTY_ATTRIBUTES
+    };
+    vm.set_property_attributes(
+        namespace,
+        super::super::property_key::PropertyKey::string(atom),
+        attributes,
+    );
 }
 
 #[test]

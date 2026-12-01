@@ -1,5 +1,9 @@
 //! What a lane unit's by-name loads read at compile time: the global scope's bindings.
 use super::*;
+#[path = "lane_sites/helpers.rs"]
+mod helpers;
+use helpers::*;
+
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::global_facts::{
@@ -562,21 +566,7 @@ impl Vm {
             .filter_map(|(pc, instruction)| {
                 // A strict code's reference (`strict_reference_step`): its store (no register defined) holds the slot as a
                 // `StoreName` does, its resolution reads it.
-                let store = if quench_runtime::staged::strict_reference_step(*instruction) {
-                    instruction.written_registers().next().is_none()
-                } else {
-                    match quench_runtime::staged::Operation::<(), ()>::decode(
-                        *instruction,
-                        quench_runtime::staged::DecodeContext::EMPTY,
-                    )? {
-                        quench_runtime::staged::Operation::GlobalWrite {
-                            initialize: false,
-                            ..
-                        } => true,
-                        quench_runtime::staged::Operation::GlobalTypeof { .. } => false,
-                        _ => return None,
-                    }
-                };
+                let store = global_store_flag(*instruction)?;
                 let function = match unit.origins[pc] {
                     lane_unit::Origin::Caller(_) => function,
                     lane_unit::Origin::Inlined { frame, .. } => unit.frames[frame].target.function,

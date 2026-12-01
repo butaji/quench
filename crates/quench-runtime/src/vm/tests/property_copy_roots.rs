@@ -295,12 +295,7 @@ fn object_templates_copy_constructions_until_a_read_of_them_changes() {
 
     // Shape compaction renumbers the guarded shapes; the template follows.
     call(&mut vm, "churn", &[]);
-    let shapes = vm.shapes.len();
-    vm.collect_now(&program);
-    assert!(
-        vm.shapes.len() < shapes,
-        "the collection compacted the shape table"
-    );
+    collect_compacting_shapes(&mut vm, &program);
     check(&mut vm, id);
 
     // A probed value and a guarded layout each retire the template.
@@ -319,11 +314,7 @@ fn object_templates_copy_constructions_until_a_read_of_them_changes() {
     let pair = vm.heap.array_elements(probes).unwrap().as_slice().to_vec();
     let keys = call(&mut vm, "parameters", &[]);
     let keys = vm.heap.array_elements(keys).unwrap().as_slice().to_vec();
-    assert!(
-        vm.capture_object_template(template, witness, &[(pair[0], pair[1])], &[])
-            .is_none(),
-        "differing primitives need parameters"
-    );
+    assert_differing_templates_need_parameters(&mut vm, template, witness, &pair);
     let parameterized = vm
         .capture_object_template(template, witness, &[(pair[0], pair[1])], &keys)
         .unwrap();
@@ -335,16 +326,46 @@ fn object_templates_copy_constructions_until_a_read_of_them_changes() {
         call(&mut vm, "atCheck", &[copy, c, Value::NULL]),
         Value::TRUE
     );
-    assert!(
-        vm.instantiate_object_template(parameterized, &[c])
-            .is_none(),
-        "one argument per parameter"
-    );
+    assert_one_argument_per_parameter(&mut vm, parameterized, c);
 
     call(&mut vm, "addKey", &[]);
     assert!(vm.instantiate_object_template(id, &[]).is_none());
     assert!(
         vm.instantiate_object_template(parameterized, &[c, Value::NULL])
             .is_none()
+    );
+}
+
+fn collect_compacting_shapes(vm: &mut Vm, program: &crate::ResidualProgram) {
+    let shapes = vm.shapes.len();
+    vm.collect_now(&program);
+    assert!(
+        vm.shapes.len() < shapes,
+        "the collection compacted the shape table"
+    );
+}
+
+fn assert_differing_templates_need_parameters(
+    vm: &mut Vm,
+    template: Value,
+    witness: Value,
+    pair: &[Value],
+) {
+    assert!(
+        vm.capture_object_template(template, witness, &[(pair[0], pair[1])], &[])
+            .is_none(),
+        "differing primitives need parameters"
+    );
+}
+
+fn assert_one_argument_per_parameter(
+    vm: &mut Vm,
+    parameterized: super::super::object_template::ObjectTemplateId,
+    c: Value,
+) {
+    assert!(
+        vm.instantiate_object_template(parameterized, &[c])
+            .is_none(),
+        "one argument per parameter"
     );
 }

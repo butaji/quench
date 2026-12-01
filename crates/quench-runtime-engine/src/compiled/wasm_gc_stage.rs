@@ -17,6 +17,9 @@ use super::wasm_stage::infallible;
 use super::{
     Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, Slot, Value, Vm, finish_callout,
 };
+#[path = "wasm_gc_stage/helpers.rs"]
+mod helpers;
+
 #[path = "wasm_gc_stage/records.rs"]
 mod records;
 
@@ -407,16 +410,11 @@ impl Analysis<'_> {
             GcOp::Test => {
                 self.vm.programs.wasm_signatures(self.program)?;
                 reference(state, instruction.b())?;
-                let result = if GcStep::of(instruction.op())
-                    == Some(GcStep::Test {
-                        cast: false,
-                        descriptor: false,
-                    }) {
-                    Kind::I32
-                } else {
-                    Kind::Reference
-                };
-                state.set(instruction.a(), registers, Slot::Value(result))
+                state.set(
+                    instruction.a(),
+                    registers,
+                    Slot::Value(Self::test_result(instruction)),
+                )
             }
             GcOp::Allocating => self.transfer_allocating(function, instruction, state),
         }

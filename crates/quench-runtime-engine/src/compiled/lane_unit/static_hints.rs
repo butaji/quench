@@ -178,17 +178,14 @@ impl Hints {
         }
     }
 
-    /// Notes `target` stored as a data property, or as a method record's of a literal name:
-    /// class definitions use an explicit key register, and a computed key or accessor
-    /// result remains dynamic.
-    fn note_method(
-        &mut self,
+    /// The atom that a method store names: a store to a register receiver, a field definition, or a method
+    /// definition under a name.
+    fn method_store_atom(
         instruction: WideInstruction,
-        target: u32,
         definitions: &[Option<Definition>],
-    ) {
+    ) -> Option<Atom> {
         let decoded = crate::compiled::decoded(instruction);
-        let atom = if let Some(quench_runtime::staged::Operation::SetField { base, .. }) = decoded {
+        if let Some(quench_runtime::staged::Operation::SetField { base, .. }) = decoded {
             // A store to a register receiver names its atom; a store to `this` names none.
             base.map(|_| instruction.atom_index())
         } else if matches!(
@@ -218,8 +215,19 @@ impl Hints {
             Some(atom)
         } else {
             None
-        };
-        if let Some(atom) = atom {
+        }
+    }
+
+    /// Notes `target` stored as a data property, or as a method record's of a literal name:
+    /// class definitions use an explicit key register, and a computed key or accessor
+    /// result remains dynamic.
+    fn note_method(
+        &mut self,
+        instruction: WideInstruction,
+        target: u32,
+        definitions: &[Option<Definition>],
+    ) {
+        if let Some(atom) = Self::method_store_atom(instruction, definitions) {
             observe(&mut self.methods[atom as usize], target);
         }
     }

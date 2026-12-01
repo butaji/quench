@@ -297,16 +297,11 @@ pub(crate) fn global_write(
     value: ir::Value,
 ) -> Option<()> {
     let held = frame.call_out?.cell?;
-    let cell = held.0;
     let ty = frame.state.values[usize::from(source)].value.ty;
     let (Edges::ValueGuarded { miss } | Edges::Branch { miss, .. }) = frame.edges else {
         return None;
     };
-    if !ty.is_subtype(cell.ty) {
-        return None;
-    }
-    let (layout, bits) = global_layout(frame, stage, held, miss)?;
-    let address = layout.arena_address(stage.builder, cell.slot, miss)?;
+    let (bits, address) = global_store_words(frame, stage, held, ty, miss)?;
     #[cfg(test)]
     quench_runtime::vm::call_out::counts::bump(
         &quench_runtime::vm::call_out::counts::DIRECT_GLOBAL_STORES,
@@ -316,16 +311,44 @@ pub(crate) fn global_write(
     if ty.is_subtype(Type::NUMBER) {
         return bound_full_store(stage, record, address, (value, ty), miss);
     }
+    let done = gated_global_store(frame, stage, (record, address), (value, ty))?;
+    stage.builder.switch_to_block(done);
+    // The VM's store may have moved the property arena.
+    frame.state.proofs.global = None;
+    Some(())
+}
+
+/// The record and address of a global write's slot, when the slot's observed type admits the value `ty`.
+fn global_store_words(
+    frame: &mut EmitFrame<'_>,
+    stage: &mut Emit<'_, '_>,
+    held: (GlobalSlot, quench_runtime::staged::ShapeFact),
+    ty: Type,
+    miss: ir::Block,
+) -> Option<(ir::Value, ir::Value)> {
+    let cell = held.0;
+    if !ty.is_subtype(cell.ty) {
+        return None;
+    }
+    let (layout, bits) = global_layout(frame, stage, held, miss)?;
+    let address = layout.arena_address(stage.builder, cell.slot, miss)?;
+    Some((bits, address))
+}
+
+/// The store gate of the staged row for a global write; a gate that does not admit the write leaves to the VM's step
+/// in its own block, and both paths join at the returned block.
+fn gated_global_store(
+    frame: &mut EmitFrame<'_>,
+    stage: &mut Emit<'_, '_>,
+    (record, address): (ir::Value, ir::Value),
+    (value, ty): (ir::Value, Type),
+) -> Option<ir::Block> {
     let general = super::cold_block(stage.builder);
     let done = stage.builder.create_block();
-    // The store gate of the staged row; a gate that does not admit the write leaves to the VM's step.
     bound_full_store(stage, record, address, (value, ty), general)?;
     stage.jump(done, &[]);
     stage.builder.switch_to_block(general);
     site_step(frame, stage, frame.call_out?, false, None)?;
     stage.jump(done, &[]);
-    stage.builder.switch_to_block(done);
-    // The VM's store may have moved the property arena.
-    frame.state.proofs.global = None;
-    Some(())
+    Some(done)
 }
