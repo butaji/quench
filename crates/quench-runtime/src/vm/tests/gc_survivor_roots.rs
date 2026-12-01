@@ -351,14 +351,7 @@ fn lane_leaf_calls_survive_collections_their_getters_make() {
     assert!(collections > 0, "the getters' allocations collect");
 }
 
-#[test]
-fn young_array_elements_keep_array_semantics_across_collections() {
-    // Small array literals take young runs of elements (`ArrayElements::young`): most die
-    // young, and a few survive, then grow and are written past their run; some are held only
-    // by a weak reference or registered for finalization. Holes, length changes, delete,
-    // sort, splice, concat, spread, freezing, aliasing and int32/double/tagged transitions on
-    // small arrays read as in Node (v22.23).
-    let source = "var big = 0x40000000, keep = [], weak = [], finalized = 0, wrong = '', log = [];\n\
+const YOUNG_ARRAY_SOURCE: &str = "var big = 0x40000000, keep = [], weak = [], finalized = 0, wrong = '', log = [];\n\
          var registry = new FinalizationRegistry(function (token) { if (token === 'kept') wrong = 'kept finalized'; else finalized++; });\n\
          function sum(a) { var s = 0; for (var k = 0; k < a.length; k++) s += (k in a) ? (typeof a[k] === 'number' ? a[k] : 1) : 100; return s; }\n\
          var result = 'pending';\n\
@@ -397,6 +390,15 @@ fn young_array_elements_keep_array_semantics_across_collections() {
          var same = [5, 6]; var alias = same; alias[0] = 50; log.push(same[0]);\n\
          result = (wrong || 'ok ' + log.join('|')) + (finalized > 0 ? '' : ' none finalized');\n\
          })();";
+
+#[test]
+fn young_array_elements_keep_array_semantics_across_collections() {
+    // Small array literals take young runs of elements (`ArrayElements::young`): most die
+    // young, and a few survive, then grow and are written past their run; some are held only
+    // by a weak reference or registered for finalization. Holes, length changes, delete,
+    // sort, splice, concat, spread, freezing, aliasing and int32/double/tagged transitions on
+    // small arrays read as in Node (v22.23).
+    let source = YOUNG_ARRAY_SOURCE;
     // Node's log; Node runs no finalization callback between microtasks, where Quench's
     // collections run one for the dead registered arrays.
     let expected = "ok 6|false|306|[1,2]|false|2|102|false|3|[1,null,3]|6|310|1,2,3|1,a,b,c,4|2,3|5|[1,2,3,4,[5]]|[0,7,8,9,\"a\",\"b\"]|1,1.5,3|1,1.5,x|6|3|true|true|1|1|50";
