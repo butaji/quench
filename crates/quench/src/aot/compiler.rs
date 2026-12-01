@@ -301,6 +301,11 @@ fn write_builtin_table(
 
 /// Write the Node loader's module assets into the catalog: the entry, files, resolutions,
 /// views and linked module sources. A core image has no loader, so it writes none.
+mod module_assets;
+use module_assets::{
+    write_file_assets, write_imports, write_modules, write_resolutions, write_views,
+};
+
 fn write_module_assets(
     catalog: &mut fs::File,
     directory: &Path,
@@ -317,72 +322,15 @@ fn write_module_assets(
         "quench::linked_module_assets! {{ values embedded_modules; entry {entry_path:?}; files {{"
     )
     .map_err(|error| error.to_string())?;
-    for (index, (path, file)) in assets.files.iter().enumerate() {
-        let bytes = match std::str::from_utf8(&file.bytes) {
-            Ok(text) => format!("{}.as_bytes()", pool.reference(text)),
-            Err(_) => {
-                let bytes_path = directory.join(format!("asset_{index}.bin"));
-                fs::write(&bytes_path, file.bytes.as_ref()).map_err(|error| error.to_string())?;
-                format!(
-                    "include_bytes!({:?})",
-                    bytes_path
-                        .to_str()
-                        .ok_or("native image path is not UTF-8")?
-                )
-            }
-        };
-        let prepared = match &file.prepared {
-            Some(PreparedModuleSource::Original) => {
-                "Some(quench::aot::PreparedModuleSource::Original)".to_owned()
-            }
-            Some(PreparedModuleSource::Projected(source)) => format!(
-                "Some(quench::aot::PreparedModuleSource::Projected({}))",
-                pool.reference(source)
-            ),
-            None => "None".to_owned(),
-        };
-        writeln!(
-            catalog,
-            "{:?} => (bytes {bytes}, {:?}, {prepared}),",
-            path.to_str().ok_or("module asset path is not UTF-8")?,
-            file.kind
-        )
-        .map_err(|error| error.to_string())?;
-    }
+    write_file_assets(catalog, directory, assets, pool)?;
     writeln!(catalog, "}} resolutions {{").map_err(|error| error.to_string())?;
-    for ((parent, specifier), target) in &assets.resolutions {
-        writeln!(
-            catalog,
-            "({:?}, {specifier:?}) => {:?},",
-            parent.to_str().ok_or("module parent is not UTF-8")?,
-            target.to_str().ok_or("module target is not UTF-8")?
-        )
-        .map_err(|error| error.to_string())?;
-    }
+    write_resolutions(catalog, assets)?;
     writeln!(catalog, "}} views {{").map_err(|error| error.to_string())?;
-    for ((path, key), source) in &assets.views {
-        writeln!(
-            catalog,
-            "({:?}, {key:?}) => source {},",
-            path.to_str().ok_or("SDK view path is not UTF-8")?,
-            pool.reference(source)
-        )
-        .map_err(|error| error.to_string())?;
-    }
+    write_views(catalog, assets, pool)?;
     writeln!(catalog, "}} imports {{").map_err(|error| error.to_string())?;
-    for ((referrer, specifier), target) in &assets.imports {
-        writeln!(catalog, "({referrer:?}, {specifier:?}) => {target:?},")
-            .map_err(|error| error.to_string())?;
-    }
+    write_imports(catalog, assets)?;
     writeln!(catalog, "}} modules {{").map_err(|error| error.to_string())?;
-    for (name, (source, typescript)) in &assets.modules {
-        writeln!(
-            catalog,
-            "{name:?} => source {}, typescript {typescript},",
-            pool.reference(source)
-        )
-        .map_err(|error| error.to_string())?;
-    }
+    write_modules(catalog, assets, pool)?;
     writeln!(catalog, "}} }}").map_err(|error| error.to_string())
 }
 
