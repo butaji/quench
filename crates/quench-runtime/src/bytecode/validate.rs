@@ -1588,25 +1588,13 @@ fn selective_capture_layout_is_eligible(
     script_root: Option<bool>,
     atoms: &super::AtomTable,
 ) -> bool {
-    let has_closure = function
-        .code
-        .iter()
-        .filter_map(|packed| instruction_at(function, *packed))
-        .chain(function.wide.iter().copied())
-        .any(|instruction| instruction.op().makes_closure());
+    let has_closure = makes_any_closure(function);
     let captured = function
         .selective_capture_slots
         .as_deref()
         .unwrap_or_default();
     let local_atoms_are_static = local_atoms_are_static(function, atoms, captured);
-    let mapped_parameter_is_captured = function.arguments_alias_parameters()
-        && captured.iter().any(|slot| *slot < function.params);
-    // A mapped `arguments` object shares the captured parameters, so it lives in the
-    // environment with them; a body that keeps no `arguments` binding maps nothing.
-    let mapped_arguments_are_captured = !mapped_parameter_is_captured
-        || function
-            .arguments_slot
-            .is_none_or(|slot| captured.binary_search(&slot).is_ok());
+    let mapped_arguments_are_captured = mapped_arguments_are_captured(function, captured);
 
     let activation_splits = activation_splits(
         function,
@@ -1626,6 +1614,27 @@ fn selective_capture_layout_is_eligible(
         && function.arguments_own_their_slots(|atom| atoms.get(atom))
         && local_atoms_are_static
         && mapped_arguments_are_captured
+}
+
+/// Whether any instruction of `function`, wide or not, makes a closure.
+fn makes_any_closure(function: &super::Function) -> bool {
+    function
+        .code
+        .iter()
+        .filter_map(|packed| instruction_at(function, *packed))
+        .chain(function.wide.iter().copied())
+        .any(|instruction| instruction.op().makes_closure())
+}
+
+/// A mapped `arguments` object shares the captured parameters, so it lives in the environment
+/// with them; a body that keeps no `arguments` binding maps nothing.
+fn mapped_arguments_are_captured(function: &super::Function, captured: &[u16]) -> bool {
+    let mapped_parameter_is_captured = function.arguments_alias_parameters()
+        && captured.iter().any(|slot| *slot < function.params);
+    !mapped_parameter_is_captured
+        || function
+            .arguments_slot
+            .is_none_or(|slot| captured.binary_search(&slot).is_ok())
 }
 
 #[cfg(test)]
