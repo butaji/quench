@@ -298,15 +298,7 @@ pub(super) fn write_typescript_esm_fixture(
 ) -> std::path::PathBuf {
     use std::fs;
     fs::create_dir_all(directory).unwrap();
-    fs::write(
-        directory.join("package.json"),
-        if extension == "mts" {
-            r#"{"type":"commonjs"}"#
-        } else {
-            r#"{"type":"module"}"#
-        },
-    )
-    .unwrap();
+    write_typescript_package_json(directory, extension);
     let entry = directory.join(format!("entry.{extension}"));
     fs::write(
         &entry,
@@ -330,6 +322,25 @@ console.log(JSON.stringify({result, asserted:asserted(false as unknown as number
 "#,
     )
     .unwrap();
+    write_typescript_support_modules(directory);
+    entry
+}
+
+fn write_typescript_package_json(directory: &std::path::Path, extension: &str) {
+    use std::fs;
+    fs::write(
+        directory.join("package.json"),
+        if extension == "mts" {
+            r#"{"type":"commonjs"}"#
+        } else {
+            r#"{"type":"module"}"#
+        },
+    )
+    .unwrap();
+}
+
+fn write_typescript_support_modules(directory: &std::path::Path) {
+    use std::fs;
     fs::write(
         directory.join("dep.mts"),
         r#"
@@ -348,5 +359,4 @@ globalThis.typedSideEffects = (globalThis.typedSideEffects || 0) + 1;
 ",
     )
     .unwrap();
-    entry
 }
