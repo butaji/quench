@@ -21,32 +21,11 @@ pub(in crate::compile) fn annotate<'a>(
     program: &mut Program<'a>,
     declared: &mut crate::bytecode::DeclaredTypes,
 ) -> bool {
-    let text = program.source_text;
-    let docs: FxHashMap<u32, Doc<'a>> = program
-        .comments
-        .iter()
-        .filter(|comment| comment.is_jsdoc())
-        .filter_map(|comment| {
-            let body = &text[comment.span.start as usize..comment.span.end as usize];
-            body.contains('@')
-                .then(|| (comment.attached_to, Doc::parse(body, comment.span)))
-        })
-        .filter(|(_, doc)| !doc.is_empty())
-        .collect();
+    let docs = parse_docs(program);
     if docs.is_empty() {
         return false;
     }
-    // Every `@typedef` is a top-level alias, wherever its comment stands, in source order.
-    let mut typedefs: Vec<(u32, Statement<'a>)> = docs
-        .values()
-        .flat_map(|doc| {
-            doc.typedefs
-                .iter()
-                .filter_map(|&(name, ty)| type_alias(allocator, name, ty, doc.span))
-                .map(|alias| (doc.span.start, alias))
-        })
-        .collect();
-    typedefs.sort_by_key(|(start, _)| *start);
+    let typedefs = typedef_aliases(allocator, &docs);
     let mut annotate = Annotate {
         allocator,
         docs,
@@ -61,6 +40,39 @@ pub(in crate::compile) fn annotate<'a>(
         program.body.insert(index, alias);
     }
     annotate.annotated
+}
+
+/// The JSDoc comments of the program that carry a tag, by the node each is attached to.
+fn parse_docs<'a>(program: &Program<'a>) -> FxHashMap<u32, Doc<'a>> {
+    program
+        .comments
+        .iter()
+        .filter(|comment| comment.is_jsdoc())
+        .filter_map(|comment| {
+            let body = &program.source_text[comment.span.start as usize..comment.span.end as usize];
+            body.contains('@')
+                .then(|| (comment.attached_to, Doc::parse(body, comment.span)))
+        })
+        .filter(|(_, doc)| !doc.is_empty())
+        .collect()
+}
+
+/// Every `@typedef` is a top-level alias, wherever its comment stands, in source order.
+fn typedef_aliases<'a>(
+    allocator: &'a Allocator,
+    docs: &FxHashMap<u32, Doc<'a>>,
+) -> Vec<(u32, Statement<'a>)> {
+    let mut typedefs: Vec<(u32, Statement<'a>)> = docs
+        .values()
+        .flat_map(|doc| {
+            doc.typedefs
+                .iter()
+                .filter_map(|&(name, ty)| type_alias(allocator, name, ty, doc.span))
+                .map(|alias| (doc.span.start, alias))
+        })
+        .collect();
+    typedefs.sort_by_key(|(start, _)| *start);
+    typedefs
 }
 
 /// The type-declaring tags of one JSDoc comment.
