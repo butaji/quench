@@ -293,6 +293,10 @@ fn array_and_tuple_elements_declare_their_language_sets() {
         tuple_element_languages("type T = [head: number, ...tail: string[]];"),
         bit(V::Number) | bit(V::String)
     );
+    assert_unknown_tuple_elements_are_any();
+}
+
+fn assert_unknown_tuple_elements_are_any() {
     assert_eq!(
         tuple_element_languages("type T = [];"),
         super::super::DECLARED_ANY
