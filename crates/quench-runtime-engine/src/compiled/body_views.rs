@@ -89,35 +89,42 @@ pub(crate) fn typed_reads(
         .iter()
         .zip(&unit.origins)
         .enumerate()
-        .filter_map(|(at, (instruction, origin))| {
-            let super::lane_unit::Origin::Caller(pc) = origin else {
-                return None;
-            };
-            let reads = match crate::compiled::performed(instruction) {
-                Some(quench_runtime::staged::Operation::ElementRead { .. }) => true,
-                Some(quench_runtime::staged::Operation::ElementWrite { .. }) => false,
-                _ => return None,
-            };
-            // SAFETY: `pc` names an instruction of `view`'s function, whose record it holds; a typed record's immediate is its kind.
-            let record = unsafe { &*view.records.base().add(*pc as usize) };
-            crate::dispatch_fast::is_typed_element_row(record.handler, reads)
-                .then(|| {
-                    quench_runtime::staged::typed_elements::native_kind_at(unsafe {
-                        record.operand.imm
-                    })
-                })
-                .map(|native| super::facts::ObservedRead {
-                    pc: at,
-                    ty: if reads {
-                        native.element_type()
-                    } else {
-                        quench_runtime::typed_ir::Type::ANY
-                    },
-                    kind: Some(native.kind),
-                })
-        })
+        .filter_map(|(at, (instruction, origin))| typed_element_read(view, at, instruction, origin))
         .collect();
     same_array_accesses(unit, observed)
+}
+
+/// The observed typed element read at `at`, where the access is a typed element row of its caller's
+/// record in `view`.
+fn typed_element_read(
+    view: &quench_runtime::vm::engine_types::LaneView,
+    at: usize,
+    instruction: &quench_runtime::bytecode::WideInstruction,
+    origin: &super::lane_unit::Origin,
+) -> Option<super::facts::ObservedRead> {
+    let super::lane_unit::Origin::Caller(pc) = origin else {
+        return None;
+    };
+    let reads = match crate::compiled::performed(instruction) {
+        Some(quench_runtime::staged::Operation::ElementRead { .. }) => true,
+        Some(quench_runtime::staged::Operation::ElementWrite { .. }) => false,
+        _ => return None,
+    };
+    // SAFETY: `pc` names an instruction of `view`'s function, whose record it holds; a typed record's immediate is its kind.
+    let record = unsafe { &*view.records.base().add(*pc as usize) };
+    crate::dispatch_fast::is_typed_element_row(record.handler, reads)
+        .then(|| {
+            quench_runtime::staged::typed_elements::native_kind_at(unsafe { record.operand.imm })
+        })
+        .map(|native| super::facts::ObservedRead {
+            pc: at,
+            ty: if reads {
+                native.element_type()
+            } else {
+                quench_runtime::typed_ir::Type::ANY
+            },
+            kind: Some(native.kind),
+        })
 }
 
 /// The registers a sole `Move` copied into, with the source each copies (a register written once).
