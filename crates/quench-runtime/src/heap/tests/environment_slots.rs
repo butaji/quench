@@ -82,20 +82,6 @@ fn wide_environment_clones_store_only_the_slots_they_do_not_share() {
     let mut heap = Heap::new();
     let width = crate::heap::SPARSE_CLONE_MIN_SLOTS + 8;
     let kept = heap.alloc(Cell::Error("kept".into()));
-    let environment = |heap: &mut Heap, slots: EnvironmentSlots| {
-        heap.alloc_environment_record(crate::heap::EnvironmentRecord {
-            parent: Value::NULL,
-            function: 0,
-            slots,
-            scope: crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                program: Some(0),
-                root_eval_scope: false,
-                binding_site_pc: None,
-                dynamic_bindings: Vec::new().into(),
-                with_objects: Box::default(),
-            }),
-        })
-    };
     let mut values = (0..width)
         .map(|slot| Value::number(slot as f64))
         .collect::<Vec<_>>();
@@ -139,6 +125,21 @@ fn wide_environment_clones_store_only_the_slots_they_do_not_share() {
             .len(),
         2
     );
+}
+
+fn environment(heap: &mut Heap, slots: EnvironmentSlots) -> Value {
+    heap.alloc_environment_record(crate::heap::EnvironmentRecord {
+        parent: Value::NULL,
+        function: 0,
+        slots,
+        scope: crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+            program: Some(0),
+            root_eval_scope: false,
+            binding_site_pc: None,
+            dynamic_bindings: Vec::new().into(),
+            with_objects: Box::default(),
+        }),
+    })
 }
 
 #[test]
