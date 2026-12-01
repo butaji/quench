@@ -78,6 +78,27 @@ fn base_bodies_read_fields_through_the_running_process_tables() {
     use std::process::Command;
     let entry = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/aot_base_field_reads.js");
+    let node = run_base_field_node(&entry);
+    let binary = std::env::temp_dir().join(format!(
+        "quench aot base field reads, {}",
+        std::process::id()
+    ));
+    compile_base_field_reads(&entry, &binary);
+    let actual = Command::new(&binary).output().unwrap();
+    let _ = std::fs::remove_file(&binary);
+    assert!(
+        actual.status.success(),
+        "{}",
+        String::from_utf8_lossy(&actual.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&actual.stdout),
+        String::from_utf8_lossy(&node.stdout)
+    );
+}
+
+fn run_base_field_node(entry: &std::path::PathBuf) -> std::process::Output {
+    use std::process::Command;
     let node = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
         .arg(&entry)
         .output()
@@ -87,10 +108,11 @@ fn base_bodies_read_fields_through_the_running_process_tables() {
         "{}",
         String::from_utf8_lossy(&node.stderr)
     );
-    let binary = std::env::temp_dir().join(format!(
-        "quench aot base field reads, {}",
-        std::process::id()
-    ));
+    node
+}
+
+fn compile_base_field_reads(entry: &std::path::PathBuf, binary: &std::path::PathBuf) {
+    use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
         .arg(&entry)
@@ -103,16 +125,5 @@ fn base_bodies_read_fields_through_the_running_process_tables() {
         compiled.status.success(),
         "{}",
         String::from_utf8_lossy(&compiled.stderr)
-    );
-    let actual = Command::new(&binary).output().unwrap();
-    let _ = std::fs::remove_file(&binary);
-    assert!(
-        actual.status.success(),
-        "{}",
-        String::from_utf8_lossy(&actual.stderr)
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&actual.stdout),
-        String::from_utf8_lossy(&node.stdout)
     );
 }
