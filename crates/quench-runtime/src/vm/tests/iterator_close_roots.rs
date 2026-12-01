@@ -306,11 +306,8 @@ fn lane_in_place_steps_keep_iterator_closing_and_throws() {
     );
 }
 
-#[test]
-fn lane_iterator_step_exits_run_the_move_their_jump_absorbs() {
-    // Node oracle: "object". The body is long enough that the step's `done` test compiles as
-    // a `JumpFalse` over the loop's exit `Jump`, which the lane fuses with the argument move at
-    // its target (`JumpFusions::THROUGH`). A finished step must run that move, not jump past it.
+/// A program whose step exit runs the move its jump absorbs: the padded `exitCall` body.
+fn lane_step_exit_source() -> String {
     let padding = (0..3000)
         .map(|index| format!("total = total + {index};\n"))
         .collect::<String>();
@@ -334,6 +331,15 @@ fn lane_iterator_step_exits_run_the_move_their_jump_absorbs() {
       globalThis.answer = result;
     }})();"#
     );
+    source
+}
+
+#[test]
+fn lane_iterator_step_exits_run_the_move_their_jump_absorbs() {
+    // Node oracle: "object". The body is long enough that the step's `done` test compiles as
+    // a `JumpFalse` over the loop's exit `Jump`, which the lane fuses with the argument move at
+    // its target (`JumpFusions::THROUGH`). A finished step must run that move, not jump past it.
+    let source = lane_step_exit_source();
     let program = Engine::specialize(&source, "lane-step-exit.js").unwrap();
     for mode in [
         crate::ExecutionMode::Interpreted,

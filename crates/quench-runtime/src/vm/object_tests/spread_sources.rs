@@ -110,20 +110,7 @@ fn call_spread_sources_stay_rooted_through_the_loop() {
                 .is_some_and(|name| &program.atoms[name as usize] == "parse")
         })
         .unwrap();
-    let (call_pc, call) = function
-        .code
-        .iter()
-        .copied()
-        .enumerate()
-        .find(|(_, instruction)| instruction.op() == Op::CallSpread)
-        .unwrap();
-    let window = call.call_window().base;
-    let copy = function.code[..call_pc]
-        .iter()
-        .rev()
-        .find(|instruction| instruction.op() == Op::Move && instruction.result_register() == window)
-        .expect("the call window's copy of the source");
-    let source_register = copy.register_b();
+    let (call_pc, window, source_register) = spread_call_registers(function);
     let call_roots = program
         .register_root_mask(function_id as u32, call_pc)
         .unwrap();
@@ -147,6 +134,24 @@ fn call_spread_sources_stay_rooted_through_the_loop() {
             "pc {pc} drops register {source_register}"
         );
     }
+}
+
+/// The spread call's pc, its call window, and the register its window copy reads the source from.
+fn spread_call_registers(function: &crate::bytecode::Function) -> (usize, Register, Register) {
+    let (call_pc, call) = function
+        .code
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|(_, instruction)| instruction.op() == Op::CallSpread)
+        .unwrap();
+    let window = call.call_window().base;
+    let copy = function.code[..call_pc]
+        .iter()
+        .rev()
+        .find(|instruction| instruction.op() == Op::Move && instruction.result_register() == window)
+        .expect("the call window's copy of the source");
+    (call_pc, window, copy.register_b())
 }
 
 /// The `source` text of `static_three_field_object_literals_share_the_shape_site`.
