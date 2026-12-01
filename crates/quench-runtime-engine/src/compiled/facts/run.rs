@@ -10,8 +10,11 @@ use super::{
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
+#[path = "run/enter.rs"]
+mod enter;
 #[path = "run/head_pcs.rs"]
 mod head_pcs;
+use enter::enter_model;
 use head_pcs::heads;
 use quench_runtime::bytecode::{
     Constant, ControlFlowLayout, Register, ResidualProgram, WideInstruction,
@@ -228,18 +231,7 @@ impl Model<'_> {
 fn step(point: &mut Point, text: &Text<'_>, seeds: Seeds<'_>, pc: usize) -> Flow {
     let instruction = text.instructions[pc];
     if let Some(model) = seeds.model {
-        model.enter_frame(pc, point);
-        // A store of a Number runs no guest code (its value and key convert without a call).
-        let numeric_store = point.numeric_store(instruction);
-        let lookup = ranges::lookup(&point.types, text.constants);
-        point.relations.step(
-            &model,
-            pc,
-            instruction,
-            text.written,
-            &lookup,
-            numeric_store,
-        );
+        enter_model(&model, point, text, pc, instruction);
     }
     // A direct own read proves its receiver before defining its result.
     // If result and receiver alias, transfer kills that refinement.
