@@ -90,6 +90,12 @@ pub fn run(config: &Config) -> Verdict {
     if !failures.is_empty() {
         return Err(failures.join("\n"));
     }
+    compare_with_list(config, found)
+}
+
+/// Holds the fallbacks the corpus reached (`found`) to the offender list: rewrites the list
+/// under `QUENCH_DEBT_WRITE=1` when that adds nothing, otherwise fails on each new or gone line.
+fn compare_with_list(config: &Config, found: BTreeSet<String>) -> Verdict {
     let path = config.root.join(LIST);
     let recorded = listed(&fs::read_to_string(&path).unwrap_or_default());
     let new: Vec<_> = found.difference(&recorded).collect();
