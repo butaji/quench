@@ -179,13 +179,24 @@ fn release_compile_command_preserves_runtime_loaded_node_api() {
 #[test]
 #[ignore = "explicit native completion compile/link qualification"]
 fn compile_command_rejects_guest_caught_native_capability_errors() {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory =
         std::env::temp_dir().join(format!("quench native completion, {}", std::process::id()));
     fs::create_dir(&directory).unwrap();
     let sdk = directory.join("support.jsonl");
     fs::write(&sdk, pinned_support_report()).unwrap();
     let entry = directory.join("entry.cjs");
+    write_capability_entry(&entry);
+    let binary = directory.join("native");
+    compile_capability_entry(&entry, &sdk, &binary);
+    for mode in ["ordinary", "syntax", "sync", "job", "exit"] {
+        assert_capability_mode(&entry, &binary, mode);
+    }
+    fs::remove_dir_all(directory).unwrap();
+}
+
+fn write_capability_entry(entry: &std::path::PathBuf) {
+    use std::fs;
     fs::write(&entry, r#"
         const mode = process.argv[2];
         const body = process.argv[3];
@@ -201,7 +212,14 @@ fn compile_command_rejects_guest_caught_native_capability_errors() {
         }
         console.log('completed');
     "#).unwrap();
-    let binary = directory.join("native");
+}
+
+fn compile_capability_entry(
+    entry: &std::path::PathBuf,
+    sdk: &std::path::PathBuf,
+    binary: &std::path::PathBuf,
+) {
+    use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
         .arg(&entry)
@@ -217,38 +235,39 @@ fn compile_command_rejects_guest_caught_native_capability_errors() {
         "{}",
         String::from_utf8_lossy(&compiled.stderr)
     );
-    for mode in ["ordinary", "syntax", "sync", "job", "exit"] {
-        let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-            .arg(&entry)
-            .args([mode, "return 42;"])
-            .output()
-            .unwrap();
+}
+
+fn assert_capability_mode(entry: &std::path::PathBuf, binary: &std::path::PathBuf, mode: &str) {
+    use std::process::Command;
+    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .arg(&entry)
+        .args([mode, "return 42;"])
+        .output()
+        .unwrap();
+    assert!(
+        oracle.status.success(),
+        "{}",
+        String::from_utf8_lossy(&oracle.stderr)
+    );
+    assert!(oracle.stderr.is_empty());
+    let native = Command::new(&binary)
+        .args([mode, "return 42;"])
+        .output()
+        .unwrap();
+    assert_eq!(native.stdout, oracle.stdout, "{mode}");
+    if matches!(mode, "ordinary" | "syntax") {
+        assert_eq!(native.status.code(), oracle.status.code(), "{mode}");
+        assert_eq!(native.stderr, oracle.stderr, "{mode}");
+    } else {
         assert!(
-            oracle.status.success(),
-            "{}",
-            String::from_utf8_lossy(&oracle.stderr)
+            !native.status.success(),
+            "caught capability rejection was hidden: {mode}"
         );
-        assert!(oracle.stderr.is_empty());
-        let native = Command::new(&binary)
-            .args([mode, "return 42;"])
-            .output()
-            .unwrap();
-        assert_eq!(native.stdout, oracle.stdout, "{mode}");
-        if matches!(mode, "ordinary" | "syntax") {
-            assert_eq!(native.status.code(), oracle.status.code(), "{mode}");
-            assert_eq!(native.stderr, oracle.stderr, "{mode}");
-        } else {
-            assert!(
-                !native.status.success(),
-                "caught capability rejection was hidden: {mode}"
-            );
-            assert!(
-                String::from_utf8_lossy(&native.stderr)
-                    .contains("native AOT execution rejected 1 unsupported operation"),
-                "{mode}: {}",
-                String::from_utf8_lossy(&native.stderr)
-            );
-        }
+        assert!(
+            String::from_utf8_lossy(&native.stderr)
+                .contains("native AOT execution rejected 1 unsupported operation"),
+            "{mode}: {}",
+            String::from_utf8_lossy(&native.stderr)
+        );
     }
-    fs::remove_dir_all(directory).unwrap();
 }
