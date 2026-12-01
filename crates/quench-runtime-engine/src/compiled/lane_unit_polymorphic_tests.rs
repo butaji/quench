@@ -126,19 +126,51 @@ fn a_budget_for_one_callee_inlines_the_heavier_call_site() {
     let source = "class A{p(x){return x+1;}} class B{q(x){return x+2;}} \
         function caller(a,b){let r=a.p(1);let s=0;for(let i=0;i<100;i++){s=s+b.q(i);}return r+s;}";
     let program = quench_runtime::Engine::specialize(source, "site-weights.js").unwrap();
-    let id_of = |name: &str| {
-        program
-            .functions
-            .iter()
-            .position(|body| {
-                body.header()
-                    .name
-                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
-            })
-            .unwrap() as u32
-    };
-    let (caller, cold, hot) = (id_of("caller"), id_of("p"), id_of("q"));
-    let calls: Vec<u32> = program
+    let (caller, cold, hot) = (
+        function_id_named(&program, "caller"),
+        function_id_named(&program, "p"),
+        function_id_named(&program, "q"),
+    );
+    let calls = call_sites(&program, caller);
+    assert_eq!(calls.len(), 2);
+    let targets = budget_targets(caller, cold, hot, calls);
+    let body = |id: u32| program.function_get(id as usize);
+    let budget = program.function(cold as usize).code.len();
+    assert_eq!(
+        program.function(hot as usize).code.len(),
+        budget,
+        "the callees cost alike"
+    );
+    let planned = budget_planned(&program, caller, budget, &targets, &body);
+    assert_eq!(
+        inlined_functions(&planned),
+        [hot],
+        "the loop's site takes the budget"
+    );
+    // With room for both, program order and weight agree: both inline.
+    let planned = budget_planned(&program, caller, 2 * budget, &targets, &body);
+    assert_eq!(planned.frames.len(), 2);
+    // A measured loop that took one trip weighs no more than the site before it: the earlier site wins the tie.
+    let planned = trip_planned(&program, caller, budget, &targets, &body);
+    assert_eq!(inlined_functions(&planned), [cold]);
+}
+
+/// The id of the function named `name` in `program`.
+fn function_id_named(program: &quench_runtime::ResidualProgram, name: &str) -> u32 {
+    program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap() as u32
+}
+
+/// The program counters of the call instructions of the function `caller`.
+fn call_sites(program: &quench_runtime::ResidualProgram, caller: u32) -> Vec<u32> {
+    program
         .function(caller as usize)
         .code
         .iter()
@@ -152,9 +184,17 @@ fn a_budget_for_one_callee_inlines_the_heavier_call_site() {
                 .eq(Class::Call)
         })
         .map(|(pc, _)| pc as u32)
-        .collect();
-    assert_eq!(calls.len(), 2);
-    let targets = |function: u32, pc: u32| match (function == caller, pc) {
+        .collect()
+}
+
+/// The call targets of the two sites of `caller`: `cold` at the first call, `hot` at the second.
+fn budget_targets(
+    caller: u32,
+    cold: u32,
+    hot: u32,
+    calls: Vec<u32>,
+) -> impl Fn(u32, u32) -> Vec<CallTarget> {
+    move |function: u32, pc: u32| match (function == caller, pc) {
         (true, pc) if pc == calls[0] => vec![CallTarget {
             function: cold,
             callee: CalleeBinding::Function,
@@ -164,46 +204,47 @@ fn a_budget_for_one_callee_inlines_the_heavier_call_site() {
             callee: CalleeBinding::Function,
         }],
         _ => Vec::new(),
-    };
-    let body = |id: u32| program.function_get(id as usize);
-    let budget = program.function(cold as usize).code.len();
-    assert_eq!(
-        program.function(hot as usize).code.len(),
-        budget,
-        "the callees cost alike"
-    );
-    let planned = with_budget(
-        &program,
+    }
+}
+
+/// The functions of the frames a lane unit inlines, in order.
+fn inlined_functions(planned: &crate::compiled::lane_unit::Unit) -> Vec<u32> {
+    planned
+        .frames
+        .iter()
+        .map(|frame| frame.target.function)
+        .collect()
+}
+
+/// The unit `caller` plans under `budget` for its call `targets` and bodies `body`.
+fn budget_planned<'p>(
+    program: &'p quench_runtime::ResidualProgram,
+    caller: u32,
+    budget: usize,
+    targets: &dyn Fn(u32, u32) -> Vec<CallTarget>,
+    body: &dyn Fn(u32) -> Option<&'p quench_runtime::bytecode::Function>,
+) -> crate::compiled::lane_unit::Unit {
+    with_budget(
+        program,
         caller,
         program.function(caller as usize),
         budget,
-        &targets,
-        &body,
+        targets,
+        body,
     )
-    .unwrap();
-    assert_eq!(
-        planned
-            .frames
-            .iter()
-            .map(|frame| frame.target.function)
-            .collect::<Vec<_>>(),
-        [hot],
-        "the loop's site takes the budget"
-    );
-    // With room for both, program order and weight agree: both inline.
-    let planned = with_budget(
-        &program,
-        caller,
-        program.function(caller as usize),
-        2 * budget,
-        &targets,
-        &body,
-    )
-    .unwrap();
-    assert_eq!(planned.frames.len(), 2);
-    // A measured loop that took one trip weighs no more than the site before it: the earlier site wins the tie.
-    let planned = with_trips(
-        &program,
+    .unwrap()
+}
+
+/// The unit `caller` plans when a measured loop took one trip under `budget`.
+fn trip_planned<'p>(
+    program: &'p quench_runtime::ResidualProgram,
+    caller: u32,
+    budget: usize,
+    targets: &dyn Fn(u32, u32) -> Vec<CallTarget>,
+    body: &dyn Fn(u32) -> Option<&'p quench_runtime::bytecode::Function>,
+) -> crate::compiled::lane_unit::Unit {
+    with_trips(
+        program,
         caller,
         program.function(caller as usize),
         (
@@ -212,17 +253,9 @@ fn a_budget_for_one_callee_inlines_the_heavier_call_site() {
                 .lane_body
                 .max_inlined_instructions,
         ),
-        &targets,
+        targets,
         &|_, _| Some(1),
-        &body,
+        body,
     )
-    .unwrap();
-    assert_eq!(
-        planned
-            .frames
-            .iter()
-            .map(|frame| frame.target.function)
-            .collect::<Vec<_>>(),
-        [cold]
-    );
+    .unwrap()
 }
