@@ -15,7 +15,7 @@ mod stencil_units {
 fn payload_offsets() -> Vec<(&'static str, usize, usize)> {
     use std::mem::offset_of as at;
     use stencil_layout as m;
-    let own = vec![
+    let mut own = vec![
         (
             "adapter_payload",
             at!(CallContext, head.adapter_payload),
@@ -31,6 +31,17 @@ fn payload_offsets() -> Vec<(&'static str, usize, usize)> {
             crate::dispatch_fast::KIND_OFFSET,
             m::ACTIVATION_KIND_OFFSET,
         ),
+    ];
+    own.extend(cell_payload_offsets());
+    own.extend(frame_payload_offsets());
+    own
+}
+
+/// The offsets of the entry cell's fields, in the payload table's order.
+fn cell_payload_offsets() -> Vec<(&'static str, usize, usize)> {
+    use std::mem::offset_of as at;
+    use stencil_layout as m;
+    vec![
         (
             "cell_entry",
             at!(super::super::entry_cell::EntryCell, entry),
@@ -56,6 +67,13 @@ fn payload_offsets() -> Vec<(&'static str, usize, usize)> {
             super::super::entry_cell::RAISED_RUN as usize,
             m::RAISED_RUN as usize,
         ),
+    ]
+}
+
+/// The offsets of the frame, layout and string fields, in the payload table's order.
+fn frame_payload_offsets() -> Vec<(&'static str, usize, usize)> {
+    use stencil_layout as m;
+    vec![
         (
             "frame_bytes",
             super::super::FRAME_BYTES,
@@ -81,8 +99,7 @@ fn payload_offsets() -> Vec<(&'static str, usize, usize)> {
             form::shared_units_offset() as usize,
             m::string_form::shared_units_offset() as usize,
         ),
-    ];
-    own
+    ]
 }
 
 /// The value and narrow-value words the stencils are compiled with are the runtime's own.
