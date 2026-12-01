@@ -47,30 +47,7 @@ fn shared_osr_gives_a_loop_storing_a_captured_binding_each_iteration_to_the_lane
     compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["4000"]);
-    let views = compiled
-        .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
-        .unwrap();
-    let osr = views
-        .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
-        .expect("loop lane view")
-        .osr_diagnostics();
-    let [site] = osr.sites.as_slice() else {
-        panic!("one source loop, one OSR site: {osr:?}")
-    };
-    assert!(
-        !site.admitted && site.native_region_runs == 0,
-        "every iteration leaves at the store: {site:?}"
-    );
-    assert_eq!(
-        site.analysis_rejection,
-        Some(
-            crate::vm::engine_types::RegionRejection::UnsupportedInstruction(
-                crate::bytecode::Op::StoreEnvLocal as u16
-            )
-        )
-    );
+    assert_loop_left_at_store(&compiled, function_id);
 }
 
 /// The `source` text of `shared_nested_captured_store_loop_reaches_native_body`.
@@ -140,9 +117,9 @@ fn shared_nested_captured_store_loop_reaches_native_body() {
     }
 }
 
-#[test]
 #[cfg(not(quench_profiled))]
-fn shared_osr_projected_capture_observes_aliasing_global_field_stores() {
+fn source_literal_of_shared_osr_projected_capture_observes_aliasing_global_field_stores()
+-> &'static str {
     let source = r#"
         var captured = 1;
         function run(object) {
@@ -156,6 +133,14 @@ fn shared_osr_projected_capture_observes_aliasing_global_field_stores() {
         print(run(globalThis));
         print(captured);
     "#;
+    source
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_projected_capture_observes_aliasing_global_field_stores() {
+    let source =
+        source_literal_of_shared_osr_projected_capture_observes_aliasing_global_field_stores();
     for dynamic in [false, true] {
         let source = if dynamic {
             source
@@ -229,4 +214,32 @@ fn shared_osr_captured_array_replacement_preserves_reads_and_stores_after_gc() {
             "writing={writing}"
         );
     }
+}
+
+/// The loop's one OSR site was never admitted: each iteration leaves at the captured store.
+fn assert_loop_left_at_store(compiled: &Vm, function_id: usize) {
+    let views = compiled
+        .programs
+        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .unwrap();
+    let osr = views
+        .get(function_id)
+        .and_then(super::super::program_store::derived_lane_view)
+        .expect("loop lane view")
+        .osr_diagnostics();
+    let [site] = osr.sites.as_slice() else {
+        panic!("one source loop, one OSR site: {osr:?}")
+    };
+    assert!(
+        !site.admitted && site.native_region_runs == 0,
+        "every iteration leaves at the store: {site:?}"
+    );
+    assert_eq!(
+        site.analysis_rejection,
+        Some(
+            crate::vm::engine_types::RegionRejection::UnsupportedInstruction(
+                crate::bytecode::Op::StoreEnvLocal as u16
+            )
+        )
+    );
 }

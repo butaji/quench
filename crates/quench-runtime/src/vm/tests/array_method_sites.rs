@@ -62,15 +62,8 @@ fn lane_array_and_function_method_reads_follow_their_holder_hint() {
     );
 }
 
-#[test]
-fn lane_array_push_pop_sites_keep_array_semantics() {
-    // A call site of Array.prototype.push or pop appends or removes in place where the receiver's
-    // elements are ordinary and dense and no prototype holds an index (`Vm::array_push_one`,
-    // `Vm::array_pop_dense`): holes, indexed accessors and values added to Array.prototype and
-    // Object.prototype after the sites warm, frozen, sealed and non-extensible arrays, a
-    // non-writable length, zero and many values, redefined and shadowed methods, and array-like
-    // and primitive receivers each keep the generic steps. Expected value is Node's.
-    let source = r#"
+/// The program source of `lane_array_push_pop_sites_keep_array_semantics`.
+const LANE_ARRAY_PUSH_POP_SITES_KEEP_ARRAY_SEMANTICS_SOURCE: &str = r#"
       var out = [];
       function pp(a, v) { a.push(v); return a.pop(); }
       function push1(a, v) { return a.push(v); }
@@ -136,6 +129,16 @@ fn lane_array_push_pop_sites_keep_array_semantics() {
       delete String.prototype.push;
       print(out.join("|"));
     "#;
+
+#[test]
+fn lane_array_push_pop_sites_keep_array_semantics() {
+    // A call site of Array.prototype.push or pop appends or removes in place where the receiver's
+    // elements are ordinary and dense and no prototype holds an index (`Vm::array_push_one`,
+    // `Vm::array_pop_dense`): holes, indexed accessors and values added to Array.prototype and
+    // Object.prototype after the sites warm, frozen, sealed and non-extensible arrays, a
+    // non-writable length, zero and many values, redefined and shadowed methods, and array-like
+    // and primitive receivers each keep the generic steps. Expected value is Node's.
+    let source = LANE_ARRAY_PUSH_POP_SITES_KEEP_ARRAY_SEMANTICS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program =

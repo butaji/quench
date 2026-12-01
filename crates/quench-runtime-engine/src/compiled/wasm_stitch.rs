@@ -365,11 +365,7 @@ pub(crate) fn stitch_naming(
     world: &World<'_>,
     symbolic: &dyn Fn(u64) -> bool,
 ) -> Option<(Vec<u8>, Vec<(usize, u64)>)> {
-    let instructions: Vec<WideInstruction> = function
-        .code
-        .iter()
-        .map(|packed| function.widened(*packed))
-        .collect();
+    let instructions = instructions_of(function);
     let planned = plan_rows(&instructions, returns, world)?;
     let (flat, first) = flatten_rows(planned);
     // Control never runs past the last row: it leaves.
@@ -379,17 +375,55 @@ pub(crate) fn stitch_naming(
     {
         return None;
     }
-    let stencils: Vec<Stencil> = flat
-        .iter()
-        .map(|planned| stitcher::library(planned.stencil))
-        .collect::<Option<_>>()?;
+    let stencils = stencils_of(&flat)?;
     let placed = place_rows(&flat, &stencils, &first);
     let trap = stitcher::library("leave_wasm_trap")?;
+    let (entry, entry_holes) = entry_frame(function, params, &instructions, world)?;
+    // Every row's exit is the trap leave, the routine behind the entry.
+    let (code, routines, _) = stitcher::stitch_behind(
+        (&entry, &entry_holes),
+        &[&trap],
+        &placed,
+        Behind::Routine(0),
+    )
+    .ok()?;
+    // The rows follow the entry and the trap routine (`stitch_behind`).
+    let rows_at = routines
+        .last()
+        .map_or(entry.code.len(), |at| at + trap.code.len());
+    let named = named_fields(&placed, &flat, rows_at, symbolic)?;
+    Some((code, named))
+}
+
+/// The instructions of `function`, widened from its packed code.
+fn instructions_of(function: &Function) -> Vec<WideInstruction> {
+    function
+        .code
+        .iter()
+        .map(|packed| function.widened(*packed))
+        .collect()
+}
+
+/// The stencil of each row of `flat`, or `None` where a row names no library stencil.
+fn stencils_of(flat: &[Planned]) -> Option<Vec<Stencil>> {
+    flat.iter()
+        .map(|planned| stitcher::library(planned.stencil))
+        .collect::<Option<_>>()
+}
+
+/// The entry stencil of `function`'s frame and its holes: the parameters, the registers past
+/// them (zeroed, with a v128 local's vector area), and the frame's size.
+fn entry_frame(
+    function: &Function,
+    params: usize,
+    instructions: &[WideInstruction],
+    world: &World<'_>,
+) -> Option<(Stencil, [u64; HOLES])> {
     // The parameters follow the instance bindings (`Function::parameter_registers`).
     let first_parameter = function.parameter_registers?;
     let past_parameters = u64::from(first_parameter) + params as u64;
     let rest = u64::from(function.registers).checked_sub(past_parameters)?;
-    let vectors = wasm_stitch_simd::uses_vectors(&instructions, world);
+    let vectors = wasm_stitch_simd::uses_vectors(instructions, world);
     // A v128 local starts as zero like any other: the vector area follows the registers, so the
     // entry's zeroing runs on through its two words per register.
     let rest = if vectors {
@@ -404,34 +438,34 @@ pub(crate) fn stitch_naming(
         rest,
         slot(first_parameter),
     ]);
-    // Every row's exit is the trap leave, the routine behind the entry.
-    let (code, routines, _) = stitcher::stitch_behind(
-        (&entry, &entry_holes),
-        &[&trap],
-        &placed,
-        Behind::Routine(0),
-    )
-    .ok()?;
-    // The rows follow the entry and the trap routine (`stitch_behind`).
-    let rows_at = routines
-        .last()
-        .map_or(entry.code.len(), |at| at + trap.code.len());
-    let named = quench_bjit::absolute_symbolic_fields(&placed, |row, hole| {
+    Some((entry, entry_holes))
+}
+
+/// The symbolic fields of the placed rows, each at its place in the code: `rows_at` plus its
+/// offset, with the value the row's hole holds.
+fn named_fields(
+    placed: &[Row<'_>],
+    flat: &[Planned],
+    rows_at: usize,
+    symbolic: &dyn Fn(u64) -> bool,
+) -> Option<Vec<(usize, u64)>> {
+    let named = quench_bjit::absolute_symbolic_fields(placed, |row, hole| {
         flat[row]
             .holes
             .get(hole as usize)
             .is_some_and(|value| symbolic(*value))
     })?;
-    let named = named
-        .into_iter()
-        .map(|field| {
-            (
-                rows_at + field.offset,
-                flat[field.row].holes[field.hole as usize],
-            )
-        })
-        .collect();
-    Some((code, named))
+    Some(
+        named
+            .into_iter()
+            .map(|field| {
+                (
+                    rows_at + field.offset,
+                    flat[field.row].holes[field.hole as usize],
+                )
+            })
+            .collect(),
+    )
 }
 
 /// The rows of every instruction of `instructions`, planned and rooted (`plan`, `rooted`), or `None`

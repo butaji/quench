@@ -2,9 +2,8 @@
 
 use super::*;
 
-#[test]
-fn private_data_fields_keep_distinct_homes_and_duplicate_values_in_both_modes() {
-    let source = r#"
+/// The program source of `private_data_fields_keep_distinct_homes_and_duplicate_values_in_both_modes`.
+const PRIVATE_DATA_FIELDS_KEEP_DISTINCT_HOMES_AND_DUPLICATE_VALUES_IN_BOTH_MODES_SOURCE: &str = r#"
 class Base {constructor(object){return object}}
 function make(){return class extends Base {#x;constructor(object,value){super(object);this.#x=value}read(){return this.#x}write(value){this.#x=value}evaluate(){return eval('this.#x')}}}
 const A=make(),B=make();
@@ -23,6 +22,10 @@ for(const object of [{},[],function(){},Object.create(null)]) {
  if(A.prototype.evaluate.call(object)!==3||B.prototype.evaluate.call(object)!==2)throw Error('private eval home');
 }
 "#;
+
+#[test]
+fn private_data_fields_keep_distinct_homes_and_duplicate_values_in_both_modes() {
+    let source = PRIVATE_DATA_FIELDS_KEEP_DISTINCT_HOMES_AND_DUPLICATE_VALUES_IN_BOTH_MODES_SOURCE;
     for program in [
         Engine::compile(crate::ExecutionRequest {
             source,

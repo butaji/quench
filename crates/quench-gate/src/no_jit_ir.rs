@@ -53,6 +53,31 @@ fn parse(text: &str) -> BTreeMap<String, u64> {
         .collect()
 }
 
+/// A kernel's name: its file stem.
+fn kernel_name(kernel: &Path) -> String {
+    kernel
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Rewrites the ceilings file with `ceilings` when they differ from its text `before`.
+fn write_ceilings(
+    path: &Path,
+    before: &str,
+    ceilings: &BTreeMap<String, u64>,
+) -> Result<(), String> {
+    let after: String = ceilings
+        .iter()
+        .map(|(name, count)| format!("{name} {count}\n"))
+        .collect();
+    if after != before {
+        fs::write(path, &after).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
 pub fn run(config: &Config) -> Verdict {
     let host = config.binary(NODE)?;
     let path = config.root.join(RATCHET);
@@ -62,11 +87,7 @@ pub fn run(config: &Config) -> Verdict {
         .map_err(|error| format!("{}: {error}", cparity::KERNELS))?;
     let (mut grown, mut lowered) = (Vec::new(), 0);
     for kernel in &kernels {
-        let name = kernel
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .unwrap_or_default()
-            .to_owned();
+        let name = kernel_name(kernel);
         let count = instructions(config, &host, kernel)?;
         let slack = |ceiling: u64| ceiling / SAME_COUNT_DIVISOR;
         match ceilings.get(&name).copied() {
@@ -86,13 +107,7 @@ pub fn run(config: &Config) -> Verdict {
             )),
         }
     }
-    let after: String = ceilings
-        .iter()
-        .map(|(name, count)| format!("{name} {count}\n"))
-        .collect();
-    if after != before {
-        fs::write(&path, &after).map_err(|error| format!("{}: {error}", path.display()))?;
-    }
+    write_ceilings(&path, &before, &ceilings)?;
     if grown.is_empty() {
         Ok(format!(
             "{} kernels within their no-JIT Ir ceilings; {lowered} lowered",

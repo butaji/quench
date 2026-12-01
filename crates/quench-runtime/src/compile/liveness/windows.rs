@@ -52,24 +52,11 @@ pub(super) fn masked(
         return None;
     }
     let successors = Successors::of_code(function);
-    let parameters = if function.has_restricted_legacy_caller_access() {
-        RegisterSet::default()
-    } else {
-        function
-            .local_registers
-            .iter()
-            .filter(|entry| entry.local < function.params)
-            .fold(RegisterSet::default(), |mask, entry| {
-                mask | register_bit(entry.register)
-            })
-    };
+    let parameters = parameter_mask(function);
     let mut masks = vec![RegisterSet::default(); (transfers.len() + 1) * windows];
     for window in 0..windows {
         let shift = (window * width) as u32;
-        let shifted: Vec<_> = transfers
-            .iter()
-            .map(|&(read, written)| (read >> shift, written >> shift))
-            .collect();
+        let shifted = shifted_transfers(&transfers, shift);
         let observable = parameters >> shift;
         let mut live = analyze_graph(
             &shifted,
@@ -87,6 +74,33 @@ pub(super) fn masked(
         windows: windows as u16,
         masks: masks.into_boxed_slice(),
     })
+}
+
+/// The parameter registers a body's windowed liveness observes at its exit: none when its legacy
+/// caller access is restricted.
+fn parameter_mask(function: &Function) -> RegisterSet {
+    if function.has_restricted_legacy_caller_access() {
+        RegisterSet::default()
+    } else {
+        function
+            .local_registers
+            .iter()
+            .filter(|entry| entry.local < function.params)
+            .fold(RegisterSet::default(), |mask, entry| {
+                mask | register_bit(entry.register)
+            })
+    }
+}
+
+/// The transfer masks of one window: each read and write shifted down by `shift` bits.
+fn shifted_transfers(
+    transfers: &[(RegisterSet, RegisterSet)],
+    shift: u32,
+) -> Vec<(RegisterSet, RegisterSet)> {
+    transfers
+        .iter()
+        .map(|&(read, written)| (read >> shift, written >> shift))
+        .collect()
 }
 
 #[cfg(test)]

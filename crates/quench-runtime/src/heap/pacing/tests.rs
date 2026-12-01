@@ -7,12 +7,16 @@ fn ratio_of_live_does_not_overflow_or_lose_remainders() {
     assert_eq!(Ratio::new(8, 1).of(usize::MAX), usize::MAX);
 }
 
-#[test]
-fn policies_name_their_tables_and_page_release() {
+fn assert_policy_names_round_trip() {
     for (index, policy) in MemoryPolicy::ALL.into_iter().enumerate() {
         assert_eq!(policy as usize, index);
         assert_eq!(MemoryPolicy::from_name(policy.name()), Some(policy));
     }
+}
+
+#[test]
+fn policies_name_their_tables_and_page_release() {
+    assert_policy_names_round_trip();
     assert_eq!(MemoryPolicy::default(), MemoryPolicy::Throughput);
     assert_eq!(MemoryPolicy::from_name("speed"), None);
     assert!(MemoryPolicy::MemoryFirst.returns_pages_at_collections());
@@ -23,7 +27,12 @@ fn policies_name_their_tables_and_page_release() {
         assert!(throughput.young_budget(live) >= memory_first.young_budget(live));
     }
     assert!(throughput.minimum_allocation_cap > memory_first.minimum_allocation_cap);
-    // Survival widens a steady heap's young budget past a quarter only.
+    assert_surviving_budgets(throughput, memory_first);
+    assert!(throughput.maximum_cap_backoff > memory_first.maximum_cap_backoff);
+}
+
+/// Survival widens a steady heap's young budget past a quarter only.
+fn assert_surviving_budgets(throughput: GenerationalPacing, memory_first: GenerationalPacing) {
     let below = SURVIVING_YOUNG_FROM - 1;
     assert_eq!(
         throughput.surviving_young_budget(0, below, true),
@@ -46,7 +55,6 @@ fn policies_name_their_tables_and_page_release() {
         memory_first.surviving_young_budget(0, SURVIVAL_SCALE, false),
         memory_first.young_budget(0)
     );
-    assert!(throughput.maximum_cap_backoff > memory_first.maximum_cap_backoff);
 }
 
 #[test]
@@ -110,20 +118,7 @@ fn throughput_ages_from_its_first_collection_until_aged_survivors_outlive_their_
         },
     );
     assert_eq!(state.promotion_age(&pacing), PromotionAge::OLDEST);
-    let mut state = PacingState::default();
-    pacing.plan(&mut state, minor(live + promoted, live, promoted));
-    let outliving = AgedFates {
-        died: 1,
-        promoted: 9,
-    };
-    pacing.plan(
-        &mut state,
-        CollectionOutcome {
-            aged: outliving,
-            ..minor(live, live, promoted)
-        },
-    );
-    assert_eq!(state.promotion_age(&pacing), pacing.promotion_age);
+    assert_outliving_survivors_end_aging(pacing, live, promoted);
     let memory_first = MemoryPolicy::MemoryFirst.table();
     assert_eq!(
         PacingState::default().promotion_age(&memory_first),
@@ -355,20 +350,24 @@ fn high_young_survival_switches_to_full_collections_and_probes_back_under(
             full: true
         }
     );
-    // After `probe_interval` full collections, a minor probes survival again.
+    probe_back_to_minors(&pacing, &mut state, live);
+}
+
+/// After `probe_interval` full collections a minor probes survival again; young allocations
+/// dying at the probe return the regime to minors.
+fn probe_back_to_minors(pacing: &GenerationalPacing, state: &mut PacingState, live: usize) {
     let full = CollectionOutcome {
         full: true,
         since_full: 0,
         ..minor(live, live, 4 * live)
     };
     for _ in 1..pacing.probe_interval {
-        assert!(pacing.plan(&mut state, full).full);
+        assert!(pacing.plan(state, full).full);
     }
-    assert!(!pacing.plan(&mut state, full).full);
-    // The probe finds young allocations dying again: back to minors.
-    pacing.plan(&mut state, minor(live, live, live / 2));
-    pacing.plan(&mut state, minor(live, live, live / 2));
-    assert_eq!(state.regime(&pacing), Regime::Generational);
+    assert!(!pacing.plan(state, full).full);
+    pacing.plan(state, minor(live, live, live / 2));
+    pacing.plan(state, minor(live, live, live / 2));
+    assert_eq!(state.regime(pacing), Regime::Generational);
 }
 
 #[test]
@@ -446,4 +445,22 @@ fn promotions_dying_old_widen_a_surviving_young_generation() {
         pacing.young_budget(live + promoted) * pacing.surviving_young_factor
     );
     assert!(wide > narrow / 2);
+}
+
+/// Aged survivors that outlive their second minor promote at the table's age.
+fn assert_outliving_survivors_end_aging(pacing: GenerationalPacing, live: usize, promoted: usize) {
+    let mut state = PacingState::default();
+    pacing.plan(&mut state, minor(live + promoted, live, promoted));
+    let outliving = AgedFates {
+        died: 1,
+        promoted: 9,
+    };
+    pacing.plan(
+        &mut state,
+        CollectionOutcome {
+            aged: outliving,
+            ..minor(live, live, promoted)
+        },
+    );
+    assert_eq!(state.promotion_age(&pacing), pacing.promotion_age);
 }

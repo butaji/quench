@@ -77,31 +77,25 @@ fn bigint_operations_match_num_bigint() {
         check(!&a, x.not(), "complement", &a, &b);
         assert_eq!(x.cmp(&y), a.cmp(&b), "order of {a} and {b}");
         assert_eq!(x == y, a == b);
-        let count = BigInt::from(random.next() % 300) - 150;
-        let c = js(&count);
-        let shifted_left = if count < BigInt::ZERO {
-            &a >> (-&count).to_u64_digits().1[0]
-        } else {
-            &a << count.to_u64_digits().1.first().copied().unwrap_or(0)
-        };
-        check(
-            shifted_left.clone(),
-            x.shift(&c, true).unwrap(),
-            "left shift",
-            &a,
-            &count,
-        );
-        check(-&count, js(&count).negate(), "count negation", &a, &count);
-        let shifted_right = x.shift(&c.negate(), false).unwrap();
-        check(
-            shifted_left,
-            shifted_right,
-            "right shift by the negated count",
-            &a,
-            &count,
-        );
-        assert_eq!(x.to_f64(), super::to_f64(&a), "{a} as a Number");
+        assert_shift_round_trips(&mut random, a, x);
     }
+}
+
+fn check_bigint_powers_and_limits_match_num_bigint() {
+    assert_eq!(
+        js(&BigInt::from(-1))
+            .pow(&js(&((BigInt::from(1) << 70) + 1)))
+            .unwrap(),
+        js(&BigInt::from(-1))
+    );
+    assert_eq!(
+        js(&BigInt::from(2)).pow(&JsBigInt::from(0)).unwrap(),
+        JsBigInt::from(1_u8)
+    );
+    assert_eq!(
+        js(&BigInt::from(-2)).pow(&js(&BigInt::from(-1))).err(),
+        Some(Error::NegativeExponent)
+    );
 }
 
 #[test]
@@ -124,20 +118,7 @@ fn bigint_powers_and_limits_match_num_bigint() {
         js(&BigInt::from(-1)).pow(&huge).unwrap(),
         JsBigInt::from(1_u8)
     );
-    assert_eq!(
-        js(&BigInt::from(-1))
-            .pow(&js(&((BigInt::from(1) << 70) + 1)))
-            .unwrap(),
-        js(&BigInt::from(-1))
-    );
-    assert_eq!(
-        js(&BigInt::from(2)).pow(&JsBigInt::from(0)).unwrap(),
-        JsBigInt::from(1_u8)
-    );
-    assert_eq!(
-        js(&BigInt::from(-2)).pow(&js(&BigInt::from(-1))).err(),
-        Some(Error::NegativeExponent)
-    );
+    check_bigint_powers_and_limits_match_num_bigint();
     let max_shift = js(&BigInt::from(super::value::MAX_BITS));
     assert_eq!(
         JsBigInt::from(1).shift(&max_shift, true).err(),
@@ -169,4 +150,32 @@ fn bigint_reduction_modulo_the_ed25519_prime() {
             &b,
         );
     }
+}
+
+/// A shift by a random count matches num-bigint's shift in both directions and as a Number.
+fn assert_shift_round_trips(random: &mut Random, a: BigInt, x: JsBigInt) {
+    let count = BigInt::from(random.next() % 300) - 150;
+    let c = js(&count);
+    let shifted_left = if count < BigInt::ZERO {
+        &a >> (-&count).to_u64_digits().1[0]
+    } else {
+        &a << count.to_u64_digits().1.first().copied().unwrap_or(0)
+    };
+    check(
+        shifted_left.clone(),
+        x.shift(&c, true).unwrap(),
+        "left shift",
+        &a,
+        &count,
+    );
+    check(-&count, js(&count).negate(), "count negation", &a, &count);
+    let shifted_right = x.shift(&c.negate(), false).unwrap();
+    check(
+        shifted_left,
+        shifted_right,
+        "right shift by the negated count",
+        &a,
+        &count,
+    );
+    assert_eq!(x.to_f64(), super::to_f64(&a), "{a} as a Number");
 }

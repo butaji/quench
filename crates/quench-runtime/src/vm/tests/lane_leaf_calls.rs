@@ -228,12 +228,8 @@ fn lane_leaf_calls_store_fields_as_activations() {
     );
 }
 
-#[test]
-fn lane_leaf_calls_read_globals_as_they_change() {
-    // A leaf's global name load (`LoadName`) reads the global as it is at each call: redefined,
-    // deleted (a ReferenceError from the leaf's frame), turned into a getter, which runs above
-    // the leaf, after warm-up (expected values from Node).
-    let source = r#"
+/// The program source of `lane_leaf_calls_read_globals_as_they_change`.
+const LANE_LEAF_CALLS_READ_GLOBALS_AS_THEY_CHANGE_SOURCE: &str = r#"
       function frames(e) {
         return e.stack.split("\n").slice(1, 3).map(function (l) { return l.trim().split(" ")[1].split(".").pop(); }).join(",");
       }
@@ -262,6 +258,13 @@ fn lane_leaf_calls_read_globals_as_they_change() {
       print(run(3000));
       print(log.join("|"));
     "#;
+
+#[test]
+fn lane_leaf_calls_read_globals_as_they_change() {
+    // A leaf's global name load (`LoadName`) reads the global as it is at each call: redefined,
+    // deleted (a ReferenceError from the leaf's frame), turned into a getter, which runs above
+    // the leaf, after warm-up (expected values from Node).
+    let source = LANE_LEAF_CALLS_READ_GLOBALS_AS_THEY_CHANGE_SOURCE;
     assert_eq!(
         leaf_call_output(source, "leaf-globals.js").0,
         [

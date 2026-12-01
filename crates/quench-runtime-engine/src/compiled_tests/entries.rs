@@ -183,10 +183,11 @@ fn enter_nested_under_poll_page(
     assert_eq!(Value::from_bits(out), Value::number(7.0));
 }
 
+const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 #[test]
 fn numeric_jit_shared_entry_observes_live_termination() {
     use std::{sync::mpsc, thread, time::Duration};
-    const TIMEOUT: Duration = Duration::from_secs(5);
     fn started(
         context: &mut quench_runtime::NativeContext<'_>,
         _: quench_runtime::RootId,

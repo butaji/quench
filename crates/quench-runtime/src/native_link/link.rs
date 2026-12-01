@@ -1,6 +1,8 @@
 mod audit;
 mod cargo_report;
+mod libraries;
 use audit::audit;
+use libraries::*;
 
 use super::NativeImageInputs;
 use crate::NativeImageSupport;
@@ -202,18 +204,13 @@ impl NativeSupport {
     /// The runtime, and for a Node image its host; a core image names the shared layer facade
     /// instead, so the engine, intl and stencil symbols of its `extern "Rust"` calls link.
     fn add_externs(&self, command: &mut Command, node_host: bool) -> Result<(), String> {
-        let parent = |path: &Path, what: &str| {
-            path.parent()
-                .ok_or_else(|| format!("{what} has no parent"))
-                .map(Path::to_path_buf)
-        };
         command
             .arg("--extern")
             .arg(format!("quench_runtime={}", self.runtime.display()))
             .arg("-L")
             .arg(format!(
                 "dependency={}",
-                parent(&self.runtime, "runtime library")?.display()
+                parent_dir(&self.runtime, "runtime library")?.display()
             ));
         if node_host {
             command
@@ -222,35 +219,41 @@ impl NativeSupport {
                 .arg("-L")
                 .arg(format!(
                     "dependency={}",
-                    parent(&self.host, "support library")?.display()
+                    parent_dir(&self.host, "support library")?.display()
                 ));
         } else {
-            let layers = self
-                .layers
-                .as_ref()
-                .ok_or("Cargo report has no layer support library")?;
-            command
-                .arg("--extern")
-                .arg(format!("quench_layers={}", layers.display()))
-                .arg("-L")
-                .arg(format!(
-                    "dependency={}",
-                    parent(layers, "layer library")?.display()
-                ));
-            // The runtime's own allocator: a core image's global allocator.
-            let alloc = self
-                .alloc
-                .as_ref()
-                .ok_or("Cargo report has no allocator support library")?;
-            command
-                .arg("--extern")
-                .arg(format!("quench_alloc={}", alloc.display()))
-                .arg("-L")
-                .arg(format!(
-                    "dependency={}",
-                    parent(alloc, "allocator library")?.display()
-                ));
+            self.add_core_externs(command)?;
         }
+        Ok(())
+    }
+
+    /// A core image's externs: the shared layer facade, and the runtime's own allocator as its
+    /// global allocator.
+    fn add_core_externs(&self, command: &mut Command) -> Result<(), String> {
+        let layers = self
+            .layers
+            .as_ref()
+            .ok_or("Cargo report has no layer support library")?;
+        command
+            .arg("--extern")
+            .arg(format!("quench_layers={}", layers.display()))
+            .arg("-L")
+            .arg(format!(
+                "dependency={}",
+                parent_dir(layers, "layer library")?.display()
+            ));
+        let alloc = self
+            .alloc
+            .as_ref()
+            .ok_or("Cargo report has no allocator support library")?;
+        command
+            .arg("--extern")
+            .arg(format!("quench_alloc={}", alloc.display()))
+            .arg("-L")
+            .arg(format!(
+                "dependency={}",
+                parent_dir(alloc, "allocator library")?.display()
+            ));
         Ok(())
     }
 
@@ -297,33 +300,7 @@ impl NativeSupport {
         // A self-contained image links glibc statically and position-dependent.
         #[cfg(target_os = "linux")]
         if inputs.is_self_contained() {
-            command.args([
-                "-C",
-                "target-feature=+crt-static",
-                "-C",
-                "relocation-model=static",
-            ]);
-            // The static C runtime's start code registers `.eh_frame` with the unwinder when
-            // these weak hooks resolve, and the first unwind then classifies every FDE (8.6M
-            // instructions in a readline REPL image). Null hooks leave the unwinder on
-            // `PT_GNU_EH_FRAME`'s sorted table, as the shipping static build does (`link_layout.rs`).
-            for hook in ["__register_frame_info", "__deregister_frame_info"] {
-                command
-                    .arg("-C")
-                    .arg(format!("link-arg=-Wl,--defsym={hook}=0"));
-            }
-            // An image aborts on panic, so nothing in it unwinds: its unwind tables and
-            // landing-pad tables (5% of a readline REPL image) are discarded at link time.
-            let mut script = executable.as_os_str().to_owned();
-            script.push(".discard-unwind.ld");
-            let script = PathBuf::from(script);
-            std::fs::write(&script, DISCARD_UNWIND_TABLES)
-                .map_err(|error| format!("{}: {error}", script.display()))?;
-            command
-                .arg("-C")
-                .arg("link-arg=-Wl,--no-eh-frame-hdr")
-                .arg("-C")
-                .arg(format!("link-arg=-Wl,-T,{}", script.display()));
+            apply_static_image(command, executable)?;
         }
         // Apple Silicon's macOS floor already supports chained fixups. Request them explicitly:
         // rustc's default deployment target otherwise selects classic relocations, dirtying every
@@ -371,21 +348,25 @@ impl NativeSupport {
                 "-C",
             ])
             .arg(format!("link-arg={}", map.display()));
-        // `QUENCH_EXTRA_LINK_ARGS` (whitespace-separated linker driver arguments, such as
-        // `-Wl,--why-live=SYMBOL`) diagnoses what keeps code in an image: in every link, or in
-        // the `QUENCH_EXTRA_LINK_ROUND`th alone, counted from 1, of a compile that links again
-        // until the operations it keeps settle.
-        static LINKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let link = LINKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        let round = std::env::var("QUENCH_EXTRA_LINK_ROUND")
-            .ok()
-            .and_then(|round| round.parse::<usize>().ok());
-        if let Some(extra) = std::env::var_os("QUENCH_EXTRA_LINK_ARGS")
-            .filter(|_| round.is_none_or(|round| round == link))
-        {
-            for argument in extra.to_string_lossy().split_whitespace() {
-                command.arg("-C").arg(format!("link-arg={argument}"));
-            }
+        add_extra_link_args(command);
+    }
+}
+
+/// `QUENCH_EXTRA_LINK_ARGS` (whitespace-separated linker driver arguments, such as
+/// `-Wl,--why-live=SYMBOL`) diagnoses what keeps code in an image: in every link, or in
+/// the `QUENCH_EXTRA_LINK_ROUND`th alone, counted from 1, of a compile that links again
+/// until the operations it keeps settle.
+fn add_extra_link_args(command: &mut Command) {
+    static LINKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let link = LINKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let round = std::env::var("QUENCH_EXTRA_LINK_ROUND")
+        .ok()
+        .and_then(|round| round.parse::<usize>().ok());
+    if let Some(extra) = std::env::var_os("QUENCH_EXTRA_LINK_ARGS")
+        .filter(|_| round.is_none_or(|round| round == link))
+    {
+        for argument in extra.to_string_lossy().split_whitespace() {
+            command.arg("-C").arg(format!("link-arg={argument}"));
         }
     }
 }
@@ -395,128 +376,38 @@ impl NativeSupport {
 const LLVM_RAW_BITCODE_MAGIC: [u8; size_of::<u32>()] = *b"BC\xc0\xde";
 const LLVM_WRAPPED_BITCODE_MAGIC: [u8; size_of::<u32>()] = 0x0B17_C0DEu32.to_le_bytes();
 
-fn requires_rust_lto(library: &Path) -> Result<bool, String> {
-    use std::io::Read;
-    let members = checked_output(
-        Command::new("ar").arg("t").arg(library),
-        "support archive inspection",
-    )?;
-    let members = String::from_utf8(members).map_err(|error| error.to_string())?;
-    let member = members
-        .lines()
-        .find(|name| name.ends_with(".rcgu.o"))
-        .ok_or("support archive has no Rust code object")?;
-    let mut child = Command::new("ar")
-        .arg("p")
-        .arg(library)
-        .arg(member)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| error.to_string())?;
-    let mut body = child.stdout.take().ok_or("archive reader has no output")?;
-    let mut magic = [0; size_of::<u32>()];
-    let header = body.read_exact(&mut magic);
-    // Drain rather than allocating a potentially large bitcode member.
-    let drained = std::io::copy(&mut body, &mut std::io::sink());
-    let result = child
-        .wait_with_output()
-        .map_err(|error| error.to_string())?;
-    if !result.status.success() {
-        return Err(format!(
-            "support archive inspection: {}",
-            String::from_utf8_lossy(&result.stderr)
-        ));
+/// The link flags of a self-contained Linux image: a static C runtime, position-dependent code,
+/// and its unwind tables discarded (the script is written beside `executable`).
+#[cfg(target_os = "linux")]
+fn apply_static_image(command: &mut Command, executable: &Path) -> Result<(), String> {
+    command.args([
+        "-C",
+        "target-feature=+crt-static",
+        "-C",
+        "relocation-model=static",
+    ]);
+    // The static C runtime's start code registers `.eh_frame` with the unwinder when
+    // these weak hooks resolve, and the first unwind then classifies every FDE (8.6M
+    // instructions in a readline REPL image). Null hooks leave the unwinder on
+    // `PT_GNU_EH_FRAME`'s sorted table, as the shipping static build does (`link_layout.rs`).
+    for hook in ["__register_frame_info", "__deregister_frame_info"] {
+        command
+            .arg("-C")
+            .arg(format!("link-arg=-Wl,--defsym={hook}=0"));
     }
-    header.map_err(|error| error.to_string())?;
-    drained.map_err(|error| error.to_string())?;
-    Ok(matches!(
-        magic,
-        LLVM_RAW_BITCODE_MAGIC | LLVM_WRAPPED_BITCODE_MAGIC
-    ))
-}
-
-/// The rlib of a reported layer crate (`quench_runtime_engine`, `quench_layers`,
-/// `quench_alloc`), selected by Cargo's own artifact identity; none for any other crate.
-fn layer_library(artifact: &Value, name: &str) -> Result<Option<PathBuf>, String> {
-    if !matches!(
-        name,
-        "quench_runtime_engine" | "quench_layers" | "quench_alloc"
-    ) {
-        return Ok(None);
-    }
-    let files = artifact["filenames"]
-        .as_array()
-        .ok_or("Cargo artifact has no files")?;
-    let file = files.iter().filter_map(Value::as_str).find(|file| {
-        Path::new(file)
-            .extension()
-            .is_some_and(|extension| extension == "rlib")
-    });
-    let Some(file) = file else {
-        return Ok(None);
-    };
-    exact_dependency(Path::new(file), name, files).map(Some)
-}
-
-fn exact_dependency(file: &Path, name: &str, reported_files: &[Value]) -> Result<PathBuf, String> {
-    let parent = file.parent().ok_or("Cargo rlib has no parent")?;
-    if parent.file_name().is_some_and(|name| name == "deps") {
-        fs::metadata(file).map_err(|error| error.to_string())?;
-        return Ok(file.to_owned());
-    }
-    // Cargo reports the hashed metadata sibling of a top-level library. Use
-    // that identity, which survives another feature build replacing the alias.
-    let prefix = format!("lib{name}-");
-    let mut reported = reported_files
-        .iter()
-        .filter_map(Value::as_str)
-        .map(Path::new)
-        .filter(|path| {
-            path.parent()
-                .is_some_and(|parent| parent.file_name().is_some_and(|part| part == "deps"))
-                && path
-                    .file_name()
-                    .is_some_and(|file| file.to_string_lossy().starts_with(&prefix))
-                && path
-                    .extension()
-                    .is_some_and(|extension| extension == "rmeta")
-        });
-    if let Some(metadata) = reported.next() {
-        if reported.next().is_some() {
-            return Err(format!("ambiguous {name} dependency metadata"));
-        }
-        let library = metadata.with_extension("rlib");
-        fs::metadata(&library).map_err(|error| format!("{}: {error}", library.display()))?;
-        return Ok(library);
-    }
-    // Cargo's top-level copy can be replaced by the producer build. Resolve it
-    // immediately to the exact dependency artifact, comparing bytes, not hashes.
-    let bytes = fs::read(file).map_err(|error| error.to_string())?;
-    let mut matches = Vec::new();
-    for entry in fs::read_dir(parent.join("deps")).map_err(|error| error.to_string())? {
-        let path = entry.map_err(|error| error.to_string())?.path();
-        if path
-            .file_name()
-            .is_some_and(|file| file.to_string_lossy().starts_with(&prefix))
-            && path
-                .extension()
-                .is_some_and(|extension| extension == "rlib")
-            && fs::metadata(&path)
-                .map_err(|error| error.to_string())?
-                .len()
-                == bytes.len() as u64
-            && fs::read(&path).map_err(|error| error.to_string())? == bytes
-        {
-            matches.push(path);
-        }
-    }
-    if matches.len() != 1 {
-        return Err(format!(
-            "cannot identify one exact {name} dependency artifact"
-        ));
-    }
-    Ok(matches.remove(0))
+    // An image aborts on panic, so nothing in it unwinds: its unwind tables and
+    // landing-pad tables (5% of a readline REPL image) are discarded at link time.
+    let mut script = executable.as_os_str().to_owned();
+    script.push(".discard-unwind.ld");
+    let script = PathBuf::from(script);
+    std::fs::write(&script, DISCARD_UNWIND_TABLES)
+        .map_err(|error| format!("{}: {error}", script.display()))?;
+    command
+        .arg("-C")
+        .arg("link-arg=-Wl,--no-eh-frame-hdr")
+        .arg("-C")
+        .arg(format!("link-arg=-Wl,-T,{}", script.display()));
+    Ok(())
 }
 
 pub fn checked_output(command: &mut Command, operation: &str) -> Result<Vec<u8>, String> {

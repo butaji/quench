@@ -25,8 +25,23 @@ fn short_name(full: &str) -> String {
         .replace("::<", "<")
         .replace("<quench::host::node_host::NodeHost, ", "<")
         .replace("<quench::host::node_host::NodeHost>", "");
-    // The path's segments at angle depth 0: the item is the last, its impl type (`<Vm>::f`) or its
-    // function (`f::{{closure}}`) the one before.
+    let mut segments = path_segments(&full);
+    let last = segments.pop().unwrap_or_default();
+    match segments.pop() {
+        Some(owner) if last.starts_with("{{") => format!("{}::{last}", owner),
+        Some(owner) if owner.starts_with('<') => {
+            let inner = owner.trim_start_matches('<').trim_end_matches('>');
+            let inner = inner.split(" as ").next().unwrap_or(inner);
+            let inner = inner.split('<').next().unwrap_or(inner);
+            format!("{}::{last}", inner.rsplit("::").next().unwrap_or(inner))
+        }
+        _ => last.to_owned(),
+    }
+}
+
+/// The segments of a `::` path at angle depth 0, the item last. Its impl type (`<Vm>::f`) or its
+/// function (`f::{{closure}}`) is the one before.
+fn path_segments(full: &str) -> Vec<&str> {
     let (mut segments, mut depth, mut start) = (Vec::new(), 0usize, 0usize);
     let bytes = full.as_bytes();
     let mut index = 0;
@@ -44,17 +59,7 @@ fn short_name(full: &str) -> String {
         index += 1;
     }
     segments.push(&full[start..]);
-    let last = segments.pop().unwrap_or_default();
-    match segments.pop() {
-        Some(owner) if last.starts_with("{{") => format!("{}::{last}", owner),
-        Some(owner) if owner.starts_with('<') => {
-            let inner = owner.trim_start_matches('<').trim_end_matches('>');
-            let inner = inner.split(" as ").next().unwrap_or(inner);
-            let inner = inner.split('<').next().unwrap_or(inner);
-            format!("{}::{last}", inner.rsplit("::").next().unwrap_or(inner))
-        }
-        _ => last.to_owned(),
-    }
+    segments
 }
 
 /// Every callgrind dump in `directory`, in dump order. Callgrind compresses a name to `(id)`
@@ -113,21 +118,13 @@ fn parse_dump(text: &str, names: &mut BTreeMap<String, String>) -> Dump {
         } else if let Some(rest) = line.strip_prefix("calls=") {
             after_call = true;
             if callee_handler {
-                dump.entries += rest
-                    .split_whitespace()
-                    .next()
-                    .and_then(|count| count.parse::<u64>().ok())
-                    .unwrap_or(0);
+                dump.entries += leading_count(rest);
             }
         } else if let Some(total) = line
             .strip_prefix("summary: ")
             .or_else(|| line.strip_prefix("totals: "))
         {
-            dump.total = total
-                .split_whitespace()
-                .next()
-                .and_then(|total| total.parse().ok())
-                .unwrap_or(0);
+            dump.total = leading_count(total);
         } else if line
             .starts_with(|first: char| first.is_ascii_digit() || matches!(first, '+' | '-' | '*'))
         {
@@ -136,18 +133,28 @@ fn parse_dump(text: &str, names: &mut BTreeMap<String, String>) -> Dump {
             if std::mem::take(&mut after_call) {
                 continue;
             }
-            let (Some(function), Some(count)) = (
-                &current,
-                line.split_whitespace()
-                    .last()
-                    .and_then(|count| count.parse::<u64>().ok()),
-            ) else {
+            let (Some(function), Some(count)) = (&current, last_count(line)) else {
                 continue;
             };
             *dump.functions.entry(function.clone()).or_default() += count;
         }
     }
     dump
+}
+
+/// The first whitespace-separated token of `text` as a count (0 when there is none).
+fn leading_count(text: &str) -> u64 {
+    text.split_whitespace()
+        .next()
+        .and_then(|count| count.parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
+/// The last whitespace-separated token of a cost line, as its instruction count.
+fn last_count(line: &str) -> Option<u64> {
+    line.split_whitespace()
+        .last()
+        .and_then(|count| count.parse::<u64>().ok())
 }
 
 /// One op's count per iteration split by function, largest share first.

@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// Runs `source` as a script and returns the lines it printed.
+fn run_script_output(source: &str, name: &str) -> Rc<RefCell<Vec<String>>> {
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.execute(&Engine::specialize(source, name).unwrap())
+        .unwrap();
+    output
+}
+
 #[test]
 fn json_parse_builds_the_same_values_with_and_without_a_reviver() {
     // Without a reviver values are built during the parse; with one, from the source tree.
@@ -16,11 +25,8 @@ fn json_parse_builds_the_same_values_with_and_without_a_reviver() {
     );
 }
 
-#[test]
-fn json_stringify_fast_path_keeps_the_full_algorithms_results() {
-    // JSON.stringify of plain data takes the direct writer; replacers, gaps, toJSON on any link, accessors,
-    // holes, arguments objects, boxed primitives, BigInt, cycles and depth keep the full algorithm.
-    let source = r#"
+/// The program source of `json_stringify_fast_path_keeps_the_full_algorithms_results`.
+const JSON_STRINGIFY_FAST_PATH_KEEPS_THE_FULL_ALGORITHMS_RESULTS_SOURCE: &str = r#"
 const out = [];
 const S = (v, ...a) => out.push(String(JSON.stringify(v, ...a)));
 S({ a: 1, b: 'two', c: [1, 2, 3], d: { e: true } }); S([]); S({}); S(null); S(undefined); S(() => 1); S(Symbol('x'));
@@ -40,16 +46,16 @@ class K { constructor() { this.x = 1; this.y = [true]; } } S(new K()); S([new K(
 S({ __proto__: null, a: 1 }); const p = new Proxy({ a: 1 }, {}); S(p); S(new Uint8Array([1, 2]));
 print(JSON.stringify(out));
 "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(
-        &Engine::specialize(
-            source,
-            "json_stringify_fast_path_keeps_the_full_algorithms_results.js",
-        )
-        .unwrap(),
-    )
-    .unwrap();
+
+#[test]
+fn json_stringify_fast_path_keeps_the_full_algorithms_results() {
+    // JSON.stringify of plain data takes the direct writer; replacers, gaps, toJSON on any link, accessors,
+    // holes, arguments objects, boxed primitives, BigInt, cycles and depth keep the full algorithm.
+    let source = JSON_STRINGIFY_FAST_PATH_KEEPS_THE_FULL_ALGORITHMS_RESULTS_SOURCE;
+    let output = run_script_output(
+        source,
+        "json_stringify_fast_path_keeps_the_full_algorithms_results.js",
+    );
     assert_eq!(
         output.borrow().as_slice(),
         [
@@ -152,11 +158,8 @@ print(JSON.stringify(out));
     );
 }
 
-#[test]
-fn json_parse_revivers_see_holders_deletions_and_source_text() {
-    // A reviver walks in V8's order with its holder as `this`; it may delete or add members,
-    // reads each primitive's source text, and stores `__proto__` and repeated keys as data.
-    let source = r##"
+/// The program source of `json_parse_revivers_see_holders_deletions_and_source_text`.
+const JSON_PARSE_REVIVERS_SEE_HOLDERS_DELETIONS_AND_SOURCE_TEXT_SOURCE: &str = r##"
 const out = [];
 const log = [];
 const root = JSON.parse('{"a":[1,{"b":2}],"c":"d","e":{"f":null}}', function (k, v) {
@@ -176,16 +179,16 @@ out.push(Object.keys(proto).join(), Object.getPrototypeOf(proto) === Object.prot
 out.push(JSON.stringify(JSON.parse('{"a":1,"a":2}', (k, v) => v)));
 print(JSON.stringify(out));
 "##;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(
-        &Engine::specialize(
-            source,
-            "json_parse_revivers_see_holders_deletions_and_source_text.js",
-        )
-        .unwrap(),
-    )
-    .unwrap();
+
+#[test]
+fn json_parse_revivers_see_holders_deletions_and_source_text() {
+    // A reviver walks in V8's order with its holder as `this`; it may delete or add members,
+    // reads each primitive's source text, and stores `__proto__` and repeated keys as data.
+    let source = JSON_PARSE_REVIVERS_SEE_HOLDERS_DELETIONS_AND_SOURCE_TEXT_SOURCE;
+    let output = run_script_output(
+        source,
+        "json_parse_revivers_see_holders_deletions_and_source_text.js",
+    );
     assert_eq!(
         output.borrow().as_slice(),
         [

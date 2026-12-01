@@ -140,6 +140,17 @@ pub fn judge(
             }
         }
     }
+    fail_unknown_allowances(&mut judgement, rows, allowed, write);
+    judgement
+}
+
+/// Fails each allowance line that names no staged row (outside a write), and keeps it.
+fn fail_unknown_allowances(
+    judgement: &mut Judgement,
+    rows: &[(String, Twin)],
+    allowed: &BTreeMap<String, f64>,
+    write: bool,
+) {
     let known: std::collections::BTreeSet<&str> =
         rows.iter().map(|(row, _)| row.as_str()).collect();
     for (row, &allowance) in allowed
@@ -151,7 +162,6 @@ pub fn judge(
         ));
         judgement.kept.insert(row.clone(), (allowance, f64::NAN));
     }
-    judgement
 }
 
 /// The row joined to its kernel's C and default-mode counts (its `prediction` where the run did not measure
@@ -267,18 +277,7 @@ pub fn report(judgement: &Judgement) -> String {
         "{:<44}{:<20}{:>7}{:>9}{:>10}{:>7}",
         "row", "kernel", "C", "3C+6", "default", "x"
     ));
-    lines.extend(over.iter().map(|checked| {
-        format!(
-            "{:<44}{:<20}{:>7.1}{:>9.1}{:>10.1}{:>6.1}x{}",
-            checked.row,
-            checked.kernel,
-            checked.c,
-            checked.bound,
-            checked.measured,
-            checked.measured / checked.bound,
-            if checked.predicted { "  predicted" } else { "" }
-        )
-    }));
+    lines.extend(over.iter().map(|checked| over_line(checked)));
     lines.extend(judgement.shrinks.iter().cloned());
     lines.extend(
         judgement
@@ -287,6 +286,20 @@ pub fn report(judgement: &Judgement) -> String {
             .map(|(row, why)| format!("unmeasured {row}: {why}")),
     );
     lines.join("\n")
+}
+
+/// One report line for a row over its bound: its kernel, C count, bound, measured count and ratio.
+fn over_line(checked: &Checked) -> String {
+    format!(
+        "{:<44}{:<20}{:>7.1}{:>9.1}{:>10.1}{:>6.1}x{}",
+        checked.row,
+        checked.kernel,
+        checked.c,
+        checked.bound,
+        checked.measured,
+        checked.measured / checked.bound,
+        if checked.predicted { "  predicted" } else { "" }
+    )
 }
 
 /// The allowance file's text: `header`, then `row measured bound` per kept line.

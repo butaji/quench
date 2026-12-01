@@ -350,17 +350,11 @@ fn cached_field_reads_follow_in_place_writes() {
     }
 }
 
+const SITES: usize = 64;
+
 #[test]
 fn field_cache_invalidation_resets_every_written_site() {
-    const SITES: usize = 64;
-    let mut vm = Vm::new(TestHost::default());
-    vm.field_caches = CacheSiteTable::with_empty(SITES);
-    vm.refresh_active_field_entries();
-    vm.megamorphic_field_indices = CacheSiteTable::with_empty(SITES);
-    vm.field_add_indices = CacheSiteTable::with_empty(SITES);
-    vm.inherited_field_indices = CacheSiteTable::with_empty(SITES);
-    vm.accessor_field_indices = CacheSiteTable::with_empty(SITES);
-    vm.field_cache_writes = Some(Vec::new());
+    let mut vm = cleared_field_cache_vm();
     let record = |vm: &mut Vm, site: usize| {
         for receiver in 1..=3 {
             vm.record_field_cache(
@@ -397,4 +391,17 @@ fn field_cache_invalidation_resets_every_written_site() {
         assert!(all_empty(&vm), "{} written sites reset", written.len());
         assert_eq!(vm.field_cache_writes.as_deref(), Some(&[][..]));
     }
+}
+
+/// A VM whose field caches all start empty and whose write log is armed.
+fn cleared_field_cache_vm() -> Vm {
+    let mut vm = Vm::new(TestHost::default());
+    vm.field_caches = CacheSiteTable::with_empty(SITES);
+    vm.refresh_active_field_entries();
+    vm.megamorphic_field_indices = CacheSiteTable::with_empty(SITES);
+    vm.field_add_indices = CacheSiteTable::with_empty(SITES);
+    vm.inherited_field_indices = CacheSiteTable::with_empty(SITES);
+    vm.accessor_field_indices = CacheSiteTable::with_empty(SITES);
+    vm.field_cache_writes = Some(Vec::new());
+    vm
 }

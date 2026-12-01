@@ -5,40 +5,7 @@ use super::*;
 #[test]
 fn typed_bitwise_branches_preserve_coercion_and_prefix_effects() {
     for operator in ["&", "|", "^", "<<", ">>", ">>>"] {
-        let source = format!(
-            r#"
-            function step(state, value, shift) {{
-                state.writes = (state.writes + 1) | 0;
-                if (value {operator} shift) state.hits = (state.hits + 1) | 0;
-            }}
-            function run(value, shift) {{
-                const state = {{ writes: 0, hits: 0 }};
-                for (let i = 0; i < 4000; i++) step(state, value, shift);
-                return state.writes + ':' + state.hits;
-            }}
-            let calls = 0;
-            const object = {{ valueOf() {{ calls++; return 7; }} }};
-            for (const value of [0, -1, 7, 2147483648, 4294967296, 1.5, -0,
-                    NaN, Infinity, 1e100, '7', null, undefined, object]) {{
-                for (const shift of [0, 1, 31, 32, -1, 1.5]) print(run(value, shift));
-            }}
-            print(calls);
-            const marker = {{}};
-            let writes = 0, coercions = 0;
-            function throws(value) {{
-                for (let i = 0; i < 4000; i++) {{
-                    writes++;
-                    if (value {operator} 1) continue;
-                }}
-            }}
-            throws(7);
-            try {{ throws({{ valueOf() {{ coercions++; throw marker; }} }}); }}
-            catch (error) {{ print(error === marker); }}
-            print(writes + ':' + coercions);
-            try {{ throws(7n); }} catch (error) {{ print(error instanceof TypeError); }}
-            print(writes);
-        "#
-        );
+        let source = typed_bitwise_branch_source(operator);
         let run = assert_tier_agrees(&source, Tier::Full, Expect::ENGAGED);
         assert_eq!(
             &run.outcome.printed[run.outcome.printed.len() - 5..],
@@ -155,11 +122,7 @@ if(!threw)throw Error('strict synthetic self binding');
     }
 }
 
-#[test]
-fn json_parse_values_follow_layouts_strings_numbers_and_depth() {
-    // Keys the parse predicts from earlier objects (prefixes, escapes, alternation, repeats,
-    // index keys) build the layouts Node does; repeated strings stay equal values while
-    // containers stay distinct; numbers round as Node's; nesting is bounded by memory only.
+fn source_literal_of_json_parse_values_follow_layouts_strings_numbers_and_depth() -> &'static str {
     let source = r##"
 const out = [];
 const keys = (text) => JSON.parse(text).map((o) => Object.keys(o).join('|') + '=' + Object.values(o).join('|')).join(' ');
@@ -197,6 +160,15 @@ while (value !== null) { value = value.a; depth++; }
 out.push(depth);
 print(JSON.stringify(out));
 "##;
+    source
+}
+
+#[test]
+fn json_parse_values_follow_layouts_strings_numbers_and_depth() {
+    // Keys the parse predicts from earlier objects (prefixes, escapes, alternation, repeats,
+    // index keys) build the layouts Node does; repeated strings stay equal values while
+    // containers stay distinct; numbers round as Node's; nesting is bounded by memory only.
+    let source = source_literal_of_json_parse_values_follow_layouts_strings_numbers_and_depth();
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(
@@ -213,4 +185,42 @@ print(JSON.stringify(out));
             r##"["ab=1 abc=2 ab=3 a=4 abc|ab=5|6","a\"b=1 a\"b=2 a\\b=3 a=5 a=6 a=7","x|y=1|2 x|z=1|3 x|y=1|4 y|x=1|2 x=0","a|b=1|2 a|b=3|2 a|b=1|2 b|a|c=3|2|4","=1 |a=2|3 é=4 é|k=5|6","1|2|b|a=4|2|1|3 1|2|b|a=4|2|1|3","p|q=1|2 p=3 q|p=4|5","id,tags id,tags tags,id","__proto__,a:true:undefined __proto__:true:undefined","same|same|other|||https://example.org/a/very/long/repeated/string|https://example.org/a/very/long/repeated/string|x\ny|x\ny",true,true,"[[1,2,3],[1,2],{\"a\":1,\"b\":2},{}]","d83d,de00,d800,78,dc00,e9,2f,8,c,a,d,9",55296,"ü€😀","0,-0,1,-0.0015,Infinity,-Infinity,9007199254740992,1234567890123.4568,5e-324,0.1,1e+22,1e+23,2147483648,-2147483649",99999,20000]"##
         ]
     );
+}
+
+/// The branch-table program for one bitwise `operator`.
+fn typed_bitwise_branch_source(operator: &str) -> String {
+    format!(
+        r#"
+            function step(state, value, shift) {{
+                state.writes = (state.writes + 1) | 0;
+                if (value {operator} shift) state.hits = (state.hits + 1) | 0;
+            }}
+            function run(value, shift) {{
+                const state = {{ writes: 0, hits: 0 }};
+                for (let i = 0; i < 4000; i++) step(state, value, shift);
+                return state.writes + ':' + state.hits;
+            }}
+            let calls = 0;
+            const object = {{ valueOf() {{ calls++; return 7; }} }};
+            for (const value of [0, -1, 7, 2147483648, 4294967296, 1.5, -0,
+                    NaN, Infinity, 1e100, '7', null, undefined, object]) {{
+                for (const shift of [0, 1, 31, 32, -1, 1.5]) print(run(value, shift));
+            }}
+            print(calls);
+            const marker = {{}};
+            let writes = 0, coercions = 0;
+            function throws(value) {{
+                for (let i = 0; i < 4000; i++) {{
+                    writes++;
+                    if (value {operator} 1) continue;
+                }}
+            }}
+            throws(7);
+            try {{ throws({{ valueOf() {{ coercions++; throw marker; }} }}); }}
+            catch (error) {{ print(error === marker); }}
+            print(writes + ':' + coercions);
+            try {{ throws(7n); }} catch (error) {{ print(error instanceof TypeError); }}
+            print(writes);
+        "#
+    )
 }

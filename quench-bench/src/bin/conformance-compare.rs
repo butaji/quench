@@ -57,6 +57,10 @@ const WATCHDOG_INTERVAL: Duration = Duration::from_millis(50);
 #[path = "../process_status.rs"]
 mod process_status;
 use process_status::SIGNAL_STATUS_BASE;
+
+#[path = "conformance-compare/commands.rs"]
+mod commands;
+use commands::*;
 const TIMEOUT_STATUS: i32 = -1;
 const KIB: f64 = 1024.0;
 const STDERR_FILE_MODE: libc::mode_t = 0o600;
@@ -281,25 +285,11 @@ fn test262_cases(options: &Options) -> Result<(Vec<Case>, usize), String> {
             .unwrap()
             .to_string_lossy()
             .into_owned();
-        let mut quench = vec![options.quench.display().to_string(), "--case".into()];
-        if !jit {
-            quench.push("--no-jit".into());
-        }
-        quench.push(file.display().to_string());
-        let mut node = vec![options.node.display().to_string()];
-        if !jit {
-            node.push("--jitless".into());
-        }
-        node.extend([runner.display().to_string(), relative.clone()]);
-        let bun = vec![
-            options.bun.display().to_string(),
-            runner.display().to_string(),
-            relative.clone(),
-        ];
+        let commands = test262_commands(options, &runner, &file, &relative, jit);
         cases.push(Case {
             area: area_of(&relative),
             id: relative,
-            commands: [quench, node, bun],
+            commands,
         });
     }
     Ok((cases, excluded))
@@ -348,26 +338,11 @@ fn wasm_cases(options: &Options) -> Result<(Vec<Case>, usize), String> {
             continue;
         }
         let report = options.out.join("scratch").join(format!("{index}.json"));
-        let quench = vec![
-            options.quench.display().to_string(),
-            "--worker".into(),
-            file.display().to_string(),
-            report.display().to_string(),
-        ];
-        let mut node = vec![options.node.display().to_string()];
-        if !jit {
-            node.push("--wasm-jitless".into());
-        }
-        node.extend([runner.display().to_string(), script.display().to_string()]);
-        let bun = vec![
-            options.bun.display().to_string(),
-            runner.display().to_string(),
-            script.display().to_string(),
-        ];
+        let commands = wasm_commands(options, &runner, &file, &script, &report, jit);
         cases.push(Case {
             area: relative.clone(),
             id: relative,
-            commands: [quench, node, bun],
+            commands,
         });
     }
     Ok((cases, excluded))

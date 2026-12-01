@@ -324,23 +324,7 @@ fn flow_nodes(
             }
         }
     }
-    // A register live across the instruction, not defined by it, carries its value on.
-    for register in live[pc]
-        .members()
-        .take_while(|&register| register < registers)
-    {
-        if defined[register].is_some() {
-            continue;
-        }
-        let Some(here) = live_in[pc][register] else {
-            continue;
-        };
-        for (successor, _) in successors.at(pc) {
-            if let Some(Some(next)) = live_in.get(successor).map(|row| row[register]) {
-                classes.union(here, next);
-            }
-        }
-    }
+    carry_live_registers(classes, defined, live_in, live, successors, pc, registers);
 }
 
 /// The wide group of an instruction's operands: every wide use and definition joins one node, and
@@ -521,7 +505,9 @@ pub(crate) fn use_raw_forms(
     Some(live)
 }
 
+mod flow;
 mod roles;
+use flow::carry_live_registers;
 use roles::roles;
 
 #[cfg(test)]

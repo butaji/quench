@@ -149,13 +149,14 @@ fn chain_dependencies_retire_at_their_own_prototypes_only() {
     );
 }
 
+/// The CLIF instructions of the scalar entry's hot blocks, a loose bound on a call's cost.
+const HOT_INSTRUCTIONS: usize = 80;
+
 /// A recursive numeric function has a scalar entry, lowered with its self calls: its numbers in
 /// registers, a status and a result word back, and neither a frame nor a register file to store to.
 #[test]
 fn a_recursive_numeric_function_lowers_a_frameless_scalar_entry() {
     use super::{DirectCandidates, lane_unit};
-    /// The CLIF instructions of the scalar entry's hot blocks, a loose bound on a call's cost.
-    const HOT_INSTRUCTIONS: usize = 80;
     let program = quench_runtime::Engine::specialize(
         "function fib(n){return n<2?n:fib(n-1)+fib(n-2);} fib(3);",
         "scalar-entry.js",

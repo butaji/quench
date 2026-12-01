@@ -28,22 +28,7 @@ fn a_chain_of_object_records_is_walked_and_a_primitive_is_no_instance() {
     let middle = heap.alloc_object(Object::new(root));
     let leaf = heap.alloc_object(Object::new(middle));
     let other = heap.alloc_object(Object::new(Value::NULL));
-    for (value, prototype, holds) in [
-        (leaf, middle, true),
-        (leaf, root, true),
-        (middle, middle, false),
-        (other, root, false),
-        (leaf, other, false),
-        (Value::integer(1), root, false),
-        (Value::UNDEFINED, root, false),
-        (Value::TRUE, root, false),
-    ] {
-        assert_eq!(
-            words(&heap, value, prototype),
-            Some(holds),
-            "{value:?} {prototype:?}"
-        );
-    }
+    assert_walks_follow_prototypes(&heap, root, middle, leaf, other);
     let cell = Value::from_bits(ValueLayout::HEAP_TAG | 1);
     assert_eq!(
         words(&heap, cell, root),
@@ -62,4 +47,30 @@ fn a_chain_of_object_records_is_walked_and_a_primitive_is_no_instance() {
         None,
         "no record table"
     );
+}
+
+/// The walk answers for every pair of the chain, and for primitives.
+fn assert_walks_follow_prototypes(
+    heap: &Heap,
+    root: Value,
+    middle: Value,
+    leaf: Value,
+    other: Value,
+) {
+    for (value, prototype, holds) in [
+        (leaf, middle, true),
+        (leaf, root, true),
+        (middle, middle, false),
+        (other, root, false),
+        (leaf, other, false),
+        (Value::integer(1), root, false),
+        (Value::UNDEFINED, root, false),
+        (Value::TRUE, root, false),
+    ] {
+        assert_eq!(
+            words(heap, value, prototype),
+            Some(holds),
+            "{value:?} {prototype:?}"
+        );
+    }
 }

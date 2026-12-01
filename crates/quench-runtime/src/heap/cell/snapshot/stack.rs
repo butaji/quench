@@ -1,5 +1,10 @@
 use super::*;
 
+/// The snapshot tag of an anonymous call site's name.
+const ANONYMOUS_CALL_SITE_TAG: u8 = 2;
+/// The snapshot tag of a stack entry that is a call site.
+const CALL_SITE_STACK_TAG: u8 = 2;
+
 fn write_call_site_location(writer: &mut Writer, location: &CallSiteLocation) {
     match location {
         CallSiteLocation::Source {
@@ -26,7 +31,7 @@ fn write_call_site_name(writer: &mut Writer, name: &CallSiteName) {
             writer.u8(1);
             text.write_snapshot(writer);
         }
-        CallSiteName::Anonymous => writer.u8(2),
+        CallSiteName::Anonymous => writer.u8(ANONYMOUS_CALL_SITE_TAG),
     }
 }
 
@@ -67,7 +72,7 @@ pub(super) fn write_stack_data(writer: &mut Writer, stack: &StackData) -> Snapsh
             writer.value(*value);
         }
         StackData::CallSite(record) => {
-            writer.u8(2);
+            writer.u8(CALL_SITE_STACK_TAG);
             write_call_site(writer, record);
         }
     }

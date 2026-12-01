@@ -159,6 +159,11 @@ fn fuses_pop_on_their_slot_write_and_are_proved_again_after_a_layout_change() {
         None,
         "another realm's holder proves its own"
     );
+    assert_popped_after_layout_changes(&mut fuses, holder);
+}
+
+/// Slot writes pop the fuse only at its own slot, and a layout change asks for a new proof.
+fn assert_popped_after_layout_changes(fuses: &mut Fuses, holder: crate::Value) {
     fuses.note_slot_write(4, 2);
     fuses.note_slot_write(5, 3);
     assert_eq!(

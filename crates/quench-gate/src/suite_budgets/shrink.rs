@@ -41,6 +41,13 @@ pub(super) fn shrink(before: &Debt, judged: &Judgement, ir: &IrCounts) -> Debt {
             }
         }
     }
+    let ceilings = shrink_ceilings(before, ir);
+    Debt { misses, ceilings }
+}
+
+/// The recorded ceilings shrunk to the measured counts where those are lower, plus a ceiling for
+/// each measured bench that has none.
+fn shrink_ceilings(before: &Debt, ir: &IrCounts) -> BTreeMap<String, f64> {
     let mut ceilings = BTreeMap::new();
     for (bench, recorded) in &before.ceilings {
         let measured = ir.get(bench).copied().flatten();
@@ -54,5 +61,5 @@ pub(super) fn shrink(before: &Debt, judged: &Judgement, ir: &IrCounts) -> Debt {
             ceilings.insert(bench.clone(), *count);
         }
     }
-    Debt { misses, ceilings }
+    ceilings
 }

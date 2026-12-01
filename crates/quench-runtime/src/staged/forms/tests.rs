@@ -159,6 +159,24 @@ fn a_known_call_names_its_function_and_has_no_receiver_register() {
     );
 }
 
+fn check_a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site() {
+    assert_eq!(
+        Invocation::of(instruction(Op::CallMethod, 4, 2), methods()),
+        None,
+        "a site the table lacks"
+    );
+    assert_eq!(
+        Invocation::of(instruction(Op::CallMethod, 4, 0), DecodeContext::EMPTY),
+        None,
+        "a tier with no table"
+    );
+    assert_eq!(
+        RegisterList { start: 2, count: 5 }.registers(&RECORDS),
+        [] as [Register; 0],
+        "records past the table name none"
+    );
+}
+
 #[test]
 fn a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site() {
     let method = Invocation::of(instruction(Op::CallMethod, 4, 0), methods())
@@ -175,32 +193,8 @@ fn a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site() {
         [4, 2],
         "the registers need not be consecutive"
     );
-    let this = Invocation::of(instruction(Op::CallThisMethod, 4, 1), methods())
-        .expect("a this-method call decodes");
-    assert_eq!(
-        (this.callee, this.receiver),
-        (
-            Callee::Method { atom: 9, site: 1 },
-            Receiver::This {
-                path: Some((11, 6))
-            }
-        )
-    );
-    assert_eq!(
-        Invocation::of(instruction(Op::CallMethod, 4, 2), methods()),
-        None,
-        "a site the table lacks"
-    );
-    assert_eq!(
-        Invocation::of(instruction(Op::CallMethod, 4, 0), DecodeContext::EMPTY),
-        None,
-        "a tier with no table"
-    );
-    assert_eq!(
-        RegisterList { start: 2, count: 5 }.registers(&RECORDS),
-        [] as [Register; 0],
-        "records past the table name none"
-    );
+    assert_this_method_call_decodes();
+    check_a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site();
 }
 
 #[test]
@@ -250,5 +244,20 @@ fn a_tier_admits_the_calls_whose_window_and_registers_it_holds() {
                 forwarding: true,
                 ..FACTS
             })
+    );
+}
+
+/// A this-method call with the receiver at a path of the this value.
+fn assert_this_method_call_decodes() {
+    let this = Invocation::of(instruction(Op::CallThisMethod, 4, 1), methods())
+        .expect("a this-method call decodes");
+    assert_eq!(
+        (this.callee, this.receiver),
+        (
+            Callee::Method { atom: 9, site: 1 },
+            Receiver::This {
+                path: Some((11, 6))
+            }
+        )
     );
 }

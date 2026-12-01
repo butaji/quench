@@ -177,7 +177,26 @@ impl Facts {
         if replay.leaves.is_some_and(|leaves| pc > leaves) {
             return Type::ANY;
         }
-        // Extend the replay to `pc` (or the end of the code), so each instruction runs once.
+        if !self.extend_replay(replay, pc, instructions, (constants, written, native_calls)) {
+            return Type::ANY;
+        }
+        let index = usize::from(register);
+        if index >= registers {
+            return Type::ANY;
+        }
+        replay.rows[(pc.min(replay.next) - start) * registers + index]
+    }
+
+    /// Extends `replay` to `pc` (or the end of the code), running each instruction once. `false`
+    /// where an instruction leaves before `pc`, which then ends the replay at that instruction.
+    fn extend_replay(
+        &self,
+        replay: &mut Replay,
+        pc: usize,
+        instructions: &[WideInstruction],
+        (constants, written, native_calls): (&[Constant], &dyn Fn(WideInstruction) -> Writes, bool),
+    ) -> bool {
+        let registers = self.registers;
         while replay.next < pc.min(instructions.len()) {
             let at = replay.next;
             let mut types: smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]> =
@@ -194,16 +213,12 @@ impl Facts {
                 Flow::Leaves
             ) {
                 replay.leaves = Some(at);
-                return Type::ANY;
+                return false;
             }
             replay.rows.extend_from_slice(&types);
             replay.next += 1;
         }
-        let index = usize::from(register);
-        if index >= registers {
-            return Type::ANY;
-        }
-        replay.rows[(pc.min(replay.next) - start) * registers + index]
+        true
     }
 
     /// Project each definition in `body`'s post-state through the same transfer as the fixed
@@ -232,31 +247,51 @@ impl Facts {
             };
             types.clear();
             types.extend_from_slice(entry);
-            for (pc, instruction) in instructions.iter().copied().enumerate().skip(start) {
-                if pc != start && leaders.contains(pc) {
-                    break;
-                }
-                let flow = transfer_observed(
-                    &mut types,
-                    instruction,
-                    constants,
-                    written,
-                    native_calls,
-                    self.observed_at(pc),
+            self.replay_block(
+                start,
+                (instructions, leaders),
+                (constants, written, native_calls),
+                (&mut types, &mut visit),
+            );
+        }
+    }
+
+    /// Replays the block that begins at `start` from its entry types, which `types` holds, visiting
+    /// each definition of its instructions in order until the block ends.
+    fn replay_block(
+        &self,
+        start: usize,
+        (instructions, leaders): (&[WideInstruction], &quench_runtime::dataflow::BitSet),
+        (constants, written, native_calls): (&[Constant], &dyn Fn(WideInstruction) -> Writes, bool),
+        (types, visit): (
+            &mut smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]>,
+            &mut impl FnMut(usize, Register, Type),
+        ),
+    ) {
+        for (pc, instruction) in instructions.iter().copied().enumerate().skip(start) {
+            if pc != start && leaders.contains(pc) {
+                break;
+            }
+            let flow = transfer_observed(
+                types,
+                instruction,
+                constants,
+                written,
+                native_calls,
+                self.observed_at(pc),
+            );
+            for register in written(instruction) {
+                visit(
+                    pc,
+                    register,
+                    types
+                        .get(usize::from(register))
+                        .copied()
+                        .unwrap_or(Type::ANY),
                 );
-                for register in written(instruction) {
-                    visit(
-                        pc,
-                        register,
-                        types
-                            .get(usize::from(register))
-                            .copied()
-                            .unwrap_or(Type::ANY),
-                    );
-                }
-                if !matches!(flow, Flow::Next) {
-                    break;
-                }
+            }
+            if !matches!(flow, Flow::Next) {
+                break;
             }
         }
     }
@@ -486,18 +521,7 @@ fn unary_transfer(
         Some(Operation::Number(NumberOperation::ToNumeric { .. }))
             if !instruction.returns_from_frame() =>
         {
-            let source = types
-                .get(usize::from(instruction.register_b()))
-                .copied()
-                .unwrap_or(Type::ANY);
-            let ty = if source.is_subtype(Type::NUMBER) {
-                source
-            } else {
-                Type::INT32
-            };
-            set(types, instruction.register_b(), ty);
-            set(types, instruction.result_register(), ty);
-            Some(Flow::Next)
+            Some(to_numeric_transfer(types, instruction))
         }
         _ if super::meaning_compiled::is_unary(instruction)
             && instruction.result_flags() == 0
@@ -509,20 +533,42 @@ fn unary_transfer(
             )
             .is_some() =>
         {
-            let source = instruction.register_b();
-            if !types
-                .get(usize::from(source))
-                .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
-            {
-                set(types, source, Type::NUMBER);
-            }
-            set(types, instruction.result_register(), Type::NUMBER);
-            Some(Flow::Next)
+            Some(numeric_unary_transfer(types, instruction))
         }
         // A null or undefined operand leaves; the operand's type is unchanged.
         Some(Operation::RequireObjectCoercible { .. }) => Some(Flow::Next),
         _ => None,
     }
+}
+
+/// The types of a ToNumeric's operand and result: the operand's own type when it is a Number, else
+/// an int32.
+fn to_numeric_transfer(types: &mut [Type], instruction: WideInstruction) -> Flow {
+    let source = types
+        .get(usize::from(instruction.register_b()))
+        .copied()
+        .unwrap_or(Type::ANY);
+    let ty = if source.is_subtype(Type::NUMBER) {
+        source
+    } else {
+        Type::INT32
+    };
+    set(types, instruction.register_b(), ty);
+    set(types, instruction.result_register(), ty);
+    Flow::Next
+}
+
+/// The types of a numeric unary operator's operand and result: a Number.
+fn numeric_unary_transfer(types: &mut [Type], instruction: WideInstruction) -> Flow {
+    let source = instruction.register_b();
+    if !types
+        .get(usize::from(source))
+        .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
+    {
+        set(types, source, Type::NUMBER);
+    }
+    set(types, instruction.result_register(), Type::NUMBER);
+    Flow::Next
 }
 
 #[path = "facts/observed.rs"]

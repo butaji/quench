@@ -29,6 +29,28 @@ fn edge_encloses(relation: NumberRelation, truth: bool, left: IntRange, right: I
     }
 }
 
+fn assert_extreme_singletons_stay_unknown() {
+    use NumberRelation::*;
+    assert!(
+        relation_ranges(
+            LessThan,
+            true,
+            IntRange::singleton(i32::MIN),
+            IntRange::singleton(i32::MIN)
+        )
+        .is_none()
+    );
+    assert!(
+        relation_ranges(
+            GreaterThan,
+            true,
+            IntRange::singleton(i32::MAX),
+            IntRange::singleton(i32::MAX)
+        )
+        .is_none()
+    );
+}
+
 #[test]
 fn relation_edges_overapproximate_all_signed_integer_outcomes() {
     use NumberRelation::*;
@@ -51,24 +73,7 @@ fn relation_edges_overapproximate_all_signed_integer_outcomes() {
             }
         }
     }
-    assert!(
-        relation_ranges(
-            LessThan,
-            true,
-            IntRange::singleton(i32::MIN),
-            IntRange::singleton(i32::MIN)
-        )
-        .is_none()
-    );
-    assert!(
-        relation_ranges(
-            GreaterThan,
-            true,
-            IntRange::singleton(i32::MAX),
-            IntRange::singleton(i32::MAX)
-        )
-        .is_none()
-    );
+    assert_extreme_singletons_stay_unknown();
 }
 
 #[test]

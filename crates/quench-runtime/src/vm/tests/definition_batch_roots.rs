@@ -278,8 +278,7 @@ fn reflect_definition_roots_release_after_callback_completion() {
     }
 }
 
-#[test]
-fn lane_define_property_record_matches_interpreter_across_gc_and_throw() {
+fn define_property_record_source() -> &'static str {
     let source = r#"
       const marker = {};
       function readThroughGetter(value) {
@@ -300,6 +299,12 @@ fn lane_define_property_record_matches_interpreter_across_gc_and_throw() {
       }
       print(total + " " + caught);
     "#;
+    source
+}
+
+#[test]
+fn lane_define_property_record_matches_interpreter_across_gc_and_throw() {
+    let source = define_property_record_source();
     let program = Engine::specialize(source, "lane-define-property-record.js").unwrap();
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));

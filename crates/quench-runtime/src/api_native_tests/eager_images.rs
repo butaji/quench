@@ -9,14 +9,17 @@ impl<H: crate::Host> crate::Runtime<H> {
     }
 }
 
+/// The program source of `eager_publication_reports_lane_bodies`.
+const EAGER_PUBLICATION_REPORTS_LANE_BODIES_SOURCE: &str = r#"
+        function sum(n) { let s = 0; for (let i = 0; i < n; i++) { s += i * 2; } return s; }
+        globalThis.answer = sum(1000);
+    "#;
+
 #[test]
 fn eager_publication_reports_lane_bodies() {
     // A loop the lane lowering admits: the eager publisher must enter the hot function
     // through its lane body, not a per-PC call-threaded body.
-    let source = r#"
-        function sum(n) { let s = 0; for (let i = 0; i < n; i++) { s += i * 2; } return s; }
-        globalThis.answer = sum(1000);
-    "#;
+    let source = EAGER_PUBLICATION_REPORTS_LANE_BODIES_SOURCE;
     let program = Engine::specialize_unspecialized(source, "eager-report.js").unwrap();
     // The counts describe this publication's lowering; stencil publication has
     // its own shapes and is measured separately.
