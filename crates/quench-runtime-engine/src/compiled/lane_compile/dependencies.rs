@@ -51,7 +51,7 @@ impl LaneDependencies {
 /// (`subscribe_prototype_facts`) and what it holds of the heap's objects (`subscribe_heap_facts`);
 /// `false` where a reader table is full.
 pub fn subscribe_stable(
-    stable: &lane_region::StableFacts,
+    stable: &region_facts::StableFacts,
     code: &Rc<dyn quench_runtime::code_dependencies::DependentCode>,
     facts: &mut quench_runtime::vm::tier_queries::FactWatch<'_>,
 ) -> bool {
@@ -62,7 +62,7 @@ pub fn subscribe_stable(
 /// first: their walk marks a link that was no prototype yet (`Heap::chain_subjects`), a note a
 /// dependency subscribed before it would take for a change.
 fn subscribe_prototype_facts(
-    stable: &lane_region::StableFacts,
+    stable: &region_facts::StableFacts,
     code: &Rc<dyn quench_runtime::code_dependencies::DependentCode>,
     facts: &mut quench_runtime::vm::tier_queries::FactWatch<'_>,
 ) -> bool {
@@ -84,7 +84,7 @@ fn subscribe_prototype_facts(
 
 /// Method atoms, shapes held past a call, globals, layouts, slot observations and held typed views.
 fn subscribe_heap_facts(
-    stable: &lane_region::StableFacts,
+    stable: &region_facts::StableFacts,
     code: &Rc<dyn quench_runtime::code_dependencies::DependentCode>,
     facts: &mut quench_runtime::vm::tier_queries::FactWatch<'_>,
 ) -> bool {

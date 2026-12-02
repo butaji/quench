@@ -5,7 +5,7 @@
 //! invariant of the bytecode, as `exact.rs` relies on: a region or resume stub enters only in states it covers.
 
 use super::super::facts::{self, Observed, Point, Seeds, Text};
-use super::super::lane_region::{leaders, writes};
+use super::super::region_facts::{leaders, writes};
 use super::call_plan::{CallForm, CallShape};
 use super::link::INT32_BIT;
 use super::plan::Homes;

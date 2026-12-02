@@ -498,7 +498,6 @@ fn plain_field_read(instruction: WideInstruction) -> bool {
 
 #[path = "lengths/index.rs"]
 mod index;
-pub(crate) use self::index::*;
 
 impl Point {
     /// Whether `instruction` is an element store whose value the point holds a Number of: a store that
@@ -511,98 +510,9 @@ impl Point {
             if self.types.get(usize::from(value)).is_some_and(|ty| ty.is_subtype(Type::NUMBER)))
     }
 
-    /// The register `register` is known below the value of, if any.
-    pub(crate) fn under_of(&self, register: Register) -> Option<Register> {
-        self.relations
-            .under
-            .get(usize::from(register))
-            .copied()
-            .flatten()
-    }
 
-    /// Whether `register` holds no Number here (`facts::numberless`): a string constant, say.
-    pub(crate) fn numberless(&self, register: Register) -> bool {
-        self.types
-            .get(usize::from(register))
-            .copied()
-            .is_some_and(super::numberless)
-    }
 
-    /// The range of the integer `register` holds here, if it is one.
-    pub(crate) fn int_range(&self, register: Register) -> Option<IntRange> {
-        self.types
-            .get(usize::from(register))
-            .copied()
-            .and_then(Type::int_range)
-    }
 
-    /// Whether the index register `index` is below the length of the string `receiver` holds here,
-    /// by the relations a string's own `length` read gives (`relate_read`: `length_of`, `atmost`) and
-    /// a loop's bound keeps (`bound_below`). A string's length never changes, and a relation dies with
-    /// either register's write, so a read of `receiver`'s units at `index` needs no bounds test. The
-    /// caller proves `index` non-negative.
-    pub(crate) fn string_index_proven(&self, receiver: Register, index: Register) -> bool {
-        let related = |table: &[Option<Register>], register: Register| {
-            table.get(usize::from(register)).copied().flatten()
-        };
-        match (
-            related(&self.relations.below, index),
-            related(&self.relations.under, index),
-        ) {
-            (Some(held), _) if held == receiver => true,
-            (_, Some(bound)) => related(&self.relations.atmost, bound) == Some(receiver),
-            _ => false,
-        }
-    }
 
-    /// What proves the index of the element access at `pc` within `0..length` of its array: the
-    /// access reads or writes a hoisted view and its index is non-negative, and below the array's
-    /// length (`Proven`) or below another register's value (`Versioned`).
-    pub(crate) fn index_proof(
-        &self,
-        model: &Model<'_>,
-        pc: usize,
-        instruction: WideInstruction,
-    ) -> IndexProof {
-        let Some((array, index)) = indexed_access(instruction) else {
-            return IndexProof::Check;
-        };
-        let non_negative = self.int_range(index).is_some_and(|range| range.min >= 0);
-        if !(model.dense)(pc) || !non_negative {
-            return IndexProof::Check;
-        }
-        self.relation_proof(array, index)
-    }
 
-    /// The proof of an in-range index from the registers it is related to, else its known ceiling.
-    fn relation_proof(&self, array: Register, index: Register) -> IndexProof {
-        let related = |table: &[Option<Register>]| table.get(usize::from(index)).copied().flatten();
-        let ceiling = self
-            .int_range(index)
-            .map(|range| range.max)
-            .filter(|max| *max < RANGED_CEILING);
-        match (
-            related(&self.relations.below),
-            related(&self.relations.under),
-        ) {
-            (Some(held), _) if held == array => IndexProof::Proven,
-            // Below a bound that is at most the array's length.
-            (_, Some(bound))
-                if self
-                    .relations
-                    .atmost
-                    .get(usize::from(bound))
-                    .copied()
-                    .flatten()
-                    == Some(array) =>
-            {
-                IndexProof::Proven
-            }
-            (_, Some(bound)) if bound != array => IndexProof::Versioned { array, bound },
-            _ => match ceiling {
-                Some(max) => IndexProof::Ranged { array, max },
-                None => IndexProof::Check,
-            },
-        }
-    }
 }

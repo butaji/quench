@@ -75,12 +75,12 @@ impl Emit<'_, '_> {
             EmitImm::Const(bits) => self.constant(bits),
             EmitImm::Shape(key) => crate::symbol_words::symbol_address(
                 self.builder,
-                crate::compiled::lane_region::relocs::RelocKind::GuardShape as u32,
+                crate::compiled::region_facts::RelocKind::GuardShape as u32,
                 key,
             ),
             EmitImm::Image(word, key) => crate::symbol_words::symbol_address(
                 self.builder,
-                crate::compiled::lane_region::relocs::RelocKind::of_image_word(word) as u32,
+                crate::compiled::region_facts::RelocKind::of_image_word(word) as u32,
                 key,
             ),
         }
@@ -639,16 +639,6 @@ impl FlowStage for Emit<'_, '_> {
 }
 
 impl Emit<'_, '_> {
-    /// `choose` whose `then` arm is out of line: the path that rarely runs (a call to the VM).
-    pub(crate) fn choose_cold(
-        &mut self,
-        cond: ir::Value,
-        then: impl FnOnce(&mut Self) -> ir::Value,
-        otherwise: impl FnOnce(&mut Self) -> ir::Value,
-    ) -> ir::Value {
-        self.choose_arms(cond, then, otherwise, true)
-    }
-
     fn choose_arms(
         &mut self,
         cond: ir::Value,

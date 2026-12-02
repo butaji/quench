@@ -168,7 +168,7 @@ pub(super) fn masked_element(cx: &Context<'_>, site: (u32, u32), mask: u32) -> R
         .collect();
     let kind = elements
         .iter()
-        .fold(Val::Unset, |kind, element| kind.join(element));
+        .fold(Val::Unset, |kind, element| kind.hull(element));
     alike(&elements, &kind)
         .then_some(kind)
         .ok_or_else(|| "array elements held unlike".into())

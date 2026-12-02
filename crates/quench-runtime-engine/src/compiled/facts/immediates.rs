@@ -27,11 +27,6 @@ pub(crate) fn constant_number(constants: &[Constant], operand: Operand) -> Optio
         .and_then(Value::as_number)
 }
 
-/// Whether an immediate is an int32 Number in its tagged encoding.
-pub(crate) fn is_int32(value: Value) -> bool {
-    Type::immediate(value).is_subtype(Type::INT32)
-}
-
 /// A constant's type: an immediate's (an int32 number, its own range), a string's or a BigInt's.
 pub(crate) fn constant_type(constant: &Constant) -> Type {
     match constant {

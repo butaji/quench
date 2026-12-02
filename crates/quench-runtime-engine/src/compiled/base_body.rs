@@ -10,13 +10,14 @@ use super::base_region::callees::{Callees, InlineBody};
 use super::base_region::function::{Body, BodySpec, ClassProto, build_body};
 use super::base_region::{Known, RealmProof, SymbolSite};
 use super::lane_facts::bind_callees;
-use super::lane_region::StableFacts;
+use super::region_facts::StableFacts;
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Atom, FieldLookup, Register, WideInstruction};
 #[cfg_attr(not(feature = "jit"), allow(unused_imports))]
 use quench_runtime::code_dependencies::{InstanceofFact, Invalidation};
+#[cfg(feature = "jit")]
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_runtime::typed_ir::Type;
 use quench_runtime::vm::global_facts::GlobalTable;
@@ -334,37 +335,6 @@ pub(super) unsafe extern "C" fn value_step(
     status
 }
 
-/// Whether a loop of `code` has an interpreter kernel (`LoopKernel::recurrence`) that `cheaper`
-/// says runs it in fewer instructions than the tier asking: its back jump lands before it, on a
-/// header whose loop the kernel takes.
-// HAND-WRITTEN [Operation Jump]
-// Why: scans rows for a backward Jump by hand and asks the loop kernel for a recurrence to pick the loop tier.
-// Delete by: a loop query on the staged Jump row, routed through the tier model pick, should decide whether the kernel is cheaper.
-pub(super) fn kernel_loop(
-    code: &[WideInstruction],
-    constants: &[Value],
-    function: &quench_runtime::bytecode::Function,
-    live: Option<&RegisterMasks>,
-    cheaper: impl Fn(&crate::dispatch_fast::loop_kernel::recur::Recurrence) -> bool,
-) -> bool {
-    code.iter().enumerate().any(|(backedge, jump)| {
-        matches!(
-            quench_runtime::staged::Operation::<(), ()>::decode(
-                *jump,
-                quench_runtime::staged::DecodeContext::EMPTY
-            ),
-            Some(quench_runtime::staged::Operation::Jump)
-        ) && (jump.jump_target() as usize) < backedge
-            && crate::dispatch_fast::loop_kernel::LoopKernel::recurrence(
-                code,
-                constants,
-                function,
-                (jump.jump_target() as usize, backedge),
-                live,
-            )
-            .is_some_and(|recurrence| cheaper(&recurrence))
-    })
-}
 
 fn widened(generic: &[LaneExit]) -> Vec<usize> {
     generic

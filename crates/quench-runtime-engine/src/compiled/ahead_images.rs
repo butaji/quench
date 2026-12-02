@@ -4,21 +4,14 @@
 //! bundles the images of one run into one file.
 use super::lane_unit::Origin;
 use super::*;
-#[cfg(feature = "jit")]
-use crate::aot_image::symbols::Symbol;
 use crate::aot_image::{
     self, AotImage,
     file::Words,
     live::{self, LiveImage},
 };
-use crate::aot_image::{LaneImage, base::BaseImage, symbols::SymbolTable};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::compile::aot_facts::AotFacts;
-#[cfg(feature = "jit")]
-use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
-#[cfg(feature = "jit")]
-use std::collections::BTreeMap;
 #[cfg(feature = "jit")]
 #[path = "ahead_images/constructions.rs"]
 pub(crate) mod constructions;
@@ -146,210 +139,13 @@ fn unit_or_refusal(
     Ok(unit)
 }
 
-/// The code of the lane body `unit` lowers to under `facts` (`LaneHelpers::Ahead`), and whether
-/// it polls for faults; `None` where it gives no native record.
-#[cfg(feature = "jit")]
-fn lowered_code(
-    program: &ResidualProgram,
-    unit: &lane_unit::Unit,
-    function: u32,
-    (facts, global_reads): (VmFacts<'_>, &quench_runtime::vm::global_facts::GlobalReads),
-    fields: &lane_region::FieldSites,
-    target: &quench_runtime::vm::jit_backend::NativeTarget,
-) -> Result<(RelocatableCode, bool, ExitTable), &'static str> {
-    // An image body is the lane projection's first body: it lowers from the leave set a JIT body starts
-    // with (none), so every fact holds where it is proved, and a miss leaves as the JIT body's does.
-    let admitted =
-        super::admission::ahead_unit(function).ok_or("the image lowering is declined")?;
-    // An image has no run to learn from, so it lowers as a JIT body that already left at its entry
-    // (`lane_region::entry_leave` in its leave set): no requirement a run may skip (an inlined call's
-    // receiver under `packet != null`, a field read under a branch) is checked at its entry. Each is
-    // checked where the run reaches it; what every run needs is the closed world's to prove.
-    let entry = [lane_region::entry_leave(unit)];
-    let mut lowered = lane_region::lower_body(lane_region::BodyRequest {
-        program,
-        function_id: function,
-        unit,
-        helpers: LaneHelpers::Ahead,
-        fields,
-        global_reads,
-        vm: facts,
-        generic: &entry,
-        direct: &BTreeMap::new(),
-        frame_captures: &[],
-        entry: None,
-        number_reads: &[],
-        views: Default::default(),
-        admitted,
-    })
-    .ok_or("the lane lowering declines")?;
-    if lowered.region.native == 0 {
-        return Err("no native record");
-    }
-    let native = std::mem::replace(&mut lowered.region.function, ir::Function::new());
-    let isa = quench_runtime::vm::jit_backend::ahead_lane_isa(target).ok_or("no lane ISA")?;
-    let code = quench_runtime::vm::jit_backend::compile_function(
-        native,
-        &*isa,
-        Some(admitted.code_ceiling()),
-        |compiled, body| {
-            RelocatableCode::extract_or_reason(compiled, body).map_err(|why| {
-                if quench_runtime::trace::Channel::AotLanes.on() {
-                    eprintln!("aot-lanes: function {function}: {why}");
-                }
-                NativeCompileRejection::Relocations
-            })
-        },
-    )
-    .map_err(|rejection| rejection_reason(function, rejection))?;
-    Ok((
-        code,
-        lowered.region.fault_poll,
-        std::mem::take(&mut lowered.region.exits),
-    ))
-}
 
-/// The message a rejected image body is refused with, printing the structured rejection under
-/// `QUENCH_TRACE=aot-lanes` (Cranelift's own error is printed where it is raised).
-#[cfg(feature = "jit")]
-fn rejection_reason(function: u32, rejection: NativeCompileRejection) -> &'static str {
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        eprintln!("aot-lanes: function {function}: image body rejected: {rejection:?}");
-    }
-    match rejection {
-        NativeCompileRejection::CodeSizeBudget => "code past the lane body budget",
-        NativeCompileRejection::Relocations => "a relocation the image cannot name",
-        _ => "Cranelift rejects the code",
-    }
-}
 
-/// The lane body of `function` for an AOT image under the closed-world `facts`, whose leaves
-/// return their exit words as a JIT lane's do (`AheadLeaves`). The whole-program values of `frozen` fold at their reads, each read checked where it is made
-/// (`GlobalRead::Frozen`, `VmFacts::frozen_fields`), as the JIT's frozen division folds them. A
-/// construction the closed world proves keeps its receiver as its fields (`constructions`). A call
-/// the closed world proves reads its callee's words from the base body's record (`proven_calls`).
-/// `None` where it gives no native record.
-#[cfg(feature = "jit")]
-pub(crate) fn closed_lane_image(
-    program: &ResidualProgram,
-    function: u32,
-    (facts, frozen): (&AotFacts, &ClosedFrozen),
-    (_base, calls): (&BaseImage, &[aot_image::CallSite]),
-    symbols: &mut SymbolTable,
-    target: &aot_image::ImageTarget,
-) -> (Result<LaneImage, &'static str>, Vec<aot_image::CallSite>) {
-    let unit = match unit_or_refusal(program, function, facts) {
-        Ok(unit) => unit,
-        Err(why) => return (Err(why), Vec::new()),
-    };
-    // The calls the closed world proves that the unit keeps as calls take records of the lane's own (`lane_call_sites`).
-    // The symbols name them as the lowering goes, so the image keeps them whether or not the lane lowers.
-    let own = lane_call_sites(&unit, function, facts, calls);
-    let lane = lower_closed_lane(
-        program,
-        function,
-        (facts, frozen),
-        calls,
-        &unit,
-        &own,
-        symbols,
-        target,
-    );
-    (lane, own)
-}
 
-/// `closed_lane_image`'s lowering of `unit` with its own records `own`.
-#[cfg(feature = "jit")]
-#[allow(clippy::too_many_arguments)]
-fn lower_closed_lane(
-    program: &ResidualProgram,
-    function: u32,
-    (facts, frozen): (&AotFacts, &ClosedFrozen),
-    calls: &[aot_image::CallSite],
-    unit: &lane_unit::Unit,
-    own: &[aot_image::CallSite],
-    symbols: &mut SymbolTable,
-    target: &aot_image::ImageTarget,
-) -> Result<LaneImage, &'static str> {
-    let sites: Vec<aot_image::CallSite> =
-        calls.iter().cloned().chain(own.iter().cloned()).collect();
-    let proven = proven_calls(program, unit, function, &sites, symbols);
-    let plans = constructions::construct_plans(program, unit, function, facts, symbols);
-    let strings = string_constants(program, unit, symbols);
-    let fields = fields::guessed_fields(program, unit, facts, symbols);
-    let plan_of = |caller: u32, pc: u32| plans.get(&(caller, pc)).cloned();
-    let global_reads = super::frozen::frozen_unit_reads(program, unit, function, &frozen.globals);
-    let facts = VmFacts {
-        ahead: Some(lane_region::AheadLeaves {
-            calls: &proven,
-            strings: &strings,
-        }),
-        closed: Some(facts),
-        frozen_fields: Some(&frozen.fields),
-        construct_plans: Some(&plan_of),
-        // An image runs only in a VM whose host makes no IsHTMLDDA object (`install_ahead_body`), so `== null`
-        // decides by the word: an object of any record family is not nullish.
-        html_dda: false,
-        ..VmFacts::STATIC
-    };
-    let crosses = crosses_bodies(unit, |pc| proven.contains_key(&pc));
-    let (code, fault_poll, exits) = lowered_code(
-        program,
-        unit,
-        function,
-        (facts, &global_reads),
-        &fields,
-        target,
-    )?;
-    // A lane body's call through the VM's call helper steps its callee's records, where the base
-    // body binds and enters the callee's body: richards' IdleTask.run (`this.scheduler.release(packet)`)
-    // cost 5x the whole run as a lane.
-    // A member of a global name (`Math.sqrt`) is left out: the helper runs a native in place.
-    if calls_through_helper(&code) && calls_script(unit, &proven) {
-        if quench_runtime::trace::Channel::AotLanes.on() {
-            trace_unproven_calls(
-                program,
-                function,
-                unit,
-                &proven,
-                (facts.closed.expect("an image unit's facts"), calls),
-            );
-        }
-        return Err("calls through the VM's helper");
-    }
-    // A lane body that polls and makes a call the closed world does not prove enters its callee's body
-    // through the VM's call helper, where the base body binds its callee directly: deltablue's drivers
-    // cost 3.4x the base body as lanes (4.46G -> 15.3G Ir). A proven call reads its callee from the
-    // base body's record (`proven_calls`), so a loop whose every call is proven runs as a lane.
-    if fault_poll && crosses {
-        return Err("polls and calls through the VM's helper");
-    }
-    Ok(LaneImage {
-        code,
-        fault_poll,
-        exits,
-    })
-}
 
 #[path = "ahead_images/call_sites.rs"]
 mod call_sites;
-#[cfg(feature = "jit")]
-use self::call_sites::*;
 
-#[cfg(not(feature = "jit"))]
-pub(crate) fn closed_lane_image(
-    _: &ResidualProgram,
-    _: u32,
-    _: (&AotFacts, &ClosedFrozen),
-    _: (&BaseImage, &[aot_image::CallSite]),
-    _: &mut SymbolTable,
-    _: &aot_image::ImageTarget,
-) -> (Result<LaneImage, &'static str>, Vec<aot_image::CallSite>) {
-    (
-        Err("ahead image lowering requires the jit feature"),
-        Vec::new(),
-    )
-}
 
 /// The slot observations the guessed field reads of `code` depend on (`fields`): each guard its
 /// loader resolved to a shape whose slot holds a type within Number, which a widening may recode to
@@ -366,7 +162,7 @@ fn guard_dependencies(
         .relocations
         .iter()
         .filter(|relocation| {
-            relocation.namespace == super::lane_region::relocs::RelocKind::GuardShape as u32
+            relocation.namespace == super::region_facts::RelocKind::GuardShape as u32
         })
         .map(|relocation| relocation.key)
         .collect();
@@ -404,7 +200,7 @@ fn holder_dependencies(
         .relocations
         .iter()
         .filter(|relocation| {
-            relocation.namespace == super::lane_region::relocs::RelocKind::HolderValue as u32
+            relocation.namespace == super::region_facts::RelocKind::HolderValue as u32
         })
         .map(|relocation| relocation.key)
         .collect();
@@ -450,180 +246,10 @@ fn crosses_bodies(unit: &lane_unit::Unit, proven: impl Fn(usize) -> bool) -> boo
         })
 }
 
-/// Whether `unit` makes a call `proven` does not name whose callee may be a script function: any
-/// but a member read of a global name (`Math.sqrt(x)`), which is a native wherever the program
-/// writes no such member (the base body would call it through the same helper).
-#[cfg(feature = "jit")]
-// HAND-WRITTEN [Meaning Call; Meaning MethodCall; dispatches per opcode or row]
-// Why: walks load rows by hand to decide whether a call reads a global member, one opcode at a time.
-// Delete by: a staged names row query (staged/names.rs) answers global member reads; this walk should go.
-fn calls_script(
-    unit: &lane_unit::Unit,
-    proven: &BTreeMap<usize, Vec<lane_region::ProvenCall>>,
-) -> bool {
-    use quench_runtime::staged::meaning::{Meaning, means};
-    let defined = |register, before: usize| {
-        (0..before).rev().find(|at| {
-            unit.instructions[*at]
-                .written_registers()
-                .any(|written| written == register)
-        })
-    };
-    let global_member = |pc: usize, callee| {
-        defined(callee, pc).is_some_and(|read| {
-            let field = unit.instructions[read];
-            let base = super::meaning_compiled::is_get_field(field)
-                .then(|| field.field_lookup())
-                .flatten();
-            let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) = base else {
-                return false;
-            };
-            base.register_index()
-                .and_then(|object| defined(object, read))
-                .is_some_and(|load| unit.instructions[load].op().loads_name())
-        })
-    };
-    unit.instructions
-        .iter()
-        .enumerate()
-        .any(|(pc, instruction)| {
-            (means(*instruction, Meaning::Call) || means(*instruction, Meaning::MethodCall))
-                && !proven.contains_key(&pc)
-                && !global_member(pc, instruction.register_b())
-        })
-}
 
-/// The `QUENCH_TRACE=aot-lanes` list of `unit`'s calls `proven` does not name, each with the name its callee was read by.
-#[cfg(feature = "jit")]
-// HAND-WRITTEN [Meaning Call; Meaning MethodCall; dispatches per opcode or row]
-// Why: matches Call and MethodCall rows by hand to name the unproven callee for tracing.
-// Delete by: a reads query on the staged call row (staged/call.rs) should give the callee name, not this match.
-fn trace_unproven_calls(
-    program: &ResidualProgram,
-    function: u32,
-    unit: &lane_unit::Unit,
-    proven: &BTreeMap<usize, Vec<lane_region::ProvenCall>>,
-    (facts, calls): (&AotFacts, &[aot_image::CallSite]),
-) {
-    use quench_runtime::staged::meaning::{Meaning, means};
-    for (pc, instruction) in unit.instructions.iter().enumerate() {
-        if !(means(*instruction, Meaning::Call) || means(*instruction, Meaning::MethodCall))
-            || proven.contains_key(&pc)
-        {
-            continue;
-        }
-        let callee = instruction.register_b();
-        let read = (0..pc).rev().find(|at| {
-            unit.instructions[*at]
-                .written_registers()
-                .any(|written| written == callee)
-        });
-        let name = read
-            .and_then(|at| unit.instructions[at].field_lookup())
-            .and_then(|lookup| match lookup {
-                quench_runtime::bytecode::FieldLookup::Atom { atom, .. } => program
-                    .atoms
-                    .get(atom as usize)
-                    .map(|name| name.to_string()),
-                _ => None,
-            });
-        let origin = match unit.origins.get(pc) {
-            Some(Origin::Caller(record)) => Some(*record as u32),
-            _ => None,
-        };
-        let target = origin.and_then(|record| facts.function_facts(function).call_target(record));
-        let recorded = origin.is_some_and(|record| {
-            calls
-                .iter()
-                .any(|site| site.function == function && site.pc == record)
-        });
-        eprintln!(
-            "aot-lanes: function {function} unproven call at unit pc {pc} ({:?}) callee {} fact {target:?} record {recorded}",
-            unit.origins.get(pc),
-            name.as_deref().unwrap_or("?")
-        );
-    }
-}
 
-/// Whether `code` calls the VM's call helper (`LaneHelper::Call`), the lowering's own record of a
-/// call it neither proved nor made in place.
-#[cfg(feature = "jit")]
-fn calls_through_helper(code: &RelocatableCode) -> bool {
-    code.relocations.iter().any(|relocation| {
-        relocation.namespace == lane_region::relocs::RelocKind::Helper as u32
-            && relocation.key == LaneHelper::Call as u32
-    })
-}
 
-/// By constant pool slot, the heap value key of each string constant `unit` loads (`HeapValueRecipe::String`).
-#[cfg(feature = "jit")]
-// HAND-WRITTEN [Meaning LoadConst]
-// Why: selects LoadConst rows by hand to map each string constant to its heap key.
-// Delete by: a staged LoadConst row decode (staged/decode.rs) should supply constant slots, replacing this filter.
-fn string_constants(
-    program: &ResidualProgram,
-    unit: &lane_unit::Unit,
-    symbols: &mut SymbolTable,
-) -> BTreeMap<usize, u32> {
-    unit.instructions
-        .iter()
-        .filter(|instruction| {
-            quench_runtime::staged::meaning::means(
-                *instruction,
-                quench_runtime::staged::meaning::Meaning::LoadConst,
-            )
-        })
-        .filter_map(|instruction| {
-            let slot = instruction.constant_index();
-            let quench_runtime::bytecode::Constant::String(text) = program.constants.get(slot)?
-            else {
-                return None;
-            };
-            let atom = symbols.text_atom(text);
-            let Symbol::HeapValue(key) =
-                symbols.heap_value(aot_image::HeapValueRecipe::String(atom))
-            else {
-                return None;
-            };
-            Some((slot, key))
-        })
-        .collect()
-}
 
-/// By unit PC, the caller calls the closed world proves that the base body planned a record for
-/// (`calls`, its `AotImage::calls`): the lane body calls each through the same record, which the
-/// loader binds (`BoundCalls::bind`) and the lane reads by `Symbol::CallRecord`. An arrow is left
-/// to the VM's call, as the JIT's lane leaves it (`direct_callee_in_lane`): it binds no receiver.
-#[cfg(feature = "jit")]
-fn proven_calls(
-    program: &ResidualProgram,
-    unit: &lane_unit::Unit,
-    function: u32,
-    calls: &[aot_image::CallSite],
-    symbols: &mut SymbolTable,
-) -> BTreeMap<usize, Vec<lane_region::ProvenCall>> {
-    (0..unit.origins.len())
-        .filter_map(|pc| {
-            let arms: Vec<_> = proven_sites(program, unit, function, calls, pc)
-                .into_iter()
-                .map(|(site, callee, this)| {
-                    let record = symbols.intern(Symbol::CallRecord {
-                        function: site.function,
-                        pc: site.pc,
-                        callee: site.callee,
-                    });
-                    lane_region::ProvenCall {
-                        function: site.callee,
-                        registers: callee.registers,
-                        sloppy: this.sloppy,
-                        record,
-                    }
-                })
-                .collect();
-            (!arms.is_empty()).then_some((pc, arms))
-        })
-        .collect()
-}
 
 /// The call at unit pc `pc` of `function`'s unit, where the image proves it (`calls`) and its row
 /// reads the callee's words from the site's record: its site, callee and callee's `this` form. A

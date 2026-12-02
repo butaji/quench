@@ -45,12 +45,6 @@ pub(crate) const OBJECT_PLAIN: u16 = quench_runtime::staged::value::language::OB
 pub(crate) const DECLARED_CHECKED: u16 =
     NUMBER | BOOLEAN | NULL | UNDEFINED | OBJECT | FUNCTION | STRING | ARRAY | OBJECT_PLAIN;
 
-/// The members of `DECLARED_CHECKED` the u-jit's entry conformance (`lane_region.rs`, `conform_language`)
-/// tests exactly: the immediates, the direct object, array, plain and function families, and a string. A
-/// Number is not in it: the u-jit proves a Number set through its own exact Number path, not a tag test.
-pub(crate) const LANE_TESTED: u16 =
-    BOOLEAN | NULL | UNDEFINED | OBJECT | FUNCTION | STRING | ARRAY | OBJECT_PLAIN;
-
 /// The members of `DECLARED_CHECKED` the b-jit's entry test decides with a tag (`Heap::Declared`,
 /// `staged::value::tag_languages`): a Number, the immediates, the direct object, array, plain, function
 /// and string families.

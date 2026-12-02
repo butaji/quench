@@ -257,20 +257,6 @@ pub(crate) fn is_truthiness_row(instruction: WideInstruction) -> bool {
     )
 }
 
-// HAND-WRITTEN [Operation LoadCapture]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
-/// Whether `instruction` reads a capture, by its staged row (`Operation::LoadCapture`, which the
-/// row decodes only where the instruction has no result flags).
-// HAND-WRITTEN [Operation LoadCapture]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
-pub(crate) fn is_load_capture_row(instruction: WideInstruction) -> bool {
-    matches!(
-        Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY),
-        Some(Operation::LoadCapture { .. })
-    )
-}
 
 /// The value register an instruction defines, numeric or tagged.
 pub(crate) fn number_definition(instruction: WideInstruction) -> Option<Register> {

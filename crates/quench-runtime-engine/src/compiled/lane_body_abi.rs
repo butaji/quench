@@ -8,19 +8,6 @@ pub(crate) use quench_runtime::vm::engine_types::BodyReturn;
 
 pub(crate) use quench_runtime::vm::engine_types::BodyEntry;
 
-/// The lane body ABI: the shared native-entry ABI without the result pointer, whose word the
-/// body returns beside its status (`BodyReturn`).
-pub(crate) fn body_signature_in_lane(
-    pointer: ir::Type,
-    call_conv: cranelift_codegen::isa::CallConv,
-) -> Signature {
-    call_signature::typed_signature(
-        call_conv,
-        &[pointer, types::I64, types::I64, pointer],
-        &[types::I32, types::I64],
-    )
-}
-
 /// Runs lane body `entry` through the fault-resuming trampoline: the shared trampoline
 /// passes registers through, so a body's second result register reaches its caller.
 ///

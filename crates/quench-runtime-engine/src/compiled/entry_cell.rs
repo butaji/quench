@@ -26,10 +26,6 @@ const _: () = {
 
 pub(crate) use quench_runtime::vm::engine_types::EVIDENCE;
 
-/// One completion in `EntryCell::counters` (its high word): a run of the body that ended by
-/// an exception through a native caller (`Lowering::direct_finish`), which no Rust code sees.
-pub(crate) use quench_runtime::staged::layout_offsets::RAISED_RUN;
-
 #[quench_macros::ext(EntryCellOps1)]
 impl EntryCell {
     /// The runs of the body that ended by an exception through a native caller, for tests.
@@ -96,9 +92,6 @@ impl EntryCell {
 pub(crate) use quench_bjit::shared_words::CAPTURE_ADDRESS_BITS;
 /// The bit of the address a store tag takes: slots are aligned past it (`CAPTURE_STORES`).
 const CAPTURE_STORES_BIT: u64 = crate::dispatch_fast::CAPTURE_STORES as u64;
-/// The mask of the address bits.
-pub(crate) const CAPTURE_ADDRESS_MASK: i64 =
-    ((1 << CAPTURE_ADDRESS_BITS) - 1) & !(CAPTURE_STORES_BIT as i64);
 
 /// The one word a body's entry takes its captures in: the dense slots' address and count, and
 /// whether they admit every direct store (`dispatch_fast::capture_stores`).

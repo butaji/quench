@@ -15,26 +15,6 @@ use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
 #[cfg(target_arch = "aarch64")]
 use quench_runtime::vm::jit_backend::relocatable_code::Relocation;
 
-/// AArch64 `ldr xN, label` and the branch over its word.
-const A64_LDR_LITERAL_MASK: u32 = 0xFF00_0000;
-const A64_LDR_LITERAL: u32 = 0x5800_0000;
-const A64_LDR_IMM19_SHIFT: u32 = 5;
-const A64_LDR_IMM19_BITS: u32 = 19;
-const A64_BRANCH_MASK: u32 = 0xFC00_0000;
-const A64_BRANCH: u32 = 0x1400_0000;
-const A64_BRANCH_IMM26_BITS: u32 = 26;
-/// `adrp xN, page` and `add xN, xN, #page-offset`: the pair a page reference links into.
-const A64_ADRP: u32 = 0x9000_0000;
-const A64_ADD_REGISTER: u32 = 0x9100_0000;
-const A64_NOP: u32 = 0xD503_201F;
-const A64_REGISTER_MASK: u32 = 0x1F;
-const A64_WORD: usize = 4;
-const A64_INSTRUCTION_BITS: u32 = 32;
-const A64_PAIR_BYTES: usize = 2 * A64_WORD;
-const A64_RN_SHIFT: u32 = 5;
-/// The load, its branch, and any alignment padding before the word.
-const A64_HOLE_SEARCH_BYTES: usize = 16;
-
 /// Rewrites every absolute word of `code` into a page reference, where the target writes a
 /// relocatable object with Mach-O's rules. On other targets a word stays a word, which its
 /// linker fills.

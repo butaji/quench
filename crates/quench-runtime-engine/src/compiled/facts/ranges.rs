@@ -3,13 +3,12 @@
 //! analysis computes it with every other fact and `lane_region::int_ranges` and `packed_ranges`
 //! read what it proves; this file is the one meaning of a range.
 
-use super::{immediate, operand_type, set};
+use super::{operand_type, set};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Constant, Operand, WideInstruction};
 use quench_runtime::staged::{DecodeContext, NumberOperation, Operation};
 use quench_runtime::typed_ir::{IntRange, Type};
-use quench_runtime::value::Value;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
 /// The range of an operand: a register's by its type, a constant's by its value.
@@ -137,32 +136,6 @@ pub(crate) fn arithmetic_type(lookup: Lookup<'_>, instruction: WideInstruction) 
     number_range(operation, left, right).map_or(Type::NUMBER, Type::int)
 }
 
-/// The range of the result of the arithmetic operator at `instruction` where it leaves int32:
-/// an integer Number a 64-bit word holds (`IntRange::WORD`), which an index is computed in. A
-/// `signless` product (no consumer reads the sign of its zero) may be a negative zero, which the
-/// word holds as zero.
-pub(crate) fn index_range(
-    lookup: Lookup<'_>,
-    instruction: WideInstruction,
-    signless: bool,
-) -> Option<IntRange> {
-    let range = if signless {
-        signless_range(lookup, instruction)
-    } else {
-        checked_range(lookup, instruction)
-    };
-    range.filter(|range| !range.fits_int32())
-}
-
-/// The range of the result of the arithmetic operator at `instruction`, where it is an integer Number.
-fn checked_range(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<IntRange> {
-    if instruction.result_flags() != 0 {
-        return None;
-    }
-    let (operation, left, right) = operation(lookup, instruction)?;
-    number_range(operation, left, right)
-}
-
 /// The range of the product at `instruction` of ranged operands, whether or not it may be a
 /// negative zero: what a result no consumer reads the sign of is typed by.
 pub(crate) fn signless_range(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<IntRange> {
@@ -173,12 +146,6 @@ pub(crate) fn signless_range(lookup: Lookup<'_>, instruction: WideInstruction) -
     (operation == NumberArithmetic::Multiply)
         .then(|| word_range(operation, left, right))
         .flatten()
-}
-
-/// Whether the product at `instruction` of ranged operands is no negative zero.
-pub(crate) fn zero_free(lookup: Lookup<'_>, instruction: WideInstruction) -> bool {
-    operation(lookup, instruction)
-        .is_some_and(|(operation, left, right)| !negative_zero(operation, left, right))
 }
 
 /// The transfer of an int32 increment or decrement: its operand is proved int32 (keeping the
@@ -237,61 +204,7 @@ pub(crate) fn bitwise(
     }
 }
 
-/// The range of the value `instruction` defines over its operands' ranges, for a consumer that
-/// tracks ranges alone (`packed_ranges`): an int32 constant, the int32 result of an arithmetic
-/// operation or a step that fits int32, a bitwise result; `None` for any other.
-pub(crate) fn result(
-    lookup: Lookup<'_>,
-    constants: &[Constant],
-    instruction: WideInstruction,
-) -> Option<IntRange> {
-    if instruction.result_flags() != 0 {
-        return None;
-    }
-    if quench_runtime::staged::loads_constant(instruction.op()) {
-        return constants
-            .get(instruction.constant_index())
-            .and_then(immediate)
-            .and_then(Value::as_int)
-            .map(IntRange::singleton);
-    }
-    bitwise_or_exact(lookup, instruction)
-}
 
-/// The int32 range of a numeric binary's result, bitwise where its operator is bitwise and exact
-/// otherwise.
-fn bitwise_or_exact(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<IntRange> {
-    let bitwise_operation = super::super::meaning_compiled::is_numeric_binary(instruction)
-        .then(|| {
-            NumberBitwise::from_js_instruction(instruction.op(), instruction.binary_operator())
-        })
-        .flatten();
-    match bitwise_operation {
-        Some(
-            operation @ (NumberBitwise::And
-            | NumberBitwise::Or
-            | NumberBitwise::Xor
-            | NumberBitwise::ShiftRight),
-        ) => Some(bitwise(
-            lookup,
-            operation,
-            [instruction.operand_b(), instruction.operand_c()],
-        )),
-        // A zero-fill shift by a known nonzero count is an int32 (`NumberBitwise::result_is_int32`).
-        Some(operation @ NumberBitwise::ShiftRightUnsigned)
-            if lookup(instruction.operand_c())
-                .is_some_and(|count| IntRange::FULL.shift_right_unsigned(count).is_some()) =>
-        {
-            Some(bitwise(
-                lookup,
-                operation,
-                [instruction.operand_b(), instruction.operand_c()],
-            ))
-        }
-        Some(_) => None,
-        None => exact(lookup, instruction).filter(IntRange::fits_int32),
-    }
-}
 
 /// The relation an edge proves of its operands: `relation` where `truth`, else its negation.
 pub(crate) fn effective_relation(relation: NumberRelation, truth: bool) -> NumberRelation {
