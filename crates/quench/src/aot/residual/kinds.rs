@@ -55,6 +55,18 @@ pub(super) enum Val {
     Object(u32),
     /// An object of the class, or `null`: a pointer that may be null.
     Ref(u32),
+    /// An object of the class (none before a round finds one), `null` or `undefined` (a hole of `new Array(n)`, a
+    /// missing return): a pointer that is 0 for either. Only what treats `null` and `undefined` alike reads it: a
+    /// field (whose fault is the same TypeError), truthiness, a loose test against `null`, a copy; a strict
+    /// comparison, `typeof` or a print declines.
+    Nullish(Option<u32>),
+    /// An int32 in this range, or `undefined` (a hole of `new Array(n)` an int store fills), or also `null` where the
+    /// flag says so: a binary64, NaN for `undefined` and `null` (no NaN is an int32, so NaN names them and only them).
+    /// An operator that reads `undefined` as NaN (an arithmetic or relational one, `ops::numeric`) reads it as the
+    /// Number it holds where it cannot be `null`, and a relation that holds proves it the int32
+    /// (`ops::bounded`); any operator that tells `undefined` from `null` or from NaN (an equality, `typeof`, a
+    /// print, `+`) declines.
+    Optional(IntRange, bool),
     /// A class's prototype (`C.prototype`), known whole: what its fields hold are the class's
     /// methods, Static facts of the closed program (`heap::Facts::methods`).
     Prototype(u32),
@@ -235,7 +247,7 @@ impl Val {
     /// binary64). Where the value's JS type matters (an operator, a join, a string piece) `rank` is the one read.
     pub(super) fn held_rank(&self) -> Option<u8> {
         match self {
-            Self::Date => Some(RANK_NUMBER),
+            Self::Date | Self::Optional(..) => Some(RANK_NUMBER),
             kind => kind.rank(),
         }
     }
@@ -260,6 +272,7 @@ impl Val {
             Self::Null
                 | Self::Object(_)
                 | Self::Ref(_)
+                | Self::Nullish(_)
                 | Self::Array(..)
                 | Self::Union(_)
                 | Self::Bound(_)
@@ -320,10 +333,20 @@ impl Val {
         }
     }
 
+    /// Whether it is `null`, `undefined`, or an object of one class that may be either (`Nullish`).
+    fn nullish(&self) -> bool {
+        matches!(self, Self::Null | Self::Undefined | Self::Nullish(_)) || self.class().is_some()
+    }
+
+    /// Whether it may be `undefined` among objects (`Nullish`).
+    fn undefined(&self) -> bool {
+        matches!(self, Self::Undefined | Self::Nullish(_))
+    }
+
     /// The class of an object kind.
     pub(super) fn class(&self) -> Option<u32> {
         match self {
-            Self::Object(class) | Self::Ref(class) => Some(*class),
+            Self::Object(class) | Self::Ref(class) | Self::Nullish(Some(class)) => Some(*class),
             _ => None,
         }
     }
@@ -362,6 +385,16 @@ impl Val {
         match (self, other) {
             (Self::Unset, value) | (value, Self::Unset) => value.clone(),
             (left, right) if left == right => left.clone(),
+            (left, right) if optional(left, right).is_some() => {
+                optional(left, right).unwrap_or(Self::Top)
+            }
+            // `undefined` joined into `null` or an object kind is a word 0 too, read only where it reads as `null` does.
+            (left, right) if left.nullish() && right.nullish() && (left.undefined() || right.undefined()) => {
+                match (left.class(), right.class()) {
+                    (Some(a), Some(b)) if a != b => Self::Top,
+                    (a, b) => Self::Nullish(a.or(b)),
+                }
+            }
             (Self::Null, object) | (object, Self::Null) if object.class().is_some() => {
                 Self::Ref(object.class().unwrap_or_default())
             }
@@ -394,6 +427,29 @@ impl Val {
             },
         }
     }
+}
+
+/// The join of an int32 kind and `undefined` or `null` (or an `Optional`): an `Optional` of the widened range,
+/// `null` among its values where either may be `null`; `None` where neither side may be absent or one is no int32.
+fn optional(left: &Val, right: &Val) -> Option<Val> {
+    // A part's int32 range (none for an absent value), whether it may be absent, and whether it may be `null`.
+    let part = |kind: &Val| match kind {
+        Val::Int(_) | Val::Below(..) | Val::Length(_) => Some((kind.range(), false, false)),
+        Val::Optional(range, null) => Some((Some(*range), true, *null)),
+        Val::Undefined => Some((None, true, false)),
+        Val::Null | Val::Nullish(None) => Some((None, true, true)),
+        _ => None,
+    };
+    let ((a, a_absent, a_null), (b, b_absent, b_null)) = (part(left)?, part(right)?);
+    if !a_absent && !b_absent {
+        return None;
+    }
+    let range = match (a, b) {
+        (Some(a), Some(b)) => widened(a, b).intersect(IntRange::FULL)?,
+        (Some(range), None) | (None, Some(range)) => range,
+        (None, None) => return None,
+    };
+    Some(Val::Optional(range, a_null || b_null))
 }
 
 /// The most functions a closure set holds: its word's tag has three bits (`closed_code::CLOSURE_TAG_MASK`), 0 for none.
@@ -483,7 +539,8 @@ impl Analysis {
 /// Whether `instruction` may raise in the kinds `state`: a named field read or write of an object that may be
 /// `null`, whose fault is the TypeError (`heap::NULL_FAULT_BYTES`).
 fn raising(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
-    let maybe_null = |kind: &Val| matches!(kind, Val::Ref(_) | Val::Null | Val::Closures(_, true));
+    let maybe_null =
+        |kind: &Val| matches!(kind, Val::Ref(_) | Val::Nullish(_) | Val::Null | Val::Closures(_, true));
     let op = instruction.op();
     if op.immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup {
         if let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) =
@@ -723,7 +780,7 @@ fn module_body(program: &ResidualProgram) -> Result<u32, String> {
     let code: Vec<WideInstruction> = program.function(0).instructions().collect();
     match code.as_slice() {
         [make, rest @ ..]
-            if make.op() == Op::MakeClosure
+            if make.op() == Op::MakeClosure  // AUDIT(TOD-2539 #71b) open work order (do it, then delete this comment; never delete it unfixed): Decode this MakeClosure test via Operation/Meaning (TOD-2514) instead of comparing the raw Op.
                 && rest
                     .iter()
                     .all(|i| matches!(i.op(), Op::LoadConst | Op::Return)) =>
@@ -1070,7 +1127,7 @@ pub(super) fn transfer(
         }
         Op::Construct => {
             super::heap::called_out(cx, state, &mut out.facts);
-            super::heap::construct(cx, pc, state, instruction, &mut out.calls)?
+            super::heap::construct(cx, pc, state, instruction, (&mut out.calls, &mut out.facts))?
         }
         // A closure of a function whose maker keeps a record holds the record's address (`Facts::bound`).
         Op::MakeClosure => {

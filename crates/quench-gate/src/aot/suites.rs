@@ -34,7 +34,7 @@ const WASM_TIMEOUT_VARIABLE: &str = "WASM_FILE_TIMEOUT_MS";
 const TEST262_TIMEOUT_MS: &str = "10000";
 const WASM_TIMEOUT_MS: &str = "60000";
 
-/// A file under the gate's report directory in the target directory.
+/// A file under the gate's report directory in the target directory.  // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): move to one quench-gate common report_path shared with conformance.rs:35 and delete both copies.
 fn report_path(config: &Config, name: &str) -> PathBuf {
     config.target.join(REPORT_DIRECTORY).join(name)
 }

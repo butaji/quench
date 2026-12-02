@@ -401,7 +401,7 @@ fn window_pair_table() -> [WindowPair; 4] {
     window_pairs!(31, 34, 35, 63)
 }
 
-/// The fused pairs' install table: one entry per `FUSED_ROWS` index.
+/// The fused pairs' install table: one entry per `FUSED_ROWS` index.  // AUDIT(TOD-2539 #59) open work order (do it, then delete this comment; never delete it unfixed): Size this table from the staged FUSED_ROWS length, not the literal 128, and build it from FUSED_ROWS only.
 fn fused_pair_table() -> [FusedPair; 128] {
     const {
         assert!(

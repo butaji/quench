@@ -30,7 +30,7 @@
 //! equals the current one only when no collection has run since it was stored.
 
 /// The invalidation counters of one VM.
-#[derive(Default)]
+#[derive(Default)]  // AUDIT(TOD-2538 #12) open work order (do it, then delete this comment; never delete it unfixed): drop the stale prototype-layout row from the table above; its counter has no production reader and is being deleted.
 pub struct CacheEpochs {
     /// Counts the stop-the-world collections that finished in this VM (`bump_gc`).
     pub gc: u64,

@@ -558,7 +558,7 @@ if (before === Module.globalPaths || JSON.stringify(before) !== JSON.stringify(M
         if let Some(directory) = std::env::var_os(WORKER) {
             let directory = std::path::PathBuf::from(directory);
             let program = Engine::specialize(SOURCE, "restored-paths.js").unwrap();
-            let building = std::env::var_os("QUENCH_TEST_BUILD_SNAPSHOT").is_some();
+            let building = std::env::var_os("QUENCH_TEST_BUILD_SNAPSHOT").is_some(); // AUDIT(TOD-2544 #17) open work order (do it, then delete this comment; never delete it unfixed): read this switch from crates/quench-runtime/src/vm/switches.rs under the one truthiness rule, not an is_some() env check
             for (name, kind) in [
                 ("bootstrap", SnapshotKind::Bootstrap),
                 ("preloaded", SnapshotKind::Preloaded),

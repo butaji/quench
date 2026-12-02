@@ -2,7 +2,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidLanguageTag;
 
-/// Canonicalize a single BCP-47 language tag.
+/// Canonicalize a single BCP-47 language tag.  // AUDIT(TOD-2545 #11) open work order (do it, then delete this comment; never delete it unfixed): name the subtag length bounds (2, 3, 4, 5..=8) as one const table in this file and reference them from every validator.
 pub fn canonicalize_locale_identifier(tag: &str) -> Result<String, InvalidLanguageTag> {
     match tag.to_ascii_lowercase().as_str() {
         "art-lojban" => return Ok("jbo".to_string()),

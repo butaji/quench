@@ -56,7 +56,7 @@ pub(crate) struct TimerHandleApi {
     pub(crate) immediate_prototype: RootId,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]  // AUDIT(TOD-2543 #39) open work order (do it, then delete this comment; never delete it unfixed): the scheduler owns ref state as Rust data; derive the JS refed property from it and delete the read-back via api.refed_key.
 enum HandleRefState {
     Refed,
     Unrefed,
@@ -810,7 +810,7 @@ fn set_timer_ref(
 ) -> Result<RootId, RootedError> {
     let api = timer_handle_api(context)?;
     let current = context.get_property_rooted(receiver, api.refed_key)?;
-    let current = HandleRefState::from_rooted(context, current);
+    let current = HandleRefState::from_rooted(context, current);  // AUDIT(TOD-2543 #39) open work order (do it, then delete this comment; never delete it unfixed): read the current ref state from the scheduler's record, not from the JS property.
     let Some(next_refed) = current.transition(refed) else {
         return Ok(receiver);
     };
@@ -1573,7 +1573,7 @@ pub(crate) fn libuv_now(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let milliseconds = node_state(context).borrow().process_control.uptime() * 1000.0;
+    let milliseconds = node_state(context).borrow().process_control.uptime() * 1000.0;  // AUDIT(TOD-2545 #11) open work order (do it, then delete this comment; never delete it unfixed): replace 1000.0 with a named MILLIS_PER_SECOND const and use it here.
     Ok(context.number(milliseconds.floor()))
 }
 

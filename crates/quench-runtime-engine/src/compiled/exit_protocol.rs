@@ -90,7 +90,7 @@ impl LaneExit {
     /// Readers of the status word, the ones that decode it: this function (lane bodies, OSR
     /// regions and bare stencils, through `entry_protocol::exit`); the linked step in `compiled.rs`
     /// (`return_status_pc`, the AOT completion's PC); `lane_body_run.rs` and `lane_region/call_frames.rs`
-    /// and `stencils/call_rows.rs`, which test a call's `LaneStatus` without decoding a leave.
+    /// and `stencils/call_rows.rs`, which test a call's `LaneStatus` without decoding a leave.  // AUDIT(TOD-2542 #24) open work order (do it, then delete this comment; never delete it unfixed): decode once at this boundary into the payload enum (Returned{pc,value}, Threw{pc}, Stopped, NotEntered, Terminated) and have callers match it.
     pub(crate) fn read(status: u32, word: u64, returned_pc: impl FnOnce() -> usize) -> Self {
         match LaneStatus::of(status) {
             Some(LaneStatus::Terminated) => Self::Terminated,

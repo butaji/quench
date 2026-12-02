@@ -516,7 +516,7 @@ enum LayoutName {
 
 /// The slot type seed of a field declared with language bits `bits`, as `declared_field_type`
 /// derives it: `None` for no declaration, an open or empty set, or a set whose slot class is
-/// `SlotType::Tagged`.
+/// `SlotType::Tagged`. // AUDIT(TOD-2540 #41) open work order (do it, then delete this comment; never delete it unfixed): Key the slot seed by atom and slot at compile time and delete this copy; use the single declared_field_type path.
 fn declared_slot_seed(bits: Option<u16>) -> Option<crate::typed_ir::Type> {
     let bits = bits?;
     if bits == crate::typed_ir::ANY_LANGUAGES || bits == crate::typed_ir::Languages::EMPTY.bits() {

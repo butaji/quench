@@ -31,7 +31,7 @@ const FACT_HOME_SUFFIXES: &[&str] = &["Memo", "Memos", "Cache", "Hint", "Hints",
 const EPOCH_SUFFIX: &str = "epoch";
 const GUEST_REENTRY: &str = "call_value";
 const WALL_CLOCK: [&str; 2] = ["Instant", "now"];
-const STABLE_EPOCH_READS: [&str; 2] = ["prototype_layout_epoch", "intrinsic_epoch"];
+const STABLE_EPOCH_READS: [&str; 2] = ["prototype_layout_epoch", "intrinsic_epoch"];  // AUDIT(TOD-2538 #54) open work order (do it, then delete this comment; never delete it unfixed): remove this allowlist entry for intrinsic_epoch once the promise species and reaction memos subscribe via code_dependencies.
 
 /// The items of a module tree, nested inline modules flattened, test modules left out.
 pub fn module_items(items: &[Item]) -> Vec<&Item> {

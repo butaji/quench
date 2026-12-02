@@ -12,7 +12,7 @@ mod platform {
     pub(crate) struct State {
         stream: Option<RootId>,
         pump: Option<RootId>,
-        requested: bool,
+        requested: bool,  // AUDIT(TOD-2543 #23) open work order (do it, then delete this comment; never delete it unfixed): replace requested/ended/pending with one enum Stdin { Idle, Wanted, InFlight(pending), Ended } and delete these bools.
         ended: bool,
         referenced: bool,
         pending: Option<std::io::Result<Vec<u8>>>,
@@ -169,7 +169,7 @@ mod platform {
         receiver: RootId,
         args: &[RootId],
     ) -> Result<RootId, RootedError> {
-        node_state(context).borrow_mut().stdin.requested = false;
+        node_state(context).borrow_mut().stdin.requested = false;  // AUDIT(TOD-2543 #23) open work order (do it, then delete this comment; never delete it unfixed): pause only maps Wanted to Idle and leaves InFlight and Ended untouched; no mid-flight request clearing.
         let operation = context.host_function_data()?;
         context.call_rooted(operation, receiver, args)
     }

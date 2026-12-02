@@ -186,7 +186,7 @@ fn generate(bits: u32, mode: u32) -> Outcome {
     }
     Ok(Output::Key(material))
 }
-#[cfg(quench_openssl_provider)]
+#[cfg(quench_openssl_provider)]  // AUDIT(TOD-2545 #11) open work order (do it, then delete this comment; never delete it unfixed): move the AES variant, mode and length literals into one named const table in this file and derive the match arms from it.
 fn aes_cipher(request: AesRequest) -> Result<Vec<u8>, openssl::error::ErrorStack> {
     use openssl::symm::{Cipher, Crypter, Mode};
 
@@ -645,7 +645,7 @@ pub(crate) fn create_random(
         Some(NativeRequest::Random(size)),
     )
 }
-#[cfg(quench_openssl_provider)]
+#[cfg(quench_openssl_provider)]  // AUDIT(TOD-2545 #52) open work order (do it, then delete this comment; never delete it unfixed): move create_aes and the aes_* helpers into a crypto_secret_job/aes.rs module, leaving the other create_* families for their own split modules.
 pub(crate) fn create_aes(
     c: &mut Context<'_>,
     job: RootId,

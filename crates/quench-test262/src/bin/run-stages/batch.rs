@@ -26,7 +26,7 @@ fn run_test_with_timeout(
     path: &Path,
     timeout: Duration,
 ) -> Result<Result<(), String>, String> {
-    let mut child = spawn_worker(executable, root, path, timeout)?;
+    let mut child = spawn_worker(executable, root, path, timeout)?;  // AUDIT(TOD-2545 #60) open work order (do it, then delete this comment; never delete it unfixed): replace the spawn and kill logic with the one shared bounded-run primitive (argv, timeout, stderr to status plus output) used by all five runners.
     let stderr = child.stderr.take().expect("piped worker stderr");
     let stderr_reader = drain_stderr(stderr);
     let status = match child.wait_timeout(timeout) {

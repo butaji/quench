@@ -150,7 +150,7 @@ mod reservation {
             }
         }
 
-        /// Makes the next slab readable and writable.
+        /// Makes the next slab readable and writable.  // AUDIT(TOD-2541 #67) open work order (do it, then delete this comment; never delete it unfixed): Drop the second legacy slot space: ordinary objects live only in record space, so this extend and its 2^25 cap go away.
         pub(super) fn extend(&mut self) {
             assert!(
                 self.accessible < self.reserved,

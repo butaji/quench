@@ -229,7 +229,7 @@ pub(super) fn invalid_this(c: &mut Context<'_>, class: &str) -> RootedError {
     )
 }
 
-/// A coded error of `class` (`TypeError` or `RangeError`), thrown.
+/// A coded error of `class` (`TypeError` or `RangeError`), thrown. // AUDIT(TOD-2544 #18) open work order (do it, then delete this comment; never delete it unfixed): delete this wrapper; call throw_coded(class, code, message) over node_errors_shared_vm/codes.rs
 pub(super) fn coded_error(
     c: &mut Context<'_>,
     range: bool,

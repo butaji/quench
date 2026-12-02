@@ -171,7 +171,7 @@ pub(super) enum StreamPhase {
 struct Stream {
     send_window: i64,
     recv_unacked: i64,
-    local_closed: bool,
+    local_closed: bool,  // AUDIT(TOD-2543 #62) open work order (do it, then delete this comment; never delete it unfixed): replace with a half-close enum (Open, LocalClosed, ...) shared with the peer side; delete this bool.
     remote_closed: bool,
     /// Data awaiting the window, and how much of the first chunk was already framed.
     queue: VecDeque<Vec<u8>>,
