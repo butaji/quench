@@ -526,9 +526,6 @@ pub(super) const FROZEN_NUMBERS: [(&str, f64); 2] = [("Infinity", f64::INFINITY)
 
 /// The value a name the residual holds reads: an import binding's (`stdin_lines::import`), or a global host object's.
 pub(super) fn host_name(name: &str) -> Option<Val> {
-    if let Some(value) = super::stdin_lines::import(name) {
-        return Some(value);
-    }
     match name {
         "process" => Some(Val::Process),
         "console" => Some(Val::Console),

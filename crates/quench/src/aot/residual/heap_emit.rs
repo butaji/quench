@@ -359,6 +359,13 @@ impl Emitter<'_, '_> {
             Some(Decoder::Names) if instruction.op().loads_name() => {
                 return Ok(ClosedPlans::default());
             }
+            // The async iterator of the interface's lines is the build's whole (`stdin_lines::async_iterator`).
+            Some(Decoder::Names)
+                if self.after(pc)?.get(usize::from(instruction.result_register()))
+                    == Some(&Val::LineIterator) =>
+            {
+                return Ok(ClosedPlans::default());
+            }
             Some(Decoder::Names | Decoder::Local) => {
                 let initialized = self.module.analysis.bodies.initialized(
                     self.index,

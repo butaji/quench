@@ -22,7 +22,6 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::staged::{Operation, Suspension};
 use quench_runtime::typed_ir::IntRange;
-use std::rc::Rc;
 
 /// The exports of Node's built-in modules the residual gives a meaning (`Val::Export`): module, then export.
 pub(super) const EXPORTS: [(&str, &str); 1] = [("readline", "createInterface")];
@@ -44,23 +43,25 @@ pub(super) const UNITS: IntRange = IntRange {
 std::thread_local! {
     /// Whether the build-time run proved standard input the sole pending source, set by `begin`.
     static STDIN_ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Each import binding of the program under analysis, by its local name: what reading it names (`import`).
-    static IMPORTS: std::cell::RefCell<Vec<(Rc<str>, Val)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Starts the analysis of `program`, whose build-time run proved (`stdin_alone`) or did not prove standard input
-/// its sole pending source.
-pub(super) fn begin(program: &ResidualProgram, stdin_alone: bool) {
+/// Starts the analysis of a program whose build-time run proved (`stdin_alone`) or did not prove standard input its
+/// sole pending source.
+pub(super) fn begin(stdin_alone: bool) {
     STDIN_ALONE.with(|cell| cell.set(stdin_alone));
-    let imports = program
-        .module_imports()
-        .iter()
-        .map(|binding| {
-            let module = binding.source.strip_prefix(BUILTIN_SCHEME).unwrap_or(&binding.source);
-            (binding.local.as_str().into(), export(module, &binding.imported))
-        })
-        .collect();
-    IMPORTS.with(|cell| *cell.borrow_mut() = imports);
+}
+
+/// Binds the program's imports in the environment of its module body `entry`, as the linker does before the body
+/// runs: the local each import declares (the body's slot of that name) holds what the import names (`export`).
+pub(super) fn link(program: &ResidualProgram, entry: u32, facts: &mut super::heap::Facts) {
+    let locals = &program.function(entry as usize).local_atoms;
+    for binding in program.module_imports() {
+        let module = binding.source.strip_prefix(BUILTIN_SCHEME).unwrap_or(&binding.source);
+        let named = |atom: &u32| program.atoms.get(*atom as usize) == Some(binding.local.as_str());
+        if let Some(slot) = locals.iter().position(named) {
+            facts.store_env(entry, slot, &export(module, &binding.imported));
+        }
+    }
 }
 
 /// What an import of `imported` from `module` names: an export the residual gives a meaning, where the host's export
@@ -74,16 +75,6 @@ fn export(module: &str, imported: &ModuleImportName) -> Val {
         Some(at) if exported => Val::Export(at as u8),
         _ => Val::Top,
     }
-}
-
-/// What reading the import binding `name` names, where one of the program's is `name`.
-pub(super) fn import(name: &str) -> Option<Val> {
-    IMPORTS.with(|cell| {
-        cell.borrow()
-            .iter()
-            .find(|(local, _)| local.as_ref() == name)
-            .map(|(_, value)| value.clone())
-    })
 }
 
 /// Whether async `function` runs as a plain one: the build-time run proved standard input the sole pending source,

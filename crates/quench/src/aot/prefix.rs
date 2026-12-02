@@ -342,14 +342,16 @@ pub(crate) fn input_of(name: &str) -> String {
 }
 
 /// Notes the first dynamic input of the run: an input the runtime noted before it (the
-/// clock, `quench_runtime::clock::note_input`) came first.
+/// clock, `quench_runtime::clock::note_input`) came first. A run that reached its wait for input has ended there
+/// (`reach_wait`): what its unwinding runs past the wait reads no input of the program's.
 pub(crate) fn refuse(what: String) {
     let first = quench_runtime::clock::first_input().map_or(what, str::to_owned);
-    STATE
+    let mut state = STATE
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .refusal
-        .get_or_insert(first);
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if state.rest.is_none() {
+        state.refusal.get_or_insert(first);
+    }
 }
 
 /// The callback the gate runs in place of a refused operation: it ends the run, which a
