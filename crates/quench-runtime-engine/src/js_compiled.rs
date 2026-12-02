@@ -20,13 +20,6 @@ pub(crate) struct JsJitArtifact {
 use crate::compiled::tier_policy::{JS_COMPILED_MAX_INSTRUCTIONS, JS_COMPILED_MAX_REGISTERS};
 const MAX_PARAMETERS: usize = 8;
 
-/// Compile `function_id` as a numeric function through the shared semantic SSA specializer;
-/// any function it does not cover stays with the interpreter and the lane.
-#[cfg(test)]
-pub(crate) fn compile(program: &ResidualProgram, function_id: u32) -> Option<JsJitArtifact> {
-    admitted(program, function_id)?;
-    crate::compiled::compile_js_typed_numeric_region(program, function_id)
-}
 
 pub(crate) fn candidate_rejection_reason(
     program: &ResidualProgram,

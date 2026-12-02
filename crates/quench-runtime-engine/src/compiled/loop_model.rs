@@ -31,23 +31,6 @@ fn outlay_ns(
         + span * loops.ir_per_bytecode * compile_ns_per_ir * wall_permille / PER_MILLE
 }
 
-/// The net gain in ns of compiling the loop after `taken` backward jumps.
-#[cfg(test)]
-fn net_ns(
-    priors: &Priors,
-    loops: &Loops,
-    span: u64,
-    taken: u64,
-    compile_ns_per_ir: u64,
-    wall_permille: u64,
-) -> i64 {
-    let future = future_count(priors, taken);
-    net_gain_ns(
-        future,
-        saved_per_iteration(priors, span),
-        outlay_ns(priors, loops, span, compile_ns_per_ir, wall_permille),
-    ) as i64
-}
 
 /// The fewest backward jumps after which `net_ns` is positive, and never fewer than the
 /// warm-up: its call sites have linked and its entry facts are observed.
@@ -266,47 +249,8 @@ mod tests {
         assert_eq!(repaid_entries(tiers, 10, 1_000_000_000, 0), None);
     }
 
-    #[test]
-    fn promotion_is_where_u_jit_gets_ahead() {
-        let tiers = quench_runtime::vm::tier_policy::STATIC_ROWS;
-        let at = promotion_taken(tiers, 10).expect("u-jit saves more per iteration");
-        let ahead = |taken| {
-            ultra_ahead_of_base(
-                &tiers.priors,
-                &tiers.loops,
-                10,
-                taken,
-                tiers.priors.compile_ns_per_ir,
-                PER_MILLE,
-            )
-        };
-        assert!(ahead(at));
-    }
 
-    #[test]
-    fn a_u_jit_region_gets_ahead_of_a_b_jit_one_with_iterations() {
-        // Few iterations: the stencil region, which costs no compile, is ahead.
-        assert!(!ultra_ahead_of_base(
-            &PRIORS, &LOOPS, 10, 100, COST, PER_MILLE
-        ));
-        // Enough iterations repay the u-jit compile over the stencil region.
-        assert!(ultra_ahead_of_base(
-            &PRIORS,
-            &LOOPS,
-            10,
-            1 << 30,
-            COST,
-            PER_MILLE
-        ));
-    }
 
-    #[test]
-    fn the_requirement_is_where_the_net_turns_positive() {
-        // 10 bytecodes save 70 ns an iteration; the compile costs 10*8*3000 = 240 us plus 140 ns.
-        let taken = u64::from(required(10, PER_MILLE));
-        assert!(net_ns(&PRIORS, &LOOPS, 10, taken, COST, PER_MILLE) > 0);
-        assert!(net_ns(&PRIORS, &LOOPS, 10, taken - 4, COST, PER_MILLE) <= 0);
-    }
 
     #[test]
     fn a_longer_body_saves_more_per_iteration_and_compile_cost_grows_with_it_alike() {

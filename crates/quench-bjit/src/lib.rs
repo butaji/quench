@@ -452,4 +452,5 @@ pub mod rustc;
 mod layout;
 
 #[cfg(test)]
+#[path = "lib/rustc_tests.rs"]
 mod rustc_tests;

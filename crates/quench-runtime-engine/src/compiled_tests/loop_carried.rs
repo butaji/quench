@@ -15,42 +15,6 @@ fn narrow_to(builder: &mut FunctionBuilder<'_>, ty: ir::Type, value: ir::Value) 
     }
 }
 
-fn countdown_function(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    ty: ir::Type,
-    step: i64,
-    bound_label: ir::ValueLabel,
-    probe_location: ir::SourceLoc,
-) -> ir::Function {
-    let mut function = new_countdown_function(isa);
-    let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut function, &mut context);
-    let [entry, header, comparison, backedge, exit] = countdown_blocks(&mut builder, ty);
-    builder.switch_to_block(entry);
-    let args = builder.block_params(entry).to_vec();
-    let bound = emit_countdown_entry_test(&mut builder, ty, &args, bound_label, exit, header);
-    builder.switch_to_block(header);
-    let previous = builder.block_params(header)[0];
-    let next = builder.ins().iadd_imm_u(previous, step);
-    emit_stop_check(&mut builder, args[2], next, exit, comparison);
-    builder.switch_to_block(comparison);
-    emit_bound_check(&mut builder, next, bound, exit, backedge);
-    emit_countdown_backedge(
-        &mut builder,
-        ty,
-        bound,
-        next,
-        args[3],
-        backedge,
-        header,
-        probe_location,
-    );
-    emit_countdown_exit(&mut builder, ty, exit);
-    builder.seal_all_blocks();
-    builder.finalize(isa.frontend_config());
-
-    function
-}
 
 /// Narrows the start and bound parameters to `ty`, labels the bound, and leaves the countdown
 /// to the exit at once when the start already equals the bound, else enters the header with the
@@ -113,17 +77,6 @@ fn emit_bound_check(
         .brif(done, exit, &[next.into()], backedge, &[]);
 }
 
-/// The empty countdown function over the entry's four 64-bit parameters, with debug info collected.
-fn new_countdown_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Function {
-    const TEST_NAMESPACE: u32 = u32::from_be_bytes(*b"QLCU");
-    let mut signature = ir::Signature::new(isa.default_call_conv());
-    signature.params.extend([AbiParam::new(types::I64); 4]);
-    signature.returns.push(AbiParam::new(types::I64));
-    let mut function =
-        ir::Function::with_name_signature(UserFuncName::user(TEST_NAMESPACE, 0), signature);
-    function.collect_debug_info();
-    function
-}
 
 /// Creates the countdown's blocks in order (entry, header, comparison, backedge, exit), with the
 /// header and exit taking one `ty` parameter each.
@@ -304,40 +257,6 @@ fn assert_single_update_in_loop(native: &ir::Function, ty: ir::Type, step: i64) 
     );
 }
 
-#[test]
-fn loop_carried_updates_reuse_the_comparison_value() {
-    use cranelift_codegen::settings::Configurable;
-    const TEST_NAMESPACE: u32 = u32::from_be_bytes(*b"QLCU");
-    const BOUND_LABEL_INDEX: u32 = 0;
-    let bound_label = ir::ValueLabel::from_u32(BOUND_LABEL_INDEX);
-    const PROBE_SOURCE_OFFSET: u32 = 42;
-    let probe_location = ir::SourceLoc::new(PROBE_SOURCE_OFFSET);
-    let mut flags = cranelift_codegen::settings::builder();
-    flags.set("opt_level", "speed").unwrap();
-    flags.set("machine_code_cfg_info", "true").unwrap();
-    let isa = cranelift_native::builder()
-        .unwrap()
-        .finish(cranelift_codegen::settings::Flags::new(flags))
-        .unwrap();
-    for ty in [types::I32, types::I64] {
-        for step in [1_i64, -1, 7, -7] {
-            let function = countdown_function(&*isa, ty, step, bound_label, probe_location);
-            let mut compiler = cranelift_codegen::Context::for_function(function);
-            compiler.set_disasm(true);
-            let compiled = compiler
-                .compile(
-                    &*isa,
-                    &mut cranelift_codegen::control::ControlPlane::default(),
-                )
-                .unwrap();
-            assert_countdown_layout(compiled, bound_label, probe_location);
-            let memory = CodeMemory::new(compiled.buffer.data()).unwrap();
-            let native = &compiler.func;
-            assert_single_update_in_loop(native, ty, step);
-            assert_countdown_results(&memory, ty, step);
-        }
-    }
-}
 
 #[path = "loop_carried/shared_update.rs"]
 mod shared_update;

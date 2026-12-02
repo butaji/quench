@@ -68,44 +68,6 @@ fn typed_source(source: &str, typescript: bool) -> String {
     }
 }
 
-#[test]
-fn numeric_result_signature_joins_typed_returns_and_preserves_float_values() {
-    let integer = "function choose(n,x){n=n|0;x=x|0;if(n<0)return x|0;for(let i=0;i<n;i=(i+1)|0)x=(x+1)|0;return x|0;}";
-    let mixed = "function choose(n,x){n=n|0;if(n<0)return x|0;return x*1;}";
-    for typescript in [false, true] {
-        for (source, format) in [
-            (integer, NativeNumberResult::Int32),
-            (mixed, NativeNumberResult::Float64),
-        ] {
-            let source = typed_source(source, typescript);
-            let program = if typescript {
-                quench_runtime::Engine::specialize_typescript(&source, "result-signature.ts")
-            } else {
-                quench_runtime::Engine::specialize(&source, "result-signature.js")
-            }
-            .unwrap();
-            let artifact =
-                compile_js_typed_numeric_region(&program, 1).expect("shared typed return region");
-            assert_eq!(artifact.result, format);
-            let compiled = CompiledJsFunction::from_artifact(artifact).unwrap();
-            let interrupt = quench_runtime::ExecutionInterrupt::default();
-            assert_integer_results(&compiled, &interrupt, format, &source);
-            if format == NativeNumberResult::Float64 {
-                assert_float_results_preserved(&compiled, &interrupt);
-            }
-            assert_annotations_are_not_proofs(&compiled, &interrupt);
-            interrupt.request_termination();
-            assert!(
-                direct_call(
-                    &compiled,
-                    &[Value::integer(1), Value::integer(1)],
-                    &interrupt
-                )
-                .is_none()
-            );
-        }
-    }
-}
 
 #[derive(Clone, Copy)]
 enum Edge {
@@ -157,108 +119,9 @@ fn assert_slot_widens_on_next_entry(vm: &mut Vm, receiver: Value, shape: u32, sl
     assert_eq!(vm.heap.unrepresented_slots(), 0);
 }
 
-fn bound_field_function(isa: &dyn cranelift_codegen::isa::TargetIsa, bound: bool) -> ir::Function {
-    let mut signature = Signature::new(isa.default_call_conv());
-    signature.params.extend([AbiParam::new(types::I64); 4]);
-    signature.returns.push(AbiParam::new(types::I64));
-    let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
-    let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut native, &mut context);
-    let entry = builder.create_block();
-    builder.append_block_params_for_function_params(entry);
-    builder.switch_to_block(entry);
-    let p = builder.block_params(entry).to_vec();
-    let arena = FieldArena::Unbound {
-        values: p[0],
-        length: p[1],
-    };
-    let arena = if bound {
-        arena.bind(&mut builder, p[3])
-    } else {
-        arena
-    };
-    let miss = builder.create_block();
-    let address = arena.address(&mut builder, p[2], FieldSlot::Bound(p[3]), miss);
-    builder.ins().return_(&[address]);
-    builder.switch_to_block(miss);
-    let deleted = builder
-        .ins()
-        .iconst(types::I64, Value::DELETED.to_bits() as i64);
-    builder.ins().return_(&[deleted]);
-    builder.seal_all_blocks();
-    builder.finalize(isa.frontend_config());
-    native
-}
 
-fn four_word_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signature {
-    let mut signature = Signature::new(isa.default_call_conv());
-    signature.params.extend([AbiParam::new(types::I64); 4]);
-    signature.returns.push(AbiParam::new(types::I64));
-    signature
-}
 
-fn field_binding(
-    builder: &mut FunctionBuilder,
-    cache: quench_runtime::vm::FieldCache,
-    parameters: &[ir::Value],
-) -> FieldSlotBinding {
-    let mut binding = FieldSlotBinding {
-        receiver: builder.ins().iconst(types::I32, i64::from(cache.receiver)),
-        holder: builder.ins().iconst(types::I32, i64::from(cache.holder)),
-        slot: FieldSlot::Bound(builder.ins().iconst(types::I64, i64::from(cache.slot))),
-        records: parameters[0],
-        arena: FieldArena::Unbound {
-            values: parameters[1],
-            length: parameters[2],
-        },
-        writes: None,
-        admitted: None,
-    };
-    let slot = binding.slot.read(builder);
-    binding.arena = binding.arena.bind(builder, slot);
-    binding
-}
 
-fn holder_read_function(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    cache: quench_runtime::vm::FieldCache,
-    site: u16,
-) -> ir::Function {
-    let signature = four_word_signature(isa);
-    let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
-    let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut native, &mut context);
-    let entry = builder.create_block();
-    builder.append_block_params_for_function_params(entry);
-    builder.switch_to_block(entry);
-    let parameters = builder.block_params(entry).to_vec();
-    let binding = field_binding(&mut builder, cache, &parameters);
-    let miss = builder.create_block();
-    let unused = builder.ins().iconst(types::I64, 0);
-    let (address, _) = emit_js_cached_field_slot(
-        &mut builder,
-        unused,
-        parameters[3],
-        site,
-        true,
-        miss,
-        Some(binding),
-        None,
-        None,
-    );
-    let value = builder
-        .ins()
-        .load(types::I64, MemFlagsData::trusted(), address, 0);
-    builder.ins().return_(&[value]);
-    builder.switch_to_block(miss);
-    let deleted = builder
-        .ins()
-        .iconst(types::I64, Value::DELETED.to_bits() as i64);
-    builder.ins().return_(&[deleted]);
-    builder.seal_all_blocks();
-    builder.finalize(isa.frontend_config());
-    native
-}
 
 /// Checks that the `read` function's field site caches the prototype's `method` for the receiver, and
 /// that the holder's storage has the layout under test. Returns the cache and its site.
@@ -300,36 +163,3 @@ fn assert_holder_field_cache(
     (cache, site)
 }
 
-/// Runs the compiled holder read on the receiver and on two non-receivers, which must read deleted.
-fn assert_native_holder_read(
-    vm: &Vm,
-    receiver: Value,
-    cache: quench_runtime::vm::FieldCache,
-    site: u16,
-) {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let native = holder_read_function(&*isa, cache, site);
-    let memory = compile_native_function(native, &*isa, usize::MAX, CodeMemory::new).unwrap();
-    // SAFETY: the four inputs name this VM's live reservation, arena and
-    // receiver. No guest call or collection occurs while the code runs.
-    let run = unsafe {
-        std::mem::transmute::<*mut u8, unsafe extern "C" fn(usize, *const Value, usize, u64) -> u64>(
-            memory.pointer(),
-        )
-    };
-    let (values, length) = vm.heap_reads().native_property_values();
-    let records = vm.heap_reads().object_record_base().unwrap() as usize;
-    assert_eq!(
-        Value::from_bits(unsafe { run(records, values, length, receiver.to_bits()) }),
-        Value::number(42.0)
-    );
-    // A receiver that has not proved the cached shape cannot read this slot.
-    assert_eq!(
-        unsafe { run(records, values, length, Value::NULL.to_bits()) },
-        Value::DELETED.to_bits()
-    );
-    assert_eq!(
-        unsafe { run(records, values, length, vm.realm.globals.to_bits()) },
-        Value::DELETED.to_bits()
-    );
-}

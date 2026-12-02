@@ -235,7 +235,7 @@ impl Emitter<'_, '_> {
                     let register = window.base + at;
                     let kind = kinds::register(state, register)?;
                     let held = self.read(usize::from(register), &kind);
-                    self.capture(pc as u32, at as u8, held);
+                    self.capture(pc as u32, at as u8, held, &kind);
                 }
                 let placeholder = code::constant(self.b, self.module.pointer, 0);
                 return Ok(ClosedPlans {
@@ -327,6 +327,14 @@ impl Emitter<'_, '_> {
         {
             return self.optional_element_plan(at, instruction, (function, pc), (&key, range));
         }
+        // A Number key, or a growing array's int32 key no comparison bounded, is tested (`ops::element`).
+        match kinds::operand(&self.context(), state, instruction.operand_c()) {
+            Ok(key @ Val::Number) => return self.unbounded_element_plan(at, state, instruction, (function, pc), &key),
+            Ok(key @ Val::Int(_)) if self.module.analysis.facts.grown((function, pc)).is_some() => {
+                return self.unbounded_element_plan(at, state, instruction, (function, pc), &key);
+            }
+            _ => {}
+        }
         // An index a comparison bounded below the array's length reads one of its values, with no test: a fixed
         // literal's words, or a growing array's values through its record.
         let below = match kinds::operand(&self.context(), state, instruction.operand_c()) {
@@ -350,11 +358,14 @@ impl Emitter<'_, '_> {
         }
         let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
             // A key whose range is masked into the literal reads the union of the elements it reaches.
-            let Ok(Val::Int(range)) =
+            let Ok(key @ Val::Int(range)) =
                 kinds::operand(&self.context(), state, instruction.operand_c())
             else {
                 return Ok(ClosedPlans::default());
             };
+            if !ops::masked_within(&self.context(), (function, pc), range) {
+                return self.unbounded_element_plan(at, state, instruction, (function, pc), &key);
+            }
             let element =
                 super::union::masked_element(&self.context(), (function, pc), ops::masked(range)?)?;
             return Ok(ClosedPlans {
@@ -394,7 +405,7 @@ impl Emitter<'_, '_> {
         let result = self.after(at)?[usize::from(instruction.result_register())].clone();
         let absent = match &result {
             kind if kind.is_pointer() && element.is_pointer() => {
-                code::constant(self.b, self.module.pointer, 0)
+                code::constant(self.b, self.module.pointer, super::register_emit::UNDEFINED_WORD)
             }
             Val::Optional(..) if element.held_rank() == Some(RANK_NUMBER) => {
                 code::number(self.b, f64::NAN)
@@ -421,6 +432,65 @@ impl Emitter<'_, '_> {
                 index,
                 present,
                 absent,
+                through: None,
+            }),
+            ..ClosedPlans::default()
+        })
+    }
+
+    /// The plan of an element read at an int32 key no fact bounds into the literal (`ops::element`): the key tested
+    /// against the literal's length (`closed_code::bounded_index`), its element where it lies inside, else `undefined`
+    /// in the result's kind.
+    fn unbounded_element_plan(
+        &mut self,
+        at: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+        site: (u32, u32),
+        key: &Val,
+    ) -> Result<ClosedPlans, String> {
+        let analysis = &self.module.analysis;
+        let grown = analysis.facts.grown(site).is_some();
+        let fixed = super::heap::literal_length(&analysis.bodies, &analysis.facts, site);
+        let element = analysis.facts.values(site);
+        let result = self.after(at)?[usize::from(instruction.result_register())].clone();
+        let absent = match &result {
+            kind if kind.is_pointer() && element.is_pointer() => {
+                code::constant(self.b, self.module.pointer, super::register_emit::UNDEFINED_WORD)
+            }
+            Val::Optional(..) if element.held_rank() == Some(RANK_NUMBER) => code::number(self.b, f64::NAN),
+            kind => return Err(format!("an element of {element:?} read as {kind:?} past the literal")),
+        };
+        // A literal's length is its count, Static; a growing array's, its record's length word.
+        let length = match (grown, fixed) {
+            (false, Some(length)) => code::constant(self.b, ir::types::I32, length as i64),
+            (true, _) => {
+                let array = instruction.operand_b().register_index().ok_or("an array of no register")?;
+                let kind = kinds::register(state, array)?;
+                let Held::Pointer(array) = self.read(usize::from(array), &kind) else {
+                    return Err("an element read of no array".into());
+                };
+                quench_layers::engine::closed::field_read(
+                    self.b,
+                    array,
+                    sealed::Place::word(super::heap::GROWN_LENGTH, sealed::Held::Int32),
+                )
+            }
+            (false, None) => return Err("an element read of no literal".into()),
+        };
+        let slot = usize::from(instruction.operand_c().register_index().ok_or("a key of no register")?);
+        let (index, present) = match self.read(slot, key) {
+            Held::Number(number, super::kinds::RANK_INT32) => code::bounded_index(self.b, number, length),
+            Held::Number(number, super::kinds::RANK_NUMBER) => code::bounded_number_index(self.b, number, length),
+            _ => return Err("an element key of no number".into()),
+        };
+        Ok(ClosedPlans {
+            element_read: Some(ElementAt::Optional {
+                element: place(0, &element)?,
+                index,
+                present,
+                absent,
+                through: grown.then_some(sealed::Place::word(GROWN_VALUES, sealed::Held::Word)),
             }),
             ..ClosedPlans::default()
         })

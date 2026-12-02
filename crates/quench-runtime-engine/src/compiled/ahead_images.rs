@@ -13,9 +13,6 @@ use crate::aot_image::{
 use crate::ext_traits::*;
 use quench_runtime::compile::aot_facts::AotFacts;
 #[cfg(feature = "jit")]
-#[path = "ahead_images/constructions.rs"]
-pub(crate) mod constructions;
-#[cfg(feature = "jit")]
 #[path = "ahead_images/fields.rs"]
 pub(crate) mod fields;
 

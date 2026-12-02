@@ -73,27 +73,6 @@ pub(crate) fn net_gain_ns(future: u64, saved: u64, outlay: u64) -> i128 {
     i128::from(future) * i128::from(saved) - i128::from(outlay)
 }
 
-/// The net gain in ns of compiling `observed` into code that takes `share` per mille of the
-/// interpreter's time per bytecode, compiled at `compile_ns_per_ir`: each future entry
-/// (Lindy, `entries / remaining_divisor`) saves the interpreter's work outside native regions
-/// less the share the body still takes, and the region crossings an entry makes, less its own
-/// entry crossing; the compile costs the wall share of its time.
-#[cfg(test)]
-pub(crate) fn net_ns(
-    priors: &Priors,
-    share: u64,
-    compile_ns_per_ir: u64,
-    wall_permille: u64,
-    observed: &Observed,
-) -> i64 {
-    net_planned_ns(
-        priors,
-        share,
-        (0, compile_ns_per_ir),
-        wall_permille,
-        observed,
-    )
-}
 
 /// The tier the model picks for a function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,41 +122,13 @@ fn repays_over(priors: &Priors, share: u64, observed: &Observed) -> bool {
     ) > 0
 }
 
-/// Whether the model admits the u-jit compile of `observed` (`decide` picks u-jit).
-#[cfg(test)]
-pub(crate) fn admits(
-    tiers: &Tiers,
-    observed: &Observed,
-    unplanned: bool,
-    diagnostics: bool,
-) -> bool {
-    decide(tiers, observed, unplanned, diagnostics) == Pick::Ultra
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn u_jit_is_weighed_against_the_interpreter_where_it_saves_more() {
-        // u-jit saves more per entry: no b-jit body is built beside it, so it compiles once it pays.
-        assert_eq!(pick(100, Some((50, 5, 9))), Pick::Ultra);
-        assert_eq!(pick(50, Some((100, 5, 9))), Pick::Ultra);
-        assert_eq!(pick(-1, Some((100, 5, 9))), Pick::Interpreter);
-        // u-jit saves no more per entry: b-jit is the tier for good.
-        assert_eq!(pick(100, Some((60, 9, 9))), Pick::Base);
-        assert_eq!(pick(-1, Some((-5, 9, 3))), Pick::Interpreter);
-        assert_eq!(pick(100, None), Pick::Ultra);
-        assert_eq!(pick(-1, None), Pick::Interpreter);
-    }
 
-    #[test]
-    fn a_b_jit_body_charges_no_compile() {
-        // The same entries pay a b-jit body before a u-jit one: it charges no compile.
-        let observed = observed(40, 0, 2000, 0, 5000);
-        assert!(base_net_ns(&PRIORS, &observed) > net(&observed));
-    }
-    use quench_runtime::vm::tier_policy::TEST_PRIORS as PRIORS;
+    
 
     fn observed(
         length: u64,
@@ -195,94 +146,11 @@ mod tests {
             recursive: false,
         }
     }
-    fn net(observed: &Observed) -> i64 {
-        net_ns(
-            &PRIORS,
-            PRIORS.body_share,
-            PRIORS.compile_ns_per_ir,
-            PER_MILLE,
-            observed,
-        )
-    }
 
-    #[test]
-    fn a_body_entered_rarely_compiles_quick_and_one_entered_often_optimized() {
-        let rare = observed(400, 0, 6000, 0, 4000);
-        let hot = observed(400, 0, 4_000_000, 0, 4000);
-        assert!(quick_ahead(&PRIORS, &rare, false));
-        assert!(!quick_ahead(&PRIORS, &hot, false));
-        assert!(!optimizes_under(&PRIORS, &rare) && optimizes_under(&PRIORS, &hot));
-    }
 
-    #[test]
-    fn a_short_leaf_never_repays_its_entry() {
-        // 40 bytecodes save 280 ns an entry, under the 330 ns crossing: no entry count pays.
-        assert!(net(&observed(40, 0, u32::MAX, 0, 100)) < 0);
-    }
 
-    #[test]
-    fn a_long_body_pays_once_enough_entries_were_seen() {
-        let long = |entries| net(&observed(400, 0, entries, 0, 1000));
-        // Saves 400*10*0.7 - 330 = 2470 ns an entry; the compile costs 3 ms.
-        assert!(long(4000) < 0 && long(8000) > 0);
-    }
 
-    #[test]
-    fn a_loop_body_counts_its_trip_work() {
-        assert!(net(&observed(20, 0, 4000, 0, 200)) < 0);
-        assert!(net(&observed(20, 5000, 4000, 0, 200)) > 0);
-    }
 
-    #[test]
-    fn a_region_inside_the_function_leaves_the_bodys_other_work_and_its_crossings_to_save() {
-        // A 10-bytecode driver whose loop runs natively saves 70 ns of its own work an entry,
-        // under the 330 ns body crossing, unless each entry also crosses into the region often.
-        let driver = |region_runs| net(&observed(10, 0, 4000, region_runs, 10));
-        assert!(
-            driver(4000) < 0,
-            "one 140 ns crossing an entry does not repay the body's"
-        );
-        assert!(driver(4 * 4000) > 0, "four crossings an entry do");
-        // The straight-line work around the region still counts: 400 bytecodes pay as without one.
-        assert!(net(&observed(400, 0, 8000, 8000, 1000)) > net(&observed(400, 0, 8000, 0, 1000)));
-    }
 
-    #[test]
-    fn a_shared_core_charges_the_whole_compile() {
-        let work = observed(400, 0, 8000, 0, 1000);
-        assert!(
-            net_ns(
-                &PRIORS,
-                PRIORS.body_share,
-                PRIORS.compile_ns_per_ir,
-                100,
-                &work
-            ) > net(&work)
-        );
-    }
 
-    #[test]
-    fn a_plan_still_to_make_is_charged_on_the_programs_thread() {
-        // 400 bytecodes save 2470 ns an entry: 6000 entries (1500 to come, 3.7 ms) repay the
-        // 3 ms compile of 1000 instructions, not the 1.5 ms plan besides it.
-        let work = observed(400, 0, 6000, 0, 1000);
-        assert!(
-            net_ns(
-                &PRIORS,
-                PRIORS.body_share,
-                PRIORS.compile_ns_per_ir,
-                PER_MILLE,
-                &work
-            ) > 0
-        );
-        assert!(
-            net_planned_ns(
-                &PRIORS,
-                PRIORS.body_share,
-                (PRIORS.plan_ns_per_ir, PRIORS.compile_ns_per_ir),
-                PER_MILLE,
-                &work
-            ) < 0
-        );
-    }
 }

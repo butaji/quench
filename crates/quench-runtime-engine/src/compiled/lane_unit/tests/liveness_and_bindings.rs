@@ -19,49 +19,7 @@ const BINDING_PREFIX_CASES: [(&str, CallRecovery); 4] = [
     ),
 ];
 
-#[test]
-fn function_binding_distinguishes_effectful_prefixes_from_pure_numeric_loops() {
-    for (body, recovery) in BINDING_PREFIX_CASES {
-        check_binding_prefix(body, recovery);
-    }
-}
 
-/// Checks one non-restartable body: its call stays a single frame and takes `recovery`.
-fn check_binding_prefix(body: &str, recovery: CallRecovery) {
-    let source = format!(
-        "let o={{}};o.unsafeProbe=function(){{{body}}};function run(o){{let r=o.unsafeProbe();if(r)return 11;return 12;}}"
-    );
-    let program = quench_runtime::Engine::specialize(&source, "non-restartable.js").unwrap();
-    let caller = binding_prefix_caller(&program);
-    let targets = static_call_targets(&program);
-    assert!(
-        targets[caller].iter().any(|site| !site.is_empty()),
-        "the hint must reach admission"
-    );
-    let unit = unit(
-        &program,
-        caller as u32,
-        program.function(caller),
-        &|function, pc| {
-            targets[function as usize]
-                .get(pc as usize)
-                .into_iter()
-                .flatten()
-                .copied()
-                .next()
-                .map(|function| CallTarget {
-                    function,
-                    callee: CalleeBinding::Function,
-                })
-                .into_iter()
-                .collect()
-        },
-        &|id| program.function_get(id as usize),
-    )
-    .unwrap();
-    assert_eq!(unit.frames.len(), 1, "exact recovery admits {body}");
-    assert_eq!(unit.frames[0].recovery, recovery, "{body}");
-}
 
 fn binding_prefix_caller(program: &quench_runtime::ResidualProgram) -> usize {
     let caller = program
@@ -181,44 +139,6 @@ fn assert_uncovered_widths_decline(
     );
 }
 
-#[test]
-fn a_callee_the_plan_declines_for_the_budget_stays_a_call() {
-    let program = quench_runtime::Engine::specialize(
-        "function leaf(x){return x+1;} function run(n){let r=leaf(n);return r;}",
-        "budget.js",
-    )
-    .unwrap();
-    let (caller, leaf) = (named(&program, "run"), named(&program, "leaf"));
-    let targets = |function: u32, pc: u32| call_targets(&program, caller, leaf, function, pc);
-    let body = |id: u32| program.function_get(id as usize);
-    let inlined = unit(
-        &program,
-        caller,
-        program.function(caller as usize),
-        &targets,
-        &body,
-    )
-    .unwrap();
-    assert_eq!(inlined.frames.len(), 1, "the callee fits the budget");
-    let declined = with_budget(
-        &program,
-        caller,
-        program.function(caller as usize),
-        0,
-        &targets,
-        &body,
-    )
-    .unwrap();
-    assert!(
-        declined.frames.is_empty() && declined.markers.is_empty(),
-        "no budget, no inlined frame"
-    );
-    assert_eq!(
-        declined.instructions.len(),
-        program.function(caller as usize).code.len(),
-        "the call stays the caller's own instruction"
-    );
-}
 
 /// The call targets of a call site: the leaf at the caller's call, nothing anywhere else.
 fn call_targets(

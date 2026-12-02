@@ -1,6 +1,6 @@
 use super::*;
 use quench_runtime::{ExecutionRequest, Host, Runtime};
-use wasmparser::validator::types::{CoreTypeId, TypesRef};
+use wasmparser::types::{CoreTypeId, TypesRef};
 
 /// The one host these tests run under: each host type compiles the VM again.
 #[derive(Default)]

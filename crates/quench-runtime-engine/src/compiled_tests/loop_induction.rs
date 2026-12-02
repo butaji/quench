@@ -1,8 +1,6 @@
 //! Compiled-tier regressions: loop induction.
 
 use super::*;
-#[path = "loop_induction/countdown_stores.rs"]
-mod countdown_stores;
 
 #[path = "loop_induction/rotated_countdown.rs"]
 mod rotated_countdown;
@@ -13,54 +11,7 @@ const PREVIOUS_USE: u32 = 101;
 const NEXT_USE: u32 = 102;
 const MAX_EXECUTED_TRIPS: u128 = 257;
 
-/// The ABI of the countdown and rotated loop tests: three word parameters, one word result.
-fn word_loop_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signature {
-    let mut signature = Signature::new(isa.default_call_conv());
-    signature.params.extend([AbiParam::new(types::I64); 3]);
-    signature.returns.push(AbiParam::new(types::I64));
-    signature
-}
 
-/// Builds the countdown loop from `start` by `step` against a bound word, polling an interrupt byte.
-fn countdown_function(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    ty: ir::Type,
-    start: i64,
-    step: i64,
-) -> ir::Function {
-    let mut function = countdown_skeleton(isa);
-    let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut function, &mut context);
-    let [
-        entry,
-        header,
-        comparison,
-        backedge,
-        empty,
-        done,
-        interrupted,
-    ] = countdown_loop_blocks(&mut builder, ty);
-    builder.switch_to_block(entry);
-    builder.set_srcloc(ir::SourceLoc::new(0));
-    let args = builder.block_params(entry).to_vec();
-    let condition = countdown_condition(step);
-    let (initial, bound) =
-        emit_countdown_entry(&mut builder, ty, &args, start, condition, header, empty);
-    builder.switch_to_block(header);
-    let (previous, next) =
-        emit_countdown_increment(&mut builder, header, step, args[1], interrupted, comparison);
-    emit_countdown_comparison(
-        &mut builder,
-        condition,
-        [next, bound],
-        [comparison, backedge, done, header],
-    );
-    countdown_store_exits(&mut builder, ty, &args, [interrupted, done], previous, next);
-    countdown_store_empty(&mut builder, ty, &args, empty, initial);
-    builder.seal_all_blocks();
-    builder.finalize(isa.frontend_config());
-    function
-}
 
 /// The comparison that keeps a countdown of `step` looping: a positive step counts up to the
 /// bound, a negative one counts down.
@@ -88,15 +39,6 @@ fn emit_countdown_comparison(
     builder.ins().jump(header, &[next.into()]);
 }
 
-/// An empty countdown function with debug info collected, under the word-loop signature.
-fn countdown_skeleton(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Function {
-    let mut function = ir::Function::with_name_signature(
-        UserFuncName::testcase("countdown_words"),
-        word_loop_signature(isa),
-    );
-    function.collect_debug_info();
-    function
-}
 
 /// Creates the countdown's blocks in order: entry, header, comparison, backedge, empty, done and
 /// interrupted; the entry takes the function parameters and the header one word.

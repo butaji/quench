@@ -403,7 +403,7 @@ fn splice(
         let Some(state) = kinds.states.get(pc).and_then(Option::as_ref) else {
             continue;
         };
-        if let Some((callee, site)) = call_site(analysis, function, state, *instruction, top) {
+        if let Some((callee, site)) = call_site(program, analysis, function, state, *instruction, top) {
             let homes = unfold::parameter_homes(program.function(analysis.bodies.origin(callee)));
             let callee_code = analysis.bodies.code(callee);
             let body = Body {
@@ -428,6 +428,7 @@ fn splice(
 // Why: matches the Call operation and its flags to build a call site for leaf inlining, deciding the site by hand.
 // Delete by: decode the Call row with Operation decode, and let a staged row answer its inlining site.
 fn call_site(
+    program: &ResidualProgram,
     analysis: &Analysis,
     function: u32,
     state: &[Val],
@@ -444,7 +445,7 @@ fn call_site(
         return None;
     };
     let receiver = state.get(usize::from(instruction.register_c()))?;
-    leaf(analysis, function, *callee, receiver).then(|| {
+    leaf(program, analysis, function, *callee, receiver).then(|| {
         (
             *callee,
             Site {
@@ -466,7 +467,7 @@ fn call_site(
 // HAND-WRITTEN [op Call; op LoadCapture; op LoadThis; op SetFieldStrict; op SetThisField; op SetThisFieldStrict; dispatches per opcode or row]
 // Why: matches the callee body operations for this reads and unfolding, deciding by hand whether a call is a leaf.
 // Delete by: a reads query on the staged row (staged/effects.rs) for this reads and an inlinable check replace these matches.
-fn leaf(analysis: &Analysis, function: u32, callee: u32, receiver: &Val) -> bool {
+fn leaf(program: &ResidualProgram, analysis: &Analysis, function: u32, callee: u32, receiver: &Val) -> bool {
     let code = analysis.bodies.code(callee);
     let op_unfolds = |op: Op| {
         matches!(
@@ -476,8 +477,10 @@ fn leaf(analysis: &Analysis, function: u32, callee: u32, receiver: &Val) -> bool
     };
     let reads_this = code.iter().any(|instruction| matches!(instruction.op(), Op::LoadThis | Op::SetThisField | Op::SetThisFieldStrict)
         || instruction.field_lookup().is_some_and(|lookup| matches!(lookup, quench_runtime::bytecode::FieldLookup::Atom { base, .. } if base == quench_runtime::bytecode::FieldBase::THIS)));
+    // A callee that catches keeps its own frame: its handlers' ranges name its own pcs, and a fault in it is its own.
     callee != analysis.entry
         && callee != function
+        && program.function(analysis.bodies.origin(callee)).handlers.is_empty()
         && code.len() <= UNFOLD_BYTECODES
         && code.iter().all(|instruction| op_unfolds(instruction.op()))
         && (!reads_this || receiver.is_pointer())
