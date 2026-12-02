@@ -119,6 +119,16 @@ impl Lowering<'_, '_> {
         state.proofs.homed.insert(usize::from(result));
     }
 
+    /// The callee register's word, read once: the steps write nothing before a test runs.
+    fn callee_word(&mut self, register: Register) -> ir::Value {
+        self.raw_load(
+            Lane::I64,
+            regions::frame(),
+            self.values.registers_base,
+            register_offset(register),
+        )
+    }
+
     /// One call step of `site` at `record`: a direct call to `callee`, or the VM's call alone where `callee` is
     /// `None`. The step's miss is a cold block of its own, which its VM call fills (`CallFrame::call_helper`).
     fn call_step(
@@ -175,13 +185,7 @@ impl Lowering<'_, '_> {
             self.values.context,
             self.values.registers_base,
         );
-        // The callee register is read once: the steps write nothing before a test runs.
-        let word = self.raw_load(
-            Lane::I64,
-            regions::frame(),
-            self.values.registers_base,
-            register_offset(register),
-        );
+        let word = self.callee_word(register);
         let tests: Vec<ir::Block> = callees
             .iter()
             .map(|_| self.builder.create_block())
@@ -235,12 +239,7 @@ impl Lowering<'_, '_> {
             self.values.context,
             self.values.registers_base,
         );
-        let word = self.raw_load(
-            Lane::I64,
-            regions::frame(),
-            self.values.registers_base,
-            register_offset(register),
-        );
+        let word = self.callee_word(register);
         // A record is bound by the VM's call, which runs between this body's runs and inside its calls out: read it at each test.
         let record_flags = regions::flags(quench_runtime::staged::Region::EntryCell.mutable());
         if quench_runtime::trace::Channel::AotLanes.on() {
@@ -250,26 +249,16 @@ impl Lowering<'_, '_> {
             return;
         };
         for &arm in tested {
-            let at =
-                crate::symbol_words::symbol_address(&mut self.builder, arm.record.0, arm.record.1);
-            let identity = self.raw_load(
-                Lane::I64,
-                record_flags,
-                at,
-                std::mem::offset_of!(quench_bjit::call_record::CallRecord, callee) as i32,
-            );
-            let matched = self.raw_compare(Relation::Equal, word, identity);
-            let (taken, next) = (self.builder.create_block(), self.builder.create_block());
-            self.branch_if(matched, (taken, &[]), (next, &[]));
-            self.builder.switch_to_block(taken);
-            self.call_step(
+            self.closed_set_test(
                 state,
                 site,
-                Some(DirectSite::Proven(arm)),
-                (record, completed, missed, raised),
+                record,
+                word,
+                record_flags,
+                arm,
+                (completed, missed, raised),
                 (stop, leave, context, registers),
             );
-            self.builder.switch_to_block(next);
         }
         // The last arm's own identity guard is the chain's last test: its miss is the VM's call, which binds the record
         // of whichever function of the set it reaches (`rebind_ahead_call`), as a one-target call's miss does.
@@ -280,6 +269,40 @@ impl Lowering<'_, '_> {
             (record, completed, missed, raised),
             (stop, leave, context, registers),
         );
+    }
+
+    /// One test of a closed-set call's chain: the callee `word` against `arm`'s identity, which leads to `arm`'s call
+    /// (`Some(DirectSite::Proven(arm))`), and otherwise to the next test.
+    fn closed_set_test(
+        &mut self,
+        state: &mut State,
+        site: quench_runtime::staged::Invocation,
+        record: u32,
+        word: ir::Value,
+        record_flags: ir::MemFlagsData,
+        arm: ProvenCall,
+        (completed, missed, raised): (ir::Block, ir::Block, ir::Block),
+        (stop, leave, context, registers): (ir::Block, Leave, ir::Value, ir::Value),
+    ) {
+        let at = crate::symbol_words::symbol_address(&mut self.builder, arm.record.0, arm.record.1);
+        let identity = self.raw_load(
+            Lane::I64,
+            record_flags,
+            at,
+            std::mem::offset_of!(quench_bjit::call_record::CallRecord, callee) as i32,
+        );
+        let matched = self.raw_compare(Relation::Equal, word, identity);
+        let (taken, next) = (self.builder.create_block(), self.builder.create_block());
+        self.branch_if(matched, (taken, &[]), (next, &[]));
+        self.builder.switch_to_block(taken);
+        self.call_step(
+            state,
+            site,
+            Some(DirectSite::Proven(arm)),
+            (record, completed, missed, raised),
+            (stop, leave, context, registers),
+        );
+        self.builder.switch_to_block(next);
     }
 
     /// Prints the arms of a closed-set call at `record`, when the `AotLanes` trace channel is on.
