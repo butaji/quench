@@ -54,6 +54,20 @@ pub unsafe extern "C" fn quench_argument(
     bytes.as_ptr()
 }
 
+/// The standard input's descriptor.
+const STANDARD_INPUT: i32 = 0;
+
+/// Reads up to `capacity` bytes of standard input into `buffer` with one `read` call: the byte count,
+/// 0 at end of input, negative on error. The program scans the bytes for line endings (`readline_rules`).
+///
+/// # Safety
+/// `buffer` must address `capacity` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_input_read(buffer: *mut u8, capacity: usize) -> isize {
+    // SAFETY: the caller's contract.
+    unsafe { super::system::read(STANDARD_INPUT, buffer, capacity) }
+}
+
 /// The Number of the `length` bytes at `text` (`+text`), NaN for null (`+undefined`).
 ///
 /// # Safety

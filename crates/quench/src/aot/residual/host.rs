@@ -36,7 +36,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 29] = [
+    let rows: [(&str, usize); 30] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -146,6 +146,10 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         (
             "quench_array_reserve",
             arena::quench_array_reserve as *const () as usize,
+        ),
+        (
+            "quench_input_read",
+            edges::quench_input_read as *const () as usize,
         ),
     ];
     rows.iter()
