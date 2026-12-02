@@ -1,7 +1,7 @@
 # Derivation debt: each place a tier decides an opcode's meaning outside its staged row
 # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are
 # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 536
+# total 500
 ../../quench-bjit/stencils/call_rows.rs fn:stencil_hand 9
 ../../quench-bjit/stencils/environment_rows.rs Operation:GlobalWrite 2
 ../../quench-bjit/stencils/environment_rows.rs Operation:LoadCapture 1
@@ -198,27 +198,6 @@
 ../../quench-runtime-engine/src/compiled/lane_unit/static_hints.rs Operation:Protocol 4
 ../../quench-runtime-engine/src/compiled/lane_unit/static_hints.rs Operation:SetField 1
 ../../quench-runtime-engine/src/compiled/loop_tier_up.rs Operation:Jump 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Meaning:Binary 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Meaning:NumericBinary 4
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Meaning:NumericUnary 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:Binary 2
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:CompareJump 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:Equality 2
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:GetField 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:GlobalTypeof 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:GlobalWrite 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:IncDecLocal 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:Jump 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:JumpIf 2
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:LoadCapture 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:LoadThis 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:LogicalNot 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:Move 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:Number 4
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:Return 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:TypeofIndex 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:Unary 1
-../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:Void 1
 ../../quench-runtime-engine/src/compiled/osr_loop/checks.rs Operation:StoreCapture 1
 ../../quench-runtime-engine/src/compiled/osr_loop/helpers.rs Operation:Move 1
 ../../quench-runtime-engine/src/compiled/osr_loop/lifetime.rs Operation:ElementRead 1
@@ -246,9 +225,6 @@
 ../../quench-runtime-engine/src/dispatch_fast/field_activations.rs fn:lane_* 2
 ../../quench-runtime-engine/src/dispatch_fast/generator_yields.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/handlers_and_fits.rs Operation:SpreadCall 1
-../../quench-runtime-engine/src/dispatch_fast/inlined_views.rs op:GetField 1
-../../quench-runtime-engine/src/dispatch_fast/inlined_views.rs op:SetField 1
-../../quench-runtime-engine/src/dispatch_fast/inlined_views.rs op:SetFieldStrict 1
 ../../quench-runtime-engine/src/dispatch_fast/int_kinds.rs Meaning:Binary 2
 ../../quench-runtime-engine/src/dispatch_fast/int_kinds.rs Meaning:CompareJump 1
 ../../quench-runtime-engine/src/dispatch_fast/int_kinds.rs Meaning:IncDec 1
@@ -262,9 +238,6 @@
 ../../quench-runtime-engine/src/dispatch_fast/lane_frame.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_frame/staged_ops.rs Operation:LoadCapture 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_stack_trace.rs fn:lane_* 1
-../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation/passes.rs op:CallThisMethod 1
-../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation/passes.rs op:SetThisField 1
-../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation/passes.rs op:SetThisFieldStrict 1
 ../../quench-runtime-engine/src/dispatch_fast/loop_kernel.rs Meaning:CompareJump 1
 ../../quench-runtime-engine/src/dispatch_fast/loop_kernel.rs Meaning:LoadConst 1
 ../../quench-runtime-engine/src/dispatch_fast/loop_kernel.rs Operation:Jump 1

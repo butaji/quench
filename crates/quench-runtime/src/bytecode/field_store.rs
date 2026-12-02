@@ -32,6 +32,26 @@ impl Op {
         })
     }
 
+    /// The named field store of `store`'s receiver and strictness: `field_store`'s inverse, found in the
+    /// catalog, so a rewrite that changes a store's receiver names no opcode.
+    pub const fn field_store_with(store: FieldStore) -> Op {
+        let mut index = 0;
+        while let Some(op) = Op::from_index(index) {
+            if let Some(found) = op.field_store() {
+                let same_receiver = matches!(
+                    (found.receiver, store.receiver),
+                    (StoreReceiver::This, StoreReceiver::This)
+                        | (StoreReceiver::Register, StoreReceiver::Register)
+                );
+                if same_receiver && found.strict == store.strict {
+                    return op;
+                }
+            }
+            index += 1;
+        }
+        panic!("the catalog holds a named field store of every receiver and strictness")
+    }
+
     /// Whether this is a strict named field store (`SetFieldStrict`, `SetThisFieldStrict`).
     #[inline(always)]
     pub(crate) const fn is_strict_field_store(self) -> bool {

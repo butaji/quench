@@ -537,9 +537,6 @@ fn leaf_targets_in_lane(
 /// Rewrites the inlined callees' stores to `this` into stores to their receiver register, which the
 /// unit's other records read; `None` where a site's base is the callee's (no inlined view reads
 /// through one).
-// HAND-WRITTEN [op GetField; op SetField; op SetFieldStrict]
-// Why: matches the GetField and SetField stores to pick SetFieldStrict or SetField and rewrites them, deciding the store kind by hand.
-// Delete by: an edge fact minted at inlining names the receiver register, so the staged store row carries it and no rewrite is needed.
 fn rewrite_inlined_this_stores(unit: &mut crate::compiled::lane_unit::Unit) -> Option<()> {
     for (pc, origin) in unit.origins.iter().enumerate() {
         let Origin::Inlined { frame, .. } = *origin else {
@@ -547,15 +544,13 @@ fn rewrite_inlined_this_stores(unit: &mut crate::compiled::lane_unit::Unit) -> O
         };
         let instruction = unit.instructions[pc];
         if instruction.stores_to_this() {
-            let op = if instruction
-                .op()
-                .field_store()
-                .is_some_and(|store| store.strict)
-            {
-                quench_runtime::bytecode::Op::SetFieldStrict  // AUDIT(TOD-2539 #42) open work order (do it, then delete this comment; never delete it unfixed): Rebuild this store via the catalog method Op::field_store_with(strict, base) instead of matching the strict flag here.
-            } else {
-                quench_runtime::bytecode::Op::SetField
-            };
+            // The same store through the inlined frame's receiver register.
+            let op = instruction.op().field_store().map(|store| {
+                quench_runtime::bytecode::Op::field_store_with(quench_runtime::bytecode::FieldStore {
+                    receiver: quench_runtime::bytecode::StoreReceiver::Register,
+                    ..store
+                })
+            })?;
             unit.instructions[pc] = quench_runtime::bytecode::WideInstruction::new(
                 op,
                 instruction.a(),
@@ -563,7 +558,7 @@ fn rewrite_inlined_this_stores(unit: &mut crate::compiled::lane_unit::Unit) -> O
                 instruction.c(),
                 instruction.imm(),
             );
-        } else if instruction.op() == quench_runtime::bytecode::Op::GetField
+        } else if crate::compiled::meaning_compiled::is_get_field(instruction)
             && instruction.b() == quench_runtime::bytecode::FieldBase::NESTED
         {
             // A site's base is the callee's: no inlined view reads through one.

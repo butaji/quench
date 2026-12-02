@@ -6,7 +6,8 @@
 //! opcodes: the semantics own the mapping from records to meanings, every tier reads it.
 
 use super::frame_arm::{FrameArm, frame_arm};
-use crate::bytecode::{Class, Op, WideInstruction};
+use super::{DecodeContext, NumberOperation, Operation};
+use crate::bytecode::{Class, FieldLayout, InstructionField, Op, REGISTER_MASK, WideInstruction};
 
 /// A family of staged operations. One record can mean more than one (a compare-jump is also a
 /// conditional jump), so a tier asks `means(instruction, meaning)` for each it cares about.
@@ -114,5 +115,238 @@ pub const fn records_operand_feedback(op: Op) -> bool {
     matches!(
         frame_arm(op),
         FrameArm::Binary | FrameArm::NumericArith | FrameArm::GetIndex | FrameArm::SetIndex
+    )
+}
+
+/// The staged operation a record decodes to, with no constants or sites resolved: what a tier's
+/// analysis asks of a record instead of naming its opcode (`Operation::decode`).
+#[inline]
+pub fn decoded(instruction: impl std::borrow::Borrow<WideInstruction>) -> Option<Operation<(), ()>> {
+    Operation::decode(*instruction.borrow(), DecodeContext::EMPTY)
+}
+
+/// The staged operation a record performs, whatever completion its result flags ask (a result
+/// that also returns from the frame or writes `this`): what an analysis asks of a record when the
+/// question is the operation, not how the frame completes. `decoded` declines a flagged record,
+/// whose row a tier makes through its completion.
+#[inline]
+pub fn performed(instruction: impl std::borrow::Borrow<WideInstruction>) -> Option<Operation<(), ()>> {
+    let instruction = *instruction.borrow();
+    let plain = if instruction.op().field_layout(InstructionField::A) == FieldLayout::ResultRegister {
+        WideInstruction::new(
+            instruction.op(),
+            instruction.a() & REGISTER_MASK,
+            instruction.b(),
+            instruction.c(),
+            instruction.imm(),
+        )
+    } else {
+        instruction
+    };
+    decoded(plain)
+}
+
+// The family queries of the compiled tiers: each asks the operation the record performs, so a
+// decoded operation outside the family is an exact no and a record with no staged operation is
+// no member of any family. The staged decode owns them; no tier names the operations itself.
+
+/// A `JumpBinaryFalse`: a branch where the comparison of its two operands fails.
+#[inline(always)]
+pub fn is_jump_binary_false(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::CompareJump { .. }) => true,
+        _ => false,
+    }
+}
+
+/// A read of a binding by name (`LoadName`, `LoadNameCall`, `LoadNameTypeof`): the catalog's
+/// `loads_name`. The name reads are proved rows (`decode_load_name`), which take a proof, so
+/// the name read is classified through that decode, and `typeof` through the global-typeof row.
+pub fn loads_name(instruction: WideInstruction) -> bool {
+    if Operation::<(), ()>::decode_load_name(instruction, ()).is_some() {
+        return true;
+    }
+    match performed(instruction) {
+        Some(Operation::GlobalTypeof { .. }) => true,
+        _ => false,
+    }
+}
+
+/// A binary operation of two operands (`Binary`): its equality row or the VM's operator.
+pub fn is_binary(instruction: WideInstruction) -> bool {
+    // A record that also completes the frame (`return a * b`) has no plain decode; it is a binary
+    // record by the staged meaning, whatever operation its plain form decodes to.
+    match decoded(instruction) {
+        Some(Operation::Equality { .. } | Operation::Binary { .. }) => true,
+        Some(_) => false,
+        None => means(
+            instruction,
+            Meaning::Binary,
+        ),
+    }
+}
+
+/// A binary arithmetic operation whose operator `binary_operator` names: the equality row or the
+/// VM's operator of a `Binary` record.
+pub fn is_binary_arithmetic(instruction: WideInstruction) -> bool {
+    // As `is_binary`: a completing record is one by the staged meaning (`Meaning::NumericBinary`), and so is
+    // a plain one that decodes to its Number operation (`numeric::binary_operation`): `a * b`, `x | 0`.
+    match decoded(instruction) {
+        Some(Operation::Equality { .. } | Operation::Binary { .. }) => true,
+        Some(Operation::Number(_)) => means(
+            instruction,
+            Meaning::NumericBinary,
+        ),
+        Some(_) => false,
+        None => means(
+            instruction,
+            Meaning::NumericBinary,
+        ),
+    }
+}
+
+/// A unary operation (`Unary`): a logical not, a `typeof` index, `void` or a bitwise not.
+pub fn is_unary(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(
+            Operation::LogicalNot { .. }
+            | Operation::TypeofIndex { .. }
+            | Operation::Void { .. }
+            | Operation::Unary { .. }
+            | Operation::Number(NumberOperation::BitwiseNot { .. }),
+        ) => true,
+        _ => false,
+    }
+}
+
+/// A numeric increment or decrement (`IncDec`), into a register or a numeric local.
+pub fn is_inc_dec(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::Number(NumberOperation::IncDec { .. }) | Operation::IncDecLocal { .. }) => {
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A conversion to a numeric value (`ToNumeric`).
+pub fn is_to_numeric(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::Number(NumberOperation::ToNumeric { .. })) => true,
+        _ => false,
+    }
+}
+
+/// A named property read (`GetField`).
+#[inline(always)]
+pub fn is_get_field(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::GetField { .. }) => true,
+        _ => false,
+    }
+}
+
+/// A copy of a register into another (`Move`).
+pub fn is_move(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::Move { .. }) => true,
+        _ => false,
+    }
+}
+
+/// A read of a capture (`LoadCapture`), whose result flags the decode takes as none.
+pub fn is_load_capture(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::LoadCapture { .. }) => true,
+        _ => false,
+    }
+}
+
+/// A read of `this` (`LoadThis`).
+pub fn is_load_this(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::LoadThis { .. }) => true,
+        _ => false,
+    }
+}
+
+/// An unconditional jump (`Jump`).
+pub fn is_jump(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::Jump) => true,
+        _ => false,
+    }
+}
+
+/// A jump on a register's truthiness, taken where the register is truthy (`JumpTrue`).
+pub fn is_jump_true(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::JumpIf { taken, .. }) => taken,
+        _ => false,
+    }
+}
+
+/// A jump on a register's truthiness, taken where the register is falsy (`JumpFalse`).
+pub fn is_jump_false(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::JumpIf { taken, .. }) => !taken,
+        _ => false,
+    }
+}
+
+/// A return of a register (`Return`).
+pub fn is_return(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::Return { .. }) => true,
+        _ => false,
+    }
+}
+
+/// A record a stitched inline admits: a register move, a conversion to a number, a constant load,
+/// a binary or unary operation, an increment or decrement, a jump, a return or a capture read.
+pub fn stitchable(instruction: WideInstruction) -> bool {
+    is_move(instruction)
+        || is_to_numeric(instruction)
+        || is_binary_arithmetic(instruction)
+        || is_inc_dec(instruction)
+        || is_unary(instruction)
+        || is_jump_binary_false(instruction)
+        || is_jump_true(instruction)
+        || is_jump_false(instruction)
+        || stitchable_control(instruction)
+}
+
+/// The jumps, returns, capture reads and constant loads a stitched inline admits (`stitchable`).
+fn stitchable_control(instruction: WideInstruction) -> bool {
+    is_jump(instruction)
+        || is_return(instruction)
+        || is_load_capture(instruction)
+        || Operation::<(), ()>::decode_constant_load(instruction).is_some()
+}
+
+/// A store of a binding by name (`StoreName`), which the global store row decodes.
+pub fn stores_name(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::GlobalWrite { .. }) => true,
+        _ => false,
+    }
+}
+
+/// A binary operation of the numeric lowering (the catalog's numeric-binary denotation): the catalog's property
+/// of the opcode, which `numeric_binary` rows and the stage admit by their operator.
+#[inline(always)]
+pub fn is_numeric_binary(instruction: WideInstruction) -> bool {
+    means(
+        instruction,
+        Meaning::NumericBinary,
+    )
+}
+
+/// A unary operation of the numeric lowering (the catalog's numeric-unary denotation), as `is_numeric_binary`.
+#[inline(always)]
+pub fn is_numeric_unary(instruction: WideInstruction) -> bool {
+    means(
+        instruction,
+        Meaning::NumericUnary,
     )
 }
