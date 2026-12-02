@@ -159,6 +159,9 @@ pub(crate) unsafe fn context_this_in_lane(context: usize) -> Value {
 /// which the general path makes it for, and where the site raises, which `Vm::lane_raised`
 /// reports at the record.
 #[inline(never)]
+// HAND-WRITTEN [lane handler]
+// Why: a lane handler that evaluates the regexp literal argument by hand, outside the staged row.
+// Delete by: the staged regexp literal row runs this step; the lane handler and its error path move into that row.
 pub(super) fn lane_regexp_argument_value(
     cx: *mut LaneContext,
     callee: Value,

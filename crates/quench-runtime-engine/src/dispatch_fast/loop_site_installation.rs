@@ -65,6 +65,9 @@ type SiteAnalysis = (
 /// Gives each backward `Jump` whose loop the shared compiler admits (`analyze_osr_region`) the
 /// record that counts it and enters its native code (`loop_jump_row`). Runs after every
 /// other pass, which read a jump record's distance from its operand.
+// HAND-WRITTEN [Operation Jump]
+// Why: matches Jump rows by hand to decide which backward jumps become loop sites and installs them itself.
+// Delete by: a loop entry edge fact minted at publish, plus a staged Jump row query, should pick the sites instead.
 pub(super) fn install_loop_sites<'live>(
     function_id: u32,
     function: &Function,

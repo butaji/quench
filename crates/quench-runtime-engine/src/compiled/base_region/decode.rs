@@ -98,6 +98,9 @@ pub(crate) fn binary(numbers: Numbers, instruction: WideInstruction) -> Result<D
     ))
 }
 
+// HAND-WRITTEN [Operation CompareJump]
+// Why: matches the comparison of a CompareJump row to build its relation kind, deciding the Number relation by hand.
+// Delete by: the staged comparison on the row carries its relation, so a row query replaces this match on variants.
 /// The row of a comparison jump that fails to its target (`Operation::CompareJump` with
 /// `negate`): its staged comparison as the row's relation; any other comparison is the step's.
 pub(crate) fn relation_jump(
@@ -129,6 +132,9 @@ pub(crate) fn relation_jump(
 /// `if (a & b)`, a loose test against `null` or `undefined` (`nullish_comparison`, the one derivation the lane
 /// shares), and `a === true` or `a === false` against a constant Boolean. The row runs the staged step of the same
 /// comparison, so each test reads only the operands it names.
+// HAND-WRITTEN [Operation CompareJump]
+// Why: matches the negated CompareJump operation and its comparison variants to pick a bit test or nullish kind.
+// Delete by: a row query on the staged comparison (staged/compare.rs) returns the test kind, replacing this tree.
 pub(crate) fn test_row(
     numbers: Numbers,
     known: Known,
@@ -275,6 +281,9 @@ fn switch_row(instruction: WideInstruction) -> Option<Decoded> {
 
 /// The heap instructions: a capture, a dense element read or store, the proof that a base is an
 /// array, the activation's `this` and its local slots, and the named ones (`named_row`).
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite; Operation LoadCapture; Operation LoadLocalPlain; Operation LoadThis; Operation StoreCapture; Operation StoreLocalPlain; dispatches per opcode or row]
+// Why: matches heap operations by name (captures, element access, this, locals) to choose a row builder.
+// Delete by: the staged row effects query picks the heap row kind, so this name match is not needed.
 pub(crate) fn heap_row(
     region: &LoopRegion,
     facts: Facts,
@@ -296,6 +305,9 @@ pub(crate) fn heap_row(
 
 /// The heap instructions that name a field or a global: a recorded or cached field read or store, a
 /// membership test, and a global name's access (`globals`).
+// HAND-WRITTEN [Meaning Binary; Operation Binary; Operation GetField; dispatches per opcode or row]
+// Why: matches GetField and tests the Binary meaning and global name access to choose a named row.
+// Delete by: a staged row query for named access replaces this chain, and Binary with a constant gets a staged row.
 fn named_row(
     region: &LoopRegion,
     facts: Facts,
@@ -334,6 +346,9 @@ fn named_row(
 /// The row of a `LoadConst` of a constant that is no Number (`undefined`, `null`, a boolean, a
 /// string, a BigInt): the tagged word the compiling VM holds for it, written as it is
 /// (`Source::Value`), where the VM has the program's constants (`Known::constants`).
+// HAND-WRITTEN [Operation LoadConst]
+// Why: matches the LoadConst operation to build a constant row, rejecting rows with result flags by hand.
+// Delete by: the staged decoder for constant loads (staged/steps.rs) returns the constant row from the instruction.
 fn value_row(known: Known, instruction: WideInstruction) -> Option<Decoded> {
     // The deleted marker is no constant's value: an image's table holds it for a constant it cannot name (`image_body`).
     let table = |index: usize| {

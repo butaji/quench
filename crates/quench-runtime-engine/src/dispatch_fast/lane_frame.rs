@@ -4371,6 +4371,9 @@ macro_rules! target_test {
         let decoded = match ($comparison, row_decode!($test, { FLAG_UNREAD }, fields)) {
             (
                 Some(comparison),
+                // HAND-WRITTEN [Operation CompareJump]
+                // Why: rewrites a CompareJump row's left operand to a constant zero when a value is held, instead of the decode deciding it.
+                // Delete by: the held operand becomes an edge fact minted at publish, so the CompareJump row decodes with it and needs no rewrite.
                 Some(Operation::CompareJump {
                     left,
                     right,
@@ -4383,6 +4386,9 @@ macro_rules! target_test {
                 } else {
                     left
                 };
+                // HAND-WRITTEN [Operation CompareJump]
+                // Why: rebuilds the CompareJump row with the folded left operand, instead of letting the row decode carry it.
+                // Delete by: decode the row once from the instruction with Operation decode and carry the held constant as a staged fact.
                 Some(Operation::CompareJump {
                     comparison,
                     left,
@@ -4998,6 +5004,9 @@ pub(crate) fn proven_compare_jump(
 
 /// The `FORMED_COMPARISONS` entry and the operands of the plain comparison jump `record` (`COMPARE_JUMP_ROW`, its
 /// handler checked by the caller), where its operator is one of those and its record decodes to that comparison.
+// HAND-WRITTEN [Operation CompareJump]
+// Why: decodes a plain comparison-jump record and checks its comparison against the operator field by hand
+// Delete by: a decode or reads query on the staged compare row (staged/effects.rs) should answer whether the record matches
 fn formed_compare_of(record: &LaneInstruction) -> Option<(usize, Operand, Operand)> {
     let operator = u32::from(record.a);
     let entry = FORMED_COMPARISONS
@@ -5228,6 +5237,9 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
     /// view fixes per record) is a safepoint. `TEST` (not `NO_LINK`) is a backward jump's `FUSED_TARGET`
     /// target run: its target's `PREFIX` row (or none), then the `COPY` row (or none), then the test `TEST`,
     /// run in this record (`target_run`). Any other `TEST` takes the jump as it always does.
+    // HAND-WRITTEN [Operation CompareJump; dispatches per opcode or row]
+    // Why: chooses the comparison-jump and backward-jump handling by hand from record flags and fused row kinds
+    // Delete by: route each jump through its staged row and let tier_model pick the loop tier instead of matching these flags
     pub(crate) fn row_jump<OP: u16, BACKWARD: bool, FLAG: u8, PREFIX: u16, COPY: u16, TEST: u16>(cx, r, ip, i, view) {
         let cx: *mut LaneContext = row_context::<OP>(cx);
         // A loop site's backward jump (`FLAG_LOOP`) warming up takes its jump here, with the fuel
@@ -6120,6 +6132,9 @@ script_handler! {
     /// int32 constant, where the operation is `numeric::int32_binary_operation`'s, else
     /// `numeric::binary_operation`'s, over the record's own operands. Any step but a value hands the
     /// record to its generated row for good (`requicken`), which decides every operand pair.
+    // HAND-WRITTEN [Operation Number; dispatches per opcode or row]
+    // Why: dispatches the operator form by hand (registers, constant, int32, proven, guarded) and picks the Number operation
+    // Delete by: a staged Number row per operand form should be selected by decode, with operand kinds carried by an edge fact at publish
     pub(crate) fn operator_row<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view) {
         let generic: Handler = generated_row!(OP, ACC, FLAG_UNREAD);
         // SAFETY: `specialize_plain_operators` chose `FORM` from the record's own operand kinds.
@@ -6268,6 +6283,9 @@ fn jump_row_backward<const OP: u16>(handler: *const ()) -> bool {
 /// `LaneHost::allocate`, a constant function pointer in the inlined frame a row builds, so the
 /// call inlines and each handler keeps only its allocation's arm.
 #[inline(always)]
+// HAND-WRITTEN [lane handler]
+// Why: matches every Allocation arm by hand and calls the lane's own allocator for each kind
+// Delete by: the Allocate row's Emit projection through the emit driver should own each allocation, replacing this per-arm match
 pub(crate) unsafe fn lane_allocation(
     cx: *mut (),
     r: Registers,
@@ -6664,6 +6682,9 @@ pub(crate) fn staged_delete(
         quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::DELETE }, _, _>(
             &mut stage,
             &mut frame,
+            // HAND-WRITTEN [Operation Delete]
+            // Why: builds the Delete row by hand to run the delete step over this frame, instead of decoding it from the instruction.
+            // Delete by: decode the row with Operation decode from the instruction instead of building it, as staged/operation.rs defines it.
             Operation::Delete {
                 destination,
                 base,

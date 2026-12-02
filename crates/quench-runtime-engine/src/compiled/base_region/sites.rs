@@ -265,6 +265,9 @@ fn instanceof_jump(
 
 /// The rows of a `JumpBinaryFalse` of `instanceof` or `in` the VM remembers an answer for: the comparison's row, writing its boolean to
 /// the register `scratch`, then the jump to the instruction's target where that boolean is false.
+// HAND-WRITTEN [Operation CompareJump]
+// Why: checks the CompareJump opcode, then picks an instanceof or membership row by hand to build the jump pair.
+// Delete by: the staged compare row should decide instanceof and membership by query, so one decode row replaces this pairing.
 pub(crate) fn compare_jump(
     known: Known,
     pc: u32,
@@ -292,6 +295,9 @@ pub(crate) fn compare_jump(
 impl Vm {
     /// The constructor each `instanceof` of `code` names, by PC, where the VM can tell now: the global a by-name load
     /// just before it reads, or the entry parameter its register still holds (`parameters`, one per register from 0).
+    // HAND-WRITTEN [Operation LoadName]
+    // Why: matches the LoadName decode by hand to find which instanceof constructors are global reads.
+    // Delete by: a name-read query on the staged row (staged/names.rs) should yield the global constructor, not this match.
     pub(crate) fn instanceof_constructors(
         &mut self,
         program: &ResidualProgram,

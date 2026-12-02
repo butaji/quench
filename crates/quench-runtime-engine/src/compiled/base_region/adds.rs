@@ -63,6 +63,9 @@ impl Add {
 }
 
 /// Whether the add instruction defines an own field (`DefineField`) rather than stores one.
+// HAND-WRITTEN [Operation Protocol]
+// Why: matches the Protocol row for a DefineField class step by hand to tell a define from a store.
+// Delete by: a define query on the staged Protocol row (staged/protocol_classes) replaces this match on the row.
 fn is_define(instruction: WideInstruction) -> bool {
     matches!(
         crate::compiled::decoded(instruction),
@@ -88,6 +91,9 @@ fn receiver(instruction: WideInstruction) -> Option<Register> {
 /// The add `instruction` runs where its site recorded a transition that a row may hold: the atom
 /// is unnamed by method caches, the receiver is no result of the frame's own completion, and the
 /// storage form can take the slot.
+// HAND-WRITTEN [Operation SetField]
+// Why: matches the SetField row and the define test by hand to choose the add site and its storage form.
+// Delete by: an edge fact minted at publish carries the add site and storage form, so this row match is deleted.
 pub(crate) fn of(known: Known, instruction: WideInstruction) -> Option<Add> {
     let adds = known.adds?;
     let defines = is_define(instruction);

@@ -94,6 +94,9 @@ impl CopyWithinBody<'_> {
     }
 
     /// Walks one operation; `false` where the body holds any other operation.
+    // HAND-WRITTEN [Operation Call; Operation Nop; Operation Return; dispatches per opcode or row]
+    // Why: dispatches Call, Nop and Return by a match, deciding the body walk per opcode instead of asking the row.
+    // Delete by: a row query on the staged Call and Return rows (staged/ rows) answers the walk, so this match is deleted.
     fn step(&mut self, operation: Operation<(), ()>, flags: Register) -> bool {
         if self.returned {
             return matches!(operation, Operation::Nop);
@@ -106,6 +109,9 @@ impl CopyWithinBody<'_> {
     }
 
     /// The value operations of the body: parameter and capture loads, the view's method read, the sum.
+    // HAND-WRITTEN [Operation GetField; Operation LoadCapture; Operation LoadLocalChecked; Operation LoadLocalPlain; Operation Move; Operation Nop; Operation Number; dispatches per opcode or row]
+    // Why: dispatches each value opcode by a match to read parameter, capture and field values by hand.
+    // Delete by: one staged effects query per row (staged/effects.rs) answers each value read, replacing this match.
     fn data(&mut self, operation: Operation<(), ()>) -> bool {
         match operation {
             Operation::Nop => true,

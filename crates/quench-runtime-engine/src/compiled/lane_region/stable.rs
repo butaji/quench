@@ -577,6 +577,9 @@ impl Lowering<'_, '_> {
     /// Whether `instruction` at `pc` changes no Stable fact's subject and runs no guest code: it
     /// reads natively or leaves (`reads_only`, here also where it returns from an inlined frame),
     /// or reads the global scope (`global_read`); calls, stores and constructions do not qualify.
+    // HAND-WRITTEN [Meaning Call; Meaning NumericBinary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn keeps_stable_facts(&self, pc: usize, instruction: WideInstruction) -> bool {
         if let Some(keeps) = self.keeps_stable_access(pc, instruction) {
             return keeps;
@@ -606,6 +609,9 @@ impl Lowering<'_, '_> {
 
     /// Whether a name load, a field read or a field store keeps the stable facts, where the instruction is one of
     /// them (`None` for any other instruction).
+    // HAND-WRITTEN [Operation ElementRead; Operation GetField; Operation LoadName; Operation SetField; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn keeps_stable_access(&self, pc: usize, instruction: WideInstruction) -> Option<bool> {
         match instruction.op().class() {
             _ if matches!(

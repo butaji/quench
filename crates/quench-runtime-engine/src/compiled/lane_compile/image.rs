@@ -24,6 +24,9 @@ const FUNCTION_ALIGN: usize = 16;
 const LANE_BODY_CODE_CEILING: usize = 2 * crate::compiled::tier_policy::LANE_BODY_MAX_CODE_BYTES;
 
 /// The code of one function, compiled on the calling thread.
+// HAND-WRITTEN [branches per tier]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn function_code(
     function: ir::Function,
     level: super::super::jit_backend::CompileLevel,

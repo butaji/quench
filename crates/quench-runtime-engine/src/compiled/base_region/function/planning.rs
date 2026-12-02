@@ -215,6 +215,9 @@ pub(crate) fn kernel_heads(
     heads
 }
 
+// HAND-WRITTEN [Operation Jump]
+// Why: finds loop back edges by testing the Jump operation by hand, then picks kernel heads per loop.
+// Delete by: a jump target query on the staged Jump row in staged/ should give back edges; the kernel choice belongs to the loop planner.
 fn body_kernel_heads(
     function: &Function,
     constants: &[Value],

@@ -30,6 +30,9 @@ pub(crate) fn register_roles(admission: &Admission<'_>) -> (Vec<Register>, Vec<R
 }
 
 /// The captures the region stores to (`StoreCapture` at depth zero) and those it only reads.
+// HAND-WRITTEN [Operation StoreCapture; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn split_stored_captures(
     captures: Vec<u16>,
     instructions: &[WideInstruction],

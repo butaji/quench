@@ -258,6 +258,9 @@ fn staged_operation(
 }
 
 /// Whether `instruction` writes a numeric local besides its result, which no kernel models.
+// HAND-WRITTEN [Operation ElementWrite]
+// Why: checks the ElementWrite operation to decide whether an instruction writes a local register.
+// Delete by: a writes query on the staged row (staged/effects.rs) should answer, with no opcode match here.
 fn writes_local(instruction: WideInstruction) -> bool {
     let stores = matches!(
         staged_operation(instruction),

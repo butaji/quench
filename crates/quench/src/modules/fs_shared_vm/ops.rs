@@ -939,6 +939,9 @@ fn symlink(c: &mut Context<'_>, args: &[RootId]) -> Call {
     ))
 }
 
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: chooses argument names and the call name by matching the Link opcode, not by reading the call's own row.
+// Delete by: a per-call descriptor in the fs module's function table should carry the names, so the opcode match goes.
 fn link(c: &mut Context<'_>, args: &[RootId], op: Op) -> Call {
     let (from, to, name) = match op {
         Op::Link => ("existingPath", "newPath", "link"),

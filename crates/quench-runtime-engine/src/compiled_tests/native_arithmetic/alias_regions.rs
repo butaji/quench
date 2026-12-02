@@ -1,6 +1,9 @@
 use super::*;
 
 /// Builds a kernel that loads and stores one u64 through two alias regions chosen by the tags.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: builds a Cranelift function by hand with loads and stores to test alias regions.
+// Delete by: an emit projection of the staged load and store rows through compiled/emit_machine replaces this hand-built function.
 fn alias_region_function(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     tagged_load: bool,

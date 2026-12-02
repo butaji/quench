@@ -11,6 +11,9 @@ lane_handler! {
     /// Load the memory binding of the function's memory register and install its memory view:
     /// the row answers the value, but the carried view and the lane context's memory are this
     /// handler's to update, so the memory binding keeps its own body.
+    // HAND-WRITTEN [lane handler]
+    // Why: installs the memory view and updates the lane memory itself, deciding the memory binding outside its row.
+    // Delete by: a staged row for the memory binding, with its view carried by the row, replaces this handler body.
     pub(crate) fn lane_instance_binding_memory<>(cx, r, ip, i, view) {
         let env = instance_env_in_lane(cx);
         let (known, storage) = unsafe { (*cx).instance_slots };
@@ -103,6 +106,9 @@ pub(crate) unsafe fn wasm_vector_alloc(context: *mut (), bytes: [u8; 16]) -> Opt
 /// hold as a plain value): the heap's read, after which the run keeps `env`'s dense storage.
 #[cold]
 #[inline(never)]
+// HAND-WRITTEN [lane handler]
+// Why: fills the instance slot cache by hand on a miss, deciding the environment record and its storage.
+// Delete by: an edge fact minted at publish for the instance environment replaces this cache fill.
 fn lane_instance_slot_miss(cx: *mut LaneContext, env: Value, slot: u32) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     if let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =

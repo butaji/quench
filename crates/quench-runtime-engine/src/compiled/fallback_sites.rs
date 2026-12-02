@@ -166,6 +166,9 @@ pub(crate) fn opaque_native(
 }
 
 /// Whether the instruction at `pc` of `function` is a plain jump.
+// HAND-WRITTEN [Operation Jump]
+// Why: matches the decoded row to test for a plain Jump by hand, deciding the fallback site here.
+// Delete by: a control query on the staged Jump row (staged/ rows) replaces this test; the fallback site moves to the row.
 fn jumps_at(cx: *mut LaneContext, function: u32, pc: u32) -> bool {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };

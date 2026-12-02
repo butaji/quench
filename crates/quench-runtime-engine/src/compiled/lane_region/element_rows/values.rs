@@ -5,6 +5,9 @@ use super::*;
 impl Lowering<'_, '_> {
     /// The value an element read of `key` from `base` makes: a string's unit where no loop array holds
     /// the base, else the row the read's array takes.
+    // HAND-WRITTEN [Operation ElementRead]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn element_value(
         &mut self,
         state: &mut State,

@@ -129,6 +129,9 @@ impl Lowering<'_, '_> {
 }
 
 /// Whether `instruction` is an addition, subtraction or multiplication of Numbers.
+// HAND-WRITTEN [Meaning NumericBinary]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn is_integral_arithmetic(instruction: WideInstruction) -> bool {
     quench_runtime::staged::meaning::means(
         instruction,

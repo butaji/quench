@@ -3,6 +3,9 @@ use super::*;
 impl Lowering<'_, '_> {
     /// The paths of a dense element write past the in-place store: the append of a store at the end, and the VM's store
     /// that follows it, which an int32 loop leaves instead (`int32_loop`). Both continue at `done`.
+    // HAND-WRITTEN [Operation IndexSetHelper]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(in super::super) fn dense_write_slow_paths(
         &mut self,
         state: &mut State,

@@ -190,6 +190,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .or_default() += 1;
     }
 
+    // HAND-WRITTEN [op JumpBinaryFalse; dispatches per opcode or row]
+    // Why: chooses folded, row or fallback emission by hand for each instruction, instead of asking the row.
+    // Delete by: the emit projection of the staged row, through the emit driver (compiled/emit_machine), should choose the path.
     fn instruction(&mut self, pc: usize) -> Result<(), String> {
         self.at = pc;
         let state = self.state(pc)?;

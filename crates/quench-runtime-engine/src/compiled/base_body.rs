@@ -32,6 +32,9 @@ fn observed(parameters: &[Value]) -> Vec<Type> {
 
 /// Whether `code` indexes a register an entry's parameter holds a typed array in: a body has no row of a typed
 /// element (its loop regions do), so its first access of one would leave, and every entry after it.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
+// Why: checks rows by hand for ElementRead and ElementWrite to see whether a base is a typed entry parameter.
+// Delete by: an element access query on the staged row (staged/element_rows.rs) answers which base is typed, so this scan goes.
 fn indexes_typed_parameter(code: &[WideInstruction], is_typed: impl Fn(Register) -> bool) -> bool {
     // merge: kept HEAD: decoded_completed sees a result-flagged element access that `Operation::of` declines.
     code.iter().any(
@@ -86,6 +89,9 @@ pub(super) unsafe extern "C" fn kernel_step_in_lane(
 /// The `LoadConst` record at `call_pc` of the running body (`LaneHelper::ConstantStep`): the running program's constant as
 /// the VM materialized it (`ProgramStore::constant`), written to the record's register. `LANE_CALL_MISSED` for any other
 /// record, which nothing ran for. A body running as a native callee runs it in its own frame (`in_innermost_frame`).
+// HAND-WRITTEN [Meaning LoadConst]
+// Why: checks by hand that the call row is a LoadConst with no result flags, then fetches the constant word itself.
+// Delete by: the staged LoadConst row should run its own step for the call, so this helper only forwards the row result.
 pub(super) unsafe extern "C" fn constant_step(
     _vm: u64,
     _residual: u64,
@@ -123,6 +129,9 @@ pub(super) unsafe extern "C" fn constant_step(
 /// The `throw` at `call_pc` of the running body (`LaneHelper::ThrowStep`): the error of the value in its register
 /// (`Vm::thrown_error`), raised where the record runs (`in_place_in_lane` stashes it for the general path, which the row
 /// then leaves to at the record); `LANE_CALL_MISSED` always, as for any raise.
+// HAND-WRITTEN [Operation Throw]
+// Why: decodes the Throw operation by hand from the call pc to raise the thrown source for the lane.
+// Delete by: decode the Throw row from the instruction with Operation decode and run its staged step, leaving this helper to forward.
 pub(super) unsafe extern "C" fn throw_step(
     _vm: u64,
     _residual: u64,
@@ -157,6 +166,9 @@ pub(super) unsafe extern "C" fn throw_step(
 /// The element define of an array literal at `call_pc` of the running body (`LaneHelper::DefineElementStep`): the value
 /// into the fresh dense array at its index (`Vm::define_literal_element`), which runs no guest code; where the array is
 /// no such array, the general step.
+// HAND-WRITTEN [Operation DefineElement]
+// Why: decodes the DefineElement literal row by hand to write the array element from the lane context.
+// Delete by: the staged DefineElement row should decode and run itself, so this helper only forwards the call result.
 pub(super) unsafe extern "C" fn define_element_step(
     vm: u64,
     residual: u64,
@@ -325,6 +337,9 @@ pub(super) unsafe extern "C" fn value_step(
 /// Whether a loop of `code` has an interpreter kernel (`LoopKernel::recurrence`) that `cheaper`
 /// says runs it in fewer instructions than the tier asking: its back jump lands before it, on a
 /// header whose loop the kernel takes.
+// HAND-WRITTEN [Operation Jump]
+// Why: scans rows for a backward Jump by hand and asks the loop kernel for a recurrence to pick the loop tier.
+// Delete by: a loop query on the staged Jump row, routed through the tier model pick, should decide whether the kernel is cheaper.
 pub(super) fn kernel_loop(
     code: &[WideInstruction],
     constants: &[Value],
@@ -380,6 +395,9 @@ pub(crate) struct ImageBody {
 }
 
 /// The base body of `function` for an AOT image, over the program and its closed-world `facts`.
+// HAND-WRITTEN [Meaning BranchTable]
+// Why: matches the BranchTable meaning and the base row cover by hand to reject Wasm opcodes that have no base row.
+// Delete by: a planned query on the staged BranchTable row should answer coverage, so this per-opcode check in the image builder goes.
 pub(crate) fn image_body(program: &ResidualProgram, function: u32) -> Result<ImageBody, String> {
     let _focus = quench_runtime::fallback::focus(program, function, 0);
     let body = program

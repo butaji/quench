@@ -35,6 +35,9 @@ pub(crate) fn numeric_row(
     None
 }
 
+// HAND-WRITTEN [Meaning Binary; Meaning NumericArithmetic]
+// Why: tests the Binary and NumericArithmetic meanings to build generic numeric rows, deciding the row kind by hand.
+// Delete by: decode the row once from the instruction with Operation decode (staged/operation.rs), so the kind comes from the row.
 fn meaning_row(
     numbers: Numbers,
     instruction: WideInstruction,
@@ -65,6 +68,9 @@ fn meaning_row(
 
 /// The row of an instruction the staged operation it denotes names (`Operation::decode`): the moves, jumps and Number
 /// operations of the loop's own kinds. `None` where the operation is none of them (the caller goes on).
+// HAND-WRITTEN [Operation Move; Operation Number; dispatches per opcode or row]
+// Why: matches the move, jump and number operations by hand to decode the row's kind.
+// Delete by: decode the row once through Operation decode in staged/ and drop this operation match for the staged row kinds.
 fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<Decoded>> {
     use quench_runtime::staged::{NumberOperation, Operation};
     let copy = || {
@@ -94,6 +100,9 @@ fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<D
 }
 
 /// The row of a Number operation over a register that its loop takes: an int32 case, an increment or decrement.
+// HAND-WRITTEN [Operation LogicalNot; Operation Number]
+// Why: matches LogicalNot and IncDec to build Not, Add and Sub rows by hand, instead of the staged row giving its kind.
+// Delete by: a row kind query on the staged row (staged/operation.rs) gives these kinds, and the Decoded row is built from it.
 fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<Decoded>> {
     use quench_runtime::staged::NumberOperation;
     match op {
@@ -130,6 +139,9 @@ fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<De
 }
 
 /// The row of an int32 case index: its operand's case slot among the labels from `minimum` to `maximum`.
+// HAND-WRITTEN [Operation Number]
+// Why: matches the IntCase Number operation to build its row with the hole and minimum, instead of the staged row.
+// Delete by: an IntCase row query on the staged row (staged/operation.rs) supplies the hole and minimum, removing this match.
 fn int_case_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<Decoded>> {
     use quench_runtime::staged::NumberOperation;
     match op {
@@ -162,6 +174,9 @@ fn int_case_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<Dec
 }
 
 /// The row of a jump or a comparison jump, or else of the Number operation after them (`number_op_row`).
+// HAND-WRITTEN [Operation CompareJump; Operation Jump; Operation JumpIf; dispatches per opcode or row]
+// Why: matches Jump, JumpIf and a negated CompareJump to build jump rows by hand, instead of asking the staged row.
+// Delete by: a jump row query on the staged row (staged/operation.rs) yields these rows, so this match is dropped.
 fn jump_row(
     op: Option<Operation<(), ()>>,
     instruction: WideInstruction,

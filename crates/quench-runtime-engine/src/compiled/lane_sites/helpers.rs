@@ -1,6 +1,9 @@
 use super::*;
 
 /// Whether the instruction stores a global name (`true`) or reads one for `typeof` (`false`); `None` for others.
+// HAND-WRITTEN [Operation GlobalTypeof; Operation GlobalWrite; dispatches per opcode or row]
+// Why: matches GlobalWrite and GlobalTypeof by hand to tell a global store from a typeof read, instead of the staged row.
+// Delete by: a store or read query on the staged row (staged/global.rs) returns this flag, and the decode-and-match goes.
 pub(super) fn global_store_flag(instruction: WideInstruction) -> Option<bool> {
     // A strict code's reference (`strict_reference_step`): its store (no register defined) holds the slot as a
     // `StoreName` does, its resolution reads it.

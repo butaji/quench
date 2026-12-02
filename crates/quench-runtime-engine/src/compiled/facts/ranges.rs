@@ -99,6 +99,9 @@ fn stepped(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<IntRange>
 /// The exact range of the int32 addition, subtraction, product or step of `instruction` over its
 /// operands' ranges, `None` for any other instruction or an operand of no range. A result inside
 /// int32 never overflows, whatever int32 operands reach it.
+// HAND-WRITTEN [Operation Number]
+// Why: matches the IncDec number operation by hand to step the range of increment records.
+// Delete by: the Number row's range meaning in staged/numeric.rs should give the stepped range, dropping this decode.
 pub(crate) fn exact(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<IntRange> {
     if instruction.result_flags() != 0 {
         return None;

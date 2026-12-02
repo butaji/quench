@@ -60,6 +60,9 @@ impl Lowering<'_, '_> {
     /// The admitted row at `pc`, lowered by its staged definition: a return completes the
     /// activation, a call or construction in the caller's window is the staged call (a Math
     /// function of Numbers runs inline), and any other construction takes its plan.
+    // HAND-WRITTEN [Operation Call; Operation Return; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn call_row_step(
         &mut self,
         state: &mut State,

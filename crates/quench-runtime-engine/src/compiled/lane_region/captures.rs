@@ -404,6 +404,9 @@ impl Lowering<'_, '_> {
 
     /// The capture row `instruction` decodes to, where this lowering makes it: a read at depth
     /// zero, or either at a caller's record, where the lane's own lookup serves it.
+    // HAND-WRITTEN [Operation LoadCapture; Operation StoreCapture; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn capture_row(
         &self,
         pc: usize,
@@ -431,6 +434,9 @@ impl Lowering<'_, '_> {
     /// The capture row at `pc`, stepped by its staged definition: a store retires every field
     /// proof, as another register may name what it wrote, and both leave at `pc` where the lane's
     /// access declines.
+    // HAND-WRITTEN [Operation StoreCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn capture_step(
         &mut self,
         state: &mut State,
