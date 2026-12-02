@@ -71,13 +71,8 @@ fn fold_at(
         && crate::compiled::meaning_compiled::is_get_field(read)
         && read.result_flags() == 0)
         .then_some(())?;
-    let &GlobalRead::NativeMember {
-        native,
-        holder,
-        cell,
-        ..
-    } = known.globals?.get(&(pc as usize))?
-    else {
+    let member = known.globals?.get(&(pc as usize))?;
+    let &GlobalRead::NativeMember { native, .. } = member else {
         return None;
     };
     (native == quench_runtime::tier_surface::Native::StringCharCodeAt
@@ -89,12 +84,36 @@ fn fold_at(
     };
     let receiver = base.register_index()?;
     (callee != receiver).then_some(())?;
+    let between = between(region, lands, k, plans)?;
+    fold_call(region, pc, member, (callee, receiver), between)
+}
+
+/// The fold of the native member read at `pc` (`member`) into the call its `between` names, when that call takes the
+/// read's value as its callee and `this` (`is_read_call`), and the moves between them are independent.
+fn fold_call(
+    region: &LoopRegion,
+    pc: u32,
+    member: &quench_runtime::vm::global_facts::GlobalRead,
+    (callee, receiver): (Register, Register),
+    between: Between,
+) -> Option<Fold> {
+    use quench_runtime::vm::global_facts::GlobalRead;
+    let &GlobalRead::NativeMember {
+        native,
+        holder,
+        cell,
+        ..
+    } = member
+    else {
+        return None;
+    };
+    let code = region.instructions();
     let Between {
         call: j,
         reads,
         writes,
         arithmetic,
-    } = between(region, lands, k, plans)?;
+    } = between;
     let at = region.header + j as u32;
     let (plain, returning) = code[j].split_return();
     let shape = CallShape {
