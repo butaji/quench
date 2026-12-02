@@ -102,49 +102,19 @@ pub(crate) fn place_rows(
     symbols: &[Symbolic],
 ) -> Result<(Vec<u8>, Vec<usize>, usize, Vec<SymbolSite>), String> {
     let head = thunk_len(ending)?;
-    let resume: &[u8] = if ending == Ending::Region {
-        &routine("entry_resume")?.code
-    } else {
-        &[]
-    };
-    let bound = stitcher::room(rows);
-    let stubs = exits
-        .iter()
-        .flatten()
-        .filter(|target| matches!(target, Target::Stub { .. }))
-        .count();
+    let resume = resume_code(ending)?;
     // The rows' length and starts, known before any copy: the stubs and routines lie after the copied code, and the
     // exits' addresses (which the copy patches in) come from the starts.
     let (len, starts) = stitcher::placement(rows);
-    let tail: usize =
-        routines.iter().map(Vec::len).sum::<usize>() + stubs * EXIT_STUB_LEN + resume.len();
-    let mut code = vec![0u8; head + bound + tail];
-    let base = code.as_mut_ptr();
-    let (routine_at, at) = append_routines(&mut code, head + len, routines);
-    let (addresses, mut at) = exit_addresses(
-        &mut code,
-        (base as usize + head, &starts),
-        at,
-        (exits, &routine_at),
-    )?;
-    // The stubs and routines written above lie after the copied code (`head + len`), so the copy does
-    // not overlap them.
-    let fallback = base as usize;
-    let _ = stitcher::place_rows(&mut code, head, rows, |row, kind| {
-        Exit::Address(
-            addresses[row]
-                .get(kind as usize)
-                .copied()
-                .unwrap_or(fallback),
-        )
-    });
+    let mut code = vec![0u8; head + stitcher::room(rows) + tail_len(exits, routines, resume.len())];
+    let (addresses, mut at) = route_exits(&mut code, head, len, (exits, routines), &starts)?;
+    let fallback = code.as_ptr() as usize;
+    copy_rows(&mut code, head, rows, &addresses, fallback);
     patch_jumps(&mut code, head, &starts, jumps)?;
     let sites = symbol_sites(rows, symbols, head)?;
     clear_branch_addends(&mut code, &sites)?;
     let proven_at = head + starts.get(proven_row).copied().unwrap_or(0);
-    let thunk_bytes = thunk(ending, head, proven_at)?;
-    debug_assert_eq!(thunk_bytes.len(), head);
-    code[..head].copy_from_slice(&thunk_bytes);
+    write_thunk(&mut code, ending, head, proven_at)?;
     code[at..at + resume.len()].copy_from_slice(resume);
     let resume_at = at;
     at += resume.len();
@@ -155,6 +125,71 @@ pub(crate) fn place_rows(
         resume_at,
         sites,
     ))
+}
+
+/// The entry-resume routine a region's thunk ends in, if its ending is a region's.
+fn resume_code(ending: Ending) -> Result<&'static [u8], String> {
+    Ok(if ending == Ending::Region {
+        &routine("entry_resume")?.code
+    } else {
+        &[]
+    })
+}
+
+/// The bytes after the copied rows: the stubs, the routines and the resume routine.
+fn tail_len(exits: &[Vec<Target>], routines: &[Vec<u8>], resume: usize) -> usize {
+    let stubs = exits
+        .iter()
+        .flatten()
+        .filter(|target| matches!(target, Target::Stub { .. }))
+        .count();
+    routines.iter().map(Vec::len).sum::<usize>() + stubs * EXIT_STUB_LEN + resume
+}
+
+/// Appends the routines after the copied code (`head + len`), then returns the exits' addresses (which the copy
+/// patches in) and the end of the routines.
+fn route_exits(
+    code: &mut Vec<u8>,
+    head: usize,
+    len: usize,
+    (exits, routines): (&[Vec<Target>], &[Vec<u8>]),
+    starts: &[usize],
+) -> Result<(Vec<Vec<usize>>, usize), String> {
+    let base = code.as_mut_ptr() as usize;
+    let (routine_at, at) = append_routines(code, head + len, routines);
+    exit_addresses(code, (base + head, starts), at, (exits, &routine_at))
+}
+
+/// Copies the rows after the head, each exit taking its address from `addresses`, or `fallback` past them.
+fn copy_rows(
+    code: &mut Vec<u8>,
+    head: usize,
+    rows: &[Placed],
+    addresses: &[Vec<usize>],
+    fallback: usize,
+) {
+    // The stubs and routines written above lie after the copied code, so the copy does not overlap them.
+    let _ = stitcher::place_rows(code, head, rows, |row, kind| {
+        Exit::Address(
+            addresses[row]
+                .get(kind as usize)
+                .copied()
+                .unwrap_or(fallback),
+        )
+    });
+}
+
+/// Writes the region's thunk over the head of the code.
+fn write_thunk(
+    code: &mut [u8],
+    ending: Ending,
+    head: usize,
+    proven_at: usize,
+) -> Result<(), String> {
+    let thunk_bytes = thunk(ending, head, proven_at)?;
+    debug_assert_eq!(thunk_bytes.len(), head);
+    code[..head].copy_from_slice(&thunk_bytes);
+    Ok(())
 }
 
 /// The rows of a linked region in placement order: its entry's rows, its body's, and its leaves', each
