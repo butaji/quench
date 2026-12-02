@@ -37,7 +37,7 @@ pub struct Duplicates(Findings);
 
 impl Duplicates {
     pub fn scan(&mut self, file: &str, syntax: &syn::File) {
-        let mut local_items = LocalItems::default();
+        let mut local_items = LocalItems::default();  // AUDIT(TOD-2537 #61) open work order (do it, then delete this comment; never delete it unfixed): duplicates.rs, concepts.rs and decision_trees.rs each fingerprint token text; share one fingerprint helper and document each detector's boundary.
         local_items.visit_file(syntax);
         let mut collector = Collector {
             file,

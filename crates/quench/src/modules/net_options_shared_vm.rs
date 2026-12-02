@@ -91,7 +91,7 @@ pub(crate) fn socket_options(
                 )?;
                 return Err(context.throw(error));
             }
-        }
+        } // AUDIT(TOD-2544 #13) open work order (do it, then delete this comment; never delete it unfixed): use js::is_nullish here instead of the inline undefined-or-null test
         return Ok(options);
     }
     if context

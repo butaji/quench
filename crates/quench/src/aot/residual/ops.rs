@@ -409,13 +409,14 @@ pub(super) fn to_number(
 }
 
 /// The global names of the intrinsic constructors (`Val::Constructor`).
-pub(super) const INTRINSICS: [(&str, Intrinsic); 6] = [
+pub(super) const INTRINSICS: [(&str, Intrinsic); 7] = [
     ("Date", Intrinsic::Date),
     ("Array", Intrinsic::Array),
     ("Object", Intrinsic::Object),
     ("Error", Intrinsic::Error),
     ("TypeError", Intrinsic::TypeError),
     ("RangeError", Intrinsic::RangeError),
+    ("String", Intrinsic::String),
 ];
 
 /// The intrinsic constructor global `name` binds.
@@ -910,7 +911,12 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         Val::Text(text) => vec![Piece::Text(text)],
         Val::Concat(pieces) => pieces.to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
-        Val::Int(_) | Val::Length(_) | Val::Below(..) | Val::Argument | Val::Bytes => {
+        Val::Int(_)
+        | Val::Number
+        | Val::Length(_)
+        | Val::Below(..)
+        | Val::Argument
+        | Val::Bytes => {
             vec![Piece::Value {
                 pc: pc as u32,
                 side,
@@ -1003,6 +1009,12 @@ pub(super) fn call(
                 )),
             }
         }
+        // `String(value)` of a primitive is its text: the value as a concatenation's one part (`pieces_of`).
+        Val::Constructor(Intrinsic::String) => match arguments.first() {
+            None => Ok(Val::Text("".into())),
+            Some(Val::Unset) => Ok(Val::Unset),
+            Some(value) => Ok(Val::Concat(pieces_of(pc, 0, value.clone())?.into())),
+        },
         // A function of `Math` reads the Numbers of its arguments (`to_number`) and answers one.
         Val::MathFunction(_) => {
             for argument in &arguments {
@@ -1050,6 +1062,7 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
         | Val::Below(..)
         | Val::Argument
         | Val::Bytes
+        | Val::Number
         | Val::Undefined
         | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),

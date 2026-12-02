@@ -1719,7 +1719,7 @@ pub(super) fn arguments_alias<'a>(
     (uses.safe && uses.bindings == 1 && uses.references == uses.reads).then(|| alias.to_owned())
 }
 
-pub(crate) const ARGUMENTS: &str = "arguments";
+pub(crate) const ARGUMENTS: &str = "arguments"; // AUDIT(TOD-2540 #36) open work order (do it, then delete this comment; never delete it unfixed): Make this the fixed well-known atom id for arguments; the compiler sets uses_arguments and contains_with so no string compare is needed.
 
 struct AliasUses<'s> {
     alias: &'s str,

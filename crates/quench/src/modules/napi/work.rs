@@ -261,8 +261,8 @@ unsafe impl Send for SendWork {}
 struct ThreadsafeState {
     queue: VecDeque<usize>,
     threads: usize,
-    closing: bool,
-    aborted: bool,
+    closing: bool,  // AUDIT(TOD-2543 #15) open work order (do it, then delete this comment; never delete it unfixed): replace closing/aborted with enum Lifecycle { Open, Closed { aborted: bool } }; delete closing.
+    aborted: bool,  // AUDIT(TOD-2543 #15) open work order (do it, then delete this comment; never delete it unfixed): move this field into the Closed variant of the new Open | Closed{aborted} enum; delete it here.
     /// A wake event is queued and not yet drained.
     signalled: bool,
 }

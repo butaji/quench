@@ -228,7 +228,7 @@ pub(crate) fn warn_experimental_once(
 
 fn coded_error(c: &mut Context<'_>, message: &str, code: &'static str) -> RootedError {
     let error = c.error_rooted(message).and_then(|error| {
-        super::node_errors_shared_vm::decorate_error(c, error, code)?;
+        super::node_errors_shared_vm::decorate_error(c, error, code)?; // AUDIT(TOD-2544 #18) open work order (do it, then delete this comment; never delete it unfixed): delete this wrapper; call throw_coded(class, code, message) over node_errors_shared_vm/codes.rs
         Ok(error)
     });
     match error {

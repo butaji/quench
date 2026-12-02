@@ -16,7 +16,7 @@ use crate::decision_trees::DecisionTrees;
 
 pub const MAX_FUNCTION_LINES: usize = 40;
 pub const MAX_COMPLEXITY: usize = 10;
-pub const MAX_FILE_LINES: usize = 500;
+pub const MAX_FILE_LINES: usize = 500;  // AUDIT(TOD-2537 #1 #9) open work order (do it, then delete this comment; never delete it unfixed): quench-lint exits 1 on HEAD (3,514 violations; quench-runtime-engine unrecorded, dispatch_fast.rs 9,931 lines); find whether the v2-merged merge or 3f581c97 dropped entries and make the gate pass by splitting, never a blind --update; oversized.txt holds two heap.rs file-lines keys, keep one.
 
 /// What exceeds a law, by `rule subject`, with its measure.
 pub type Measures = BTreeMap<String, usize>;

@@ -177,7 +177,7 @@ fn requires_message(key: &OwnedKey) -> bool {
         .is_some_and(|name| ONE_SHOT_KEY_TYPES.contains(&name))
 }
 
-/// `sign.sign(privateKey[, outputEncoding])`.
+/// `sign.sign(privateKey[, outputEncoding])`. // AUDIT(TOD-2544 #71f) open work order (do it, then delete this comment; never delete it unfixed): compare with crypto_signature_shared_vm.rs sign and delete this copy if equal
 pub(crate) fn sign(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let (options, encoding) = (arg(c, args, 0), arg(c, args, 1));
     if !c.truthy_rooted(options)? {

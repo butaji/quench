@@ -43,7 +43,7 @@ pub(crate) struct CompileCache {
 
 impl CompileCache {
     pub(crate) fn from_environment() -> Self {
-        let directory = std::env::var_os("XDG_CACHE_HOME")
+        let directory = std::env::var_os("XDG_CACHE_HOME") // AUDIT(TOD-2544 #8) open work order (do it, then delete this comment; never delete it unfixed): replace this lookup with the one shared cache_home(); its empty-string rule is settled there
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
             .or_else(|| {

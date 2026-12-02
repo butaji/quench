@@ -1570,7 +1570,7 @@ const _: () = assert!(size_of::<Function>() <= 384);
 /// made, by `IsConstructor` and brand checks, by `Function.prototype.toString`, and by an
 /// enclosing activation that asks whether a closure it makes is an arrow. A projection of
 /// the compiled record (`FunctionHeader::of`), so a slot answers them without its body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)] // AUDIT(TOD-2540 #70) open work order (do it, then delete this comment; never delete it unfixed): Derive this header's 13 copied Function fields from the one field-list macro instead of copying them by hand.
 pub struct FunctionHeader {
     pub(crate) parent: Option<u32>,
     pub name: Option<Atom>,
@@ -1975,7 +1975,7 @@ pub enum KeptArguments {
 }
 
 /// The facts before the call plan in `Function::derived_facts`' packing, by bit position.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy)] // AUDIT(TOD-2540 #19) open work order (do it, then delete this comment; never delete it unfixed): Delete this enum and its bit() by using LazyFlag, the one fact enum, for the packed derived_facts bits.
 pub(crate) enum DerivedFact {
     ActivationBindings,
     LiveParameters,
@@ -2978,7 +2978,7 @@ impl Function {
                         || self
                             .instructions_of(|op| op.immediate_role() == ImmediateRole::LocalSlot)
                             .any(|instruction| instruction.local_slot() == slot))
-            });
+            }); // AUDIT(TOD-2540 #36) open work order (do it, then delete this comment; never delete it unfixed): Compare the fixed well-known atom id for arguments, not its string, and read uses_arguments/contains_with the compiler sets.
             self.arguments_slot.is_none()
                 && !arguments_used
                 && self.simple_parameters
@@ -3363,7 +3363,7 @@ impl Function {
     }
 
     /// Whether each fact `derived_facts` packs is this function's own derivation, whether it
-    /// was derived or seeded (`ResidualProgram::validate`).
+    /// was derived or seeded (`ResidualProgram::validate`). // AUDIT(TOD-2540 #19) open work order (do it, then delete this comment; never delete it unfixed): Stop re-deriving each seeded fact here; trust the proven seeded bits and check nothing a lazy flag already holds.
     pub(crate) fn derived_facts_hold(&self, program: &ResidualProgram) -> bool {
         self.activation_bindings_observable(program)
             == self.derive_activation_bindings_observable(program)
@@ -3998,7 +3998,7 @@ impl Function {
     /// Whether a body without a selective layout keeps its locals in an environment: one its
     /// code addresses (`rewrite_all_locals_to_environment`), captures or makes closures over,
     /// a root's, or one a dynamic lookup or suspension reaches. A closure-free body keeps every
-    /// local in its frame (`capture_layout`'s early return), read by plain local ops.
+    /// local in its frame (`capture_layout`'s early return), read by plain local ops. // AUDIT(TOD-2540 #16) open work order (do it, then delete this comment; never delete it unfixed): Replace the per-call op scan for makes_closure with the shared lazy Function::makes_closure() flag.
     pub(crate) fn locals_use_environment(&self) -> bool {
         self.lazy_flag(LazyFlag::LocalsUseEnvironment, || {
             self.parent.is_none()
@@ -5241,7 +5241,7 @@ impl ResidualProgram {
         function
     }
 
-    /// Compiles every released record again.
+    /// Compiles every released record again. // AUDIT(TOD-2540 #70) open work order (do it, then delete this comment; never delete it unfixed): Remove this recompile pass; released records load from their stored header and are not compiled again in validation.
     pub fn compile_released(&self) {
         for index in 0..self.functions.len() {
             self.function(index);

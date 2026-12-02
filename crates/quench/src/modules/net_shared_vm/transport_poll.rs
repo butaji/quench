@@ -10,7 +10,7 @@ use quench_runtime::{RootId, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-#[inline(never)]
+#[inline(never)] // AUDIT(TOD-2544 #71f) open work order (do it, then delete this comment; never delete it unfixed): split poll by event kind into a handler table; each handler stays within the 40-line fn law
 pub(crate) fn poll(
     runtime: &mut Runtime<NodeHost>,
     program: &quench_runtime::ResidualProgram,

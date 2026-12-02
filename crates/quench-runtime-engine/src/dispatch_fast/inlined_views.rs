@@ -549,7 +549,7 @@ fn rewrite_inlined_this_stores(unit: &mut crate::compiled::lane_unit::Unit) -> O
                 .field_store()
                 .is_some_and(|store| store.strict)
             {
-                quench_runtime::bytecode::Op::SetFieldStrict
+                quench_runtime::bytecode::Op::SetFieldStrict  // AUDIT(TOD-2539 #42) open work order (do it, then delete this comment; never delete it unfixed): Rebuild this store via the catalog method Op::field_store_with(strict, base) instead of matching the strict flag here.
             } else {
                 quench_runtime::bytecode::Op::SetField
             };

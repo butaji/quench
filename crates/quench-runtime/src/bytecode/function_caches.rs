@@ -37,7 +37,7 @@ pub const PROVEN_ARGS_SEEDS: usize = 4;
 
 /// A boolean a function derives on its first ask and keeps (`Function::lazy_flag`). Each owns a
 /// bit pair of `Function::lazy_flags`: its known bit, and its value bit above that.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)] // AUDIT(TOD-2540 #19) open work order (do it, then delete this comment; never delete it unfixed): Add DerivedFact's four facts here as the single fact enum; delete DerivedFact so one enum owns the bit layout.
 pub enum LazyFlag {
     ActivationBindings,
     MakerBindings,

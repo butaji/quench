@@ -289,7 +289,7 @@ fn observe_process_in(
     result_path: Option<&Path>,
 ) -> Result<CaseObservation, String> {
     #[cfg(target_os = "linux")]
-    enable_child_subreaper()?;
+    enable_child_subreaper()?;  // AUDIT(TOD-2545 #60) open work order (do it, then delete this comment; never delete it unfixed): express this timeout and kill path through the one shared bounded-run primitive (argv, timeout, stderr to status plus output) used by all five runners.
     let stdout = directory.path().join("stdout");
     let stderr = directory.path().join("stderr");
     command

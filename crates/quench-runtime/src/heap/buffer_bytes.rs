@@ -65,7 +65,7 @@ pub(crate) fn bump_view_epoch() {
 
 impl Default for BufferBytes {
     fn default() -> Self {
-        bump_view_epoch();
+        bump_view_epoch();  // AUDIT(TOD-2538 #6) open work order (do it, then delete this comment; never delete it unfixed): drop the bump_view_epoch call in default(): a fresh store has no views to invalidate; confirm it cannot alias, then remove the call.
         Self(Rc::default())
     }
 }

@@ -419,7 +419,7 @@ const PARALLEL_SWEEP_SLAB_BATCH_SIZE: usize = 8;
 
 /// The word and bit of slot `index` in a bit-per-slot vector (`Heap::marks`, `Heap::aged`,
 /// `Heap::remembered_marks`).
-#[inline(always)]
+#[inline(always)]  // AUDIT(TOD-2541 #29) open work order (do it, then delete this comment; never delete it unfixed): Make slot_bit the one word/bit derivation, owned by bitset.rs with u64::BITS; every bit-per-slot site calls it.
 fn slot_bit(index: usize) -> (usize, u64) {
     (
         index / u64::BITS as usize,
@@ -752,7 +752,7 @@ pub struct Heap {
     /// allocation is a bit scan. A collection hands back the unused ones first (`retire_bump`).
     bump_bits: u64,
     bump_base: usize,
-    free_slots: usize,
+    free_slots: usize,  // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Derive free_slots from the free bitsets, or claim and release through one transition fn; keep no second count beside them.
     external_bytes: usize,
     /// The allocation weight charged since the heap was made or reset: one per cell or
     /// record plus its payload (`charge_allocation`). Pacing reads the weight since the last
@@ -773,7 +773,7 @@ pub struct Heap {
     /// V8's single-character string table does. A collection empties it.
     ascii_unit_strings: Option<Box<[Value; UNIT_STRINGS]>>,
     /// What the last full collection kept, which the generational pacing grows from.
-    live_after_full: usize,
+    live_after_full: usize,  // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Keep one post-sweep live record: fold live_after_full and the legacy_live alias into it; delete the overlapping baseline.
     /// What the full collection that last traced closure environments through their reads
     /// kept (`EnvironmentTrace`); `None` before one has. Slots it cleared stay cleared, so a
     /// later one finds only what was captured since: it runs again once the live set has
@@ -844,22 +844,22 @@ pub struct Heap {
     /// Whether plain objects' property runs take the narrow form (`value_vec::NARROW_FORM`) at
     /// promotion and compaction: only the interpreter reads one in place, so only a run without
     /// native tiers (`Heap::set_narrow_runs`) makes them.
-    narrow_runs: bool,
+    narrow_runs: bool,  // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// Whether a function record took a young run since the last collection
     /// (`finished_run_object`): only then does a minor sweep visit live functions to list
     /// their young survivors (`YoungOwner::Function`).
-    young_function_runs: bool,
+    young_function_runs: bool,  // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// The least arena length since the last narrowing pass and the fulls since it: the pass
     /// reads every live run, so it reruns only once the arena grew an eighth over that low or
     /// eight fulls went by. The low, not the pass's own length, so that an arena that shrank
     /// and grows again narrows on the way back up.
     narrow_pass: (usize, u32),
     /// Whether old records keep reference counts (`rc`, `QUENCH_DEV=rc-gc`).
-    rc_active: bool,
+    rc_active: bool,  // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// Whether any store gate input is on: a concurrent cycle's snapshot barrier, reference
     /// counts, or the arena's slot observation (`Heap::refresh_store_watch`). Off, a store of a
     /// value naming no heap record passes the gate on this byte and the value's tag alone.
-    store_watched: bool,
+    store_watched: bool,  // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// Old records whose count is 0, to try freeing at the next minor collection, and the
     /// ones this minor collection made candidates (`Heap::rc_pre_mark`).
     rc_zero: Vec<Value>,
@@ -867,7 +867,7 @@ pub struct Heap {
     /// Whether the running mark is a minor collection's under counts: the aged object and
     /// array records it marks count their children as it pushes them (`Heap::mark_value`),
     /// and are counted in `rc_counted`.
-    rc_marking: bool,
+    rc_marking: bool,  // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): replace this hidden bool with a MarkMode {Plain, RcCounting} parameter threaded through the mark loop.
     rc_counted: usize,
     /// The records old as the running full collection started, per family
     /// (`Heap::rc_full_start`).
@@ -2169,7 +2169,7 @@ impl Heap {
         #[cfg(feature = "profile-memory")]
         self.profile_allocation(Value::heap(index as u32));
         if index / 64 == self.marks.len() {
-            self.marks.push(AtomicU64::new(0));
+            self.marks.push(AtomicU64::new(0));  // AUDIT(TOD-2541 #29) open work order (do it, then delete this comment; never delete it unfixed): Replace index / 64 with slot_bit(index).0 or the bitset.rs word count; no literal 64.
         }
         if track_young {
             self.young.insert(index);
@@ -2525,7 +2525,7 @@ impl Heap {
         closure_reads: Option<&dyn ClosureReadSource>,
         full: bool,
     ) -> Vec<(Value, Value)> {
-        let full = self.start_collection(full);
+        let full = self.start_collection(full);  // AUDIT(TOD-2541 #34) open work order (do it, then delete this comment; never delete it unfixed): Split collect_with_object_roots (541 lines, complexity 67) by phase into named fns: pre-mark roots, object-root marking, carried owners, sweep, record sweep, pacing, trace; each ≤40 lines.
         // `QUENCH_TRACE=gc` reports the mark, sweep, and record-sweep times.
         let trace_started = crate::trace::Channel::Gc.on().then(std::time::Instant::now);
         // No reference to a small string's view outlives the shared borrow it came from.
@@ -3284,7 +3284,7 @@ impl Heap {
             self.remembered_marks.fill(0);
         }
         if full {
-            self.live_after_full = live;
+            self.live_after_full = live;  // AUDIT(TOD-2541 #34) open work order (do it, then delete this comment; never delete it unfixed): Move this full-collection pacing record into the pacing phase fn split out of collect_with_object_roots.
             self.live_weight_after_full = live_weight;
             self.resident_after_full = self.occupied_resident_bytes();
         }
@@ -3820,7 +3820,7 @@ impl Heap {
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 
-    /// Marks a legacy heap cell (`mark_rare_value`), the last kind a value can be.
+    /// Marks a legacy heap cell (`mark_rare_value`), the last kind a value can be.  // AUDIT(TOD-2541 #67) open work order (do it, then delete this comment; never delete it unfixed): Remove mark_legacy_cell: ordinary objects have one representation, record space, so this legacy cell arm is deleted.
     fn mark_legacy_cell<R>(&mut self, value: Value, ctx: &mut MarkCtx<'_, '_, R>)
     where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
@@ -3955,7 +3955,7 @@ impl Heap {
         ephemerons.newly_marked(value, cell, |target| mark_bits.is_marked(target), work);
     }
 
-    #[inline(always)]
+    #[inline(always)]  // AUDIT(TOD-2541 #29) open work order (do it, then delete this comment; never delete it unfixed): Route this word/bit read through slot_bit (bitset.rs) instead of index / 64 and index % 64 literals.
     fn marked(marks: &[AtomicU64], index: usize) -> bool {
         marks[index / 64].load(Ordering::Relaxed) & (1 << (index % 64)) != 0
     }
@@ -3964,7 +3964,7 @@ impl Heap {
         let mask = 1_u64 << (index % u64::BITS as usize);
         mark_word_if_new(&marks[index / u64::BITS as usize], mask)
     }
-    #[cfg(debug_assertions)]
+    #[cfg(debug_assertions)]  // AUDIT(TOD-2541 #29) open work order (do it, then delete this comment; never delete it unfixed): Route this debug word/bit read through slot_bit (bitset.rs) instead of index / 64 and index % 64 literals.
     fn marked_words(marks: &[u64], index: usize) -> bool {
         marks[index / 64] & (1 << (index % 64)) != 0
     }

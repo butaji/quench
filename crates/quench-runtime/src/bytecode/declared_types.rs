@@ -10,7 +10,7 @@ mod shift;
 
 /// What a declaration of the declared environment is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
+#[repr(u8)] // AUDIT(TOD-2540 #28) open work order (do it, then delete this comment; never delete it unfixed): Define this tag enum with binary_tags! (bytecode.rs macro) so its values and iteration come from one list.
 pub(crate) enum DeclaredKind {
     Interface = 0,
     TypeAlias = 1,
@@ -28,7 +28,7 @@ pub(crate) enum DeclaredKind {
 }
 
 impl DeclaredKind {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 8] = [ // AUDIT(TOD-2540 #28) open work order (do it, then delete this comment; never delete it unfixed): Delete this hand-written ALL array; binary_tags! supplies the variant list.
         Self::Interface,
         Self::TypeAlias,
         Self::FunctionSignature,
@@ -522,7 +522,7 @@ impl DeclaredTypes {
     }
 
     /// The declared language types of instance field `name` of the class starting at
-    /// `class_start`, when the program declares one (the last declaration wins).
+    /// `class_start`, when the program declares one (the last declaration wins). // AUDIT(TOD-2540 #41) open work order (do it, then delete this comment; never delete it unfixed): Remove this linear name scan; resolve the field's slot from the atom recorded at compile time.
     pub fn declared_field(&self, class_start: u32, name: &str) -> Option<u16> {
         self.fields
             .iter()

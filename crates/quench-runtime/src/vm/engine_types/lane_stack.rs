@@ -19,7 +19,7 @@ pub struct LaneStack {
     /// swept (`forget_dead_callees`).
     pub call_sites: std::cell::RefCell<
         rustc_hash::FxHashMap<usize, smallvec::SmallVec<[CallTarget; INLINE_SITE_TARGETS]>>,
-    >,
+    >,  // AUDIT(TOD-2538 #48) open work order (do it, then delete this comment; never delete it unfixed): replace this address-keyed map and the noted/linked memos with flat inline targets indexed by a slot assigned at link time.
     /// Pairs of a call record's link address and a callee its `call_sites` record holds, direct-mapped
     /// (`noted_slot`): a polymorphic site's steady state re-notes the callees it alternates between, and
     /// a hit here skips the map. Any callee leaving a record empties it.

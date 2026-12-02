@@ -110,7 +110,7 @@ impl WideInstruction {
         self.a = value;
     }
 
-    #[allow(dead_code)]
+    #[allow(dead_code)]  // AUDIT(TOD-2545 #58) open work order (do it, then delete this comment; never delete it unfixed): delete this allow and every other dead_code allow in this file, then cargo check quench-runtime and keep only the allows the compiler still flags.
     #[inline]
     pub(crate) fn set_b(&mut self, value: u16) {
         self.b = value;

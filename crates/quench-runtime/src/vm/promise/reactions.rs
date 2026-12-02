@@ -84,7 +84,7 @@ impl Vm {
 
     /// The `then` a resolution reads from promise `value` (`PromiseThenMemo`), where the memo
     /// holds for it: one layout compare, an epoch compare and a cell's instead of the read.
-    #[inline(always)]
+    #[inline(always)]  // AUDIT(TOD-2538 #54) open work order (do it, then delete this comment; never delete it unfixed): drop the per-use intrinsic_epoch compare; subscribe the memo to the intrinsic set via code_dependencies and retire it on change.
     fn memoized_resolution_then(&self, value: Value) -> Option<Value> {
         let memo = self.promise_then_memo.get()?;
         let object = &self.heap.promise(value)?.object;

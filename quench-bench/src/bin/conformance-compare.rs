@@ -280,7 +280,7 @@ fn repository() -> PathBuf {
 }
 
 fn test262_cases(options: &Options) -> Result<(Vec<Case>, usize), String> {
-    let root = repository().join("tests/test262/test");
+    let root = repository().join("tests/test262/test");  // AUDIT(TOD-2545 #50) open work order (do it, then delete this comment; never delete it unfixed): delete this discovery and call the quench-test262 discovery API instead of reimplementing it.
     let mut files = Vec::new();
     collect(&root, "js", &mut files)?;
     files.retain(|path| !path.to_string_lossy().ends_with("_FIXTURE.js"));
@@ -407,7 +407,7 @@ fn environment(engine: usize, options: &Options) -> Vec<CString> {
         .collect()
 }
 
-/// Starts `argv` with `posix_spawn`; stdin and stdout are `/dev/null`, stderr is `stderr`.
+/// Starts `argv` with `posix_spawn`; stdin and stdout are `/dev/null`, stderr is `stderr`.  // AUDIT(TOD-2545 #50) open work order (do it, then delete this comment; never delete it unfixed): delete this spawn and call the quench-test262 bounded-process spawn primitive instead.
 fn spawn(argv: &[String], environment: &[CString], stderr: &Path) -> Result<libc::pid_t, String> {
     let arguments = c_arguments(argv)?;
     let argv = null_terminated_pointers(&arguments);

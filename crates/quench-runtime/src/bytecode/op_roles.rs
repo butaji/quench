@@ -97,7 +97,7 @@ macro_rules! op_table {
 }
 
 /// A per-op set: `true` where the row predicate holds.
-pub(crate) type OpSet = [bool; OPCODE_COUNT];
+pub(crate) type OpSet = [bool; OPCODE_COUNT]; // AUDIT(TOD-2540 #25) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool array with crate::bitset::BitSet over OPCODE_COUNT bits, one bit per opcode.
 
 /// Builds an `OpSet` from a predicate over each op's rows. The predicate is a `const` expression,
 /// so every set is fixed at compile time and no list of ops can fall behind the rows.

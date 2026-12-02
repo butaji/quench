@@ -71,7 +71,7 @@ enum TagState {
     PassedToOpenSsl,
 }
 
-/// One cipher or decipher operation.
+/// One cipher or decipher operation.  // AUDIT(TOD-2543 #40) open work order (do it, then delete this comment; never delete it unfixed): replace the context-option and finalized flags with one enum Lifecycle { Active(CipherCtx state), Finalized }.
 pub(crate) struct CipherState {
     /// The context, until `final()`.
     context: Option<CipherCtx>,

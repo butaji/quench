@@ -7,8 +7,8 @@ pub(super) struct Scanned {
     pub(super) records: Vec<LaneInstruction>,
     /// Per instruction: the general path executes it, and its record reads
     /// the accumulator.
-    pub(super) exits: Vec<bool>,
-    pub(super) reads_accumulator: Vec<bool>,
+    pub(super) exits: Vec<bool>,  // AUDIT(TOD-2539 #14) open work order (do it, then delete this comment; never delete it unfixed): Store exits as a bitset, one bit per record, instead of Vec<bool>.
+    pub(super) reads_accumulator: Vec<bool>,  // AUDIT(TOD-2539 #14) open work order (do it, then delete this comment; never delete it unfixed): Delete this field; derive reads_accumulator from accumulator_registers != NO_ACCUMULATOR instead of storing it.
     /// Per instruction: the register whose value a record reading the accumulator reads
     /// there, `NO_ACCUMULATOR` for a record that reads none.
     pub(super) accumulator_registers: Vec<u16>,
