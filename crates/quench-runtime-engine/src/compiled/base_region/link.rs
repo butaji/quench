@@ -516,16 +516,12 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
     let (mut leaves, failed) = Leaves::open(layout)?;
     let targets = branch_targets(layout, &mut leaves, &starts, &parts, n, g)?;
     let (body_exits, routines) = exit_targets(layout, &body, (g, g + n), &mut leaves)?;
-    super::super::checks_certificate::b_jit_exits(
-        layout.id,
-        matches!(layout.ending, Ending::Region),
-        body_exits.iter().map(Vec::len).sum(),
-    );
+    certify_exits(layout, &body_exits);
     let stubs = link_stubs(layout, planned, g, &starts)?;
-    let jump = leave_row(jump_row());
     let (holes, proven_at) = hole_words(&entry, &body, leaves.0.len(), &stubs, &proven);
     let failed_row = g + n + failed;
     let mut rows = placed_rows(&entry, &body, &leaves, &holes, &targets, failed_row);
+    let jump = leave_row(jump_row());
     let jumps = place_stubs(&mut rows, &stubs, &jump, &holes, failed_row);
     let proven_row = rows.len();
     place_proven(&proven, &mut rows, &holes, proven_at)?;
@@ -542,14 +538,22 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
         &jumps,
         (failed_row, proven_row),
     )?;
-    let entries = linked_entries(layout, planned, &starts, &offsets, g);
     Ok(Linked {
         code,
         resumes: ResumeTable::of(thunk, &stubs, &jumps, &offsets)?,
-        entries,
+        entries: linked_entries(layout, planned, &starts, &offsets, g),
         symbols: sites,
         number_guards: proven.as_ref().map_or(u64::MAX, |_| guard_mask(&entry)),
     })
+}
+
+/// Certifies the body's exit count for the b-jit exits census (`checks_certificate::b_jit_exits`).
+fn certify_exits<T>(layout: &Layout, body_exits: &[Vec<T>]) {
+    super::super::checks_certificate::b_jit_exits(
+        layout.id,
+        matches!(layout.ending, Ending::Region),
+        body_exits.iter().map(Vec::len).sum(),
+    );
 }
 
 #[path = "link/linking.rs"]
