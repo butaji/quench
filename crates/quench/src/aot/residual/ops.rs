@@ -193,7 +193,7 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
         .rank()
         .zip(right.rank())
         .map(|(a, b)| a.max(b))
-        .ok_or("a comparison of non-numbers")?;
+        .ok_or_else(|| format!("a comparison of {left:?} and {right:?}"))?;
     let known = [
         B::LessThan,
         B::LessEqualThan,
@@ -234,17 +234,29 @@ pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
 
 /// The kinds binary operator `operator` reads its two operands as (`numeric`), where `+` of an int32 or `undefined`
 /// (`Val::Optional`) and a Number is a Number too: with no string or object on either side, ToPrimitive leaves both
-/// as they are and `+` adds (`undefined` NaN).
+/// as they are and `+` adds (`undefined` NaN). An equality of an int32-or-absent and a Number is the binary64
+/// comparison too: `undefined` and `null` equal no Number, strictly or loosely, as their NaN equals none.
 pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val) {
     let (left, right) = (numeric(operator, left), numeric(operator, right));
+    let equalities = [
+        B::StrictEquality,
+        B::StrictInequality,
+        B::Equality,
+        B::Inequality,
+    ];
     let adds = |kind: &Val, other: &Val| {
         operator == B::Addition as u32
             && matches!(kind, Val::Optional(_, false))
             && !matches!(other, Val::Date | Val::Optional(_, true))
             && numeric(B::Subtraction as u32, other).rank().is_some()
     };
+    let equals = |kind: &Val, other: &Val| {
+        equalities.iter().any(|op| *op as u32 == operator)
+            && matches!(kind, Val::Optional(..))
+            && other.rank().is_some()
+    };
     let as_number = |kind: Val, other: &Val| {
-        if adds(&kind, other) {
+        if adds(&kind, other) || equals(&kind, other) {
             Val::Number
         } else {
             kind

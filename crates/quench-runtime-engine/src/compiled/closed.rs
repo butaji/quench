@@ -444,13 +444,17 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> (ir::Value, Rep) {
         constant_word(stage, constant.value)
     }
-    /// A boolean's truthiness is its byte; a word's (an object's address, 0 for `null`) whether it is not 0; any
-    /// other representation's is no Static fact here.
+    /// A boolean's truthiness is its byte; a word's (an object's address, 0 for `null`) and an int32's whether it is
+    /// not 0; a binary64's whether it is neither 0 nor NaN (`number_machine::number_truthy`); a value the build holds
+    /// whole has no word here.
     fn truthiness(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> Option<ir::Value> {
         match self.operand(stage, Operand::register(register))? {
             (word, Rep::Byte) => Some(word),
-            (word, Rep::Word) => Some(stage.ne_imm(word, 0u64)),
-            _ => None,
+            (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
+            (number, Rep::Float64) => Some(quench_runtime::staged::number_machine::number_truthy(
+                stage, number,
+            )),
+            (_, Rep::Static) => None,
         }
     }
     fn branch(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> Flow {
