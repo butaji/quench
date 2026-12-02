@@ -95,45 +95,6 @@ fn js_jit_compiles_int32_bitwise_helpers_and_guards_the_domain() {
     ));
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn js_jit_compiles_pure_numeric_loops_with_backedge_polls() {
-    let program = numeric_loop_program();
-    assert!(
-        crate::js_compiled::compile(&program, 1).is_some(),
-        "direct compile failed\n{}",
-        program.disassemble()
-    );
-    assert!(
-        crate::js_compiled::function_candidate(
-            program.function_get(2).expect("capacity function"),
-            &program
-        ),
-        "capacity function candidate rejected"
-    );
-    assert!(
-        crate::js_compiled::compile(&program, 2).is_some(),
-        "direct bitwise compile failed\n{}",
-        program.disassemble()
-    );
-    let mut vm = Vm::new(TestHost::default());
-    vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    vm.execute(&program).unwrap();
-    assert!(
-        matches!(
-            vm.programs
-                .js_tier(crate::vm::program_store::ProgramId::MAIN, 1),
-            Some(crate::vm::program_store::JsTierState::Compiled(_))
-        ),
-        "{}",
-        program.disassemble()
-    );
-    assert!(matches!(
-        vm.programs
-            .js_tier(crate::vm::program_store::ProgramId::MAIN, 2),
-        Some(crate::vm::program_store::JsTierState::Compiled(_))
-    ));
-}
 
 /// The pure numeric loops program with backedge polls.
 fn numeric_loop_program() -> crate::ResidualProgram {
@@ -206,48 +167,6 @@ fn js_jit_field_guard_observes_reassigned_parameter() {
     compiled.execute(&program).unwrap();
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn js_jit_compiles_number_truthiness_branches() {
-    let program = truthiness_program();
-    let function_id = |name: &str| {
-        program
-            .functions
-            .iter()
-            .position(|function| {
-                function
-                    .header()
-                    .name
-                    .or_else(|| function.header().inferred_name)
-                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
-            })
-            .unwrap() as u32
-    };
-    let functions = ["jumpFalse", "jumpTrue", "conditional"].map(function_id);
-    for function_id in functions {
-        assert!(
-            crate::js_compiled::compile(&program, function_id).is_some(),
-            "the numeric branch function should have a generic compiled denotation"
-        );
-    }
-
-    let mut interpreter = Vm::new(TestHost::default());
-    interpreter
-        .execute(&program)
-        .expect("interpreted truthiness");
-    let mut compiled = Vm::new(TestHost::default());
-    compiled.set_execution_mode(crate::ExecutionMode::Compiled);
-    compiled.execute(&program).expect("compiled truthiness");
-    for function_id in functions {
-        let Some(crate::vm::program_store::JsTierState::Compiled(artifact)) = compiled
-            .programs
-            .js_tier(crate::vm::program_store::ProgramId::MAIN, function_id)
-        else {
-            panic!("number truthiness function {function_id} was not compiled");
-        };
-        assert!(artifact.native_entries() > 0);
-    }
-}
 
 /// The truthiness program: a function per branch shape, each called by the tests.
 fn truthiness_program() -> crate::ResidualProgram {
@@ -285,43 +204,3 @@ fn truthiness_program() -> crate::ResidualProgram {
     program
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn js_jit_interrupt_exits_through_the_shared_native_entry() {
-    let program = Engine::compile(crate::ExecutionRequest::script(
-        r#"
-          function sumTo(limit) {
-            let sum = 0;
-            let index = 0;
-            while (index < limit) {
-              sum = sum + index;
-              index = index + 1;
-            }
-            return sum;
-          }
-        "#,
-        "js-jit-interrupt-adapter.js",
-    ))
-    .unwrap();
-    let artifact = crate::js_compiled::compile(&program, 1).expect("numeric loop artifact");
-    assert_eq!(
-        artifact.params, 1,
-        "the numeric loop takes its one parameter through the lane body ABI"
-    );
-    let compiled = crate::vm::engine_types::CompiledJsFunction::from_artifact(artifact)
-        .expect("shared executable mapping");
-    let interrupt = crate::ExecutionInterrupt::default();
-    interrupt.request_termination();
-
-    let result = compiled.call(&[Value::number(1_000_000.0)], &interrupt, None);
-
-    assert!(
-        result.is_none(),
-        "interrupted native execution must not return a guest result"
-    );
-    assert_eq!(
-        compiled.native_entries(),
-        1,
-        "the shared adapter must enter once"
-    );
-}

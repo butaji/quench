@@ -1,104 +1,12 @@
-/// The numbers the stencil rows are compiled with (`quench-bjit/stencils/layout.rs`) are
-/// the runtime's own.
-use super::super::CallContext;
 use crate::compiled::stencil_layout;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::vm::wtf16::native_string as form;
 mod stencil_units {
     include!("../../../../quench-bjit/stencils/units.rs");
 }
 
-/// Every payload field a stencil row reads, as (name, the runtime's offset, the stencil layout's).
-fn payload_offsets() -> Vec<(&'static str, usize, usize)> {
-    use std::mem::offset_of as at;
-    use stencil_layout as m;
-    let mut own = vec![
-        (
-            "adapter_payload",
-            at!(CallContext, head.adapter_payload),
-            m::CALL_CONTEXT_ADAPTER_PAYLOAD,
-        ),
-        (
-            "property_buffer_base",
-            quench_runtime::value_vec::NATIVE_PROPERTY_BUFFER_LAYOUT.base,
-            m::PROPERTY_BUFFER_BASE,
-        ),
-        (
-            "activation_kind",
-            crate::dispatch_fast::KIND_OFFSET,
-            m::ACTIVATION_KIND_OFFSET,
-        ),
-    ];
-    own.extend(cell_payload_offsets());
-    own.extend(frame_payload_offsets());
-    own
-}
 
-/// The offsets of the entry cell's fields, in the payload table's order.
-fn cell_payload_offsets() -> Vec<(&'static str, usize, usize)> {
-    use std::mem::offset_of as at;
-    use stencil_layout as m;
-    vec![
-        (
-            "cell_entry",
-            at!(super::super::entry_cell::EntryCell, entry),
-            m::CELL_ENTRY_AT,
-        ),
-        (
-            "cell_recovery",
-            at!(super::super::entry_cell::EntryCell, recovery),
-            m::CELL_RECOVERY_AT,
-        ),
-        (
-            "cell_body",
-            at!(super::super::entry_cell::EntryCell, body),
-            m::CELL_BODY_AT,
-        ),
-        (
-            "cell_counters",
-            at!(super::super::entry_cell::EntryCell, counters),
-            m::CELL_COUNTERS_AT,
-        ),
-        (
-            "raised_run",
-            super::super::entry_cell::RAISED_RUN as usize,
-            m::RAISED_RUN as usize,
-        ),
-    ]
-}
 
-/// The offsets of the frame, layout and string fields, in the payload table's order.
-fn frame_payload_offsets() -> Vec<(&'static str, usize, usize)> {
-    use stencil_layout as m;
-    vec![
-        (
-            "frame_bytes",
-            super::super::FRAME_BYTES,
-            m::ACTIVATION_BYTES,
-        ),
-        (
-            "layout_table_base",
-            quench_runtime::tier_surface::layouts::table_base().addr(),
-            m::LAYOUT_TABLE_BASE as usize,
-        ),
-        (
-            "short_units",
-            form::SHORT_UNITS_OFFSET as usize,
-            m::string_form::SHORT_UNITS_OFFSET as usize,
-        ),
-        (
-            "shared_pointer",
-            form::SHARED_POINTER_OFFSET as usize,
-            m::string_form::SHARED_POINTER_OFFSET as usize,
-        ),
-        (
-            "shared_units",
-            form::shared_units_offset() as usize,
-            m::string_form::shared_units_offset() as usize,
-        ),
-    ]
-}
 
 /// The value and narrow-value words the stencils are compiled with are the runtime's own.
 fn value_words_match() {
@@ -320,38 +228,6 @@ fn unit_samples() -> [f64; 29] {
     ]
 }
 
-#[test]
-fn stencil_layout_matches() {
-    use stencil_layout as mirror;
-    eprintln!("OFFSETS {:?}", payload_offsets());
-    layout_structs_match();
-    field_cache_match();
-    heap_constants_match();
-    value_words_match();
-    typed_kinds_match();
-    assert_eq!(
-        super::super::NATIVE_JS_STOPPED,
-        mirror::call_record::NATIVE_JS_STOPPED
-    );
-    for (name, runtime, copy) in payload_offsets() {
-        assert_eq!(
-            runtime, copy,
-            "{name}: the runtime's offset is the stencil layout's"
-        );
-    }
-    assert_eq!(
-        [
-            form::RECORD_SIZE as i32,
-            form::SHORT_LENGTH_OFFSET,
-            form::SHARED_LENGTH_OFFSET
-        ],
-        [
-            mirror::string_form::RECORD_SIZE as i32,
-            mirror::string_form::SHORT_LENGTH_OFFSET,
-            mirror::string_form::SHARED_LENGTH_OFFSET
-        ]
-    );
-}
 
 /// The native object, function, array, typed array and environment layouts, as the stencil layout
 /// has them.

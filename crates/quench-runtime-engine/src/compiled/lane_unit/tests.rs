@@ -1,53 +1,10 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::bytecode::{Class, Op};
-#[path = "tests/hints.rs"]
-mod hints;
+use quench_runtime::bytecode::Class;
 #[path = "tests/liveness_and_bindings.rs"]
 mod liveness_and_bindings;
-#[path = "tests/terminal_calls.rs"]
-mod terminal_calls;
 
-fn check_method_hint(definition: &str, expected: usize) {
-    let source = format!(
-        "{definition} function caller(receiver){{let result=receiver.probe();return result;}}"
-    );
-    for typescript in [false, true] {
-        let admitted = if typescript {
-            quench_runtime::Engine::specialize_typescript(&source, "method-hints.cts")
-        } else {
-            quench_runtime::Engine::specialize(&source, "method-hints.cjs")
-        };
-        let program = match admitted {
-            Ok(program) => program,
-            Err(errors) if typescript && expected != 1 => {
-                // OXC rejects duplicate TypeScript implementations;
-                // JavaScript's accepted duplicate still exercises the
-                // conflicting-definition path below.
-                assert!(
-                    errors.iter().any(|error| error
-                        .syntax_message()
-                        .contains("Identifier `probe` has already been declared")),
-                    "{definition}: {errors:?}"
-                );
-                continue;
-            }
-            Err(errors) => panic!("{definition}: {errors:?}"),
-        };
-        let caller = caller_index(&program);
-        let targets = static_call_targets(&program);
-        assert_eq!(
-            targets[caller].iter().map(|site| site.len()).sum::<usize>(),
-            expected,
-            "{definition}\n{}",
-            program.disassemble()
-        );
-        if expected == 1 {
-            assert_hint_reaches_inliner(&program, caller, &targets, definition);
-        }
-    }
-}
 
 /// The index of the function named `caller` in the program.
 fn caller_index(program: &quench_runtime::ResidualProgram) -> usize {

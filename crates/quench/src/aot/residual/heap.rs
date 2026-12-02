@@ -53,6 +53,9 @@ pub(super) struct Facts {
     pub(super) boxed: Vec<bool>,
     /// The entry function, the module body.
     pub(super) entry: u32,
+    /// Whether the stores have settled: a round reached the fixpoint with every store the program makes joined, so a
+    /// field no store writes is absent from its class, and an object's read of it is `undefined` (`load_field`).
+    pub(super) settled: bool,
 }
 
 /// The word of a grown array's record that holds its length, an int32.
@@ -78,6 +81,7 @@ impl Facts {
             sized: Vec::new(),
             boxed: vec![false; functions],
             entry,
+            settled: false,
         }
     }
 
@@ -722,16 +726,27 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         Val::Object(class) | Val::Ref(class) | Val::Nullish(Some(class))
             if cx.facts.size(*class) < NULL_FAULT_BYTES =>
         {
-            Ok(cx
-                .facts
-                .field(*class, atom)
-                .map_or(Val::Unset, |(_, kind)| kind.clone()))
+            Ok(match cx.facts.field(*class, atom) {
+                Some((_, kind)) => kind.clone(),
+                // A non-null object's field no store writes, once every store is joined, and that `Object.prototype`
+                // does not hold: absent, so `undefined` (no load; a maybe-null object's read keeps its fault).
+                None if cx.facts.settled
+                    && matches!(base, Val::Object(_))
+                    && cx.program.atoms.get(atom as usize).is_some_and(|name| {
+                        !quench_runtime::vm::native_rows::object_prototype_has(name)
+                    }) =>
+                {
+                    Val::Undefined
+                }
+                None => Val::Unset,
+            })
         }
         Val::Union(classes) => super::union::load_field(cx.facts, classes, atom),
         // An array literal's length, and its `push`, a Static method of the array.
         Val::Array(function, pc) => match cx.program.atoms.get(atom as usize) {
             Some("length") => Ok(Val::Length((*function, *pc))),
             Some("push") => Ok(Val::Push((*function, *pc))),
+            Some("join") => Ok(Val::Join((*function, *pc))),
             name => Err(format!("the field {name:?} of an array")),
         },
         // `undefined`'s word is 0 as `null`'s is (`Homes::read`): its field read faults the same.
@@ -984,7 +999,7 @@ pub(super) fn mark_regions(
             .params
             .iter()
             .chain([&kinds.this, &kinds.returns])
-            .any(Val::is_pointer);
+            .any(|kind| kind.is_pointer() || kind.held_bytes());
         kinds.region = constructs && !carries;
     }
     // A function that pushes, formats a Number or keeps an environment record, or calls one that may, owns nothing:
@@ -1014,17 +1029,27 @@ fn pushing(
                 return (push, callees, any);
             };
             for (pc, instruction) in bodies.code(index as u32).iter().enumerate() {
+                let Some(Some(state)) = kinds.states.get(pc) else {
+                    continue;
+                };
+                // An error's text in a concatenation is arena memory too (`Emitter::error_text`).
+                if instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::BinaryOperator
+                    && [instruction.operand_b(), instruction.operand_c()].iter().any(|operand| {
+                        operand
+                            .register_index()
+                            .is_some_and(|register| state.get(usize::from(register)) == Some(&Val::Failure))
+                    })
+                {
+                    push = true;
+                }
                 if instruction.op().control_flow_layout()
                     != quench_runtime::bytecode::ControlFlowLayout::Call
                 {
                     continue;
                 }
-                let Some(Some(state)) = kinds.states.get(pc) else {
-                    continue;
-                };
                 match state.get(usize::from(instruction.register_b())) {
                     // A push's values and a Number method's text are arena memory that outlives the call.
-                    Some(Val::Push(_) | Val::NumberMethod(_)) => push = true,
+                    Some(Val::Push(_) | Val::Join(_) | Val::NumberMethod(_)) => push = true,
                     Some(Val::Closure(function) | Val::Bound(function)) => callees.push(*function),
                     Some(Val::Method(_)) => any = true,
                     _ => {}

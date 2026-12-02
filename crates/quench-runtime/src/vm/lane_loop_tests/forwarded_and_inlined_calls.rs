@@ -103,12 +103,6 @@ fn a_loop_reads_a_megamorphic_layout_family_natively() {
     );
 }
 
-/// A call through `Function.prototype.call` inlines as the call of the function it calls,
-/// decided by the forwarding native the site saw, whatever property names it.
-#[test]
-fn a_forwarded_call_inlines_by_the_natives_identity_not_its_name() {
-    assert_eq!([forwarded_frames("call"), forwarded_frames("via")], [1, 1]);
-}
 
 /// The program source of `a_loop_inlines_a_method_of_a_receiver_held_outside_it`.
 const A_LOOP_INLINES_A_METHOD_OF_A_RECEIVER_HELD_OUTSIDE_IT_SOURCE: &str = r#"

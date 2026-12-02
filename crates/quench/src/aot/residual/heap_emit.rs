@@ -43,6 +43,10 @@ impl Emitter<'_, '_> {
                 (None, false) if *kind == Val::Boolean => {
                     Held::Boolean(next.next().ok_or("a parameter without its value")?)
                 }
+                (None, false) if kind.held_bytes() => Held::Bytes(
+                    next.next().ok_or("a parameter without its bytes")?,
+                    next.next().ok_or("a parameter without its length")?,
+                ),
                 _ => continue,
             };
             self.write(slot, kind, held);
@@ -389,7 +393,7 @@ impl Emitter<'_, '_> {
         let result = self.after(pc)?[usize::from(instruction.result_register())].clone();
         if matches!(
             result,
-            Val::Closure(_) | Val::Prototype(_) | Val::Method(_) | Val::Push(_)
+            Val::Closure(_) | Val::Prototype(_) | Val::Method(_) | Val::Push(_) | Val::Join(_)
         ) {
             return Ok(FieldAt::Known(None));
         }
@@ -457,6 +461,12 @@ impl Emitter<'_, '_> {
                 Val::Int(_) => Some((self.edge_call(Edge::ArgumentCount, &[])[0], Rep::Int32)),
                 _ => None,
             }));
+        }
+        // A field the object's class lacks reads `undefined` (`heap::load_field`): Static, no load.
+        if result == Val::Undefined
+            && kind.class().is_some_and(|class| self.module.analysis.facts.field(class, atom).is_none())
+        {
+            return Ok(FieldAt::Known(None));
         }
         let (offset, field) = self.field_of(&kind, atom)?;
         // A field every write fills with one value the build holds whole folds, as its stores do.
@@ -683,7 +693,7 @@ impl Emitter<'_, '_> {
             .chain(this.filter(|_| callee.this.is_pointer()))
             .collect();
         for (at, param) in callee.params.iter().enumerate() {
-            if param.held_rank().is_none() && !param.is_pointer() && *param != Val::Boolean {
+            if param.held_rank().is_none() && !param.is_pointer() && *param != Val::Boolean && !param.held_bytes() {
                 continue;
             }
             let held = match window.count > at as u16 {
@@ -694,11 +704,12 @@ impl Emitter<'_, '_> {
                 }
                 false => Held::Known,
             };
-            arguments.push(match (held, param.held_rank()) {
-                (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
-                (Held::Pointer(value) | Held::Boolean(value), None) => value,
+            match (held, param.held_rank()) {
+                (Held::Number(value, from), Some(rank)) => arguments.push(self.widen(value, from, rank)),
+                (Held::Pointer(value) | Held::Boolean(value), None) => arguments.push(value),
+                (Held::Bytes(bytes, length), None) => arguments.extend([bytes, length]),
                 _ => return Err(format!("a parameter of {param:?} passed another kind")),
-            });
+            }
         }
         let name = self
             .b
@@ -722,6 +733,9 @@ impl Emitter<'_, '_> {
             Some(handler) => self.protected_call(callee_ref, &arguments, handler)?,
             None => code::call(self.b, callee_ref, &arguments),
         };
+        if let [bytes, length] = result[..] {
+            return Ok(Held::Bytes(bytes, length));
+        }
         let result = result.first().copied();
         Ok(match (callee.returns.held_rank(), result) {
             (Some(rank), Some(value)) => Held::Number(value, rank),

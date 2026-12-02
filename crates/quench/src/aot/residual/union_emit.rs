@@ -142,12 +142,19 @@ impl Emitter<'_, '_> {
         if let Some(ty) = param {
             self.b.append_block_param(merge, ty);
         }
+        if returns.held_bytes() {
+            self.b.append_block_param(merge, self.module.pointer);
+            self.b.append_block_param(merge, self.module.pointer);
+        }
         merge
     }
 
     /// The value a dispatch's arms joined at `merge`, as `returns` holds it.
     fn merged(&mut self, merge: ir::Block, returns: &Val) -> Held {
         self.b.switch_to_block(merge);
+        if let [bytes, length] = self.b.block_params(merge)[..] {
+            return Held::Bytes(bytes, length);
+        }
         let value = self.b.block_params(merge).first().copied();
         match (value, returns.held_rank()) {
             (Some(value), Some(rank)) => Held::Number(value, rank),
@@ -169,6 +176,10 @@ impl Emitter<'_, '_> {
         let value = match (held, returns.held_rank()) {
             (Held::Number(value, from), Some(rank)) => Some(self.widen(value, from, rank)),
             (Held::Pointer(value) | Held::Boolean(value), None) => Some(value),
+            (Held::Bytes(bytes, length), None) => {
+                code::jump(self.b, merge, &[bytes, length]);
+                return Ok(());
+            }
             (Held::Known, None) => None,
             _ => return Err("a dispatch's functions that return unlike values".into()),
         };

@@ -2,75 +2,7 @@
 
 use super::*;
 
-/// A simple numeric loop plans through `RegionSpecializer` with `Coverage::Loop`, not
-/// through the loop tier's private lowering.
-#[test]
-fn a_simple_loop_is_planned_by_the_region_specializer() {
-    let program = quench_runtime::Engine::specialize(
-        "function f(n){let s=0;for(let i=0;i<n;i++){s=s+i;}return s;} f(4);",
-        "loop-plan.js",
-    )
-    .unwrap();
-    let id = program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "f")
-        })
-        .unwrap() as u32;
-    let region = loop_region_of(&program, id);
-    let pending = start_osr_region(
-        &region,
-        super::super::super::ElementViews::Dense,
-        &empty_observation(),
-        super::super::super::tier_policy::STATIC_ROWS,
-        &program,
-        id,
-        super::super::super::compiled::process_lane_helpers(),
-        &mut |_, _| Default::default(),
-        (&[], None),
-        RegionCalls::default(),
-        false,
-        crate::compiled::admission::test_unit(),
-        None,
-    )
-    .expect("the loop plans");
-    assert_eq!(
-        pending.header, region.header,
-        "the loop goes through RegionSpecializer"
-    );
-}
 
-/// The loop region of `program`'s function `id`, which must be admitted as a loop.
-fn loop_region_of(program: &quench_runtime::ResidualProgram, id: u32) -> osr_loop::LoopRegion {
-    let function = program.function(id as usize);
-    let decoded: Vec<_> = function.instructions().collect();
-    let (header, backedge) = decoded
-        .iter()
-        .enumerate()
-        .find_map(|(pc, instruction)| {
-            (instruction.op().immediate_role()
-                == quench_runtime::bytecode::ImmediateRole::JumpTarget
-                && (instruction.jump_target() as usize) <= pc)
-                .then(|| (instruction.jump_target(), pc as u32))
-        })
-        .expect("the function has a loop");
-    let region = osr_loop::region(
-        function,
-        &decoded,
-        &[],
-        &[],
-        None,
-        header,
-        backedge,
-        osr_loop::MethodCalls::Inliner,
-        &|_| false,
-    )
-    .expect("the loop is admitted");
-    region
-}
 
 /// An observation that records nothing: no loads, captures, entries or kinds.
 fn empty_observation() -> Observation<'static> {

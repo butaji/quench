@@ -31,8 +31,6 @@ mod inlining;
 pub(crate) mod static_hints;
 #[path = "lane_unit/weights.rs"]
 pub(crate) mod weights;
-#[cfg(test)]
-pub(crate) use static_hints::static_call_targets;
 
 pub(crate) use quench_runtime::vm::engine_types::CalleeBinding;
 

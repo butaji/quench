@@ -193,7 +193,7 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
         .rank()
         .zip(right.rank())
         .map(|(a, b)| a.max(b))
-        .ok_or("a comparison of non-numbers")?;
+        .ok_or_else(|| format!("a comparison of {left:?} and {right:?}"))?;
     let known = [
         B::LessThan,
         B::LessEqualThan,
@@ -234,17 +234,29 @@ pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
 
 /// The kinds binary operator `operator` reads its two operands as (`numeric`), where `+` of an int32 or `undefined`
 /// (`Val::Optional`) and a Number is a Number too: with no string or object on either side, ToPrimitive leaves both
-/// as they are and `+` adds (`undefined` NaN).
+/// as they are and `+` adds (`undefined` NaN). An equality of an int32-or-absent and a Number is the binary64
+/// comparison too: `undefined` and `null` equal no Number, strictly or loosely, as their NaN equals none.
 pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val) {
     let (left, right) = (numeric(operator, left), numeric(operator, right));
+    let equalities = [
+        B::StrictEquality,
+        B::StrictInequality,
+        B::Equality,
+        B::Inequality,
+    ];
     let adds = |kind: &Val, other: &Val| {
         operator == B::Addition as u32
             && matches!(kind, Val::Optional(_, false))
             && !matches!(other, Val::Date | Val::Optional(_, true))
             && numeric(B::Subtraction as u32, other).rank().is_some()
     };
+    let equals = |kind: &Val, other: &Val| {
+        equalities.iter().any(|op| *op as u32 == operator)
+            && matches!(kind, Val::Optional(..))
+            && other.rank().is_some()
+    };
     let as_number = |kind: Val, other: &Val| {
-        if adds(&kind, other) {
+        if adds(&kind, other) || equals(&kind, other) {
             Val::Number
         } else {
             kind
@@ -577,8 +589,10 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
         (Val::Argv, index) if index.rank().is_some() => Ok(Val::Argument),
         // At an index the build fixes, the element there; at one a range bounds, the join of those it may read.
         // A growing array's index must be one a comparison bounded below its length (`Val::Below`).
-        (Val::Array(function, pc), Val::Int(_)) if cx.facts.grown((function, pc)).is_some() => {
-            Err("an index of a growing array no comparison bounded below its length".into())
+        // A growing array at a key no comparison bounded below its length: one of its values where the key names
+        // one, else `undefined` (`Emitter::unbounded_element_plan` tests it against the length word).
+        (Val::Array(function, pc), Val::Int(_) | Val::Number) if cx.facts.grown((function, pc)).is_some() => {
+            Ok(cx.facts.values((function, pc)).join(&Val::Undefined))
         }
         // An int32 in the literal's bounds, or absent (`undefined`, `null`: no element's name), reads one of the
         // elements it may name, or `undefined` (`Val::Optional`).
@@ -607,14 +621,30 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
                     .element((function, pc), index)
                     .cloned()
                     .unwrap_or(Val::Unset)),
-                None => super::union::masked_element(cx, (function, pc), masked(range)?),
+                None if masked_within(cx, (function, pc), range) => {
+                    super::union::masked_element(cx, (function, pc), masked(range)?)
+                }
+                // A key no fact bounds into the literal reads one of its elements where it lies inside, and
+                // `undefined` past it (`Emitter::unbounded_element_plan` tests it against the length).
+                None => Ok(cx.facts.values((function, pc)).join(&Val::Undefined)),
             }
+        }
+        // A Number key names an element where it is an integer inside the literal, else no element: `undefined`
+        // (`Emitter::unbounded_element_plan` tests both).
+        (Val::Array(function, pc), Val::Number) if cx.facts.grown((function, pc)).is_none() => {
+            Ok(cx.facts.values((function, pc)).join(&Val::Undefined))
         }
         (Val::Array(..), Val::Unset) => Ok(Val::Unset),
         // A base no round has solved yet (a field a construction this round has not published) reads nothing so far.
         (Val::Unset, _) => Ok(Val::Unset),
         (base, index) => Err(format!("an element of {base:?} at {index:?}")),
     }
+}
+
+/// Whether a key in `range` masked into a power of two stays inside the literal at `site` (`union::masked_element`).
+pub(super) fn masked_within(cx: &Context<'_>, site: (u32, u32), range: IntRange) -> bool {
+    let length = super::heap::literal_length(cx.bodies, cx.facts, site).unwrap_or(0);
+    masked(range).is_ok_and(|mask| (mask as usize) < length)
 }
 
 /// The index a register operand holds where the build fixes it: the register's only writer in
@@ -935,6 +965,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Bound(_)
         | Val::Closures(_, false)
         | Val::Push(_)
+        | Val::Join(_)
         | Val::Log
         | Val::MathFunction(_)
         | Val::NumberMethod(_)
@@ -1012,6 +1043,13 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
                 kind: value,
             }]
         }
+        // An error's ToString (`Error.prototype.toString`): its text, built where the concatenation captures it
+        // (`Emitter::error_text`).
+        Val::Failure => vec![Piece::Value {
+            pc: pc as u32,
+            side,
+            kind: Val::Bytes,
+        }],
         other => return Err(format!("a string of {other:?}")),
     })
 }
@@ -1141,6 +1179,11 @@ pub(super) fn call(
             if cx.facts.element(site, 0).is_some() {
                 return Err("a push to an array literal with elements".into());
             }
+            // A string is pushed as its string value's word (`Val::Str`, `Emitter::push`).
+            let value = match value {
+                value if value.string() || value.held_bytes() => &Val::Str,
+                value => value,
+            };
             if value.rank().is_none() && !value.is_pointer() && *value != Val::Unset {
                 return Err(format!("a push of {value:?}"));
             }
@@ -1148,6 +1191,19 @@ pub(super) fn call(
             Ok(Val::Int(
                 IntRange::bounds(1, IntRange::FULL.max).unwrap_or(IntRange::FULL),
             ))
+        }
+        // A join of an array of strings with a Static separator (`,` where none is passed): one string.
+        Val::Join(site) => {
+            match arguments.as_slice() {
+                [] | [Val::Text(_)] => {}
+                other => return Err(format!("a join with {other:?}")),
+            }
+            match cx.facts.grown(site) {
+                Some(Val::Str) => Ok(Val::Str),
+                // No push joined yet this round (a later round's may): nothing so far.
+                Some(Val::Unset) | None => Ok(Val::Unset),
+                other => Err(format!("a join of an array of {other:?}")),
+            }
         }
         Val::Unset => Ok(Val::Unset),
         callee => Err(format!("a call of {callee:?}")),

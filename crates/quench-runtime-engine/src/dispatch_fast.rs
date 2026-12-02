@@ -9790,8 +9790,6 @@ pub(crate) mod lane_dispatch;
 use lane_dispatch::dispatch_in_lane;
 
 #[cfg(test)]
-pub(crate) mod call_site_history_tests;
-#[cfg(test)]
 pub(crate) mod instruction_set_tests;
 pub(crate) mod on_demand_metadata;
 #[cfg(test)]

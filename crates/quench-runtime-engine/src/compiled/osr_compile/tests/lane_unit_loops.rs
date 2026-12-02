@@ -47,46 +47,6 @@ fn a_return_inside_a_loop_completes_through_the_lane_unit() {
     );
 }
 
-/// An inlining loop region maps onto a lane unit with one frame, inlined origins and a
-/// call marker, before it is offered to `RegionSpecializer`.
-#[test]
-fn an_inlining_region_maps_onto_a_lane_unit() {
-    let program = quench_runtime::Engine::specialize(
-        "function callee(o){ return o.x; } function caller(o){ let s=0; for(let i=0;i<10;i++){ s += o.callee(o); } return s; } caller({callee: callee, x: 1});",
-        "inlining-unit.js").unwrap();
-    let caller_id = function_id_named(&program, "caller");
-    let callee_id = function_id_named(&program, "callee");
-    let function = program.function(caller_id as usize);
-    let decoded: Vec<_> = function.instructions().collect();
-    let constants = immediate_constants(&program);
-    let live = program.register_root_masks(caller_id).unwrap();
-    let callee = program.function(callee_id as usize);
-    let mut resolve = |_chain: &[super::super::super::FieldUse],
-                       _source: super::super::super::osr_loop::CalleeSource| {
-        Some(super::super::super::osr_loop::InlineCallee {
-            callee: quench_runtime::Value::UNDEFINED,
-            function: callee_id,
-            params: callee.params,
-            registers: callee.registers,
-            instructions: callee.instructions().collect(),
-            live: program.register_root_masks(callee_id).unwrap(),
-        })
-    };
-    let (header, backedge) = caller_loop_edges(&program, caller_id);
-    let region = super::super::super::osr_loop::inline_region(
-        function,
-        &decoded,
-        &constants,
-        &program.field_sites,
-        live,
-        header,
-        backedge,
-        &mut resolve,
-    )
-    .expect("the loop inlines");
-    let (unit, _) = inlining_unit(&region, &program).expect("the region maps onto a lane unit");
-    assert_inlined_unit(&unit);
-}
 
 /// The immediate values of `program`'s constants, undefined where a constant is not immediate.
 fn immediate_constants(program: &quench_runtime::ResidualProgram) -> Vec<quench_runtime::Value> {

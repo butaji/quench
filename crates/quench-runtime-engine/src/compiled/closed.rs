@@ -35,6 +35,11 @@ pub enum Rep {
 pub trait Homes {
     /// The representation `register` holds before the step.
     fn fact(&self, register: Register) -> Rep;
+    /// The type `register`'s value is proven to have where its representation does not name it (an object's
+    /// address, a string the build holds whole), `None` where nothing finer than the representation is known.
+    fn proven_type(&self, _register: Register) -> Option<quench_runtime::typed_ir::Type> {
+        None
+    }
     /// `operand`'s value and representation (a register's, or a constant's), `None` where no word holds it.
     fn read(
         &mut self,
@@ -128,11 +133,14 @@ pub enum ElementAt {
     /// The element at a key that is an int32 in the literal's bounds or absent (`undefined` or `null`, which name no
     /// element, so the read is `undefined`): the word at `index` (the key's int32, 0 where it is absent, which every
     /// literal of a word holds), and `absent`, the word the result holds for `undefined`, where `present` is false.
+    /// A growing array's (`through`, its record's place of its values' address) reads among those values, at the
+    /// array's own record where the key is absent, so no load leaves its words.
     Optional {
         element: staged::sealed::Place,
         index: ir::Value,
         present: ir::Value,
         absent: ir::Value,
+        through: Option<staged::sealed::Place>,
     },
 }
 
@@ -398,7 +406,8 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         match self.homes.fact(register) {
             Rep::Int32 => Some(quench_runtime::typed_ir::Type::INT32),
             Rep::Float64 => Some(quench_runtime::typed_ir::Type::NUMBER),
-            Rep::Word | Rep::Byte | Rep::Static => None,
+            Rep::Word | Rep::Static => self.homes.proven_type(register),
+            Rep::Byte => None,
         }
     }
     fn read(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
@@ -438,13 +447,17 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> (ir::Value, Rep) {
         constant_word(stage, constant.value)
     }
-    /// A boolean's truthiness is its byte; a word's (an object's address, 0 for `null`) whether it is not 0; any
-    /// other representation's is no Static fact here.
+    /// A boolean's truthiness is its byte; a word's (an object's address, 0 for `null`) and an int32's whether it is
+    /// not 0; a binary64's whether it is neither 0 nor NaN (`number_machine::number_truthy`); a value the build holds
+    /// whole has no word here.
     fn truthiness(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> Option<ir::Value> {
         match self.operand(stage, Operand::register(register))? {
             (word, Rep::Byte) => Some(word),
-            (word, Rep::Word) => Some(stage.ne_imm(word, 0u64)),
-            _ => None,
+            (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
+            (number, Rep::Float64) => Some(quench_runtime::staged::number_machine::number_truthy(
+                stage, number,
+            )),
+            (_, Rep::Static) => None,
         }
     }
     fn branch(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> Flow {
@@ -644,9 +657,17 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 index,
                 present,
                 absent,
+                through,
             } => {
                 let array = self.word(stage, base);
-                let address = staged::sealed::element(stage, array, index);
+                let address = match through {
+                    Some(values) => {
+                        let values = staged::sealed::read(stage, array, values);
+                        let address = staged::sealed::element(stage, values, index);
+                        stage.select(present, address, array)
+                    }
+                    None => staged::sealed::element(stage, array, index),
+                };
                 let word = staged::sealed::read(stage, address, element);
                 Some(stage.select(present, word, absent))
             }

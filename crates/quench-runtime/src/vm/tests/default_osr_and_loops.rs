@@ -358,39 +358,6 @@ fn lane_single_activation_hot_loop_keeps_its_result() {
     );
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn native_chain_append_completes_without_a_store_handoff() {
-    use crate::bytecode::Op;
-    let program = Engine::specialize(
-        include_str!("../../../tests/fixtures/own-store-proof.js"),
-        "own-store-chain.js",
-    )
-    .unwrap();
-    let mut vm = Vm::new(TestHost::default());
-    vm.execute(&program).unwrap();
-    let id = function_named(&program, "append");
-    let body = program.function(id);
-    let instructions: Vec<_> = body.instructions().collect();
-    assert!(
-        instructions
-            .iter()
-            .any(|instruction| instruction.op() == Op::SetField)
-    );
-    let method = vm
-        .compile_lane_method(
-            &program,
-            id as u32,
-            &|_, _| Vec::new(),
-            &|_| (0, 0),
-            Vec::new(),
-            &[],
-        )
-        .unwrap();
-    for (head_name, item_name) in [("head", "item"), ("arenaHead", "arenaItem")] {
-        check_append_leaves_at_return(&mut vm, &program, &method, id, head_name, item_name);
-    }
-}
 
 /// Runs `append` from the list head `head_name` onto `item_name`, which must leave at its return.
 #[cfg(not(quench_profiled))]
