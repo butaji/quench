@@ -341,6 +341,13 @@ impl Emitter<'_, '_> {
                     ..ClosedPlans::default()
                 });
             }
+            // A read of a name no binding holds raises its ReferenceError, built here at the edge (`kinds::unbound`).
+            Some(Decoder::Proved) if kinds::raises_unbound(instruction) => {
+                return Ok(ClosedPlans {
+                    unbound: Some(self.reference_error(pc, instruction.atom_index())?),
+                    ..ClosedPlans::default()
+                });
+            }
             // A name's value is a host object or `undefined` the build holds whole (`ops::load_name`): no row reads it.
             Some(Decoder::Names) if instruction.op().loads_name() => {
                 return Ok(ClosedPlans::default())
@@ -646,6 +653,35 @@ impl Emitter<'_, '_> {
                 (bytes, code::slot_word(self.b, pointer, length_at))
             }
         };
+        Ok(self.error_record(pc, class, bytes, length))
+    }
+
+    /// The ReferenceError a read of the unbound name `atom` raises (`kinds::unbound`): its message is the engine's,
+    /// "`name` is not defined".
+    pub(super) fn reference_error(&mut self, pc: usize, atom: u32) -> Result<ir::Value, String> {
+        let name = self
+            .module
+            .program
+            .atoms
+            .get(atom as usize)
+            .ok_or("a name past the atoms")?;
+        let message = format!("{name} is not defined");
+        let pointer = self.module.pointer;
+        let length = code::constant(self.b, pointer, message.len() as i64);
+        let bytes = self.data.address(self.b, message.into_bytes(), pointer);
+        Ok(self.error_record(pc, super::host::unwind::REFERENCE_ERROR, bytes, length))
+    }
+
+    /// An error record of class word `class` (`unwind::ERROR_NAMES`) and the message of `length` bytes at `bytes`,
+    /// allocated at `pc`.
+    fn error_record(
+        &mut self,
+        pc: usize,
+        class: usize,
+        bytes: ir::Value,
+        length: ir::Value,
+    ) -> ir::Value {
+        let pointer = self.module.pointer;
         let record = self.allocate(
             pc,
             super::host::unwind::ERROR_WORDS * super::heap::FIELD_BYTES,
@@ -659,7 +695,7 @@ impl Emitter<'_, '_> {
                 value,
             );
         }
-        Ok(record)
+        record
     }
 
     /// A call of a known function with the registers of `window` and, for a constructor, its object.

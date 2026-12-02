@@ -29,6 +29,9 @@ pub enum GlobalBinding {
     Lexical {
         address: u64,
     },
+    /// A name no binding of the program's realm holds and the program never writes, proven at the edge: its read
+    /// raises the ReferenceError the frame holds for it (`GlobalFrame::global_unbound`).
+    Unbound,
 }
 
 /// The word of the global lexical binding at `address` (`GlobalBinding::Lexical`), read live; `None`, leaving at `miss`, where it holds
@@ -49,6 +52,13 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
     #[inline(always)]
     fn global_binding(&mut self, _proof: S::Proof) -> GlobalBinding {
         GlobalBinding::Dynamic
+    }
+
+    /// Define `destination` as the ReferenceError the read of the unbound name `atom` raises
+    /// (`GlobalBinding::Unbound`), which the row then raises; `None` calls out.
+    #[inline(always)]
+    fn global_unbound(&mut self, _stage: &mut S, _destination: Register, _atom: u32) -> Option<()> {
+        None
     }
 
     /// Define `destination` as the immutable global's `value`.

@@ -78,6 +78,30 @@ fn program_object(entry: &Path) -> Result<(Vec<u8>, emit::Provenance), String> {
     )
 }
 
+/// The names among `names` that no binding of the engine's realm holds: the edge proves it once, at the build, by
+/// reading each in a fresh realm of the host the engine runs a script in, where the read raises a ReferenceError.
+/// A residual program never writes a global (a global write is outside its forms), so the fact holds for its run.
+fn unbound(names: &[&str]) -> Vec<String> {
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let Ok(host) = crate::NodeHost::new(vec!["quench".into()]).with_exec_argv(Vec::new()) else {
+        return Vec::new();
+    };
+    let mut runtime = quench_runtime::Runtime::new(host);
+    names
+        .iter()
+        .filter(|name| {
+            let probe = format!(
+                "try {{ {name}; }} catch (error) {{ if (error instanceof ReferenceError) throw 0; }}"
+            );
+            quench_runtime::Engine::specialize(&probe, "unbound")
+                .is_ok_and(|program| runtime.execute(&program).is_err())
+        })
+        .map(|name| (*name).to_owned())
+        .collect()
+}
+
 /// The program of the script `entry`, wrapped as a CommonJS module is (`kinds::module_body`).
 fn specialized(entry: &Path) -> Result<quench_runtime::ResidualProgram, String> {
     let source =

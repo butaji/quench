@@ -499,23 +499,28 @@ fn intrinsic(name: &str) -> Option<Intrinsic> {
         .map(|(_, intrinsic)| *intrinsic)
 }
 
-/// The host object a global name reads.
+/// The host object a global name the residual holds reads.
+pub(super) fn host_name(name: &str) -> Option<Val> {
+    match name {
+        "process" => Some(Val::Process),
+        "console" => Some(Val::Console),
+        "Math" => Some(Val::Math),
+        name => intrinsic(name).map(Val::Constructor),
+    }
+}
+
+/// The value a global name reads: a host object the residual holds, or, for a name no binding of the realm holds
+/// (`kinds::unbound`), `undefined` under `typeof` and the ReferenceError its read raises otherwise.
 fn load_name(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, String> {
-    match cx.program.atoms.get(instruction.atom_index() as usize) {
-        Some("process") => Ok(Val::Process),
-        Some("console") => Ok(Val::Console),
-        Some("Math") => Ok(Val::Math),
-        Some(name) if intrinsic(name).is_some() => {
-            Ok(intrinsic(name).map_or(Val::Top, Val::Constructor))
-        }
-        // `typeof` of a global object's name only a web host binds reads it unresolved: `undefined`.
-        Some(name)
-            if instruction.op().loads_name_for_typeof()
-                && super::super::graph::WEB_GLOBAL_OBJECT_NAMES.contains(&name) =>
-        {
+    let atom = instruction.atom_index();
+    let name = cx.program.atoms.get(atom as usize);
+    match name.and_then(|name| host_name(name)) {
+        Some(value) => Ok(value),
+        None if super::kinds::unbound(atom) && instruction.op().loads_name_for_typeof() => {
             Ok(Val::Undefined)
         }
-        name => Err(format!("the global {name:?}")),
+        None if super::kinds::unbound(atom) => Ok(Val::Failure),
+        None => Err(format!("the global {name:?}")),
     }
 }
 

@@ -46,11 +46,11 @@ pub const FROZEN_FIELD: BindingTime = BindingTime::Static;
 
 impl GlobalBinding {
     /// What this binding leaves known: an immutable global's value and a closed program's
-    /// value are fixed at specialization, a held value or a lexical binding's address rests on a
-    /// dependency, and a dynamic binding is the lane's own read.
+    /// value are fixed at specialization, as is a name no binding holds, a held value or a lexical binding's address
+    /// rests on a dependency, and a dynamic binding is the lane's own read.
     pub const fn time(&self) -> BindingTime {
         match self {
-            Self::Constant(_) | Self::Frozen { .. } => BindingTime::Static,
+            Self::Constant(_) | Self::Frozen { .. } | Self::Unbound => BindingTime::Static,
             Self::Held { .. } | Self::Typed { .. } | Self::Lexical { .. } => BindingTime::Stable,
             Self::Dynamic => BindingTime::Dynamic,
         }

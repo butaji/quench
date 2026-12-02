@@ -708,6 +708,7 @@ fn global_row<S: NumericStage, F: NumericFrame<S>>(
             frame.global_read(stage, destination, atom, site, Type::ANY, proof)
         }
         GlobalBinding::Typed { ty } => frame.global_read(stage, destination, atom, site, ty, proof),
+        GlobalBinding::Unbound => None,
     }
 }
 
@@ -727,6 +728,15 @@ fn load_name<S: NumericStage, F: NumericFrame<S>>(
         .is_some()
     {
         return Step::Value(stage.constant(0));
+    }
+    // A name no binding holds raises its ReferenceError, which the frame holds (`GlobalBinding::Unbound`).
+    if let GlobalBinding::Unbound = frame.global_binding(proof) {
+        return match frame.global_unbound(stage, destination, atom) {
+            Some(()) => frame
+                .raise(stage, destination)
+                .map_or(Step::Unresolved, Step::Control),
+            None => Step::Unresolved,
+        };
     }
     match (
         global_row(stage, frame, destination, (atom, site), proof),

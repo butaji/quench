@@ -127,7 +127,6 @@ impl Bodies {
             })
     }
 
-
     pub(super) fn code(&self, function: u32) -> &[WideInstruction] {
         &self.code[function as usize]
     }
@@ -177,9 +176,17 @@ impl Bodies {
                 if !instruction.op().traits().has(Traits::CAPTURE_LOAD) {
                     continue;
                 }
-                let scopes = super::heap::scopes(&analysis.facts, function as u32, instruction.capture_depth());
+                let scopes = super::heap::scopes(
+                    &analysis.facts,
+                    function as u32,
+                    instruction.capture_depth(),
+                );
                 let kind = scopes.last().and_then(|scope| {
-                    analysis.facts.env.get(*scope as usize)?.get(usize::from(instruction.capture_slot()))
+                    analysis
+                        .facts
+                        .env
+                        .get(*scope as usize)?
+                        .get(usize::from(instruction.capture_slot()))
                 });
                 let Some(Val::Int(range)) = kind else {
                     continue;
