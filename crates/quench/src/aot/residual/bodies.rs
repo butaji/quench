@@ -20,6 +20,7 @@ use quench_runtime::staged::{Allocation, InlineEmpty, Operation};
 const UNFOLD_BYTECODES: usize = 24;
 
 /// The instructions and register count of every function.
+#[derive(Clone)]
 pub(super) struct Bodies {
     code: Vec<Vec<WideInstruction>>,
     registers: Vec<u16>,
@@ -126,10 +127,6 @@ impl Bodies {
             })
     }
 
-    /// The specialized copies these bodies hold.
-    pub(super) fn clones(&self) -> &[Specialized] {
-        &self.clones
-    }
 
     pub(super) fn code(&self, function: u32) -> &[WideInstruction] {
         &self.code[function as usize]
@@ -166,10 +163,51 @@ impl Bodies {
         usize::from(self.registers[function as usize])
     }
 
+    /// `analysis`'s bodies with each capture read of a binding every store fills with one int32 constant (the
+    /// environment's kind, joined over every store, is that one value) as the load of the constant
+    /// (`unfold::constant_capture`): fact elimination, so the read costs nothing and a small method that reads a
+    /// module's constants is a leaf that unfolds (`leaf`). `None` where no read folds.
+    pub(super) fn folded(program: &ResidualProgram, analysis: &Analysis) -> Option<Self> {
+        let mut bodies = analysis.bodies.clone();
+        let mut any = false;
+        for function in 0..bodies.code.len() {
+            for pc in 0..bodies.code[function].len() {
+                let instruction = bodies.code[function][pc];
+                if !instruction.op().traits().has(Traits::CAPTURE_LOAD) {
+                    continue;
+                }
+                let scopes = super::heap::scopes(&analysis.facts, function as u32, instruction.capture_depth());
+                let kind = scopes.last().and_then(|scope| {
+                    analysis.facts.env.get(*scope as usize)?.get(usize::from(instruction.capture_slot()))
+                });
+                let Some(Val::Int(range)) = kind else {
+                    continue;
+                };
+                if range.min != range.max {
+                    continue;
+                }
+                let constant = program.constants.iter().position(|constant| {
+                    matches!(constant, quench_runtime::bytecode::Constant::Number(number)
+                        if super::kinds::is_int32(*number) && *number == range.min as f64)
+                });
+                if let Some(folded) = constant
+                    .and_then(|at| unfold::constant_capture(instruction, u32::try_from(at).ok()?))
+                {
+                    bodies.code[function][pc] = folded;
+                    any = true;
+                }
+            }
+        }
+        if any {
+            bodies.truncated = bodies.code.iter().map(|code| truncated(code)).collect();
+        }
+        any.then_some(bodies)
+    }
+
     /// These bodies with each call `analysis` names a small leaf closure at unfolded; `None` where no call unfolds.
     /// A function that holds a specialized call site keeps its own instructions, so the site's pc still names it.
     pub(super) fn unfolded(program: &ResidualProgram, analysis: &Analysis) -> Option<Self> {
-        let mut bodies = Self::of(program, analysis.bodies.clones());
+        let mut bodies = analysis.bodies.clone();
         let mut any = false;
         for function in 0..program.function_count() as u32 {
             if bodies.clones.iter().any(|clone| clone.caller == function) {

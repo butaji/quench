@@ -663,6 +663,11 @@ pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
             }
         }
     };
+    // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
+    let first = match super::bodies::Bodies::folded(program, &first) {
+        Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
+        None => first,
+    };
     match super::bodies::Bodies::unfolded(program, &first) {
         Some(bodies) => Ok(analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)),
         None => Ok(first),

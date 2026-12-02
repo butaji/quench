@@ -77,6 +77,15 @@ pub fn parameter_homes(function: &Function) -> Vec<(u16, Register)> {
         .collect()
 }
 
+/// `instruction`, a capture read whose result no flag returns, as the load of program constant `constant`: the read of
+/// a binding every store fills with that one constant, a fact the caller proved of the closed program (Ershov: a
+/// Static read is the row's constant). `None` for any other instruction.
+pub fn constant_capture(instruction: WideInstruction, constant: u32) -> Option<WideInstruction> {
+    (instruction.op().traits().has(super::Traits::CAPTURE_LOAD) && instruction.result_flags() == 0).then(|| {
+        WideInstruction::new(Op::LoadConst, instruction.result_register(), 0, 0, constant)
+    })
+}
+
 /// Whether `instruction` returns its result from the frame as it computes it.
 pub fn returns_result(instruction: WideInstruction) -> bool {
     instruction.result_flags() == super::RETURN_REGISTER
