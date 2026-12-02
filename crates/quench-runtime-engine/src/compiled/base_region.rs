@@ -335,6 +335,16 @@ extern "C" fn report() {
     let (Ok(totals), Ok(rejects)) = (TOTALS.lock(), REJECTS.lock()) else {
         return;
     };
+    report_totals(&totals);
+    report_events();
+    if let Ok(leaves) = LEAVES.lock() {
+        report_leaves(&leaves);
+    }
+    report_rejects(&rejects);
+}
+
+/// Prints the region and body totals, with their per-op and covered shares.
+fn report_totals(totals: &Totals) {
     let ops = totals.ops.max(1);
     eprintln!(
         "bjit regions={} rejected={} ops={} bytes={} bytes_per_op={:.1} build_ns={} build_ns_per_op={:.1}",
@@ -356,6 +366,10 @@ extern "C" fn report() {
         totals.direct_calls,
         totals.helper_calls
     );
+}
+
+/// Prints the loop and lane-body event counts.
+fn report_events() {
     let [
         entered,
         left,
@@ -382,13 +396,19 @@ extern "C" fn report() {
     eprintln!(
         "lane-body-attempts started={bodies} recurrent={recurrent} planned={planned} published={published} compiling={compiling} unpaid={unpaid} short={short} declined={body_declined} stale={stale} deferred={deferred} base={base}"
     );
-    if let Ok(leaves) = LEAVES.lock() {
-        let mut ranked: Vec<_> = leaves.iter().collect();
-        ranked.sort_by(|a, b| (b.1).1.cmp(&(a.1).1).then(a.0.cmp(b.0)));
-        for ((function, pc), (op, count)) in ranked.into_iter().take(TOP_LEAVES) {
-            eprintln!("bjit-leave {function}:{pc} {op:?} {count}");
-        }
+}
+
+/// Prints the top leaves by count.
+fn report_leaves(leaves: &BTreeMap<(u32, u32), (quench_runtime::bytecode::Op, u64)>) {
+    let mut ranked: Vec<_> = leaves.iter().collect();
+    ranked.sort_by(|a, b| (b.1).1.cmp(&(a.1).1).then(a.0.cmp(b.0)));
+    for ((function, pc), (op, count)) in ranked.into_iter().take(TOP_LEAVES) {
+        eprintln!("bjit-leave {function}:{pc} {op:?} {count}");
     }
+}
+
+/// Prints the rejects by count.
+fn report_rejects(rejects: &BTreeMap<String, u64>) {
     let mut ranked: Vec<_> = rejects.iter().collect();
     ranked.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
     for (name, count) in ranked {
