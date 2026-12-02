@@ -45,11 +45,14 @@ jones() { { for f in $FIXTURES; do echo "${f#*:}"; done; for b in richards delta
     QUENCH_STARTUP_SNAPSHOT=off QUENCH_DEV=sync-compile QUENCH_TRACE=jones XDG_CACHE_HOME="$JW/xdg-$(basename "$js")$m" setarch -R "$Q" $m "$js" 2 2>&1 | awk -v js="$(basename "$js") ${m:-default}" '/^QUENCH_JONES/ && !seen[$0]++ {
       split($0, a, "static_rows="); split(a[2], b, " "); split($0, c, "static_trips="); split(c[2], d, " "); n = b[1] + d[1]; if (n) print "JONES " js ": " $0; t += n }
       /^QUENCH_CHECKS/ && !seen[$0]++ { split($0, k, "checks="); split(k[2], v, " "); h += v[1] }
-      END {print "jones " t+0; print "checks " h+0}'; done; done | awk '/^JONES/ {print; next} $1=="jones" {t += $2} $1=="checks" {h += $2}
-      END {print "jones total " t+0; print "checks total " h+0}'; }
+      /^QUENCH_BJIT_EXITS/ && !seen[$0]++ { split($0, k, "exits="); split(k[2], v, " "); x += v[1] }
+      END {print "jones " t+0; print "checks " h+0; print "bjit-exits " x+0}'; done; done | awk '/^JONES/ {print; next} $1=="jones" {t += $2} $1=="checks" {h += $2} $1=="bjit-exits" {x += $2}
+      END {print "jones total " t+0; print "checks total " h+0; print "bjit-exits total " x+0}'; }
 # Second purity certificate (QUENCH_CHECKS, compiled/checks_certificate.rs): the run-time checks the compiled code keeps, target 0.
 # Reported next to the Jones total; shrink-only once the baseline records it.
-jones | tee "$OUT.jones"; for w in jones checks; do echo "$w total $(awk -v w="$w" '$1==w && $2=="total" {print $3}' "$OUT.jones")" >> "$OUT"; done
+# Third census (QUENCH_BJIT_EXITS, checks_certificate::b_jit_exits): the exit edges of the b-jit's stitched rows,
+# the guards its code still keeps; shrink-only once the baseline records it.
+jones | tee "$OUT.jones"; for w in jones checks bjit-exits; do echo "$w total $(awk -v w="$w" '$1==w && $2=="total" {print $3}' "$OUT.jones")" >> "$OUT"; done
 # --record only lowers (rule R-e, 2026-11-30): a line above the baseline, beyond the same slack the gate allows, is
 # refused, a mismeasured old number included; that gap is closed in code, never by a higher baseline.
 [ -z "$IR_GATE_SAVE" ] || cp "$OUT" "$IR_GATE_SAVE"
@@ -62,17 +65,19 @@ jnow=$(awk '/^jones total/ {print $3}' "$OUT"); jwas=$(awk '/^jones total/ {prin
 if [ -n "$jwas" ] && [ "$jnow" -gt "$jwas" ]; then echo "JONES RATCHET: $jnow Static-only residual rows > baseline $jwas"; fail_jones=1; else echo "jones ratchet ok: $jnow <= ${jwas:-unrecorded}"; fi
 cnow=$(awk '/^checks total/ {print $3}' "$OUT"); cwas=$(awk '/^checks total/ {print $3}' "$BASE")
 if [ -n "$cwas" ] && [ "$cnow" -gt "$cwas" ]; then echo "CHECKS RATCHET: $cnow hot-path checks > baseline $cwas"; fail_jones=1; else echo "checks ratchet ok: $cnow <= ${cwas:-unrecorded}"; fi
+xnow=$(awk '/^bjit-exits total/ {print $3}' "$OUT"); xwas=$(awk '/^bjit-exits total/ {print $3}' "$BASE")
+if [ -n "$xwas" ] && [ "$xnow" -gt "$xwas" ]; then echo "BJIT-EXITS RATCHET: $xnow b-jit row exits > baseline $xwas"; fail_jones=1; else echo "bjit-exits ratchet ok: $xnow <= ${xwas:-unrecorded}"; fi
 fail=${fail_jones:-0}
 # Tier order (user rule): interpreter > b-jit > u-jit in Ir, and default <= the best of them, per fixture. Each broken
 # link is an ORDER line; their count may only shrink against the baseline's (a ratchet until every link holds).
-order() { awk '$1!="jones" && $1!="checks" {v[$1" "$2]=$3; f[$1]=1} END {n=0; for (x in f) { nj=v[x" no-jit"]; b=v[x" b-jit"]; u=v[x" u-jit"]; d=v[x" default"];
+order() { awk '$1!="jones" && $1!="checks" && $1!="bjit-exits" {v[$1" "$2]=$3; f[$1]=1} END {n=0; for (x in f) { nj=v[x" no-jit"]; b=v[x" b-jit"]; u=v[x" u-jit"]; d=v[x" default"];
   best=(b<u?b:u); if (nj<best) best=nj;
   if (b>nj) {print "ORDER " x ": b-jit " b " > no-jit " nj; n++} if (u>b) {print "ORDER " x ": u-jit " u " > b-jit " b; n++}
   if (d>best) {print "ORDER " x ": default " d " > best " best; n++} } print "order-violations " n}' "$1"; }
 order "$OUT" | tee "$OUT.order"
 now=$(awk '/^order-violations/ {print $2}' "$OUT.order"); was=$(order "$BASE" | awk '/^order-violations/ {print $2}')
 if [ "$now" -gt "$was" ]; then echo "ORDER RATCHET: $now tier-order violations > baseline $was"; fail=1; else echo "order ratchet ok: $now <= $was"; fi
-grep -v '^jones total\|^checks total' "$OUT" > "$OUT.ir"
+grep -v '^jones total\|^checks total\|^bjit-exits total' "$OUT" > "$OUT.ir"
 while read -r name mode ir; do
   old=$(awk -v n="$name" -v m="$mode" '$1==n && $2==m {print $3}' "$BASE")
   [ -n "$old" ] || { echo "new  $name $mode $ir"; continue; }
