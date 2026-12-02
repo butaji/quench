@@ -45,6 +45,9 @@ pub(super) enum Val {
     /// Method `NUMBER_METHODS[i]` of `Number.prototype`, read from a Number, a Static value: its call formats the
     /// receiver through an edge row (`ops::NUMBER_METHODS`).
     NumberMethod(u8),
+    /// `charCodeAt` read from a string, a Static method of `String.prototype` (no program writes the intrinsic
+    /// prototype): its call of a text the build holds at an index it holds is the code unit, Static (`ops::call`).
+    CharCodeAt,
     /// A string built of texts and values captured where it was built.
     Concat(Rc<[Piece]>),
     Null,
@@ -297,6 +300,7 @@ impl Val {
                 | Self::Constructor(_)
                 | Self::MathFunction(_)
                 | Self::NumberMethod(_)
+                | Self::CharCodeAt
                 | Self::Console
                 | Self::Log
                 | Self::Argv
@@ -322,6 +326,7 @@ impl Val {
             | Self::Constructor(_)
             | Self::MathFunction(_)
             | Self::NumberMethod(_)
+            | Self::CharCodeAt
             | Self::Date
             | Self::Failure
             | Self::Console
@@ -391,7 +396,9 @@ impl Val {
                 optional(left, right).unwrap_or(Self::Top)
             }
             // `undefined` joined into `null` or an object kind is a word 0 too, read only where it reads as `null` does.
-            (left, right) if left.nullish() && right.nullish() && (left.undefined() || right.undefined()) => {
+            (left, right)
+                if left.nullish() && right.nullish() && (left.undefined() || right.undefined()) =>
+            {
                 match (left.class(), right.class()) {
                     (Some(a), Some(b)) if a != b => Self::Top,
                     (a, b) => Self::Nullish(a.or(b)),
@@ -541,8 +548,12 @@ impl Analysis {
 /// Whether `instruction` may raise in the kinds `state`: a named field read or write of an object that may be
 /// `null`, whose fault is the TypeError (`heap::NULL_FAULT_BYTES`).
 fn raising(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
-    let maybe_null =
-        |kind: &Val| matches!(kind, Val::Ref(_) | Val::Nullish(_) | Val::Null | Val::Closures(_, true));
+    let maybe_null = |kind: &Val| {
+        matches!(
+            kind,
+            Val::Ref(_) | Val::Nullish(_) | Val::Null | Val::Closures(_, true)
+        )
+    };
     let op = instruction.op();
     if op.immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup {
         if let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) =
@@ -588,6 +599,7 @@ pub(super) fn called(
         | Val::Push(_)
         | Val::MathFunction(_)
         | Val::NumberMethod(_)
+        | Val::CharCodeAt
         | Val::Constructor(_) => Some(Vec::new()),
         _ => None,
     }

@@ -305,7 +305,11 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
 /// exponent `n` (the value is `0.s * 10^n`): its byte count in `out`.
 fn lay_out(precise: &[u8], out: &mut [u8; NUMBER_TEXT_BYTES]) -> usize {
     let negative = precise.first() == Some(&b'-');
-    let body = if negative { precise.get(1..).unwrap_or_default() } else { precise };
+    let body = if negative {
+        precise.get(1..).unwrap_or_default()
+    } else {
+        precise
+    };
     let (mantissa, exponent) = match body.iter().position(|byte| *byte == b'e') {
         Some(at) => (body.get(..at).unwrap_or_default(), body.get(at + 1..)),
         None => (body, None),
@@ -338,7 +342,12 @@ fn lay_out(precise: &[u8], out: &mut [u8; NUMBER_TEXT_BYTES]) -> usize {
         });
         n = sign.wrapping_mul(value).wrapping_add(1);
     }
-    let lead = digits.get(..count).unwrap_or_default().iter().take_while(|digit| **digit == b'0').count();
+    let lead = digits
+        .get(..count)
+        .unwrap_or_default()
+        .iter()
+        .take_while(|digit| **digit == b'0')
+        .count();
     n = n.wrapping_sub(lead as i32);
     let mut s = digits.get(lead..count).unwrap_or_default();
     while let [rest @ .., b'0'] = s {
@@ -369,7 +378,10 @@ fn lay_out(precise: &[u8], out: &mut [u8; NUMBER_TEXT_BYTES]) -> usize {
         (n..0).for_each(|_| put(b"0"));
         put(s);
     } else {
-        let (first, rest) = (s.get(..1).unwrap_or_default(), s.get(1..).unwrap_or_default());
+        let (first, rest) = (
+            s.get(..1).unwrap_or_default(),
+            s.get(1..).unwrap_or_default(),
+        );
         put(first);
         if !rest.is_empty() {
             put(b".");

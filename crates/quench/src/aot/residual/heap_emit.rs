@@ -524,7 +524,10 @@ impl Emitter<'_, '_> {
         }
         let (_, field) = self.field_of(&target, instruction.atom_index())?;
         Ok(matches!(field, Val::Optional(..)).then(|| {
-            (usize::from(instruction.register_a()), code::number(self.b, f64::NAN))
+            (
+                usize::from(instruction.register_a()),
+                code::number(self.b, f64::NAN),
+            )
         }))
     }
 
@@ -562,7 +565,12 @@ impl Emitter<'_, '_> {
             .into_iter()
             .flatten()
             .filter_map(|atom| facts.field(class, *atom))
-            .map(|(index, kind)| (self.module.analysis.field_offset(class, index), kind.clone()))
+            .map(|(index, kind)| {
+                (
+                    self.module.analysis.field_offset(class, index),
+                    kind.clone(),
+                )
+            })
             .collect::<Vec<_>>();
         for (offset, kind) in defaults {
             let null = code::constant(self.b, self.module.pointer, 0);
@@ -693,7 +701,9 @@ impl Emitter<'_, '_> {
             patchable: false,
         });
         // A call whose callee raises nothing (`kinds::FunctionKinds::throws`) needs no handler record.
-        let handler = self.handler(self.at).filter(|_| callee.throws != Val::Unset);
+        let handler = self
+            .handler(self.at)
+            .filter(|_| callee.throws != Val::Unset);
         let result = match handler {
             Some(handler) => self.protected_call(callee_ref, &arguments, handler)?,
             None => code::call(self.b, callee_ref, &arguments),
