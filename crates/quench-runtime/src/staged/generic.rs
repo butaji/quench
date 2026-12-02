@@ -193,21 +193,27 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         } if operator == crate::bytecode::UNARY_ADD_OPERAND_STRING
             && const { super::op_kind::admits(KIND, &[super::op_kind::UNARY]) } =>
         {
-            // A Number its type proves is a primitive: the part is the operand, with no test (rule 1).
-            if frame
-                .register_type(source)
-                .is_some_and(|ty| ty.is_subtype(crate::typed_ir::Type::NUMBER))
-            {
+            // A Number or a string its type proves: the part is the operand, with no test (rule 1).
+            if frame.register_type(source).is_some_and(|ty| {
+                ty.is_subtype(crate::typed_ir::Type::NUMBER)
+                    || ty.is_subtype(crate::typed_ir::Type::language(crate::ValueType::String))
+            }) {
                 return Step::Value(frame.move_register(stage, destination, source));
             }
-            let bits = frame.tagged(stage, source);
-            let heap = is_heap(stage, bits);
-            let string = is_direct_string(stage, bits);
-            let primitive = stage.not(heap);
-            let itself = stage.either(primitive, string);
-            let miss = frame.miss();
-            if stage.guard(itself, miss).is_some() {
-                return Step::Value(frame.move_register(stage, destination, source));
+            // An object its type proves is one takes the VM's conversion, with no test (rule 1).
+            let object = frame
+                .register_type(source)
+                .is_some_and(|ty| ty.is_subtype(crate::typed_ir::Type::DIRECT_OBJECT_FAMILY));
+            if !object {
+                let bits = frame.tagged(stage, source);
+                let heap = is_heap(stage, bits);
+                let string = is_direct_string(stage, bits);
+                let primitive = stage.not(heap);
+                let itself = stage.either(primitive, string);
+                let miss = frame.miss();
+                if stage.guard(itself, miss).is_some() {
+                    return Step::Value(frame.move_register(stage, destination, source));
+                }
             }
             if !frame.general_operators() {
                 return Step::Unresolved;

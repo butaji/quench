@@ -162,6 +162,16 @@ impl Homes for Registers<'_> {
             .get(usize::from(register))
             .map_or(Rep::Static, |kind| self.fact_of(kind))
     }
+    /// A non-null object's address (an instance, an error record) is a direct object's; a text or concatenation
+    /// the build holds whole is a string.
+    fn proven_type(&self, register: Register) -> Option<quench_runtime::typed_ir::Type> {
+        use quench_runtime::typed_ir::Type;
+        match self.before.get(usize::from(register))? {
+            Val::Object(_) | Val::Failure => Some(Type::DIRECT_OBJECT_FAMILY),
+            Val::Text(_) | Val::Concat(_) => Some(Type::language(quench_runtime::ValueType::String)),
+            _ => None,
+        }
+    }
     fn read(
         &mut self,
         builder: &mut FunctionBuilder<'_>,

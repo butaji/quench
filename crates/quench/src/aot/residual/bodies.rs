@@ -396,7 +396,7 @@ fn splice(
         let Some(state) = kinds.states.get(pc).and_then(Option::as_ref) else {
             continue;
         };
-        if let Some((callee, site)) = call_site(analysis, function, state, *instruction, top) {
+        if let Some((callee, site)) = call_site(program, analysis, function, state, *instruction, top) {
             let homes = unfold::parameter_homes(program.function(analysis.bodies.origin(callee)));
             let callee_code = analysis.bodies.code(callee);
             let body = Body {
@@ -418,6 +418,7 @@ fn splice(
 
 /// The callee and site of a call at which a small leaf closure unfolds.
 fn call_site(
+    program: &ResidualProgram,
     analysis: &Analysis,
     function: u32,
     state: &[Val],
@@ -434,7 +435,7 @@ fn call_site(
         return None;
     };
     let receiver = state.get(usize::from(instruction.register_c()))?;
-    leaf(analysis, function, *callee, receiver).then(|| {
+    leaf(program, analysis, function, *callee, receiver).then(|| {
         (
             *callee,
             Site {
@@ -453,7 +454,7 @@ fn call_site(
 /// window) of at most `UNFOLD_BYTECODES`, other than the
 /// program's entry and `function` itself, whose `this`, where it reads it, is the receiver object (a sloppy callee binds
 /// a primitive or `undefined` receiver otherwise; an arrow's is lexical).
-fn leaf(analysis: &Analysis, function: u32, callee: u32, receiver: &Val) -> bool {
+fn leaf(program: &ResidualProgram, analysis: &Analysis, function: u32, callee: u32, receiver: &Val) -> bool {
     let code = analysis.bodies.code(callee);
     let op_unfolds = |op: Op| {
         matches!(
@@ -463,8 +464,10 @@ fn leaf(analysis: &Analysis, function: u32, callee: u32, receiver: &Val) -> bool
     };
     let reads_this = code.iter().any(|instruction| matches!(instruction.op(), Op::LoadThis | Op::SetThisField | Op::SetThisFieldStrict)
         || instruction.field_lookup().is_some_and(|lookup| matches!(lookup, quench_runtime::bytecode::FieldLookup::Atom { base, .. } if base == quench_runtime::bytecode::FieldBase::THIS)));
+    // A callee that catches keeps its own frame: its handlers' ranges name its own pcs, and a fault in it is its own.
     callee != analysis.entry
         && callee != function
+        && program.function(analysis.bodies.origin(callee)).handlers.is_empty()
         && code.len() <= UNFOLD_BYTECODES
         && code.iter().all(|instruction| op_unfolds(instruction.op()))
         && (!reads_this || receiver.is_pointer())

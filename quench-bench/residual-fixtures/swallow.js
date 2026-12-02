@@ -1,5 +1,5 @@
-// A catch that swallows the TypeError of a null field read and goes on: the read may raise, so the
-// handler is live and the residual keeps the engine image.
+// A catch that swallows the TypeError of a null field read and goes on: the read tests its object and goes
+// to its own handler where it is null (`Emitter::own_fault`).
 function Box(value) { this.value = value; }
 function read(box) {
   try {

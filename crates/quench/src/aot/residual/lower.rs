@@ -158,16 +158,18 @@ impl Module<'_> {
         if index == self.analysis.entry {
             return Ok(self.signature(&[], &[T::I32]));
         }
-        let abi = |value: &Val| -> Result<Option<T>, String> {
+        // A string's bytes pass as their address and length (`Held::Bytes`).
+        let abi = |value: &Val| -> Result<Vec<T>, String> {
             match value {
-                Val::Argument | Val::Bytes | Val::Concat(_) | Val::Top | Val::Method(_) => {
-                    Err(format!("function {index} passes {value:?}"))
-                }
-                value if value.is_pointer() => Ok(Some(T::P)),
-                Val::Boolean => Ok(Some(T::I8)),
+                value if value.held_bytes() => Ok(vec![T::P, T::P]),
+                Val::Concat(_) | Val::Top | Val::Method(_) => Err(format!("function {index} passes {value:?}")),
+                value if value.is_pointer() => Ok(vec![T::P]),
+                Val::Boolean => Ok(vec![T::I8]),
                 value => Ok(value
                     .held_rank()
-                    .map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])),
+                    .map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])
+                    .into_iter()
+                    .collect()),
             }
         };
         // A bound closure's maker's record first (`Facts::bound`), then an object `this`, then its parameters.
@@ -184,7 +186,7 @@ impl Module<'_> {
             .chain(this)
             .chain(params.into_iter().flatten())
             .collect();
-        let mut signature = self.signature(&params, &returns.into_iter().collect::<Vec<_>>());
+        let mut signature = self.signature(&params, &returns);
         if self.caught.get(index as usize) == Some(&true) {
             signature.call_conv = ir::CallConv::Tail;
         }

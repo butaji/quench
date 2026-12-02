@@ -245,7 +245,7 @@ impl Analysis {
                     .map(|(index, kind)| (self.field_offset(*class, index), kind.clone()))
             })
             .collect::<Option<Vec<_>>>()
-            .ok_or("a field no store wrote")?;
+            .ok_or_else(|| format!("field {atom} of {classes:?} no store wrote"))?;
         let offset = places
             .first()
             .map(|(offset, _)| *offset)

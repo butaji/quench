@@ -245,6 +245,14 @@ pub(super) fn shared_array_native(native: Native) -> Option<Native> {
     })
 }
 
+/// Whether `Object.prototype` holds a property `name`: one of its rows, its `__proto__` accessor or `constructor`.
+pub fn object_prototype_has(name: &str) -> bool {
+    matches!(name, "__proto__" | "constructor")
+        || NATIVE_ROWS
+            .iter()
+            .any(|row| row.holder == Holder::ObjectPrototype && row.name == name)
+}
+
 /// The rows a compiled lane runs inline by name (`LANE_METHOD`).
 pub fn lane_method(name: &str) -> Option<NativeRow> {
     NATIVE_ROWS

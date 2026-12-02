@@ -8,7 +8,7 @@ grow.js 10|0|grow 45 10 1|aot
 env.js 10|0|env 225 30|aot
 harness.js 10|0|harness 135 10|aot
 continuation.js 10|0|continuation 45 45|aot
-swallow.js 10|0|swallow 30|engine
+swallow.js 10|0|swallow 30|aot
 copies.js 10|0|copies 10 10 90|aot
 runner.js 10|0|runner 55|aot
 object_literal.js 10|0|object_literal 1 1|aot
@@ -33,3 +33,4 @@ hole_null.js 10|0|=node|aot
 uncaught.js 10|1|TypeError: value 6 over 5|aot
 prototype_defaults.js 10|0|=node|aot
 number_text.js 10|0|=node|aot
+join.js 10|0|=node|aot
