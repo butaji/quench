@@ -1,7 +1,7 @@
 //! `console.log`'s line in a residual image (`emit`), and an error's message: each value written by the support
 //! object's line or text rows (`replay_support/edges.rs`), as the engine would print it.
 use super::emit::{Emitter, Held};
-use super::kinds::{Piece, Val, RANK_INT32};
+use super::kinds::{Piece, Val, RANK_INT32, RANK_NUMBER};
 use super::lower::{Edge, Key};
 use quench_layers::engine::closed_code as code;
 
@@ -13,11 +13,11 @@ pub(super) enum Sink {
 }
 
 impl Sink {
-    /// The edge rows that append bytes and an integer's digits.
-    fn edges(self) -> (Edge, Edge) {
+    /// The edge rows that append bytes, an integer's digits and a binary64's `Number::toString`.
+    fn edges(self) -> (Edge, Edge, Edge) {
         match self {
-            Self::Line => (Edge::LineText, Edge::LineInteger),
-            Self::Text => (Edge::TextBytes, Edge::TextInteger),
+            Self::Line => (Edge::LineText, Edge::LineInteger, Edge::LineNumber),
+            Self::Text => (Edge::TextBytes, Edge::TextInteger, Edge::TextNumber),
         }
     }
 }
@@ -74,9 +74,9 @@ fn piece(emitter: &mut Emitter<'_, '_>, sink: Sink, piece: &Piece) -> Result<(),
     Ok(())
 }
 
-/// Writes a number (an int32 kind) or an argument's bytes.
+/// Writes a number or an argument's bytes.
 fn write(emitter: &mut Emitter<'_, '_>, sink: Sink, held: Held) -> Result<(), String> {
-    let (bytes_edge, integer_edge) = sink.edges();
+    let (bytes_edge, integer_edge, number_edge) = sink.edges();
     match held {
         Held::Bytes(bytes, length) => {
             emitter.edge_call(bytes_edge, &[bytes, length]);
@@ -84,6 +84,10 @@ fn write(emitter: &mut Emitter<'_, '_>, sink: Sink, held: Held) -> Result<(), St
         Held::Number(value, RANK_INT32) => {
             let value = code::sign_extended(emitter.b, value);
             emitter.edge_call(integer_edge, &[value]);
+        }
+        Held::Number(value, rank) => {
+            let value = emitter.widen(value, rank, RANK_NUMBER);
+            emitter.edge_call(number_edge, &[value]);
         }
         _ => return Err("console.log of a value residual images do not print".into()),
     }

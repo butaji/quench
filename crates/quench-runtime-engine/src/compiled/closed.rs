@@ -382,6 +382,7 @@ fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir:
         }
         Some(number) => (stage.builder.ins().f64const(number), Rep::Float64),
         None if value.is_null() => (stage.constant(0), Rep::Word),
+        None if value.is_undefined() => (stage.constant(closed_code::UNDEFINED_WORD as u64), Rep::Word),
         None => (stage.constant(0), Rep::Static),
     }
 }
@@ -392,6 +393,14 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 
     fn fact(&self, register: Register) -> Rep {
         self.homes.fact(register)
+    }
+    /// A register's type is the representation its fact names: an int32 or a binary64 is a Number.
+    fn register_type(&self, register: Register) -> Option<quench_runtime::typed_ir::Type> {
+        match self.homes.fact(register) {
+            Rep::Int32 => Some(quench_runtime::typed_ir::Type::INT32),
+            Rep::Float64 => Some(quench_runtime::typed_ir::Type::NUMBER),
+            Rep::Word | Rep::Byte | Rep::Static => None,
+        }
     }
     fn read(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
         self.word(stage, register)
@@ -775,6 +784,21 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             (word, Rep::Int32) => Some(Int32::by_fact(word, IntFact::int32_home())),
             _ => None,
         }
+    }
+    /// ToInt32 of an operand by its Static fact: an int32 as itself, a binary64 by the total conversion
+    /// (`staged::value::to_int32_total`), which leaves nowhere.
+    fn int32_operand(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: Operand,
+        _miss: ir::Block,
+    ) -> Option<Int32<ir::Value>> {
+        let word = match self.operand(stage, operand)? {
+            (word, Rep::Int32) => word,
+            (word, Rep::Float64) => quench_runtime::staged::value::to_int32_total(stage, word),
+            _ => return None,
+        };
+        Some(Int32::by_fact(word, IntFact::int32_home()))
     }
     /// A Number operand by its Static fact: a binary64 as itself, an int32 widened exactly.
     fn number_operand(

@@ -66,8 +66,34 @@ pub(super) fn number(
                 _ => (decoded, Val::Number),
             })
         }
+        // `a % b` of a dividend in `0..` and a divisor in `1..`: an int32 below both, never `-0` nor NaN.
+        NumberOperation::Remainder {
+            destination,
+            left,
+            right,
+            ..
+        } => {
+            let (dividend, divisor) = (range(kinds.0, constants[0])?, range(kinds.1, constants[1])?);
+            (dividend.min >= 0 && divisor.min >= 1 && dividend.fits_int32() && divisor.fits_int32()).then_some(())?;
+            let kind = Val::Int(IntRange::bounds(0, dividend.max.min(divisor.max - 1))?);
+            Some((
+                NumberOperation::Remainder {
+                    destination,
+                    left,
+                    right,
+                    domain: Domain::Int32,
+                    zero: NegativeZero::Ignore,
+                    divisor_nonzero: true,
+                },
+                kind,
+            ))
+        }
         NumberOperation::Bitwise { operation, .. } => {
-            bitwise(operation, constants).map(|kind| (decoded, kind))
+            let kind = match folded_bitwise(operation, kinds, constants) {
+                Some(value) => Val::Int(IntRange::singleton(value)),
+                None => bitwise(operation, constants)?,
+            };
+            Some((decoded, kind))
         }
         _ => None,
     }
@@ -96,6 +122,26 @@ fn range(kind: &Val, constant: Option<f64>) -> Option<IntRange> {
         }
         Some(_) => None,
         None => kind.range(),
+    }
+}
+
+/// The value a bitwise operation of two Static int32 operands defines, as the interpreter computes it
+/// (`NumberBitwise::fold`, the Concrete stage); `None` unless both are one integer each, or for a zero-fill shift
+/// whose result is no int32.
+fn folded_bitwise(
+    operation: NumberBitwise,
+    (left, right): (&Val, &Val),
+    constants: [Option<f64>; 2],
+) -> Option<i64> {
+    let static_int32 = |kind: &Val, constant: Option<f64>| {
+        let range = range(kind, constant)?;
+        // ToInt32 of an integer is its low 32 bits.
+        (range.min == range.max).then_some(range.min as u32 as i32)
+    };
+    let value = operation.fold(static_int32(left, constants[0])?, static_int32(right, constants[1])?);
+    match operation {
+        NumberBitwise::ShiftRightUnsigned => (value >= 0).then_some(i64::from(value)),
+        _ => Some(i64::from(value)),
     }
 }
 
@@ -134,7 +180,7 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
     if *left == Val::Undefined || *right == Val::Undefined {
         return super::heap::pointer_comparison(operator, left, right);
     }
-    let (left, right) = (&numeric(operator, left), &numeric(operator, right));
+    let (left, right) = &numeric_pair(operator, left, right);
     let rank = left
         .rank()
         .zip(right.rank())
@@ -176,6 +222,21 @@ pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
         }
         kind => kind.clone(),
     }
+}
+
+/// The kinds binary operator `operator` reads its two operands as (`numeric`), where `+` of an int32 or `undefined`
+/// (`Val::Optional`) and a Number is a Number too: with no string or object on either side, ToPrimitive leaves both
+/// as they are and `+` adds (`undefined` NaN).
+pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val) {
+    let (left, right) = (numeric(operator, left), numeric(operator, right));
+    let adds = |kind: &Val, other: &Val| {
+        operator == B::Addition as u32
+            && matches!(kind, Val::Optional(_, false))
+            && !matches!(other, Val::Date | Val::Optional(_, true))
+            && numeric(B::Subtraction as u32, other).rank().is_some()
+    };
+    let as_number = |kind: Val, other: &Val| if adds(&kind, other) { Val::Number } else { kind };
+    (as_number(left.clone(), &right), as_number(right.clone(), &left))
 }
 
 /// The constant number `operand` names, if it is one.
@@ -391,13 +452,14 @@ pub(super) fn to_number(
 }
 
 /// The global names of the intrinsic constructors (`Val::Constructor`).
-pub(super) const INTRINSICS: [(&str, Intrinsic); 6] = [
+pub(super) const INTRINSICS: [(&str, Intrinsic); 7] = [
     ("Date", Intrinsic::Date),
     ("Array", Intrinsic::Array),
     ("Object", Intrinsic::Object),
     ("Error", Intrinsic::Error),
     ("TypeError", Intrinsic::TypeError),
     ("RangeError", Intrinsic::RangeError),
+    ("String", Intrinsic::String),
 ];
 
 /// The intrinsic constructor global `name` binds.
@@ -868,7 +930,7 @@ fn binary(
     if left == Val::Unset || right == Val::Unset {
         return Ok(Val::Unset);
     }
-    let (left, right) = (numeric(operator, &left), numeric(operator, &right));
+    let (left, right) = numeric_pair(operator, &left, &right);
     if left.rank().is_some() && right.rank().is_some() {
         if comparison(operator, &left, &right).is_ok() {
             return Ok(Val::Boolean);
@@ -898,7 +960,12 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         Val::Text(text) => vec![Piece::Text(text)],
         Val::Concat(pieces) => pieces.to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
-        Val::Int(_) | Val::Length(_) | Val::Below(..) | Val::Argument | Val::Bytes => {
+        Val::Int(_)
+        | Val::Number
+        | Val::Length(_)
+        | Val::Below(..)
+        | Val::Argument
+        | Val::Bytes => {
             vec![Piece::Value {
                 pc: pc as u32,
                 side,
@@ -991,6 +1058,12 @@ pub(super) fn call(
                 )),
             }
         }
+        // `String(value)` of a primitive is its text: the value as a concatenation's one part (`pieces_of`).
+        Val::Constructor(Intrinsic::String) => match arguments.first() {
+            None => Ok(Val::Text("".into())),
+            Some(Val::Unset) => Ok(Val::Unset),
+            Some(value) => Ok(Val::Concat(pieces_of(pc, 0, value.clone())?.into())),
+        },
         // A function of `Math` reads the Numbers of its arguments (`to_number`) and answers one.
         Val::MathFunction(_) => {
             for argument in &arguments {
@@ -1038,6 +1111,7 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
         | Val::Below(..)
         | Val::Argument
         | Val::Bytes
+        | Val::Number
         | Val::Undefined
         | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),
