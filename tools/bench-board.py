@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bench-board.py QUENCH [--base LABEL=QUENCH2] [--benches richards,deltablue] [--runs 3] [--work DIR]
+"""bench-board.py QUENCH [--base LABEL=QUENCH2] [--benches richards,deltablue] [--runs 3] [--work DIR] [--allow-fallback]
 
 --base puts a second Quench build beside the first in every section (each with its own target
 row), so a regression and its closing show side by side.
@@ -11,9 +11,13 @@ the pinned base.js + bench + the stock reporting runner; peak RSS is the engine'
 (wait4) from a small C launcher, so no parent footprint inflates it. The C score is the harness formula, 100 * reference / microseconds per run, over the
 analogue's timed iterations. AOT rows also compare compile time: `quench compile` vs `cc -O2` wall, cold: no warm-up build, fresh empty cache.
 Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off.
-Prints a Markdown table, with the build and run count, and writes it to WORK/board.md.
+AOT must be a pure residual image (typed Jones optimality): each AOT table opens with a pure-residual row,
+read from the compile report (`--report`). By default (--pure-only) an image that falls back to the engine
+FAILS and its timed runs are skipped; a compile past COMPILE_TIMEOUT counts as an engine fallback.
+--allow-fallback times such images anyway, still marked FAIL.
+Prints each bench's table as soon as it is done, and a Markdown table, with the build and run count, and writes it to WORK/board.md.
 """
-import argparse, os, re, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, json, os, re, shutil, signal, statistics, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SUITE = os.path.join(ROOT, "quench-bench", "js-engine-benchmark", "v8-v7")
@@ -23,6 +27,8 @@ RUNNER = ('var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(
           'console.log(r.join("\\n"))')
 CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("BUN_OPTIONS", "NODE_OPTIONS", "QUENCH_TRACE")}
 V8_V7 = ["richards", "deltablue", "crypto", "raytrace", "earley-boyer", "regexp", "splay", "navier-stokes"]
+COMPILE_TIMEOUT = 180  # seconds: under --pure-only a compile this slow has fallen back to the engine build
+REASON_CHARS = 120  # longest decline reason printed in a note row
 WORK = None  # the run's work dir, set by main; fresh caches and image copies are made under it
 
 
@@ -111,6 +117,47 @@ def fresh_copy(image):
     return copy
 
 
+def compile_image(q, program, image, env, pure_only):
+    """Compiles `program` with `q` into `image`: (compiled, compile seconds, residual instructions, reason).
+    reason is None only for a pure residual image (execution_mode residual, Jones, no hand lowerings);
+    otherwise it says why not (decline reasons cut to REASON_CHARS; the hand list is kept whole).
+    pure_only caps the compile at COMPILE_TIMEOUT: an engine-fallback build runs far longer."""
+    report_path = image + ".report.json"
+    began = time.perf_counter()
+    child = subprocess.Popen([q, "compile", program, "-o", image, "--report", report_path], stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, env=env, start_new_session=True)
+    try:
+        _, stderr = child.communicate(timeout=COMPILE_TIMEOUT if pure_only else None)
+    except subprocess.TimeoutExpired:
+        os.killpg(child.pid, signal.SIGKILL)  # the whole group: quench compile's cargo build included
+        child.wait()
+        return False, None, None, "compile timeout (engine fallback)"
+    seconds = time.perf_counter() - began
+    if child.returncode != 0:
+        err = stderr.decode(errors="replace").strip().splitlines()
+        return False, None, None, f"compile exit {child.returncode}: {err[-1] if err else ''}"[:REASON_CHARS]
+    try:
+        report = json.load(open(report_path))
+    except (OSError, ValueError):
+        return True, seconds, None, "no compile report"
+    residual = report.get("residual") or {}
+    instructions = residual.get("instructions")
+    if report.get("execution_mode") != "residual" or residual.get("status") != "image":
+        reason = residual.get("reason") or f"execution_mode {report.get('execution_mode', '-')}"
+        return True, seconds, instructions, reason[:REASON_CHARS]
+    hand = (instructions or {}).get("hand") or {}
+    reason = "hand lowerings: " + ", ".join(f"{op}:{n}" for op, n in sorted(hand.items())) if hand else None
+    return True, seconds, instructions, reason
+
+
+def shape_cell(instructions):
+    """The pure-residual row's shape: residual row, folded and hand counts of the compile report."""
+    if not instructions:
+        return "-"
+    hand = sum((instructions.get("hand") or {}).values())
+    return f"residual, row {instructions.get('row', '-')} / folded {instructions.get('folded', '-')} / hand {hand}"
+
+
 def measure(argv, score_of, env, runs, fresh_cache=False, fresh_copy_of=None):
     """Median score, median peak RSS (MB), median wall seconds, and the failures, over `runs` runs.
     fresh_cache: each run gets a fresh empty XDG_CACHE_HOME. fresh_copy_of: each run executes a fresh copy of that image as argv[0]."""
@@ -143,6 +190,12 @@ def ratio_cell(mine, theirs, target, higher):
     return f"{r:.3g}x", "pass" if ok else "FAIL"
 
 
+def emit(out, block):
+    """Adds `block` to the board and prints it now, so a killed run still leaves its finished tables in the log."""
+    out.extend(block)
+    print("\n".join(block), flush=True)
+
+
 def main():
     global WORK
     ap = argparse.ArgumentParser()
@@ -155,6 +208,11 @@ def main():
     ap.add_argument("--no-aot", action="store_true", help="skip the AOT vs C rows (no image links)")
     ap.add_argument("--aot-only", action="store_true", help="only the AOT vs C tables (skip no-jit and JIT)")
     ap.add_argument("--base", default=None, help="LABEL=PATH of a second Quench build shown beside the first")
+    ap.add_argument("--pure-only", dest="pure_only", action="store_true", default=True,
+                    help=f"default: an AOT image must be a pure residual image; an engine fallback FAILS, is not timed, "
+                         f"and its compile is capped at {COMPILE_TIMEOUT} s")
+    ap.add_argument("--allow-fallback", dest="pure_only", action="store_false",
+                    help="time engine-fallback images too (still FAIL) and do not cap the compile")
     a = ap.parse_args()
     if a.aot_only and a.no_aot:
         ap.error("--aot-only and --no-aot are exclusive")
@@ -171,9 +229,10 @@ def main():
         builds.append((label, os.path.abspath(path)))
     env = dict(CLEAN_ENV, QUENCH_STARTUP_SNAPSHOT="off")
     bun_nojit = dict(CLEAN_ENV, BUN_JSC_useJIT="0")
-    lines = [f"Median of {a.runs} runs per cell; Quench builds: {', '.join(l for l, _ in builds)}; one machine. Targets (user, 2026-11-28): "
-             "no-jit and JIT vs the better of Node and Bun in the same mode, score >= 1.5x and peak RSS <= 0.5x; "
-             "AOT vs C, parity (score >= 1x; RSS, startup, binary size <= 1x).", ""]
+    out = []
+    emit(out, [f"Median of {a.runs} runs per cell; Quench builds: {', '.join(l for l, _ in builds)}; one machine. Targets (user, 2026-11-28): "
+               "no-jit and JIT vs the better of Node and Bun in the same mode, score >= 1.5x and peak RSS <= 0.5x; "
+               "AOT vs C, parity (score >= 1x; RSS, startup, binary size <= 1x); AOT is a pure residual image.", ""])
     # Startup: an image of an empty program against a C program that prints and exits.
     empty = os.path.join(work, "empty.js")
     open(empty, "w").write("console.log(1)\n")
@@ -184,14 +243,15 @@ def main():
     start_q = {}
     for i, (label, q) in enumerate(builds if not a.no_aot else []):
         empty_image = os.path.join(work, f"empty{i}.aot")
-        ok = subprocess.run([q, "compile", empty, "-o", empty_image], capture_output=True, env=fresh_env(env)).returncode == 0
-        start_q[label] = measure([empty_image], None, env, max(a.runs, 5), fresh_cache=True, fresh_copy_of=empty_image)[2] if ok else None
+        compiled, _, _, reason = compile_image(q, empty, empty_image, fresh_env(env), a.pure_only)
+        timed = compiled and (reason is None or not a.pure_only)
+        start_q[label] = measure([empty_image], None, env, max(a.runs, 5), fresh_cache=True, fresh_copy_of=empty_image)[2] if timed else None
     start_c = measure([hello], None, None, max(a.runs, 5))[2]
     for bench in benches:
         program = os.path.join(work, bench + ".js")
         with open(program, "w") as f:
             f.write(open(os.path.join(SUITE, "base.js")).read() + open(os.path.join(SUITE, bench + ".js")).read() + RUNNER + "\n")
-        lines += [f"### {bench}", ""]
+        section = [f"### {bench}", ""]
         modes = [] if a.aot_only else [
             ("no-jit", ["--no-jit"],
              [("Node --jitless", [a.node, "--jitless", program], None), ("Bun (BUN_JSC_useJIT=0)", [a.bun, program], bun_nojit)]),
@@ -204,41 +264,42 @@ def main():
             best_rss = min((r[1] for _, r in rows if r[1] is not None), default=None)
             mine = [(f"Quench {'--no-jit' if flags else 'default'} ({label})", measure([q] + flags + [program], js_score, env, a.runs, fresh_cache=True))
                     for label, q in builds]
-            lines += [f"| {mode} engine | score | peak RSS (MB) | note |", "|---|---:|---:|---|"]
+            section += [f"| {mode} engine | score | peak RSS (MB) | note |", "|---|---:|---:|---|"]
             for name, r in mine + rows:
-                lines.append(f"| {name} | {fmt(r[0])} | {fmt(r[1])} | {r[3]} |")
+                section.append(f"| {name} | {fmt(r[0])} | {fmt(r[1])} | {r[3]} |")
             for name, r in mine:
                 sr, sv = ratio_cell(r[0], best_score, 1.5, True)
                 rr, rv = ratio_cell(r[1], best_rss, 0.5, False)
-                lines.append(f"| **target**, {name} | {sr} of best (1.5x): **{sv}** | {rr} of best (0.5x): **{rv}** | |")
-            lines.append("")
+                section.append(f"| **target**, {name} | {sr} of best (1.5x): **{sv}** | {rr} of best (0.5x): **{rv}** | |")
+            section.append("")
         c = c_engine(bench, work)
         ca = measure(c[0], c[1], None, a.runs) if c else (None, None, None, "no analogue")
         size_c = os.path.getsize(c[0][0]) if c else None
         build_c = c[2] if c else None
         for i, (label, q) in enumerate(builds if not a.no_aot else []):
             image = os.path.join(work, f"{bench}{i}.aot")
-            began = time.perf_counter()
-            compiled = subprocess.run([q, "compile", program, "-o", image], capture_output=True,
-                                      env=fresh_env(env)).returncode == 0
-            compile_q = time.perf_counter() - began if compiled else None
-            qa = measure([image], js_score, env, a.runs, fresh_cache=True, fresh_copy_of=image) if compiled else (None, None, None, "not built")
+            compiled, compile_q, instructions, reason = compile_image(q, program, image, fresh_env(env), a.pure_only)
+            timed = compiled and (reason is None or not a.pure_only)
+            qa = measure([image], js_score, env, a.runs, fresh_cache=True, fresh_copy_of=image) if timed else (None, None, None, "")
             size_q = os.path.getsize(image) if compiled else None
             sq = start_q[label]
             cells = [("score", qa[0], ca[0], 1.0, True, 1), ("peak RSS (MB)", qa[1], ca[1], 1.0, False, 1),
                      ("startup (ms)", sq and sq * 1000, start_c and start_c * 1000, 1.0, False, 2),
                      ("binary size (KB)", size_q and size_q / 1024, size_c and size_c / 1024, 1.0, False, 1),
                      ("compile time (s)", compile_q, build_c, 1.0, False, 2)]
-            lines += [f"| AOT vs C ({label}) | Quench AOT | C (cc -O2) | ratio | parity |", "|---|---:|---:|---:|---|"]
+            section += [f"| AOT vs C ({label}) | Quench AOT | C (cc -O2) | ratio | parity |", "|---|---:|---:|---:|---|",
+                        f"| pure residual (Jones) | {shape_cell(instructions)} | - | - | **{'pass' if reason is None else 'FAIL'}** |"]
+            if reason:
+                section.append(f"| note | {reason} | | | |")
             for name, mine_v, c_v, target, higher, digits in cells:
                 r, v = ratio_cell(mine_v, c_v, target, higher)
-                lines.append(f"| {name} | {fmt(mine_v, digits)} | {fmt(c_v, digits)} | {r} | **{v}** |")
+                section.append(f"| {name} | {fmt(mine_v, digits)} | {fmt(c_v, digits)} | {r} | **{v}** |")
             if qa[3] or ca[3]:
-                lines.append(f"| note | {qa[3]} | {ca[3]} | | |")
-            lines.append("")
-    lines.append("Startup is an image of `console.log(1)` against a C program that prints and exits; binary size is the bench's image against its C analogue; compile time is `quench compile` vs `cc -O2` wall, cold: no warm-up build, fresh empty cache. Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off.")
-    table = "\n".join(lines)
-    print(table)
+                section.append(f"| note | {qa[3]} | {ca[3]} | | |")
+            section.append("")
+        emit(out, section)
+    emit(out, ["Startup is an image of `console.log(1)` against a C program that prints and exits; binary size is the bench's image against its C analogue; compile time is `quench compile` vs `cc -O2` wall, cold: no warm-up build, fresh empty cache. Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off."])
+    table = "\n".join(out)
     open(os.path.join(work, "board.md"), "w").write(table + "\n")
 
 
