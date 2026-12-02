@@ -9,10 +9,10 @@ bench in Quench no-jit, default and AOT (a compiled image) against Node, Bun and
 (quench-bench/c-analogues), all on this machine, median of RUNS runs each. Each JS engine runs
 the pinned base.js + bench + the stock reporting runner; peak RSS is the engine's ru_maxrss
 (wait4) from a small C launcher, so no parent footprint inflates it. The C score is the harness formula, 100 * reference / microseconds per run, over the
-analogue's timed iterations. Prints a Markdown table, with the build and run count, and
+analogue's timed iterations. AOT rows also compare compile time: `quench compile` vs `cc -O2` wall, each after one warm-up build. Prints a Markdown table, with the build and run count, and
 writes it to WORK/board.md.
 """
-import argparse, os, re, statistics, subprocess, sys, tempfile
+import argparse, os, re, statistics, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SUITE = os.path.join(ROOT, "quench-bench", "js-engine-benchmark", "v8-v7")
@@ -21,6 +21,7 @@ RUNNER = ('var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(
           'NotifyError:function(n,e){r.push("ERR "+n+" "+e)},NotifyScore:function(s){r.push("Score "+s)}});'
           'console.log(r.join("\\n"))')
 CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("BUN_OPTIONS", "NODE_OPTIONS", "QUENCH_TRACE")}
+V8_V7 = ["richards", "deltablue", "crypto", "raytrace", "earley-boyer", "regexp", "splay", "navier-stokes"]
 
 
 # Peak RSS is read by a small C launcher that forks the engine from its own tiny image: Linux carries a
@@ -78,7 +79,11 @@ def c_engine(bench, work):
     if not os.path.exists(source):
         return None
     exe = os.path.join(work, bench + ".c.exe")
-    if subprocess.run(["cc", "-O2", "-o", exe, source, "-lm"], capture_output=True).returncode != 0:
+    subprocess.run(["cc", "-O2", "-o", exe + ".warm", source, "-lm"], capture_output=True)
+    began = time.perf_counter()
+    built = subprocess.run(["cc", "-O2", "-o", exe, source, "-lm"], capture_output=True).returncode == 0
+    build = time.perf_counter() - began
+    if not built:
         return None
     iterations = int(re.search(r"// iterations: ([0-9]+)", open(source).read()).group(1))
     inner = int(m.group(1)) if (m := re.search(r"for \(int j = 0; j < ([0-9]+); j\+\+\)", open(source).read())) else 1
@@ -90,12 +95,11 @@ def c_engine(bench, work):
             return None
         usec = float(m.group(1)) * 1000 / (iterations * inner)
         return 100 * ref / usec
-    return [exe], score
+    return [exe], score, build
 
 
 def measure(argv, score_of, env, runs):
     """Median score, median peak RSS (MB), median wall seconds, and the failures, over `runs` runs."""
-    import time
     scores, rss, walls, notes = [], [], [], set()
     for _ in range(runs):
         began = time.perf_counter()
@@ -132,8 +136,12 @@ def main():
     ap.add_argument("--node", default="node")
     ap.add_argument("--bun", default="bun")
     ap.add_argument("--no-aot", action="store_true", help="skip the AOT vs C rows (no image links)")
+    ap.add_argument("--aot-only", action="store_true", help="only the AOT vs C tables (skip no-jit and JIT)")
     ap.add_argument("--base", default=None, help="LABEL=PATH of a second Quench build shown beside the first")
     a = ap.parse_args()
+    if a.aot_only and a.no_aot:
+        ap.error("--aot-only and --no-aot are exclusive")
+    benches = V8_V7 if a.benches == "all" else a.benches.split(",")
     work = os.path.abspath(a.work or tempfile.mkdtemp(prefix="board-"))
     os.makedirs(work, exist_ok=True)
     launcher(work)
@@ -161,17 +169,18 @@ def main():
         ok = subprocess.run([q, "compile", empty, "-o", empty_image], capture_output=True, env=env).returncode == 0
         start_q[label] = measure([empty_image], None, env, max(a.runs, 5))[2] if ok else None
     start_c = measure([hello], None, None, max(a.runs, 5))[2]
-    for bench in a.benches.split(","):
+    for bench in benches:
         program = os.path.join(work, bench + ".js")
         with open(program, "w") as f:
             f.write(open(os.path.join(SUITE, "base.js")).read() + open(os.path.join(SUITE, bench + ".js")).read() + RUNNER + "\n")
         lines += [f"### {bench}", ""]
-        for mode, flags, others in [
+        modes = [] if a.aot_only else [
             ("no-jit", ["--no-jit"],
              [("Node --jitless", [a.node, "--jitless", program], None), ("Bun (BUN_JSC_useJIT=0)", [a.bun, program], bun_nojit)]),
             ("JIT", [],
              [("Node", [a.node, program], None), ("Bun", [a.bun, program], None)]),
-        ]:
+        ]
+        for mode, flags, others in modes:
             rows = [(name, measure(argv, js_score, e, a.runs)) for name, argv, e in others]
             best_score = max((r[0] for _, r in rows if r[0] is not None), default=None)
             best_rss = min((r[1] for _, r in rows if r[1] is not None), default=None)
@@ -188,15 +197,22 @@ def main():
         c = c_engine(bench, work)
         ca = measure(c[0], c[1], None, a.runs) if c else (None, None, None, "no analogue")
         size_c = os.path.getsize(c[0][0]) if c else None
+        build_c = c[2] if c else None
         for i, (label, q) in enumerate(builds if not a.no_aot else []):
             image = os.path.join(work, f"{bench}{i}.aot")
-            compiled = subprocess.run([q, "compile", program, "-o", image], capture_output=True, env=env).returncode == 0
+            subprocess.run([q, "compile", program, "-o", image + ".warm"], capture_output=True,
+                           env=dict(env, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work)))
+            began = time.perf_counter()
+            compiled = subprocess.run([q, "compile", program, "-o", image], capture_output=True,
+                                      env=dict(env, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work))).returncode == 0
+            compile_q = time.perf_counter() - began if compiled else None
             qa = measure([image], js_score, env, a.runs) if compiled else (None, None, None, "not built")
             size_q = os.path.getsize(image) if compiled else None
             sq = start_q[label]
             cells = [("score", qa[0], ca[0], 1.0, True, 1), ("peak RSS (MB)", qa[1], ca[1], 1.0, False, 1),
                      ("startup (ms)", sq and sq * 1000, start_c and start_c * 1000, 1.0, False, 2),
-                     ("binary size (KB)", size_q and size_q / 1024, size_c and size_c / 1024, 1.0, False, 1)]
+                     ("binary size (KB)", size_q and size_q / 1024, size_c and size_c / 1024, 1.0, False, 1),
+                     ("compile time (s)", compile_q, build_c, 1.0, False, 2)]
             lines += [f"| AOT vs C ({label}) | Quench AOT | C (cc -O2) | ratio | parity |", "|---|---:|---:|---:|---|"]
             for name, mine_v, c_v, target, higher, digits in cells:
                 r, v = ratio_cell(mine_v, c_v, target, higher)
@@ -204,7 +220,7 @@ def main():
             if qa[3] or ca[3]:
                 lines.append(f"| note | {qa[3]} | {ca[3]} | | |")
             lines.append("")
-    lines.append("Startup is an image of `console.log(1)` against a C program that prints and exits; binary size is the bench's image against its C analogue.")
+    lines.append("Startup is an image of `console.log(1)` against a C program that prints and exits; binary size is the bench's image against its C analogue; compile time is `quench compile` vs `cc -O2` wall, each after one warm-up build.")
     table = "\n".join(lines)
     print(table)
     open(os.path.join(work, "board.md"), "w").write(table + "\n")
