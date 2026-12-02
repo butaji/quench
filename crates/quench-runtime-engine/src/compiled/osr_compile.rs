@@ -498,6 +498,90 @@ fn loop_facts(
     }
 }
 
+/// The constants a non-Number `LoadConst` row writes as it is (`base_region::decode::value_row`), as a body's rows do: the
+/// VM's own where the compile has them, else the immediates alone. With none, every `null` or `true` load in a loop
+/// was a helper step, which the stitch refuses in a loop (`interprets in the loop`), so the whole region was refused.
+#[cfg(feature = "jit")]
+fn osr_constants(
+    program: &ResidualProgram,
+    online: Option<&OsrOnline<'_>>,
+) -> Vec<quench_runtime::value::Value> {
+    online
+        .map(|online| online.constants.clone())
+        .unwrap_or_else(|| {
+            program
+                .constants
+                .iter()
+                .map(|constant| {
+                    super::facts::immediate(constant)
+                        .unwrap_or(quench_runtime::value::Value::DELETED)
+                })
+                .collect()
+        })
+}
+
+/// What the plans took from the VM, which still holds where the code publishes (`PendingOsrRegion::taken`).
+#[cfg(feature = "jit")]
+fn taken_plans(
+    plans: &[LoopInput],
+    fields: &[Option<Vec<NativeFieldLoad>>],
+) -> Vec<Option<TakenPlan>> {
+    plans
+        .iter()
+        .map(|plan| {
+            plan.tables.clone().map(|tables| TakenPlan {
+                unit: plan.unit.clone(),
+                fields: fields.to_vec(),
+                global_reads: plan.global_reads.clone(),
+                tables,
+            })
+        })
+        .collect()
+}
+
+/// The functions the lowering reads: the region's own, its plans' inlined callees and their direct callees'.
+#[cfg(feature = "jit")]
+fn loop_functions(
+    function_id: u32,
+    plans: &[LoopInput],
+    directs: &[Box<[DirectCallee]>],
+) -> Vec<u32> {
+    std::iter::once(function_id)
+        .chain(
+            plans
+                .iter()
+                .flat_map(|plan| plan.unit.frames.iter().map(|frame| frame.target.function)),
+        )
+        .chain(
+            directs
+                .iter()
+                .flat_map(|direct| direct.iter().map(|callee| callee.target.function)),
+        )
+        .collect()
+}
+
+/// Starts the loop's lowering on the code generator's thread. The job reads the plans' direct callees by pointer
+/// (`directs`), which the pending region keeps, so it is guarded.
+#[cfg(feature = "jit")]
+fn spawn_loop_job(job: LoopJob) -> quench_runtime::vm::jit_backend::OffThread<Option<LoopLowered>> {
+    quench_runtime::vm::jit_backend::OffThread::guarded(job, |job: LoopJob| {
+        let header = job.plans.first().map_or(0, |plan| plan.span.0 as u32);
+        let _mark = quench_runtime::trace::CompileMark::begin(
+            "u-jit",
+            "region",
+            job.function_id,
+            header,
+            || {
+                job.plans
+                    .iter()
+                    .map(|plan| plan.span.1 + 1 - plan.span.0)
+                    .sum()
+            },
+        );
+        job.run()
+    })
+}
+
 /// An execution-only build (no `jit`) starts no run-time region compile.
 #[cfg(feature = "jit")]
 #[allow(clippy::too_many_arguments)]
@@ -558,19 +642,7 @@ pub(crate) fn start_osr_region_compiled(
     // The constants a non-Number `LoadConst` row writes as it is (`base_region::decode::value_row`), as a body's rows do: the
     // VM's own where the compile has them, else the immediates alone. With none, every `null` or `true` load in a loop
     // was a helper step, which the stitch refuses in a loop (`interprets in the loop`), so the whole region was refused.
-    let constants: Vec<quench_runtime::value::Value> = online
-        .as_ref()
-        .map(|online| online.constants.clone())
-        .unwrap_or_else(|| {
-            program
-                .constants
-                .iter()
-                .map(|constant| {
-                    super::facts::immediate(constant)
-                        .unwrap_or(quench_runtime::value::Value::DELETED)
-                })
-                .collect()
-        });
+    let constants = osr_constants(program, online.as_ref());
     let known = super::base_region::Known {
         program,
         stores,
@@ -612,30 +684,8 @@ pub(crate) fn start_osr_region_compiled(
         (&fields, online.as_mut()),
     );
     // What the plans took from the VM, which still holds where the code publishes (`PendingOsrRegion::taken`).
-    let taken = plans
-        .iter()
-        .map(|plan| {
-            plan.tables.clone().map(|tables| TakenPlan {
-                unit: plan.unit.clone(),
-                fields: fields.clone(),
-                global_reads: plan.global_reads.clone(),
-                tables,
-            })
-        })
-        .collect();
-    // The functions the lowering reads: its own, its plans' inlined callees' and their direct callees'.
-    let functions: Vec<u32> = std::iter::once(function_id)
-        .chain(
-            plans
-                .iter()
-                .flat_map(|plan| plan.unit.frames.iter().map(|frame| frame.target.function)),
-        )
-        .chain(
-            directs
-                .iter()
-                .flat_map(|direct| direct.iter().map(|callee| callee.target.function)),
-        )
-        .collect();
+    let taken = taken_plans(&plans, &fields);
+    let functions = loop_functions(function_id, &plans, &directs);
     let facts = loop_facts(observation, program, &functions);
     let job = LoopJob {
         program: program.detached(&functions),
@@ -652,22 +702,7 @@ pub(crate) fn start_osr_region_compiled(
         online: online.map(|online| (online.atoms, online.constants, invalidation.address())),
     };
     // The job reads the plans' direct callees by pointer (`directs`), which the pending region keeps: guarded.
-    let code = quench_runtime::vm::jit_backend::OffThread::guarded(job, |job: LoopJob| {
-        let header = job.plans.first().map_or(0, |plan| plan.span.0 as u32);
-        let _mark = quench_runtime::trace::CompileMark::begin(
-            "u-jit",
-            "region",
-            job.function_id,
-            header,
-            || {
-                job.plans
-                    .iter()
-                    .map(|plan| plan.span.1 + 1 - plan.span.0)
-                    .sum()
-            },
-        );
-        job.run()
-    });
+    let code = spawn_loop_job(job);
     let watch = Rc::new(quench_runtime::code_dependencies::PublishedCode::new(()));
     let call_frame = (
         program.function(function_id as usize).registers,
