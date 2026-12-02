@@ -118,6 +118,16 @@ def fresh_copy(image):
 
 
 PURE_REPLAY = "replay"
+DECLINE_TRACE = "aot-lanes"
+DECLINE_MARK = "QUENCH_RESIDUAL declined:"
+
+
+def declined(stderr):
+    """The residual compiler's decline reason in a traced compile's stderr, cut to REASON_CHARS."""
+    for line in stderr.decode(errors="replace").splitlines():
+        if DECLINE_MARK in line:
+            return line.split(DECLINE_MARK, 1)[1].strip()[:REASON_CHARS]
+    return None
 
 
 def compile_image(q, program, image, env, pure_only):
@@ -128,17 +138,17 @@ def compile_image(q, program, image, env, pure_only):
     report_path = image + ".report.json"
     began = time.perf_counter()
     child = subprocess.Popen([q, "compile", program, "-o", image, "--report", report_path], stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, env=env, start_new_session=True)
+                             stderr=subprocess.PIPE, env={**env, "QUENCH_TRACE": DECLINE_TRACE}, start_new_session=True)
     try:
         _, stderr = child.communicate(timeout=COMPILE_TIMEOUT if pure_only else None)
     except subprocess.TimeoutExpired:
         os.killpg(child.pid, signal.SIGKILL)  # the whole group: quench compile's cargo build included
-        child.wait()
-        return False, None, None, "compile timeout (engine fallback)"
+        _, stderr = child.communicate()
+        return False, None, None, declined(stderr) or "compile timeout (engine fallback)"
     seconds = time.perf_counter() - began
     if child.returncode != 0:
         err = stderr.decode(errors="replace").strip().splitlines()
-        return False, None, None, f"compile exit {child.returncode}: {err[-1] if err else ''}"[:REASON_CHARS]
+        return False, None, None, declined(stderr) or f"compile exit {child.returncode}: {err[-1] if err else ''}"[:REASON_CHARS]
     try:
         report = json.load(open(report_path))
     except (OSError, ValueError):
