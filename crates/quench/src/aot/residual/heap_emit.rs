@@ -547,12 +547,72 @@ impl Emitter<'_, '_> {
             // `new Array()` and `new Object()`: the literals `[]` and `{}` of this site (`heap::construct`).
             Val::Constructor(Intrinsic::Array) => return self.holes(pc).map(Held::Pointer),
             Val::Constructor(Intrinsic::Object) => return Ok(Held::Pointer(self.object_at(pc)?)),
+            Val::Constructor(intrinsic) => {
+                return Ok(Held::Pointer(self.failure(pc, state, intrinsic, window)?))
+            }
             callee => return Err(format!("a construction of {callee:?}")),
         };
         let object = self.allocate(pc, self.module.analysis.object_bytes(class));
         self.tag(object, class);
         self.call_function(state, class, None, Some(object), window)?;
         Ok(Held::Pointer(object))
+    }
+
+    /// `new Error(message)` (`heap::construct`): an error record (`unwind::ERROR_WORDS`): its class word, then its
+    /// message's bytes and length, which the text rows build from the message's pieces (`print::Sink::Text`).
+    fn failure(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        intrinsic: Intrinsic,
+        window: RegisterWindow,
+    ) -> Result<ir::Value, String> {
+        let name = super::ops::INTRINSICS
+            .iter()
+            .find(|(_, row)| *row == intrinsic)
+            .map(|(name, _)| *name)
+            .ok_or("an intrinsic with no name")?;
+        let class = super::host::unwind::ERROR_NAMES
+            .iter()
+            .position(|error| *error == name)
+            .ok_or_else(|| format!("a construction of {name}"))?;
+        let pointer = self.module.pointer;
+        let message = match window.count {
+            0 => None,
+            _ => Some(kinds::register(state, window.base)?),
+        };
+        let (bytes, length) = match message {
+            None | Some(Val::Undefined) => {
+                let none = code::constant(self.b, pointer, 0);
+                (none, none)
+            }
+            Some(kind) => {
+                self.edge_call(Edge::TextBegin, &[]);
+                super::print::print(
+                    self,
+                    super::print::Sink::Text,
+                    usize::from(window.base),
+                    &kind,
+                )?;
+                let length_at = self.length_slot();
+                let bytes = self.edge_call(Edge::TextEnd, &[length_at])[0];
+                (bytes, code::slot_word(self.b, pointer, length_at))
+            }
+        };
+        let record = self.allocate(
+            pc,
+            super::host::unwind::ERROR_WORDS * super::heap::FIELD_BYTES,
+        );
+        let class = code::constant(self.b, pointer, class as i64);
+        for (word, value) in [class, bytes, length].into_iter().enumerate() {
+            quench_layers::engine::closed::field_write(
+                self.b,
+                record,
+                sealed::Place::word(word, sealed::Held::Word),
+                value,
+            );
+        }
+        Ok(record)
     }
 
     /// A call of a known function with the registers of `window` and, for a constructor, its object.
@@ -617,12 +677,35 @@ impl Emitter<'_, '_> {
             colocated: true,
             patchable: false,
         });
-        let result = code::call(self.b, callee_ref, &arguments).first().copied();
+        // A call whose callee raises nothing (`kinds::FunctionKinds::throws`) needs no handler record.
+        let handler = self.handler(self.at).filter(|_| callee.throws != Val::Unset);
+        let result = match handler {
+            Some(handler) => self.protected_call(callee_ref, &arguments, handler)?,
+            None => code::call(self.b, callee_ref, &arguments),
+        };
+        let result = result.first().copied();
         Ok(match (callee.returns.held_rank(), result) {
             (Some(rank), Some(value)) => Held::Number(value, rank),
             (None, Some(value)) if callee.returns.is_pointer() => Held::Pointer(value),
             (None, Some(value)) if callee.returns == Val::Boolean => Held::Boolean(value),
             _ => Held::Known,
         })
+    }
+
+    /// A call a handler protects: Cranelift's `try_call`, whose call site names the handler's landing in the site
+    /// table (`unwind`), which takes the error the throw passes and goes to the handler (`Emitter::catch`). The call's
+    /// results, where it returns.
+    fn protected_call(
+        &mut self,
+        callee: ir::FuncRef,
+        arguments: &[ir::Value],
+        handler: quench_runtime::bytecode::Handler,
+    ) -> Result<Vec<ir::Value>, String> {
+        let (landing, normal) =
+            code::protected_call(self.b, callee, arguments, self.module.pointer);
+        let error = self.b.block_params(landing)[0];
+        self.catch(self.at, handler, error)?;
+        self.b.switch_to_block(normal);
+        Ok(self.b.block_params(normal).to_vec())
     }
 }

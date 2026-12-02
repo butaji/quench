@@ -8,8 +8,8 @@
 use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold::{self, Body, Site};
 use quench_runtime::bytecode::{
-    ControlFlowLayout, FieldBase, FieldLookup, FieldSite, ImmediateLayout, ImmediateRole,
-    ConstructArguments, Initialized, InitializedSlot, Op, Register, ResidualProgram, Traits,
+    ConstructArguments, ControlFlowLayout, FieldBase, FieldLookup, FieldSite, ImmediateLayout,
+    ImmediateRole, Initialized, InitializedSlot, Op, Register, ResidualProgram, Traits,
     WideInstruction,
 };
 use quench_runtime::compile::aot_facts::truncated;
@@ -339,6 +339,14 @@ fn splice(
     function: u32,
 ) -> Option<(Vec<WideInstruction>, u16)> {
     let kinds = analysis.functions.get(function as usize)?.as_ref()?;
+    // A function that catches keeps its own pcs: its handlers' ranges name them.
+    if !program
+        .function(analysis.bodies.origin(function))
+        .handlers
+        .is_empty()
+    {
+        return None;
+    }
     let code = analysis.bodies.code(function);
     if code
         .iter()

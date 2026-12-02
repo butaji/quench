@@ -1,9 +1,9 @@
 use super::{
-    ArtifactInput, CorpusInput, DiagnosticAbConfig, EngineInput, FixtureInput, HostInput,
-    MINIMUM_SCORE_RATIO, RoundInput, SELECTIVE_HANDOFF_CONFIG, SampleInput, SuiteInput,
-    analyze_diagnostic_ab_fixture, maximum_rss_ratio, median, median_log_ratio,
-    paired_bootstrap_log_ratio_interval, rss_ratio_qualifies, score_ratio_qualifies,
-    validate_diagnostic_ab, validate_engine, validate_suite,
+    ArtifactInput, CorpusInput, DiagnosticAbConfig, DiagnosticFixtureAnalysis, EngineInput,
+    FixtureInput, HostInput, MINIMUM_SCORE_RATIO, RoundInput, SELECTIVE_HANDOFF_CONFIG,
+    SampleInput, SuiteInput, analyze_diagnostic_ab_fixture, maximum_rss_ratio, median,
+    median_log_ratio, paired_bootstrap_log_ratio_interval, rss_ratio_qualifies,
+    score_ratio_qualifies, validate_diagnostic_ab, validate_engine, validate_suite,
 };
 use crate::{JitMode, Suite};
 use std::collections::BTreeMap;
@@ -109,7 +109,7 @@ fn diagnostic_ab_round(config: &DiagnosticAbConfig, engines: &[&str], round: usi
     }
 }
 
-fn diagnostic_ab_input_for(config: &DiagnosticAbConfig) -> SuiteInput {
+fn diagnostic_ab_test_engines(config: &DiagnosticAbConfig) -> Vec<EngineInput> {
     let off_environment = [(config.switch_env, config.off_value)];
     let on_environment = [(config.switch_env, config.on_value)];
     let mut direct_off = engine(
@@ -144,15 +144,18 @@ fn diagnostic_ab_input_for(config: &DiagnosticAbConfig) -> SuiteInput {
         &[],
         "completed compiling hot function",
     );
-    let fixture_path = format!("quench-bench/jetstream/{}", config.fixture_name);
+    vec![direct_off, direct_on, bun, node]
+}
+
+fn diagnostic_ab_test_fixture(config: &DiagnosticAbConfig, fixture_path: &str) -> FixtureInput {
     let engines = super::diagnostic_ab_engines(*config);
     let mut rounds = Vec::new();
     for round in 0..config.minimum_rounds {
         rounds.push(diagnostic_ab_round(config, &engines, round));
     }
-    let fixture = FixtureInput {
+    FixtureInput {
         source: ArtifactInput {
-            path: fixture_path.clone(),
+            path: fixture_path.into(),
             size_bytes: Some(1),
             modified_unix_ns: None,
             sha256: Some("e".repeat(64)),
@@ -161,7 +164,12 @@ fn diagnostic_ab_input_for(config: &DiagnosticAbConfig) -> SuiteInput {
         output_equal: true,
         unsupported_engines: BTreeMap::new(),
         rounds,
-    };
+    }
+}
+
+fn diagnostic_ab_input_for(config: &DiagnosticAbConfig) -> SuiteInput {
+    let fixture_path = format!("quench-bench/jetstream/{}", config.fixture_name);
+    let fixture = diagnostic_ab_test_fixture(config, &fixture_path);
     SuiteInput {
         schema: crate::SUITE_REPORT_SCHEMA,
         quench_release_build: true,
@@ -192,7 +200,7 @@ fn diagnostic_ab_input_for(config: &DiagnosticAbConfig) -> SuiteInput {
             checkout_clean: true,
             fixture_set_matches: false,
         },
-        engines: vec![direct_off, direct_on, bun, node],
+        engines: diagnostic_ab_test_engines(config),
         suite_inputs: vec![ArtifactInput {
             path: "quench-bench/jetstream/cli.js".into(),
             size_bytes: Some(1),
@@ -322,6 +330,11 @@ fn diagnostic_ab_analysis_validates_provenance_and_reports_paired_nonqualifying_
     )
     .expect("paired diagnostic analysis");
 
+    assert_paired_comparisons_are_nonqualifying(&analysis);
+    assert_mutated_diagnostic_inputs_are_rejected();
+}
+
+fn assert_paired_comparisons_are_nonqualifying(analysis: &DiagnosticFixtureAnalysis) {
     assert!(!analysis.qualified);
     assert_eq!(
         analysis.paired_rounds,
@@ -352,18 +365,11 @@ fn diagnostic_ab_analysis_validates_provenance_and_reports_paired_nonqualifying_
             .comparisons
             .contains_key("quench_selective_handoff_on_vs_node")
     );
+}
 
+fn assert_mutated_diagnostic_inputs_are_rejected() {
     let mut invalid_provenance = diagnostic_ab_input();
-    invalid_provenance
-        .engines
-        .iter_mut()
-        .find(|engine| engine.name == SELECTIVE_HANDOFF_CONFIG.on_engine)
-        .unwrap()
-        .environment
-        .insert(
-            SELECTIVE_HANDOFF_CONFIG.switch_env.into(),
-            SELECTIVE_HANDOFF_CONFIG.off_value.into(),
-        );
+    set_on_engine_switch_to_off(&mut invalid_provenance);
     assert!(validate_diagnostic_ab(&invalid_provenance, SELECTIVE_HANDOFF_CONFIG).is_err());
 
     let mut mismatched_output = diagnostic_ab_input();
@@ -386,6 +392,19 @@ fn diagnostic_ab_analysis_validates_provenance_and_reports_paired_nonqualifying_
         )
         .is_err()
     );
+}
+
+fn set_on_engine_switch_to_off(input: &mut SuiteInput) {
+    input
+        .engines
+        .iter_mut()
+        .find(|engine| engine.name == SELECTIVE_HANDOFF_CONFIG.on_engine)
+        .unwrap()
+        .environment
+        .insert(
+            SELECTIVE_HANDOFF_CONFIG.switch_env.into(),
+            SELECTIVE_HANDOFF_CONFIG.off_value.into(),
+        );
 }
 
 #[test]
@@ -424,7 +443,14 @@ fn selective_handoff_ab_accepts_gcc_screen_and_is_never_qualifying() {
             .comparisons
             .contains_key("quench_selective_handoff_on_vs_node")
     );
+    assert_selective_handoff_config_is_pinned();
 
+    let mut invalid_switch = diagnostic_ab_input_for(&SELECTIVE_HANDOFF_CONFIG);
+    set_on_engine_switch_to_off(&mut invalid_switch);
+    assert!(validate_diagnostic_ab(&invalid_switch, SELECTIVE_HANDOFF_CONFIG).is_err());
+}
+
+fn assert_selective_handoff_config_is_pinned() {
     let selected = SELECTIVE_HANDOFF_CONFIG;
     assert_eq!(
         selected.report_kind,
@@ -434,19 +460,6 @@ fn selective_handoff_ab_accepts_gcc_screen_and_is_never_qualifying() {
     assert_eq!(selected.off_engine, SELECTIVE_HANDOFF_CONFIG.off_engine);
     assert_eq!(selected.on_engine, SELECTIVE_HANDOFF_CONFIG.on_engine);
     assert_eq!(SELECTIVE_HANDOFF_CONFIG.switch_env, "QUENCH_DEV");
-
-    let mut invalid_switch = diagnostic_ab_input_for(&SELECTIVE_HANDOFF_CONFIG);
-    invalid_switch
-        .engines
-        .iter_mut()
-        .find(|engine| engine.name == SELECTIVE_HANDOFF_CONFIG.on_engine)
-        .unwrap()
-        .environment
-        .insert(
-            SELECTIVE_HANDOFF_CONFIG.switch_env.into(),
-            SELECTIVE_HANDOFF_CONFIG.off_value.into(),
-        );
-    assert!(validate_diagnostic_ab(&invalid_switch, SELECTIVE_HANDOFF_CONFIG).is_err());
 }
 
 #[test]

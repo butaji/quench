@@ -1,6 +1,8 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
-use super::kinds::{constant, operand, register, Context, Intrinsic, Piece, Val, INT32, RANK_INT32};
+use super::kinds::{
+    constant, operand, register, Context, Intrinsic, Piece, Val, INT32, RANK_INT32,
+};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::{
@@ -215,6 +217,21 @@ pub(super) fn value(
     // An array literal is its site's words; an empty object literal an object of its site's class (`Bodies::literals`).
     match Allocation::decode(instruction, &[]) {
         Some((_, Allocation::Array { .. })) => return Ok(Val::Array(cx.function, pc as u32)),
+        // A concatenation of a window of parts (`a + b + c` of strings): its pieces, each part's own (`pieces_of`).
+        Some((_, Allocation::Concat { window })) => {
+            let parts = (0..window.count)
+                .map(|at| register(state, window.base + at))
+                .collect::<Result<Vec<_>, _>>()?;
+            if parts.contains(&Val::Unset) {
+                return Ok(Val::Unset);
+            }
+            let mut pieces = Vec::new();
+            for (side, part) in parts.into_iter().enumerate() {
+                let side = u8::try_from(side).map_err(|_| "a concatenation of too many parts")?;
+                pieces.extend(pieces_of(pc, side, part)?);
+            }
+            return Ok(Val::Concat(pieces.into()));
+        }
         Some((_, Allocation::Empty)) => {
             return cx
                 .bodies
@@ -368,10 +385,13 @@ pub(super) fn to_number(
 }
 
 /// The global names of the intrinsic constructors (`Val::Constructor`).
-pub(super) const INTRINSICS: [(&str, Intrinsic); 3] = [
+pub(super) const INTRINSICS: [(&str, Intrinsic); 6] = [
     ("Date", Intrinsic::Date),
     ("Array", Intrinsic::Array),
     ("Object", Intrinsic::Object),
+    ("Error", Intrinsic::Error),
+    ("TypeError", Intrinsic::TypeError),
+    ("RangeError", Intrinsic::RangeError),
 ];
 
 /// The intrinsic constructor global `name` binds.
@@ -388,7 +408,9 @@ fn load_name(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, Stri
         Some("process") => Ok(Val::Process),
         Some("console") => Ok(Val::Console),
         Some("Math") => Ok(Val::Math),
-        Some(name) if intrinsic(name).is_some() => Ok(intrinsic(name).map_or(Val::Top, Val::Constructor)),
+        Some(name) if intrinsic(name).is_some() => {
+            Ok(intrinsic(name).map_or(Val::Top, Val::Constructor))
+        }
         // `typeof` of a global object's name only a web host binds reads it unresolved: `undefined`.
         Some(name)
             if instruction.op().loads_name_for_typeof()
@@ -439,6 +461,12 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
             Some((_, kind)) => kind.clone(),
             None => name.and_then(math_intrinsic).unwrap_or(Val::Unset),
         },
+        // A field the program stored on an intrinsic constructor (`Object.extend`), nothing before its store is joined.
+        (base @ Val::Constructor(_), _) => cx
+            .facts
+            .record(&base)
+            .and_then(|record| cx.facts.static_field(record, atom))
+            .map_or(Val::Unset, |(_, kind)| kind.clone()),
         // A base no round has solved yet (an element before its definitions are joined).
         (Val::Unset, _) => Val::Unset,
         (Val::Process, Some("argv")) => Val::Argv,
@@ -759,6 +787,15 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
         (value, op) if op == U::Typeof as u32 => typeof_name(&value)
             .map(|name| Val::Text(name.into()))
             .ok_or_else(|| format!("typeof of {value:?}")),
+        // A string chain's or a template's part: the part itself where ToString of it runs no guest code (a
+        // primitive, which its piece converts where the concatenation is written).
+        (value, op)
+            if (op == quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING
+                || op == quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE)
+                && pieces_of(0, 0, value.clone()).is_ok() =>
+        {
+            Ok(value)
+        }
         (Val::Argument, op) if op == U::UnaryPlus as u32 => Ok(Val::Number),
         (value, op) if op == U::UnaryPlus as u32 && value.rank().is_some() => Ok(value),
         (value, op) if op == U::UnaryNegation as u32 && value.rank().is_some() => Ok(Val::Number),
@@ -797,6 +834,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Process
         | Val::Math
         | Val::Date
+        | Val::Failure
         | Val::Console => "object",
         _ => return None,
     })
@@ -848,11 +886,13 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         Val::Text(text) => vec![Piece::Text(text)],
         Val::Concat(pieces) => pieces.to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
-        Val::Int(_) | Val::Length(_) | Val::Below(..) | Val::Argument | Val::Bytes => vec![Piece::Value {
-            pc: pc as u32,
-            side,
-            kind: value,
-        }],
+        Val::Int(_) | Val::Length(_) | Val::Below(..) | Val::Argument | Val::Bytes => {
+            vec![Piece::Value {
+                pc: pc as u32,
+                side,
+                kind: value,
+            }]
+        }
         other => return Err(format!("a string of {other:?}")),
     })
 }

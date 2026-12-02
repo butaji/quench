@@ -232,6 +232,8 @@ pub(super) struct Data {
     index: HashMap<Vec<u8>, u32>,
     /// The writable record of each key the entry names (`cell`), each once: a dense id (a function index).
     cells: Vec<Option<u32>>,
+    /// The record the image's site table fills (`sites`), once its functions are compiled.
+    pub(super) sites: Option<u32>,
 }
 
 impl Data {
@@ -281,6 +283,24 @@ impl Data {
                 bytes: vec![0; bytes.max(1)],
                 alignment: std::mem::size_of::<u64>() as u64,
                 writable: true,
+                function_addresses: Vec::new(),
+                data_addresses: Vec::new(),
+            });
+            (records.len() - 1) as u32
+        });
+        Self::symbol(builder, index, pointer)
+    }
+
+    /// The address of the image's site table (`jit_backend::code_sites`), a record the link fills once every function
+    /// is compiled: one per image.
+    pub(crate) fn sites(&mut self, builder: &mut FunctionBuilder<'_>, pointer: ir::Type) -> ir::Value {
+        let records = &mut self.records;
+        let index = *self.sites.get_or_insert_with(|| {
+            records.push(NativeData {
+                name: "quench_residual_sites".to_owned(),
+                bytes: vec![0; quench_runtime::vm::jit_backend::code_sites::HEADER_BYTES],
+                alignment: std::mem::size_of::<u64>() as u64,
+                writable: false,
                 function_addresses: Vec::new(),
                 data_addresses: Vec::new(),
             });

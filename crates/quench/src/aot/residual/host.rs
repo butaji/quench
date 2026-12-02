@@ -14,6 +14,10 @@ mod fdlibm_exponential;
 mod number_format;
 #[path = "../replay_support/number_text.rs"]
 mod number_text;
+/// Where a throw resumes, as the support object resumes it.
+#[path = "unwind.rs"]
+#[allow(dead_code)]
+pub(super) mod unwind;
 
 use std::sync::OnceLock;
 
@@ -32,7 +36,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 18] = [
+    let rows: [(&str, usize); 24] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -105,6 +109,24 @@ pub(super) fn edge(name: &str) -> Option<usize> {
             "quench_number_precision",
             edges::quench_number_precision as *const () as usize,
         ),
+        ("quench_sites", unwind::quench_sites as *const () as usize),
+        ("quench_throw", unwind::quench_throw as *const () as usize),
+        (
+            "quench_text_begin",
+            edges::quench_text_begin as *const () as usize,
+        ),
+        (
+            "quench_text_bytes",
+            edges::quench_text_bytes as *const () as usize,
+        ),
+        (
+            "quench_text_integer",
+            edges::quench_text_integer as *const () as usize,
+        ),
+        (
+            "quench_text_end",
+            edges::quench_text_end as *const () as usize,
+        ),
     ];
     rows.iter()
         .find(|(row, _)| *row == name)
@@ -118,16 +140,35 @@ extern "C" fn quench_ignore_sigpipe() {
     null_check::install();
 }
 
+/// Ends the run with the uncaught error record `error`, as the support object's `uncaught` does.
+fn uncaught(error: usize) -> ! {
+    // SAFETY: a thrown value is an error record (`kinds::Val::Failure`).
+    let (name, message) = unsafe { unwind::describe(error) };
+    let mut line = name.to_vec();
+    if !message.is_empty() {
+        line.extend_from_slice(b": ");
+        line.extend_from_slice(message);
+    }
+    line.push(b'\n');
+    // SAFETY: writing the line to standard error, then ending the process.
+    unsafe {
+        quench_put(libc::STDERR_FILENO, line.as_ptr(), line.len());
+        libc::_exit(UNCAUGHT_STATUS)
+    }
+}
+
+/// The status of a run an uncaught error ends.
+const UNCAUGHT_STATUS: i32 = 1;
+
 /// The implicit null check of a residual program run in this process (the support object's
-/// `null_fault`): a fault on the first page is a null object's field read, which ends the run as
-/// the uncaught TypeError; any other fault goes to the handler the engine had installed.
+/// `null_fault`): a fault on the first page is a null object's field read, which throws the
+/// TypeError to its handler or ends the run with it uncaught; any other fault goes to the handler
+/// the engine had installed.
 mod null_check {
     use std::sync::OnceLock;
 
     /// The bytes past address 0 that no mapping holds (`heap::NULL_FAULT_BYTES`).
     const NULL_PAGE: usize = super::super::heap::NULL_FAULT_BYTES;
-    const NULL_READ: &[u8] = b"TypeError: Cannot read properties of null\n";
-    const UNCAUGHT_STATUS: i32 = 1;
 
     /// The disposition before ours, which every other fault is handed back to.
     static PREVIOUS: OnceLock<libc::sigaction> = OnceLock::new();
@@ -145,15 +186,16 @@ mod null_check {
         }
     }
 
-    extern "C" fn fault(_signal: i32, info: *mut libc::siginfo_t, _context: *mut libc::c_void) {
+    extern "C" fn fault(_signal: i32, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
         // SAFETY: the kernel passes the fault's `siginfo_t`.
         let address = unsafe { (*info).si_addr() } as usize;
         if address < NULL_PAGE {
-            // SAFETY: writing a static message to standard error, then ending the process.
-            unsafe {
-                super::quench_put(libc::STDERR_FILENO, NULL_READ.as_ptr(), NULL_READ.len());
-                libc::_exit(UNCAUGHT_STATUS)
+            let error = (&raw const super::unwind::NULL_READ) as usize;
+            // SAFETY: the kernel passes the fault's context, in the residual program's code.
+            if unsafe { super::unwind::resume_fault(context.cast(), error) } {
+                return;
             }
+            super::uncaught(error);
         }
         // Any other fault: the previous disposition again, and the return re-runs the faulting access under it.
         if let Some(previous) = PREVIOUS.get() {

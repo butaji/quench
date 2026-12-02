@@ -44,6 +44,8 @@ pub(super) struct Emitter<'a, 'f> {
     edges: Vec<Option<ir::FuncRef>>,
     /// What `after` hands `kinds::transfer` to gather, which the lowering drops.
     scratch: std::cell::RefCell<kinds::Out>,
+    /// The pc of the instruction being lowered: a call there is protected where a handler's range holds it.
+    pub(super) at: usize,
     provenance: Provenance,
 }
 
@@ -77,7 +79,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
     ) -> Result<Self, String> {
         let bodies = &module.analysis.bodies;
         let code: Vec<WideInstruction> = bodies.code(index).to_vec();
-        let leaders = leaders(&code);
+        let mut leaders = leaders(&code);
+        // A handler starts a block: the landing of each call its range protects jumps there.
+        for handler in &module.program.function(bodies.origin(index)).handlers {
+            if let Some(leader) = leaders.get_mut(handler.target as usize) {
+                *leader = true;
+            }
+        }
         let blocks = kinds
             .states
             .iter()
@@ -100,6 +108,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 facts: module.analysis.facts.clone(),
             }),
             provenance: Provenance::default(),
+            at: 0,
         })
     }
 
@@ -111,6 +120,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.parameters(entry)?;
         if self.index == self.module.analysis.entry {
             self.edge_call(Edge::IgnoreSigpipe, &[]);
+            // A program that catches registers its site table, which a throw reads for the handler (`unwind`).
+            if self.module.caught.iter().any(|caught| *caught) {
+                let table = self.data.sites(self.b, self.module.pointer);
+                self.edge_call(Edge::Sites, &[table]);
+            }
         }
         if self.kinds.region {
             let mark = self.edge_call(Edge::ArenaMark, &[])[0];
@@ -177,6 +191,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     fn instruction(&mut self, pc: usize) -> Result<(), String> {
+        self.at = pc;
         let state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
         if let Some(only) = self.decided(pc, instruction) {
@@ -236,6 +251,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// Goes from the instruction at `from` to `to`, widening what `to`'s kinds widen.
     pub(super) fn jump(&mut self, from: usize, to: usize) -> Result<(), String> {
         let after = self.after(from)?;
+        self.enter(&after, to)
+    }
+
+    /// Goes to the instruction at `to` with the kinds `after`, widening what `to`'s kinds widen.
+    fn enter(&mut self, after: &[Val], to: usize) -> Result<(), String> {
         let target = self
             .kinds
             .states
@@ -278,6 +298,57 @@ impl<'a, 'f> Emitter<'a, 'f> {
         if let Some(block) = self.blocks[to] {
             code::jump(self.b, block, &[]);
         }
+        Ok(())
+    }
+
+    /// The handler that protects the instruction at `pc`, if one does (`kinds::handler`).
+    pub(super) fn handler(&self, pc: usize) -> Option<quench_runtime::bytecode::Handler> {
+        let function = self
+            .module
+            .program
+            .function(self.module.analysis.bodies.origin(self.index));
+        kinds::handler(function, pc).copied()
+    }
+
+    /// Goes to `handler` from the instruction at `pc`, which raised the error record `error`: the kinds before the
+    /// instruction, the handler's slot holding the error.
+    pub(super) fn catch(
+        &mut self,
+        pc: usize,
+        handler: quench_runtime::bytecode::Handler,
+        error: ir::Value,
+    ) -> Result<(), String> {
+        let mut caught = self.state(pc)?;
+        let slot = match handler.slot {
+            Some(quench_runtime::bytecode::ThrownValueSlot::Register(register)) => {
+                Some(usize::from(register))
+            }
+            Some(quench_runtime::bytecode::ThrownValueSlot::Local(local)) => {
+                Some(self.registers + usize::from(local))
+            }
+            None => None,
+        };
+        if let Some(slot) = slot {
+            *caught
+                .get_mut(slot)
+                .ok_or("a thrown value past the frame")? = Val::Failure;
+            self.write(slot, &Val::Failure, Held::Pointer(error));
+        }
+        self.enter(&caught, handler.target as usize)
+    }
+
+    /// Throws what `register` holds at `pc`: to the handler that protects it in this function, else through the
+    /// throw edge, which resumes at a caller's handler (`unwind::quench_throw`) and never returns here.
+    pub(super) fn raise(&mut self, pc: usize, state: &[Val], register: u16) -> Result<(), String> {
+        let kind = kinds::register(state, register)?;
+        let Held::Pointer(error) = self.read(usize::from(register), &kind) else {
+            return Err(format!("a throw of {kind:?}"));
+        };
+        if let Some(handler) = self.handler(pc) {
+            return self.catch(pc, handler, error);
+        }
+        self.edge_call(Edge::Throw, &[error]);
+        code::unreachable(self.b);
         Ok(())
     }
 
@@ -424,6 +495,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<ClosedPlans, String> {
+        if let Some(part) = self.part_plan(state, instruction)? {
+            return Ok(part);
+        }
         let Some(decoded) = Operation::<u64, ()>::number_of(instruction) else {
             return Ok(ClosedPlans::default());
         };
@@ -548,6 +622,35 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }))
     }
 
+    /// The plan of a string chain's part (ToString of a primitive, `ops::unary`): the part's own value, which its
+    /// piece converts where the concatenation is written, as the row's general arm.
+    pub(super) fn part_plan(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<Option<ClosedPlans>, String> {
+        let operator = instruction.unary_operator();
+        if instruction.op().immediate_role() != ImmediateRole::UnaryOperator
+            || (operator != quench_runtime::bytecode::UNARY_ADD_OPERAND_STRING
+                && operator != quench_runtime::bytecode::UNARY_TO_STRING_PRIMITIVE)
+        {
+            return Ok(None);
+        }
+        let source = instruction.register_b();
+        let held = self.read(usize::from(source), &kinds::register(state, source)?);
+        if matches!(held, Held::Bytes(..)) {
+            return Err("a string part of a host string's bytes".into());
+        }
+        let host = match super::register_emit::rep_of(held) {
+            (Some(word), rep) => (word, rep),
+            (None, rep) => (code::constant(self.b, self.module.pointer, 0), rep),
+        };
+        Ok(Some(ClosedPlans {
+            host: Some(host),
+            ..ClosedPlans::default()
+        }))
+    }
+
     /// The Number operation a numeric `Binary` at `pc` is on its operands' kinds (`ops::number`, which the
     /// analysis defines its kind by), for its staged row to run (`closed::ClosedPlans::number`).
     pub(super) fn number_plan(
@@ -587,7 +690,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         .map(|(operation, _)| operation)
     }
 
-    fn capture(&mut self, pc: u32, side: u8, held: Held) {
+    pub(super) fn capture(&mut self, pc: u32, side: u8, held: Held) {
         match held {
             Held::Number(value, rank) => {
                 let var = self.vars.get(self.b, Key::Piece(pc, side, rank));
@@ -633,7 +736,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     }
                     let slot = usize::from(window.base + at);
                     let kind = kinds::register(state, window.base + at)?;
-                    super::print::print(self, slot, &kind)?;
+                    super::print::print(self, super::print::Sink::Line, slot, &kind)?;
                 }
                 self.edge_call(Edge::LineEnd, &[]);
                 Ok(Held::Known)
@@ -676,8 +779,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Held::Number(value, rank) => self.widen(value, rank, RANK_NUMBER),
             _ => return Err("a Number method of no Number".into()),
         };
-        let digits = match self.read(usize::from(window.base), &kinds::register(state, window.base)?)
-        {
+        let digits = match self.read(
+            usize::from(window.base),
+            &kinds::register(state, window.base)?,
+        ) {
             Held::Number(digits, RANK_INT32) if window.count > 0 => digits,
             _ => return Err("a Number method's digits that are no int32".into()),
         };
@@ -769,13 +874,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
         };
         let length = self.edge_call(edge, &[array, word])[0];
         Ok(Held::Number(length, kinds::RANK_INT32))
-    }
-
-    pub(super) fn text(&mut self, text: &str) {
-        let pointer = self.module.pointer;
-        let length = code::constant(self.b, pointer, text.len() as i64);
-        let bytes = self.data.address(self.b, text.as_bytes().to_vec(), pointer);
-        self.edge_call(Edge::LineText, &[bytes, length]);
     }
 
     pub(super) fn piece(&mut self, key: Key) -> ir::Value {

@@ -48,6 +48,9 @@ pub(super) enum Val {
     /// A string built of texts and values captured where it was built.
     Concat(Rc<[Piece]>),
     Null,
+    /// An error a `new Error(message)` (or `TypeError`, `RangeError`) built, or the TypeError a null object's field
+    /// read raises: a pointer to its record, its class word and its message's bytes and length (`unwind::ERROR_WORDS`).
+    Failure,
     /// An object its class's constructor (a function index) built: a pointer to its fields.
     Object(u32),
     /// An object of the class, or `null`: a pointer that may be null.
@@ -111,6 +114,10 @@ pub(super) enum Intrinsic {
     Date,
     Array,
     Object,
+    /// `Error`, `TypeError` and `RangeError`: an error record of the class `unwind::ERROR_NAMES` names.
+    Error,
+    TypeError,
+    RangeError,
 }
 
 /// A part of a `Concat`: a text, or the value operand `side` of the `+` at `pc` held there.
@@ -163,8 +170,15 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
     let (low, high) = THRESHOLDS.with(|thresholds| {
         let thresholds = thresholds.borrow();
         (
-            thresholds.iter().rev().copied().find(|t| *t <= hull.min && *t >= 0),
-            thresholds.iter().copied().find(|t| *t >= hull.max && *t > 0),
+            thresholds
+                .iter()
+                .rev()
+                .copied()
+                .find(|t| *t <= hull.min && *t >= 0),
+            thresholds
+                .iter()
+                .copied()
+                .find(|t| *t >= hull.max && *t > 0),
         )
     });
     // The power of two past the magnitude `bound` (its bit length's), saturating.
@@ -263,6 +277,7 @@ impl Val {
                 | Self::Union(_)
                 | Self::Bound(_)
                 | Self::Closures(..)
+                | Self::Failure
         )
     }
 
@@ -306,6 +321,7 @@ impl Val {
             | Self::MathFunction(_)
             | Self::NumberMethod(_)
             | Self::Date
+            | Self::Failure
             | Self::Console
             | Self::Log
             | Self::Argv
@@ -463,6 +479,9 @@ pub(super) struct FunctionKinds {
     /// Its `this`: the object a construction of it builds, else `undefined`.
     pub(super) this: Val,
     pub(super) returns: Val,
+    /// What a throw that leaves it may throw: the errors it, or a function it calls, raises and no handler of its
+    /// own catches (`Val::Failure`), else `Unset`.
+    pub(super) throws: Val,
     pub(super) states: Vec<Option<Vec<Val>>>,
     /// Whether the objects it allocates die when it returns (`heap::owns_region`).
     pub(super) region: bool,
@@ -474,6 +493,7 @@ impl FunctionKinds {
             params,
             this,
             returns: Val::Unset,
+            throws: Val::Unset,
             states: Vec::new(),
             region: false,
         }
@@ -516,65 +536,6 @@ impl Analysis {
     }
 }
 
-/// Proves every `catch` the solved program reaches dead: a function with a handler raises nothing (`raising`),
-/// itself or through any function it calls. The image has no edge that raises into a handler, so a function whose
-/// protected code could raise (a field of an object that may be `null`) keeps the engine image.
-fn caught(
-    program: &ResidualProgram,
-    bodies: &super::bodies::Bodies,
-    functions: &[Option<FunctionKinds>],
-    facts: &super::heap::Facts,
-) -> Result<(), String> {
-    let count = functions.len();
-    let mut raises = vec![false; count];
-    let mut callees: Vec<Vec<u32>> = vec![Vec::new(); count];
-    for (index, known) in functions.iter().enumerate() {
-        let Some(known) = known else { continue };
-        let cx = Context {
-            program,
-            bodies,
-            functions,
-            registers: bodies.registers(index as u32),
-            function: index as u32,
-            this: &known.this,
-            facts,
-        };
-        let code = bodies.code(index as u32);
-        for (pc, state) in known.states.iter().enumerate() {
-            let Some(state) = state else { continue };
-            raises[index] |= raising(&cx, state, code[pc]);
-            match called(&cx, state, pc, code[pc]) {
-                Some(functions) => callees[index].extend(functions),
-                // A call whose functions the kinds do not name may run anything.
-                None => raises[index] = true,
-            }
-        }
-    }
-    // A function raises where one it calls does: to the fixpoint, which a finite call graph reaches.
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for index in 0..count {
-            if !raises[index] && callees[index].iter().any(|callee| raises[*callee as usize]) {
-                raises[index] = true;
-                changed = true;
-            }
-        }
-    }
-    for (index, known) in functions.iter().enumerate() {
-        if known.is_some()
-            && raises[index]
-            && !program
-                .function(bodies.origin(index as u32))
-                .handlers
-                .is_empty()
-        {
-            return Err(format!("function {index} catches what it may raise"));
-        }
-    }
-    Ok(())
-}
-
 /// Whether `instruction` may raise in the kinds `state`: a named field read or write of an object that may be
 /// `null`, whose fault is the TypeError (`heap::NULL_FAULT_BYTES`).
 fn raising(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
@@ -606,7 +567,7 @@ fn raising(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> boo
 
 /// The functions a call or construction at `pc` may run, as the callee register's kind names them (none for a
 /// host function, which raises nothing the image admits); `None` where the kinds do not name them.
-fn called(
+pub(super) fn called(
     cx: &Context<'_>,
     state: &[Val],
     pc: usize,
@@ -621,7 +582,11 @@ fn called(
         Val::Method(atom) => super::union::targets(cx, state, pc, instruction, *atom)
             .ok()
             .map(|targets| targets.into_iter().map(|(_, function)| function).collect()),
-        Val::Log | Val::Push(_) => Some(Vec::new()),
+        Val::Log
+        | Val::Push(_)
+        | Val::MathFunction(_)
+        | Val::NumberMethod(_)
+        | Val::Constructor(_) => Some(Vec::new()),
         _ => None,
     }
 }
@@ -745,7 +710,6 @@ fn analyze_bodies(
         if !changed {
             super::heap::mark_regions(&bodies, &mut functions, &facts);
             let tagged = super::union::tagged(&functions, &facts);
-            caught(program, &bodies, &functions, &facts)?;
             let closure_tags = closure_tags(&functions, &facts)?;
             return Ok(Analysis {
                 entry,
@@ -893,9 +857,8 @@ fn solve(
 ) -> Result<FunctionKinds, String> {
     let params = &current.params;
     let function = program.function(bodies.origin(index as u32));
-    // A `catch` is solved unreachable here, and `caught` proves it once every kind is known: no instruction its
-    // function reaches can raise (`raising`), so none leaves for the handler. A `finally` runs on the normal exit
-    // too, through its return routing, which no row states, so it declines.
+    // A `catch` is reached from what its range may raise (`raised`). A `finally` runs on the normal exit too,
+    // through its return routing, which no row states, so it declines.
     let finally = function
         .handlers
         .iter()
@@ -934,12 +897,59 @@ fn solve(
     }
     let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
     let mut returns = Val::Unset;
+    let mut throws = Val::Unset;
     let mut work = Worklist::starting(code.len());
     states[0] = Some(entry);
     while let Some(pc) = work.pop() {
         let mut state = states[pc]
             .clone()
             .ok_or("an unreached instruction was queued")?;
+        // What the instruction may raise goes to the handler that protects it, with the state before it, or leaves
+        // the function.
+        if let Some(thrown) = raised(&cx, &state, pc, code[pc])
+            .map_err(|reason| format!("{reason} (function {index} pc {pc})"))?
+        {
+            match handler(function, pc) {
+                Some(handler) => {
+                    let mut caught = state.clone();
+                    // A call's throw comes back after the callee ran: what it may have written is the heap's.
+                    if code[pc].op().control_flow_layout()
+                        == quench_runtime::bytecode::ControlFlowLayout::Call
+                    {
+                        super::heap::called_out(&cx, &mut caught, &mut out.facts);
+                    }
+                    let slot = match handler.slot {
+                        Some(quench_runtime::bytecode::ThrownValueSlot::Register(register)) => {
+                            Some(usize::from(register))
+                        }
+                        Some(quench_runtime::bytecode::ThrownValueSlot::Local(local)) => {
+                            Some(registers + usize::from(local))
+                        }
+                        None => None,
+                    };
+                    if let Some(slot) = slot {
+                        *caught
+                            .get_mut(slot)
+                            .ok_or("a thrown value past the frame")? = thrown;
+                    }
+                    let target = handler.target as usize;
+                    let merged = match states.get(target).ok_or("a handler past the function")? {
+                        Some(old) => old.iter().zip(&caught).map(|(a, b)| a.join(b)).collect(),
+                        None => caught,
+                    };
+                    if states[target].as_ref() != Some(&merged) {
+                        states[target] = Some(merged);
+                        work.push(target);
+                    }
+                }
+                // A throw leaves the activation as a return does: its stores are published (`heap::publish`).
+                None => {
+                    let mut leaving = state.clone();
+                    super::heap::publish(&cx, &mut leaving, &mut out.facts);
+                    throws = throws.join(&thrown);
+                }
+            }
+        }
         let returned = transfer(&cx, pc, code[pc], &mut state, out)
             .map_err(|reason| format!("{reason} (function {index} pc {pc})"))?;
         // Whatever leaves the activation by a return, a value's or a store's that returns, publishes its stores.
@@ -955,6 +965,7 @@ fn solve(
         params: params.to_vec(),
         this: current.this.clone(),
         returns,
+        throws,
         states,
         region: false,
     })
@@ -1050,8 +1061,12 @@ pub(super) fn transfer(
     }
     // A read of a field through another reference than `this` may read `this`'s: what the activation stored there is
     // published first (`heap::this_home`).
-    if let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, .. }) = instruction.field_lookup() {
-        if super::heap::this_atom(instruction).is_none() && super::heap::this_home(cx, atom).is_some() {
+    if let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, .. }) =
+        instruction.field_lookup()
+    {
+        if super::heap::this_atom(instruction).is_none()
+            && super::heap::this_home(cx, atom).is_some()
+        {
             super::heap::publish(cx, state, &mut out.facts);
         }
     }
@@ -1084,6 +1099,10 @@ pub(super) fn transfer(
     }
     let value = match instruction.op() {
         Op::Return => return Ok(Some(register(state, instruction.register_a())?)),
+        // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
+        _ if quench_runtime::staged::Operation::<u64, ()>::is_throw(instruction) => {
+            return Ok(None)
+        }
         Op::Jump => return Ok(None),
         Op::JumpBinaryFalse => {
             super::ops::comparison(
@@ -1183,5 +1202,60 @@ pub(super) fn register(state: &[Val], register: u16) -> Result<Val, String> {
         )),
         Some(value) => Ok(value.clone()),
         None => Err("a register past the frame".into()),
+    }
+}
+
+/// The handler that protects the instruction at `pc` of `function`: the innermost whose range holds it.
+pub(super) fn handler(
+    function: &quench_runtime::bytecode::Function,
+    pc: usize,
+) -> Option<&quench_runtime::bytecode::Handler> {
+    function
+        .handlers
+        .iter()
+        .filter(|handler| (handler.start as usize..handler.end as usize).contains(&pc))
+        .min_by_key(|handler| handler.end - handler.start)
+}
+
+/// What the instruction at `pc` may raise in the kinds `state`: a throw its error (only an error record is thrown
+/// here), a call what its callees' throws join (any error where the kinds do not name them), a field read or write of
+/// an object that may be `null` the TypeError (`raising`); `None` where it raises nothing.
+fn raised(
+    cx: &Context<'_>,
+    state: &[Val],
+    pc: usize,
+    instruction: WideInstruction,
+) -> Result<Option<Val>, String> {
+    let instruction = instruction.split_return().0;
+    if quench_runtime::staged::Operation::<u64, ()>::is_throw(instruction) {
+        return match register(state, instruction.register_a())? {
+            Val::Failure => Ok(Some(Val::Failure)),
+            Val::Unset => Ok(None),
+            other => Err(format!("a throw of {other:?}")),
+        };
+    }
+    if raising(cx, state, instruction) {
+        // The fault is this frame's own, which the unwinder passes for its caller's handlers (`unwind::from_fault`).
+        let function = cx.program.function(cx.bodies.origin(cx.function));
+        if handler(function, pc).is_some() {
+            return Err(
+                "a field of an object that may be null, read where its own function catches".into(),
+            );
+        }
+        return Ok(Some(Val::Failure));
+    }
+    match called(cx, state, pc, instruction) {
+        None => Ok(Some(Val::Failure)),
+        Some(functions) => {
+            let thrown = functions.iter().fold(Val::Unset, |thrown, function| {
+                let throws = cx
+                    .functions
+                    .get(*function as usize)
+                    .and_then(Option::as_ref)
+                    .map_or(Val::Unset, |kinds| kinds.throws.clone());
+                thrown.join(&throws)
+            });
+            Ok((thrown != Val::Unset).then_some(thrown))
+        }
     }
 }

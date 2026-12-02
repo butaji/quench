@@ -218,6 +218,21 @@ impl Emitter<'_, '_> {
                     ..ClosedPlans::default()
                 });
             }
+            // A concatenation the build holds as Static pieces (`Val::Concat`): each part's value captured as its
+            // piece, as a `+`'s operands are (`Emitter::concat_plan`).
+            Some((_, Allocation::Concat { window })) => {
+                for at in 0..window.count {
+                    let register = window.base + at;
+                    let kind = kinds::register(state, register)?;
+                    let held = self.read(usize::from(register), &kind);
+                    self.capture(pc as u32, at as u8, held);
+                }
+                let placeholder = code::constant(self.b, self.module.pointer, 0);
+                return Ok(ClosedPlans {
+                    host: Some((placeholder, Rep::Static)),
+                    ..ClosedPlans::default()
+                });
+            }
             Some(_) => return Ok(ClosedPlans::default()),
             None => {}
         }

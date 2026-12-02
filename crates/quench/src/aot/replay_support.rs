@@ -35,6 +35,11 @@ mod edges;
 #[path = "replay_support/number_text.rs"]
 mod number_text;
 
+/// Where a throw resumes (one definition with the process's own residual run).
+#[path = "residual/unwind.rs"]
+#[allow(dead_code)]
+mod unwind;
+
 /// The engine's Math bodies, which the edge rows run as they are (one definition of each).
 #[path = "../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
 #[allow(dead_code)]
@@ -43,6 +48,13 @@ mod fdlibm_exponential;
 #[path = "../../../quench-runtime/src/number_format.rs"]
 #[allow(dead_code)]
 mod number_format;
+
+/// The wall clock's `timespec`, in words: whole seconds, then nanoseconds.
+const TIMESPEC_WORDS: usize = 2;
+/// Milliseconds in a second, as the `Date.now` clock counts them.
+const MILLISECONDS_PER_SECOND: f64 = 1000.0;
+/// Nanoseconds in a millisecond, as the `timespec` counts them.
+const NANOSECONDS_PER_MILLISECOND: i64 = 1_000_000;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -63,25 +75,46 @@ pub extern "C" fn quench_ignore_sigpipe() {
 const NULL_PAGE: usize = 4096;
 /// Where the faulting address lies in the kernel's `siginfo_t`: after three `i32`s and padding.
 const SIGINFO_ADDRESS: usize = 16;
-/// What a null object's field read reports, and the status of a run an uncaught error ends.
-const NULL_READ: &[u8] = b"TypeError: Cannot read properties of null\n";
+/// The status of a run an uncaught error ends.
 const UNCAUGHT_STATUS: i32 = 1;
 /// Standard error.
 const STDERR: i32 = 2;
 
-/// The implicit null check: a fault on the first page is a null object's field read, which ends
-/// the run as the uncaught TypeError; any other fault takes the default disposition again and
-/// recurs as it would have.
-extern "C" fn null_fault(_signal: i32, info: *const u8, _context: *const u8) {
+/// The implicit null check: a fault on the first page is a null object's field read, which throws the TypeError:
+/// to the handler its frames' call sites name (`unwind::resume_fault`), else the run ends with it uncaught. Any
+/// other fault takes the default disposition again and recurs as it would have.
+extern "C" fn null_fault(_signal: i32, info: *const u8, context: *mut u8) {
     // SAFETY: the kernel passes its `siginfo_t`, whose fault address lies at `SIGINFO_ADDRESS`.
     let address = unsafe { info.add(SIGINFO_ADDRESS).cast::<usize>().read_unaligned() };
     if address < NULL_PAGE {
-        // SAFETY: `NULL_READ` is readable for its length.
-        unsafe { quench_put(STDERR, NULL_READ.as_ptr(), NULL_READ.len()) };
-        system::exit(UNCAUGHT_STATUS);
+        let error = (&raw const unwind::NULL_READ) as usize;
+        // SAFETY: the kernel passes the fault's context, in the image's code.
+        if unsafe { unwind::resume_fault(context, error) } {
+            return;
+        }
+        uncaught(error);
     }
     system::on_fault(SIG_DFL);
 }
+
+/// Ends the run with the uncaught error record `error`: its class name and message on standard error, as a line.
+fn uncaught(error: usize) -> ! {
+    // SAFETY: a thrown value is an error record (`kinds::Val::Failure`).
+    let (name, message) = unsafe { unwind::describe(error) };
+    // SAFETY: each part is readable for its length.
+    unsafe {
+        quench_put(STDERR, name.as_ptr(), name.len());
+        if !message.is_empty() {
+            quench_put(STDERR, SEPARATOR.as_ptr(), SEPARATOR.len());
+            quench_put(STDERR, message.as_ptr(), message.len());
+        }
+        quench_put(STDERR, b"\n".as_ptr(), 1);
+    }
+    system::exit(UNCAUGHT_STATUS)
+}
+
+/// What separates an error's class name from its message where the run prints it.
+const SEPARATOR: &[u8] = b": ";
 
 /// The default disposition of a signal.
 const SIG_DFL: usize = 0;

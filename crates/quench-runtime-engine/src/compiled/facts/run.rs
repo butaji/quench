@@ -56,6 +56,9 @@ pub(crate) enum TypedAccess {
     /// An element store through a typed or double view: it changes no length, and runs guest
     /// code only where its value is no Number (`Relations::step`).
     Store,
+    /// An element store through a writable dense view: it replaces a present element in place or
+    /// leaves at its miss (`write_row`'s held view), so it changes no length and runs no guest code.
+    DenseStore,
 }
 
 /// What a run assumes beyond the program text.

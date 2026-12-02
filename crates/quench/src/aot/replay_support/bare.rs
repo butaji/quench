@@ -3,6 +3,8 @@
 
 use core::arch::{asm, naked_asm};
 
+use crate::{MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, TIMESPEC_WORDS};
+
 /// The kernel's call numbers and the registers it takes them in.
 #[cfg(target_arch = "x86_64")]
 mod call {
@@ -148,12 +150,10 @@ pub(super) const CONTIGUOUS: bool = true;
 /// Ends the process with `status`.
 /// The wall clock (`CLOCK_REALTIME`).
 const CLOCK_REALTIME: usize = 0;
-const MILLISECONDS_PER_SECOND: f64 = 1000.0;
-const NANOSECONDS_PER_MILLISECOND: i64 = 1_000_000;
 
 /// The time now, in whole milliseconds since the epoch, as `Date.now()` reads it.
 pub(super) fn time_value() -> f64 {
-    let mut time = [0i64; 2];
+    let mut time = [0i64; TIMESPEC_WORDS];
     // SAFETY: the call writes a `timespec` (two words) at `time`.
     unsafe {
         syscall(

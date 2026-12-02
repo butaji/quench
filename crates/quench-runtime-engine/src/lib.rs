@@ -381,7 +381,7 @@ pub mod api {
     pub use crate::native_object::{
         NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
         NativeDataAddress, NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,
-        emit_native_module, emit_native_module_for, emit_native_object, lower_native_js_module,
+        emit_native_module, emit_native_module_for, emit_native_module_with_sites, emit_native_object, lower_native_js_module,
         lower_native_js_module_for,
     };
     pub use crate::native_program::NativeJsProgramOps1;

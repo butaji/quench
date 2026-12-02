@@ -323,6 +323,7 @@ impl Emitter<'_, '_> {
         match flow {
             Flow::Jump => self.jump(pc, instruction.jump_target() as usize),
             Flow::Return(register) => self.returned(state, register),
+            Flow::Raise(register) => self.raise(pc, state, register),
             Flow::Branch(condition) => {
                 let (on, taken) = (self.b.create_block(), self.b.create_block());
                 closed::branch(self.b, condition, taken, on);
