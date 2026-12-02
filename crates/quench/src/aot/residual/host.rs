@@ -9,6 +9,8 @@ mod edges;
 #[allow(dead_code)]
 mod fdlibm_exponential;
 /// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
+#[path = "../../modules/readline_rules.rs"]
+mod readline_rules;
 #[path = "../../../../quench-runtime/src/number_format.rs"]
 #[allow(dead_code)]
 mod number_format;
@@ -36,7 +38,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 29] = [
+    let rows: [(&str, usize); 31] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -147,6 +149,14 @@ pub(super) fn edge(name: &str) -> Option<usize> {
             "quench_array_reserve",
             arena::quench_array_reserve as *const () as usize,
         ),
+        (
+            "quench_input_read",
+            edges::quench_input_read as *const () as usize,
+        ),
+        (
+            "quench_input_line_end",
+            edges::quench_input_line_end as *const () as usize,
+        ),
     ];
     rows.iter()
         .find(|(row, _)| *row == name)
@@ -252,6 +262,15 @@ mod system {
     const LEAST_RESERVED_BYTES: usize = 1 << 24;
     static BASE: AtomicUsize = AtomicUsize::new(0);
     static RESERVED: AtomicUsize = AtomicUsize::new(0);
+
+    /// Reads up to `length` bytes from `fd` into `bytes` with one `read(2)`: the count, 0 at end of input.
+    ///
+    /// # Safety
+    /// `bytes` must address `length` writable bytes.
+    pub(super) unsafe fn read(fd: i32, bytes: *mut u8, length: usize) -> isize {
+        // SAFETY: the caller's contract.
+        unsafe { libc::read(fd, bytes.cast(), length) }
+    }
 
     /// The image's argument count: its own path, then the guest's arguments.
     pub(super) fn argument_count() -> usize {

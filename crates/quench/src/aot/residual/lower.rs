@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 29] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 31] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -57,6 +57,8 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 29] = [
     ("quench_text_string", &[], &[T::P]),
     ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
     ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
+    ("quench_input_read", &[T::P, T::I64], &[T::I64]),
+    ("quench_input_line_end", &[T::P, T::I64, T::I64, T::P, T::P], &[T::I32]),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -303,13 +305,9 @@ pub(super) fn functions(
     let mut context = FunctionBuilderContext::new();
     let mut provenance = Provenance::default();
     for (index, kinds) in &reached {
-        let (declared, signature) = module.declaration(*index)?.clone();
-        let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, declared);
-        let mut function = ir::Function::with_name_signature(name, signature);
-        let mut builder = FunctionBuilder::new(&mut function, &mut context);
-        provenance +=
-            super::emit::Emitter::new(&module, &mut data, &mut builder, *index, kinds)?.run()?;
-        builder.finalize(module.frontend);
+        let (function, emitted) =
+            emit_function(&module, &mut data, &mut context, *index, kinds)?;
+        provenance += emitted;
         let symbol = if *index == analysis.entry {
             "main".to_owned()
         } else {
@@ -341,6 +339,8 @@ pub(super) enum Key {
     Pointer(usize),
     /// A constructor's or method's object.
     This,
+    /// The object pointer `this.F` holds as a field a store made available (`field_cache`), by atom.
+    Field(u32),
     /// A boolean in a frame slot.
     Boolean(usize),
     /// Element `index` of the array literal at `pc`, built once per entry of this function: the
@@ -385,6 +385,7 @@ impl Variables {
                 | Key::PieceLength(..)
                 | Key::Pointer(_)
                 | Key::This
+                | Key::Field(_)
                 | Key::Mark
                 | Key::Environment
                 | Key::Record => pointer,
@@ -392,4 +393,41 @@ impl Variables {
             builder.declare_var(ty)
         })
     }
+}
+
+/// The function `index` as a Cranelift function, with its provenance. A call the field table cannot summarize (the
+/// emitter reports it) makes the function re-emitted without the table: every call then kills every cached field.
+fn emit_function(
+    module: &Module<'_>,
+    data: &mut crate::aot::replay::Data,
+    context: &mut FunctionBuilderContext,
+    index: u32,
+    kinds: &FunctionKinds,
+) -> Result<(ir::Function, Provenance), String> {
+    match emit_with(module, data, context, index, kinds, true) {
+        // The aborted attempt may leave its builder context dirty: the retry starts from a fresh one.
+        Err(_) => emit_with(module, data, &mut FunctionBuilderContext::new(), index, kinds, false),
+        emitted => emitted,
+    }
+}
+
+fn emit_with(
+    module: &Module<'_>,
+    data: &mut crate::aot::replay::Data,
+    context: &mut FunctionBuilderContext,
+    index: u32,
+    kinds: &FunctionKinds,
+    forwarding: bool,
+) -> Result<(ir::Function, Provenance), String> {
+    let (declared, signature) = module.declaration(index)?.clone();
+    let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, declared);
+    let mut function = ir::Function::with_name_signature(name, signature);
+    let mut builder = FunctionBuilder::new(&mut function, context);
+    let mut emitter = super::emit::Emitter::new(module, data, &mut builder, index, kinds)?;
+    if !forwarding {
+        emitter.fields = super::field_cache::FieldCache::off(emitter.code.len());
+    }
+    let provenance = emitter.run()?;
+    builder.finalize(module.frontend);
+    Ok((function, provenance))
 }

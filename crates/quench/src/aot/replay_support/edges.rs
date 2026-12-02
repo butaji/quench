@@ -3,6 +3,11 @@
 //! writes. Each is a function the image's lowering names by its
 //! symbol; the link keeps the rows it names and drops the rest.
 use super::number_text::DECIMAL_BASE;
+use super::readline_rules;
+
+/// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
+const BYTE_LINE_FEED: u8 = b'\n';
+const BYTE_CARRIAGE_RETURN: u8 = b'\r';
 
 /// The longest executable path `process.argv[0]` holds.
 const PATH_BYTES: usize = 4096;
@@ -52,6 +57,48 @@ pub unsafe extern "C" fn quench_argument(
     // SAFETY: the caller's contract.
     unsafe { *length = bytes.len() };
     bytes.as_ptr()
+}
+
+/// The standard input's descriptor.
+const STANDARD_INPUT: i32 = 0;
+
+/// Reads up to `capacity` bytes of standard input into `buffer` with one `read` call: the byte count,
+/// 0 at end of input, negative on error. The program scans the bytes for line endings (`readline_rules`).
+///
+/// # Safety
+/// `buffer` must address `capacity` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_input_read(buffer: *mut u8, capacity: usize) -> isize {
+    // SAFETY: the caller's contract.
+    unsafe { super::system::read(STANDARD_INPUT, buffer, capacity) }
+}
+
+/// The first line ending in the `length` bytes at `buffer` from index `from` (`readline_rules`): the
+/// index where that line's text ends, in `end`, and where the next line begins, in `next`; 1 when a
+/// line ending is found, 0 when none is.
+///
+/// # Safety
+/// `buffer` must address `length` readable bytes; `end` and `next` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_input_line_end(
+    buffer: *const u8,
+    length: usize,
+    from: usize,
+    end: *mut usize,
+    next: *mut usize,
+) -> i32 {
+    // SAFETY: the caller's contract.
+    let bytes = unsafe { core::slice::from_raw_parts(buffer, length) };
+    let found = readline_rules::line_ending(bytes, from, BYTE_LINE_FEED, BYTE_CARRIAGE_RETURN);
+    let Some((line_end, line_next)) = found else {
+        return 0;
+    };
+    // SAFETY: the caller's contract.
+    unsafe {
+        *end = line_end;
+        *next = line_next;
+    }
+    1
 }
 
 /// The Number of the `length` bytes at `text` (`+text`), NaN for null (`+undefined`).
@@ -299,13 +346,7 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
         value if value == f64::NEG_INFINITY => b"-Infinity",
         0.0 => b"0",
         value => {
-            let mut written = 0;
-            for digits in 1..=SHORTEST_DIGITS {
-                written = super::number_format::precision(value, digits, text);
-                if super::number_text::parse(text.get(..written).unwrap_or_default()) == value {
-                    break;
-                }
-            }
+            let written = shortest(value, text);
             let mut laid = [0u8; NUMBER_TEXT_BYTES];
             let count = lay_out(text.get(..written).unwrap_or_default(), &mut laid);
             if let (Some(head), Some(laid)) = (text.get_mut(..count), laid.get(..count)) {
@@ -318,6 +359,102 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
         head.copy_from_slice(words);
     }
     words.len()
+}
+
+/// The text of `value`'s shortest decimal in `text`, its length: at each digit count the nearest
+/// decimal (`precision`) when it reads back as `value`, else the decimal beside it on the far side
+/// that does. The far side is the one case: at a power of two the rounding interval is narrower
+/// below the value, so 2^89 reads back from 6.189700196426902e26 but not the nearer 6.1897001964269014e26's
+/// 16-digit neighbour (Number::toString takes the closest decimal of the fewest digits that reads back).
+fn shortest(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) -> usize {
+    let mut beside = [0u8; super::number_format::FORMAT_BYTES];
+    let mut written = 0;
+    for digits in 1..=SHORTEST_DIGITS {
+        written = super::number_format::precision(value, digits, text);
+        let near = text.get(..written).unwrap_or_default();
+        if reads_back(near, value) {
+            break;
+        }
+        if let Some(length) = beside_of(near, value, &mut beside) {
+            if reads_back(beside.get(..length).unwrap_or_default(), value) {
+                if let (Some(head), Some(from)) = (text.get_mut(..length), beside.get(..length)) {
+                    head.copy_from_slice(from);
+                }
+                return length;
+            }
+        }
+    }
+    written
+}
+
+/// Whether the decimal `text` (a signed `toPrecision`-style text) reads back as `value`.
+fn reads_back(text: &[u8], value: f64) -> bool {
+    let body = text.strip_prefix(b"-").unwrap_or(text);
+    super::number_text::decimal(body).unwrap_or(f64::NAN) == value.abs()
+}
+
+/// The decimal beside `near` (a `precision` text of `value`) on the side of `value` that `near`
+/// misses, written into `out` as `d.ddde±x` with `value`'s sign: its length, `None` when it is zero.
+fn beside_of(near: &[u8], value: f64, out: &mut [u8; super::number_format::FORMAT_BYTES]) -> Option<usize> {
+    let body = near.strip_prefix(b"-").unwrap_or(near);
+    let (mantissa, exponent) = match body.iter().position(|byte| *byte == b'e') {
+        Some(at) => (body.get(..at).unwrap_or_default(), exponent_of(body.get(at + 1..).unwrap_or_default())),
+        None => (body, 0),
+    };
+    let (mut significand, mut fraction, mut point) = (0u64, 0i32, false);
+    for byte in mantissa {
+        match byte {
+            b'.' => point = true,
+            digit if digit.is_ascii_digit() => {
+                significand = significand * u64::from(DECIMAL_BASE) + u64::from(digit - b'0');
+                fraction += i32::from(point);
+            }
+            _ => {}
+        }
+    }
+    let far = if super::number_text::decimal(body).unwrap_or(f64::NAN) < value.abs() {
+        significand + 1
+    } else {
+        significand.checked_sub(1).filter(|far| *far > 0)?
+    };
+    let scale = exponent - fraction;
+    let mut length = 0;
+    if value.is_sign_negative() {
+        put(out, &mut length, b'-');
+    }
+    integer_digits(far as i64, |digits| {
+        for (index, digit) in digits.iter().enumerate() {
+            if index == 1 {
+                put(out, &mut length, b'.');
+            }
+            put(out, &mut length, *digit);
+        }
+        put(out, &mut length, b'e');
+        integer_digits(i64::from(scale) + digits.len() as i64 - 1, |exponent_digits| {
+            for digit in exponent_digits {
+                put(out, &mut length, *digit);
+            }
+        });
+    });
+    Some(length)
+}
+
+/// Appends `byte` to `out` at `length`, when it fits.
+fn put(out: &mut [u8; super::number_format::FORMAT_BYTES], length: &mut usize, byte: u8) {
+    if let Some(slot) = out.get_mut(*length) {
+        *slot = byte;
+        *length += 1;
+    }
+}
+
+/// The value of an exponent's digits, with its sign.
+fn exponent_of(text: &[u8]) -> i32 {
+    let (sign, digits) = match text.first() {
+        Some(b'-') => (-1, text.get(1..).unwrap_or_default()),
+        Some(b'+') => (1, text.get(1..).unwrap_or_default()),
+        _ => (1, text),
+    };
+    sign * digits.iter().fold(0, |value, digit| value * DECIMAL_BASE as i32 + i32::from(digit - b'0'))
 }
 
 /// Lays out `precise`, a `toPrecision` text (fixed or exponential), as `Number::toString` writes its digits `s` and

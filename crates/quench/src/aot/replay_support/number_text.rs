@@ -182,7 +182,7 @@ struct Digits {
 }
 
 /// A StrUnsignedDecimalLiteral's value, `None` for any other text.
-fn decimal(text: &[u8]) -> Option<f64> {
+pub(super) fn decimal(text: &[u8]) -> Option<f64> {
     let mut parsed = Digits {
         digits: [0; MOST_DIGITS + 1],
         count: 0,

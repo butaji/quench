@@ -29,6 +29,8 @@ mod system;
 
 #[path = "replay_support/arena.rs"]
 mod arena;
+#[path = "../modules/readline_rules.rs"]
+mod readline_rules;
 #[path = "replay_support/edges.rs"]
 mod edges;
 

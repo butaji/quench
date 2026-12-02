@@ -1,5 +1,6 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
+use super::builtins;
 use super::kinds::{
     Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
@@ -9,7 +10,9 @@ use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction
 use quench_runtime::staged::{
     Allocation, Domain, NegativeZero, NumberOperation, Overflow, numeric,
 };
+use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
+use quench_runtime::vm::native_rows::math_function_rows;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 
 /// The staged Number operation a numeric `Binary` is (`staged::numeric::binary_operation`, the one
@@ -226,7 +229,9 @@ pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
     match kind {
         Val::Date if !by_identity.iter().any(|op| *op as u32 == operator) => Val::Number,
         // An int32 or `undefined` (NaN) as an operator that reads `undefined` as NaN reads it (`Val::Optional`).
-        Val::Optional(_, false) if !by_identity.iter().any(|op| *op as u32 == operator) => {
+        Val::Optional(_, false) | Val::NumberOptional(false)
+            if !by_identity.iter().any(|op| *op as u32 == operator) =>
+        {
             Val::Number
         }
         kind => kind.clone(),
@@ -247,13 +252,13 @@ pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val)
     ];
     let adds = |kind: &Val, other: &Val| {
         operator == B::Addition as u32
-            && matches!(kind, Val::Optional(_, false))
-            && !matches!(other, Val::Date | Val::Optional(_, true))
+            && matches!(kind, Val::Optional(_, false) | Val::NumberOptional(false))
+            && !matches!(other, Val::Date | Val::Optional(_, true) | Val::NumberOptional(true))
             && numeric(B::Subtraction as u32, other).rank().is_some()
     };
     let equals = |kind: &Val, other: &Val| {
         equalities.iter().any(|op| *op as u32 == operator)
-            && matches!(kind, Val::Optional(..))
+            && matches!(kind, Val::Optional(..) | Val::NumberOptional(_))
             && other.rank().is_some()
     };
     let as_number = |kind: Val, other: &Val| {
@@ -359,10 +364,25 @@ pub(super) fn value(
             register(state, instruction.register_b())?,
         )?,
         Op::IncDec => inc_dec(state, instruction)?,
-        Op::Binary => binary(cx, pc, instruction, state)?,
+        // The specialized numeric rows (`NumericAdd`, `NumericMultiply`) are `Binary` of their operator.
+        Op::Binary | Op::NumericAdd | Op::NumericMultiply => binary(cx, pc, instruction, state)?,
         Op::LoadThis => cx.this.clone(),
         _ => host_value(cx, state, rels, instruction)?,
     })
+}
+
+/// An element of a union of growing arrays: the join of their values, or `undefined`, at an int32 or Number key (its
+/// records' length words test it, as `Emitter::unbounded_element_plan`). No bound a comparison proved for one member
+/// holds for the others, so no key is taken as bounded.
+fn union_element(cx: &Context<'_>, sites: &[(u32, u32)], key: Val) -> Result<Val, String> {
+    match key {
+        Val::Unset => Ok(Val::Unset),
+        Val::Int(_) | Val::Number => {
+            let values = super::union::union_values(cx.facts, sites)?;
+            Ok(values.join(&Val::Undefined))
+        }
+        other => Err(format!("an element of a union of arrays at {other:?}")),
+    }
 }
 
 /// The value of a local, which the frame holds past its registers.
@@ -405,12 +425,19 @@ fn host_value(
     }
 }
 
-/// The functions of the intrinsic `Math` a residual image calls as edge rows, by name: the row, and how many
-/// Numbers it reads (a missing one is NaN, as ToNumber makes `undefined`).
-pub(super) const MATH_FUNCTIONS: [(&str, super::lower::Edge, usize); 2] = [
-    ("log", super::lower::Edge::MathLog, 1),
-    ("pow", super::lower::Edge::MathPow, 2),
+/// The functions of the intrinsic `Math` a residual image calls as edge rows, by native. Their names and the Numbers
+/// a call reads (a missing one is NaN, as ToNumber makes `undefined`) are the rows' (`math_function_rows`).
+const MATH_EDGES: [(Native, super::lower::Edge); 2] = [
+    (Native::MathLog, super::lower::Edge::MathLog),
+    (Native::MathPow, super::lower::Edge::MathPow),
 ];
+
+/// The edge row `Math` function `native` calls, and how many Numbers it reads.
+pub(super) fn math_edge(native: Native) -> Option<(super::lower::Edge, usize)> {
+    let (_, edge) = MATH_EDGES.iter().find(|(function, _)| *function == native)?;
+    let (.., reads) = math_function_rows().find(|(_, function, _)| *function == native)?;
+    Some((*edge, usize::from(reads)))
+}
 
 /// The value properties of the intrinsic `Math` (non-writable, non-configurable): Numbers the build holds.
 pub(super) const MATH_CONSTANTS: [(&str, f64); 8] = [
@@ -447,10 +474,8 @@ pub(super) fn math_intrinsic(name: &str) -> Option<Val> {
     if MATH_CONSTANTS.iter().any(|(constant, _)| *constant == name) {
         return Some(Val::Number);
     }
-    MATH_FUNCTIONS
-        .iter()
-        .position(|(function, ..)| *function == name)
-        .map(|index| Val::MathFunction(index as u8))
+    let (_, native, _) = math_function_rows().find(|(function, ..)| *function == name)?;
+    math_edge(native).map(|_| Val::MathFunction(native))
 }
 
 /// The `valueOf` an object of `class` reads: its prototype's method (a Static closure of the closed program) where no
@@ -523,7 +548,7 @@ pub(super) fn host_name(name: &str) -> Option<Val> {
         "process" => Some(Val::Process),
         "console" => Some(Val::Console),
         "Math" => Some(Val::Math),
-        name => intrinsic(name).map(Val::Constructor),
+        name => intrinsic(name).map(Val::Constructor).or_else(|| builtins::global(name)),
     }
 }
 
@@ -625,6 +650,9 @@ fn element(
     instruction: WideInstruction,
 ) -> Result<Val, String> {
     let base = operand(cx, state, instruction.operand_b())?;
+    if let Val::Arrays(sites) = &base {
+        return union_element(cx, sites, operand(cx, state, instruction.operand_c())?);
+    }
     // An index the relations bound below the literal's length reads one of its values, as a `Below` index does.
     let bounded = match (&base, instruction.operand_c().register_index()) {
         (Val::Array(function, pc), Some(key)) => {
@@ -1019,6 +1047,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Join(_)
         | Val::Log
         | Val::MathFunction(_)
+        | Val::Builtin(_)
         | Val::NumberMethod(_)
         | Val::CharCodeAt
         | Val::Invoke(_)
@@ -1027,6 +1056,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         kind if kind.class().is_some() || kind.objects().is_some() => "object",
         Val::Null
         | Val::Array(..)
+        | Val::Arrays(_)
         | Val::Prototype(_)
         | Val::Process
         | Val::Math
@@ -1237,6 +1267,8 @@ pub(super) fn call(
             }
             (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
         },
+        // A builtin of the global object answers from its argument kinds (`builtins::call`).
+        Val::Builtin(native) => builtins::call(native, &arguments),
         // A function of `Math` reads the Numbers of its arguments (`to_number`) and answers one.
         Val::MathFunction(_) => {
             for argument in &arguments {
