@@ -307,6 +307,19 @@ pub(super) fn value(
             other => Err(format!("ToNumeric of {other:?}")),
         };
     }
+    // The case slot of a dense `switch` (`IntCaseIndex`): an int32 discriminant's slot among the labels, or the
+    // no-match slot past them.
+    if let Some(NumberOperation::IntCase { source, count, .. }) =
+        quench_runtime::staged::Operation::<u64, ()>::number_of(instruction)
+    {
+        return match operand(cx, state, source)? {
+            Val::Unset => Ok(Val::Unset),
+            kind if kind.rank() == Some(RANK_INT32) => Ok(Val::Int(
+                IntRange::bounds(0, i64::from(count)).unwrap_or(IntRange::FULL),
+            )),
+            other => Err(format!("a switch on {other:?}")),
+        };
+    }
     // An array literal is its site's words; an empty object literal an object of its site's class (`Bodies::literals`).
     match Allocation::decode(instruction, &[]) {
         Some((_, Allocation::Array { .. })) => return Ok(Val::Array(cx.function, pc as u32)),
@@ -561,6 +574,8 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
                 .cloned()
                 .unwrap_or(Val::Unset),
         },
+        // A method read off a prototype (`C.prototype.m`, a super call's method): the closure its chain holds, Static.
+        (Val::Prototype(class), _) => cx.facts.method(class, atom).cloned().unwrap_or(Val::Unset),
         // `Object.prototype`: the prototype past every class's, which holds the methods the program stores there.
         (Val::Constructor(Intrinsic::Object), Some("prototype")) => {
             Val::Prototype(cx.facts.object_prototype())

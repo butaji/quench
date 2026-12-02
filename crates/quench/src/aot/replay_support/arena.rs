@@ -111,6 +111,19 @@ pub extern "C" fn quench_array_pop(array: *mut usize, absent: u64) -> u64 {
     }
 }
 
+/// Makes room in the growing array `array` for a store at `key`: a key past its length grows it to `key + 1` values,
+/// those between `absent` (the word its kind holds `undefined` as, a hole's value). The store itself is the row's.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_array_reserve(array: *mut usize, key: u64, absent: u64) {
+    let key = key as usize;
+    // SAFETY: as `quench_array_push`'s.
+    unsafe {
+        while *array <= key {
+            quench_array_push(array, absent);
+        }
+    }
+}
+
 /// `quench_array_push` of the binary64 `value`, as its bits.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_array_push_number(array: *mut usize, value: f64) -> u32 {

@@ -1310,6 +1310,16 @@ pub(super) fn transfer(
             return Ok(None);
         }
         Op::Jump => return Ok(None),
+        // A branch table (a dense `switch`) picks its entry by its int32 selector (`ops::value`'s case slot).
+        _ if instruction.op().control_flow_layout()
+            == quench_runtime::bytecode::ControlFlowLayout::BranchTable =>
+        {
+            return match register(state, instruction.register_a())? {
+                Val::Unset => Ok(None),
+                kind if kind.rank() == Some(RANK_INT32) => Ok(None),
+                other => Err(format!("a branch table on {other:?}")),
+            };
+        }
         Op::JumpBinaryFalse => {
             super::ops::comparison(
                 instruction.binary_operator_field(),

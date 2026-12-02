@@ -876,8 +876,38 @@ pub(super) fn store_element(
         Val::Unset => return Ok(()),
         other => return Err(format!("an element store into {other:?}")),
     };
-    if facts.grown(site).is_some() {
-        return Err("an element store into an array literal a push grows".into());
+    // A store into a growing array (or a literal of no elements, which a store grows as a push does) joins its value
+    // into the array's values; at a key no comparison bounded below its length, it may land past the end, whose edge
+    // grows the array with holes (`Edge::ArrayReserve`), each `undefined`.
+    let empty = facts.element(site, 0).is_none() && !facts.sized.iter().any(|(at, _)| *at == site);
+    if facts.grown(site).is_some() || empty {
+        let past = match register(state, instruction.register_c())? {
+            Val::Unset => return Ok(()),
+            Val::Below(at, _) if at == site => false,
+            Val::Int(range) if range.min >= 0 => true,
+            other => {
+                return Err(format!(
+                    "an element store into a growing array at {other:?}"
+                ));
+            }
+        };
+        let value = match value {
+            value if value.string() || value.held_bytes() => Val::Str,
+            value => value,
+        };
+        if past && !(value.is_pointer() || value == Val::Unset) {
+            return Err(format!("a store of {value:?} past a growing array's end"));
+        }
+        if value.rank().is_none() && !value.is_pointer() && value != Val::Unset {
+            return Err(format!(
+                "an element store of {value:?} into a growing array"
+            ));
+        }
+        facts.push(site, &value);
+        if past {
+            facts.push(site, &Val::Undefined);
+        }
+        return Ok(());
     }
     // This round's facts: a `new Array(n)` the same round constructs is already sized there.
     let length =
