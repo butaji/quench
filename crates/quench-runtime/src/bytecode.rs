@@ -4976,6 +4976,26 @@ fn local_loads_in_bounds(code: &[Instr], wide: &[WideInstruction], locals: u16) 
 }
 
 impl ResidualProgram {
+    /// The index of Number constant `value` in the constant table, appended where the table holds none equal to it
+    /// (bitwise, so `-0` and `0` stay apart) and has room; `None` where it has none: a value a build proved of the closed program becomes a `LoadConst`.
+    pub fn number_constant(&mut self, value: f64) -> Option<u32> {
+        let held = self
+            .constants
+            .iter()
+            .position(|constant| matches!(constant, Constant::Number(number) if number.to_bits() == value.to_bits()));
+        let at = match held {
+            Some(at) => at,
+            None => {
+                if self.constants.spare() == 0 && !self.constants.reserve_unshared(1) {
+                    return None;
+                }
+                self.constants.append(std::iter::once(Constant::Number(value)));
+                self.constants.len() - 1
+            }
+        };
+        u32::try_from(at).ok()
+    }
+
     /// The keys, in order, of object literal `site`'s shape (`MakeObject2`, `MakeObjectLiteral`).
     pub fn object_site_atoms(&self, site: usize) -> Option<&[Atom]> {
         self.object_sites

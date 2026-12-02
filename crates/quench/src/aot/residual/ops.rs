@@ -67,7 +67,11 @@ pub(super) fn number(
             })
         }
         NumberOperation::Bitwise { operation, .. } => {
-            bitwise(operation, constants).map(|kind| (decoded, kind))
+            let kind = match folded_bitwise(operation, kinds, constants) {
+                Some(value) => Val::Int(IntRange::singleton(value)),
+                None => bitwise(operation, constants)?,
+            };
+            Some((decoded, kind))
         }
         _ => None,
     }
@@ -96,6 +100,26 @@ fn range(kind: &Val, constant: Option<f64>) -> Option<IntRange> {
         }
         Some(_) => None,
         None => kind.range(),
+    }
+}
+
+/// The value a bitwise operation of two Static int32 operands defines, as the interpreter computes it
+/// (`NumberBitwise::fold`, the Concrete stage); `None` unless both are one integer each, or for a zero-fill shift
+/// whose result is no int32.
+fn folded_bitwise(
+    operation: NumberBitwise,
+    (left, right): (&Val, &Val),
+    constants: [Option<f64>; 2],
+) -> Option<i64> {
+    let static_int32 = |kind: &Val, constant: Option<f64>| {
+        let range = range(kind, constant)?;
+        // ToInt32 of an integer is its low 32 bits.
+        (range.min == range.max).then_some(range.min as u32 as i32)
+    };
+    let value = operation.fold(static_int32(left, constants[0])?, static_int32(right, constants[1])?);
+    match operation {
+        NumberBitwise::ShiftRightUnsigned => (value >= 0).then_some(i64::from(value)),
+        _ => Some(i64::from(value)),
     }
 }
 

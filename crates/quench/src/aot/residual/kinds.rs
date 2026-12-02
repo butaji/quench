@@ -634,7 +634,7 @@ std::thread_local! {
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`bodies::Bodies::unfolded`), where that solution holds.
 
-pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
+pub(super) fn analyze(program: &mut ResidualProgram) -> Result<Analysis, String> {
     let mut thresholds: Vec<i64> = program
         .constants
         .iter()

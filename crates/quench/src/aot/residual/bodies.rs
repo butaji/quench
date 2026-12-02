@@ -166,8 +166,9 @@ impl Bodies {
     /// `analysis`'s bodies with each capture read of a binding every store fills with one int32 constant (the
     /// environment's kind, joined over every store, is that one value) as the load of the constant
     /// (`unfold::constant_capture`): fact elimination, so the read costs nothing and a small method that reads a
-    /// module's constants is a leaf that unfolds (`leaf`). `None` where no read folds.
-    pub(super) fn folded(program: &ResidualProgram, analysis: &Analysis) -> Option<Self> {
+    /// module's constants is a leaf that unfolds (`leaf`). A constant the table lacks (`~4`) joins it. `None` where no
+    /// read folds.
+    pub(super) fn folded(program: &mut ResidualProgram, analysis: &Analysis) -> Option<Self> {
         let mut bodies = analysis.bodies.clone();
         let mut any = false;
         for function in 0..bodies.code.len() {
@@ -186,12 +187,9 @@ impl Bodies {
                 if range.min != range.max {
                     continue;
                 }
-                let constant = program.constants.iter().position(|constant| {
-                    matches!(constant, quench_runtime::bytecode::Constant::Number(number)
-                        if super::kinds::is_int32(*number) && *number == range.min as f64)
-                });
-                if let Some(folded) = constant
-                    .and_then(|at| unfold::constant_capture(instruction, u32::try_from(at).ok()?))
+                if let Some(folded) = program
+                    .number_constant(range.min as f64)
+                    .and_then(|at| unfold::constant_capture(instruction, at))
                 {
                     bodies.code[function][pc] = folded;
                     any = true;
@@ -450,8 +448,9 @@ fn call_site(
     })
 }
 
-/// Whether `callee` unfolds into `function` with `receiver` its `this`: a leaf (it calls, constructs, allocates and
-/// captures nothing, so it owns no objects and names no environment) of at most `UNFOLD_BYTECODES`, other than the
+/// Whether `callee` unfolds into `function` with `receiver` its `this`: a leaf (it constructs, allocates and captures
+/// nothing, so it owns no objects and names no environment; a call it makes is the caller's own, over the renamed
+/// window) of at most `UNFOLD_BYTECODES`, other than the
 /// program's entry and `function` itself, whose `this`, where it reads it, is the receiver object (a sloppy callee binds
 /// a primitive or `undefined` receiver otherwise; an arrow's is lexical).
 fn leaf(analysis: &Analysis, function: u32, callee: u32, receiver: &Val) -> bool {
@@ -460,7 +459,7 @@ fn leaf(analysis: &Analysis, function: u32, callee: u32, receiver: &Val) -> bool
         matches!(
             op,
             Op::LoadThis | Op::SetFieldStrict | Op::SetThisFieldStrict
-        ) || op.traits().has(Traits::INLINABLE) && !matches!(op, Op::Call | Op::LoadCapture)
+        ) || op.traits().has(Traits::INLINABLE) && op != Op::LoadCapture
     };
     let reads_this = code.iter().any(|instruction| matches!(instruction.op(), Op::LoadThis | Op::SetThisField | Op::SetThisFieldStrict)
         || instruction.field_lookup().is_some_and(|lookup| matches!(lookup, quench_runtime::bytecode::FieldLookup::Atom { base, .. } if base == quench_runtime::bytecode::FieldBase::THIS)));

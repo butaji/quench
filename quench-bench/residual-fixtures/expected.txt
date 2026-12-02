@@ -27,4 +27,5 @@ optional.js 10|0|optional 9|aot
 null_id.js 10|0|null_id 305|aot
 constructor_statics.js 10|0|=node|aot
 exceptions.js 10|0|=node|aot
+computed_consts.js 10|0|=node|aot
 uncaught.js 10|1|TypeError: value 6 over 5|aot
