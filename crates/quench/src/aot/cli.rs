@@ -355,7 +355,10 @@ fn compile(options: Options) -> Result<(), String> {
     // support variant, and the report names the input; under `--strict-aot`, one that waits
     // for input resumes from the wait in an image with support.
     let mut waits = Vec::new();
-    match super::strict::compile(&entry, &output, &work.0, &mut report)? {
+    let outcome = super::strict::compile(&entry, &output, &work.0, &mut report)?;
+    // Whether every build-time run waited with standard input its sole pending source.
+    let stdin_alone = matches!(outcome, super::strict::Outcome::Waits(_, true));
+    match outcome {
         super::strict::Outcome::Image => {
             report["status"] = json!("compiled");
             report["support_variant"] = json!("strict");
@@ -363,10 +366,10 @@ fn compile(options: Options) -> Result<(), String> {
             write_report(report_path.as_deref(), &report)?;
             return Ok(());
         }
-        super::strict::Outcome::Waits(runs) if options.strict => waits = runs,
-        super::strict::Outcome::Dynamic
+        super::strict::Outcome::Waits(runs, _) if options.strict => waits = runs,
+        super::strict::Outcome::Waits(..) | super::strict::Outcome::Dynamic
             if graph.files.len() == 1
-                && super::residual::compile(&entry, &output, &work.0, &mut report)? =>
+                && super::residual::compile(&entry, &output, &work.0, stdin_alone, &mut report)? =>
         {
             report["status"] = json!("compiled");
             report["support_variant"] = json!("residual");
@@ -374,7 +377,7 @@ fn compile(options: Options) -> Result<(), String> {
             write_report(report_path.as_deref(), &report)?;
             return Ok(());
         }
-        super::strict::Outcome::Waits(_) | super::strict::Outcome::Dynamic => {}
+        super::strict::Outcome::Waits(..) | super::strict::Outcome::Dynamic => {}
     }
     super::image::capture_bootstrap(core, &graph, &mut manifest)?;
     report["source_units"] = json!(manifest.units().len());

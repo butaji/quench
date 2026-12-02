@@ -401,6 +401,10 @@ fn host_value(
         _ if instruction.op().loads_name() => load_name(cx, instruction),
         Op::GetField => field(cx, instruction, state),
         Op::GetIndex => element(cx, state, rels, instruction),
+        Op::GetAsyncIterator => super::stdin_lines::async_iterator(&register(
+            state,
+            instruction.register_b(),
+        )?),
         op => Err(format!("the instruction {op:?}")),
     }
 }
@@ -517,13 +521,23 @@ fn intrinsic(name: &str) -> Option<Intrinsic> {
         .map(|(_, intrinsic)| *intrinsic)
 }
 
-/// The host object a global name the residual holds reads.
+/// The Numbers the non-writable, non-configurable globals name (`Val::Frozen`).
+pub(super) const FROZEN_NUMBERS: [(&str, f64); 2] = [("Infinity", f64::INFINITY), ("NaN", f64::NAN)];
+
+/// The value a name the residual holds reads: an import binding's (`stdin_lines::import`), or a global host object's.
 pub(super) fn host_name(name: &str) -> Option<Val> {
+    if let Some(value) = super::stdin_lines::import(name) {
+        return Some(value);
+    }
     match name {
         "process" => Some(Val::Process),
         "console" => Some(Val::Console),
         "Math" => Some(Val::Math),
-        name => intrinsic(name).map(Val::Constructor),
+        name => FROZEN_NUMBERS
+            .iter()
+            .position(|(global, _)| *global == name)
+            .map(|at| Val::Frozen(at as u8))
+            .or_else(|| intrinsic(name).map(Val::Constructor)),
     }
 }
 
@@ -563,6 +577,9 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
     };
     if base.is_pointer() || base == Val::Undefined {
         return super::heap::load_field(cx, &base, atom);
+    }
+    if let Some(value) = super::stdin_lines::field(&base, cx.program.atoms.get(atom as usize))? {
+        return Ok(value);
     }
     Ok(match (base, cx.program.atoms.get(atom as usize)) {
         // A closure's prototype: its own, or the class's whose prototype replaced it (`heap::Facts::prototype`).
@@ -1139,6 +1156,10 @@ pub(super) fn call(
                 Val::Undefined
             };
             out.calls.push((function, arguments, this, site));
+            // An async function's call answers its promise, which nothing here reads (`stdin_lines::admitted`).
+            if cx.program.function(cx.bodies.origin(function)).is_async {
+                return Ok(Val::Top);
+            }
             Ok(cx
                 .functions
                 .get(function as usize)
@@ -1235,6 +1256,10 @@ pub(super) fn call(
                     .ok_or_else(|| format!("charCodeAt of {text:?} at {:?}", arguments.first()))?;
                 Ok(Val::Int(IntRange::singleton(i32::from(unit))))
             }
+            // A line's unit at an index a comparison proved below its length (`stdin_lines::LINE_SITE`).
+            (Val::Line, Some(Val::Below(site, _))) if *site == super::stdin_lines::LINE_SITE => {
+                Ok(Val::Int(super::stdin_lines::UNITS))
+            }
             (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
         },
         // A function of `Math` reads the Numbers of its arguments (`to_number`) and answers one.
@@ -1293,7 +1318,7 @@ pub(super) fn call(
             }
         }
         Val::Unset => Ok(Val::Unset),
-        callee => Err(format!("a call of {callee:?}")),
+        callee => super::stdin_lines::call(cx, &callee, &arguments),
     }
 }
 

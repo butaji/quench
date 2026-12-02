@@ -256,7 +256,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (Some(_), _) => return Err("a numeric return of a non-number".into()),
             (None, Held::Boolean(value)) => Some(value),
             (None, Held::Pointer(value)) if self.kinds.returns.is_pointer() => Some(value),
-            (None, Held::Bytes(bytes, length)) if self.kinds.returns.held_bytes() => {
+            (None, Held::Bytes(bytes, length)) if self.kinds.returns.held_pair() => {
                 code::ret(self.b, &[bytes, length]);
                 return Ok(());
             }
@@ -958,6 +958,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::Join(site) => self.join(state, site, receiver, window),
             Val::MathFunction(index) => self.math_call(state, index, window),
             Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
+            // `charCodeAt` of a line at an index below its length: its unit (`stdin_lines`).
+            Val::CharCodeAt if kinds::register(state, receiver)? == Val::Line && window.count > 0 => {
+                self.line_unit(state, receiver, window.base)
+            }
             // `charCodeAt` of a Static text at a Static index: the code unit the analysis folded (`ops::call`).
             Val::CharCodeAt => match self.after(pc)?.get(usize::from(site.result)) {
                 Some(Val::Int(unit)) if unit.min == unit.max => Ok(Held::Number(
@@ -975,6 +979,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 }
                 Ok(Held::Known)
             }
+            // Standard input's next line; `createInterface`'s interface, a value the build holds whole (`stdin_lines`).
+            Val::LineNext => self.next_line(),
+            Val::Export(_) => Ok(Held::Known),
             callee => Err(format!("a call of {callee:?}")),
         }
     }

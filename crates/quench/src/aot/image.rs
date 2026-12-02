@@ -228,9 +228,12 @@ pub(super) fn build_rest(
     let execution = runtime.execute_deferred_jobs(&program);
     let completion = crate::shared_run::finish_shared_execution(&mut runtime, &program, execution);
     match super::prefix::finish() {
-        super::prefix::Residual::Waiting(effects, rest, held) => {
+        super::prefix::Residual::Waiting(effects, Ok(rest), held, _) => {
             write_wait_files(output, rest, &held, &effects)
         }
+        super::prefix::Residual::Waiting(_, Err(why), ..) => Err(format!(
+            "a wait for input whose state cannot be saved ({why})"
+        )),
         super::prefix::Residual::Dynamic(input) => Err(format!(
             "the native entry's build-time run read {input} before its first wait"
         )),

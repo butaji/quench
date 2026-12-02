@@ -1007,7 +1007,9 @@ impl Engine {
             )
         });
         let type_only_imports = if module_goal {
-            typescript::type_only_imports(&parsed.program, semantic.semantic.scoping())
+            typescript::type_only_imports(&parsed.program, semantic.semantic.scoping(), &|name| {
+                facts.free_names.reads(name)
+            })
         } else {
             Vec::new()
         };

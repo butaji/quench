@@ -80,7 +80,7 @@ pub(super) fn read_slot(
         b.use_var(var)
     };
     match kind {
-        kind if kind.held_bytes() => {
+        kind if kind.held_pair() => {
             Held::Bytes(use_key(Key::Bytes(slot)), use_key(Key::Length(slot)))
         }
         kind if kind.is_pointer() => Held::Pointer(use_key(Key::Pointer(slot))),
@@ -104,7 +104,7 @@ pub(super) fn write_slot(
         b.def_var(var, value)
     };
     match (kind, held) {
-        (kind, Held::Bytes(bytes, length)) if kind.held_bytes() => {
+        (kind, Held::Bytes(bytes, length)) if kind.held_pair() => {
             def(b, Key::Bytes(slot), bytes);
             def(b, Key::Length(slot), length);
         }
@@ -145,7 +145,7 @@ impl Registers<'_> {
     /// The representation a register or local of kind `kind` holds its value in.
     fn fact_of(&self, kind: &Val) -> Rep {
         match kind {
-            kind if kind.held_bytes() => Rep::Static,
+            kind if kind.held_pair() => Rep::Static,
             Val::Null => Rep::Word,
             kind if kind.is_pointer() => Rep::Word,
             Val::Boolean => Rep::Byte,

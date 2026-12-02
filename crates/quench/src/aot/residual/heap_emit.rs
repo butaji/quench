@@ -43,7 +43,7 @@ impl Emitter<'_, '_> {
                 (None, false) if *kind == Val::Boolean => {
                     Held::Boolean(next.next().ok_or("a parameter without its value")?)
                 }
-                (None, false) if kind.held_bytes() => Held::Bytes(
+                (None, false) if kind.held_pair() => Held::Bytes(
                     next.next().ok_or("a parameter without its bytes")?,
                     next.next().ok_or("a parameter without its length")?,
                 ),
@@ -367,6 +367,14 @@ impl Emitter<'_, '_> {
                 return Ok(ClosedPlans {
                     environment: true,
                     initialized,
+                    cleanup: super::stdin_lines::cleans(instruction),
+                    ..ClosedPlans::default()
+                });
+            }
+            // An await of a step of standard input's lines resumes with its result (`stdin_lines`).
+            Some(Decoder::Flow) if super::stdin_lines::resumes(state, instruction) => {
+                return Ok(ClosedPlans {
+                    resumes: true,
                     ..ClosedPlans::default()
                 });
             }
@@ -401,7 +409,7 @@ impl Emitter<'_, '_> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<FieldAt, String> {
-        let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() else {
+        let Some(FieldLookup::Atom { atom, .. }) = instruction.field_lookup() else {
             return Err("a field read by site".into());
         };
         let result = self.after(pc)?[usize::from(instruction.result_register())].clone();
@@ -417,15 +425,14 @@ impl Emitter<'_, '_> {
         ) {
             return Ok(FieldAt::Known(None));
         }
-        let registers = self.registers;
-        let kind = match (base.register_index(), base.local_index()) {
-            (Some(register), _) => kinds::register(state, register)?,
-            (None, Some(slot)) => state
-                .get(registers + usize::from(slot))
-                .cloned()
-                .ok_or("a local past the frame")?,
-            (None, None) => self.kinds.this.clone(),
+        let slot = super::stdin_lines::base_slot(instruction, self.registers);
+        let kind = match slot {
+            Some(slot) => kinds::register(state, slot as u16)?,
+            None => self.kinds.this.clone(),
         };
+        if let Some(at) = self.line_field(instruction, slot.unwrap_or_default(), &kind, &result)? {
+            return Ok(at);
+        }
         // An array's `length`: a growing array's record holds it; a fixed literal's is its count, Static. A field of
         // another object that holds a length it read is an ordinary field.
         if let (Val::Length(site), Val::Array(..)) = (&result, &kind) {
@@ -758,7 +765,7 @@ impl Emitter<'_, '_> {
             if param.held_rank().is_none()
                 && !param.is_pointer()
                 && *param != Val::Boolean
-                && !param.held_bytes()
+                && !param.held_pair()
             {
                 continue;
             }

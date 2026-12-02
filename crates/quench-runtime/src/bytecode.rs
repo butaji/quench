@@ -5054,6 +5054,10 @@ impl ResidualProgram {
         crate::vm::freeze_call_sites(self);
     }
     /// The record of function `index`, compiled again from source on its first read when
+    /// The bindings a module's import declarations make, in source order; none for a script.
+    pub fn module_imports(&self) -> &[ModuleImportBinding] {
+        &self.module_imports
+    }
     /// the program released it.
     #[inline(always)]
     pub fn function(&self, index: usize) -> &Function {
