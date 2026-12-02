@@ -5,9 +5,9 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Intrinsic, Val};
 use super::lower::{Edge, Key};
+use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, SlotAt, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir};
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
     ControlFlowLayout, Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow, Traits,
     WideInstruction,
@@ -71,7 +71,7 @@ impl Emitter<'_, '_> {
     /// keep it at one place).
     pub(super) fn field_of(&self, object: &Val, atom: u32) -> Result<(usize, Val), String> {
         let classes: Vec<u32> = match object {
-            Val::Union(classes) => classes.to_vec(),
+            Val::Union(classes, _) => classes.to_vec(),
             object => vec![object.class().ok_or("a field of no object")?],
         };
         self.module.analysis.field_place(&classes, atom)
@@ -350,7 +350,7 @@ impl Emitter<'_, '_> {
             }
             // A name's value is a host object or `undefined` the build holds whole (`ops::load_name`): no row reads it.
             Some(Decoder::Names) if instruction.op().loads_name() => {
-                return Ok(ClosedPlans::default())
+                return Ok(ClosedPlans::default());
             }
             Some(Decoder::Names | Decoder::Local) => {
                 let initialized = self.module.analysis.bodies.initialized(
@@ -463,7 +463,7 @@ impl Emitter<'_, '_> {
                 None => FieldAt::Known(None),
             });
         }
-        if kind.class().is_none() && !matches!(kind, Val::Union(_)) {
+        if kind.class().is_none() && !matches!(kind, Val::Union(..)) {
             return Ok(FieldAt::Known(match result {
                 Val::Int(_) => Some((self.edge_call(Edge::ArgumentCount, &[])[0], Rep::Int32)),
                 _ => None,
@@ -471,7 +471,9 @@ impl Emitter<'_, '_> {
         }
         // A field the object's class lacks reads `undefined` (`heap::load_field`): Static, no load.
         if result == Val::Undefined
-            && kind.class().is_some_and(|class| self.module.analysis.facts.field(class, atom).is_none())
+            && kind
+                .class()
+                .is_some_and(|class| self.module.analysis.facts.field(class, atom).is_none())
         {
             return Ok(FieldAt::Known(None));
         }
@@ -542,7 +544,7 @@ impl Emitter<'_, '_> {
             Some(register) => kinds::register(state, register)?,
             None => self.kinds.this.clone(),
         };
-        if target.class().is_none() && !matches!(target, Val::Union(_)) {
+        if target.class().is_none() && !matches!(target, Val::Union(..)) {
             return Ok(None);
         }
         let (_, field) = self.field_of(&target, instruction.atom_index())?;
@@ -582,7 +584,7 @@ impl Emitter<'_, '_> {
             Val::Constructor(Intrinsic::Array) => return self.holes(pc).map(Held::Pointer),
             Val::Constructor(Intrinsic::Object) => return Ok(Held::Pointer(self.object_at(pc)?)),
             Val::Constructor(intrinsic) => {
-                return Ok(Held::Pointer(self.failure(pc, state, intrinsic, window)?))
+                return Ok(Held::Pointer(self.failure(pc, state, intrinsic, window)?));
             }
             callee => return Err(format!("a construction of {callee:?}")),
         };
@@ -729,7 +731,11 @@ impl Emitter<'_, '_> {
             .chain(this.filter(|_| callee.this.is_pointer()))
             .collect();
         for (at, param) in callee.params.iter().enumerate() {
-            if param.held_rank().is_none() && !param.is_pointer() && *param != Val::Boolean && !param.held_bytes() {
+            if param.held_rank().is_none()
+                && !param.is_pointer()
+                && *param != Val::Boolean
+                && !param.held_bytes()
+            {
                 continue;
             }
             let held = match window.count > at as u16 {
@@ -741,7 +747,9 @@ impl Emitter<'_, '_> {
                 false => Held::Known,
             };
             match (held, param.held_rank()) {
-                (Held::Number(value, from), Some(rank)) => arguments.push(self.widen(value, from, rank)),
+                (Held::Number(value, from), Some(rank)) => {
+                    arguments.push(self.widen(value, from, rank))
+                }
                 (Held::Pointer(value) | Held::Boolean(value), None) => arguments.push(value),
                 (Held::Bytes(bytes, length), None) => arguments.extend([bytes, length]),
                 _ => return Err(format!("a parameter of {param:?} passed another kind")),

@@ -3,9 +3,9 @@
 //! dynamic edge value (an argument's bytes). Solved forward per function, then across
 //! functions until call sites and returns agree. An instruction outside the forms below
 //! makes the program not residual, and the compile keeps its engine image.
+use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::ResidualProgram;
 use std::rc::Rc;
 
 /// A register's value at one instruction, ordered by `join`.
@@ -82,9 +82,11 @@ pub(super) enum Val {
     /// binary64 is exact): an integer operation whose every use applies ToInt32 (`aot_facts::truncated`),
     /// computed wrapping. No other instruction reads it.
     Wrapped(IntRange),
-    /// A non-null object of one of two or more classes (sorted): a pointer whose object's first
-    /// word is its class (`union::tagged`).
-    Union(Rc<[u32]>),
+    /// An object of one of two or more classes (sorted): a pointer whose object's first word is its class
+    /// (`union::tagged`). Where the flag says so it may also be `null` or `undefined`, the words 0 and
+    /// `register_emit::UNDEFINED_WORD` on the first page: only what reads them alike reads it (a field or a method,
+    /// whose fault is the TypeError; truthiness; a loose test against `null`; a copy), as for `Nullish`.
+    Union(Rc<[u32]>, bool),
     /// Method `atom` read from a `Union`: the closure is the receiver's class's, which the call
     /// picks by the class word (`union::targets`).
     Method(u32),
@@ -310,7 +312,7 @@ impl Val {
                 | Self::Ref(_)
                 | Self::Nullish(_)
                 | Self::Array(..)
-                | Self::Union(_)
+                | Self::Union(..)
                 | Self::Bound(_)
                 | Self::Closures(..)
                 | Self::Failure
@@ -351,7 +353,7 @@ impl Val {
             Self::Closure(_)
             | Self::Bound(_)
             | Self::Object(_)
-            | Self::Union(_)
+            | Self::Union(_, false)
             | Self::Prototype(_)
             | Self::Array(..)
             | Self::Process
@@ -404,7 +406,21 @@ impl Val {
     pub(super) fn objects(&self) -> Option<&[u32]> {
         match self {
             Self::Object(class) => Some(std::slice::from_ref(class)),
-            Self::Union(classes) => Some(classes),
+            Self::Union(classes, false) => Some(classes),
+            _ => None,
+        }
+    }
+
+    /// The classes an object kind may be of, and whether it may also be `null` or `undefined`: `null`, `undefined`
+    /// and a maybe-absent object's absence are of none.
+    pub(super) fn nullable_objects(&self) -> Option<(&[u32], bool)> {
+        match self {
+            Self::Object(class) => Some((std::slice::from_ref(class), false)),
+            Self::Ref(class) | Self::Nullish(Some(class)) => {
+                Some((std::slice::from_ref(class), true))
+            }
+            Self::Union(classes, nullable) => Some((classes, *nullable)),
+            Self::Null | Self::Undefined | Self::Nullish(None) => Some((&[], true)),
             _ => None,
         }
     }
@@ -443,7 +459,7 @@ impl Val {
                 if left.nullish() && right.nullish() && (left.undefined() || right.undefined()) =>
             {
                 match (left.class(), right.class()) {
-                    (Some(a), Some(b)) if a != b => Self::Top,
+                    (Some(a), Some(b)) if a != b => super::union::nullable(&[a], &[b], true),
                     (a, b) => Self::Nullish(a.or(b)),
                 }
             }
@@ -485,7 +501,13 @@ impl Val {
             (left, right) => match (left.objects(), right.objects(), left.rank(), right.rank()) {
                 (Some(a), Some(b), ..) => super::union::union(a, b),
                 (_, _, Some(a), Some(b)) => Self::of_rank(a.max(b)),
-                _ => Self::Top,
+                // Objects of classes that differ, where either may be absent: a union that may be `null` or `undefined`.
+                _ => match (left.nullable_objects(), right.nullable_objects()) {
+                    (Some((a, x)), Some((b, y))) if !a.is_empty() || !b.is_empty() => {
+                        super::union::nullable(a, b, x || y)
+                    }
+                    _ => Self::Top,
+                },
             },
         }
     }
@@ -611,11 +633,21 @@ pub(super) fn faulting_object(
     state: &[Val],
     instruction: WideInstruction,
 ) -> Option<(Option<usize>, Val)> {
-    let maybe_null =
-        |kind: &Val| matches!(kind, Val::Ref(_) | Val::Nullish(_) | Val::Null | Val::Closures(_, true));
+    let maybe_null = |kind: &Val| {
+        matches!(
+            kind,
+            Val::Ref(_)
+                | Val::Nullish(_)
+                | Val::Null
+                | Val::Closures(_, true)
+                | Val::Union(_, true)
+        )
+    };
     let op = instruction.op();
     let slot = if op.immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup {
-        let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) = instruction.field_lookup() else {
+        let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) =
+            instruction.field_lookup()
+        else {
             return None;
         };
         match (base.register_index(), base.local_index()) {
@@ -1249,7 +1281,7 @@ pub(super) fn transfer(
         Op::Return => return Ok(Some(register(state, instruction.register_a())?)),
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
         _ if quench_runtime::staged::Operation::<u64, ()>::is_throw(instruction) => {
-            return Ok(None)
+            return Ok(None);
         }
         Op::Jump => return Ok(None),
         Op::JumpBinaryFalse => {

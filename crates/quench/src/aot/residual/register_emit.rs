@@ -3,7 +3,7 @@
 //! Moves, constants, jumps and returns are the staged rows run over these homes (`closed::step`); the
 //! residual keeps only where each register lives and realizes the control a row ends in.
 use super::emit::{Emitter, Held};
-use super::kinds::{Val, RANK_INT32, RANK_NUMBER};
+use super::kinds::{RANK_INT32, RANK_NUMBER, Val};
 use super::lower::{Key, Variables};
 use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
 use quench_layers::engine::closed_code::{
@@ -170,7 +170,9 @@ impl Homes for Registers<'_> {
         use quench_runtime::typed_ir::Type;
         match self.before.get(usize::from(register))? {
             Val::Object(_) | Val::Failure => Some(Type::DIRECT_OBJECT_FAMILY),
-            Val::Text(_) | Val::Concat(_) => Some(Type::language(quench_runtime::ValueType::String)),
+            Val::Text(_) | Val::Concat(_) => {
+                Some(Type::language(quench_runtime::ValueType::String))
+            }
             _ => None,
         }
     }
@@ -205,7 +207,7 @@ impl Homes for Registers<'_> {
         }
         let (value, rep) = rep_of(read_slot(builder, self.vars, slot, kind));
         let value = value?;
-        if self.loose && matches!(kind, Val::Nullish(_)) {
+        if self.loose && matches!(kind, Val::Nullish(_) | Val::Union(_, true)) {
             return Some((code::aliased(builder, value, UNDEFINED_WORD, 0), rep));
         }
         Some((value, rep))

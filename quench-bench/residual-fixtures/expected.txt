@@ -41,3 +41,4 @@ number_truth.js 10|0|=node|aot
 unbound_global.js 10|0|=node|aot
 unbound_uncaught.js 10|1|ReferenceError: report is not defined|aot
 grown_read.js 10|0|=node|aot
+nullable_union.js 10|0|=node|aot

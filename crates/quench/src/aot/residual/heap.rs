@@ -3,7 +3,7 @@
 //! constructor and later stores write, in the order of their first store, each a word of the
 //! kind joined over every store to it. A function that hands no object to its caller owns the
 //! objects it allocates, which die when it returns (`mark_regions`).
-use super::kinds::{operand, register, Call, Context, FunctionKinds, Intrinsic, Val};
+use super::kinds::{Call, Context, FunctionKinds, Intrinsic, Val, operand, register};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::{ConstructArguments, Op, Traits, WideInstruction};
 
@@ -522,7 +522,7 @@ pub(super) fn construct(
         Val::Constructor(Intrinsic::Date) if window.count == 0 => return Ok(Val::Date),
         // `new Array()` and `new Object()` are the literals `[]` and `{}` of the construction's site.
         Val::Constructor(Intrinsic::Array) if window.count == 0 => {
-            return Ok(Val::Array(cx.function, pc as u32))
+            return Ok(Val::Array(cx.function, pc as u32));
         }
         // `new Array(n)` of an int32 `n` the build knows is a literal of `n` holes, each `undefined` until a store
         // fills it: a fixed count of words, as `[,,]`'s.
@@ -565,7 +565,7 @@ pub(super) fn construct(
                 .bodies
                 .literal_class(cx.function, pc)
                 .map(Val::Object)
-                .ok_or_else(|| "an object construction at no site".into())
+                .ok_or_else(|| "an object construction at no site".into());
         }
         callee => return Err(format!("a construction of {callee:?}")),
     };
@@ -675,7 +675,7 @@ pub(super) fn store_field(
         Val::Ref(class) | Val::Nullish(Some(class)) if cx.facts.size(class) < NULL_FAULT_BYTES => {
             facts.store_field(class, instruction.atom_index(), &value)
         }
-        Val::Union(classes) => {
+        Val::Union(classes, _) => {
             super::union::store_field(facts, &classes, instruction.atom_index(), &value)
         }
         Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => {
@@ -741,7 +741,14 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
                 None => Val::Unset,
             })
         }
-        Val::Union(classes) => super::union::load_field(cx.facts, classes, atom),
+        Val::Union(classes, _) => {
+            super::union::load_field(cx.facts, classes, atom).map_err(|reason| {
+                format!(
+                    "{reason} {:?} {classes:?}",
+                    cx.program.atoms.get(atom as usize)
+                )
+            })
+        }
         // An array literal's length, and its `push`, a Static method of the array.
         Val::Array(function, pc) => match cx.program.atoms.get(atom as usize) {
             Some("length") => Ok(Val::Length((*function, *pc))),
@@ -826,7 +833,7 @@ pub(super) fn store_element(
         other => {
             return Err(format!(
                 "an element store at {other:?}, not bounded into its literal"
-            ))
+            ));
         }
     };
     if !facts.stored.contains(&site) {
@@ -1033,12 +1040,15 @@ fn pushing(
                     continue;
                 };
                 // An error's text in a concatenation is arena memory too (`Emitter::error_text`).
-                if instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::BinaryOperator
-                    && [instruction.operand_b(), instruction.operand_c()].iter().any(|operand| {
-                        operand
-                            .register_index()
-                            .is_some_and(|register| state.get(usize::from(register)) == Some(&Val::Failure))
-                    })
+                if instruction.op().immediate_role()
+                    == quench_runtime::bytecode::ImmediateRole::BinaryOperator
+                    && [instruction.operand_b(), instruction.operand_c()]
+                        .iter()
+                        .any(|operand| {
+                            operand.register_index().is_some_and(|register| {
+                                state.get(usize::from(register)) == Some(&Val::Failure)
+                            })
+                        })
                 {
                     push = true;
                 }
