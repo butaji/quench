@@ -27,6 +27,9 @@ pub(super) struct Facts {
     /// Each class's methods, stored on its prototype: atom and closure, joined over every store
     /// (two closures for one atom join to `Top`, which no call reads).
     pub(super) methods: Vec<Vec<(u32, Val)>>,
+    /// Each class's fields its prototype holds `null` for (`C.prototype.f = null`): a field of the class whose
+    /// every object starts with `null` there, which its construction writes, until its own store shadows it.
+    pub(super) defaults: Vec<Vec<u32>>,
     /// Each array literal's elements by its site (function, pc), joined over every definition.
     pub(super) arrays: Vec<((u32, u32), Vec<Val>)>,
     /// Each closure's own fields (`C.x = v` on a function the build knows whole), by function: their atoms, in
@@ -67,6 +70,7 @@ impl Facts {
             env: vec![Vec::new(); functions],
             classes: vec![Vec::new(); classes],
             methods: vec![Vec::new(); classes],
+            defaults: vec![Vec::new(); classes],
             arrays: Vec::new(),
             statics: vec![Vec::new(); functions + super::ops::INTRINSICS.len() + 1],
             grown: Vec::new(),
@@ -661,6 +665,16 @@ pub(super) fn store_field(
         }
         Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => {
             facts.store_method(class, instruction.atom_index(), &value)
+        }
+        // A prototype's `null` is the field's start in every object of the class (`Facts::defaults`).
+        Val::Prototype(class) if value == Val::Null => {
+            let atom = instruction.atom_index();
+            facts.store_field(class, atom, &value);
+            if let Some(defaults) = facts.defaults.get_mut(class as usize) {
+                if !defaults.contains(&atom) {
+                    defaults.push(atom);
+                }
+            }
         }
         Val::Closure(_)
             if cx.program.atoms.get(instruction.atom_index() as usize) == Some("prototype") =>

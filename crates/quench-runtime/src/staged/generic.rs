@@ -193,6 +193,13 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         } if operator == crate::bytecode::UNARY_ADD_OPERAND_STRING
             && const { super::op_kind::admits(KIND, &[super::op_kind::UNARY]) } =>
         {
+            // A Number its type proves is a primitive: the part is the operand, with no test (rule 1).
+            if frame
+                .register_type(source)
+                .is_some_and(|ty| ty.is_subtype(crate::typed_ir::Type::NUMBER))
+            {
+                return Step::Value(frame.move_register(stage, destination, source));
+            }
             let bits = frame.tagged(stage, source);
             let heap = is_heap(stage, bits);
             let string = is_direct_string(stage, bits);

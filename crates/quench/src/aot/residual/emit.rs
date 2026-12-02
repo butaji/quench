@@ -758,6 +758,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::Push(site) => self.push(state, site, receiver, window),
             Val::MathFunction(index) => self.math_call(state, index, window),
             Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
+            // `String(value)`: the value captured as its text's one part (`ops::call`).
+            Val::Constructor(kinds::Intrinsic::String) => {
+                if window.count > 0 {
+                    let kind = kinds::register(state, window.base)?;
+                    let held = self.read(usize::from(window.base), &kind);
+                    self.capture(pc as u32, 0, held);
+                }
+                Ok(Held::Known)
+            }
             callee => Err(format!("a call of {callee:?}")),
         }
     }

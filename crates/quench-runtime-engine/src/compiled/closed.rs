@@ -390,6 +390,14 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     fn fact(&self, register: Register) -> Rep {
         self.homes.fact(register)
     }
+    /// A register's type is the representation its fact names: an int32 or a binary64 is a Number.
+    fn register_type(&self, register: Register) -> Option<quench_runtime::typed_ir::Type> {
+        match self.homes.fact(register) {
+            Rep::Int32 => Some(quench_runtime::typed_ir::Type::INT32),
+            Rep::Float64 => Some(quench_runtime::typed_ir::Type::NUMBER),
+            Rep::Word | Rep::Byte | Rep::Static => None,
+        }
+    }
     fn read(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
         self.word(stage, register)
     }

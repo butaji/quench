@@ -118,6 +118,8 @@ pub(super) enum Intrinsic {
     Error,
     TypeError,
     RangeError,
+    /// `String(value)`: the value's text, as a concatenation holds its part (`ops::call`).
+    String,
 }
 
 /// A part of a `Concat`: a text, or the value operand `side` of the `+` at `pc` held there.
