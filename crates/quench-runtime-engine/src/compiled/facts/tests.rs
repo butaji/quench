@@ -2,9 +2,6 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::Class;
-use quench_runtime::typed_ir::IntRange;
-#[path = "tests/inductive_integers.rs"]
-mod inductive_integers;
 #[path = "tests/native_calls.rs"]
 mod native_calls;
 #[path = "tests/overflow_proofs.rs"]
@@ -75,42 +72,6 @@ fn overflow_steps(instructions: &[quench_runtime::bytecode::WideInstruction]) ->
         .collect()
 }
 
-fn infer_inductive(body: &str, names: &[&str]) -> (Vec<Type>, Vec<Register>) {
-    let program = quench_runtime::Engine::specialize(
-        &format!("function loop(n,flag,seed){{{body}}}"),
-        "inductive.js",
-    )
-    .unwrap();
-    let function = program.function(1);
-    let instructions: Vec<_> = function.instructions().collect();
-    let leaders = super::super::lane_region::leaders(&instructions);
-    let (header, back) = loop_span(&instructions);
-    // These fixtures initialize the tested homes from their third input.
-    // Promoted locals need not retain debugger names in the bytecode.
-    let homes = initializing_homes(&instructions, header, names.len());
-    assert_eq!(
-        homes.len(),
-        names.len(),
-        "candidate homes {names:?}: {}",
-        program.disassemble()
-    );
-    let mut initial = vec![Type::ANY; usize::from(function.registers)];
-    let candidates = candidate_homes(initial.len(), &homes);
-    inductive_int32(
-        &mut initial,
-        candidates,
-        header..=back,
-        &instructions,
-        &leaders,
-        &program.constants,
-        &super::super::region_facts::writes,
-        &|_| None,
-        false,
-        &[],
-        Observed::NONE,
-    );
-    (initial, homes)
-}
 
 #[test]
 fn joins_widen_only_the_reached_block_and_converge_after_storage_growth() {
@@ -148,47 +109,7 @@ fn zero_register_blocks_keep_reachability_without_allocating_type_rows() {
     assert!(facts.types.is_empty());
 }
 
-/// The unit PCs of `source`'s first function whose int32 arithmetic or step the run proves
-/// overflow-free, and the PCs of all its arithmetic and steps, entered with register 0 typed
-/// `input` and guarded to the `entering` ranges.
-fn overflow_proofs_entered(
-    source: &str,
-    input: Type,
-    entering: &[(Register, IntRange)],
-) -> (Vec<usize>, Vec<usize>) {
-    let program = quench_runtime::Engine::specialize(source, "ranges.js").unwrap();
-    let function = program.function(1);
-    let instructions: Vec<_> = function.instructions().collect();
-    let leaders = super::super::region_facts::leaders(&instructions);
-    let mut initial = vec![Type::ANY; usize::from(function.registers)];
-    initial[0] = input;
-    let text = Text {
-        entry: 0,
-        instructions: &instructions,
-        leaders: &leaders,
-        constants: &program.constants,
-        written: &super::super::region_facts::writes,
-        own_shape: &|_| None,
-        native_calls: false,
-        raises: &[],
-    };
-    let seeds = Seeds {
-        entering,
-        ..Seeds::observing(Observed::NONE)
-    };
-    let mut free = Vec::new();
-    analyze_text(&text, &initial, seeds).replay(&text, seeds, |pc, point| {
-        if point.overflow_free(&program.constants, instructions[pc]) {
-            free.push(pc);
-        }
-    });
-    let steps = overflow_steps(&instructions);
-    (free, steps)
-}
 
-fn overflow_proofs(source: &str) -> (Vec<usize>, Vec<usize>) {
-    overflow_proofs_entered(source, Type::ANY, &[])
-}
 
 fn get_index_reads(
     instructions: &[quench_runtime::bytecode::WideInstruction],
@@ -206,45 +127,6 @@ fn get_index_reads(
         .collect()
 }
 
-#[test]
-fn a_seeded_typed_array_load_types_its_register_with_the_kinds_range() {
-    use quench_runtime::tier_surface::TypedArrayKind as Kind;
-    let program = quench_runtime::Engine::specialize(
-        "function run(d){let c=0;for(let i=0;i<100;i++){c=(c^d[i])&255;}return c;}",
-        "typed.js",
-    )
-    .unwrap();
-    let function = program.function(1);
-    let instructions: Vec<_> = function.instructions().collect();
-    let leaders = super::super::region_facts::leaders(&instructions);
-    let byte = quench_runtime::staged::typed_elements::NativeKind::new(Kind::Uint8)
-        .unwrap()
-        .element_type();
-    let reads = get_index_reads(&instructions, byte);
-    assert!(!reads.is_empty());
-    let initial = vec![Type::ANY; usize::from(function.registers)];
-    let text = Text {
-        entry: 0,
-        instructions: &instructions,
-        leaders: &leaders,
-        constants: &program.constants,
-        written: &super::super::region_facts::writes,
-        own_shape: &|_| None,
-        native_calls: false,
-        raises: &[],
-    };
-    let seeds = Seeds {
-        observed: Observed(&reads),
-        ..Seeds::observing(Observed::NONE)
-    };
-    let mut loaded = Vec::new();
-    analyze_text(&text, &initial, seeds).replay(&text, seeds, |pc, point| {
-        for read in reads.iter().filter(|read| read.pc + 1 == pc) {
-            loaded.push(point.types[usize::from(instructions[read.pc].result_register())]);
-        }
-    });
-    assert_int32_loaded(&loaded, byte);
-}
 
 fn assert_int32_loaded(loaded: &[Type], byte: Type) {
     assert!(

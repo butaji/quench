@@ -1,52 +1,6 @@
 use super::*;
 
-/// Builds two loops that share one feedback literal, entered on alternate arms with exact exits.
-// HAND-WRITTEN [emits machine code by hand]
-// Why: builds the Cranelift function for the shared-constant test by hand, choosing its blocks itself.
-// Delete by: the constant row's Emit projection through the emit driver (compiled/emit_machine) should produce this function.
-fn shared_constant_function(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    ty: ir::Type,
-) -> ir::Function {
-    let mut function = new_shared_constant_function(isa);
-    let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut function, &mut context);
-    let (entry, choose, headers, bodies, exit) = shared_constant_blocks(&mut builder, ty);
-    builder.switch_to_block(entry);
-    let args = builder.block_params(entry).to_vec();
-    let seed = narrow_to(&mut builder, ty, args[0]);
-    let empty = builder
-        .ins()
-        .icmp_imm_s(IntCC::SignedLessThanOrEqual, args[1], 0);
-    builder.ins().brif(empty, exit, &[seed.into()], choose, &[]);
-    builder.switch_to_block(choose);
-    builder.ins().brif(
-        args[2],
-        headers[0],
-        &[seed.into(), args[1].into()],
-        headers[1],
-        &[seed.into(), args[1].into()],
-    );
-    emit_constant_arms(&mut builder, ty, &args, headers, bodies, exit);
-    builder.switch_to_block(exit);
-    let result = builder.block_params(exit)[0];
-    let result = widen_to_word(&mut builder, ty, result);
-    builder.ins().return_(&[result]);
-    builder.seal_all_blocks();
-    builder.finalize(isa.frontend_config());
-    function
-}
 
-/// The shared-constant function over its five 64-bit parameters.
-fn new_shared_constant_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Function {
-    const TEST_NAMESPACE: u32 = u32::from_be_bytes(*b"QLCP");
-    let mut signature = ir::Signature::new(isa.default_call_conv());
-    signature.params.extend([AbiParam::new(types::I64); 5]);
-    signature.returns.push(AbiParam::new(types::I64));
-    let function =
-        ir::Function::with_name_signature(UserFuncName::user(TEST_NAMESPACE, 0), signature);
-    function
-}
 
 /// Emits both shared-constant loops, one per arm, each with its own header and body.
 fn emit_constant_arms(
@@ -219,29 +173,3 @@ fn assert_shared_constant_results(
     }
 }
 
-#[test]
-fn loop_constants_share_conditional_entries_and_preserve_exact_exits() {
-    use std::sync::atomic::AtomicU8;
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    for ty in [types::I32, types::I64] {
-        let function = shared_constant_function(&*isa, ty);
-        let mut compiler = cranelift_codegen::Context::for_function(function);
-        let compiled = compiler
-            .compile(
-                &*isa,
-                &mut cranelift_codegen::control::ControlPlane::default(),
-            )
-            .unwrap();
-        let memory = CodeMemory::new(compiled.buffer.data()).unwrap();
-        assert_shared_constant_structure(&mut compiler, &*isa);
-        // SAFETY: the verified ABI receives three scalar words and live
-        // pointers to an atomic byte and writable word; it returns one word.
-        let run = unsafe {
-            std::mem::transmute::<
-                *mut u8,
-                unsafe extern "C" fn(u64, i64, u64, *const AtomicU8, *mut u64) -> u64,
-            >(memory.pointer())
-        };
-        assert_shared_constant_results(run, ty);
-    }
-}

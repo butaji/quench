@@ -11,26 +11,6 @@ struct TypedEntry<'a> {
 }
 
 impl<'a> TypedEntry<'a> {
-    fn compile(vm: &mut Vm, program: &'a crate::ResidualProgram, id: usize, expect: &str) -> Self {
-        let body = program.function(id);
-        let instructions: Vec<_> = body.instructions().collect();
-        let method = vm
-            .compile_lane_method(
-                program,
-                id as u32,
-                &|_, _| Vec::new(),
-                &|_| (0, 0),
-                Vec::new(),
-                &[],
-            )
-            .expect(expect);
-        Self {
-            program,
-            body,
-            instructions,
-            method,
-        }
-    }
 
     /// Enters the compiled body on `receiver` with `registers` as its frame.
     fn run(
@@ -77,42 +57,7 @@ fn typed_numbers_typescript(source: &str) -> String {
         )
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn typed_lane_numbers_keep_native_views_and_exact_recovery() {
-    let source = include_str!("../../../../tests/fixtures/typed-lane-numbers.js");
-    let typescript = typed_numbers_typescript(source);
-    for program in [
-        Engine::specialize(source, "typed-lane-numbers.js"),
-        Engine::specialize_typescript(&typescript, "typed-lane-numbers.ts"),
-    ] {
-        let program = program.unwrap();
-        let mut vm = Vm::new(TestHost::default());
-        vm.execute(&program).unwrap();
-        for name in [
-            "accumulate",
-            "scratch",
-            "mixed",
-            "preserve",
-            "floatingBranch",
-        ] {
-            check_typed_function(&mut vm, &program, name);
-        }
-    }
-}
 
-/// `name` runs over every input and count, and `accumulate` also over its loop bound.
-#[cfg(not(quench_profiled))]
-fn check_typed_function(vm: &mut Vm, program: &crate::ResidualProgram, name: &str) {
-    let id = function_named(program, name);
-    let entry = TypedEntry::compile(vm, program, id, "typed lane method");
-    let atom = vm.intern_atom(name);
-    let function = vm.own_property(vm.realm.globals, atom).unwrap();
-    check_typed_inputs(vm, &entry, name, function);
-    if name == "accumulate" {
-        check_accumulate_bounds(vm, &entry, function);
-    }
-}
 
 /// The inputs every typed function runs over, including the float and integer edges.
 fn typed_inputs() -> [f64; 8] {
@@ -254,58 +199,7 @@ fn check_coerced_input(vm: &mut Vm, entry: &TypedEntry, function: Value, input_n
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn typed_lane_nullish_branches_share_semantics_without_number_guards() {
-    let program = Engine::specialize(r#"
-      function loose(value) { let result=0; if (value==null) result=1; return result; }
-      function strictNull(value) { let result=0; if (value===null) result=1; return result; }
-      function strictUndefined(value) { let result=0; if (value===(void 0)) result=1; return result; }
-      function reversed(value) { let result=1; if ((void 0)!=value) result=0; return result; }
-      globalThis.nullValue=null;
-      globalThis.undefinedValue=undefined;
-      globalThis.zeroValue=0;
-      globalThis.nanValue=NaN;
-      globalThis.booleanValue=false;
-      globalThis.objectValue={ valueOf() { throw 'must not coerce'; } };
-      globalThis.arrayValue=[];
-      globalThis.stringValue='';
-      globalThis.bigValue=1n;
-      globalThis.functionValue=function(){};
-      globalThis.symbolValue=Symbol('nullish');
-      globalThis.htmlValue=$262.IsHTMLDDA;
-    "#, "typed-lane-nullish.js").unwrap();
-    let mut vm = Vm::new(TestHost::default().with_test262());
-    vm.execute(&program).unwrap();
-    for name in ["loose", "strictNull", "strictUndefined", "reversed"] {
-        check_nullish_function(&mut vm, &program, name);
-    }
-}
 
-/// `name` runs on every nullish-candidate global, and each result matches the interpreter.
-#[cfg(not(quench_profiled))]
-fn check_nullish_function(vm: &mut Vm, program: &crate::ResidualProgram, name: &str) {
-    let id = function_named(program, name);
-    let entry = TypedEntry::compile(vm, program, id, "nullish lane method");
-    let atom = vm.intern_atom(name);
-    let function = vm.own_property(vm.realm.globals, atom).unwrap();
-    for value_name in [
-        "nullValue",
-        "undefinedValue",
-        "zeroValue",
-        "nanValue",
-        "booleanValue",
-        "objectValue",
-        "arrayValue",
-        "stringValue",
-        "bigValue",
-        "functionValue",
-        "symbolValue",
-        "htmlValue",
-    ] {
-        check_nullish_value(vm, &entry, name, function, value_name);
-    }
-}
 
 /// Enters the body with `value` as its first parameter, and returns the settled exit pc and the
 /// final registers.

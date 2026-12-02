@@ -2317,9 +2317,11 @@ fn is_line_terminator(value: u32) -> bool {
 }
 
 #[cfg(test)]
+#[path = "lib/tests.rs"]
 mod tests;
 
 #[cfg(test)]
+#[path = "lib/canonical_preimage_tests.rs"]
 mod canonical_preimage_tests;
 mod keycap;
 use keycap::keycap_sequence_widths;

@@ -771,4 +771,5 @@ fn outside_dump(block: *mut u8) -> bool {
 }
 
 #[cfg(test)]
+#[path = "lib/tests.rs"]
 mod tests;

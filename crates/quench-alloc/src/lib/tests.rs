@@ -97,7 +97,7 @@ fn released_empty_pages_return_zeroed_before_fresh_ones() {
     for block in &blocks {
         unsafe { allocator.dealloc(*block, layout) };
     }
-    let (empty_before, returned_before) = release_intervals_return_pages();
+    let (empty_before, _) = release_intervals_return_pages();
     let state = unsafe { &*thread_heap() };
     // The returned pages serve the next pages a class takes, zeroed, and the chunk's
     // untouched remainder stays untouched.

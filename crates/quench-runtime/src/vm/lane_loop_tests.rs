@@ -1,6 +1,5 @@
 use super::*;
 use crate::Engine;
-use crate::compiled::lane_compile::CompiledLanePlanningVm as _;
 use crate::test_host::TestHost;
 use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
 use std::{cell::RefCell, rc::Rc};
@@ -23,38 +22,6 @@ fn forwarded_call_source(spelling: &str) -> String {
     )
 }
 
-/// The frames `step`'s lane body inlines where its site called `add` through
-/// `Function.prototype.call`, read under `spelling`.
-fn forwarded_frames(spelling: &str) -> usize {
-    let source = forwarded_call_source(spelling);
-    let program = Engine::specialize(&source, "forwarded-call.js").unwrap();
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&program).unwrap();
-    assert_eq!(
-        output.borrow().join(","),
-        (2000 + 1999 * 1000).to_string(),
-        "{spelling}"
-    );
-    let (step_id, site, target) = forwarding_call_target(&mut vm, &program);
-    vm.compile_lane_method(
-        &program,
-        step_id,
-        &|function, pc| {
-            if (function, pc) == (step_id, site) {
-                vec![target]
-            } else {
-                Vec::new()
-            }
-        },
-        &|_| (0, 0),
-        Vec::new(),
-        &[],
-    )
-    .expect("the forwarding caller compiles")
-    .inlined
-    .len()
-}
 
 /// The id of `step`, its `call` site, and the target that site forwards to `add`.
 fn forwarding_call_target(
