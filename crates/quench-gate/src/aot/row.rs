@@ -18,6 +18,7 @@ use crate::{
 /// Each timed binary runs this many times; the fastest run is its time.
 const REPEATS: usize = 3;
 const COMPILE_OPTION: &str = "--build-aot";
+const ENGINE_FALLBACK_OPTION: &str = "--engine-fallback";
 const OUTPUT_OPTION: &str = "-o";
 const C_COMPILER: &str = "cc";
 const CXX_COMPILER: &str = "c++";
@@ -121,7 +122,8 @@ fn compile_aot(
             .arg(COMPILE_OPTION)
             .arg(program)
             .arg(OUTPUT_OPTION)
-            .arg(&binary),
+            .arg(&binary)
+            .arg(ENGINE_FALLBACK_OPTION),
         "the AOT compile",
     )?;
     Ok(binary)

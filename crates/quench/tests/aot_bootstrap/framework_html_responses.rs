@@ -163,6 +163,7 @@ fn compile_observables(
     use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
+        .arg("--engine-fallback")
         .arg(&entry)
         .arg("-o")
         .arg(&binary)

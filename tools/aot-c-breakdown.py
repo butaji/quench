@@ -112,7 +112,7 @@ def timed(cmd, env, what):
 
 def compile_quench(quench, prog, image, work):
     env = dict(CLEAN_ENV, QUENCH_KEEP_SYMBOLS="1", QUENCH_STARTUP_SNAPSHOT="off", XDG_CACHE_HOME=tempfile.mkdtemp(dir=work))
-    return timed([quench, "compile", prog, "-o", image], env, "quench compile")
+    return timed([quench, "compile", prog, "-o", image, "--engine-fallback"], env, "quench compile")
 
 
 def build_c(source, exe):

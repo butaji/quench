@@ -86,6 +86,7 @@ fn run() -> Result<(), String> {
                     root.join("harness").to_string_lossy().into_owned(),
                     "--sdk-report".into(),
                     sdk.to_string_lossy().into_owned(),
+                    "--engine-fallback".into(),
                 ];
                 if dynamic {
                     arguments.push("--dynamic-source".into());

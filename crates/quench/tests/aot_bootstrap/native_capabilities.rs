@@ -123,6 +123,7 @@ fn compile_capability_entry(
     use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
+        .arg("--engine-fallback")
         .arg(&entry)
         .arg("-o")
         .arg(&binary)
@@ -295,7 +296,7 @@ fn compile_bootstrap_entry(
 ) {
     use std::process::Command;
     let output = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .args(["compile"])
+        .args(["compile", "--engine-fallback"])
         .arg(&entry)
         .arg("-o")
         .arg(&binary)

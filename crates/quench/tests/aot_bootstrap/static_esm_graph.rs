@@ -28,6 +28,7 @@ fn compile_command_preserves_pooled_source_reflection() {
     let binary = directory.join("program");
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
+        .arg("--engine-fallback")
         .arg(&entry)
         .arg("-o")
         .arg(&binary)
