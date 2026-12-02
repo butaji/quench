@@ -487,7 +487,7 @@ impl Val {
             (left, right) if optional(left, right, widen).is_some() => {
                 optional(left, right, widen).unwrap_or(Self::Top)
             }
-            (left, right) if std::env::var_os("QUENCH_NO_NUMOPT").is_none() && number_optional(left, right).is_some() => {
+            (left, right) if number_optional(left, right).is_some() => {
                 number_optional(left, right).unwrap_or(Self::Top)
             }
             // `undefined` joined into `null` or an object kind is a word 0 too, read only where it reads as `null` does.
@@ -520,7 +520,7 @@ impl Val {
             (left, right) if left.closures().is_some() && right.closures().is_some() => {
                 closures(left, right)
             }
-            (left, right) if std::env::var_os("QUENCH_NO_UNION").is_none() && left.array_sites().is_some() && right.array_sites().is_some() => {
+            (left, right) if left.array_sites().is_some() && right.array_sites().is_some() => {
                 let mut sites = left.array_sites().unwrap_or_default();
                 sites.extend(right.array_sites().unwrap_or_default());
                 sites.sort_unstable();
@@ -559,7 +559,7 @@ impl Val {
                     (Some((a, x)), Some((b, y))) if !a.is_empty() || !b.is_empty() => {
                         super::union::nullable(a, b, x || y)
                     }
-                    _ => { if std::env::var_os("QUENCH_DBG_TOP").is_some() { eprintln!("DBG_TOP {left:?} JOIN {right:?}"); } Self::Top },
+                    _ => Self::Top,
                 },
             },
         }
@@ -1294,6 +1294,9 @@ fn propagate(
             previous.as_ref().map(|_| &tables[next]),
         );
         let merged = merged(previous.as_deref(), state, next <= pc);
+        if std::env::var("QUENCH_DBG_FN").ok().and_then(|v| v.parse::<u32>().ok()) == Some(cx.function) && merged.get(8).is_some_and(|v| *v == Val::Top) {
+            eprintln!("DBG_FN from pc {pc} {instruction:?} to {next}: old {:?} incoming {:?}", previous.as_ref().and_then(|p| p.get(8)), state.get(8));
+        }
         if states[next].as_ref() != Some(&merged) || tables[next] != table {
             states[next] = Some(merged);
             tables[next] = table;

@@ -928,8 +928,7 @@ pub(super) fn store_element(
             value => value,
         };
         // A number past the end joins the holes it grows with, `undefined`: the values are then a `NumberOptional`.
-        let relaxed = if std::env::var_os("QUENCH_NO_STORE_RELAX").is_some() { value.range().is_some() } else { value.rank().is_some() };
-        if past && !(value.is_pointer() || value == Val::Unset || relaxed) {
+        if past && !(value.is_pointer() || value == Val::Unset || value.rank().is_some()) {
             return Err(format!("a store of {value:?} past a growing array's end"));
         }
         if value.rank().is_none() && !value.is_pointer() && value != Val::Unset {

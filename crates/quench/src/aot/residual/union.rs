@@ -300,7 +300,7 @@ pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts
             let empty = facts.grown(*site).is_none()
                 && facts.element(*site, 0).is_none()
                 && !facts.sized.iter().any(|(at, _)| at == site);
-            if empty && std::env::var_os("QUENCH_NO_EMPTY").is_none() {
+            if empty {
                 facts.push(*site, &Val::Unset);
             }
         }
