@@ -9,7 +9,9 @@ use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction
 use quench_runtime::staged::{
     Allocation, Domain, NegativeZero, NumberOperation, Overflow, numeric,
 };
+use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
+use quench_runtime::vm::native_rows::math_function_rows;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 
 /// The staged Number operation a numeric `Binary` is (`staged::numeric::binary_operation`, the one
@@ -405,12 +407,19 @@ fn host_value(
     }
 }
 
-/// The functions of the intrinsic `Math` a residual image calls as edge rows, by name: the row, and how many
-/// Numbers it reads (a missing one is NaN, as ToNumber makes `undefined`).
-pub(super) const MATH_FUNCTIONS: [(&str, super::lower::Edge, usize); 2] = [
-    ("log", super::lower::Edge::MathLog, 1),
-    ("pow", super::lower::Edge::MathPow, 2),
+/// The functions of the intrinsic `Math` a residual image calls as edge rows, by native. Their names and the Numbers
+/// a call reads (a missing one is NaN, as ToNumber makes `undefined`) are the rows' (`math_function_rows`).
+const MATH_EDGES: [(Native, super::lower::Edge); 2] = [
+    (Native::MathLog, super::lower::Edge::MathLog),
+    (Native::MathPow, super::lower::Edge::MathPow),
 ];
+
+/// The edge row `Math` function `native` calls, and how many Numbers it reads.
+pub(super) fn math_edge(native: Native) -> Option<(super::lower::Edge, usize)> {
+    let (_, edge) = MATH_EDGES.iter().find(|(function, _)| *function == native)?;
+    let (.., reads) = math_function_rows().find(|(_, function, _)| *function == native)?;
+    Some((*edge, usize::from(reads)))
+}
 
 /// The value properties of the intrinsic `Math` (non-writable, non-configurable): Numbers the build holds.
 pub(super) const MATH_CONSTANTS: [(&str, f64); 8] = [
@@ -447,10 +456,8 @@ pub(super) fn math_intrinsic(name: &str) -> Option<Val> {
     if MATH_CONSTANTS.iter().any(|(constant, _)| *constant == name) {
         return Some(Val::Number);
     }
-    MATH_FUNCTIONS
-        .iter()
-        .position(|(function, ..)| *function == name)
-        .map(|index| Val::MathFunction(index as u8))
+    let (_, native, _) = math_function_rows().find(|(function, ..)| *function == name)?;
+    math_edge(native).map(|_| Val::MathFunction(native))
 }
 
 /// The `valueOf` an object of `class` reads: its prototype's method (a Static closure of the closed program) where no

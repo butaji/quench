@@ -6,6 +6,7 @@
 use super::trails::{self, LeTable};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use std::rc::Rc;
 
@@ -26,9 +27,9 @@ pub(super) enum Val {
     /// outside its forms), so the edge proves it once, at init. The fields the program stores on it are its own
     /// (`heap::Facts::statics`, as a closure's).
     Math,
-    /// Function `MATH_FUNCTIONS[i]` of the intrinsic `Math`, one no store replaced: an edge row of Numbers
-    /// (`ops::MATH_FUNCTIONS`), a Static value the build holds whole.
-    MathFunction(u8),
+    /// The function `Native` of the intrinsic `Math`, one no store replaced: an edge row of Numbers
+    /// (`ops::math_edge`), a Static value the build holds whole.
+    MathFunction(Native),
     /// An intrinsic constructor a global name binds (`ops::INTRINSICS`), a binding the closed program never writes
     /// (as `Math`'s).
     Constructor(Intrinsic),

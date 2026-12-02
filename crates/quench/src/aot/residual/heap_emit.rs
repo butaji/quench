@@ -594,15 +594,32 @@ impl Emitter<'_, '_> {
         &mut self,
         pc: usize,
         state: &[Val],
-        class: Register,
+        callee: Register,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let class = match kinds::register(state, class)? {
-            Val::Closure(class) => class,
+        let (class, record) = match kinds::register(state, callee)? {
+            Val::Closure(class) => (class, None),
+            // A bound closure's construction passes its maker's record, as its call does (`Emitter::called`).
+            Val::Bound(function) => {
+                let Held::Pointer(record) =
+                    self.read(usize::from(callee), &Val::Bound(function))
+                else {
+                    return Err("a bound construction of no record".into());
+                };
+                (function, Some(record))
+            }
             // `new Date()`: the time value the clock edge reads, which the Date holds whole (`Val::Date`).
             Val::Constructor(Intrinsic::Date) => {
                 let time = self.edge_call(Edge::TimeValue, &[])[0];
                 return Ok(Held::Number(time, kinds::RANK_NUMBER));
+            }
+            // `new Array(n)` of an n known only at run time: a growing array of n holes (`heap::construct`).
+            Val::Constructor(Intrinsic::Array)
+                if window.count == 1
+                    && self.module.analysis.facts.grown((self.index, pc as u32)).is_some() =>
+            {
+                let length = self.read(usize::from(window.base), &kinds::register(state, window.base)?);
+                return self.ranged_holes(pc, length).map(Held::Pointer);
             }
             // `new Array()` and `new Object()`: the literals `[]` and `{}` of this site (`heap::construct`).
             Val::Constructor(Intrinsic::Array) => return self.holes(pc).map(Held::Pointer),
@@ -634,7 +651,7 @@ impl Emitter<'_, '_> {
             let place = super::object_emit::place(offset, &kind)?;
             quench_layers::engine::closed::field_write(self.b, object, place, null);
         }
-        self.call_function(state, class, None, Some(object), window)?;
+        self.call_function(state, class, record, Some(object), window)?;
         Ok(Held::Pointer(object))
     }
 

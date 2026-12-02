@@ -14,6 +14,7 @@ use quench_layers::engine::closed_code::{
 use quench_runtime::bytecode::{
     ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction,
 };
+use quench_runtime::tier_surface::Native;
 use quench_runtime::staged::sealed;
 use quench_runtime::staged::{
     Arguments, Callee, Domain, Invocation, NumberOperation, Operation, Overflow, Receiver,
@@ -956,7 +957,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::Push(site) => self.push(state, site, receiver, window),
             Val::Pop(array) => self.pop(pc, state, array, receiver, site.result),
             Val::Join(site) => self.join(state, site, receiver, window),
-            Val::MathFunction(index) => self.math_call(state, index, window),
+            Val::MathFunction(native) => self.math_call(state, native, window),
             Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
             // `charCodeAt` of a Static text at a Static index: the code unit the analysis folded (`ops::call`).
             Val::CharCodeAt => match self.after(pc)?.get(usize::from(site.result)) {
@@ -1010,18 +1011,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(Held::Bytes(bytes, length))
     }
 
-    /// A call of `Math` function `index` (`ops::MATH_FUNCTIONS`): its edge row of the window's Numbers as binary64s,
+    /// A call of `Math` function `native` (`ops::math_edge`): its edge row of the window's Numbers as binary64s,
     /// NaN for each it is not passed.
     fn math_call(
         &mut self,
         state: &[Val],
-        index: u8,
+        native: Native,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let (_, edge, reads) = ops::MATH_FUNCTIONS
-            .get(usize::from(index))
-            .copied()
-            .ok_or("a Math function past the table")?;
+        let (edge, reads) = ops::math_edge(native).ok_or("a Math function with no edge row")?;
         let mut numbers = Vec::with_capacity(reads);
         for at in 0..reads as u16 {
             numbers.push(match at < window.count {

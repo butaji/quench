@@ -119,8 +119,24 @@ fn specialized_source(source: &str, name: &str) -> Result<quench_runtime::Residu
         crate::host::shared_vm::commonjs::WRAPPER_SUFFIX,
     ]
     .concat();
-    quench_runtime::Engine::specialize(&wrapped, name)
-        .map_err(|diagnostics| format!("{} diagnostics", diagnostics.len()))
+    let typescript = Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .and_then(crate::host::shared_vm::typescript_files::TypeScriptFile::of_extension)
+        .is_some();
+    let specialized = if typescript {
+        quench_runtime::Engine::specialize_typescript(&wrapped, name)
+    } else {
+        quench_runtime::Engine::specialize(&wrapped, name)
+    };
+    specialized
+        .map_err(|diagnostics| {
+            diagnostics
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
 }
 
 /// Runs the script `entry` in this process as its residual program (`memory::run`): its exit
