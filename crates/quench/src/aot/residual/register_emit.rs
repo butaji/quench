@@ -208,7 +208,7 @@ impl Homes for Registers<'_> {
         let (value, rep) = rep_of(read_slot(builder, self.vars, slot, kind));
         let value = value?;
         if self.loose && matches!(kind, Val::Nullish(_) | Val::Union(_, true)) {
-            return Some((code::aliased(builder, value, UNDEFINED_WORD, 0), rep));
+            return Some((code::absent_as_null(builder, value), rep));
         }
         Some((value, rep))
     }
