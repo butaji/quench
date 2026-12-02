@@ -205,40 +205,46 @@ fn wasm_rows(
     bindings: &[quench_runtime::WasmBindingType],
     symbols: &mut symbols::SymbolTable,
 ) -> Option<quench_runtime::vm::engine_types::WasmRows> {
-    use quench_runtime::vm::jit_backend::relocatable_code::{RelocatableCode, Relocation};
     let (memory_slot, rows) = crate::compiled::wasm_image::rows(vm, id, program, bindings);
     if quench_runtime::trace::Channel::AotLanes.on() {
         trace_wasm_rows(program, &rows);
     }
     let functions = rows
         .into_iter()
-        .map(|rows| {
-            rows.map(|rows| {
-                let relocations = rows
-                    .symbols
-                    .iter()
-                    .map(|&(offset, symbol)| {
-                        let (namespace, key) = symbols.intern(symbol);
-                        Relocation {
-                            offset,
-                            kind: cranelift_codegen::binemit::Reloc::Abs8,
-                            namespace,
-                            key,
-                            addend: 0,
-                        }
-                    })
-                    .collect();
-                RelocatableCode {
-                    code: rows.code.into(),
-                    relocations,
-                }
-            })
-        })
+        .map(|rows| rows.map(|rows| relocatable_wasm_rows(rows, symbols)))
         .collect();
     Some(quench_runtime::vm::engine_types::WasmRows {
         memory_slot,
         functions,
     })
+}
+
+/// One function's stitched rows as relocatable code, each named symbol interned into `symbols` as an absolute
+/// eight-byte relocation.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn relocatable_wasm_rows(
+    rows: crate::compiled::wasm_image::WasmImageRows,
+    symbols: &mut symbols::SymbolTable,
+) -> quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode {
+    use quench_runtime::vm::jit_backend::relocatable_code::{RelocatableCode, Relocation};
+    let relocations = rows
+        .symbols
+        .iter()
+        .map(|&(offset, symbol)| {
+            let (namespace, key) = symbols.intern(symbol);
+            Relocation {
+                offset,
+                kind: cranelift_codegen::binemit::Reloc::Abs8,
+                namespace,
+                key,
+                addend: 0,
+            }
+        })
+        .collect();
+    RelocatableCode {
+        code: rows.code.into(),
+        relocations,
+    }
 }
 
 /// Prints what the Wasm rows of `rows` stitch and name, when the `AotLanes` trace channel is on.
