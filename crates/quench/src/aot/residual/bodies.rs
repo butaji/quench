@@ -4,20 +4,18 @@
 //! (`quench_runtime::bytecode::unfold`, the one unfolding every tier takes): its instructions run
 //! in a window of registers above the caller's, its parameters and `this` the caller's values,
 //! and the analysis solves them in the caller, with the caller's kinds (Futamura: the callee is
-//! specialized to its call site). Bounded by `UNFOLD_BYTECODES` and to leaves, so it terminates.
+//! specialized to its call site). The decision is `inline`'s query over the callee facts; the rounds are bounded by
+//! `tier_policy::RESIDUAL_UNFOLD_ROUNDS`, so it terminates.
+use super::inline::{self, CalleeFacts, SiteFact};
 use super::kinds::{Analysis, Val};
-use quench_runtime::bytecode::unfold::{self, Body, Site};
+use quench_runtime::bytecode::unfold::{self, Body, Site, Unfolded};
 use quench_runtime::bytecode::{
     ConstructArguments, ControlFlowLayout, FieldBase, FieldLookup, FieldSite, ImmediateLayout,
     ImmediateRole, Initialized, InitializedSlot, Op, Register, ResidualProgram, Traits,
-    WideInstruction,
+    WideInstruction, RETURN_REGISTER,
 };
 use quench_runtime::compile::aot_facts::truncated;
 use quench_runtime::staged::{Allocation, InlineEmpty, Operation};
-
-/// The longest callee unfolded, in bytecodes: the accessors and predicates whose call costs more
-/// than their work (`tier_policy::Stitch::max_instructions`' bound for the b-jit stitcher).
-const UNFOLD_BYTECODES: usize = 24;
 
 /// The instructions and register count of every function.
 #[derive(Clone)]
@@ -41,6 +39,9 @@ pub(super) struct Bodies {
     clones: Vec<Specialized>,
     /// The program's own functions.
     own: usize,
+    /// Whether the last unfolding spliced a callee that makes a call: its call is a new call site the next round may
+    /// unfold (`kinds::analyze`).
+    exposes_calls: bool,
 }
 
 /// A call site whose arguments' kinds differ from the callee's other calls' (`kinds::Out::splits`): the callee
@@ -88,6 +89,7 @@ impl Bodies {
             origin: origin.clone(),
             clones: clones.to_vec(),
             own,
+            exposes_calls: false,
             literals: literals(&code),
             truncated: code.iter().map(|code| truncated(code)).collect(),
             initialized: functions
@@ -221,17 +223,25 @@ impl Bodies {
 
     /// These bodies with each call `analysis` names a small leaf closure at unfolded; `None` where no call unfolds.
     /// A function that holds a specialized call site keeps its own instructions, so the site's pc still names it.
+    /// Whether the last unfolding spliced a callee that makes a call (`exposes_calls`).
+    pub(super) fn exposes_calls(&self) -> bool {
+        self.exposes_calls
+    }
+
     pub(super) fn unfolded(program: &ResidualProgram, analysis: &Analysis) -> Option<Self> {
         let mut bodies = analysis.bodies.clone();
+        bodies.exposes_calls = false;
+        let facts = CalleeFacts::of(program, analysis);
         let mut any = false;
         for function in 0..program.function_count() as u32 {
             if bodies.clones.iter().any(|clone| clone.caller == function) {
                 continue;
             }
-            if let Some((code, registers)) = splice(program, analysis, function) {
+            if let Some((code, registers, exposes)) = splice(program, analysis, &facts, function) {
                 bodies.truncated[function as usize] = truncated(&code);
                 bodies.code[function as usize] = code;
                 bodies.registers[function as usize] = registers;
+                bodies.exposes_calls |= exposes;
                 any = true;
             }
         }
@@ -401,126 +411,125 @@ fn literals(code: &[Vec<WideInstruction>]) -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// `function`'s instructions with its unfoldable calls unfolded, and its registers with their windows; `None` where none unfolds.
+/// `function`'s instructions with its unfoldable calls unfolded, its registers with their windows, and whether an
+/// unfolded callee makes a call; `None` where none unfolds.
 fn splice(
     program: &ResidualProgram,
     analysis: &Analysis,
+    facts: &CalleeFacts,
     function: u32,
-) -> Option<(Vec<WideInstruction>, u16)> {
+) -> Option<(Vec<WideInstruction>, u16, bool)> {
     let kinds = analysis.functions.get(function as usize)?.as_ref()?;
-    // A function that catches keeps its own pcs: its handlers' ranges name them.
-    if !program
-        .function(analysis.bodies.origin(function))
-        .handlers
-        .is_empty()
-    {
+    if !spliceable(program, analysis, function) {
         return None;
     }
     let code = analysis.bodies.code(function);
-    if code
-        .iter()
-        .any(|instruction| instruction.op().control_flow_layout() == ControlFlowLayout::BranchTable)
-    {
-        return None;
-    }
     let mut top = analysis.bodies.registers(function) as u16;
     let mut unfolded: Vec<Option<Vec<WideInstruction>>> = vec![None; code.len()];
+    let mut exposes = false;
     for (pc, instruction) in code.iter().enumerate() {
         let Some(state) = kinds.states.get(pc).and_then(Option::as_ref) else {
             continue;
         };
-        if let Some((callee, site)) =
-            call_site(program, analysis, function, state, *instruction, top)
-        {
-            let homes = unfold::parameter_homes(program.function(analysis.bodies.origin(callee)));
-            let callee_code = analysis.bodies.code(callee);
-            let body = Body {
-                code: callee_code,
-                registers: analysis.bodies.registers(callee) as u16,
-                homes: &homes,
-            };
-            if let Ok(done) = unfold::unfold(body, site) {
-                top += done.registers;
-                unfolded[pc] = Some(done.code);
-            }
+        let Some(planned) = call_site(facts, state, *instruction, top) else {
+            continue;
+        };
+        if let Some(done) = unfold_planned(program, analysis, &planned) {
+            top += done.registers;
+            unfolded[pc] = Some(done.code);
+            exposes |= makes_call(analysis.bodies.code(planned.callee));
         }
     }
     unfolded
         .iter()
         .any(Option::is_some)
-        .then(|| (relocate(code, &unfolded), top))
+        .then(|| (relocate(code, &unfolded), top, exposes))
 }
 
-/// The callee and site of a call at which a small leaf closure unfolds.
+/// Whether `function` may be spliced: it catches nothing (its handlers' ranges name its own pcs) and has no branch table.
+fn spliceable(program: &ResidualProgram, analysis: &Analysis, function: u32) -> bool {
+    program.function(analysis.bodies.origin(function)).handlers.is_empty()
+        && !analysis
+            .bodies
+            .code(function)
+            .iter()
+            .any(|instruction| instruction.op().control_flow_layout() == ControlFlowLayout::BranchTable)
+}
+
+/// Whether `code` makes a call: the calls an unfolding exposes to the next round.
+fn makes_call(code: &[WideInstruction]) -> bool {
+    code.iter().any(|instruction| instruction.op() == Op::Call)
+}
+
+/// A call `splice` unfolds: its callee, the site it unfolds at, and whether the call returns its value (the
+/// unfolding then ends by returning it, as the call did).
+struct Planned {
+    callee: u32,
+    site: Site,
+    returning: bool,
+}
+
+/// The callee of the call `instruction` at which `inline` unfolds it into the window at `base`.
 // HAND-WRITTEN [op Call; dispatches per opcode or row]
-// Why: matches the Call operation and its flags to build a call site for leaf inlining, deciding the site by hand.
-// Delete by: decode the Call row with Operation decode, and let a staged row answer its inlining site.
+// Why: decides by hand which call sites the residual compiler splices, from the call's flags and its state.
+// Delete by: a call-site query on the staged Call row (its result flags and its callee fact), replacing the flag match.
 fn call_site(
-    program: &ResidualProgram,
-    analysis: &Analysis,
-    function: u32,
+    facts: &CalleeFacts,
     state: &[Val],
     instruction: WideInstruction,
     base: Register,
-) -> Option<(u32, Site)> {
-    if instruction.op() != Op::Call
-        || instruction.result_flags() != 0
-        || ImmediateLayout::direct_eval(instruction.imm())
-    {
+) -> Option<Planned> {
+    let returning = match instruction.result_flags() {
+        0 => false,
+        RETURN_REGISTER => true,
+        _ => return None,
+    };
+    if ImmediateLayout::direct_eval(instruction.imm()) {
         return None;
     }
-    let Val::Closure(callee) = state.get(usize::from(instruction.register_b()))? else {
-        return None;
-    };
+    let callee = inline::closure_callee(instruction, state)?;
     let receiver = state.get(usize::from(instruction.register_c()))?;
-    leaf(program, analysis, function, *callee, receiver).then(|| {
-        (
-            *callee,
-            Site {
-                result: instruction.result_register(),
-                this: instruction.register_c(),
-                window: ImmediateLayout::call_window_base(instruction.imm()),
-                argc: ImmediateLayout::argument_count(instruction.imm()),
-                base,
-            },
-        )
+    let fact = SiteFact {
+        callee,
+        receiver_is_pointer: receiver.is_pointer(),
+    };
+    inline::inlines(facts, &fact).then(|| Planned {
+        callee,
+        returning,
+        site: Site {
+            result: instruction.result_register(),
+            this: instruction.register_c(),
+            window: ImmediateLayout::call_window_base(instruction.imm()),
+            argc: ImmediateLayout::argument_count(instruction.imm()),
+            base,
+        },
     })
 }
 
-/// Whether `callee` unfolds into `function` with `receiver` its `this`: a leaf (it constructs, allocates and captures
-/// nothing, so it owns no objects and names no environment; a call it makes is the caller's own, over the renamed
-/// window) of at most `UNFOLD_BYTECODES`, other than the
-/// program's entry and `function` itself, whose `this`, where it reads it, is the receiver object (a sloppy callee binds
-/// a primitive or `undefined` receiver otherwise; an arrow's is lexical).
-// HAND-WRITTEN [op Call; op LoadCapture; op LoadThis; op SetFieldStrict; op SetThisField; op SetThisFieldStrict; dispatches per opcode or row]
-// Why: matches the callee body operations for this reads and unfolding, deciding by hand whether a call is a leaf.
-// Delete by: a reads query on the staged row (staged/effects.rs) for this reads and an inlinable check replace these matches.
-fn leaf(
+/// `planned`'s callee unfolded at its site, with the callee's own return of its value at the end where the call returns
+/// it; `None` where the callee does not unfold there.
+fn unfold_planned(
     program: &ResidualProgram,
     analysis: &Analysis,
-    function: u32,
-    callee: u32,
-    receiver: &Val,
-) -> bool {
-    let code = analysis.bodies.code(callee);
-    let op_unfolds = |op: Op| {
-        matches!(
-            op,
-            Op::LoadThis | Op::SetFieldStrict | Op::SetThisFieldStrict
-        ) || op.traits().has(Traits::INLINABLE) && op != Op::LoadCapture
+    planned: &Planned,
+) -> Option<Unfolded> {
+    let homes = unfold::parameter_homes(program.function(analysis.bodies.origin(planned.callee)));
+    let body = Body {
+        code: analysis.bodies.code(planned.callee),
+        registers: analysis.bodies.registers(planned.callee) as u16,
+        homes: &homes,
     };
-    let reads_this = code.iter().any(|instruction| matches!(instruction.op(), Op::LoadThis | Op::SetThisField | Op::SetThisFieldStrict)
-        || instruction.field_lookup().is_some_and(|lookup| matches!(lookup, quench_runtime::bytecode::FieldLookup::Atom { base, .. } if base == quench_runtime::bytecode::FieldBase::THIS)));
-    // A callee that catches keeps its own frame: its handlers' ranges name its own pcs, and a fault in it is its own.
-    callee != analysis.entry
-        && callee != function
-        && program
-            .function(analysis.bodies.origin(callee))
-            .handlers
-            .is_empty()
-        && code.len() <= UNFOLD_BYTECODES
-        && code.iter().all(|instruction| op_unfolds(instruction.op()))
-        && (!reads_this || receiver.is_pointer())
+    let mut done = unfold::unfold(body, planned.site).ok()?;
+    if planned.returning {
+        done.code.push(WideInstruction::new(
+            Op::Return,
+            planned.site.result,
+            0,
+            0,
+            0,
+        ));
+    }
+    Some(done)
 }
 
 /// `code` with each instruction `unfolded` names replaced by its unfolding, every jump target moved to where its

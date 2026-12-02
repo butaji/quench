@@ -13,6 +13,7 @@ mod heap;
 mod heap_emit;
 #[path = "residual/host.rs"]
 mod host;
+mod inline;
 #[path = "residual/kinds.rs"]
 mod kinds;
 #[path = "residual/lower.rs"]
