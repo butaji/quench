@@ -1025,13 +1025,9 @@ fn enter(
         if caller != callee
             && (callee as usize) < program.function_count()
             && bodies.specializable(program, callee)
+            && !splits.contains(&split)
         {
-            // A split call takes its own copy of the callee: its arguments are that copy's, not the original's, so they
-            // do not join the original's parameters (the original's are the join over its unsplit callers).
-            if !splits.contains(&split) {
-                splits.push(split);
-            }
-            return Ok(false);
+            splits.push(split);
         }
     }
     let this = known.this.join(&this);

@@ -235,8 +235,9 @@ pub(super) fn settle(
 }
 
 /// The rows a loop head gets on entry: each indexed register `x` (`indexed`) that `entry` holds an int for gets a row
-/// `x <= y + c` to each other register `y` that holds an int there, `c` the entry's gap, where the gap is at most
-/// `BELOW_BY`. The entry holds each by `y`'s least value; the body keeps the ones it re-derives (`FactTable::widen`).
+/// `x <= y + c` to each other register `y` that holds an int there, `c` the entry's gap (`x`'s largest value less `y`'s
+/// least, which holds at entry whatever the values are). A gap past int32 is no row. The body keeps the ones it
+/// re-derives (`FactTable::widen`): a `++` of `x` alone grows `c`, so only a counter stepping with `x` keeps its row.
 fn candidates(indexed: &[usize], entry: &[Val], rels: &mut LeTable) {
     for &x in indexed {
         let Some(Val::Int(bound)) = entry.get(x) else {
@@ -250,7 +251,7 @@ fn candidates(indexed: &[usize], entry: &[Val], rels: &mut LeTable) {
                 continue;
             };
             let gap = bound.max - least.min;
-            if y == x || gap > i64::from(BELOW_BY) {
+            if y == x {
                 continue;
             }
             if let (Ok(x), Ok(y), Ok(c)) = (u16::try_from(x), u16::try_from(y), i32::try_from(gap))

@@ -372,19 +372,68 @@ fn shortest(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) -> 
     for digits in 1..=SHORTEST_DIGITS {
         written = super::number_format::precision(value, digits, text);
         let near = text.get(..written).unwrap_or_default();
-        if reads_back(near, value) {
-            break;
-        }
-        if let Some(length) = beside_of(near, value, &mut beside) {
-            if reads_back(beside.get(..length).unwrap_or_default(), value) {
-                if let (Some(head), Some(from)) = (text.get_mut(..length), beside.get(..length)) {
-                    head.copy_from_slice(from);
-                }
-                return length;
+        let far = beside_of(near, value, &mut beside)
+            .filter(|&length| reads_back(beside.get(..length).unwrap_or_default(), value));
+        let near_reads = reads_back(near, value);
+        let take_far = match far {
+            Some(_) if near_reads => last_digit_is_odd(near) && is_tie(value, digits),
+            Some(_) => true,
+            None => false,
+        };
+        if let (true, Some(length)) = (take_far, far) {
+            if let (Some(head), Some(from)) = (text.get_mut(..length), beside.get(..length)) {
+                head.copy_from_slice(from);
             }
+            return length;
+        }
+        if near_reads {
+            break;
         }
     }
     written
+}
+
+/// Whether `value`'s exact decimal ends in a five at digit `digits + 1`, so the two `digits`-digit
+/// decimals beside it are equally near, and Number::toString takes the even one.
+fn is_tie(value: f64, digits: usize) -> bool {
+    let mut exact = [0u8; super::number_format::FORMAT_BYTES];
+    let length = super::number_format::precision(value, super::number_format::MAX_PRECISION, &mut exact);
+    let mut significant = [0u8; super::number_format::FORMAT_BYTES];
+    let count = significant_digits(exact.get(..length).unwrap_or_default(), &mut significant);
+    significant.get(..count).and_then(|all| all.iter().rposition(|digit| *digit != b'0')) == Some(digits)
+        && significant.get(digits) == Some(&b'5')
+}
+
+/// Whether the last nonzero significant digit of `text` is odd.
+fn last_digit_is_odd(text: &[u8]) -> bool {
+    let mut significant = [0u8; super::number_format::FORMAT_BYTES];
+    let count = significant_digits(text, &mut significant);
+    significant
+        .get(..count)
+        .and_then(|all| all.iter().rev().find(|digit| **digit != b'0'))
+        .is_some_and(|digit| (digit - b'0') % 2 == 1)
+}
+
+/// Writes the significant decimal digits of a `toPrecision`-style `text` into `out` (no sign or
+/// point, no leading zeros, no exponent), returning their count.
+fn significant_digits(text: &[u8], out: &mut [u8; super::number_format::FORMAT_BYTES]) -> usize {
+    let mut count = 0;
+    for byte in text {
+        match byte {
+            b'e' => break,
+            digit if digit.is_ascii_digit() => {
+                if count == 0 && *digit == b'0' {
+                    continue;
+                }
+                if let Some(slot) = out.get_mut(count) {
+                    *slot = *digit;
+                    count += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    count
 }
 
 /// Whether the decimal `text` (a signed `toPrecision`-style text) reads back as `value`.
