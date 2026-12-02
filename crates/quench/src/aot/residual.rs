@@ -33,7 +33,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 /// Whether this compiler's support object reads its arguments without a C library.
-const BARE: bool = cfg!(all(
+pub(super) const BARE: bool = cfg!(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ));
