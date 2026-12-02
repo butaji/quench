@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""aot-c-breakdown.py QUENCH BENCH [--lo 2] [--hi 6] [--work DIR] [--top 30]
+"""aot-c-breakdown.py QUENCH BENCH [--lo 2] [--hi 6] [--work DIR] [--top 30] [--strict]
 
 Per benchmark run (one Benchmark.run() call = one unit of the C analogue's inner loop): callgrind Ir of the
 Quench AOT image against the C analogue (quench-bench/c-analogues/BENCH.c), split by function into buckets.
 Ir per run = (Ir(hi) - Ir(lo)) / (hi - lo) for the image (K runs), and / ((hi - lo) * inner) for the C analogue
 (iterations, each with its inner loop), so setup and startup cancel. Writes WORK/BENCH-breakdown.md and prints it.
+It ends with the typed Jones verdict; --strict exits 3 when that verdict fails (the exit is 0 otherwise).
 """
 import argparse, os, re, shutil, subprocess, sys, tempfile, time
 from collections import namedtuple
@@ -17,6 +18,8 @@ CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("BUN_OPTIONS", "NO
 PROFILE_JOBS = 2
 OTHER = "other"
 Profile = namedtuple("Profile", "collected cg")
+Verdict = namedtuple("Verdict", "residue typing j failures")
+JONES_BUCKETS = ("residue", "typing")  # the buckets that must be specialized away
 
 # Runs every benchmark of every suite K times; K is the last argv element (as the primitives fixtures read N), 1 if absent.
 RUNNER = """
@@ -38,6 +41,7 @@ console.log("done " + __quenchK);
 # Ordered: the first matching bucket wins (case-insensitive).
 BUCKETS = [
     ("residue", r"dispatch_fast|interpret|lane_|bjit|base_region|osr_|stencil|run_nested|enter_published|bytecode"),
+    ("typing", r"box|unbox|tag|nan_box|to_number|to_numeric|to_int32|to_uint32|to_primitive|to_string|to_boolean|is_number|is_int|is_double|is_smi|is_object|is_string|typeof|coerce|value_kind|kind_of|untag|check_type|guard"),
     ("gc", r"collect|mark|sweep|gc|barrier|remember|card|evacuat"),
     ("alloc", r"alloc|malloc|free|realloc|bump|slab|arena"),
     ("property/shape", r"shape|field|property|prototype|inline_cache|ic_|atom|lookup"),
@@ -75,6 +79,7 @@ def parse_args():
     ap.add_argument("--hi", type=int, default=6)
     ap.add_argument("--work", default=None)
     ap.add_argument("--top", type=int, default=30)
+    ap.add_argument("--strict", action="store_true", help="exit 3 when the typed Jones verdict fails")
     a = ap.parse_args()
     if not 0 < a.lo < a.hi:
         ap.error("need 0 < --lo < --hi")
@@ -193,7 +198,36 @@ def top_rows(funcs, total, n, bucketed):
     return rows
 
 
-def render(a, meta, aot, c):
+def verdict_of(aot_funcs, aot_total, c_total):
+    """The typed Jones verdict: residue and typing Ir per run, J, and every failing condition."""
+    buckets = dict(bucket_totals(aot_funcs))
+    residue, typing = buckets["residue"], buckets["typing"]
+    failures = []
+    if residue != 0:
+        failures.append(f"interpretive residue {residue:,.0f} Ir/run is not 0")
+    if typing != 0:
+        failures.append(f"typing residue {typing:,.0f} Ir/run is not 0")
+    if aot_total > c_total:
+        failures.append(f"AOT {aot_total:,.0f} Ir/run is above C {c_total:,.0f} Ir/run")
+    j = min(100.0, c_total / aot_total * 100) if aot_total > 0 else 100.0
+    return Verdict(residue, typing, j, failures)
+
+
+def verdict_lines(v, aot_funcs, aot_total):
+    hot = {name: ir for name, ir in aot_funcs.items() if bucket_of(name) in JONES_BUCKETS}
+    lines = ["", "## Typed Jones verdict", "", "| | Ir/run |", "|---|---:|",
+             f"| interpretive residue (residue bucket) | {v.residue:,.0f} |",
+             f"| typing residue (typing bucket) | {v.typing:,.0f} |",
+             f"| J = min(100, C Ir/run / AOT Ir/run x 100) | {v.j:.1f}% |", ""]
+    if v.failures:
+        lines += ["Verdict: **FAIL**", ""] + [f"- {failure}" for failure in v.failures] + [""]
+    else:
+        lines += ["Verdict: **PASS**", ""]
+    lines += ["### Top 10 residue and typing functions", ""] + top_rows(hot, aot_total, 10, True)
+    return lines
+
+
+def render(a, meta, aot, c, verdict):
     (aot_funcs, aot_total), (c_funcs, c_total) = aot, c
     ratio = f"{aot_total / c_total:.2f}x" if c_total else "-"
     lines = [f"# {a.bench}: Quench AOT vs C, Ir per run", "",
@@ -208,6 +242,7 @@ def render(a, meta, aot, c):
     lines += [f"| {bucket} | {ir:,.0f} | {pct(ir, aot_total)} |" for bucket, ir in bucket_totals(aot_funcs)]
     lines += ["", f"## Top {a.top} AOT functions", ""] + top_rows(aot_funcs, aot_total, a.top, True)
     lines += ["", "## Top 10 C functions", ""] + top_rows(c_funcs, c_total, 10, False)
+    lines += verdict_lines(verdict, aot_funcs, aot_total)
     return "\n".join(lines) + "\n"
 
 
@@ -234,13 +269,17 @@ def main():
     profiles = run_profiles(work, profile_jobs(work, image, exe, a.lo, a.hi))
     aot = per_run(profiles[f"aot-{a.hi}"], profiles[f"aot-{a.lo}"], a.hi - a.lo)
     c = per_run(profiles[f"c-{a.hi}"], profiles[f"c-{a.lo}"], (a.hi - a.lo) * inner)
+    verdict = verdict_of(aot[0], aot[1], c[1])
     meta = {"build": build_id(), "inner": inner, "quench_s": quench_s, "cc_s": cc_s}
-    text = render(a, meta, aot, c)
+    text = render(a, meta, aot, c, verdict)
     out = os.path.join(work, f"{a.bench}-breakdown.md")
     with open(out, "w") as f:
         f.write(text)
     print(text, end="")
     print(f"written: {out}")
+    if a.strict and verdict.failures:
+        print("aot-c-breakdown: typed Jones verdict FAIL (--strict)", file=sys.stderr)
+        sys.exit(3)
 
 
 if __name__ == "__main__":
