@@ -156,14 +156,15 @@ fn integers(left: &Val, right: &Val, widen: Widen) -> Val {
     }
 }
 
-/// The join of `a`, what a point held, and `b`, what reaches it now: `a` where it holds `b`, else their hull with each
-/// bound that grew rounded out to an end of a two's complement width (`-2^bits` below, `2^bits - 1` above; 0 where
-/// the bound stays on its side of 0), so a chain of joins (a loop's) widens a bit a round and ends. A `b` that only grows
-/// `a` is rounded too: kept as it is, a counter's sum (`s += i`) would grow by one step a round, a round per step up to
-/// int32's end. int32's own ends are such bounds, so a range within int32 stays within it.
 /// How a join meets two ranges: widened (`widened`) or their hull (`IntRange::join`).
 type Widen = fn(IntRange, IntRange) -> IntRange;
 
+/// The join of `a`, what a point held, and `b`, what reaches it now: `a` where it holds `b`, else their hull with each
+/// bound that grew moved out to the nearest program constant past it, or else to an end of a two's complement width of
+/// twice its bits (`-2^bits` below, `2^bits - 1` above; 0 where the bound stays on its side of 0; within int32 where it
+/// was), so a chain of joins (a loop's, or a counter field's across rounds) ends within the constants plus five steps.
+/// A comparison narrows a widened index again where it is tested (`ops::bounded`), and a forward join keeps that
+/// (`Val::hull`).
 fn widened(a: IntRange, b: IntRange) -> IntRange {
     if a.contains(b) {
         return a;
@@ -186,10 +187,11 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
                 .find(|t| *t >= hull.max && *t > 0),
         )
     });
-    // The power of two past the magnitude `bound` (its bit length's), saturating.
+    // The power of two past the magnitude `bound` at twice its bit length, saturating: a chain of joins doubles the
+    // bits a round, so it reaches int32's end within five rounds where the bits a round would take thirty-one.
     let width = |bound: i64| {
         1_i64
-            .checked_shl(u64::BITS - bound.unsigned_abs().leading_zeros())
+            .checked_shl(2 * (u64::BITS - bound.unsigned_abs().leading_zeros()))
             .filter(|power| *power > 0)
             .unwrap_or(i64::MAX)
     };
@@ -199,14 +201,16 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
             min if min >= 0 => low.unwrap_or(0),
             min => (min + 1)
                 .checked_neg()
-                .map_or(i64::MIN, |magnitude| -width(magnitude)),
+                .map_or(i64::MIN, |magnitude| -width(magnitude))
+                .max(if min >= IntRange::FULL.min { IntRange::FULL.min } else { i64::MIN }),
         },
         max: match hull.max {
             max if max == a.max => max,
             max if max <= 0 => 0,
             max => high
                 .filter(|t| *t < width(max).saturating_sub(1))
-                .unwrap_or_else(|| width(max).saturating_sub(1)),
+                .unwrap_or_else(|| width(max).saturating_sub(1))
+                .min(if max <= IntRange::FULL.max { IntRange::FULL.max } else { i64::MAX }),
         },
     }
 }
