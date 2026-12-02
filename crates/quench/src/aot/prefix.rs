@@ -10,7 +10,8 @@
 //! the gate refuses before it runs, so a build never makes the program's effects; the process
 //! identity and environment (`process.argv`, `process.env`, ...), which stay lazy and are
 //! host operations too; and the clock, the local time zone and `Math.random`, which the
-//! runtime notes (`quench_runtime::clock::note_input`).
+//! runtime notes (`quench_runtime::clock::note_input`). The run ends at its first dynamic input,
+//! since nothing after it can change the outcome.
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -263,8 +264,9 @@ pub(crate) fn armed() -> bool {
 }
 
 /// The entry's own code starts: from here every host operation passes the gate, and the
-/// runtime notes the inputs it reads. The process identity and environment must still be
-/// unread: start-up that read them would have handed the entry this process's values.
+/// runtime notes the inputs it reads, ending the run at the first (`end_at`). The process
+/// identity and environment must still be unread: start-up that read them would have handed
+/// the entry this process's values.
 pub(crate) fn arm(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     if !active() {
         return Ok(());
@@ -282,10 +284,17 @@ pub(crate) fn arm(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
             refuse(format!("process.{name}.isTTY (read during start-up)"));
         }
     }
-    quench_runtime::clock::watch_inputs();
+    let interrupt = context.execution_interrupt_handle();
+    quench_runtime::clock::watch_inputs(end_at(interrupt.clone()));
     ARMED.store(true, Ordering::Relaxed);
-    bound(context.execution_interrupt_handle());
+    bound(interrupt);
     Ok(())
+}
+
+/// The callback that ends the run at `interrupt`: the first input decides the outcome
+/// (`finish`), so the run's later work could only be wasted.
+fn end_at(interrupt: quench_runtime::ExecutionInterrupt) -> impl Fn() + Send + Sync + 'static {
+    move || interrupt.request_termination()
 }
 
 /// The engine work (`quench_runtime::clock::now_work`, typical-host nanoseconds) a build-time

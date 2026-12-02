@@ -36,9 +36,14 @@ const VIRTUAL_MONOTONIC_ORIGIN_NS: f64 = 86_400.0 * NANOSECONDS_PER_SECOND;
 static INPUTS_WATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The first input a watched run read (`note_input`).
 static FIRST_INPUT: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+/// What a watched run does at its first input (`watch_inputs`): the input decides the run's
+/// outcome, so the run ends there.
+static INPUT_REACHED: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
-/// Starts watching the process's environment inputs (`note_input`), for the rest of the process.
-pub fn watch_inputs() {
+/// Starts watching the process's environment inputs (`note_input`), for the rest of the process,
+/// and runs `reached` at the first input noted.
+pub fn watch_inputs(reached: impl Fn() + Send + Sync + 'static) {
+    INPUT_REACHED.set(Box::new(reached)).ok();
     INPUTS_WATCHED.store(true, Ordering::Relaxed);
 }
 
@@ -56,10 +61,18 @@ pub fn note_input(what: &'static str) {
 #[cold]
 #[inline(never)]
 fn note_watched_input(what: &'static str) {
-    FIRST_INPUT
+    let mut first = FIRST_INPUT
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get_or_insert(what);
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if first.is_some() {
+        return;
+    }
+    *first = Some(what);
+    // Released before the callback, which may read the first input back.
+    drop(first);
+    if let Some(reached) = INPUT_REACHED.get() {
+        reached();
+    }
 }
 
 /// The first environment input a watched run read, if any.
