@@ -40,6 +40,9 @@ fn field_row<const D: u8>(s: S, payload: usize) -> Out {
 /// (`entry::site_chain`, whose first and second entry offsets are hole 2's low and high halves):
 /// `object` is the receiver the row names, read as the site's VM callout (`FieldGetHost`).
 #[inline(always)]
+// HAND-WRITTEN [Operation FieldGetHost]
+// Why: builds a FieldGetHost operation by hand and runs its property step to read the host field.
+// Delete by: decode the FieldGetHost row from the instruction instead of building it; the staged row in staged/ owns the read.
 fn site_row<const D: u8, const CHAIN: bool>(s: S, payload: usize, object: u64) -> Out {
     let header = word_at(payload, JS_STEP_PROPERTY_BUFFER) as usize;
     let mut stage = StencilStage::with_values(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE));
@@ -68,6 +71,9 @@ fn site_row<const D: u8, const CHAIN: bool>(s: S, payload: usize, object: u64) -
 /// the slot of one shape, hole 4 (`Decoded::slot_shape`); the entry is the site's live one, which
 /// may since name another shape, so an ungated store leaves for a receiver of any other shape.
 #[inline(always)]
+// HAND-WRITTEN [Operation StoreField]
+// Why: tests the int32 and double admission for a frame store and builds the StoreField operation itself.
+// Delete by: the staged store row should carry its admission fact; an edge fact minted at publish replaces this operand test.
 fn site_store_row<const A: u8, const GATED: bool>(
     s: S,
     payload: usize,
@@ -110,6 +116,9 @@ fn site_store_row<const A: u8, const GATED: bool>(
 /// the register the site names, is read as the staged `GetField` of its exact shape and prototype link (hole 1's low and
 /// high halves), which leaves the row otherwise (`PrototypeProof::Linked`, the planned frame of `PlannedPlaces::held`).
 #[inline(always)]
+// HAND-WRITTEN [Operation GetField]
+// Why: builds a GetField operation over a held receiver, with its own shape and link proof, instead of decoding it.
+// Delete by: an edge fact minted for the held receiver at publish, plus decoding the GetField row, replaces building it here.
 fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
     let object = if ENTRY {
         context_word(s.frame, CONTEXT_THIS)
@@ -150,6 +159,9 @@ fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
 /// Continues while the invalidation word is zero: a Stable fact the code holds changed where it is set
 /// (`guard::live`, whose frame reads the word at the address in hole 1).
 #[inline(always)]
+// HAND-WRITTEN [Operation GuardLive]
+// Why: builds a GuardLive operation and tests its result to choose the exit by hand.
+// Delete by: decode the GuardLive row from the instruction; the staged guard row in staged/ should decide the exit.
 fn live_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let held = matches!(
@@ -171,6 +183,9 @@ fn live_row(s: S) -> Out {
 /// payload names) is the one in hole 2, which the code folded facts of (`guard::realm`); else the taken
 /// successor, the entry's failure.
 #[inline(always)]
+// HAND-WRITTEN [Operation GuardRealm]
+// Why: builds a GuardRealm operation from a folded realm constant and picks the exit by hand.
+// Delete by: an edge fact minted at publish for the realm, plus the staged guard row, replaces the folded constant here.
 fn realm_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let guard = Operation::GuardRealm {
@@ -193,6 +208,9 @@ fn realm_row(s: S) -> Out {
 
 /// The destination takes the word of hole 1: the staged `LoadConst` of that untyped constant.
 #[inline(always)]
+// HAND-WRITTEN [Operation LoadConst]
+// Why: builds an untyped LoadConst operation from a hole word and writes the destination itself.
+// Delete by: the LoadConst row should decode from the instruction, and a constant fact minted at publish replaces this build.
 fn constant_row<const D: u8>(s: S) -> Out {
     let mut stage = StencilStage::from_hole(HOLE_A);
     let mut frame = Places::new::<D, MEM, MEM>(s);

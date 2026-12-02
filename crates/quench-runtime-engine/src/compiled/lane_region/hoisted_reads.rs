@@ -7,6 +7,9 @@ use crate::ext_traits::*;
 impl Lowering<'_, '_> {
     /// `instruction`, whose value `read` holds since the loop's preheader: its register
     /// takes the held value and facts, and the receiver the facts the read proved.
+    // HAND-WRITTEN [Operation GetField; Operation LoadCapture; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn hoisted_read(
         &mut self,
         state: &mut State,

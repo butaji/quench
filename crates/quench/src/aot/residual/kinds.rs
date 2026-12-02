@@ -143,16 +143,16 @@ pub(super) const RANK_POINTER: u8 = 3;
 
 /// The join of two int32-ranked kinds: a residue where either is one (at least every int32), else an
 /// int32 of the widened range (`widened`).
-fn integers(left: &Val, right: &Val) -> Val {
+fn integers(left: &Val, right: &Val, widen: Widen) -> Val {
     let (Some(a), Some(b)) = (left.range(), right.range()) else {
         return INT32;
     };
     match (left, right) {
         (Val::Wrapped(_), _) | (_, Val::Wrapped(_)) => {
-            Val::Wrapped(widened(a, b).join(IntRange::FULL))
+            Val::Wrapped(widen(a, b).join(IntRange::FULL))
         }
         _ => Val::Int(
-            widened(a, b)
+            widen(a, b)
                 .intersect(IntRange::FULL)
                 .unwrap_or(IntRange::FULL),
         ),
@@ -164,6 +164,9 @@ fn integers(left: &Val, right: &Val) -> Val {
 /// the bound stays on its side of 0), so a chain of joins (a loop's) widens a bit a round and ends. A `b` that only grows
 /// `a` is rounded too: kept as it is, a counter's sum (`s += i`) would grow by one step a round, a round per step up to
 /// int32's end. int32's own ends are such bounds, so a range within int32 stays within it.
+/// How a join meets two ranges: widened (`widened`) or their hull (`IntRange::join`).
+type Widen = fn(IntRange, IntRange) -> IntRange;
+
 fn widened(a: IntRange, b: IntRange) -> IntRange {
     if a.contains(b) {
         return a;
@@ -389,11 +392,21 @@ impl Val {
     }
 
     pub(super) fn join(&self, other: &Self) -> Self {
+        self.merged(other, widened)
+    }
+
+    /// The join of `self` and `other` with no bound rounded out (`IntRange::join`): where control arrives other than by
+    /// a back edge, which `join` widens, so a range a comparison narrowed stays narrowed past the branch.
+    pub(super) fn hull(&self, other: &Self) -> Self {
+        self.merged(other, IntRange::join)
+    }
+
+    fn merged(&self, other: &Self, widen: Widen) -> Self {
         match (self, other) {
             (Self::Unset, value) | (value, Self::Unset) => value.clone(),
             (left, right) if left == right => left.clone(),
-            (left, right) if optional(left, right).is_some() => {
-                optional(left, right).unwrap_or(Self::Top)
+            (left, right) if optional(left, right, widen).is_some() => {
+                optional(left, right, widen).unwrap_or(Self::Top)
             }
             // `undefined` joined into `null` or an object kind is a word 0 too, read only where it reads as `null` does.
             (left, right)
@@ -424,12 +437,12 @@ impl Val {
             // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
             (Self::Below(site, a), Self::Below(other, b)) if site == other => {
                 let indices = IntRange::bounds(0, IntRange::FULL.max - 1).unwrap_or(IntRange::FULL);
-                Self::Below(*site, widened(*a, *b).intersect(indices).unwrap_or(indices))
+                Self::Below(*site, widen(*a, *b).intersect(indices).unwrap_or(indices))
             }
             (left, right)
                 if left.rank() == Some(RANK_INT32) && right.rank() == Some(RANK_INT32) =>
             {
-                integers(left, right)
+                integers(left, right, widen)
             }
             (left, right) => match (left.objects(), right.objects(), left.rank(), right.rank()) {
                 (Some(a), Some(b), ..) => super::union::union(a, b),
@@ -442,7 +455,7 @@ impl Val {
 
 /// The join of an int32 kind and `undefined` or `null` (or an `Optional`): an `Optional` of the widened range,
 /// `null` among its values where either may be `null`; `None` where neither side may be absent or one is no int32.
-fn optional(left: &Val, right: &Val) -> Option<Val> {
+fn optional(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
     // A part's int32 range (none for an absent value), whether it may be absent, and whether it may be `null`.
     let part = |kind: &Val| match kind {
         Val::Int(_) | Val::Below(..) | Val::Length(_) => Some((kind.range(), false, false)),
@@ -456,7 +469,7 @@ fn optional(left: &Val, right: &Val) -> Option<Val> {
         return None;
     }
     let range = match (a, b) {
-        (Some(a), Some(b)) => widened(a, b).intersect(IntRange::FULL)?,
+        (Some(a), Some(b)) => widen(a, b).intersect(IntRange::FULL)?,
         (Some(range), None) | (None, Some(range)) => range,
         (None, None) => return None,
     };
@@ -650,7 +663,7 @@ std::thread_local! {
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`bodies::Bodies::unfolded`), where that solution holds.
 
-pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
+pub(super) fn analyze(program: &mut ResidualProgram) -> Result<Analysis, String> {
     let mut thresholds: Vec<i64> = program
         .constants
         .iter()
@@ -678,6 +691,11 @@ pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
                 clones.extend(splits);
             }
         }
+    };
+    // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
+    let first = match super::bodies::Bodies::folded(program, &first) {
+        Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
+        None => first,
     };
     match super::bodies::Bodies::unfolded(program, &first) {
         Some(bodies) => Ok(analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)),
@@ -792,6 +810,9 @@ fn enter(
 
 /// The function a CommonJS wrapper's program makes and returns as its module body
 /// (`host::shared_vm::commonjs::WRAPPER_PREFIX`).
+// HAND-WRITTEN [op LoadConst; op MakeClosure; op Return; dispatches per opcode or row]
+// Why: matches the MakeClosure, LoadConst and Return opcodes to check a program is one module body.
+// Delete by: a module-body fact minted at publish (an edge fact) replaces this shape check.
 fn module_body(program: &ResidualProgram) -> Result<u32, String> {
     let code: Vec<WideInstruction> = program.function(0).instructions().collect();
     match code.as_slice() {
@@ -1006,8 +1027,10 @@ fn propagate(
             continue;
         };
         let state = &super::ops::bounded(cx, state, (pc, instruction), next != pc + 1);
+        // Only a back edge widens (a loop's head); a forward one keeps the hull, so a comparison's narrowing holds.
         let merged = match states.get(next).ok_or("a jump past the function")? {
-            Some(old) => old.iter().zip(state).map(|(a, b)| a.join(b)).collect(),
+            Some(old) if next <= pc => old.iter().zip(state).map(|(a, b)| a.join(b)).collect(),
+            Some(old) => old.iter().zip(state).map(|(a, b)| a.hull(b)).collect(),
             None => state.to_vec(),
         };
         if states[next].as_ref() != Some(&merged) {
@@ -1062,6 +1085,9 @@ pub(super) fn is_int32(number: f64) -> bool {
 
 /// Applies `instruction` at `pc` to `state`: the value it returns from the function, or `None`
 /// where control goes on.
+// HAND-WRITTEN [op Call; op Construct; op DefineArrayElement; op Jump; op JumpBinaryFalse; op MakeClosure; op Return; dispatches per opcode or row]
+// Why: dispatches per opcode to move residual state across the Call, Construct, Jump and other rows.
+// Delete by: a transfer query on the staged row (staged/effects.rs) should drive the state, and the per-kind arms go.
 pub(super) fn transfer(
     cx: &Context<'_>,
     pc: usize,

@@ -93,6 +93,9 @@ impl WasmJump {
     /// right operand is `b` (a register, or a signed constant for an immediate form), and an add's
     /// addend is `c`.
     #[cfg(not(stencil_build))]
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: classifies the i32 jump from its opcode by hand, choosing compare or add by which operator table matches
+    // Delete by: decode the i32 jump from its staged row with Operation decode, so the opcode test is not written here
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
         let op = instruction.op();
         if let Some(operator) = I32BinaryOperator::from_jump_op(op) {
@@ -284,6 +287,9 @@ impl BranchTable {
     /// The table `instruction` is: its selector is `a`, and its immediate counts the cases before
     /// the default (`branch_table_entries`), so the entries are that count plus one.
     #[cfg(not(stencil_build))]
+    // HAND-WRITTEN [list WasmBranchTable]
+    // Why: checks the branch table opcode by hand and derives its entry count from the immediate
+    // Delete by: decode the branch table row from the instruction with Operation decode, which holds the entry count as a field
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
         if instruction.op() != Op::WasmBranchTable {
             return None;

@@ -362,6 +362,9 @@ impl<H: Homes> ClosedFrame<'_, H> {
 
 /// A constant's word and representation by its value alone: an int32 (not -0) as `i32`, any other
 /// number as `f64`, `null` as the word 0; anything else is Static, no word.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: chooses how a constant becomes a machine word by hand, matching number and string values for the emitter.
+// Delete by: a constant projection on the staged row, run through compiled/emit_machine, should give the word; this match goes.
 fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir::Value, Rep) {
     match value.as_number() {
         Some(number)
@@ -378,6 +381,7 @@ fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir:
         }
         Some(number) => (stage.builder.ins().f64const(number), Rep::Float64),
         None if value.is_null() => (stage.constant(0), Rep::Word),
+        None if value.is_undefined() => (stage.constant(closed_code::UNDEFINED_WORD as u64), Rep::Word),
         None => (stage.constant(0), Rep::Static),
     }
 }
@@ -780,6 +784,21 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             _ => None,
         }
     }
+    /// ToInt32 of an operand by its Static fact: an int32 as itself, a binary64 by the total conversion
+    /// (`staged::value::to_int32_total`), which leaves nowhere.
+    fn int32_operand(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: Operand,
+        _miss: ir::Block,
+    ) -> Option<Int32<ir::Value>> {
+        let word = match self.operand(stage, operand)? {
+            (word, Rep::Int32) => word,
+            (word, Rep::Float64) => quench_runtime::staged::value::to_int32_total(stage, word),
+            _ => return None,
+        };
+        Some(Int32::by_fact(word, IntFact::int32_home()))
+    }
     /// A Number operand by its Static fact: a binary64 as itself, an int32 widened exactly.
     fn number_operand(
         &mut self,
@@ -981,6 +1000,9 @@ pub fn step(
 /// Branches to `taken` where `condition` holds, else to `on` (a `Flow::Branch` the caller realizes). A
 /// condition that is a word's test for zero (`Stage::not`, a row's negation) branches on the word itself
 /// with the targets swapped, so the code keeps the polarity of the word's own test.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: builds the conditional branch by hand, testing for a zero comparison word before choosing the jump form.
+// Delete by: the staged row's emit projection through compiled/emit_machine should emit the branch, so this zero test goes.
 pub fn branch(
     builder: &mut FunctionBuilder<'_>,
     condition: ir::Value,

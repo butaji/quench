@@ -333,6 +333,9 @@ mod operation {
     impl WasmFloatOperation {
         /// The float operation `instruction` denotes: its operator is the tag of `WasmOperation::of`,
         /// and `WasmSelect`'s condition is the first register of its immediate pair.
+        // HAND-WRITTEN [list WasmSelect]
+        // Why: matches the WasmSelect opcode by hand to unpack its condition and chosen registers.
+        // Delete by: a staged select row in staged/wasm_float.rs should decode its own operands, not this opcode test.
         pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
             let op = instruction.op();
             let (destination, b, c) = (instruction.a(), instruction.b(), instruction.c());

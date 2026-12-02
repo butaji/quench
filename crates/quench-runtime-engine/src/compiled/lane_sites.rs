@@ -51,6 +51,9 @@ impl Vm {
 
     /// The loads of `unit` that read a global by name, as (PC, atom, cache site): those whose name
     /// resolves in the global scope of the function that holds them.
+    // HAND-WRITTEN [Operation LoadName; dispatches per opcode or row]
+    // Why: filters the unit for LoadName rows and maps each to its global scope read, by hand.
+    // Delete by: a reads query on the staged LoadName row (staged/names.rs) should list global reads, not this filter.
     fn global_name_loads(
         &self,
         program: &ResidualProgram,
@@ -122,6 +125,9 @@ impl Vm {
     /// The by-name load at `pc` of a global object's own data property that holds a scalar native (`parseInt`), as the
     /// lane reads it: a `NativeSlot` the call guards by identity (`lane_region::native_calls`), where the load is a
     /// `Stable` read of that same function; `read` otherwise.
+    // HAND-WRITTEN [Operation LoadName; lane handler]
+    // Why: checks the LoadName row by hand and rewrites a stable global read into its native slot.
+    // Delete by: a global-read plan from the staged LoadName row (staged/names.rs) replaces this rewrite.
     fn lane_native_read(
         &mut self,
         unit: &lane_unit::Unit,
@@ -191,6 +197,9 @@ impl Vm {
     /// The by-name load at `pc` held as a slot of the global object's layout where its read is no
     /// constant and the object owns the name as a data property (`Vm::stable_global_slot`), or as a global lexical
     /// binding's word read live (`Vm::global_lexical_slot`); `read` otherwise.
+    // HAND-WRITTEN [Operation LoadName]
+    // Why: decides by hand which LoadName reads become slot loads, with its own opcode test.
+    // Delete by: a staged names row query (staged/names.rs) should answer slot eligibility; this opcode test goes.
     fn slot_load(&mut self, unit: &lane_unit::Unit, pc: usize, read: GlobalRead) -> GlobalRead {
         let instruction = unit.instructions[pc];
         let loads = matches!(read, GlobalRead::Stable { .. } | GlobalRead::Dynamic)
@@ -259,6 +268,9 @@ impl Vm {
     /// is the register's only definition reaching the call and the cell holds the function the site recorded (`recorded`,
     /// by PC); or the body's own depth-0 capture of a declaration nothing writes, which the body's entry checks against
     /// the recorded function (`Held::Captured`). Code that folds the callee holds the fact and tests nothing at the call.
+    // HAND-WRITTEN [Meaning ThrowingNameLoad; Operation LoadCapture]
+    // Why: matches a LoadCapture row at depth zero by hand to find each callee's captured definition.
+    // Delete by: an edge fact minted at publish for captured callees replaces this re-check (see staged/edge.rs).
     pub(crate) fn stable_callees(
         &mut self,
         program: &ResidualProgram,
@@ -336,6 +348,9 @@ impl Vm {
     }
 
     /// The native a field read at `member` defines, as `native_callees` names it.
+    // HAND-WRITTEN [Meaning ThrowingNameLoad]
+    // Why: checks the field lookup row by hand to find a native member callee on the same object.
+    // Delete by: a staged field-read row query (staged/property.rs) should return the member holder; this per-row check goes.
     fn native_member_callee(
         &mut self,
         program: &ResidualProgram,
@@ -566,6 +581,9 @@ impl Vm {
 
     /// The field read that follows the global read `read` at `pc` and reads its register, where
     /// the member it names is an own data property holding a native function now.
+    // HAND-WRITTEN [Operation GetField]
+    // Why: tests the next row for a GetField by hand to pair a global object with its native member.
+    // Delete by: a staged GetField row query (staged/property.rs) should pair the member read; this opcode check goes.
     fn native_member(
         &mut self,
         unit: &lane_unit::Unit,

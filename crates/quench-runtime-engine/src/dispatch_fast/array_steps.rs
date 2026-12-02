@@ -258,6 +258,9 @@ pub(crate) fn array_object_in_lane(
 /// The present element at `index` of `receiver`'s dense storage: an own data property,
 /// which HasProperty finds and Get reads observing nothing.
 #[inline(always)]
+// HAND-WRITTEN [lane handler]
+// Why: reads a dense array element at an index by hand for the array step fast path.
+// Delete by: an edge fact minted at publish that the array is dense replaces this per-read check.
 fn lane_dense_element(vm: &Vm, receiver: Value, index: usize) -> Option<Value> {
     step_rules::present(array_object_in_lane(vm, receiver)?.elements().get(index)?)
 }
@@ -398,6 +401,9 @@ fn apply_array_step_in_lane(cx: *mut LaneContext, mapped: Value) -> Option<Value
 /// `apply_array_step_in_lane` of the innermost entry `step` already holds, so the in-place step
 /// does not look the entry up again: the step applied to the callback's `mapped`.
 #[inline(always)]
+// HAND-WRITTEN [lane handler]
+// Why: applies an iteration effect and allocation note by hand to the array step value.
+// Delete by: a staged iteration row (staged/array_iteration.rs) should apply the effect; this hand sequence goes.
 fn lane_apply_step_value(vm: &mut Vm, step: &mut LaneArrayStep, mapped: Value) -> Option<Value> {
     let effect = vm.iteration_effect(&mut step.iteration, step.index, step.element, mapped);
     let applied = vm.apply_fresh_effect(&mut step.iteration, effect);

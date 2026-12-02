@@ -87,6 +87,9 @@ pub(super) fn targets(
 
 /// Whether the straight run of instructions before the call at `pc` reads method `atom` of the
 /// call's receiver into its callee and then writes neither, with no jump into the run.
+// HAND-WRITTEN [op GetField]
+// Why: matches the GetField opcode and its field lookup by hand to see whether a method read feeds the call.
+// Delete by: a reads-by-call query on the staged row (staged/effects.rs) should answer this, replacing the opcode match.
 fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom: u32) -> bool {
     let entered = jump_targets(code);
     let (callee, receiver) = (call.register_b(), call.register_c());

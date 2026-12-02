@@ -22,6 +22,9 @@ pub(super) fn reaches_root(program: &ResidualProgram, function: u32, depth: u16)
 /// active program (`Vm::root_slot_written_once`), by PC, with the value the root environment's
 /// slot holds now, where that value is an initialized function. A read reaches the root by
 /// `reaches_root`; the root environment is the one its activation promoted (`root_environment`).
+// HAND-WRITTEN [Operation LoadCapture]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn root_constants(
     vm: &Vm,
     function: u32,
@@ -60,6 +63,9 @@ pub(super) fn root_constants(
 
 /// The (function, PC) each construction of `unit` is recorded at: the caller's own PC, or the
 /// inlined callee's (`Lowering::virtual_construct_plan`).
+// HAND-WRITTEN [Meaning Construct]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn construction_sites(
     unit: &lane_unit::Unit,
     function: u32,
@@ -93,6 +99,9 @@ pub(crate) fn construction_plans(
 }
 
 /// The names of the functions `unit` sets, as `vm` names them now (`FactTables::of`).
+// HAND-WRITTEN [Meaning SetFunctionName]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn name_facts(vm: &Vm, unit: &lane_unit::Unit, tables: &mut FactTables) {
     for instruction in &unit.instructions {
         if quench_runtime::staged::meaning::means(

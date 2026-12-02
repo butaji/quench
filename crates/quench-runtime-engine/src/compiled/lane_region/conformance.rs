@@ -240,6 +240,9 @@ impl<'a, 'f> Lowering<'a, 'f> {
             let instruction = self.inputs.unit.instructions[at];
             let typed_write = matches!(
                 crate::compiled::performed(instruction),
+                // HAND-WRITTEN [Operation ElementWrite]
+                // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+                // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
                 Some(quench_runtime::staged::Operation::ElementWrite { .. })
             );
             if self.inputs.unit.markers.contains(&at)

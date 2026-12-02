@@ -7,6 +7,9 @@ mod helpers;
 mod entry_types;
 
 /// The type of an own-direct field read at `pc` of `instructions`: the register it reads and the shape it proves.
+// HAND-WRITTEN [Operation GetField; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn own_field_shape(
     instructions: &[WideInstruction],
     global_reads: &quench_runtime::vm::global_facts::GlobalReads,
@@ -412,6 +415,9 @@ impl Lowering<'_, '_> {
 }
 
 /// Whether `instruction` is a compare and jump on an ordering relation, which an integer induction value can decide.
+// HAND-WRITTEN [Operation CompareJump]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn is_ordered_compare_jump(instruction: WideInstruction) -> bool {
     matches!(
         crate::compiled::decoded(instruction),
@@ -495,6 +501,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The loops' arrays and strings their entering edges hoist: the arrays no string or entry string base holds.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn keep_loop_arrays(
         &mut self,
         request: &RegionSpecializer<'_>,

@@ -37,6 +37,9 @@ impl Vm {
     /// activations, where the lane runs a deferred native's callback (`NativeBoundary`), where
     /// frames were pushed since the call deferred, or where an activation is no script
     /// activation (Wasm) or its frame's state cannot be read: the caller then materializes.
+    // HAND-WRITTEN [lane handler]
+    // Why: walks the lane frames and rejects them by hand on native boundary, frame count and script checks before linking natives
+    // Delete by: a reads query on the staged row (staged/effects.rs) for the frame walk should decide the sites, with the count an edge fact
     pub(crate) fn lane_stack_sites(&mut self) -> Option<LaneSites> {
         let DeferredLaneCall {
             cx,

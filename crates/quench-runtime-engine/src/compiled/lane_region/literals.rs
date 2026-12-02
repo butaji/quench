@@ -24,6 +24,9 @@ impl Lowering<'_, '_> {
 
     /// `LoadConst` of `constant` at `pc`: a string a frozen image holds, read from the image
     /// under its invalidation word, or the constant's value (`constant_value`).
+    // HAND-WRITTEN [Operation LoadConst]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn load_constant(
         &mut self,
         state: &mut State,

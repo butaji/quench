@@ -104,6 +104,9 @@ impl ProgramStore {
     /// its entry: its lane views (`lane_views`, none for a program the store does not hold) and
     /// its constants (`constants`).
     #[inline(always)]
+    // HAND-WRITTEN [lane handler]
+    // Why: reads the lane view tables for a program by hand, with its own empty-entry fallback.
+    // Delete by: an edge fact minted at publish should supply the lane tables, replacing this lookup and fallback.
     pub fn lane_tables(&self, id: ProgramId) -> (&[LaneViewCell], &[Value]) {
         let Some(entry) = self.entry(id) else {
             return (&[], &[]);

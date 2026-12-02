@@ -124,6 +124,9 @@ impl Unit {
     /// result move after a returning operation, for example) stay live. `None` for a unit
     /// wider than one register set, whose lowering projects each frame's own masks per
     /// query instead (`Lowering::is_live`).
+    // HAND-WRITTEN [Operation Return]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn register_masks<'a>(
         &self,
         program: &'a quench_runtime::ResidualProgram,
@@ -292,6 +295,9 @@ fn call_length(alternatives: &[InlinedPlan]) -> u32 {
 }
 
 /// The canonical caller completion a terminal call may use without replaying the call.
+// HAND-WRITTEN [Operation Return]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn terminal_return(code: &[WideInstruction]) -> Option<usize> {
     code.len().checked_sub(1).filter(|pc| {
         matches!(
@@ -302,6 +308,9 @@ fn terminal_return(code: &[WideInstruction]) -> Option<usize> {
 }
 
 /// Whether the staged decode makes `instruction` a throw of its first operand (`Throw`).
+// HAND-WRITTEN [Operation Throw]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn throws(instruction: WideInstruction) -> bool {
     matches!(
         crate::compiled::decoded(instruction),
@@ -337,6 +346,9 @@ fn renamable(instruction: WideInstruction) -> bool {
 /// Whether `instruction` reads a field through its lookup site (`FieldLookup::Site`, a nested
 /// lookup's), returning or not: the site keeps its base, which the lowering renames, so the record
 /// keeps its operands and only its result register renames.
+// HAND-WRITTEN [Operation GetField]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn site_field_read(instruction: WideInstruction) -> bool {
     matches!(
         crate::compiled::decoded_completed(instruction),

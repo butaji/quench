@@ -232,6 +232,14 @@ pub(crate) struct I32BitwiseStage;
 
 crate::projection!(I32BitwiseStage => Concrete);
 
+impl NumberBitwise {
+    /// The operation on two int32 operands as the interpreter computes it (the Concrete stage), its result's bits:
+    /// a build folds the operation of two Static operands to this.
+    pub fn fold(self, left: i32, right: i32) -> i32 {
+        self.apply(&mut I32BitwiseStage, left, right)
+    }
+}
+
 impl NumberBitwiseStage<i32> for I32BitwiseStage {
     type Output = i32;
 

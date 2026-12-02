@@ -145,6 +145,9 @@ fn array_root(
 
 /// The entry register `definition` copies: an entry value the loop never writes, or a plain
 /// move of one.
+// HAND-WRITTEN [Operation Move; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn definition_root(
     flow: &LoopRegion,
     values: &Webs,
@@ -178,6 +181,9 @@ fn definition_root(
 
 /// The array access `instruction` is, by its staged row: `Some(true)` for an element read, `Some(false)`
 /// for an element write or the object-coercible check before one, `None` for any other.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite; Operation RequireObjectCoercible; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn element_access(instruction: WideInstruction) -> Option<bool> {
     use quench_runtime::staged::Operation;
     match Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY)? {

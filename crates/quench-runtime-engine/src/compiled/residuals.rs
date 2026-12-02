@@ -72,6 +72,9 @@ pub(crate) fn report_clif(header: u32, function: &ir::Function) {
 
 /// The counts of the deepest loops of `function`: of the blocks whose innermost loop is at the
 /// greatest nesting level.
+// HAND-WRITTEN [is is_call]
+// Why: walks the Cranelift layout by hand to compute loop depth and find the registers parameter of the function
+// Delete by: a residual's Emit projection through the emit driver (compiled/emit_machine) should report its loop shape, not this walk
 pub(crate) fn of_clif(function: &ir::Function) -> Residual {
     let cfg = ControlFlowGraph::with_function(function);
     let dominators = DominatorTree::with_function(function, &cfg);

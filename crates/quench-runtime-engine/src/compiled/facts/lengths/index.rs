@@ -20,6 +20,9 @@ pub(crate) enum IndexProof {
 pub(super) const RANGED_CEILING: i64 = 1 << 16;
 
 /// The array and the index register of an element access, where the instruction is one.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
+// Why: matches ElementRead and ElementWrite to pull out their array and index registers, instead of asking the row for its operands.
+// Delete by: a register query on the staged row (staged/element_rows.rs) returns base and key, and this match is removed.
 pub(super) fn indexed_access(instruction: WideInstruction) -> Option<(Register, Register)> {
     let (array, index) = match Operation::<u64, ()>::of(instruction) {
         Some(Operation::ElementRead { base, key, .. }) => (Some(base), key.register_index()),

@@ -134,6 +134,9 @@ impl Lowering<'_, '_> {
         }
         let int = self.proved_int(state, [left, right]) && !self.flow.left_here;
         let (domain, zero, divisor_nonzero) = self.remainder_shape(pc, destination, int);
+        // HAND-WRITTEN [Operation Number]
+        // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+        // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
         let operation = quench_runtime::staged::Operation::Number(
             quench_runtime::staged::NumberOperation::Remainder {
                 destination,

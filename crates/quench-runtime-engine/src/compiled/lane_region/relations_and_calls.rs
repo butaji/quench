@@ -416,6 +416,9 @@ impl Lowering<'_, '_> {
     }
 
     /// A Number relation of `domain`, whose operands its staged step proves.
+    // HAND-WRITTEN [Operation Number]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn number_relation_step(
         &mut self,
         state: &mut State,
@@ -663,6 +666,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Traces (`aot-lanes`) a call that leaves at `pc`: its origin, whether it raises from there, and its decoding.
+    // HAND-WRITTEN [Operation Call]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn trace_leaving_call(
         &self,
         pc: usize,
@@ -686,6 +692,9 @@ impl Lowering<'_, '_> {
 
     /// The call site of the instruction at `pc` and the caller record it runs at, where native code can take its
     /// callee's exception (`Lowering::raises_from`): a call it cannot unwind from is made by the lane, and leaves here.
+    // HAND-WRITTEN [Operation Call]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn call_site(
         &mut self,
         state: &mut State,
@@ -788,6 +797,9 @@ impl Lowering<'_, '_> {
 
     /// The staged call of the body's one callee, which the call owns or the closed world proves, or the VM's call where it
     /// has none. Its typed result and the block its native return continues at (`emit_call`).
+    // HAND-WRITTEN [Operation Call]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn direct_call(
         &mut self,
         state: &mut State,

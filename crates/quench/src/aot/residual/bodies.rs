@@ -20,6 +20,7 @@ use quench_runtime::staged::{Allocation, InlineEmpty, Operation};
 const UNFOLD_BYTECODES: usize = 24;
 
 /// The instructions and register count of every function.
+#[derive(Clone)]
 pub(super) struct Bodies {
     code: Vec<Vec<WideInstruction>>,
     registers: Vec<u16>,
@@ -126,10 +127,6 @@ impl Bodies {
             })
     }
 
-    /// The specialized copies these bodies hold.
-    pub(super) fn clones(&self) -> &[Specialized] {
-        &self.clones
-    }
 
     pub(super) fn code(&self, function: u32) -> &[WideInstruction] {
         &self.code[function as usize]
@@ -166,10 +163,49 @@ impl Bodies {
         usize::from(self.registers[function as usize])
     }
 
+    /// `analysis`'s bodies with each capture read of a binding every store fills with one int32 constant (the
+    /// environment's kind, joined over every store, is that one value) as the load of the constant
+    /// (`unfold::constant_capture`): fact elimination, so the read costs nothing and a small method that reads a
+    /// module's constants is a leaf that unfolds (`leaf`). A constant the table lacks (`~4`) joins it. `None` where no
+    /// read folds.
+    pub(super) fn folded(program: &mut ResidualProgram, analysis: &Analysis) -> Option<Self> {
+        let mut bodies = analysis.bodies.clone();
+        let mut any = false;
+        for function in 0..bodies.code.len() {
+            for pc in 0..bodies.code[function].len() {
+                let instruction = bodies.code[function][pc];
+                if !instruction.op().traits().has(Traits::CAPTURE_LOAD) {
+                    continue;
+                }
+                let scopes = super::heap::scopes(&analysis.facts, function as u32, instruction.capture_depth());
+                let kind = scopes.last().and_then(|scope| {
+                    analysis.facts.env.get(*scope as usize)?.get(usize::from(instruction.capture_slot()))
+                });
+                let Some(Val::Int(range)) = kind else {
+                    continue;
+                };
+                if range.min != range.max {
+                    continue;
+                }
+                if let Some(folded) = program
+                    .number_constant(range.min as f64)
+                    .and_then(|at| unfold::constant_capture(instruction, at))
+                {
+                    bodies.code[function][pc] = folded;
+                    any = true;
+                }
+            }
+        }
+        if any {
+            bodies.truncated = bodies.code.iter().map(|code| truncated(code)).collect();
+        }
+        any.then_some(bodies)
+    }
+
     /// These bodies with each call `analysis` names a small leaf closure at unfolded; `None` where no call unfolds.
     /// A function that holds a specialized call site keeps its own instructions, so the site's pc still names it.
     pub(super) fn unfolded(program: &ResidualProgram, analysis: &Analysis) -> Option<Self> {
-        let mut bodies = Self::of(program, analysis.bodies.clones());
+        let mut bodies = analysis.bodies.clone();
         let mut any = false;
         for function in 0..program.function_count() as u32 {
             if bodies.clones.iter().any(|clone| clone.caller == function) {
@@ -381,6 +417,9 @@ fn splice(
 }
 
 /// The callee and site of a call at which a small leaf closure unfolds.
+// HAND-WRITTEN [op Call; dispatches per opcode or row]
+// Why: matches the Call operation and its flags to build a call site for leaf inlining, deciding the site by hand.
+// Delete by: decode the Call row with Operation decode, and let a staged row answer its inlining site.
 fn call_site(
     analysis: &Analysis,
     function: u32,
@@ -412,17 +451,21 @@ fn call_site(
     })
 }
 
-/// Whether `callee` unfolds into `function` with `receiver` its `this`: a leaf (it calls, constructs, allocates and
-/// captures nothing, so it owns no objects and names no environment) of at most `UNFOLD_BYTECODES`, other than the
+/// Whether `callee` unfolds into `function` with `receiver` its `this`: a leaf (it constructs, allocates and captures
+/// nothing, so it owns no objects and names no environment; a call it makes is the caller's own, over the renamed
+/// window) of at most `UNFOLD_BYTECODES`, other than the
 /// program's entry and `function` itself, whose `this`, where it reads it, is the receiver object (a sloppy callee binds
 /// a primitive or `undefined` receiver otherwise; an arrow's is lexical).
+// HAND-WRITTEN [op Call; op LoadCapture; op LoadThis; op SetFieldStrict; op SetThisField; op SetThisFieldStrict; dispatches per opcode or row]
+// Why: matches the callee body operations for this reads and unfolding, deciding by hand whether a call is a leaf.
+// Delete by: a reads query on the staged row (staged/effects.rs) for this reads and an inlinable check replace these matches.
 fn leaf(analysis: &Analysis, function: u32, callee: u32, receiver: &Val) -> bool {
     let code = analysis.bodies.code(callee);
     let op_unfolds = |op: Op| {
         matches!(
             op,
             Op::LoadThis | Op::SetFieldStrict | Op::SetThisFieldStrict
-        ) || op.traits().has(Traits::INLINABLE) && !matches!(op, Op::Call | Op::LoadCapture)
+        ) || op.traits().has(Traits::INLINABLE) && op != Op::LoadCapture
     };
     let reads_this = code.iter().any(|instruction| matches!(instruction.op(), Op::LoadThis | Op::SetThisField | Op::SetThisFieldStrict)
         || instruction.field_lookup().is_some_and(|lookup| matches!(lookup, quench_runtime::bytecode::FieldLookup::Atom { base, .. } if base == quench_runtime::bytecode::FieldBase::THIS)));

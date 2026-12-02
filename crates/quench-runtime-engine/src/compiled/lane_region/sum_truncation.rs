@@ -115,6 +115,9 @@ pub(super) fn linked_helpers(
 }
 
 /// The liveness the unit's registers are summarized by: its root masks, per frame where the register file is wide (`lower`).
+// HAND-WRITTEN [lane handler]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn lane_liveness<'a>(
     program: &'a ResidualProgram,
     unit: &'a super::super::lane_unit::Unit,
@@ -173,6 +176,9 @@ pub(super) fn language_set_bits(ty: Type) -> u16 {
 }
 
 /// The staged store of `source` to `base`'s field named by `instruction`.
+// HAND-WRITTEN [Operation SetField]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn set_field_operation(
     instruction: WideInstruction,
     source: Register,
@@ -215,6 +221,9 @@ pub(super) fn pairs_register(
 }
 
 /// Whether `instruction` is a move that sets no result flags.
+// HAND-WRITTEN [Operation Move]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn is_plain_move(instruction: WideInstruction) -> bool {
     matches!(
         super::super::decoded(instruction),
@@ -223,6 +232,9 @@ fn is_plain_move(instruction: WideInstruction) -> bool {
 }
 
 /// Whether `instruction` is a no-op.
+// HAND-WRITTEN [Operation Nop]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn is_nop(instruction: WideInstruction) -> bool {
     matches!(
         super::super::decoded(instruction),
@@ -353,6 +365,9 @@ impl Lowering<'_, '_> {
     /// ToInt32 of its exact double for any others. Not through a further sum: ToInt32 does not
     /// commute with adding a non-integer (trunc(-3 + 0.5) differs from trunc(-3 + 2^32 + 0.5)
     /// mod 2^32), so V8 truncates chains only of int32 inputs.
+    // HAND-WRITTEN [Meaning Binary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn truncated(&self, pc: usize, register: Register) -> bool {
         let (at, register) = self.reader(pc + 1, register);
         let Some(next) = self.inputs.unit.instructions.get(at).copied() else {
@@ -386,6 +401,9 @@ impl Lowering<'_, '_> {
     /// (`Add` or `Subtract`) whose own result only its ToInt32 is read of (`truncated`), and `register`
     /// is dead past that sum unless the sum writes it. ToInt32 reads a `-0` and a `0` alike, and a sum
     /// with either differs from the other in the sign of a zero only, so the remainder's sign is unread.
+    // HAND-WRITTEN [Meaning Binary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn truncated_sum_operand(&self, pc: usize, register: Register) -> bool {
         let (at, reader) = self.reader(pc + 1, register);
         let Some(next) = self.inputs.unit.instructions.get(at).copied() else {
@@ -440,6 +458,9 @@ impl Lowering<'_, '_> {
 
     /// The sum or difference that is the next instruction after `pc` and reads `register`, which no other instruction
     /// reads first, where its int32 projection is wrapping.
+    // HAND-WRITTEN [Meaning Binary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn wrapping_sum_after(
         &self,
         pc: usize,
@@ -664,6 +685,9 @@ impl Lowering<'_, '_> {
 
     /// A Number return of `register`: the staged return, after the interrupt check and the
     /// type proof the lane keeps (a register not proved Number invalidates the region).
+    // HAND-WRITTEN [Operation Return]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn return_number(&mut self, state: &mut State, register: Register, pc: u32) {
         self.flow.finishes = true;
         if !state.values[usize::from(register)]
@@ -689,6 +713,9 @@ impl Lowering<'_, '_> {
     /// (`TypeSummary::result`). A return of the function's own record (`Origin::Caller`) returns the
     /// value its `Return` names, typed before it, or the result an operator flagged to return defines,
     /// typed after it. A return the facts do not type joins `ANY`; a body that never returns natively is `ANY`.
+    // HAND-WRITTEN [Operation Return; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn returned_type(
         &self,
         instructions: &[WideInstruction],

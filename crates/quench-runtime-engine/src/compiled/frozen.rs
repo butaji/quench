@@ -90,6 +90,9 @@ pub(crate) fn frozen_globals(program: &ResidualProgram) -> FrozenValues {
 /// Whole-program prototype values: a field the root stores exactly once with an
 /// immediate (a constructor's `prototype.k = <immediate>`), folded at each read and
 /// guarded there. Accessor definitions are outside this analysis.
+// HAND-WRITTEN [Operation SetField]
+// Why: matches SetField and SetFieldStrict by hand to find stores to a register receiver that freeze a field.
+// Delete by: a store query on the staged SetField row (staged/property_write.rs) answers the receiver test, replacing this match.
 pub(crate) fn frozen_fields(program: &ResidualProgram) -> FrozenValues {
     // A store to a register receiver (`SetField`, `SetFieldStrict`); a store to `this` is not one.
     let field_store = |instruction: WideInstruction| {
@@ -162,6 +165,9 @@ pub(crate) fn frozen_unit_reads(
 /// A `LoadName` no frozen fact folds: the lane's own read at run time (`GlobalRead::Dynamic`,
 /// `LaneHelper::GlobalGet`), which leaves where the global scope gives no plain value, as the
 /// interpreter's read would answer it.
+// HAND-WRITTEN [Operation LoadName]
+// Why: decodes a LoadName row by hand and tests for it to find dynamic global reads.
+// Delete by: a global read query on the staged LoadName row (staged/global.rs) answers this, so the decode and test go.
 fn dynamic_load(
     instruction: WideInstruction,
 ) -> Option<quench_runtime::vm::global_facts::GlobalRead> {
@@ -174,6 +180,9 @@ fn dynamic_load(
 
 /// The frozen read `instruction` of `function` makes: a by-name load or a capture access of a
 /// global `globals` holds, with its whole-program value.
+// HAND-WRITTEN [Operation LoadCapture; Operation StoreCapture; dispatches per opcode or row]
+// Why: matches LoadCapture and StoreCapture by hand per row kind to decide which capture reads are frozen.
+// Delete by: a reads query on the staged capture rows (staged/effects.rs) should decide frozen reads, replacing this per-kind chain.
 fn frozen_read(
     program: &ResidualProgram,
     function: &Function,

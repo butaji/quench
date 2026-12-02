@@ -94,6 +94,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Whether the unit holds a typed-only element store (`typed_only_at`).
+    // HAND-WRITTEN [Operation ElementWrite]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn typed_stores(&self) -> bool {
         // A store's base is often another register holding the same array (a copy the reads do not name): any
         // typed-only store of the unit proves the reads' views for stores too, as one proof serves both.
@@ -115,6 +118,9 @@ impl Lowering<'_, '_> {
     /// (`typed_only_at`), over the kept view (`typed_view_kept`): an int32 kind's element as its int32 word
     /// (`typed_read_integer`), any other's as its Number in a float register, with no Number word made and tested
     /// again. `false` where the read is not one, with nothing emitted.
+    // HAND-WRITTEN [Operation ElementRead]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn typed_int_read(
         &mut self,
         state: &mut State,

@@ -69,6 +69,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The value an invariant read makes on the entry edge, and whether it is an int32; `None` where the read does not hoist.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn hoist_value(
         &mut self,
         state: &mut State,
@@ -231,6 +234,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Whether the call of `frame`, marked at `marker`, supplies the callee the read at `site` loads.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn supplies_callee(
         &self,
         site: &HoistSite,
@@ -295,6 +301,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The receiver and its type that a hoisted field read's entry proof holds.
+    // HAND-WRITTEN [Operation GetField]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn hoisted_receiver(
         &self,
         state: &State,

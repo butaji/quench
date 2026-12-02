@@ -181,6 +181,9 @@ impl Lowering<'_, '_> {
     /// which holds. Each step gets its own miss block, which its VM call fills (`CallFrame::call_helper`
     /// appends the call to the block it is given, so blocks are not shared). The steps share `completed`,
     /// `missed` and `raised`, and the chain ends at `completed`.
+    // HAND-WRITTEN [Operation Call]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn polymorphic_call(
         &mut self,
         state: &mut State,
@@ -245,6 +248,9 @@ impl Lowering<'_, '_> {
     /// the identity each arm's record holds, each leading to that arm's direct call, and the last to the VM's call,
     /// which binds the record of the function it reaches (`rebind_ahead_call`). As `polymorphic_call`, with identities
     /// read from the records rather than known when the body compiles. The last arm's guard is the last test.
+    // HAND-WRITTEN [Operation Call]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn closed_set_call(
         &mut self,
         state: &mut State,
@@ -331,6 +337,9 @@ impl Lowering<'_, '_> {
 
     /// The activation completes with `register`, by the staged return (`Frame::ret`) at the
     /// record that completes it (`LaneExit::Returned`). Never falls through.
+    // HAND-WRITTEN [Operation Return]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn return_register(
         &mut self,
         state: &mut State,
@@ -505,6 +514,9 @@ impl Lowering<'_, '_> {
 
     /// The receiver register of the first read of the loop `(header, back)`, where it closes by a jump over no call
     /// marker and starts with a plain named read.
+    // HAND-WRITTEN [Operation GetField; Operation Jump; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn latch_receiver(
         &self,
         instructions: &[WideInstruction],
@@ -855,6 +867,9 @@ impl Lowering<'_, '_> {
     /// A capture may choose the same checked integer view as a bitwise use, or
     /// as the already-proved integer on the other side of a Number relation.
     /// This selects an entry guard; it does not prove the capture's type.
+    // HAND-WRITTEN [Operation Move]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn capture_int32_use(&self, pc: usize, boundaries: &BitSet) -> bool {
         let mut aliases: BitSet = BitSet::with_capacity(usize::from(self.inputs.unit.registers));
         aliases.insert(usize::from(
@@ -922,6 +937,9 @@ impl Lowering<'_, '_> {
     /// Whether an enclosing loop's entry hoisted the capture read at `pc` already (its body holds
     /// this loop's, so the read is invariant there too): reading it again at each entry here would
     /// be a helper call inside the outer loop, spilling every value live across it.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn hoisted_by_enclosing_loop(&self, pc: usize, owner: Option<Register>) -> bool {
         owner.is_none()
             && matches!(

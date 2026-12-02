@@ -423,6 +423,9 @@ fn holder_dependencies(
 /// Whether `unit` may enter another body through the VM's call: a call of any form or a construction
 /// that it neither inlines (a call whose frame the unit holds runs in the body; its alternatives' last
 /// leaves at the call, as any guard does) nor calls through a proven record (`proven`).
+// HAND-WRITTEN [Meaning Call; Meaning Construct; Meaning MethodCall; dispatches per opcode or row]
+// Why: tests Call, Construct and MethodCall rows by hand to see whether a call crosses into another body.
+// Delete by: an edge fact minted at publish for cross-body calls replaces this per-row check.
 fn crosses_bodies(unit: &lane_unit::Unit, proven: impl Fn(usize) -> bool) -> bool {
     use quench_runtime::staged::meaning::{Meaning, means};
     let inlined = |unit_pc: usize| {
@@ -451,6 +454,9 @@ fn crosses_bodies(unit: &lane_unit::Unit, proven: impl Fn(usize) -> bool) -> boo
 /// but a member read of a global name (`Math.sqrt(x)`), which is a native wherever the program
 /// writes no such member (the base body would call it through the same helper).
 #[cfg(feature = "jit")]
+// HAND-WRITTEN [Meaning Call; Meaning MethodCall; dispatches per opcode or row]
+// Why: walks load rows by hand to decide whether a call reads a global member, one opcode at a time.
+// Delete by: a staged names row query (staged/names.rs) answers global member reads; this walk should go.
 fn calls_script(
     unit: &lane_unit::Unit,
     proven: &BTreeMap<usize, Vec<lane_region::ProvenCall>>,
@@ -489,6 +495,9 @@ fn calls_script(
 
 /// The `QUENCH_TRACE=aot-lanes` list of `unit`'s calls `proven` does not name, each with the name its callee was read by.
 #[cfg(feature = "jit")]
+// HAND-WRITTEN [Meaning Call; Meaning MethodCall; dispatches per opcode or row]
+// Why: matches Call and MethodCall rows by hand to name the unproven callee for tracing.
+// Delete by: a reads query on the staged call row (staged/call.rs) should give the callee name, not this match.
 fn trace_unproven_calls(
     program: &ResidualProgram,
     function: u32,
@@ -548,6 +557,9 @@ fn calls_through_helper(code: &RelocatableCode) -> bool {
 
 /// By constant pool slot, the heap value key of each string constant `unit` loads (`HeapValueRecipe::String`).
 #[cfg(feature = "jit")]
+// HAND-WRITTEN [Meaning LoadConst]
+// Why: selects LoadConst rows by hand to map each string constant to its heap key.
+// Delete by: a staged LoadConst row decode (staged/decode.rs) should supply constant slots, replacing this filter.
 fn string_constants(
     program: &ResidualProgram,
     unit: &lane_unit::Unit,

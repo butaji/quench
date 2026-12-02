@@ -14,6 +14,26 @@ use quench_layers::engine::closed_code::{
 use quench_runtime::bytecode::{Constant, Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
 
+/// `undefined`'s word among objects (`Val::Nullish`, an array's hole); a loose read (`loosely`) takes it as `null`'s.
+pub(super) use code::UNDEFINED_WORD;
+
+/// Whether `instruction` reads its operands loosely, where `undefined` and `null` are one: a truthiness test, or a
+/// loose equality.
+fn loosely(instruction: WideInstruction) -> bool {
+    use oxc_ast::ast::BinaryOperator as B;
+    use quench_runtime::bytecode::{FieldLayout, ImmediateRole, InstructionField, Traits};
+    let op = instruction.op();
+    let operator = if op.field_layout(InstructionField::A) == FieldLayout::BinaryOperator {
+        Some(instruction.binary_operator_field())
+    } else if op.immediate_role() == ImmediateRole::BinaryOperator {
+        Some(instruction.binary_operator())
+    } else {
+        None
+    };
+    op.traits().has(Traits::TRUTHINESS_JUMP)
+        || operator.is_some_and(|operator| operator == B::Equality as u32 || operator == B::Inequality as u32)
+}
+
 /// `held`'s word and the representation it is in.
 pub(super) fn rep_of(held: Held) -> (Option<ir::Value>, Rep) {
     match held {
@@ -115,6 +135,8 @@ struct Registers<'v> {
     /// The register a store writes `undefined` or `null` from into an int32-or-absent field, and its NaN
     /// (`Emitter::absent_store`).
     absent: Option<(usize, ir::Value)>,
+    /// Whether the step reads its operands loosely (`loosely`): `undefined`'s word reads as `null`'s.
+    loose: bool,
 }
 
 impl Registers<'_> {
@@ -153,9 +175,14 @@ impl Homes for Registers<'_> {
             return Some((nan, Rep::Float64));
         }
         let kind = self.before.get(slot)?;
-        // `null`'s word is 0, and `undefined`'s where a loose equality reads it (`heap::pointer_comparison`).
-        if matches!(kind, Val::Null | Val::Undefined) {
-            return Some((code::constant(builder, self.pointer, 0), Rep::Word));
+        // `null`'s word is 0, `undefined`'s `UNDEFINED_WORD`, which a loose read takes as 0.
+        match kind {
+            Val::Null => return Some((code::constant(builder, self.pointer, 0), Rep::Word)),
+            Val::Undefined => {
+                let word = if self.loose { 0 } else { UNDEFINED_WORD };
+                return Some((code::constant(builder, self.pointer, word), Rep::Word));
+            }
+            _ => {}
         }
         // A boolean the build knows is its byte where a row reads it (a store to a boolean field).
         if let Val::Bool(value) = kind {
@@ -165,7 +192,11 @@ impl Homes for Registers<'_> {
             ));
         }
         let (value, rep) = rep_of(read_slot(builder, self.vars, slot, kind));
-        Some((value?, rep))
+        let value = value?;
+        if self.loose && matches!(kind, Val::Nullish(_)) {
+            return Some((code::aliased(builder, value, UNDEFINED_WORD, 0), rep));
+        }
+        Some((value, rep))
     }
     fn write(
         &mut self,
@@ -257,12 +288,20 @@ impl Emitter<'_, '_> {
         returning: bool,
     ) -> Result<bool, String> {
         let program = self.module.program;
+        let loose = loosely(instruction);
         let constant_at = |index: usize| match program.constants.get(index)? {
             Constant::Number(number) => Some(quench_runtime::staged::Constant::untyped(
                 quench_runtime::Value::number(*number),
             )),
             Constant::Null => Some(quench_runtime::staged::Constant::untyped(
                 quench_runtime::Value::NULL,
+            )),
+            // A loose equality reads `undefined` as `null`; a strict one by its own word (`UNDEFINED_WORD`).
+            Constant::Undefined if loose => Some(quench_runtime::staged::Constant::untyped(
+                quench_runtime::Value::NULL,
+            )),
+            Constant::Undefined => Some(quench_runtime::staged::Constant::untyped(
+                quench_runtime::Value::UNDEFINED,
             )),
             _ => None,
         };
@@ -289,6 +328,7 @@ impl Emitter<'_, '_> {
             registers: self.registers,
             record,
             absent,
+            loose,
         };
         let stepped =
             closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| {

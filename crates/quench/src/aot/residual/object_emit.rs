@@ -101,7 +101,8 @@ impl Emitter<'_, '_> {
     }
 
     /// The array `new Array(n)` at `pc` builds: `n` words (`heap::literal_length`), each hole `undefined` as its
-    /// elements' kind holds it (a pointer's 0, `Val::Nullish`; an int32's NaN, `Val::Optional`); elements no store
+    /// elements' kind holds it (`register_emit::UNDEFINED_WORD` among objects, `Val::Nullish`; an int32's NaN,
+    /// `Val::Optional`); elements no store
     /// fills hold no word.
     pub(super) fn holes(&mut self, pc: usize) -> Result<ir::Value, String> {
         let site = (self.index, pc as u32);
@@ -117,7 +118,9 @@ impl Emitter<'_, '_> {
         }
         let hole = match &element {
             kind if kind.whole() || *kind == Val::Unset => return Ok(allocated),
-            kind if kind.is_pointer() => code::constant(self.b, self.module.pointer, 0),
+            kind if kind.is_pointer() => {
+                code::constant(self.b, self.module.pointer, super::register_emit::UNDEFINED_WORD)
+            }
             Val::Optional(..) => code::number(self.b, f64::NAN),
             kind => return Err(format!("a hole of an array of {kind:?}")),
         };

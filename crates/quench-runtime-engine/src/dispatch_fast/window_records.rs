@@ -17,6 +17,9 @@ pub(crate) enum WindowRecord {
     Local(u32),
 }
 
+// HAND-WRITTEN [Operation CloneEnv; dispatches per opcode or row]
+// Why: checks the calls, closure and environment clone opcodes by hand to choose the window record.
+// Delete by: a reads or effects query on the staged row (staged/effects.rs) should say whether a window record is needed.
 pub(crate) fn window_record(function: &Function, instruction: WideInstruction) -> WindowRecord {
     let op = instruction.op();
     if quench_runtime::staged::calls(op) && instruction.direct_eval() {
