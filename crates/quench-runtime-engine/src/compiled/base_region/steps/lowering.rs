@@ -292,44 +292,51 @@ pub(crate) fn decode_step(
 ) -> Decoded {
     match staged_of(instruction) {
         Some(Operation::Nop) => Decoded::number(Kind::Jump, None, None, None, Some(pc + 1)),
-        _ => {
-            let step = if branches_back(pc, instruction) && !polls {
-                Step::Leave
-            } else {
-                lowering(instruction, known, helpers)
-            };
-            let helped = step.runs_helper();
-            let mut written = instruction.written_registers().filter(|_| helped);
-            let target = (helped && instruction.op().control_flow_layout().jumps())
-                .then(|| instruction.jump_target());
-            let (read, base) = match step {
-                Step::Fast(fast) | Step::Guard(fast) => fast_operands(instruction, fast),
-                _ => (None, None),
-            };
-            let right = match step {
-                Step::Fast(fast) => fast_right(instruction, fast, known),
-                _ => None,
-            };
-            let add = adds::of(known, instruction).filter(
-                |add| matches!(step, Step::Fast(fast) | Step::Guard(fast) if fast == add.heap()),
-            );
-            let name = names::of(known, instruction).filter(
-                |name| matches!(step, Step::Fast(fast) | Step::Guard(fast) if fast == name.heap()),
-            );
-            let result = written.next();
-            let packed = packed_words(step, instruction, helpers);
-            Decoded {
-                target,
-                a: read,
-                b: right,
-                base,
-                also: written.next(),
-                add,
-                name,
-                atom: add.map(|_| instruction.atom_index()),
-                packed,
-                ..Decoded::step(step, result)
-            }
-        }
+        _ => lowered_row(pc, instruction, known, (helpers, polls)),
+    }
+}
+
+/// The row of an instruction that is no `Nop`: its lowering step, and the operands, result and words the step
+/// takes.
+fn lowered_row(
+    pc: u32,
+    instruction: WideInstruction,
+    known: Known,
+    (helpers, polls): (LaneHelpers, bool),
+) -> Decoded {
+    let step = if branches_back(pc, instruction) && !polls {
+        Step::Leave
+    } else {
+        lowering(instruction, known, helpers)
+    };
+    let helped = step.runs_helper();
+    let mut written = instruction.written_registers().filter(|_| helped);
+    let target = (helped && instruction.op().control_flow_layout().jumps())
+        .then(|| instruction.jump_target());
+    let (read, base) = match step {
+        Step::Fast(fast) | Step::Guard(fast) => fast_operands(instruction, fast),
+        _ => (None, None),
+    };
+    let right = match step {
+        Step::Fast(fast) => fast_right(instruction, fast, known),
+        _ => None,
+    };
+    let add = adds::of(known, instruction)
+        .filter(|add| matches!(step, Step::Fast(fast) | Step::Guard(fast) if fast == add.heap()));
+    let name = names::of(known, instruction)
+        .filter(|name| matches!(step, Step::Fast(fast) | Step::Guard(fast) if fast == name.heap()));
+    let result = written.next();
+    let packed = packed_words(step, instruction, helpers);
+    Decoded {
+        target,
+        a: read,
+        b: right,
+        base,
+        also: written.next(),
+        add,
+        name,
+        atom: add.map(|_| instruction.atom_index()),
+        packed,
+        ..Decoded::step(step, result)
     }
 }
