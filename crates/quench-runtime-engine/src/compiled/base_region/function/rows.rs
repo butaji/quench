@@ -92,10 +92,9 @@ fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper>
         return Some(LaneHelper::ClosureStep);
     }
     // An array literal's element define (`base_body::define_element_step`).
-    if matches!(
-        staged::Operation::<(), ()>::decode_literal(instruction, ()),
-        Some(staged::Operation::DefineElement { .. })
-    ) {
+    if staged::Operation::<(), ()>::decode_literal(instruction, ())
+        .is_some_and(|operation| matches!(operation, staged::Operation::DefineElement { .. }))
+    {
         return Some(LaneHelper::DefineElementStep);
     }
     // An allocation the lane's allocator makes (`base_body::allocation_step`).
