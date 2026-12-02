@@ -157,6 +157,13 @@ impl Homes for Registers<'_> {
         if matches!(kind, Val::Null | Val::Undefined) {
             return Some((code::constant(builder, self.pointer, 0), Rep::Word));
         }
+        // A boolean the build knows is its byte where a row reads it (a store to a boolean field).
+        if let Val::Bool(value) = kind {
+            return Some((
+                code::constant(builder, ir::types::I8, i64::from(*value)),
+                Rep::Byte,
+            ));
+        }
         let (value, rep) = rep_of(read_slot(builder, self.vars, slot, kind));
         Some((value?, rep))
     }

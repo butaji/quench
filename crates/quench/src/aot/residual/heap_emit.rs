@@ -491,7 +491,10 @@ impl Emitter<'_, '_> {
         let value = kinds::register(state, instruction.register_a())?;
         let holds = match (value.held_rank(), field.held_rank()) {
             (Some(from), Some(to)) => from <= to,
-            (None, None) => value.is_pointer() && field.is_pointer(),
+            (None, None) => {
+                (value.is_pointer() && field.is_pointer())
+                    || (matches!(value, Val::Boolean | Val::Bool(_)) && field == Val::Boolean)
+            }
             // `undefined` or `null` in an int32-or-absent field is its NaN (`absent_store`).
             _ => super::emit::absent(&value) && matches!(field, Val::Optional(..)),
         };

@@ -809,6 +809,16 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
         {
             Ok(value)
         }
+        // `!x` of a kind that decides its truthiness is a boolean the build knows; of a boolean or an object that may
+        // be null, the byte its truthiness row tests (`register_frame::logical_not`).
+        (value, op) if op == U::LogicalNot as u32 && value.truth().is_some() => {
+            Ok(Val::Bool(!value.truth().unwrap_or_default()))
+        }
+        (value, op)
+            if op == U::LogicalNot as u32 && (value == Val::Boolean || value.is_pointer()) =>
+        {
+            Ok(Val::Boolean)
+        }
         (Val::Argument, op) if op == U::UnaryPlus as u32 => Ok(Val::Number),
         (value, op) if op == U::UnaryPlus as u32 && value.rank().is_some() => Ok(value),
         (value, op) if op == U::UnaryNegation as u32 && value.rank().is_some() => Ok(Val::Number),
