@@ -174,6 +174,9 @@ pub struct ElementWrite {
 pub struct ElementStore {
     pub place: staged::sealed::Place,
     pub widen: bool,
+    /// A growing array's store (its record's place of its values' address): the element at the key among those
+    /// values, which the caller's edge made room for (a key past the array's length grows it).
+    pub through: Option<staged::sealed::Place>,
 }
 
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
@@ -223,6 +226,9 @@ pub struct ClosedPlans {
     /// The ReferenceError a read of a name no binding holds raises, which the caller built at the program's edge: the
     /// name is unbound (`GlobalBinding::Unbound`), and the row raises the error.
     pub unbound: Option<ir::Value>,
+    /// The row is a branch table whose selector the caller holds as an int32 (a dense `switch`'s, `IntCaseIndex`):
+    /// it ends in `Flow::Table`.
+    pub table: bool,
 }
 
 impl staged::property::PlanSource for ClosedPlans {
@@ -283,6 +289,9 @@ pub enum Flow {
     Return(Register),
     /// `Throw` of the value in the register, which the caller raises to its handler.
     Raise(Register),
+    /// A branch table (`WasmBranchTable`): the int32 selector picks one of the entries, the jump records after the
+    /// table, the last one for any selector past the cases (`table`, which the caller realizes).
+    Table(ir::Value, u32),
 }
 
 /// The register frame of a closed function (`staged::Frame` over `Emit`): its registers the caller's
@@ -471,6 +480,14 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
     fn jump(&mut self, _stage: &mut Emit<'_, '_>) -> Flow {
         Flow::Jump
+    }
+    fn branch_table(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        index: ir::Value,
+        entries: u32,
+    ) -> Option<Flow> {
+        Some(Flow::Table(index, entries))
     }
     fn boolean(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Rep) {
         (condition, Rep::Byte)
@@ -728,7 +745,11 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         } else {
             word
         };
-        let address = staged::sealed::element(stage, array, index);
+        let elements = match store.through {
+            Some(values) => staged::sealed::read(stage, array, values),
+            None => array,
+        };
+        let address = staged::sealed::element(stage, elements, index);
         staged::sealed::write(stage, address, store.place, word);
         Some(word)
     }
@@ -987,6 +1008,7 @@ pub fn step(
             plans.environment || plans.store.is_some() || plans.slot.is_some()
         }
         Some(Decoder::Proved) => plans.unbound.is_some(),
+        Some(Decoder::WasmJump) => plans.table,
         Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
         Some(Decoder::Element) => plans.element_read.is_some() || plans.element_store.is_some(),
         _ => false,
@@ -1071,6 +1093,24 @@ pub fn branch(
         return;
     }
     builder.ins().brif(condition, taken, &[], on, &[]);
+}
+
+/// Goes to `entries[index]`, or to the last entry for an index past them (a `Flow::Table` the caller realizes).
+// HAND-WRITTEN [emits machine code by hand]
+// Why: builds the jump table by hand from the blocks of the table's entries.
+// Delete by: the staged row's emit projection through compiled/emit_machine should emit the table, as `branch`.
+pub fn table(builder: &mut FunctionBuilder<'_>, index: ir::Value, entries: &[ir::Block]) {
+    let Some((last, cases)) = entries.split_last() else {
+        return;
+    };
+    let pool = &mut builder.func.dfg.value_lists;
+    let default = ir::BlockCall::new(*last, [], pool);
+    let cases: Vec<ir::BlockCall> = cases
+        .iter()
+        .map(|block| ir::BlockCall::new(*block, [], pool))
+        .collect();
+    let jump_table = builder.create_jump_table(ir::JumpTableData::new(default, &cases));
+    builder.ins().br_table(index, jump_table);
 }
 
 /// The word `condition` tests for zero (`icmp eq word, 0`), if it is such a test.

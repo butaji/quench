@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 28] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 29] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -56,6 +56,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 28] = [
     ("quench_text_number", &[T::F64], &[]),
     ("quench_text_string", &[], &[T::P]),
     ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
+    ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -95,6 +96,8 @@ pub(super) enum Edge {
     TextString,
     /// Removes a growing array's last value (`Array.prototype.pop`).
     ArrayPop,
+    /// Grows a growing array to hold a store at a key past its length (an indexed store's edge).
+    ArrayReserve,
 }
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).

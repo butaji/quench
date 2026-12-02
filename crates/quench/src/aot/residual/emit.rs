@@ -800,6 +800,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
         instruction: WideInstruction,
     ) -> Option<NumberOperation> {
         let op = instruction.op();
+        // A dense `switch`'s case slot of an int32 discriminant: the int32 arm of the row.
+        if let Some(operation @ NumberOperation::IntCase { source, .. }) =
+            Operation::<u64, ()>::number_of(instruction)
+        {
+            let cx = self.context();
+            return (kinds::operand(&cx, state, source).ok()?.rank() == Some(RANK_INT32))
+                .then_some(operation);
+        }
         if op.immediate_role() != ImmediateRole::BinaryOperator
             || op.control_flow_layout() == ControlFlowLayout::ConditionalJump
         {

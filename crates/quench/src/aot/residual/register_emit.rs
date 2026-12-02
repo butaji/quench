@@ -389,6 +389,16 @@ impl Emitter<'_, '_> {
                 let after = self.after(pc)?;
                 self.raise(pc, &after, register)
             }
+            // The entries are the jump records after the table, the last the default.
+            Flow::Table(index, entries) => {
+                let blocks: Vec<_> = (0..entries).map(|_| self.b.create_block()).collect();
+                closed::table(self.b, index, &blocks);
+                for (entry, block) in blocks.into_iter().enumerate() {
+                    self.b.switch_to_block(block);
+                    self.jump(pc, pc + 1 + entry)?;
+                }
+                Ok(())
+            }
             Flow::Branch(condition) => {
                 let (on, taken) = (self.b.create_block(), self.b.create_block());
                 closed::branch(self.b, condition, taken, on);

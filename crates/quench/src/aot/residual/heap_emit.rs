@@ -307,6 +307,13 @@ impl Emitter<'_, '_> {
                     ..ClosedPlans::default()
                 });
             }
+            // A dense `switch`'s branch table over its int32 case slot (`kinds::transfer` proved it one).
+            Some(Decoder::WasmJump) => {
+                return Ok(ClosedPlans {
+                    table: true,
+                    ..ClosedPlans::default()
+                });
+            }
             Some(Decoder::Generic) => {
                 let number = self.number_plan(pc, state, instruction);
                 if number.is_none() {

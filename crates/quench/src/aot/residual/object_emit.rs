@@ -4,13 +4,13 @@
 //! index the build fixes (`ops::static_index`) with no bounds test.
 use super::emit::{Emitter, Held};
 use super::heap::{FIELD_BYTES, GROWN_VALUES, GROWN_WORDS};
-use super::kinds::{self, Val, RANK_NUMBER};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, Val};
 use super::lower::{Edge, Key};
 use super::ops;
 use quench_layers::engine::closed::{self, ClosedPlans, ElementAt, ElementWrite, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
-use quench_runtime::staged::{sealed, Allocation};
+use quench_runtime::staged::{Allocation, sealed};
 
 /// Bytes of the stack slot an argument's length is read from: the length is a 64-bit count.
 const LENGTH_SLOT_BYTES: u32 = 8;
@@ -329,7 +329,9 @@ impl Emitter<'_, '_> {
         }
         // A Number key, or a growing array's int32 key no comparison bounded, is tested (`ops::element`).
         match kinds::operand(&self.context(), state, instruction.operand_c()) {
-            Ok(key @ Val::Number) => return self.unbounded_element_plan(at, state, instruction, (function, pc), &key),
+            Ok(key @ Val::Number) => {
+                return self.unbounded_element_plan(at, state, instruction, (function, pc), &key);
+            }
             Ok(key @ Val::Int(_)) if self.module.analysis.facts.grown((function, pc)).is_some() => {
                 return self.unbounded_element_plan(at, state, instruction, (function, pc), &key);
             }
@@ -404,16 +406,18 @@ impl Emitter<'_, '_> {
         let element = super::union::masked_element(&self.context(), site, ops::masked(range)?)?;
         let result = self.after(at)?[usize::from(instruction.result_register())].clone();
         let absent = match &result {
-            kind if kind.is_pointer() && element.is_pointer() => {
-                code::constant(self.b, self.module.pointer, super::register_emit::UNDEFINED_WORD)
-            }
+            kind if kind.is_pointer() && element.is_pointer() => code::constant(
+                self.b,
+                self.module.pointer,
+                super::register_emit::UNDEFINED_WORD,
+            ),
             Val::Optional(..) if element.held_rank() == Some(RANK_NUMBER) => {
                 code::number(self.b, f64::NAN)
             }
             kind => {
                 return Err(format!(
                     "an element of {element:?} read as {kind:?} at an absent key"
-                ))
+                ));
             }
         };
         let slot = usize::from(
@@ -455,17 +459,28 @@ impl Emitter<'_, '_> {
         let element = analysis.facts.values(site);
         let result = self.after(at)?[usize::from(instruction.result_register())].clone();
         let absent = match &result {
-            kind if kind.is_pointer() && element.is_pointer() => {
-                code::constant(self.b, self.module.pointer, super::register_emit::UNDEFINED_WORD)
+            kind if kind.is_pointer() && element.is_pointer() => code::constant(
+                self.b,
+                self.module.pointer,
+                super::register_emit::UNDEFINED_WORD,
+            ),
+            Val::Optional(..) if element.held_rank() == Some(RANK_NUMBER) => {
+                code::number(self.b, f64::NAN)
             }
-            Val::Optional(..) if element.held_rank() == Some(RANK_NUMBER) => code::number(self.b, f64::NAN),
-            kind => return Err(format!("an element of {element:?} read as {kind:?} past the literal")),
+            kind => {
+                return Err(format!(
+                    "an element of {element:?} read as {kind:?} past the literal"
+                ));
+            }
         };
         // A literal's length is its count, Static; a growing array's, its record's length word.
         let length = match (grown, fixed) {
             (false, Some(length)) => code::constant(self.b, ir::types::I32, length as i64),
             (true, _) => {
-                let array = instruction.operand_b().register_index().ok_or("an array of no register")?;
+                let array = instruction
+                    .operand_b()
+                    .register_index()
+                    .ok_or("an array of no register")?;
                 let kind = kinds::register(state, array)?;
                 let Held::Pointer(array) = self.read(usize::from(array), &kind) else {
                     return Err("an element read of no array".into());
@@ -478,10 +493,19 @@ impl Emitter<'_, '_> {
             }
             (false, None) => return Err("an element read of no literal".into()),
         };
-        let slot = usize::from(instruction.operand_c().register_index().ok_or("a key of no register")?);
+        let slot = usize::from(
+            instruction
+                .operand_c()
+                .register_index()
+                .ok_or("a key of no register")?,
+        );
         let (index, present) = match self.read(slot, key) {
-            Held::Number(number, super::kinds::RANK_INT32) => code::bounded_index(self.b, number, length),
-            Held::Number(number, super::kinds::RANK_NUMBER) => code::bounded_number_index(self.b, number, length),
+            Held::Number(number, super::kinds::RANK_INT32) => {
+                code::bounded_index(self.b, number, length)
+            }
+            Held::Number(number, super::kinds::RANK_NUMBER) => {
+                code::bounded_number_index(self.b, number, length)
+            }
             _ => return Err("an element key of no number".into()),
         };
         Ok(ClosedPlans {
@@ -507,7 +531,30 @@ impl Emitter<'_, '_> {
         let Val::Array(function, pc) = kinds::register(state, instruction.register_b())? else {
             return Err("an element store into no array literal".into());
         };
-        let element = self.module.analysis.facts.values((function, pc));
+        let site = (function, pc);
+        let element = self.module.analysis.facts.values(site);
+        let grown = self.module.analysis.facts.grown(site).is_some();
+        // A growing array's store at a key no comparison bounded below its length: its edge makes room first.
+        let key = kinds::register(state, instruction.register_c())?;
+        if grown && !matches!(key, Val::Below(at, _) if at == site) {
+            let array = kinds::register(state, instruction.register_b())?;
+            let Held::Pointer(array) = self.read(usize::from(instruction.register_b()), &array)
+            else {
+                return Err("an element store into no array".into());
+            };
+            let Held::Number(key, RANK_INT32) =
+                self.read(usize::from(instruction.register_c()), &key)
+            else {
+                return Err("an element store at no int32 key".into());
+            };
+            let key = code::sign_extended(self.b, key);
+            let absent = code::constant(
+                self.b,
+                ir::types::I64,
+                super::register_emit::UNDEFINED_WORD as i64,
+            );
+            self.edge_call(Edge::ArrayReserve, &[array, key, absent]);
+        }
         let kind = kinds::register(state, instruction.register_a())?;
         let widen = match (kind.held_rank(), element.held_rank()) {
             (Some(from), Some(to)) => from != to,
@@ -515,13 +562,14 @@ impl Emitter<'_, '_> {
             _ => {
                 return Err(format!(
                     "an element store of {kind:?} in an array of {element:?}"
-                ))
+                ));
             }
         };
         Ok(ClosedPlans {
             element_store: Some(closed::ElementStore {
                 place: place(0, &element)?,
                 widen,
+                through: grown.then_some(sealed::Place::word(GROWN_VALUES, sealed::Held::Word)),
             }),
             ..ClosedPlans::default()
         })
