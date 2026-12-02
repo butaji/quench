@@ -37,3 +37,4 @@ char_codes.js 10|0|=node|aot
 booleans.js 10|0|=node|aot
 strings.js 10|0|=node|aot
 join.js 10|0|=node|aot
+grown_read.js 10|0|=node|aot

@@ -73,8 +73,8 @@ pub fn aliased(
 
 /// An int32 `key` against an array of `length` words: the index it reads at (`key` where it lies in `0..length`, else
 /// 0, so the load stays in the array) and whether it lies there, the tag a read selects its element or `undefined` by.
-pub fn bounded_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: i64) -> (ir::Value, ir::Value) {
-    let within = builder.ins().icmp_imm_u(IntCC::UnsignedLessThan, key, length);
+pub fn bounded_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: ir::Value) -> (ir::Value, ir::Value) {
+    let within = builder.ins().icmp(IntCC::UnsignedLessThan, key, length);
     let zero = builder.ins().iconst(ir::types::I32, 0);
     (builder.ins().select(within, key, zero), within)
 }
@@ -101,7 +101,7 @@ pub fn nonzero_or(builder: &mut FunctionBuilder<'_>, test: ir::Value, value: ir:
 
 /// A Number `key` against an array of `length` words: the index it reads at and whether it names an element there,
 /// an integer (its int32 truncation converts back to it, so -0 names element 0 and NaN none) in `0..length`.
-pub fn bounded_number_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: i64) -> (ir::Value, ir::Value) {
+pub fn bounded_number_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: ir::Value) -> (ir::Value, ir::Value) {
     let truncated = builder.ins().fcvt_to_sint_sat(ir::types::I32, key);
     let back = builder.ins().fcvt_from_sint(ir::types::F64, truncated);
     let integral = builder.ins().fcmp(cranelift_codegen::ir::condcodes::FloatCC::Equal, back, key);
