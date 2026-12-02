@@ -1303,6 +1303,12 @@ pub(super) fn transfer(
             other => Err(format!("a branch on {other:?}")),
         };
     }
+    // A constant array's elements are its program constants' kinds, joined as its definitions are (`heap::define_constants`).
+    if let Some((_, quench_runtime::staged::Allocation::ConstArray { constant, count })) =
+        quench_runtime::staged::Allocation::decode(instruction, &[])
+    {
+        super::heap::define_constants(cx, pc, (constant, count), &mut out.facts)?;
+    }
     let value = match instruction.op() {
         Op::Return => return Ok(Some(register(state, instruction.register_a())?)),
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.

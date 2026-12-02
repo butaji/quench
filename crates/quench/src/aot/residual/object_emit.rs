@@ -9,7 +9,7 @@ use super::lower::{Edge, Key};
 use super::ops;
 use quench_layers::engine::closed::{self, ClosedPlans, ElementAt, ElementWrite, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
-use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
+use quench_runtime::bytecode::{Constant, RegisterWindow, WideInstruction};
 use quench_runtime::staged::{Allocation, sealed};
 
 /// Bytes of the stack slot an argument's length is read from: the length is a 64-bit count.
@@ -73,6 +73,49 @@ impl Emitter<'_, '_> {
             .cloned()
             .ok_or("an element no definition wrote")?;
         Ok((index * FIELD_BYTES, kind))
+    }
+
+    /// The constant array `MakeConstArray` builds at `pc`: its words, each element written as the program constant
+    /// it holds (`heap::define_constants` joined their kinds into the site's elements). The row then defines the
+    /// value as the word `allocate_value` takes.
+    fn constant_array(&mut self, pc: usize, constant: u32, count: u16) -> Result<ir::Value, String> {
+        let site = (self.index, pc as u32);
+        let allocated = self.array_at(pc, usize::from(count));
+        for index in 0..usize::from(count) {
+            let (offset, element) = self.element_at(site, index)?;
+            let held = self.constant_held(constant as usize + index)?;
+            let word = match (held, element.held_rank()) {
+                (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
+                (Held::Boolean(byte), None) if element == Val::Boolean => byte,
+                (Held::Pointer(value), None) if element.is_pointer() => value,
+                _ => return Err(format!("a constant of an element of {element:?}")),
+            };
+            closed::field_write(self.b, allocated, place(offset, &element)?, word);
+        }
+        Ok(allocated)
+    }
+
+    /// The value of program constant `index` as its element holds it: an int32 or binary64 Number, a boolean's byte,
+    /// or `null`'s word.
+    fn constant_held(&mut self, index: usize) -> Result<Held, String> {
+        let program = self.module.program;
+        let pointer = self.module.pointer;
+        Ok(match program.constants.get(index) {
+            Some(Constant::Number(number)) if kinds::is_int32(*number) => Held::Number(
+                code::constant(self.b, ir::types::I32, *number as i64),
+                RANK_INT32,
+            ),
+            Some(Constant::Number(number)) => {
+                Held::Number(code::number(self.b, *number), RANK_NUMBER)
+            }
+            Some(Constant::Boolean(value)) => Held::Boolean(code::constant(
+                self.b,
+                ir::types::I8,
+                i64::from(*value),
+            )),
+            Some(Constant::Null) => Held::Pointer(code::constant(self.b, pointer, 0)),
+            _ => return Err(format!("a constant array of constant {index}")),
+        })
     }
 
     /// The array the literal or construction at `pc` builds with `length` elements: a growing array is its record
@@ -213,6 +256,14 @@ impl Emitter<'_, '_> {
                     };
                     closed::field_write(self.b, allocated, place, word);
                 }
+                return Ok(ClosedPlans {
+                    allocated: Some(allocated),
+                    ..ClosedPlans::default()
+                });
+            }
+            // A constant array is its site's words, each element written as the program constant it holds (`constant_array`).
+            Some((_, Allocation::ConstArray { constant, count })) => {
+                let allocated = self.constant_array(pc, constant, count)?;
                 return Ok(ClosedPlans {
                     allocated: Some(allocated),
                     ..ClosedPlans::default()

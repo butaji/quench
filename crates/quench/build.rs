@@ -283,6 +283,9 @@ fn build_replay_support() {
         .args([
             "-C",
             "panic=abort",
+            // panic=abort never unwinds, so the unwind tables are dead weight in the image.
+            "-C",
+            "force-unwind-tables=no",
             "-C",
             "opt-level=s",
             "-C",
@@ -307,7 +310,8 @@ fn build_replay_support() {
     );
 }
 
-/// The `cc` options of a strict image link: stripped, without the sections no call reaches,
+/// The `cc` options of a strict image link, without the sections no call reaches; `aot::strict`
+/// adds the strip flag unless `QUENCH_KEEP_SYMBOLS` keeps the symbol table,
 /// and at a fixed address, which leaves the loader nothing to relocate (peak RSS 1384 -> 1256
 /// KB for `console.log(1)`, x86_64, 2026-11-29). Where the support is the whole run time
 /// (`src/aot/replay_support.rs`), the image is static and links no C library: no loader runs
@@ -318,9 +322,9 @@ fn strict_link_options() -> &'static [&'static str] {
         && env::var("CARGO_CFG_TARGET_ARCH")
             .is_ok_and(|arch| arch == "x86_64" || arch == "aarch64");
     if bare {
-        &["-s", "-Wl,--gc-sections", "-no-pie", "-static", "-nostdlib"]
+        &["-Wl,--gc-sections", "-no-pie", "-static", "-nostdlib"]
     } else {
-        &["-s", "-Wl,--gc-sections", "-no-pie"]
+        &["-Wl,--gc-sections", "-no-pie"]
     }
 }
 
@@ -328,7 +332,7 @@ fn strict_link_options() -> &'static [&'static str] {
 const LINK_OUTPUT: &str = "QUENCH_LINK_OUTPUT";
 const LINK_INPUT: &str = "QUENCH_LINK_INPUT.o";
 
-/// Records the linker command `cc` runs for a strict image (`cc -### -o OUT IN.o -s
+/// Records the linker command `cc` runs for a strict image (`cc -### -o OUT IN.o
 /// -Wl,--gc-sections`), with the LTO plugin left out and `ld.gold` for `collect2` where it
 /// is on the path, in `OUT_DIR/strict_link.rs`: a strict image links in the time its linker
 /// takes, without the driver's two processes (16 -> 7 ms, x86_64, 2026-11-29). The C

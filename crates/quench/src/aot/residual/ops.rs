@@ -322,7 +322,9 @@ pub(super) fn value(
     }
     // An array literal is its site's words; an empty object literal an object of its site's class (`Bodies::literals`).
     match Allocation::decode(instruction, &[]) {
-        Some((_, Allocation::Array { .. })) => return Ok(Val::Array(cx.function, pc as u32)),
+        Some((_, Allocation::Array { .. } | Allocation::ConstArray { .. })) => {
+            return Ok(Val::Array(cx.function, pc as u32));
+        }
         // A concatenation of a window of parts (`a + b + c` of strings): its pieces, each part's own (`pieces_of`).
         Some((_, Allocation::Concat { window })) => {
             let parts = (0..window.count)

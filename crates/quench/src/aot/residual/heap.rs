@@ -945,6 +945,40 @@ pub(super) fn store_element(
     Ok(())
 }
 
+/// Joins the elements of the constant array `MakeConstArray` builds at `pc` into its site's elements: element `index`
+/// is the kind of program constant `constant + index` (`kinds::constant`), a boolean as its byte. A push-grown array
+/// keeps no literal's elements, as `define_element` refuses.
+pub(super) fn define_constants(
+    cx: &Context<'_>,
+    pc: usize,
+    (constant, count): (u32, u16),
+    facts: &mut Facts,
+) -> Result<(), String> {
+    let site = (cx.function, pc as u32);
+    if facts.grown(site).is_some() {
+        return Err("an element of an array literal a push grows".into());
+    }
+    let count = usize::from(count);
+    let elements = match facts.arrays.iter_mut().find(|(at, _)| *at == site) {
+        Some((_, elements)) => elements,
+        None => {
+            facts.arrays.push((site, Vec::new()));
+            &mut facts.arrays.last_mut().ok_or("no array")?.1
+        }
+    };
+    if elements.len() < count {
+        elements.resize(count, Val::Unset);
+    }
+    for (index, element) in elements.iter_mut().take(count).enumerate() {
+        let kind = match super::kinds::constant(cx.program, constant as usize + index) {
+            Val::Bool(_) => Val::Boolean,
+            kind => kind,
+        };
+        *element = element.join(&kind);
+    }
+    Ok(())
+}
+
 /// The count of words of the array literal or construction at `site`: a literal's elements, `new Array()`'s none,
 /// `new Array(n)`'s `n` holes (`Facts::sized`).
 pub(super) fn literal_length(
@@ -963,6 +997,7 @@ pub(super) fn literal_length(
     }
     match quench_runtime::staged::Allocation::decode(*built, &[])? {
         (_, quench_runtime::staged::Allocation::Array { length, .. }) => Some(length as usize),
+        (_, quench_runtime::staged::Allocation::ConstArray { count, .. }) => Some(usize::from(count)),
         _ => None,
     }
 }

@@ -307,7 +307,7 @@ fn link(variants: &[Variant], output: &Path, work: &Path) -> Result<(), String> 
 }
 
 /// Links `object`, whose entry is `main`, with the support object this compiler carries at
-/// `output`, stripped of symbols and of sections no call reaches.
+/// `output`, stripped of symbols unless `QUENCH_KEEP_SYMBOLS` keeps them, and without sections no call reaches.
 pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(), String> {
     let (entry, support) = (work.join("strict_image.o"), work.join("replay_support.o"));
     fs::write(&entry, object).map_err(|error| format!("{}: {error}", entry.display()))?;
@@ -329,6 +329,7 @@ pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(
                 link.arg(argument);
             }
         }
+        link.args(strip_flag());
         if quench_runtime::native_link::checked_output(&mut link, "strict image link").is_ok() {
             return Ok(());
         }
@@ -338,9 +339,18 @@ pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(
         .arg(output)
         .arg(&entry)
         .arg(&support)
-        .args(STRICT_LINK.options);
+        .args(STRICT_LINK.options)
+        .args(strip_flag());
     quench_runtime::native_link::checked_output(&mut cc, "strict image link")?;
     Ok(())
+}
+
+/// The linker flag that strips the image's symbol table, unless `QUENCH_KEEP_SYMBOLS` keeps it.
+const STRIP_SYMBOLS: &str = "-s";
+
+/// `STRIP_SYMBOLS` where the symbol table is not kept: the strict link is the only place the strip is decided.
+fn strip_flag() -> Option<&'static str> {
+    (!quench_runtime::vm::switches::keep_symbols()).then_some(STRIP_SYMBOLS)
 }
 
 /// How a strict image links, as this compiler's build found it (`build.rs`, `discover_strict_link`).
