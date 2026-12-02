@@ -349,7 +349,9 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
             let mut written = 0;
             for digits in 1..=SHORTEST_DIGITS {
                 written = super::number_format::precision(value, digits, text);
-                if super::number_text::parse(text.get(..written).unwrap_or_default()) == value {
+                let body = text.get(..written).unwrap_or_default();
+                let body = body.strip_prefix(b"-").unwrap_or(body);
+                if super::number_text::decimal(body).unwrap_or(f64::NAN) == value.abs() {
                     break;
                 }
             }

@@ -39,9 +39,11 @@ pub(super) struct Emitter<'a, 'f> {
     pub(super) b: &'a mut FunctionBuilder<'f>,
     pub(super) index: u32,
     pub(super) kinds: &'a FunctionKinds,
-    code: Vec<WideInstruction>,
+    pub(super) code: Vec<WideInstruction>,
     pub(super) registers: usize,
-    blocks: Vec<Option<ir::Block>>,
+    pub(super) blocks: Vec<Option<ir::Block>>,
+    /// The instruction a fused branch consumed (`register_emit::value_flow`): no predecessor reaches it, so it is not emitted.
+    pub(super) skipped: Option<usize>,
     pub(super) vars: Variables,
     edges: Vec<Option<ir::FuncRef>>,
     /// What `after` hands `kinds::transfer` to gather, which the lowering drops.
@@ -111,6 +113,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }),
             provenance: Provenance::default(),
             at: 0,
+            skipped: None,
         })
     }
 
@@ -142,7 +145,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .ok_or("an empty function")?;
         code::jump(self.b, first, &[]);
         for pc in 0..self.code.len() {
-            if self.kinds.states[pc].is_none() {
+            if self.kinds.states[pc].is_none() || self.skipped == Some(pc) {
                 continue;
             }
             if let Some(block) = self.blocks[pc] {
@@ -154,7 +157,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(self.provenance)
     }
 
-    fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
+    pub(super) fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
         self.kinds.states[pc]
             .clone()
             .ok_or_else(|| "an unreached instruction".into())
@@ -479,6 +482,18 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// what the build knows (a Static input), so it folds to a jump and its operands are not read (Jones: no
     /// residual row computes what the static input determines).
     pub(super) fn decided(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
+        // A guard of a value proved present never fails: it folds to nothing (`kinds::transfer` declines any other).
+        if instruction.op() == Op::RequireObjectCoercible {
+            let operand = self
+                .kinds
+                .states
+                .get(pc)
+                .and_then(Option::as_ref)
+                .and_then(|state| state.get(usize::from(instruction.register_b())));
+            return operand
+                .filter(|kind| super::kinds::present(kind))
+                .map(|_| pc + 1);
+        }
         if instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump {
             return None;
         }

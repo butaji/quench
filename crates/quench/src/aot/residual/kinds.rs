@@ -1373,6 +1373,15 @@ pub(super) fn transfer(
     {
         super::heap::define_constants(cx, pc, (constant, count), &mut out.facts)?;
     }
+    // RequireObjectCoercible guards its operand and writes no result (its result register is a real register, 0):
+    // an operand proved present folds away (`Emitter::decided`); any other may be `null` or `undefined`, which declines.
+    if instruction.op() == Op::RequireObjectCoercible {
+        return match register(state, instruction.register_b())? {
+            Val::Unset => Ok(None),
+            kind if present(&kind) => Ok(None),
+            other => Err(format!("RequireObjectCoercible of {other:?}")),
+        };
+    }
     let value = match instruction.op() {
         Op::Return => return Ok(Some(register(state, instruction.register_a())?)),
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
@@ -1478,6 +1487,31 @@ fn local(
         .get_mut(cx.registers + slot)
         .ok_or("a local past the frame")? = value;
     Ok(Some(()))
+}
+
+/// Whether a value of this kind is never `null` or `undefined`: an object, an array, a string, a closure, a boolean or
+/// a Number.
+pub(super) fn present(kind: &Val) -> bool {
+    matches!(
+        kind,
+        Val::Object(_)
+            | Val::Array(..)
+            | Val::Int(_)
+            | Val::Number
+            | Val::Text(_)
+            | Val::Concat(_)
+            | Val::Str
+            | Val::Bytes
+            | Val::Closure(_)
+            | Val::Bound(_)
+            | Val::Bool(_)
+            | Val::Boolean
+            | Val::Date
+            | Val::Process
+            | Val::Math
+            | Val::Console
+            | Val::Log
+    )
 }
 
 /// The value of `register` in `state`, which must be defined.
