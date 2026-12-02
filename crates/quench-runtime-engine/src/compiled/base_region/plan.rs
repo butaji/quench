@@ -308,13 +308,7 @@ fn heap_plan(
         [dst_hole, a_hole, b_hole],
     );
     // The row's stencil reads pinned operands and delivers a pinned result itself.
-    let row = HeapRow {
-        heap,
-        dst,
-        a,
-        b,
-        entry,
-    };
+    let row = heap_row_of(heap, (dst, a, b), entry);
     if let Some(run) = holder_heap_run(decoded, row, pc, dst_hole, a_hole)? {
         return Ok(run);
     }
@@ -327,6 +321,17 @@ fn heap_plan(
         [(dst, dst_hole), (a, a_hole)],
         planned,
     )
+}
+
+/// The heap row of `heap` over its destination, first and second operand places, in its entry variant or not.
+fn heap_row_of(heap: Heap, (dst, a, b): (Place, Place, Place), entry: bool) -> HeapRow {
+    HeapRow {
+        heap,
+        dst,
+        a,
+        b,
+        entry,
+    }
 }
 
 /// The run a holder's arms plan for the heap row `row`, whose object is the `dst` hole and the `a` hole's site
