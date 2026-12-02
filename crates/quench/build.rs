@@ -263,6 +263,7 @@ const REPLAY_SUPPORT: &str = "src/aot/replay_support.rs";
 fn build_replay_support() {
     println!("cargo:rerun-if-changed={REPLAY_SUPPORT}");
     println!("cargo:rerun-if-changed=src/aot/replay_support");
+    println!("cargo:rerun-if-changed=src/aot/residual/unwind.rs");
     println!("cargo:rerun-if-changed=src/modules/color_depth.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/number_format.rs");

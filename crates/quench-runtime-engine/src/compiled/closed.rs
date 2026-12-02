@@ -212,6 +212,9 @@ pub struct ClosedPlans {
     /// the caller computed at the program's edge (a host string's Number, a concatenation it holds as Static
     /// pieces): the row's general arm takes it in place of a VM (`NumericFrame::general_operators`).
     pub host: Option<(ir::Value, Rep)>,
+    /// The ReferenceError a read of a name no binding holds raises, which the caller built at the program's edge: the
+    /// name is unbound (`GlobalBinding::Unbound`), and the row raises the error.
+    pub unbound: Option<ir::Value>,
 }
 
 impl staged::property::PlanSource for ClosedPlans {
@@ -381,7 +384,10 @@ fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir:
         }
         Some(number) => (stage.builder.ins().f64const(number), Rep::Float64),
         None if value.is_null() => (stage.constant(0), Rep::Word),
-        None if value.is_undefined() => (stage.constant(closed_code::UNDEFINED_WORD as u64), Rep::Word),
+        None if value.is_undefined() => (
+            stage.constant(closed_code::UNDEFINED_WORD as u64),
+            Rep::Word,
+        ),
         None => (stage.constant(0), Rep::Static),
     }
 }
@@ -601,7 +607,27 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
+impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    /// A name the caller proved unbound (`ClosedPlans::unbound`); any other is no fact here.
+    fn global_binding(&mut self, _proof: EmitProof) -> staged::GlobalBinding {
+        match self.plans.unbound {
+            Some(_) => staged::GlobalBinding::Unbound,
+            None => staged::GlobalBinding::Dynamic,
+        }
+    }
+    /// The unbound name's ReferenceError is the record the caller built (`ClosedPlans::unbound`).
+    fn global_unbound(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        destination: Register,
+        _atom: u32,
+    ) -> Option<()> {
+        let error = self.plans.unbound?;
+        self.homes
+            .write(stage.builder, destination, error, Rep::Word);
+        Some(())
+    }
+}
 impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     const NATIVE_CALLEES: bool = false;
     const THIS_PATHS: bool = false;
@@ -943,6 +969,7 @@ pub fn step(
         Some(Decoder::Names | Decoder::Local) => {
             plans.environment || plans.store.is_some() || plans.slot.is_some()
         }
+        Some(Decoder::Proved) => plans.unbound.is_some(),
         Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
         Some(Decoder::Element) => plans.element_read.is_some() || plans.element_store.is_some(),
         _ => false,
@@ -956,6 +983,15 @@ pub fn step(
         Some(Decoder::Literal) => staged::Operation::<ir::Value, EmitProof>::decode_literal(
             instruction,
             EmitProof::Allocation { miss },
+        ),
+        // A name read decodes under its binding's proof: a name the caller proved unbound (`ClosedPlans::unbound`).
+        Some(Decoder::Proved) => staged::Operation::<ir::Value, EmitProof>::decode_load_name(
+            instruction,
+            EmitProof::GlobalRead {
+                miss: None,
+                binding: staged::GlobalBinding::Unbound,
+                slot: None,
+            },
         ),
         _ => staged::Operation::<ir::Value, EmitProof>::decode(instruction, context),
     };

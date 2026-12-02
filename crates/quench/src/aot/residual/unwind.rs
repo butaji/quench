@@ -12,7 +12,9 @@ pub(crate) const NO_HANDLER: u32 = u32::MAX;
 pub(crate) const HEADER_BYTES: usize = 8;
 
 /// The names of the errors a residual program builds (`kinds::Val::Failure`), by the class word of the record.
-pub(crate) const ERROR_NAMES: [&str; 3] = ["Error", "TypeError", "RangeError"];
+pub(crate) const ERROR_NAMES: [&str; 4] = ["Error", "TypeError", "RangeError", "ReferenceError"];
+/// The class word of a ReferenceError: a read of a name no binding holds raises one.
+pub(crate) const REFERENCE_ERROR: usize = 3;
 /// The class word of a TypeError: a null object's field read raises one.
 pub(crate) const TYPE_ERROR: usize = 1;
 /// The words of an error's record: its class word (`ERROR_NAMES`), its message's bytes and their length.

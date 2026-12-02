@@ -118,9 +118,11 @@ impl Emitter<'_, '_> {
         }
         let hole = match &element {
             kind if kind.whole() || *kind == Val::Unset => return Ok(allocated),
-            kind if kind.is_pointer() => {
-                code::constant(self.b, self.module.pointer, super::register_emit::UNDEFINED_WORD)
-            }
+            kind if kind.is_pointer() => code::constant(
+                self.b,
+                self.module.pointer,
+                super::register_emit::UNDEFINED_WORD,
+            ),
             Val::Optional(..) => code::number(self.b, f64::NAN),
             kind => return Err(format!("a hole of an array of {kind:?}")),
         };

@@ -372,7 +372,11 @@ impl Emitter<'_, '_> {
         match flow {
             Flow::Jump => self.jump(pc, instruction.jump_target() as usize),
             Flow::Return(register) => self.returned(state, register),
-            Flow::Raise(register) => self.raise(pc, state, register),
+            // What the row raises is the register's after it (a throw's operand, or the error a row defined).
+            Flow::Raise(register) => {
+                let after = self.after(pc)?;
+                self.raise(pc, &after, register)
+            }
             Flow::Branch(condition) => {
                 let (on, taken) = (self.b.create_block(), self.b.create_block());
                 closed::branch(self.b, condition, taken, on);

@@ -209,7 +209,11 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
             min => (min + 1)
                 .checked_neg()
                 .map_or(i64::MIN, |magnitude| -width(magnitude))
-                .max(if min >= IntRange::FULL.min { IntRange::FULL.min } else { i64::MIN }),
+                .max(if min >= IntRange::FULL.min {
+                    IntRange::FULL.min
+                } else {
+                    i64::MIN
+                }),
         },
         max: match hull.max {
             max if max == a.max => max,
@@ -217,7 +221,11 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
             max => high
                 .filter(|t| *t < width(max).saturating_sub(1))
                 .unwrap_or_else(|| width(max).saturating_sub(1))
-                .min(if max <= IntRange::FULL.max { IntRange::FULL.max } else { i64::MAX }),
+                .min(if max <= IntRange::FULL.max {
+                    IntRange::FULL.max
+                } else {
+                    i64::MAX
+                }),
         },
     }
 }
@@ -683,6 +691,20 @@ std::thread_local! {
     /// The int32 constants of the program under analysis, sorted: the thresholds a widening bound stops at
     /// (`widened`), set by `analyze` for its run.
     static THRESHOLDS: std::cell::RefCell<Vec<i64>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The atoms of the names the program reads that no binding of the engine's realm holds (`super::unbound`), set
+    /// by `analyze` for its run: a read of one raises its ReferenceError, and `typeof` of one is `"undefined"`.
+    static UNBOUND: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Whether global name `atom` is one no binding of the engine's realm holds (`UNBOUND`).
+pub(super) fn unbound(atom: u32) -> bool {
+    UNBOUND.with(|cell| cell.borrow().contains(&atom))
+}
+
+/// Whether `instruction` reads a name no binding holds outside `typeof`: it raises that name's ReferenceError, and
+/// nothing runs past it.
+pub(super) fn raises_unbound(instruction: WideInstruction) -> bool {
+    instruction.op().is_throwing_name_load() && unbound(instruction.atom_index())
 }
 
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
@@ -701,6 +723,33 @@ pub(super) fn analyze(program: &mut ResidualProgram) -> Result<Analysis, String>
     thresholds.sort_unstable();
     thresholds.dedup();
     THRESHOLDS.with(|cell| *cell.borrow_mut() = thresholds);
+    // The names the program reads that the residual does not hold (`ops::host_name`): the engine's realm, asked once
+    // at this edge, proves which of them no binding holds.
+    let mut read: Vec<u32> = (0..program.function_count())
+        .flat_map(|index| program.function(index).instructions().collect::<Vec<_>>())
+        .filter(|instruction| instruction.op().loads_name())
+        .map(|instruction| instruction.atom_index())
+        .filter(|atom| {
+            program
+                .atoms
+                .get(*atom as usize)
+                .is_some_and(|name| super::ops::host_name(name).is_none())
+        })
+        .collect();
+    read.sort_unstable();
+    read.dedup();
+    let names: Vec<&str> = read
+        .iter()
+        .filter_map(|atom| program.atoms.get(*atom as usize).map(|name| name.as_ref()))
+        .collect();
+    let unbound = super::unbound(&names);
+    let atoms: Vec<u32> = read
+        .iter()
+        .zip(&names)
+        .filter(|(_, name)| unbound.iter().any(|free| free == *name))
+        .map(|(atom, _)| *atom)
+        .collect();
+    UNBOUND.with(|cell| *cell.borrow_mut() = atoms);
     // A call site whose arguments clash with the callee's other calls gets a copy of the callee, and the program is
     // solved again: each round adds copies, so it ends within `MOST_COPIES`.
     let mut clones: Vec<super::bodies::Specialized> = Vec::new();
@@ -1013,6 +1062,10 @@ fn solve(
                 }
             }
         }
+        // A read of an unbound name raises: nothing runs past it.
+        if raises_unbound(code[pc]) {
+            continue;
+        }
         let returned = transfer(&cx, pc, code[pc], &mut state, out).map_err(|reason| {
             let name = function
                 .name
@@ -1312,6 +1365,9 @@ fn raised(
             Val::Unset => Ok(None),
             other => Err(format!("a throw of {other:?}")),
         };
+    }
+    if raises_unbound(instruction) {
+        return Ok(Some(Val::Failure));
     }
     if raising(cx, state, instruction) {
         // The fault is this frame's own, which the unwinder passes for its caller's handlers (`unwind::from_fault`).

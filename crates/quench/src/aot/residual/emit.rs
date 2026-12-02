@@ -265,7 +265,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .get(to)
             .cloned()
             .flatten()
-            .ok_or("a jump to an unreached instruction")?;
+            .ok_or_else(|| {
+                format!(
+                    "a jump to the unreached instruction {to} of function {}",
+                    self.index
+                )
+            })?;
         // The frame's registers and locals; the analysis's own entries past them (`heap::capture_home`) hold no word.
         let frame = self.registers
             + usize::from(
