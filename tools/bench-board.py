@@ -9,10 +9,11 @@ bench in Quench no-jit, default and AOT (a compiled image) against Node, Bun and
 (quench-bench/c-analogues), all on this machine, median of RUNS runs each. Each JS engine runs
 the pinned base.js + bench + the stock reporting runner; peak RSS is the engine's ru_maxrss
 (wait4) from a small C launcher, so no parent footprint inflates it. The C score is the harness formula, 100 * reference / microseconds per run, over the
-analogue's timed iterations. AOT rows also compare compile time: `quench compile` vs `cc -O2` wall, each after one warm-up build. Prints a Markdown table, with the build and run count, and
-writes it to WORK/board.md.
+analogue's timed iterations. AOT rows also compare compile time: `quench compile` vs `cc -O2` wall, cold: no warm-up build, fresh empty cache.
+Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off.
+Prints a Markdown table, with the build and run count, and writes it to WORK/board.md.
 """
-import argparse, os, re, statistics, subprocess, sys, tempfile, time
+import argparse, os, re, shutil, statistics, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SUITE = os.path.join(ROOT, "quench-bench", "js-engine-benchmark", "v8-v7")
@@ -22,6 +23,7 @@ RUNNER = ('var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(
           'console.log(r.join("\\n"))')
 CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("BUN_OPTIONS", "NODE_OPTIONS", "QUENCH_TRACE")}
 V8_V7 = ["richards", "deltablue", "crypto", "raytrace", "earley-boyer", "regexp", "splay", "navier-stokes"]
+WORK = None  # the run's work dir, set by main; fresh caches and image copies are made under it
 
 
 # Peak RSS is read by a small C launcher that forks the engine from its own tiny image: Linux carries a
@@ -79,7 +81,6 @@ def c_engine(bench, work):
     if not os.path.exists(source):
         return None
     exe = os.path.join(work, bench + ".c.exe")
-    subprocess.run(["cc", "-O2", "-o", exe + ".warm", source, "-lm"], capture_output=True)
     began = time.perf_counter()
     built = subprocess.run(["cc", "-O2", "-o", exe, source, "-lm"], capture_output=True).returncode == 0
     build = time.perf_counter() - began
@@ -98,12 +99,27 @@ def c_engine(bench, work):
     return [exe], score, build
 
 
-def measure(argv, score_of, env, runs):
-    """Median score, median peak RSS (MB), median wall seconds, and the failures, over `runs` runs."""
+def fresh_env(env):
+    """`env` with a new, empty XDG_CACHE_HOME: one Quench run's cache, never shared."""
+    return dict(env, XDG_CACHE_HOME=tempfile.mkdtemp(dir=WORK))
+
+
+def fresh_copy(image):
+    """A new copy of `image` in its own new directory, so no earlier run's files sit beside it."""
+    copy = os.path.join(tempfile.mkdtemp(dir=WORK), os.path.basename(image))
+    shutil.copy2(image, copy)
+    return copy
+
+
+def measure(argv, score_of, env, runs, fresh_cache=False, fresh_copy_of=None):
+    """Median score, median peak RSS (MB), median wall seconds, and the failures, over `runs` runs.
+    fresh_cache: each run gets a fresh empty XDG_CACHE_HOME. fresh_copy_of: each run executes a fresh copy of that image as argv[0]."""
     scores, rss, walls, notes = [], [], [], set()
     for _ in range(runs):
+        run_argv = [fresh_copy(fresh_copy_of)] + argv[1:] if fresh_copy_of else argv
+        run_env = fresh_env(env) if fresh_cache else env
         began = time.perf_counter()
-        out, status, peak = run(argv, env)
+        out, status, peak = run(run_argv, run_env)
         wall = time.perf_counter() - began
         s = score_of(out) if score_of else (0.0 if status == 0 else None)
         if status != 0 or s is None:
@@ -128,6 +144,7 @@ def ratio_cell(mine, theirs, target, higher):
 
 
 def main():
+    global WORK
     ap = argparse.ArgumentParser()
     ap.add_argument("quench")
     ap.add_argument("--benches", default="richards")
@@ -144,6 +161,7 @@ def main():
     benches = V8_V7 if a.benches == "all" else a.benches.split(",")
     work = os.path.abspath(a.work or tempfile.mkdtemp(prefix="board-"))
     os.makedirs(work, exist_ok=True)
+    WORK = work
     launcher(work)
     quench = os.path.abspath(a.quench)
     build = subprocess.run(["git", "-C", ROOT, "log", "-1", "--format=%h"], capture_output=True, text=True).stdout.strip()
@@ -151,7 +169,7 @@ def main():
     if a.base:
         label, path = a.base.split("=", 1)
         builds.append((label, os.path.abspath(path)))
-    env = dict(CLEAN_ENV, XDG_CACHE_HOME=os.path.join(work, "xdg"), QUENCH_STARTUP_SNAPSHOT="off")
+    env = dict(CLEAN_ENV, QUENCH_STARTUP_SNAPSHOT="off")
     bun_nojit = dict(CLEAN_ENV, BUN_JSC_useJIT="0")
     lines = [f"Median of {a.runs} runs per cell; Quench builds: {', '.join(l for l, _ in builds)}; one machine. Targets (user, 2026-11-28): "
              "no-jit and JIT vs the better of Node and Bun in the same mode, score >= 1.5x and peak RSS <= 0.5x; "
@@ -166,8 +184,8 @@ def main():
     start_q = {}
     for i, (label, q) in enumerate(builds if not a.no_aot else []):
         empty_image = os.path.join(work, f"empty{i}.aot")
-        ok = subprocess.run([q, "compile", empty, "-o", empty_image], capture_output=True, env=env).returncode == 0
-        start_q[label] = measure([empty_image], None, env, max(a.runs, 5))[2] if ok else None
+        ok = subprocess.run([q, "compile", empty, "-o", empty_image], capture_output=True, env=fresh_env(env)).returncode == 0
+        start_q[label] = measure([empty_image], None, env, max(a.runs, 5), fresh_cache=True, fresh_copy_of=empty_image)[2] if ok else None
     start_c = measure([hello], None, None, max(a.runs, 5))[2]
     for bench in benches:
         program = os.path.join(work, bench + ".js")
@@ -184,7 +202,7 @@ def main():
             rows = [(name, measure(argv, js_score, e, a.runs)) for name, argv, e in others]
             best_score = max((r[0] for _, r in rows if r[0] is not None), default=None)
             best_rss = min((r[1] for _, r in rows if r[1] is not None), default=None)
-            mine = [(f"Quench {'--no-jit' if flags else 'default'} ({label})", measure([q] + flags + [program], js_score, env, a.runs))
+            mine = [(f"Quench {'--no-jit' if flags else 'default'} ({label})", measure([q] + flags + [program], js_score, env, a.runs, fresh_cache=True))
                     for label, q in builds]
             lines += [f"| {mode} engine | score | peak RSS (MB) | note |", "|---|---:|---:|---|"]
             for name, r in mine + rows:
@@ -200,13 +218,11 @@ def main():
         build_c = c[2] if c else None
         for i, (label, q) in enumerate(builds if not a.no_aot else []):
             image = os.path.join(work, f"{bench}{i}.aot")
-            subprocess.run([q, "compile", program, "-o", image + ".warm"], capture_output=True,
-                           env=dict(env, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work)))
             began = time.perf_counter()
             compiled = subprocess.run([q, "compile", program, "-o", image], capture_output=True,
-                                      env=dict(env, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work))).returncode == 0
+                                      env=fresh_env(env)).returncode == 0
             compile_q = time.perf_counter() - began if compiled else None
-            qa = measure([image], js_score, env, a.runs) if compiled else (None, None, None, "not built")
+            qa = measure([image], js_score, env, a.runs, fresh_cache=True, fresh_copy_of=image) if compiled else (None, None, None, "not built")
             size_q = os.path.getsize(image) if compiled else None
             sq = start_q[label]
             cells = [("score", qa[0], ca[0], 1.0, True, 1), ("peak RSS (MB)", qa[1], ca[1], 1.0, False, 1),
@@ -220,7 +236,7 @@ def main():
             if qa[3] or ca[3]:
                 lines.append(f"| note | {qa[3]} | {ca[3]} | | |")
             lines.append("")
-    lines.append("Startup is an image of `console.log(1)` against a C program that prints and exits; binary size is the bench's image against its C analogue; compile time is `quench compile` vs `cc -O2` wall, each after one warm-up build.")
+    lines.append("Startup is an image of `console.log(1)` against a C program that prints and exits; binary size is the bench's image against its C analogue; compile time is `quench compile` vs `cc -O2` wall, cold: no warm-up build, fresh empty cache. Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off.")
     table = "\n".join(lines)
     print(table)
     open(os.path.join(work, "board.md"), "w").write(table + "\n")
