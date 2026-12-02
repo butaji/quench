@@ -479,6 +479,7 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         (base, Some(name)) if base.rank().is_some() && number_method(name).is_some() => {
             number_method(name).map_or(Val::Unset, |index| Val::NumberMethod(index as u8))
         }
+        (Val::Text(_), Some("charCodeAt")) => Val::CharCodeAt,
         (base, name) => return Err(format!("the field {name:?} of {base:?}")),
     })
 }
@@ -500,7 +501,10 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
         (Val::Array(function, pc), Val::Optional(range, _))
             if cx.facts.grown((function, pc)).is_none() =>
         {
-            Ok(super::union::masked_element(cx, (function, pc), masked(range)?)?.join(&Val::Undefined))
+            Ok(
+                super::union::masked_element(cx, (function, pc), masked(range)?)?
+                    .join(&Val::Undefined),
+            )
         }
         // An index below the array's length reads one of its values: the join of their kinds.
         (Val::Array(function, pc), Val::Below(site, _)) if site == (function, pc) => {
@@ -594,21 +598,27 @@ pub(super) fn bounded(
         _ => return state,
     };
     // Where the comparison fails, its complement holds: `!(low < high)` is `high <= low`.
-    let (low, high, strict) = if taken { (high, low, !strict) } else { (low, high, strict) };
+    let (low, high, strict) = if taken {
+        (high, low, !strict)
+    } else {
+        (low, high, strict)
+    };
     // An int32 or `undefined` where the relation holds: `undefined` (NaN) fails every relation, so it is the int32.
     let int32 = |state: &[Val], side| match operand(cx, state, side).ok()? {
         Val::Optional(range, false) if !taken => Some(range),
-        kind if kind.rank() == Some(RANK_INT32) => {
-            kind.range().and_then(|range| range.intersect(IntRange::FULL))
-        }
+        kind if kind.rank() == Some(RANK_INT32) => kind
+            .range()
+            .and_then(|range| range.intersect(IntRange::FULL)),
         _ => None,
     };
     let (Some(below), Some(above)) = (int32(&state, low), int32(&state, high)) else {
         return state;
     };
     let gap = i64::from(strict);
-    let low_range = IntRange::bounds(i64::MIN, above.max - gap).and_then(|bound| below.intersect(bound));
-    let high_range = IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound));
+    let low_range =
+        IntRange::bounds(i64::MIN, above.max - gap).and_then(|bound| below.intersect(bound));
+    let high_range =
+        IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound));
     let length = match operand(cx, &state, high) {
         Ok(Val::Length(site)) if strict => Some(site),
         _ => None,
@@ -664,7 +674,10 @@ pub(super) fn register_copies(cx: &Context<'_>, pc: usize, register: u16) -> Vec
         let instruction = code[at];
         let copy = instruction.op().copies_register();
         let later = &code[at + 1..pc];
-        if instruction.written_registers().any(|written| written == register) {
+        if instruction
+            .written_registers()
+            .any(|written| written == register)
+        {
             // A copy into the register: its source holds the value too, where neither is written since.
             let from = instruction.register_b();
             if copy && from != register && !writes(later, from) && !writes(later, register) {
@@ -720,8 +733,7 @@ pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option
             if let Some(atom) = super::heap::this_atom(instruction) {
                 let home = super::heap::this_home(cx, atom)?;
                 let rewritten = code[at + 1..pc].iter().any(|later| {
-                    super::heap::this_atom(*later) == Some(atom)
-                        || later.op().makes_script_call()
+                    super::heap::this_atom(*later) == Some(atom) || later.op().makes_script_call()
                 });
                 return (!rewritten).then_some(home);
             }
@@ -826,6 +838,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Log
         | Val::MathFunction(_)
         | Val::NumberMethod(_)
+        | Val::CharCodeAt
         | Val::Constructor(_) => "function",
         kind if kind.rank().is_some() => "number",
         kind if kind.class().is_some() || kind.objects().is_some() => "object",
@@ -990,6 +1003,27 @@ pub(super) fn call(
             None => Ok(Val::Text("".into())),
             Some(Val::Unset) => Ok(Val::Unset),
             Some(value) => Ok(Val::Concat(pieces_of(pc, 0, value.clone())?.into())),
+        },
+        // `text.charCodeAt(index)` of a text and an index the build holds: the code unit there, Static.
+        Val::CharCodeAt => match (
+            register(state, instruction.register_c())?,
+            arguments.first(),
+        ) {
+            (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
+            (Val::Text(text), index) => {
+                let index = match index {
+                    None => Some(0),
+                    Some(Val::Int(range)) if range.min == range.max => {
+                        usize::try_from(range.min).ok()
+                    }
+                    _ => None,
+                };
+                let unit = index
+                    .and_then(|index| text.encode_utf16().nth(index))
+                    .ok_or_else(|| format!("charCodeAt of {text:?} at {:?}", arguments.first()))?;
+                Ok(Val::Int(IntRange::singleton(i32::from(unit))))
+            }
+            (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
         },
         // A function of `Math` reads the Numbers of its arguments (`to_number`) and answers one.
         Val::MathFunction(_) => {
