@@ -100,6 +100,33 @@ impl Emitter<'_, '_> {
         allocated
     }
 
+    /// The array `new Array(n)` at `pc` builds: `n` words (`heap::literal_length`), each hole `undefined` as its
+    /// elements' kind holds it (a pointer's 0, `Val::Nullish`; an int32's NaN, `Val::Optional`); elements no store
+    /// fills hold no word.
+    pub(super) fn holes(&mut self, pc: usize) -> Result<ir::Value, String> {
+        let site = (self.index, pc as u32);
+        let analysis = &self.module.analysis;
+        let length = super::heap::literal_length(&analysis.bodies, &analysis.facts, site)
+            .ok_or("an array construction of no length")?;
+        // Every word in the kind of all elements, which an indexed read or store takes (`Facts::values`).
+        let element = analysis.facts.values(site);
+        let allocated = self.array_at(pc, length);
+        // `new Array()` has no hole: an empty literal, which the push edge grows where it is pushed.
+        if length == 0 {
+            return Ok(allocated);
+        }
+        let hole = match &element {
+            kind if kind.whole() || *kind == Val::Unset => return Ok(allocated),
+            kind if kind.is_pointer() => code::constant(self.b, self.module.pointer, 0),
+            Val::Optional(..) => code::number(self.b, f64::NAN),
+            kind => return Err(format!("a hole of an array of {kind:?}")),
+        };
+        for index in 0..length {
+            closed::field_write(self.b, allocated, place(index * FIELD_BYTES, &element)?, hole);
+        }
+        Ok(allocated)
+    }
+
     /// The empty object the literal or construction at `pc` builds: an object of its site's class
     /// (`Bodies::literal_class`), allocated as a construction's is; its definitions then write its fields' places.
     pub(super) fn object_at(&mut self, pc: usize) -> Result<ir::Value, String> {
@@ -284,6 +311,12 @@ impl Emitter<'_, '_> {
         else {
             return self.argument_plan(at, state, instruction);
         };
+        // A key that is an int32 in the literal's bounds or absent reads its element or `undefined` (`Val::Optional`).
+        if let Ok(key @ Val::Optional(range, _)) =
+            kinds::operand(&self.context(), state, instruction.operand_c())
+        {
+            return self.optional_element_plan(at, instruction, (function, pc), (&key, range));
+        }
         // An index a comparison bounded below the array's length reads one of its values, with no test: a fixed
         // literal's words, or a growing array's values through its record.
         let below = match kinds::operand(&self.context(), state, instruction.operand_c()) {
@@ -333,6 +366,49 @@ impl Emitter<'_, '_> {
         };
         Ok(ClosedPlans {
             element_read: Some(at),
+            ..ClosedPlans::default()
+        })
+    }
+
+    /// The plan of an element read at a key that is an int32 or absent (`Val::Optional`): the key's int32 and its tag
+    /// (`closed_code::narrow`, `present`), and the word of `undefined` in the result's kind, which the read selects
+    /// where the key is absent.
+    fn optional_element_plan(
+        &mut self,
+        at: usize,
+        instruction: WideInstruction,
+        site: (u32, u32),
+        (key, range): (&Val, quench_runtime::typed_ir::IntRange),
+    ) -> Result<ClosedPlans, String> {
+        let element =
+            super::union::masked_element(&self.context(), site, ops::masked(range)?)?;
+        let result = self.after(at)?[usize::from(instruction.result_register())].clone();
+        let absent = match &result {
+            kind if kind.is_pointer() && element.is_pointer() => {
+                code::constant(self.b, self.module.pointer, 0)
+            }
+            Val::Optional(..) if element.held_rank() == Some(RANK_NUMBER) => {
+                code::number(self.b, f64::NAN)
+            }
+            kind => return Err(format!("an element of {element:?} read as {kind:?} at an absent key")),
+        };
+        let slot = usize::from(
+            instruction
+                .operand_c()
+                .register_index()
+                .ok_or("an absent key of no register")?,
+        );
+        let Held::Number(number, _) = self.read(slot, key) else {
+            return Err("an absent key of no binary64".into());
+        };
+        let (index, present) = (code::narrow(self.b, number), code::present(self.b, number));
+        Ok(ClosedPlans {
+            element_read: Some(ElementAt::Optional {
+                element: place(0, &element)?,
+                index,
+                present,
+                absent,
+            }),
             ..ClosedPlans::default()
         })
     }

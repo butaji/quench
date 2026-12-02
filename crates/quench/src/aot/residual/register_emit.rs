@@ -36,12 +36,13 @@ pub(super) fn held_of(value: ir::Value, rep: Rep) -> Held {
     }
 }
 
-/// `value` of rank `from` as rank `to` (never narrower).
+/// `value` of rank `from` as rank `to`: wider, or an int32 a binary64 holds where a relation proved it one
+/// (`Val::Optional`).
 pub(super) fn widen(b: &mut FunctionBuilder<'_>, value: ir::Value, from: u8, to: u8) -> ir::Value {
-    if from == to {
-        value
-    } else {
-        code::widen(b, value)
+    match from.cmp(&to) {
+        std::cmp::Ordering::Equal => value,
+        std::cmp::Ordering::Less => code::widen(b, value),
+        std::cmp::Ordering::Greater => code::narrow(b, value),
     }
 }
 
@@ -111,6 +112,9 @@ struct Registers<'v> {
     /// The home (a register, or a local past them) holding a closure whose static record a field step reads or writes, and that record's
     /// address: the closure's word for the row (`Emitter::statics`).
     record: Option<(usize, ir::Value)>,
+    /// The register a store writes `undefined` or `null` from into an int32-or-absent field, and its NaN
+    /// (`Emitter::absent_store`).
+    absent: Option<(usize, ir::Value)>,
 }
 
 impl Registers<'_> {
@@ -145,8 +149,12 @@ impl Homes for Registers<'_> {
         if let Some((_, record)) = self.record.filter(|(register, _)| *register == slot) {
             return Some((record, Rep::Word));
         }
+        if let Some((_, nan)) = self.absent.filter(|(register, _)| *register == slot) {
+            return Some((nan, Rep::Float64));
+        }
         let kind = self.before.get(slot)?;
-        if *kind == Val::Null {
+        // `null`'s word is 0, and `undefined`'s where a loose equality reads it (`heap::pointer_comparison`).
+        if matches!(kind, Val::Null | Val::Undefined) {
             return Some((code::constant(builder, self.pointer, 0), Rep::Word));
         }
         let (value, rep) = rep_of(read_slot(builder, self.vars, slot, kind));
@@ -258,6 +266,7 @@ impl Emitter<'_, '_> {
         };
         let plans = self.plans(pc, state, instruction)?;
         let record = self.statics(state, instruction)?;
+        let absent = self.absent_store(state, instruction)?;
         let after = self.after(pc)?;
         let this = self
             .kinds
@@ -272,6 +281,7 @@ impl Emitter<'_, '_> {
             pointer: self.module.pointer,
             registers: self.registers,
             record,
+            absent,
         };
         let stepped =
             closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| {
