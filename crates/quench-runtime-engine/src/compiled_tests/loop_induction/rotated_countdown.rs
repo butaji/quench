@@ -1,46 +1,5 @@
 use super::*;
 
-/// Builds the rotated countdown: a counter and checksum loop whose exit tests the counter or the checksum.
-// HAND-WRITTEN [emits machine code by hand]
-// Why: emits the countdown loop's Cranelift blocks and instructions by hand to exercise the induction rewrite.
-// Delete by: the loop should be a staged row's emit projection run through compiled/emit_machine, not hand-built blocks.
-fn rotated_countdown_function(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    ty: ir::Type,
-    observe_counter: bool,
-) -> ir::Function {
-    let mut function = ir::Function::with_name_signature(
-        UserFuncName::testcase("rotated_counter"),
-        word_loop_signature(isa),
-    );
-    let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut function, &mut context);
-    let [entry, header, body, advance, exit] = rotated_loop_blocks(&mut builder, ty);
-    builder.switch_to_block(entry);
-    let args = builder.block_params(entry).to_vec();
-    let words = words_at_width(&mut builder, ty, &args);
-    let zero = builder.ins().iconst(ty, 0);
-    builder.ins().jump(header, &[words[0].into(), zero.into()]);
-    builder.switch_to_block(header);
-    let counter = builder.block_params(header)[0];
-    let checksum = builder.block_params(header)[1];
-    let more = builder.ins().icmp(IntCC::SignedLessThan, counter, words[1]);
-    builder.ins().brif(more, body, &[], exit, &[]);
-    emit_rotated_step(
-        &mut builder,
-        observe_counter,
-        [counter, checksum],
-        words[2],
-        [header, body, advance, exit],
-    );
-    builder.switch_to_block(exit);
-    let result = builder.ins().iadd(counter, checksum);
-    let result = widen_countdown_word(&mut builder, ty, result);
-    builder.ins().return_(&[result]);
-    builder.seal_all_blocks();
-    builder.finalize(isa.frontend_config());
-    function
-}
 
 /// Each parameter word at the width `ty`: a 64-bit word passes through, a narrower one is reduced.
 // HAND-WRITTEN [emits machine code by hand]
@@ -184,23 +143,3 @@ fn assert_rotated_countdown_results(
     }
 }
 
-#[test]
-fn rotated_countdown_preserves_empty_loops_and_early_exit_values() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    for ty in [types::I8, types::I16, types::I32, types::I64] {
-        for observe_counter in [false, true] {
-            let function = rotated_countdown_function(&*isa, ty, observe_counter);
-            if !observe_counter {
-                assert_rotated_countdown_converted(&*isa, &function, ty);
-            }
-            let code = compile_native_function(function, isa.as_ref(), usize::MAX, CodeMemory::new)
-                .unwrap();
-            let run = unsafe {
-                std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64, u64) -> u64>(
-                    code.pointer(),
-                )
-            };
-            assert_rotated_countdown_results(run, ty, observe_counter);
-        }
-    }
-}

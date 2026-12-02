@@ -5,7 +5,7 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{
-    Atom, Constant, ControlFlowLayout, FieldLookup, Function, PropertyDefinitionMode,
+    Atom, Constant, FieldLookup, Function, PropertyDefinitionMode,
     WideInstruction,
 };
 
@@ -38,19 +38,6 @@ struct Hints {
     constant_names: Vec<Option<Atom>>,
 }
 
-/// Static call targets of every function of `program`, per PC.
-pub(crate) fn static_call_targets(
-    program: &quench_runtime::ResidualProgram,
-) -> Vec<Vec<StaticTargets>> {
-    let mut hints = Hints::new(program);
-    for id in 0..program.function_count() {
-        program.with_record(id, |function| hints.record(id, function));
-    }
-    hints.offsets.push(hints.captured.len());
-    (0..program.function_count())
-        .map(|id| program.with_record(id, |function| hints.targets(id, function)))
-        .collect()
-}
 
 /// Every register output retires the previous hypothesis before its new value is recorded.
 fn clear_written_hints<T>(hints: &mut [Option<T>], instruction: WideInstruction) {
@@ -124,59 +111,7 @@ impl Hints {
         self.captured[self.offsets[owner]..end].get(usize::from(instruction.capture_slot()))
     }
 
-    /// Observes the definitions of function `id`, in order.
-    fn record(&mut self, id: usize, function: &Function) {
-        let start = self.captured.len();
-        self.offsets.push(start);
-        self.parents.push(function.parent);
-        self.params.push(function.params);
-        self.captured
-            .resize(start + usize::from(function.locals), Candidates::new());
-        let mut definitions = vec![None; usize::from(function.registers)];
-        for instruction in function.instructions() {
-            self.note_store(start, function, instruction, &definitions);
-            let value = self.definition(id, instruction, &definitions);
-            clear_written_hints(&mut definitions, instruction);
-            if let Some(register) = instruction.defined_register() {
-                definitions[usize::from(register)] = value;
-            }
-            if instruction.op().control_flow_layout() != ControlFlowLayout::Fallthrough {
-                definitions.fill(None);
-            }
-        }
-    }
 
-    /// Notes the body a store of a closure names: a method's (`note_method`), a local's, or a
-    /// global's by name (a script root's function is both its global's and its same-named
-    /// slot's, which its functions capture).
-    fn note_store(
-        &mut self,
-        start: usize,
-        function: &Function,
-        instruction: WideInstruction,
-        definitions: &[Option<Definition>],
-    ) {
-        if !crate::compiled::meaning_compiled::writes_register_a(instruction) {
-            return;
-        }
-        let Some(Definition::Closure(target)) = definitions
-            .get(usize::from(instruction.register_a()))
-            .copied()
-            .flatten()
-        else {
-            return;
-        };
-        self.note_method(instruction, target, definitions);
-        if let Some(slot) = function
-            .stored_slot(instruction)
-            .and_then(|slot| self.captured[start..].get_mut(slot))
-        {
-            observe(slot, target);
-        }
-        if super::super::meaning_compiled::stores_name(instruction) {
-            observe(&mut self.named[instruction.atom_index() as usize], target);
-        }
-    }
 
     /// The atom that a method store names: a store to a register receiver, a field definition, or a method
     /// definition under a name.

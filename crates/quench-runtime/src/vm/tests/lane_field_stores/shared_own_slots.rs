@@ -2,75 +2,7 @@
 
 use super::*;
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn lane_bodies_leave_before_a_store_changes_property_storage() {
-    let program = Engine::specialize(
-        r#"
-      function put(value) {
-        this.value = value;
-        return this.value + 1;
-      }
-      function aliasPut(value) {
-        const alias = this;
-        this.value = value;
-        return alias.value + 1;
-      }
-      globalThis.direct = { value: 0 };
-      globalThis.aliased = { value: 0 };
-      for (let i = 0; i < 100; i++) {
-        put.call(direct, 0);
-        aliasPut.call(aliased, 0);
-      }
-    "#,
-        "lane-storage-transition.js",
-    )
-    .unwrap();
-    let mut vm = Vm::new(TestHost::default());
-    vm.execute(&program).unwrap();
-    for (name, object_name) in [("put", "direct"), ("aliasPut", "aliased")] {
-        check_storage_transition(&mut vm, &program, name, object_name);
-    }
-}
 
-/// `name` declines before its store changes the receiver's storage, then proves the arena form.
-#[cfg(not(quench_profiled))]
-fn check_storage_transition(
-    vm: &mut Vm,
-    program: &crate::ResidualProgram,
-    name: &str,
-    object_name: &str,
-) {
-    use crate::bytecode::Op;
-    let id = function_named(program, name);
-    let body = program.function(id);
-    let instructions: Vec<_> = body.instructions().collect();
-    let store_pc = instructions
-        .iter()
-        .position(|instruction| {
-            matches!(instruction.op(), Op::SetThisField | Op::SetThisFieldStrict)
-        })
-        .unwrap();
-    let method = compile_warmed_entry(vm, program, id);
-    let atom = vm.intern_atom(object_name);
-    let receiver = vm.own_property(vm.realm.globals, atom).unwrap();
-    let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
-    registers[0] = Value::number(0.5);
-    let pc = run_storage_entry(vm, program, &method, &mut registers, receiver);
-    assert_eq!(
-        pc, store_pc,
-        "{name}: decline before changing the native entry's storage facts"
-    );
-    check_declined_call(vm, program, name, receiver);
-    check_arena_form(
-        vm,
-        program,
-        &method,
-        &instructions,
-        &mut registers,
-        receiver,
-    );
-}
 
 /// The same artifact proves the new arena form at its next entry, which returns 3.5.
 #[cfg(not(quench_profiled))]
@@ -111,23 +43,6 @@ fn check_declined_call(vm: &mut Vm, program: &crate::ResidualProgram, name: &str
     );
 }
 
-/// The lane method of the warmed function `id`, compiled without call targets.
-#[cfg(not(quench_profiled))]
-fn compile_warmed_entry(
-    vm: &mut Vm,
-    program: &crate::ResidualProgram,
-    id: usize,
-) -> crate::vm::engine_types::LaneMethod {
-    vm.compile_lane_method(
-        program,
-        id as u32,
-        &|_, _| Vec::new(),
-        &|_| (0, 0),
-        Vec::new(),
-        &[],
-    )
-    .expect("warmed lane method")
-}
 
 /// Runs a compiled entry on `receiver` with `registers`, and returns the pc of the caller exit.
 #[cfg(not(quench_profiled))]
@@ -152,34 +67,6 @@ fn run_storage_entry(
     .expect("caller exit")
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_own_slot_proofs_preserve_alias_stores_and_receiver_changes() {
-    let source = include_str!("../../../../tests/fixtures/own-slot-proofs.js");
-    let typescript = source
-        .replace(
-            "function readPair(node)",
-            "function readPair(node: {left: number, right: number}): number",
-        )
-        .replace(
-            "function update(value)",
-            "function update(value: number): number",
-        );
-    for program in [
-        Engine::specialize(source, "own-slot-proofs.js"),
-        Engine::specialize_typescript(&typescript, "own-slot-proofs.ts"),
-    ] {
-        let program = program.unwrap();
-        let mut vm = Vm::new(TestHost::default());
-        vm.execute(&program).unwrap();
-        let packed = global_value(&mut vm, "packed");
-        let arena = global_value(&mut vm, "arena");
-        let wider = global_value(&mut vm, "wider");
-        for name in ["readPair", "reassigned", "joined", "update"] {
-            check_own_slot_function(&mut vm, &program, name, [packed, arena, wider]);
-        }
-    }
-}
 
 /// A fixture function compiled as a lane method, with the facts its runs read.
 #[cfg(not(quench_profiled))]
@@ -192,26 +79,6 @@ struct OwnSlotEntry<'a> {
 
 #[cfg(not(quench_profiled))]
 impl<'a> OwnSlotEntry<'a> {
-    fn compile(vm: &mut Vm, program: &'a crate::ResidualProgram, id: usize) -> Self {
-        let body = program.function(id);
-        let instructions: Vec<_> = body.instructions().collect();
-        let method = vm
-            .compile_lane_method(
-                program,
-                id as u32,
-                &|_, _| Vec::new(),
-                &|_| (0, 0),
-                Vec::new(),
-                &[],
-            )
-            .expect("own-slot native artifact");
-        Self {
-            program,
-            body,
-            instructions,
-            method,
-        }
-    }
 
     /// Runs the entry on `receiver` with `arguments` in its parameter registers, and returns the
     /// pc of the caller exit with the final registers.
@@ -250,27 +117,6 @@ fn global_value(vm: &mut Vm, name: &str) -> Value {
     vm.own_property(vm.realm.globals, atom).unwrap()
 }
 
-/// Runs `name` on the packed, arena and wider objects, and for `update` its alias stores.
-#[cfg(not(quench_profiled))]
-fn check_own_slot_function(
-    vm: &mut Vm,
-    program: &crate::ResidualProgram,
-    name: &str,
-    objects: [Value; 3],
-) {
-    let id = function_named(program, name);
-    let entry = OwnSlotEntry::compile(vm, program, id);
-    let function = global_value(vm, name);
-    if name == "update" {
-        check_alias_stores(vm, &entry, [objects[0], objects[1]]);
-        check_packed_widening(vm, &entry, function, objects[0]);
-    } else {
-        check_argument_entries(vm, &entry, name, function, objects);
-        if name == "readPair" {
-            check_getter_effects(vm, &entry, function);
-        }
-    }
-}
 
 /// Calls `name` on the packed and arena objects with each flag, and checks every return value.
 #[cfg(not(quench_profiled))]

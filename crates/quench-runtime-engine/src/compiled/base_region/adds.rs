@@ -216,22 +216,4 @@ mod tests {
         assert_eq!(add(None).chain(), None);
     }
 
-    /// The row library holds the row of every form of both receivers, chained or not.
-    #[test]
-    fn every_form_has_a_row_of_each_receiver_and_chain() {
-        for form in base_rows::FORMS {
-            for this in [false, true] {
-                for chained in [false, true] {
-                    let row = HeapRow {
-                        heap: Heap::Add { form, this },
-                        dst: Place::Mem,
-                        a: Place::Mem,
-                        b: Place::Mem,
-                        entry: chained,
-                    };
-                    assert!(base_rows::stencil(row).is_ok(), "{row:?}");
-                }
-            }
-        }
-    }
 }

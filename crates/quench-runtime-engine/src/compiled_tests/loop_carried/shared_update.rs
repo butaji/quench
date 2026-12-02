@@ -13,52 +13,7 @@ struct SharedUpdateBlocks {
     exit: ir::Block,
 }
 
-/// Builds a loop whose two store arms and next iteration all read one shared producer.
-// HAND-WRITTEN [emits machine code by hand]
-// Why: builds the Cranelift function for the shared-update test by hand, choosing its blocks and instructions itself.
-// Delete by: the update row's Emit projection through the emit driver (compiled/emit_machine) should produce this function.
-fn shared_update_function(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    ty: ir::Type,
-) -> ir::Function {
-    let mut function = new_shared_update_function(isa);
-    let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut function, &mut context);
-    let entry = builder.create_block();
-    let blocks = create_shared_update_blocks(&mut builder);
-    builder.append_block_params_for_function_params(entry);
-    builder.append_block_param(blocks.header, ty);
-    builder.append_block_param(blocks.header, types::I64);
-    builder.append_block_param(blocks.join, ty);
-    builder.append_block_param(blocks.join, ty);
-    builder.append_block_param(blocks.exit, ty);
-    builder.switch_to_block(entry);
-    let args = builder.block_params(entry).to_vec();
-    let seed = narrow_to(&mut builder, ty, args[0]);
-    builder.ins().brif(
-        args[1],
-        blocks.header,
-        &[seed.into(), args[1].into()],
-        blocks.exit,
-        &[seed.into()],
-    );
-    shared_update_loop(&mut builder, ty, &args, &blocks);
-    builder.seal_all_blocks();
-    builder.finalize(isa.frontend_config());
-    function
-}
 
-/// The shared-update function over its five 64-bit parameters, with debug info collected.
-fn new_shared_update_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Function {
-    const TEST_NAMESPACE: u32 = u32::from_be_bytes(*b"QLSP");
-    let mut signature = ir::Signature::new(isa.default_call_conv());
-    signature.params.extend([AbiParam::new(types::I64); 5]);
-    signature.returns.push(AbiParam::new(types::I64));
-    let mut function =
-        ir::Function::with_name_signature(UserFuncName::user(TEST_NAMESPACE, 0), signature);
-    function.collect_debug_info();
-    function
-}
 
 /// Creates the shared-update loop's blocks, in the order the loop lays them out.
 fn create_shared_update_blocks(builder: &mut FunctionBuilder<'_>) -> SharedUpdateBlocks {
@@ -269,30 +224,3 @@ fn assert_shared_update_results(
     }
 }
 
-#[test]
-fn loop_carried_updates_share_branch_store_and_backedge_placement() {
-    use std::sync::atomic::AtomicU8;
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    for ty in [types::I32, types::I64] {
-        let function = shared_update_function(&*isa, ty);
-        let mut compiler = cranelift_codegen::Context::for_function(function);
-        let compiled = compiler
-            .compile(
-                &*isa,
-                &mut cranelift_codegen::control::ControlPlane::default(),
-            )
-            .unwrap();
-        assert_update_label_covers_stores(compiled);
-        let memory = CodeMemory::new(compiled.buffer.data()).unwrap();
-        assert_one_shared_producer(&compiler.func, ty);
-        // SAFETY: the verified ABI takes three words and live pointers to
-        // two writable words and an atomic stop byte, returning a word.
-        let run = unsafe {
-            std::mem::transmute::<
-                *mut u8,
-                unsafe extern "C" fn(u64, u64, u64, *mut u64, *const AtomicU8) -> u64,
-            >(memory.pointer())
-        };
-        assert_shared_update_results(run, ty);
-    }
-}

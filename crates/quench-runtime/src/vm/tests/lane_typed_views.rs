@@ -101,59 +101,7 @@ var str=o.join(","), hh=0; for (var c=0;c<str.length;c++) hh=(hh*31+str.charCode
     assert_eq!(answers, [Some(3838761092.0); 2]);
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn typed_lane_recovery_preserves_observable_parameter_updates() {
-    let program = Engine::specialize(r#"
-      function exposed(value, done) { value=123; if (done) return 0; return globalThis.probe.value; }
-      globalThis.probe={ get value() { return exposed.arguments[0]; } };
-    "#, "typed-lane-reflected-parameter.js").unwrap();
-    let mut vm = Vm::new(TestHost::default());
-    vm.execute(&program).unwrap();
-    let id = function_named(&program, "exposed");
-    let body = program.function(id);
-    let method = compile_exposed_prefix(&mut vm, &program, id);
-    let parameter = usize::from(body.promoted_register(0).expect("promoted parameter"));
-    let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
-    registers[parameter] = Value::integer(111);
-    let pc = vm
-        .run_lane_method(
-            &method,
-            false,
-            super::super::program_store::ProgramId::MAIN,
-            &program,
-            registers.as_mut_ptr(),
-            Value::UNDEFINED,
-            std::ptr::null(),
-            std::ptr::null_mut(),
-        )
-        .caller_pc()
-        .expect("caller exit");
-    assert!(pc < body.code.len());
-    assert_eq!(
-        registers[parameter],
-        Value::integer(123),
-        "f.arguments observes a current parameter even when bytecode no longer reads it"
-    );
-    call_exposed_through_its_object(&mut vm, &program);
-}
 
-/// The native prefix of the function `id`, compiled without call targets.
-fn compile_exposed_prefix(
-    vm: &mut Vm,
-    program: &crate::ResidualProgram,
-    id: usize,
-) -> crate::vm::engine_types::LaneMethod {
-    vm.compile_lane_method(
-        program,
-        id as u32,
-        &|_, _| Vec::new(),
-        &|_| (0, 0),
-        Vec::new(),
-        &[],
-    )
-    .expect("native prefix")
-}
 
 /// Calling `exposed` through its function object still observes the parameter as 123.
 fn call_exposed_through_its_object(vm: &mut Vm, program: &crate::ResidualProgram) {

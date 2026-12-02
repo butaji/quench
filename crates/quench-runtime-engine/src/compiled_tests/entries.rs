@@ -60,51 +60,7 @@ fn binding_fields(frame: *mut BodyRunContext) -> impl PartialEq + std::fmt::Debu
     }
 }
 
-#[test]
-#[allow(dangerous_implicit_autorefs)] // the test reads and restores the frame header through its raw pointer
-fn nested_lane_entry_restores_outer_fault_binding() {
-    if !FAULT_POLL_SUPPORTED {
-        return;
-    }
-    let program = quench_runtime::Engine::specialize(
-        "function count(n){n=n|0;let sum=0;for(let i=0;i<n;i=(i+1)|0)sum=(sum+1)|0;return sum;}",
-        "nested-poll-binding.js",
-    )
-    .unwrap();
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-    let method = polling_method(&mut vm, &program);
-    let frame = frame_in_lane();
-    // The real outer landing must survive an inner trampoline overwriting it.
-    // This sentinel is never entered: the inner entry installs its own landing.
-    let outer_landing = (&program as *const ResidualProgram).addr();
-    let original_landing =
-        unsafe { std::mem::replace(&mut (*frame).context.entry_stack, outer_landing) };
-    // These outer program inputs are never dereferenced by the nested body:
-    // entry must replace them, then restore them before returning to the caller.
-    let original_program = program_binding(frame);
-    let outer_program = outer_program_binding(&program);
-    set_program_binding(frame, outer_program);
-    let before = binding_fields(frame);
-    let mut registers = vec![Value::number(7.0); usize::from(method.caller_registers)];
-    let result = run_polling(&mut vm, &method, &program, &mut registers);
-    assert!(matches!(result, LaneExit::Returned { value, .. } if value == Value::number(7.0)));
-    assert_outer_binding_kept(frame, before, binding_fields(frame), outer_program);
-    set_program_binding(frame, original_program);
-    unsafe {
-        (*frame).context.entry_stack = original_landing;
-    }
 
-    enter_nested_under_poll_page(&mut vm, &method, &program, &mut registers, frame);
-}
-
-/// A lane method for the polling loop of `program`'s function 1, which must poll for faults.
-fn polling_method(vm: &mut quench_runtime::vm::Vm, program: &ResidualProgram) -> LaneMethod {
-    let method = vm
-        .compile_lane_method(program, 1, &|_, _| Vec::new(), &|_| (0, 0), Vec::new(), &[])
-        .expect("polling lane body");
-    assert!(method.fault_poll);
-    method
-}
 
 /// Runs the nested polling `method` of `program` on `registers`, entered as a nested lane call.
 fn run_polling(

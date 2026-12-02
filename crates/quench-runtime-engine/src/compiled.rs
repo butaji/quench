@@ -232,8 +232,6 @@ use wasm_specializer::{WasmResidual, WasmSpecializer, WasmTierChoice};
 pub(crate) mod wasm_call_vm;
 /// The b-jit's Wasm codes equal the runtime's values (compile-time checks only).
 pub(crate) mod wasm_codes_check;
-#[cfg(test)]
-pub(crate) use lane_unit::static_call_targets;
 pub(crate) use lane_unit::{CallTarget, CalleeBinding, InlinedCall};
 /// `emit` with its guards exempt from the forced-deopt switch: the status dispatch of a call
 /// protocol is no speculation (`forced_miss::exempt`).
@@ -1023,12 +1021,10 @@ pub(crate) mod stencil_layout;
 
 /// Inside the core's test build the core already defines the `staged` files `layout.rs` mounts, so the
 /// layout is the core's own copies of the same files, at the names `layout.rs` gives them (the tests
-/// read `call_record`, `string_form` and the `layout_offsets` literals).
+/// read the `layout_offsets` literals).
 #[cfg(all(test, quench_runtime_core))]
 pub(crate) mod stencil_layout {
-    pub(crate) use quench_bjit::call_record;
     pub(crate) use quench_runtime::staged::layout_offsets::*;
-    pub(crate) use quench_runtime::staged::string_form;
 }
 
 /// The lane body compile a core record holds type-erased (`LaneBody::Compiling`, `LoopBody::Compiling`).
