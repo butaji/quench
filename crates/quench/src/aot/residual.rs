@@ -13,6 +13,7 @@ mod heap;
 mod heap_emit;
 #[path = "residual/host.rs"]
 mod host;
+mod inline;
 #[path = "residual/kinds.rs"]
 mod kinds;
 #[path = "residual/lower.rs"]
@@ -118,7 +119,17 @@ fn specialized_source(source: &str, name: &str) -> Result<quench_runtime::Residu
         crate::host::shared_vm::commonjs::WRAPPER_SUFFIX,
     ]
     .concat();
-    quench_runtime::Engine::specialize(&wrapped, name)
+    let typescript = Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .and_then(crate::host::shared_vm::typescript_files::TypeScriptFile::of_extension)
+        .is_some();
+    let specialized = if typescript {
+        quench_runtime::Engine::specialize_typescript(&wrapped, name)
+    } else {
+        quench_runtime::Engine::specialize(&wrapped, name)
+    };
+    specialized
         .map_err(|diagnostics| {
             diagnostics
                 .iter()

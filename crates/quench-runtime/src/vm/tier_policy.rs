@@ -72,6 +72,11 @@ pub struct Stitch {
     pub max_depth: usize,
 }
 
+/// The rounds the residual compiler unfolds calls in (`aot::residual::bodies::Bodies::unfolded`). Each round solves
+/// the program again over the bodies the last one spliced, so a call a callee made unfolds too (`queue`'s
+/// `checkPriorityAdd`). Bounded: a site's code grows by at most one callee bound per round.
+pub const RESIDUAL_UNFOLD_ROUNDS: usize = 2;
+
 /// Parts per thousand, the unit of a prior's share.
 pub const PER_MILLE: u64 = 1000;
 

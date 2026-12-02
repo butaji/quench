@@ -834,14 +834,22 @@ pub(super) fn analyze(program: &mut ResidualProgram) -> Result<Analysis, String>
         }
     };
     // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
-    let first = match super::bodies::Bodies::folded(program, &first) {
+    let mut solved = match super::bodies::Bodies::folded(program, &first) {
         Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
         None => first,
     };
-    match super::bodies::Bodies::unfolded(program, &first) {
-        Some(bodies) => Ok(analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)),
-        None => Ok(first),
+    // Each round unfolds the calls the last solution names, then solves the spliced bodies: a call a callee made
+    // unfolds in the next round (`tier_policy::RESIDUAL_UNFOLD_ROUNDS`).
+    for _ in 0..quench_runtime::vm::tier_policy::RESIDUAL_UNFOLD_ROUNDS {
+        let Some(bodies) = super::bodies::Bodies::unfolded(program, &solved) else {
+            break;
+        };
+        match analyze_bodies(program, bodies, &mut Vec::new()) {
+            Ok(next) => solved = next,
+            Err(_) => break,
+        }
     }
+    Ok(solved)
 }
 
 /// The kinds of `program` with its functions' instructions `bodies`.
