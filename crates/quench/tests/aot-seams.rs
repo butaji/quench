@@ -34,7 +34,7 @@ fn compile_with_profile(
         command.env("QUENCH_KEEP_SYMBOLS", "1");
     }
     let output = command
-        .args(["compile"])
+        .args(["compile", "--engine-fallback"])
         .arg(&entry)
         .arg("-o")
         .arg(&binary)

@@ -122,14 +122,12 @@ struct Variant {
     exit: i32,
 }
 
-/// What a strict compile made: a strict image; nothing, because the build-time run waits for
-/// input before reading any, which an image linked with support resumes (`Waits`, `aot::cli`);
-/// or nothing, because a build-time run read the named dynamic input, which strict images do
-/// not yet keep code for, and the compile links the program's support variant.
+/// What a strict compile made: a strict image; or nothing, because a build-time run waits for
+/// input or read a dynamic input, which no strict image keeps code for (`aot::jones` then tries
+/// the residual image).
 pub(super) enum Outcome {
     Image,
-    /// The answers each waiting run assumed, one run per set.
-    Waits(Vec<Answers>),
+    Waits,
     Dynamic,
 }
 
@@ -154,12 +152,7 @@ pub(super) fn compile(
     if variants.iter().all(|variant| variant.waits) {
         report["strict"] = json!({"status": "waits_for_input", "runs": variants.iter().map(|variant|
             variant.answers.iter().map(|(question, answer)| (question.key(), *answer)).collect::<Vec<_>>()).collect::<Vec<_>>()});
-        return Ok(Outcome::Waits(
-            variants
-                .into_iter()
-                .map(|variant| variant.answers)
-                .collect(),
-        ));
+        return Ok(Outcome::Waits);
     }
     if variants.iter().any(|variant| variant.waits) {
         report["strict"] = json!({"status": "dynamic_input", "input": WAITED_INPUT});

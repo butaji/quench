@@ -487,7 +487,7 @@ impl Val {
             (left, right) if optional(left, right, widen).is_some() => {
                 optional(left, right, widen).unwrap_or(Self::Top)
             }
-            (left, right) if number_optional(left, right).is_some() => {
+            (left, right) if std::env::var_os("QUENCH_NO_NUMOPT").is_none() && number_optional(left, right).is_some() => {
                 number_optional(left, right).unwrap_or(Self::Top)
             }
             // `undefined` joined into `null` or an object kind is a word 0 too, read only where it reads as `null` does.
@@ -520,7 +520,7 @@ impl Val {
             (left, right) if left.closures().is_some() && right.closures().is_some() => {
                 closures(left, right)
             }
-            (left, right) if left.array_sites().is_some() && right.array_sites().is_some() => {
+            (left, right) if std::env::var_os("QUENCH_NO_UNION").is_none() && left.array_sites().is_some() && right.array_sites().is_some() => {
                 let mut sites = left.array_sites().unwrap_or_default();
                 sites.extend(right.array_sites().unwrap_or_default());
                 sites.sort_unstable();
@@ -1012,7 +1012,8 @@ fn enter(
     let differs = |joined: &Val, before: Option<&Val>, after: Option<&Val>| match (before, after) {
         (Some(Val::Closure(a)), Some(Val::Closure(b))) => a != b,
         (None | Some(Val::Unset | Val::Top), _) | (_, None | Some(Val::Unset | Val::Top)) => false,
-        _ => *joined == Val::Top,
+        // A join the old analysis left at `Top` (an array union is that join, of several sites) splits the callee.
+        _ => matches!(joined, Val::Top | Val::Arrays(_)),
     };
     let clashes = params
         .iter()

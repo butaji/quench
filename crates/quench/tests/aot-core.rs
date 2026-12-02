@@ -13,7 +13,7 @@ fn compile(
     let report = directory.join(format!("{name}.json"));
     let output = Command::new(env!("CARGO_BIN_EXE_quench"))
         .env("QUENCH_AUDIT_WARN", "1")
-        .args(["compile"])
+        .args(["compile", "--engine-fallback"])
         .arg(entry)
         .arg("-o")
         .arg(&binary)

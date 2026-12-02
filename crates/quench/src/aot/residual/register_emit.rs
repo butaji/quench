@@ -450,24 +450,14 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
-    /// Whether a reached instruction other than `pc` continues to `target`.
-    fn other_edge(&self, pc: usize, target: usize) -> bool {
-        (0..self.code.len()).any(|from| {
-            from != pc
-                && self.kinds.states[from].is_some()
-                && super::field_cache::successors(&self.code, from).contains(&target)
-        })
-    }
-
     /// The conditional that runs next after `pc` (at its successor, or at a jump's target), when it tests `result` and
     /// no handler protects it.
     fn fused(&self, pc: usize, result: Register) -> Option<usize> {
         let next = *self.code.get(pc + 1)?;
         let at = match next.op() {
             Op::Jump => next.jump_target() as usize,
-            // A fallthrough into a join stays fused only while another edge reaches the join: alone, the join would
-            // have no predecessor, which Cranelift's phi pass rejects (`remove_constant_phis`).
-            _ if self.blocks[pc + 1].is_some() && self.other_edge(pc, pc + 1) => pc + 1,
+            // A fallthrough is not fused: the join it falls into can lose its only predecessor (Cranelift's phi pass
+            // then rejects it, `remove_constant_phis`).
             _ => return None,
         };
         let branch = *self.code.get(at)?;

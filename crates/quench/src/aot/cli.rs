@@ -1,4 +1,4 @@
-use super::{DependencyGraph, NativeImageInputs, NativeSupport, SourceManifest, variant};
+use super::{DependencyGraph, NativeImageInputs, NativeSupport, SourceManifest, jones, variant};
 use quench_runtime::{NativeImageSupport, NativeTarget};
 use serde_json::{Value, json};
 use std::{
@@ -17,7 +17,7 @@ pub(super) const WAIT_WORKER_OPTION: &str = "--wait-worker";
 #[cfg(unix)]
 const PRIVATE_BUILD_DIRECTORY_MODE: u32 = 0o700;
 
-const USAGE: &str = "quench compile ENTRY -o BINARY [--report FILE] [--profile experiment|release|iteration|aot-compact] [--sdk-report FILE] [--strict-aot] [--dynamic-source|--static-source] [--target-cpu x86-64-v2|x86-64-v3|armv8|armv8.2|native] [--target TRIPLE]";
+const USAGE: &str = "quench compile ENTRY -o BINARY [--report FILE] [--engine-fallback] [--profile experiment|release|iteration|aot-compact] [--sdk-report FILE] [--dynamic-source|--static-source] [--target-cpu x86-64-v2|x86-64-v3|armv8|armv8.2|native] [--target TRIPLE]";
 const RETAINED_SUPPORT: &[&str] = &[
     "unpruned Wasm frontend dependencies",
     "unpruned Node host support",
@@ -36,7 +36,7 @@ struct Options {
     report: Option<PathBuf>,
     sdk_report: Option<PathBuf>,
     profile: String,
-    strict: bool,
+    engine_fallback: bool,
     support: SourceSupport,
     target: NativeTarget,
 }
@@ -57,7 +57,7 @@ impl Options {
         let mut report = None;
         let mut sdk_report = None;
         let mut profile = None;
-        let mut strict = false;
+        let mut engine_fallback = false;
         let mut support = None;
         let mut target_cpu = None;
         let mut target_triple = None;
@@ -77,7 +77,7 @@ impl Options {
                         (&mut profile, &mut target_cpu, &mut target_triple),
                     )?;
                 }
-                "--strict-aot" => strict = true,
+                "--engine-fallback" => engine_fallback = true,
                 "--dynamic-source" | "--static-source" => {
                     set_once(
                         &mut support,
@@ -102,7 +102,7 @@ impl Options {
             report,
             sdk_report,
             profile,
-            strict,
+            engine_fallback,
             support: support.unwrap_or(SourceSupport::Automatic),
             target: NativeTarget::from_names(target_cpu.as_deref(), target_triple.as_deref())?,
         })
@@ -308,6 +308,9 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
     fs::write(output, bytes).map_err(|error| error.to_string())
 }
 
+/// Compiles the entry to `options.output`. The Typed-Jones gate (`aot::jones`) decides whether
+/// the program is pure: a pure program writes its replay or residual image. Any other program is
+/// refused, and writes nothing, unless `--engine-fallback` asks for the engine image.
 fn compile(options: Options) -> Result<(), String> {
     let entry = options
         .entry
@@ -328,14 +331,7 @@ fn compile(options: Options) -> Result<(), String> {
         SourceSupport::Static => Some(NativeImageSupport::Static),
         SourceSupport::Automatic => None,
     };
-    // A strict compile that reads a dynamic input falls back to full support: static support
-    // still retains the interpreter, which its link audit refuses (TOD-2196).
-    let variant = if options.strict {
-        variant::Variant::Full
-    } else {
-        variant::select(explicit, &graph)
-    };
-    let core = variant == variant::Variant::Core;
+    let variant = variant::select(explicit, &graph);
     let support = variant.image_support();
     let report_path = options.report.as_deref().map(absolute_output).transpose()?;
     if report_path.as_ref().is_some_and(|path| path.is_dir()) {
@@ -348,92 +344,156 @@ fn compile(options: Options) -> Result<(), String> {
         options.sdk_report.as_deref(),
     )?;
     let mut report = compile_report(&entry, &output, &options, variant, support, &graph);
-    reject_unresolved_requirements(&graph, support, report_path.as_deref(), &mut report)?;
     let work = BuildDirectory::new(output.parent().ok_or("output has no parent")?)?;
-    // Every compile first evaluates the program at build time: one that reads no dynamic input
-    // folds to a strict image, which links no support. One that reads a dynamic input links its
-    // support variant, and the report names the input; under `--strict-aot`, one that waits
-    // for input resumes from the wait in an image with support.
-    let mut waits = Vec::new();
-    match super::strict::compile(&entry, &output, &work.0, &mut report)? {
-        super::strict::Outcome::Image => {
-            report["status"] = json!("compiled");
-            report["support_variant"] = json!("strict");
-            report["execution_mode"] = json!("replay");
-            write_report(report_path.as_deref(), &report)?;
-            return Ok(());
+    let staged = work.0.join("image");
+    match jones::decide(&entry, &staged, &work.0, &graph, &mut report)? {
+        jones::Verdict::Replay | jones::Verdict::Residual => {
+            publish_pure(&entry, &staged, &output, report_path.as_deref(), &mut report)
         }
-        super::strict::Outcome::Waits(runs) if options.strict => waits = runs,
-        super::strict::Outcome::Waits(_) | super::strict::Outcome::Dynamic
-            if graph.files.len() == 1
-                && super::residual::compile(&entry, &output, &work.0, &mut report)? =>
-        {
-            report["status"] = json!("compiled");
-            report["support_variant"] = json!("residual");
-            report["execution_mode"] = json!("residual");
-            write_report(report_path.as_deref(), &report)?;
-            return Ok(());
+        jones::Verdict::Refused(reason) if options.engine_fallback => {
+            report["engine_fallback"] = json!({"requested": true, "declined": reason});
+            let images = EngineImage {
+                entry: &entry,
+                output: &output,
+                report_path: report_path.as_deref(),
+                options: &options,
+                variant,
+                graph: &graph,
+                work: &work,
+            };
+            engine_image(&images, manifest, &mut report)
         }
-        super::strict::Outcome::Waits(_) | super::strict::Outcome::Dynamic => {}
+        jones::Verdict::Refused(reason) => {
+            refuse(&entry, report_path.as_deref(), &mut report, &reason)
+        }
     }
-    super::image::capture_bootstrap(core, &graph, &mut manifest)?;
+}
+
+/// Publishes the pure image `staged` to `output`, with its report.
+fn publish_pure(
+    entry: &Path,
+    staged: &Path,
+    output: &Path,
+    report_path: Option<&Path>,
+    report: &mut Value,
+) -> Result<(), String> {
+    fs::rename(staged, output).map_err(|error| error.to_string())?;
+    report["status"] = json!("compiled");
+    write_report(report_path, report)?;
+    eprintln!("compiled {} -> {}", entry.display(), output.display());
+    Ok(())
+}
+
+/// Writes the refusal to the report and fails the compile, naming the reason.
+fn refuse(
+    entry: &Path,
+    report_path: Option<&Path>,
+    report: &mut Value,
+    reason: &str,
+) -> Result<(), String> {
+    report["status"] = json!("refused");
+    report["reason"] = json!(reason);
+    write_report(report_path, report)?;
+    Err(format!(
+        "quench compile refused {}: not Typed-Jones-pure: {reason}\n(--engine-fallback builds the engine image instead)",
+        entry.display()
+    ))
+}
+
+/// The paths and choices an engine image is built from.
+struct EngineImage<'a> {
+    entry: &'a Path,
+    output: &'a Path,
+    report_path: Option<&'a Path>,
+    options: &'a Options,
+    variant: variant::Variant,
+    graph: &'a DependencyGraph,
+    work: &'a BuildDirectory,
+}
+
+/// The engine image of the program, for `--engine-fallback`: the runtime and its sources, linked
+/// against the variant's support. The report records what the pure gate declined.
+fn engine_image(
+    images: &EngineImage<'_>,
+    mut manifest: SourceManifest,
+    report: &mut Value,
+) -> Result<(), String> {
+    let core = images.variant == variant::Variant::Core;
+    let support = images.variant.image_support();
+    reject_unresolved_requirements(images.graph, support, images.report_path, report)?;
+    super::image::capture_bootstrap(core, images.graph, &mut manifest)?;
     report["source_units"] = json!(manifest.units().len());
     report["archived_module_sources"] = json!(manifest.assets().modules.len());
     report["static_import_resolutions"] = json!(manifest.assets().imports.len());
     report["sdk_source_views"] = json!(manifest.assets().views.len());
-    let compiled = super::image::compile_sources(core, &graph, &entry, manifest)?;
+    let compiled =
+        super::image::compile_sources(core, images.graph, images.entry, manifest)?;
     if core {
         report["builtin_families"] = json!(compiled.builtin_families().bits());
     }
     report["native_code_units"] = json!(compiled.units.len());
     report["deferred_syntax_errors"] = json!(compiled.syntax_errors.len());
-    let images = work.0.join("images");
+    let images_directory = images.work.0.join("images");
     let inputs = compiled.emit(
-        &images,
-        &options.target,
+        &images_directory,
+        &images.options.target,
         super::compiler::ImageHost::of(core),
     )?;
     // A program that loads no native addon and nothing at run time needs no dynamic interface.
-    let inputs = without_unneeded_interface(&graph, inputs);
+    let inputs = without_unneeded_interface(images.graph, inputs);
     report["self_contained"] = json!(inputs.is_self_contained());
-    let native_entry = images.join(format!("{}.bin", super::compiler::NATIVE_ENTRY_UNIT));
+    let native_entry =
+        images_directory.join(format!("{}.bin", super::compiler::NATIVE_ENTRY_UNIT));
     let (inputs, held, saved_waits) = super::image::stage_image(
         core,
-        options.strict,
-        &graph,
-        &work.0,
+        false,
+        images.graph,
+        &images.work.0,
         &native_entry,
         inputs,
-        &waits,
-        &mut report,
+        &[],
+        report,
     )?;
-    let support_report = support_report_text(&options, support, &graph)?;
+    link_engine(images, inputs, held, &saved_waits, report)
+}
+
+/// Links the staged engine image with its support and publishes it, `engine_image`'s last step.
+fn link_engine(
+    images: &EngineImage<'_>,
+    inputs: NativeImageInputs,
+    held: Option<std::collections::BTreeSet<u32>>,
+    saved_waits: &[super::image::SavedWait],
+    report: &mut Value,
+) -> Result<(), String> {
+    let core = images.variant == variant::Variant::Core;
+    let support = images.variant.image_support();
+    let support_report = support_report_text(images.options, support, images.graph)?;
     let support = NativeSupport::from_cargo_report_with_support(&support_report, support)?;
     support.check_build()?;
     report["support_artifacts"] = support.report();
-    let staged = work.0.join("native-image");
+    let staged = images.work.0.join("native-image");
     let audit = super::image::link_image(
         core,
         &support,
         &inputs,
-        &work.0,
+        &images.work.0,
         &staged,
-        &graph,
+        images.graph,
         held,
-        &mut report,
+        report,
     )?;
     report["semantic_exports"] = json!(audit.semantic_exports());
     report["dynamic_interface"] = json!(audit.dynamic_interface);
     report["footprint_before_symbol_removal"] = json!(audit.footprint);
-    let dumps = super::image::dump_saved_waits(&staged, &saved_waits, &work.0, &mut report);
-    remove_offline_symbols_unless_kept(&staged, &mut report)?;
+    let dumps = super::image::dump_saved_waits(&staged, saved_waits, &images.work.0, report);
+    remove_offline_symbols_unless_kept(&staged, report)?;
     if !dumps.is_empty() {
         super::image_dump::append(&staged, &dumps)?;
     }
     report["native_dependencies"] = json!(super::image::native_dependencies(&staged)?);
     report["status"] = json!("compiled");
-    publish_image(&staged, &output, report_path.as_deref(), &report)?;
-    eprintln!("compiled {} -> {}", entry.display(), output.display());
+    publish_image(&staged, images.output, images.report_path, report)?;
+    eprintln!("compiled {} -> {}", images.entry.display(), images.output.display());
     Ok(())
 }
 

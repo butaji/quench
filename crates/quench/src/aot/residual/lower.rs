@@ -305,13 +305,9 @@ pub(super) fn functions(
     let mut context = FunctionBuilderContext::new();
     let mut provenance = Provenance::default();
     for (index, kinds) in &reached {
-        let (declared, signature) = module.declaration(*index)?.clone();
-        let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, declared);
-        let mut function = ir::Function::with_name_signature(name, signature);
-        let mut builder = FunctionBuilder::new(&mut function, &mut context);
-        provenance +=
-            super::emit::Emitter::new(&module, &mut data, &mut builder, *index, kinds)?.run()?;
-        builder.finalize(module.frontend);
+        let (function, emitted) =
+            emit_function(&module, &mut data, &mut context, *index, kinds)?;
+        provenance += emitted;
         let symbol = if *index == analysis.entry {
             "main".to_owned()
         } else {
@@ -397,4 +393,40 @@ impl Variables {
             builder.declare_var(ty)
         })
     }
+}
+
+/// The function `index` as a Cranelift function, with its provenance. A call the field table cannot summarize (the
+/// emitter reports it) makes the function re-emitted without the table: every call then kills every cached field.
+fn emit_function(
+    module: &Module<'_>,
+    data: &mut crate::aot::replay::Data,
+    context: &mut FunctionBuilderContext,
+    index: u32,
+    kinds: &FunctionKinds,
+) -> Result<(ir::Function, Provenance), String> {
+    match emit_with(module, data, context, index, kinds, true) {
+        Err(_) => emit_with(module, data, context, index, kinds, false),
+        emitted => emitted,
+    }
+}
+
+fn emit_with(
+    module: &Module<'_>,
+    data: &mut crate::aot::replay::Data,
+    context: &mut FunctionBuilderContext,
+    index: u32,
+    kinds: &FunctionKinds,
+    forwarding: bool,
+) -> Result<(ir::Function, Provenance), String> {
+    let (declared, signature) = module.declaration(index)?.clone();
+    let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, declared);
+    let mut function = ir::Function::with_name_signature(name, signature);
+    let mut builder = FunctionBuilder::new(&mut function, context);
+    let mut emitter = super::emit::Emitter::new(module, data, &mut builder, index, kinds)?;
+    if !forwarding {
+        emitter.fields = super::field_cache::FieldCache::off(emitter.code.len());
+    }
+    let provenance = emitter.run()?;
+    builder.finalize(module.frontend);
+    Ok((function, provenance))
 }

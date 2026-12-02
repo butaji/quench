@@ -31,13 +31,7 @@ impl FieldCache {
         catches: bool,
     ) -> Self {
         let n = code.len();
-        let empty = || Self {
-            active: false,
-            keys: Vec::new(),
-            makes: vec![None; n],
-            calls: vec![false; n],
-            avail: vec![BitSet::new(0); n],
-        };
+        let empty = || Self::off(n);
         let branches_by_table = code
             .iter()
             .any(|i| i.op().control_flow_layout() == ControlFlowLayout::BranchTable);
@@ -136,6 +130,17 @@ impl FieldCache {
         }
     }
 
+    /// A table that forwards nothing over `len` pcs: the emitter's fallback when a call it cannot summarize is emitted.
+    pub(super) fn off(len: usize) -> Self {
+        Self {
+            active: false,
+            keys: Vec::new(),
+            makes: vec![None; len],
+            calls: vec![false; len],
+            avail: vec![BitSet::new(0); len],
+        }
+    }
+
     /// The key index of the forwarded field `atom`, if it is one.
     pub(super) fn key(&self, atom: u32) -> Option<usize> {
         self.keys.binary_search(&atom).ok()
@@ -158,9 +163,9 @@ impl FieldCache {
     }
 }
 
-/// Whether a kind is an object pointer (a word, 0 for `null`), the representation a forwarded field holds.
+/// Whether a kind is an object pointer or `null` (a word, 0 for `null`): the representation a forwarded field holds.
 fn pointer(kind: &Val) -> bool {
-    matches!(kind, Val::Object(_) | Val::Ref(_))
+    matches!(kind, Val::Object(_) | Val::Ref(_) | Val::Nullish(_) | Val::Null)
 }
 
 /// The successors of the instruction at `pc` that the emitter continues to (none where it returns).
