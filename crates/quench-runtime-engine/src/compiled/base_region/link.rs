@@ -506,6 +506,8 @@ fn row_exits(
         .collect()
 }
 
+/// Links a region's planned rows: its entry, its body's rows, and its leaves, placed behind the body in the order the
+/// leave rows, then each stub's rows and jump (`place_stubs`), then the proven entry's.
 pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, String> {
     let starts = row_starts(planned);
     let parts = body_parts(planned, &starts);
@@ -515,8 +517,7 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
     let proven = Proven::new(layout, &entry);
     let (mut leaves, failed) = Leaves::open(layout)?;
     let targets = branch_targets(layout, &mut leaves, &starts, &parts, n, g)?;
-    let (body_exits, routines) = exit_targets(layout, &body, (g, g + n), &mut leaves)?;
-    certify_exits(layout, &body_exits);
+    let (body_exits, routines) = certified_exits(layout, &body, (g, n), &mut leaves)?;
     let stubs = link_stubs(layout, planned, g, &starts)?;
     let (holes, proven_at) = hole_words(&entry, &body, leaves.0.len(), &stubs, &proven);
     let failed_row = g + n + failed;
@@ -525,7 +526,6 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
     let jumps = place_stubs(&mut rows, &stubs, &jump, &holes, failed_row);
     let proven_row = rows.len();
     place_proven(&proven, &mut rows, &holes, proven_at)?;
-    // Behind the body: the leave rows, then each stub's rows and jump (`place_stubs`), then the proven entry's.
     let (code, offsets, thunk, sites) = place_linked(
         layout,
         &entry,
@@ -545,6 +545,18 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
         symbols: sites,
         number_guards: proven.as_ref().map_or(u64::MAX, |_| guard_mask(&entry)),
     })
+}
+
+/// The body's exit targets and routines (`exit_targets`), certified for the b-jit exits census (`checks_certificate::b_jit_exits`).
+fn certified_exits(
+    layout: &Layout,
+    body: &[&Planned],
+    (g, n): (usize, usize),
+    leaves: &mut Leaves,
+) -> Result<(Vec<Vec<Target>>, Vec<Vec<u8>>), String> {
+    let (body_exits, routines) = exit_targets(layout, body, (g, g + n), leaves)?;
+    certify_exits(layout, &body_exits);
+    Ok((body_exits, routines))
 }
 
 /// Certifies the body's exit count for the b-jit exits census (`checks_certificate::b_jit_exits`).
