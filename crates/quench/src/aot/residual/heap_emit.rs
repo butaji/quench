@@ -543,6 +543,21 @@ impl Emitter<'_, '_> {
         };
         let object = self.allocate(pc, self.module.analysis.object_bytes(class));
         self.tag(object, class);
+        // The fields its prototype holds `null` for start as `null` (`heap::Facts::defaults`).
+        let facts = &self.module.analysis.facts;
+        let defaults = facts
+            .defaults
+            .get(class as usize)
+            .into_iter()
+            .flatten()
+            .filter_map(|atom| facts.field(class, *atom))
+            .map(|(index, kind)| (self.module.analysis.field_offset(class, index), kind.clone()))
+            .collect::<Vec<_>>();
+        for (offset, kind) in defaults {
+            let null = code::constant(self.b, self.module.pointer, 0);
+            let place = super::object_emit::place(offset, &kind)?;
+            quench_layers::engine::closed::field_write(self.b, object, place, null);
+        }
         self.call_function(state, class, None, Some(object), window)?;
         Ok(Held::Pointer(object))
     }
