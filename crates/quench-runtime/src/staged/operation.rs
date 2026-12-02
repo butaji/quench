@@ -104,7 +104,7 @@ pub enum Operation<W, P> {
     /// decodes to it; a stencil row builds it. Leaves at the miss edge where the add declines.
     #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
     AddSite {
-        records: W,
+        records: W,  // AUDIT(TOD-2545 #58) open work order (do it, then delete this comment; never delete it unfixed): delete this allow and every other dead_code allow in this file, then cargo check quench-runtime and keep only the allows the compiler still flags.
         object: W,
         edge: add::Edge<W>,
         link: Option<W>,

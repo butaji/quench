@@ -723,7 +723,7 @@ fn module_body(program: &ResidualProgram) -> Result<u32, String> {
     let code: Vec<WideInstruction> = program.function(0).instructions().collect();
     match code.as_slice() {
         [make, rest @ ..]
-            if make.op() == Op::MakeClosure
+            if make.op() == Op::MakeClosure  // AUDIT(TOD-2539 #71b) open work order (do it, then delete this comment; never delete it unfixed): Decode this MakeClosure test via Operation/Meaning (TOD-2514) instead of comparing the raw Op.
                 && rest
                     .iter()
                     .all(|i| matches!(i.op(), Op::LoadConst | Op::Return)) =>

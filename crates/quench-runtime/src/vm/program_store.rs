@@ -313,7 +313,7 @@ impl JitCodeCacheBudget {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone)]  // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): delete this parallel tier enum; use the one TierState transition table in vm/tier_machine.rs for JS tiers.
 pub enum JsTierState {
     Hot {
         observations: u8,
@@ -569,7 +569,7 @@ impl JitTierManager {
     /// compile was claimed without an artifact (it failed, or the budget refused it). A module
     /// still waiting to compile whole runs interpreted until then: a short use (an npm
     /// package's one source-map parse) runs faster in the interpreter than through root
-    /// compiles, and a long one would throw them away at its whole compile.
+    /// compiles, and a long one would throw them away at its whole compile.  // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): derive this from one match on (tier, policy) shared with the tier table, not separate checks.
     fn wasm_promotes_roots(&self, policy: WasmModuleCompile) -> bool {
         !self.wasm_module_declined()
             && (policy == WasmModuleCompile::NEVER || !self.wasm_module_selective())

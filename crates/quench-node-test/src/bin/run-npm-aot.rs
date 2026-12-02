@@ -21,7 +21,7 @@ fn digest(bytes: &[u8]) -> String {
 fn read_json(path: &Path) -> Result<Value, String> {
     serde_json::from_slice(&fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?)
         .map_err(|e| format!("{}: {e}", path.display()))
-}
+}  // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): move to one shared sha256 digest helper also used by run-npm.rs:101 and delete this copy.
 fn success(observation: &CaseObservation) -> bool {
     observation.exit_code == Some(0) && observation.signal.is_none() && !observation.timed_out
 }

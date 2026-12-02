@@ -39,7 +39,7 @@ fn capture_row<const D: u8>(s: S) -> Out {
 /// A store of the value operand (hole 0) into the same capture slot (holes 1 and 2), where the
 /// run's slots admit every direct store; a hit continues at TAKEN. The value operand is the frame's
 /// destination place, which this row instantiates as `A`'s place.
-#[inline(always)]
+#[inline(always)]  // AUDIT(TOD-2539 #43) open work order (do it, then delete this comment; never delete it unfixed): Merge this with its read counterpart into one row generic over `<const WRITE: bool>`; delete the duplicate body.
 fn capture_set_row<const A: u8>(s: S) -> Out {
     let mut stage = StencilStage::from_hole(HOLE_A);
     let mut frame = Places::new::<A, A, 0>(s);
@@ -75,7 +75,7 @@ fn env_row<const D: u8>(s: S) -> Out {
 
 /// A store of the value operand (hole 0) into the same slot of an initialized binding. Its caller proved the value
 /// no heap reference (`base_region::steps::plan_fast`), so the environment's write barrier has nothing to record.
-#[inline(always)]
+#[inline(always)]  // AUDIT(TOD-2539 #43) open work order (do it, then delete this comment; never delete it unfixed): Merge this with its env read counterpart into one row generic over `<const WRITE: bool>`; delete the duplicate body.
 fn env_set_row<const A: u8>(s: S) -> Out {
     let mut stage = StencilStage::from_hole(HOLE_A);
     let mut frame = Places::new::<A, A, 0>(s);
@@ -204,7 +204,7 @@ fn callee_capture_row<const D: u8>(s: S) -> Out {
 
 /// The first operand (hole 1) stored to the initialized global lexical binding at the address in hole 2, as the staged
 /// `GlobalWrite` of that binding (`PlannedPlaces::global_write`): the binding is read live, then its cell is one write.
-#[inline(always)]
+#[inline(always)]  // AUDIT(TOD-2539 #43) open work order (do it, then delete this comment; never delete it unfixed): Merge this with the lexical read row into one row generic over `<const WRITE: bool>`; delete the duplicate body.
 fn lexical_write_row<const A: u8>(s: S) -> Out {
     let mut stage = StencilStage::from_hole(0);
     let mut frame = Places::new::<0, A, 0>(s);

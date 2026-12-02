@@ -138,7 +138,7 @@ pub(crate) struct IpcChannel {
     completed: VecDeque<(RootId, bool)>,
     reference: Option<bool>,
     counted_references: CountedReferences,
-    disconnected: bool,
+    disconnected: bool,  // AUDIT(TOD-2543 #56b) open work order (do it, then delete this comment; never delete it unfixed): replace with Phase::Closed { reported: bool } and delete this bool.
 }
 
 #[derive(Default)]
@@ -653,7 +653,7 @@ fn coded_error(
     code: &str,
     message: &str,
 ) -> Result<RootId, RootedError> {
-    let error = plain_coded(context, Plain::Error, code, message)?;
+    let error = plain_coded(context, Plain::Error, code, message)?; // AUDIT(TOD-2544 #18) open work order (do it, then delete this comment; never delete it unfixed): delete this wrapper; call throw_coded(class, code, message) over node_errors_shared_vm/codes.rs
     Ok(error)
 }
 

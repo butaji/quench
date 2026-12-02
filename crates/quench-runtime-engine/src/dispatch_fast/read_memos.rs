@@ -42,7 +42,7 @@ pub(super) unsafe fn call_read_in_lane(
         // SAFETY: a capture-read target of the running program.
         CallEntry::ReadsCapture => unsafe { read_capture_in_lane(vm, target) },
         // SAFETY: as for `LeafRead::of`.
-        _ => unsafe { LeafRead::of(target) }?.run(vm, code, arguments, this),
+        _ => unsafe { LeafRead::of(target) }?.run(vm, code, arguments, this),  // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): read the leaf class stored in ScriptCallTarget at link time instead of calling LeafRead::of, which scans 18 handler pointers per call.
     }
 }
 
@@ -117,7 +117,7 @@ pub(super) unsafe fn read_answer_in_lane(
     unsafe { call_read_in_lane(cx, target, arguments, this) }
 }
 
-/// Every bound own-field read (`own_formed_handler`), of `this` and of a register.
+/// Every bound own-field read (`own_formed_handler`), of `this` and of a register.  // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): classify each bound handler once at link time into the class stored in ScriptCallTarget; delete this per-call scan.
 pub(super) fn own_bound_handlers() -> [*const (); OWN_FORMS.len() + OWN_FORMS.len()] {
     if cfg!(not(feature = "jit")) {
         return [std::ptr::null(); OWN_FORMS.len() + OWN_FORMS.len()];

@@ -11,7 +11,7 @@ use crate::modules::js::{
 use quench_runtime::{RootId, RootedError};
 
 /// Bits both states share (`internal/streams/utils`).
-pub(crate) const OBJECT_MODE: u32 = 1 << 0;
+pub(crate) const OBJECT_MODE: u32 = 1 << 0;  // AUDIT(TOD-2543 #71e) open work order (do it, then delete this comment; never delete it unfixed): make the stream lifecycle a Rust enum and derive these bit constants as its projection, not the authority.
 pub(crate) const ERROR_EMITTED: u32 = 1 << 1;
 pub(crate) const AUTO_DESTROY: u32 = 1 << 2;
 pub(crate) const EMIT_CLOSE: u32 = 1 << 3;

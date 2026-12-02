@@ -108,7 +108,7 @@ macro_rules! row_catalog {
 }
 
 /// The whole catalog, handed to `$consumer` with `$args` ahead of its `heap { .. } number { .. }` body.
-#[macro_export]
+#[macro_export]  // AUDIT(TOD-2539 #65) open work order (do it, then delete this comment; never delete it unfixed): Make this one Operation catalog emit the meaning arm, heap-row table and stencil dispatch; heap_rows, numeric and key_rows consume it.
 macro_rules! catalog {
     ($consumer:ident ($($args:tt)*)) => {
         $consumer! { $($args)*

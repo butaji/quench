@@ -119,7 +119,7 @@ fn closure(
 ) -> Outcome {
     let data = c.array_rooted(captures)?;
     c.host_function_with_data(operation, data)
-}
+} // AUDIT(TOD-2544 #5) open work order (do it, then delete this comment; never delete it unfixed): use js::number_option and delete this per-file number copy
 
 fn capture(c: &mut Context<'_>, index: usize) -> Outcome {
     let data = c.host_function_data()?;

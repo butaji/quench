@@ -563,7 +563,7 @@ pub(crate) fn view_bytes(
 fn invalid_argument(c: &mut Context<'_>, message: &str) -> RootedError {
     let error = c.type_error_rooted(message).and_then(|error| {
         super::node_errors_shared_vm::decorate_type_error(
-            c,
+            c, // AUDIT(TOD-2544 #18) open work order (do it, then delete this comment; never delete it unfixed): delete this wrapper; call throw_coded(class, code, message) over node_errors_shared_vm/codes.rs
             error,
             crate::modules::codes::INVALID_ARG_TYPE,
         )?;

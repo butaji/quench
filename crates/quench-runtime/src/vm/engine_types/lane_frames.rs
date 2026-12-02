@@ -51,7 +51,7 @@ impl LaneStack {
     #[inline]
 
     pub fn forget_noted(&self) {
-        self.noted.iter().for_each(|noted| noted.set(None));
+        self.noted.iter().for_each(|noted| noted.set(None));  // AUDIT(TOD-2538 #48) open work order (do it, then delete this comment; never delete it unfixed): delete the noted/linked memo clearing; link-time slots make the per-collection forget unnecessary.
         self.linked
             .iter()
             .for_each(|linked| linked.set((0, Value::UNDEFINED)));

@@ -67,7 +67,7 @@ pub use wasm_fields::{TableTarget, TableWords, WasmGcFields, WasmGcRecord, WasmT
 static PROTOTYPE_LAYOUT_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 /// The current `PROTOTYPE_LAYOUT_EPOCH`.
-#[inline(always)]
+#[inline(always)]  // AUDIT(TOD-2538 #12) open work order (do it, then delete this comment; never delete it unfixed): delete this counter and its advance sites (no production reader); keep the retirement reset in advance_prototype_layout_epoch.
 pub(crate) fn prototype_layout_epoch() -> u64 {
     PROTOTYPE_LAYOUT_EPOCH.load(Ordering::Relaxed)
 }

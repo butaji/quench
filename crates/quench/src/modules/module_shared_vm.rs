@@ -636,7 +636,7 @@ fn resolve_package_json(base: &PackageBase, specifier: &str) -> Option<PathBuf> 
             return None;
         }
     }
-}
+} // AUDIT(TOD-2544 #10) open work order (do it, then delete this comment; never delete it unfixed): delete this; use the same Specifier enum (Bare|Relative|Absolute|FileUrl) from import_location.rs as CJS
 
 fn package_scope(path: &std::path::Path) -> Option<PathBuf> {
     let mut directory = if path.is_dir() {

@@ -144,7 +144,7 @@ fn required_timeout() -> Result<std::time::Duration, String> {
         .filter(|timeout_ms| *timeout_ms > 0)
         .ok_or_else(|| {
             "TEST262_TEST_TIMEOUT_MS must be set to a positive timeout in milliseconds".to_string()
-        })?;
+        })?;  // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): delete and call the shared runner_support::required_timeout_ms (runner_support.rs:143) converted to Duration.
     Ok(std::time::Duration::from_millis(timeout_ms))
 }
 
@@ -201,7 +201,7 @@ fn test262_root() -> PathBuf {
     env::var_os("TEST262_DIR")
         .map(PathBuf::from)
         .or_else(|| {
-            let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));  // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): replace with the shared runner_support::test262_root; keep the CARGO_MANIFEST_DIR fallback only if it is the one shared behavior.
             manifest
                 .parent()
                 .and_then(|p| p.parent())
@@ -357,7 +357,7 @@ fn dispatch_one(
 }
 
 fn dispatch_with_timeout(harness_root: &Path, fixture: TestSource) -> Result<TestOutcome, String> {
-    let harness_root = harness_root.to_path_buf();
+    let harness_root = harness_root.to_path_buf();  // AUDIT(TOD-2545 #60) open work order (do it, then delete this comment; never delete it unfixed): route this timeout run through the one shared bounded-run primitive (argv, timeout, stderr to status plus output).
     let (sender, receiver) = std::sync::mpsc::channel();
     let handle = thread::Builder::new()
         .stack_size(quench_runtime::WORKER_STACK_SIZE)

@@ -165,7 +165,7 @@ impl TraceState {
                     .enabled
                     .values()
                     .any(|entry| entry.categories.iter().any(|name| name == category))
-        })
+        }) // AUDIT(TOD-2544 #17) open work order (do it, then delete this comment; never delete it unfixed): the trace channel registry must derive its names from crates/quench-runtime/src/vm/switches.rs, not a second list
     }
 
     fn timestamp(&self) -> u64 {
