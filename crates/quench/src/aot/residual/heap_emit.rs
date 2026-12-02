@@ -412,27 +412,10 @@ impl Emitter<'_, '_> {
                     sealed::Held::Int32,
                 )));
             }
-            // `new Array()` builds no element: its length is 0, as `[]`'s is.
-            let length = match self
-                .module
-                .analysis
-                .bodies
-                .code(site.0)
-                .get(site.1 as usize)
-            {
-                Some(built)
-                    if built.op().immediate_layout()
-                        == quench_runtime::bytecode::ImmediateLayout::ConstructCountAndFlags =>
-                {
-                    0
-                }
-                Some(literal) => match quench_runtime::staged::Allocation::decode(*literal, &[]) {
-                    Some((_, quench_runtime::staged::Allocation::Array { length, .. })) => length,
-                    _ => return Err("a length of no array literal".into()),
-                },
-                None => return Err("a length of no array literal".into()),
-            };
-            let length = code::constant(self.b, ir::types::I32, i64::from(length));
+            let analysis = &self.module.analysis;
+            let length = super::heap::literal_length(&analysis.bodies, &analysis.facts, site)
+                .ok_or("a length of no array literal")?;
+            let length = code::constant(self.b, ir::types::I32, length as i64);
             return Ok(FieldAt::Known(Some((length, Rep::Int32))));
         }
         // An intrinsic of `Math` no store replaced: a constant's Number, or a function the build holds whole.
@@ -509,12 +492,40 @@ impl Emitter<'_, '_> {
         let holds = match (value.held_rank(), field.held_rank()) {
             (Some(from), Some(to)) => from <= to,
             (None, None) => value.is_pointer() && field.is_pointer(),
-            _ => false,
+            // `undefined` or `null` in an int32-or-absent field is its NaN (`absent_store`).
+            _ => super::emit::absent(&value) && matches!(field, Val::Optional(..)),
         };
         if !holds {
             return Err(format!("a store of {value:?} to a field of {field:?}"));
         }
         Ok(StoreAt::Sealed(place))
+    }
+
+    /// The register a named store writes `undefined` or `null` from into an int32-or-absent field (`Val::Optional`),
+    /// and NaN, the word the field holds it as: the store's row reads that word for the register (`Homes::read`).
+    pub(super) fn absent_store(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<Option<(usize, ir::Value)>, String> {
+        if !instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
+            return Ok(None);
+        }
+        let value = kinds::register(state, instruction.register_a())?;
+        if !super::emit::absent(&value) {
+            return Ok(None);
+        }
+        let target = match super::heap::written_object(instruction) {
+            Some(register) => kinds::register(state, register)?,
+            None => self.kinds.this.clone(),
+        };
+        if target.class().is_none() && !matches!(target, Val::Union(_)) {
+            return Ok(None);
+        }
+        let (_, field) = self.field_of(&target, instruction.atom_index())?;
+        Ok(matches!(field, Val::Optional(..)).then(|| {
+            (usize::from(instruction.register_a()), code::number(self.b, f64::NAN))
+        }))
     }
 
     /// A construction of a known function: an object of its class from the arena, which the
@@ -534,7 +545,7 @@ impl Emitter<'_, '_> {
                 return Ok(Held::Number(time, kinds::RANK_NUMBER));
             }
             // `new Array()` and `new Object()`: the literals `[]` and `{}` of this site (`heap::construct`).
-            Val::Constructor(Intrinsic::Array) => return Ok(Held::Pointer(self.array_at(pc, 0))),
+            Val::Constructor(Intrinsic::Array) => return self.holes(pc).map(Held::Pointer),
             Val::Constructor(Intrinsic::Object) => return Ok(Held::Pointer(self.object_at(pc)?)),
             Val::Constructor(intrinsic) => {
                 return Ok(Held::Pointer(self.failure(pc, state, intrinsic, window)?))

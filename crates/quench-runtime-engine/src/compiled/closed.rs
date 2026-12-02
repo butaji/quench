@@ -125,6 +125,15 @@ pub enum ElementAt {
         element: staged::sealed::Place,
     },
     Known(ir::Value, Rep),
+    /// The element at a key that is an int32 in the literal's bounds or absent (`undefined` or `null`, which name no
+    /// element, so the read is `undefined`): the word at `index` (the key's int32, 0 where it is absent, which every
+    /// literal of a word holds), and `absent`, the word the result holds for `undefined`, where `present` is false.
+    Optional {
+        element: staged::sealed::Place,
+        index: ir::Value,
+        present: ir::Value,
+        absent: ir::Value,
+    },
 }
 
 /// A slot of an environment record (`ClosedPlans::slot`): the record `links` parent links out from `record` (each
@@ -235,7 +244,8 @@ impl ClosedPlans {
             Some(
                 ElementAt::Sealed(place)
                 | ElementAt::Indexed(place)
-                | ElementAt::Through { element: place, .. },
+                | ElementAt::Through { element: place, .. }
+                | ElementAt::Optional { element: place, .. },
             ) => {
                 return Some((word, held_rep(place.held)));
             }
@@ -625,6 +635,17 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 };
                 let address = staged::sealed::element(stage, array, index);
                 Some(staged::sealed::read(stage, address, place))
+            }
+            ElementAt::Optional {
+                element,
+                index,
+                present,
+                absent,
+            } => {
+                let array = self.word(stage, base);
+                let address = staged::sealed::element(stage, array, index);
+                let word = staged::sealed::read(stage, address, element);
+                Some(stage.select(present, word, absent))
             }
             ElementAt::Through { values, element } => {
                 let array = self.word(stage, base);
