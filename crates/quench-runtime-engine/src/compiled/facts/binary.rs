@@ -117,6 +117,23 @@ fn relation_proves_numbers(types: &mut [Type], instruction: WideInstruction) {
     }
 }
 
+/// The result type of a bitwise operator: its operands are proven Numbers (`ToInt32` of any Number runs natively; anything
+/// else leaves), and the result is an int32 range where the operator's result is int32 for the constant operand.
+fn bitwise_result(
+    types: &mut [Type],
+    constants: &[Constant],
+    bitwise: NumberBitwise,
+    operands: [quench_runtime::bytecode::Operand; 2],
+) -> Type {
+    prove_number(types, operands);
+    let range = ranges::bitwise(&ranges::lookup(types, constants), bitwise, operands);
+    if bitwise.result_is_int32(constant_number(constants, operands[1])) {
+        Type::int(range)
+    } else {
+        Type::NUMBER
+    }
+}
+
 /// The result type of a numeric operator on Numbers, whose operands it proves Numbers
 /// (`prove_number`) where the operator leaves for any other.
 fn number_result(
@@ -131,16 +148,7 @@ fn number_result(
         return Some(Type::int(range));
     }
     if let Some(bitwise) = NumberBitwise::from_js_instruction(op, operator) {
-        // ToInt32 of any Number runs natively; anything else leaves.
-        prove_number(types, operands);
-        let range = ranges::bitwise(&ranges::lookup(types, constants), bitwise, operands);
-        return Some(
-            if bitwise.result_is_int32(constant_number(constants, operands[1])) {
-                Type::int(range)
-            } else {
-                Type::NUMBER
-            },
-        );
+        return Some(bitwise_result(types, constants, bitwise, operands));
     }
     if NumberArithmetic::from_js_instruction(op, operator).is_some() {
         prove_number(types, operands);
