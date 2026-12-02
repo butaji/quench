@@ -117,6 +117,9 @@ fn selector_filter(
 
 /// Replaces each string-case selector of `records` (decoded as `decoded`) whose constants
 /// admit a filter with the filtered selector, and returns the filters the records point into.
+// HAND-WRITTEN [Meaning StringCaseIndex]
+// Why: matches the StringCaseIndex meaning by hand to pick string-case filters for each record.
+// Delete by: a string-case meaning query on the staged row (staged/strings.rs) should produce these filters.
 pub(crate) fn specialize(
     heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     constants: &[Value],

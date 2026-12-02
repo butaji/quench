@@ -6,6 +6,9 @@ const MAX_COPY_CHAIN: usize = 8;
 
 /// The view a body's loop arrays take: the typed kind the element records of `function`'s own code were switched to
 /// (`quickened_typed_kind`), else dense. A typed array read in a loop then holds its view, not a dense proof that leaves.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite; dispatches per opcode or row]
+// Why: matches the element access rows by hand to pick the views each body's element reads and writes use.
+// Delete by: an element view query on the staged row (staged/element_rows.rs) should answer per row, replacing this lookup chain.
 pub(crate) fn body_views(
     vm: &Vm,
     function: u32,
@@ -96,6 +99,9 @@ pub(crate) fn typed_reads(
 
 /// The observed typed element read at `at`, where the access is a typed element row of its caller's
 /// record in `view`.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite; dispatches per opcode or row]
+// Why: matches ElementRead and ElementWrite to build a typed observed read from the caller record, deciding reads by opcode.
+// Delete by: an element access query on the staged row (staged/element_rows.rs) gives reads and kind, so this match is removed.
 fn typed_element_read(
     view: &quench_runtime::vm::engine_types::LaneView,
     at: usize,
@@ -128,6 +134,9 @@ fn typed_element_read(
 }
 
 /// The registers a sole `Move` copied into, with the source each copies (a register written once).
+// HAND-WRITTEN [Operation Move]
+// Why: matches the Move operation by hand to map each copied register to its source for the lane unit.
+// Delete by: a reads query on the staged Move row (staged/effects.rs) gives the copy source, replacing this match.
 fn copy_sources(
     unit: &super::lane_unit::Unit,
 ) -> std::collections::HashMap<quench_runtime::bytecode::Register, quench_runtime::bytecode::Register>
@@ -210,6 +219,9 @@ fn same_array_accesses(
 }
 
 /// The array an element access reads or writes, and whether it reads.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
+// Why: matches ElementRead and ElementWrite to pull out the array base and read flag, instead of asking the row.
+// Delete by: a base query on the staged row (staged/element_rows.rs) returns the register and direction, replacing this match.
 fn access_base(
     instruction: quench_runtime::bytecode::WideInstruction,
 ) -> Option<(quench_runtime::bytecode::Register, bool)> {

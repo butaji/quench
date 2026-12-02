@@ -436,6 +436,9 @@ fn method_estimate(tiers: &Tiers, inputs: &LaneInputs<'_>, planned: Option<usize
 
 /// The pick and the compile level a start's observed entries price (`pays_compile`, `compile_level`).
 #[cfg(feature = "jit")]
+// HAND-WRITTEN [branches per tier]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn method_pick(
     inputs: &LaneInputs<'_>,
     tiers: &Tiers,
@@ -462,6 +465,9 @@ fn method_pick(
 
 /// The pick the observed entries price, and the level the pick leaves.
 #[cfg(feature = "jit")]
+// HAND-WRITTEN [branches per tier]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn method_priced(
     inputs: &LaneInputs<'_>,
     tiers: &Tiers,
@@ -769,6 +775,9 @@ impl Vm {
 
     /// Notes the plan's compile level and starts its clock.
     #[cfg(feature = "jit")]
+    // HAND-WRITTEN [branches per tier]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn method_plan_begin(&self, start: &LaneStart<'_>) -> std::time::Instant {
         // The effect the plan leaves: the level its body's compile takes, noted for the body (`LaneView::note_compile_level`).
         // A looped attempt has an entry, so this never notes for one whose looped check declines.
@@ -1116,6 +1125,9 @@ impl LaneMethod {
     /// makes is generic only at a caller record (`Lowering::construct`), so the callee that
     /// holds it keeps its own body.
     #[inline]
+    // HAND-WRITTEN [Meaning Construct]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn feedback(&self, exit: LaneExit, program: &ResidualProgram) -> LaneExit {
         let LaneExit::Inlined { frame, pc } = exit else {
             return exit;

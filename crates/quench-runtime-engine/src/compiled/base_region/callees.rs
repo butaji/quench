@@ -80,6 +80,9 @@ impl InlineBody {
 }
 
 /// The constant-pool indexes `instruction` may name: a loaded constant and its constant operands.
+// HAND-WRITTEN [Operation CompareJump]
+// Why: checks the arithmetic and CompareJump forms by hand to list the constant indexes an instruction may name.
+// Delete by: a constant-operand query on the staged row (staged/operation.rs) should list these indexes, so no opcode test remains here.
 fn named_constants(instruction: WideInstruction) -> impl Iterator<Item = usize> {
     use quench_runtime::bytecode::OperandKind;
     let loaded = quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)
@@ -217,6 +220,9 @@ pub(crate) fn chains(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` is a method call `o.m(args)`, whose callee its site's call feedback records and whose chain reads it
 /// (`call_plan::Method`).
+// HAND-WRITTEN [Meaning MethodCall]
+// Why: tests the MethodCall meaning and the stepped call form by hand to pick method calls for the chain.
+// Delete by: a method-call field on the staged call row (staged/call.rs) should answer this, replacing the meaning test.
 pub(crate) fn is_method_call(instruction: WideInstruction) -> bool {
     quench_runtime::staged::meaning::means(
         instruction,

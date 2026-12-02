@@ -54,6 +54,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Orders each header's hoisted reads, so that callee reads and bindings precede their inlined captures.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn order_hoisted_reads(&mut self, instructions: &[WideInstruction]) {
         let unit = self.inputs.unit;
         // Field admissions establish the actual counterpart types used to select

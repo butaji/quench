@@ -5,6 +5,9 @@ use super::*;
 impl Lowering<'_, '_> {
     /// The length of an object that is no array or string: the host's own read of its `length`, which is
     /// a guarded Number that joins at `join`.
+    // HAND-WRITTEN [Operation FieldGetHost]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn host_length(
         &mut self,
         state: &mut State,

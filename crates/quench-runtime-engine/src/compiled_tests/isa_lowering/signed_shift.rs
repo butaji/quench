@@ -41,6 +41,9 @@ fn signed_shift_pairs_preserve_width_masking_and_shared_inputs() {
 
 /// The function of a shift pair: a left shift by `amount` less the width, then an arithmetic right
 /// shift by `amount + width + delta`, optionally xored with the left shift and masked by the filter.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: builds the shift pair's left and arithmetic right shifts as Cranelift instructions by hand over the block params
+// Delete by: the shift pair should be a row's Emit projection through the emit driver (compiled/emit_machine), not built here
 fn signed_shift_pair_function(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     ty: ir::Type,
@@ -80,6 +83,9 @@ fn signed_shift_pair_function(
 
 /// The result of a shift pair: the right shift, optionally xored with the left shift and masked by
 /// the filter, at the width `ty` and widened to 64 bits.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: emits the xor, mask and widen instructions for the pair's result by hand at the chosen width
+// Delete by: the mask and widen steps should come from the row's Emit projection through the emit driver, not hand built
 fn shift_pair_result(
     builder: &mut FunctionBuilder<'_>,
     ty: ir::Type,

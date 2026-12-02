@@ -6,12 +6,21 @@ use std::collections::BTreeSet;
 /// Whether a loop region admits `instruction` as a named field store: every named store the
 /// decoder makes (`SetField`, its `base` the receiver register or `None` for `this`) but a strict
 /// store to `this`.
+// HAND-WRITTEN [Operation SetField]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn admitted_store(instruction: WideInstruction) -> bool {
     matches!(crate::compiled::decoded_completed(instruction),
         Some(quench_runtime::staged::Operation::SetField { base, strict, .. }) if !(strict && base.is_none()))
 }
 
+// HAND-WRITTEN [Operation StoreCapture]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 /// Whether `instruction` stores to a binding, by its staged row (`Operation::StoreCapture`), or is a strict global reference.
+// HAND-WRITTEN [Operation GlobalWrite; Operation StoreCapture; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn stores_binding(instruction: WideInstruction) -> bool {
     matches!(
         Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY),

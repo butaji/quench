@@ -181,6 +181,9 @@ impl IntRanges {
 impl Lowering<'_, '_> {
     /// The products of `instructions` whose results only an index or a bitwise operation reads
     /// (`Demand::sign_insensitive`): a negative zero is the zero to them.
+    // HAND-WRITTEN [Meaning NumericBinary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn signless_products(&self, instructions: &[WideInstruction]) -> Vec<usize> {
         use super::super::operations::NumberArithmetic;
         instructions
@@ -205,6 +208,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The reads of hoisted typed arrays of a fixed kind in `instructions`, each typed as its element type.
+    // HAND-WRITTEN [Operation ElementRead; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn typed_element_reads(&self, instructions: &[WideInstruction]) -> Vec<ObservedRead> {
         instructions
             .iter()
@@ -453,6 +459,9 @@ impl Lowering<'_, '_> {
 
     /// The string and index register of the read at `pc` that reads a string's units at an index: a
     /// `charCodeAt` call of an intrinsic (`native_calls::reads_string`) or an element read by a register.
+    // HAND-WRITTEN [Operation ElementRead]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn string_read(
         &self,
         pc: usize,
@@ -477,6 +486,9 @@ impl Lowering<'_, '_> {
 
     /// The ranges of the operands of the `%` at `instruction` the point proves: a register's integer
     /// range, or an int32 constant's singleton. `None` for any other instruction or an unranged operand.
+    // HAND-WRITTEN [Meaning NumericBinary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn remainder_ranges(
         &self,
         point: &Point,

@@ -346,6 +346,9 @@ pub(super) fn store_is_strict_in_lane(cx: *mut LaneContext, ip: Ip) -> Option<bo
 }
 
 /// The named field store at the record `ip`, as its opcode says; `None` for any other record.
+// HAND-WRITTEN [Operation SetField]
+// Why: matches the SetField row by hand to tell a store to this from a register store and pick its receiver.
+// Delete by: a receiver query on the staged SetField row (staged/ rows) answers Register or This; this match is deleted.
 pub(super) fn field_store_at(cx: *mut LaneContext, ip: Ip) -> Option<FieldStore> {
     let vm = unsafe { vm(cx) };
     let function = match vm.lane_stack.top_frame() {
@@ -413,6 +416,9 @@ pub(super) fn private_site_in_lane(cx: *mut LaneContext) -> Option<(Value, u32, 
 /// One `GetField` step of `field_value_in_lane`: a private name's at its site, any other name's
 /// through the field caches (`LaneFrame::cached_read`).
 #[inline(always)]
+// HAND-WRITTEN [lane handler]
+// Why: a lane handler that picks a GetField step's private field slot by hand, through the field caches.
+// Delete by: route the GetField step through the staged field read and a cached read edge fact, not this handler.
 pub(super) fn lane_private_field_slot(
     cx: *mut LaneContext,
     ip: Ip,
@@ -428,6 +434,9 @@ pub(super) fn lane_private_field_slot(
 /// whose name belongs to a class evaluated once (`PrivateClasses::unique_name`) answers from
 /// the receiver's shape alone, before the running function's scope is found.
 #[inline(always)]
+// HAND-WRITTEN [lane handler]
+// Why: a lane handler that finds a private name's slot at a site by hand, with a shortcut for unique class names.
+// Delete by: an edge fact minted at publish for unique private names replaces this shortcut; the read goes through the row.
 pub(super) fn lane_private_field_slot_at(
     cx: *mut LaneContext,
     site: usize,

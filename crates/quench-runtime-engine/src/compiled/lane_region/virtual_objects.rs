@@ -252,6 +252,9 @@ impl Lowering<'_, '_> {
     /// Whether the instruction at `pc` leaves every kept receiver kept: it reads none of them
     /// but as a field the kept values answer, and it neither allocates nor calls nor ends the
     /// block with one live.
+    // HAND-WRITTEN [Meaning LoadConst; Meaning NumericBinary; Meaning NumericUnary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn keeps_virtuals(
         &self,
         state: &State,
@@ -456,6 +459,9 @@ impl Lowering<'_, '_> {
 
     /// The type a step's operands must have to run no guest code and allocate nothing (`keeps_constructions_ready`): the
     /// immediates of a ToBoolean, the Numbers of Number arithmetic and relations. `None` where the step may run guest code.
+    // HAND-WRITTEN [Meaning CompareJump; Meaning IncDec; Meaning NumericBinary; Meaning NumericUnary; Meaning TruthJump; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn ready_operand_type(&self, state: &State, instruction: WideInstruction) -> Option<Type> {
         use quench_runtime::staged::meaning::{Meaning, means};
         let compare_jump = means(instruction, Meaning::CompareJump);
@@ -480,6 +486,9 @@ impl Lowering<'_, '_> {
 
     /// Whether a binary step's operands are not all proved Numbers. Its operands may also be constants, fields or
     /// locals: a string constant would concatenate, a field read run a getter.
+    // HAND-WRITTEN [Meaning NumericBinary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn binary_operands_unproven(
         &self,
         state: &State,

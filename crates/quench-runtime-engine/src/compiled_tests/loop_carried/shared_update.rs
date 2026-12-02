@@ -14,6 +14,9 @@ struct SharedUpdateBlocks {
 }
 
 /// Builds a loop whose two store arms and next iteration all read one shared producer.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: builds the Cranelift function for the shared-update test by hand, choosing its blocks and instructions itself.
+// Delete by: the update row's Emit projection through the emit driver (compiled/emit_machine) should produce this function.
 fn shared_update_function(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     ty: ir::Type,
@@ -73,6 +76,9 @@ fn create_shared_update_blocks(builder: &mut FunctionBuilder<'_>) -> SharedUpdat
 }
 
 /// Emits the loop's header, shared producer, store arms and latch, leaving the exit block returning the word.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: hand-emits the loop header and its branch instructions for the shared update.
+// Delete by: a loop row's Emit projection through the emit driver (compiled/emit_machine) should emit the header.
 fn shared_update_loop(
     builder: &mut FunctionBuilder<'_>,
     ty: ir::Type,
@@ -113,6 +119,9 @@ fn shared_update_loop(
 }
 
 /// Emits the two feedback arms, each jumping to the join with the shifted word and its feedback.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: hand-emits the odd and even feedback arms that pick between two update results.
+// Delete by: a tier-free Emit projection of the update row, driven by compiled/emit_machine, should own these arms.
 fn emit_feedback_arms(
     builder: &mut FunctionBuilder<'_>,
     ty: ir::Type,
@@ -133,6 +142,9 @@ fn emit_feedback_arms(
 
 /// Emits the two store arms: the word is stored at `address`, or stored xored with the stored mask
 /// in the next word; both arms then jump to the latch.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: hand-emits the store arms that write the wide value at the given address.
+// Delete by: the staged store row's Emit projection through compiled/emit_machine should emit these arms.
 fn emit_store_arms(
     builder: &mut FunctionBuilder<'_>,
     blocks: &SharedUpdateBlocks,
@@ -158,6 +170,9 @@ fn emit_store_arms(
 
 /// Emits the latch: counts one trip down, continuing to the header with the next word while trips
 /// remain and otherwise leaving to the exit with it.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: hand-emits the latch block that bumps the count and carries the next value.
+// Delete by: the loop row's Emit projection through compiled/emit_machine should emit the latch.
 fn emit_latch(
     builder: &mut FunctionBuilder<'_>,
     blocks: &SharedUpdateBlocks,

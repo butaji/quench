@@ -537,6 +537,9 @@ fn leaf_targets_in_lane(
 /// Rewrites the inlined callees' stores to `this` into stores to their receiver register, which the
 /// unit's other records read; `None` where a site's base is the callee's (no inlined view reads
 /// through one).
+// HAND-WRITTEN [op GetField; op SetField; op SetFieldStrict]
+// Why: matches the GetField and SetField stores to pick SetFieldStrict or SetField and rewrites them, deciding the store kind by hand.
+// Delete by: an edge fact minted at inlining names the receiver register, so the staged store row carries it and no rewrite is needed.
 fn rewrite_inlined_this_stores(unit: &mut crate::compiled::lane_unit::Unit) -> Option<()> {
     for (pc, origin) in unit.origins.iter().enumerate() {
         let Origin::Inlined { frame, .. } = *origin else {

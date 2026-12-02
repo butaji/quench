@@ -40,6 +40,9 @@ script_handler! {
 /// ends (`suspend_job_root`), unless an `await` continues in place (`settled_await_in_place`);
 /// a settling body hands its frame over (`suspend_settling`). `r` holds the record's registers.
 #[inline(always)]
+// HAND-WRITTEN [lane handler]
+// Why: matches the suspender kind by hand to pick the window, request or job-root suspend path.
+// Delete by: a suspend route carried by the generator state as an edge fact should replace this match on the suspender kind.
 pub(crate) fn lane_suspend_at(
     cx: *mut LaneContext,
     r: Registers,

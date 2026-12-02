@@ -25,6 +25,9 @@ pub(super) fn specialize_returning_binaries(
 
 /// Whether `instruction` is a plain `Binary` of an arithmetic operator (`arithmetic_operators!`), which
 /// `specialize_plain_operators` gives its operator's row.
+// HAND-WRITTEN [Meaning Binary]
+// Why: checks the Binary meaning and the arithmetic operator to admit a binary row by hand.
+// Delete by: a staged row query for arithmetic operators replaces this check; the operator is a parameter of its row.
 pub(super) fn arithmetic_binary(instruction: WideInstruction) -> bool {
     macro_rules! pick {
         ($op:expr) => {

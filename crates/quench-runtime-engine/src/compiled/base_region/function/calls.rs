@@ -292,6 +292,9 @@ fn native_row(
 
 /// Whether `register` holds the Number 10 at the instruction `local` of the region: the last write before it is a `LoadConst`
 /// of 10 (`parseInt`'s radix).
+// HAND-WRITTEN [Meaning LoadConst]
+// Why: matches the LoadConst meaning to find the radix ten constant feeding a call, deciding it by hand.
+// Delete by: a reads query on the staged row (staged/effects.rs) finds the defining load; an edge fact carries the constant.
 pub(crate) fn radix_is_ten(
     region: &LoopRegion,
     sites: &Sites,

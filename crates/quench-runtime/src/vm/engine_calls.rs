@@ -361,6 +361,9 @@ pub trait EngineVm {
     fn record_native_execution_rejection(&mut self) -> ();
     fn runs_windows_in_lane(&self) -> bool;
     fn wasm_table_step(&mut self, f: usize, i: WideInstruction) -> Result<(), super::JsError>;
+    // HAND-WRITTEN [lane handler]
+    // Why: forwards the lane stack site query to the engine lane function by hand, adding a dispatch layer
+    // Delete by: delete the forwarding and let callers ask the staged row for its sites through its effects query
     fn lane_stack_sites(&mut self) -> Option<LaneSites>;
     fn resolve_native_program(
         &mut self,
@@ -626,6 +629,9 @@ impl EngineVm for Vm {
         quench_engine_vm_wasm_table_step(self, f, i)
     }
     #[inline(always)]
+    // HAND-WRITTEN [lane handler]
+    // Why: forwards the lane stack site query to the engine lane function by hand, adding a dispatch layer
+    // Delete by: delete the forwarding and let callers ask the staged row for its sites through its effects query
     fn lane_stack_sites(&mut self) -> Option<LaneSites> {
         quench_engine_vm_lane_stack_sites(self)
     }
@@ -845,11 +851,17 @@ pub fn names_dead_callee(
 }
 
 #[inline(always)]
+// HAND-WRITTEN [lane handler]
+// Why: formats the lane miss report from tier events by hand, choosing text per tier outcome
+// Delete by: tier_model should own this report text, with the tier outcome carried by the event rather than matched here
 pub fn lane_miss_report(events: &crate::vm::tier_events::TierEvents) -> String {
     quench_engine_fn_lane_miss_report(events)
 }
 
 #[inline(always)]
+// HAND-WRITTEN [lane handler]
+// Why: returns a fixed unlowered-lane report string by hand for the lane handler
+// Delete by: derive the report from the staged row's unlowered set at publish, not a hand-written string
 pub fn lane_unlowered_report() -> String {
     quench_engine_fn_lane_unlowered_report()
 }

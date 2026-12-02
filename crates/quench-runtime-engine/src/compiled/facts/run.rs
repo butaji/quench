@@ -433,6 +433,9 @@ impl FactFlow<'_, '_, '_> {
 
     /// The jump at `pc` to `target`, and the fallthrough of a conditional one, each edge in the
     /// state it proves.
+    // HAND-WRITTEN [Meaning CompareJump]
+    // Why: tests CompareJump meaning by hand to refine the two edges of a comparison jump.
+    // Delete by: a refines query on the staged CompareJump row (staged/ rows) replaces this check and the edge refinement.
     fn branch(&mut self, (pc, target): (usize, usize), mut point: Point) {
         let text = self.text;
         let instruction = text.instructions[pc];

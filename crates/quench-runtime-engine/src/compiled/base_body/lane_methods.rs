@@ -15,6 +15,9 @@ impl LaneMethod {
     /// (the globals that hold the callees it inlines, the atoms its stores hold unnamed by method
     /// caches and the values its folded reads hold of prototypes), whose change retires it and
     /// sets `invalidation`: the word its rows read, whose address its code names.
+    // HAND-WRITTEN [branches per tier]
+    // Why: publishes the body code and builds its entry and stable facts, choosing the body tier by its own branches.
+    // Delete by: route the body tier through the tier model pick, and let an edge fact carry the stable facts instead of this assembly.
     fn of_base_body(
         tiers: &Tiers,
         body: Body,
@@ -311,6 +314,9 @@ impl Vm {
     }
 
     #[cfg(feature = "jit")]
+    // HAND-WRITTEN [branches per tier]
+    // Why: branches on the Base tier admission facts to compile or decline the lane body, outside the tier model.
+    // Delete by: route the Base tier admission through the tier model pick, so this function only forwards the decision it gets.
     fn base_unit_or_outcome_compiled(
         &mut self,
         program: &ResidualProgram,

@@ -194,6 +194,9 @@ const NO_LATCH: usize = usize::MAX;
 /// Whether `instruction` computes only from Static inputs under `values`: a foldable Number
 /// operation or step whose operands are all known, or a branch whose test is known. Constant
 /// loads and moves only place a Static value in its home, so they are not computations.
+// HAND-WRITTEN [Operation CompareJump; Operation JumpIf; Operation Number; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn static_input_row(
     program: &ResidualProgram,
     values: &[Option<Value>],
@@ -225,6 +228,9 @@ fn static_input_row(
 
 /// The loops of `instructions` in the shape `specialize` rotates: a backward `Jump` at the latch to
 /// a header `CompareJump` that leaves past the latch. Each as (header, latch, exit).
+// HAND-WRITTEN [Operation CompareJump; Operation Jump; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn rotated_loops(
     instructions: &[WideInstruction],
 ) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
@@ -281,6 +287,9 @@ fn static_trip(
 /// The constant step the body gives `counter`: its one `IncDec` on itself, with the bound and
 /// the counter written nowhere else. `None` when the body writes either otherwise, or steps
 /// the counter in no constant way.
+// HAND-WRITTEN [Operation Number]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn counter_step(body: &[WideInstruction], counter: Option<u16>, bound: Option<u16>) -> Option<f64> {
     let mut step = None;
     for instruction in body.iter().copied() {
@@ -384,6 +393,9 @@ fn census(
 }
 
 /// A `CompareJump`'s outcome under `values`, where the flow knows it.
+// HAND-WRITTEN [Operation CompareJump; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn decided_test(
     program: &ResidualProgram,
     values: &[Option<Value>],
@@ -393,6 +405,9 @@ fn decided_test(
         .then(|| test(program, values, instruction)).flatten()
 }
 
+// HAND-WRITTEN [Operation CompareJump; Operation Jump; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn specialize(
     program: &ResidualProgram,
     unit: &Unit,

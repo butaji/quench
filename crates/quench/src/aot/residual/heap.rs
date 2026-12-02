@@ -871,6 +871,9 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
 /// object on the branch where it is not null, and to null on the other; `None` where the test
 /// already decides that the branch is never taken (a null on its not-null branch, an object on
 /// its null branch).
+// HAND-WRITTEN [op JumpBinaryFalse]
+// Why: matches the JumpBinaryFalse opcode and reads its operator to narrow the state on a comparison.
+// Delete by: a compare-jump narrowing on the staged row (staged/compare.rs) should supply the operator facts, with no opcode test here.
 pub(super) fn narrowed(
     cx: &Context<'_>,
     state: &[Val],
@@ -947,6 +950,9 @@ pub(super) fn narrowed(
 /// Marks each function that owns the objects it and its callees allocate: one that constructs,
 /// whose parameters, `this` and return carry no object, so nothing it allocates is reachable
 /// once it returns.
+// HAND-WRITTEN [op Construct]
+// Why: scans for the Construct opcode to mark a function region, deciding the region shape by hand.
+// Delete by: a constructs query on the staged row (staged/call_construct.rs) should answer, and the region mark follows from it.
 pub(super) fn mark_regions(
     bodies: &super::bodies::Bodies,
     functions: &mut [Option<FunctionKinds>],

@@ -58,6 +58,9 @@ impl Demand {
 }
 
 /// Whether a compare jump reads its operands as Numbers: a relational operator, or a strict (in)equality.
+// HAND-WRITTEN [Operation CompareJump; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn compares_numbers(instruction: WideInstruction) -> bool {
     use super::super::operations::{NumberRelation, equality_operator};
     matches!(
@@ -74,6 +77,9 @@ fn compares_numbers(instruction: WideInstruction) -> bool {
 /// views, an element read's key an index, the operands of an add, subtraction or product an
 /// index where the demand on its result (`after`) is one, any other Number operation or
 /// relation either unboxed view, anything else tagged bits.
+// HAND-WRITTEN [Meaning NumericBinary; Operation ElementRead; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn read_demand(
     instruction: WideInstruction,
     register: usize,
@@ -135,6 +141,9 @@ fn element_read_demand(instruction: WideInstruction, register: usize) -> Demand 
 
 /// Whether the lane writes the live caller registers back to its frame at `instruction`, for
 /// the helper of a call, a construction or a value step to read.
+// HAND-WRITTEN [Meaning Call; Meaning Construct]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn homes_registers(instruction: WideInstruction) -> bool {
     instruction.op().steps_with_result()
         || quench_runtime::staged::meaning::means(

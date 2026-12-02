@@ -141,6 +141,9 @@ impl CallShape {
 
 /// Whether `instruction` is no method call a direct row takes: one that writes `this` or resolves its scope
 /// dynamically, or that evals.
+// HAND-WRITTEN [Meaning MethodCall]
+// Why: tests the MethodCall meaning and its flags by hand to refuse a direct row, instead of the row answering.
+// Delete by: a direct call admission query on the staged row (staged/call.rs) decides refusal, and this combination goes.
 fn method_call_refused(instruction: WideInstruction) -> bool {
     !quench_runtime::staged::meaning::means(
         instruction,

@@ -369,6 +369,9 @@ pub(crate) fn tier_runs(tiers: &[Tier]) -> bool {
 /// Whether the stencil tier runs beneath the u-jit (the default mode): a body the u-jit gives up on
 /// falls back to it (`LaneBodyHistory::base_fallback`).
 #[inline]
+// HAND-WRITTEN [branches per tier]
+// Why: branches on the tier list by hand to decide whether the stencil tier runs below or alone.
+// Delete by: route through tier_model::pick instead of these tier list checks.
 pub(crate) fn stencil_below() -> bool {
     tier_runs(&[Tier::Base]) && tier_runs(&[Tier::Ultra])
 }
@@ -492,6 +495,9 @@ pub(crate) fn admit_callee(
 /// The compile level of `function`'s u-jit body, admitted at `entries` with `ir` planned
 /// instructions: `Quick` where the entries to come gain more from its cheaper compile than they
 /// lose to its slower code (`tier_model::compiles_quick`), else `Optimized`.
+// HAND-WRITTEN [branches per tier]
+// Why: picks the quick or optimized compile level by hand from observed sizes and loop work.
+// Delete by: route through tier_model::pick; this direct compile branch should become the pick's answer.
 pub(crate) fn compile_level(
     tiers: &Tiers,
     program: &ResidualProgram,

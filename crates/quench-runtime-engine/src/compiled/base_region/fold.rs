@@ -190,6 +190,9 @@ fn leaving_row(
     Some(())
 }
 
+// HAND-WRITTEN [Meaning LoadConst; Meaning Move]
+// Why: matches the LoadConst and Move meanings by hand to scan the loop body between a call and its arithmetic.
+// Delete by: a between-rows query on the staged rows (staged/flow.rs) should give the reads, writes and arithmetic, replacing this scan.
 fn between(
     region: &LoopRegion,
     lands: &Bits,

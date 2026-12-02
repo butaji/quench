@@ -21,6 +21,9 @@ pub(crate) fn unit_leaves(unit: &lane_unit::Unit, generic: &[LaneExit]) -> Vec<u
 /// callees binds every candidate the unit does not inline, in the order the candidates list them
 /// (a chain of identity tests takes them, `Lowering::polymorphic_call`); a construction binds only
 /// the first, and a site whose candidates are all inlined binds the first of them.
+// HAND-WRITTEN [Meaning Call; Meaning Construct]
+// Why: filters Call and Construct meanings by hand and binds the candidates per site, truncating constructs to one.
+// Delete by: a bound-callee fact minted at publish should replace this per-site filter, and the staged call row owns construct truncation.
 pub(crate) fn unit_direct_calls(
     unit: &lane_unit::Unit,
     direct: &[DirectCandidates],
@@ -463,6 +466,9 @@ impl Census {
 /// Whether every call of a unit that has run is direct (`LaneMethod::closed`). A call that
 /// recorded no callee has not run; where it first does it leaves, as any helper call does
 /// under a direct caller's frames.
+// HAND-WRITTEN [Meaning Call]
+// Why: tests the Call meaning on each instruction by hand to decide whether every call of the unit is direct.
+// Delete by: a closed-unit fact from the call plan should answer this, with the staged call row supplying the call meaning.
 pub(crate) fn unit_closed(
     unit: &lane_unit::Unit,
     function: u32,

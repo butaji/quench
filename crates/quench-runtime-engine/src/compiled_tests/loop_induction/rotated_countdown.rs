@@ -1,6 +1,9 @@
 use super::*;
 
 /// Builds the rotated countdown: a counter and checksum loop whose exit tests the counter or the checksum.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: emits the countdown loop's Cranelift blocks and instructions by hand to exercise the induction rewrite.
+// Delete by: the loop should be a staged row's emit projection run through compiled/emit_machine, not hand-built blocks.
 fn rotated_countdown_function(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     ty: ir::Type,
@@ -40,6 +43,9 @@ fn rotated_countdown_function(
 }
 
 /// Each parameter word at the width `ty`: a 64-bit word passes through, a narrower one is reduced.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: builds word loads at each width with Cranelift calls by hand, choosing the load width itself.
+// Delete by: the width should come from a staged row's emit projection through compiled/emit_machine, so this helper goes.
 fn words_at_width(
     builder: &mut FunctionBuilder<'_>,
     ty: ir::Type,

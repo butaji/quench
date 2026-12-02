@@ -122,6 +122,9 @@ pub(super) fn dump_native_bytes(
     }
 }
 #[cfg(feature = "profile-native-ops")]
+// HAND-WRITTEN [Operation LoadCapture]
+// Why: matches the LoadCapture row and the GetField test by hand to name the native fallback kind.
+// Delete by: a fallback kind query on the staged row (staged/meaning.rs) replaces this opcode-by-opcode naming.
 pub(super) fn native_operation_fallback_kind(
     vm: &Vm,
     frame: usize,

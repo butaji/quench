@@ -69,6 +69,9 @@ pub(crate) enum Reply {
 /// `Ok` is the operation's own outcome, its reply or the error it reports.
 pub(crate) type Call = Result<Result<Reply, RootedError>, RootedError>;
 
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: maps an operation and flavor to and from a numeric host word by their list positions, which is index arithmetic on the row
+// Delete by: carry the operation and flavor as fields of the staged row, decoded with Operation decode, not list positions
 fn encode(op: Op, flavor: Flavor) -> f64 {
     let op = Op::ALL
         .iter()

@@ -22,6 +22,9 @@ impl Vm {
     /// `f` (`InterpreterFrame::step_row`). A taken jump sets `pc`, and a back-edge jump publishes its
     /// PC and checks for a due collection.
     #[inline(never)]
+    // HAND-WRITTEN [Operation Jump]
+    // Why: checks row admission by hand, then steps the frame for the decoded operation with the jump row path.
+    // Delete by: the admission gate should be a staged row query (staged/admission.rs) and the step should go through the staged step only.
     pub(super) fn run_row(
         &mut self,
         p: &ResidualProgram,
@@ -78,6 +81,9 @@ impl Vm {
     /// Whether the staged row `operation` may run on frame `f`: the checked local rows need the
     /// frame's slots to be its own (`Function::has_plain_locals`); every other row is admitted.
     #[inline(always)]
+    // HAND-WRITTEN [Operation InitializeLocal; Operation LoadLocalChecked; Operation StoreLocalChecked; dispatches per opcode or row]
+    // Why: matches the LoadLocalChecked, StoreLocalChecked and InitializeLocal operations to decide if locals are plain.
+    // Delete by: a plain-locals edge fact minted at publish replaces this per-operation check.
     pub(in crate::vm) fn row_admitted(
         &self,
         p: &ResidualProgram,
@@ -490,6 +496,9 @@ impl Vm {
 
     /// `Runner::Flow`: a flow row that reads the program's constants (`LoadConst`) decodes over the active program's
     /// constants (`DecodeContext::constant_at`), then runs as its row on the frame, which answers every constant load.
+    // HAND-WRITTEN [Operation LoadConst; dispatches per opcode or row]
+    // Why: decodes the LoadConst row by hand with a constant lookup and runs it through the flow record path.
+    // Delete by: the constant load row should be stepped by the staged step directly, with no per-opcode arm here.
     fn run_flow_record(
         &mut self,
         p: &ResidualProgram,
@@ -532,6 +541,9 @@ impl Vm {
     /// The record is decoded once, and that operation is the row run. A jump on a heap value's truthiness is the
     /// VM's, which runs no guest code. A local slot the decode declines (`Operation::of` is `None`) is a Wasm step,
     /// as the general step always took it.
+    // HAND-WRITTEN [Operation Jump; Operation JumpIf; Operation LoadLocalPlain; Operation Move; Operation StoreLocalPlain; dispatches per opcode or row]
+    // Why: matches the Move, LoadLocalPlain, StoreLocalPlain, Jump and JumpIf operations to pick register rows by hand.
+    // Delete by: a register-row query on the staged row (staged/register_frame.rs) should admit these rows, not an opcode match.
     pub(super) fn register_row_step(
         &mut self,
         p: &ResidualProgram,

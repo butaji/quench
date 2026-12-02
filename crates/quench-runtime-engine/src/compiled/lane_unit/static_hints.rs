@@ -180,6 +180,9 @@ impl Hints {
 
     /// The atom that a method store names: a store to a register receiver, a field definition, or a method
     /// definition under a name.
+    // HAND-WRITTEN [Operation Protocol; Operation SetField]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn method_store_atom(
         instruction: WideInstruction,
         definitions: &[Option<Definition>],
@@ -233,6 +236,9 @@ impl Hints {
     }
 
     /// What `instruction` of function `id` defines its result as.
+    // HAND-WRITTEN [Operation GlobalTypeof; Operation LoadCapture; Operation Move; Operation Protocol; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn definition(
         &self,
         id: usize,
@@ -316,6 +322,9 @@ impl Hints {
     }
 
     /// The targets of function `id`'s calls, per PC.
+    // HAND-WRITTEN [Operation GetField; Operation LoadCapture; Operation Move; Operation Protocol; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn targets(&self, id: usize, function: &Function) -> Vec<StaticTargets> {
         let mut methods_by_register = vec![None::<Candidates>; usize::from(function.registers)];
         function.instructions().map(|instruction| {
