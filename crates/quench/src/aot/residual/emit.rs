@@ -1,16 +1,16 @@
 //! One residual function's Cranelift code (`lower`): a block per reached instruction, its
 //! registers as variables of the kind each holds there (`kinds`), and on every edge the
 //! widening its target's kinds ask for (an int32 that joins a Number).
-use super::kinds::{self, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER};
-use super::lower::{Edge, Key, Module, Variables, EDGES};
+use super::kinds::{self, Context, FunctionKinds, RANK_INT32, RANK_NUMBER, Val};
+use super::lower::{EDGES, Edge, Key, Module, Variables};
 use super::ops;
+use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, Rep};
 use quench_layers::engine::closed_code::{
     self as code,
     frontend::FunctionBuilder,
     ir::{self, types},
 };
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
     ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction,
 };
@@ -290,7 +290,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         for (slot, (have, want)) in after.iter().zip(&target).enumerate().take(frame) {
             // A closure, or `null`, joined into a closure set takes the set's word; `undefined` joined into an object kind its own.
             if (matches!(want, Val::Closures(..))
-                || matches!((have, want), (Val::Undefined, Val::Nullish(_)))
+                || matches!(
+                    (have, want),
+                    (Val::Undefined, Val::Nullish(_) | Val::Union(_, true))
+                )
                 || (matches!(want, Val::Optional(..)) && absent(have))
                 || matches!((have, want), (Val::Bool(_), Val::Boolean))
                 || (*want == Val::Str && have.string()))
@@ -363,8 +366,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     .cloned()
                     .unwrap_or(Val::Unset);
                 if !kind.whole() {
-                    let place =
-                        super::object_emit::place((1 + usize::from(local)) * super::heap::FIELD_BYTES, &kind)?;
+                    let place = super::object_emit::place(
+                        (1 + usize::from(local)) * super::heap::FIELD_BYTES,
+                        &kind,
+                    )?;
                     let record = self.record_of(self.index);
                     quench_layers::engine::closed::field_write(self.b, record, place, error);
                 }
@@ -386,7 +391,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let (slot, kind) = match kinds::faulting_object(&self.context(), state, instruction) {
             None => return Ok(()),
             Some((Some(slot), kind)) => (slot, kind),
-            Some((None, _)) => return Err("a field of a `this` that may be null, where its function catches".into()),
+            Some((None, _)) => {
+                return Err(
+                    "a field of a `this` that may be null, where its function catches".into(),
+                );
+            }
         };
         let Held::Pointer(object) = self.read(slot, &kind) else {
             return Err(format!("a field of {kind:?} that holds no pointer"));
@@ -398,27 +407,35 @@ impl<'a, 'f> Emitter<'a, 'f> {
         // The engine's message (`object_get::species_diagnostics`, `object_assignment`): the object's `null` or
         // `undefined` by its word, and the field's name.
         let (verb, gerund, atom) = match instruction.field_lookup() {
-            Some(quench_runtime::bytecode::FieldLookup::Atom { atom, .. }) => ("read", "reading", atom),
+            Some(quench_runtime::bytecode::FieldLookup::Atom { atom, .. }) => {
+                ("read", "reading", atom)
+            }
             _ => ("set", "setting", instruction.atom_index()),
         };
-        let name = self.module.program.atoms.get(atom as usize).unwrap_or_default();
+        let name = self
+            .module
+            .program
+            .atoms
+            .get(atom as usize)
+            .unwrap_or_default();
         let [null, undefined] = ["null", "undefined"].map(|kind| {
             format!("Cannot {verb} properties of {kind} ({gerund} '{name}')").into_bytes()
         });
-        let lengths = [null.len(), undefined.len()].map(|length| code::constant(self.b, pointer, length as i64));
+        let lengths = [null.len(), undefined.len()]
+            .map(|length| code::constant(self.b, pointer, length as i64));
         let messages = [null, undefined].map(|message| self.data.address(self.b, message, pointer));
         let bytes = code::chosen(self.b, object, &messages);
         let length = code::chosen(self.b, object, &lengths);
-        let record = self.allocate(pc, super::host::unwind::ERROR_WORDS * super::heap::FIELD_BYTES);
+        let record = self.allocate(
+            pc,
+            super::host::unwind::ERROR_WORDS * super::heap::FIELD_BYTES,
+        );
         let class = code::constant(self.b, pointer, super::host::unwind::TYPE_ERROR as i64);
         for (word, value) in [class, bytes, length].into_iter().enumerate() {
             quench_layers::engine::closed::field_write(
                 self.b,
                 record,
-                sealed::Place::word(
-                    word,
-                    sealed::Held::Word,
-                ),
+                sealed::Place::word(word, sealed::Held::Word),
                 value,
             );
         }
@@ -463,7 +480,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// word, its record address (0 for none) tagged with its function's (`Val::Closures`); any other as it is.
     pub(super) fn conform(&mut self, held: Held, have: &Val, want: &Val) -> Result<Held, String> {
         // `undefined` an object kind joins is its word (`register_emit::UNDEFINED_WORD`, `Val::Nullish`).
-        if matches!((have, want), (Val::Undefined, Val::Nullish(_))) {
+        if matches!(
+            (have, want),
+            (Val::Undefined, Val::Nullish(_) | Val::Union(_, true))
+        ) {
             let word = super::register_emit::UNDEFINED_WORD;
             return Ok(Held::Pointer(code::constant(
                 self.b,
@@ -1042,7 +1062,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 (Edge::ArrayPushNumber, self.widen(value, from, rank))
             }
             // A string: its string value's word (`print::string`).
-            (held, None) if values == Val::Str => (Edge::ArrayPush, super::print::string(self, held, &kind)?),
+            (held, None) if values == Val::Str => {
+                (Edge::ArrayPush, super::print::string(self, held, &kind)?)
+            }
             (Held::Pointer(value), None) if values.is_pointer() => (Edge::ArrayPush, value),
             _ => return Err(format!("a push of {kind:?} to values of {values:?}")),
         };
@@ -1070,7 +1092,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         if self.module.analysis.facts.grown(site) != Some(&Val::Str) {
             return Err("a join of an array of no strings".into());
         }
-        let Held::Pointer(array) = self.read(usize::from(receiver), &kinds::register(state, receiver)?) else {
+        let Held::Pointer(array) =
+            self.read(usize::from(receiver), &kinds::register(state, receiver)?)
+        else {
             return Err("a join of no array".into());
         };
         let word = |at| sealed::Place::word(at, sealed::Held::Word);
@@ -1079,12 +1103,22 @@ impl<'a, 'f> Emitter<'a, 'f> {
             array,
             sealed::Place::word(super::heap::GROWN_LENGTH, sealed::Held::Int32),
         );
-        let values = quench_layers::engine::closed::field_read(self.b, array, word(super::heap::GROWN_VALUES));
-        let separator_bytes = self.data.address(self.b, separator.as_bytes().to_vec(), pointer);
+        let values = quench_layers::engine::closed::field_read(
+            self.b,
+            array,
+            word(super::heap::GROWN_VALUES),
+        );
+        let separator_bytes = self
+            .data
+            .address(self.b, separator.as_bytes().to_vec(), pointer);
         let separator_length = code::constant(self.b, pointer, separator.len() as i64);
         let none = code::constant(self.b, pointer, 0);
         self.edge_call(Edge::TextBegin, &[]);
-        let (head, body, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let (head, body, done) = (
+            self.b.create_block(),
+            self.b.create_block(),
+            self.b.create_block(),
+        );
         let index = self.b.append_block_param(head, types::I32);
         let zero = code::constant(self.b, types::I32, 0);
         code::jump(self.b, head, &[zero]);

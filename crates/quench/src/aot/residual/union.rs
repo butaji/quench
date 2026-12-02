@@ -5,8 +5,8 @@
 //! call picks its callee by the object's class word among direct calls: no lookup, no cache, no
 //! miss path. A class whose objects flow into a union carries its class in its first word
 //! (`tagged`); the rest keep their layout.
-use super::heap::{Facts, FIELD_BYTES};
-use super::kinds::{register, Analysis, Context, FunctionKinds, Val};
+use super::heap::{FIELD_BYTES, Facts};
+use super::kinds::{Analysis, Context, FunctionKinds, Val, register};
 use quench_runtime::bytecode::{FieldBase, FieldLookup, Op, WideInstruction};
 use std::rc::Rc;
 
@@ -17,7 +17,18 @@ pub(super) fn union(a: &[u32], b: &[u32]) -> Val {
     classes.dedup();
     match classes.as_slice() {
         [class] => Val::Object(*class),
-        _ => Val::Union(Rc::from(classes)),
+        _ => Val::Union(Rc::from(classes), false),
+    }
+}
+
+/// The join of objects of classes `a` and `b`, either of which may be `null` or `undefined` where `absent` says so:
+/// one class's maybe-absent object (`Val::Nullish`), or a maybe-absent union.
+pub(super) fn nullable(a: &[u32], b: &[u32], absent: bool) -> Val {
+    match (union(a, b), absent) {
+        (joined, false) => joined,
+        (Val::Object(class), true) => Val::Nullish(Some(class)),
+        (Val::Union(classes, _), true) => Val::Union(classes, true),
+        (other, true) => other,
     }
 }
 
@@ -40,7 +51,10 @@ pub(super) fn load_field(facts: &Facts, classes: &[u32], atom: u32) -> Result<Va
                 .map_or(kind.clone(), |(_, field)| kind.join(field))
         })),
         (all, 0) if all == classes.len() => Ok(Val::Method(atom)),
-        _ => Err("a field of a union that some classes hold as a method".into()),
+        _ => Err(format!(
+            "a field of a union that {methods} of its {} classes hold as a method and {fields} as a field (atom {atom})",
+            classes.len()
+        )),
     }
 }
 
@@ -72,7 +86,7 @@ pub(super) fn targets(
         return Err("a method of a union called on another receiver".into());
     }
     let classes = match register(state, receiver)? {
-        Val::Union(classes) => classes,
+        Val::Union(classes, _) => classes,
         Val::Unset => return Ok(Vec::new()),
         other => return Err(format!("a union's method called on {other:?}")),
     };
@@ -184,7 +198,7 @@ pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
             || (*part == Val::Boolean && *whole == Val::Boolean)
             || (part.whole() && part == whole)
             // A hole of `new Array(n)` among objects is their word 0 (`Emitter::holes`).
-            || (*part == Val::Undefined && matches!(whole, Val::Nullish(_)))
+            || (*part == Val::Undefined && matches!(whole, Val::Nullish(_) | Val::Union(_, true)))
             // Among int32s or `undefined`, each is the binary64 the store widened it to, a hole NaN (`Val::Optional`).
             || (matches!(whole, Val::Optional(..))
                 && (part.rank() == Some(super::kinds::RANK_INT32)
@@ -213,7 +227,7 @@ pub(super) fn tagged(functions: &[Option<FunctionKinds>], facts: &Facts) -> Vec<
     let mut classes: Vec<u32> = kinds
         .chain(held)
         .filter_map(|kind| match kind {
-            Val::Union(classes) => Some(classes.iter().copied()),
+            Val::Union(classes, _) => Some(classes.iter().copied()),
             _ => None,
         })
         .flatten()
