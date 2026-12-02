@@ -461,6 +461,46 @@ pub(crate) fn compile_osr_region(
     }
 }
 
+/// The facts a loop's compile carries: the observation's, with the scalar construction plans of the `functions`' constructions
+/// and the Number entry registers.
+fn loop_facts(
+    observation: &Observation<'_>,
+    program: &ResidualProgram,
+    functions: &[u32],
+) -> LoopFacts {
+    // The scalar construction plans of those functions' constructions, owned (`Observation::construct_plans`).
+    let construct_plans = observation
+        .construct_plans
+        .map(|plans| {
+            functions
+                .iter()
+                .flat_map(|&function| {
+                    let count = program.function(function as usize).instructions().count() as u32;
+                    (0..count).filter_map(move |pc| Some(((function, pc), plans(function, pc)?)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let number_entries: Vec<quench_runtime::bytecode::Register> = observation
+        .entry_types
+        .iter()
+        .enumerate()
+        .filter(|(_, ty)| **ty == quench_runtime::typed_ir::Type::NUMBER)
+        .filter_map(|(register, _)| quench_runtime::bytecode::Register::try_from(register).ok())
+        .collect();
+    LoopFacts {
+        int_entries: observation.int_entries.to_vec(),
+        double_registers: number_entries,
+        string_registers: observation.string_entries.to_vec(),
+        typed_captures: observation.typed_captures.to_vec(),
+        int_captures: observation.int_captures.to_vec(),
+        typed_kinds: observation.typed_kinds.to_vec(),
+        frame_captures: observation.frame_captures.to_vec(),
+        entry_bounds: observation.entry_bounds,
+        construct_plans,
+    }
+}
+
 /// An execution-only build (no `jit`) starts no run-time region compile.
 #[cfg(feature = "jit")]
 #[allow(clippy::too_many_arguments)]
@@ -599,37 +639,7 @@ pub(crate) fn start_osr_region_compiled(
                 .flat_map(|direct| direct.iter().map(|callee| callee.target.function)),
         )
         .collect();
-    // The scalar construction plans of those functions' constructions, owned (`Observation::construct_plans`).
-    let construct_plans = observation
-        .construct_plans
-        .map(|plans| {
-            functions
-                .iter()
-                .flat_map(|&function| {
-                    let count = program.function(function as usize).instructions().count() as u32;
-                    (0..count).filter_map(move |pc| Some(((function, pc), plans(function, pc)?)))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let number_entries: Vec<quench_runtime::bytecode::Register> = observation
-        .entry_types
-        .iter()
-        .enumerate()
-        .filter(|(_, ty)| **ty == quench_runtime::typed_ir::Type::NUMBER)
-        .filter_map(|(register, _)| quench_runtime::bytecode::Register::try_from(register).ok())
-        .collect();
-    let facts = LoopFacts {
-        int_entries: observation.int_entries.to_vec(),
-        double_registers: number_entries,
-        string_registers: observation.string_entries.to_vec(),
-        typed_captures: observation.typed_captures.to_vec(),
-        int_captures: observation.int_captures.to_vec(),
-        typed_kinds: observation.typed_kinds.to_vec(),
-        frame_captures: observation.frame_captures.to_vec(),
-        entry_bounds: observation.entry_bounds,
-        construct_plans,
-    };
+    let facts = loop_facts(observation, program, &functions);
     let job = LoopJob {
         program: program.detached(&functions),
         plans,
