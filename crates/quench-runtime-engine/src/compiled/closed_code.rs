@@ -50,6 +50,18 @@ pub fn present(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Valu
 }
 
 /// An int32 as the 64-bit integer an edge row's ABI takes.
+/// `undefined`'s word where a word holds it among objects and `null` (0): apart from `null`'s, so a strict equality
+/// tells them apart, and on the first page, so a field access through it faults as through `null`.
+pub const UNDEFINED_WORD: i64 = 1;
+
+/// `word`, with `alias` read as `canonical`: the one word a loose equality or a truthiness test reads both as.
+pub fn aliased(builder: &mut FunctionBuilder<'_>, word: ir::Value, alias: i64, canonical: i64) -> ir::Value {
+    let ty = builder.func.dfg.value_type(word);
+    let is_alias = builder.ins().icmp_imm_s(IntCC::Equal, word, alias);
+    let canonical = builder.ins().iconst(ty, canonical);
+    builder.ins().select(is_alias, canonical, word)
+}
+
 pub fn sign_extended(builder: &mut FunctionBuilder<'_>, int32: ir::Value) -> ir::Value {
     builder.ins().sextend(ir::types::I64, int32)
 }
