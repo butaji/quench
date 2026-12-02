@@ -181,9 +181,36 @@ fn admit(
     callee: &Callee,
     context: &Context,
 ) -> Result<(), Refused> {
+    let early = early_refusals(shape, facts, callee, context);
+    let late = late_refusals(shape, facts, callee, context);
+    if let Some((_, why)) = early.into_iter().chain(late).find(|(refused, _)| *refused) {
+        return Err(why);
+    }
+    // The opcode a callee body may hold: the numeric rows of the stencil library, its jumps (the
+    // site's own rows), and the `Return` that becomes a move and a jump to the continuation.
+    // A receiver read is a move of the call's `this` or a site read on it (`Emitter::receiver_row`).
+    match callee.code.iter().find(|instruction| {
+        !crate::compiled::meaning_compiled::stitchable(**instruction)
+            && !reads_plain_receiver(**instruction)
+            && !stores_plain_receiver(**instruction)
+            && !reads_plain_field(**instruction)
+            && !reads_plain_element(**instruction)
+    }) {
+        Some(instruction) => Err(Refused::Opcode(instruction.op().class())),
+        None => Ok(()),
+    }
+}
+
+/// The refusals of a call's shape, facts and callee that concern the call's policy and the callee's size and chain,
+/// in the order `admit` takes them.
+fn early_refusals(
+    shape: &CallShape,
+    facts: &DirectFacts,
+    callee: &Callee,
+    context: &Context,
+) -> [(bool, Refused); 6] {
     let policy = context.policy;
-    let window = context.top + u32::from(callee.registers);
-    let refusals = [
+    [
         // A returning call grows no stack where it inlines, so it is direct as the call that does not return is.
         (
             choose(
@@ -200,6 +227,18 @@ fn admit(
         (context.chain.len() > policy.max_depth, Refused::Depth),
         (callee.code.len() > policy.max_instructions, Refused::Size),
         (callee.code.len() > context.budget, Refused::Budget),
+    ]
+}
+
+/// The refusals of a call's registers, arguments, initialization and receiver, in the order `admit` takes them.
+fn late_refusals(
+    shape: &CallShape,
+    facts: &DirectFacts,
+    callee: &Callee,
+    context: &Context,
+) -> [(bool, Refused); 4] {
+    let window = context.top + u32::from(callee.registers);
+    [
         (window > context.limit, Refused::Registers),
         (
             callee
@@ -223,23 +262,7 @@ fn admit(
                     .any(|instruction| reads_receiver(*instruction)),
             Refused::Receiver,
         ),
-    ];
-    if let Some((_, why)) = refusals.into_iter().find(|(refused, _)| *refused) {
-        return Err(why);
-    }
-    // The opcode a callee body may hold: the numeric rows of the stencil library, its jumps (the
-    // site's own rows), and the `Return` that becomes a move and a jump to the continuation.
-    // A receiver read is a move of the call's `this` or a site read on it (`Emitter::receiver_row`).
-    match callee.code.iter().find(|instruction| {
-        !crate::compiled::meaning_compiled::stitchable(**instruction)
-            && !reads_plain_receiver(**instruction)
-            && !stores_plain_receiver(**instruction)
-            && !reads_plain_field(**instruction)
-            && !reads_plain_element(**instruction)
-    }) {
-        Some(instruction) => Err(Refused::Opcode(instruction.op().class())),
-        None => Ok(()),
-    }
+    ]
 }
 
 /// Whether `instruction` reads the callee's `this`: a `LoadThis`, or a field read whose base is `this`.
