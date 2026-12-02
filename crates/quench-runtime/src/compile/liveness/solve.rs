@@ -210,6 +210,39 @@ struct LiveGraph<'a, M, F> {
     live: Vec<M>,
 }
 
+/// The predecessor pairs `(target block, source block, handler)` of the edges that stay within
+/// the code, and each block's exit masks: the live-out of its edges that leave it.
+fn exit_and_pair_edges<P: Pc, M: LiveMask>(
+    starts: &[P],
+    successors: &[P],
+    kinds: &[ControlEdge],
+    heads: &[usize],
+    live: &[M],
+) -> (Vec<(usize, usize, bool)>, Vec<(M, M)>) {
+    let length = live.len() - 1;
+    let count = heads.len();
+    let is_handler = |edge: usize| kinds.get(edge) == Some(&ControlEdge::Handler);
+    let block_of = |pc: usize| count - heads.partition_point(|&start| start <= pc);
+    let end_of = |block: usize| heads.get(count - block).copied().unwrap_or(length);
+    let mut exits = vec![(M::default(), M::default()); count];
+    let mut pairs: Vec<(usize, usize, bool)> = Vec::new();
+    for block in 0..count {
+        let last = end_of(block) - 1;
+        for edge in starts[last].index()..starts[last + 1].index() {
+            let target = successors[edge].index();
+            if target < length {
+                pairs.push((block_of(target), block, is_handler(edge)));
+            } else if target == length {
+                exits[block].0 |= live[length];
+                if is_handler(edge) {
+                    exits[block].1 |= live[length];
+                }
+            }
+        }
+    }
+    (pairs, exits)
+}
+
 /// The first instruction of each block: pc 0, every pc a jump or fall-through reaches
 /// other than the next instruction, and every target that lies within the code.
 fn block_heads<P: Pc>(
@@ -277,29 +310,11 @@ impl<'a, M: LiveMask, F: Fn(usize) -> M> LiveGraph<'a, M, F> {
         required: F,
     ) -> Self {
         let length = transfers.len();
-        let is_handler = |edge: usize| kinds.get(edge) == Some(&ControlEdge::Handler);
         let heads = block_heads(starts, successors, kinds, length);
         let count = heads.len();
-        let block_of = |pc: usize| count - heads.partition_point(|&start| start <= pc);
-        let end_of = |block: usize| heads.get(count - block).copied().unwrap_or(length);
         let mut live: Vec<M> = vec![M::default(); length + 1];
         live[length] = required(length);
-        let mut exits = vec![(M::default(), M::default()); count];
-        let mut pairs: Vec<(usize, usize, bool)> = Vec::new();
-        for block in 0..count {
-            let last = end_of(block) - 1;
-            for edge in starts[last].index()..starts[last + 1].index() {
-                let target = successors[edge].index();
-                if target < length {
-                    pairs.push((block_of(target), block, is_handler(edge)));
-                } else if target == length {
-                    exits[block].0 |= live[length];
-                    if is_handler(edge) {
-                        exits[block].1 |= live[length];
-                    }
-                }
-            }
-        }
+        let (mut pairs, exits) = exit_and_pair_edges(starts, successors, kinds, &heads, &live);
         pairs.sort_unstable();
         let (predecessors, handler, predecessor_starts) = predecessor_lists(pairs, count);
         LiveGraph {
