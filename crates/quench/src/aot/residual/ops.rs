@@ -475,7 +475,10 @@ pub(super) fn math_intrinsic(name: &str) -> Option<Val> {
         return Some(Val::Number);
     }
     let (_, native, _) = math_function_rows().find(|(function, ..)| *function == name)?;
-    math_edge(native).map(|_| Val::MathFunction(native))
+    if math_edge(native).is_some() {
+        return Some(Val::MathFunction(native));
+    }
+    builtins::math_row(native).map(|_| Val::Builtin(native))
 }
 
 /// The `valueOf` an object of `class` reads: its prototype's method (a Static closure of the closed program) where no

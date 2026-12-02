@@ -805,6 +805,9 @@ const MOST_COPIES: usize = 16;
 
 /// The most passes over the program's functions before the analysis gives up.
 const MOST_ROUNDS: usize = 64;
+/// The first rounds a parameter's kind joins its callers' arguments exactly (`IntRange::join`), so an argument the
+/// caller's solution has narrowed keeps that range; past them the join widens (`Val::join`), which ends the rounds.
+const EXACT_ARGUMENT_ROUNDS: usize = 4;
 
 std::thread_local! {
     /// The int32 constants of the program under analysis, sorted: the thresholds a widening bound stops at
@@ -929,7 +932,7 @@ fn analyze_bodies(
     *functions.get_mut(entry as usize).ok_or("no module body")? =
         Some(FunctionKinds::called(params, Val::Undefined));
     let mut facts = super::heap::Facts::new(bodies.count(), bodies.classes(), entry);
-    for _ in 0..MOST_ROUNDS {
+    for round in 0..MOST_ROUNDS {
         let mut out = Out {
             calls: Vec::new(),
             facts: facts.clone(),
@@ -951,7 +954,7 @@ fn analyze_bodies(
             functions[index] = Some(solved);
         }
         for call in out.calls {
-            changed |= enter(&mut functions, call, (program, &bodies), splits)?;
+            changed |= enter(&mut functions, call, (program, &bodies), splits, round < EXACT_ARGUMENT_ROUNDS)?;
         }
         super::union::link_arrays(&functions, &mut out.facts);
         changed |= out.facts != facts;
@@ -992,6 +995,7 @@ fn enter(
     (callee, arguments, this, site): Call,
     (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
     splits: &mut Vec<super::bodies::Specialized>,
+    exact: bool,
 ) -> Result<bool, String> {
     let slot = functions
         .get_mut(callee as usize)
@@ -999,11 +1003,11 @@ fn enter(
     let known = slot.get_or_insert_with(|| FunctionKinds::called(Vec::new(), Val::Unset));
     let params: Vec<Val> = (0..arguments.len().max(known.params.len()))
         .map(|at| {
-            known
-                .params
-                .get(at)
-                .unwrap_or(&Val::Unset)
-                .join(arguments.get(at).unwrap_or(&Val::Undefined))
+            let (param, argument) = (
+                known.params.get(at).unwrap_or(&Val::Unset),
+                arguments.get(at).unwrap_or(&Val::Undefined),
+            );
+            if exact { param.hull(argument) } else { param.join(argument) }
         })
         .collect();
     // An argument that joins the parameter to no kind, where both are kinds, or a closure other than the one the
@@ -1030,7 +1034,6 @@ fn enter(
             splits.push(split);
         }
     }
-    if std::env::var("DBG_PARAMS").is_ok() { eprintln!("DBG enter callee={callee} old={:?} arg={:?} new={:?}", known.params, arguments, params); }
     let this = known.this.join(&this);
     let changed = params != known.params || this != known.this;
     (known.params, known.this) = (params, this);
