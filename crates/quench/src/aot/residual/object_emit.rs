@@ -125,7 +125,12 @@ impl Emitter<'_, '_> {
             kind => return Err(format!("a hole of an array of {kind:?}")),
         };
         for index in 0..length {
-            closed::field_write(self.b, allocated, place(index * FIELD_BYTES, &element)?, hole);
+            closed::field_write(
+                self.b,
+                allocated,
+                place(index * FIELD_BYTES, &element)?,
+                hole,
+            );
         }
         Ok(allocated)
     }
@@ -383,8 +388,7 @@ impl Emitter<'_, '_> {
         site: (u32, u32),
         (key, range): (&Val, quench_runtime::typed_ir::IntRange),
     ) -> Result<ClosedPlans, String> {
-        let element =
-            super::union::masked_element(&self.context(), site, ops::masked(range)?)?;
+        let element = super::union::masked_element(&self.context(), site, ops::masked(range)?)?;
         let result = self.after(at)?[usize::from(instruction.result_register())].clone();
         let absent = match &result {
             kind if kind.is_pointer() && element.is_pointer() => {
@@ -393,7 +397,11 @@ impl Emitter<'_, '_> {
             Val::Optional(..) if element.held_rank() == Some(RANK_NUMBER) => {
                 code::number(self.b, f64::NAN)
             }
-            kind => return Err(format!("an element of {element:?} read as {kind:?} at an absent key")),
+            kind => {
+                return Err(format!(
+                    "an element of {element:?} read as {kind:?} at an absent key"
+                ))
+            }
         };
         let slot = usize::from(
             instruction
@@ -432,7 +440,11 @@ impl Emitter<'_, '_> {
         let widen = match (kind.held_rank(), element.held_rank()) {
             (Some(from), Some(to)) => from != to,
             (None, None) if kind.is_pointer() && element.is_pointer() => false,
-            _ => return Err(format!("an element store of {kind:?} in an array of {element:?}")),
+            _ => {
+                return Err(format!(
+                    "an element store of {kind:?} in an array of {element:?}"
+                ))
+            }
         };
         Ok(ClosedPlans {
             element_store: Some(closed::ElementStore {

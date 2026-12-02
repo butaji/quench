@@ -1,5 +1,8 @@
 use super::*;
 
+mod immediates;
+use immediates::*;
+
 #[derive(Clone, Copy)]
 pub(super) struct ValidationBounds {
     pub(super) registers: u16,
@@ -25,47 +28,92 @@ pub(super) fn field_domains_in_bounds(
 ) -> bool {
     InstructionField::ALL.iter().copied().all(|field| {
         let value = instruction.field_value(field);
-        match instruction.op().field_layout(field) {
-            FieldLayout::ResultRegister => result_register_in_bounds(instruction, bounds),
-            FieldLayout::Register | FieldLayout::WriteRegister | FieldLayout::ReadWriteRegister => {
-                register_in_bounds(value, bounds.registers, 0)
-            }
-            FieldLayout::RegisterWindowBase => {
-                register_window_base_in_bounds(instruction, value, bounds)
-            }
-            // The associated window base owns the bounds check of a register count.
-            FieldLayout::RegisterCount => true,
-            FieldLayout::SignedConstant | FieldLayout::StaticOffset => true,
-            FieldLayout::WasmPayloadType => {
-                crate::staged::wasm_exception::PayloadType::of_code(value).is_some()
-            }
-            FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister => {
-                optional_register_in_bounds(instruction, bounds)
-            }
-            FieldLayout::CacheSiteIndex => cache_in_bounds(value, bounds.cache_sites),
-            FieldLayout::FieldLookupCacheSiteIndex => true,
-            FieldLayout::BooleanFlag => instruction.boolean_field(field).is_some(),
-            FieldLayout::FunctionIndex => usize::from(value) < bounds.functions,
-            FieldLayout::ElementCount => element_count_in_bounds(instruction, value, bounds),
-            FieldLayout::Operand => operand_in_bounds(
-                value,
-                bounds.registers,
-                bounds.locals,
-                bounds.constants,
-                bounds.field_sites,
-            ),
-            FieldLayout::NumericIndexOperand => numeric_index_operand_in_bounds(value, bounds),
-            FieldLayout::BinaryOperator => {
-                u32::from(value) <= oxc_ast::ast::BinaryOperator::Instanceof as u32
-            }
-            FieldLayout::FieldBase => field_base_domain_in_bounds(instruction, bounds),
-            FieldLayout::NumericLocalTarget => numeric_local_target_in_bounds(instruction, bounds),
-            FieldLayout::Unused
-            | FieldLayout::NumericLocalStoreMarker
-            | FieldLayout::ConstructArguments
-            | FieldLayout::WideIndexChunk => true,
-        }
+        let layout = instruction.op().field_layout(field);
+        register_field_in_bounds(instruction, layout, value, bounds)
+            .unwrap_or_else(|| operand_field_in_bounds(instruction, field, layout, value, bounds))
     })
+}
+
+/// The bounds of a field whose layout names a register, a cache site or a Wasm payload type, or
+/// `None` for the other layouts, which `operand_field_in_bounds` checks.
+fn register_field_in_bounds(
+    instruction: super::super::WideInstruction,
+    layout: FieldLayout,
+    value: u16,
+    bounds: ValidationBounds,
+) -> Option<bool> {
+    match layout {
+        FieldLayout::ResultRegister => Some(result_register_in_bounds(instruction, bounds)),
+        FieldLayout::Register | FieldLayout::WriteRegister | FieldLayout::ReadWriteRegister => {
+            Some(register_in_bounds(value, bounds.registers, 0))
+        }
+        FieldLayout::RegisterWindowBase => {
+            Some(register_window_base_in_bounds(instruction, value, bounds))
+        }
+        FieldLayout::WasmPayloadType => {
+            Some(crate::staged::wasm_exception::PayloadType::of_code(value).is_some())
+        }
+        FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister => {
+            Some(optional_register_in_bounds(instruction, bounds))
+        }
+        FieldLayout::CacheSiteIndex => Some(cache_in_bounds(value, bounds.cache_sites)),
+        _ => None,
+    }
+}
+
+/// Whether an operand field's value is in bounds for the registers, locals, constants and field sites.
+fn operand_value_in_bounds(value: u16, bounds: ValidationBounds) -> bool {
+    operand_in_bounds(
+        value,
+        bounds.registers,
+        bounds.locals,
+        bounds.constants,
+        bounds.field_sites,
+    )
+}
+
+/// Whether a binary operator field's value names an operator of the binary operator enum.
+fn binary_operator_field_in_bounds(value: u16) -> bool {
+    u32::from(value) <= oxc_ast::ast::BinaryOperator::Instanceof as u32
+}
+
+/// The bounds of the remaining field layouts: an operand, an index, a flag or an unused field.
+fn operand_field_in_bounds(
+    instruction: super::super::WideInstruction,
+    field: InstructionField,
+    layout: FieldLayout,
+    value: u16,
+    bounds: ValidationBounds,
+) -> bool {
+    match layout {
+        FieldLayout::FunctionIndex => usize::from(value) < bounds.functions,
+        FieldLayout::ElementCount => element_count_in_bounds(instruction, value, bounds),
+        FieldLayout::Operand => operand_value_in_bounds(value, bounds),
+        FieldLayout::NumericIndexOperand => numeric_index_operand_in_bounds(value, bounds),
+        FieldLayout::BinaryOperator => binary_operator_field_in_bounds(value),
+        FieldLayout::BooleanFlag => instruction.boolean_field(field).is_some(),
+        FieldLayout::FieldBase => field_base_domain_in_bounds(instruction, bounds),
+        FieldLayout::NumericLocalTarget => numeric_local_target_in_bounds(instruction, bounds),
+        // Checked first by `register_field_in_bounds`, so never reached here.
+        FieldLayout::ResultRegister
+        | FieldLayout::Register
+        | FieldLayout::WriteRegister
+        | FieldLayout::ReadWriteRegister
+        | FieldLayout::RegisterWindowBase
+        | FieldLayout::WasmPayloadType
+        | FieldLayout::OptionalRegister
+        | FieldLayout::OptionalReadRegister
+        | FieldLayout::CacheSiteIndex => true,
+        // The associated window base owns the bounds check of a register count.
+        FieldLayout::RegisterCount
+        | FieldLayout::SignedConstant
+        | FieldLayout::StaticOffset
+        | FieldLayout::FieldLookupCacheSiteIndex
+        | FieldLayout::Unused
+        | FieldLayout::NumericLocalStoreMarker
+        | FieldLayout::ConstructArguments
+        | FieldLayout::WideIndexChunk => true,
+    }
 }
 
 /// The result register's bound: a numeric local target bounds the local count, any other result
@@ -366,7 +414,8 @@ pub(super) fn immediate_domains_in_bounds(
     bounds: ValidationBounds,
 ) -> bool {
     use super::super::ImmediateRole as R;
-    match instruction.op().immediate_role() {
+    let role = instruction.op().immediate_role();
+    match role {
         R::ConstantIndex => instruction.constant_index() < bounds.constants,
         R::EnvironmentCloneIndex => {
             instruction.environment_clone_index() < bounds.environment_clones
@@ -377,47 +426,9 @@ pub(super) fn immediate_domains_in_bounds(
         R::LocalSlot => instruction.local_slot() < usize::from(bounds.locals),
         R::GlobalLexicalIndex => (instruction.imm() as usize) < bounds.global_lexical,
         R::AtomIndex => atom_in_bounds(instruction.atom_index(), bounds.atoms),
-        R::BooleanFlag => instruction.boolean_flag().is_some(),
         R::ArrayIndex => instruction.array_index() != super::super::ARRAY_INDEX_SENTINEL,
-        R::BinaryOperator => {
-            instruction.binary_operator() <= oxc_ast::ast::BinaryOperator::Instanceof as u32
-        }
-        R::AdditionOperator => {
-            instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Addition as u32
-        }
-        R::MultiplicationOperator => {
-            instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Multiplication as u32
-        }
-        R::UnaryOperator => unary_operator_in_bounds(instruction.unary_operator()),
-        R::FunctionNamePrefix => {
-            instruction.function_name_prefix() <= super::super::FUNCTION_NAME_PREFIX_SETTER
-        }
-        R::PropertyDefinitionMode => instruction.property_definition_mode().is_some(),
         R::ArrayLength => instruction.array_length() <= super::super::MAX_ARRAY_LENGTH,
-        R::IntCaseMinimum => true,
-        R::MethodSiteIndex => instruction.method_site_index() < bounds.method_sites,
-        R::ObjectSiteIndex => instruction.object_site_index() < bounds.object_sites,
-        R::RegExpLiteralSiteIndex => {
-            instruction.regexp_literal_site_index() < bounds.regexp_literal_sites
-        }
-        R::LiteralTemplateIndex => instruction.literal_template_index() < bounds.literal_templates,
-        R::SuperinstructionIndex => instruction.superinstruction_index() < bounds.superinstructions,
-        R::JumpTarget => instruction.jump_target() < bounds.code_len,
-        // Control-flow validation bounds the entries and checks that each is a jump.
-        R::BranchTableCases => true,
-        R::FieldLookup
-        | R::WasmSignatureIndex
-        | R::WasmFunctionIndex
-        | R::LayoutEncoded
-        | R::TemplateSiteIndex
-        | R::Unused
-        | R::WideInstructionIndex => true,
-        // Without the WebAssembly frontend no record names a Wasm role: the image's compiler
-        // validated them, and this build runs the image's code, not its module bytes.
-        #[cfg(feature = "wasm")]
-        _ => wasm_immediate_in_bounds(instruction),
-        #[cfg(not(feature = "wasm"))]
-        _ => true,
+        _ => site_immediate_in_bounds(instruction, role, bounds),
     }
 }
 

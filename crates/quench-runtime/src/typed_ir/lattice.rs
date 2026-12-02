@@ -235,6 +235,17 @@ impl Type {
         if let Some(joined) = self.trivial_join(other) {
             return joined;
         }
+        if let Some(shaped) = self.shaped_join(other) {
+            return shaped;
+        }
+        if let Some(nullable) = self.nullable_family_join(other) {
+            return nullable;
+        }
+        Self(TypeKind::Language(self.kinds() | other.kinds()))
+    }
+
+    /// The join of two direct object shapes, or `None` when neither operand is one that joins.
+    fn shaped_join(self, other: Self) -> Option<Self> {
         let shaped = match (self.0, other.0) {
             (
                 TypeKind::DirectObjectShape {
@@ -258,9 +269,11 @@ impl Type {
             }
             _ => None,
         };
-        if let Some((shape, nullish)) = shaped {
-            return Self(TypeKind::DirectObjectShape { shape, nullish });
-        }
+        shaped.map(|(shape, nullish)| Self(TypeKind::DirectObjectShape { shape, nullish }))
+    }
+
+    /// The join of two nullable direct object families, or `None` when neither operand is one.
+    fn nullable_family_join(self, other: Self) -> Option<Self> {
         let nullish = |ty: Self| {
             ty.direct_family_nullish()
                 .or_else(|| ty.is_subtype(Self::NULLISH).then(|| ty.kinds()))
@@ -269,13 +282,13 @@ impl Type {
             && let (Some(left), Some(right)) = (nullish(self), nullish(other))
         {
             let kinds = left | right;
-            return if kinds == 0 {
+            return Some(if kinds == 0 {
                 Self::DIRECT_OBJECT_FAMILY
             } else {
                 Self(TypeKind::NullableDirectObjectFamily(kinds))
-            };
+            });
         }
-        Self(TypeKind::Language(self.kinds() | other.kinds()))
+        None
     }
 
     /// Whether this is `ANY`, by pattern rather than the derived `==`, so a frame's constant

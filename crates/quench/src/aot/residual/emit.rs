@@ -378,7 +378,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
         // `undefined` an object kind joins is its word (`register_emit::UNDEFINED_WORD`, `Val::Nullish`).
         if matches!((have, want), (Val::Undefined, Val::Nullish(_))) {
             let word = super::register_emit::UNDEFINED_WORD;
-            return Ok(Held::Pointer(code::constant(self.b, self.module.pointer, word)));
+            return Ok(Held::Pointer(code::constant(
+                self.b,
+                self.module.pointer,
+                word,
+            )));
         }
         // `undefined` or `null` an int32 kind joins is NaN (`Val::Optional`).
         if matches!(want, Val::Optional(..)) && absent(have) {
@@ -757,6 +761,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::Push(site) => self.push(state, site, receiver, window),
             Val::MathFunction(index) => self.math_call(state, index, window),
             Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
+            // `charCodeAt` of a Static text at a Static index: the code unit the analysis folded (`ops::call`).
+            Val::CharCodeAt => match self.after(pc)?.get(usize::from(site.result)) {
+                Some(Val::Int(unit)) if unit.min == unit.max => Ok(Held::Number(
+                    code::constant(self.b, types::I32, i64::from(unit.min)),
+                    RANK_INT32,
+                )),
+                kind => Err(format!("a charCodeAt of {kind:?}")),
+            },
             // `String(value)`: the value captured as its text's one part (`ops::call`).
             Val::Constructor(kinds::Intrinsic::String) => {
                 if window.count > 0 {
