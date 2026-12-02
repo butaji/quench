@@ -17,13 +17,13 @@ use mru_chain::record_mru_entry;
 /// The slot word of a stored field entry: the slot in the low half, a store class in byte 2
 /// (`general_store`), and in byte 3 how many places of a lane body's leaves named the site
 /// (`Vm::note_field_leave`), written on that path only and kept across refills.
-pub(super) const FIELD_LEAVES_SHIFT: u32 = 24;
-pub const FIELD_BYTE: u32 = 0xff;
+pub(super) const FIELD_LEAVES_SHIFT: u32 = 24;  // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the field-cache leaves byte into staged/field_cache_layout and derive FIELD_LEAVES_SHIFT there, not from a second const.
+pub const FIELD_BYTE: u32 = 0xff;  // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the leaves byte mask into staged/field_cache_layout beside the shift; extend the decode-location test to cover it.
 
 #[cfg(test)]
 mod tests;
 
-const PRIVATE_NAME_PREFIX: &str = "\0quench:private:";
+const PRIVATE_NAME_PREFIX: &str = "\0quench:private:"; // AUDIT(TOD-2540 #69) open work order (do it, then delete this comment; never delete it unfixed): Replace the NUL-prefix binding kind with an atom-kind column set at intern, then delete this prefix const.
 
 /// Bit set of facts derived from an atom's text; `DERIVED` marks the set as computed.
 #[derive(Clone, Copy)]
@@ -332,7 +332,7 @@ impl Vm {
     /// index is linear in the chain length and is built only after
     /// `SHAPE_INDEX_LONG_WALKS` walks of at least that order already ran, so
     /// index memory stays proportional to walking work already spent.
-    #[cold]
+    #[cold]  // AUDIT(TOD-2538 #68) open work order (do it, then delete this comment; never delete it unfixed): delete this walk heuristic; slot indexes are built at shape creation, so no walk is counted or indexed here.
     pub(super) fn note_long_shape_walk(&self, shape: u32) {
         let entry = &self.shapes[shape as usize];
         let walks = entry.long_walks() + 1;
@@ -986,7 +986,7 @@ impl FieldCacheSet {
     }
 }
 
-#[inline(always)]
+#[inline(always)]  // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the receiver<<32|holder pair-key packing into staged/field_cache_layout and extend the decode-location test to it.
 fn field_cache_key(receiver: u32, holder: u32) -> u64 {
     (u64::from(receiver) << u32::BITS) | u64::from(holder)
 }
@@ -3271,7 +3271,7 @@ impl Vm {
     }
 
     /// Whether the site's shapes moved to megamorphic entries, inline or hashed:
-    /// `polymorphic_field_hit` then sees every entry the site has recorded.
+    /// `polymorphic_field_hit` then sees every entry the site has recorded.  // AUDIT(TOD-2542 #51) open work order (do it, then delete this comment; never delete it unfixed): derive this from the FieldSite enum's Poly variant instead of probing the sentinel tables.
     pub fn field_site_polymorphic(&self, site: u16) -> bool {
         self.megamorphic_field_indices
             .get(self.field_cache_index(site))
@@ -5625,7 +5625,7 @@ impl Vm {
                 .is_some_and(|old| self.is_function(old))
     }
     /// How many runs of a lane body left at the site since its record was last reset,
-    /// saturating at 255: the site's instability (byte 3 of its slot word, `FIELD_LEAVES_SHIFT`).
+    /// saturating at 255: the site's instability (byte 3 of its slot word, `FIELD_LEAVES_SHIFT`).  // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Route field_site_leaves and the holder arm's absent sentinel through staged/field_cache_layout; saturation at 255 is derived there.
     pub fn field_site_leaves(&self, site: usize) -> u8 {
         (self.field_caches.stored(site).slot >> FIELD_LEAVES_SHIFT) as u8
     }
@@ -5862,7 +5862,7 @@ impl Vm {
 /// of `p`, from its declared field type (`DeclaredTypes::declared_field`): the class's constructor
 /// carries the class's source span, whose start names the class. `None` where the declaration
 /// holds no fact: no declaration, an open set (`ANY_LANGUAGES`), an empty set, or a set whose
-/// slot class is `SlotType::Tagged` (exactly `Type::ANY`, which a seed would only widen to).
+/// slot class is `SlotType::Tagged` (exactly `Type::ANY`, which a seed would only widen to). // AUDIT(TOD-2540 #41) open work order (do it, then delete this comment; never delete it unfixed): Make this the one field-type function, keyed by the atom and slot recorded at compile time, and have preshaped_receiver call it.
 fn declared_field_type(
     p: &ResidualProgram,
     function: u32,

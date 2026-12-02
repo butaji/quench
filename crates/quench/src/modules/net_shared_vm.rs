@@ -1279,7 +1279,7 @@ fn connect_resolved_address(
 }
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let module = context.object_rooted()?;
+    let module = context.object_rooted()?; // AUDIT(TOD-2544 #63c) open work order (do it, then delete this comment; never delete it unfixed): make module() a table walk over the catalog rows in host/shared_vm/catalog/net.rs; rows carry the bound data
     // Destruction latches its outcome before guest error handlers run.
     let close_outcome = context.symbol_rooted(Some("kSocketCloseHadError"));
     let destroy = context.host_function_with_data(

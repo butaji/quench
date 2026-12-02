@@ -31,7 +31,7 @@ impl Vm {
     /// Whether the `PromiseSpeciesProof` answers `promise`: a receiver of the proved layout
     /// (shape and prototype), with no side descriptors, under the epoch and cells the proof was
     /// made in.
-    #[inline]
+    #[inline]  // AUDIT(TOD-2538 #54) open work order (do it, then delete this comment; never delete it unfixed): drop the per-use intrinsic_epoch compare; subscribe the species proof via code_dependencies and remove its census_metrics allowlist entry.
     pub(in crate::vm) fn promise_species_proved(&self, promise: Value) -> bool {
         let proofs = self.promise_species_proof.borrow();
         let Some(proof) = proofs.as_ref() else {

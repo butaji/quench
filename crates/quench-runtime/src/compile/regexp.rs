@@ -26,7 +26,7 @@ pub(crate) fn validate_pattern_text(pattern: &str, flags: &str) -> Result<(), St
 }
 
 fn validate_unicode_escapes(pattern: &str, unicode_sets: bool) -> Result<(), String> {
-    let chars: Vec<char> = pattern.chars().collect();
+    let chars: Vec<char> = pattern.chars().collect();  // AUDIT(TOD-2545 #11) open work order (do it, then delete this comment; never delete it unfixed): move the escape-width and offset literals (2,3,4, escape prefixes) into one named const table in this file and use it at each site.
     let capture_count = pattern_capture_count(pattern);
     let mut index = 0;
     while index < chars.len() {

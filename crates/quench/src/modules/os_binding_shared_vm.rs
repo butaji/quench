@@ -135,7 +135,7 @@ fn system_error(
 macro_rules! operation {
     ($name:ident, $c:ident, $args:ident, $body:block) => {
         pub(crate) fn $name($c: &mut Context<'_>, _: RootId, $args: &[RootId]) -> Result<RootId, RootedError> $body
-    };
+    }; // AUDIT(TOD-2544 #27) open work order (do it, then delete this comment; never delete it unfixed): rename this macro to define_os_fn; the name collides with the global operation! macro (804 uses)
 }
 operation!(available_parallelism, c, _args, {
     Ok(c.number(super::os_facts::available_parallelism() as f64))

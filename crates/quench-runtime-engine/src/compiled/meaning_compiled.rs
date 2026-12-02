@@ -69,7 +69,7 @@ pub(crate) fn is_construct(instruction: WideInstruction) -> bool {
     call_form(instruction).is_some_and(|form| matches!(form, CallForm::Construct | CallForm::Super))
 }
 
-/// A binary operation of two operands (`Binary`): its equality row or the VM's operator.
+/// A binary operation of two operands (`Binary`): its equality row or the VM's operator.  // AUDIT(TOD-2539 #20) open work order (do it, then delete this comment; never delete it unfixed): Derive from one Operation::meaning() in staged/meaning.rs; keep Equality|Binary as its narrower row set and delete this per-predicate match.
 pub(crate) fn is_binary(instruction: WideInstruction) -> bool {
     // A record that also completes the frame (`return a * b`) has no plain decode; it is a binary
     // record by the staged meaning, whatever operation its plain form decodes to.
@@ -159,7 +159,7 @@ pub(crate) fn is_get_field(instruction: WideInstruction) -> bool {
     }
 }
 
-/// A copy of a register into another (`Move`).
+/// A copy of a register into another (`Move`).  // AUDIT(TOD-2539 #20) open work order (do it, then delete this comment; never delete it unfixed): Derive from the shared Operation::meaning() in staged/meaning.rs, not a per-opcode match; delete this predicate.
 pub(crate) fn is_move(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Move { .. }) => true,
@@ -167,7 +167,7 @@ pub(crate) fn is_move(instruction: WideInstruction) -> bool {
     }
 }
 
-/// A read of a capture (`LoadCapture`), whose result flags the decode takes as none.
+/// A read of a capture (`LoadCapture`), whose result flags the decode takes as none.  // AUDIT(TOD-2539 #20) open work order (do it, then delete this comment; never delete it unfixed): Derive from the shared Operation::meaning() in staged/meaning.rs, not a per-opcode match; delete this predicate.
 pub(crate) fn is_load_capture(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::LoadCapture { .. }) => true,

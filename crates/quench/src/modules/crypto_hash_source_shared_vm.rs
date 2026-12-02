@@ -128,7 +128,7 @@ fn ensure_active(c: &mut Context<'_>, data: RootId, receiver: RootId) -> Result<
     Ok(())
 }
 fn finalize(c: &mut Context<'_>, state: RootId, finalized: RootId) -> Result<(), RootedError> {
-    let yes = c.boolean(true);
+    let yes = c.boolean(true);  // AUDIT(TOD-2543 #56b) open work order (do it, then delete this comment; never delete it unfixed): record finalized in the Rust state enum and stop writing the JS "finalized" property here.
     c.assign_property_rooted(state, finalized, yes)
 }
 fn initialize_instance(

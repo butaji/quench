@@ -210,7 +210,7 @@ fn set_string(
     name: &str,
     value: &str,
 ) -> Result<(), RootedError> {
-    let value = context.string_rooted(value);
+    let value = context.string_rooted(value); // AUDIT(TOD-2544 #5) open work order (do it, then delete this comment; never delete it unfixed): use js::set_checked(c, object, name, value, owner_label) and delete this set_string copy
     set(context, object, name, value)
 }
 

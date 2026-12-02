@@ -873,7 +873,7 @@ const REALM_FOLLOWING_PROTOTYPES: [Native; 8] = [
     Native::Set,
     Native::RegExp,
 ];
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]  // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Measure this AoS against column-per-field, then split it into one column per field if the measurement wins.
 pub struct FieldCache {
     pub receiver: u32,
     pub holder: u32,
@@ -1235,12 +1235,12 @@ const FIELD_CACHE_SPARSE_RESET_SHARE: usize = 8;
 // Bound each site's overflow to 256 recorded shapes; unseen shapes keep the generic fallback.
 const FIELD_MEGAMORPHIC_LIMIT: usize = 256;
 struct FieldCacheSet {
-    len: u8,
+    len: u8,  // AUDIT(TOD-2542 #51) open work order (do it, then delete this comment; never delete it unfixed): replace the five sentinel tables with enum FieldSite {Uninit, Mono, Poly, Mega(Hashed|Saturated)}; a saturated insert must not drop silently.
     /// Whether any entry recorded an own field (`NO_FIELD_HOLDER`); a set without one names
     /// only prototype holders, so a read probes no own entry.
     holds_own: bool,
     entries: [FieldCache; crate::vm::tier_policy::POLYMORPHISM],
-    overflow: Option<Box<FxHashMap<u64, FieldCache>>>,
+    overflow: Option<Box<FxHashMap<u64, FieldCache>>>,  // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Replace this FxHashMap with a flat per-site vector like megamorphic_fields; no hash table per site.
 }
 #[quench_macros::test_visible]
 #[derive(Clone, Copy)]

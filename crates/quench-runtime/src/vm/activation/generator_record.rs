@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 /// Where a generator is in its life. The record parks a continuation exactly in
 /// `Suspended`, `Windowed` and `Busy` (`GeneratorRecord::parked`), so a lane's step switches
 /// the state in place and the continuation, frame box included, never moves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]  // AUDIT(TOD-2542 #56a) open work order (do it, then delete this comment; never delete it unfixed): carry the Continuation in the variants that need it; drop the parked Option that duplicates the state.
 pub(crate) enum GeneratorLife {
     /// Not running and not finished: `next`, `return` and `throw` may resume it from its
     /// continuation, which is the start of the body or a `yield`.
@@ -70,7 +70,7 @@ impl GeneratorRecord {
         requests: VecDeque<AsyncGeneratorRequest>,
     ) -> Option<Self> {
         let life = match (state, continuation.is_some()) {
-            (state_tag::SUSPENDED, true) => GeneratorLife::Suspended,
+            (state_tag::SUSPENDED, true) => GeneratorLife::Suspended,  // AUDIT(TOD-2542 #56a) open work order (do it, then delete this comment; never delete it unfixed): build the variant with its Continuation inside instead of re-pairing state with an Option.
             (state_tag::SUSPENDED, false) => GeneratorLife::Frameless,
             (state_tag::EXECUTING, true) => GeneratorLife::Busy,
             (state_tag::EXECUTING, false) => GeneratorLife::Executing,

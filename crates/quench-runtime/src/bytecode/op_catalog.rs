@@ -624,7 +624,7 @@ impl Traits {
 pub use super::denotation::JsDenotation;
 
 /// Direct opcode predicates the runtime paths use: a catalog-generated projection with no
-/// table load (unlike `Op::class()`), for per-instruction loops.
+/// table load (unlike `Op::class()`), for per-instruction loops.  // AUDIT(TOD-2539 #35) open work order (do it, then delete this comment; never delete it unfixed): Generate these predicates from the opcodes! trait columns in this catalog; delete the hand-listed `is_x => X` table below.
 macro_rules! op_predicates {
     ($($method:ident => $($op:ident)|+),+ $(,)?) => {
         #[allow(dead_code)]

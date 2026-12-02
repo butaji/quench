@@ -150,7 +150,7 @@ pub struct LoopRegion {
     pub stencil_only: bool,
 }
 
-/// What a loop site has of its body.
+/// What a loop site has of its body.  // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): merge this and LoopTier into one LoopSite enum (Idle, Compiling{pending,poll}, Published{method,tier}, Declined) with one wait field.
 pub enum LoopBody {
     /// Not yet compiled: where its earlier bodies' leaves went (`stuck`) is the next one's
     /// feedback, over `attempts` bodies.
@@ -182,7 +182,7 @@ pub enum LoopBody {
 /// A loop site's compilations: the current code, if any, the compile under way, the element
 /// views both assume (those the latest entry found), and the values earlier code found were
 /// no `i32`, which the next compilation holds as `f64`s.
-#[derive(Default)]
+#[derive(Default)]  // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants; its wait counter duplicates the one in LoopBody::Compiling.
 pub struct LoopTier {
     pub views: ElementViews,
     pub code: Option<Rc<crate::code_dependencies::PublishedCode<CompiledOsrRegion>>>,

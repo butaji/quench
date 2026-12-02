@@ -26,7 +26,7 @@ const CONCAT_MEMO_MIX: (u64, u32) = (0x9e37_79b9_7f4a_7c15, 17);
 /// operand while the heap's collection epoch it records holds: a string's slot names the same
 /// immutable string until a collection. Atoms keep their text until the VM reassigns them,
 /// which clears it.
-pub(super) struct ConcatMemo(Box<[(u64, u64, u32); CONCAT_MEMO_ENTRIES]>, u64);
+pub(super) struct ConcatMemo(Box<[(u64, u64, u32); CONCAT_MEMO_ENTRIES]>, u64);  // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): drop the stored gc epoch field and its per-use compare in memoized_concat; clear the memo in Vm::collect_inner (vm/gc.rs).
 
 impl Default for ConcatMemo {
     fn default() -> Self {

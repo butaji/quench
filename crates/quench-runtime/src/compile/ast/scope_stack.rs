@@ -32,7 +32,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
 
     pub(in crate::compile) fn push_lexical_bindings(&mut self, bindings: FxHashMap<Atom, Atom>) {
         self.push_lexical_bindings_with_immutability(bindings, FxHashSet::default());
-    }
+    } // AUDIT(TOD-2540 #69) open work order (do it, then delete this comment; never delete it unfixed): Answer from the atom-kind column set at intern instead of probing a NUL prefix with starts_with.
 
     pub(in crate::compile) fn push_private_bindings(&mut self, bindings: FxHashMap<Atom, Atom>) {
         self.push_lexical_bindings(bindings);
