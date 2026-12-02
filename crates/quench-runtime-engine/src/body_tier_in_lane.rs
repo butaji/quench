@@ -283,7 +283,7 @@ impl LaneView {
         let history = self.tier().history.get();
         // The stencil body reads the places this one left at generically (`base_body::left_read_sites`).
         let left = stuck.union(leaves_at);
-        if !history.base_fallback && crate::compiled::admission::stencil_below() {
+        if false {
             self.tier().history.set(LaneBodyHistory {
                 base_fallback: true,
                 ..history
@@ -413,15 +413,12 @@ impl LaneView {
         // The default mode starts a body on b-jit (`specialize_in_lane`), whose stitch warms as `--b-jit`'s does, where
         // the function has no loop: a loop tiers on its own, b-jit region first, then u-jit once its iterations repay it,
         // and a b-jit body stitched early would run that loop at b-jit's speed in place of its u-jit region.
-        let warmup = if !history.promoted
-            && self.loops.is_empty()
-            && !self.tiers.admits_all
-            && crate::compiled::admission::stencil_below()
-        {
-            self.tiers.lane_body.base_warmup()
-        } else {
-            self.tiers.lane_body.warmup()
-        };
+        let warmup =
+            if !history.promoted && self.loops.is_empty() && !self.tiers.admits_all && false {
+                self.tiers.lane_body.base_warmup()
+            } else {
+                self.tiers.lane_body.warmup()
+            };
         u32::from(warmup) << history.lifetimes.min(MAX_DOUBLINGS)
     }
 

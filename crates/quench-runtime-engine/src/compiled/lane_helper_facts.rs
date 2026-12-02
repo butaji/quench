@@ -21,11 +21,6 @@ thread_local! {
 
 /// An object's atom table is the data symbol after its narrow table.
 
-pub(crate) fn native_lane_helpers_signature(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-) -> ir::Signature {
-    call_signature::word_signature(isa.default_call_conv(), 0, 1, isa.pointer_type())
-}
 
 #[derive(Clone, Copy)]
 pub(super) struct NullishComparison {

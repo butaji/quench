@@ -122,7 +122,7 @@ impl Vm {
         WasmSettled,
     )> {
         // Under `--b-jit` no Cranelift code is generated, so no ISA is created.
-        let base_only = crate::compiled::admission::stencil_only();
+        let base_only = crate::compiled::admission::wasm_stencils_only();
         let count = code.functions.len();
         let fixed_base = self.wasm_fixed_base(env, plans.guarded, plans.memory_slot);
         let isa = self.wasm_isa(root, root_only, diagnostics_enabled, base_only)?;
@@ -157,7 +157,7 @@ impl Vm {
         isa: Option<&dyn cranelift_codegen::isa::TargetIsa>,
         (root, diagnostics_enabled): (Option<usize>, bool),
     ) -> Option<CodeLayout> {
-        let base_only = crate::compiled::admission::stencil_only();
+        let base_only = crate::compiled::admission::wasm_stencils_only();
         let mut bodies =
             self.optimized_bodies(analysis, code, settled, isa, diagnostics_enabled)?;
         let mut stitched = baseline_stitches(analysis, code, settled, base_only);

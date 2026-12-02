@@ -234,18 +234,13 @@ pub(crate) mod ext_traits {
     pub use crate::compiled::lane_body_run::CompiledLaneBodyRunVm as _;
     pub use crate::compiled::lane_compile::CompiledLaneCompileVm as _;
     pub use crate::compiled::lane_compile::CompiledLaneCompileVm2 as _;
-    pub use crate::compiled::lane_compile::CompiledLanePlanningVm as _;
     pub use crate::compiled::lane_compile::LaneMethodOps4 as _;
     pub use crate::compiled::lane_compile::PendingLaneMethodOps1 as _;
     pub use crate::compiled::lane_compile::dependencies::LaneDependenciesOps1 as _;
-    pub use crate::compiled::lane_region::ElementViewsOps1 as _;
-    pub use crate::compiled::lane_region::kept_shapes::StateOps2 as _;
-    pub use crate::compiled::lane_region::scalar::CompletionOps3 as _;
     pub use crate::compiled::lane_sites::CompiledLaneSitesVm as _;
     pub use crate::compiled::lane_storage::JsStepDispatchOps2 as _;
     pub use crate::compiled::lane_unit::CallTargetOps1 as _;
     pub use crate::compiled::lane_unit::InlinedCallOps1 as _;
-    pub use crate::compiled::numeric_image::NumericImageOps1 as _;
     pub use crate::compiled::object_slots::InheritedConstantOps1 as _;
     pub use crate::compiled::object_slots::NativeFieldLoadOps1 as _;
     pub use crate::compiled::osr_compile::OsrFactsOps2 as _;
@@ -260,6 +255,7 @@ pub(crate) mod ext_traits {
     pub use crate::compiled::osr_loop::RegionAnalysisFailureOps1 as _;
     pub use crate::compiled::osr_loop::function::LoopRegionOps4 as _;
     pub use crate::compiled::osr_loop::receivers::FieldReceiverOps1 as _;
+    pub use crate::compiled::region_facts::ElementViewsOps1 as _;
     pub use crate::compiled::wasm_table_ops_stage::CompiledWasmTableOpsStageVm as _;
     pub use crate::compiled::{WasmCompileVm as _, WasmDriverVm as _, WasmOffersVm as _};
     pub use crate::dispatch_fast::ActivationOps1 as _;

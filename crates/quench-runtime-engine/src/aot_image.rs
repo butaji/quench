@@ -40,8 +40,6 @@ pub(crate) mod symbols;
 
 use quench_runtime::bytecode::ResidualProgram;
 use quench_runtime::compile::aot_facts::AotFacts;
-#[cfg(feature = "jit")]
-pub(crate) use symbols::HeapValueRecipe;
 pub(crate) use symbols::Symbol;
 
 pub(crate) use quench_runtime::vm::engine_types::AotImage;

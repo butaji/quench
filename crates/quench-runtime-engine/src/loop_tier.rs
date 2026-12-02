@@ -676,17 +676,6 @@ pub(crate) fn int_capture_slots(cx: *mut LaneContext) -> Vec<u16> {
     slots
 }
 
-/// Whether `instruction` is a `LoadCapture`: the shared decode's answer, with its result flags
-/// set aside.
-// HAND-WRITTEN [Operation LoadCapture]
-// Why: matches a decoded LoadCapture row by its variant to recognize capture loads for the loop tier
-// Delete by: a reads query on the staged row (staged/effects.rs) should report capture loads, replacing this variant match
-fn is_capture_load(instruction: &quench_runtime::bytecode::WideInstruction) -> bool {
-    matches!(
-        crate::compiled::decoded_completed(instruction),
-        Some(quench_runtime::staged::Operation::LoadCapture { .. })
-    )
-}
 
 /// Whether `site`, inside an admitted loop (`LoopSite::inside_admitted_loop`), leaves the region to it: while
 /// it warms up, counting its back edges as `interprets` does, and from then on only once an enclosing

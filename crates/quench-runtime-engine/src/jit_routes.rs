@@ -23,8 +23,6 @@ pub(crate) struct JitRoutes {
     pub(crate) lane: LaneJit,
     /// A lane body's plan and compile (`Vm::body_work_in_lane`).
     pub(crate) body: crate::compiled::lane_compile::BodyWork,
-    /// A numeric function's image (`js_compiled::start`).
-    pub(crate) numeric: crate::js_compiled::NumericStart,
     /// A hot loop's region (`compiled::start_osr_region`).
     pub(crate) region: crate::compiled::RegionStart,
     /// A Wasm program's code (`compile_program_with_diagnostics_and_root_mode`).
@@ -62,8 +60,7 @@ fn quench_layer_enable_jit() {
         install_all_lane_rows();
         JIT.get_or_init(|| JitRoutes {
         lane: crate::dispatch_fast::jit_lane_body,
-        body: <quench_runtime::vm::Vm as crate::compiled::lane_compile::CompiledLanePlanningVm>::compile_body_work,
-        numeric: crate::js_compiled::start_numeric,
+        body: <quench_runtime::vm::Vm as crate::compiled::lane_compile::CompiledLaneCompileVm>::compile_body_work,
         region: crate::compiled::compile_osr_region,
         wasm: <quench_runtime::vm::Vm as crate::compiled::WasmCompileVm>::compile_wasm_program,
         regexp: crate::regexp_native::enable_compiler,

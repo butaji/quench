@@ -21,11 +21,6 @@ fn constant_decodes_outside_the_facts_only_shrink() {
             include_str!("../lane_unit.rs"),
             0,
         ),
-        (
-            "vm/compiled/static_loops.rs",
-            include_str!("../static_loops.rs"),
-            0,
-        ),
     ];
     for (file, source, allowed) in DECODES {
         let found = source.matches("Constant::Number(").count();

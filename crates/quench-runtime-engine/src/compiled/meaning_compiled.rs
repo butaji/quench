@@ -9,8 +9,8 @@
 use crate::compiled::performed;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::bytecode::{Op, Register, WideInstruction};
-use quench_runtime::staged::{NumberOperation, Operation, Protocol};
+use quench_runtime::bytecode::{Register, WideInstruction};
+use quench_runtime::staged::{NumberOperation, Operation};
 
 pub(crate) use quench_runtime::staged::CallForm;
 
@@ -62,11 +62,6 @@ pub(crate) fn loads_name(instruction: WideInstruction) -> bool {
 #[inline(always)]
 pub(crate) fn is_ordinary_call(instruction: WideInstruction) -> bool {
     call_form(instruction).is_some_and(|form| matches!(form, CallForm::Plain | CallForm::Array))
-}
-
-/// A call whose one argument register holds the array to apply.
-pub(crate) fn is_call_array(instruction: WideInstruction) -> bool {
-    call_form(instruction).is_some_and(|form| form == CallForm::Array)
 }
 
 /// A construction, plain or `super(...)`.
@@ -155,27 +150,7 @@ pub(crate) fn is_to_numeric(instruction: WideInstruction) -> bool {
     }
 }
 
-/// An indexed read of an array (`GetIndex`), of a register or of a local operand.
-// HAND-WRITTEN [Operation ElementRead; Operation ElementReadOperand; dispatches per opcode or row]
-// Why: names the ElementRead and ElementReadOperand opcodes to recognize indexed array reads.
-// Delete by: an element-read query on the staged row (staged/element_rows.rs) should answer instead of this opcode match.
-pub(crate) fn is_get_index(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }) => true,
-        _ => false,
-    }
-}
 
-/// An indexed store into an array (`SetIndex`).
-// HAND-WRITTEN [Operation ElementWrite; dispatches per opcode or row]
-// Why: names the ElementWrite opcode to recognize indexed array stores.
-// Delete by: an element-write query on the staged row (staged/element_rows.rs) should answer this.
-pub(crate) fn is_set_index(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::ElementWrite { .. }) => true,
-        _ => false,
-    }
-}
 
 /// A named property read (`GetField`).
 #[inline(always)]
@@ -211,27 +186,7 @@ pub(crate) fn is_load_capture(instruction: WideInstruction) -> bool {
     }
 }
 
-/// A write of a capture (`StoreCapture`).
-// HAND-WRITTEN [Operation StoreCapture; dispatches per opcode or row]
-// Why: names the StoreCapture opcode to recognize capture writes.
-// Delete by: a capture-write meaning on the staged row (staged/captures.rs) should answer this.
-pub(crate) fn is_store_capture(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::StoreCapture { .. }) => true,
-        _ => false,
-    }
-}
 
-/// A read of an environment-resident local (`LoadEnvLocal`).
-// HAND-WRITTEN [Operation LoadEnvLocal; dispatches per opcode or row]
-// Why: names the LoadEnvLocal opcode to recognize environment-resident local reads.
-// Delete by: an environment read query on the staged row (staged/environment.rs) should answer this.
-pub(crate) fn is_load_env_local(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::LoadEnvLocal { .. }) => true,
-        _ => false,
-    }
-}
 
 /// A read of `this` (`LoadThis`).
 // HAND-WRITTEN [Operation LoadThis; dispatches per opcode or row]
@@ -244,16 +199,6 @@ pub(crate) fn is_load_this(instruction: WideInstruction) -> bool {
     }
 }
 
-/// A `RequireObjectCoercible` check of a register.
-// HAND-WRITTEN [Operation RequireObjectCoercible; dispatches per opcode or row]
-// Why: names the RequireObjectCoercible opcode to recognize the coercibility check record.
-// Delete by: a check meaning query on the staged row (staged/meaning.rs) should answer this.
-pub(crate) fn is_require_object_coercible(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::RequireObjectCoercible { .. }) => true,
-        _ => false,
-    }
-}
 
 /// An unconditional jump (`Jump`).
 // HAND-WRITTEN [Operation Jump; dispatches per opcode or row]
@@ -288,16 +233,6 @@ pub(crate) fn is_jump_false(instruction: WideInstruction) -> bool {
     }
 }
 
-/// A record that does nothing (`Nop`).
-// HAND-WRITTEN [Operation Nop; dispatches per opcode or row]
-// Why: names the Nop opcode to recognize records that do nothing.
-// Delete by: the does-nothing query on the staged row (staged/meaning.rs) should answer this.
-pub(crate) fn is_nop(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::Nop) => true,
-        _ => false,
-    }
-}
 
 /// A return of a register (`Return`).
 // HAND-WRITTEN [Operation Return; dispatches per opcode or row]
@@ -310,36 +245,7 @@ pub(crate) fn is_return(instruction: WideInstruction) -> bool {
     }
 }
 
-/// A raise of its operand (`Throw`): the owned step that throws the register.
-// HAND-WRITTEN [Operation Throw; dispatches per opcode or row]
-// Why: names the Throw opcode to recognize raise records.
-// Delete by: a throw meaning query on the staged row (staged/control.rs) should answer this.
-pub(crate) fn is_throw(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::Throw { .. }) => true,
-        _ => false,
-    }
-}
 
-/// A read of a frame-resident local (`LoadLocal`, `LoadLocalPlain`), the catalog's `loads_frame_local`.
-// HAND-WRITTEN [Operation LoadLocalPlain; Operation Protocol; dispatches per opcode or row]
-// Why: names LoadLocalPlain and the owned LoadLocal step by hand to classify frame-local reads.
-// Delete by: a frame-local read query on the staged row (staged/frame.rs) should answer, not this match.
-pub(crate) fn loads_frame_local(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(
-            Operation::LoadLocalPlain { .. }
-            | Operation::Protocol {
-                step:
-                    Protocol::Owned(quench_runtime::staged::protocol_owned::OwnedVarStep::LoadLocal {
-                        ..
-                    }),
-                ..
-            },
-        ) => true,
-        _ => false,
-    }
-}
 
 /// A record a stitched inline admits: a register move, a conversion to a number, a constant load,
 /// a binary or unary operation, an increment or decrement, a jump, a return or a capture read.
@@ -413,39 +319,6 @@ pub(crate) fn field_read_record(a: Register, b: u16, c: u16, imm: u32) -> WideIn
     quench_runtime::staged::Operation::<u64, ()>::encode_get_field(a, b, c, imm)
 }
 
-/// The record that stores `a` into the `this` field named by the site in `c` and atom `imm`
-/// (`SetThisField`), the sink of a fused read.
-#[inline(always)]
-pub(crate) fn this_field_store_record(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-    quench_runtime::staged::Operation::<u64, ()>::encode_set_this_field(a, b, c, imm)
-}
-
-/// The record that stores `a` into a field of the object in `b` through the lookup in `c` and atom
-/// `imm` (`SetField`).
-#[inline(always)]
-pub(crate) fn field_store_record(a: u16, b: u16, c: u16, imm: u32) -> WideInstruction {
-    quench_runtime::staged::Operation::<u64, ()>::encode_set_field(a, b, c, imm)
-}
-
-/// The record that copies register `b` into `a` (`Move`).
-#[inline(always)]
-pub(crate) fn move_record(a: Register, b: Register) -> WideInstruction {
-    quench_runtime::staged::Operation::<u64, ()>::encode_move(a, b)
-}
-
-/// The record that jumps unconditionally to the PC `target` (`Jump`).
-#[inline(always)]
-pub(crate) fn jump_record(target: u32) -> WideInstruction {
-    quench_runtime::staged::Operation::<u64, ()>::encode_jump(target)
-}
-
-/// The record that reads a capture into `a` at the depth and slot its immediate `imm` names
-/// (`LoadCapture`), through the operands in `b` and `c`.
-#[inline(always)]
-pub(crate) fn capture_load_record(a: u16, b: u16, c: u16, imm: u32) -> WideInstruction {
-    quench_runtime::staged::Operation::<u64, ()>::encode_load_capture(a, b, c, imm)
-}
-
 /// The record that does nothing (`Nop`): a marker a rewrite leaves or a slot a residual clears.
 #[inline(always)]
 pub(crate) fn nop_record() -> WideInstruction {
@@ -475,48 +348,6 @@ pub(crate) fn get_field_record(a: Register, b: u16, c: u16, imm: u32) -> WideIns
 #[inline(always)]
 pub(crate) fn is_super_construct(instruction: WideInstruction) -> bool {
     instruction.is_super_construct()
-}
-
-/// Whether the record's `a` operand names a register it writes (the catalog's field layout).
-#[inline(always)]
-pub(crate) fn writes_register_a(instruction: WideInstruction) -> bool {
-    instruction
-        .op()
-        .field_layout(quench_runtime::bytecode::InstructionField::A)
-        .is_register_field()
-}
-
-/// The number of catalog opcodes: one past the last opcode index, the index a table keeps for a
-/// dynamic (non-catalog) operation.
-pub(crate) const OPCODE_COUNT: usize = Op::COUNT;
-
-const WASM_WORD: usize = u64::BITS as usize;
-
-/// The Wasm opcodes (catalog names that begin `Wasm`), by opcode index. A Wasm function has its
-/// own compiler, which owns the linear memory, tables and typed registers these opcodes read.
-const WASM_OPCODES: [u64; Op::COUNT.div_ceil(WASM_WORD)] = {
-    const PREFIX: &[u8] = b"Wasm";
-    let mut table = [0; Op::COUNT.div_ceil(WASM_WORD)];
-    let mut index = 0;
-    while index < Op::COUNT {
-        let name = Op::NAMES[index].as_bytes();
-        let mut at = 0;
-        let mut named = name.len() >= PREFIX.len();
-        while named && at < PREFIX.len() {
-            named = name[at] == PREFIX[at];
-            at += 1;
-        }
-        table[index / WASM_WORD] |= (named as u64) << (index % WASM_WORD);
-        index += 1;
-    }
-    table
-};
-
-/// Whether the record is a Wasm opcode, which no JS tier compiles.
-#[inline(always)]
-pub(crate) fn is_wasm(instruction: WideInstruction) -> bool {
-    let index = instruction.op() as usize;
-    WASM_OPCODES[index / WASM_WORD] >> (index % WASM_WORD) & 1 != 0
 }
 
 #[cfg(test)]

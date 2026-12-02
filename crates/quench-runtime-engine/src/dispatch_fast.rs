@@ -4250,10 +4250,7 @@ script_handler! {
         let region = match site.region.get() {
             Some(region) => region,
             // The calls do not run inlined: the loop leaves at them, as at any other call.
-            None => match inlining_region_in_lane(cx, r, site).or_else(|| {
-                let _ = site.inline_region.set(None);
-                loop_tier::method_call_region_in_lane(cx, site)
-            }) {
+            None => match loop_tier::method_call_region_in_lane(cx, site) {
                 Some(region) => site.region.get_or_init(|| region),
                 // A call no region runs (a native's, a callee the inliner cannot take) is a
                 // loop body's: the body planner inlines what it knows (`native_calls`) and
@@ -4266,9 +4263,6 @@ script_handler! {
                 }
             },
         };
-        let region = if !site.call_boundary_pcs.is_empty() && region.inlining.is_none() {
-            site.inline_region.get_or_init(|| inlining_region_in_lane(cx, r, site).map(Box::new)).as_deref().unwrap_or(region)
-        } else { region };
         match loop_native_in_lane(cx, r, ip, header, site, region) {
             LoopAttempt::Declined => lane_at_header!(cx, r, header, site),
             LoopAttempt::At(next) => next!(cx, r, next, Carried::script_in(cx, view)),

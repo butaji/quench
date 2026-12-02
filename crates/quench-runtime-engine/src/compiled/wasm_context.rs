@@ -158,9 +158,6 @@ pub(super) const CONTEXT_STACK_LIMIT: i32 =
 
 pub(super) const CONTEXT_TABLE: i32 = std::mem::offset_of!(CallContext, head.table) as i32;
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-const CONTEXT_ENTRY_STACK: u8 = std::mem::offset_of!(CallContext, head.entry_stack) as u8;
-
 pub(super) const CONTEXT_GLOBALS: i32 = std::mem::offset_of!(CallContext, head.globals) as i32;
 
 pub(super) const CONTEXT_TABLE_WORDS: i32 =

@@ -1,5 +1,5 @@
 //! The image's symbol space: every run-time address its code names. It extends
-//! `lane_region::relocs::RelocKind` (classes A and B: entry cells, descriptors, capture words,
+//! `region_facts::RelocKind` (classes A and B: entry cells, descriptors, capture words,
 //! the invalidation word, helpers, the constant pool, atoms) with the base body's PC entries,
 //! the semantic entries and operand records of the generic row, the call records of the calls the
 //! closed world proves (`Symbol::CallRecord`), and classes C and D: heap values and shapes, which
@@ -21,7 +21,7 @@ use rustc_hash::FxHashMap;
 use std::hash::Hash;
 #[path = "symbols/guards.rs"]
 mod guards;
-use guards::{GUARD_ACCESS_SHIFT, GUARD_SLOT_BITS, NO_LAYOUT, guard_key};
+use guards::{GUARD_ACCESS_SHIFT, GUARD_SLOT_BITS, NO_LAYOUT};
 pub(crate) use guards::{
     GuardAccess, guard_read_type, guard_recipe, guarded_layout, guarded_shape,
 };
@@ -169,39 +169,6 @@ impl SymbolTable {
             ),
             other => (other.namespace(), other.key()),
         }
-    }
-
-    /// The image atom of `text`: a program atom with that text, or a text added past them.
-    pub(crate) fn text_atom(&mut self, text: &str) -> u32 {
-        let at = self
-            .atoms
-            .iter()
-            .position(|atom| &**atom == text)
-            .unwrap_or_else(|| {
-                self.atoms.push(text.into());
-                self.atoms.len() - 1
-            });
-        at as u32
-    }
-
-    pub(crate) fn heap_value(&mut self, recipe: HeapValueRecipe) -> Symbol {
-        Symbol::HeapValue(self.heap_values.key(recipe))
-    }
-
-    pub(crate) fn shape(&mut self, recipe: ShapeRecipe) -> Symbol {
-        Symbol::Shape(self.shapes.key(recipe))
-    }
-
-    /// The key of the guard of `access` of `slot` of an object of `recipe` (`Symbol::GuardShape`):
-    /// the recipe's number in the same table as `shape`, the access and the slot, in one key
-    /// (`guard_key`).
-    pub(crate) fn guard_shape(
-        &mut self,
-        recipe: ShapeRecipe,
-        slot: u16,
-        access: GuardAccess,
-    ) -> Option<u32> {
-        guard_key(self.shapes.key(recipe), slot, access)
     }
 
     /// The symbol `(namespace, key)` names in `image`, the inverse of `intern`.

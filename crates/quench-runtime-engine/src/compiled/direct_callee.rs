@@ -13,10 +13,10 @@ pub(crate) use quench_runtime::vm::engine_types::DirectCallee;
 
 #[quench_macros::ext(DirectCalleeOps1)]
 impl DirectCallee {
-    /// The type summary of the callee's published body (`lane_region::TypeSummary`): its entry
+    /// The type summary of the callee's published body (`region_facts::TypeSummary`): its entry
     /// parameter types, which the call's arguments must hold for its proven entry, and its result,
     /// which types the call's result. `None` where the callee has no published body or its body has none.
-    pub(crate) fn summary(&self) -> Option<lane_region::TypeSummary> {
+    pub(crate) fn summary(&self) -> Option<region_facts::TypeSummary> {
         self.method.as_ref()?.lease()?.summary().cloned()
     }
 
@@ -325,17 +325,7 @@ pub(crate) fn direct_callee_in_lane(
     let (sloppy, lexical) = match target.this_binding {
         ThisBinding::Sloppy => (Some(vm.realm.globals), false),
         ThisBinding::Strict => (None, false),
-        ThisBinding::Lexical if crate::compiled::admission::stencil_only() => (None, true),
-        ThisBinding::Lexical => vm
-            .programs
-            .residual(target.admission.program())
-            .filter(|code| {
-                !quench_runtime::bytecode::activation_reads_this(
-                    code,
-                    code.function(target.function as usize),
-                )
-            })
-            .map(|_| (None, false))?,
+        ThisBinding::Lexical => (None, true),
         _ => return None,
     };
     (target.admission.current(vm.lane_stack.admission)

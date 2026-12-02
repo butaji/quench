@@ -3,27 +3,6 @@
 
 use super::*;
 
-pub(crate) fn native_js_start_pc(
-    builder: &mut FunctionBuilder<'_>,
-    context: ir::Value,
-) -> ir::Value {
-    use quench_runtime::staged::machine::Lane;
-    let pointer = emit_machine::of_in_lane(builder.func.signature.params[0].value_type);
-    let mut stage = object_slots::emit(builder);
-    let payload = stage.raw_load(
-        pointer,
-        MemFlagsData::trusted(),
-        context,
-        std::mem::offset_of!(CallContext, head.adapter_payload) as i32,
-    );
-    stage.raw_load(
-        Lane::I64,
-        MemFlagsData::trusted(),
-        payload,
-        std::mem::offset_of!(JsStepDispatch, start_pc) as i32,
-    )
-}
-
 /// Execute one compile-time-selected semantic operation and return its exact
 /// continuation. This entry never batches subsequent bytecodes.
 ///

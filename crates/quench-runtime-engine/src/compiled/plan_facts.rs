@@ -25,13 +25,6 @@ pub(crate) enum PlanCallee {
 }
 
 impl PlanCallee {
-    /// The closure, where the VM made it.
-    pub(crate) fn live(self) -> Option<Value> {
-        match self {
-            Self::Live(callee) => Some(callee),
-            Self::Image(_) => None,
-        }
-    }
 }
 
 /// Where a field of a `ScalarConstructPlan` takes its value.
@@ -44,10 +37,6 @@ pub(crate) enum ScalarField {
 }
 
 impl OnlineFacts<'_> {
-    /// Whether a method cache names `atom` now.
-    pub(crate) fn names(&self, atom: Atom) -> bool {
-        self.method_cache_atoms.contains(atom as usize)
-    }
 }
 
 /// Whether `atom` of `program` names `length`, which a direct array answers from its record.
@@ -87,8 +76,6 @@ pub(crate) struct VmFacts<'a> {
     pub(crate) frozen_fields: Option<&'a quench_runtime::dense_map::DenseMap<Value>>,
     /// The image's constant block, materialized after realm initialization.
     pub(crate) frozen_constants: Option<usize>,
-    /// The scalar entry a lane body's direct calls of its own function call (`lane_region::scalar`).
-    pub(crate) scalar: Option<lane_region::scalar::ScalarAbi>,
     /// The names method caches hold now, where offline code stores in place under a dependency on
     /// the atoms it stores staying unnamed (`OsrFacts::stable`): a loop region compiled for a
     /// specialized run, which a cache naming one retires (`MethodCacheAtoms::name`).
@@ -98,9 +85,6 @@ pub(crate) struct VmFacts<'a> {
     /// escapes nowhere (`lane_region::virtual_objects`). The code tests that the plan still
     /// holds where it would construct, so it takes no dependency on it.
     pub(crate) construct_plans: Option<&'a dyn Fn(u32, u32) -> Option<ScalarConstructPlan>>,
-    /// Where an ahead lane body's leaves continue, in its base body (`lane_region::AheadLeaves`);
-    /// `None` where a leave returns its exit word.
-    pub(crate) ahead: Option<lane_region::AheadLeaves<'a>>,
     /// The whole-program facts of an AOT image (`compile::aot_facts`): its call targets admit the
     /// callees the unit inlines (`Lowering::closed_call`) and its Number registers are entry
     /// entry types (`int_inputs::closed_entry_types`), each a dependency on the image's invalidation word.
@@ -123,22 +107,4 @@ pub(crate) struct HeldAtoms<'a> {
 }
 
 impl VmFacts<'static> {
-    /// The facts of no particular VM, for code shared across VMs, as a static image's is:
-    /// an IsHTMLDDA object possible, no diagnostics, no known `call`, and no Stable facts.
-    pub(crate) const STATIC: Self = Self {
-        html_dda: true,
-        diagnostics: false,
-        tiers: tier_policy::STATIC_ROWS,
-        online: None,
-        frozen: false,
-        frozen_fields: None,
-        frozen_constants: None,
-        scalar: None,
-        held_atoms: None,
-        construct_plans: None,
-        ahead: None,
-        closed: None,
-        proven_entry: false,
-        this_trusted: false,
-    };
 }

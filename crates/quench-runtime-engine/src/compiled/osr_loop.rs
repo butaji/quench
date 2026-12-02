@@ -31,8 +31,8 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{
-    FieldBase, FieldLayout, FieldLookup, FieldSite, Function, ImmediateLayout, ImmediateRole,
-    InstructionField, Op, Operand, OperandKind, Register, WideInstruction,
+    FieldBase, FieldLayout, FieldLookup, FieldSite, Function, ImmediateLayout, InstructionField,
+    Operand, OperandKind, Register, WideInstruction,
 };
 use quench_runtime::compile::liveness::RegisterSet;
 use quench_runtime::staged::{DecodeContext, Operation};
@@ -51,6 +51,8 @@ use crate::compiled::tier_policy::{
 
 #[path = "osr_loop/function.rs"]
 pub(crate) mod function;
+#[path = "osr_loop/helpers.rs"]
+mod helpers;
 #[path = "osr_loop/inline_calls.rs"]
 mod inline_calls;
 #[path = "osr_loop/inlining.rs"]
@@ -63,9 +65,6 @@ pub(crate) mod lifetime;
 pub(crate) mod receivers;
 #[path = "osr_loop/stores.rs"]
 mod stores;
-pub(crate) use inline_calls::inline_region;
-#[path = "osr_loop/helpers.rs"]
-mod helpers;
 pub(crate) use helpers::*;
 #[path = "osr_loop/tagged.rs"]
 mod tagged;

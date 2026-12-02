@@ -23,22 +23,19 @@
 //! interpreter's `WasmTrap`, and an imported call is a callout through which
 //! the VM makes the call exactly as the interpreter would (`import_callout`).
 
-use crate::dispatch_fast::{Activation, frame_word, set_frame_word};
+use crate::dispatch_fast::{frame_word, set_frame_word};
 use crate::engine_prelude::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
 #[cfg(test)]
 use cranelift_codegen::ir::condcodes::IntCC;
-use cranelift_codegen::ir::{
-    self, AbiParam, InstBuilder, MemFlagsData, Signature, UserFuncName, types,
-};
+use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, Signature, UserFuncName, types};
 #[cfg(test)]
 use cranelift_frontend::FunctionBuilderContext;
 use cranelift_frontend::{FunctionBuilder, Variable};
 use quench_runtime::bytecode::{
-    ControlFlowLayout, FieldLookup, Function, Operand, OperandKind, ResidualProgram, Traits,
-    WideInstruction,
+    ControlFlowLayout, FieldLookup, Function, Operand, ResidualProgram, WideInstruction,
 };
 use quench_runtime::staged::ConcreteWasm;
 use quench_runtime::staged::Stage as _;
@@ -114,36 +111,6 @@ pub(crate) mod meaning_compiled;
 #[path = "compiled/slow_paths.rs"]
 pub(crate) mod slow_paths;
 
-/// The Number unary operation a record denotes with its operator (`NumberUnary::from_js_instruction`
-/// asked of the record's opcode), so a tier passes the record and names no opcode.
-#[inline]
-pub(crate) fn number_unary(
-    instruction: WideInstruction,
-    operator: u32,
-) -> Option<operations::NumberUnary> {
-    operations::NumberUnary::from_js_instruction(instruction.op(), operator)
-}
-
-/// The signed int32 bitwise operation a record denotes with its operator (`NumberBitwise::from_js_instruction`
-/// asked of the record's opcode).
-#[inline]
-pub(crate) fn number_bitwise(
-    instruction: WideInstruction,
-    operator: u32,
-) -> Option<operations::NumberBitwise> {
-    operations::NumberBitwise::from_js_instruction(instruction.op(), operator)
-}
-
-/// The Number arithmetic operation a record denotes with its operator (`NumberArithmetic::from_js_instruction`
-/// asked of the record's opcode).
-#[inline]
-pub(crate) fn number_arithmetic(
-    instruction: WideInstruction,
-    operator: u32,
-) -> Option<operations::NumberArithmetic> {
-    operations::NumberArithmetic::from_js_instruction(instruction.op(), operator)
-}
-
 pub(crate) mod call_signature;
 pub(crate) mod entry_protocol;
 pub(crate) mod exit_protocol;
@@ -151,7 +118,7 @@ pub(crate) mod fallback_sites;
 #[path = "compiled/osr_loop.rs"]
 pub(crate) mod osr_loop;
 pub(crate) mod region_lend;
-pub(crate) use exit_protocol::{ExitFact, ExitTable, RegionRun};
+pub(crate) use exit_protocol::{ExitTable, RegionRun};
 pub(crate) mod base_body;
 pub(crate) mod base_region;
 pub mod osr_compile;
@@ -161,24 +128,24 @@ pub(crate) mod base_rows;
 pub(crate) mod stencil_run;
 pub(crate) use lane_compile::FactTables;
 pub(crate) use lane_facts::bind_callees as bind_region_callees;
-pub(crate) use lane_region::ElementViews;
-pub(crate) use lane_region::{inlines_in_loop, inlines_in_loop_call, native_method_call};
 #[cfg(feature = "jit")]
 pub(crate) use osr_compile::compile_osr_region;
 pub(crate) use osr_compile::{
     CallCode, OsrCompile, OsrOnline, PendingOsrRegion, RegionCalls, RegionStart, start_osr_region,
 };
 use quench_runtime::typed_ir;
+pub(crate) use region_facts::ElementViews;
+pub(crate) use region_facts::{inlines_in_loop, inlines_in_loop_call, native_method_call};
 use stencil_run::Crossing;
 
 #[path = "compiled/facts.rs"]
 pub(crate) mod facts;
 pub use quench_runtime::vm::tier_policy;
-#[path = "compiled/lane_region.rs"]
-pub(crate) mod lane_region;
+#[path = "compiled/region_facts.rs"]
+pub(crate) mod region_facts;
 #[cfg(test)]
 pub(crate) mod stable_fact_tests;
-pub(crate) use lane_region::relocs::RelocKind;
+pub(crate) use region_facts::RelocKind;
 pub(crate) mod admission;
 pub(crate) mod declared_checks;
 #[path = "compiled/emit_machine.rs"]
@@ -198,23 +165,17 @@ use lane_allocations::{
     new_concat_in_lane, new_const_array_in_lane, new_object_literal_in_lane,
     new_object_pair_in_lane, new_template_in_lane, scalar_native_in_lane,
 };
+#[path = "compiled/ahead_images.rs"]
+pub(crate) mod ahead_images;
 #[path = "compiled/entry_cell.rs"]
 pub(crate) mod entry_cell;
 #[path = "compiled/lane_compile.rs"]
 pub(crate) mod lane_compile;
 #[path = "compiled/lane_method.rs"]
 pub(crate) mod lane_method;
-#[path = "compiled/numeric_image.rs"]
-pub(crate) mod numeric_image;
 #[path = "compiled/site_posterior.rs"]
 pub(crate) mod site_posterior;
-pub(crate) use numeric_image::NumericImage;
-#[cfg(test)]
-pub(crate) use numeric_image::compile_js_typed_numeric_region;
-#[path = "compiled/ahead_images.rs"]
-pub(crate) mod ahead_images;
 pub use ahead_images::AheadImages;
-pub(crate) use ahead_images::closed_lane_image;
 pub use ahead_images::{AHEAD_BUILD_ID, AHEAD_BUILD_ID_PREFIX, ahead_program_fingerprint};
 #[path = "compiled/lane_body_abi.rs"]
 pub(crate) mod lane_body_abi;
@@ -231,8 +192,6 @@ pub(crate) mod tier_model;
 pub(crate) use lane_compile::{LaneBodyOutcome, LaneBodyWork, PendingLaneMethod};
 pub(crate) mod indirect_profile;
 pub(crate) mod instance_context;
-#[path = "compiled/static_loops.rs"]
-pub(crate) mod static_loops;
 #[path = "compiled/wasm_callable.rs"]
 pub(crate) mod wasm_callable;
 pub(crate) mod wasm_growth;
@@ -322,18 +281,6 @@ pub(crate) mod forced_miss {
         })
     }
 }
-/// The successor a guard-shaped branch takes when its condition holds: the forced-deopt switch
-/// makes a test-armed guard take `fail` instead. Sites call it in place of `ok`.
-#[inline(always)]
-fn forced_or(ok: ir::Block, fail: ir::Block) -> ir::Block {
-    #[cfg(test)]
-    if forced_miss::next() {
-        return fail;
-    }
-    #[cfg(not(test))]
-    let _ = fail;
-    ok
-}
 /// The closed-world projection: staged rows over an AOT image's Static facts.
 pub mod closed;
 pub mod closed_code;
@@ -406,24 +353,15 @@ mod wasm_views;
 #[cfg(unix)]
 pub use fault_handler::NativeFaultHandler;
 #[cfg(feature = "native-execution")]
-use js_semantic_callouts::js_semantic_callout;
-#[cfg(feature = "native-execution")]
 pub use js_semantic_callouts::{js_semantic_callout_with, native_js_operation_entry};
 pub(crate) use osr_loop::{
-    CALLEE_CAPTURE, CalleeSource, FieldReceiver, FieldUse, InlineCallee, InlineFrame, InlineGuard,
-    LoopEntry, LoopRegion, MethodCalls, Observation, RegionAnalysisFailure, RegionRejection,
-    THIS_CAPTURE,
+    CALLEE_CAPTURE, FieldReceiver, FieldUse, InlineFrame, InlineGuard, LoopEntry, LoopRegion,
+    MethodCalls, Observation, RegionAnalysisFailure, RegionRejection, THIS_CAPTURE,
 };
 pub(crate) use wasm_views::*;
 
-pub(crate) use quench_runtime::staged::Domain as NumberRelationDomain;
-
 /// The most records a native function body covers.
 const MAX_NATIVE_RECORDS: usize = quench_bjit::call_record::GENERAL_DISPATCH_BLOCKS as usize;
-/// One word of the frame context, in bytes.
-const FRAME_WORD_BYTES: usize = 8;
-/// Bytes in a kibibyte: Darwin reports the peak RSS in bytes, and it is converted to KiB.
-const BYTES_PER_KIBIBYTE: i64 = 1024;
 /// Return statuses encode the returning record's PC without colliding with the shared
 /// entry's small stop, resume, or trap statuses.
 const RETURN_STATUS_BASE: u32 = quench_bjit::call_record::GENERAL_RETURN_STATUS_BASE;
@@ -437,186 +375,6 @@ pub(crate) use field_emit_arrays::*;
 mod field_emit_lanes;
 use field_emit_lanes::*;
 
-// projection survives an operation that can change storage or collect the object.
-fn emit_js_cached_field_slot(
-    builder: &mut FunctionBuilder<'_>,
-    payload: ir::Value,
-    receiver: ir::Value,
-    site: u16,
-    allow_holder: bool,
-    fallback: ir::Block,
-    binding: Option<FieldSlotBinding>,
-    header: Option<object_slots::ObjectHeader>,
-    packed_slot: Option<ir::Block>,
-) -> (ir::Value, ir::Value) {
-    use quench_runtime::staged::machine::{Binary, Lane, Relation};
-    use quench_runtime::staged::object::{
-        extras_pointer, has_extras, inline_storage, object_record_at, plain_payload, proto_link,
-        proto_object_record_id,
-    };
-    use quench_runtime::staged::region::Region;
-    use quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT as OBJECT;
-    use quench_runtime::vm::NATIVE_FIELD_CACHE_LAYOUT as CACHE;
-
-    let base = receiver;
-    let record_id =
-        quench_runtime::staged::value::direct_object_id(&mut object_slots::emit(builder), base);
-
-    let binding =
-        binding.unwrap_or_else(|| emit_js_field_binding(builder, payload, site, fallback, None));
-    let FieldSlotBinding {
-        holder,
-        receiver: receiver_shape,
-        slot,
-        records,
-        arena,
-        ..
-    } = binding;
-    let own = object_slots::emit(builder).raw_compare_imm(
-        Relation::Equal,
-        holder,
-        i64::from(CACHE.own_holder),
-    );
-    if !allow_holder {
-        emit_js_guard(builder, own, fallback);
-    }
-
-    let object_slots::ObjectHeader {
-        record,
-        shape,
-        inline,
-        address: object,
-        ..
-    } = header.unwrap_or_else(|| {
-        object_slots::ObjectHeader::prove(builder, base, records, None, fallback)
-    });
-    // The exact shape includes dictionary storage, which cannot match an own-data row.
-    let same_shape =
-        object_slots::emit(builder).raw_compare(Relation::Equal, shape, receiver_shape);
-    emit_js_guard(builder, same_shape, fallback);
-    // A holder read uses only the receiver's shape and prototype link. Its own
-    // property representation is unrelated to the holder's slot address.
-    let own_storage = |builder: &mut FunctionBuilder<'_>| {
-        if let Some(packed_slot) = packed_slot {
-            let packed = builder.create_block();
-            let arena = builder.create_block();
-            object_slots::emit(builder).branch_if(inline, (packed, &[]), (arena, &[]));
-            builder.switch_to_block(packed);
-            let mut stage = object_slots::emit(builder);
-            let storage = stage.raw_load(
-                Lane::I64,
-                MemFlagsData::trusted(),
-                object,
-                OBJECT.payload_offset as i32,
-            );
-            let plain = plain_payload(&mut stage, storage);
-            stage.guard(plain, fallback);
-            let slot = slot.read(stage.builder);
-            let fits = stage.raw_compare_imm(
-                Relation::UnsignedLess,
-                slot,
-                OBJECT.inline_property_count as i64,
-            );
-            stage.guard(fits, fallback);
-            let stride = stage.raw_const(Lane::I64, size_of::<u32>() as i64);
-            let offset = stage.raw_binary(Binary::Mul, slot, stride);
-            let address = record.offset_address(stage.builder, offset);
-            let payload_offset = stage.raw_const(Lane::I64, OBJECT.payload_offset as i64);
-            let address = stage.raw_binary(Binary::Add, address, payload_offset);
-            stage.goto(packed_slot, &[address]);
-            builder.seal_block(packed);
-            builder.seal_block(arena);
-            builder.switch_to_block(arena);
-        }
-        let mut stage = object_slots::emit(builder);
-        if packed_slot.is_none() {
-            let arena_storage = stage.raw_compare_imm(Relation::Equal, inline, 0);
-            stage.guard(arena_storage, fallback);
-        }
-        // Plain storage has the arena start alone in the payload's lower half.
-        let storage = stage.raw_load(
-            Lane::I64,
-            MemFlagsData::trusted(),
-            object,
-            OBJECT.payload_offset as i32,
-        );
-        let half = stage.raw_const(Lane::I64, i64::from(u32::BITS));
-        let upper = stage.raw_binary(Binary::ShiftRightUnsigned, storage, half);
-        let plain = stage.raw_compare_imm(Relation::Equal, upper, 0);
-        stage.guard(plain, fallback);
-        storage
-    };
-    let address = if allow_holder {
-        let own_block = builder.create_block();
-        let holder_block = builder.create_block();
-        let join = builder.create_block();
-        builder.append_block_param(join, types::I64);
-        object_slots::emit(builder).branch_if(own, (own_block, &[]), (holder_block, &[]));
-        builder.switch_to_block(own_block);
-        let storage = own_storage(builder);
-        let address = arena.address(builder, storage, slot, fallback);
-        object_slots::emit(builder).goto(join, &[address]);
-
-        builder.switch_to_block(holder_block);
-        let mut stage = object_slots::emit(builder);
-        let link = proto_link(&mut stage, object);
-        let id =
-            proto_object_record_id(&mut stage, link, fallback).expect("an emitted guard continues");
-        let prototype = object_record_at(&mut stage, records, id);
-        let proto_shape =
-            object_slots::exact_shape(stage.builder, MemFlagsData::trusted(), prototype);
-        let same_holder = stage.raw_compare(Relation::Equal, proto_shape, holder);
-        stage.guard(same_holder, fallback);
-        let inline = inline_storage(&mut stage, prototype);
-        let proto_storage = stage.raw_load(
-            Lane::I64,
-            MemFlagsData::trusted(),
-            prototype,
-            OBJECT.payload_offset as i32,
-        );
-        let extras = has_extras(&mut stage, proto_storage);
-        stage.guard(extras, fallback);
-        let extras_pointer = extras_pointer(&mut stage, proto_storage);
-        let present = stage.raw_compare_imm(Relation::NotEqual, extras_pointer, 0);
-        stage.guard(present, fallback);
-        let displaced = stage.builder.create_block();
-        let in_arena = stage.builder.create_block();
-        stage.branch_if(inline, (displaced, &[]), (in_arena, &[]));
-        stage.builder.switch_to_block(displaced);
-        let index = slot.read(stage.builder);
-        let fits = stage.raw_compare_imm(
-            Relation::UnsignedLess,
-            index,
-            OBJECT.inline_property_count as i64,
-        );
-        stage.guard(fits, fallback);
-        // Exact holder shape admits the data slot. Extras hold full Values;
-        // keep this projection inside the same no-GC access as the live prototype.
-        let stride = stage.raw_const(Lane::I64, OBJECT.property_value_size as i64);
-        let offset = stage.raw_binary(Binary::Mul, index, stride);
-        let address = stage.raw_binary(Binary::Add, extras_pointer, offset);
-        let values_at = stage.raw_const(Lane::I64, OBJECT.extras_inline_values_offset as i64);
-        let address = stage.raw_binary(Binary::Add, address, values_at);
-        stage.goto(join, &[address]);
-        stage.builder.switch_to_block(in_arena);
-        let start = stage.load_u32(
-            Region::Payload.mutable(),
-            extras_pointer,
-            OBJECT.extras_arena_start_offset as i32,
-        );
-        let address = arena.address(stage.builder, start, slot, fallback);
-        stage.goto(join, &[address]);
-        builder.seal_block(own_block);
-        builder.seal_block(holder_block);
-        builder.seal_block(join);
-        builder.switch_to_block(join);
-        builder.block_params(join)[0]
-    } else {
-        let storage = own_storage(builder);
-        arena.address(builder, storage, slot, fallback)
-    };
-    (address, record_id)
-}
 
 mod lane_helpers;
 pub(crate) use lane_helpers::*;
@@ -653,10 +411,8 @@ impl Vm {
             frozen: false,
             frozen_fields: None,
             frozen_constants: None,
-            scalar: None,
             held_atoms: None,
             construct_plans: None,
-            ahead: None,
             closed: None,
             proven_entry: false,
             this_trusted: self.this_trust.get() == 1,
@@ -664,89 +420,8 @@ impl Vm {
     }
 }
 
-/// `function_id` lowered as an ahead lane body (`Coverage::Prefix`, the lane body ABI) under
-/// `helpers` and `facts`: it runs from the first record and leaves at the first instruction
-/// it does not lower. `None` for the root and where nothing lowers.
-fn lowered_lane_body(
-    program: &ResidualProgram,
-    function_id: u32,
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    helpers: LaneHelpers,
-    facts: VmFacts<'_>,
-    global_reads: &quench_runtime::vm::global_facts::GlobalReads,
-) -> Option<lane_region::LoweredRegion> {
-    if function_id == 0 {
-        return None;
-    }
-    let function = program.function_get(function_id as usize)?;
-    let unit = lane_unit::with_budget(
-        program,
-        function_id,
-        function,
-        0,
-        &|_, _| Vec::new(),
-        &|callee| program.function_get(callee as usize),
-    )?;
-    let admitted = admission::ahead_unit(function_id)?;
-    specialize_ahead_region(
-        program,
-        function_id,
-        &unit,
-        admitted,
-        (helpers, facts, global_reads, isa),
-    )
-}
 
-/// The lane region an image body specializes to from its unit: the `Prefix` coverage an image body runs, with
-/// no entry fields or record reads, and only a native region is kept.
-fn specialize_ahead_region(
-    program: &ResidualProgram,
-    function_id: u32,
-    unit: &lane_unit::Unit,
-    admitted: admission::CompiledUnit,
-    (helpers, facts, global_reads, isa): (
-        LaneHelpers,
-        VmFacts<'_>,
-        &quench_runtime::vm::global_facts::GlobalReads,
-        &dyn cranelift_codegen::isa::TargetIsa,
-    ),
-) -> Option<lane_region::LoweredRegion> {
-    lane_region::RegionSpecializer {
-        function_id,
-        unit,
-        helpers,
-        fields: &[],
-        global_reads,
-        facts,
-        generic: &[],
-        admitted,
-        direct: &std::collections::BTreeMap::new(),
-        frame_captures: &[],
-        isa,
-        entry_fields: &lane_region::NO_ENTRY_FIELDS,
-        number_reads: &[],
-        int_entries: &[],
-        number_entries: &[],
-        string_entries: &[],
-        typed_captures: &[],
-        int_captures: &[],
-        typed_kinds: &[],
-        plan: ahead_region_plan(),
-    }
-    .specialize(program)
-    .ok()
-    .filter(|region| region.native != 0)
-}
 
-/// The plan an image body's region specializes under: entry bounds, a prefix of the body, run to its end, dense views.
-fn ahead_region_plan() -> lane_region::RegionPlan {
-    lane_region::RegionPlan {
-        entry_bounds: true,
-        coverage: lane_region::Coverage::Prefix,
-        completion: lane_region::Completion::Body,
-        views: lane_region::ElementViews::Dense,
-    }
-}
 
 pub use quench_runtime::vm::engine_types::ExecutionMode;
 
@@ -849,24 +524,6 @@ pub(crate) use quench_runtime::vm::engine_types::EntryStamp;
 mod osr_region_ext;
 pub use osr_region_ext::*;
 
-/// Analyze a loop candidate whose calls run inlined (`osr_loop::inline_region`), each
-/// callee from `resolve` of the cached field its function is read from.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn analyze_inlining_osr_region<'a>(
-    function: &Function,
-    decoded: &[WideInstruction],
-    constants: &[quench_runtime::value::Value],
-    sites: &[quench_runtime::bytecode::FieldSite],
-    live: &quench_runtime::compile::liveness::RegisterMasks,
-    header: u32,
-    backedge: u32,
-    resolve: &mut dyn FnMut(&[FieldUse], CalleeSource) -> Option<InlineCallee<'a>>,
-) -> Option<LoopRegion> {
-    osr_loop::inline_region(
-        function, decoded, constants, sites, live, header, backedge, resolve,
-    )
-}
-
 /// Analyze a loop candidate through the shared region compiler's OSR mode.
 /// Analyze a loop candidate and preserve the function PC that blocked admission.
 pub(crate) fn analyze_osr_region_detailed(
@@ -909,27 +566,6 @@ pub use lane_method_ext::*;
 /// Eager publication has no code-cache admission budget: all requested bodies
 /// must compile or the whole program fails. Owners release code and operands together.
 use quench_runtime::vm::jit_backend::NativeCompileRejection;
-
-/// Publication policy for relocation-free JIT entries. Compilation itself keeps
-/// symbolic references for consumers that link functions before publication.
-fn compile_native_function<T>(
-    function: ir::Function,
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    max_code_bytes: usize,
-    publish: impl FnOnce(&[u8]) -> Option<T>,
-) -> Result<T, NativeCompileRejection> {
-    quench_runtime::vm::jit_backend::compile_function(
-        function,
-        isa,
-        Some(max_code_bytes),
-        |compiled, _| {
-            if !compiled.buffer.relocs().is_empty() {
-                return Err(NativeCompileRejection::Relocations);
-            }
-            publish(compiled.code_buffer()).ok_or(NativeCompileRejection::Publish)
-        },
-    )
-}
 
 pub(crate) use quench_runtime::vm::engine_types::CompiledJsFunction;
 
@@ -1079,21 +715,6 @@ enum JsCalloutStep {
     Stop(JsNativeStep),
 }
 
-/// Dynamic dispatch selects its opcode from the instruction, not a specialization.
-#[cfg(feature = "native-execution")]
-const DYNAMIC_JS_OPCODE: usize = meaning_compiled::OPCODE_COUNT;
-
-#[cfg(feature = "native-execution")]
-unsafe extern "C" fn js_step_callout(
-    context: *mut CallContext,
-    function: u64,
-    arguments: *const u64,
-    result: *mut u64,
-) -> i64 {
-    // SAFETY: the native entry owns the context and result storage.
-    unsafe { js_semantic_callout::<false, DYNAMIC_JS_OPCODE>(context, function, arguments, result) }
-}
-
 use quench_runtime::vm::engine_types::StaticJsOperation;
 
 pub use quench_runtime::vm::engine_types::NativeJsOperationEntry;
@@ -1105,19 +726,7 @@ pub fn native_js_operation_entry_for(opcode: usize) -> Option<NativeJsOperationE
     Op::from_index(opcode).map(Op::native_semantic_entry)
 }
 
-pub(crate) fn native_js_operation_signature(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-) -> Signature {
-    let pointer = isa.pointer_type();
-    call_signature::typed_signature(
-        isa.default_call_conv(),
-        &[pointer, types::I64, pointer, pointer],
-        &[types::I64],
-    )
-}
-
 pub(crate) use quench_bjit::call_record::NATIVE_JS_STOPPED;
-pub(crate) const NATIVE_JS_INVALID_PC: u32 = 2;
 #[cfg(feature = "native-execution")]
 const JS_NO_STOP_PC: usize = usize::MAX;
 
@@ -1207,10 +816,7 @@ impl Vm {
         // The Cranelift tiers' gate (`UnitKind::Entry`) comes before any entry is counted.
         let Some(unit) = admission::specialize(admission::UnitRequest {
             kind: admission::UnitKind::Entry,
-            facts: admission::UnitFacts {
-                cranelift_allowed: self.tier_may_run(crate::compiled::admission::Tier::CRANELIFT),
-                ..Default::default()
-            },
+            facts: admission::UnitFacts::default(),
         })
         .compiled() else {
             return None;
@@ -1270,14 +876,13 @@ impl Vm {
             Some(quench_runtime::vm::program_store::JsTierState::Hot { .. })
             | Some(quench_runtime::vm::program_store::JsTierState::PromotionPending)
             | None => {
-                if !self
-                    .programs
-                    .note_js_function_entry(program_id, function_id, numeric, numeric)
-                    || !numeric
-                {
-                    return None;
-                }
-                self.js_tier_compile(unit, program_id, function_id)?
+                // No numeric body compiles at run time: BaseJIT's rows and the residual run it.
+                let _ = (
+                    self.programs
+                        .note_js_function_entry(program_id, function_id, numeric, numeric),
+                    unit,
+                );
+                return None;
             }
         };
         if compiled.params() != params {
@@ -1290,108 +895,6 @@ impl Vm {
         let last_pc = function.code.len().checked_sub(1)?;
         let terminal = function.code.get(last_pc)?.as_wide();
         (meaning_compiled::is_return(terminal)).then_some((last_pc, terminal.register_a(), value))
-    }
-
-    /// Compiles and installs `function`'s numeric body (`js_compiled::compile`); `None` where
-    /// the specializer declines it or the tier does not install it.
-    fn js_tier_compile(
-        &mut self,
-        unit: admission::CompiledUnit,
-        program_id: ProgramId,
-        function_id: u32,
-    ) -> Option<Rc<CompiledJsFunction>> {
-        if !cfg!(feature = "jit") {
-            return None; // no run-time compile without the JIT: only image bodies run natively
-        }
-        let residual = self.programs.get(program_id)?;
-        let compile_started = self
-            .programs
-            .js_jit_diagnostics_enabled()
-            .then(std::time::Instant::now);
-        let key = (program_id, function_id);
-        let pending = self.js_tier_pending.remove(&key).or_else(|| {
-            (!residual
-                .function_get(function_id as usize)
-                .is_some_and(|function| {
-                    base_body::kernel_loop(
-                        &function.instructions().collect::<Vec<_>>(),
-                        self.programs.constants(program_id),
-                        function,
-                        residual.register_root_masks(function_id),
-                        |recurrence| recurrence.closed_form(),
-                    )
-                }))
-            .then(|| crate::js_compiled::start(&residual, function_id, unit))
-            .flatten()
-        }); // a closed-form kernel loop costs less in the interpreter
-        let image = match pending.map(|mut pending| (pending.poll(), pending)) {
-            Some((std::task::Poll::Pending, pending)) => {
-                self.js_tier_pending.insert(key, pending);
-                return None;
-            }
-            Some((std::task::Poll::Ready(image), _)) => image.flatten(),
-            None => None,
-        };
-        self.host.before_native_compilation();
-        let peak_before = quench_runtime::trace::Channel::JitPeak
-            .on()
-            .then(process_peak_rss_kib);
-        let artifact = image.and_then(|image| image.load());
-        if let Some(before) = peak_before {
-            let after = process_peak_rss_kib();
-            eprintln!(
-                "QUENCH_JS_JIT_PEAK function={function_id} succeeded={} peak_before_kib={before} peak_after_kib={after}",
-                artifact.is_some(),
-            );
-        }
-        self.host.after_native_compilation();
-        let artifact_failed = artifact.is_none();
-        let compiled = artifact
-            .and_then(CompiledJsFunction::from_artifact)
-            .map(Rc::new);
-        let compile_rejection = Self::js_tier_compile_rejection(
-            &residual,
-            function_id,
-            artifact_failed,
-            compiled.is_none(),
-        );
-        let installed = self
-            .programs
-            .install_js_tier(program_id, function_id, compiled.clone());
-        if let Some(compile_started) = compile_started {
-            let rejection = if !installed && compiled.is_some() {
-                Some("shared-code-cache-budget-exhausted")
-            } else {
-                compile_rejection
-            };
-            self.record_js_tier_compile(
-                program_id,
-                function_id,
-                compile_started,
-                compiled.as_deref().filter(|_| installed),
-                rejection,
-            );
-        }
-        installed.then_some(())?;
-        compiled
-    }
-
-    /// Why a compile installed nothing: the specializer declined the candidate
-    /// (`artifact_failed`), or executable memory could not be allocated for its artifact.
-    fn js_tier_compile_rejection(
-        residual: &ResidualProgram,
-        function_id: u32,
-        artifact_failed: bool,
-        unallocated: bool,
-    ) -> Option<&'static str> {
-        if artifact_failed {
-            Some(crate::js_compiled::candidate_rejection_reason(
-                residual,
-                function_id,
-            ))
-        } else {
-            unallocated.then_some("executable-memory-allocation-failed")
-        }
     }
 
     /// Records a compile for the diagnostics: its time, the installed code's size, and why
@@ -1740,7 +1243,7 @@ impl LaneMethod {
     }
 
     /// Its type summary, if its lowering made one and its entry cell has not withdrawn it (`lane_region::TypeSummary`).
-    pub(crate) fn summary(&self) -> Option<&lane_region::TypeSummary> {
+    pub(crate) fn summary(&self) -> Option<&region_facts::TypeSummary> {
         if self.withdrawn.get() {
             None
         } else {
@@ -1808,8 +1311,6 @@ impl LaneExit {
 /// machine stack each costs a frame; the bound keeps a native recursion within it.
 pub(super) const SHADOW_FRAMES: usize = 64;
 
-/// The stride of the native frames a run pushes: an activation record, whose first words they are.
-pub(crate) const FRAME_BYTES: usize = std::mem::size_of::<Activation>();
 
 /// The words of `JsStepDispatch` one lane body entry owns (`Vm::run_lane_method`).
 #[derive(Clone, Copy)]

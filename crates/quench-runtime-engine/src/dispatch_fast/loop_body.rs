@@ -28,11 +28,8 @@ impl LoopBody {
     /// outside `tier-stress`, which keeps compiling every eligible body,
     /// or where the process runs no Cranelift function tiers (`--b-jit`).
     pub(crate) fn initial(tiers: &Tiers) -> Self {
-        if (crate::compiled::tier_policy::LOOP_BODIES || tiers.admits_all)
-            && crate::compiled::admission::tier_runs(crate::compiled::admission::Tier::CRANELIFT)
         {
-            Self::IDLE
-        } else {
+            let _ = tiers;
             Self::Declined
         }
     }
@@ -166,7 +163,7 @@ pub(crate) fn offer_body(cx: *mut LaneContext, r: Registers, site: &LoopSite) ->
     if (site.call_boundary_pcs.is_empty() && site.analysis_failure.is_none())
         || site.body_offered.replace(true)
         || !vm.programs.js_jit_lane_methods_enabled()
-        || !crate::compiled::admission::tier_runs(crate::compiled::admission::Tier::CRANELIFT)
+        || true
     {
         return false;
     }

@@ -10,7 +10,7 @@ use crate::ext_traits::*;
 /// its code. An image body linked at its run address has the same facts without a lowering.
 pub(crate) struct LaneMethodFacts {
     pub(crate) unit: lane_unit::Unit,
-    pub(crate) stable: lane_region::StableFacts,
+    pub(crate) stable: region_facts::StableFacts,
     pub(crate) fields: Vec<Option<Vec<NativeFieldLoad>>>,
     pub(crate) direct: Box<[DirectCallee]>,
     pub(crate) closed: bool,
@@ -19,7 +19,7 @@ pub(crate) struct LaneMethodFacts {
     pub(crate) tiers: &'static Tiers,
     pub(crate) fault_poll: bool,
     pub(crate) exits: ExitTable,
-    pub(crate) summary: Option<lane_region::TypeSummary>,
+    pub(crate) summary: Option<region_facts::TypeSummary>,
     pub(crate) clif: Option<String>,
     /// Whether the code makes proven calls (`LaneMethod::proven_calls`): an image body's, whose
     /// calls name no `direct` callee but still bind shadow frames.
@@ -50,7 +50,7 @@ pub(crate) fn finish_lane_method(
         clif,
         proven_calls,
     } = facts;
-    let amortizes = amortizes_entry(tiers, &unit, &direct);
+    let amortizes = amortizes_entry(tiers, &unit, function, &direct);
     let (dependencies, recovery_space) = (
         LaneDependencies::of(fields.iter().flatten().flatten().copied(), &direct),
         super::dispatch_fast::LaneRecoverySpace::inlined(&unit.frames),

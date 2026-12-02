@@ -126,32 +126,26 @@ fn inlinable_access(instruction: WideInstruction, plain: bool) -> Option<bool> {
 /// The shared lowering performs only guarded, non-guest operations for an inlinable pure
 /// leaf. A miss may restart that call without replaying effects.
 pub(crate) fn restartable(
-    program: &quench_runtime::ResidualProgram,
-    function: &Function,
+    _program: &quench_runtime::ResidualProgram,
+    _function: &Function,
     code: &[WideInstruction],
 ) -> bool {
-    if super::super::lane_region::restartable_numeric_function(
-        program,
-        function,
-        code.iter().copied(),
-    ) {
-        return true;
-    }
-    code.iter()
-        .enumerate()
-        .all(|(pc, instruction)| restartable_at(pc, instruction))
-}
-
-/// Whether the instruction at `pc` of an inlinable pure leaf may restart a miss: an element write, a call or a field
-/// store bars it, as the effects a restart would replay.
-// HAND-WRITTEN [Operation CompareJump; Operation IncDecLocal; Operation Jump; Operation JumpIf; Operation Number; dispatches per opcode or row]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
-fn restartable_at(pc: usize, instruction: &WideInstruction) -> bool {
-    if replays_effects(instruction) {
-        return false;
-    }
-    match () {
+    code.iter().enumerate().all(|(pc, instruction)| match () {
+        _ if matches!(
+            crate::compiled::decoded_completed(instruction),
+            Some(quench_runtime::staged::Operation::ElementWrite { .. })
+        ) =>
+        {
+            false
+        }
+        _ if super::super::meaning_compiled::is_call(*instruction) => false,
+        _ if matches!(
+            crate::compiled::decoded(instruction),
+            Some(quench_runtime::staged::Operation::SetField { .. })
+        ) =>
+        {
+            false
+        }
         _ if matches!(
             crate::compiled::decoded_completed(instruction),
             Some(quench_runtime::staged::Operation::Number(
@@ -181,23 +175,10 @@ fn restartable_at(pc: usize, instruction: &WideInstruction) -> bool {
             instruction.jump_target() as usize > pc
         }
         _ => true, // `inlinable` owns the supported instruction/effect set.
-    }
+    })
 }
 
-/// Whether the instruction is one a restart would replay: an element write, a call or a field store.
-// HAND-WRITTEN [Operation ElementWrite; Operation SetField; dispatches per opcode or row]
-// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
-// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
-fn replays_effects(instruction: &WideInstruction) -> bool {
-    matches!(
-        crate::compiled::decoded_completed(instruction),
-        Some(quench_runtime::staged::Operation::ElementWrite { .. })
-    ) || super::super::meaning_compiled::is_call(*instruction)
-        || matches!(
-            crate::compiled::decoded(instruction),
-            Some(quench_runtime::staged::Operation::SetField { .. })
-        )
-}
+
 
 /// Whether a call keeps its result in its register or returns it: the two a unit inlines.
 pub(crate) fn returns_or_keeps(instruction: WideInstruction) -> bool {
@@ -215,11 +196,7 @@ pub(super) fn inline_recovery(
     target: &CallTarget,
     code: &[WideInstruction],
 ) -> CallRecovery {
-    if super::super::lane_region::restartable_numeric_function(
-        program,
-        callee,
-        code.iter().copied(),
-    ) || (target.callee == CalleeBinding::Function && restartable(program, callee, code))
+    if target.callee == CalleeBinding::Function && restartable(program, callee, code)
     {
         CallRecovery::RestartCall
     } else {
