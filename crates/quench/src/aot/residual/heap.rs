@@ -223,7 +223,8 @@ impl Facts {
                 |(_, elements)| {
                     elements
                         .iter()
-                        .fold(Val::Unset, |kind, element| kind.join(element))
+                        // The elements side by side, not a chain of joins: their hull, no bound widened.
+                        .fold(Val::Unset, |kind, element| kind.hull(element))
                 },
             ),
         }
