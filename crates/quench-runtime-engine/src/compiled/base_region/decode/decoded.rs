@@ -39,6 +39,40 @@ impl Folded {
     }
 }
 
+/// One receiver of a polymorphic prototype-slot read: the receiver's exact shape, its prototype's exact shape and the
+/// slot's byte offset in the prototype's arena run (`Heap::IcGetHolder`'s holes 2 to 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct HolderArm {
+    pub(crate) shape: u32,
+    pub(crate) holder: u32,
+    pub(crate) offset: u64,
+}
+
+/// The receivers of a polymorphic prototype-slot read (`Decoded::holder_arms`), at most `MAX`.
+#[derive(Clone, Copy)]
+pub(crate) struct HolderArms {
+    arms: [HolderArm; Self::MAX],
+    len: u8,
+}
+
+impl HolderArms {
+    /// The most receivers a read compares: the entries a site's cache holds.
+    pub(crate) const MAX: usize = 4;
+
+    /// `arms` as a read's receivers: none where there are fewer than two or more than `MAX`.
+    pub(crate) fn of(arms: &[HolderArm]) -> Option<Self> {
+        (2..=Self::MAX).contains(&arms.len()).then(|| {
+            let mut all = [arms[0]; Self::MAX];
+            all[..arms.len()].copy_from_slice(arms);
+            Self { arms: all, len: arms.len() as u8 }
+        })
+    }
+
+    pub(crate) fn as_slice(&self) -> &[HolderArm] {
+        &self.arms[..usize::from(self.len)]
+    }
+}
+
 /// An instruction as a row: its kind, destination, operands and branch target.
 pub(crate) struct Decoded {
     pub(crate) kind: Kind,
@@ -63,6 +97,9 @@ pub(crate) struct Decoded {
     pub(crate) atom: Option<Atom>,
     /// The receiver a folded prototype-held read stands on, with its value in `hole`.
     pub(crate) folded: Option<Folded>,
+    /// The receivers a polymorphic read of a prototype's slot stands on (`fields::holder_arms`), one `Heap::IcGetHolder`
+    /// row each, tried in turn; the read leaves where none is the receiver's.
+    pub(crate) holder_arms: Option<HolderArms>,
     /// A named read of a class-typed parameter's prototype value (`declared::class_member_read`): a Linked held read
     /// that `proofs::prove` makes a constant load where the receiver's shape is proven at the row.
     pub(crate) class_read: bool,
@@ -162,6 +199,7 @@ impl Decoded {
             hole: 0,
             atom: None,
             folded: None,
+            holder_arms: None,
             class_read: false,
             step: None,
             packed: None,

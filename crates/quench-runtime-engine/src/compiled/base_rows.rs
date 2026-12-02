@@ -115,6 +115,11 @@ pub(crate) enum Heap {
     /// exact shape (hole 2) and slot byte offset (hole 3) the code holds from the site's one entry,
     /// into the destination (hole 0): a shape compare and a load, no cache table read (`staged::ic::own_field`).
     IcGet,
+    /// The inline-cache read of the slot the receiver's prototype holds (`ic_rows`, `IC_GET_HOLDER_ROW`): the object
+    /// register above the destination in hole 0 is of the exact shape in hole 2, its prototype of the exact shape in
+    /// hole 3, and the prototype's arena slot at byte offset hole 4 goes to the destination; any other receiver leaves.
+    /// One arm of a polymorphic read (`base_region::plan::holder_arms`).
+    IcGetHolder,
     /// The inline-cache store of a Number (hole 1) into that slot of the object register (hole 0),
     /// the atom, shape and slot byte offset in holes 2 to 4, where the slot's observed type holds
     /// Number (`int`: only int32, which takes only int32 words), so no observation widens.
