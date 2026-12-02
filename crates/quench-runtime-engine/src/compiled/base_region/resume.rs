@@ -198,6 +198,21 @@ mod tests {
         assert_eq!((table.thunk(), ResumeTable::empty().stub(0)), (90, None));
     }
 
+    /// The header and backedge of the function's first loop: the backward jump, and the header it targets.
+    #[cfg(all(test, target_arch = "x86_64"))]
+    fn loop_bounds(decoded: &[quench_runtime::bytecode::WideInstruction]) -> (u32, u32) {
+        decoded
+            .iter()
+            .enumerate()
+            .find_map(|(pc, instruction)| {
+                (instruction.op().immediate_role()
+                    == quench_runtime::bytecode::ImmediateRole::JumpTarget
+                    && (instruction.jump_target() as usize) <= pc)
+                    .then(|| (instruction.jump_target(), pc as u32))
+            })
+            .expect("the function has a loop")
+    }
+
     #[cfg(all(test, target_arch = "x86_64"))]
     fn loop_region(
         source: &str,
@@ -215,16 +230,7 @@ mod tests {
             .unwrap();
         let function = program.function(id);
         let decoded: Vec<_> = function.instructions().collect();
-        let (header, backedge) = decoded
-            .iter()
-            .enumerate()
-            .find_map(|(pc, instruction)| {
-                (instruction.op().immediate_role()
-                    == quench_runtime::bytecode::ImmediateRole::JumpTarget
-                    && (instruction.jump_target() as usize) <= pc)
-                    .then(|| (instruction.jump_target(), pc as u32))
-            })
-            .expect("the function has a loop");
+        let (header, backedge) = loop_bounds(&decoded);
         let region = crate::compiled::osr_loop::region(
             function,
             &decoded,
