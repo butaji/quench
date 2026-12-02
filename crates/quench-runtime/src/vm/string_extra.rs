@@ -241,7 +241,7 @@ fn decode_uri_escape(
 }
 
 /// parseInt of `text` with `radix` (0 when absent): the integer its leading digits spell.
-pub(super) fn parse_integer(text: &str, radix: i32) -> f64 {
+pub fn parse_integer(text: &str, radix: i32) -> f64 {
     let text = text.trim_start_matches(super::primitives::is_ecma_whitespace_character);
     parse_integer_bytes(text.as_bytes(), radix)
 }

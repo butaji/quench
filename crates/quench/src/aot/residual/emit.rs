@@ -14,6 +14,7 @@ use quench_layers::engine::closed_code::{
 use quench_runtime::bytecode::{
     ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction,
 };
+use quench_runtime::tier_surface::Native;
 use quench_runtime::staged::sealed;
 use quench_runtime::staged::{
     Arguments, Callee, Domain, Invocation, NumberOperation, Operation, Overflow, Receiver,
@@ -38,10 +39,16 @@ pub(super) struct Emitter<'a, 'f> {
     pub(super) b: &'a mut FunctionBuilder<'f>,
     pub(super) index: u32,
     pub(super) kinds: &'a FunctionKinds,
-    code: Vec<WideInstruction>,
+    pub(super) code: Vec<WideInstruction>,
     pub(super) registers: usize,
-    blocks: Vec<Option<ir::Block>>,
+    pub(super) blocks: Vec<Option<ir::Block>>,
+    /// The instruction a fused branch consumed (`register_emit::value_flow`): no predecessor reaches it, so it is not emitted.
+    pub(super) skipped: Option<usize>,
     pub(super) vars: Variables,
+    /// The fields of `this` a store makes available to the reads after it (`field_cache`).
+    pub(super) fields: super::field_cache::FieldCache,
+    /// Whether a call was emitted at a pc the field table does not kill at (`note_call`); the function then fails.
+    pub(super) call_unkilled: bool,
     edges: Vec<Option<ir::FuncRef>>,
     /// What `after` hands `kinds::transfer` to gather, which the lowering drops.
     scratch: std::cell::RefCell<kinds::Out>,
@@ -81,6 +88,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let bodies = &module.analysis.bodies;
         let code: Vec<WideInstruction> = bodies.code(index).to_vec();
         let mut leaders = leaders(&code);
+        let catches = !module.program.function(bodies.origin(index)).handlers.is_empty();
+        let this_object = matches!(kinds.this, Val::Object(_) | Val::Ref(_));
+        let fields = super::field_cache::FieldCache::of(&code, &kinds.states, this_object, catches);
         // A handler starts a block: the landing of each call its range protects jumps there.
         for handler in &module.program.function(bodies.origin(index)).handlers {
             if let Some(leader) = leaders.get_mut(handler.target as usize) {
@@ -103,6 +113,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             registers: bodies.registers(index),
             blocks,
             vars: Variables::new(module.pointer),
+            fields,
+            call_unkilled: false,
             edges: vec![None; EDGES.len()],
             scratch: std::cell::RefCell::new(kinds::Out {
                 calls: Vec::new(),
@@ -110,6 +122,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }),
             provenance: Provenance::default(),
             at: 0,
+            skipped: None,
         })
     }
 
@@ -119,6 +132,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.b.append_block_params_for_function_params(entry);
         self.b.switch_to_block(entry);
         self.parameters(entry)?;
+        // Every forwarded field's variable is defined on entry, so no path reads it undefined.
+        for atom in self.fields.atoms().to_vec() {
+            let var = self.vars.get(self.b, Key::Field(atom));
+            let zero = code::constant(self.b, self.module.pointer, 0);
+            self.b.def_var(var, zero);
+        }
         if self.index == self.module.analysis.entry {
             self.edge_call(Edge::IgnoreSigpipe, &[]);
             // A program that catches registers its site table, which a throw reads for the handler (`unwind`).
@@ -141,7 +160,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .ok_or("an empty function")?;
         code::jump(self.b, first, &[]);
         for pc in 0..self.code.len() {
-            if self.kinds.states[pc].is_none() {
+            if self.kinds.states[pc].is_none() || self.skipped == Some(pc) {
                 continue;
             }
             if let Some(block) = self.blocks[pc] {
@@ -149,11 +168,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }
             self.instruction(pc)?;
         }
+        if self.call_unkilled {
+            return Err(format!("function {} calls where its field table does not kill", self.index));
+        }
         self.b.seal_all_blocks();
         Ok(self.provenance)
     }
 
-    fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
+    pub(super) fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
         self.kinds.states[pc]
             .clone()
             .ok_or_else(|| "an unreached instruction".into())
@@ -274,6 +296,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// Goes to the instruction at `to` with the kinds `after`, widening what `to`'s kinds widen.
     fn enter(&mut self, after: &[Val], to: usize) -> Result<(), String> {
+        self.convert(after, to)?;
+        Ok(())
+    }
+
+    /// Writes the registers and locals of `after` as the kinds the instruction at `to` holds them (`enter` without the
+    /// jump), so a conditional at `to` may be emitted in place.
+    pub(super) fn convert(&mut self, after: &[Val], to: usize) -> Result<(), String> {
         let target = self
             .kinds
             .states
@@ -301,7 +330,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     (have, want),
                     (Val::Undefined, Val::Nullish(_) | Val::Union(_, true))
                 )
-                || (matches!(want, Val::Optional(..)) && absent(have))
+                || (matches!(want, Val::Optional(..) | Val::NumberOptional(_)) && absent(have))
                 || matches!((have, want), (Val::Bool(_), Val::Boolean))
                 || (*want == Val::Str && have.string()))
                 && have != want
@@ -471,6 +500,18 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// what the build knows (a Static input), so it folds to a jump and its operands are not read (Jones: no
     /// residual row computes what the static input determines).
     pub(super) fn decided(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
+        // A guard of a value proved present never fails: it folds to nothing (`kinds::transfer` declines any other).
+        if instruction.op() == Op::RequireObjectCoercible {
+            let operand = self
+                .kinds
+                .states
+                .get(pc)
+                .and_then(Option::as_ref)
+                .and_then(|state| state.get(usize::from(instruction.register_b())));
+            return operand
+                .filter(|kind| super::kinds::present(kind))
+                .map(|_| pc + 1);
+        }
         if instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump {
             return None;
         }
@@ -499,7 +540,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             )));
         }
         // `undefined` or `null` an int32 kind joins is NaN (`Val::Optional`).
-        if matches!(want, Val::Optional(..)) && absent(have) {
+        if matches!(want, Val::Optional(..) | Val::NumberOptional(_)) && absent(have) {
             return Ok(Held::Number(code::number(self.b, f64::NAN), RANK_NUMBER));
         }
         // A boolean the build knows, joined with others, is its byte.
@@ -539,7 +580,17 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// Calls the edge row `edge` with `arguments`: its results.
+    /// Notes a call the emitter makes at the instruction being emitted: the field table must kill at it.
+    pub(super) fn note_call(&mut self) {
+        // An allocation (a closure, an array, an object literal) runs no guest code and writes only what it makes.
+        let allocates = quench_runtime::staged::Allocation::decode(self.code[self.at], &[]).is_some();
+        if !allocates && !self.fields.kills_at(self.at) {
+            self.call_unkilled = true;
+        }
+    }
+
     pub(super) fn edge_call(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
+        self.note_call();
         let index = edge as usize;
         let callee = match self.edges[index] {
             Some(callee) => callee,
@@ -956,7 +1007,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::Push(site) => self.push(state, site, receiver, window),
             Val::Pop(array) => self.pop(pc, state, array, receiver, site.result),
             Val::Join(site) => self.join(state, site, receiver, window),
-            Val::MathFunction(index) => self.math_call(state, index, window),
+            Val::MathFunction(native) => self.math_call(state, native, window),
+            Val::Builtin(_) => self.builtin_call(pc, state, site.result, window),
             Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
             // `charCodeAt` of a Static text at a Static index: the code unit the analysis folded (`ops::call`).
             Val::CharCodeAt => match self.after(pc)?.get(usize::from(site.result)) {
@@ -1010,18 +1062,36 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(Held::Bytes(bytes, length))
     }
 
-    /// A call of `Math` function `index` (`ops::MATH_FUNCTIONS`): its edge row of the window's Numbers as binary64s,
+    /// A call of a builtin (`builtins::call`): the folded int32 its result holds, or the argument's own Int, which
+    /// the call answers unchanged (`parseInt` of an integer).
+    fn builtin_call(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        result: impl Into<usize>,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        match self.after(pc)?.get(result.into()) {
+            Some(Val::Int(value)) if value.min == value.max => {
+                Ok(Held::Number(code::constant(self.b, types::I32, value.min), RANK_INT32))
+            }
+            Some(Val::Int(_)) => {
+                let argument = kinds::register(state, window.base)?;
+                Ok(self.read(usize::from(window.base), &argument))
+            }
+            kind => Err(format!("a builtin's result of {kind:?}")),
+        }
+    }
+
+    /// A call of `Math` function `native` (`ops::math_edge`): its edge row of the window's Numbers as binary64s,
     /// NaN for each it is not passed.
     fn math_call(
         &mut self,
         state: &[Val],
-        index: u8,
+        native: Native,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let (_, edge, reads) = ops::MATH_FUNCTIONS
-            .get(usize::from(index))
-            .copied()
-            .ok_or("a Math function past the table")?;
+        let (edge, reads) = ops::math_edge(native).ok_or("a Math function with no edge row")?;
         let mut numbers = Vec::with_capacity(reads);
         for at in 0..reads as u16 {
             numbers.push(match at < window.count {

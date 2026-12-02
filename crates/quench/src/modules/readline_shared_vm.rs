@@ -101,6 +101,7 @@ const ITERATOR_HIGH_WATER_MARK: f64 = 1024.0;
 const NO_HISTORY_ENTRY: f64 = -1.0;
 
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::readline_rules;
 use quench_runtime::units::{CARRIAGE_RETURN, LINE_FEED};
 const TAB: u16 = b'\t' as u16;
 /// The first code point outside the Basic Multilingual Plane: two UTF-16 units.
@@ -963,22 +964,6 @@ pub(crate) fn character_width(units: &[u16]) -> u32 {
     }
 }
 
-/// The ranges of the first line ending (`/\r?\n|\r(?!\n)/`) at or after `from`.
-fn line_ending(units: &[u16], from: usize) -> Option<(usize, usize)> {
-    let mut index = from;
-    while index < units.len() {
-        match units[index] {
-            LINE_FEED => return Some((index, index + 1)),
-            CARRIAGE_RETURN if units.get(index + 1) == Some(&LINE_FEED) => {
-                return Some((index, index + 2));
-            }
-            CARRIAGE_RETURN => return Some((index, index + 1)),
-            _ => index += 1,
-        }
-    }
-    None
-}
-
 // ---------------------------------------------------------------------------------------
 // Construction
 // ---------------------------------------------------------------------------------------
@@ -1708,7 +1693,7 @@ pub(crate) fn normal_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
         put_slot(c, this, Slot::SawReturnAt, zero)?;
     }
     let buffered = get_slot(c, this, Slot::LineBuffer)?;
-    if line_ending(&string, 0).is_some() {
+    if readline_rules::line_ending(&string, 0, LINE_FEED, CARRIAGE_RETURN).is_some() {
         if c.truthy_rooted(buffered)? {
             let mut joined = units_of(c, buffered)?;
             joined.extend_from_slice(&string);
@@ -1725,7 +1710,7 @@ pub(crate) fn normal_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
         put_slot(c, this, Slot::SawReturnAt, saw)?;
         let mut lines = Vec::new();
         let mut start = 0;
-        while let Some((end, next)) = line_ending(&string, start) {
+        while let Some((end, next)) = readline_rules::line_ending(&string, start, LINE_FEED, CARRIAGE_RETURN) {
             lines.push(start..end);
             start = next;
         }
@@ -2083,7 +2068,7 @@ fn insert_lines(c: &mut Context<'_>, this: RootId, s: RootId) -> Result<(), Root
         return Ok(());
     }
     let mut start = 0;
-    while let Some((end, next)) = line_ending(&units, start) {
+    while let Some((end, next)) = readline_rules::line_ending(&units, start, LINE_FEED, CARRIAGE_RETURN) {
         let part = c.string_units_rooted(&units[start..end]);
         call_slot(c, this, Slot::InsertString, &[part])?;
         call_slot(c, this, Slot::Line, &[])?;

@@ -143,6 +143,7 @@ pub(crate) mod process_warning_shared_vm;
 pub(crate) mod promise_hooks_shared_vm;
 pub(crate) mod punycode_shared_vm;
 pub(crate) mod querystring_shared_vm;
+pub(crate) mod readline_rules;
 pub(crate) mod readline_shared_vm;
 pub(crate) mod repl;
 pub(crate) mod sea_shared_vm;
