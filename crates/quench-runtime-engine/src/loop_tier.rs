@@ -318,8 +318,7 @@ impl LoopTier {
             return true;
         }
         use crate::compiled::OsrCompile;
-        let program = vm.programs.get(vm.active_program);
-        match crate::compiled::pending_osr(pending).poll(vm, program.as_deref()) {
+        match crate::compiled::pending_osr(pending).poll(vm) {
             Err(pending) => {
                 self.wait = site.tiers.lane_body.compile_poll_interval;
                 self.pending = Some(pending);

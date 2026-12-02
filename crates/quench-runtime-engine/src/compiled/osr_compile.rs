@@ -14,6 +14,7 @@ use super::{
 use crate::ext_traits::*;
 use quench_runtime::code_dependencies::Invalidation;
 mod loop_shapes;
+#[cfg(feature = "jit")]
 use loop_shapes::*;
 
 
@@ -49,39 +50,10 @@ pub(crate) struct PendingOsrRegion {
     pub directs: Vec<Box<[DirectCallee]>>,
     /// The caller's registers and invalidation word, which a Cranelift region's `CallCode` takes.
     pub call_frame: (u16, Invalidation),
-    /// Per plan, where its lowering folded Stable facts (`OsrOnline`): its unit, global reads and
-    /// the VM's answers it took, which must still hold where the code publishes (`poll`).
-    pub taken: Vec<Option<TakenPlan>>,
     pub function: u32,
 }
 
-/// What a plan whose lowering folded Stable facts took from the VM (`PendingOsrRegion::taken`).
-struct TakenPlan {
-    unit: lane_unit::Unit,
-    fields: Vec<Option<Vec<NativeFieldLoad>>>,
-    global_reads: quench_runtime::vm::global_facts::GlobalReads,
-    tables: super::lane_compile::FactTables,
-}
 
-impl TakenPlan {
-    /// Whether the VM answers now what the plan took: its global reads and its fact tables.
-    fn holds(
-        &self,
-        vm: &mut quench_runtime::vm::Vm,
-        program: &ResidualProgram,
-        function: u32,
-    ) -> bool {
-        vm.global_table(program, function, &self.unit, GlobalTable::Lane) == self.global_reads
-            && super::lane_compile::FactTables::of(
-                vm,
-                function,
-                &self.unit,
-                &self.fields,
-                &self.global_reads,
-                &|_, _| None,
-            ) == self.tables
-    }
-}
 
 /// What a loop region's lowering and code generation came to: the plan it took (an index of
 /// `PendingOsrRegion::directs`), the Stable facts and roots its code folded, its CLIF text where
@@ -97,19 +69,10 @@ pub(crate) struct LoopLowered {
 
 
 /// What a loop region's lowering takes from the VM to fold Stable facts under its code's
-/// dependencies (`Division::Online`), as a lane body's does (`FactTables`): the names method caches
-/// hold, the running program's constants, and the VM's answers for each plan's unit.
-pub(crate) struct OsrOnline<'a> {
+/// dependencies (`Division::Online`): the names method caches hold and the running program's constants.
+pub(crate) struct OsrOnline {
     pub(crate) atoms: quench_runtime::vm::method_cache::AtomBits,
     pub(crate) constants: Vec<quench_runtime::value::Value>,
-    pub(crate) tables: Box<
-        dyn FnMut(
-                &lane_unit::Unit,
-                &[Option<Vec<NativeFieldLoad>>],
-                &quench_runtime::vm::global_facts::GlobalReads,
-            ) -> super::lane_compile::FactTables
-            + 'a,
-    >,
 }
 
 /// What a background loop-region compile came to.
@@ -194,7 +157,7 @@ pub(crate) fn start_osr_region(
     calls: RegionCalls,
     base: bool,
     admitted: super::admission::CompiledUnit,
-    online: Option<OsrOnline<'_>>,
+    online: Option<OsrOnline>,
 ) -> Option<PendingOsrRegion> {
     (crate::jit_routes::jit()?.region)(
         region,
@@ -230,7 +193,7 @@ pub(crate) type RegionStart = fn(
     RegionCalls,
     bool,
     super::admission::CompiledUnit,
-    Option<OsrOnline<'_>>,
+    Option<OsrOnline>,
 ) -> Option<PendingOsrRegion>;
 
 pub(crate) fn compile_osr_region(
@@ -252,7 +215,7 @@ pub(crate) fn compile_osr_region(
     calls: RegionCalls,
     base: bool,
     admitted: super::admission::CompiledUnit,
-    online: Option<OsrOnline<'_>>,
+    online: Option<OsrOnline>,
 ) -> Option<PendingOsrRegion> {
     #[cfg(feature = "jit")]
     {
@@ -294,130 +257,6 @@ pub(crate) fn compile_osr_region(
     }
 }
 
-/// The facts a loop's compile carries: the observation's, with the scalar construction plans of the `functions`' constructions
-/// and the Number entry registers.
-fn loop_facts(
-    observation: &Observation<'_>,
-    program: &ResidualProgram,
-    functions: &[u32],
-) -> LoopFacts {
-    // The scalar construction plans of those functions' constructions, owned (`Observation::construct_plans`).
-    let construct_plans = observation
-        .construct_plans
-        .map(|plans| {
-            functions
-                .iter()
-                .flat_map(|&function| {
-                    let count = program.function(function as usize).instructions().count() as u32;
-                    (0..count).filter_map(move |pc| Some(((function, pc), plans(function, pc)?)))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let number_entries: Vec<quench_runtime::bytecode::Register> = observation
-        .entry_types
-        .iter()
-        .enumerate()
-        .filter(|(_, ty)| **ty == quench_runtime::typed_ir::Type::NUMBER)
-        .filter_map(|(register, _)| quench_runtime::bytecode::Register::try_from(register).ok())
-        .collect();
-    LoopFacts {
-        int_entries: observation.int_entries.to_vec(),
-        double_registers: number_entries,
-        string_registers: observation.string_entries.to_vec(),
-        typed_captures: observation.typed_captures.to_vec(),
-        int_captures: observation.int_captures.to_vec(),
-        typed_kinds: observation.typed_kinds.to_vec(),
-        frame_captures: observation.frame_captures.to_vec(),
-        entry_bounds: observation.entry_bounds,
-        construct_plans,
-    }
-}
-
-/// The constants a non-Number `LoadConst` row writes as it is (`base_region::decode::value_row`), as a body's rows do: the
-/// VM's own where the compile has them, else the immediates alone. With none, every `null` or `true` load in a loop
-/// was a helper step, which the stitch refuses in a loop (`interprets in the loop`), so the whole region was refused.
-#[cfg(feature = "jit")]
-fn osr_constants(
-    program: &ResidualProgram,
-    online: Option<&OsrOnline<'_>>,
-) -> Vec<quench_runtime::value::Value> {
-    online
-        .map(|online| online.constants.clone())
-        .unwrap_or_else(|| {
-            program
-                .constants
-                .iter()
-                .map(|constant| {
-                    super::facts::immediate(constant)
-                        .unwrap_or(quench_runtime::value::Value::DELETED)
-                })
-                .collect()
-        })
-}
-
-/// What the plans took from the VM, which still holds where the code publishes (`PendingOsrRegion::taken`).
-#[cfg(feature = "jit")]
-fn taken_plans(
-    plans: &[LoopInput],
-    fields: &[Option<Vec<NativeFieldLoad>>],
-) -> Vec<Option<TakenPlan>> {
-    plans
-        .iter()
-        .map(|plan| {
-            plan.tables.clone().map(|tables| TakenPlan {
-                unit: plan.unit.clone(),
-                fields: fields.to_vec(),
-                global_reads: plan.global_reads.clone(),
-                tables,
-            })
-        })
-        .collect()
-}
-
-/// The functions the lowering reads: the region's own, its plans' inlined callees and their direct callees'.
-#[cfg(feature = "jit")]
-fn loop_functions(
-    function_id: u32,
-    plans: &[LoopInput],
-    directs: &[Box<[DirectCallee]>],
-) -> Vec<u32> {
-    std::iter::once(function_id)
-        .chain(
-            plans
-                .iter()
-                .flat_map(|plan| plan.unit.frames.iter().map(|frame| frame.target.function)),
-        )
-        .chain(
-            directs
-                .iter()
-                .flat_map(|direct| direct.iter().map(|callee| callee.target.function)),
-        )
-        .collect()
-}
-
-/// Starts the loop's lowering on the code generator's thread. The job reads the plans' direct callees by pointer
-/// (`directs`), which the pending region keeps, so it is guarded.
-#[cfg(feature = "jit")]
-fn spawn_loop_job(job: LoopJob) -> quench_runtime::vm::jit_backend::OffThread<Option<LoopLowered>> {
-    quench_runtime::vm::jit_backend::OffThread::guarded(job, |job: LoopJob| {
-        let header = job.plans.first().map_or(0, |plan| plan.span.0 as u32);
-        let _mark = quench_runtime::trace::CompileMark::begin(
-            "u-jit",
-            "region",
-            job.function_id,
-            header,
-            || {
-                job.plans
-                    .iter()
-                    .map(|plan| plan.span.1 + 1 - plan.span.0)
-                    .sum()
-            },
-        );
-        job.run()
-    })
-}
-
 /// An execution-only build (no `jit`) starts no run-time region compile.
 #[cfg(feature = "jit")]
 #[allow(clippy::too_many_arguments)]
@@ -440,7 +279,7 @@ pub(crate) fn start_osr_region_compiled(
     mut calls: RegionCalls,
     base: bool,
     _admitted: super::admission::CompiledUnit,
-    online: Option<OsrOnline<'_>>,
+    online: Option<OsrOnline>,
 ) -> Option<PendingOsrRegion> {
     if !cfg!(feature = "jit") {
         return None; // no run-time compile without the JIT: only image bodies run natively
@@ -478,7 +317,19 @@ pub(crate) fn start_osr_region_compiled(
     // The constants a non-Number `LoadConst` row writes as it is (`base_region::decode::value_row`), as a body's rows do: the
     // VM's own where the compile has them, else the immediates alone. With none, every `null` or `true` load in a loop
     // was a helper step, which the stitch refuses in a loop (`interprets in the loop`), so the whole region was refused.
-    let constants = osr_constants(program, online.as_ref());
+    let constants: Vec<quench_runtime::value::Value> = online
+        .as_ref()
+        .map(|online| online.constants.clone())
+        .unwrap_or_else(|| {
+            program
+                .constants
+                .iter()
+                .map(|constant| {
+                    super::facts::immediate(constant)
+                        .unwrap_or(quench_runtime::value::Value::DELETED)
+                })
+                .collect()
+        });
     let known = super::base_region::Known {
         program,
         stores,
@@ -555,11 +406,9 @@ impl PendingOsrRegion {
     /// region's Stable facts and roots are its lowering's, which the watch takes here: a fact
     /// that changed while it lowered (a method cache naming an atom it stores in place) fails
     /// the subscription and the code is stale.
-    /// A plan that folded Stable facts publishes where the VM still answers what it took (`TakenPlan::holds`).
     pub(crate) fn poll(
         mut self: Box<Self>,
         vm: &mut quench_runtime::vm::Vm,
-        program: Option<&ResidualProgram>,
     ) -> Result<OsrCompile, Box<Self>> {
         let lowered = match self.code.poll() {
             std::task::Poll::Pending => return Err(self),
@@ -576,16 +425,6 @@ impl PendingOsrRegion {
             clif,
             code,
         } = lowered;
-        if self
-            .taken
-            .get(plan)
-            .and_then(Option::as_ref)
-            .is_some_and(|taken| {
-                !program.is_some_and(|program| taken.holds(vm, program, self.function))
-            })
-        {
-            return Ok(OsrCompile::Stale);
-        }
         let (mut facts, programs) = vm.fact_watch();
         let Ok(code) = code else {
             return Ok(OsrCompile::Failed);
@@ -775,7 +614,6 @@ fn fast_pending(
         calls: Some(calls),
         directs: Vec::new(),
         call_frame,
-        taken: Vec::new(),
         function,
     }))
 }

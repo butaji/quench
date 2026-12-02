@@ -9,11 +9,6 @@ const LAYOUT_DECODES: &[(&str, &str, usize)] = &[
         0,
     ),
     (
-        "compiled/lane_region.rs",
-        include_str!("../../../quench-runtime-engine/src/compiled/lane_region.rs"),
-        0,
-    ),
-    (
         "compiled/osr_loop.rs",
         include_str!("../../../quench-runtime-engine/src/compiled/osr_loop.rs"),
         0,

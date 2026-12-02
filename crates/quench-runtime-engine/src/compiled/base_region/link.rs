@@ -516,6 +516,11 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
     let (mut leaves, failed) = Leaves::open(layout)?;
     let targets = branch_targets(layout, &mut leaves, &starts, &parts, n, g)?;
     let (body_exits, routines) = exit_targets(layout, &body, (g, g + n), &mut leaves)?;
+    super::super::checks_certificate::b_jit(
+        layout.id,
+        matches!(layout.ending, Ending::Region),
+        body_exits.iter().map(Vec::len).sum(),
+    );
     let stubs = link_stubs(layout, planned, g, &starts)?;
     let jump = leave_row(jump_row());
     let (holes, proven_at) = hole_words(&entry, &body, leaves.0.len(), &stubs, &proven);

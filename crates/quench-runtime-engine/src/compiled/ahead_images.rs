@@ -141,39 +141,11 @@ fn unit_or_refusal(
 
 
 
-#[cfg(not(feature = "jit"))]
-pub(crate) fn closed_lane_image(
-    _: &ResidualProgram,
-    _: u32,
-    _: (&AotFacts, &ClosedFrozen),
-    _: (&BaseImage, &[aot_image::CallSite]),
-    _: &mut SymbolTable,
-    _: &aot_image::ImageTarget,
-) -> (Result<LaneImage, &'static str>, Vec<aot_image::CallSite>) {
-    (
-        Err("ahead image lowering requires the jit feature"),
-        Vec::new(),
-    )
-}
 
 
 #[path = "ahead_images/call_sites.rs"]
 mod call_sites;
 
-#[cfg(not(feature = "jit"))]
-pub(crate) fn closed_lane_image(
-    _: &ResidualProgram,
-    _: u32,
-    _: (&AotFacts, &ClosedFrozen),
-    _: (&BaseImage, &[aot_image::CallSite]),
-    _: &mut SymbolTable,
-    _: &aot_image::ImageTarget,
-) -> (Result<LaneImage, &'static str>, Vec<aot_image::CallSite>) {
-    (
-        Err("ahead image lowering requires the jit feature"),
-        Vec::new(),
-    )
-}
 
 /// The slot observations the guessed field reads of `code` depend on (`fields`): each guard its
 /// loader resolved to a shape whose slot holds a type within Number, which a widening may recode to

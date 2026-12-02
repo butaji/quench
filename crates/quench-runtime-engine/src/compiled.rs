@@ -126,7 +126,6 @@ pub(crate) mod osr_lane;
 pub(crate) use base_body::image_body;
 pub(crate) mod base_rows;
 pub(crate) mod stencil_run;
-pub(crate) use lane_compile::FactTables;
 pub(crate) use lane_facts::bind_callees as bind_region_callees;
 #[cfg(feature = "jit")]
 pub(crate) use osr_compile::compile_osr_region;

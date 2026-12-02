@@ -114,8 +114,7 @@ pub(crate) fn inlines_in_loop_call(native: Native, count: u16) -> bool {
 /// `intrinsic_calls` finds it), which `Vm::method_native` answers.
 pub(crate) fn native_method_call(machine: &mut Vm, decoded: &[WideInstruction], pc: usize) -> bool {
     let call = decoded[pc];
-    if !quench_runtime::staged::meaning::means(call, quench_runtime::staged::meaning::Meaning::Call)
-    {
+    if !crate::compiled::meaning_compiled::is_call(call) {
         return false;
     }
     let callee = call.register_b();

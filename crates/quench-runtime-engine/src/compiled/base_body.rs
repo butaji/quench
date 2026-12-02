@@ -17,6 +17,7 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::{Atom, FieldLookup, Register, WideInstruction};
 #[cfg_attr(not(feature = "jit"), allow(unused_imports))]
 use quench_runtime::code_dependencies::{InstanceofFact, Invalidation};
+#[cfg(feature = "jit")]
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_runtime::typed_ir::Type;
 use quench_runtime::vm::global_facts::GlobalTable;

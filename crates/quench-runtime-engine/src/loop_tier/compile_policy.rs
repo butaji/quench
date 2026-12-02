@@ -223,17 +223,6 @@ pub(crate) fn loop_compile_in_lane(
                             .programs
                             .constants(unsafe { vm(cx) }.active_program)
                             .to_vec(),
-                        // SAFETY: the lane run owns the VM, as for the global reads above.
-                        tables: Box::new(move |unit, fields, reads| {
-                            crate::compiled::FactTables::of(
-                                unsafe { vm(cx) },
-                                function,
-                                unit,
-                                fields,
-                                reads,
-                                &|_, _| None,
-                            )
-                        }),
                     })
                 },
             )
