@@ -63,13 +63,10 @@ fn instruction(code: &[u8], at: usize) -> Result<u32, String> {
     ))
 }
 
-/// Rewrites the literal word at `literal` (and the load and branch around it) into a page
-/// reference, returning the offsets of its `adrp` and `add` instructions. The shape is checked
-/// before it is replaced, so a body whose word is not the load-branch-literal form is refused
-/// rather than mislinked.
+/// The literal load that reads `literal`: the word within `A64_HOLE_SEARCH_BYTES` before it, and its offset.
 #[cfg(target_arch = "aarch64")]
-fn page_reference(code: &mut [u8], literal: usize) -> Result<[usize; 2], String> {
-    let (load_at, load) = (0..A64_HOLE_SEARCH_BYTES / A64_WORD)
+fn literal_load(code: &[u8], literal: usize) -> Result<(usize, u32), String> {
+    (0..A64_HOLE_SEARCH_BYTES / A64_WORD)
         .find_map(|back| {
             let at = literal.checked_sub(A64_WORD * (back + 1))?;
             let word = instruction(code, at).ok()?;
@@ -81,8 +78,12 @@ fn page_reference(code: &mut [u8], literal: usize) -> Result<[usize; 2], String>
             (word & A64_LDR_LITERAL_MASK == A64_LDR_LITERAL && target == literal as i64)
                 .then_some((at, word))
         })
-        .ok_or("a symbolic word has no literal load")?;
-    let branch_at = load_at + A64_WORD;
+        .ok_or_else(|| "a symbolic word has no literal load".to_string())
+}
+
+/// Checks that the load's branch at `branch_at` jumps over `literal`, with only padding words between them.
+#[cfg(target_arch = "aarch64")]
+fn check_branch_over(code: &[u8], branch_at: usize, literal: usize) -> Result<(), String> {
     let branch = instruction(code, branch_at)?;
     let continuation = literal + A64_PAIR_BYTES;
     let target = branch_at as i64
@@ -103,6 +104,19 @@ fn page_reference(code: &mut [u8], literal: usize) -> Result<[usize; 2], String>
             "a symbolic word is not preceded only by its load, branch and padding".to_string(),
         );
     }
+    Ok(())
+}
+
+/// Rewrites the literal word at `literal` (and the load and branch around it) into a page
+/// reference, returning the offsets of its `adrp` and `add` instructions. The shape is checked
+/// before it is replaced, so a body whose word is not the load-branch-literal form is refused
+/// rather than mislinked.
+#[cfg(target_arch = "aarch64")]
+fn page_reference(code: &mut [u8], literal: usize) -> Result<[usize; 2], String> {
+    let (load_at, load) = literal_load(code, literal)?;
+    let branch_at = load_at + A64_WORD;
+    check_branch_over(code, branch_at, literal)?;
+    let continuation = literal + A64_PAIR_BYTES;
     let register = load & A64_REGISTER_MASK;
     let field = code
         .get_mut(load_at..continuation)

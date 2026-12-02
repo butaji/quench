@@ -307,10 +307,13 @@ pub(crate) fn row_kinds(
         .collect()
 }
 
-/// Every caller instruction as its parts: its row, or its call's site, and a returning call's
-/// completion. The calls are planned first: which a site takes decides what the rest decode by
-/// (`decode_facts`).
-pub(crate) fn parts(region: &LoopRegion, sites: &mut Sites, helpers: LaneHelpers) -> Vec<Part> {
+/// The calls of the region's instructions, planned first: a call's rows by its instruction, with the native field
+/// reads that fold into a call (`fold::pairs`), which plan no rows of their own and are returned as `reads`.
+fn planned_calls(
+    region: &LoopRegion,
+    sites: &mut Sites,
+    helpers: LaneHelpers,
+) -> (Vec<Option<Vec<What>>>, Vec<u32>) {
     let at = |k: usize| region.header + k as u32;
     let planned: Vec<(usize, WideInstruction)> = region
         .instructions()
@@ -338,11 +341,32 @@ pub(crate) fn parts(region: &LoopRegion, sites: &mut Sites, helpers: LaneHelpers
             None => call(region, at(k), sites, instruction),
         });
     }
+    inlined_method_calls(region, sites, &reads, &mut calls);
+    (calls, reads)
+}
+
+/// The calls of the instructions no planned call took, which the inlined method calls (`calls::method_call_inlined`)
+/// plan, except the native field reads that fold into a call.
+fn inlined_method_calls(
+    region: &LoopRegion,
+    sites: &mut Sites,
+    reads: &[u32],
+    calls: &mut [Option<Vec<What>>],
+) {
+    let at = |k: usize| region.header + k as u32;
     for (k, instruction) in region.instructions().iter().enumerate() {
         if calls[k].is_none() && !reads.contains(&at(k)) {
             calls[k] = calls::method_call_inlined(region, at(k), sites, *instruction);
         }
     }
+}
+
+/// Every caller instruction as its parts: its row, or its call's site, and a returning call's
+/// completion. The calls are planned first: which a site takes decides what the rest decode by
+/// (`decode_facts`).
+pub(crate) fn parts(region: &LoopRegion, sites: &mut Sites, helpers: LaneHelpers) -> Vec<Part> {
+    let at = |k: usize| region.header + k as u32;
+    let (mut calls, reads) = planned_calls(region, sites, helpers);
     let facts = decode_facts(region, sites, &calls);
     let parts: Vec<Part> = region
         .instructions()
