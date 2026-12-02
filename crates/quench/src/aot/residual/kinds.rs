@@ -6,6 +6,7 @@
 use super::trails::{self, LeTable};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use std::rc::Rc;
 
@@ -26,9 +27,9 @@ pub(super) enum Val {
     /// outside its forms), so the edge proves it once, at init. The fields the program stores on it are its own
     /// (`heap::Facts::statics`, as a closure's).
     Math,
-    /// Function `MATH_FUNCTIONS[i]` of the intrinsic `Math`, one no store replaced: an edge row of Numbers
-    /// (`ops::MATH_FUNCTIONS`), a Static value the build holds whole.
-    MathFunction(u8),
+    /// The function `Native` of the intrinsic `Math`, one no store replaced: an edge row of Numbers
+    /// (`ops::math_edge`), a Static value the build holds whole.
+    MathFunction(Native),
     /// An intrinsic constructor a global name binds (`ops::INTRINSICS`), a binding the closed program never writes
     /// (as `Math`'s).
     Constructor(Intrinsic),
@@ -71,6 +72,10 @@ pub(super) enum Val {
     /// (`ops::bounded`); any operator that tells `undefined` from `null` or from NaN (an equality, `typeof`, a
     /// print, `+`) declines.
     Optional(IntRange, bool),
+    /// A binary64 Number, or `undefined` (a hole, NaN as `Optional`'s is), also `null` where the flag says so: what a
+    /// growing array's elements join where a Number is stored past its holes. Operators read it as `Optional` does
+    /// (`ops::numeric`); any that tells `undefined` from NaN or from `null` declines, as for `Optional`.
+    NumberOptional(bool),
     /// A class's prototype (`C.prototype`), known whole: what its fields hold are the class's
     /// methods, Static facts of the closed program (`heap::Facts::methods`).
     Prototype(u32),
@@ -283,7 +288,7 @@ impl Val {
     /// binary64). Where the value's JS type matters (an operator, a join, a string piece) `rank` is the one read.
     pub(super) fn held_rank(&self) -> Option<u8> {
         match self {
-            Self::Date | Self::Optional(..) => Some(RANK_NUMBER),
+            Self::Date | Self::Optional(..) | Self::NumberOptional(_) => Some(RANK_NUMBER),
             kind => kind.rank(),
         }
     }
@@ -464,6 +469,9 @@ impl Val {
             (left, right) if optional(left, right, widen).is_some() => {
                 optional(left, right, widen).unwrap_or(Self::Top)
             }
+            (left, right) if number_optional(left, right).is_some() => {
+                number_optional(left, right).unwrap_or(Self::Top)
+            }
             // `undefined` joined into `null` or an object kind is a word 0 too, read only where it reads as `null` does.
             (left, right)
                 if left.nullish() && right.nullish() && (left.undefined() || right.undefined()) =>
@@ -551,6 +559,26 @@ fn optional(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
         (None, None) => return None,
     };
     Some(Val::Optional(range, a_null || b_null))
+}
+
+/// The join of a binary64 Number (or an int32 kind) and `undefined` or `null`, one of which is absent where the other is a
+/// Number: a `NumberOptional`, `null` among its values where either may be. `None` where neither side may be absent,
+/// or both are int32s (`optional`'s).
+fn number_optional(left: &Val, right: &Val) -> Option<Val> {
+    // A part's whether it may be absent, and whether it may be `null`; `None` for a kind that is no Number.
+    let part = |kind: &Val| match kind {
+        Val::Number | Val::Int(_) | Val::Below(..) | Val::Length(_) => Some((false, false)),
+        Val::NumberOptional(null) | Val::Optional(_, null) => Some((true, *null)),
+        Val::Undefined => Some((true, false)),
+        Val::Null | Val::Nullish(None) => Some((true, true)),
+        _ => None,
+    };
+    let ((a_absent, a_null), (b_absent, b_null)) = (part(left)?, part(right)?);
+    let numeric = |kind: &Val| kind.rank() == Some(RANK_NUMBER) || matches!(kind, Val::NumberOptional(_));
+    if !(a_absent || b_absent) || !(numeric(left) || numeric(right)) {
+        return None;
+    }
+    Some(Val::NumberOptional(a_null || b_null))
 }
 
 /// The most functions a closure set holds: its word's tag has three bits (`closed_code::CLOSURE_TAG_MASK`), 0 for none.
@@ -1372,6 +1400,15 @@ pub(super) fn transfer(
     {
         super::heap::define_constants(cx, pc, (constant, count), &mut out.facts)?;
     }
+    // RequireObjectCoercible guards its operand and writes no result (its result register is a real register, 0):
+    // an operand proved present folds away (`Emitter::decided`); any other may be `null` or `undefined`, which declines.
+    if instruction.op() == Op::RequireObjectCoercible {
+        return match register(state, instruction.register_b())? {
+            Val::Unset => Ok(None),
+            kind if present(&kind) => Ok(None),
+            other => Err(format!("RequireObjectCoercible of {other:?}")),
+        };
+    }
     let value = match instruction.op() {
         Op::Return => return Ok(Some(register(state, instruction.register_a())?)),
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
@@ -1477,6 +1514,31 @@ fn local(
         .get_mut(cx.registers + slot)
         .ok_or("a local past the frame")? = value;
     Ok(Some(()))
+}
+
+/// Whether a value of this kind is never `null` or `undefined`: an object, an array, a string, a closure, a boolean or
+/// a Number.
+pub(super) fn present(kind: &Val) -> bool {
+    matches!(
+        kind,
+        Val::Object(_)
+            | Val::Array(..)
+            | Val::Int(_)
+            | Val::Number
+            | Val::Text(_)
+            | Val::Concat(_)
+            | Val::Str
+            | Val::Bytes
+            | Val::Closure(_)
+            | Val::Bound(_)
+            | Val::Bool(_)
+            | Val::Boolean
+            | Val::Date
+            | Val::Process
+            | Val::Math
+            | Val::Console
+            | Val::Log
+    )
 }
 
 /// The value of `register` in `state`, which must be defined.

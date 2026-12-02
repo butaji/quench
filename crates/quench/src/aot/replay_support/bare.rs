@@ -8,6 +8,7 @@ use crate::{MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, TIMESPEC_WORDS
 /// The kernel's call numbers and the registers it takes them in.
 #[cfg(target_arch = "x86_64")]
 mod call {
+    pub(super) const READ: usize = 0;
     pub(super) const WRITE: usize = 1;
     pub(super) const READLINKAT: usize = 267;
     pub(super) const BRK: usize = 12;
@@ -18,6 +19,7 @@ mod call {
 }
 #[cfg(target_arch = "aarch64")]
 mod call {
+    pub(super) const READ: usize = 63;
     pub(super) const WRITE: usize = 64;
     pub(super) const READLINKAT: usize = 78;
     pub(super) const BRK: usize = 214;
@@ -265,6 +267,13 @@ pub(super) fn ignore_sigpipe() {
             SIGNAL_SET_BYTES,
         )
     };
+}
+
+/// # Safety
+/// `bytes` must address `length` writable bytes.
+pub(super) unsafe fn read(fd: i32, bytes: *mut u8, length: usize) -> isize {
+    // SAFETY: the caller's contract.
+    unsafe { syscall(call::READ, fd as usize, bytes as usize, length, 0) }
 }
 
 /// # Safety

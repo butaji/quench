@@ -11,7 +11,7 @@ use quench_layers::engine::closed_code::{
     frontend::{FunctionBuilder, Variable},
     ir,
 };
-use quench_runtime::bytecode::{Constant, Operand, Register, WideInstruction};
+use quench_runtime::bytecode::{Constant, Op, Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
 
 /// `undefined`'s word among objects (`Val::Nullish`, an array's hole); a loose read (`loosely`) takes it as `null`'s.
@@ -352,12 +352,24 @@ impl Emitter<'_, '_> {
                     self.index
                 )
             })?;
+        if let Some(atom) = self.fields.gen(pc) {
+            // The stored pointer is the field's word (`field_cache`): the variable the reads after it take.
+            let slot = usize::from(instruction.register_a());
+            let kind = state.get(slot).ok_or("a store past the frame")?.clone();
+            match (stepped.is_some(), self.read(slot, &kind)) {
+                (true, Held::Pointer(word)) => {
+                    let var = self.vars.get(self.b, Key::Field(atom));
+                    self.b.def_var(var, word);
+                }
+                _ => return Err(format!("a field store of function {} pc {pc} with no pointer word", self.index)),
+            }
+        }
         match stepped {
             None => Ok(false),
             Some(Stepped::Value) if returning => self
                 .returned(&after, instruction.result_register())
                 .map(|()| true),
-            Some(Stepped::Value) => self.jump(pc, pc + 1).map(|()| true),
+            Some(Stepped::Value) => self.value_flow(pc, instruction.result_register()).map(|()| true),
             Some(Stepped::Control(flow)) => self.flow(pc, state, instruction, flow).map(|()| true),
             Some(Stepped::Call(site)) => {
                 let held = self.called(pc, state, instruction, site)?;
@@ -408,6 +420,50 @@ impl Emitter<'_, '_> {
                 self.jump(pc, instruction.jump_target() as usize)
             }
         }
+    }
+
+    /// Realizes the jump after the value a row defined at `pc` into `result`. Where that jump leads to a conditional on
+    /// `result`, the conditional is emitted here, in the value's own block (`fused`): its test reads the value the row
+    /// produced, so a comparison branches without a boolean joined from its predecessors.
+    fn value_flow(&mut self, pc: usize, result: Register) -> Result<(), String> {
+        let Some(at) = self.fused(pc, result) else {
+            return self.jump(pc, pc + 1);
+        };
+        let after = self.after(pc)?;
+        self.convert(&after, at)?;
+        self.at = at;
+        let state = self.state(at)?;
+        let branch = self.code[at];
+        match self.decided(at, branch) {
+            Some(only) => self.jump(at, only)?,
+            None if self.step(at, &state, branch, false)? => {}
+            None => {
+                return Err(format!(
+                    "a conditional at {at} of function {} that no row runs",
+                    self.index
+                ));
+            }
+        }
+        if self.code[pc + 1].op() == Op::Jump && self.blocks[pc + 1].is_none() {
+            self.skipped = Some(pc + 1);
+        }
+        Ok(())
+    }
+
+    /// The conditional that runs next after `pc` (at its successor, or at a jump's target), when it tests `result` and
+    /// no handler protects it.
+    fn fused(&self, pc: usize, result: Register) -> Option<usize> {
+        let next = *self.code.get(pc + 1)?;
+        let at = match next.op() {
+            Op::Jump => next.jump_target() as usize,
+            // A fallthrough is not fused: the join it falls into can lose its only predecessor (Cranelift's phi pass
+            // then rejects it, `remove_constant_phis`).
+            _ => return None,
+        };
+        let branch = *self.code.get(at)?;
+        let conditional = matches!(branch.op(), Op::JumpFalse | Op::JumpTrue)
+            && branch.register_a() == result;
+        (conditional && self.handler(at).is_none()).then_some(at)
     }
 
     /// Returns what `register` holds in the kinds `state`.

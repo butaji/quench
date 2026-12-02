@@ -231,6 +231,9 @@ pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
             || (matches!(whole, Val::Optional(..))
                 && (part.rank() == Some(super::kinds::RANK_INT32)
                     || matches!(part, Val::Undefined | Val::Optional(..))))
+            // Among binary64s or `undefined`, each is a binary64 (its hole NaN, `Val::NumberOptional`).
+            || (matches!(whole, Val::NumberOptional(_))
+                && (part.rank().is_some() || matches!(part, Val::Undefined | Val::Optional(..) | Val::NumberOptional(_))))
     })
 }
 

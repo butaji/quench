@@ -9,7 +9,7 @@ use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, SlotAt, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{
-    ControlFlowLayout, Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow, Traits,
+    ControlFlowLayout, Decoder, FieldBase, FieldLookup, ImmediateRole, Register, RegisterWindow, Traits,
     WideInstruction,
 };
 use quench_runtime::staged::sealed;
@@ -417,6 +417,12 @@ impl Emitter<'_, '_> {
         ) {
             return Ok(FieldAt::Known(None));
         }
+        // A field of `this` a store made available is the stored pointer, with no load (`field_cache`).
+        if base == FieldBase::THIS && self.fields.available(pc, atom) {
+            let var = self.vars.get(self.b, Key::Field(atom));
+            let value = self.b.use_var(var);
+            return Ok(FieldAt::Known(Some((value, Rep::Word))));
+        }
         let registers = self.registers;
         let kind = match (base.register_index(), base.local_index()) {
             (Some(register), _) => kinds::register(state, register)?,
@@ -540,7 +546,7 @@ impl Emitter<'_, '_> {
                     || (value.string() && field == Val::Str)
             }
             // `undefined` or `null` in an int32-or-absent field is its NaN (`absent_store`).
-            _ => super::emit::absent(&value) && matches!(field, Val::Optional(..)),
+            _ => super::emit::absent(&value) && matches!(field, Val::Optional(..) | Val::NumberOptional(_)),
         };
         if !holds {
             return Err(format!("a store of {value:?} to a field of {field:?}"));
@@ -574,7 +580,7 @@ impl Emitter<'_, '_> {
         let (_, field) = self.field_of(&target, instruction.atom_index())?;
         let register = instruction.register_a();
         Ok(match field {
-            Val::Optional(..) => Some((
+            Val::Optional(..) | Val::NumberOptional(_) => Some((
                 usize::from(register),
                 code::number(self.b, f64::NAN),
                 Rep::Float64,
@@ -594,15 +600,32 @@ impl Emitter<'_, '_> {
         &mut self,
         pc: usize,
         state: &[Val],
-        class: Register,
+        callee: Register,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let class = match kinds::register(state, class)? {
-            Val::Closure(class) => class,
+        let (class, record) = match kinds::register(state, callee)? {
+            Val::Closure(class) => (class, None),
+            // A bound closure's construction passes its maker's record, as its call does (`Emitter::called`).
+            Val::Bound(function) => {
+                let Held::Pointer(record) =
+                    self.read(usize::from(callee), &Val::Bound(function))
+                else {
+                    return Err("a bound construction of no record".into());
+                };
+                (function, Some(record))
+            }
             // `new Date()`: the time value the clock edge reads, which the Date holds whole (`Val::Date`).
             Val::Constructor(Intrinsic::Date) => {
                 let time = self.edge_call(Edge::TimeValue, &[])[0];
                 return Ok(Held::Number(time, kinds::RANK_NUMBER));
+            }
+            // `new Array(n)` of an n known only at run time: a growing array of n holes (`heap::construct`).
+            Val::Constructor(Intrinsic::Array)
+                if window.count == 1
+                    && self.module.analysis.facts.grown((self.index, pc as u32)).is_some() =>
+            {
+                let length = self.read(usize::from(window.base), &kinds::register(state, window.base)?);
+                return self.ranged_holes(pc, length).map(Held::Pointer);
             }
             // `new Array()` and `new Object()`: the literals `[]` and `{}` of this site (`heap::construct`).
             Val::Constructor(Intrinsic::Array) => return self.holes(pc).map(Held::Pointer),
@@ -634,7 +657,7 @@ impl Emitter<'_, '_> {
             let place = super::object_emit::place(offset, &kind)?;
             quench_layers::engine::closed::field_write(self.b, object, place, null);
         }
-        self.call_function(state, class, None, Some(object), window)?;
+        self.call_function(state, class, record, Some(object), window)?;
         Ok(Held::Pointer(object))
     }
 
@@ -733,6 +756,7 @@ impl Emitter<'_, '_> {
         this: Option<ir::Value>,
         window: RegisterWindow,
     ) -> Result<Held, String> {
+        self.note_call();
         let callee = self
             .module
             .analysis

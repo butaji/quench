@@ -151,6 +151,35 @@ impl Emitter<'_, '_> {
     /// elements' kind holds it (`register_emit::UNDEFINED_WORD` among objects, `Val::Nullish`; an int32's NaN,
     /// `Val::Optional`); elements no store
     /// fills hold no word.
+    /// The word a hole of a growing array of `element` holds, which `Edge::ArrayReserve` fills the holes it grows with:
+    /// `undefined` among objects (`register_emit::UNDEFINED_WORD`), the NaN an int32 or binary64 `undefined` is
+    /// (`Val::Optional`).
+    fn hole_word(&mut self, element: &Val) -> Result<ir::Value, String> {
+        let bits = match element {
+            kind if kind.is_pointer() => super::register_emit::UNDEFINED_WORD,
+            Val::Optional(..) | Val::NumberOptional(_) => f64::NAN.to_bits() as i64,
+            kind => return Err(format!("a hole of a growing array of {kind:?}")),
+        };
+        Ok(code::constant(self.b, ir::types::I64, bits))
+    }
+
+    /// The growing array `new Array(n)` at `pc` builds for an `n` known only at run time: its record, then `n + 1`
+    /// holes through the growth edge (`Edge::ArrayReserve`, which holds an index at `n`), then its length word
+    /// takes `n`, so the extra hole is past the length. `n` is the int32 in `length`.
+    pub(super) fn ranged_holes(&mut self, pc: usize, length: Held) -> Result<ir::Value, String> {
+        let Held::Number(length, RANK_INT32) = length else {
+            return Err("a ranged array of no int32 length".into());
+        };
+        let allocated = self.array_at(pc, 0);
+        let key = code::sign_extended(self.b, length);
+        let element = self.module.analysis.facts.values((self.index, pc as u32));
+        let absent = self.hole_word(&element)?;
+        self.edge_call(Edge::ArrayReserve, &[allocated, key, absent]);
+        let length_place = sealed::Place::word(super::heap::GROWN_LENGTH, sealed::Held::Int32);
+        closed::field_write(self.b, allocated, length_place, length);
+        Ok(allocated)
+    }
+
     pub(super) fn holes(&mut self, pc: usize) -> Result<ir::Value, String> {
         let site = (self.index, pc as u32);
         let analysis = &self.module.analysis;
@@ -170,7 +199,7 @@ impl Emitter<'_, '_> {
                 self.module.pointer,
                 super::register_emit::UNDEFINED_WORD,
             ),
-            Val::Optional(..) => code::number(self.b, f64::NAN),
+            Val::Optional(..) | Val::NumberOptional(_) => code::number(self.b, f64::NAN),
             kind => return Err(format!("a hole of an array of {kind:?}")),
         };
         for index in 0..length {
@@ -468,7 +497,7 @@ impl Emitter<'_, '_> {
                 self.module.pointer,
                 super::register_emit::UNDEFINED_WORD,
             ),
-            Val::Optional(..) if element.held_rank() == Some(RANK_NUMBER) => {
+            Val::Optional(..) | Val::NumberOptional(_) if element.held_rank() == Some(RANK_NUMBER) => {
                 code::number(self.b, f64::NAN)
             }
             kind => {
@@ -521,7 +550,7 @@ impl Emitter<'_, '_> {
                 self.module.pointer,
                 super::register_emit::UNDEFINED_WORD,
             ),
-            Val::Optional(..) if element.held_rank() == Some(RANK_NUMBER) => {
+            Val::Optional(..) | Val::NumberOptional(_) if element.held_rank() == Some(RANK_NUMBER) => {
                 code::number(self.b, f64::NAN)
             }
             kind => {
@@ -607,11 +636,7 @@ impl Emitter<'_, '_> {
                 return Err("an element store at no int32 key".into());
             };
             let key = code::sign_extended(self.b, key);
-            let absent = code::constant(
-                self.b,
-                ir::types::I64,
-                super::register_emit::UNDEFINED_WORD as i64,
-            );
+            let absent = self.hole_word(&element)?;
             self.edge_call(Edge::ArrayReserve, &[array, key, absent]);
         }
         let kind = kinds::register(state, instruction.register_a())?;
