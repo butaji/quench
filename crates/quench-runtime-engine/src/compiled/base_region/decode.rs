@@ -162,17 +162,29 @@ pub(crate) fn test_row(
         Comparison::Equality {
             strict: true,
             negated: false,
-        } => boolean_test(known, (left, right)).map(|(kind, register)| {
-            Decoded::number(
-                kind,
-                None,
-                Some(Source::Register(register)),
-                None,
-                Some(instruction.jump_target()),
-            )
-        }),
+        } => boolean_row(known, instruction, (left, right)),
         _ => None,
     }
+}
+
+/// The row of a strict identity test against a constant Boolean (`boolean_test`), leaving at the jump's target.
+fn boolean_row(
+    known: Known,
+    instruction: WideInstruction,
+    operands: (
+        quench_runtime::bytecode::Operand,
+        quench_runtime::bytecode::Operand,
+    ),
+) -> Option<Decoded> {
+    boolean_test(known, operands).map(|(kind, register)| {
+        Decoded::number(
+            kind,
+            None,
+            Some(Source::Register(register)),
+            None,
+            Some(instruction.jump_target()),
+        )
+    })
 }
 
 /// The nullish row of a loose equality with `null` or `undefined` (`nullish_comparison`), negated where it is `!=`.
