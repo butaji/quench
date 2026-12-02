@@ -58,7 +58,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 31] = [
     ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
     ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
-    ("quench_line_end", &[T::P, T::I64, T::I64, T::P, T::P], &[T::I32]),
+    ("quench_input_line_end", &[T::P, T::I64, T::I64, T::P, T::P], &[T::I32]),
 ];
 
 /// An edge row by its index in `EDGES`.

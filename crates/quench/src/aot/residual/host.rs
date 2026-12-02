@@ -154,8 +154,8 @@ pub(super) fn edge(name: &str) -> Option<usize> {
             edges::quench_input_read as *const () as usize,
         ),
         (
-            "quench_line_end",
-            edges::quench_line_end as *const () as usize,
+            "quench_input_line_end",
+            edges::quench_input_line_end as *const () as usize,
         ),
     ];
     rows.iter()

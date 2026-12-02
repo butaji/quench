@@ -76,7 +76,7 @@ pub unsafe extern "C" fn quench_input_read(buffer: *mut u8, capacity: usize) -> 
 /// # Safety
 /// `buffer` must address `length` readable bytes; `end` and `next` must be writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn quench_line_end(
+pub unsafe extern "C" fn quench_input_line_end(
     buffer: *const u8,
     length: usize,
     from: usize,
