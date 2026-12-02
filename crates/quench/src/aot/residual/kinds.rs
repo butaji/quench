@@ -1259,6 +1259,11 @@ fn solve(
             )?,
         }
     }
+    if std::env::var("DBG_STATES").is_ok() {
+        for (pc, st) in states.iter().enumerate() {
+            eprintln!("DBGS fn={index} pc={pc} op={:?} regs={:?}", code[pc].op(), st.as_ref().map(|v| v.iter().enumerate().filter(|(_, k)| **k != Val::Unset).map(|(i, k)| format!("{i}:{k:?}")).collect::<Vec<_>>().join(" ")));
+        }
+    }
     Ok(FunctionKinds {
         params: params.to_vec(),
         this: current.this.clone(),
