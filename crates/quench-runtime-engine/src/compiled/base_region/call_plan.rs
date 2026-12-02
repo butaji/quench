@@ -341,19 +341,18 @@ fn argument_places(plan: &CallPlan) -> [u8; PLACED_ARGUMENTS] {
     })
 }
 
-/// The direct row and the record it reads, whose address is its hole 0. `arguments` is the place each leading
-/// argument is passed from (`argument_places`).
-fn direct_part(
+/// The call record of a direct call of `facts` at `shape`, with its arguments' places and proven Numbers.
+fn direct_record(
     shape: &CallShape,
     facts: &DirectFacts,
     arguments: [u8; PLACED_ARGUMENTS],
     proven_args: u64,
-) -> Result<(CallPart, Box<CallRecord>), String> {
+) -> Box<CallRecord> {
     // The callee's plain header: a native frame (NATIVE, as the u-jit's `push_native` writes it) of `argc`
     // arguments in the callee's function, which `native_frames::link_header` links by its descriptor.
     let packed =
         u64::from(facts.function) | PLAIN_FLAG | NATIVE_FLAG | ((shape.argc as u64) << ARGC_SHIFT);
-    let record = Box::new(CallRecord {
+    Box::new(CallRecord {
         proven_args,
         callee: facts.callee,
         cell: facts.cell as u64,
@@ -371,7 +370,18 @@ fn direct_part(
         descriptor: facts.descriptor,
         env: facts.env,
         capture: facts.capture,
-    });
+    })
+}
+
+/// The direct row and the record it reads, whose address is its hole 0. `arguments` is the place each leading
+/// argument is passed from (`argument_places`).
+fn direct_part(
+    shape: &CallShape,
+    facts: &DirectFacts,
+    arguments: [u8; PLACED_ARGUMENTS],
+    proven_args: u64,
+) -> Result<(CallPart, Box<CallRecord>), String> {
+    let record = direct_record(shape, facts, arguments, proven_args);
     let argc = u8::try_from(shape.argc).map_err(|e| e.to_string())?;
     let this = if facts.lexical {
         ThisRow::Lexical
