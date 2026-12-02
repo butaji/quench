@@ -117,6 +117,9 @@ def fresh_copy(image):
     return copy
 
 
+PURE_REPLAY = "replay"
+
+
 def compile_image(q, program, image, env, pure_only):
     """Compiles `program` with `q` into `image`: (compiled, compile seconds, residual instructions, reason).
     reason is None only for a pure residual image (execution_mode residual, Jones, no hand lowerings);
@@ -142,6 +145,9 @@ def compile_image(q, program, image, env, pure_only):
         return True, seconds, None, "no compile report"
     residual = report.get("residual") or {}
     instructions = residual.get("instructions")
+    # A program the build evaluates whole (console.log(1)) is its output replayed: no engine, nothing left to lower.
+    if report.get("execution_mode") == PURE_REPLAY:
+        return True, seconds, instructions, None
     if report.get("execution_mode") != "residual" or residual.get("status") != "image":
         reason = residual.get("reason") or f"execution_mode {report.get('execution_mode', '-')}"
         return True, seconds, instructions, reason[:REASON_CHARS]

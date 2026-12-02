@@ -596,7 +596,7 @@ pub(super) fn construct(
         return Err("a construction with spread arguments".into());
     };
     let class = match register(state, instruction.register_b())? {
-        Val::Closure(class) => class,
+        Val::Closure(class) | Val::Bound(class) => class,
         // `new Date()`: a Date of the time the clock edge reads (`lower::Edge::TimeValue`).
         Val::Constructor(Intrinsic::Date) if window.count == 0 => return Ok(Val::Date),
         // `new Array()` and `new Object()` are the literals `[]` and `{}` of the construction's site.
