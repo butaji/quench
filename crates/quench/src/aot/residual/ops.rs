@@ -589,8 +589,10 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
         (Val::Argv, index) if index.rank().is_some() => Ok(Val::Argument),
         // At an index the build fixes, the element there; at one a range bounds, the join of those it may read.
         // A growing array's index must be one a comparison bounded below its length (`Val::Below`).
-        (Val::Array(function, pc), Val::Int(_)) if cx.facts.grown((function, pc)).is_some() => {
-            Err("an index of a growing array no comparison bounded below its length".into())
+        // A growing array at a key no comparison bounded below its length: one of its values where the key names
+        // one, else `undefined` (`Emitter::unbounded_element_plan` tests it against the length word).
+        (Val::Array(function, pc), Val::Int(_) | Val::Number) if cx.facts.grown((function, pc)).is_some() => {
+            Ok(cx.facts.values((function, pc)).join(&Val::Undefined))
         }
         // An int32 in the literal's bounds, or absent (`undefined`, `null`: no element's name), reads one of the
         // elements it may name, or `undefined` (`Val::Optional`).

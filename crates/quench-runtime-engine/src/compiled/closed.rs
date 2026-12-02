@@ -133,11 +133,14 @@ pub enum ElementAt {
     /// The element at a key that is an int32 in the literal's bounds or absent (`undefined` or `null`, which name no
     /// element, so the read is `undefined`): the word at `index` (the key's int32, 0 where it is absent, which every
     /// literal of a word holds), and `absent`, the word the result holds for `undefined`, where `present` is false.
+    /// A growing array's (`through`, its record's place of its values' address) reads among those values, at the
+    /// array's own record where the key is absent, so no load leaves its words.
     Optional {
         element: staged::sealed::Place,
         index: ir::Value,
         present: ir::Value,
         absent: ir::Value,
+        through: Option<staged::sealed::Place>,
     },
 }
 
@@ -654,9 +657,17 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 index,
                 present,
                 absent,
+                through,
             } => {
                 let array = self.word(stage, base);
-                let address = staged::sealed::element(stage, array, index);
+                let address = match through {
+                    Some(values) => {
+                        let values = staged::sealed::read(stage, array, values);
+                        let address = staged::sealed::element(stage, values, index);
+                        stage.select(present, address, array)
+                    }
+                    None => staged::sealed::element(stage, array, index),
+                };
                 let word = staged::sealed::read(stage, address, element);
                 Some(stage.select(present, word, absent))
             }

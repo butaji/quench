@@ -325,8 +325,13 @@ impl Emitter<'_, '_> {
         {
             return self.optional_element_plan(at, instruction, (function, pc), (&key, range));
         }
-        if let Ok(key @ Val::Number) = kinds::operand(&self.context(), state, instruction.operand_c()) {
-            return self.unbounded_element_plan(at, instruction, (function, pc), &key);
+        // A Number key, or a growing array's int32 key no comparison bounded, is tested (`ops::element`).
+        match kinds::operand(&self.context(), state, instruction.operand_c()) {
+            Ok(key @ Val::Number) => return self.unbounded_element_plan(at, state, instruction, (function, pc), &key),
+            Ok(key @ Val::Int(_)) if self.module.analysis.facts.grown((function, pc)).is_some() => {
+                return self.unbounded_element_plan(at, state, instruction, (function, pc), &key);
+            }
+            _ => {}
         }
         // An index a comparison bounded below the array's length reads one of its values, with no test: a fixed
         // literal's words, or a growing array's values through its record.
@@ -357,7 +362,7 @@ impl Emitter<'_, '_> {
                 return Ok(ClosedPlans::default());
             };
             if !ops::masked_within(&self.context(), (function, pc), range) {
-                return self.unbounded_element_plan(at, instruction, (function, pc), &key);
+                return self.unbounded_element_plan(at, state, instruction, (function, pc), &key);
             }
             let element =
                 super::union::masked_element(&self.context(), (function, pc), ops::masked(range)?)?;
@@ -425,6 +430,7 @@ impl Emitter<'_, '_> {
                 index,
                 present,
                 absent,
+                through: None,
             }),
             ..ClosedPlans::default()
         })
@@ -436,13 +442,14 @@ impl Emitter<'_, '_> {
     fn unbounded_element_plan(
         &mut self,
         at: usize,
+        state: &[Val],
         instruction: WideInstruction,
         site: (u32, u32),
         key: &Val,
     ) -> Result<ClosedPlans, String> {
         let analysis = &self.module.analysis;
-        let length = super::heap::literal_length(&analysis.bodies, &analysis.facts, site)
-            .ok_or("an element read of no literal")?;
+        let grown = analysis.facts.grown(site).is_some();
+        let fixed = super::heap::literal_length(&analysis.bodies, &analysis.facts, site);
         let element = analysis.facts.values(site);
         let result = self.after(at)?[usize::from(instruction.result_register())].clone();
         let absent = match &result {
@@ -452,12 +459,27 @@ impl Emitter<'_, '_> {
             Val::Optional(..) if element.held_rank() == Some(RANK_NUMBER) => code::number(self.b, f64::NAN),
             kind => return Err(format!("an element of {element:?} read as {kind:?} past the literal")),
         };
+        // A literal's length is its count, Static; a growing array's, its record's length word.
+        let length = match (grown, fixed) {
+            (false, Some(length)) => code::constant(self.b, ir::types::I32, length as i64),
+            (true, _) => {
+                let array = instruction.operand_b().register_index().ok_or("an array of no register")?;
+                let kind = kinds::register(state, array)?;
+                let Held::Pointer(array) = self.read(usize::from(array), &kind) else {
+                    return Err("an element read of no array".into());
+                };
+                quench_layers::engine::closed::field_read(
+                    self.b,
+                    array,
+                    sealed::Place::word(super::heap::GROWN_LENGTH, sealed::Held::Int32),
+                )
+            }
+            (false, None) => return Err("an element read of no literal".into()),
+        };
         let slot = usize::from(instruction.operand_c().register_index().ok_or("a key of no register")?);
         let (index, present) = match self.read(slot, key) {
-            Held::Number(number, super::kinds::RANK_INT32) => code::bounded_index(self.b, number, length as i64),
-            Held::Number(number, super::kinds::RANK_NUMBER) => {
-                code::bounded_number_index(self.b, number, length as i64)
-            }
+            Held::Number(number, super::kinds::RANK_INT32) => code::bounded_index(self.b, number, length),
+            Held::Number(number, super::kinds::RANK_NUMBER) => code::bounded_number_index(self.b, number, length),
             _ => return Err("an element key of no number".into()),
         };
         Ok(ClosedPlans {
@@ -466,6 +488,7 @@ impl Emitter<'_, '_> {
                 index,
                 present,
                 absent,
+                through: grown.then_some(sealed::Place::word(GROWN_VALUES, sealed::Held::Word)),
             }),
             ..ClosedPlans::default()
         })

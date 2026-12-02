@@ -38,3 +38,4 @@ booleans.js 10|0|=node|aot
 strings.js 10|0|=node|aot
 join.js 10|0|=node|aot
 number_truth.js 10|0|=node|aot
+grown_read.js 10|0|=node|aot
