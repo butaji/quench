@@ -405,6 +405,7 @@ impl Emitter<'_, '_> {
                 | Val::Prototype(_)
                 | Val::Method(_)
                 | Val::Push(_)
+                | Val::Pop(_)
                 | Val::Join(_)
         ) {
             return Ok(FieldAt::Known(None));

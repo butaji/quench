@@ -939,6 +939,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
             Val::Push(site) => self.push(state, site, receiver, window),
+            Val::Pop(array) => self.pop(pc, state, array, receiver, site.result),
             Val::Join(site) => self.join(state, site, receiver, window),
             Val::MathFunction(index) => self.math_call(state, index, window),
             Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
@@ -1079,6 +1080,33 @@ impl<'a, 'f> Emitter<'a, 'f> {
         };
         let length = self.edge_call(edge, &[array, word])[0];
         Ok(Held::Number(length, kinds::RANK_INT32))
+    }
+
+    /// `array.pop()` of a growing array of pointers (`ops::call`): the pop edge removes its last word and answers it, or
+    /// the word the result's kind holds `undefined` as where the array is empty.
+    fn pop(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        site: (u32, u32),
+        receiver: u16,
+        result: u16,
+    ) -> Result<Held, String> {
+        let array = match self.read(usize::from(receiver), &kinds::register(state, receiver)?) {
+            Held::Pointer(array) => array,
+            _ => return Err("a pop of no array".into()),
+        };
+        if self.module.analysis.facts.grown(site).is_none() {
+            return Err("a pop of an array no push grows".into());
+        }
+        let absent = match self.after(pc)?.get(usize::from(result)) {
+            Some(Val::Union(_, true)) => super::register_emit::UNDEFINED_WORD,
+            Some(kind) if kind.is_pointer() => 0,
+            kind => return Err(format!("a pop answering {kind:?}")),
+        };
+        let absent = code::constant(self.b, types::I64, absent as i64);
+        let word = self.edge_call(Edge::ArrayPop, &[array, absent])[0];
+        Ok(Held::Pointer(word))
     }
 
     /// `array.join(separator)` of a growing array of strings (`ops::call`): each string value's bytes, the

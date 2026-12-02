@@ -95,6 +95,22 @@ pub extern "C" fn quench_array_push(array: *mut usize, value: u64) -> u32 {
     }
 }
 
+/// Removes the last value of the growing array `array` and answers it, or `absent` (the word its kind holds
+/// `undefined` as) where it holds none: `Array.prototype.pop`.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_array_pop(array: *mut usize, absent: u64) -> u64 {
+    // SAFETY: `array` is a growing array's record of three words, and its values hold `length` words; the run's one
+    // thread owns the arena.
+    unsafe {
+        let length = *array;
+        if length == 0 {
+            return absent;
+        }
+        *array = length - 1;
+        *(*array.add(1) as *const u64).add(length - 1)
+    }
+}
+
 /// `quench_array_push` of the binary64 `value`, as its bits.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_array_push_number(array: *mut usize, value: f64) -> u32 {

@@ -102,6 +102,9 @@ pub(super) enum Val {
     /// `push` of the array literal at (function, pc), a Static method: its call appends to the array, whose words
     /// then grow (`heap::Facts::grown`).
     Push((u32, u32)),
+    /// `pop` of the array literal at (function, pc), a Static method: its call removes the array's last value and
+    /// answers it, or `undefined` where it holds none (`heap::Facts::popped`).
+    Pop((u32, u32)),
     /// `join` of the array literal at (function, pc), a Static method: its call writes the array's strings, the
     /// separator between them, as one string (`Emitter::join`).
     Join((u32, u32)),
@@ -343,6 +346,7 @@ impl Val {
                 | Self::Log
                 | Self::Argv
                 | Self::Push(_)
+                | Self::Pop(_)
                 | Self::Join(_)
                 | Self::Bool(_)
         )
@@ -691,13 +695,16 @@ pub(super) fn called(
         return Some(Vec::new());
     }
     match state.get(usize::from(instruction.register_b()))? {
-        Val::Closure(function) | Val::Bound(function) => Some(vec![*function]),
+        Val::Closure(function) | Val::Bound(function) | Val::Invoke(function) => {
+            Some(vec![*function])
+        }
         Val::Closures(functions, _) => Some(functions.to_vec()),
         Val::Method(atom) => super::union::targets(cx, state, pc, instruction, *atom)
             .ok()
             .map(|targets| targets.into_iter().map(|(_, function)| function).collect()),
         Val::Log
         | Val::Push(_)
+        | Val::Pop(_)
         | Val::Join(_)
         | Val::MathFunction(_)
         | Val::NumberMethod(_)

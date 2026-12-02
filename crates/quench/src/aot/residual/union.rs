@@ -131,19 +131,17 @@ fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom
     false
 }
 
-/// Whether registers `a` and `b` hold one value at `pc`: the straight run before it copies one into the other (a row's
-/// `Move`), and nothing in the run writes either after the copy.
+/// Whether registers `a` and `b` hold one value at `pc`: the straight run before it copies one into the other (a
+/// register copy), and nothing in the run writes either after the copy.
 fn copies(code: &[WideInstruction], entered: &[bool], pc: usize, a: Register, b: Register) -> bool {
     let mut at = pc;
     while at > 0 && !entered[at] {
         at -= 1;
         let step = code[at];
-        if let Some(quench_runtime::staged::Operation::Move {
-            destination,
-            source,
-        }) = quench_runtime::staged::Operation::<u64, ()>::of(step)
-        {
-            if (destination, source) == (a, b) || (destination, source) == (b, a) {
+        // A register copy (the catalog's register-copy column) of one into the other.
+        if step.op().copies_register() {
+            let copy = (step.result_register(), step.register_b());
+            if copy == (a, b) || copy == (b, a) {
                 return true;
             }
         }
