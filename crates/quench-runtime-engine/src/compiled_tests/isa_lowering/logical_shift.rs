@@ -63,6 +63,12 @@ fn compile_logical_shift(
     builder.ins().return_(&[result]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
+    compile_built(isa, function)
+}
+
+/// The machine code of a built test `function`.
+#[cfg(target_arch = "aarch64")]
+fn compile_built(isa: &dyn cranelift_codegen::isa::TargetIsa, function: ir::Function) -> Vec<u8> {
     let mut compiler = cranelift_codegen::Context::for_function(function);
     let compiled = compiler
         .compile(

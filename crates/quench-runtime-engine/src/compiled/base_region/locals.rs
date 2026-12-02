@@ -67,12 +67,7 @@ fn env_row(function: &Function, id: u32, instruction: WideInstruction) -> Option
         | Some(Operation::LoadEnvLocal { .. })
             if !instruction.writes_numeric_local() =>
         {
-            owned_env_slot(function, id, instruction).map(|slot| {
-                Decoded::step(
-                    Step::Fast(Heap::EnvLocal(slot)),
-                    Some(instruction.result_register()),
-                )
-            })
+            env_load_row(function, id, instruction)
         }
         Some(Operation::Protocol {
             step: Protocol::Owned(OwnedVarStep::StoreLocal { .. }),
@@ -90,6 +85,16 @@ fn env_row(function: &Function, id: u32, instruction: WideInstruction) -> Option
             .map(|slot| env_define(slot, Source::Value(Value::DELETED.to_bits()))),
         _ => None,
     }
+}
+
+/// The fast row of an environment load, where its slot is owned (`owned_env_slot`).
+fn env_load_row(function: &Function, id: u32, instruction: WideInstruction) -> Option<Decoded> {
+    owned_env_slot(function, id, instruction).map(|slot| {
+        Decoded::step(
+            Step::Fast(Heap::EnvLocal(slot)),
+            Some(instruction.result_register()),
+        )
+    })
 }
 
 /// The slot of an environment instruction, where `env_owned` takes it.
