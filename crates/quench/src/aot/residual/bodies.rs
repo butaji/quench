@@ -36,8 +36,11 @@ pub(super) struct Bodies {
     /// The program function each function is: itself, or for a specialized copy past the program's own, the one
     /// it copies (`Specialized`).
     origin: Vec<u32>,
-    /// The specialized copies: each call site (caller, pc) whose callee runs as its own copy.
+    /// The specialized copies: each call site (caller, pc) whose callee runs as its own copy, the function past the
+    /// program's own at its index; the copies of the closures they make follow.
     clones: Vec<Specialized>,
+    /// The program's own functions.
+    own: usize,
 }
 
 /// A call site whose arguments' kinds differ from the callee's other calls' (`kinds::Out::splits`): the callee
@@ -51,27 +54,40 @@ pub(super) struct Specialized {
 }
 
 impl Bodies {
-    /// The program's own instructions, and a copy of a callee per site of `clones`.
+    /// The program's own instructions, and a copy of a callee per site of `clones`, with a copy of each closure the
+    /// copy makes (a class a maker builds is the maker's own: each copy makes its own, `copied`).
     pub(super) fn of(program: &ResidualProgram, clones: &[Specialized]) -> Self {
-        let origin: Vec<u32> = (0..program.function_count() as u32)
+        let own = program.function_count();
+        let sites: Vec<FieldSite> = program.field_sites.iter().copied().collect();
+        let body = |index: u32| {
+            let code: Vec<WideInstruction> =
+                program.function(index as usize).instructions().collect();
+            let code = match nested_reads(&code, &sites) {
+                Some(split) => relocate(&code, &split),
+                None => code,
+            };
+            threaded(code)
+        };
+        let mut origin: Vec<u32> = (0..own as u32)
             .chain(clones.iter().map(|clone| clone.callee))
             .collect();
+        let mut code: Vec<Vec<WideInstruction>> = origin.iter().map(|index| body(*index)).collect();
+        let mut at = own;
+        while at < code.len() {
+            copied(&mut code[at], &mut origin);
+            code.resize_with(origin.len(), Vec::new);
+            for copy in at + 1..origin.len() {
+                if code[copy].is_empty() {
+                    code[copy] = body(origin[copy]);
+                }
+            }
+            at += 1;
+        }
         let functions = origin.iter().map(|index| *index as usize);
-        let sites: Vec<FieldSite> = program.field_sites.iter().copied().collect();
-        let code: Vec<Vec<WideInstruction>> = functions
-            .clone()
-            .map(|index| {
-                let code: Vec<WideInstruction> = program.function(index).instructions().collect();
-                let code = match nested_reads(&code, &sites) {
-                    Some(split) => relocate(&code, &split),
-                    None => code,
-                };
-                threaded(code)
-            })
-            .collect();
         Self {
             origin: origin.clone(),
             clones: clones.to_vec(),
+            own,
             literals: literals(&code),
             truncated: code.iter().map(|code| truncated(code)).collect(),
             initialized: functions
@@ -106,13 +122,11 @@ impl Bodies {
             .position(|clone| {
                 (clone.caller, clone.pc as usize, clone.callee) == (caller, pc, callee)
             })
-            .map_or(callee, |at| {
-                (self.origin.len() - self.clones.len() + at) as u32
-            })
+            .map_or(callee, |at| (self.own + at) as u32)
     }
 
-    /// Whether `function` may run as a copy of its own (`Specialized`): it captures nothing and makes no closure,
-    /// so a copy needs no environment, and it catches nothing.
+    /// Whether `function` may run as a copy of its own (`Specialized`): it captures nothing, so a copy needs no
+    /// environment but its own, and it catches nothing. A closure it makes is copied with it (`copied`).
     pub(super) fn specializable(&self, program: &ResidualProgram, function: u32) -> bool {
         program.function(self.origin(function)).handlers.is_empty()
             && self.code(function).iter().all(|instruction| {
@@ -120,10 +134,6 @@ impl Bodies {
                 !traits.has(Traits::CAPTURE_LOAD)
                     && !traits.has(Traits::CAPTURE_STORE)
                     && !traits.has(Traits::ENV_LOCAL_ACCESS)
-                    && !matches!(
-                        Allocation::decode(*instruction, &[]),
-                        Some((_, Allocation::Closure { .. }))
-                    )
             })
     }
 
@@ -227,6 +237,22 @@ impl Bodies {
         }
         bodies.literals = literals(&bodies.code);
         any.then_some(bodies)
+    }
+}
+
+/// `code`, a copy's instructions, with each closure it makes made of a copy of that closure's function, appended to
+/// `origin` (the program function it copies) for the caller to fill: the copy's classes are its own, as Futamura's
+/// residual of a maker specialized to one site holds its own closures.
+fn copied(code: &mut [WideInstruction], origin: &mut Vec<u32>) {
+    for instruction in code.iter_mut() {
+        let Some((_, Allocation::Closure { function })) = Allocation::decode(*instruction, &[])
+        else {
+            continue;
+        };
+        if let Some(copy) = unfold::closure_of(*instruction, origin.len() as u32) {
+            origin.push(function);
+            *instruction = copy;
+        }
     }
 }
 
@@ -403,7 +429,9 @@ fn splice(
         let Some(state) = kinds.states.get(pc).and_then(Option::as_ref) else {
             continue;
         };
-        if let Some((callee, site)) = call_site(program, analysis, function, state, *instruction, top) {
+        if let Some((callee, site)) =
+            call_site(program, analysis, function, state, *instruction, top)
+        {
             let homes = unfold::parameter_homes(program.function(analysis.bodies.origin(callee)));
             let callee_code = analysis.bodies.code(callee);
             let body = Body {
@@ -467,7 +495,13 @@ fn call_site(
 // HAND-WRITTEN [op Call; op LoadCapture; op LoadThis; op SetFieldStrict; op SetThisField; op SetThisFieldStrict; dispatches per opcode or row]
 // Why: matches the callee body operations for this reads and unfolding, deciding by hand whether a call is a leaf.
 // Delete by: a reads query on the staged row (staged/effects.rs) for this reads and an inlinable check replace these matches.
-fn leaf(program: &ResidualProgram, analysis: &Analysis, function: u32, callee: u32, receiver: &Val) -> bool {
+fn leaf(
+    program: &ResidualProgram,
+    analysis: &Analysis,
+    function: u32,
+    callee: u32,
+    receiver: &Val,
+) -> bool {
     let code = analysis.bodies.code(callee);
     let op_unfolds = |op: Op| {
         matches!(
@@ -480,7 +514,10 @@ fn leaf(program: &ResidualProgram, analysis: &Analysis, function: u32, callee: u
     // A callee that catches keeps its own frame: its handlers' ranges name its own pcs, and a fault in it is its own.
     callee != analysis.entry
         && callee != function
-        && program.function(analysis.bodies.origin(callee)).handlers.is_empty()
+        && program
+            .function(analysis.bodies.origin(callee))
+            .handlers
+            .is_empty()
         && code.len() <= UNFOLD_BYTECODES
         && code.iter().all(|instruction| op_unfolds(instruction.op()))
         && (!reads_this || receiver.is_pointer())

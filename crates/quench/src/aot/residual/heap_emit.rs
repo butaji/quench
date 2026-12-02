@@ -400,7 +400,12 @@ impl Emitter<'_, '_> {
         let result = self.after(pc)?[usize::from(instruction.result_register())].clone();
         if matches!(
             result,
-            Val::Closure(_) | Val::Prototype(_) | Val::Method(_) | Val::Push(_) | Val::Join(_)
+            Val::Closure(_)
+                | Val::Invoke(_)
+                | Val::Prototype(_)
+                | Val::Method(_)
+                | Val::Push(_)
+                | Val::Join(_)
         ) {
             return Ok(FieldAt::Known(None));
         }
@@ -493,6 +498,17 @@ impl Emitter<'_, '_> {
             None => self.kinds.this.clone(),
         };
         if matches!(target, Val::Prototype(_)) {
+            return Ok(StoreAt::Folded);
+        }
+        // A replaced prototype is a link of its class's chain, a Static fact (`heap::Facts::protos`).
+        if matches!(target, Val::Closure(_))
+            && self
+                .module
+                .program
+                .atoms
+                .get(instruction.atom_index() as usize)
+                == Some("prototype")
+        {
             return Ok(StoreAt::Folded);
         }
         if let Some(record) = self.module.analysis.facts.record(&target) {

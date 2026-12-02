@@ -90,6 +90,9 @@ pub(super) enum Val {
     /// Method `atom` read from a `Union`: the closure is the receiver's class's, which the call
     /// picks by the class word (`union::targets`).
     Method(u32),
+    /// `call` of `Function.prototype` read from closure `f`, a Static method no program writes: its call is `f`'s,
+    /// with its first argument as `this` (`ops::call`).
+    Invoke(u32),
     /// The length of the array literal built at (function, pc) when it was read: an int32 at least 0. Arrays only
     /// grow (a residual array is never shortened), so an index below it stays below the array's length.
     Length((u32, u32)),
@@ -328,6 +331,7 @@ impl Val {
             Self::Undefined
                 | Self::Text(_)
                 | Self::Closure(_)
+                | Self::Invoke(_)
                 | Self::Prototype(_)
                 | Self::Process
                 | Self::Math
@@ -351,6 +355,7 @@ impl Val {
             Self::Undefined | Self::Null => Some(false),
             Self::Bool(value) => Some(*value),
             Self::Closure(_)
+            | Self::Invoke(_)
             | Self::Bound(_)
             | Self::Object(_)
             | Self::Union(_, false)
@@ -909,12 +914,19 @@ fn enter(
                 .join(arguments.get(at).unwrap_or(&Val::Undefined))
         })
         .collect();
-    // An argument that joins the parameter to no kind, where both are kinds: the site could take a copy.
-    let clashes = params.iter().enumerate().any(|(at, joined)| {
-        *joined == Val::Top
-            && !matches!(known.params.get(at), None | Some(Val::Unset | Val::Top))
-            && !matches!(arguments.get(at), None | Some(Val::Unset | Val::Top))
-    });
+    // An argument that joins the parameter to no kind, where both are kinds, or a closure other than the one the
+    // callee's other calls pass (a Static input: Futamura's residual is one per closure, so a class a maker builds
+    // from it is that closure's own): the site could take a copy. `this` is an input as the arguments are.
+    let differs = |joined: &Val, before: Option<&Val>, after: Option<&Val>| match (before, after) {
+        (Some(Val::Closure(a)), Some(Val::Closure(b))) => a != b,
+        (None | Some(Val::Unset | Val::Top), _) | (_, None | Some(Val::Unset | Val::Top)) => false,
+        _ => *joined == Val::Top,
+    };
+    let clashes = params
+        .iter()
+        .enumerate()
+        .any(|(at, joined)| differs(joined, known.params.get(at), arguments.get(at)))
+        || differs(&known.this.join(&this), Some(&known.this), Some(&this));
     if let (true, Some((caller, pc))) = (clashes, site) {
         let split = super::bodies::Specialized { caller, pc, callee };
         if caller != callee

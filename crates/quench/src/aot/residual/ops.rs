@@ -1,12 +1,12 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
 use super::kinds::{
-    constant, operand, register, Context, Intrinsic, Piece, Val, INT32, RANK_INT32,
+    Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::{
-    numeric, Allocation, Domain, NegativeZero, NumberOperation, Overflow,
+    Allocation, Domain, NegativeZero, NumberOperation, Overflow, numeric,
 };
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
@@ -547,12 +547,24 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         return super::heap::load_field(cx, &base, atom);
     }
     Ok(match (base, cx.program.atoms.get(atom as usize)) {
-        (Val::Closure(class), Some("prototype")) => Val::Prototype(class),
-        // A closure's own field: the kind its stores joined (`heap::Facts::statics`), nothing before any store.
-        (Val::Closure(function), _) => cx
-            .facts
-            .static_field(function, atom)
-            .map_or(Val::Unset, |(_, kind)| kind.clone()),
+        // A closure's prototype: its own, or the class's whose prototype replaced it (`heap::Facts::prototype`).
+        (Val::Closure(class), Some("prototype")) => Val::Prototype(cx.facts.prototype(class)),
+        // A closure's own field: the kind its stores joined (`heap::Facts::statics`); else `call` of
+        // `Function.prototype`, which no program writes; else a method the program stored on `Object.prototype`
+        // (the next link of `Function.prototype`'s chain); nothing before any store.
+        (Val::Closure(function), name) => match cx.facts.static_field(function, atom) {
+            Some((_, kind)) => kind.clone(),
+            None if name == Some("call") => Val::Invoke(function),
+            None => cx
+                .facts
+                .method(cx.facts.object_prototype(), atom)
+                .cloned()
+                .unwrap_or(Val::Unset),
+        },
+        // `Object.prototype`: the prototype past every class's, which holds the methods the program stores there.
+        (Val::Constructor(Intrinsic::Object), Some("prototype")) => {
+            Val::Prototype(cx.facts.object_prototype())
+        }
         // A field the program stored on `Math`, nothing before its store is joined; an intrinsic no store writes
         // (`Math.floor`) has no place, so its read declines where it is emitted (`Emitter::static_place`).
         (Val::Math, name) => match cx
@@ -596,7 +608,9 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
         // A growing array's index must be one a comparison bounded below its length (`Val::Below`).
         // A growing array at a key no comparison bounded below its length: one of its values where the key names
         // one, else `undefined` (`Emitter::unbounded_element_plan` tests it against the length word).
-        (Val::Array(function, pc), Val::Int(_) | Val::Number) if cx.facts.grown((function, pc)).is_some() => {
+        (Val::Array(function, pc), Val::Int(_) | Val::Number)
+            if cx.facts.grown((function, pc)).is_some() =>
+        {
             Ok(cx.facts.values((function, pc)).join(&Val::Undefined))
         }
         // An int32 in the literal's bounds, or absent (`undefined`, `null`: no element's name), reads one of the
@@ -975,6 +989,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::MathFunction(_)
         | Val::NumberMethod(_)
         | Val::CharCodeAt
+        | Val::Invoke(_)
         | Val::Constructor(_) => "function",
         kind if kind.rank().is_some() => "number",
         kind if kind.class().is_some() || kind.objects().is_some() => "object",
@@ -1119,6 +1134,28 @@ pub(super) fn call(
         }
         Val::Method(atom) => {
             super::union::call(cx, state, pc, instruction, atom, arguments, &mut out.calls)
+        }
+        // `f.call(receiver, ...)`: `f`'s call with its first argument as `this` and the rest as its arguments.
+        Val::Invoke(function) => {
+            let function = cx.bodies.callee(cx.function, pc, function);
+            let mut arguments = arguments.into_iter();
+            let receiver = arguments.next().unwrap_or(Val::Undefined);
+            let this = if reads_this(cx, function) {
+                receiver
+            } else {
+                Val::Undefined
+            };
+            out.calls.push((
+                function,
+                arguments.collect(),
+                this,
+                Some((cx.function, pc as u32)),
+            ));
+            Ok(cx
+                .functions
+                .get(function as usize)
+                .and_then(Option::as_ref)
+                .map_or(Val::Unset, |known| known.returns.clone()))
         }
         // A method of `Number.prototype` formats its Number receiver at the digits its argument names, which a range
         // proves in the method's domain: a text an edge row writes.

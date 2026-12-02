@@ -928,6 +928,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.call_method(state, function, Some(record), receiver, window)
             }
             Val::Closures(functions, false) => self.call_closures(state, instruction, &functions),
+            // `f.call(receiver, ...)`: `f`'s call, its first argument `this` and the rest its arguments.
+            Val::Invoke(function) if window.count > 0 => {
+                let function = self.module.analysis.bodies.callee(self.index, pc, function);
+                let arguments = RegisterWindow {
+                    base: window.base + 1,
+                    count: window.count - 1,
+                };
+                self.call_method(state, function, None, window.base, arguments)
+            }
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
             Val::Push(site) => self.push(state, site, receiver, window),
             Val::Join(site) => self.join(state, site, receiver, window),
