@@ -113,19 +113,17 @@ fn fold_call(
         writes,
         arithmetic,
     } = between;
-    let at = region.header + j as u32;
     let (plain, returning) = region.instructions()[j].split_return();
     let shape = CallShape {
         returning,
-        ..CallShape::of(at, plain, CallForm::Plain)
+        ..CallShape::of(region.header + j as u32, plain, CallForm::Plain)
     };
     is_read_call(region, &shape, j, callee, receiver).then_some(())?;
     moves_are_independent(&reads, &writes, callee, receiver).then_some(())?;
-    let row = native_call_row(native, (holder, cell), &shape)?;
     Some(Fold {
         read: pc,
-        call: at,
-        row,
+        call: region.header + j as u32,
+        row: native_call_row(native, (holder, cell), &shape)?,
         completion: completion_of(&shape),
         arithmetic,
     })
