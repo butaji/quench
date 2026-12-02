@@ -58,17 +58,11 @@ pub fn present(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Valu
 /// tells them apart, and on the first page, so a field access through it faults as through `null`.
 pub const UNDEFINED_WORD: i64 = 1;
 
-/// `word`, with `alias` read as `canonical`: the one word a loose equality or a truthiness test reads both as.
-pub fn aliased(
-    builder: &mut FunctionBuilder<'_>,
-    word: ir::Value,
-    alias: i64,
-    canonical: i64,
-) -> ir::Value {
-    let ty = builder.func.dfg.value_type(word);
-    let is_alias = builder.ins().icmp_imm_s(IntCC::Equal, word, alias);
-    let canonical = builder.ins().iconst(ty, canonical);
-    builder.ins().select(is_alias, canonical, word)
+/// `word`, an object's address, `null`'s 0 or `undefined`'s `UNDEFINED_WORD`, with `undefined` read as `null`: the one
+/// word a loose equality or a truthiness test reads both as. An object's address is word aligned (its low bit is 0),
+/// so clearing the low bit keeps it and makes `undefined` `null`: one instruction, no compare.
+pub fn absent_as_null(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
+    builder.ins().band_imm_s(word, !UNDEFINED_WORD)
 }
 
 /// An int32 `key` against an array of `length` words: the index it reads at (`key` where it lies in `0..length`, else
