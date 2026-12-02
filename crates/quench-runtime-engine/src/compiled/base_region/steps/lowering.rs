@@ -296,6 +296,20 @@ pub(crate) fn decode_step(
     }
 }
 
+/// The lowering step of an instruction: a backward branch leaves where the region does not poll.
+fn lowering_step(
+    pc: u32,
+    instruction: WideInstruction,
+    known: Known,
+    (helpers, polls): (LaneHelpers, bool),
+) -> Step {
+    if branches_back(pc, instruction) && !polls {
+        Step::Leave
+    } else {
+        lowering(instruction, known, helpers)
+    }
+}
+
 /// The row of an instruction that is no `Nop`: its lowering step, and the operands, result and words the step
 /// takes.
 fn lowered_row(
@@ -304,11 +318,7 @@ fn lowered_row(
     known: Known,
     (helpers, polls): (LaneHelpers, bool),
 ) -> Decoded {
-    let step = if branches_back(pc, instruction) && !polls {
-        Step::Leave
-    } else {
-        lowering(instruction, known, helpers)
-    };
+    let step = lowering_step(pc, instruction, known, (helpers, polls));
     let helped = step.runs_helper();
     let mut written = instruction.written_registers().filter(|_| helped);
     let target = (helped && instruction.op().control_flow_layout().jumps())
