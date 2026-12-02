@@ -311,11 +311,7 @@ impl LaneBody {
 
     /// The entries before a function's body specializes in this process's mode.
     pub fn warmup(&self) -> u16 {
-        if crate::jit_mode::base_only() {
-            self.base_entries
-        } else {
-            self.warmup_entries
-        }
+        self.base_entries
     }
 
     /// The entries before a body's first attempt where the stencil tier serves it first: under
@@ -351,9 +347,7 @@ impl Tiers {
         }
         match tier {
             Tier::Base => self.priors.repaying_length(self.priors.base_body_share),
-            Tier::Quick | Tier::Ultra | Tier::Ahead => {
-                self.priors.repaying_length(self.priors.body_share)
-            }
+            Tier::Ahead => self.priors.repaying_length(self.priors.body_share),
         }
     }
 }
@@ -367,19 +361,9 @@ impl Priors {
     }
 }
 
-/// The tier that compiles and publishes lane bodies in this process's mode: `--b-jit`'s stencil
-/// bodies, `--q-jit`'s Quick lowering, or the Ultra lowering of every mode with it.
-// HAND-WRITTEN [branches per tier]
-// Why: picks the body tier by hand from the jit mode flags, outside the tier model.
-// Delete by: route through tier_model::pick; the jit mode flags become inputs to that choice, not branches here.
+/// The tier that compiles and publishes lane bodies: BaseJIT's stencil bodies, the only run-time tier.
 pub fn body_tier_in_lane() -> Tier {
-    if crate::jit_mode::base_only() {
-        Tier::Base
-    } else if crate::jit_mode::quick_only() {
-        Tier::Quick
-    } else {
-        Tier::Ultra
-    }
+    Tier::Base
 }
 
 /// The base a share in percent is a share of.

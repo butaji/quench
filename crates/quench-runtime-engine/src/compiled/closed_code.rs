@@ -46,7 +46,11 @@ pub fn narrow(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value
 /// Whether a binary64 that holds an int32 or NaN for an absent value (`undefined`, `null`) holds the int32: the
 /// union's tag, read off its word.
 pub fn present(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value {
-    builder.ins().fcmp(cranelift_codegen::ir::condcodes::FloatCC::Ordered, number, number)
+    builder.ins().fcmp(
+        cranelift_codegen::ir::condcodes::FloatCC::Ordered,
+        number,
+        number,
+    )
 }
 
 /// An int32 as the 64-bit integer an edge row's ABI takes.
@@ -55,7 +59,12 @@ pub fn present(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Valu
 pub const UNDEFINED_WORD: i64 = 1;
 
 /// `word`, with `alias` read as `canonical`: the one word a loose equality or a truthiness test reads both as.
-pub fn aliased(builder: &mut FunctionBuilder<'_>, word: ir::Value, alias: i64, canonical: i64) -> ir::Value {
+pub fn aliased(
+    builder: &mut FunctionBuilder<'_>,
+    word: ir::Value,
+    alias: i64,
+    canonical: i64,
+) -> ir::Value {
     let ty = builder.func.dfg.value_type(word);
     let is_alias = builder.ins().icmp_imm_s(IntCC::Equal, word, alias);
     let canonical = builder.ins().iconst(ty, canonical);
@@ -159,6 +168,14 @@ pub fn slot_word(
         address,
         0,
     )
+}
+
+/// Bytes of a string value's length word, before its bytes.
+pub const STRING_LENGTH_BYTES: i64 = 8;
+
+/// The address of the bytes of the string value at `string`: past its length word.
+pub fn string_bytes(builder: &mut FunctionBuilder<'_>, string: ir::Value) -> ir::Value {
+    builder.ins().iadd_imm_u(string, STRING_LENGTH_BYTES)
 }
 
 /// The address of the data symbol `symbol`.

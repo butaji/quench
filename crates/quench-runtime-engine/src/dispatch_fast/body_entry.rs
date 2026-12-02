@@ -160,19 +160,6 @@ pub(super) const fn body_entry_row() -> Handler {
     })
 }
 
-/// Whether an activation of the function whose records start at `records` calls the newest
-/// activation, within `RECURSION_DEPTH` calls of it less `nearer` (those the caller already
-/// looked at): each activation's caller base is its caller's records.
-pub(super) fn activation_reentered(vm: &Vm, records: Ip, nearer: usize) -> bool {
-    use crate::compiled::tier_policy::RECURSION_DEPTH;
-    vm.lane_stack
-        .activations()
-        .iter()
-        .rev()
-        .take(RECURSION_DEPTH - nearer)
-        .any(|activation| activation.caller_base() == records)
-}
-
 /// The receiver word a body is entered with: the activation's `this` (bound by `direct_call_this_in_lane`)
 /// where the body reads it (`LaneView::binds_this`), else `DELETED`, at which its `LoadThis` leaves.
 #[inline(always)]

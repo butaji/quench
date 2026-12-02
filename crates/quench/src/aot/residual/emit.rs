@@ -278,7 +278,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
             // A closure, or `null`, joined into a closure set takes the set's word; `undefined` joined into an object kind its own.
             if (matches!(want, Val::Closures(..))
                 || matches!((have, want), (Val::Undefined, Val::Nullish(_)))
-                || (matches!(want, Val::Optional(..)) && absent(have)))
+                || (matches!(want, Val::Optional(..)) && absent(have))
+                || matches!((have, want), (Val::Bool(_), Val::Boolean))
+                || (*want == Val::Str && have.string()))
                 && have != want
             {
                 let held = self.read(slot, have);
@@ -387,6 +389,18 @@ impl<'a, 'f> Emitter<'a, 'f> {
         // `undefined` or `null` an int32 kind joins is NaN (`Val::Optional`).
         if matches!(want, Val::Optional(..)) && absent(have) {
             return Ok(Held::Number(code::number(self.b, f64::NAN), RANK_NUMBER));
+        }
+        // A boolean the build knows, joined with others, is its byte.
+        if let (Val::Bool(value), Val::Boolean) = (have, want) {
+            return Ok(Held::Boolean(code::constant(
+                self.b,
+                types::I8,
+                i64::from(*value),
+            )));
+        }
+        // A string joined with others is its string value.
+        if *want == Val::Str && have.string() {
+            return super::print::string(self, held, have).map(Held::Pointer);
         }
         if !matches!(want, Val::Closures(..)) {
             return Ok(held);
@@ -505,6 +519,19 @@ impl<'a, 'f> Emitter<'a, 'f> {
     ) -> Result<ClosedPlans, String> {
         if let Some(part) = self.part_plan(state, instruction)? {
             return Ok(part);
+        }
+        // `!x` the build does not know: the truthiness row over the operand's byte or word (`ops::unary`).
+        if instruction.op().immediate_role() == ImmediateRole::UnaryOperator
+            && instruction.unary_operator() == oxc_ast::ast::UnaryOperator::LogicalNot as u32
+            && self
+                .after(pc)?
+                .get(usize::from(instruction.result_register()))
+                == Some(&Val::Boolean)
+        {
+            return Ok(ClosedPlans {
+                generic: true,
+                ..ClosedPlans::default()
+            });
         }
         let Some(decoded) = Operation::<u64, ()>::number_of(instruction) else {
             return Ok(ClosedPlans::default());

@@ -119,8 +119,8 @@ pub(crate) unsafe extern "C" fn scalar_native_in_lane(
     };
     let native = *native;
     // A call an in-place native's loop makes (`native_calls::IN_PLACE_CALL`) passes its receiver and up to two arguments.
-    let in_place = argc & super::lane_region::IN_PLACE_CALL != 0;
-    let argc = argc & !super::lane_region::IN_PLACE_CALL;
+    let in_place = argc & super::region_facts::IN_PLACE_CALL != 0;
+    let argc = argc & !super::region_facts::IN_PLACE_CALL;
     let admitted = if in_place {
         crate::dispatch_fast::in_place_in_loop(native) && argc <= MAX_NATIVE_CALL_ARGUMENTS
     } else {
@@ -173,7 +173,7 @@ pub(crate) unsafe extern "C" fn collection_lookup_in_lane(
         Some(quench_runtime::tier_surface::FunctionRecord {
             kind: quench_runtime::tier_surface::FunctionKind::Native(native),
             ..
-        }) if super::lane_region::LOOKUPS.contains(native) => {
+        }) if super::region_facts::LOOKUPS.contains(native) => {
             vm.pure_collection_lookup(*native, receiver, key)
         }
         _ => None,

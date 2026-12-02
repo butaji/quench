@@ -26,21 +26,7 @@ pub(crate) fn lower_lane(
     (base, calls): (&BaseImage, &[CallSite]),
     symbols: &mut SymbolTable,
 ) -> Result<(Option<LaneImage>, Vec<CallSite>), String> {
-    let (lane, sites) = crate::compiled::closed_lane_image(
-        program,
-        id,
-        (facts, frozen),
-        (base, calls),
-        symbols,
-        target,
-    );
-    if quench_runtime::trace::Channel::AotLanes.on()
-        && let Err(reason) = lane
-    {
-        eprintln!(
-            "aot-lanes: function {id} ({} instructions): base body, {reason}",
-            program.function(id as usize).instructions().count()
-        );
-    }
-    Ok((lane.ok(), sites))
+    // An engine image's function enters its base body (BaseJIT's rows): no tier lowers a lane body by hand.
+    let _ = (program, facts, frozen, target, id, base, calls, symbols);
+    Ok((None, Vec::new()))
 }

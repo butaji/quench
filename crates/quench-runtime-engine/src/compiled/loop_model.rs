@@ -8,7 +8,7 @@
 //! nanoseconds per IR instruction (`tier_model`) over the `ir_per_bytecode` of the span, at the
 //! wall share of its time. The iterations to come are `taken / remaining_divisor` (Lindy).
 
-use super::tier_model::{compile_wall_permille, future_count, interpreted_ns, net_gain_ns};
+use super::tier_model::{compile_wall_permille, interpreted_ns};
 use super::tier_policy::{Loops, PER_MILLE, Priors, Tiers};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
@@ -182,32 +182,6 @@ fn base_saved_per_iteration(priors: &Priors, span: u64) -> u64 {
     interpreted_ns(priors.interpreter_ns, span, priors.base_body_share)
 }
 
-/// Whether a u-jit region of a loop `span` bytecodes long is ahead of a b-jit region after
-/// `taken` iterations: each region's iterations to come (`taken / remaining_divisor`) at its own
-/// saving, the u-jit region's less its compile and entry (`outlay_ns`), the b-jit region's less
-/// its entry alone, as its stencils stitch in microseconds.
-pub(crate) fn ultra_ahead_of_base(
-    priors: &Priors,
-    loops: &Loops,
-    span: u64,
-    taken: u64,
-    compile_ns_per_ir: u64,
-    wall_permille: u64,
-) -> bool {
-    let future = future_count(priors, taken);
-    let ultra = net_gain_ns(
-        future,
-        saved_per_iteration(priors, span),
-        outlay_ns(priors, loops, span, compile_ns_per_ir, wall_permille),
-    );
-    let base = net_gain_ns(
-        future,
-        base_saved_per_iteration(priors, span),
-        priors.region_entry_ns,
-    );
-    ultra > base
-}
-
 /// Whether a loop `span` bytecodes long whose regions took `native` iterations compiles to a b-jit
 /// region (stencils) rather than a u-jit one: under `--b-jit` (or `QUENCH_DEV=bjit`) always, under
 /// `--u-jit`/`--q-jit` never. In the default mode the b-jit region is the loop's first tier, by
@@ -218,16 +192,8 @@ pub(crate) fn ultra_ahead_of_base(
 // Why: branches per tier by testing the base stencil regions and the tier list before the promotion test.
 // Delete by: route through tier_model::pick so the base region decision comes from the tier model.
 pub(crate) fn base_region(tiers: &Tiers, span: u64, native: u64) -> bool {
-    use crate::compiled::admission::{
-        Tier, stencil_regions as base_regions, tier_runs as tiers_allowed,
-    };
-    if base_regions() {
-        return true;
-    }
-    if !tiers_allowed(&[Tier::Base]) || tiers.admits_all {
-        return false;
-    }
-    promotion_taken(tiers, span).is_none_or(|at| native < at)
+    let _ = (tiers, span, native);
+    true
 }
 
 /// The fewest iterations in all after which a u-jit region of a loop `span` bytecodes long is
@@ -247,34 +213,6 @@ pub(crate) fn promotion_taken(tiers: &Tiers, span: u64) -> Option<u64> {
         ))
         .saturating_mul(priors.compile_ns_per_ir);
     Some((outlay / gain + 1).saturating_mul(priors.remaining_divisor))
-}
-
-/// The interpreted iterations after which a u-jit region of a loop `span` bytecodes long repays its whole compile and
-/// its entry over the interpreter, where BaseJIT declined the b-jit region (`loop_tier::recompiles_ultra`): the
-/// ski-rental point, where the iterations run so far (and so, by the Lindy prior, those to come) cover the compile.
-/// Unpriced, radix compiled a u-jit region at every declined site; refused for good, a hot loop stayed interpreted.
-pub(crate) fn ultra_region_taken(tiers: &Tiers, span: u64) -> u64 {
-    if tiers.admits_all {
-        return 0;
-    }
-    let priors = &tiers.priors;
-    let compile = span
-        .saturating_mul(super::lane_facts::measured_ir_per_bytecode(
-            &tiers.loops,
-            super::lane_facts::Lowers::Region,
-        ))
-        .saturating_mul(priors.compile_ns_per_ir);
-    body_required_taken(
-        priors,
-        saved_per_iteration(priors, span),
-        entry_ns(priors).saturating_add(compile),
-    )
-}
-
-/// Whether a loop running a b-jit region in the default mode moves to a u-jit region after
-/// `taken` iterations in all: where `base_region` no longer picks b-jit for it.
-pub(crate) fn promotes(tiers: &Tiers, span: u64, taken: u64) -> bool {
-    !crate::compiled::admission::stencil_regions() && !base_region(tiers, span, taken)
 }
 
 #[cfg(test)]

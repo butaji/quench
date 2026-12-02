@@ -106,6 +106,10 @@ pub(super) enum Val {
     Closures(Rc<[u32]>, bool),
     /// A boolean the build knows: a test its operand's kind decides (`typeof` of a value the build holds whole).
     Bool(bool),
+    /// A string the build does not hold whole (paths that disagree on which text it is): a pointer to its length word,
+    /// then its bytes (`closed_code::string_bytes`). A text the build holds conforms to it as its constant in the
+    /// image's data; a value it builds, as the text the support object's text rows write (`Edge::TextString`).
+    Str,
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -159,14 +163,15 @@ fn integers(left: &Val, right: &Val, widen: Widen) -> Val {
     }
 }
 
-/// The join of `a`, what a point held, and `b`, what reaches it now: `a` where it holds `b`, else their hull with each
-/// bound that grew rounded out to an end of a two's complement width (`-2^bits` below, `2^bits - 1` above; 0 where
-/// the bound stays on its side of 0), so a chain of joins (a loop's) widens a bit a round and ends. A `b` that only grows
-/// `a` is rounded too: kept as it is, a counter's sum (`s += i`) would grow by one step a round, a round per step up to
-/// int32's end. int32's own ends are such bounds, so a range within int32 stays within it.
 /// How a join meets two ranges: widened (`widened`) or their hull (`IntRange::join`).
 type Widen = fn(IntRange, IntRange) -> IntRange;
 
+/// The join of `a`, what a point held, and `b`, what reaches it now: `a` where it holds `b`, else their hull with each
+/// bound that grew moved out to the nearest program constant past it, or else to an end of a two's complement width of
+/// twice its bits (`-2^bits` below, `2^bits - 1` above; 0 where the bound stays on its side of 0; within int32 where it
+/// was), so a chain of joins (a loop's, or a counter field's across rounds) ends within the constants plus five steps.
+/// A comparison narrows a widened index again where it is tested (`ops::bounded`), and a forward join keeps that
+/// (`Val::hull`).
 fn widened(a: IntRange, b: IntRange) -> IntRange {
     if a.contains(b) {
         return a;
@@ -189,10 +194,11 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
                 .find(|t| *t >= hull.max && *t > 0),
         )
     });
-    // The power of two past the magnitude `bound` (its bit length's), saturating.
+    // The power of two past the magnitude `bound` at twice its bit length, saturating: a chain of joins doubles the
+    // bits a round, so it reaches int32's end within five rounds where the bits a round would take thirty-one.
     let width = |bound: i64| {
         1_i64
-            .checked_shl(u64::BITS - bound.unsigned_abs().leading_zeros())
+            .checked_shl(2 * (u64::BITS - bound.unsigned_abs().leading_zeros()))
             .filter(|power| *power > 0)
             .unwrap_or(i64::MAX)
     };
@@ -202,14 +208,16 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
             min if min >= 0 => low.unwrap_or(0),
             min => (min + 1)
                 .checked_neg()
-                .map_or(i64::MIN, |magnitude| -width(magnitude)),
+                .map_or(i64::MIN, |magnitude| -width(magnitude))
+                .max(if min >= IntRange::FULL.min { IntRange::FULL.min } else { i64::MIN }),
         },
         max: match hull.max {
             max if max == a.max => max,
             max if max <= 0 => 0,
             max => high
                 .filter(|t| *t < width(max).saturating_sub(1))
-                .unwrap_or_else(|| width(max).saturating_sub(1)),
+                .unwrap_or_else(|| width(max).saturating_sub(1))
+                .min(if max <= IntRange::FULL.max { IntRange::FULL.max } else { i64::MAX }),
         },
     }
 }
@@ -273,6 +281,15 @@ impl Val {
         }
     }
 
+    /// Whether it is a string that is never `undefined` (an argument may be): one a join with another holds as its
+    /// pointer (`Str`).
+    pub(super) fn string(&self) -> bool {
+        matches!(
+            self,
+            Self::Text(_) | Self::Concat(_) | Self::Bytes | Self::Str
+        )
+    }
+
     /// Whether the code holds it as a pointer: an object, or `null`.
     pub(super) fn is_pointer(&self) -> bool {
         matches!(
@@ -286,6 +303,7 @@ impl Val {
                 | Self::Bound(_)
                 | Self::Closures(..)
                 | Self::Failure
+                | Self::Str
         )
     }
 
@@ -431,7 +449,17 @@ impl Val {
             (left, right) if left.closures().is_some() && right.closures().is_some() => {
                 closures(left, right)
             }
-            (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => concat(a, b),
+            // Concatenations of one shape stay one, their captures joined; strings that differ otherwise, or one the
+            // build does not hold whole, are one word, its pointer.
+            (left, right) if left.string() && right.string() => match (left, right) {
+                (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => match concat(a, b) {
+                    Self::Top => Self::Str,
+                    joined => joined,
+                },
+                _ => Self::Str,
+            },
+            // Booleans the build knows on different paths, or one it does not: a byte, 0 or 1.
+            (Self::Bool(_) | Self::Boolean, Self::Bool(_) | Self::Boolean) => Self::Boolean,
             // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
             (Self::Below(site, a), Self::Below(other, b)) if site == other => {
                 let indices = IntRange::bounds(0, IntRange::FULL.max - 1).unwrap_or(IntRange::FULL);
@@ -985,8 +1013,16 @@ fn solve(
                 }
             }
         }
-        let returned = transfer(&cx, pc, code[pc], &mut state, out)
-            .map_err(|reason| format!("{reason} (function {index} pc {pc})"))?;
+        let returned = transfer(&cx, pc, code[pc], &mut state, out).map_err(|reason| {
+            let name = function
+                .name
+                .and_then(|atom| cx.program.atoms.get(atom as usize))
+                .map_or("<anonymous>", |name| name.as_ref());
+            format!(
+                "{reason} (function {index} {name} pc {pc} {:?})",
+                code[pc].op()
+            )
+        })?;
         // Whatever leaves the activation by a return, a value's or a store's that returns, publishes its stores.
         if returned.is_some() || code[pc].split_return().1 {
             super::heap::publish(&cx, &mut state, &mut out.facts);
@@ -1066,6 +1102,7 @@ pub(super) fn constant(program: &ResidualProgram, index: usize) -> Val {
         Some(Constant::String(text)) => Val::Text(text.clone()),
         Some(Constant::Undefined) => Val::Undefined,
         Some(Constant::Null) => Val::Null,
+        Some(Constant::Boolean(value)) => Val::Bool(*value),
         _ => Val::Top,
     }
 }

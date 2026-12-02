@@ -73,7 +73,7 @@ impl Vm {
             self.heap_reads().function_shapes(),
         );
         // Base regions read the live cache, whose entries name no form (`loop_tier::native_field_loads`).
-        let view = view.filter(|_| !crate::compiled::admission::stencil_regions());
+        let view = view.filter(|_| false);
         let sites = unit
             .instructions
             .iter()
@@ -118,7 +118,7 @@ impl Vm {
                     .speculates()
             })
             .map(|(site, shapes)| (usize::from(site), shapes));
-        lane_region::flat_table(sites)
+        region_facts::flat_table(sites)
     }
 
     /// Run a lane body on an activation's `registers`; the PC the lane continues at. A

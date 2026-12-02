@@ -11,7 +11,7 @@
 //! The b-jit leave stubs (`base_region::link`) emit `LaneExit::Entry.word()` and so share the
 //! encoding; their per-stub tables are not built from an `ExitTable` (documented adapter).
 
-use super::{LaneExit, LoopRegion, lane_unit};
+use super::{LaneExit, LoopRegion};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_bjit::call_record::{LaneStatus, return_status_pc};
@@ -169,7 +169,6 @@ impl LoopRegion {
 
 pub(crate) use quench_runtime::vm::engine_types::Source;
 
-pub(crate) use quench_runtime::vm::engine_types::LiveValue;
 
 pub(crate) use quench_runtime::vm::engine_types::ExitSig;
 
@@ -179,59 +178,9 @@ pub(crate) use quench_runtime::vm::engine_types::ExitTable;
 
 pub(crate) use quench_runtime::vm::engine_types::{ExitFact, FactMissing};
 
-/// The place and exit signature of an origin: a caller PC, or an inlined PC whose frame's stored values
-/// are the signature's live set (`stored`).
-fn origin_exit_sig(
-    origin: &lane_unit::Origin,
-    unit_pc: usize,
-    stored: &impl Fn(usize, usize) -> Vec<LiveValue>,
-) -> (LaneExit, ExitSig) {
-    match *origin {
-        lane_unit::Origin::Caller(pc) => (
-            LaneExit::At(pc as usize),
-            ExitSig {
-                kind: ExitKind::At,
-                live: Box::default(),
-            },
-        ),
-        lane_unit::Origin::Inlined { frame, pc } => (
-            LaneExit::Inlined { frame, pc },
-            ExitSig {
-                kind: ExitKind::Inlined,
-                live: stored(unit_pc, frame).into_boxed_slice(),
-            },
-        ),
-    }
-}
 
 #[quench_macros::ext(ExitTableOps1)]
 impl ExitTable {
-    /// The table of the places `unit`'s PCs leave at. `stored` is the emitter's store set of a
-    /// leave at an inlined PC (`unit_pc`, its `frame`), so the table records what the leave writes.
-    pub(crate) fn of_unit(
-        unit: &lane_unit::Unit,
-        stored: impl Fn(usize, usize) -> Vec<LiveValue>,
-        named: impl Fn(usize) -> Option<ExitFact>,
-    ) -> Self {
-        let mut table = Self::default();
-        let mut known: HashMap<ExitSig, usize> = HashMap::new();
-        for (unit_pc, origin) in unit.origins.iter().enumerate() {
-            let (exit, sig) = origin_exit_sig(origin, unit_pc, &stored);
-            let sig = table.intern(&mut known, sig);
-            let fact = named(unit_pc).unwrap_or_else(|| {
-                unit.instructions
-                    .get(unit_pc)
-                    .map_or(ExitFact::Unclassified, ExitFact::of)
-            });
-            table.add(exit, sig, unit_pc, fact);
-        }
-        table.sigs.shrink_to_fit();
-        table.sites.shrink_to_fit();
-        table.crossings = (0..table.sites.len())
-            .map(|_| std::cell::Cell::new(0))
-            .collect();
-        table
-    }
 
     /// The table of a b-jit body over `code`, its function's: a leave at each caller PC, its fact the
     /// instruction's there. Leaves inside an inlined callee have no site yet (TOD-2195 step 4b).

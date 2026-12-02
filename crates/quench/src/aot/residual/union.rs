@@ -44,10 +44,16 @@ pub(super) fn load_field(facts: &Facts, classes: &[u32], atom: u32) -> Result<Va
     }
 }
 
-/// Joins a field store's `value` into field `atom` of each of `classes`.
+/// Joins a field store's `value` into field `atom` of each of `classes`, and each class's kind of the field into the
+/// others': a field a union writes is one kind in every class, so the store and any read through the union is one
+/// place of one representation (`Analysis::field_place`).
 pub(super) fn store_field(facts: &mut Facts, classes: &[u32], atom: u32, value: &Val) {
+    let joined = classes
+        .iter()
+        .filter_map(|class| facts.field(*class, atom).map(|(_, kind)| kind.clone()))
+        .fold(value.clone(), |joined, kind| joined.join(&kind));
     for class in classes {
-        facts.store_field(*class, atom, value);
+        facts.store_field(*class, atom, &joined);
     }
 }
 
@@ -162,7 +168,7 @@ pub(super) fn masked_element(cx: &Context<'_>, site: (u32, u32), mask: u32) -> R
         .collect();
     let kind = elements
         .iter()
-        .fold(Val::Unset, |kind, element| kind.join(element));
+        .fold(Val::Unset, |kind, element| kind.hull(element));
     alike(&elements, &kind)
         .then_some(kind)
         .ok_or_else(|| "array elements held unlike".into())
@@ -175,6 +181,7 @@ pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
         *part == Val::Unset
             || (part.rank().is_some() && part.rank() == whole.rank())
             || (part.is_pointer() && whole.is_pointer())
+            || (*part == Val::Boolean && *whole == Val::Boolean)
             || (part.whole() && part == whole)
             // A hole of `new Array(n)` among objects is their word 0 (`Emitter::holes`).
             || (*part == Val::Undefined && matches!(whole, Val::Nullish(_)))

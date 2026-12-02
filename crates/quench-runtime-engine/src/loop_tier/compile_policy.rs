@@ -3,7 +3,7 @@
 use super::*;
 
 /// Counts a compilation of `site`'s region, in the tier and, with diagnostics, at the site.
-pub(super) fn count_compilation(tier: &mut LoopTier, site: &LoopSite) {
+fn count_compilation(tier: &mut LoopTier, site: &LoopSite) {
     tier.compilations += 1;
     crate::compiled::base_region::count(crate::compiled::base_region::Event::Compiled);
     if site.diagnostics {
@@ -13,7 +13,7 @@ pub(super) fn count_compilation(tier: &mut LoopTier, site: &LoopSite) {
 }
 /// The type each of the region's entry registers holds in the running activation's registers `r`, by
 /// register: `Type::INT32` for an int32, `Type::NUMBER` for another Number, `Type::ANY` otherwise.
-pub(super) fn entry_types(
+fn entry_types(
     region: &crate::compiled::LoopRegion,
     r: Registers,
 ) -> Vec<quench_runtime::typed_ir::Type> {
@@ -73,7 +73,7 @@ pub(crate) fn loop_compile_in_lane(
     // The tier of this compile: b-jit first, u-jit once the loop's native iterations repay it (`base_region`).
     // A loop whose iterations leave natively takes the stencil tier alone (`LoopRegion::stencil_only`), never promoted.
     let base = compiles_base(machine.programs.tiers(), site, region, tier);
-    tier.base = base && !crate::compiled::admission::stencil_regions();
+    tier.base = false;
     let _mark = quench_runtime::trace::CompileMark::begin(
         if base { "b-jit" } else { "u-jit" },
         "region",
@@ -95,17 +95,59 @@ pub(crate) fn loop_compile_in_lane(
         native_store_loads(machine, region, r),
     );
     let types = entry_types(region, r);
-    let strings = loop_string_entries(machine, r, region);
+    // A loop array's base, or a field read's, is no entry register of the region: its string is sampled here too.
+    let field_bases = region.field_reads().keys().filter_map(|offset| {
+        match region.instructions()[*offset as usize].field_lookup() {
+            Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => base.register_index(),
+            _ => None,
+        }
+    });
+    let strings: Vec<quench_runtime::bytecode::Register> = region
+        .entry_registers()
+        .chain(
+            region
+                .arrays
+                .iter()
+                .filter(|array| array.field.is_none())
+                .map(|array| array.register),
+        )
+        .chain(field_bases)
+        .filter(|register| machine.heap_reads().is_string(r.get(*register)))
+        .collect();
     // The kind each loop array holds at entry: a typed array's accesses then keep one arm
     // (`ElementViews::Typed`), where a region of mixed kinds would walk every kind per access.
-    let typed_kinds = loop_typed_array_kinds(machine, r, region);
+    let typed_kinds: Vec<(
+        quench_runtime::bytecode::Register,
+        quench_runtime::tier_surface::TypedArrayKind,
+    )> = region
+        .arrays
+        .iter()
+        .filter(|array| array.field.is_none())
+        .filter_map(|array| {
+            machine
+                .typed_array_kind(r.get(array.register))
+                .map(|kind| (array.register, kind))
+        })
+        .collect();
     let operand_kinds = machine.region_operand_kinds(
         machine.active_program,
         function,
         region.header as usize..=region.backedge as usize,
     );
-    let typed_rows = loop_typed_rows(own, region);
-    let frame_captures = loop_frame_captures(machine, region);
+    let typed_rows: Vec<_> = (region.header as usize..=region.backedge as usize)
+        .map(|pc| own.and_then(|view| crate::dispatch_fast::typed_element_kind(view, pc)))
+        .collect();
+    let frame_captures: Vec<(usize, usize)> = region
+        .inlining
+        .as_deref()
+        .map(|inlining| {
+            inlining
+                .frames
+                .iter()
+                .map(|frame| machine.callee_capture_slots(frame.callee))
+                .collect()
+        })
+        .unwrap_or_default();
     // A construction site's plan, where the region may keep its receiver as its field values.
     let construct_plans = |function: u32, pc: u32| {
         super::unit_targets_in_lane(cx, function, pc)
@@ -175,7 +217,13 @@ pub(crate) fn loop_compile_in_lane(
                 if base {
                     None
                 } else {
-                    Some(loop_online_facts(cx, function))
+                    Some(crate::compiled::OsrOnline {
+                        atoms: unsafe { vm(cx) }.method_cache_atoms.bits().clone(),
+                        constants: unsafe { vm(cx) }
+                            .programs
+                            .constants(unsafe { vm(cx) }.active_program)
+                            .to_vec(),
+                    })
                 },
             )
         });
@@ -184,116 +232,12 @@ pub(crate) fn loop_compile_in_lane(
         machine.programs.note_pending_native_calls(&watch, callees);
     }
     machine.host.after_native_compilation();
-    // BaseJIT declined the default mode's b-jit region: the site compiles again at once as a u-jit region, from the
-    // u-jit region's own inputs (its online facts, its direct callees), never the b-jit region's.
-    if recompiles_ultra(region, tier, [base, started.is_none(), admitted.is_some()]) {
-        drop(_mark);
-        return ultra_compile_when_due(
-            cx,
-            r,
-            site,
-            region,
-            tier,
-            (number_arrays, int_entries),
-            (typed_captures, int_captures),
-        );
-    }
     tier.start(started, machine, site);
-}
-/// The region's string-valued registers at entry. A loop array's base, or a field read's, is no entry register of the
-/// region: its string is sampled here too.
-fn loop_string_entries(
-    machine: &Vm,
-    r: Registers,
-    region: &crate::compiled::LoopRegion,
-) -> Vec<quench_runtime::bytecode::Register> {
-    let field_bases = region.field_reads().keys().filter_map(|offset| {
-        match region.instructions()[*offset as usize].field_lookup() {
-            Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => base.register_index(),
-            _ => None,
-        }
-    });
-    region
-        .entry_registers()
-        .chain(
-            region
-                .arrays
-                .iter()
-                .filter(|array| array.field.is_none())
-                .map(|array| array.register),
-        )
-        .chain(field_bases)
-        .filter(|register| machine.heap_reads().is_string(r.get(*register)))
-        .collect()
-}
-/// The typed-array kind each loop array (other than a field's) holds at entry, by register.
-fn loop_typed_array_kinds(
-    machine: &Vm,
-    r: Registers,
-    region: &crate::compiled::LoopRegion,
-) -> Vec<(
-    quench_runtime::bytecode::Register,
-    quench_runtime::tier_surface::TypedArrayKind,
-)> {
-    region
-        .arrays
-        .iter()
-        .filter(|array| array.field.is_none())
-        .filter_map(|array| {
-            machine
-                .typed_array_kind(r.get(array.register))
-                .map(|kind| (array.register, kind))
-        })
-        .collect()
-}
-/// The element kind of each instruction of the region's body, from the lane's view of the function.
-fn loop_typed_rows(
-    own: Option<&quench_runtime::vm::engine_types::LaneView>,
-    region: &crate::compiled::LoopRegion,
-) -> Vec<Option<quench_runtime::tier_surface::TypedArrayKind>> {
-    (region.header as usize..=region.backedge as usize)
-        .map(|pc| own.and_then(|view| crate::dispatch_fast::typed_element_kind(view, pc)))
-        .collect()
-}
-/// The capture slots of each frame of the region's inlined calls.
-fn loop_frame_captures(machine: &Vm, region: &crate::compiled::LoopRegion) -> Vec<(usize, usize)> {
-    region
-        .inlining
-        .as_deref()
-        .map(|inlining| {
-            inlining
-                .frames
-                .iter()
-                .map(|frame| machine.callee_capture_slots(frame.callee))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-/// The online facts a Cranelift region folds under its code's dependencies, as a lane body does (`Division::Online`).
-fn loop_online_facts(cx: *mut LaneContext, function: u32) -> crate::compiled::OsrOnline<'static> {
-    crate::compiled::OsrOnline {
-        atoms: unsafe { vm(cx) }.method_cache_atoms.bits().clone(),
-        constants: unsafe { vm(cx) }
-            .programs
-            .constants(unsafe { vm(cx) }.active_program)
-            .to_vec(),
-        // SAFETY: the lane run owns the VM, as for the global reads above.
-        tables: Box::new(move |unit, fields, reads| {
-            crate::compiled::FactTables::of(
-                unsafe { vm(cx) },
-                function,
-                unit,
-                fields,
-                reads,
-                &|_, _| None,
-            )
-        }),
-    }
 }
 /// Whether the site's next compile is a b-jit region: the stencil tier's own loop, a demoted site (`LoopTier::demoted`),
 /// or one not yet repaid at u-jit (`loop_model::base_region`); a site BaseJIT declined in the default mode compiles as a
 /// u-jit region (`LoopTier::stencil_declined`).
-pub(super) fn compiles_base(
+fn compiles_base(
     tiers: &quench_runtime::vm::tier_policy::Tiers,
     site: &LoopSite,
     region: &crate::compiled::LoopRegion,
@@ -306,7 +250,7 @@ pub(super) fn compiles_base(
 }
 /// The iterations at which the site's b-jit region moves to u-jit (`loop_model::promotion_taken`): never for the stencil
 /// tier's own loop, nor for a demoted site, which keeps its b-jit region (`LoopTier::demotes`).
-pub(super) fn promotion_at(
+fn promotion_at(
     tiers: &quench_runtime::vm::tier_policy::Tiers,
     site: &LoopSite,
     region: &crate::compiled::LoopRegion,
@@ -315,65 +259,4 @@ pub(super) fn promotion_at(
     crate::compiled::loop_model::promotion_taken(tiers, site.span())
         .filter(|_| !region.stencil_only && !tier.demoted)
 }
-/// Whether a site whose b-jit region BaseJIT declined compiles again as a u-jit region: in the default mode, once
-/// (`LoopTier::stencil_declined`, which it sets), where the loop is not the stencil tier's alone.
-pub(super) fn recompiles_ultra(
-    region: &crate::compiled::LoopRegion,
-    tier: &mut LoopTier,
-    [base, unstarted, admitted]: [bool; 3],
-) -> bool {
-    use crate::compiled::admission::{Tier, stencil_regions, tier_runs};
-    let recompiles = base
-        && unstarted
-        && admitted
-        && !region.stencil_only
-        && !tier.stencil_declined
-        && !stencil_regions()
-        && tier_runs(&[Tier::Ultra]);
-    tier.stencil_declined |= recompiles;
-    recompiles
-}
-/// The number of taken edges at which the ultra region of `site` is due, read from the lane's VM.
-fn ultra_region_due(cx: *mut LaneContext, site: &LoopSite) -> u64 {
-    // SAFETY: the lane's VM is live, and nothing borrows it across the read.
-    crate::compiled::loop_model::ultra_region_taken(unsafe { vm(cx) }.programs.tiers(), site.span())
-}
 
-/// Compiles the u-jit region of a site whose b-jit region BaseJIT declined, once it has run long enough to repay the
-/// compile (`loop_model::ultra_region_taken`). One not repaid yet interprets on until it is (`LoopSite::interprets`),
-/// and its next attempt compiles the u-jit region (`compiles_base`, the site being `stencil_declined`).
-#[allow(clippy::type_complexity)]
-pub(super) fn ultra_compile_when_due(
-    cx: *mut LaneContext,
-    r: Registers,
-    site: &LoopSite,
-    region: &crate::compiled::LoopRegion,
-    tier: &mut LoopTier,
-    (number_arrays, int_entries): (
-        &[(
-            quench_runtime::bytecode::Register,
-            quench_runtime::typed_ir::Type,
-        )],
-        &[(
-            quench_runtime::bytecode::Register,
-            quench_runtime::typed_ir::IntRange,
-        )],
-    ),
-    (typed_captures, int_captures): (&[u16], &[u16]),
-) {
-    let due = ultra_region_due(cx, site);
-    if u64::from(site.taken.get()) >= due {
-        return loop_compile_in_lane(
-            cx,
-            r,
-            site,
-            region,
-            tier,
-            number_arrays,
-            int_entries,
-            typed_captures,
-            int_captures,
-        );
-    }
-    site.needed.set(u32::try_from(due).unwrap_or(u32::MAX));
-}

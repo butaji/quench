@@ -4,6 +4,7 @@ use super::emit::{Emitter, Held};
 use super::kinds::{Piece, Val, RANK_INT32, RANK_NUMBER};
 use super::lower::{Edge, Key};
 use quench_layers::engine::closed_code as code;
+use quench_layers::engine::closed_code::ir;
 
 /// Where a value's text goes: `console.log`'s line, or the message an error is built with.
 #[derive(Clone, Copy)]
@@ -29,20 +30,65 @@ pub(super) fn print(
     slot: usize,
     kind: &Val,
 ) -> Result<(), String> {
-    match kind {
-        Val::Text(value) => text(emitter, sink, value),
-        Val::Undefined => text(emitter, sink, "undefined"),
-        Val::Concat(pieces) => {
+    let held = emitter.read(slot, kind);
+    print_held(emitter, sink, held, kind)
+}
+
+/// Writes the value `kind`, held as `held`, to `sink`.
+fn print_held(
+    emitter: &mut Emitter<'_, '_>,
+    sink: Sink,
+    held: Held,
+    kind: &Val,
+) -> Result<(), String> {
+    match (kind, held) {
+        (Val::Text(value), _) => text(emitter, sink, value),
+        (Val::Undefined, _) => text(emitter, sink, "undefined"),
+        (Val::Concat(pieces), _) => {
             for piece in pieces.iter() {
                 self::piece(emitter, sink, piece)?;
             }
         }
-        kind => {
-            let held = emitter.read(slot, kind);
-            write(emitter, sink, held)?;
+        // A string value: its bytes past its length word.
+        (Val::Str, Held::Pointer(string)) => {
+            let length = quench_layers::engine::closed::field_read(
+                emitter.b,
+                string,
+                quench_runtime::staged::sealed::Place::word(
+                    0,
+                    quench_runtime::staged::sealed::Held::Word,
+                ),
+            );
+            let bytes = code::string_bytes(emitter.b, string);
+            write(emitter, sink, Held::Bytes(bytes, length))?;
         }
+        (_, held) => write(emitter, sink, held)?,
     }
     Ok(())
+}
+
+/// The string value (`Val::Str`) of the string `kind`, held as `held`: a text the build holds is its constant in the
+/// image's data, its length word then its bytes; any other is the text the text rows write of it.
+pub(super) fn string(
+    emitter: &mut Emitter<'_, '_>,
+    held: Held,
+    kind: &Val,
+) -> Result<ir::Value, String> {
+    match (kind, held) {
+        (Val::Str, Held::Pointer(string)) => Ok(string),
+        (Val::Text(value), _) => {
+            let mut bytes = (value.len() as u64).to_le_bytes().to_vec();
+            bytes.extend_from_slice(value.as_bytes());
+            let pointer = emitter.module.pointer;
+            Ok(emitter.data.address(emitter.b, bytes, pointer))
+        }
+        (kind, held) if kind.string() => {
+            emitter.edge_call(Edge::TextBegin, &[]);
+            print_held(emitter, Sink::Text, held, kind)?;
+            Ok(emitter.edge_call(Edge::TextString, &[])[0])
+        }
+        (kind, _) => Err(format!("{kind:?} held as a string")),
+    }
 }
 
 /// Writes the Static `value` to `sink`.

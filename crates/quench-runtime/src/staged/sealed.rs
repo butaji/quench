@@ -20,6 +20,8 @@ pub enum Held {
     Int32,
     Float64,
     Word,
+    /// A boolean: one byte, 0 or 1.
+    Byte,
 }
 
 /// A field's place: its byte offset in the record and the representation it holds.
@@ -47,6 +49,7 @@ pub fn read<S: Stage>(stage: &mut S, record: S::Word, place: Place) -> S::Word {
         Held::Int32 => stage.load_i32(at, record, place.offset),
         Held::Float64 => stage.load_f64(at, record, place.offset),
         Held::Word => stage.load_u64(at, record, place.offset),
+        Held::Byte => stage.load_u8(at, record, place.offset),
     }
 }
 
@@ -58,6 +61,7 @@ pub fn write<S: Stage>(stage: &mut S, record: S::Word, place: Place, value: S::W
         Held::Int32 => stage.store_u32(at, record, place.offset, value),
         Held::Float64 => stage.store_f64(at, record, place.offset, value),
         Held::Word => stage.store_u64(at, record, place.offset, value),
+        Held::Byte => stage.store_u8(at, record, place.offset, value),
     }
 }
 

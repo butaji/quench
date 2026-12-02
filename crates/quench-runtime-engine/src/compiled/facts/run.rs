@@ -78,18 +78,7 @@ pub(crate) struct Seeds<'a> {
     pub(crate) signless: &'a [usize],
 }
 
-impl<'a> Seeds<'a> {
-    /// A type-only run that takes `observed` reads and no contract.
-    pub(crate) fn observing(observed: Observed<'a>) -> Self {
-        Self {
-            contracts: &[],
-            observed,
-            entering: &[],
-            model: None,
-            signless: &[],
-        }
-    }
-}
+impl<'a> Seeds<'a> {}
 
 /// The program text a run reads.
 pub(crate) struct Text<'a> {
@@ -176,26 +165,6 @@ impl Point {
         self.types
             .get(usize::from(register))
             .is_some_and(|ty| ty.is_subtype(Type::INT32))
-    }
-
-    /// The range of the result of the arithmetic of `instruction` where it leaves int32 but is
-    /// an integer Number of `IntRange::WORD` (`ranges::index_range`).
-    pub(crate) fn index_range(
-        &self,
-        constants: &[Constant],
-        instruction: WideInstruction,
-        signless: bool,
-    ) -> Option<IntRange> {
-        ranges::index_range(
-            &ranges::lookup(&self.types, constants),
-            instruction,
-            signless,
-        )
-    }
-
-    /// Whether the product of `instruction` is no negative zero, whatever operands reach it.
-    pub(crate) fn zero_free(&self, constants: &[Constant], instruction: WideInstruction) -> bool {
-        ranges::zero_free(&ranges::lookup(&self.types, constants), instruction)
     }
 }
 
@@ -303,35 +272,6 @@ impl Facts {
             run_block(&mut point, text, seeds, start, &mut visit);
         }
     }
-}
-
-/// The fixpoint of `transfer` over the CFG, seeded by checked region-entry facts.
-pub(crate) fn analyze(
-    entry: usize,
-    initial: &[Type],
-    instructions: &[WideInstruction],
-    leaders: &quench_runtime::dataflow::BitSet,
-    constants: &[Constant],
-    written: &dyn Fn(WideInstruction) -> super::Writes,
-    own_shape: &dyn Fn(usize) -> Option<(Register, u32)>,
-    native_calls: bool,
-    raises: &[Raise],
-    seeds: Seeds<'_>,
-) -> Facts {
-    analyze_text(
-        &Text {
-            entry,
-            instructions,
-            leaders,
-            constants,
-            written,
-            own_shape,
-            native_calls,
-            raises,
-        },
-        initial,
-        seeds,
-    )
 }
 
 /// A block's input as `solve` holds it: the row of the block led by `heads[block]`, its types

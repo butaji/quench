@@ -103,7 +103,7 @@ fn infer_inductive(body: &str, names: &[&str]) -> (Vec<Type>, Vec<Register>) {
         &instructions,
         &leaders,
         &program.constants,
-        &super::super::lane_region::writes,
+        &super::super::region_facts::writes,
         &|_| None,
         false,
         &[],
@@ -159,7 +159,7 @@ fn overflow_proofs_entered(
     let program = quench_runtime::Engine::specialize(source, "ranges.js").unwrap();
     let function = program.function(1);
     let instructions: Vec<_> = function.instructions().collect();
-    let leaders = super::super::lane_region::leaders(&instructions);
+    let leaders = super::super::region_facts::leaders(&instructions);
     let mut initial = vec![Type::ANY; usize::from(function.registers)];
     initial[0] = input;
     let text = Text {
@@ -167,7 +167,7 @@ fn overflow_proofs_entered(
         instructions: &instructions,
         leaders: &leaders,
         constants: &program.constants,
-        written: &super::super::lane_region::writes,
+        written: &super::super::region_facts::writes,
         own_shape: &|_| None,
         native_calls: false,
         raises: &[],
@@ -216,7 +216,7 @@ fn a_seeded_typed_array_load_types_its_register_with_the_kinds_range() {
     .unwrap();
     let function = program.function(1);
     let instructions: Vec<_> = function.instructions().collect();
-    let leaders = super::super::lane_region::leaders(&instructions);
+    let leaders = super::super::region_facts::leaders(&instructions);
     let byte = quench_runtime::staged::typed_elements::NativeKind::new(Kind::Uint8)
         .unwrap()
         .element_type();
@@ -228,7 +228,7 @@ fn a_seeded_typed_array_load_types_its_register_with_the_kinds_range() {
         instructions: &instructions,
         leaders: &leaders,
         constants: &program.constants,
-        written: &super::super::lane_region::writes,
+        written: &super::super::region_facts::writes,
         own_shape: &|_| None,
         native_calls: false,
         raises: &[],

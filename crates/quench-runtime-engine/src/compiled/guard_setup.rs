@@ -29,13 +29,6 @@ pub(super) struct GuardSupport {
     termination: usize,
 }
 
-/// The host ABI can recover owned guard/poll faults through a native entry.
-pub(super) const FAULT_POLL_SUPPORTED: bool = cfg!(any(
-    all(target_arch = "x86_64", target_os = "linux"),
-    all(target_arch = "aarch64", target_os = "linux"),
-    all(target_arch = "aarch64", target_os = "macos"),
-));
-
 // SAFETY: immutable executable code, shared by every thread.
 unsafe impl Send for GuardSupport {}
 unsafe impl Sync for GuardSupport {}

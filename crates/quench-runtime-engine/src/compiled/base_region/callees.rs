@@ -178,38 +178,6 @@ impl ThisForm {
     }
 }
 
-/// What an image's body knows of `callee` (function `function`), the function the closed world proves a site calls: its
-/// window and how it binds `this`, from its code alone. Its run-time words (identity, cell, validity, call, caller base,
-/// captures, the global) are the site record's, which name no callee (`aot_image::unbound_callee`) until the loader
-/// binds them, so the row refuses every call to the helper until then. The cell's facts are the ones a plain
-/// activation publishes (`CellFacts::of_function`); the binding admits only a cell that holds them.
-fn proven_facts(function: u32, callee: &Function) -> DirectFacts {
-    let this = ThisForm::of(callee);
-    DirectFacts {
-        callee: crate::aot_image::unbound_callee(),
-        cell: 0,
-        validity: 0,
-        facts: quench_runtime::staged::call::CellFacts::of_function(
-            callee.registers,
-            callee.params,
-            u16::from(quench_runtime::staged::call::FILL_ALL),
-            true,
-        ),
-        call: 0,
-        caller_base: 0,
-        function,
-        captures: 0,
-        env: 0,
-        capture: 0,
-        global_this: this.sloppy.then_some(0),
-        lexical: this.lexical,
-        registers: callee.registers,
-        construction: false,
-        held: false,
-        descriptor: 0,
-    }
-}
-
 /// Whether the call at `instruction` is a plain call a body's call chain makes: a call whose result
 /// is its register's, or one that returns its result (`return f(x)`), which the row after it
 /// completes with. The other forms record no callee (`call_plan::CallForm`).
@@ -290,29 +258,6 @@ impl Callees {
             stable,
             natives,
             proven: Vec::new(),
-        }
-    }
-
-    /// The callees of an image's body (`aot_image::base`): each call site of `code`, the code of
-    /// `function`, whose callee `facts` prove, calls it through its image record (`proven`).
-    pub(crate) fn proven(
-        program: &quench_runtime::bytecode::ResidualProgram,
-        function: u32,
-        code: &[WideInstruction],
-        facts: &quench_runtime::compile::aot_facts::AotFacts,
-    ) -> Self {
-        let facts = facts.function_facts(function);
-        let proven = code.iter().enumerate().map(|(pc, instruction)| {
-            let target = facts.call_target(pc as u32);
-            if target.is_some() && !chains(*instruction) && quench_runtime::trace::Channel::AotLanes.on() {
-                eprintln!("aot-lanes: function {function} call at {pc} has a target but no chain: {:?}", instruction.op());
-            }
-            let callee = target.filter(|_| chains(*instruction))?;
-            program.function_get(callee as usize).map(|body| proven_facts(callee, body))
-        }).collect();
-        Self {
-            proven,
-            ..Self::default()
         }
     }
 

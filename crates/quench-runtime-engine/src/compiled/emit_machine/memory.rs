@@ -75,8 +75,11 @@ crate::compiled::emit_machine::for_each_builder!(MachineAccess {
     fn raw_store(&mut self, lane: Lane, flags: MemFlagsData, (value, private): (ir::Value, bool), base: ir::Value, offset: i32) {
         let builder = self.function_builder();
         let wide = builder.func.dfg.value_type(value) == types::I64;
+        // A byte (a boolean's condition) is stored as it is.
+        let narrow = builder.func.dfg.value_type(value) == types::I8;
         let ins = builder.ins();
         let store = match lane {
+            Lane::I8 if narrow => ins.store(flags, value, base, offset),
             Lane::I8 => ins.istore8(flags, value, base, offset),
             Lane::I16 => ins.istore16(flags, value, base, offset),
             Lane::I32 if wide => ins.istore32(flags, value, base, offset),

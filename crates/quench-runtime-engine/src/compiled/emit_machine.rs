@@ -30,7 +30,6 @@ macro_rules! for_each_builder {
         impl<'b> $tr for crate::compiled::Body<'b> { $($body)* }
         impl<'a, 'b> $tr for crate::compiled::object_slots::Emit<'a, 'b> { $($body)* }
         impl<'a, 'b> $tr for crate::compiled::Emitter<'a, 'b> { $($body)* }
-        impl<'a, 'b> $tr for crate::compiled::lane_region::Lowering<'a, 'b> { $($body)* }
     };
 }
 pub(crate) use for_each_builder;
@@ -40,7 +39,6 @@ pub(crate) use for_each_builder;
 quench_runtime::projection!(Raw<'_> => Emit);
 quench_runtime::projection!(crate::compiled::RegionCore<'_> => Emit);
 quench_runtime::projection!(crate::compiled::Body<'_> => Emit);
-quench_runtime::projection!(crate::compiled::lane_region::Lowering<'_, '_> => Emit);
 
 /// A backend that builds into one Cranelift function: the accessor the primitive bodies are
 /// written over.

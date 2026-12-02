@@ -111,104 +111,9 @@ pub(crate) fn frozen_fields(program: &ResidualProgram) -> FrozenValues {
     })
 }
 
-/// Each by-name load or capture read of a frozen global, with the closure's whole-program
-/// value. A capture read names the binding through the environment slot it closes over, so
-/// its owner's local atom decides whether it reads a frozen global; the value it actually
-/// loads is compared with the frozen one at the read site, which keeps the fold sound even
-/// for a read before the declaration.
-pub(crate) fn frozen_global_reads(
-    program: &ResidualProgram,
-    function: &Function,
-    globals: &FrozenValues,
-) -> quench_runtime::vm::global_facts::GlobalReads {
-    function
-        .code
-        .iter()
-        .enumerate()
-        .filter_map(|(pc, &packed)| {
-            frozen_read(program, function, function.widened(packed), globals).map(|read| (pc, read))
-        })
-        .collect()
-}
 
-/// `frozen_global_reads` over a lane unit, by unit PC: each instruction read in the function
-/// its origin names (the caller's, or an inlined frame's callee); a `LoadName` no frozen fact
-/// folds is the lane's own read (`dynamic_load`).
-pub(crate) fn frozen_unit_reads(
-    program: &ResidualProgram,
-    unit: &super::lane_unit::Unit,
-    function: u32,
-    globals: &FrozenValues,
-) -> quench_runtime::vm::global_facts::GlobalReads {
-    unit.instructions
-        .iter()
-        .enumerate()
-        .filter_map(|(pc, &instruction)| {
-            let owner = match *unit.origins.get(pc)? {
-                super::lane_unit::Origin::Caller(_) => function,
-                super::lane_unit::Origin::Inlined { frame, .. } => {
-                    unit.frames.get(frame)?.target.function
-                }
-            };
-            let read = frozen_read(
-                program,
-                program.function_get(owner as usize)?,
-                instruction,
-                globals,
-            )
-            .or_else(|| dynamic_load(instruction))?;
-            Some((pc, read))
-        })
-        .collect()
-}
 
-/// A `LoadName` no frozen fact folds: the lane's own read at run time (`GlobalRead::Dynamic`,
-/// `LaneHelper::GlobalGet`), which leaves where the global scope gives no plain value, as the
-/// interpreter's read would answer it.
-// HAND-WRITTEN [Operation LoadName]
-// Why: decodes a LoadName row by hand and tests for it to find dynamic global reads.
-// Delete by: a global read query on the staged LoadName row (staged/global.rs) answers this, so the decode and test go.
-fn dynamic_load(
-    instruction: WideInstruction,
-) -> Option<quench_runtime::vm::global_facts::GlobalRead> {
-    matches!(
-        quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()),
-        Some(quench_runtime::staged::Operation::LoadName { .. })
-    )
-    .then_some(quench_runtime::vm::global_facts::GlobalRead::Dynamic)
-}
 
-/// The frozen read `instruction` of `function` makes: a by-name load or a capture access of a
-/// global `globals` holds, with its whole-program value.
-// HAND-WRITTEN [Operation LoadCapture; Operation StoreCapture; dispatches per opcode or row]
-// Why: matches LoadCapture and StoreCapture by hand per row kind to decide which capture reads are frozen.
-// Delete by: a reads query on the staged capture rows (staged/effects.rs) should decide frozen reads, replacing this per-kind chain.
-fn frozen_read(
-    program: &ResidualProgram,
-    function: &Function,
-    instruction: WideInstruction,
-    globals: &FrozenValues,
-) -> Option<quench_runtime::vm::global_facts::GlobalRead> {
-    let atom = if instruction.op().loads_name() {
-        instruction.atom_index()
-    } else if matches!(
-        crate::compiled::decoded_completed(instruction),
-        Some(
-            quench_runtime::staged::Operation::LoadCapture { .. }
-                | quench_runtime::staged::Operation::StoreCapture { .. }
-        )
-    ) {
-        capture_binding_atom(program, function, instruction)?
-    } else {
-        return None;
-    };
-    globals.get(&atom).map(
-        |&value| quench_runtime::vm::global_facts::GlobalRead::Frozen {
-            value,
-            ty: quench_runtime::typed_ir::Type::immediate(value),
-        },
-    )
-}
 
 /// The whole-program values a closed image's lane bodies fold, each checked at its read site
 /// (`Division`-independent: a frozen value's binding time is Static, `staged::division`):
@@ -227,24 +132,4 @@ impl ClosedFrozen {
             fields: frozen_fields(program),
         }
     }
-}
-
-/// The atom a capture read names: the local atom of the slot its environment closes over.
-fn capture_binding_atom(
-    program: &ResidualProgram,
-    function: &Function,
-    instruction: quench_runtime::bytecode::WideInstruction,
-) -> Option<Atom> {
-    let mut owner = function.parent?;
-    for _ in 0..quench_runtime::bytecode::ImmediateLayout::capture_depth(instruction.imm()) {
-        owner = program.function(owner as usize).parent?;
-    }
-    let slot = usize::from(quench_runtime::bytecode::ImmediateLayout::capture_slot(
-        instruction.imm(),
-    ));
-    program
-        .function(owner as usize)
-        .local_atoms
-        .get(slot)
-        .copied()
 }

@@ -96,7 +96,9 @@ fn sealed_store<S: Stage, F: PropertyFrame<S>>(
     )?;
     let word = match place.held {
         super::sealed::Held::Float64 => frame.stored_number(stage, value, miss)?,
-        super::sealed::Held::Int32 | super::sealed::Held::Word => frame.read(stage, value),
+        super::sealed::Held::Int32 | super::sealed::Held::Word | super::sealed::Held::Byte => {
+            frame.read(stage, value)
+        }
     };
     super::sealed::write(stage, record, place, word);
     Some(word)

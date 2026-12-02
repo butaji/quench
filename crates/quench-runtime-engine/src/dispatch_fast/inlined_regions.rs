@@ -337,65 +337,6 @@ pub(super) fn inlined_receiver_in_lane(
     }
 }
 
-/// The region of `site`'s loop with its calls inlined, each callee the function the cached
-/// field it is read from holds now, whose call the lane activates in place.
-#[inline(never)]
-pub(super) fn inlining_region_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    site: &LoopSite,
-) -> Option<crate::compiled::LoopRegion> {
-    // `--b-jit` runs no inlining regions, so it does not analyze them.
-    if crate::compiled::admission::stencil_only() {
-        return None;
-    }
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let program = unsafe { (*cx).program };
-    let (function_index, function, decoded, constants) =
-        loop_tier::loop_function_in_lane(cx, code)?;
-    let live = code.register_root_masks(function_index)?;
-    // The callee is the last of the fields its read reads through, each read from the
-    // registers and the fields before it as they are now.
-    let mut resolve = |chain: &[crate::compiled::FieldUse],
-                       source: crate::compiled::CalleeSource|
-     -> Option<crate::compiled::InlineCallee<'_>> {
-        let mut values = Vec::with_capacity(chain.len());
-        for field in chain {
-            let value = region_field_in_lane(cx, r, field, |index| values[index])?;
-            values.push(value);
-        }
-        let callee = match source {
-            crate::compiled::CalleeSource::Capture(slot) => capture_read_value(cx, 0, slot)?,
-            crate::compiled::CalleeSource::Register(register) => r.get(register),
-            crate::compiled::CalleeSource::Path => *values.last()?,
-        };
-        let vm = unsafe { vm(cx) };
-        // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target.
-        let target = unsafe { &*vm.script_call_entry(callee)? };
-        (target.entry.activates() && target.program() == program).then_some(())?;
-        let body = code.function_get(target.function as usize)?;
-        Some(crate::compiled::InlineCallee {
-            callee,
-            function: target.function,
-            params: body.params,
-            registers: body.registers,
-            instructions: body.instructions().collect(),
-            live: code.register_root_masks(target.function)?,
-        })
-    };
-    crate::compiled::analyze_inlining_osr_region(
-        function,
-        &decoded,
-        &constants,
-        &code.field_sites,
-        live,
-        site.header,
-        site.backedge,
-        &mut resolve,
-    )
-}
-
 /// The record native code leaving at the inlined instruction `callee_pc` of `frame`
 /// continues at: the callee's activation the call at `call` makes (`push_activation_in_lane`),
 /// a parameter bound to a caller register that register's value, each register live at

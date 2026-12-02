@@ -15,9 +15,6 @@ impl LaneMethod {
     /// (the globals that hold the callees it inlines, the atoms its stores hold unnamed by method
     /// caches and the values its folded reads hold of prototypes), whose change retires it and
     /// sets `invalidation`: the word its rows read, whose address its code names.
-    // HAND-WRITTEN [branches per tier]
-    // Why: publishes the body code and builds its entry and stable facts, choosing the body tier by its own branches.
-    // Delete by: route the body tier through the tier model pick, and let an edge fact carry the stable facts instead of this assembly.
     fn of_base_body(
         tiers: &Tiers,
         body: Body,
@@ -77,15 +74,10 @@ impl LaneMethod {
             framed: true,
             caller_registers: registers,
             frame_reach: body.scratch,
-            amortizes: crate::compiled::lane_facts::entry_repays(
-                tiers,
-                crate::compiled::admission::Tier::Base,
-                crate::compiled::lane_facts::EntryShape {
-                    loops: body.loops,
-                    calls: !direct.is_empty(),
-                    length: body.covered,
-                },
-            ),
+            amortizes: body.loops
+                || body.covered
+                    >= tiers.amortizing_instructions(crate::compiled::admission::Tier::Base)
+                || !direct.is_empty(),
             direct,
             proven_calls: false,
             closed,
@@ -536,10 +528,8 @@ impl Vm {
             .iter()
             .filter(|entry| entry.function == start)
             .filter_map(|entry| {
-                let register = super::lane_region::scalar::parameter_register(
-                    body,
-                    usize::from(entry.parameter),
-                )?;
+                let register =
+                    super::region_facts::parameter_register(body, usize::from(entry.parameter))?;
                 let value = *parameters.get(usize::from(register))?;
                 self.class_prototype_of(program, code, (register, value), entry.class)
             })

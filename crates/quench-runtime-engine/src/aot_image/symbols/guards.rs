@@ -77,21 +77,6 @@ impl GuardAccess {
             _ => None,
         }
     }
-
-    /// The accesses of a field whose stores all write values of type `ty` (`AotFacts::field_type`):
-    /// its reads' and its stores', typed by the one class `ty` is within, or any tagged word.
-    pub(crate) fn of_field(ty: quench_runtime::typed_ir::Type) -> (Self, Self) {
-        use quench_runtime::typed_ir::Type;
-        if ty == Type::NEVER {
-            (Self::Read, Self::StoreTagged)
-        } else if ty.is_subtype(Type::INT32) {
-            (Self::ReadInt32, Self::StoreInt32)
-        } else if ty.is_subtype(Type::NULLABLE_DIRECT_OBJECT) {
-            (Self::ReadReference, Self::StoreReference)
-        } else {
-            (Self::Read, Self::StoreTagged)
-        }
-    }
 }
 
 /// The type the guard `key` admits its slot's words as for a typed read (`GuardAccess::read`).
@@ -104,15 +89,6 @@ pub(crate) fn guard_read_type(key: u32) -> Option<quench_runtime::typed_ir::Type
 /// The shape recipe guard key `key` guards a slot of (`guard_key`).
 pub(crate) fn guard_recipe(key: u32) -> u32 {
     key >> GUARD_SLOT_BITS
-}
-
-/// The key of the guard of `access` of `slot` of shape recipe `recipe`: the recipe above the
-/// access and the slot. `None` where either does not fit.
-pub(super) fn guard_key(recipe: u32, slot: u16, access: GuardAccess) -> Option<u32> {
-    (u32::from(slot) < 1 << GUARD_ACCESS_SHIFT && recipe < 1 << (u32::BITS - GUARD_SLOT_BITS))
-        .then_some(
-            recipe << GUARD_SLOT_BITS | (access as u32) << GUARD_ACCESS_SHIFT | u32::from(slot),
-        )
 }
 
 /// The shape guard key `key` names in `vm`, its slot and the type an access of the slot depends on

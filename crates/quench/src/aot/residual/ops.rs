@@ -73,8 +73,13 @@ pub(super) fn number(
             right,
             ..
         } => {
-            let (dividend, divisor) = (range(kinds.0, constants[0])?, range(kinds.1, constants[1])?);
-            (dividend.min >= 0 && divisor.min >= 1 && dividend.fits_int32() && divisor.fits_int32()).then_some(())?;
+            let (dividend, divisor) =
+                (range(kinds.0, constants[0])?, range(kinds.1, constants[1])?);
+            (dividend.min >= 0
+                && divisor.min >= 1
+                && dividend.fits_int32()
+                && divisor.fits_int32())
+            .then_some(())?;
             let kind = Val::Int(IntRange::bounds(0, dividend.max.min(divisor.max - 1))?);
             Some((
                 NumberOperation::Remainder {
@@ -138,7 +143,10 @@ fn folded_bitwise(
         // ToInt32 of an integer is its low 32 bits.
         (range.min == range.max).then_some(range.min as u32 as i32)
     };
-    let value = operation.fold(static_int32(left, constants[0])?, static_int32(right, constants[1])?);
+    let value = operation.fold(
+        static_int32(left, constants[0])?,
+        static_int32(right, constants[1])?,
+    );
     match operation {
         NumberBitwise::ShiftRightUnsigned => (value >= 0).then_some(i64::from(value)),
         _ => Some(i64::from(value)),
@@ -235,8 +243,17 @@ pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val)
             && !matches!(other, Val::Date | Val::Optional(_, true))
             && numeric(B::Subtraction as u32, other).rank().is_some()
     };
-    let as_number = |kind: Val, other: &Val| if adds(&kind, other) { Val::Number } else { kind };
-    (as_number(left.clone(), &right), as_number(right.clone(), &left))
+    let as_number = |kind: Val, other: &Val| {
+        if adds(&kind, other) {
+            Val::Number
+        } else {
+            kind
+        }
+    };
+    (
+        as_number(left.clone(), &right),
+        as_number(right.clone(), &left),
+    )
 }
 
 /// The constant number `operand` names, if it is one.
@@ -882,6 +899,16 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
         {
             Ok(value)
         }
+        // `!x` of a kind that decides its truthiness is a boolean the build knows; of a boolean or an object that may
+        // be null, the byte its truthiness row tests (`register_frame::logical_not`).
+        (value, op) if op == U::LogicalNot as u32 && value.truth().is_some() => {
+            Ok(Val::Bool(!value.truth().unwrap_or_default()))
+        }
+        (value, op)
+            if op == U::LogicalNot as u32 && (value == Val::Boolean || value.is_pointer()) =>
+        {
+            Ok(Val::Boolean)
+        }
         (Val::Argument, op) if op == U::UnaryPlus as u32 => Ok(Val::Number),
         (value, op) if op == U::UnaryPlus as u32 && value.rank().is_some() => Ok(value),
         (value, op) if op == U::UnaryNegation as u32 && value.rank().is_some() => Ok(Val::Number),
@@ -903,7 +930,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
     Some(match kind {
         Val::Undefined => "undefined",
         Val::Boolean | Val::Bool(_) => "boolean",
-        Val::Text(_) | Val::Concat(_) | Val::Argument | Val::Bytes => "string",
+        Val::Text(_) | Val::Concat(_) | Val::Argument | Val::Bytes | Val::Str => "string",
         Val::Closure(_)
         | Val::Bound(_)
         | Val::Closures(_, false)
@@ -1145,6 +1172,7 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
         | Val::Below(..)
         | Val::Argument
         | Val::Bytes
+        | Val::Str
         | Val::Number
         | Val::Undefined
         | Val::Unset => Ok(()),

@@ -505,6 +505,7 @@ pub(super) fn place(offset: usize, kind: &Val) -> Result<sealed::Place, String> 
         Some(kinds::RANK_INT32) => sealed::Held::Int32,
         Some(_) => sealed::Held::Float64,
         None if kind.is_pointer() => sealed::Held::Word,
+        None if *kind == Val::Boolean => sealed::Held::Byte,
         None => return Err(format!("a word of {kind:?}")),
     };
     Ok(sealed::Place {

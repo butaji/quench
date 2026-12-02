@@ -26,25 +26,6 @@ pub(super) fn write_perf_map(
     }
     let _ = std::fs::write(format!("/tmp/quench-jit-{pid}-{base:x}.bin"), bytes);
 }
-/// Compile one admitted OSR region and publish it through the shared executable-memory path.
-/// The process's peak resident set in KiB, for `QUENCH_TRACE=jit-peak`.
-pub(super) fn process_peak_rss_kib() -> i64 {
-    // SAFETY: `getrusage` writes into the struct this call owns.
-    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-    // SAFETY: as above; RUSAGE_SELF names this process.
-    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } != 0 {
-        return 0;
-    }
-    // Darwin counts bytes, Linux KiB.
-    #[cfg(target_vendor = "apple")]
-    {
-        usage.ru_maxrss / BYTES_PER_KIBIBYTE
-    }
-    #[cfg(not(target_vendor = "apple"))]
-    {
-        usage.ru_maxrss
-    }
-}
 /// The directory the `jit-dump` trace channel names: each loop region and body
 /// compiled writes its machine code and its CLIF there (`dump_native_code`), for attaching
 /// instruction-level profiles to native code.

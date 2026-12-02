@@ -280,9 +280,6 @@ pub(crate) enum Heap {
     Staged(u8),
 }
 
-/// The storage forms an add row exists for, in the order of the catalog's add rows (packed, arena, either).
-pub(crate) const FORMS: [Form; 3] = [Form::Packed, Form::Arena, Form::Either];
-
 /// A heap row: its operation and where its operands and destination live.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct HeapRow {
@@ -315,39 +312,6 @@ impl Heap {
                 | Heap::EnvLocal(_)
                 | Heap::EnvStore(_)
                 | Heap::EnvDefine(_)
-        )
-    }
-
-    /// Whether the row reads a snapshot of the heap the loop's entry took (the record's captures,
-    /// fields and array views) or tables a helper may move: not the activation's `this` and local
-    /// slots, which every run reads live, and the rows that read no heap.
-    pub(crate) fn reads_snapshot(self) -> bool {
-        !matches!(
-            self,
-            Heap::This
-                | Heap::LoadLocal(_)
-                | Heap::StoreLocal(_)
-                | Heap::LoadChecked(_)
-                | Heap::StoreChecked(_)
-                | Heap::EnvLocal(_)
-                | Heap::EnvStore(_)
-                | Heap::EnvDefine(_)
-                | Heap::Identity
-                | Heap::Live
-                | Heap::Realm
-                | Heap::Word
-                | Heap::EmptyObject
-                | Heap::EmptyArray
-                | Heap::Object
-                | Heap::Key
-                | Heap::Append
-                | Heap::Add { .. }
-                | Heap::ForIn
-                | Heap::Name { .. }
-                | Heap::TypeofIndex
-                | Heap::TypeofString
-                | Heap::Instanceof
-                | Heap::TypeofIs { .. }
         )
     }
 

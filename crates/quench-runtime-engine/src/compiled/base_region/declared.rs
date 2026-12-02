@@ -13,7 +13,7 @@
 use super::super::declared_checks::{
     ARRAY, BASE_TESTED, EntryCheck, OBJECT_PLAIN, STRING, entry_checks,
 };
-use super::super::lane_region::scalar::parameter_register;
+use super::super::region_facts::parameter_register;
 use super::function::ClassProto;
 use super::*;
 #[allow(unused_imports)]

@@ -323,7 +323,7 @@ pub(super) fn specialize_in_lane(
     // Where the body comes from is the specializer's decision (`admission::route_for_lane`): an ahead image (the
     // ladder's first body, no warm-up; one that left too often `respecializes` on the JIT's route), the stencil
     // tier at once, a wait for callees still compiling, or the lane body tier.
-    let base_only = crate::compiled::admission::stencil_only();
+    let base_only = true;
     let ahead_image = !own.respecializes()
         && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
         && vm
@@ -403,7 +403,7 @@ pub(crate) fn jit_lane_body(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let diagnostics = vm.programs.js_jit_diagnostics_enabled();
-    let base_only = crate::compiled::admission::stencil_only();
+    let base_only = true;
     let arrays = loop_tier::sampled_arrays(vm, parameters.iter().copied());
     let work = with_loop_arrays(work, looped, &arrays);
     let direct = |vm: &Vm| {
@@ -480,7 +480,7 @@ fn rebase_started(
         crate::compiled::LaneBodyOutcome::Unpaid
             | crate::compiled::LaneBodyOutcome::Short
             | crate::compiled::LaneBodyOutcome::Declined
-    ) && crate::compiled::admission::stencil_below();
+    ) && false;
     match started {
         Some(generic)
             if matches!(outcome, crate::compiled::LaneBodyOutcome::Base) || back_to_base =>
@@ -552,7 +552,7 @@ fn base_first_start(own: &LaneView, vm: &Vm, starting: bool) -> bool {
     let base_first = starting
         && own.starts_on_base(history)
         && !vm.programs.tiers().admits_all
-        && crate::compiled::admission::stencil_below();
+        && false;
     if base_first && !history.base_first {
         own.tier()
             .history

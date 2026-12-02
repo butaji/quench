@@ -49,9 +49,6 @@ impl Vm {
 
     /// Whether the entry paths claim `function`: a numeric candidate that pays for a native
     /// entry, or a body a lane body may take.
-    // HAND-WRITTEN [branches per tier]
-    // Why: branches on the AOT image, Cranelift and lane body tiers by hand to decide a claim, outside the tier model.
-    // Delete by: route the claim through the tier model pick, so this function asks one question and branches on no tier itself.
     pub(crate) fn js_tier_may_claim(
         &mut self,
         program: &ResidualProgram,
@@ -68,7 +65,6 @@ impl Vm {
         if admission::specialize(admission::UnitRequest {
             kind: admission::UnitKind::Claim,
             facts: admission::UnitFacts {
-                cranelift_allowed: self.tier_may_run(crate::compiled::admission::Tier::CRANELIFT),
                 base_lane_allowed: self.programs.js_jit_lane_methods_enabled()
                     && self.tier_may_run(&[crate::compiled::admission::Tier::Base]),
                 wasm_program: program.kind == quench_runtime::bytecode::ProgramKind::Wasm,

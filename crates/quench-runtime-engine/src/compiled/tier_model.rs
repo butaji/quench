@@ -73,35 +73,6 @@ pub(crate) fn net_gain_ns(future: u64, saved: u64, outlay: u64) -> i128 {
     i128::from(future) * i128::from(saved) - i128::from(outlay)
 }
 
-/// The crossing an entry of `observed`'s u-jit body pays: none for a recursive one (`Observed::recursive`).
-fn ultra_entry_ns(priors: &Priors, observed: &Observed) -> u64 {
-    if observed.recursive {
-        0
-    } else {
-        priors.body_entry_ns
-    }
-}
-
-/// What one entry of `observed` takes from the interpreter in code taking `share` per mille of
-/// its time per bytecode, and the region crossings it makes: the work it leaves to native code
-/// is saved, and each crossing is paid by the entry.
-fn entry_work_ns(priors: &Priors, share: u64, observed: &Observed) -> u64 {
-    let interpreted = interpreted_ns(
-        priors.interpreter_ns,
-        observed.length + observed.loop_work,
-        share,
-    );
-    let crossings =
-        observed.region_runs * priors.region_entry_ns / u64::from(observed.entries.max(1));
-    interpreted + crossings
-}
-
-/// What one entry of `observed` saves in ns in code taking `share` per mille of the interpreter's
-/// time per bytecode behind an `entry_ns` crossing: `entry_work_ns`, less its own entry.
-fn saved_per_entry(priors: &Priors, share: u64, entry_ns: u64, observed: &Observed) -> i64 {
-    entry_work_ns(priors, share, observed) as i64 - entry_ns as i64
-}
-
 /// The net gain in ns of compiling `observed` into code that takes `share` per mille of the
 /// interpreter's time per bytecode, compiled at `compile_ns_per_ir`: each future entry
 /// (Lindy, `entries / remaining_divisor`) saves the interpreter's work outside native regions
@@ -124,38 +95,6 @@ pub(crate) fn net_ns(
     )
 }
 
-/// `net_ns` where the body's plan is still to make, at `plan_ns_per_ir`, besides its compile.
-pub(crate) fn net_planned_ns(
-    priors: &Priors,
-    share: u64,
-    (plan_ns_per_ir, compile_ns_per_ir): (u64, u64),
-    wall_permille: u64,
-    observed: &Observed,
-) -> i64 {
-    let saved =
-        entry_work_ns(priors, share, observed).saturating_sub(ultra_entry_ns(priors, observed));
-    let outlay = outlay_ns(
-        observed.ir,
-        plan_ns_per_ir,
-        compile_ns_per_ir,
-        wall_permille,
-    );
-    net_gain_ns(
-        future_count(priors, u64::from(observed.entries)),
-        saved,
-        outlay,
-    ) as i64
-}
-
-/// The net gain in ns of a b-jit body of `observed`: stencil code at `base_body_share` per
-/// bytecode behind the same `body_entry_ns` entry a u-jit body pays, stitched in microseconds on the program's thread,
-/// so neither a plan nor a compile is charged (`Tiers::amortizing_instructions`' `Tier::Base`).
-pub(crate) fn base_net_ns(priors: &Priors, observed: &Observed) -> i64 {
-    let saved = entry_work_ns(priors, priors.base_body_share, observed)
-        .saturating_sub(priors.body_entry_ns);
-    net_gain_ns(future_count(priors, u64::from(observed.entries)), saved, 0) as i64
-}
-
 /// The tier the model picks for a function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pick {
@@ -166,107 +105,6 @@ pub(crate) enum Pick {
     Base,
     /// u-jit: its net gain is positive, and it saves more per entry than a b-jit body would.
     Ultra,
-}
-
-/// The pick from the u-jit body's net gain `ultra` and, where the mode runs b-jit too, the
-/// b-jit body's net gain and each body's saving per entry (`base`: net, b-jit saving, u-jit
-/// saving). A function whose u-jit body would save no more per entry than its b-jit body takes
-/// b-jit for good, once that pays. Any other weighs u-jit against the interpreter alone: a body,
-/// unlike a loop region (`loop_model::promotes`), is never promoted from b-jit to u-jit, so the
-/// b-jit body it would wait beside is never built, and waiting for u-jit to get ahead of it only
-/// leaves the function interpreted the longer.
-pub(crate) fn pick(ultra: i64, base: Option<(i64, i64, i64)>) -> Pick {
-    match base {
-        Some((net, base_saving, ultra_saving)) if base_saving >= ultra_saving => {
-            if net > 0 {
-                Pick::Base
-            } else {
-                Pick::Interpreter
-            }
-        }
-        _ if ultra > 0 => Pick::Ultra,
-        _ => Pick::Interpreter,
-    }
-}
-
-/// What the model picks for `observed`, whose u-jit plan is made already unless `unplanned` (its
-/// plan is then charged too). Where `tiers` admits every eligible compile (`Tiers::admits_all`,
-/// the floor row), it picks u-jit.
-pub(crate) fn decide(
-    tiers: &Tiers,
-    observed: &Observed,
-    unplanned: bool,
-    diagnostics: bool,
-) -> Pick {
-    let priors = &tiers.priors;
-    let plan = if unplanned { priors.plan_ns_per_ir } else { 0 };
-    let net = net_planned_ns(
-        priors,
-        priors.body_share,
-        (plan, priors.compile_ns_per_ir),
-        compile_wall_permille(priors),
-        observed,
-    );
-    // In the default mode b-jit is the tier below u-jit: a function u-jit would not beat per entry takes it.
-    let base = crate::compiled::admission::tier_runs(&[crate::compiled::admission::Tier::Base])
-        .then(|| {
-            (
-                base_net_ns(priors, observed),
-                saved_per_entry(
-                    priors,
-                    priors.base_body_share,
-                    priors.body_entry_ns,
-                    observed,
-                ),
-                saved_per_entry(
-                    priors,
-                    priors.body_share,
-                    ultra_entry_ns(priors, observed),
-                    observed,
-                ),
-            )
-        });
-    let picked = if tiers.admits_all {
-        Pick::Ultra
-    } else {
-        pick(net, base)
-    };
-    if diagnostics {
-        shadow_log(priors, observed, net, base.map(|(net, ..)| net), picked);
-    }
-    picked
-}
-
-/// Whether the u-jit body `decide` admitted for `observed` compiles quick (`CompileLevel::Quick`):
-/// where the entries to come gain more from its cheaper compile than they lose to its slower code
-/// (`Priors::quick_body_share`, `quick_compile_permille`). A body entered many times takes the
-/// optimizing compile; one compiled quick moves to it once its entries repay that (`optimizes`).
-pub(crate) fn compiles_quick(tiers: &Tiers, observed: &Observed, unplanned: bool) -> bool {
-    !tiers.admits_all && quick_ahead(&tiers.priors, observed, unplanned)
-}
-
-/// `compiles_quick` under `priors`.
-fn quick_ahead(priors: &Priors, observed: &Observed, unplanned: bool) -> bool {
-    let plan = if unplanned { priors.plan_ns_per_ir } else { 0 };
-    let wall = compile_wall_permille(priors);
-    let optimized = net_planned_ns(
-        priors,
-        priors.body_share,
-        (plan, priors.compile_ns_per_ir),
-        wall,
-        observed,
-    );
-    let quick = net_planned_ns(
-        priors,
-        priors.quick_body_share,
-        (
-            plan,
-            priors.compile_ns_per_ir * priors.quick_compile_permille / PER_MILLE,
-        ),
-        wall,
-        observed,
-    );
-    quick > optimized
 }
 
 /// Whether a body compiled quick moves to an optimizing compile after `observed.entries` entries
@@ -314,23 +152,6 @@ pub(crate) fn admits(
     diagnostics: bool,
 ) -> bool {
     decide(tiers, observed, unplanned, diagnostics) == Pick::Ultra
-}
-
-/// The decision under `QUENCH_TRACE=js-jit`.
-fn shadow_log(priors: &Priors, observed: &Observed, net: i64, base: Option<i64>, picked: Pick) {
-    let pick = match picked {
-        Pick::Ultra => "u-jit",
-        Pick::Base => "b-jit",
-        Pick::Interpreter => "interp",
-    };
-    eprintln!(
-        "QUENCH_TIER_MODEL entries={} ir={} region_runs={} compile_ns_per_ir={} net_ns={net} base_net_ns={} pick={pick}",
-        observed.entries,
-        observed.ir,
-        observed.region_runs,
-        priors.compile_ns_per_ir,
-        base.map_or(String::from("-"), |base| base.to_string())
-    );
 }
 
 #[cfg(test)]
