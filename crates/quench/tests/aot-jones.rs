@@ -91,18 +91,10 @@ fn engine_fallback_builds_the_declined_program() {
 #[test]
 fn pure_richards_program_writes_its_image() {
     let directory = directory("richards");
-    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../quench-bench/js-engine-benchmark/v8-v7");
     let entry = directory.join("richards.js");
     let output = directory.join("richards");
     let report_path = directory.join("report.json");
-    let runner = "var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(n+\": \"+s)},NotifyError:function(n,e){r.push(\"ERR \"+n+\" \"+e)},NotifyScore:function(s){r.push(\"Score \"+s)}});console.log(r.join(\"\\n\"));\n";
-    let source = [
-        fs::read_to_string(format!("{suite}/base.js")).unwrap(),
-        fs::read_to_string(format!("{suite}/richards.js")).unwrap(),
-        runner.to_owned(),
-    ]
-    .concat();
-    fs::write(&entry, source).unwrap();
+    fs::write(&entry, richards_program()).unwrap();
     let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
         .arg(&entry)
@@ -126,4 +118,16 @@ fn pure_richards_program_writes_its_image() {
         report["execution_mode"]
     );
     fs::remove_dir_all(directory).unwrap();
+}
+
+/// The richards benchmark as one program: the suite's base, the benchmark, and the stock runner.
+fn richards_program() -> String {
+    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../quench-bench/js-engine-benchmark/v8-v7");
+    let runner = "var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(n+\": \"+s)},NotifyError:function(n,e){r.push(\"ERR \"+n+\" \"+e)},NotifyScore:function(s){r.push(\"Score \"+s)}});console.log(r.join(\"\\n\"));\n";
+    [
+        fs::read_to_string(format!("{suite}/base.js")).unwrap(),
+        fs::read_to_string(format!("{suite}/richards.js")).unwrap(),
+        runner.to_owned(),
+    ]
+    .concat()
 }

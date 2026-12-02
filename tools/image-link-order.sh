@@ -23,7 +23,7 @@ cargo build --profile experiment -p quench-symbols --bin symbol-order >/dev/null
 images=()
 for program in tools/image-layout-corpus/*.js tools/image-layout-corpus/*.mjs; do
     name="$(basename "${program%.*}")"
-    env -u NODE_OPTIONS -u NODE_PATH QUENCH_KEEP_SYMBOLS=1 RUSTC_BOOTSTRAP=1 "$binary" compile "$program" -o "$work/images/$name" --profile experiment >/dev/null
+    env -u NODE_OPTIONS -u NODE_PATH QUENCH_KEEP_SYMBOLS=1 RUSTC_BOOTSTRAP=1 "$binary" compile "$program" -o "$work/images/$name" --profile experiment --engine-fallback
     printf 'a line\n' | (cd "$work" && env -i PATH="$PATH" HOME="$HOME" valgrind --tool=cachegrind --cache-sim=no --demangle=no \
         --cachegrind-out-file="$work/profiles/$name.out" "$work/images/$name" x y >/dev/null 2>&1 || true)
     images+=("$work/images/$name")

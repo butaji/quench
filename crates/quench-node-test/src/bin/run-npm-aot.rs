@@ -146,10 +146,7 @@ impl Options {
             .arg(entry)
             .arg("-o")
             .arg(binary)
-            .arg("--report")
-            .arg(report)
-            .arg("--profile")
-            .arg(&self.profile);
+            .arg("--report").arg(report).arg("--engine-fallback").arg("--profile").arg(&self.profile);
         if let Some(sdk) = &self.sdk_report {
             command.arg("--sdk-report").arg(sdk);
         }

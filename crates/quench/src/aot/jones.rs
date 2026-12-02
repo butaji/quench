@@ -4,7 +4,7 @@
 //! program is refused, and the reason names what the compiler could not lower.
 use super::{DependencyGraph, GraphRequirement, residual, strict};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{any::Any, panic::AssertUnwindSafe, path::Path};
 
 /// The gate's decision: the image it accepts, or why it refuses the program.
 pub(super) enum Verdict {
@@ -37,7 +37,30 @@ pub(super) fn decide(
             graph.files.len()
         )));
     }
-    if !residual::compile(entry, staged, work, report)? {
+    residual_verdict(entry, staged, work, report)
+}
+
+/// The residual step of `decide`: the residual image if every opcode lowers, else the refusal.
+/// A panic in the residual compiler is a refusal too, so a compiler bug never aborts the compile.
+fn residual_verdict(
+    entry: &Path,
+    staged: &Path,
+    work: &Path,
+    report: &mut Value,
+) -> Result<Verdict, String> {
+    let attempt = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        residual::compile(entry, staged, work, report)
+    }));
+    let compiled = match attempt {
+        Ok(result) => result?,
+        Err(payload) => {
+            return Ok(Verdict::Refused(format!(
+                "residual compiler panicked: {}",
+                panic_message(payload.as_ref())
+            )));
+        }
+    };
+    if !compiled {
         return Ok(Verdict::Refused(format!(
             "residual declined: {}",
             text(&report["residual"]["reason"])
@@ -53,6 +76,15 @@ pub(super) fn decide(
             Ok(Verdict::Residual)
         }
     }
+}
+
+/// The message a panic carried, or a placeholder when it carried none as text.
+fn panic_message(payload: &(dyn Any + Send)) -> &str {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("(no message)")
 }
 
 /// The reason a requirement the compile cannot resolve refuses the program.

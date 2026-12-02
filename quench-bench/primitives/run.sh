@@ -51,9 +51,9 @@ for f in $FIX; do
   [ -f "$DIR/$f.js" ] && [ -f "$DIR/$f.c" ] || { echo "no fixture $f" >&2; exit 2; }
   # Build time is an AOT bar: `quench compile` vs `cc -O2` on the twin (wall, warm toolchains on both sides: the
   # symbol-keeping image, profiled for the Jones residue check, is built first and warms the runtime library).
-  QUENCH_KEEP_SYMBOLS=1 XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aotsym" > "$W/$f.aot.log" 2>&1 || echo "aot (symbols) compile failed: $f (see $W/$f.aot.log)" >&2
+  QUENCH_KEEP_SYMBOLS=1 XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aotsym" --engine-fallback > "$W/$f.aot.log" 2>&1 || echo "aot (symbols) compile failed: $f (see $W/$f.aot.log)" >&2
   "$W/rss-run" "$W/$f.cbuild" cc -O2 -fno-tree-vectorize -fno-unroll-loops -o "$W/$f.cbin" "$DIR/$f.c" -lm || exit 2
-  "$W/rss-run" "$W/$f.aotbuild" env XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aot" >> "$W/$f.aot.log" 2>&1
+  "$W/rss-run" "$W/$f.aotbuild" env XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aot" --engine-fallback >> "$W/$f.aot.log" 2>&1
   [ -x "$W/$f.aot" ] || echo "aot compile failed: $f (see $W/$f.aot.log)" >&2
 done
 

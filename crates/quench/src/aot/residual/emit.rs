@@ -90,7 +90,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let mut leaders = leaders(&code);
         let catches = !module.program.function(bodies.origin(index)).handlers.is_empty();
         let this_object = matches!(kinds.this, Val::Object(_) | Val::Ref(_));
-        let fields = if std::env::var("QFWD_OFF").is_ok() { super::field_cache::FieldCache::off(code.len()) } else { super::field_cache::FieldCache::of(&code, &kinds.states, this_object, catches) };
+        let fields = super::field_cache::FieldCache::of(&code, &kinds.states, this_object, catches);
         // A handler starts a block: the landing of each call its range protects jumps there.
         for handler in &module.program.function(bodies.origin(index)).handlers {
             if let Some(leader) = leaders.get_mut(handler.target as usize) {

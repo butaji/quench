@@ -69,7 +69,7 @@ E="env XDG_CACHE_HOME=$WORK/xdg QUENCH_STARTUP_SNAPSHOT=off"
 # Compile both images once (AOT mode), the user's own command; each link is timed.
 for prog in one richards; do
   started=$(date +%s)
-  if ! $E "$Q" compile "$WORK/$prog.js" -o "$WORK/$prog.aot" > "$WORK/$prog.compile.log" 2>&1; then
+  if ! $E "$Q" compile "$WORK/$prog.js" -o "$WORK/$prog.aot" --engine-fallback > "$WORK/$prog.compile.log" 2>&1; then
     fail "G3 AOT compile of $prog (see $WORK/$prog.compile.log)"
   fi
   took=$(( $(date +%s) - started ))
