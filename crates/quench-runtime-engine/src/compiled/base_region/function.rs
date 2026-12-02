@@ -328,70 +328,22 @@ fn analyse(
     function: &Function,
     ending: Ending,
     stitched: &Stitched,
-    mut rows: Vec<Decoded>,
+    rows: Vec<Decoded>,
     span: &Span,
     reached: &Bits,
     (prototypes, shapes): (&[ClassProto], &[ShapeProto]),
 ) -> Result<Analysed, String> {
-    super::exact::promote(
-        function,
-        &spec.known.program.constants,
-        &stitched.origins,
-        &mut rows,
-    );
-    let kinds = row_kinds(region, &stitched.origins, spec.kinds);
-    typed_rows(region, &stitched.origins, spec.typed, &mut rows);
-    let seen = super::declared::seen(function, ending, spec.seen);
-    let (reprs, homes, webs, mut decoded) = analyze(
+    let (kinds, reprs, homes, webs, mut decoded) =
+        decode_rows(region, spec, function, ending, stitched, rows, span);
+    let stores = prove(
         span,
-        &rows,
-        (
-            widened_rows(&stitched.origins, &stitched.frames, spec.widened).as_slice(),
-            kinds.as_slice(),
-        ),
-        &seen,
-    );
-    feedback_admits(&mut decoded, &kinds, spec.known.fields);
-    let shaped: Vec<Register> = prototypes.iter().map(|proto| proto.register).collect();
-    // The entry seeds the direct objects it checks: the declared ones, and each shape-checked receiver (`Heap::Shape`).
-    let objects: Vec<Register> = super::declared::exact_objects(function, prototypes)
-        .into_iter()
-        .chain(shapes.iter().map(|proto| proto.register))
-        .collect();
-    let loops: Vec<Register> = shapes.iter().map(|proto| proto.register).collect();
-    let flat: Vec<Register> = shapes
-        .iter()
-        .filter(|proto| proto.flat)
-        .map(|proto| proto.register)
-        .collect();
-    // The slot-type proofs a row keeps (`Decoded::typed`) are settled before the receiver proofs, which an object read's
-    // destination joins (`proofs::typed_object`).
-    super::repr::keep_typed_reads(&homes, &mut decoded);
-    proofs::prove(
-        span,
-        &mut decoded,
         reached,
-        &objects,
-        &shaped,
-        &loops,
-        &flat,
+        function,
+        (prototypes, shapes),
+        &homes,
+        &mut decoded,
     );
-    // The run's stores word is checked at the entry where a store is admitted on it (`Heap::Stores`); a store that re-reads
-    // the word itself (`Decoded::recheck`) needs no entry test, and the stores after it are admitted by that test.
-    let stores = decoded.iter().any(|row| row.admitted && !row.recheck);
-    if ending == Ending::Region
-        && let Some(generic) = decoded
-            .iter()
-            .enumerate()
-            .find(|(k, row)| reached.contains(*k) && interprets(row))
-    {
-        return Err(format!(
-            "interprets in the loop: row {} {:?} origin {:?}",
-            generic.0,
-            generic.1.step,
-            stitched.origins.get(generic.0)
-        ));
-    }
+    check_interpreted(ending, stitched, reached, &decoded)?;
     let facts = entry_facts(
         spec,
         function,
@@ -412,6 +364,93 @@ fn analyse(
         stores,
         facts,
     })
+}
+
+/// The first phase of `analyse`: the rows' operand kinds, reprs, homes and webs over the span, with the rows
+/// the stitched origins and the declared feedback admit.
+fn decode_rows(
+    region: &LoopRegion,
+    spec: &BodySpec,
+    function: &Function,
+    ending: Ending,
+    stitched: &Stitched,
+    mut rows: Vec<Decoded>,
+    span: &Span,
+) -> (Vec<Option<OperandKinds>>, Reprs, Homes, Webs, Vec<Decoded>) {
+    super::exact::promote(
+        function,
+        &spec.known.program.constants,
+        &stitched.origins,
+        &mut rows,
+    );
+    let kinds = row_kinds(region, &stitched.origins, spec.kinds);
+    typed_rows(region, &stitched.origins, spec.typed, &mut rows);
+    let seen = super::declared::seen(function, ending, spec.seen);
+    let (reprs, homes, webs, mut decoded) = analyze(
+        span,
+        &rows,
+        (
+            widened_rows(&stitched.origins, &stitched.frames, spec.widened).as_slice(),
+            kinds.as_slice(),
+        ),
+        &seen,
+    );
+    feedback_admits(&mut decoded, &kinds, spec.known.fields);
+    (kinds, reprs, homes, webs, decoded)
+}
+
+/// The second phase of `analyse`: the receiver shapes and the stores the decoded rows prove over the span.
+/// Returns whether a store is admitted on the run's stores word.
+fn prove(
+    span: &Span,
+    reached: &Bits,
+    function: &Function,
+    (prototypes, shapes): (&[ClassProto], &[ShapeProto]),
+    homes: &Homes,
+    decoded: &mut Vec<Decoded>,
+) -> bool {
+    let shaped: Vec<Register> = prototypes.iter().map(|proto| proto.register).collect();
+    // The entry seeds the direct objects it checks: the declared ones, and each shape-checked receiver (`Heap::Shape`).
+    let objects: Vec<Register> = super::declared::exact_objects(function, prototypes)
+        .into_iter()
+        .chain(shapes.iter().map(|proto| proto.register))
+        .collect();
+    let loops: Vec<Register> = shapes.iter().map(|proto| proto.register).collect();
+    let flat: Vec<Register> = shapes
+        .iter()
+        .filter(|proto| proto.flat)
+        .map(|proto| proto.register)
+        .collect();
+    // The slot-type proofs a row keeps (`Decoded::typed`) are settled before the receiver proofs, which an object read's
+    // destination joins (`proofs::typed_object`).
+    super::repr::keep_typed_reads(homes, decoded);
+    proofs::prove(span, decoded, reached, &objects, &shaped, &loops, &flat);
+    // The run's stores word is checked at the entry where a store is admitted on it (`Heap::Stores`); a store that re-reads
+    // the word itself (`Decoded::recheck`) needs no entry test, and the stores after it are admitted by that test.
+    decoded.iter().any(|row| row.admitted && !row.recheck)
+}
+
+/// A region that interprets a row in its loop is an error.
+fn check_interpreted(
+    ending: Ending,
+    stitched: &Stitched,
+    reached: &Bits,
+    decoded: &[Decoded],
+) -> Result<(), String> {
+    if ending == Ending::Region
+        && let Some(generic) = decoded
+            .iter()
+            .enumerate()
+            .find(|(k, row)| reached.contains(*k) && interprets(row))
+    {
+        return Err(format!(
+            "interprets in the loop: row {} {:?} origin {:?}",
+            generic.0,
+            generic.1.step,
+            stitched.origins.get(generic.0)
+        ));
+    }
+    Ok(())
 }
 
 /// The facts a body keeps once its rows are proved (`EntryFacts`): its invalidation and realm, the entry guards and Numbers
@@ -442,6 +481,40 @@ fn entry_facts(
         super::declared::entry_guards(function),
         super::declared::entry_numbers(function),
     );
+    let (entry_reads, number_held) = number_proofs(
+        span,
+        reached,
+        decoded,
+        (homes, webs),
+        kinds,
+        ending,
+        stitched,
+        &numbers,
+    );
+    assign_int_bounds(span, reached, decoded, (homes, webs), ending, stitched);
+    EntryFacts {
+        invalidation,
+        realm,
+        relies,
+        guards,
+        numbers,
+        entry_reads,
+        number_held,
+    }
+}
+
+/// The entry reads and the Number operands the entry proves, over the registers the entry keeps: the declared
+/// Numbers and the copied parameters and arguments of an inlined frame.
+fn number_proofs(
+    span: &Span,
+    reached: &Bits,
+    decoded: &[Decoded],
+    (homes, webs): (&Homes, &Webs),
+    kinds: &[Option<OperandKinds>],
+    ending: Ending,
+    stitched: &Stitched,
+    numbers: &[Register],
+) -> (super::numbers::EntryReads, Vec<bool>) {
     let kept: Vec<Register> = numbers
         .iter()
         .copied()
@@ -465,6 +538,18 @@ fn entry_facts(
         ending,
         &stitched.entries,
     );
+    (entry_reads, number_held)
+}
+
+/// Stores each row's proven int bounds, over the span.
+fn assign_int_bounds(
+    span: &Span,
+    reached: &Bits,
+    decoded: &mut [Decoded],
+    (homes, webs): (&Homes, &Webs),
+    ending: Ending,
+    stitched: &Stitched,
+) {
     let ints = numbers::proven_int_operands(
         span,
         decoded,
@@ -477,15 +562,36 @@ fn entry_facts(
     for (row, (int_a, int_b)) in decoded.iter_mut().zip(ints) {
         (row.int_a, row.int_b) = (int_a, int_b);
     }
-    EntryFacts {
-        invalidation,
-        realm,
-        relies,
-        guards,
-        numbers,
-        entry_reads,
-        number_held,
+}
+
+/// The rows a body's span reaches, and the rows themselves: an unreached row is a leave. An image body whose first
+/// record leaves is refused, since the lane's interpreter would run it.
+fn reached_rows(
+    stitched_rows: &mut Vec<Decoded>,
+    span: &Span,
+    ending: Ending,
+    helpers: LaneHelpers,
+) -> Result<(Vec<Decoded>, Bits), String> {
+    let reached = reachable(span, stitched_rows)?;
+    // An image body covers every function of its program: one whose first record leaves runs it in the lane's interpreter.
+    if ending == Ending::Body
+        && stitched_rows[0].step == Some(Step::Leave)
+        && helpers != LaneHelpers::Ahead
+    {
+        return Err("first instruction leaves".to_string());
     }
+    let rows = std::mem::take(stitched_rows)
+        .into_iter()
+        .enumerate()
+        .map(|(k, row)| {
+            if !reached.contains(k) {
+                Decoded::step(Step::Leave, None)
+            } else {
+                row
+            }
+        })
+        .collect();
+    Ok((rows, reached))
 }
 
 fn assemble(
@@ -515,25 +621,7 @@ fn assemble(
     );
     let scratch = scratch(&stitched.rows, spec.registers);
     let span = Span::of(region, stitched.rows.len(), &stitched.live);
-    let reached = reachable(&span, &stitched.rows)?;
-    // An image body covers every function of its program: one whose first record leaves runs it in the lane's interpreter.
-    if ending == Ending::Body
-        && stitched.rows[0].step == Some(Step::Leave)
-        && helpers != LaneHelpers::Ahead
-    {
-        return Err("first instruction leaves".to_string());
-    }
-    let rows: Vec<Decoded> = std::mem::take(&mut stitched.rows)
-        .into_iter()
-        .enumerate()
-        .map(|(k, row)| {
-            if !reached.contains(k) {
-                Decoded::step(Step::Leave, None)
-            } else {
-                row
-            }
-        })
-        .collect();
+    let (rows, reached) = reached_rows(&mut stitched.rows, &span, ending, helpers)?;
     let proof = analyse(
         region,
         spec,
