@@ -1167,6 +1167,8 @@ pub(super) fn transfer(
             kind if kind.truth().is_some() => Ok(None),
             // A word's truthiness is whether it is an address, not `null` (`closed`'s truthiness of a word).
             kind if kind.is_pointer() => Ok(None),
+            // A number's is whether it is neither 0 nor NaN (an absent int32's NaN reads falsy, as `undefined` and `null` do).
+            kind if kind.held_rank().is_some() => Ok(None),
             other => Err(format!("a branch on {other:?}")),
         };
     }

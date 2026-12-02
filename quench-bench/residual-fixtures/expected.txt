@@ -36,3 +36,4 @@ number_text.js 10|0|=node|aot
 char_codes.js 10|0|=node|aot
 booleans.js 10|0|=node|aot
 strings.js 10|0|=node|aot
+number_truth.js 10|0|=node|aot
