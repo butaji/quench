@@ -171,7 +171,6 @@ impl WideInstruction {
 macro_rules! layout_accessors {
     ($instruction:ty) => {
         impl $instruction {
-            pub fn field_value(self, field: InstructionField) -> u16 {
             pub(crate) fn effect(self) -> Effect {
                 let mut effect = self.op().effect();
                 if self.writes_current_this() {
@@ -189,6 +188,7 @@ macro_rules! layout_accessors {
                 effect.contains(Effect::WRITES_HEAP) || effect.contains(Effect::THROWS)
             }
 
+            pub fn field_value(self, field: InstructionField) -> u16 {
                 match field {
                     InstructionField::A => self.a(),
                     InstructionField::B => self.b(),

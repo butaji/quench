@@ -1291,6 +1291,16 @@ impl<W, P> Operation<W, P> {
             Self::Protocol {
                 step: Protocol::Class(protocol_classes::ClassStep::DefineField { atom, site }),
                 operands: [Some(value), Some(object)],
+                ..
+            } if plans.store_plan(site).is_some() => Self::SetField {
+                value,
+                base: Some(object),
+                atom,
+                site,
+                strict: true,
+            },
+            other => other,
+        }
     }
 
     /// The operation under the frame's proof `resumes` that an `await` resumes at once with the value it awaits
@@ -1306,16 +1316,6 @@ impl<W, P> Operation<W, P> {
             } if resumes => Self::Move {
                 destination,
                 source: value,
-            },
-            other => other,
-        }
-                ..
-            } if plans.store_plan(site).is_some() => Self::SetField {
-                value,
-                base: Some(object),
-                atom,
-                site,
-                strict: true,
             },
             other => other,
         }
