@@ -320,41 +320,29 @@ fn captured_identities(sites: &Sites, region: &LoopRegion) -> Vec<(u16, u64)> {
     identities
 }
 
+/// The inputs the proof phases of a body's rows share: the region and its spec, the function and its ending, the
+/// stitched rows, and the span with the rows it reaches.
+struct Proofs<'a> {
+    region: &'a LoopRegion,
+    spec: &'a BodySpec<'a>,
+    function: &'a Function,
+    ending: Ending,
+    stitched: &'a Stitched,
+    span: &'a Span<'a>,
+    reached: &'a Bits,
+}
+
 /// Decodes the stitched rows, and proves the operand types, receiver shapes and stores of the decoded rows over the span
 /// (`analyze`, `proofs::prove`); a region that interprets a row in its loop is an error.
 fn analyse(
-    region: &LoopRegion,
-    spec: &BodySpec,
-    function: &Function,
-    ending: Ending,
-    stitched: &Stitched,
+    ctx: &Proofs<'_>,
     rows: Vec<Decoded>,
-    span: &Span,
-    reached: &Bits,
     (prototypes, shapes): (&[ClassProto], &[ShapeProto]),
 ) -> Result<Analysed, String> {
-    let (kinds, reprs, homes, webs, mut decoded) =
-        decode_rows(region, spec, function, ending, stitched, rows, span);
-    let stores = prove(
-        span,
-        reached,
-        function,
-        (prototypes, shapes),
-        &homes,
-        &mut decoded,
-    );
-    check_interpreted(ending, stitched, reached, &decoded)?;
-    let facts = entry_facts(
-        spec,
-        function,
-        ending,
-        stitched,
-        span,
-        reached,
-        &mut decoded,
-        (&homes, &webs),
-        &kinds,
-    );
+    let (kinds, reprs, homes, webs, mut decoded) = decode_rows(ctx, rows);
+    let stores = prove(ctx, (prototypes, shapes), &homes, &mut decoded);
+    check_interpreted(ctx, &decoded)?;
+    let facts = entry_facts(ctx, (&homes, &webs), &mut decoded, &kinds);
     Ok(Analysed {
         decoded,
         kinds,
@@ -369,25 +357,21 @@ fn analyse(
 /// The first phase of `analyse`: the rows' operand kinds, reprs, homes and webs over the span, with the rows
 /// the stitched origins and the declared feedback admit.
 fn decode_rows(
-    region: &LoopRegion,
-    spec: &BodySpec,
-    function: &Function,
-    ending: Ending,
-    stitched: &Stitched,
+    ctx: &Proofs<'_>,
     mut rows: Vec<Decoded>,
-    span: &Span,
 ) -> (Vec<Option<OperandKinds>>, Reprs, Homes, Webs, Vec<Decoded>) {
+    let (spec, stitched) = (ctx.spec, ctx.stitched);
     super::exact::promote(
-        function,
+        ctx.function,
         &spec.known.program.constants,
         &stitched.origins,
         &mut rows,
     );
-    let kinds = row_kinds(region, &stitched.origins, spec.kinds);
-    typed_rows(region, &stitched.origins, spec.typed, &mut rows);
-    let seen = super::declared::seen(function, ending, spec.seen);
+    let kinds = row_kinds(ctx.region, &stitched.origins, spec.kinds);
+    typed_rows(ctx.region, &stitched.origins, spec.typed, &mut rows);
+    let seen = super::declared::seen(ctx.function, ctx.ending, spec.seen);
     let (reprs, homes, webs, mut decoded) = analyze(
-        span,
+        ctx.span,
         &rows,
         (
             widened_rows(&stitched.origins, &stitched.frames, spec.widened).as_slice(),
@@ -402,16 +386,14 @@ fn decode_rows(
 /// The second phase of `analyse`: the receiver shapes and the stores the decoded rows prove over the span.
 /// Returns whether a store is admitted on the run's stores word.
 fn prove(
-    span: &Span,
-    reached: &Bits,
-    function: &Function,
+    ctx: &Proofs<'_>,
     (prototypes, shapes): (&[ClassProto], &[ShapeProto]),
     homes: &Homes,
     decoded: &mut Vec<Decoded>,
 ) -> bool {
     let shaped: Vec<Register> = prototypes.iter().map(|proto| proto.register).collect();
     // The entry seeds the direct objects it checks: the declared ones, and each shape-checked receiver (`Heap::Shape`).
-    let objects: Vec<Register> = super::declared::exact_objects(function, prototypes)
+    let objects: Vec<Register> = super::declared::exact_objects(ctx.function, prototypes)
         .into_iter()
         .chain(shapes.iter().map(|proto| proto.register))
         .collect();
@@ -424,30 +406,33 @@ fn prove(
     // The slot-type proofs a row keeps (`Decoded::typed`) are settled before the receiver proofs, which an object read's
     // destination joins (`proofs::typed_object`).
     super::repr::keep_typed_reads(homes, decoded);
-    proofs::prove(span, decoded, reached, &objects, &shaped, &loops, &flat);
+    proofs::prove(
+        ctx.span,
+        decoded,
+        ctx.reached,
+        &objects,
+        &shaped,
+        &loops,
+        &flat,
+    );
     // The run's stores word is checked at the entry where a store is admitted on it (`Heap::Stores`); a store that re-reads
     // the word itself (`Decoded::recheck`) needs no entry test, and the stores after it are admitted by that test.
     decoded.iter().any(|row| row.admitted && !row.recheck)
 }
 
 /// A region that interprets a row in its loop is an error.
-fn check_interpreted(
-    ending: Ending,
-    stitched: &Stitched,
-    reached: &Bits,
-    decoded: &[Decoded],
-) -> Result<(), String> {
-    if ending == Ending::Region
+fn check_interpreted(ctx: &Proofs<'_>, decoded: &[Decoded]) -> Result<(), String> {
+    if ctx.ending == Ending::Region
         && let Some(generic) = decoded
             .iter()
             .enumerate()
-            .find(|(k, row)| reached.contains(*k) && interprets(row))
+            .find(|(k, row)| ctx.reached.contains(*k) && interprets(row))
     {
         return Err(format!(
             "interprets in the loop: row {} {:?} origin {:?}",
             generic.0,
             generic.1.step,
-            stitched.origins.get(generic.0)
+            ctx.stitched.origins.get(generic.0)
         ));
     }
     Ok(())
@@ -457,41 +442,28 @@ fn check_interpreted(
 /// its rows rely on (a declared Number's rows rely on its entry guard, and an inlined frame's copies run at a leave), and
 /// the operand proofs over the span, whose int bounds the rows take.
 fn entry_facts(
-    spec: &BodySpec,
-    function: &Function,
-    ending: Ending,
-    stitched: &Stitched,
-    span: &Span,
-    reached: &Bits,
-    decoded: &mut [Decoded],
+    ctx: &Proofs<'_>,
     (homes, webs): (&Homes, &Webs),
+    decoded: &mut [Decoded],
     kinds: &[Option<OperandKinds>],
 ) -> EntryFacts {
+    let (spec, stitched) = (ctx.spec, ctx.stitched);
     let invalidation = spec.known.invalidation.filter(|_| {
         decoded.iter().any(Decoded::holds_stable) && decoded.iter().any(Decoded::makes_calls)
     });
     // A body proves the realm it was compiled in at its entry, whatever it folds: a program shared by
     // realms enters it only in that one, so a realm switch need not retire it (`LaneMethod::realm_bound`).
-    let realm = (ending == Ending::Body || !stitched.frames.is_empty())
+    let realm = (ctx.ending == Ending::Body || !stitched.frames.is_empty())
         .then_some(spec.realm)
         .flatten()
         .or_else(|| held_realm(decoded));
     let relies: Vec<bool> = decoded.iter().map(|row| row.relies).collect();
     let (guards, numbers) = (
-        super::declared::entry_guards(function),
-        super::declared::entry_numbers(function),
+        super::declared::entry_guards(ctx.function),
+        super::declared::entry_numbers(ctx.function),
     );
-    let (entry_reads, number_held) = number_proofs(
-        span,
-        reached,
-        decoded,
-        (homes, webs),
-        kinds,
-        ending,
-        stitched,
-        &numbers,
-    );
-    assign_int_bounds(span, reached, decoded, (homes, webs), ending, stitched);
+    let (entry_reads, number_held) = number_proofs(ctx, decoded, (homes, webs), kinds, &numbers);
+    assign_int_bounds(ctx, decoded, (homes, webs));
     EntryFacts {
         invalidation,
         realm,
@@ -506,58 +478,48 @@ fn entry_facts(
 /// The entry reads and the Number operands the entry proves, over the registers the entry keeps: the declared
 /// Numbers and the copied parameters and arguments of an inlined frame.
 fn number_proofs(
-    span: &Span,
-    reached: &Bits,
+    ctx: &Proofs<'_>,
     decoded: &[Decoded],
     (homes, webs): (&Homes, &Webs),
     kinds: &[Option<OperandKinds>],
-    ending: Ending,
-    stitched: &Stitched,
     numbers: &[Register],
 ) -> (super::numbers::EntryReads, Vec<bool>) {
     let kept: Vec<Register> = numbers
         .iter()
         .copied()
         .chain(
-            stitched
+            ctx.stitched
                 .copies
                 .iter()
                 .flatten()
                 .flat_map(|&(param, arg)| [param, arg]),
         )
         .collect();
-    let entry_reads = numbers::entry_reads(span, decoded, homes, kinds, &kept);
+    let entry_reads = numbers::entry_reads(ctx.span, decoded, homes, kinds, &kept);
     let number_held = numbers::proven_operands(
-        span,
+        ctx.span,
         decoded,
-        reached,
+        ctx.reached,
         homes,
         webs,
         &entry_reads,
         kinds,
-        ending,
-        &stitched.entries,
+        ctx.ending,
+        &ctx.stitched.entries,
     );
     (entry_reads, number_held)
 }
 
 /// Stores each row's proven int bounds, over the span.
-fn assign_int_bounds(
-    span: &Span,
-    reached: &Bits,
-    decoded: &mut [Decoded],
-    (homes, webs): (&Homes, &Webs),
-    ending: Ending,
-    stitched: &Stitched,
-) {
+fn assign_int_bounds(ctx: &Proofs<'_>, decoded: &mut [Decoded], (homes, webs): (&Homes, &Webs)) {
     let ints = numbers::proven_int_operands(
-        span,
+        ctx.span,
         decoded,
-        reached,
+        ctx.reached,
         homes,
         webs,
-        ending,
-        &stitched.entries,
+        ctx.ending,
+        &ctx.stitched.entries,
     );
     for (row, (int_a, int_b)) in decoded.iter_mut().zip(ints) {
         (row.int_a, row.int_b) = (int_a, int_b);
@@ -622,17 +584,16 @@ fn assemble(
     let scratch = scratch(&stitched.rows, spec.registers);
     let span = Span::of(region, stitched.rows.len(), &stitched.live);
     let (rows, reached) = reached_rows(&mut stitched.rows, &span, ending, helpers)?;
-    let proof = analyse(
+    let ctx = Proofs {
         region,
         spec,
         function,
         ending,
-        &stitched,
-        rows,
-        &span,
-        &reached,
-        (&prototypes, &shapes),
-    )?;
+        stitched: &stitched,
+        span: &span,
+        reached: &reached,
+    };
+    let proof = analyse(&ctx, rows, (&prototypes, &shapes))?;
     let proven_args = argument_proofs(function, &spec.known.program.constants, &proof, &span);
     let identities = captured_identities(&sites, region);
     let chain_holders = std::cell::RefCell::new(Vec::new());

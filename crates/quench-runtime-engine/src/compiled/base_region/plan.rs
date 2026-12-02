@@ -315,6 +315,14 @@ fn heap_plan(
         b,
         entry,
     };
+    if let Some(run) = holder_arms::holder_run(
+        decoded,
+        base_rows::stencil(row)?,
+        pc,
+        dst_hole | a_hole << numeric::site_bits::SITE_OBJECT_AT,
+    )? {
+        return Ok(run);
+    }
     let planned = planned_heap_row(decoded, homes, row, holes, pc)?;
     ic_plan(
         decoded,
@@ -640,6 +648,8 @@ mod fallback;
 #[path = "plan/numbers.rs"]
 mod numbers;
 use self::fallback::*;
+#[path = "plan/holder_arms.rs"]
+mod holder_arms;
 use self::numbers::*;
 #[path = "plan/ic.rs"]
 mod ic;

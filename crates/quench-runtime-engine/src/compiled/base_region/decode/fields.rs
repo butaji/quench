@@ -92,6 +92,14 @@ fn cached_read(
     dst: Register,
 ) -> Decoded {
     let folded = folded_at(known, second, first);
+    if let (Some(object), None, None) = (object, second, folded)
+        && let Some(arms) = holder_arms(known, first)
+    {
+        return Decoded {
+            holder_arms: Some(arms),
+            ..Decoded::heap(Heap::IcGetHolder, Some(dst), Some(Source::Register(object)), None)
+        };
+    }
     let heap = read_heap(object, second, folded.is_some());
     let hole = entry_offset(first)
         | second.map_or(0, |second| {
@@ -296,6 +304,28 @@ fn ic_hole(load: crate::compiled::object_slots::NativeFieldLoad) -> u64 {
         | (u64::from(load.slot)
             * quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as u64)
             << u32::BITS
+}
+
+/// The receivers of a polymorphic read at cache `site` that every load answers from the receiver's prototype
+/// (`HolderArms`): each load's receiver shape, holder shape and slot. A receiver whose prototype is not of the holder's
+/// shape (a holder further up the chain) fails its arm's compare and the read leaves, so no chain depth is assumed.
+fn holder_arms(known: Known, site: u16) -> Option<HolderArms> {
+    let loads = known.reads?(site);
+    let size = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as u64;
+    let arms = loads
+        .iter()
+        .map(|load| {
+            let holder = load
+                .holder
+                .filter(|_| !load.function_shape && !load.raw_double)?;
+            Some(HolderArm {
+                shape: load.shape,
+                holder,
+                offset: u64::from(load.slot) * size,
+            })
+        })
+        .collect::<Option<Vec<HolderArm>>>()?;
+    HolderArms::of(&arms)
 }
 
 /// The observed type of the own slot cache `site` stores to, where it proves exactly one own load.

@@ -59,7 +59,7 @@ pub(crate) fn relation_kind(relation: quench_runtime::vm::operations::NumberRela
 }
 
 pub(crate) mod decoded;
-pub(crate) use decoded::{Decoded, Folded, Source};
+pub(crate) use decoded::{Decoded, Folded, HolderArm, HolderArms, Source};
 
 /// The Number a function's constant table holds at an index: the caller's for a region's own
 /// instructions, the callee's for an inlined body (`inline_plan`).
