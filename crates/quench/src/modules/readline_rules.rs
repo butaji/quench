@@ -4,6 +4,10 @@
 //! where the line-feed and carriage-return bytes never occur inside a UTF-8 sequence) and returns
 //! ranges.
 
+/// The line feed and carriage return as bytes, for the residual support (`line_ending` over bytes).
+pub(crate) const BYTE_LINE_FEED: u8 = b'\n';
+pub(crate) const BYTE_CARRIAGE_RETURN: u8 = b'\r';
+
 /// The ranges of the first line ending in `units` at or after `from`: `(start, next)`, where
 /// the line's text ends at `start` and the next line begins at `next`.
 pub(crate) fn line_ending<Unit: Copy + PartialEq>(

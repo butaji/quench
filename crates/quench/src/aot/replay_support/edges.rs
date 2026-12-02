@@ -3,6 +3,7 @@
 //! writes. Each is a function the image's lowering names by its
 //! symbol; the link keeps the rows it names and drops the rest.
 use super::number_text::DECIMAL_BASE;
+use super::readline_rules;
 
 /// The longest executable path `process.argv[0]` holds.
 const PATH_BYTES: usize = 4096;
@@ -66,6 +67,39 @@ const STANDARD_INPUT: i32 = 0;
 pub unsafe extern "C" fn quench_input_read(buffer: *mut u8, capacity: usize) -> isize {
     // SAFETY: the caller's contract.
     unsafe { super::system::read(STANDARD_INPUT, buffer, capacity) }
+}
+
+/// The first line ending in the `length` bytes at `buffer` from index `from` (`readline_rules`): the
+/// index where that line's text ends, in `end`, and where the next line begins, in `next`; 1 when a
+/// line ending is found, 0 when none is.
+///
+/// # Safety
+/// `buffer` must address `length` readable bytes; `end` and `next` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_line_end(
+    buffer: *const u8,
+    length: usize,
+    from: usize,
+    end: *mut usize,
+    next: *mut usize,
+) -> i32 {
+    // SAFETY: the caller's contract.
+    let bytes = unsafe { core::slice::from_raw_parts(buffer, length) };
+    let found = readline_rules::line_ending(
+        bytes,
+        from,
+        readline_rules::BYTE_LINE_FEED,
+        readline_rules::BYTE_CARRIAGE_RETURN,
+    );
+    let Some((line_end, line_next)) = found else {
+        return 0;
+    };
+    // SAFETY: the caller's contract.
+    unsafe {
+        *end = line_end;
+        *next = line_next;
+    }
+    1
 }
 
 /// The Number of the `length` bytes at `text` (`+text`), NaN for null (`+undefined`).

@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 30] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 31] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -58,6 +58,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 30] = [
     ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
     ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
     ("quench_input_read", &[T::P, T::I64], &[T::I64]),
+    ("quench_line_end", &[T::P, T::I64, T::I64, T::P, T::P], &[T::I32]),
 ];
 
 /// An edge row by its index in `EDGES`.
