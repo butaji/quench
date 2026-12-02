@@ -627,22 +627,7 @@ impl InlineSite {
     ) -> Result<Self, Refused> {
         admit(shape, facts, callee, context)?;
         let base = Register::try_from(context.top).map_err(|_| Refused::Registers)?;
-        let site = unfold::Site {
-            result: shape.result,
-            this: shape.this,
-            window: shape.window,
-            argc: shape.argc,
-            base,
-        };
-        let unfolded = unfold::unfold(
-            unfold::Body {
-                code: callee.code,
-                registers: callee.registers,
-                homes: callee.homes,
-            },
-            site,
-        )
-        .map_err(Refused::from)?;
+        let unfolded = unfold_at(callee, shape, base)?;
         let mut emitter = Emitter {
             callee,
             base,
@@ -669,6 +654,30 @@ impl InlineSite {
             frame: frame(shape, callee, base),
         })
     }
+}
+
+/// The callee's body unfolded at the call `shape`, its registers based at `base` (`unfold::unfold`).
+fn unfold_at(
+    callee: &Callee,
+    shape: &CallShape,
+    base: Register,
+) -> Result<unfold::Unfolded, Refused> {
+    let site = unfold::Site {
+        result: shape.result,
+        this: shape.this,
+        window: shape.window,
+        argc: shape.argc,
+        base,
+    };
+    unfold::unfold(
+        unfold::Body {
+            code: callee.code,
+            registers: callee.registers,
+            homes: callee.homes,
+        },
+        site,
+    )
+    .map_err(Refused::from)
 }
 
 impl From<unfold::Refused> for Refused {
