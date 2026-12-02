@@ -559,7 +559,7 @@ impl Val {
                     (Some((a, x)), Some((b, y))) if !a.is_empty() || !b.is_empty() => {
                         super::union::nullable(a, b, x || y)
                     }
-                    _ => Self::Top,
+                    _ => { if std::env::var_os("QUENCH_DBG_TOP").is_some() { eprintln!("DBG_TOP {left:?} JOIN {right:?}"); } Self::Top },
                 },
             },
         }
@@ -603,10 +603,8 @@ fn number_optional(left: &Val, right: &Val) -> Option<Val> {
     };
     let ((a_absent, a_null), (b_absent, b_null)) = (part(left)?, part(right)?);
     let numeric = |kind: &Val| kind.rank() == Some(RANK_NUMBER) || matches!(kind, Val::NumberOptional(_));
-    if !(a_absent || b_absent) || !(numeric(left) || numeric(right)) {
-        return None;
-    }
-    Some(Val::NumberOptional(a_null || b_null))
+    ((a_absent || b_absent) && (numeric(left) || numeric(right)))
+        .then(|| Val::NumberOptional(a_null || b_null))
 }
 
 /// The most functions a closure set holds: its word's tag has three bits (`closed_code::CLOSURE_TAG_MASK`), 0 for none.

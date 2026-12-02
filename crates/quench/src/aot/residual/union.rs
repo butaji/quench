@@ -227,14 +227,22 @@ pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
             || (part.whole() && part == whole)
             // A hole of `new Array(n)` among objects is their word 0 (`Emitter::holes`).
             || (*part == Val::Undefined && matches!(whole, Val::Nullish(_) | Val::Union(_, true)))
-            // Among int32s or `undefined`, each is the binary64 the store widened it to, a hole NaN (`Val::Optional`).
-            || (matches!(whole, Val::Optional(..))
-                && (part.rank() == Some(super::kinds::RANK_INT32)
-                    || matches!(part, Val::Undefined | Val::Optional(..))))
-            // Among binary64s or `undefined`, each is a binary64 (its hole NaN, `Val::NumberOptional`).
-            || (matches!(whole, Val::NumberOptional(_))
-                && (part.rank().is_some() || matches!(part, Val::Undefined | Val::Optional(..) | Val::NumberOptional(_))))
+            || holed(part, whole)
     })
+}
+
+/// Whether `part` is held as the hole-carrying `whole` is: an int32 or `undefined` of an `Optional`, a binary64 or
+/// `undefined` of a `NumberOptional`, each a binary64 with its hole NaN.
+fn holed(part: &Val, whole: &Val) -> bool {
+    match whole {
+        Val::Optional(..) => {
+            part.rank() == Some(super::kinds::RANK_INT32) || matches!(part, Val::Undefined | Val::Optional(..))
+        }
+        Val::NumberOptional(_) => {
+            part.rank().is_some() || matches!(part, Val::Undefined | Val::Optional(..) | Val::NumberOptional(_))
+        }
+        _ => false,
+    }
 }
 
 /// Every kind the solved functions and the facts hold, except the values the growing arrays hold (`Facts::grown`).
