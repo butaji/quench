@@ -275,6 +275,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// Goes to the instruction at `to` with the kinds `after`, widening what `to`'s kinds widen.
     fn enter(&mut self, after: &[Val], to: usize) -> Result<(), String> {
+        self.convert(after, to)?;
+        Ok(())
+    }
+
+    /// Writes the registers and locals of `after` as the kinds the instruction at `to` holds them (`enter` without the
+    /// jump), so a conditional at `to` may be emitted in place.
+    pub(super) fn convert(&mut self, after: &[Val], to: usize) -> Result<(), String> {
         let target = self
             .kinds
             .states
