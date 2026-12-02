@@ -786,7 +786,8 @@ pub(super) fn store_element(
     if facts.grown(site).is_some() {
         return Err("an element store into an array literal a push grows".into());
     }
-    let length = literal_length(cx.bodies, cx.facts, site).ok_or("an element store into no literal")?;
+    // This round's facts: a `new Array(n)` the same round constructs is already sized there.
+    let length = literal_length(cx.bodies, facts, site).ok_or("an element store into no literal")?;
     let (low, high) = match register(state, instruction.register_c())? {
         Val::Unset => return Ok(()),
         Val::Below(at, range) if at == site => (range.min.max(0) as usize, length.saturating_sub(1)),

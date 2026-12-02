@@ -667,15 +667,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         let cx = self.context();
         let operator = instruction.binary_operator();
-        let kinds = (
-            ops::numeric(
-                operator,
-                &kinds::operand(&cx, state, instruction.operand_b()).ok()?,
-            ),
-            ops::numeric(
-                operator,
-                &kinds::operand(&cx, state, instruction.operand_c()).ok()?,
-            ),
+        let kinds = ops::numeric_pair(
+            operator,
+            &kinds::operand(&cx, state, instruction.operand_b()).ok()?,
+            &kinds::operand(&cx, state, instruction.operand_c()).ok()?,
         );
         let constants = [
             ops::constant_number(&cx, instruction.operand_b()),

@@ -66,6 +66,28 @@ pub(super) fn number(
                 _ => (decoded, Val::Number),
             })
         }
+        // `a % b` of a dividend in `0..` and a divisor in `1..`: an int32 below both, never `-0` nor NaN.
+        NumberOperation::Remainder {
+            destination,
+            left,
+            right,
+            ..
+        } => {
+            let (dividend, divisor) = (range(kinds.0, constants[0])?, range(kinds.1, constants[1])?);
+            (dividend.min >= 0 && divisor.min >= 1 && dividend.fits_int32() && divisor.fits_int32()).then_some(())?;
+            let kind = Val::Int(IntRange::bounds(0, dividend.max.min(divisor.max - 1))?);
+            Some((
+                NumberOperation::Remainder {
+                    destination,
+                    left,
+                    right,
+                    domain: Domain::Int32,
+                    zero: NegativeZero::Ignore,
+                    divisor_nonzero: true,
+                },
+                kind,
+            ))
+        }
         NumberOperation::Bitwise { operation, .. } => {
             let kind = match folded_bitwise(operation, kinds, constants) {
                 Some(value) => Val::Int(IntRange::singleton(value)),
@@ -158,7 +180,7 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
     if *left == Val::Undefined || *right == Val::Undefined {
         return super::heap::pointer_comparison(operator, left, right);
     }
-    let (left, right) = (&numeric(operator, left), &numeric(operator, right));
+    let (left, right) = &numeric_pair(operator, left, right);
     let rank = left
         .rank()
         .zip(right.rank())
@@ -200,6 +222,21 @@ pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
         }
         kind => kind.clone(),
     }
+}
+
+/// The kinds binary operator `operator` reads its two operands as (`numeric`), where `+` of an int32 or `undefined`
+/// (`Val::Optional`) and a Number is a Number too: with no string or object on either side, ToPrimitive leaves both
+/// as they are and `+` adds (`undefined` NaN).
+pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val) {
+    let (left, right) = (numeric(operator, left), numeric(operator, right));
+    let adds = |kind: &Val, other: &Val| {
+        operator == B::Addition as u32
+            && matches!(kind, Val::Optional(_, false))
+            && !matches!(other, Val::Date | Val::Optional(_, true))
+            && numeric(B::Subtraction as u32, other).rank().is_some()
+    };
+    let as_number = |kind: Val, other: &Val| if adds(&kind, other) { Val::Number } else { kind };
+    (as_number(left.clone(), &right), as_number(right.clone(), &left))
 }
 
 /// The constant number `operand` names, if it is one.
@@ -881,7 +918,7 @@ fn binary(
     if left == Val::Unset || right == Val::Unset {
         return Ok(Val::Unset);
     }
-    let (left, right) = (numeric(operator, &left), numeric(operator, &right));
+    let (left, right) = numeric_pair(operator, &left, &right);
     if left.rank().is_some() && right.rank().is_some() {
         if comparison(operator, &left, &right).is_ok() {
             return Ok(Val::Boolean);
