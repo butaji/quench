@@ -418,7 +418,7 @@ impl Emitter<'_, '_> {
             return Ok(FieldAt::Known(None));
         }
         // A field of `this` a store made available is the stored pointer, with no load (`field_cache`).
-        if base == FieldBase::THIS && self.fields.available(pc, atom) {
+        if base == FieldBase::THIS && self.fields.available(pc, atom) && std::env::var("QFWD_NOREAD").is_err() {
             let var = self.vars.get(self.b, Key::Field(atom));
             let value = self.b.use_var(var);
             return Ok(FieldAt::Known(Some((value, Rep::Word))));

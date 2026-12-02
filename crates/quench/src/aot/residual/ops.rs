@@ -364,7 +364,8 @@ pub(super) fn value(
             register(state, instruction.register_b())?,
         )?,
         Op::IncDec => inc_dec(state, instruction)?,
-        Op::Binary => binary(cx, pc, instruction, state)?,
+        // The specialized numeric rows (`NumericAdd`, `NumericMultiply`) are `Binary` of their operator.
+        Op::Binary | Op::NumericAdd | Op::NumericMultiply => binary(cx, pc, instruction, state)?,
         Op::LoadThis => cx.this.clone(),
         _ => host_value(cx, state, rels, instruction)?,
     })
@@ -377,7 +378,8 @@ fn union_element(cx: &Context<'_>, sites: &[(u32, u32)], key: Val) -> Result<Val
     match key {
         Val::Unset => Ok(Val::Unset),
         Val::Int(_) | Val::Number => {
-            Ok(super::union::union_values(cx.facts, sites)?.join(&Val::Undefined))
+            let values = super::union::union_values(cx.facts, sites)?;
+            Ok(values.join(&Val::Undefined))
         }
         other => Err(format!("an element of a union of arrays at {other:?}")),
     }

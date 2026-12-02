@@ -12,12 +12,12 @@ the pinned base.js + bench + the stock reporting runner; peak RSS is the engine'
 analogue's timed iterations. AOT rows also compare compile time: `quench compile` vs `cc -O2` wall, cold: no warm-up build, fresh empty cache.
 Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off.
 AOT must be a pure residual image (typed Jones optimality): each AOT table opens with a pure-residual row,
-read from the compile report (`--report`). By default (--pure-only) an image that falls back to the engine
-FAILS and its timed runs are skipped; a compile past COMPILE_TIMEOUT counts as an engine fallback.
---allow-fallback times such images anyway, still marked FAIL.
+read from the compile report (`--report`). `quench compile` refuses a program that is not pure, with the reason
+in the report (status "refused"); such a row FAILS and its timed runs are skipped. --allow-fallback passes
+`--engine-fallback`, so the engine image is built and timed anyway, still marked FAIL.
 Prints each bench's table as soon as it is done, and a Markdown table, with the build and run count, and writes it to WORK/board.md.
 """
-import argparse, json, os, re, shutil, signal, statistics, subprocess, sys, tempfile, time
+import argparse, json, os, re, shutil, statistics, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SUITE = os.path.join(ROOT, "quench-bench", "js-engine-benchmark", "v8-v7")
@@ -27,7 +27,6 @@ RUNNER = ('var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(
           'console.log(r.join("\\n"))')
 CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("BUN_OPTIONS", "NODE_OPTIONS", "QUENCH_TRACE")}
 V8_V7 = ["richards", "deltablue", "crypto", "raytrace", "earley-boyer", "regexp", "splay", "navier-stokes"]
-COMPILE_TIMEOUT = 180  # seconds: under --pure-only a compile this slow has fallen back to the engine build
 REASON_CHARS = 120  # longest decline reason printed in a note row
 WORK = None  # the run's work dir, set by main; fresh caches and image copies are made under it
 
@@ -118,52 +117,37 @@ def fresh_copy(image):
 
 
 PURE_REPLAY = "replay"
-DECLINE_TRACE = "aot-lanes"
-DECLINE_MARK = "QUENCH_RESIDUAL declined:"
-
-
-def declined(stderr):
-    """The residual compiler's decline reason in a traced compile's stderr, cut to REASON_CHARS."""
-    for line in stderr.decode(errors="replace").splitlines():
-        if DECLINE_MARK in line:
-            return line.split(DECLINE_MARK, 1)[1].strip()[:REASON_CHARS]
-    return None
-
-
-def compile_image(q, program, image, env, pure_only):
+def compile_image(q, program, image, env, allow_fallback):
     """Compiles `program` with `q` into `image`: (compiled, compile seconds, residual instructions, reason).
-    reason is None only for a pure residual image (execution_mode residual, Jones, no hand lowerings);
-    otherwise it says why not (decline reasons cut to REASON_CHARS; the hand list is kept whole).
-    pure_only caps the compile at COMPILE_TIMEOUT: an engine-fallback build runs far longer."""
+    reason is None only for a pure image (execution_mode replay, or residual with no hand lowerings);
+    otherwise it is the refusal or the engine fallback's decline reason, cut to REASON_CHARS.
+    allow_fallback adds --engine-fallback, so a program that is not pure still builds an engine image."""
     report_path = image + ".report.json"
+    command = [q, "compile", program, "-o", image, "--report", report_path]
+    if allow_fallback:
+        command.append("--engine-fallback")
     began = time.perf_counter()
-    child = subprocess.Popen([q, "compile", program, "-o", image, "--report", report_path], stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, env={**env, "QUENCH_TRACE": DECLINE_TRACE}, start_new_session=True)
-    try:
-        _, stderr = child.communicate(timeout=COMPILE_TIMEOUT if pure_only else None)
-    except subprocess.TimeoutExpired:
-        os.killpg(child.pid, signal.SIGKILL)  # the whole group: quench compile's cargo build included
-        _, stderr = child.communicate()
-        return False, None, None, declined(stderr) or "compile timeout (engine fallback)"
+    proc = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     seconds = time.perf_counter() - began
-    if child.returncode != 0:
-        err = stderr.decode(errors="replace").strip().splitlines()
-        return False, None, None, declined(stderr) or f"compile exit {child.returncode}: {err[-1] if err else ''}"[:REASON_CHARS]
     try:
         report = json.load(open(report_path))
     except (OSError, ValueError):
-        return True, seconds, None, "no compile report"
+        err = proc.stderr.decode(errors="replace").strip().splitlines()
+        return False, None, None, (f"compile exit {proc.returncode}: {err[-1] if err else ''}")[:REASON_CHARS]
     residual = report.get("residual") or {}
     instructions = residual.get("instructions")
+    if report.get("status") == "refused":
+        return False, None, instructions, report.get("reason", "refused")[:REASON_CHARS]
+    compiled = proc.returncode == 0
     # A program the build evaluates whole (console.log(1)) is its output replayed: no engine, nothing left to lower.
     if report.get("execution_mode") == PURE_REPLAY:
-        return True, seconds, instructions, None
+        return compiled, seconds, instructions, None
     if report.get("execution_mode") != "residual" or residual.get("status") != "image":
-        reason = residual.get("reason") or f"execution_mode {report.get('execution_mode', '-')}"
-        return True, seconds, instructions, reason[:REASON_CHARS]
+        declined = (report.get("engine_fallback") or {}).get("declined", "not pure")
+        return compiled, seconds, instructions, f"engine fallback: {declined}"[:REASON_CHARS]
     hand = (instructions or {}).get("hand") or {}
     reason = "hand lowerings: " + ", ".join(f"{op}:{n}" for op, n in sorted(hand.items())) if hand else None
-    return True, seconds, instructions, reason
+    return compiled, seconds, instructions, reason
 
 
 def shape_cell(instructions):
@@ -224,11 +208,8 @@ def main():
     ap.add_argument("--no-aot", action="store_true", help="skip the AOT vs C rows (no image links)")
     ap.add_argument("--aot-only", action="store_true", help="only the AOT vs C tables (skip no-jit and JIT)")
     ap.add_argument("--base", default=None, help="LABEL=PATH of a second Quench build shown beside the first")
-    ap.add_argument("--pure-only", dest="pure_only", action="store_true", default=True,
-                    help=f"default: an AOT image must be a pure residual image; an engine fallback FAILS, is not timed, "
-                         f"and its compile is capped at {COMPILE_TIMEOUT} s")
-    ap.add_argument("--allow-fallback", dest="pure_only", action="store_false",
-                    help="time engine-fallback images too (still FAIL) and do not cap the compile")
+    ap.add_argument("--allow-fallback", action="store_true",
+                    help="build engine-fallback images (--engine-fallback) and time them too, still marked FAIL")
     a = ap.parse_args()
     if a.aot_only and a.no_aot:
         ap.error("--aot-only and --no-aot are exclusive")
@@ -259,8 +240,8 @@ def main():
     start_q = {}
     for i, (label, q) in enumerate(builds if not a.no_aot else []):
         empty_image = os.path.join(work, f"empty{i}.aot")
-        compiled, _, _, reason = compile_image(q, empty, empty_image, fresh_env(env), a.pure_only)
-        timed = compiled and (reason is None or not a.pure_only)
+        compiled, _, _, reason = compile_image(q, empty, empty_image, fresh_env(env), a.allow_fallback)
+        timed = compiled and (reason is None or a.allow_fallback)
         start_q[label] = measure([empty_image], None, env, max(a.runs, 5), fresh_cache=True, fresh_copy_of=empty_image)[2] if timed else None
     start_c = measure([hello], None, None, max(a.runs, 5))[2]
     for bench in benches:
@@ -294,8 +275,8 @@ def main():
         build_c = c[2] if c else None
         for i, (label, q) in enumerate(builds if not a.no_aot else []):
             image = os.path.join(work, f"{bench}{i}.aot")
-            compiled, compile_q, instructions, reason = compile_image(q, program, image, fresh_env(env), a.pure_only)
-            timed = compiled and (reason is None or not a.pure_only)
+            compiled, compile_q, instructions, reason = compile_image(q, program, image, fresh_env(env), a.allow_fallback)
+            timed = compiled and (reason is None or a.allow_fallback)
             qa = measure([image], js_score, env, a.runs, fresh_cache=True, fresh_copy_of=image) if timed else (None, None, None, "")
             size_q = os.path.getsize(image) if compiled else None
             sq = start_q[label]

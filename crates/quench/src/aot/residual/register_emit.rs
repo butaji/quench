@@ -352,7 +352,7 @@ impl Emitter<'_, '_> {
                     self.index
                 )
             })?;
-        if let Some(atom) = self.fields.makes(pc) {
+        if let Some(atom) = self.fields.makes(pc).filter(|_| std::env::var("QFWD_NODEF").is_err()) {
             // The stored pointer is the field's word (`field_cache`): the variable the reads after it take.
             let slot = usize::from(instruction.register_a());
             let kind = state.get(slot).ok_or("a store past the frame")?.clone();

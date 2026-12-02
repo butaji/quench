@@ -141,6 +141,11 @@ impl FieldCache {
         }
     }
 
+    /// The forwarded fields, by atom: one key each.
+    pub(super) fn atoms(&self) -> &[u32] {
+        &self.keys
+    }
+
     /// The key index of the forwarded field `atom`, if it is one.
     pub(super) fn key(&self, atom: u32) -> Option<usize> {
         self.keys.binary_search(&atom).ok()

@@ -132,6 +132,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.b.append_block_params_for_function_params(entry);
         self.b.switch_to_block(entry);
         self.parameters(entry)?;
+        // Every forwarded field's variable is defined on entry, so no path reads it undefined.
+        for atom in self.fields.atoms().to_vec() {
+            let var = self.vars.get(self.b, Key::Field(atom));
+            let zero = code::constant(self.b, self.module.pointer, 0);
+            self.b.def_var(var, zero);
+        }
         if self.index == self.module.analysis.entry {
             self.edge_call(Edge::IgnoreSigpipe, &[]);
             // A program that catches registers its site table, which a throw reads for the handler (`unwind`).
@@ -576,7 +582,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// Calls the edge row `edge` with `arguments`: its results.
     /// Notes a call the emitter makes at the instruction being emitted: the field table must kill at it.
     pub(super) fn note_call(&mut self) {
-        if !self.fields.kills_at(self.at) {
+        // An allocation (a closure, an array, an object literal) runs no guest code and writes only what it makes.
+        let allocates = quench_runtime::staged::Allocation::decode(self.code[self.at], &[]).is_some();
+        if !allocates && !self.fields.kills_at(self.at) {
             self.call_unkilled = true;
         }
     }

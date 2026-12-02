@@ -405,7 +405,8 @@ fn emit_function(
     kinds: &FunctionKinds,
 ) -> Result<(ir::Function, Provenance), String> {
     match emit_with(module, data, context, index, kinds, true) {
-        Err(_) => emit_with(module, data, context, index, kinds, false),
+        // The aborted attempt may leave its builder context dirty: the retry starts from a fresh one.
+        Err(_) => emit_with(module, data, &mut FunctionBuilderContext::new(), index, kinds, false),
         emitted => emitted,
     }
 }

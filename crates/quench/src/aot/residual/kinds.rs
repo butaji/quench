@@ -1025,9 +1025,13 @@ fn enter(
         if caller != callee
             && (callee as usize) < program.function_count()
             && bodies.specializable(program, callee)
-            && !splits.contains(&split)
         {
-            splits.push(split);
+            // A split call takes its own copy of the callee: its arguments are that copy's, not the original's, so they
+            // do not join the original's parameters (the original's are the join over its unsplit callers).
+            if !splits.contains(&split) {
+                splits.push(split);
+            }
+            return Ok(false);
         }
     }
     let this = known.this.join(&this);
@@ -1294,9 +1298,6 @@ fn propagate(
             previous.as_ref().map(|_| &tables[next]),
         );
         let merged = merged(previous.as_deref(), state, next <= pc);
-        if std::env::var("QUENCH_DBG_FN").ok().and_then(|v| v.parse::<u32>().ok()) == Some(cx.function) && merged.get(8).is_some_and(|v| *v == Val::Top) {
-            eprintln!("DBG_FN from pc {pc} {instruction:?} to {next}: old {:?} incoming {:?}", previous.as_ref().and_then(|p| p.get(8)), state.get(8));
-        }
         if states[next].as_ref() != Some(&merged) || tables[next] != table {
             states[next] = Some(merged);
             tables[next] = table;
@@ -1555,6 +1556,7 @@ pub(super) fn present(kind: &Val) -> bool {
         kind,
         Val::Object(_)
             | Val::Array(..)
+            | Val::Arrays(_)
             | Val::Int(_)
             | Val::Number
             | Val::Text(_)
