@@ -208,18 +208,7 @@ fn wasm_rows(
     use quench_runtime::vm::jit_backend::relocatable_code::{RelocatableCode, Relocation};
     let (memory_slot, rows) = crate::compiled::wasm_image::rows(vm, id, program, bindings);
     if quench_runtime::trace::Channel::AotLanes.on() {
-        let (stitched, named) = (
-            rows.iter().flatten().count(),
-            rows.iter()
-                .flatten()
-                .map(|rows| rows.symbols.len())
-                .sum::<usize>(),
-        );
-        eprintln!(
-            "aot-lanes: {} wasm: {stitched} of {} functions stitch, naming {named} symbols",
-            program.source_name,
-            rows.len()
-        );
+        trace_wasm_rows(program, &rows);
     }
     let functions = rows
         .into_iter()
@@ -250,6 +239,26 @@ fn wasm_rows(
         memory_slot,
         functions,
     })
+}
+
+/// Prints what the Wasm rows of `rows` stitch and name, when the `AotLanes` trace channel is on.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn trace_wasm_rows(
+    program: &ResidualProgram,
+    rows: &[Option<crate::compiled::wasm_image::WasmImageRows>],
+) {
+    let (stitched, named) = (
+        rows.iter().flatten().count(),
+        rows.iter()
+            .flatten()
+            .map(|rows| rows.symbols.len())
+            .sum::<usize>(),
+    );
+    eprintln!(
+        "aot-lanes: {} wasm: {stitched} of {} functions stitch, naming {named} symbols",
+        program.source_name,
+        rows.len()
+    );
 }
 
 /// The Wasm rows of program `id` on a target without Wasm stitching: none.
