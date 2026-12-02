@@ -39,14 +39,6 @@ pub(super) enum Val {
     Console,
     Log,
     Argv,
-    /// The CommonJS `require` function: its call with a built-in module's name yields that module (`Readline`).
-    Require,
-    /// The `node:readline` module object, whose `createInterface` the module's export table names (`CreateInterface`).
-    Readline,
-    /// `readline.createInterface`, a host function of the module's export table.
-    CreateInterface,
-    /// `process.stdin`: the standard input stream, the only pending source a build-time wait proves (`strict`).
-    Stdin,
     /// An element of `process.argv`: its bytes, or `undefined` past its end.
     Argument,
     /// A string an edge row wrote (a Number's `toFixed` text): its bytes' address and length.
