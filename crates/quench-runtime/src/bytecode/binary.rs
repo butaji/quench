@@ -64,7 +64,7 @@ const PACKED_RESERVE_BYTES: usize = 64;
 const PACKED_BYTES_PER_RECORD: usize = 6;
 /// Bytes an instruction's packed record takes at most: the opcode and three fields, each up to
 /// three bytes, and an immediate of up to five.
-const PACKED_INSTRUCTION_MAX_BYTES: usize = 2 * 3 + 3 * 3 + 5;
+const PACKED_INSTRUCTION_MAX_BYTES: usize = 2 * 3 + 3 * 3 + 5; // AUDIT(TOD-2540 #70) open work order (do it, then delete this comment; never delete it unfixed): Derive this max size from the one field-list macro that also generates the packed read and write, not a hand sum.
 
 fn read_eval_binding(input: &mut BinaryReader<'_>) -> Result<EvalBinding, String> {
     Ok(EvalBinding {
@@ -1236,7 +1236,7 @@ fn read_constant_fields(input: &mut BinaryReader<'_>) -> Result<Vec<super::Const
     })
 }
 
-const CONSTANT_FIELD_UNDEFINED: u8 = 0;
+const CONSTANT_FIELD_UNDEFINED: u8 = 0; // AUDIT(TOD-2540 #28) open work order (do it, then delete this comment; never delete it unfixed): Replace the CONSTANT_FIELD_* u8 constants with one binary_tags! enum and delete these hand constants.
 const CONSTANT_FIELD_NULL: u8 = 1;
 const CONSTANT_FIELD_FALSE: u8 = 2;
 const CONSTANT_FIELD_TRUE: u8 = 3;
@@ -1465,7 +1465,7 @@ fn write_function_header(out: &mut BinaryWriter, header: &super::FunctionHeader)
 
 /// `write_function`'s record.
 /// `header` is a packed record's slot header, which holds the fields `write_function` leaves out
-/// of a packed record; a disk record carries them and reads with `None`.
+/// of a packed record; a disk record carries them and reads with `None`. // AUDIT(TOD-2540 #70) open work order (do it, then delete this comment; never delete it unfixed): Generate read and write from one field-list macro with one LEB128 pair, and drop the recompile step validation relies on.
 fn read_function(
     input: &mut BinaryReader<'_>,
     header: Option<&super::FunctionHeader>,

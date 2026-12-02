@@ -3549,7 +3549,7 @@ unsafe fn generic_binary_values(
 }
 
 /// `row_frame` before its accumulated register.
-#[inline(always)]
+#[inline(always)]  // AUDIT(TOD-2539 #22) open work order (do it, then delete this comment; never delete it unfixed): Split this 478-line fn by decoder family into fns of at most 40 lines, each family derived from the staged Decoder.
 fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
     r: Registers,
@@ -4211,7 +4211,7 @@ fn row_at_flag<const OP: u16, const FLAG: u8>(handler: *const ()) -> Option<Hand
 }
 
 /// `staged::step` of opcode `$op`'s row, compiled as only the part the row reaches
-/// (`staged::row_step`): each family is an `if const` branch, which rustc compiles only when taken.
+/// (`staged::row_step`): each family is an `if const` branch, which rustc compiles only when taken.  // AUDIT(TOD-2539 #22) open work order (do it, then delete this comment; never delete it unfixed): Merge row_step and row_decode into one staged-row macro that reads Decoder once; delete the duplicate Decoder matches.
 macro_rules! row_step {
     ($op:expr, $stage:expr, $frame:expr, $operation:expr) => {{
         use quench_runtime::staged::RowStep as R;
@@ -4575,7 +4575,7 @@ pub(crate) const fn target_comparison_of(code: u8) -> (u32, bool) {
 
 /// The fixed comparison code of the `JumpBinaryFalse` record `test` (`target_run`'s `$cmp`): its
 /// operator among `TARGET_COMPARISONS` and its operands a register and a register or a constant.
-/// `0` (the record's own comparison, switched on at run time) for any other.
+/// `0` (the record's own comparison, switched on at run time) for any other.  // AUDIT(TOD-2539 #59) open work order (do it, then delete this comment; never delete it unfixed): Return one ComparisonCode(operator, form) type instead of a raw u8, shared with equality_code and compare_slot.
 pub(crate) fn target_comparison(test: &crate::dispatch_fast::LaneInstruction) -> u8 {
     use quench_runtime::bytecode::OperandKind::{Constant, Register};
     let Some(index) = TARGET_COMPARISONS
@@ -4611,7 +4611,7 @@ pub(crate) const EQUALITY_FORMS: u8 = 3;
 pub(crate) const EQUALITY_IMMEDIATE_SHIFT: u32 = 32;
 const _: () = assert!(quench_runtime::staged::MODE_RAW_OUT < 1 << EQUALITY_IMMEDIATE_SHIFT);
 
-/// The `CMP` code of a fixed equality: operator index `index` in `EQUALITY_OPERATORS`, operand form `form`. 1 to 12; 0 is none.
+/// The `CMP` code of a fixed equality: operator index `index` in `EQUALITY_OPERATORS`, operand form `form`. 1 to 12; 0 is none.  // AUDIT(TOD-2539 #59) open work order (do it, then delete this comment; never delete it unfixed): Return ComparisonCode(operator, form) rather than the packed 1 + EQUALITY_FORMS*index + form code; one type for every comparison.
 pub(crate) const fn equality_code(index: u8, form: u8) -> u8 {
     1 + EQUALITY_FORMS * index + form
 }
@@ -4633,7 +4633,7 @@ const NO_COPY: u16 = quench_runtime::staged::NO_LINK;
 
 /// Opcode `$op`'s staged operation decoded from `$fields` by its row family's one decoder. Each
 /// decoder is an `if const` branch: rustc compiles only the taken one (it compiles every arm of a
-/// `match` on a constant).
+/// `match` on a constant).  // AUDIT(TOD-2539 #22) open work order (do it, then delete this comment; never delete it unfixed): Fold this into row_step as one macro keyed on the staged Decoder; delete the separate decode arm list.
 macro_rules! row_decode {
     ($op:ident, $flag:expr, $fields:ident) => {
         if const {
@@ -5642,7 +5642,7 @@ const fn later_protocol_miss(miss: u16) -> Handler {
 
 /// Whether opcode `op`'s protocol row (`protocol_row`) completes no record: its decoder is none of the
 /// ones `row_decode!` decodes (a call's, a named read's, or no staged decoder at all), so the row
-/// decodes to nothing and leaves at its miss on every record. Keep this list in step with `row_decode!`.
+/// decodes to nothing and leaves at its miss on every record. Keep this list in step with `row_decode!`.  // AUDIT(TOD-2539 #22) open work order (do it, then delete this comment; never delete it unfixed): Property and Call are absent from this list; confirm intent, then derive the list from the staged Decoder table.
 pub(crate) const fn protocol_row_declines(op: Op) -> bool {
     !matches!(
         op.staged(),

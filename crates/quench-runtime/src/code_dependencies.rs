@@ -387,7 +387,7 @@ enum FuseState {
 }
 
 /// One fuse's proof: of `holder`, a watched prototype, whose `slot` held the intrinsic.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy)]  // AUDIT(TOD-2542 #37) open work order (do it, then delete this comment; never delete it unfixed): replace holder/subject/slot sentinels with enum Proof {Unproved, Intact{holder,slot}, Popped{holder}}; the state is the variant.
 struct FuseRecord {
     holder: crate::Value,
     subject: u32,
@@ -398,7 +398,7 @@ struct FuseRecord {
 impl Default for FuseRecord {
     fn default() -> Self {
         Self {
-            holder: crate::Value::UNDEFINED,
+            holder: crate::Value::UNDEFINED,  // AUDIT(TOD-2542 #37) open work order (do it, then delete this comment; never delete it unfixed): drop this UNDEFINED/u32::MAX default; Proof::Unproved carries no holder or subject.
             subject: u32::MAX,
             slot: 0,
             state: FuseState::Unproved,

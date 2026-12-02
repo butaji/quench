@@ -57,7 +57,7 @@ impl Vm {
             Some(IteratorRecord {
                 source, done, ext, ..
             }) if let Some(helper) = &ext.helper => (
-                *source,
+                *source,  // AUDIT(TOD-2542 #38) open work order (do it, then delete this comment; never delete it unfixed): read one enum {Plain, Helper(phase, helper), Done} and step the helper in place; this clone per step goes.
                 helper.as_ref().clone(),
                 ext.helper_phase == HelperPhase::Running,
                 *done,
@@ -169,7 +169,7 @@ impl Vm {
             Some(IteratorRecord {
                 source, done, ext, ..
             }) if let Some(helper) = &ext.helper => {
-                let active = helper_open_iterators(helper.as_ref(), *source);
+                let active = helper_open_iterators(helper.as_ref(), *source);  // AUDIT(TOD-2542 #38) open work order (do it, then delete this comment; never delete it unfixed): match the single enum {Plain, Helper(phase, helper), Done} and write the phase once; the double write here goes.
                 (
                     *done,
                     ext.helper_phase == HelperPhase::Running,

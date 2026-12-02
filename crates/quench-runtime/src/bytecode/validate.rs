@@ -148,7 +148,7 @@ fn register_window_in_bounds(base: u16, count: u32, registers: u16) -> bool {
 }
 
 fn promoted_local_layout_is_valid(function: &super::Function, atoms: &super::AtomTable) -> bool {
-    let promoted = &function.local_registers;
+    let promoted = &function.local_registers; // AUDIT(TOD-2540 #46) open work order (do it, then delete this comment; never delete it unfixed): Check only bounds and shape here; take promotable slots from compile/promotion.rs promotable_local_slots instead of re-deriving them.
     if promoted.is_empty() {
         return true;
     }
@@ -181,7 +181,7 @@ fn resolves_promoted_by_name(
         })
 }
 
-/// Whether a body makes closures, in its code or its wide instructions.
+/// Whether a body makes closures, in its code or its wide instructions. // AUDIT(TOD-2540 #16) open work order (do it, then delete this comment; never delete it unfixed): Delete this and makes_any_closure; read the one lazy Function::makes_closure() flag that locals_use_environment also reads.
 fn any_makes_closure(function: &super::Function) -> bool {
     function
         .code
@@ -194,7 +194,7 @@ fn any_makes_closure(function: &super::Function) -> bool {
 }
 
 /// Whether `function`'s locals may be promoted to registers at all: its shape, its by-name and
-/// eval uses, and its closures leave its promoted slots alone.
+/// eval uses, and its closures leave its promoted slots alone. // AUDIT(TOD-2540 #46) open work order (do it, then delete this comment; never delete it unfixed): Delete promotion_eligible; the validator reads the promotion pass's eligibility result and checks only its bounds.
 fn promotion_eligible(
     function: &super::Function,
     atoms: &super::AtomTable,
@@ -1162,7 +1162,7 @@ fn selective_capture_layout_is_eligible(
         && mapped_arguments_are_captured
 }
 
-/// Whether any instruction of `function`, wide or not, makes a closure.
+/// Whether any instruction of `function`, wide or not, makes a closure. // AUDIT(TOD-2540 #16) open work order (do it, then delete this comment; never delete it unfixed): Delete this twin of any_makes_closure; use the shared lazy Function::makes_closure() instead of rescanning code and wide.
 fn makes_any_closure(function: &super::Function) -> bool {
     function
         .code

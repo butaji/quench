@@ -56,7 +56,7 @@ use TierState::*;
 
 /// Every legal transition, as data: `(from, event, to)`.
 const TRANSITIONS: &[(TierState, TierEvent, TierState)] = &[
-    (Interpreter, Warm, Warming),
+    (Interpreter, Warm, Warming),  // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): make this the one table for JS, lane, loop and Wasm tiers; fix its doc to name only real states; drop JsTierState.
     (Warming, Compile, Compiling),
     (Compiling, Publish(Tier::Base), BJit),
     (Compiling, Publish(Tier::Quick), QJit),

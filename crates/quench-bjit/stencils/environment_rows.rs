@@ -42,7 +42,7 @@ fn capture_row<const D: u8>(s: S) -> Out {
 /// A store of the value operand (hole 0) into the same capture slot (holes 1 and 2), where the
 /// run's slots admit every direct store; a hit continues at TAKEN. The value operand is the frame's
 /// destination place, which this row instantiates as `A`'s place.
-#[inline(always)]
+#[inline(always)]  // AUDIT(TOD-2539 #43) open work order (do it, then delete this comment; never delete it unfixed): Merge this with its read counterpart into one row generic over `<const WRITE: bool>`; delete the duplicate body.
 // HAND-WRITTEN [Operation StoreCapture]
 // Why: builds the StoreCapture Operation with a fixed depth-0 slot, deciding by hand that every store to it is direct.
 // Delete by: a direct-store fact minted at publish should answer this, and the staged row decodes the slot from its instruction.
@@ -84,7 +84,7 @@ fn env_row<const D: u8>(s: S) -> Out {
 
 /// A store of the value operand (hole 0) into the same slot of an initialized binding. Its caller proved the value
 /// no heap reference (`base_region::steps::plan_fast`), so the environment's write barrier has nothing to record.
-#[inline(always)]
+#[inline(always)]  // AUDIT(TOD-2539 #43) open work order (do it, then delete this comment; never delete it unfixed): Merge this with its env read counterpart into one row generic over `<const WRITE: bool>`; delete the duplicate body.
 // HAND-WRITTEN [Operation StoreEnvLocal]
 // Why: builds a plain StoreEnvLocal Operation and skips the write barrier on the caller's heap-free proof, decided here.
 // Delete by: an edge fact minted at publish should carry the no-heap-reference proof, replacing the plan_fast re-check.
@@ -231,7 +231,7 @@ fn callee_capture_row<const D: u8>(s: S) -> Out {
 
 /// The first operand (hole 1) stored to the initialized global lexical binding at the address in hole 2, as the staged
 /// `GlobalWrite` of that binding (`PlannedPlaces::global_write`): the binding is read live, then its cell is one write.
-#[inline(always)]
+#[inline(always)]  // AUDIT(TOD-2539 #43) open work order (do it, then delete this comment; never delete it unfixed): Merge this with the lexical read row into one row generic over `<const WRITE: bool>`; delete the duplicate body.
 // HAND-WRITTEN [Operation GlobalWrite; fn:stencil_hand]
 // Why: builds a GlobalWrite Operation for an initialized lexical binding by hand and writes its cell directly.
 // Delete by: a lexical binding fact minted at publish should carry the initialized state, and the staged GlobalWrite row decides the write.

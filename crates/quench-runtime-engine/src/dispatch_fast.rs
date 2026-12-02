@@ -556,7 +556,7 @@ pub(crate) mod closure_targets;
 use closure_targets::target_entry;
 pub(crate) mod window_records;
 use window_records::{WindowRecord, window_local_handler, window_record};
-pub(crate) mod lane_generations;
+pub(crate) mod lane_generations;  // AUDIT(TOD-2539 #53) open work order (do it, then delete this comment; never delete it unfixed): Dead module: delete lane_generations.rs and this declaration with its allow attribute.
 pub(crate) mod lane_stack_growth;
 pub(crate) mod native_frames;
 use quench_runtime::vm::lane_activations::LaneActivations;
@@ -3024,7 +3024,7 @@ use quench_runtime::staged::HINTED_FORM;
 script_handler! {
     /// the own-field row (`own_formed_handler`) past its record's hint: the site's primary own entry, whose hit
     /// becomes the hint; any other read goes through `row_get_field_miss`.
-    #[inline(never)]
+    #[inline(never)]  // AUDIT(TOD-2539 #66) open work order (do it, then delete this comment; never delete it unfixed): Express this row_get_field_* miss as a staged miss plan generated with generated_row!, not a hand-written handler.
     fn row_get_field_own_refresh<THIS: bool, BOUND: bool>(cx, r, ip, i, view) {
         // SAFETY: the context's program outlives the lane run.
         let code = unsafe { &*(*cx).code };
@@ -5075,7 +5075,7 @@ impl Vm {
     /// where it uses them rather than holding a copy in registers. The cache is boxed, so
     /// the entry stays put; it holds this target until the next resolution or collection
     /// replaces it, which no activation makes.
-    #[inline(always)]
+    #[inline(always)]  // AUDIT(TOD-2539 #66) open work order (do it, then delete this comment; never delete it unfixed): Express the script_call_* misses as staged miss plans generated with generated_row!; this lookup should feed those plans.
     fn script_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
         self.script_call_index(callee)
             .map(|index| &self.lane_stack.script_targets[index] as *const ScriptCallTarget)

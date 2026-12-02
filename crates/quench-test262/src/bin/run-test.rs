@@ -105,4 +105,4 @@ fn test262_root() -> PathBuf {
 fn fail(message: String) -> ExitCode {
     eprintln!("FAIL: {message}");
     ExitCode::from(1)
-}
+}  // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): move to one shared runner_support::test262_root (quench-test262 lib) and delete this copy.

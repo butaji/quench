@@ -60,7 +60,7 @@ pub(in crate::vm) enum RowRun {
 pub(in crate::vm) fn runs_row(operation: Operation<u64, ()>) -> bool {
     matches!(
         operation,
-        Operation::Move { .. }
+        Operation::Move { .. }  // AUDIT(TOD-2539 #71b) open work order (do it, then delete this comment; never delete it unfixed): Classify this arm by frame effect (what it does to the frame), not by grouping Move and LoadLocalPlain variant names.
             | Operation::LoadLocalPlain { .. }
             | Operation::StoreLocalPlain { .. }
             | Operation::JumpIf { .. }

@@ -672,7 +672,7 @@ pub(crate) fn equals(
     Ok(c.boolean(same))
 }
 
-/// `buf.compare(target[, targetStart[, targetEnd[, sourceStart[, sourceEnd]]]])`.
+/// `buf.compare(target[, targetStart[, targetEnd[, sourceStart[, sourceEnd]]]])`.  // AUDIT(TOD-2545 #11) open work order (do it, then delete this comment; never delete it unfixed): name the bound-argument literals (0, MAX_LENGTH and index slots 1-4) as one const table in this file.
 pub(crate) fn compare(
     c: &mut Context<'_>,
     this: RootId,

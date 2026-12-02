@@ -335,11 +335,11 @@ pub(crate) struct NetServer {
     pub(crate) root: quench_runtime::RootId,
     pub(crate) listener: u64,
     pub(crate) connections: std::collections::HashSet<u64>,
-    pub(crate) closing: bool,
+    pub(crate) closing: bool,  // AUDIT(TOD-2543 #40) open work order (do it, then delete this comment; never delete it unfixed): replace closing and listening_pending with enum NetServerPhase { PendingListen, Listening, Closing }.
     pub(crate) listening_pending: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]  // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): fold exit and terminal facts into this one lifecycle enum (Running, Exited{code,signal}, Closing, Closed) and delete the separate flags.
 pub(crate) enum ChildHandlePhase {
     Open,
     Closing,
@@ -347,7 +347,7 @@ pub(crate) enum ChildHandlePhase {
 }
 
 pub(crate) struct SharedChildProcess {
-    pub(crate) cancel: crate::modules::child_process_shared_vm::Cancellation,
+    pub(crate) cancel: crate::modules::child_process_shared_vm::Cancellation,  // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): store only the ChildHandlePhase lifecycle here; close_dispatched and exit facts become variants.
     pub(crate) handle_phase: ChildHandlePhase,
     pub(crate) referenced: bool,
     pub(crate) close_dispatched: bool,
@@ -674,7 +674,7 @@ impl NodeHost {
             );
         let net_family = crate::modules::net_config::auto_select_family_from_exec_argv(&exec_argv);
         let mut shared = self.shared_state.borrow_mut();
-        let node_options = std::env::var("NODE_OPTIONS")
+        let node_options = std::env::var("NODE_OPTIONS") // AUDIT(TOD-2544 #8) open work order (do it, then delete this comment; never delete it unfixed): read NODE_OPTIONS once through one node_options() that settles the empty-string rule; reuse it at the next read
             .ok()
             .or_else(|| shared.initial_node_options.clone());
         shared.cli_options = crate::modules::cli_options::CliOptions::parse(
@@ -682,7 +682,7 @@ impl NodeHost {
             &exec_argv,
             shared.initial_pending_deprecation,
         )?;
-        shared.initial_node_options = std::env::var("NODE_OPTIONS").ok();
+        shared.initial_node_options = std::env::var("NODE_OPTIONS").ok(); // AUDIT(TOD-2544 #8) open work order (do it, then delete this comment; never delete it unfixed): take this from the node_options() value read above instead of a second std::env read
         shared.report_config = crate::modules::report_configuration_shared_vm::State::from_options(
             &shared.cli_options,
         );

@@ -530,7 +530,7 @@ pub(crate) fn poll(
     program: &quench_runtime::ResidualProgram,
     shared_state: &std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>,
 ) -> Result<bool, String> {
-    use crate::host::node_host::ChildProcessEvent;
+    use crate::host::node_host::ChildProcessEvent;  // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): drive lifecycle transitions from events here, so the close test is a match on ChildHandlePhase, not a seven-term check per poll.
     let ids = shared_state
         .borrow()
         .child_processes
@@ -637,7 +637,7 @@ pub(crate) fn poll(
                     exit = Some((*code, signal.clone()));
                 }
             }
-            let close = raw_ipc_closed
+            let close = raw_ipc_closed  // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): replace this seven-term conjunction with one transition of ChildHandlePhase; each term becomes a state fact, not a per-poll test.
                 && !process.close_dispatched
                 && process.stdout_terminal
                 && process.stderr_terminal
@@ -951,7 +951,7 @@ pub(crate) fn spawn_sync(
         .filter(|root| {
             !context
                 .rooted_value(*root)
-                .is_some_and(|value| value.is_undefined() || value.is_null())
+                .is_some_and(|value| value.is_undefined() || value.is_null()) // AUDIT(TOD-2544 #13) open work order (do it, then delete this comment; never delete it unfixed): use js::is_nullish here; keep undefined-only sites as they are
         })
         .map(|root| string_array(context, root))
         .transpose()?
@@ -1376,7 +1376,7 @@ fn set_string(
     name: &str,
     value: &str,
 ) -> Result<(), RootedError> {
-    let value = context.string_rooted(value);
+    let value = context.string_rooted(value); // AUDIT(TOD-2544 #5) open work order (do it, then delete this comment; never delete it unfixed): use js::set_checked(c, object, name, value, owner_label) and delete this set_string with its set helper
     set(context, object, name, value)
 }
 
@@ -1386,7 +1386,7 @@ fn set(
     name: &str,
     value: RootId,
 ) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
+    let key = context.string_rooted(name); // AUDIT(TOD-2544 #5) open work order (do it, then delete this comment; never delete it unfixed): delete this set helper; its body moves into js::set_checked(c, object, name, value, owner_label)
     if context.set_property_rooted(object, key, value, object)? {
         Ok(())
     } else {

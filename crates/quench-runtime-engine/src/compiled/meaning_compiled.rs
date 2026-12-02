@@ -75,7 +75,7 @@ pub(crate) fn is_construct(instruction: WideInstruction) -> bool {
     call_form(instruction).is_some_and(|form| matches!(form, CallForm::Construct | CallForm::Super))
 }
 
-/// A binary operation of two operands (`Binary`): its equality row or the VM's operator.
+/// A binary operation of two operands (`Binary`): its equality row or the VM's operator.  // AUDIT(TOD-2539 #20) open work order (do it, then delete this comment; never delete it unfixed): Derive from one Operation::meaning() in staged/meaning.rs; keep Equality|Binary as its narrower row set and delete this per-predicate match.
 // HAND-WRITTEN [Meaning Binary; Operation Binary; Operation Equality; dispatches per opcode or row]
 // Why: names the Equality and Binary opcodes to decide whether a record is a binary operation.
 // Delete by: Meaning Binary on the staged row (staged/meaning.rs) alone should answer; drop the opcode match.
@@ -189,7 +189,7 @@ pub(crate) fn is_get_field(instruction: WideInstruction) -> bool {
     }
 }
 
-/// A copy of a register into another (`Move`).
+/// A copy of a register into another (`Move`).  // AUDIT(TOD-2539 #20) open work order (do it, then delete this comment; never delete it unfixed): Derive from the shared Operation::meaning() in staged/meaning.rs, not a per-opcode match; delete this predicate.
 // HAND-WRITTEN [Operation Move; dispatches per opcode or row]
 // Why: names the Move opcode to recognize register copies for the inliner.
 // Delete by: a copy meaning query on the staged row (staged/meaning.rs) should answer this.
@@ -200,7 +200,7 @@ pub(crate) fn is_move(instruction: WideInstruction) -> bool {
     }
 }
 
-/// A read of a capture (`LoadCapture`), whose result flags the decode takes as none.
+/// A read of a capture (`LoadCapture`), whose result flags the decode takes as none.  // AUDIT(TOD-2539 #20) open work order (do it, then delete this comment; never delete it unfixed): Derive from the shared Operation::meaning() in staged/meaning.rs, not a per-opcode match; delete this predicate.
 // HAND-WRITTEN [Operation LoadCapture; dispatches per opcode or row]
 // Why: names the LoadCapture opcode to recognize capture reads.
 // Delete by: a capture-read meaning on the staged row (staged/captures.rs) should answer this.

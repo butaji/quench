@@ -213,7 +213,7 @@ fn emit_exit_event_inner(
     let Some(process) = state.borrow().process_module else {
         return Ok(context.undefined());
     };
-    let exiting = context.boolean(true);
+    let exiting = context.boolean(true);  // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): derive process._exiting from the shared Exiting state instead of writing it here.
     set_exit_property(context, process, "_exiting", exiting)?;
     let event = context.string_rooted("exit");
     call_process_method(context, process, "emit", &[event, code])?;

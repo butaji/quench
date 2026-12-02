@@ -292,7 +292,7 @@ pub(crate) fn heap_row(
     instruction: WideInstruction,
 ) -> Option<Decoded> {
     match staged_of(instruction) {
-        Some(Operation::LoadCapture { .. }) => capture_load_row(facts, instruction),
+        Some(Operation::LoadCapture { .. }) => capture_load_row(facts, instruction),  // AUDIT(TOD-2539 #59) open work order (do it, then delete this comment; never delete it unfixed): Derive this Operation-to-heap-row match from row_catalog.rs, one table shared with the stencil dispatch.
         Some(Operation::StoreCapture { .. }) => capture_store_row(facts, instruction),
         Some(Operation::ElementRead { .. }) => index_read_row(region, facts, instruction),
         Some(Operation::ElementWrite { .. }) => Some(index_write_row(region, facts, instruction)),

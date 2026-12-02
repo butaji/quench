@@ -33,7 +33,7 @@ struct Exit {
     pub(crate) error: Option<Failure>,
 }
 
-#[derive(Default)]
+#[derive(Default)]  // AUDIT(TOD-2543 #40) open work order (do it, then delete this comment; never delete it unfixed): replace online with enum Lifecycle { Starting, Online, Exited{exit} } carrying output and failure per phase; delete the online bool.
 struct ControlState {
     online: bool,
     /// Bytes the worker wrote to stdout (`false`) or stderr (`true`), not yet delivered.

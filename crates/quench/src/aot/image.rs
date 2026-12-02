@@ -58,7 +58,7 @@ pub(super) fn compile_sources(
 /// a Node image takes the operation table its program can reach and a snapshot of the builtins
 /// it names. Returns the image inputs, the operations an image that starts from a saved heap
 /// keeps, and its saved runs (`dump_saved_waits`). A `strict` image whose entry reads a process
-/// input runs it from the startup snapshot alone (`RESTORED`).
+/// input runs it from the startup snapshot alone (`RESTORED`).  // AUDIT(TOD-2543 #71e) open work order (do it, then delete this comment; never delete it unfixed): take an ImageMode enum instead of the core and strict bools.
 pub(super) fn stage_image(
     core: bool,
     strict: bool,
@@ -368,7 +368,7 @@ fn resumes_at_rest(saved: &[SavedWait], lane_opcodes: Option<&[u16]>) -> String 
 }
 
 /// Link the staged image with the driver of its host: the Node host's loader image, or the
-/// runtime's own host for a core image.
+/// runtime's own host for a core image.  // AUDIT(TOD-2543 #71e) open work order (do it, then delete this comment; never delete it unfixed): take the ImageMode enum instead of the core bool.
 pub(super) fn link_image(
     core: bool,
     support: &NativeSupport,

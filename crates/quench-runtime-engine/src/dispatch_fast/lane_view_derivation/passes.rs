@@ -79,7 +79,7 @@ fn reads_through_this(
     decoded.iter().any(|instruction| {
         matches!(
             instruction.op(),
-            quench_runtime::bytecode::Op::SetThisField
+            quench_runtime::bytecode::Op::SetThisField  // AUDIT(TOD-2539 #42) open work order (do it, then delete this comment; never delete it unfixed): Replace this match with the catalog method Op::field_store_with(strict, base) so store meaning is decided once.
                 | quench_runtime::bytecode::Op::SetThisFieldStrict
                 | quench_runtime::bytecode::Op::CallThisMethod
         ) || match instruction.field_lookup() {

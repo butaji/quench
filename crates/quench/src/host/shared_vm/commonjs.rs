@@ -15,7 +15,7 @@ pub(crate) const WRAPPER_PREFIX: &str =
     "(function (exports, require, module, __filename, __dirname) { ";
 pub(crate) const WRAPPER_SUFFIX: &str = "\n});";
 
-/// A specifier naming a package rather than a relative or absolute path.
+/// A specifier naming a package rather than a relative or absolute path. // AUDIT(TOD-2544 #10) open work order (do it, then delete this comment; never delete it unfixed): delete this; classify with the Specifier enum (Bare|Relative|Absolute|FileUrl) in import_location.rs
 fn is_bare_specifier(specifier: &str) -> bool {
     !specifier.starts_with('.') && !Path::new(specifier).is_absolute()
 }
@@ -30,7 +30,7 @@ fn commonjs_condition_names(addons_enabled: bool) -> Vec<String> {
     condition_names
 }
 
-/// The require resolver's options: each ancestor's `node_modules`, then Node's global paths.
+/// The require resolver's options: each ancestor's `node_modules`, then Node's global paths. // AUDIT(TOD-2544 #57) open work order (do it, then delete this comment; never delete it unfixed): replace this literal block with one ResolveProfile table keyed by (goal, addons); derive the options from that row
 fn commonjs_resolve_options(addons_enabled: bool) -> oxc_resolver::ResolveOptions {
     let modules = std::iter::once(NODE_MODULES.to_owned())
         .chain(
@@ -1098,7 +1098,7 @@ fn require_for_module_inner(
     parent: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let specifier = specifier(context, args, Request::Require)?;
+    let specifier = specifier(context, args, Request::Require)?; // AUDIT(TOD-2544 #33) open work order (do it, then delete this comment; never delete it unfixed): split commonjs.rs (3,761 lines) into resolve, builtins, globals and loader modules; this fn moves to loader
     let parent_path = get(context, parent, "path")?;
     let api = module_parent_api(context)?;
     let paths = get(context, api, "relativePaths")?;
@@ -1663,7 +1663,7 @@ impl BuiltinModule {
 
     fn cache_key(self) -> Option<&'static str> {
         match self {
-            Self::Internal(name) => Some(name),
+            Self::Internal(name) => Some(name), // AUDIT(TOD-2544 #33) open work order (do it, then delete this comment; never delete it unfixed): move BuiltinModule and this cache_key into the builtins module of the commonjs split
             Self::Fs => Some("fs"),
             Self::FsPromises => Some("fs/promises"),
             Self::Net => Some("net"),
@@ -2434,7 +2434,7 @@ fn resolve_filename(
 }
 
 /// `Module._resolveFilename`: `lookup` holds `options.paths`, the directories a request
-/// resolves from in order instead of its parent's directory.
+/// resolves from in order instead of its parent's directory. // AUDIT(TOD-2544 #57) open work order (do it, then delete this comment; never delete it unfixed): return a Resolution value here and record it once at the caller, not in this fn
 fn resolve_filename_in(
     context: &mut Context<'_>,
     specifier: &str,
@@ -2794,7 +2794,7 @@ fn module_record(
     let map = get(context, api, "map")?;
     let setter = get(context, api, "set")?;
     context.call_rooted(setter, map, &[module, parent])?;
-    let loaded = context.boolean(false);
+    let loaded = context.boolean(false);  // AUDIT(TOD-2543 #71e) open work order (do it, then delete this comment; never delete it unfixed): insert the record as CJS enum Absent/Loading/Loaded/Failed with one load transition; derive module.loaded from it.
     set(context, module, "loaded", loaded)?;
     let children = context.array_rooted(&[])?;
     set(context, module, "children", children)?;

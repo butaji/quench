@@ -40,6 +40,9 @@ pub(super) struct Facts {
     /// Each array literal an indexed store (`SetIndex`) writes after its definitions, by its site: its elements
     /// are joined over those stores too, so no read keeps one in a variable (`Emitter::element_key`).
     pub(super) stored: Vec<(u32, u32)>,
+    /// Each `new Array(n)` of an `n` the build knows, by its site: `n`, the count of words its holes take
+    /// (`literal_length`).
+    pub(super) sized: Vec<((u32, u32), usize)>,
     /// Per function, whether its environment is a record its closures share: a capture reads a slot of it that
     /// differs between activations, or writes one. The entry's (the module body's, which runs once) is a static
     /// record; any other function's is allocated at its entry, and a closure it makes holds its address
@@ -68,6 +71,7 @@ impl Facts {
             statics: vec![Vec::new(); functions + super::ops::INTRINSICS.len() + 1],
             grown: Vec::new(),
             stored: Vec::new(),
+            sized: Vec::new(),
             boxed: vec![false; functions],
             entry,
         }
@@ -488,7 +492,7 @@ pub(super) fn construct(
     pc: usize,
     state: &[Val],
     instruction: WideInstruction,
-    calls: &mut Vec<Call>,
+    (calls, facts): (&mut Vec<Call>, &mut Facts),
 ) -> Result<Val, String> {
     let ConstructArguments::Registers(window) = instruction.construct_arguments() else {
         return Err("a construction with spread arguments".into());
@@ -500,6 +504,31 @@ pub(super) fn construct(
         // `new Array()` and `new Object()` are the literals `[]` and `{}` of the construction's site.
         Val::Constructor(Intrinsic::Array) if window.count == 0 => {
             return Ok(Val::Array(cx.function, pc as u32))
+        }
+        // `new Array(n)` of an int32 `n` the build knows is a literal of `n` holes, each `undefined` until a store
+        // fills it: a fixed count of words, as `[,,]`'s.
+        Val::Constructor(Intrinsic::Array) if window.count == 1 => {
+            let site = (cx.function, pc as u32);
+            let length = match register(state, window.base)? {
+                Val::Int(range) if range.min == range.max && range.min >= 0 => range.min as usize,
+                Val::Unset => return Ok(Val::Unset),
+                other => return Err(format!("new Array of {other:?}")),
+            };
+            if !facts.sized.contains(&(site, length)) {
+                facts.sized.push((site, length));
+            }
+            let elements = match facts.arrays.iter_mut().find(|(at, _)| *at == site) {
+                Some((_, elements)) => elements,
+                None => {
+                    facts.arrays.push((site, Vec::new()));
+                    &mut facts.arrays.last_mut().ok_or("no array")?.1
+                }
+            };
+            elements.resize(length.max(elements.len()), Val::Unset);
+            for element in elements.iter_mut() {
+                *element = element.join(&Val::Undefined);
+            }
+            return Ok(Val::Array(site.0, site.1));
         }
         // `new Error(message)`: an error record whose message is the message's text (`Emitter::failure`).
         Val::Constructor(Intrinsic::Error | Intrinsic::TypeError | Intrinsic::RangeError)
@@ -624,7 +653,7 @@ pub(super) fn store_field(
         Val::Object(class) => facts.store_field(class, instruction.atom_index(), &value),
         // A maybe-null object's store, as its read, faults on the first page where it is null (its fields lie
         // under `NULL_FAULT_BYTES`), and that fault is the TypeError: no test.
-        Val::Ref(class) if cx.facts.size(class) <= NULL_FAULT_BYTES => {
+        Val::Ref(class) | Val::Nullish(Some(class)) if cx.facts.size(class) <= NULL_FAULT_BYTES => {
             facts.store_field(class, instruction.atom_index(), &value)
         }
         Val::Union(classes) => {
@@ -643,7 +672,7 @@ pub(super) fn store_field(
                 facts.store_static(record, instruction.atom_index(), &value)
             }
         }
-        Val::Unset | Val::Null => {}
+        Val::Unset | Val::Null | Val::Nullish(None) => {}
         other => return Err(format!("a field store to {other:?}")),
     }
     Ok(())
@@ -655,7 +684,9 @@ pub(super) fn store_field(
 pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val, String> {
     match base {
         // A method the class's prototype holds, which no field of the object shadows: the closure, Static.
-        Val::Object(class) | Val::Ref(class) if cx.facts.method(*class, atom).is_some() => {
+        Val::Object(class) | Val::Ref(class) | Val::Nullish(Some(class))
+            if cx.facts.method(*class, atom).is_some() =>
+        {
             match cx.facts.field(*class, atom) {
                 None => Ok(cx.facts.method(*class, atom).cloned().unwrap_or(Val::Unset)),
                 Some(_) => Err("a field that shadows a method".into()),
@@ -663,10 +694,14 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         }
         // A null object faults on its first page (fields lie under `NULL_FAULT_BYTES`): the
         // hardware checks it at the edge, so the read emits no test.
-        Val::Object(class) | Val::Ref(class) if cx.facts.size(*class) <= NULL_FAULT_BYTES => Ok(cx
-            .facts
-            .field(*class, atom)
-            .map_or(Val::Unset, |(_, kind)| kind.clone())),
+        Val::Object(class) | Val::Ref(class) | Val::Nullish(Some(class))
+            if cx.facts.size(*class) <= NULL_FAULT_BYTES =>
+        {
+            Ok(cx
+                .facts
+                .field(*class, atom)
+                .map_or(Val::Unset, |(_, kind)| kind.clone()))
+        }
         Val::Union(classes) => super::union::load_field(cx.facts, classes, atom),
         // An array literal's length, and its `push`, a Static method of the array.
         Val::Array(function, pc) => match cx.program.atoms.get(atom as usize) {
@@ -674,7 +709,8 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
             Some("push") => Ok(Val::Push((*function, *pc))),
             name => Err(format!("the field {name:?} of an array")),
         },
-        Val::Null | Val::Unset => Ok(Val::Unset),
+        // `undefined`'s word is 0 as `null`'s is (`Homes::read`): its field read faults the same.
+        Val::Null | Val::Undefined | Val::Nullish(None) | Val::Unset => Ok(Val::Unset),
         other => Err(format!("a field of {other:?}, which may be null")),
     }
 }
@@ -736,11 +772,7 @@ pub(super) fn store_element(
     if facts.grown(site).is_some() {
         return Err("an element store into an array literal a push grows".into());
     }
-    let length = cx
-        .bodies
-        .code(site.0)
-        .get(site.1 as usize)
-        .map_or(0, |make| make.imm() as usize);
+    let length = literal_length(cx.bodies, cx.facts, site).ok_or("an element store into no literal")?;
     let (low, high) = match register(state, instruction.register_c())? {
         Val::Unset => return Ok(()),
         Val::Below(at, range) if at == site => (range.min.max(0) as usize, length.saturating_sub(1)),
@@ -768,6 +800,26 @@ pub(super) fn store_element(
     Ok(())
 }
 
+/// The count of words of the array literal or construction at `site`: a literal's elements, `new Array()`'s none,
+/// `new Array(n)`'s `n` holes (`Facts::sized`).
+pub(super) fn literal_length(
+    bodies: &super::bodies::Bodies,
+    facts: &Facts,
+    site: (u32, u32),
+) -> Option<usize> {
+    if let Some((_, length)) = facts.sized.iter().find(|(at, _)| *at == site) {
+        return Some(*length);
+    }
+    let built = bodies.code(site.0).get(site.1 as usize)?;
+    if built.op().immediate_layout() == quench_runtime::bytecode::ImmediateLayout::ConstructCountAndFlags {
+        return Some(0);
+    }
+    match quench_runtime::staged::Allocation::decode(*built, &[])? {
+        (_, quench_runtime::staged::Allocation::Array { length, .. }) => Some(length as usize),
+        _ => None,
+    }
+}
+
 /// Whether an indexed store writes the array literal at `site` after its definitions (`Facts::stored`).
 impl Facts {
     pub(super) fn stored(&self, site: (u32, u32)) -> bool {
@@ -785,7 +837,17 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
     ]
     .iter()
     .any(|op| *op as u32 == operator);
-    (equality && left.is_pointer() && right.is_pointer())
+    // A word 0 that may be `null` or `undefined` is not either alone: a strict comparison of it declines.
+    let strict = [B::StrictEquality, B::StrictInequality]
+        .iter()
+        .any(|op| *op as u32 == operator);
+    let nullish = |kind: &Val| matches!(kind, Val::Nullish(_) | Val::Undefined);
+    if strict && (nullish(left) || nullish(right)) {
+        return Err(format!("a strict comparison of {left:?} and {right:?}"));
+    }
+    // `undefined` reads as a word 0 where only a loose equality reads it, as `null` does.
+    let word = |kind: &Val| kind.is_pointer() || *kind == Val::Undefined;
+    (equality && word(left) && word(right))
         .then_some(super::kinds::RANK_POINTER)
         .ok_or_else(|| format!("comparison operator {operator} of {left:?} and {right:?}"))
 }
@@ -818,7 +880,7 @@ pub(super) fn narrowed(
                 let slot = usize::from(instruction.register_a());
                 let narrow = match (kind, truthy) {
                     (Some(Val::Ref(_) | Val::Closures(_, true)), false) => Val::Null,
-                    (Some(Val::Ref(class)), true) => Val::Object(class),
+                    (Some(Val::Ref(class) | Val::Nullish(Some(class))), true) => Val::Object(class),
                     (Some(Val::Closures(functions, true)), true) => Val::Closures(functions, false),
                     (Some(kind), _) => kind,
                     (None, _) => return Some(state),
@@ -853,7 +915,10 @@ pub(super) fn narrowed(
             continue;
         }
         match (&kinds[at], not_null) {
-            (Val::Null, true) | (Val::Object(_), false) => return None,
+            (Val::Null | Val::Undefined, true) | (Val::Object(_), false) => return None,
+            (Val::Nullish(Some(class)), true) => {
+                state[usize::from(side.register_index()?)] = Val::Object(*class);
+            }
             (Val::Ref(class), _) => {
                 let register = usize::from(side.register_index()?);
                 state[register] = if not_null {
