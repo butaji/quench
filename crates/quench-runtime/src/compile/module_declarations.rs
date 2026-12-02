@@ -224,6 +224,26 @@ pub(super) fn module_export_name(name: &ModuleExportName<'_>) -> String {
     }
 }
 
+/// The binding and name of a default-exported function declaration, or `None` for other default
+/// exports.
+fn default_function_export(
+    export: &oxc_ast::ast::ExportDefaultDeclaration<'_>,
+    module_name: &str,
+) -> Option<(String, String)> {
+    if let ExportDefaultDeclarationKind::FunctionDeclaration(function) = &export.declaration {
+        default_export_binding(&export.declaration, module_name).map(|binding| {
+            let name = function
+                .id
+                .as_ref()
+                .map(|identifier| identifier.name.to_string())
+                .unwrap_or_else(|| "default".into());
+            (binding, name)
+        })
+    } else {
+        None
+    }
+}
+
 pub(super) fn module_hoisted_functions(
     statements: &[Statement<'_>],
     module_name: &str,
@@ -243,20 +263,7 @@ pub(super) fn module_hoisted_functions(
                 _ => None,
             },
             Statement::ExportDefaultDeclaration(export) => {
-                if let ExportDefaultDeclarationKind::FunctionDeclaration(function) =
-                    &export.declaration
-                {
-                    default_export_binding(&export.declaration, module_name).map(|binding| {
-                        let name = function
-                            .id
-                            .as_ref()
-                            .map(|identifier| identifier.name.to_string())
-                            .unwrap_or_else(|| "default".into());
-                        (binding, name)
-                    })
-                } else {
-                    None
-                }
+                default_function_export(export, module_name)
             }
             _ => None,
         };
