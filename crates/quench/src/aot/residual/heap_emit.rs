@@ -492,12 +492,40 @@ impl Emitter<'_, '_> {
         let holds = match (value.held_rank(), field.held_rank()) {
             (Some(from), Some(to)) => from <= to,
             (None, None) => value.is_pointer() && field.is_pointer(),
-            _ => false,
+            // `undefined` or `null` in an int32-or-absent field is its NaN (`absent_store`).
+            _ => super::emit::absent(&value) && matches!(field, Val::Optional(..)),
         };
         if !holds {
             return Err(format!("a store of {value:?} to a field of {field:?}"));
         }
         Ok(StoreAt::Sealed(place))
+    }
+
+    /// The register a named store writes `undefined` or `null` from into an int32-or-absent field (`Val::Optional`),
+    /// and NaN, the word the field holds it as: the store's row reads that word for the register (`Homes::read`).
+    pub(super) fn absent_store(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<Option<(usize, ir::Value)>, String> {
+        if !instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
+            return Ok(None);
+        }
+        let value = kinds::register(state, instruction.register_a())?;
+        if !super::emit::absent(&value) {
+            return Ok(None);
+        }
+        let target = match super::heap::written_object(instruction) {
+            Some(register) => kinds::register(state, register)?,
+            None => self.kinds.this.clone(),
+        };
+        if target.class().is_none() && !matches!(target, Val::Union(_)) {
+            return Ok(None);
+        }
+        let (_, field) = self.field_of(&target, instruction.atom_index())?;
+        Ok(matches!(field, Val::Optional(..)).then(|| {
+            (usize::from(instruction.register_a()), code::number(self.b, f64::NAN))
+        }))
     }
 
     /// A construction of a known function: an object of its class from the arena, which the

@@ -43,6 +43,12 @@ pub fn narrow(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value
     builder.ins().fcvt_to_sint_sat(ir::types::I32, number)
 }
 
+/// Whether a binary64 that holds an int32 or NaN for an absent value (`undefined`, `null`) holds the int32: the
+/// union's tag, read off its word.
+pub fn present(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value {
+    builder.ins().fcmp(cranelift_codegen::ir::condcodes::FloatCC::Ordered, number, number)
+}
+
 /// An int32 as the 64-bit integer an edge row's ABI takes.
 pub fn sign_extended(builder: &mut FunctionBuilder<'_>, int32: ir::Value) -> ir::Value {
     builder.ins().sextend(ir::types::I64, int32)

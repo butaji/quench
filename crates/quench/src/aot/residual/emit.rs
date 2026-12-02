@@ -806,6 +806,6 @@ fn leaders(code: &[WideInstruction]) -> Vec<bool> {
 }
 
 /// Whether `kind` is `undefined` or `null` alone, which an `Optional` holds as NaN.
-fn absent(kind: &Val) -> bool {
+pub(super) fn absent(kind: &Val) -> bool {
     matches!(kind, Val::Undefined | Val::Null | Val::Nullish(None))
 }

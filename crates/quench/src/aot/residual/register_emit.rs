@@ -112,6 +112,9 @@ struct Registers<'v> {
     /// The home (a register, or a local past them) holding a closure whose static record a field step reads or writes, and that record's
     /// address: the closure's word for the row (`Emitter::statics`).
     record: Option<(usize, ir::Value)>,
+    /// The register a store writes `undefined` or `null` from into an int32-or-absent field, and its NaN
+    /// (`Emitter::absent_store`).
+    absent: Option<(usize, ir::Value)>,
 }
 
 impl Registers<'_> {
@@ -145,6 +148,9 @@ impl Homes for Registers<'_> {
         let slot = usize::from(operand.register_index()?);
         if let Some((_, record)) = self.record.filter(|(register, _)| *register == slot) {
             return Some((record, Rep::Word));
+        }
+        if let Some((_, nan)) = self.absent.filter(|(register, _)| *register == slot) {
+            return Some((nan, Rep::Float64));
         }
         let kind = self.before.get(slot)?;
         // `null`'s word is 0, and `undefined`'s where a loose equality reads it (`heap::pointer_comparison`).
@@ -260,6 +266,7 @@ impl Emitter<'_, '_> {
         };
         let plans = self.plans(pc, state, instruction)?;
         let record = self.statics(state, instruction)?;
+        let absent = self.absent_store(state, instruction)?;
         let after = self.after(pc)?;
         let this = self
             .kinds
@@ -274,6 +281,7 @@ impl Emitter<'_, '_> {
             pointer: self.module.pointer,
             registers: self.registers,
             record,
+            absent,
         };
         let stepped =
             closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| {

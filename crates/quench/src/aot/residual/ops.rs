@@ -419,7 +419,7 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
             None => return Err("a field of no register".into()),
         },
     };
-    if base.is_pointer() {
+    if base.is_pointer() || base == Val::Undefined {
         return super::heap::load_field(cx, &base, atom);
     }
     Ok(match (base, cx.program.atoms.get(atom as usize)) {
@@ -465,6 +465,13 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
         // A growing array's index must be one a comparison bounded below its length (`Val::Below`).
         (Val::Array(function, pc), Val::Int(_)) if cx.facts.grown((function, pc)).is_some() => {
             Err("an index of a growing array no comparison bounded below its length".into())
+        }
+        // An int32 in the literal's bounds, or absent (`undefined`, `null`: no element's name), reads one of the
+        // elements it may name, or `undefined` (`Val::Optional`).
+        (Val::Array(function, pc), Val::Optional(range, _))
+            if cx.facts.grown((function, pc)).is_none() =>
+        {
+            Ok(super::union::masked_element(cx, (function, pc), masked(range)?)?.join(&Val::Undefined))
         }
         // An index below the array's length reads one of its values: the join of their kinds.
         (Val::Array(function, pc), Val::Below(site, _)) if site == (function, pc) => {

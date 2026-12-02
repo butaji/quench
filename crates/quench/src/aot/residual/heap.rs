@@ -693,7 +693,8 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
             Some("push") => Ok(Val::Push((*function, *pc))),
             name => Err(format!("the field {name:?} of an array")),
         },
-        Val::Null | Val::Nullish(None) | Val::Unset => Ok(Val::Unset),
+        // `undefined`'s word is 0 as `null`'s is (`Homes::read`): its field read faults the same.
+        Val::Null | Val::Undefined | Val::Nullish(None) | Val::Unset => Ok(Val::Unset),
         other => Err(format!("a field of {other:?}, which may be null")),
     }
 }
