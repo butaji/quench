@@ -5,6 +5,8 @@
 mod arena;
 #[path = "../replay_support/edges.rs"]
 mod edges;
+#[path = "../replay_support/number_string.rs"]
+mod number_string;
 #[path = "../../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
 #[allow(dead_code)]
 mod fdlibm_exponential;
