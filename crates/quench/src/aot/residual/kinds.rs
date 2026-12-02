@@ -479,6 +479,13 @@ impl Val {
             (Self::Closure(a), Self::Bound(b)) | (Self::Bound(b), Self::Closure(a)) if a == b => {
                 Self::Bound(*a)
             }
+            // A method read of one class's object a round before its receiver joined into a union read the class's
+            // closure: the union's method (`Val::Method`) is above it, the closure the receiver's class picks.
+            (Self::Method(atom), other) | (other, Self::Method(atom))
+                if other.closures().is_some() =>
+            {
+                Self::Method(*atom)
+            }
             (left, right) if left.closures().is_some() && right.closures().is_some() => {
                 closures(left, right)
             }

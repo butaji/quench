@@ -24,6 +24,12 @@ function run() {
   for (var i = 0; i < n; i++) s += new Twice(i).value();
   for (var i = 0; i < n; i++) s += new Thrice(i).value();
   for (var i = 0; i < n; i++) s += new Plain(i).value();
+  // One site over objects of all three classes: the method each class's chain resolves, picked by its class word.
+  for (var i = 0; i < n; i++) {
+    var k = i & 3;
+    var o = k == 0 ? new Twice(i) : k == 1 ? new Plain(i) : new Thrice(i);
+    s += o.value();
+  }
   return s;
 }
 console.log(run());
