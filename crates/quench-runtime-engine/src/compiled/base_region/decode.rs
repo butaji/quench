@@ -160,24 +160,7 @@ pub(crate) fn test_row(
             Some(source(numbers, right).ok()?),
             target,
         )),
-        Comparison::Equality { strict: false, .. } => {
-            let nullish =
-                crate::compiled::nullish_comparison(&known.program.constants, instruction, |_| {
-                    quench_runtime::typed_ir::Type::ANY
-                })?;
-            let kind = if nullish.negated {
-                Kind::NullishNe
-            } else {
-                Kind::NullishEq
-            };
-            Some(Decoded::number(
-                kind,
-                None,
-                Some(Source::Register(nullish.source)),
-                None,
-                target,
-            ))
-        }
+        Comparison::Equality { strict: false, .. } => nullish_test(known, instruction, target),
         Comparison::Equality {
             strict: true,
             negated: false,
@@ -186,6 +169,30 @@ pub(crate) fn test_row(
         }),
         _ => None,
     }
+}
+
+/// The nullish row of a loose equality with `null` or `undefined` (`nullish_comparison`), negated where it is `!=`.
+fn nullish_test(
+    known: Known,
+    instruction: WideInstruction,
+    target: Option<u32>,
+) -> Option<Decoded> {
+    let nullish =
+        crate::compiled::nullish_comparison(&known.program.constants, instruction, |_| {
+            quench_runtime::typed_ir::Type::ANY
+        })?;
+    let kind = if nullish.negated {
+        Kind::NullishNe
+    } else {
+        Kind::NullishEq
+    };
+    Some(Decoded::number(
+        kind,
+        None,
+        Some(Source::Register(nullish.source)),
+        None,
+        target,
+    ))
 }
 
 /// The Boolean identity test a register `===` a constant Boolean is: its row kind and the register.
@@ -292,7 +299,7 @@ pub(crate) fn heap_row(
     instruction: WideInstruction,
 ) -> Option<Decoded> {
     match staged_of(instruction) {
-        Some(Operation::LoadCapture { .. }) => capture_load_row(facts, instruction),  // AUDIT(TOD-2539 #59) open work order (do it, then delete this comment; never delete it unfixed): Derive this Operation-to-heap-row match from row_catalog.rs, one table shared with the stencil dispatch.
+        Some(Operation::LoadCapture { .. }) => capture_load_row(facts, instruction), // AUDIT(TOD-2539 #59) open work order (do it, then delete this comment; never delete it unfixed): Derive this Operation-to-heap-row match from row_catalog.rs, one table shared with the stencil dispatch.
         Some(Operation::StoreCapture { .. }) => capture_store_row(facts, instruction),
         Some(Operation::ElementRead { .. }) => index_read_row(region, facts, instruction),
         Some(Operation::ElementWrite { .. }) => Some(index_write_row(region, facts, instruction)),
