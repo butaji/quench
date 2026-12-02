@@ -33,6 +33,8 @@ mod arena;
 mod readline_rules;
 #[path = "replay_support/edges.rs"]
 mod edges;
+#[path = "replay_support/number_string.rs"]
+mod number_string;
 
 #[path = "replay_support/number_text.rs"]
 mod number_text;

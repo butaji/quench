@@ -158,7 +158,7 @@ pub extern "C" fn quench_line_integer(value: i64) {
 }
 
 /// Hands `put` the decimal digits of the integer `value`, as Number's `toString` writes an integer below 2^53.
-fn integer_digits(value: i64, put_digits: impl FnOnce(&[u8])) {
+pub(super) fn integer_digits(value: i64, put_digits: impl FnOnce(&[u8])) {
     let mut digits = [0u8; MAX_INTEGER_DIGITS];
     let mut at = MAX_INTEGER_DIGITS;
     let mut rest = value.unsigned_abs();
@@ -286,7 +286,6 @@ pub extern "C" fn quench_math_pow(base: f64, exponent: f64) -> f64 {
 }
 
 /// The longest shortest round-trip decimal of a binary64: 17 significant digits.
-const SHORTEST_DIGITS: usize = 17;
 
 /// `Number.prototype.toFixed(digits)` of `value` (`digits` in 0..=100, which the residual proved): the text in the
 /// arena, its length in `length`. A non-finite value or one of magnitude 1e21 or more writes `Number::toString`.
@@ -346,7 +345,7 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
         value if value == f64::NEG_INFINITY => b"-Infinity",
         0.0 => b"0",
         value => {
-            let written = shortest(value, text);
+            let written = super::number_string::shortest(value, text);
             let mut laid = [0u8; NUMBER_TEXT_BYTES];
             let count = lay_out(text.get(..written).unwrap_or_default(), &mut laid);
             if let (Some(head), Some(laid)) = (text.get_mut(..count), laid.get(..count)) {
@@ -359,151 +358,6 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
         head.copy_from_slice(words);
     }
     words.len()
-}
-
-/// The text of `value`'s shortest decimal in `text`, its length: at each digit count the nearest
-/// decimal (`precision`) when it reads back as `value`, else the decimal beside it on the far side
-/// that does. The far side is the one case: at a power of two the rounding interval is narrower
-/// below the value, so 2^89 reads back from 6.189700196426902e26 but not the nearer 6.1897001964269014e26's
-/// 16-digit neighbour (Number::toString takes the closest decimal of the fewest digits that reads back).
-fn shortest(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) -> usize {
-    let mut beside = [0u8; super::number_format::FORMAT_BYTES];
-    let mut written = 0;
-    for digits in 1..=SHORTEST_DIGITS {
-        written = super::number_format::precision(value, digits, text);
-        let near = text.get(..written).unwrap_or_default();
-        let far = beside_of(near, value, &mut beside)
-            .filter(|&length| reads_back(beside.get(..length).unwrap_or_default(), value));
-        let near_reads = reads_back(near, value);
-        let take_far = match far {
-            Some(_) if near_reads => last_digit_is_odd(near) && is_tie(value, digits),
-            Some(_) => true,
-            None => false,
-        };
-        if let (true, Some(length)) = (take_far, far) {
-            if let (Some(head), Some(from)) = (text.get_mut(..length), beside.get(..length)) {
-                head.copy_from_slice(from);
-            }
-            return length;
-        }
-        if near_reads {
-            break;
-        }
-    }
-    written
-}
-
-/// Whether `value`'s exact decimal ends in a five at digit `digits + 1`, so the two `digits`-digit
-/// decimals beside it are equally near, and Number::toString takes the even one.
-fn is_tie(value: f64, digits: usize) -> bool {
-    let mut exact = [0u8; super::number_format::FORMAT_BYTES];
-    let length = super::number_format::precision(value, super::number_format::MAX_PRECISION, &mut exact);
-    let mut significant = [0u8; super::number_format::FORMAT_BYTES];
-    let count = significant_digits(exact.get(..length).unwrap_or_default(), &mut significant);
-    significant.get(..count).and_then(|all| all.iter().rposition(|digit| *digit != b'0')) == Some(digits)
-        && significant.get(digits) == Some(&b'5')
-}
-
-/// Whether the last nonzero significant digit of `text` is odd.
-fn last_digit_is_odd(text: &[u8]) -> bool {
-    let mut significant = [0u8; super::number_format::FORMAT_BYTES];
-    let count = significant_digits(text, &mut significant);
-    significant
-        .get(..count)
-        .and_then(|all| all.iter().rev().find(|digit| **digit != b'0'))
-        .is_some_and(|digit| (digit - b'0') % 2 == 1)
-}
-
-/// Writes the significant decimal digits of a `toPrecision`-style `text` into `out` (no sign or
-/// point, no leading zeros, no exponent), returning their count.
-fn significant_digits(text: &[u8], out: &mut [u8; super::number_format::FORMAT_BYTES]) -> usize {
-    let mut count = 0;
-    for byte in text {
-        match byte {
-            b'e' => break,
-            digit if digit.is_ascii_digit() => {
-                if count == 0 && *digit == b'0' {
-                    continue;
-                }
-                if let Some(slot) = out.get_mut(count) {
-                    *slot = *digit;
-                    count += 1;
-                }
-            }
-            _ => {}
-        }
-    }
-    count
-}
-
-/// Whether the decimal `text` (a signed `toPrecision`-style text) reads back as `value`.
-fn reads_back(text: &[u8], value: f64) -> bool {
-    let body = text.strip_prefix(b"-").unwrap_or(text);
-    super::number_text::decimal(body).unwrap_or(f64::NAN) == value.abs()
-}
-
-/// The decimal beside `near` (a `precision` text of `value`) on the side of `value` that `near`
-/// misses, written into `out` as `d.ddde±x` with `value`'s sign: its length, `None` when it is zero.
-fn beside_of(near: &[u8], value: f64, out: &mut [u8; super::number_format::FORMAT_BYTES]) -> Option<usize> {
-    let body = near.strip_prefix(b"-").unwrap_or(near);
-    let (mantissa, exponent) = match body.iter().position(|byte| *byte == b'e') {
-        Some(at) => (body.get(..at).unwrap_or_default(), exponent_of(body.get(at + 1..).unwrap_or_default())),
-        None => (body, 0),
-    };
-    let (mut significand, mut fraction, mut point) = (0u64, 0i32, false);
-    for byte in mantissa {
-        match byte {
-            b'.' => point = true,
-            digit if digit.is_ascii_digit() => {
-                significand = significand * u64::from(DECIMAL_BASE) + u64::from(digit - b'0');
-                fraction += i32::from(point);
-            }
-            _ => {}
-        }
-    }
-    let far = if super::number_text::decimal(body).unwrap_or(f64::NAN) < value.abs() {
-        significand + 1
-    } else {
-        significand.checked_sub(1).filter(|far| *far > 0)?
-    };
-    let scale = exponent - fraction;
-    let mut length = 0;
-    if value.is_sign_negative() {
-        put(out, &mut length, b'-');
-    }
-    integer_digits(far as i64, |digits| {
-        for (index, digit) in digits.iter().enumerate() {
-            if index == 1 {
-                put(out, &mut length, b'.');
-            }
-            put(out, &mut length, *digit);
-        }
-        put(out, &mut length, b'e');
-        integer_digits(i64::from(scale) + digits.len() as i64 - 1, |exponent_digits| {
-            for digit in exponent_digits {
-                put(out, &mut length, *digit);
-            }
-        });
-    });
-    Some(length)
-}
-
-/// Appends `byte` to `out` at `length`, when it fits.
-fn put(out: &mut [u8; super::number_format::FORMAT_BYTES], length: &mut usize, byte: u8) {
-    if let Some(slot) = out.get_mut(*length) {
-        *slot = byte;
-        *length += 1;
-    }
-}
-
-/// The value of an exponent's digits, with its sign.
-fn exponent_of(text: &[u8]) -> i32 {
-    let (sign, digits) = match text.first() {
-        Some(b'-') => (-1, text.get(1..).unwrap_or_default()),
-        Some(b'+') => (1, text.get(1..).unwrap_or_default()),
-        _ => (1, text),
-    };
-    sign * digits.iter().fold(0, |value, digit| value * DECIMAL_BASE as i32 + i32::from(digit - b'0'))
 }
 
 /// Lays out `precise`, a `toPrecision` text (fixed or exponential), as `Number::toString` writes its digits `s` and
