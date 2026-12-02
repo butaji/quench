@@ -279,7 +279,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             if (matches!(want, Val::Closures(..))
                 || matches!((have, want), (Val::Undefined, Val::Nullish(_)))
                 || (matches!(want, Val::Optional(..)) && absent(have))
-                || matches!((have, want), (Val::Bool(_), Val::Boolean)))
+                || matches!((have, want), (Val::Bool(_), Val::Boolean))
+                || (*want == Val::Str && have.string()))
                 && have != want
             {
                 let held = self.read(slot, have);
@@ -396,6 +397,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 types::I8,
                 i64::from(*value),
             )));
+        }
+        // A string joined with others is its string value.
+        if *want == Val::Str && have.string() {
+            return super::print::string(self, held, have).map(Held::Pointer);
         }
         if !matches!(want, Val::Closures(..)) {
             return Ok(held);

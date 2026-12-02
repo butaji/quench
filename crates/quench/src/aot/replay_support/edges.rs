@@ -201,6 +201,25 @@ pub unsafe extern "C" fn quench_text_end(length: *mut usize) -> *const u8 {
     }
 }
 
+/// Bytes of a string's length word, before its bytes (`closed_code::STRING_LENGTH_BYTES`).
+const STRING_LENGTH_BYTES: usize = 8;
+
+/// Ends the text as a string value: an arena copy of its length word then its bytes (`kinds::Val::Str`).
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_text_string() -> *const u8 {
+    // SAFETY: the run's one thread owns the text, whose `written` bytes are at `at`; the copy has room for them past
+    // its length word.
+    unsafe {
+        let (at, written, _) = TEXT;
+        let string = super::arena::quench_arena_allocate(STRING_LENGTH_BYTES + written);
+        string.cast::<usize>().write_unaligned(written);
+        if written > 0 {
+            core::ptr::copy_nonoverlapping(at, string.add(STRING_LENGTH_BYTES), written);
+        }
+        string
+    }
+}
+
 /// The time value `new Date()` holds: the time now in whole milliseconds since the epoch.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_time_value() -> f64 {

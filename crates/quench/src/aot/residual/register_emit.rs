@@ -31,7 +31,9 @@ fn loosely(instruction: WideInstruction) -> bool {
         None
     };
     op.traits().has(Traits::TRUTHINESS_JUMP)
-        || operator.is_some_and(|operator| operator == B::Equality as u32 || operator == B::Inequality as u32)
+        || operator.is_some_and(|operator| {
+            operator == B::Equality as u32 || operator == B::Inequality as u32
+        })
 }
 
 /// `held`'s word and the representation it is in.
@@ -132,9 +134,9 @@ struct Registers<'v> {
     /// The home (a register, or a local past them) holding a closure whose static record a field step reads or writes, and that record's
     /// address: the closure's word for the row (`Emitter::statics`).
     record: Option<(usize, ir::Value)>,
-    /// The register a store writes `undefined` or `null` from into an int32-or-absent field, and its NaN
-    /// (`Emitter::absent_store`).
-    absent: Option<(usize, ir::Value)>,
+    /// The register a store writes from into a field that holds its value in another form, and that form
+    /// (`Emitter::converted_store`).
+    converted: Option<(usize, ir::Value, Rep)>,
     /// Whether the step reads its operands loosely (`loosely`): `undefined`'s word reads as `null`'s.
     loose: bool,
 }
@@ -171,8 +173,8 @@ impl Homes for Registers<'_> {
         if let Some((_, record)) = self.record.filter(|(register, _)| *register == slot) {
             return Some((record, Rep::Word));
         }
-        if let Some((_, nan)) = self.absent.filter(|(register, _)| *register == slot) {
-            return Some((nan, Rep::Float64));
+        if let Some((_, word, rep)) = self.converted.filter(|(register, ..)| *register == slot) {
+            return Some((word, rep));
         }
         let kind = self.before.get(slot)?;
         // `null`'s word is 0, `undefined`'s `UNDEFINED_WORD`, which a loose read takes as 0.
@@ -312,7 +314,7 @@ impl Emitter<'_, '_> {
         };
         let plans = self.plans(pc, state, instruction)?;
         let record = self.statics(state, instruction)?;
-        let absent = self.absent_store(state, instruction)?;
+        let converted = self.converted_store(state, instruction)?;
         let after = self.after(pc)?;
         let this = self
             .kinds
@@ -327,7 +329,7 @@ impl Emitter<'_, '_> {
             pointer: self.module.pointer,
             registers: self.registers,
             record,
-            absent,
+            converted,
             loose,
         };
         let stepped =

@@ -106,6 +106,10 @@ pub(super) enum Val {
     Closures(Rc<[u32]>, bool),
     /// A boolean the build knows: a test its operand's kind decides (`typeof` of a value the build holds whole).
     Bool(bool),
+    /// A string the build does not hold whole (paths that disagree on which text it is): a pointer to its length word,
+    /// then its bytes (`closed_code::string_bytes`). A text the build holds conforms to it as its constant in the
+    /// image's data; a value it builds, as the text the support object's text rows write (`Edge::TextString`).
+    Str,
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -273,6 +277,15 @@ impl Val {
         }
     }
 
+    /// Whether it is a string that is never `undefined` (an argument may be): one a join with another holds as its
+    /// pointer (`Str`).
+    pub(super) fn string(&self) -> bool {
+        matches!(
+            self,
+            Self::Text(_) | Self::Concat(_) | Self::Bytes | Self::Str
+        )
+    }
+
     /// Whether the code holds it as a pointer: an object, or `null`.
     pub(super) fn is_pointer(&self) -> bool {
         matches!(
@@ -286,6 +299,7 @@ impl Val {
                 | Self::Bound(_)
                 | Self::Closures(..)
                 | Self::Failure
+                | Self::Str
         )
     }
 
@@ -431,7 +445,15 @@ impl Val {
             (left, right) if left.closures().is_some() && right.closures().is_some() => {
                 closures(left, right)
             }
-            (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => concat(a, b),
+            // Concatenations of one shape stay one, their captures joined; strings that differ otherwise, or one the
+            // build does not hold whole, are one word, its pointer.
+            (left, right) if left.string() && right.string() => match (left, right) {
+                (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => match concat(a, b) {
+                    Self::Top => Self::Str,
+                    joined => joined,
+                },
+                _ => Self::Str,
+            },
             // Booleans the build knows on different paths, or one it does not: a byte, 0 or 1.
             (Self::Bool(_) | Self::Boolean, Self::Bool(_) | Self::Boolean) => Self::Boolean,
             // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
@@ -987,8 +1009,16 @@ fn solve(
                 }
             }
         }
-        let returned = transfer(&cx, pc, code[pc], &mut state, out)
-            .map_err(|reason| format!("{reason} (function {index} pc {pc})"))?;
+        let returned = transfer(&cx, pc, code[pc], &mut state, out).map_err(|reason| {
+            let name = function
+                .name
+                .and_then(|atom| cx.program.atoms.get(atom as usize))
+                .map_or("<anonymous>", |name| name.as_ref());
+            format!(
+                "{reason} (function {index} {name} pc {pc} {:?})",
+                code[pc].op()
+            )
+        })?;
         // Whatever leaves the activation by a return, a value's or a store's that returns, publishes its stores.
         if returned.is_some() || code[pc].split_return().1 {
             super::heap::publish(&cx, &mut state, &mut out.facts);
