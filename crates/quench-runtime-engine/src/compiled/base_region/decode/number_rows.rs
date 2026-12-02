@@ -7,6 +7,9 @@ use super::*;
 
 /// The row of a numeric instruction: `None` when the instruction is not one, `Some(None)` when it
 /// is one a row cannot take.
+// HAND-WRITTEN [Meaning Binary; Meaning NumericArithmetic]
+// Why: decides the Binary and NumericArithmetic meaning of an instruction by hand, choosing the numeric row.
+// Delete by: a Number row query on the staged row in staged/ should answer the meaning, so this selection can go.
 pub(crate) fn numeric_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<Decoded>> {
     let plain = instruction.result_flags() == 0;
     if let Some(row) = staged_row(numbers, instruction) {
@@ -30,6 +33,9 @@ pub(crate) fn numeric_row(numbers: Numbers, instruction: WideInstruction) -> Opt
 
 /// The row of an instruction the staged operation it denotes names (`Operation::decode`): the moves, jumps and Number
 /// operations of the loop's own kinds. `None` where the operation is none of them (the caller goes on).
+// HAND-WRITTEN [Operation CompareJump; Operation Jump; Operation JumpIf; Operation LogicalNot; Operation Move; Operation Number; dispatches per opcode or row]
+// Why: matches the move, jump and number operations by hand to decode the row's kind.
+// Delete by: decode the row once through Operation decode in staged/ and drop this operation match for the staged row kinds.
 fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<Decoded>> {
     use quench_runtime::staged::{NumberOperation, Operation};
     let copy = || Decoded::number(Kind::Move, Some(instruction.result_register()), Some(Source::Register(instruction.register_b())), None, None);

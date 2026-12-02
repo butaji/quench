@@ -10,6 +10,9 @@ use quench_runtime::vm::global_facts::{GlobalRead, GlobalSlot};
 impl Lowering<'_, '_> {
     /// The call-out row (`Operation::call_out`) of `instruction` where this lowering makes it: in a
     /// lane body or loop region, over the unit's registers.
+    // HAND-WRITTEN [Operation CompareJump; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn call_out_row(&self, instruction: WideInstruction) -> Option<quench_runtime::staged::Operation<ir::Value, EmitProof>> {
         let row = quench_runtime::staged::Operation::decode(instruction, quench_runtime::staged::DecodeContext::of(self.inputs.program))?;
         let (call, result) = row.call_out()?;
@@ -38,6 +41,9 @@ impl Lowering<'_, '_> {
     /// are canonical first, and its slow case stores them to the lane's file before the helper
     /// reads them (`frame::call_out::vm_step`). A raised error leaves at `pc`; a for-in step that
     /// finds no key takes its jump. Whether control falls through.
+    // HAND-WRITTEN [Operation ForInNext]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn call_out_step(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
         let Some(Origin::Caller(record)) = self.inputs.unit.origins.get(pc).copied() else {
             self.exit(state, pc as u32);
@@ -118,12 +124,18 @@ fn sites(site: &frame::call_out::CallOutSite) -> frame::Sites<'_> {
 /// Whether `instruction`, the spread or super call `row`, carries the return flag alone: its
 /// result is the activation's, so the body completes with the register it defines (`complete`).
 /// Any other row, a `Binary` included, is never a returned call.
+// HAND-WRITTEN [Operation SpreadCall; Operation SuperCall; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn returned_call(instruction: WideInstruction, row: &quench_runtime::staged::Operation<ir::Value, EmitProof>) -> bool {
     matches!(row, quench_runtime::staged::Operation::SpreadCall { .. } | quench_runtime::staged::Operation::SuperCall { .. })
         && instruction.result_flags() == quench_runtime::bytecode::RETURN_REGISTER
 }
 
 /// Whether `row` is a `Binary` of two registers, equality or any other operator.
+// HAND-WRITTEN [Operation Binary; Operation Equality; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn is_binary(row: &quench_runtime::staged::Operation<ir::Value, EmitProof>) -> bool {
     matches!(row, quench_runtime::staged::Operation::Equality { .. } | quench_runtime::staged::Operation::Binary { .. })
 }
@@ -142,6 +154,9 @@ impl Lowering<'_, '_> {
     /// layout, which only an own data property `x` keeps, and the store, whose base is that object, is the
     /// slot's `GlobalWrite`. Its miss is the record's own call-out (`vm_operation_step`), which raises as
     /// strict code does where `x` went away. Any other reference stays the call-out it is.
+    // HAND-WRITTEN [Operation GlobalWrite]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn strict_reference(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<StrictReference> {
         if !quench_runtime::staged::strict_reference_step(instruction) || !self.division().folds(BindingTime::Stable) { return None; }
         let GlobalRead::Slot(slot) = *self.inputs.global_reads.get(&pc)? else { return None };

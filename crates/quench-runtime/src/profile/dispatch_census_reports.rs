@@ -80,6 +80,9 @@ impl Profile {
     }
 
     #[cfg(feature = "profile-aggregate")]
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: dispatches per opcode by filtering the object literal trait to report counts by hand.
+    // Delete by: a row kind query on the staged rows replaces the trait filter, so this profile dispatch can be deleted.
     pub(super) fn report_object_literal_sites_for_program(
         &self,
         program_id: u32,

@@ -127,6 +127,9 @@ fn operand(program: &ResidualProgram, values: &[Option<Value>], operand: Operand
 
 /// Static evaluation uses the interpreter's Number denotations. Unknown operands
 /// remain dynamic; no guest conversion or effect is executed by the compiler.
+// HAND-WRITTEN [Operation LoadLocalChecked; Operation LoadLocalPlain; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn scalar(program: &ResidualProgram, values: &mut [Option<Value>], instruction: WideInstruction) {
     if !scalar_body(program, instruction) {
         if matches!(Operation::<u64, ()>::of(instruction), Some(Operation::LoadLocalPlain { .. } | Operation::LoadLocalChecked { .. }))
@@ -146,6 +149,9 @@ fn scalar(program: &ResidualProgram, values: &mut [Option<Value>], instruction: 
 }
 
 /// The value a numeric record of the static tier computes from `values`, or `None` where it stays dynamic.
+// HAND-WRITTEN [Operation Move; Operation Number; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn scalar_value(program: &ResidualProgram, values: &mut [Option<Value>], instruction: WideInstruction) -> Option<Value> {
     let decoded = super::decoded(instruction);
     match () {
@@ -173,6 +179,9 @@ fn scalar_value(program: &ResidualProgram, values: &mut [Option<Value>], instruc
     }
 }
 
+// HAND-WRITTEN [Operation Move; Operation Number; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn scalar_body(_program: &ResidualProgram, instruction: WideInstruction) -> bool {
     instruction.result_flags() == 0 && instruction.numeric_local_target().is_none()
         && (quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction).is_some()
@@ -283,6 +292,9 @@ const NO_LATCH: usize = usize::MAX;
 /// Whether `instruction` computes only from Static inputs under `values`: a foldable Number
 /// operation or step whose operands are all known, or a branch whose test is known. Constant
 /// loads and moves only place a Static value in its home, so they are not computations.
+// HAND-WRITTEN [Operation CompareJump; Operation JumpIf; Operation Number; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn static_input_row(program: &ResidualProgram, values: &[Option<Value>], instruction: WideInstruction) -> bool {
     match Operation::<u64, ()>::of(instruction) {
         Some(Operation::CompareJump { .. }) => test(program, values, instruction).is_some(),
@@ -296,6 +308,9 @@ fn static_input_row(program: &ResidualProgram, values: &[Option<Value>], instruc
 
 /// The loops of `instructions` in the shape `specialize` rotates: a backward `Jump` at the latch to
 /// a header `CompareJump` that leaves past the latch. Each as (header, latch, exit).
+// HAND-WRITTEN [Operation CompareJump; Operation Jump; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn rotated_loops(instructions: &[WideInstruction]) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
     instructions.iter().copied().enumerate().filter_map(move |(latch, instruction)| {
         if !matches!(Operation::<u64, ()>::of(instruction), Some(Operation::Jump)) || instruction.result_flags() != 0 { return None; }
@@ -311,6 +326,9 @@ fn rotated_loops(instructions: &[WideInstruction]) -> impl Iterator<Item = (usiz
 /// a counter and a bound that enter it known, the body steps the counter by a constant
 /// (`IncDec` on itself) once, and writes neither otherwise. Its test then computes, at every
 /// iteration, what the plan already knew.
+// HAND-WRITTEN [Operation Number]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn static_trip(program: &ResidualProgram, unit: &Unit, entry: usize, (header, latch, exit): (usize, usize, usize)) -> bool {
     let instructions = &unit.instructions;
     let condition = instructions[header];
@@ -379,11 +397,17 @@ fn census(program: &ResidualProgram, unit: &Unit, instructions: &[WideInstructio
 }
 
 /// A `CompareJump`'s outcome under `values`, where the flow knows it.
+// HAND-WRITTEN [Operation CompareJump; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn decided_test(program: &ResidualProgram, values: &[Option<Value>], instruction: WideInstruction) -> Option<bool> {
     matches!(Operation::<u64, ()>::of(instruction), Some(Operation::CompareJump { .. }) if instruction.result_flags() == 0)
         .then(|| test(program, values, instruction)).flatten()
 }
 
+// HAND-WRITTEN [Operation CompareJump; Operation Jump; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn specialize(program: &ResidualProgram, unit: &Unit, entry: usize) -> Option<Vec<WideInstruction>> {
     let mut residual: Option<Vec<WideInstruction>> = None;
     for (latch, instruction) in unit.instructions.iter().copied().enumerate() {

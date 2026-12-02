@@ -8,6 +8,9 @@ struct Matrix {
     boundaries: [[u64; Op::COUNT]; 2],
 }
 
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: counts adjacent opcode pairs per dispatch class by matching program rows, deciding the pair matrix by hand.
+// Delete by: a profile query on the staged rows (staged/effects.rs) yields pair counts, replacing this per-opcode tally.
 fn derive(profile: &Profile, program_id: u32, program: &ResidualProgram) -> Matrix {
     let targets = dispatch_opcodes::derive(profile, program_id, program);
     let mut pairs = [[0; PAIRS]; 2];

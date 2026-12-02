@@ -1,6 +1,9 @@
 use super::*;
 
 /// Builds two loops that share one feedback literal, entered on alternate arms with exact exits.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: builds the Cranelift function for the shared-constant test by hand, choosing its blocks itself.
+// Delete by: the constant row's Emit projection through the emit driver (compiled/emit_machine) should produce this function.
 fn shared_constant_function(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     ty: ir::Type,
@@ -86,6 +89,9 @@ fn shared_constant_blocks(
 }
 
 /// Emits one shared-constant loop: a header that exits early on the stop flag, and a body that stores the updated word.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: hand-emits one constant arm that jumps from the header into the body.
+// Delete by: the constant row's Emit projection through compiled/emit_machine should own this arm.
 fn shared_constant_arm(
     builder: &mut FunctionBuilder<'_>,
     ty: ir::Type,

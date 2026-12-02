@@ -130,6 +130,9 @@ impl Lowering<'_, '_> {
     /// The comparison of each reach of the versioned accesses of the loop at `header` with the length
     /// of the array they index, on its entering edge: leaves at the header where it passes the
     /// array's length (a bound that leaves no iteration to test passes).
+    // HAND-WRITTEN [Operation ElementRead]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn version_loops(&mut self, state: &mut State, header: usize) {
         let mut compared: Vec<(ArraySource, Reach)> = Vec::new();
         let mut exit = None;

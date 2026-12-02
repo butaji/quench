@@ -495,6 +495,9 @@ enum Direction {
 // Lane accesses compose existing scalar memory access with SIMD lane rules.
 macro_rules! lane_accesses {
     ($($wasm:ident, $direction:ident, $access:path, $lane_op:ident;)+) => {
+        // HAND-WRITTEN [lane handler]
+        // Why: maps each lane access operator to its direction, memarg and lane rule by hand, one arm per operator.
+        // Delete by: the Wasm operator table should come from the staged row (staged/wasm_simd_lanes.rs), so this per-operator list is removed.
         fn lane_access(op: &wasmparser::Operator<'_>) -> Option<(Direction, u32, wasmparser::MemArg, super::simd::SimdOperator, u8)> {
             match op {
                 $(wasmparser::Operator::$wasm { memarg, lane } => Some((Direction::$direction, $access as u32, *memarg, super::simd::SimdOperator::$lane_op, *lane)),)+
@@ -679,6 +682,9 @@ impl super::Lowering<'_> {
     }
 
     /// A lane access: a scalar access of the lane's word composed with the SIMD lane rule.
+    // HAND-WRITTEN [lane handler]
+    // Why: composes a scalar memory access with the SIMD lane rule by hand, emitting its own load and replace steps.
+    // Delete by: the staged Wasm SIMD row (staged/wasm_simd.rs) should own this composition, with the lane rule from its row.
     fn lane_memory_access(&mut self, lane: LaneAccess) -> Result<(), crate::Diagnostic> {
         let lane_selector = lane.lane_op.selector(lane.lane);
         if super::simd::SimdOperator::from_selector(lane_selector).is_none() {

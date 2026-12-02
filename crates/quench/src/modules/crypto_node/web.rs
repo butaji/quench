@@ -693,6 +693,9 @@ enum Operation {
     UnwrapKey,
 }
 
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: matches each crypto operation against algorithm names by hand to decide which algorithms it supports.
+// Delete by: a support query on the staged crypto row in staged/ should answer it, so the module stops keeping its own table.
 fn supports(operation: Operation, algorithm: Algorithm) -> bool {
     use Algorithm::*;
     match operation {

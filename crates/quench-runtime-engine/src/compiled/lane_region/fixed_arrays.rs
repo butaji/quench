@@ -15,6 +15,9 @@ impl Lowering<'_, '_> {
     /// Whether no instruction of the unit may move arrays: each is a staged operation that cannot,
     /// or a return, or a `Binary` or equality whose operands the facts prove Numbers, which the lane
     /// lowers inline (a residual with no call-out); any other instruction may.
+    // HAND-WRITTEN [Operation Binary; Operation Equality; Operation RequireIteratorResult; Operation Return; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn arrays_stay_put(&self, leaders: &quench_runtime::dataflow::BitSet, writes: &dyn Fn(WideInstruction) -> super::super::facts::Writes) -> bool {
         let instructions = &self.inputs.unit.instructions;
         let number = |pc: usize, register: Register| self.analysis.facts.before(pc, register, instructions, leaders,

@@ -47,6 +47,9 @@ pub(super) fn linked_helpers(builder: &mut FunctionBuilder<'_>, helpers: LaneHel
 }
 
 /// The liveness the unit's registers are summarized by: its root masks, per frame where the register file is wide (`lower`).
+// HAND-WRITTEN [lane handler]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn lane_liveness<'a>(program: &'a ResidualProgram, unit: &'a super::super::lane_unit::Unit, function_id: u32) -> Liveness<'a> {
     if unit.registers > quench_runtime::compile::liveness::ROOT_MAP_REGISTERS {
         Liveness::Frames {
@@ -79,6 +82,9 @@ pub(super) fn language_set_bits(ty: Type) -> u16 {
 }
 
 /// The staged store of `source` to `base`'s field named by `instruction`.
+// HAND-WRITTEN [Operation SetField]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn set_field_operation(instruction: WideInstruction, source: Register, base: Option<Register>) -> quench_runtime::staged::Operation<ir::Value, EmitProof> {
     quench_runtime::staged::Operation::SetField { value: source, base,
         atom: instruction.atom_index(), site: instruction.cache_site_index(),
@@ -109,9 +115,15 @@ pub(super) fn latch_chain(instructions: &[WideInstruction], leaders: &BitSet, (h
     for pc in (header + 1..back).rev() {
         let instruction = instructions[pc];
         match () {
+            // HAND-WRITTEN [Operation Move]
+            // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+            // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
             _ if matches!(super::super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) && instruction.result_flags() == 0 => {
                 if instruction.register_a() == required { required = instruction.register_b(); }
             }
+            // HAND-WRITTEN [Operation Nop]
+            // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+            // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
             _ if matches!(super::super::decoded(instruction), Some(quench_runtime::staged::Operation::Nop)) => {},
             _ => { predicate = Some(pc); break; }
         }
@@ -172,6 +184,9 @@ impl Lowering<'_, '_> {
     /// ToInt32 of its exact double for any others. Not through a further sum: ToInt32 does not
     /// commute with adding a non-integer (trunc(-3 + 0.5) differs from trunc(-3 + 2^32 + 0.5)
     /// mod 2^32), so V8 truncates chains only of int32 inputs.
+    // HAND-WRITTEN [Meaning Binary; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn truncated(&self, pc: usize, register: Register) -> bool {
         let (at, register) = self.reader(pc + 1, register);
         let Some(next) = self.inputs.unit.instructions.get(at).copied() else { return false };
@@ -190,6 +205,9 @@ impl Lowering<'_, '_> {
     /// (`Add` or `Subtract`) whose own result only its ToInt32 is read of (`truncated`), and `register`
     /// is dead past that sum unless the sum writes it. ToInt32 reads a `-0` and a `0` alike, and a sum
     /// with either differs from the other in the sign of a zero only, so the remainder's sign is unread.
+    // HAND-WRITTEN [Meaning Binary; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn truncated_sum_operand(&self, pc: usize, register: Register) -> bool {
         let (at, reader) = self.reader(pc + 1, register);
         let Some(next) = self.inputs.unit.instructions.get(at).copied() else { return false };
@@ -235,6 +253,9 @@ impl Lowering<'_, '_> {
 
     /// The sum or difference that is the next instruction after `pc` and reads `register`, which no other instruction
     /// reads first, where its int32 projection is wrapping.
+    // HAND-WRITTEN [Meaning Binary; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn wrapping_sum_after(&self, pc: usize, register: Register) -> Option<WideInstruction> {
         let (at, reader) = self.reader(pc + 1, register);
         if at != pc + 1 || reader != register { return None; }
@@ -368,6 +389,9 @@ impl Lowering<'_, '_> {
 
     /// A Number return of `register`: the staged return, after the interrupt check and the
     /// type proof the lane keeps (a register not proved Number invalidates the region).
+    // HAND-WRITTEN [Operation Return]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn return_number(&mut self, state: &mut State, register: Register, pc: u32) {
         self.flow.finishes = true;
         if !state.values[usize::from(register)].value.ty.is_subtype(Type::NUMBER) {
@@ -385,6 +409,9 @@ impl Lowering<'_, '_> {
     /// (`TypeSummary::result`). A return of the function's own record (`Origin::Caller`) returns the
     /// value its `Return` names, typed before it, or the result an operator flagged to return defines,
     /// typed after it. A return the facts do not type joins `ANY`; a body that never returns natively is `ANY`.
+    // HAND-WRITTEN [Operation Return; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn returned_type(&self, instructions: &[WideInstruction], leaders: &BitSet,
         written: &dyn Fn(WideInstruction) -> super::super::facts::Writes) -> Type {
         let native_calls = self.analysis.native_calls;

@@ -157,6 +157,9 @@ fn speculative(kinds: &[Kind], followed: &[u16], at: &[Kind]) -> Vec<u16> {
 }
 
 /// The registers the operands of operator and comparison-jump records read.
+// HAND-WRITTEN [Meaning Binary; Meaning CompareJump; dispatches per opcode or row]
+// Why: tests Binary and CompareJump meaning by hand to collect the operand registers each row reads.
+// Delete by: a reads query on the staged Binary and CompareJump rows (staged/effects.rs) replaces these meaning checks.
 fn operand_registers_read(decoded: &[WideInstruction]) -> quench_runtime::compile::liveness::RegisterSet {
     let mut read = quench_runtime::compile::liveness::RegisterSet::default();
     for &instruction in decoded {
@@ -283,6 +286,9 @@ fn binary_kind(instruction: WideInstruction, constants: &[Value], register_kind:
 }
 
 /// The kind of the value `instruction` defines in its result register, given the current `kinds`.
+// HAND-WRITTEN [Meaning Binary; Meaning IncDec; Meaning LoadConst; Meaning Move; dispatches per opcode or row]
+// Why: dispatches per meaning (LoadConst, Move, IncDec, Binary) by hand to derive the result kind of a row.
+// Delete by: a result kind query on the staged row (staged/ rows), with kinds proven at publish, replaces this chain.
 fn kind_of(instruction: WideInstruction, constants: &[Value], kinds: &[Kind], speculate: bool) -> Kind {
     let register_kind = |register: u16| kinds.get(usize::from(register)).copied().unwrap_or(Kind::Tagged);
     if instruction.result_flags() != 0 {

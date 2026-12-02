@@ -80,6 +80,9 @@ const TRANSITIONS: &[(TierState, TierEvent, TierState)] = &[
 
 /// Whether the process's mode admits `event`: a compile or publication of a tier the mode
 /// allows, and QuickJIT only where it is the only Cranelift tier (`--q-jit`).
+// HAND-WRITTEN [branches per tier]
+// Why: branches per tier on compile and publish events, with the quick tier special-cased outside the tier model.
+// Delete by: route through tier_model::pick so the tier decision lives in one place.
 fn admitted(event: TierEvent) -> bool {
     match event {
         Compile => tiers_allowed(Tier::ANY),

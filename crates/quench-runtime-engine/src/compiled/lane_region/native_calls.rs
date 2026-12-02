@@ -122,6 +122,9 @@ pub(crate) fn inlines_in_loop_call(native: Native, count: u16) -> bool {
 /// Whether the call at `pc` of `decoded` is a method call of a native that `inlines_in_loop_call` runs in place:
 /// its callee is the register a field read of the realm's native method defined last before it (as
 /// `intrinsic_calls` finds it), which `Vm::method_native` answers.
+// HAND-WRITTEN [Meaning Call]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn native_method_call(machine: &mut Vm, decoded: &[WideInstruction], pc: usize) -> bool {
     let call = decoded[pc];
     if !quench_runtime::staged::meaning::means(call, quench_runtime::staged::meaning::Meaning::Call) { return false; }
@@ -178,6 +181,9 @@ pub(crate) fn reads_string(intrinsics: &Intrinsics, pc: usize) -> bool {
 /// member of a Stable global, or a method of the string or array prototype; `GlobalRead::NativeSlot`: a
 /// global name holding a scalar native), the call passes that function's argument count, and no direct callee
 /// is bound to it. Each with the function it held, whose identity the call guards.
+// HAND-WRITTEN [Meaning Call; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn intrinsic_calls(unit: &super::super::lane_unit::Unit, global_reads: &quench_runtime::vm::global_facts::GlobalReads,
     direct: impl Fn(usize) -> bool) -> Intrinsics {
     unit.instructions.iter().enumerate().map(|(pc, instruction)| Some((pc, instruction)).filter(|(pc, instruction)| quench_runtime::staged::meaning::means(*instruction, quench_runtime::staged::meaning::Meaning::Call)
@@ -406,6 +412,9 @@ impl Lowering<'_, '_> {
 
     /// The argument the window register `register` holds at the call at `pc` in the loop `header..=end`: the source of the
     /// one copy or constant load that writes it, in the call's own block, where the loop writes that source nowhere.
+    // HAND-WRITTEN [Meaning LoadConst]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn scalar_argument(&self, header: usize, end: usize, pc: usize, register: Register) -> Option<ScalarArgument> {
         let at = (header..pc).rev().find(|&at| self.inputs.unit.instructions[at].written_registers().any(|written| written == register))?;
         if ((at + 1)..pc).any(|later| self.analysis.blocks.get(later).is_some_and(|block| block.is_some())) { return None; }

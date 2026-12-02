@@ -93,6 +93,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The throws and the calls of the staged operations the tier's facts admit (`call_rows`).
+    // HAND-WRITTEN [Meaning Throw; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn dispatch_calls(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
         Some(Step::Ran(match () {
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Throw) => self.throw(state, pc, instruction),
@@ -107,6 +110,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The register and window rows, a global read, and the call marker's `Nop`.
+    // HAND-WRITTEN [Operation LoadName; Operation Nop; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn dispatch_rows(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
         Some(Step::Ran(match () {
             _ if self.is_register_row(instruction) => Some(self.register_step(state, pc, instruction)),
@@ -122,6 +128,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The constant loads, the numeric return, and the root constant and capture reads.
+    // HAND-WRITTEN [Meaning LoadConst; Operation Return; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn dispatch_constants(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
         Some(match () {
             _ if plain && quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::LoadConst) => {
@@ -141,6 +150,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The field reads and stores, the element rows, and the function names.
+    // HAND-WRITTEN [Meaning SetFunctionName; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn dispatch_fields(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
         Some(Step::Ran(match () {
             _ if crate::compiled::meaning_compiled::is_get_field(instruction) && instruction.result_flags() & !(quench_runtime::bytecode::SET_THIS_REGISTER | quench_runtime::bytecode::RETURN_REGISTER) == 0 => {
@@ -170,6 +182,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The numeric operators, `typeof`, and the unary operators.
+    // HAND-WRITTEN [Meaning NumericBinary; Meaning NumericUnary; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn dispatch_operators(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
         Some(Step::Ran(match () {
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary) && instruction.numeric_local_target().is_none() => {
@@ -184,18 +199,27 @@ impl Lowering<'_, '_> {
     }
 
     /// Whether `instruction` is the `typeof` index of a register of the unit.
+    // HAND-WRITTEN [Meaning Unary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn is_typeof_index_unary(&self, instruction: WideInstruction, plain: bool) -> bool {
         quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Unary) && plain && instruction.unary_operator() == quench_runtime::bytecode::UNARY_TYPEOF_INDEX
             && instruction.register_b() < self.inputs.unit.registers
     }
 
     /// Whether `instruction` is a fused `typeof` test, which a lane with helpers lowers.
+    // HAND-WRITTEN [Meaning Unary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn is_typeof_test_unary(&self, instruction: WideInstruction) -> bool {
         quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Unary) && quench_runtime::bytecode::typeof_test(instruction.unary_operator()).is_some()
             && !self.inputs.helpers.is_numeric()
     }
 
     /// The allocations, constructions, and the entry function's `arguments` reads.
+    // HAND-WRITTEN [Meaning ArgumentGet; Operation ArgumentsLength]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn dispatch_allocations(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
         let pc32 = pc as u32;
         Some(Step::Ran(match () {
@@ -213,6 +237,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The jumps, branch tables and compare jumps, which end the walk's path or continue it by their edges.
+    // HAND-WRITTEN [Meaning Jump; Operation JumpIf; Operation Number; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn dispatch_jumps(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
         if !plain { return None; }
         Some(match () {
@@ -232,6 +259,9 @@ impl Lowering<'_, '_> {
     }
 
     /// A `JumpIf`: its branch's guard, the staged branch and the two blocks it continues in.
+    // HAND-WRITTEN [Operation JumpIf]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn jump_if_step(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) {
         let target = instruction.jump_target() as usize;
         let exit = self.guard_exit(state, pc as u32);

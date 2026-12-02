@@ -319,6 +319,9 @@ impl Tiers {
     /// (`body_entry_ns`, the one entry driver's) over the interpretation its code saves per
     /// bytecode (`Priors::repaying_length`): a stencil body keeps `base_body_share` of it, a
     /// Cranelift body `body_share`.
+    // HAND-WRITTEN [branches per tier]
+    // Why: matches each tier by hand to pick the body share that repays its compile.
+    // Delete by: route through tier_model::pick instead of this per-tier match.
     pub fn amortizing_instructions(&self, tier: Tier) -> usize {
         if self.admits_all { return 0; }
         match tier {
@@ -339,6 +342,9 @@ impl Priors {
 
 /// The tier that compiles and publishes lane bodies in this process's mode: `--b-jit`'s stencil
 /// bodies, `--q-jit`'s Quick lowering, or the Ultra lowering of every mode with it.
+// HAND-WRITTEN [branches per tier]
+// Why: picks the body tier by hand from the jit mode flags, outside the tier model.
+// Delete by: route through tier_model::pick; the jit mode flags become inputs to that choice, not branches here.
 pub fn body_tier_in_lane() -> Tier {
     if crate::jit_mode::base_only() {
         Tier::Base

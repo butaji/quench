@@ -8,6 +8,9 @@ use super::*;
 /// slot), independently of cache-row binding availability: each store site's one proved
 /// field's (`field` of its cache site) declared type, and whether the slot's words are raw
 /// doubles, which its in-place arm stores as such (`StoreArm::raw_double`).
+// HAND-WRITTEN [Operation SetField]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn store_domains<'a>(instructions: &[WideInstruction], field: impl Fn(u16) -> Option<&'a [NativeFieldLoad]>)
     -> Vec<(u32, u16, Type, bool)> {
     let mut domains: Vec<(u32, u16, Type, bool)> = Vec::new();

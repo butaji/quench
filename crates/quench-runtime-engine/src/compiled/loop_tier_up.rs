@@ -17,6 +17,9 @@ pub(crate) fn raise_tier_up(vm: &Vm, site: &LoopSite) {
 /// Whether a region's exit at `pc` is its poll's tier-up leave: at the loop's unconditional
 /// backward jump (no guard of it can fail) while a tier-up is requested and no termination,
 /// which the jump's own safepoint ends. The lane resumes at the header, which dispatches.
+// HAND-WRITTEN [Operation Jump]
+// Why: decides by hand whether a loop left for tier up at this pc, reading the loop site and vm itself.
+// Delete by: a tier query on the staged Jump row, routed through the tier model pick, should answer this instead of this check.
 pub(crate) fn left_for_tier_up(cx: *mut LaneContext, site: &LoopSite, pc: u32) -> bool {
     let vm = unsafe { vm(cx) };
     if pc != site.backedge || !vm.execution_interrupt.tier_up_requested() || vm.execution_interrupt.is_termination_requested() {

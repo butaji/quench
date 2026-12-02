@@ -119,6 +119,9 @@ impl CallShape {
 /// `Method` chain: its receiver is the direct row's `this`, its callee the `scratch` register the site read writes,
 /// its arguments a window of consecutive registers the direct row reads. `None` for any other call, or one whose
 /// arguments are not consecutive (`Arguments::List` is a list of registers, not a window).
+// HAND-WRITTEN [Meaning MethodCall; dispatches per opcode or row]
+// Why: tests the MethodCall meaning and four flags by hand before building the call shape.
+// Delete by: a method-call query on the staged row (staged/call.rs) with an edge fact for the flags should replace these tests.
 pub(crate) fn method_shape(program: &quench_runtime::bytecode::ResidualProgram, instruction: WideInstruction, call_pc: u32, scratch: Register, returning: bool) -> Option<CallShape> {
     if !quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::MethodCall) || instruction.writes_current_this() || instruction.resolves_dynamic_scope()
         || instruction.direct_eval() || instruction.parameter_eval() {

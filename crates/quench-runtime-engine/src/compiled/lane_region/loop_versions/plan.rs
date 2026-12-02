@@ -67,12 +67,18 @@ struct Counted {
 }
 
 /// The array and index registers of an element access.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn access_registers(access: WideInstruction) -> Option<(Register, Register)> {
     if matches!(crate::compiled::performed(access), Some(quench_runtime::staged::Operation::ElementRead { .. })) { Some((access.operand_b().register_index()?, access.operand_c().register_index()?)) }
     else if matches!(crate::compiled::performed(access), Some(quench_runtime::staged::Operation::ElementWrite { .. })) { Some((access.register_b(), access.register_c())) } else { None }
 }
 
 /// The Number arithmetic `instruction` is, where it is a plain binary one.
+// HAND-WRITTEN [Meaning NumericBinary; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn arithmetic_of(instruction: WideInstruction) -> Option<NumberArithmetic> {
     (quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary) && !instruction.returns_from_frame()
         && instruction.result_flags() == 0)
@@ -199,6 +205,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Whether `instruction` is `counter++`.
+    // HAND-WRITTEN [Operation Number]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn steps_by_one(&self, instruction: WideInstruction, counter: Register) -> bool {
         use quench_runtime::staged::{DecodeContext, NumberOperation, Operation};
         instruction.result_flags() == 0

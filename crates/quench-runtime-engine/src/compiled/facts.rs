@@ -301,6 +301,9 @@ pub(crate) fn boolean_binary(operator: u32) -> bool {
 
 /// Applies `instruction` to `types`; returns where control goes next. A call continues where
 /// the region makes native calls (`native_calls`), past which no object keeps its shape.
+// HAND-WRITTEN [Operation CompareJump; Operation ElementRead; Operation ElementReadOperand; Operation ElementWrite; Operation GetField; Operation LoadCapture; Operation LoadConst; Operation LoadThis; Operation Move; Operation Number; Operation SetField; dispatches per opcode or row]
+// Why: per-opcode match over loads, stores, moves and numbers that sets each register's type by hand.
+// Delete by: a staged effects query (staged/effects.rs) should give the type transfer; route through Operation decode.
 fn transfer(
     types: &mut [Type],
     instruction: WideInstruction,
@@ -396,6 +399,9 @@ fn forget_shapes(types: &mut [Type], forget: bool) -> Flow {
 
 /// The transfer of a ToNumeric or a Number's unary operator, whose operand is a Number or whose
 /// instruction leaves (`Lowering::instruction`, `Lowering::unary`); `None` for any other.
+// HAND-WRITTEN [Operation Number; Operation RequireObjectCoercible; dispatches per opcode or row]
+// Why: matches Number and RequireObjectCoercible rows by hand to set the unary result type.
+// Delete by: a staged Number row query (staged/numeric.rs) should return the result type; this match goes.
 fn unary_transfer(types: &mut [Type], instruction: WideInstruction, operation: Option<&Operation<u64, ()>>) -> Option<Flow> {
     let op = instruction.op();
     match operation {

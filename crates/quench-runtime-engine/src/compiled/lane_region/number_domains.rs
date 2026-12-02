@@ -83,6 +83,9 @@ impl Lowering<'_, '_> {
         } else {
             (quench_runtime::staged::NegativeZero::Exit, false)
         };
+        // HAND-WRITTEN [Operation Number]
+        // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+        // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
         let operation = quench_runtime::staged::Operation::Number(quench_runtime::staged::NumberOperation::Remainder {
             destination, left, right, domain, zero, divisor_nonzero });
         self.step(state, frame::Edges::ValueGuarded { miss: exit }, operation);

@@ -8,6 +8,9 @@ const CACHED_STORE: u8 = 1;
 const PRIMARY_STORE: u8 = 2;
 const HINTED_STORE: u8 = 3;
 
+// HAND-WRITTEN [Operation SetField]
+// Why: builds the cached own-property SetField bench by hand, choosing the write path from const flags and padding
+// Delete by: the bench should run the staged SetField row through the staged step, with the cache hit an edge fact, not a const
 fn cached_own<const OP: u8, const ARENA: bool, const MISS: bool>(
     b: &mut Bencher,
 ) {

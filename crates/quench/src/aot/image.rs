@@ -94,6 +94,9 @@ fn append_image_flags(
 
 /// The opcodes the saved heaps' programs hold, sorted and without repeats, when the image has saved
 /// runs (`saved`): its lane rows are installed for them.
+// HAND-WRITTEN [lane handler]
+// Why: a lane handler that collects the saved heaps' opcodes by hand to choose which lane rows install.
+// Delete by: the image takes its installed row list from a staged row query at publish, deleting this handler.
 fn lane_opcodes_of(heaps: &[super::prefix::HeldOperations], saved: bool) -> Option<Vec<u16>> {
     saved.then(|| {
         let mut opcodes: Vec<u16> = heaps.iter().flat_map(|heap| heap.2.iter().copied()).collect();

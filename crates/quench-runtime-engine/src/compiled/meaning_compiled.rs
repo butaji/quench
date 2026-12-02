@@ -32,6 +32,9 @@ pub(crate) fn is_call_known(instruction: WideInstruction) -> bool {
 
 /// A `JumpBinaryFalse`: a branch where the comparison of its two operands fails.
 #[inline(always)]
+// HAND-WRITTEN [Operation CompareJump; dispatches per opcode or row]
+// Why: matches the CompareJump opcode by name to recognize a fused compare-and-jump record.
+// Delete by: a jump-kind query on the staged row (staged/meaning.rs) answers this without naming the opcode.
 pub(crate) fn is_jump_binary_false(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::CompareJump { .. }) => true,
@@ -42,6 +45,9 @@ pub(crate) fn is_jump_binary_false(instruction: WideInstruction) -> bool {
 /// A read of a binding by name (`LoadName`, `LoadNameCall`, `LoadNameTypeof`): the catalog's
 /// `loads_name`. The name reads are proved rows (`decode_load_name`), which take a proof, so
 /// the name read is classified through that decode, and `typeof` through the global-typeof row.
+// HAND-WRITTEN [Operation GlobalTypeof; dispatches per opcode or row]
+// Why: checks the name-read decode and the GlobalTypeof opcode by hand to classify a binding read.
+// Delete by: a loads-name query on the staged row (staged/names.rs) should answer, not this decode plus match.
 pub(crate) fn loads_name(instruction: WideInstruction) -> bool {
     if Operation::<(), ()>::decode_load_name(instruction, ()).is_some() {
         return true;
@@ -70,6 +76,9 @@ pub(crate) fn is_construct(instruction: WideInstruction) -> bool {
 }
 
 /// A binary operation of two operands (`Binary`): its equality row or the VM's operator.
+// HAND-WRITTEN [Meaning Binary; Operation Binary; Operation Equality; dispatches per opcode or row]
+// Why: names the Equality and Binary opcodes to decide whether a record is a binary operation.
+// Delete by: Meaning Binary on the staged row (staged/meaning.rs) alone should answer; drop the opcode match.
 pub(crate) fn is_binary(instruction: WideInstruction) -> bool {
     // A record that also completes the frame (`return a * b`) has no plain decode; it is a binary
     // record by the staged meaning, whatever operation its plain form decodes to.
@@ -82,6 +91,9 @@ pub(crate) fn is_binary(instruction: WideInstruction) -> bool {
 
 /// A binary arithmetic operation whose operator `binary_operator` names: the equality row or the
 /// VM's operator of a `Binary` record.
+// HAND-WRITTEN [Meaning NumericBinary; Operation Binary; Operation Equality; Operation Number; dispatches per opcode or row]
+// Why: names the Equality, Binary and Number opcodes to pick numeric binary records by hand.
+// Delete by: the NumericBinary meaning on the staged row (staged/meaning.rs) should answer for every record shape.
 pub(crate) fn is_binary_arithmetic(instruction: WideInstruction) -> bool {
     // As `is_binary`: a completing record is one by the staged meaning (`Meaning::NumericBinary`), and so is
     // a plain one that decodes to its Number operation (`numeric::binary_operation`): `a * b`, `x | 0`.
@@ -94,6 +106,9 @@ pub(crate) fn is_binary_arithmetic(instruction: WideInstruction) -> bool {
 }
 
 /// A unary operation (`Unary`): a logical not, a `typeof` index, `void` or a bitwise not.
+// HAND-WRITTEN [Operation LogicalNot; Operation Number; Operation TypeofIndex; Operation Unary; Operation Void; dispatches per opcode or row]
+// Why: lists the LogicalNot, TypeofIndex, Void, Unary and bitwise-not opcodes to recognize unary records.
+// Delete by: a unary meaning query on the staged row (staged/meaning.rs) replaces this opcode list.
 pub(crate) fn is_unary(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } | Operation::Void { .. } | Operation::Unary { .. }
@@ -103,6 +118,9 @@ pub(crate) fn is_unary(instruction: WideInstruction) -> bool {
 }
 
 /// A numeric increment or decrement (`IncDec`), into a register or a numeric local.
+// HAND-WRITTEN [Operation IncDecLocal; Operation Number; dispatches per opcode or row]
+// Why: matches the IncDec number operation and the IncDecLocal opcode to find increment records.
+// Delete by: the Number IncDec row decode (staged/numeric.rs) or a numeric meaning query should own this match.
 pub(crate) fn is_inc_dec(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Number(NumberOperation::IncDec { .. }) | Operation::IncDecLocal { .. }) => true,
@@ -111,6 +129,9 @@ pub(crate) fn is_inc_dec(instruction: WideInstruction) -> bool {
 }
 
 /// A conversion to a numeric value (`ToNumeric`).
+// HAND-WRITTEN [Operation Number; dispatches per opcode or row]
+// Why: matches the ToNumeric number operation by hand to find conversion-to-number records.
+// Delete by: a numeric meaning query on the staged row (staged/numeric.rs) should answer this.
 pub(crate) fn is_to_numeric(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Number(NumberOperation::ToNumeric { .. })) => true,
@@ -119,6 +140,9 @@ pub(crate) fn is_to_numeric(instruction: WideInstruction) -> bool {
 }
 
 /// An indexed read of an array (`GetIndex`), of a register or of a local operand.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementReadOperand; dispatches per opcode or row]
+// Why: names the ElementRead and ElementReadOperand opcodes to recognize indexed array reads.
+// Delete by: an element-read query on the staged row (staged/element_rows.rs) should answer instead of this opcode match.
 pub(crate) fn is_get_index(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }) => true,
@@ -127,6 +151,9 @@ pub(crate) fn is_get_index(instruction: WideInstruction) -> bool {
 }
 
 /// An indexed store into an array (`SetIndex`).
+// HAND-WRITTEN [Operation ElementWrite; dispatches per opcode or row]
+// Why: names the ElementWrite opcode to recognize indexed array stores.
+// Delete by: an element-write query on the staged row (staged/element_rows.rs) should answer this.
 pub(crate) fn is_set_index(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::ElementWrite { .. }) => true,
@@ -136,6 +163,9 @@ pub(crate) fn is_set_index(instruction: WideInstruction) -> bool {
 
 /// A named property read (`GetField`).
 #[inline(always)]
+// HAND-WRITTEN [Operation GetField; dispatches per opcode or row]
+// Why: names the GetField opcode to recognize named property reads.
+// Delete by: a property-read meaning on the staged row (staged/property.rs) should answer, not this opcode test.
 pub(crate) fn is_get_field(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::GetField { .. }) => true,
@@ -144,6 +174,9 @@ pub(crate) fn is_get_field(instruction: WideInstruction) -> bool {
 }
 
 /// A copy of a register into another (`Move`).
+// HAND-WRITTEN [Operation Move; dispatches per opcode or row]
+// Why: names the Move opcode to recognize register copies for the inliner.
+// Delete by: a copy meaning query on the staged row (staged/meaning.rs) should answer this.
 pub(crate) fn is_move(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Move { .. }) => true,
@@ -152,6 +185,9 @@ pub(crate) fn is_move(instruction: WideInstruction) -> bool {
 }
 
 /// A read of a capture (`LoadCapture`), whose result flags the decode takes as none.
+// HAND-WRITTEN [Operation LoadCapture; dispatches per opcode or row]
+// Why: names the LoadCapture opcode to recognize capture reads.
+// Delete by: a capture-read meaning on the staged row (staged/captures.rs) should answer this.
 pub(crate) fn is_load_capture(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::LoadCapture { .. }) => true,
@@ -160,6 +196,9 @@ pub(crate) fn is_load_capture(instruction: WideInstruction) -> bool {
 }
 
 /// A write of a capture (`StoreCapture`).
+// HAND-WRITTEN [Operation StoreCapture; dispatches per opcode or row]
+// Why: names the StoreCapture opcode to recognize capture writes.
+// Delete by: a capture-write meaning on the staged row (staged/captures.rs) should answer this.
 pub(crate) fn is_store_capture(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::StoreCapture { .. }) => true,
@@ -168,6 +207,9 @@ pub(crate) fn is_store_capture(instruction: WideInstruction) -> bool {
 }
 
 /// A read of an environment-resident local (`LoadEnvLocal`).
+// HAND-WRITTEN [Operation LoadEnvLocal; dispatches per opcode or row]
+// Why: names the LoadEnvLocal opcode to recognize environment-resident local reads.
+// Delete by: an environment read query on the staged row (staged/environment.rs) should answer this.
 pub(crate) fn is_load_env_local(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::LoadEnvLocal { .. }) => true,
@@ -176,6 +218,9 @@ pub(crate) fn is_load_env_local(instruction: WideInstruction) -> bool {
 }
 
 /// A read of `this` (`LoadThis`).
+// HAND-WRITTEN [Operation LoadThis; dispatches per opcode or row]
+// Why: names the LoadThis opcode to recognize reads of this.
+// Delete by: a this-read meaning on the staged row (staged/meaning.rs) should answer, not this opcode test.
 pub(crate) fn is_load_this(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::LoadThis { .. }) => true,
@@ -184,6 +229,9 @@ pub(crate) fn is_load_this(instruction: WideInstruction) -> bool {
 }
 
 /// A `RequireObjectCoercible` check of a register.
+// HAND-WRITTEN [Operation RequireObjectCoercible; dispatches per opcode or row]
+// Why: names the RequireObjectCoercible opcode to recognize the coercibility check record.
+// Delete by: a check meaning query on the staged row (staged/meaning.rs) should answer this.
 pub(crate) fn is_require_object_coercible(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::RequireObjectCoercible { .. }) => true,
@@ -192,6 +240,9 @@ pub(crate) fn is_require_object_coercible(instruction: WideInstruction) -> bool 
 }
 
 /// An unconditional jump (`Jump`).
+// HAND-WRITTEN [Operation Jump; dispatches per opcode or row]
+// Why: names the Jump opcode to recognize unconditional jumps.
+// Delete by: a jump-kind query on the staged row (staged/flow.rs) should answer this.
 pub(crate) fn is_jump(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Jump) => true,
@@ -200,6 +251,9 @@ pub(crate) fn is_jump(instruction: WideInstruction) -> bool {
 }
 
 /// A jump on a register's truthiness, taken where the register is truthy (`JumpTrue`).
+// HAND-WRITTEN [Operation JumpIf]
+// Why: matches the JumpIf opcode and its taken flag by hand to recognize jump-if-truthy records.
+// Delete by: a jump-on-truthiness query on the staged row (staged/flow.rs) should answer, not this opcode match.
 pub(crate) fn is_jump_true(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::JumpIf { taken, .. }) => taken,
@@ -208,6 +262,9 @@ pub(crate) fn is_jump_true(instruction: WideInstruction) -> bool {
 }
 
 /// A jump on a register's truthiness, taken where the register is falsy (`JumpFalse`).
+// HAND-WRITTEN [Operation JumpIf]
+// Why: matches the JumpIf opcode and its taken flag by hand to recognize jump-if-falsy records.
+// Delete by: a jump-on-truthiness query on the staged row (staged/flow.rs) should answer, not this opcode match.
 pub(crate) fn is_jump_false(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::JumpIf { taken, .. }) => !taken,
@@ -216,6 +273,9 @@ pub(crate) fn is_jump_false(instruction: WideInstruction) -> bool {
 }
 
 /// A record that does nothing (`Nop`).
+// HAND-WRITTEN [Operation Nop; dispatches per opcode or row]
+// Why: names the Nop opcode to recognize records that do nothing.
+// Delete by: the does-nothing query on the staged row (staged/meaning.rs) should answer this.
 pub(crate) fn is_nop(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Nop) => true,
@@ -224,6 +284,9 @@ pub(crate) fn is_nop(instruction: WideInstruction) -> bool {
 }
 
 /// A return of a register (`Return`).
+// HAND-WRITTEN [Operation Return; dispatches per opcode or row]
+// Why: names the Return opcode to recognize return records.
+// Delete by: a return meaning query on the staged row (staged/control.rs) should answer this.
 pub(crate) fn is_return(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Return { .. }) => true,
@@ -232,6 +295,9 @@ pub(crate) fn is_return(instruction: WideInstruction) -> bool {
 }
 
 /// A raise of its operand (`Throw`): the owned step that throws the register.
+// HAND-WRITTEN [Operation Throw; dispatches per opcode or row]
+// Why: names the Throw opcode to recognize raise records.
+// Delete by: a throw meaning query on the staged row (staged/control.rs) should answer this.
 pub(crate) fn is_throw(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Throw { .. }) => true,
@@ -240,6 +306,9 @@ pub(crate) fn is_throw(instruction: WideInstruction) -> bool {
 }
 
 /// A read of a frame-resident local (`LoadLocal`, `LoadLocalPlain`), the catalog's `loads_frame_local`.
+// HAND-WRITTEN [Operation LoadLocalPlain; Operation Protocol; dispatches per opcode or row]
+// Why: names LoadLocalPlain and the owned LoadLocal step by hand to classify frame-local reads.
+// Delete by: a frame-local read query on the staged row (staged/frame.rs) should answer, not this match.
 pub(crate) fn loads_frame_local(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::LoadLocalPlain { .. }
@@ -263,6 +332,9 @@ fn stitchable_control(instruction: WideInstruction) -> bool {
 }
 
 /// A store of a binding by name (`StoreName`), which the global store row decodes.
+// HAND-WRITTEN [Operation GlobalWrite; dispatches per opcode or row]
+// Why: names the GlobalWrite opcode to recognize global name stores.
+// Delete by: a global-write meaning on the staged row (staged/global.rs) should answer this.
 pub(crate) fn stores_name(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::GlobalWrite { .. }) => true,
@@ -273,12 +345,18 @@ pub(crate) fn stores_name(instruction: WideInstruction) -> bool {
 /// A binary operation of the numeric lowering (the catalog's numeric-binary denotation): the catalog's property
 /// of the opcode, which `numeric_binary` rows and the stage admit by their operator.
 #[inline(always)]
+// HAND-WRITTEN [Meaning NumericBinary]
+// Why: wraps the NumericBinary meaning test by hand so the lowering asks each record on its own.
+// Delete by: callers should read the NumericBinary meaning from the staged row directly, and this wrapper goes away.
 pub(crate) fn is_numeric_binary(instruction: WideInstruction) -> bool {
     quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary)
 }
 
 /// A unary operation of the numeric lowering (the catalog's numeric-unary denotation), as `is_numeric_binary`.
 #[inline(always)]
+// HAND-WRITTEN [Meaning NumericUnary]
+// Why: wraps the NumericUnary meaning test by hand so the lowering asks each record on its own.
+// Delete by: callers should read the NumericUnary meaning from the staged row directly, and this wrapper goes away.
 pub(crate) fn is_numeric_unary(instruction: WideInstruction) -> bool {
     quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericUnary)
 }

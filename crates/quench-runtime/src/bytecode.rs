@@ -2260,6 +2260,9 @@ impl Function {
     /// register `undefined` and makes no array.
     /// Derived once (`LazyFlag::RestView`): every frame entry of a rest function asks.
     #[inline]
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: checks whether the body reads rest arguments by matching the RestGet, RestLength and CallRest ops itself.
+    // Delete by: a reads query on the staged row (staged/effects.rs) answers this instead of scanning the op list.
     pub fn rest_view(&self) -> bool {
         self.rest && self.lazy_flag(LazyFlag::RestView, || {
             self.instructions_of(|op| matches!(op, Op::RestGet | Op::RestLength | Op::CallRest)).next().is_some()
@@ -2293,6 +2296,9 @@ impl Function {
         self.plain_local_context_ineligibility().is_none()
     }
 
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: decides local-context eligibility by matching the MakeClosure and env-local ops per instruction.
+    // Delete by: an edge fact minted at publish carries the activation split, replacing this per-row scan.
     pub(crate) fn plain_local_context_ineligibility(
         &self,
     ) -> Option<PlainLocalContextIneligibility> {
@@ -2462,6 +2468,9 @@ impl Function {
         self.lazy_flag(LazyFlag::ArrowReads, || arrow_chain_reads_implicit_bindings(code, id))
     }
 
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: scans for MakeClosure rows and their arrow chains to decide whether the maker reads its bindings.
+    // Delete by: a reads query on the staged row (staged/effects.rs) answers the closure capture question per row.
     pub fn maker_bindings_read(&self, code: &ResidualProgram) -> bool {
         self.lazy_flag(LazyFlag::MakerBindings, || {
             self.activation_binding_reads(code)
@@ -2473,6 +2482,9 @@ impl Function {
         })
     }
 
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: matches MakeClosure rows to see whether an arrow callee makes the activation bindings observable.
+    // Delete by: the staged row effects query plus an edge fact minted at publish replaces this scan.
     fn derive_activation_bindings_observable(&self, tables: &impl FactTables) -> bool {
         self.activation_binding_reads(tables)
             || self.instructions_of(|op| op == Op::MakeClosure).any(|instruction| {
@@ -2526,6 +2538,9 @@ impl Function {
     /// The implicit bindings (`new.target`, `super`, the home object, a derived constructor's
     /// `this`) the body reads by a hidden name or a scope operation, which a window activation
     /// leaves to the frame it becomes: not those of a direct eval, which its record serves.
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: matches name and scope ops such as DeleteName and StoreVarBinding to decide whether implicit bindings are read.
+    // Delete by: a reads and writes query on the staged row (staged/effects.rs) answers this, not a match on op names.
     fn reads_implicit_bindings(&self, tables: &impl FactTables) -> bool {
         self.derived_constructor
             // A field initializer or static block keeps its instance's implicit bindings; an
@@ -2594,6 +2609,9 @@ impl Function {
     /// Whether a closure environment may hold local `slot`: the selective layout names it or,
     /// without one, the function captures its whole frame by creating closures or reaching its
     /// environment.
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: matches MakeClosure, LoadEnvLocal and StoreEnvLocal ops itself to decide whether a slot is captured.
+    // Delete by: an edge fact of captured slots minted at publish replaces this scan over the instruction list.
     pub fn local_slot_captured(&self, slot: usize) -> bool {
         match &self.selective_capture_slots {
             Some(captured) => {
@@ -2739,6 +2757,9 @@ impl Function {
     /// passed, which the window keeps, and a function's store to a `var` binding its Annex B
     /// block function declares (`StoreVarBinding`), which is a store to the slot: only a
     /// program's root stores through the global object or an eval's record.
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: matches local and store ops per row to decide whether a window reads frame locals or arguments.
+    // Delete by: a reads query on the staged row (staged/effects.rs) for local slots replaces this match.
     fn window_reads_locals(&self, tables: &impl FactTables, instruction: WideInstruction) -> bool {
         let op = instruction.op();
         instruction.addressed_local_slots().next().is_none()
@@ -2975,6 +2996,9 @@ impl Function {
     /// into it). The body completes with the return of an undefined constant or of a
     /// register nothing writes. In a plain activation, where parameter `k` lives in
     /// register `k` (`CallPlan::registers_only`), these stores are its whole effect.
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: matches LoadConst and parameter loads to recognize initializer stores and their fallback numbers.
+    // Delete by: a staged fusion row for initializer stores, built at decode, replaces this pattern recognition.
     fn derive_initializer_stores(&self, constants: &[Constant]) -> Option<Box<[InitializerStore]>> {
         if !self.handlers.is_empty() {
             return None;
@@ -3106,6 +3130,9 @@ impl Function {
     /// `\0quench:super` binding) and makes the `super` construction, then binds the
     /// receiver. Without fields or private elements of its own (`instance_initializer`), its
     /// construction is the parent's with the class as `new.target`.
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: counts records and matches the forwarded-parameter frame shape to recognize a super forwarding body.
+    // Delete by: move the pattern into a staged fusion row so decode emits the forwarding row directly.
     pub fn super_forwarding(&self, atoms: &AtomTable, constants: &[Constant]) -> Option<SuperForwarded> {
         if !self.derived_constructor
             || !self.handlers.is_empty()
@@ -3282,6 +3309,9 @@ impl Function {
     /// reach the binding: no closure, environment clone, dynamic scope access or promoted
     /// register, and no suspension. An object it later materializes must equal one made on
     /// entry: unmapped, or mapped onto no parameters.
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: checks the arguments slot and reads only length ops to decide whether mapped arguments can be kept.
+    // Delete by: an edge fact minted at publish for the arguments object replaces this per-instruction scan.
     pub fn kept_arguments(&self) -> Option<KeptArguments> {
         let slot = self.arguments_slot?;
         let instructions = self.instructions().collect::<Vec<_>>();
@@ -3375,6 +3405,9 @@ impl Function {
         self.lazy_flag(LazyFlag::DynamicScopeAccess, || self.derive_dynamic_scope_access())
     }
 
+    // HAND-WRITTEN [dispatches per opcode or row]
+    // Why: selects ResolveName and call-with-eval ops by hand to decide whether the body resolves a dynamic scope.
+    // Delete by: a reads query on the staged row (staged/effects.rs) answers the dynamic scope question instead.
     fn derive_dynamic_scope_access(&self) -> bool {
         // Only these ops resolve a dynamic scope: the scan decodes no other.
         dynamic_scope_access_in(

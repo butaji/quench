@@ -144,6 +144,9 @@ impl Vm {
     }
 }
 
+// HAND-WRITTEN [Operation SuperCall]
+// Why: matches the SuperCall operation to decide whether a call prints as a construction.
+// Delete by: a construction query on the staged row (staged/call.rs) should answer, with SuperCall handled by that row.
 fn call_kind(instruction: WideInstruction) -> Option<bool> {
     // merge: HEAD's named_callee_is_construction is replaced by the derivation's construction and makes_call tests.
     if crate::staged::Operation::<u64, ()>::is_construction(instruction)

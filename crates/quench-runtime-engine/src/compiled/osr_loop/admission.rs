@@ -170,6 +170,9 @@ pub(crate) fn check_region_span(len: usize, start: usize, end: usize, backedge: 
     Ok(())
 }
 
+// HAND-WRITTEN [branches per tier]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn region(
     function: &Function,
     decoded: &[WideInstruction],
@@ -211,6 +214,9 @@ pub(crate) fn region(
 /// registers read as objects beyond those the instructions show, so tagged
 /// (`tagged_registers`) and holding a field's value where they can (`held_registers`).
 #[allow(clippy::too_many_arguments)]
+// HAND-WRITTEN [branches per tier]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn admit_region(
     instructions: Vec<WideInstruction>,
     registers: usize,

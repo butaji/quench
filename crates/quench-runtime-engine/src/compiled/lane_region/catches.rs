@@ -50,6 +50,9 @@ fn unwinds_natively(function: &Function) -> bool {
 /// Whether `instruction` raises an exception native code can route: a plain `throw` of a
 /// register of the unit, or a call or construction, whose callee may throw. A call that returns
 /// its result (`RETURN_REGISTER`) raises as any call: its register is untouched on the raise.
+// HAND-WRITTEN [Meaning Call; Meaning Construct; Meaning Throw; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn raising_instruction(instruction: WideInstruction, registers: Register) -> bool {
     use quench_runtime::staged::meaning::{means, Meaning};
     if means(instruction, Meaning::Throw) {

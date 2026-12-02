@@ -31,6 +31,9 @@ type Is = fn(&Row) -> bool;
 
 /// The names of the pinned aliases, in order, and every way one fails its pin.
 #[doc(hidden)]
+// HAND-WRITTEN [Operation BranchTable; Operation WasmAccess; Operation WasmFloat; Operation WasmState; Operation WasmVector; dispatches per opcode or row]
+// Why: maps each wasm operation to its alias check by hand, deciding which operations each alias pins.
+// Delete by: the staged rows for the wasm operations should carry their alias pins, so this table of matches becomes a row query.
 pub fn crate_alias_failures() -> (Vec<&'static str>, Vec<String>) {
     let aliases: [(&str, fn(Op) -> bool, Is); ALIAS_CASES] = [
         ("wasm_branch_table", super::wasm_branch_table, |o| matches!(o, Operation::BranchTable(_))),

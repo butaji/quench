@@ -34,6 +34,9 @@ pub(crate) fn enable_compiler(enabled: bool, (stitch_runs, native_runs): (u32, u
 /// JavaScript function climbs them (`admission::Tier`). The stencil tier first where it runs and
 /// the target has the regexp rows, then the Cranelift tiers where they run; a `--b-jit` target
 /// without the rows compiles with Cranelift, as it did before the rows.
+// HAND-WRITTEN [branches per tier]
+// Why: branches on stencil and Cranelift tier runs by hand to pick the native compiler and its run counts.
+// Delete by: route through tier_model::pick instead of these tier run checks.
 fn compiler(stitch_runs: u32, native_runs: u32) -> NativeCompiler {
     use crate::compiled::admission::{tier_runs, Tier};
     let stencils = tier_runs(&[Tier::Base]) && stitch::available();

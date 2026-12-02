@@ -114,6 +114,9 @@ pub(crate) fn make_inlined_view(_: *mut super::LaneContext, _: u32, _: *const La
 }
 
 #[cfg(feature = "jit")]
+// HAND-WRITTEN [op GetField; op SetField; op SetFieldStrict]
+// Why: decides which GetField and SetField views can be inlined by hand, testing the callee shape itself.
+// Delete by: an edge fact minted at publish for leaf callees replaces the shape test; the staged field rows answer the views.
 pub(crate) fn make_inlined_view(cx: *mut super::LaneContext, function: u32, original: *const LaneView) -> Option<(*const LaneView, u16)> {
     // SAFETY: the running lane's context; its program outlives the run.
     let (vm, code, program) = unsafe { (super::vm(cx), &*(*cx).code, (*cx).program) };

@@ -284,6 +284,9 @@ impl FactFlow<'_, '_, '_> {
 
     /// The jump at `pc` to `target`, and the fallthrough of a conditional one, each edge in the
     /// state it proves.
+    // HAND-WRITTEN [Meaning CompareJump]
+    // Why: tests CompareJump meaning by hand to refine the two edges of a comparison jump.
+    // Delete by: a refines query on the staged CompareJump row (staged/ rows) replaces this check and the edge refinement.
     fn branch(&mut self, (pc, target): (usize, usize), mut point: Point) {
         let text = self.text;
         let instruction = text.instructions[pc];
@@ -408,6 +411,9 @@ impl quench_runtime::dataflow::Dataflow for FactFlow<'_, '_, '_> {
 
 /// The PCs a row may be held at: the entry, the leaders, every jump's target and conditional
 /// fallthrough, and every handler an exception edge enters.
+// HAND-WRITTEN [Meaning CompareJump]
+// Why: tests CompareJump meaning by hand to add the comparison target as a row head.
+// Delete by: the staged control row lists its jump targets, so this meaning check and the head list come from the row.
 fn heads(text: &Text<'_>) -> Vec<usize> {
     let length = text.instructions.len();
     let mut heads: quench_runtime::dataflow::BitSet = text.leaders.clone();

@@ -122,6 +122,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         *self.provenance.hand.entry(Op::NAMES[instruction.op() as usize]).or_default() += 1;
     }
 
+    // HAND-WRITTEN [op JumpBinaryFalse; dispatches per opcode or row]
+    // Why: chooses folded, row or fallback emission by hand for each instruction, instead of asking the row.
+    // Delete by: the emit projection of the staged row, through the emit driver (compiled/emit_machine), should choose the path.
     fn instruction(&mut self, pc: usize) -> Result<(), String> {
         let state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
@@ -261,6 +264,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// The value a non-call instruction defines.
+    // HAND-WRITTEN [op LoadThis; dispatches per opcode or row]
+    // Why: matches LoadThis and Number operands by hand to pick a value's held form.
+    // Delete by: a Number row query in staged/ and the emit projection should decide the held form, not this match.
     fn value(&mut self, instruction: WideInstruction) -> Result<Held, String> {
         Ok(match instruction.op() {
             Op::LoadThis => self.this(),

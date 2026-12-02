@@ -126,6 +126,9 @@ impl<'a, 'f> Lowering<'a, 'f> {
     /// The typed views every forward edge into the loop block `pc` arrived with (`loop_carry`), kept where no PC of the
     /// loop (`pc` to its last entering PC) retires one: each is a typed-only access, keeps array views, and writes no
     /// register a view names. The views were proved before the loop, in blocks over all its forward edges.
+    // HAND-WRITTEN [Operation ElementWrite]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn carry_typed_views(&mut self, state: &mut State, pc: usize) {
         let Some(&(edges, last)) = self.loops.loop_carry.get(&pc) else { return };
         let Some(arrived) = self.loops.carried_typed.remove(&pc) else { return };

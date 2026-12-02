@@ -312,6 +312,9 @@ impl OsrFacts {
 /// The element reads through an array observed to hold int32s or Numbers (`number_arrays`), where
 /// no earlier body left (`generic`) and none was `abandoned`: typed, each leaving at an element
 /// that is not one. A lane body's observation is its entry activation's array parameters.
+// HAND-WRITTEN [Operation ElementRead]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn observed_reads(program: &ResidualProgram, unit: &lane_unit::Unit, number_arrays: &[(quench_runtime::bytecode::Register, quench_runtime::typed_ir::Type)],
     abandoned: &[usize], generic: &[usize]) -> Vec<super::facts::ObservedRead> {
     let mut reads: Vec<super::facts::ObservedRead> = unit.instructions.iter().enumerate()

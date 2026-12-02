@@ -113,6 +113,9 @@ impl Hints {
     /// Notes `target` stored as a data property, or as a method record's of a literal name:
     /// class definitions use an explicit key register, and a computed key or accessor
     /// result remains dynamic.
+    // HAND-WRITTEN [Operation Protocol; Operation SetField]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn note_method(&mut self, instruction: WideInstruction, target: u32, definitions: &[Option<Definition>]) {
         let decoded = crate::compiled::decoded(instruction);
         let atom = if let Some(quench_runtime::staged::Operation::SetField { base, .. }) = decoded {
@@ -131,6 +134,9 @@ impl Hints {
     }
 
     /// What `instruction` of function `id` defines its result as.
+    // HAND-WRITTEN [Operation GlobalTypeof; Operation LoadCapture; Operation Move; Operation Protocol; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn definition(&self, id: usize, instruction: WideInstruction, definitions: &[Option<Definition>]) -> Option<Definition> {
         let decoded = crate::compiled::decoded(instruction);
         match () {
@@ -163,6 +169,9 @@ impl Hints {
     }
 
     /// The targets of function `id`'s calls, per PC.
+    // HAND-WRITTEN [Operation GetField; Operation LoadCapture; Operation Move; Operation Protocol; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn targets(&self, id: usize, function: &Function) -> Vec<StaticTargets> {
         let mut methods_by_register = vec![None::<Candidates>; usize::from(function.registers)];
         function.instructions().map(|instruction| {

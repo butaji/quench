@@ -95,6 +95,9 @@ impl Lowering<'_, '_> {
     /// The staged Number arithmetic of `operation` over `operands`, in a domain with its overflow
     /// and negative-zero policies; the operands' guards and the step's leave at `miss`. The step's
     /// word, where it produced one.
+    // HAND-WRITTEN [Operation Number]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn arithmetic_step(&mut self, state: &mut State, ((destination, [left, right]), operation): (Operands, NumberArithmetic),
         (domain, overflow, zero): (Domain, Overflow, NegativeZero), miss: ir::Block) -> Option<ir::Value> {
         let operation = Operation::Number(NumberOperation::Arithmetic { destination, left, right, operation, domain, overflow, zero });

@@ -28,6 +28,9 @@ pub(super) fn derive(
     counts
 }
 
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: matches physical and semantic opcode counts by hand in a per-opcode report and checks the matrix totals.
+// Delete by: the profile should read counts per staged row from the staged trace (staged/trace.rs) instead of per opcode.
 pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgram) {
     let counts = derive(profile, program_id, program);
     let sites = profile

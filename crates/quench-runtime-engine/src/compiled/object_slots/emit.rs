@@ -132,6 +132,9 @@ impl Stage for Emit<'_, '_> {
     /// instruction, not a register holding it. An element's address is then an index scaled in
     /// the load itself (`[values, index, lsl #3]`) where a `mov` of 8 and a `mul` left two
     /// instructions the C a programmer writes for the same access never executes.
+    // HAND-WRITTEN [emits machine code by hand]
+    // Why: emits an integer add of an immediate with Cranelift directly, choosing the immediate form by hand.
+    // Delete by: the row's Emit projection through the emit driver (compiled/emit_machine) should build this add, not the emitter.
     fn add_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
             EmitImm::Const(bits) => self.builder.ins().iadd_imm_s(a, bits as i64),
@@ -142,6 +145,9 @@ impl Stage for Emit<'_, '_> {
         }
     }
     fn imm_word(&mut self, imm: EmitImm) -> ir::Value { self.word(imm) }
+    // HAND-WRITTEN [emits machine code by hand]
+    // Why: emits a multiply, or a shift for powers of two, by hand, picking the immediate form inside the emitter.
+    // Delete by: the row's Emit projection through the emit driver (compiled/emit_machine) should own this choice of form.
     fn mul_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match (imm.into(), self.raw_lane(a)) {
             // A power of two is a shift, which the backend folds into the addressing mode of
@@ -158,6 +164,9 @@ impl Stage for Emit<'_, '_> {
             }
         }
     }
+    // HAND-WRITTEN [emits machine code by hand]
+    // Why: emits a bitwise and with an immediate by hand, choosing the constant form inside the emitter.
+    // Delete by: route it through the row's Emit projection in the emit driver (compiled/emit_machine), not a hand-built instruction.
     fn and_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
             EmitImm::Const(bits) => self.builder.ins().band_imm_s(a, bits as i64),
@@ -167,6 +176,9 @@ impl Stage for Emit<'_, '_> {
             }
         }
     }
+    // HAND-WRITTEN [emits machine code by hand]
+    // Why: emits a bitwise or with an immediate by hand, choosing the constant form inside the emitter.
+    // Delete by: route it through the row's Emit projection in the emit driver (compiled/emit_machine), not a hand-built instruction.
     fn or_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
             EmitImm::Const(bits) => self.builder.ins().bor_imm_s(a, bits as i64),
@@ -176,6 +188,9 @@ impl Stage for Emit<'_, '_> {
             }
         }
     }
+    // HAND-WRITTEN [emits machine code by hand]
+    // Why: emits an unsigned shift right by an immediate by hand, choosing the constant or register form itself.
+    // Delete by: the row's Emit projection in the emit driver (compiled/emit_machine) should emit it, and this helper is removed.
     fn shr_imm(&mut self, a: ir::Value, shift: impl Into<EmitImm>) -> ir::Value {
         match shift.into() {
             EmitImm::Const(bits) => self.builder.ins().ushr_imm_s(a, bits as i64),
@@ -185,6 +200,9 @@ impl Stage for Emit<'_, '_> {
             }
         }
     }
+    // HAND-WRITTEN [emits machine code by hand]
+    // Why: emits a 32-bit arithmetic shift by narrowing, shifting and widening by hand, outside any row.
+    // Delete by: a 32-bit shift projection of the row in the emit driver (compiled/emit_machine) should replace this helper.
     fn sar32_imm(&mut self, a: ir::Value, shift: u32) -> ir::Value {
         let low = self.narrow(a);
         let shifted = self.builder.ins().sshr_imm_s(low, i64::from(shift));

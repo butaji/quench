@@ -26,6 +26,9 @@ pub(crate) struct NumberRow<const K: u8, const D: u8, const A: u8, const B: u8, 
 
 impl<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool> Constituent for NumberRow<K, D, A, B, SPEC> {
     #[inline(always)]
+    // HAND-WRITTEN [fn:stencil_hand]
+    // Why: calls the numeric run directly for a fixed Number row kind, so each constituent picks its own row by const parameter
+    // Delete by: select the Number row by decode from the staged step, with the kind carried by the row rather than a const parameter
     fn run(s: S) -> Out {
         numeric::run::<K, D, A, B, SPEC>(s)
     }
@@ -36,6 +39,9 @@ pub(crate) struct HeapRow<const K: u8, const ENTRY: bool, const D: u8, const A: 
 
 impl<const K: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8> Constituent for HeapRow<K, ENTRY, D, A, B> {
     #[inline(always)]
+    // HAND-WRITTEN [fn:stencil_hand]
+    // Why: forwards to the heap run for a fixed operation and entry variant, so the heap row is chosen by const parameters
+    // Delete by: select the heap row by decode from the staged step, with the entry variant carried by the row, not a const
     fn run(s: S) -> Out {
         heap_rows::run::<K, ENTRY, D, A, B>(s)
     }
@@ -44,6 +50,9 @@ impl<const K: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8> Cons
 /// The supernode: the first constituent's step, then the second's where the first continues at NEXT; any other
 /// outcome of the first leaves as it is.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: matches the first constituent outcome by hand to decide whether the second runs, a fusion rule kept in code
+// Delete by: a staged fusion row for the pair should own the continue-at-NEXT rule, replacing this two-step match
 pub(crate) fn run<First: Constituent, Second: Constituent>(s: S) -> Out {
     match First::run(s) {
         Out::Next(s) => Second::run(s),

@@ -15,6 +15,9 @@ mod typed;
 
 impl Lowering<'_, '_> {
     /// The row of `instruction` where it is an element access whose operands this unit holds.
+    // HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn element_row(&self, instruction: WideInstruction) -> Option<Operation<ir::Value, EmitProof>> {
         let row = Operation::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY)?;
         let held = |register: Register| register < self.inputs.unit.registers;
@@ -32,6 +35,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The element row at `pc`, lowered by its definition; whether control falls through.
+    // HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn element_step(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
         match self.element_row(instruction).expect("an element row decodes") {
             Operation::ElementRead { base, key, .. } => {
@@ -47,6 +53,9 @@ impl Lowering<'_, '_> {
 
     /// An element read into `destination`: a hoisted array's through its view (a typed array's a
     /// Number), any other the row. The element an observation typed (`number_reads`) is proved after it.
+    // HAND-WRITTEN [Operation ElementRead]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn element_read(&mut self, state: &mut State, pc: usize, (destination, base, key): (Register, Register, quench_runtime::bytecode::Operand)) -> bool {
         let exit = self.guard_exit_for(state, pc as u32, ExitFact::Element);
         let array = self.loop_array(pc, Some(base));
@@ -106,6 +115,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The element read `row`: through the held view of a loop's array, else `row_or_typed`.
+    // HAND-WRITTEN [Operation ElementRead]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn element_read_row(&mut self, state: &mut State, pc: usize, held: bool, exit: ir::Block, row: Operation<ir::Value, EmitProof>) -> ir::Value {
         let Operation::ElementRead { base, .. } = row else { unreachable!("an element read row") };
         if !held { return self.row_or_typed(state, pc, base, exit, row).expect("an element read yields a value"); }
@@ -120,6 +132,9 @@ impl Lowering<'_, '_> {
     /// string such a read makes is then never made: the comparison decides on the unit
     /// (`Lowering::unit_compare_jump`). The read leaves at `exit` for a base that is no string, and
     /// for an index outside it, as the row does.
+    // HAND-WRITTEN [Operation CompareJump]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn unit_compare(&mut self, state: &mut State, pc: usize, (destination, base, key): (Register, Register, quench_runtime::bytecode::Operand),
         exit: ir::Block) -> Option<PendingUnit> {
         let index = key.register_index()?;
@@ -161,6 +176,9 @@ impl Lowering<'_, '_> {
     /// leaves at `exit`, as the row leaves for a value that is no array.
     /// The row may change a register's representation (the key's int32 view) on its own path, so
     /// the join meets the string path's state with the row's (`join_states`).
+    // HAND-WRITTEN [Operation ElementRead]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn string_or_row(&mut self, state: &mut State, pc: usize, (destination, base, index, key): (Register, Register, Register, quench_runtime::bytecode::Operand),
         within: bool, exit: ir::Block) -> ir::Value {
         let bits = self.tagged(state, base);
@@ -198,6 +216,9 @@ impl Lowering<'_, '_> {
 
     /// The element `row` of a base no loop array holds: a direct array's row, any other base's the same row over the
     /// typed view proved here (`typed_arms`). The arms' states meet at the join (`join_states`), and a read's value is joined from them.
+    // HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn row_or_typed(&mut self, state: &mut State, pc: usize, base: Register, exit: ir::Block, row: Operation<ir::Value, EmitProof>) -> Option<ir::Value> {
         let bits = self.tagged(state, base);
         // Every operand's tagged word is made before the arms split, so each arm's view of it is the same word.
@@ -246,6 +267,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Whether the element read at `pc` reads register `source` as its base and was observed an int32.
+    // HAND-WRITTEN [Operation ElementRead; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn int32_read_at(&self, pc: usize, source: Register) -> bool {
         let instruction = self.inputs.unit.instructions[pc];
         matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementRead { .. }))
@@ -271,6 +295,9 @@ impl Lowering<'_, '_> {
     /// array's own register (the loop never redefines it, so it names the same array), and no append
     /// or pop runs: an append or a store through another register could make a hole or a non-int32
     /// element, and a pop changes the count the view keeps.
+    // HAND-WRITTEN [Operation ElementWrite]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn int32_stores(&self, array: LoopArray, source: Register) -> bool {
         (array.header..=array.back).all(|pc| {
             if super::native_calls::resizes(&self.hoists.intrinsics, pc) { return false; }
@@ -326,6 +353,9 @@ impl Lowering<'_, '_> {
     /// its count), and every element read in the loop is observed int32 (a read observed otherwise
     /// would leave at the entry on every run that found a non-int32 element). The loop must read it,
     /// else the entry guard buys nothing.
+    // HAND-WRITTEN [Meaning Call; Meaning Construct; Operation ElementRead; Operation ElementWrite; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn int_only_array(&self, array: LoopArray) -> bool {
         if array.views != ElementViews::Dense || array.writable { return false; }
         let mut reads = false;
@@ -418,6 +448,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The element write row at `pc` through the `held` view of a loop's array, else the general row (`row_or_typed`).
+    // HAND-WRITTEN [Operation ElementWrite]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn write_row(&mut self, state: &mut State, (pc, instruction): (usize, WideInstruction), (value, base, key): (Register, Register, Register),
         held: Option<LoopArray>, exit: ir::Block) {
         self.flow.held_view = held.map(|array| self.held_array(array, (false, self.analysis.ranges.in_bounds(pc))));
@@ -439,7 +472,13 @@ fn forget_after_store(state: &mut State, keeps_typed: bool) {
     state.proofs.stable = false;
 }
 
+// HAND-WRITTEN [Operation ElementWrite]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 /// Whether the element write `instruction` is strict code's, whose refused store raises (`Operation::ElementWrite::strict`).
+// HAND-WRITTEN [Operation ElementWrite]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn element_write_strict(instruction: WideInstruction) -> bool {
     matches!(crate::compiled::decoded(instruction), Some(Operation::ElementWrite { strict: true, .. }))
 }

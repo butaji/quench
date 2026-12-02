@@ -33,6 +33,9 @@ impl Lowering<'_, '_> {
 
     /// The by-name load at `pc` of a loop's callee, read on the entering edge of the loop at `header` (`hoist_scalar_calls`):
     /// the read `global_read` makes, but a miss leaves at the header, before the loop ran. Its tagged value.
+    // HAND-WRITTEN [Operation LoadName]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn hoist_native_read(&mut self, state: &mut State, header: usize, pc: usize) -> Option<ir::Value> {
         let instruction = self.inputs.unit.instructions[pc];
         if !matches!(quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()), Some(quench_runtime::staged::Operation::LoadName { .. })) { return None; }
@@ -72,6 +75,9 @@ impl Lowering<'_, '_> {
     /// (`Vm::stable_global_slot`), after taking its dependencies: the layout and the slot's
     /// type, and the realm that names the global object (`hold_global_slot`); a store also holds
     /// that no method cache names its atom (`emit_store_atom_admitted`).
+    // HAND-WRITTEN [Operation GlobalWrite]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn global_cell(&mut self, state: &mut State, pc: usize, row: &quench_runtime::staged::Operation<ir::Value, EmitProof>, exit: ir::Block)
         -> Option<(GlobalSlot, quench_runtime::staged::ShapeFact)> {
         let GlobalRead::Slot(slot) = *self.inputs.global_reads.get(&pc)? else { return None };
@@ -108,6 +114,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Whether loop `header..=end` reads a Stable fact: a Stable global read of a realm the loop does not hold, or a field read.
+    // HAND-WRITTEN [Operation GetField]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn loop_reads_stable(&self, global: Option<((Value, i32), bool)>, header: usize, end: usize) -> bool {
         matches!(global, Some((_, false))) || self.inputs.unit.instructions[header..=end].iter().any(|instruction| matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })))
     }
@@ -132,6 +141,9 @@ impl Lowering<'_, '_> {
 
     /// Whether loop `header..=end` holds a field store that leaves on a miss (`store_keeps_facts`),
     /// the stores whose Stable proofs `hoist_stable` may hold on the entering edge.
+    // HAND-WRITTEN [Operation SetField]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn loop_holds_stores(&self, header: usize, end: usize) -> bool {
         (header..=end).any(|pc| {
             let instruction = self.inputs.unit.instructions[pc];
@@ -141,6 +153,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The last backedge of the loop at `header`, if one closes there.
+    // HAND-WRITTEN [Operation Jump; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn loop_end(&self, header: usize) -> Option<usize> {
         self.inputs.unit.instructions.iter().rposition(|instruction|
             matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Jump)) && instruction.jump_target() as usize == header).filter(|end| *end >= header)
@@ -168,6 +183,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Whether `instruction` at `pc` is a `StoreName` of a global slot this lowering holds (`global_cell`).
+    // HAND-WRITTEN [Operation GlobalWrite]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn stores_global_slot(&self, pc: usize, instruction: WideInstruction) -> bool {
         matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::GlobalWrite { initialize: false, .. }))
             && matches!(self.inputs.global_reads.get(&pc), Some(GlobalRead::Slot(_)))

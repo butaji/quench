@@ -132,6 +132,9 @@ pub(crate) unsafe extern "C" fn new_array_in_lane(vm: u64, _residual: u64, paylo
 /// has a key (`regexp_argument_key`) the site answers as the interpreter's does
 /// (`Vm::regexp_literal_argument_of`), its one shared object while the callee is the realm's
 /// String method and the object unobservable.
+// HAND-WRITTEN [lane handler]
+// Why: dispatches the regexp literal by checking a key and a deleted callee, building the object by hand.
+// Delete by: decode the row with Operation decode and build the literal through the staged step, not a hand handler.
 pub(crate) unsafe extern "C" fn lane_new_regexp(vm: u64, residual: u64, payload: u64, site: u64, callee: Value) -> u64 {
     // SAFETY: as `lane_new_object`; the residual is the running program.
     let (vm, residual, dispatch) = unsafe { (&mut *(vm as *mut Vm), &*(residual as *const ResidualProgram), &mut *(payload as *mut JsStepDispatch)) };

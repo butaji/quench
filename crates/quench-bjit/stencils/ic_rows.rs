@@ -62,6 +62,9 @@ const ENTRY_HOLES: u8 = 2;
 /// (for a get, above the destination's offset in hole 0, as a site row's) is a direct object and
 /// the VM has an object table.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: picks the receiver word from the site or a hole by hand and looks up its direct object record.
+// Delete by: an edge fact minted at publish for the direct receiver should replace this lookup; staged/ shape facts can answer it.
 fn receiver<const H: u8>(s: &S, stage: &mut StencilStage, payload: usize) -> Option<(u64, u64, u64)> {
     let bits = if H == GET_RECEIVER { site_object(s) } else { word_at(s.frame, hole::<H>()) };
     let records = word_at(payload, JS_STEP_OBJECT_RECORD_BASE);
@@ -92,6 +95,9 @@ fn get_row<const HOLDER: bool, const CHAINED: bool, const D: u8>(s: S, payload: 
 
 /// `frame` with register `LEFT` reading `receiver`.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: copies the receiver into the planned frame itself rather than letting the staged step carry it.
+// Delete by: the staged step's frame should take the receiver from the row, so this one-field setter can be deleted.
 fn received<const N: usize>(mut frame: crate::places_property::PlannedPlaces<'_, N>, receiver: u64) -> crate::places_property::PlannedPlaces<'_, N> {
     frame.receiver = Some(receiver);
     frame
@@ -111,6 +117,9 @@ fn set_row<const INT: bool, const CHAINED: bool, const A: u8>(s: S, payload: usi
 /// The record of the receiver at hole `H` (as `receiver`'s), which every path proved a direct object
 /// (`base_region::proofs`): its id masked and scaled into the record table, no family test.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: resolves the receiver record from the site or a hole by hand, using the direct object id lookup.
+// Delete by: an edge fact minted at publish should give the record, so the known row reads it without this lookup.
 fn known_record<const H: u8>(s: &S, stage: &mut StencilStage, payload: usize) -> u64 {
     let bits = if H == GET_RECEIVER { site_object(s) } else { word_at(s.frame, hole::<H>()) };
     let records = word_at(payload, JS_STEP_OBJECT_RECORD_BASE);
@@ -125,6 +134,9 @@ fn known_record<const H: u8>(s: &S, stage: &mut StencilStage, payload: usize) ->
 /// Number (an int word or a double; a narrow form holds int words only) and the destination takes it with
 /// no tag test and no exit (`deliver_number`).
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: picks the slot read for a known receiver by hand and chooses the Number delivery itself.
+// Delete by: a staged fusion row for the known get should own the Number choice; the entry flag belongs in the row, not here.
 fn known_get<const D: u8, const NUMBER: bool>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     let record = known_record::<GET_RECEIVER>(&s, &mut stage, payload);
@@ -147,6 +159,9 @@ fn known_get_flat<const D: u8>(s: S, payload: usize) -> Out {
 /// shape at hole 3; an int32 slot (`INT`) takes int32 words only. `FLAT`: the entry proved the shape and flat form
 /// (`SHAPE_FLAT_ROW`), so no shape is compared and the offset follows the atom (hole 3), or is hole 2 where `ADMITTED`.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: stores a known receiver's value by hand through the flat-or-slot choice, selecting the row's variant itself.
+// Delete by: the staged store row in staged/ should select the variant; the stencil should only decode and run that staged row.
 fn known_set<const INT: bool, const A: u8, const ADMITTED: bool, const FLAT: bool>(s: S, payload: usize) -> Out {
     let stored = known_store::<INT, A, ADMITTED, FLAT>(&s, payload);
     finish_chained::<true>(s, stored.map_or(Step::Unresolved, Step::Value), |s, _| Out::Next(s))
@@ -155,6 +170,9 @@ fn known_set<const INT: bool, const A: u8, const ADMITTED: bool, const FLAT: boo
 /// The store `known_set` makes: the Number of its value place into the flat slot the receiver proves. The word it stored,
 /// or `None` where the row leaves with nothing written.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: decides the int32 test, store gate and flat slot write for a known store by hand, not from the staged row.
+// Delete by: a staged store row query should answer admission and the gate; an edge fact at publish replaces the gate re-check.
 fn known_store<const INT: bool, const A: u8, const ADMITTED: bool, const FLAT: bool>(s: &S, payload: usize) -> Option<u64> {
     let word = number_word::<A, HOLE_A>(s).filter(|word| !INT || is_int(*word))?;
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
@@ -180,6 +198,9 @@ fn known_store<const INT: bool, const A: u8, const ADMITTED: bool, const FLAT: b
 /// Continues where the object register at hole 0 is a direct object and the VM has an object table
 /// (`receiver`), else leaves through exit 0.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: runs the receiver test as its own row, deciding the proof outcome instead of leaving the check to the staged step.
+// Delete by: a staged proof row in staged/ should own this check; the stencil only runs its step.
 fn proof(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     match receiver::<SET_RECEIVER>(&s, &mut stage, payload).map(|_| ()) {
@@ -191,6 +212,9 @@ fn proof(s: S, payload: usize) -> Out {
 /// The cache row `KIND` (a code of `codes.rs`); `CHAINED` as above; `D` is a get's destination
 /// place and `A` a store's value place.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: dispatches the cache row kinds with a match on const kinds, choosing each variant's meaning here.
+// Delete by: one staged row per cache kind should replace the match; the stencil generator should select from the staged table.
 pub(crate) fn run<const KIND: u8, const CHAINED: bool, const D: u8, const A: u8>(s: S) -> Out {
     let payload = payload(&s);
     match KIND {

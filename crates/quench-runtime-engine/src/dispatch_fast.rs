@@ -7054,6 +7054,9 @@ lane_handler! {
     /// A Wasm view's return: the Wasm activation's completion first, which a Wasm callee
     /// returns to far more often than to a script caller; any other takes
     /// `return_general_in_lane`'s order.
+    // HAND-WRITTEN [lane handler]
+    // Why: resumes a finished wasm activation on return by hand, before handing the return to the general path.
+    // Delete by: a return-row query on the staged row (staged/call_return.rs) with a lane protocol step should own the resume.
     fn lane_return_wasm<>(cx, r, ip, i, view) {
         if let Some(resumed) = lane_complete_wasm_activation(cx, r.get(i.a)) {
             resume!(cx, resumed)

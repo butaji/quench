@@ -196,6 +196,9 @@ pub(crate) fn leaf_body(body: &Function, code: &ResidualProgram, private: impl F
 
 /// What `instruction`'s lane record reads of the context in a leaf (`leaf_body`), or `None`
 /// when no leaf runs it.
+// HAND-WRITTEN [Operation GetField; Operation IncDecLocal; Operation Jump; Operation JumpIf; Operation LoadCapture; Operation LoadThis; Operation Move; Operation Nop; Operation Number; Operation Return; Operation SetField; Operation StoreCapture; dispatches per opcode or row]
+// Why: matches the decoded row by opcode in a chain to pick its leaf form: plain, context, capture, store or field
+// Delete by: a leaf form query on the staged row (staged/effects.rs) should return the form, so this per-opcode chain can go
 fn leaf_reads(instruction: WideInstruction, body: &Function, code: &ResidualProgram,
     private: &impl Fn(quench_runtime::bytecode::Atom) -> bool) -> Option<LeafForm> {
     use quench_runtime::staged::{NumberOperation, Operation};

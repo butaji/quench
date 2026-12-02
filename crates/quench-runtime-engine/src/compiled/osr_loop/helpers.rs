@@ -57,6 +57,9 @@ pub(crate) fn loads_alone_define(instructions: &[WideInstruction], register: Reg
 }
 
 /// `loads_alone_define`, through the moves not yet `followed`.
+// HAND-WRITTEN [Operation Move]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn loads_define(instructions: &[WideInstruction], register: Register, load: fn(WideInstruction) -> bool, followed: &mut Vec<Register>) -> bool {
     if followed.contains(&register) {
         return false;

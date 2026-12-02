@@ -176,6 +176,9 @@ impl<'a> Graph<'a> {
 
     /// The value `instruction` writes to its result register, or `Ok(None)` for one that
     /// writes none; `Err` for an instruction a kernel does not run.
+    // HAND-WRITTEN [Operation ElementRead; Operation ElementWrite; Operation GetField; Operation LoadCapture; Operation Move; Operation Number; dispatches per opcode or row]
+    // Why: dispatches per opcode in step, deciding Move, LoadCapture, GetField and Number meaning by hand for file symbols.
+    // Delete by: the staged row (staged/effects.rs) answers each instruction's value, so these opcode arms are deleted.
     fn step(&mut self, instruction: WideInstruction, file: &[Sym]) -> Result<Option<Sym>, ()> {
         if writes_local(instruction) {
             return Err(());
@@ -221,6 +224,9 @@ impl<'a> Graph<'a> {
     /// predicate is their sum). A write under a predicate is `r = r ± k` as a select
     /// (`r - (0 - p * k)`, which keeps `-0` where `p` is 0), or a write to a register only
     /// that path reads (`Sym::Poison` past it).
+    // HAND-WRITTEN [Operation ElementWrite]
+    // Why: matches the ElementWrite record by hand to decide which register a predicated write sets.
+    // Delete by: a writes query on the staged ElementWrite row (staged/effects.rs) answers this, replacing the match.
     pub(super) fn pass(&mut self, body: &[WideInstruction], start: usize, file: &mut [Sym]) -> Option<()> {
         const TRUE: Sym = Sym::Const(1.0);
         // Each path also carries its share of the iterations' paths: a branch halves its path's
@@ -269,6 +275,9 @@ impl<'a> Graph<'a> {
     /// The jump at `k` of the body (`(k, start, end)`: its index, the body's first instruction's
     /// index and the body's length): a forward jump to a join, or a compare-and-jump whose two
     /// paths split the share of `path`.
+    // HAND-WRITTEN [Meaning CompareJump; Operation Jump]
+    // Why: matches the Jump record and the CompareJump meaning by hand to pick the join or comparison path.
+    // Delete by: a control query on the staged Jump row (staged/ rows) decides the edge, so this meaning check goes away.
     fn branch(&mut self, instruction: WideInstruction, (k, start, end): (usize, usize, usize), file: &[Sym], paths: &mut [Option<(Sym, f64)>], (path, share): (Sym, f64)) -> Option<()> {
         let target = (instruction.jump_target() as usize).checked_sub(start)?;
         if target <= k || target > end {
@@ -326,6 +335,9 @@ impl<'a> Graph<'a> {
 
     /// `(register, k)` for an instruction that is `register = register ± k`, `k` a finite
     /// constant: an increment, or an add or subtract of a constant into its own operand.
+    // HAND-WRITTEN [Operation Number]
+    // Why: matches an IncDec Number row by hand to read its step as plus or minus one.
+    // Delete by: a delta query on the staged IncDec row (staged/numeric) returns the signed step, replacing this match.
     fn stepped(instruction: WideInstruction, file: &[Sym]) -> Option<(u16, f64)> {
         let _ = file;
         match staged_operation(instruction) {

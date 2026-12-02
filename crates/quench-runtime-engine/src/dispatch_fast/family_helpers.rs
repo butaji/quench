@@ -38,10 +38,25 @@ pub(crate) fn admits(words: [u64; 2], site: Option<OperandKinds>, fields: Option
         return false;
     };
     match operation {
+        // HAND-WRITTEN [Operation Binary]
+        // Why: matches the Binary operation to admit only sites whose operand class is not Any, instead of asking the row.
+        // Delete by: a reads query on the staged row answers operand admission, with the site class fact minted at publish.
         Operation::Binary { .. } => site.is_some_and(|site| site.class() != OperandClass::Any),
+        // HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
+        // Why: matches element read and write operations to admit them by a site check of its own.
+        // Delete by: the element row's own admission query on the staged row (staged/effects.rs) replaces this match.
         Operation::ElementRead { .. } | Operation::ElementWrite { .. } => site.is_some_and(OperandKinds::element_admitted),
+        // HAND-WRITTEN [Operation GetField]
+        // Why: matches GetField's atom lookup to test by hand whether its cache site is filled.
+        // Delete by: an edge fact minted at publish for filled field caches replaces the per-row cache probe here.
         Operation::GetField { lookup: FieldLookup::Atom { cache_site, .. }, .. } => fields.is_none_or(|filled| filled(cache_site)),
+        // HAND-WRITTEN [Operation SetField]
+        // Why: matches SetField to test its cache site fill, rebuilding the site index from the instruction.
+        // Delete by: the same filled-cache edge fact used for GetField, read from the row rather than rebuilt here.
         Operation::SetField { .. } => fields.is_none_or(|filled| filled(instruction.cache_site_index())),
+        // HAND-WRITTEN [Operation LogicalNot; Operation TypeofIndex]
+        // Why: names LogicalNot and TypeofIndex to admit them unconditionally, a per-operation decision.
+        // Delete by: a pure unary query on the staged row (staged/effects.rs) decides admission instead of naming them.
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } => true,
         _ => false,
     }
@@ -54,6 +69,9 @@ pub(crate) fn admits(words: [u64; 2], site: Option<OperandKinds>, fields: Option
 ///
 /// # Safety
 /// `cx` is the running lane's context.
+// HAND-WRITTEN [Operation Binary; Operation ElementRead; Operation ElementWrite; Operation GetField; Operation LogicalNot; Operation SetField; Operation TypeofIndex]
+// Why: dispatches the packed instruction over Binary, element, field and logical operations to run them inline.
+// Delete by: route the direct run through the staged step on the row, so the arms here stop naming each operation.
 pub(crate) unsafe fn direct(cx: *mut LaneContext, first: u64, imm: u64) -> Option<u64> {
     let raw = WideInstruction::from_words(first, u32::try_from(imm).ok()?)?;
     if raw.returns_from_frame() { return None; }

@@ -50,6 +50,9 @@ pub(crate) enum FrameArm {
 }
 
 /// The loop arm of `op`.
+// HAND-WRITTEN [list JumpTrue; dispatches per opcode or row]
+// Why: maps the local, move, jump and field opcodes to frame arms by hand, before the past-fields match.
+// Delete by: a frame arm query on the staged row in staged/ should answer the arm; this match moves into the staged table.
 pub(crate) const fn frame_arm(op: Op) -> FrameArm {
     match op {
         Op::LoadLocalPlain => FrameArm::LoadLocalPlain,
@@ -65,6 +68,9 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
 }
 
 /// `frame_arm` past its local, jump and field rows: the arithmetic, index, control and call rows.
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: maps arithmetic, field, index and call opcodes to frame arms by hand.
+// Delete by: the staged rows should carry their frame arm; a staged table lookup replaces this match.
 const fn frame_arm_past_fields(op: Op) -> FrameArm {
     match op {
         Op::Binary => FrameArm::Binary,
@@ -102,6 +108,9 @@ pub(crate) fn arm(op: Op) -> FrameArm {
 
 /// Whether a `JumpFalse`/`JumpTrue` record branches on a truthy operand (`JumpTrue`).
 #[inline(always)]
+// HAND-WRITTEN [list JumpTrue]
+// Why: tests for the JumpTrue opcode by hand to decide whether the jump is taken.
+// Delete by: a taken query on the staged jump row in staged/ should answer it; the instruction should decode to that row.
 pub(crate) fn jump_taken(instruction: WideInstruction) -> bool {
     instruction.op() == Op::JumpTrue
 }

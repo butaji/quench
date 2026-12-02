@@ -93,6 +93,9 @@ struct Between {
     arithmetic: Vec<(usize, Decoded)>,
 }
 
+// HAND-WRITTEN [Meaning LoadConst; Meaning Move; dispatches per opcode or row]
+// Why: matches the LoadConst and Move meanings by hand to scan the loop body between a call and its arithmetic.
+// Delete by: a between-rows query on the staged rows (staged/flow.rs) should give the reads, writes and arithmetic, replacing this scan.
 fn between(region: &LoopRegion, lands: &Bits, k: usize, plans: &impl Fn(WideInstruction) -> bool) -> Option<Between> {
     let code = region.instructions();
     let mut between = Between { call: 0, reads: Vec::new(), writes: Vec::new(), arithmetic: Vec::new() };

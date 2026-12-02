@@ -235,6 +235,9 @@ pub(super) fn call_fits_in_lane(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction`'s staged row is a call spreading a rest parameter kept as a view
 /// (`Passing::Rest`): the interpreter's own decode names it, so no opcode is listed here.
+// HAND-WRITTEN [Operation SpreadCall]
+// Why: decodes the row by name and matches SpreadCall with rest passing to choose the spread form.
+// Delete by: a reads query on the staged row (staged/effects.rs) for the rest spread replaces this decode and match.
 pub(super) fn spreads_rest_view(instruction: WideInstruction) -> bool {
     matches!(quench_runtime::staged::Operation::<u64, ()>::decode_names(instruction),
         Some(quench_runtime::staged::Operation::SpreadCall { passing: quench_runtime::staged::Passing::Rest, .. }))

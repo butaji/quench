@@ -51,6 +51,9 @@ pub(crate) fn retain_closed_polls(function: &ir::Function, reentries: &[ir::Bloc
 
 /// Gates each selected poll on the owner's proof (`interrupt_owner_call`). Each selected poll lies
 /// before any reachable callback completion.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn specialize_interrupt_owner(function: &mut ir::Function, call: ir::Inst, polls: &[ir::Inst]) {
     use cranelift_codegen::cursor::{Cursor, FuncCursor};
     let mut cursor = FuncCursor::new(function);
@@ -71,6 +74,9 @@ fn specialize_interrupt_owner(function: &mut ir::Function, call: ir::Inst, polls
 }
 
 impl Lowering<'_, '_> {
+    // HAND-WRITTEN [Operation Safepoint]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn interrupt_check(&mut self, state: &mut State, pc: u32) {
         if self.values.fault_poll {
             let interrupt = self.values.interrupt;

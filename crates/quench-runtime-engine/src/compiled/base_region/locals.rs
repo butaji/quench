@@ -50,6 +50,9 @@ pub(crate) fn env_owned(function: &Function, id: u32, slot: usize) -> bool {
 /// or a declaration's first value (a definition, which tells its dead zone from a slot another environment shares:
 /// `environment_slot_define`), or the opening of its dead zone (`InitializeTdz`, the hole defined). A store copies its
 /// value to no register, is no self binding's and has no result flag.
+// HAND-WRITTEN [Operation LoadEnvLocal; Operation Protocol; Operation StoreEnvLocal; dispatches per opcode or row]
+// Why: matches the LoadEnvLocal, StoreEnvLocal and owned protocol rows by hand to pick the environment slot fast row
+// Delete by: a reads or writes query on the staged row (staged/effects.rs) should classify the environment access, not this chain
 fn env_row(function: &Function, id: u32, instruction: WideInstruction) -> Option<Decoded> {
     let owned = || u16::try_from(instruction.local_slot()).ok().filter(|slot| env_owned(function, id, usize::from(*slot)));
     let plain_store = || instruction.optional_register_b().is_none() && instruction.result_flags() == 0
@@ -82,6 +85,9 @@ pub(crate) fn fast_row(function: &Function, id: u32, instruction: WideInstructio
 }
 
 /// The fast row of a frame-owned slot's access by `instruction` of `function` (index `id`), if it has one.
+// HAND-WRITTEN [Operation Protocol]
+// Why: matches the owned protocol load and store rows by hand to pick the frame slot fast row and its checked variant
+// Delete by: the staged protocol row should expose its access kind as a query, so the frame slot row follows from it
 fn frame_row(function: &Function, id: u32, instruction: WideInstruction) -> Option<Decoded> {
     let owned = |slot: usize| u16::try_from(slot).ok().filter(|_| frame_owned(function, id, slot));
     let store = |slot: u16, value: Source| Decoded { a: Some(value), ..Decoded::step(Step::Fast(Heap::StoreLocal(slot)), None) };

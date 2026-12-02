@@ -150,6 +150,9 @@ pub(crate) fn kernel_heads(ending: Ending, function: &Function, constants: &[Val
     heads
 }
 
+// HAND-WRITTEN [Operation Jump]
+// Why: finds loop back edges by testing the Jump operation by hand, then picks kernel heads per loop.
+// Delete by: a jump target query on the staged Jump row in staged/ should give back edges; the kernel choice belongs to the loop planner.
 fn body_kernel_heads(function: &Function, constants: &[Value], live: Option<&quench_runtime::compile::liveness::RegisterMasks>) -> Vec<u32> {
     let code: Vec<_> = function.instructions().collect();
     let jump = |word: quench_runtime::bytecode::WideInstruction| matches!(quench_runtime::staged::Operation::<(), ()>::decode(word, quench_runtime::staged::DecodeContext::EMPTY), Some(quench_runtime::staged::Operation::Jump));

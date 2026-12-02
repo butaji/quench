@@ -31,6 +31,9 @@ pub fn invalid_xof_length() -> openssl::error::ErrorStack {
     }
     openssl::error::ErrorStack::get()
 }
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: matches the digest operation variants to choose the unsupported-digest error message by hand.
+// Delete by: the digest module should build its own error variant, so this match on operation variants goes away.
 pub fn throw(
     context: &mut NativeContext<'_>,
     operation: Operation<'_>,

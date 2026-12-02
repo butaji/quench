@@ -170,6 +170,9 @@ pub(crate) fn exact_shape(builder: &mut FunctionBuilder<'_>, flags: ir::MemFlags
 }
 
 /// `exact_shape` with the record's layout id (`I32`), the word it was read through.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: emits the shape mask instructions with the builder by hand to strip the layout form bits.
+// Delete by: an emit projection of the staged object layout row, run by compiled/emit_machine, replaces these raw builder calls.
 pub(crate) fn exact_shape_word(builder: &mut FunctionBuilder<'_>, flags: ir::MemFlagsData, address: ir::Value) -> (ir::Value, ir::Value) {
     let (layout_id, word) = auxiliary_word(builder, flags, address);
     let layout = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT;
@@ -178,6 +181,9 @@ pub(crate) fn exact_shape_word(builder: &mut FunctionBuilder<'_>, flags: ir::Mem
 
 /// The layout id (`I32`) of the record at `address` and its layout's auxiliary word (shape and
 /// storage form, `I32`).
+// HAND-WRITTEN [emits machine code by hand]
+// Why: emits the layout id load and table offset by hand, with its own address arithmetic.
+// Delete by: the emit driver in compiled/emit_machine should emit this from the staged object row; this hand code goes.
 fn auxiliary_word(builder: &mut FunctionBuilder<'_>, flags: ir::MemFlagsData, address: ir::Value) -> (ir::Value, ir::Value) {
     let layout = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT;
     // The id load is the one `staged::object::layout_entry` emits, so the two merge.
@@ -195,6 +201,9 @@ fn auxiliary_word(builder: &mut FunctionBuilder<'_>, flags: ir::MemFlagsData, ad
 /// came from, from one layout read:
 /// the auxiliary word's storage-form bits carry the header's inline flag
 /// (`Object::storage_form`), so the flag needs no second header word.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: emits the shape mask and inline form test by hand over the auxiliary word.
+// Delete by: an emit projection of the staged object row through compiled/emit_machine replaces this hand-built sequence.
 pub(crate) fn shape_and_inline(builder: &mut FunctionBuilder<'_>, address: ir::Value) -> (ir::Value, ir::Value, ir::Value, ir::Value) {
     let layout = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT;
     let (layout_id, word) = auxiliary_word(builder, regions::shape_word(), address);

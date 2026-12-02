@@ -2778,6 +2778,9 @@ impl Vm {
 
     /// Whether the entry paths claim `function`: a numeric candidate that pays for a native
     /// entry, or a body a lane body may take.
+    // HAND-WRITTEN [branches per tier]
+    // Why: branches on the image, Cranelift and base lane flags by hand to decide whether a tier claims the function.
+    // Delete by: route through tier_model::pick; the claim decision moves into the tier model, not this branch.
     pub(crate) fn js_tier_may_claim(
         &mut self,
         program: &ResidualProgram,

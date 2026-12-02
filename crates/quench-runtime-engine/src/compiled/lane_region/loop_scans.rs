@@ -33,6 +33,9 @@ pub(crate) fn leaders(instructions: &[WideInstruction]) -> BitSet {
 
 /// The register whose value `register` copies at the comparison at `pc`: following the moves and
 /// nops back to `header` within one block, so copies share the comparison's SSA value.
+// HAND-WRITTEN [Operation Move; Operation Nop; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn move_root(instructions: &[WideInstruction], leaders: &BitSet, (header, pc): (usize, usize), mut register: Register) -> Register {
     for at in (header..pc).rev() {
         if at + 1 < pc && leaders.contains(at + 1) { break; }
@@ -50,6 +53,9 @@ pub(super) fn move_root(instructions: &[WideInstruction], leaders: &BitSet, (hea
 
 /// Whether `instruction` can change no heap value natively: anything else it would do (a
 /// non-Number operand, a missed cache) leaves the body first.
+// HAND-WRITTEN [Meaning NumericBinary; Operation ElementRead; Operation Number; Operation RequireObjectCoercible; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn reads_only(constants: &[quench_runtime::bytecode::Constant], instruction: WideInstruction) -> bool {
     reads_slot(constants, instruction).unwrap_or_else(|| match () {
         // ToNumeric of a Number is the Number; any other operand leaves (`Lowering::instruction`). A
@@ -70,6 +76,9 @@ pub(super) fn reads_only(constants: &[quench_runtime::bytecode::Constant], instr
 
 /// Whether `instruction` reads only a frame slot, a constant, a capture or a field, where it is
 /// one; `None` for the other instructions.
+// HAND-WRITTEN [Meaning IncDec; Meaning LoadConst; Operation GetField; Operation LoadCapture; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn reads_slot(constants: &[quench_runtime::bytecode::Constant], instruction: WideInstruction) -> Option<bool> {
     Some(match () {
         _ if instruction.op().traits().has(Traits::FRAME_ONLY) => true,
@@ -83,6 +92,9 @@ pub(super) fn reads_slot(constants: &[quench_runtime::bytecode::Constant], instr
 
 /// Whether `instruction` is a store natively: of its atom, into a slot the object already
 /// has, so it changes no shape, layout or other property; anything else leaves first.
+// HAND-WRITTEN [Operation SetField]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn stores_own(instruction: WideInstruction) -> bool {
     matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. })) && !instruction.returns_from_frame()
 }
@@ -90,6 +102,9 @@ pub(super) fn stores_own(instruction: WideInstruction) -> bool {
 /// Whether `instruction` is an element store natively: into a record array, whose elements
 /// no named field read, capture or object shape observes (`Lowering::element_write`); anything
 /// else leaves first.
+// HAND-WRITTEN [Operation ElementWrite]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn stores_element(instruction: WideInstruction) -> bool {
     matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementWrite { .. })) && !instruction.returns_from_frame()
 }
@@ -97,6 +112,9 @@ pub(super) fn stores_element(instruction: WideInstruction) -> bool {
 /// Whether an array view (`LocalProofs::arrays`) survives `instruction`: it reads no heap
 /// value but an element, or replaces one in place (`Lowering::element_write` retires the views
 /// itself on its general path), so no array's storage changes.
+// HAND-WRITTEN [Operation ElementWrite; Operation GetField; Operation LoadCapture; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn retains_array_views(constants: &[quench_runtime::bytecode::Constant], instruction: WideInstruction) -> bool {
     match () {
         _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. } | quench_runtime::staged::Operation::LoadCapture { .. })) => false,
@@ -201,6 +219,9 @@ impl<'a> LoopScan<'a> {
 
     /// The invariant read the loop's instruction `candidate` at `pc` makes: a caller's capture read, or a field read
     /// of a receiver the loop neither writes nor stores through.
+    // HAND-WRITTEN [Operation GetField; Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn read_at(&self, pc: usize, candidate: &WideInstruction) -> Option<InvariantRead> {
         let unit = self.unit;
         if matches!(crate::compiled::performed(candidate), Some(quench_runtime::staged::Operation::LoadCapture { .. }))
@@ -222,6 +243,9 @@ impl<'a> LoopScan<'a> {
 
     /// The inlined capture read of `instruction` at `pc`, where the callee it belongs to is read invariantly among `reads`
     /// or held at entry.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn capture_at(&self, pc: usize, instruction: &WideInstruction, body: &[WideInstruction], reads: &[InvariantRead]) -> Option<InvariantRead> {
         let unit = self.unit;
         let super::super::lane_unit::Origin::Inlined { frame, .. } = unit.origins[pc] else { return None };
@@ -236,6 +260,9 @@ impl<'a> LoopScan<'a> {
 
 /// The register that holds, before `instruction`, what `register` holds after it, where `instruction` leaves it alone
 /// or only copies into it (a `Move`); `None` where it writes it any other way.
+// HAND-WRITTEN [Operation Move; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn before_copy(instruction: WideInstruction, register: Register) -> Option<Register> {
     if !writes(instruction).contains(&register) { return Some(register); }
     if !matches!(super::super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) || instruction.result_register() != register { return None; }
@@ -260,6 +287,9 @@ pub(super) fn invariant_field_owner(unit: &super::super::lane_unit::Unit, header
 /// it nowhere and stores no capture: the closure it holds at loop entry is every iteration's
 /// callee, so its captures are read once on the entry edge (`Lowering::admitted_callee_read`).
 /// `None` for an identity-bound or alternative frame, or a callee the loop may change.
+// HAND-WRITTEN [Operation StoreCapture]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn entry_callee(unit: &super::super::lane_unit::Unit, frame: usize, written: &BTreeSet<Register>,
     body: &[WideInstruction]) -> Option<Register> {
     let call = unit.frames[frame];
@@ -396,6 +426,9 @@ pub(super) fn enter_frame_aliases(program: &ResidualProgram, unit: &super::super
 }
 
 /// Notes the named read at `pc` of a receiver the loop at `header` keeps an alias of: a read of a field already found, or a new field.
+// HAND-WRITTEN [Operation GetField]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn note_field_read(unit: &super::super::lane_unit::Unit, fields: &mut Vec<LoopField>, first_field: usize, (header, pc): (usize, usize),
     aliases: &[Option<Register>]) {
     let instruction = unit.instructions[pc];
@@ -425,6 +458,9 @@ pub(super) fn own_field_store(unit: &super::super::lane_unit::Unit, pc: usize, a
 }
 
 /// The aliases after `instruction`: its writes are none, but a `Move` copies its source's.
+// HAND-WRITTEN [Operation Move; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn copy_aliases(instruction: WideInstruction, aliases: &mut [Option<Register>]) {
     let copied = (matches!(super::super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. }))).then(|| aliases[usize::from(instruction.register_b())]).flatten();
     for register in writes(instruction) { aliases[usize::from(register)] = None; }

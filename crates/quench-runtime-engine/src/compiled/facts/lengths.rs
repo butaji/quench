@@ -224,6 +224,9 @@ impl Relations {
     }
 
     /// The register `instruction` decrements in place, where it is `register--` (no flags).
+    // HAND-WRITTEN [Operation Number]
+    // Why: matches a Number IncDec row by hand to find a register decremented in place.
+    // Delete by: a Number row query (staged/numeric.rs) should report decrement-in-place, replacing this match.
     fn decremented(instruction: WideInstruction) -> Option<Register> {
         if instruction.result_flags() != 0 { return None; }
         match crate::compiled::decoded(instruction) {
@@ -233,6 +236,9 @@ impl Relations {
     }
 
     /// The relations after `instruction` at `pc`.
+    // HAND-WRITTEN [Operation Move]
+    // Why: tests Move and decrement rows by hand to update the relations after each instruction.
+    // Delete by: a staged effects query (staged/effects.rs) should drive the relation update; this opcode test goes.
     pub(crate) fn step(&mut self, model: &Model<'_>, pc: usize, instruction: WideInstruction,
         written: &dyn Fn(WideInstruction) -> super::Writes, lookup: &dyn Fn(Operand) -> Option<IntRange>, numeric_store: bool) {
         if matches!(Operation::<u64, ()>::of(instruction), Some(Operation::Move { .. })) && instruction.result_flags() == 0 {
@@ -298,6 +304,9 @@ const RANGED_CEILING: i64 = 1 << 16;
 impl Point {
     /// Whether `instruction` is an element store whose value the point holds a Number of: a store that
     /// runs no guest code, where its view is typed (`Model::typed`).
+    // HAND-WRITTEN [Operation ElementWrite]
+    // Why: matches an ElementWrite row by hand to check that its stored value is a number.
+    // Delete by: an edge fact minted at the element write proves the number type, replacing this row match.
     pub(crate) fn numeric_store(&self, instruction: WideInstruction) -> bool {
         matches!(Operation::<u64, ()>::of(instruction), Some(Operation::ElementWrite { value, .. })
             if self.types.get(usize::from(value)).is_some_and(|ty| ty.is_subtype(Type::NUMBER)))
@@ -335,6 +344,9 @@ impl Point {
     /// What proves the index of the element access at `pc` within `0..length` of its array: the
     /// access reads or writes a hoisted view and its index is non-negative, and below the array's
     /// length (`Proven`) or below another register's value (`Versioned`).
+    // HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
+    // Why: matches ElementRead and ElementWrite rows by hand to read their base and index for the proof.
+    // Delete by: a staged element row query (staged/element_rows.rs) should return the base and index; this match goes.
     pub(crate) fn index_proof(&self, model: &Model<'_>, pc: usize, instruction: WideInstruction) -> IndexProof {
         let (array, index) = match Operation::<u64, ()>::of(instruction) {
             Some(Operation::ElementRead { base, key, .. }) => (Some(base), key.register_index()),

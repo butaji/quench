@@ -78,6 +78,9 @@ impl Lowering<'_, '_> {
     /// `+source` or `-source` of a Number: the shared Number unary denotation, with the
     /// source's representation. A non-Number source leaves at its exact PC for the general
     /// coercion, and an int32 negation that overflows widens and leaves.
+    // HAND-WRITTEN [Operation Number]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn unary(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
         // A returning result completes the activation as a returning binary's does.
         let returns = instruction.returns_from_frame();
@@ -170,6 +173,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Whether `next` is `destination | 0`, a binary that defines no flagged result.
+    // HAND-WRITTEN [Meaning Binary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn is_or_zero_of(&self, next: WideInstruction, destination: Register) -> bool {
         next.result_flags() == 0
             && quench_runtime::staged::meaning::means(next, quench_runtime::staged::meaning::Meaning::Binary)
@@ -233,6 +239,9 @@ impl Lowering<'_, '_> {
     /// caller record `pc` (`RETURN_REGISTER`). The completion names the function's terminal
     /// `Return` where it has one, whose register the lane reads it from, else the operator's own
     /// record.
+    // HAND-WRITTEN [Operation Return; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn complete_result(&mut self, state: &mut State, pc: usize, destination: Register) {
         let terminal = self.inputs.unit.instructions.len().checked_sub(1)
             .filter(|terminal| matches!(crate::compiled::decoded(self.inputs.unit.instructions[*terminal]), Some(quench_runtime::staged::Operation::Return { .. })))

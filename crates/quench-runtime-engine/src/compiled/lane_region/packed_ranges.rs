@@ -67,6 +67,9 @@ impl State {
 
     /// The state on the edge of `instruction` that is taken where its comparison is `truth`;
     /// `None` where no value reaches the edge.
+    // HAND-WRITTEN [Operation CompareJump]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn branch(&mut self, program: &ResidualProgram, instruction: WideInstruction, truth: bool) -> Option<()> {
         if !matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::CompareJump { .. })) { return Some(()); }
         let Some(relation) = NumberRelation::from_operator(instruction.binary_operator_field()) else { return Some(()) };
@@ -105,6 +108,9 @@ fn record_store(state: &mut State, instruction: WideInstruction, slot: &mut Opti
 
 /// The registers' ranges after `instruction`: a field `read` yields the field's, a move keeps its
 /// source's range and alias, any other writes what its operands prove.
+// HAND-WRITTEN [Operation Move; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn define(state: &mut State, program: &ResidualProgram, instruction: WideInstruction, read: bool) {
     let copied = (matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) && instruction.result_flags() == 0)
         .then(|| (state.ranges[usize::from(instruction.register_b())], state.current.contains(usize::from(instruction.register_b()))));

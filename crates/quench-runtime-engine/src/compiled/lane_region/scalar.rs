@@ -144,6 +144,9 @@ pub(crate) fn entry_words(builder: &mut FunctionBuilder<'_>, completion: Complet
 /// Whether the unit has no heap, environment or guest-call effect that scalar-call recovery
 /// could repeat: no inlined frame, and only numeric instructions, but for a scalar entry's
 /// direct calls and the loads of their callees' bindings.
+// HAND-WRITTEN [Meaning ThrowingNameLoad; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn numeric_unit(program: &ResidualProgram, unit: &super::super::lane_unit::Unit, scalar: bool,
     direct: &DirectSites) -> bool {
     unit.frames.is_empty() && unit.instructions.iter().enumerate().all(|(pc, instruction)|
@@ -154,6 +157,9 @@ pub(crate) fn numeric_unit(program: &ResidualProgram, unit: &super::super::lane_
 
 /// The self-call that takes the callee the capture read at `pc` loads: the first direct call
 /// after it whose callee register the read defines, where the read is of the activation's own scope.
+// HAND-WRITTEN [Operation LoadCapture; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn callee_capture<'a>(unit: &super::super::lane_unit::Unit, direct: &'a DirectSites, pc: usize) -> Option<&'a DirectCallee> {
     let read = unit.instructions[pc];
     let own = |at: usize| matches!(unit.origins[at], super::super::lane_unit::Origin::Caller(_));
@@ -167,7 +173,13 @@ fn callee_capture<'a>(unit: &super::super::lane_unit::Unit, direct: &'a DirectSi
 /// a parameter: an int32 for a bitwise operator or a comparison with an integer, a Number for arithmetic.
 fn requirement(program: &ResidualProgram, instruction: WideInstruction) -> Option<([Operand; 2], Type)> {
     let (operands, required) = match () {
+        // HAND-WRITTEN [Operation CompareJump]
+        // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+        // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
         _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::CompareJump { .. })) => relation_requirement(program, instruction)?,
+        // HAND-WRITTEN [Meaning NumericBinary]
+        // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+        // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
         _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary) =>
             ([instruction.operand_b(), instruction.operand_c()], operator_requirement(instruction)?),
         _ => return None,
@@ -218,6 +230,9 @@ pub(crate) fn checkable(bits: u16) -> bool {
 
 /// The u-jit's entry test of a declared parameter's check, as the language fact it proves
 /// (`conform_language`); None where this tier emits no test for it.
+// HAND-WRITTEN [lane handler]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn lane_check(check: EntryCheck) -> Option<Type> {
     match check {
         EntryCheck::Number => Some(Type::NUMBER),
@@ -315,6 +330,9 @@ impl Lowering<'_, '_> {
 
     /// Whether the call at `pc` is one of this function by its scalar entry: the callee register
     /// holds the function as a Stable fact, and the arguments are proved the numbers the entry takes.
+    // HAND-WRITTEN [Meaning Call; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn scalar_call_admitted(&self, state: &State, pc: usize, instruction: WideInstruction) -> bool {
         let (Some(abi), Some(callee)) = (self.scalar_abi(), self.scalar_target(pc).map(|callee| callee.callee)) else { return false };
         if !quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Call) || instruction.result_flags() != 0 { return false; }
@@ -368,12 +386,18 @@ impl Lowering<'_, '_> {
 
     /// Whether `instruction` at `pc` loads the callee of a self-call by the scalar entry: its
     /// capture, in the entry or in the body that calls it, or its global binding, in the entry.
+    // HAND-WRITTEN [Meaning ThrowingNameLoad; Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn is_scalar_callee_load(&self, pc: usize, instruction: WideInstruction) -> bool {
         if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) { return self.scalar_abi().is_some() && callee_capture(self.inputs.unit, self.inputs.direct, pc).is_some(); }
         quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::ThrowingNameLoad) && matches!(self.analysis.completion, Completion::Scalar(_))
     }
 
     /// The load `is_scalar_callee_load` admits.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn scalar_callee_load(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
         if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) { self.scalar_callee_capture(state, pc, instruction) } else { self.scalar_callee(state, pc, instruction) }
     }

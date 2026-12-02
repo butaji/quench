@@ -30,6 +30,9 @@ pub(crate) fn inlinable(instruction: WideInstruction, scope: InlineScope) -> boo
 }
 
 /// Whether the lane body runs `instruction` of an inlined callee (`inlinable`, `InlineScope::Lane`).
+// HAND-WRITTEN [lane handler]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn lane_inlinable(instruction: WideInstruction) -> bool {
     let plain = instruction.result_flags() == 0 || super::super::osr_loop::inlined_returning(instruction);
     inlinable_pure(instruction, plain).unwrap_or_else(|| match () {
@@ -47,6 +50,9 @@ fn lane_inlinable(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` is inlinable where it is a scalar, element, `this`, capture, field or unary
 /// operation, given whether it is `plain`; `None` for the other instructions.
+// HAND-WRITTEN [Operation GetField; Operation LoadCapture; Operation SetField; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn inlinable_pure(instruction: WideInstruction, plain: bool) -> Option<bool> {
     Some(match () {
         _ if instruction.op().traits().has(Traits::SCALAR_REGION.union(Traits::ELEMENT_ACCESS).union(Traits::THIS_LEAF)) => plain,
@@ -71,6 +77,9 @@ fn inlinable_pure(instruction: WideInstruction, plain: bool) -> Option<bool> {
 
 /// The shared lowering performs only guarded, non-guest operations for an inlinable pure
 /// leaf. A miss may restart that call without replaying effects.
+// HAND-WRITTEN [Operation CompareJump; Operation ElementWrite; Operation IncDecLocal; Operation Jump; Operation JumpIf; Operation Number; Operation SetField; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn restartable(program: &quench_runtime::ResidualProgram, function: &Function, code: &[WideInstruction]) -> bool {
     if super::super::lane_region::restartable_numeric_function(program, function, code.iter().copied()) { return true; }
     code.iter().enumerate().all(|(pc, instruction)| match () {

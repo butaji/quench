@@ -123,6 +123,9 @@ impl Lowering<'_, '_> {
 
     /// Conforms each annotated local the entry function's own instruction at `pc` defines
     /// (`declared_local_types`) where it is written: the local's annotation is checked once there.
+    // HAND-WRITTEN [Operation LoadThis]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn conform_declared_definitions(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) {
         if !self.caller_record(pc) || !self.resumes_after(pc) { return; }
         // The entry function's own `this` read (`LoadThis`) enters its destination with the declared type.

@@ -187,6 +187,9 @@ pub(crate) fn register_read(builder: &mut FunctionBuilder<'_>, registers: &mut R
 
 /// Define `register` with `value` and `fact`, retiring the proofs it carried.
 #[inline(always)]
+// HAND-WRITTEN [emits machine code by hand]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn register_define(builder: &mut FunctionBuilder<'_>, registers: &mut Registers,
     written: &mut quench_runtime::dataflow::BitSet, state: &mut State, register: Register, value: ir::Value,
     mut fact: RegisterFact) {
@@ -265,6 +268,9 @@ pub(crate) fn register_copy(builder: &mut FunctionBuilder<'_>, registers: &mut R
 }
 
 impl quench_runtime::staged::NumericFrame<Emit<'_, '_>> for EmitFrame<'_> {
+    // HAND-WRITTEN [Operation Binary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     /// A row the VM's operator answers (`Operation::Binary`, `Unary`) takes the VM's step: `vm_step`
     /// calls the helper where the lowering made the record a call-out site, and leaves at the miss
     /// edge where it made none. Answering `false` left the row `Unresolved`, which a lane body ran as no

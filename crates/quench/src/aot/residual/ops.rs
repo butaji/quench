@@ -97,6 +97,9 @@ pub(super) fn constant_number(cx: &Context<'_>, operand: Operand) -> Option<f64>
 }
 
 /// The value `instruction` at `pc` defines in its result register.
+// HAND-WRITTEN [op Binary; op IncDec; op LoadConst; op LoadEnvLocal; op LoadThis; op MakeArray; op Move; op Unary; dispatches per opcode or row]
+// Why: matches each value opcode by hand to pick its residual form, deciding the value meaning here.
+// Delete by: a residual emit projection per row, through the emit driver in compiled/emit_machine, should replace this match.
 pub(super) fn value(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Val]) -> Result<Val, String> {
     Ok(match instruction.op() {
         Op::LoadConst => constant(cx.program, instruction.constant_index()),
@@ -118,6 +121,9 @@ fn env_local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> R
 
 /// The value of a read of the host: a global name, a field of a host object, or an element of
 /// `process.argv`.
+// HAND-WRITTEN [op GetField; op GetIndex; op LoadCapture; op LoadName; dispatches per opcode or row]
+// Why: matches LoadName, GetField, LoadCapture and GetIndex by hand to route host reads in the residual.
+// Delete by: each staged row should answer its own host read; a reads query on the staged row in staged/effects.rs replaces the match.
 fn host_value(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
     match instruction.op() {
         Op::LoadName => load_name(cx, instruction),
@@ -178,6 +184,9 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
 /// The index a register operand holds where the build fixes it: the register's only writer in
 /// the function is a constant load of a whole number (its kind, an int32 where it is read, rules
 /// out the paths that skip the load), so an element read at it needs no bounds test.
+// HAND-WRITTEN [op LoadConst]
+// Why: finds the LoadConst writer of a register by hand to recover a static index.
+// Delete by: a writes query on the staged row (staged/effects.rs) should answer the writer, not a scan of instructions here.
 pub(super) fn static_index(cx: &Context<'_>, operand: Operand) -> Option<usize> {
     let register = operand.register_index()?;
     let mut writers = cx.bodies.code(cx.function).iter().copied().filter(|instruction| instruction.written_registers().any(|written| written == register));
@@ -195,6 +204,9 @@ pub(super) fn masked(range: IntRange) -> Result<u32, String> {
 
 /// `state` on the branch of a comparison jump where its comparison holds (`taken` false): an int32
 /// found below another int32 (`i < n`, `n > i`) is at most one below the other's largest there.
+// HAND-WRITTEN [op JumpBinaryFalse; dispatches per opcode or row]
+// Why: matches the JumpBinaryFalse comparison operator by hand to bound the int32 ranges on each branch.
+// Delete by: an edge fact minted at publish for the compare bounds, or a staged compare row query, replaces this operator match.
 pub(super) fn bounded(cx: &Context<'_>, state: &[Val], instruction: WideInstruction, taken: bool) -> Vec<Val> {
     let mut state = state.to_vec();
     if instruction.op() != Op::JumpBinaryFalse || taken {

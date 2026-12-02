@@ -32,6 +32,9 @@ impl Lowering<'_, '_> {
 
     /// The paths of a dense element write past the in-place store: the append of a store at the end, and the VM's store
     /// that follows it, which an int32 loop leaves instead (`int32_loop`). Both continue at `done`.
+    // HAND-WRITTEN [Operation IndexSetHelper]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn dense_write_slow_paths(&mut self, state: &mut State, array: LoopArray, pc: u32, (index, value, base, key): (ir::Value, ir::Value, ir::Value, ir::Value),
         (slow, helper, done): (ir::Block, ir::Block, ir::Block), exit: ir::Block) {
         self.builder.switch_to_block(slow);
@@ -207,6 +210,9 @@ impl Lowering<'_, '_> {
     /// The value `base`'s lookup reads through `links`, the sites of its chain: one `GetField`
     /// row under the plans their caches proved, or the value `held` already has. A guard of it
     /// that fails leaves through `exit`.
+    // HAND-WRITTEN [Operation GetField]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn field_value(&mut self, state: &mut State, (base, lookup): (quench_runtime::bytecode::FieldBase, FieldLookup), links: &[(Atom, u16)],
         held: HeldRead, exit: ir::Block) -> Option<ir::Value> {
         let mut inputs: Vec<LinkInput> = links.iter().map(|link| self.link_input(*link)).collect();
@@ -256,6 +262,9 @@ impl Lowering<'_, '_> {
         self.array_length(state, register, read, exit)
     }
 
+    // HAND-WRITTEN [Operation FieldGetHost]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn array_length(&mut self, state: &mut State, register: Register, read: (Atom, u16), exit: ir::Block) -> ir::Value {
         let base = self.tagged(state, register);
         let generic = cold_block(&mut self.builder);
@@ -305,6 +314,9 @@ impl Lowering<'_, '_> {
     /// Whether a previous body left at some field read of this unit: its shapes were not all
     /// seen when it was planned, so every read now asks the VM's caches on a guard miss rather
     /// than leave, as this unit's other reads would leave one recompile at a time.
+    // HAND-WRITTEN [Operation GetField]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn left_a_field_read(&self) -> bool {
         self.inputs.generic.iter().any(|pc| self.inputs.unit.instructions.get(*pc).is_some_and(|instruction| matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. }))))
     }
@@ -430,7 +442,13 @@ impl Lowering<'_, '_> {
     /// The store of `value`, a word no register names, to the sink field `atom` of `owner`'s
     /// object (`this` for `None`) that a nested lookup writes (`FieldSite::sink`), through its
     /// site's plan. It is the only store of a value with no register, so it runs the row's word
+    // HAND-WRITTEN [Operation StoreField]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     /// form (`Operation::StoreField`).
+    // HAND-WRITTEN [Operation StoreField]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn sink_store(&mut self, state: &mut State, owner: Option<Register>, (atom, site): (Atom, u16), value: ir::Value,
         exit: ir::Block) -> Option<()> {
         let operation = quench_runtime::staged::Operation::StoreField { base: owner, value, fact: Type::ANY, atom, site };

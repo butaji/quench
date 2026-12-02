@@ -87,6 +87,9 @@ macro_rules! lane_helper_inventory {
 }
 
 /// The symbol an ahead image's object names lane helper `index` by (`define_lane_helper_symbols`).
+// HAND-WRITTEN [lane handler]
+// Why: names each lane helper symbol by hand, a table that mirrors the helper inventory below it.
+// Delete by: the emit projection for each helper, through compiled/emit_machine, should own the symbol and drop this name table.
 pub(crate) fn lane_helper_symbol(index: usize) -> Option<String> {
     LaneHelper::NAMES.get(index).map(|name| format!("quench_lane_helper_{name}"))
 }

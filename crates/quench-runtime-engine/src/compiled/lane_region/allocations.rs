@@ -1,3 +1,6 @@
+// HAND-WRITTEN [Operation Allocate]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 //! The allocation rows a lane body makes through the staged operation (`Operation::Allocate`):
 //! an array or object literal, a closure, a literal template and a string concatenation, each
 //! by the lane's own allocator (`LaneHelper::NewArray`, `NewObjectLiteral` and kin).
@@ -44,6 +47,9 @@ impl Lowering<'_, '_> {
     /// environment, so what the body knew of the heap is dropped; an array of elements consumes
     /// the definitions it made with it. A row that returns its value completes the activation
     /// (`literal_done`).
+    // HAND-WRITTEN [Operation Allocate]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn allocation(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
         let exit = self.guard_exit(state, pc as u32);
         let (destination, allocation) = Allocation::decode(instruction, self.straight_following(pc))

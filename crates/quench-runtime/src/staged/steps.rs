@@ -413,6 +413,9 @@ pub enum RowStep {
 
 #[cfg(not(stencil_build))]
 /// The part of `step` opcode `op`'s row reaches.
+// HAND-WRITTEN [list Delete]
+// Why: matches the Delete operation by name to pick a Keyed row over a Property row, outside the staged decoder.
+// Delete by: the staged decoder for Property rows (staged/steps.rs) should carry the Delete flag, not a name check.
 pub const fn row_step(op: Op) -> RowStep {
     match op.staged() {
         Some(Decoder::Flow) => RowStep::Flow,
@@ -444,6 +447,9 @@ const fn decoder_row_step(op: Op, decoder: Decoder) -> RowStep {
 
 #[cfg(not(stencil_build))]
 /// `row_step` of a generic-decoded opcode.
+// HAND-WRITTEN [list Binary; list IntCaseIndex; list NumericAdd; list NumericMultiply; list Unary; dispatches per opcode or row]
+// Why: names IntCaseIndex and the arithmetic operations to route a row to the Number or Arith step by hand.
+// Delete by: the staged decoder assigns the row step per operation, so this fixed list of operation names goes away.
 const fn generic_row_step(op: Op) -> RowStep {
     // `IntCaseIndex` decodes to a Number operation (`NumberOperation::IntCase`), which the generic step does not run.
     if matches!(op, Op::IntCaseIndex) { RowStep::Number }
@@ -452,6 +458,9 @@ const fn generic_row_step(op: Op) -> RowStep {
 
 #[cfg(not(stencil_build))]
 /// `row_step` of a lane-decoded opcode.
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: matches TierPrologue and BodyEntry by name to choose the entry step for lane rows.
+// Delete by: a staged row kind for entry rows answers this instead of a match on operation names.
 const fn lane_row_step(op: Op) -> RowStep {
     match op {
         Op::TierPrologue | Op::BodyEntry => RowStep::Entry,
@@ -461,6 +470,9 @@ const fn lane_row_step(op: Op) -> RowStep {
 
 #[cfg(not(stencil_build))]
 /// `row_step` of a value-decoded opcode.
+// HAND-WRITTEN [list Unary; dispatches per opcode or row]
+// Why: matches capture, increment, this and unary operations by name to pick a row step for value rows.
+// Delete by: the staged decoder for Value rows should supply the step, so this name match is removed.
 const fn value_row_step(op: Op) -> RowStep {
     match op {
         Op::LoadCapture | Op::StoreCapture => RowStep::Names,
@@ -477,6 +489,9 @@ const fn value_row_step(op: Op) -> RowStep {
 /// `step` of a Wasm integer row (`RowStep::WasmInt`) on the interpreter's stage and frame; any
 /// other operation is unresolved.
 #[inline(always)]
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: unwraps the WasmInt operation to route it to the integer Wasm step, a per-row dispatch.
+// Delete by: a staged row for Wasm integer operations, run through the staged step, replaces this unwrap.
 pub fn step_wasm_int<F: Frame<Concrete>>(stage: &mut Concrete, frame: &mut F, operation: Operation<u64, ()>) -> Step<u64, F::Control> {
     match operation {
         Operation::WasmInt(operation) => super::wasm_int::step(stage, frame, operation),
@@ -598,6 +613,9 @@ pub fn step_keyed<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mu
 /// `step` of a Wasm float row (`RowStep::WasmFloat`) on the interpreter's stage and frame; any
 /// other operation is unresolved.
 #[inline(always)]
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: unwraps the WasmFloat operation to route it to the float Wasm step, a per-row dispatch.
+// Delete by: a staged row for Wasm float operations, run through the staged step, replaces this unwrap.
 pub fn step_wasm_float<F: Frame<Concrete>>(stage: &mut Concrete, frame: &mut F, operation: Operation<u64, ()>) -> Step<u64, F::Control> {
     match operation {
         Operation::WasmFloat(operation) => super::wasm_float::step(stage, frame, operation),
@@ -608,6 +626,9 @@ pub fn step_wasm_float<F: Frame<Concrete>>(stage: &mut Concrete, frame: &mut F, 
 #[cfg(not(stencil_build))]
 /// `step` of an instance-state row (`RowStep::WasmState`) on the interpreter's stage and frame.
 #[inline(always)]
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: unwraps the WasmState operation to route it to the instance-state Wasm step, a per-row dispatch.
+// Delete by: a staged row for Wasm instance state, run through the staged step, replaces this unwrap.
 pub fn step_wasm_state<F: Frame<Concrete>>(stage: &mut Concrete, frame: &mut F, operation: Operation<u64, ()>) -> Step<u64, F::Control> {
     match operation {
         Operation::WasmState(operation) => super::wasm_state::step(stage, frame, operation),
@@ -618,6 +639,9 @@ pub fn step_wasm_state<F: Frame<Concrete>>(stage: &mut Concrete, frame: &mut F, 
 #[cfg(not(stencil_build))]
 /// `step` of a direct memory row (`RowStep::WasmMemory`) on the interpreter's stage and frame.
 #[inline(always)]
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: unwraps the WasmAccess operation to route it to the direct memory step, a per-row dispatch.
+// Delete by: a staged row for Wasm direct memory, run through the staged step, replaces this unwrap.
 pub fn step_wasm_access<F: Frame<Concrete>>(stage: &mut Concrete, frame: &mut F, operation: Operation<u64, ()>) -> Step<u64, F::Control> {
     match operation {
         Operation::WasmAccess(operation) => super::wasm_access::step(stage, frame, operation),
@@ -629,6 +653,9 @@ pub fn step_wasm_access<F: Frame<Concrete>>(stage: &mut Concrete, frame: &mut F,
 /// `step` of a Wasm vector row (`RowStep::WasmVector`) on the interpreter's stage and frame; any
 /// other operation is unresolved.
 #[inline(always)]
+// HAND-WRITTEN [dispatches per opcode or row]
+// Why: unwraps the WasmVector operation to route it to the vector step, a per-row dispatch.
+// Delete by: a staged row for Wasm vector operations, run through the staged step, replaces this unwrap.
 pub fn step_wasm_vector<F: Frame<Concrete>>(stage: &mut Concrete, frame: &mut F, operation: Operation<u64, ()>) -> Step<u64, F::Control> {
     match operation {
         Operation::WasmVector(operation) => super::wasm_simd::step(stage, frame, operation),

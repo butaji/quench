@@ -45,6 +45,9 @@ impl Vm {
 
     /// The loads of `unit` that read a global by name, as (PC, atom, cache site): those whose name
     /// resolves in the global scope of the function that holds them.
+    // HAND-WRITTEN [Operation LoadName; dispatches per opcode or row]
+    // Why: filters the unit for LoadName rows and maps each to its global scope read, by hand.
+    // Delete by: a reads query on the staged LoadName row (staged/names.rs) should list global reads, not this filter.
     fn global_name_loads(&self, program: &ResidualProgram, function: u32, unit: &lane_unit::Unit) -> Vec<(usize, quench_runtime::bytecode::Atom, u16)> {
         unit.instructions.iter().enumerate()
             .filter(|(_, instruction)| matches!(quench_runtime::staged::Operation::<u64, ()>::decode_load_name(**instruction, ()), Some(quench_runtime::staged::Operation::LoadName { .. })))
@@ -82,6 +85,9 @@ impl Vm {
     /// The by-name load at `pc` of a global object's own data property that holds a scalar native (`parseInt`), as the
     /// lane reads it: a `NativeSlot` the call guards by identity (`lane_region::native_calls`), where the load is a
     /// `Stable` read of that same function; `read` otherwise.
+    // HAND-WRITTEN [Operation LoadName; lane handler]
+    // Why: checks the LoadName row by hand and rewrites a stable global read into its native slot.
+    // Delete by: a global-read plan from the staged LoadName row (staged/names.rs) replaces this rewrite.
     fn lane_native_read(&mut self, unit: &lane_unit::Unit, pc: usize, read: GlobalRead) -> GlobalRead {
         let GlobalRead::Stable { value, .. } = read else { return read };
         let instruction = unit.instructions[pc];
@@ -118,6 +124,9 @@ impl Vm {
     /// The by-name load at `pc` held as a slot of the global object's layout where its read is no
     /// constant and the object owns the name as a data property (`Vm::stable_global_slot`), or as a global lexical
     /// binding's word read live (`Vm::global_lexical_slot`); `read` otherwise.
+    // HAND-WRITTEN [Operation LoadName]
+    // Why: decides by hand which LoadName reads become slot loads, with its own opcode test.
+    // Delete by: a staged names row query (staged/names.rs) should answer slot eligibility; this opcode test goes.
     fn slot_load(&mut self, unit: &lane_unit::Unit, pc: usize, read: GlobalRead) -> GlobalRead {
         let instruction = unit.instructions[pc];
         let loads = matches!(read, GlobalRead::Stable { .. } | GlobalRead::Dynamic) && matches!(quench_runtime::staged::Operation::<u64, ()>::decode_load_name(instruction, ()), Some(quench_runtime::staged::Operation::LoadName { .. }));
@@ -156,6 +165,9 @@ impl Vm {
     /// is the register's only definition reaching the call and the cell holds the function the site recorded (`recorded`,
     /// by PC); or the body's own depth-0 capture of a declaration nothing writes, which the body's entry checks against
     /// the recorded function (`Held::Captured`). Code that folds the callee holds the fact and tests nothing at the call.
+    // HAND-WRITTEN [Meaning ThrowingNameLoad; Operation LoadCapture]
+    // Why: matches a LoadCapture row at depth zero by hand to find each callee's captured definition.
+    // Delete by: an edge fact minted at publish for captured callees replaces this re-check (see staged/edge.rs).
     pub(crate) fn stable_callees(&mut self, program: &ResidualProgram, function: u32, code: &[quench_runtime::bytecode::WideInstruction], recorded: &[Option<quench_runtime::value::Value>])
         -> Vec<Option<super::base_region::callees::Held>> {
         use super::base_region::callees::Held;
@@ -194,6 +206,9 @@ impl Vm {
     }
 
     /// The native a field read at `member` defines, as `native_callees` names it.
+    // HAND-WRITTEN [Meaning ThrowingNameLoad; dispatches per opcode or row]
+    // Why: checks the field lookup row by hand to find a native member callee on the same object.
+    // Delete by: a staged field-read row query (staged/property.rs) should return the member holder; this per-row check goes.
     fn native_member_callee(&mut self, program: &ResidualProgram, function: u32, code: &[quench_runtime::bytecode::WideInstruction],
         entered: &quench_runtime::dataflow::BitSet, member: usize) -> Option<(quench_runtime::value::Value, quench_runtime::tier_surface::Native, u32)> {
         if let Some(GlobalRead::NativeMember { value, native, holder, .. }) = self.method_native(&code[member]) {
@@ -277,6 +292,9 @@ impl Vm {
 
     /// The PCs of `unit` with an access (the atom's, and whether it is a store) the global scope answers as the lane's own does: a
     /// `StoreName` that is no declaration's or a `LoadNameTypeof` of a name no internal binding owns, in a function whose names are global.
+    // HAND-WRITTEN [Operation GlobalTypeof; Operation GlobalWrite; dispatches per opcode or row]
+    // Why: decodes each row by hand to pick global writes and typeof reads as store sites.
+    // Delete by: a reads/writes query on the staged GlobalWrite row (staged/effects.rs) should give the store sites.
     fn global_store_sites(&self, program: &ResidualProgram, function: u32, unit: &lane_unit::Unit) -> Vec<(usize, quench_runtime::bytecode::Atom, bool)> {
         unit.instructions.iter().enumerate().filter_map(|(pc, instruction)| {
             // A strict code's reference (`strict_reference_step`): its store (no register defined) holds the slot as a
@@ -300,6 +318,9 @@ impl Vm {
 
     /// The field read that follows the global read `read` at `pc` and reads its register, where
     /// the member it names is an own data property holding a native function now.
+    // HAND-WRITTEN [Operation GetField]
+    // Why: tests the next row for a GetField by hand to pair a global object with its native member.
+    // Delete by: a staged GetField row query (staged/property.rs) should pair the member read; this opcode check goes.
     fn native_member(&mut self, unit: &lane_unit::Unit, pc: usize, read: &GlobalRead) -> Option<(usize, GlobalRead)> {
         let (GlobalRead::Constant(object) | GlobalRead::Stable { value: object, .. }) = *read else { return None };
         let cell = match *read {

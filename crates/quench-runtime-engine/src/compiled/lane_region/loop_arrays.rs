@@ -33,6 +33,9 @@ pub(crate) enum ArraySource {
 /// the copy not written again before `pc`) or by a hoisted capture read (`captured`), else
 /// `register` itself: an access through a copy of a loop's array indexes the array the loop
 /// hoisted. A field read the entry record answers (`held`) is that field's source.
+// HAND-WRITTEN [Operation LoadCapture; Operation Move; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn copied_from(instructions: &[WideInstruction], leader: impl Fn(usize) -> bool, captured: impl Fn(usize) -> bool,
     held: impl Fn(usize) -> bool, pc: usize, register: Register) -> ArraySource {
     let mut at = pc;
@@ -105,6 +108,9 @@ pub(crate) fn loop_arrays(unit: &super::super::lane_unit::Unit, loops: &[(usize,
 
 /// The base register an instruction of a loop accesses as an array, and whether it stores it: an element read or write,
 /// or an append or search of an intrinsic. `None` where the instruction accesses no array.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn array_access(intrinsics: &super::native_calls::Intrinsics, pc: usize, instruction: WideInstruction) -> Option<(Option<Register>, bool)> {
     match instruction.op() {
         _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementRead { .. })) => Some((instruction.operand_b().register_index(), false)),
@@ -146,6 +152,9 @@ fn enclosed(arrays: &[LoopArray], inner: &LoopArray, lowered: &impl Fn(usize) ->
 impl Lowering<'_, '_> {
     /// The hoisted array `register` names at `pc` (`copied_from`, `resolved_base`), of the loop
     /// around `pc` that proved it (the outermost lowered one: `loop_arrays`), if any.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn loop_array(&self, pc: usize, register: Option<Register>) -> Option<LoopArray> {
         let source = copied_from(&self.inputs.unit.instructions, |at| self.analysis.blocks[at].is_some(),
             |at| self.hoists.hoisted.get(&at).is_some_and(|read| read.representation == Representation::Tagged) && matches!(crate::compiled::performed(self.inputs.unit.instructions[at]), Some(quench_runtime::staged::Operation::LoadCapture { .. })),
@@ -160,6 +169,9 @@ impl Lowering<'_, '_> {
     /// Whether the element access at `pc` goes through a hoisted view (`element_read`,
     /// `dense_element_write`), whose miss leaves the body, so nothing runs between the access
     /// and its next instruction.
+    // HAND-WRITTEN [Operation ElementRead; Operation ElementWrite; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn hoisted_access(&self, pc: usize) -> bool {
         let instruction = self.inputs.unit.instructions[pc];
         let base = match instruction.op().class() {
@@ -176,6 +188,9 @@ impl Lowering<'_, '_> {
     /// register's typed array, which `length_read` answers from the view, or an element store through a
     /// typed or double view, which the held view writes or leaves at its miss (`element_write`). Any
     /// other access, or one through a view that is not hoisted, is `None`.
+    // HAND-WRITTEN [Operation ElementWrite; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn typed_access(&self, pc: usize) -> Option<TypedAccess> {
         let instruction = self.inputs.unit.instructions[pc];
         let (base, access) = match crate::compiled::performed(instruction) {
@@ -198,6 +213,9 @@ impl Lowering<'_, '_> {
 impl Lowering<'_, '_> {
     /// Whether the read at `pc` is a field read the loop's entry record answers (`field_read`'s held read), where the
     /// region's arrays are typed arrays: a string or record array read through a field keeps its rows.
+    // HAND-WRITTEN [Operation GetField]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn held_field(&self, pc: usize) -> bool {
         matches!(self.analysis.views, ElementViews::Typed(Some(_))) && self.inputs.entry_fields.get(pc).copied().flatten().is_some()
             && matches!(crate::compiled::performed(self.inputs.unit.instructions[pc]), Some(quench_runtime::staged::Operation::GetField { .. }))

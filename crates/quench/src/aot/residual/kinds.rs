@@ -266,6 +266,9 @@ fn enter(functions: &mut [Option<FunctionKinds>], (callee, arguments, this): Cal
 
 /// The function a CommonJS wrapper's program makes and returns as its module body
 /// (`host::shared_vm::commonjs::WRAPPER_PREFIX`).
+// HAND-WRITTEN [op LoadConst; op MakeClosure; op Return; dispatches per opcode or row]
+// Why: matches the MakeClosure, LoadConst and Return opcodes to check a program is one module body.
+// Delete by: a module-body fact minted at publish (an edge fact) replaces this shape check.
 fn module_body(program: &ResidualProgram) -> Result<u32, String> {
     let code: Vec<WideInstruction> = program.function(0).instructions().collect();
     match code.as_slice() {
@@ -412,6 +415,9 @@ pub(super) fn is_int32(number: f64) -> bool {
 
 /// Applies `instruction` at `pc` to `state`: the value it returns from the function, or `None`
 /// where control goes on.
+// HAND-WRITTEN [op Call; op Construct; op DefineArrayElement; op Jump; op JumpBinaryFalse; op JumpFalse; op JumpTrue; op MakeClosure; op Return; op SetField; op SetThisField; op StoreEnvLocal; dispatches per opcode or row]
+// Why: dispatches per opcode to move residual state across the Call, Construct, Jump and other rows.
+// Delete by: a transfer query on the staged row (staged/effects.rs) should drive the state, and the per-kind arms go.
 pub(super) fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &mut [Val],
     out: &mut Out) -> Result<Option<Val>, String> {
     let (instruction, returning) = instruction.split_return();

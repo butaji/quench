@@ -19,6 +19,9 @@ impl Lowering<'_, '_> {
 
     /// A step the unit's ranges (`int_ranges`) keep inside int32 never overflows, so its wrapping
     /// result is exact and needs no exit; any other row as it is.
+    // HAND-WRITTEN [Operation Number]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn bounded(&self, pc: usize, row: quench_runtime::staged::Operation<ir::Value, EmitProof>) -> quench_runtime::staged::Operation<ir::Value, EmitProof> {
         use quench_runtime::staged::{NumberOperation::IncDec, Operation::Number, Overflow};
         match row {

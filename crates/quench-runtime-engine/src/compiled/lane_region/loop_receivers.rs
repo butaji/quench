@@ -47,6 +47,9 @@ impl Lowering<'_, '_> {
 
     /// The exact shape of the own slot `instruction`'s field access reads or stores, where it has
     /// one native read or store of a direct object's own slot.
+    // HAND-WRITTEN [Operation GetField; Operation SetField; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn access_shape(&self, instruction: WideInstruction) -> Option<u32> {
         // A get names its site in its field lookup, a store in its cache site operand.
         let site = match instruction.op() {

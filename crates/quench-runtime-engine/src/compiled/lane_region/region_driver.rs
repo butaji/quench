@@ -161,6 +161,9 @@ pub(super) fn open_entry(builder: &mut FunctionBuilder<'_>, completion: Completi
 }
 
 /// The loop headers that more than one backedge names. A header with one backedge is entered once.
+// HAND-WRITTEN [Operation Jump]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn shared_loop_headers(unit: &super::super::lane_unit::Unit) -> BitSet {
     let mut seen_headers: BitSet = BitSet::with_capacity(unit.instructions.len());
     let mut shared_headers = BitSet::with_capacity(unit.instructions.len());
@@ -272,6 +275,9 @@ pub(super) fn native_function(function_id: u32, completion: Completion, isa: &dy
 }
 
 /// The element reads a numeric region types. A numeric region leaves at its calls (`native_calls` is off), so it types none of them.
+// HAND-WRITTEN [Operation Call]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn numeric_number_reads(request: &RegionSpecializer<'_>, unit: &super::super::lane_unit::Unit) -> Option<Vec<super::super::facts::ObservedRead>> {
     request.plan.completion.numeric().then(|| request.number_reads.iter().copied()
         .filter(|read| !unit.instructions.get(read.pc).is_some_and(|instruction| matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Call(_)))))

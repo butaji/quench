@@ -1,3 +1,6 @@
+// HAND-WRITTEN [Operation CompareJump]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 //! The conditional jump on two values (`Operation::CompareJump`, the `JumpBinaryFalse` row),
 //! lowered by its comparison and by what the facts prove of its operands: a test against `null`
 //! or `undefined`, a bitwise test, an ordering, an equality, `instanceof` or `in`, all by the
@@ -11,6 +14,9 @@ use quench_runtime::vm::operations::NumberRelation;
 
 impl Lowering<'_, '_> {
     /// The comparison-jump row of `instruction`, where it decodes to one.
+    // HAND-WRITTEN [Operation CompareJump]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn compare_row(&self, instruction: WideInstruction) -> Option<Operation<ir::Value, EmitProof>> {
         let row = Operation::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY)?;
         matches!(row, Operation::CompareJump { .. }).then_some(row)
@@ -23,6 +29,9 @@ impl Lowering<'_, '_> {
 
     /// The comparison jump at `pc`; whether it lowered, which ends the block (the jump's edges
     /// continue the lowering themselves).
+    // HAND-WRITTEN [Operation CompareJump]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn compare_jump(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
         let Some(Operation::CompareJump { comparison, .. }) = self.compare_row(instruction) else {
             unreachable!("a comparison jump decodes")
@@ -173,6 +182,9 @@ impl Lowering<'_, '_> {
         if target <= pc { self.interrupt_check(state, pc32); }
         let exit = self.guard_exit_for(state, pc32, ExitFact::NumberKind);
         let (taken, fall) = (self.builder.create_block(), self.builder.create_block());
+        // HAND-WRITTEN [Operation CompareJump]
+        // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+        // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
         let row = Operation::CompareJump { comparison, left, right, negate: true };
         // A relation the VM decides by its operator alone (`Decided`) has no record step: where the
         // `Decide` helper cannot answer, the jump leaves to the exact path.

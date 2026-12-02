@@ -311,12 +311,18 @@ pub(crate) fn run_lexical<const KIND: u16>(stage: &mut Concrete,
 
 /// `GetField` of the receiver in register `LEFT` (hole 1), the plan deciding how it reads.
 #[inline(always)]
+// HAND-WRITTEN [Operation GetField]
+// Why: builds a GetField operation over the register receiver by hand with a fixed site lookup.
+// Delete by: decode the GetField row from the instruction so the staged property row owns the base and site choice.
 pub(crate) fn receiver_read() -> Operation<u64, ()> {
     Operation::GetField { base: FieldBase::register(LEFT), lookup: FieldLookup::Site(0), destination: DEST }
 }
 
 /// `SetField` of the value in register `LEFT` into the object in register `DEST` (hole 0).
 #[inline(always)]
+// HAND-WRITTEN [Operation SetField]
+// Why: builds a SetField operation over the register receiver by hand with a fixed atom and site zero.
+// Delete by: decode the SetField row from the instruction instead of constructing it, so the staged store row owns the base.
 pub(crate) fn receiver_set() -> Operation<u64, ()> {
     Operation::SetField { value: LEFT, base: Some(DEST), atom: 0, site: 0, strict: false }
 }

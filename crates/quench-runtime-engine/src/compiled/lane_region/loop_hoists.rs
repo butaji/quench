@@ -27,6 +27,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The value an invariant read makes on the entry edge, and whether it is an int32; `None` where the read does not hoist.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn hoist_value(&mut self, state: &mut State, site: &HoistSite, read: InvariantRead, reads: &[InvariantRead], boundaries: &BitSet) -> Option<(ir::Value, bool)> {
         let (pc, instruction, exit) = (site.pc, site.instruction, site.exit);
         if !matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) {
@@ -91,6 +94,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Whether the call of `frame`, marked at `marker`, supplies the callee the read at `site` loads.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn supplies_callee(&self, site: &HoistSite, frame: usize, marker: usize, boundaries: &BitSet) -> bool {
         let (pc, instruction) = (site.pc, site.instruction);
         let call = self.inputs.unit.frames[frame];
@@ -129,6 +135,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The receiver and its type that a hoisted field read's entry proof holds.
+    // HAND-WRITTEN [Operation GetField]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn hoisted_receiver(&self, state: &State, site: &HoistSite) -> Option<(Register, Type)> {
         if !matches!(crate::compiled::performed(site.instruction), Some(quench_runtime::staged::Operation::GetField { .. })) { return None; }
         match site.instruction.field_lookup() {

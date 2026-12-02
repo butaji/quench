@@ -120,6 +120,9 @@ fn lexical_row(instruction: WideInstruction, slot: LexicalSlot) -> Option<Decode
 
 /// Whether `instruction` stores to a global name, which may write a field of the global object that a
 /// loop's entry record holds (`Facts::Entry`), or to a script-top-level lexical, which writes the realm's record.
+// HAND-WRITTEN [Operation GlobalLexicalStore]
+// Why: matches a decoded GlobalLexicalStore row by variant to decide whether an instruction writes a global name
+// Delete by: a writes query on the staged row (staged/effects.rs) should answer for every store, replacing this decode and match
 pub(crate) fn stores_name(instruction: WideInstruction) -> bool {
     crate::compiled::meaning_compiled::stores_name(instruction)
         || matches!(quench_runtime::staged::Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY),
@@ -133,13 +136,22 @@ fn named_load(instruction: WideInstruction) -> bool {
 }
 
 /// Whether `instruction` loads a global name's value: a by-name read (`named_load`), or the load a
+// HAND-WRITTEN [Operation GlobalTypeof]
+// Why: tests for a GlobalTypeof row by hand so a typeof read counts as a global load
+// Delete by: a reads query on the staged row (staged/effects.rs) should report the global load, so the typeof row is not named here
 /// `typeof` reads (`Operation::GlobalTypeof`).
+// HAND-WRITTEN [Operation GlobalTypeof]
+// Why: matches the decoded GlobalTypeof row by its variant to decide the instruction loads a global name
+// Delete by: fold this into the same reads query on the staged row so the variant match here is removed
 fn loads_global(instruction: WideInstruction) -> bool {
     named_load(instruction)
         || matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::GlobalTypeof { .. }))
 }
 
 /// The register a name call's `undefined` receiver is defined in.
+// HAND-WRITTEN [Operation LoadName]
+// Why: matches the LoadName row with a receiver to pick the register holding the undefined receiver
+// Delete by: a reads query on the staged row (staged/effects.rs) should name the receiver register, not this variant match
 fn receiver(instruction: WideInstruction) -> Option<Register> {
     matches!(quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()),
         Some(quench_runtime::staged::Operation::LoadName { receiver: Some(_), .. })).then(|| instruction.register_b())

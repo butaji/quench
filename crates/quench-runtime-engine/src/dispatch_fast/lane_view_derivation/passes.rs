@@ -62,6 +62,9 @@ fn hazard(fused_last: &[Option<usize>], head: usize, pc: usize, publishes: bool)
 }
 
 /// Whether a record reads a field through `this`: the trusted rows' sites (`note_lane_this`).
+// HAND-WRITTEN [op CallThisMethod; op SetThisField; op SetThisFieldStrict; dispatches per opcode or row]
+// Why: matches SetThisField, SetThisFieldStrict and CallThisMethod opcodes by hand to see if a body reads through this.
+// Delete by: a reads query on the staged this-field rows (staged/property.rs) answers this; the opcode list goes.
 fn reads_through_this(decoded: &[WideInstruction], sites: &[quench_runtime::bytecode::FieldSite]) -> bool {
     decoded.iter().any(|instruction| {
         matches!(instruction.op(), quench_runtime::bytecode::Op::SetThisField | quench_runtime::bytecode::Op::SetThisFieldStrict | quench_runtime::bytecode::Op::CallThisMethod)

@@ -27,6 +27,9 @@ fn steps_in_place(instruction: WideInstruction) -> bool {
 }
 
 /// The heap row that is the fast arm of a `Unary` that is a `typeof` string or test (the index form is
+// HAND-WRITTEN [Operation TypeofIndex]
+// Why: matches the TypeofIndex operation by hand to test the name index against its hole, choosing the typeof arm itself.
+// Delete by: a typeof query on the staged TypeofIndex row (staged/) decides whether the name fits its hole, not this match.
 /// `Operation::TypeofIndex`), where the test's name index fits its hole.
 fn typeof_arm(operator: u32) -> Option<Heap> {
     if operator == quench_runtime::vm::coercion::TYPEOF {
@@ -39,6 +42,9 @@ fn typeof_arm(operator: u32) -> Option<Heap> {
 /// The heap row that is the fast arm of `instruction`, where its meaning has one that a register's
 /// word (`staged::iteration`, `staged::value`) or the backing's own layout words
 /// (`elements::append_in_room`) decide.
+// HAND-WRITTEN [Operation ForInNext; Operation PropertyKey; Operation Protocol; Operation RequireIteratorResult; Operation RequireObjectCoercible; Operation TypeofIndex; Operation TypeofString; Operation TypeofTest; Operation Unary; dispatches per opcode or row]
+// Why: matches many staged operation kinds by hand, deciding which heap arm each one takes for lowering.
+// Delete by: a fast arm query on the staged row (its heap shape) answers each arm, so this match over operation kinds goes.
 fn fast_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
     match staged_of(instruction) {
         Some(Operation::PropertyKey { .. }) => Some(Heap::Key),
@@ -55,7 +61,13 @@ fn fast_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
 }
 
 /// The fast arm of an instruction the staged operation does not name: a function name's (`names`) or a binary's, which a
+// HAND-WRITTEN [Operation Binary]
+// Why: names the Binary operation by hand to take a constant right operand, which only the registers answer for the row.
+// Delete by: a right operand query on the staged Binary row (staged/numeric.rs) answers the constant case, so this lowering stops naming it.
 /// binary with a Number constant operand has no `Operation::Binary` for (it takes registers only), so both ask the staged meaning.
+// HAND-WRITTEN [Meaning Binary; Meaning SetFunctionName]
+// Why: tests the SetFunctionName and Binary meanings by hand to choose the name or binary heap arm.
+// Delete by: a meaning query on the staged row should return the arm, so lowering asks the row instead of these two meaning tests.
 fn meaning_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
     if means(instruction, Meaning::SetFunctionName) {
         names::of(known, instruction).map(names::Name::heap)
@@ -109,6 +121,9 @@ fn fast_operands(instruction: WideInstruction, fast: Heap) -> (Option<Source>, O
 }
 
 /// The second register a staged binary's fast arm reads (its right operand), beside `fast_operands`' left.
+// HAND-WRITTEN [Meaning Binary; dispatches per opcode or row]
+// Why: picks the right operand source by testing the Binary meaning and the constant right operand by hand.
+// Delete by: the staged Binary row's operand query (staged/numeric.rs) returns the register or constant source, so this match goes.
 fn fast_right(instruction: WideInstruction, fast: Heap, known: Known) -> Option<Source> {
     match fast {
         Heap::Staged(_) if means(instruction, Meaning::Binary) => instruction.operand_c().register_index().map(Source::Register)
@@ -193,6 +208,9 @@ fn branches_back(pc: u32, instruction: WideInstruction) -> bool {
 /// next instruction, the rest their step. `polls` where a row before it polls the interrupt flag,
 /// as a body's do, so a step that jumps backward may be made in place. A helper step names the register it writes, and a fast
 /// arm the register it reads; an add row also names its transition and the atom it holds unnamed.
+// HAND-WRITTEN [Operation Nop; dispatches per opcode or row]
+// Why: matches the Nop operation and dispatches per row kind to pick the lowering step for each instruction.
+// Delete by: decode the row with Operation decode and let the staged row pick its own lowering, instead of this match chain.
 pub(crate) fn decode_step(pc: u32, instruction: WideInstruction, known: Known, (helpers, polls): (LaneHelpers, bool)) -> Decoded {
     match staged_of(instruction) {
         Some(Operation::Nop) => Decoded::number(Kind::Jump, None, None, None, Some(pc + 1)),

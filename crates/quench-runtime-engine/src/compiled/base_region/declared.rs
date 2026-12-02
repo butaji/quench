@@ -173,6 +173,9 @@ pub(crate) fn class_member_read(known: Known, object: Option<Register>, atom: qu
 /// exactly a direct object or array (`OBJECT_PLAIN` and `ARRAY` only: `typeof` of each is `'object'`): the
 /// entry test admits no other word, and no instruction writes the register, so the test is that Boolean,
 /// written to the destination as a constant. `None` for any other row.
+// HAND-WRITTEN [Meaning Unary; dispatches per opcode or row]
+// Why: checks the Unary meaning and matches the typeof test to fold a typeof into a constant by hand.
+// Delete by: a staged Unary row with its typeof operator answers the fold, decided once at decode from the row.
 pub(crate) fn typeof_fold(function: &Function, instruction: WideInstruction) -> Option<Decoded> {
     if !quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Unary) || instruction.result_flags() != 0 {
         return None;
@@ -245,6 +248,9 @@ fn nullish_result(function: &Function, constants: &[Value], instruction: WideIns
 /// jump: to its target where taken, else to the next row (as `Nop` is). Covers `JumpTrue`/`JumpFalse` on
 /// the register's truthiness (`constant_truth`) and the equality jumps `??`, `?.` and `== null` take
 /// (`JumpBinaryFalse`, `nullish_result`). `None` for any other row, or where the entry does not decide it.
+// HAND-WRITTEN [Meaning CompareJump; Operation JumpIf; dispatches per opcode or row]
+// Why: matches JumpIf and the CompareJump meaning to fold a branch to a constant by hand.
+// Delete by: a staged fold row for JumpIf and CompareJump, with guard languages minted at publish, replaces this match.
 pub(crate) fn branch_fold(function: &Function, constants: &[Value], pc: u32, instruction: WideInstruction) -> Option<Decoded> {
     let taken = match Operation::<(), ()>::decode(instruction, DecodeContext::EMPTY) {
         Some(Operation::JumpIf { register, taken }) => constant_truth(guard_languages(function, register)?)? == taken,

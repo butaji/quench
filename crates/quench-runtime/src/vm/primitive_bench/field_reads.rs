@@ -15,6 +15,9 @@ fn entry_reads<const HOLDER: bool, const ARENA: bool, const CASE: u8, const PRIM
     entry_reads_at::<HOLDER, ARENA, CASE, PRIMARY, 0, false>(b);
 }
 
+// HAND-WRITTEN [Operation GetField]
+// Why: builds the field read bench by hand over a GetField shape with leading slots, choosing the holder and arena cases.
+// Delete by: the bench should decode its GetField row from the instruction, so the staged property row picks each case.
 fn entry_reads_at<const HOLDER: bool, const ARENA: bool, const CASE: u8, const PRIMARY: bool, const SLOT: usize, const FIXED: bool>(b: &mut Bencher) {
     let prefix = (0..SLOT).map(|index| format!("leading{index}: 0, ")).collect::<String>();
     let padding = if ARENA {

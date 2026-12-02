@@ -21,6 +21,9 @@ pub(crate) fn leader_edges(instructions: &[WideInstruction], leaders: &quench_ru
 
 /// Per block leader, the edges into it, all from before it; `None` for one the entry
 /// (`start`) or a later PC enters, whose proofs no earlier edge can give.
+// HAND-WRITTEN [Meaning ConditionalJump]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn forward_edges(instructions: &[WideInstruction], leaders: &quench_runtime::dataflow::BitSet, start: usize) -> Vec<Option<usize>> {
     let mut edges: Vec<Option<usize>> = (0..instructions.len()).map(|pc| leaders.contains(pc).then_some(0)).collect();
     if let Some(slot) = edges.get_mut(start) { *slot = None; }
@@ -45,6 +48,9 @@ fn forward_edges(instructions: &[WideInstruction], leaders: &quench_runtime::dat
 /// The first body PC of each loop whose header test a backedge repeats (`Lowering::
 /// instruction` rotates it): the repeated test enters it from the latch, an edge
 /// `forward_edges` does not see.
+// HAND-WRITTEN [Meaning ConditionalJump]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn rotated_bodies(instructions: &[WideInstruction]) -> quench_runtime::dataflow::BitSet {
     let mut bodies = quench_runtime::dataflow::BitSet::with_capacity(instructions.len() + 1);
     for (_, header) in quench_runtime::bytecode::back_edges_of(instructions.iter().copied()) {

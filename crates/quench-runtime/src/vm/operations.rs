@@ -65,8 +65,14 @@ macro_rules! number_arithmetic_operators {
     ($($operation:ident => $operator:ident, $stage_method:ident, $specialized_instruction:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
         impl NumberArithmetic {
             /// The Number arithmetic operation the decoded instruction denotes: the `Arithmetic`
+            // HAND-WRITTEN [Operation Number]
+            // Why: checks that the decoded instruction is a Number arithmetic row by matching its staged variant.
+            // Delete by: a row query on the staged Number row returns the operator directly, replacing this variant match.
             /// of `Operation::Number`, which `Binary` decodes its arithmetic operators to
             /// (`staged::numeric::binary_operation`). No record of another opcode denotes one.
+            // HAND-WRITTEN [Operation Number]
+            // Why: matches the same staged Number row again to pull the operator out, a second dispatch on the record.
+            // Delete by: the staged Number row yields the operator as one row query, so both matches collapse into it.
             pub(crate) fn from_instruction(instruction: crate::bytecode::WideInstruction) -> Option<Self> {
                 match crate::staged::Operation::<u64, ()>::of(instruction)? {
                     crate::staged::Operation::Number(crate::staged::NumberOperation::Arithmetic { operation, .. }) => Some(operation),
@@ -150,7 +156,13 @@ macro_rules! number_bitwise_operators {
             }
 
             /// The signed int32 operation the decoded instruction denotes: the `Bitwise` of
+            // HAND-WRITTEN [Operation Number]
+            // Why: checks that the decoded instruction is a Number bitwise row by matching its staged variant.
+            // Delete by: a row query on the staged Number row returns the bitwise operator directly, replacing this variant match.
             /// `Operation::Number`, which `Binary` decodes its bitwise operators to.
+            // HAND-WRITTEN [Operation Number]
+            // Why: matches the same staged Number row again to pull the bitwise operator out, a second dispatch.
+            // Delete by: the staged Number row yields the operator as one row query, so both matches collapse into it.
             pub(crate) fn from_instruction(instruction: crate::bytecode::WideInstruction) -> Option<Self> {
                 match crate::staged::Operation::<u64, ()>::of(instruction)? {
                     crate::staged::Operation::Number(crate::staged::NumberOperation::Bitwise { operation, .. }) => Some(operation),

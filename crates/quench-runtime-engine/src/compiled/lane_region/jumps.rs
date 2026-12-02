@@ -7,6 +7,9 @@ use super::*;
 impl Lowering<'_, '_> {
     /// `Jump`: a backedge to the region entry counts and polls, and a pure loop header test it
     /// reaches is rotated in; control never falls through.
+    // HAND-WRITTEN [Meaning ConditionalJump; Operation Jump]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn jump(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
         let target = instruction.jump_target() as usize;
         if target <= pc {
@@ -32,6 +35,9 @@ impl Lowering<'_, '_> {
 
     /// `IntCaseIndex`: the case slot of its operand, a staged `IntCase` step that writes the slot to its
     /// destination register; `None` leaves the instruction to the exact path.
+    // HAND-WRITTEN [Operation Number]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn int_case_index(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
         let Some(quench_runtime::staged::Operation::Number(operation @ quench_runtime::staged::NumberOperation::IntCase { .. })) =
             crate::compiled::decoded(instruction) else { return None };
@@ -42,6 +48,9 @@ impl Lowering<'_, '_> {
 
     /// `WasmBranchTable`: the int32 selector in `a` picks one of the `Jump` rows at `pc + 1 + slot`, each
     /// entered by an edge of its own from its arm of a Cranelift `br_table`. Out of range, the last entry.
+    // HAND-WRITTEN [emits machine code by hand]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn branch_table(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
         let exit = self.guard_exit(state, pc as u32);
         let selector = self.int(state, instruction.register_a(), exit);

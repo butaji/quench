@@ -198,6 +198,9 @@ impl Lowering<'_, '_> {
     /// Whether the instruction at `pc` leaves every kept receiver kept: it reads none of them
     /// but as a field the kept values answer, and it neither allocates nor calls nor ends the
     /// block with one live.
+    // HAND-WRITTEN [Meaning LoadConst; Meaning NumericBinary; Meaning NumericUnary; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn keeps_virtuals(&self, state: &State, pc: usize, instruction: WideInstruction) -> bool {
         let (uses, _) = quench_runtime::compile::liveness::transfer(instruction, self.inputs.program, &self.inputs.program.field_sites, &self.inputs.program.superinstructions);
         let virtual_use = state.virtuals.iter().any(|kept| uses.contains(usize::from(kept.register)));
@@ -232,6 +235,9 @@ impl Lowering<'_, '_> {
     /// Allocates each kept receiver live at `pc` by its plan, from the arguments it kept, into
     /// its register, and drops the rest: what the instruction at `pc`, or the interpreter
     /// resuming there, reads as the object.
+    // HAND-WRITTEN [emits machine code by hand]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn materialize_virtuals(&mut self, state: &mut State, pc: usize) {
         for kept in std::mem::take(&mut state.virtuals) {
             if !self.is_live(pc, kept.register) { continue; }
@@ -299,6 +305,9 @@ impl Lowering<'_, '_> {
     /// Whether the instruction at `pc` leaves every construction readiness as it found it
     /// (`ConstructReady`): it allocates nothing, calls nothing, stores nothing and constructs
     /// nothing but a kept receiver, and runs no guest code.
+    // HAND-WRITTEN [Meaning Jump; Meaning LoadConst; Meaning Move; Meaning Nop; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn keeps_constructions_ready(&self, state: &State, pc: usize, instruction: WideInstruction) -> bool {
         if self.hoists.hoisted.contains_key(&pc) { return true; }
         if self.inputs.unit.markers.contains(&pc) { return false; }
@@ -318,6 +327,9 @@ impl Lowering<'_, '_> {
 
     /// The type a step's operands must have to run no guest code and allocate nothing (`keeps_constructions_ready`): the
     /// immediates of a ToBoolean, the Numbers of Number arithmetic and relations. `None` where the step may run guest code.
+    // HAND-WRITTEN [Meaning CompareJump; Meaning IncDec; Meaning NumericBinary; Meaning NumericUnary; Meaning TruthJump; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn ready_operand_type(&self, state: &State, instruction: WideInstruction) -> Option<Type> {
         use quench_runtime::staged::meaning::{means, Meaning};
         let compare_jump = means(instruction, Meaning::CompareJump);

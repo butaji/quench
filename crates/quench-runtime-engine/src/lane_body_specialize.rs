@@ -107,6 +107,9 @@ impl LaneView {
     /// respecialize it on the JIT's route (`specialize_in_lane`). Whether it has a body.
     /// It is priced as a quick body of `quick_ir` IR instructions: once its runs repay the optimizing compile, the
     /// JIT respecializes it on what the run observed, its call targets above all (`LaneView::optimize_due`).
+    // HAND-WRITTEN [branches per tier]
+    // Why: decides by hand when the ahead lane body is installed, settling the retired body before the install callback runs.
+    // Delete by: route the install choice through the tier model pick, so the tier comes from the model rather than this method's branch.
     pub(crate) fn install_ahead_lane_body(&self, entry: Handler, quick_ir: usize, install: impl FnOnce() -> Option<std::rc::Rc<quench_runtime::vm::engine_types::PublishedLaneMethod>>) -> bool {
         self.settle_retired_body();
         // SAFETY: as `lane_body`; installing runs no lane body, and the body is out of the view while the VM works on it.

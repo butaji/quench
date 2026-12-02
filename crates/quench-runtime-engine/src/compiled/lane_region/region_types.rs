@@ -403,6 +403,9 @@ pub(super) fn numeric_instructions(program: &ResidualProgram, instructions: impl
     instructions.into_iter().all(|instruction| numeric_instruction(program, instruction))
 }
 
+// HAND-WRITTEN [Meaning LoadConst; Meaning NumericBinary; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn numeric_instruction(program: &ResidualProgram, instruction: WideInstruction) -> bool {
     if instruction.writes_current_this()
         || (instruction.result_flags() != 0 && !instruction.returns_from_frame()) { return false; }
@@ -430,6 +433,9 @@ pub(crate) fn is_int_tagged(builder: &mut FunctionBuilder<'_>, bits: ir::Value) 
 }
 
 /// The tagged Boolean a predicate `holds` selects: the boxed `true` where it holds, else the boxed `false`.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn boolean_word(builder: &mut FunctionBuilder<'_>, holds: ir::Value) -> ir::Value {
     let yes = builder.ins().iconst(types::I64, Value::TRUE.to_bits() as i64);
     let no = builder.ins().iconst(types::I64, Value::FALSE.to_bits() as i64);

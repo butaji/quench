@@ -40,6 +40,9 @@ impl Lowering<'_, '_> {
 
     /// The slot and access of `instruction` where it reaches an environment-owned local of this body's function: a
     /// record of the caller, in a lane body (a loop region's payload names no storage), over registers the unit holds.
+    // HAND-WRITTEN [Meaning InitializeTdz; Meaning LoadLocal; Meaning StoreLocal; Meaning StoreVarBinding; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn window_access(&self, pc: usize, instruction: WideInstruction) -> Option<(u16, Access)> {
         let function = self.inputs.program.function(self.inputs.function_id as usize);
         if instruction.op().immediate_role() != quench_runtime::bytecode::ImmediateRole::LocalSlot { return None; }
@@ -66,6 +69,9 @@ impl Lowering<'_, '_> {
     /// The store of `instruction` to a slot of `function`, over registers the unit holds. A function's Annex B store to its
     /// `var` binding (`StoreVarBinding`) is a store to the slot (`Function::window_reads_locals`); only a program's root
     /// stores through the global object.
+    // HAND-WRITTEN [Meaning StoreVarBinding]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn store_access(&self, function: &Function, instruction: WideInstruction) -> Option<Access> {
         let held = |register: Register| (register < self.inputs.unit.registers).then_some(register);
         let source = held(instruction.register_a())?;

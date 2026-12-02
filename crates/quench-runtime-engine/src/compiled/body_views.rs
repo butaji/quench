@@ -6,6 +6,9 @@ const MAX_COPY_CHAIN: usize = 8;
 
 /// The view a body's loop arrays take: the typed kind the element records of `function`'s own code were switched to
 /// (`quickened_typed_kind`), else dense. A typed array read in a loop then holds its view, not a dense proof that leaves.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite; dispatches per opcode or row]
+// Why: matches the element access rows by hand to pick the views each body's element reads and writes use.
+// Delete by: an element view query on the staged row (staged/element_rows.rs) should answer per row, replacing this lookup chain.
 pub(crate) fn body_views(vm: &Vm, function: u32, unit: &super::lane_unit::Unit) -> quench_runtime::vm::engine_types::ElementViews {
     let view = vm.programs.views_in_lane(vm.active_program).and_then(|views| views.get(function as usize)).and_then(quench_runtime::vm::program_store::derived_lane_view);
     let sites = unit.instructions.iter().zip(&unit.origins).filter_map(|(instruction, origin)| match (crate::compiled::performed(instruction), origin) {
@@ -36,6 +39,9 @@ fn quickened_typed_kind(view: &crate::dispatch_fast::LaneView, pcs: impl Iterato
 /// kind's element type, so an Int32Array read defines an int32, not a Number the body converts at every use; a
 /// write types nothing (`Type::ANY`). Either proves its view for that kind alone (`Observed::kind_at`). An access
 /// of any other base leaves at the view's proof, and a read of any other element at its type's.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite; dispatches per opcode or row]
+// Why: walks the view's element rows by hand to collect the typed reads a lane needs for its observed facts.
+// Delete by: a reads query on the staged element row (staged/effects.rs) should list the typed reads, so this walk goes.
 pub(crate) fn typed_reads(vm: &Vm, function: u32, unit: &super::lane_unit::Unit) -> Vec<super::facts::ObservedRead> {
     let Some(view) = vm.programs.views_in_lane(vm.active_program).and_then(|views| views.get(function as usize))
         .and_then(quench_runtime::vm::program_store::derived_lane_view) else { return Vec::new() };
@@ -55,6 +61,9 @@ pub(crate) fn typed_reads(vm: &Vm, function: u32, unit: &super::lane_unit::Unit)
 }
 
 /// The registers a sole `Move` copied into, with the source each copies (a register written once).
+// HAND-WRITTEN [Operation Move]
+// Why: matches the Move operation by hand to map each copied register to its source for the lane unit.
+// Delete by: a reads query on the staged Move row (staged/effects.rs) gives the copy source, replacing this match.
 fn copy_sources(unit: &super::lane_unit::Unit) -> std::collections::HashMap<quench_runtime::bytecode::Register, quench_runtime::bytecode::Register> {
     use quench_runtime::staged::Operation;
     let mut writes = std::collections::HashMap::<quench_runtime::bytecode::Register, usize>::new();
@@ -81,6 +90,9 @@ fn array_root(
 /// observed access whose base is the same array: the same register, or one a `Move` copied it to and nothing else
 /// writes. The kind is a fact of the array, not of the site: its access proves the view for that kind once (or takes
 /// the view an earlier access kept, `Proofs::typed`) and leaves where the base is another value.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
+// Why: matches ElementRead and ElementWrite by hand to pair accesses on the same array for the observed reads.
+// Delete by: an edge fact minted at publish for array identity replaces this pairing, with the element row answering the base.
 fn same_array_accesses(unit: &super::lane_unit::Unit, mut observed: Vec<super::facts::ObservedRead>) -> Vec<super::facts::ObservedRead> {
     use quench_runtime::staged::Operation;
     let base_of = |instruction| match crate::compiled::performed(instruction) {

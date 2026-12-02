@@ -1,6 +1,9 @@
 use super::*;
 
 /// The type of an own-direct field read at `pc` of `instructions`: the register it reads and the shape it proves.
+// HAND-WRITTEN [Operation GetField; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn own_field_shape(instructions: &[WideInstruction], global_reads: &quench_runtime::vm::global_facts::GlobalReads, fields: &FieldSites,
     pc: usize) -> Option<(Register, u32)> {
     let instruction = instructions[pc];
@@ -238,6 +241,9 @@ impl Lowering<'_, '_> {
 }
 
 /// Whether `instruction` is a compare and jump on an ordering relation, which an integer induction value can decide.
+// HAND-WRITTEN [Operation CompareJump]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn is_ordered_compare_jump(instruction: WideInstruction) -> bool {
     matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::CompareJump { .. }))
         && matches!(super::super::operations::NumberRelation::from_operator(instruction.binary_operator_field()),
@@ -279,6 +285,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The loops' arrays and strings their entering edges hoist: the arrays no string or entry string base holds.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn keep_loop_arrays(&mut self, request: &RegionSpecializer<'_>, prepared: &Prepared<'_>, loops: &[(usize, usize)]) {
         let (instructions, leaders) = (&prepared.instructions, &prepared.leaders);
         let (unit, coverage) = (self.inputs.unit, self.analysis.coverage);
@@ -293,6 +302,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The ranges the entry proves, the loops' fields, and the hoisted reads in the order their admissions need.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn prove_loop_ranges(&mut self, prepared: &Prepared<'_>, loops: &[(usize, usize)], initial: &[Type],
         own_shape: &dyn Fn(usize) -> Option<(Register, u32)>) {
         let (instructions, leaders, entry_pc) = (&prepared.instructions, &prepared.leaders, prepared.entry_pc);

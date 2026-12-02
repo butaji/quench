@@ -270,6 +270,9 @@ pub(crate) unsafe extern "C" fn owner_step(_vm: u64, _residual: u64, context: u6
 ///
 /// # Safety
 /// As `lane_body_step`, and `first` and `imm` are the packed words of the record at `call_pc`.
+// HAND-WRITTEN [lane handler]
+// Why: tries the direct run of a packed instruction, then falls back to the body step, choosing the path by hand.
+// Delete by: route the packed instruction through the staged step on its row, so this direct-then-general split goes away.
 pub(crate) unsafe extern "C" fn lane_body_step_packed(vm: u64, residual: u64, context: u64, call_pc: u64, first: u64, imm: u64) -> u64 {
     #[cfg(not(feature = "jit"))] return crate::compiled::LANE_CALL_MISSED;
     // As `body_general_step`: an ahead body has no lane run, so the record is the interpreter's.
@@ -343,6 +346,9 @@ unsafe fn body_general_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
 /// The allocation of the record at `call_pc`, a fixed-shape object the record defines (`Step::Allocate`): its value is
 /// written to the record's destination, `LANE_CALL_MISSED` where the lane's allocator declines, and the record is
 /// the interpreter's to make.
+// HAND-WRITTEN [lane handler]
+// Why: guards a missing context and hands an allocation to the allocate handler, deciding its tier by hand.
+// Delete by: route the Allocate row through tier_model::pick, so the lane runs the staged row, not a hand handler.
 pub(crate) unsafe extern "C" fn lane_allocate_step(_vm: u64, _residual: u64, context: u64, call_pc: u64) -> u64 {
     #[cfg(not(feature = "jit"))] return crate::compiled::LANE_CALL_MISSED;
     if context == 0 { return crate::compiled::LANE_CALL_MISSED; }
@@ -353,6 +359,9 @@ pub(crate) unsafe extern "C" fn lane_allocate_step(_vm: u64, _residual: u64, con
 ///
 /// # Safety
 /// As `lane_allocate_step`.
+// HAND-WRITTEN [lane handler]
+// Why: decodes the Allocate row with its own proof and builds the allocation from the lane registers by hand.
+// Delete by: decode the row with Operation decode from the instruction instead of building it; the proof lives on the row.
 unsafe fn lane_allocate_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_MISSED};
     let r = unsafe { (*cx).registers };
@@ -381,6 +390,9 @@ unsafe fn lane_allocate_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
 ///
 /// # Safety
 /// As `body_general_step`.
+// HAND-WRITTEN [Meaning CompareJump; dispatches per opcode or row]
+// Why: checks that the call record is a CompareJump and decides a comparison branch from its record at the call site.
+// Delete by: a staged row query on the CompareJump row replaces this meaning check, and the leaf case moves to an edge fact.
 pub(crate) unsafe fn decided_compare_jump(cx: *mut LaneContext, call_pc: u64) -> Option<u64> {
     use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED};
     // A body entered as a frameless leaf (`enter_cell_body_in_lane`) runs before its activation is made: the

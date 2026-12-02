@@ -144,6 +144,9 @@ fn register_window_in_bounds(base: u16, count: u32, registers: u16) -> bool {
         .is_some_and(|end| end <= u32::from(registers))
 }
 
+// HAND-WRITTEN [is is_call_with_eval_flags]
+// Why: checks for dynamic local resolution by testing call and eval flags itself, before validating the promoted layout.
+// Delete by: a dynamic-scope query on the staged row (staged/effects.rs) answers this; an edge fact minted at publish replaces the flag test.
 fn promoted_local_layout_is_valid(function: &super::Function, atoms: &super::AtomTable) -> bool {
     let promoted = &function.local_registers;
     if promoted.is_empty() {
@@ -409,6 +412,9 @@ fn reads_environment_slot_on_numeric_path(
 }
 
 /// Whether a numeric function stores to a captured local slot of `instruction` through its numeric path.
+// HAND-WRITTEN [is is_relocatable_local_access]
+// Why: tests the relocatable local access and the store trait by hand to decide the numeric store on a captured slot.
+// Delete by: a reads-writes query on the staged row in staged/effects.rs should decide the store, so the trait check goes away.
 fn numeric_store_on_environment_slot(function: &super::FunctionSlot, instruction: super::WideInstruction, slot_is_captured: bool) -> bool {
     let op = instruction.op();
     function.dispatch == super::DispatchClass::Numeric
