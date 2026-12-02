@@ -140,8 +140,7 @@ pub(crate) fn test_row(
     known: Known,
     instruction: WideInstruction,
 ) -> Option<Decoded> {
-    use quench_runtime::staged::compare::Comparison;
-    use quench_runtime::vm::operations::NumberBitwise;
+    use quench_runtime::{staged::compare::Comparison, vm::operations::NumberBitwise};
     let Some(Operation::CompareJump {
         comparison,
         left,
@@ -151,32 +150,33 @@ pub(crate) fn test_row(
     else {
         return None;
     };
-    let target = Some(instruction.jump_target());
     match comparison {
         Comparison::Bitwise(NumberBitwise::And) => Some(Decoded::number(
             Kind::BitTest,
             None,
             Some(source(numbers, left).ok()?),
             Some(source(numbers, right).ok()?),
-            target,
+            Some(instruction.jump_target()),
         )),
-        Comparison::Equality { strict: false, .. } => nullish_test(known, instruction, target),
+        Comparison::Equality { strict: false, .. } => nullish_test(known, instruction),
         Comparison::Equality {
             strict: true,
             negated: false,
         } => boolean_test(known, (left, right)).map(|(kind, register)| {
-            Decoded::number(kind, None, Some(Source::Register(register)), None, target)
+            Decoded::number(
+                kind,
+                None,
+                Some(Source::Register(register)),
+                None,
+                Some(instruction.jump_target()),
+            )
         }),
         _ => None,
     }
 }
 
 /// The nullish row of a loose equality with `null` or `undefined` (`nullish_comparison`), negated where it is `!=`.
-fn nullish_test(
-    known: Known,
-    instruction: WideInstruction,
-    target: Option<u32>,
-) -> Option<Decoded> {
+fn nullish_test(known: Known, instruction: WideInstruction) -> Option<Decoded> {
     let nullish =
         crate::compiled::nullish_comparison(&known.program.constants, instruction, |_| {
             quench_runtime::typed_ir::Type::ANY
@@ -191,7 +191,7 @@ fn nullish_test(
         None,
         Some(Source::Register(nullish.source)),
         None,
-        target,
+        Some(instruction.jump_target()),
     ))
 }
 
