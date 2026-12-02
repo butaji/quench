@@ -574,6 +574,34 @@ pub fn truncate_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> (M:
 }
 
 #[cfg(not(stencil_build))]
+/// ToInt32 of the binary64 `number` for every binary64, with no exit: below `EXACT_I64_TRUNCATION_LIMIT` (and NaN,
+/// which saturates to 0) the low 32 bits of the saturating I64 truncation (`truncate_int32`); at or past it (or an
+/// infinity), the low 32 bits of the integer mantissa shifted by the exponent, signed, 0 once the shift passes them.
+#[inline(always)]
+pub fn to_int32_total<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::Word {
+    let (small, _) = truncate_int32(machine, number);
+    let bits = machine.raw_unary(Unary::Bitcast(Lane::I64), number);
+    let biased = machine.raw_binary_imm(Binary::ShiftRightUnsigned, bits, 52);
+    let biased = machine.raw_binary_imm(Binary::And, biased, 0x7ff);
+    // The exponent of the mantissa read as an integer: `|number| = mantissa * 2^shift`.
+    let shift = machine.raw_binary_imm(Binary::Sub, biased, 1075);
+    let fraction = machine.raw_binary_imm(Binary::And, bits, (1_i64 << 52) - 1);
+    let mantissa = machine.raw_binary_imm(Binary::Or, fraction, 1_i64 << 52);
+    let count = machine.raw_binary_imm(Binary::And, shift, 63);
+    let shifted = machine.raw_binary(Binary::ShiftLeft, mantissa, count);
+    let zero = machine.raw_const(Lane::I64, 0);
+    let within = machine.raw_compare_imm(Relation::SignedLess, shift, 32);
+    let low = machine.raw_select(within, shifted, zero);
+    let negated = machine.raw_binary(Binary::Sub, zero, low);
+    let negative = machine.raw_compare_imm(Relation::SignedLess, bits, 0);
+    let signed = machine.raw_select(negative, negated, low);
+    let large = machine.raw_unary(Unary::Narrow(Lane::I32), signed);
+    // `EXACT_I64_TRUNCATION_LIMIT` is 2^63: a shift of 11 or more is at or past it.
+    let past = machine.raw_compare_imm(Relation::SignedGreaterEqual, shift, 11);
+    machine.raw_select(past, large, small)
+}
+
+#[cfg(not(stencil_build))]
 /// The interpreter's `immediate_typeof_index` of `value`.
 #[inline(always)]
 pub(crate) fn concrete_immediate_typeof_index(value: crate::Value) -> Option<usize> {

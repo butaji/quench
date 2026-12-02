@@ -275,7 +275,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     .locals,
             );
         for (slot, (have, want)) in after.iter().zip(&target).enumerate().take(frame) {
-            // A closure, or `null`, joined into a closure set takes the set's word; `undefined` joined into an object kind its 0.
+            // A closure, or `null`, joined into a closure set takes the set's word; `undefined` joined into an object kind its own.
             if (matches!(want, Val::Closures(..))
                 || matches!((have, want), (Val::Undefined, Val::Nullish(_)))
                 || (matches!(want, Val::Optional(..)) && absent(have)))
@@ -375,9 +375,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// `held`, of kind `have`, as kind `want` holds it: a closure or `null` that a closure set joins is the set's
     /// word, its record address (0 for none) tagged with its function's (`Val::Closures`); any other as it is.
     pub(super) fn conform(&mut self, held: Held, have: &Val, want: &Val) -> Result<Held, String> {
-        // `undefined` an object kind joins is its word 0, as `null` is (`Val::Nullish`).
+        // `undefined` an object kind joins is its word (`register_emit::UNDEFINED_WORD`, `Val::Nullish`).
         if matches!((have, want), (Val::Undefined, Val::Nullish(_))) {
-            return Ok(Held::Pointer(code::constant(self.b, self.module.pointer, 0)));
+            let word = super::register_emit::UNDEFINED_WORD;
+            return Ok(Held::Pointer(code::constant(self.b, self.module.pointer, word)));
         }
         // `undefined` or `null` an int32 kind joins is NaN (`Val::Optional`).
         if matches!(want, Val::Optional(..)) && absent(have) {
@@ -670,15 +671,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         let cx = self.context();
         let operator = instruction.binary_operator();
-        let kinds = (
-            ops::numeric(
-                operator,
-                &kinds::operand(&cx, state, instruction.operand_b()).ok()?,
-            ),
-            ops::numeric(
-                operator,
-                &kinds::operand(&cx, state, instruction.operand_c()).ok()?,
-            ),
+        let kinds = ops::numeric_pair(
+            operator,
+            &kinds::operand(&cx, state, instruction.operand_b()).ok()?,
+            &kinds::operand(&cx, state, instruction.operand_c()).ok()?,
         );
         let constants = [
             ops::constant_number(&cx, instruction.operand_b()),

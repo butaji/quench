@@ -657,7 +657,7 @@ pub(super) fn store_field(
         Val::Object(class) => facts.store_field(class, instruction.atom_index(), &value),
         // A maybe-null object's store, as its read, faults on the first page where it is null (its fields lie
         // under `NULL_FAULT_BYTES`), and that fault is the TypeError: no test.
-        Val::Ref(class) | Val::Nullish(Some(class)) if cx.facts.size(class) <= NULL_FAULT_BYTES => {
+        Val::Ref(class) | Val::Nullish(Some(class)) if cx.facts.size(class) < NULL_FAULT_BYTES => {
             facts.store_field(class, instruction.atom_index(), &value)
         }
         Val::Union(classes) => {
@@ -709,7 +709,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         // A null object faults on its first page (fields lie under `NULL_FAULT_BYTES`): the
         // hardware checks it at the edge, so the read emits no test.
         Val::Object(class) | Val::Ref(class) | Val::Nullish(Some(class))
-            if cx.facts.size(*class) <= NULL_FAULT_BYTES =>
+            if cx.facts.size(*class) < NULL_FAULT_BYTES =>
         {
             Ok(cx
                 .facts
@@ -786,7 +786,8 @@ pub(super) fn store_element(
     if facts.grown(site).is_some() {
         return Err("an element store into an array literal a push grows".into());
     }
-    let length = literal_length(cx.bodies, cx.facts, site).ok_or("an element store into no literal")?;
+    // This round's facts: a `new Array(n)` the same round constructs is already sized there.
+    let length = literal_length(cx.bodies, facts, site).ok_or("an element store into no literal")?;
     let (low, high) = match register(state, instruction.register_c())? {
         Val::Unset => return Ok(()),
         Val::Below(at, range) if at == site => (range.min.max(0) as usize, length.saturating_sub(1)),
@@ -851,15 +852,7 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
     ]
     .iter()
     .any(|op| *op as u32 == operator);
-    // A word 0 that may be `null` or `undefined` is not either alone: a strict comparison of it declines.
-    let strict = [B::StrictEquality, B::StrictInequality]
-        .iter()
-        .any(|op| *op as u32 == operator);
-    let nullish = |kind: &Val| matches!(kind, Val::Nullish(_) | Val::Undefined);
-    if strict && (nullish(left) || nullish(right)) {
-        return Err(format!("a strict comparison of {left:?} and {right:?}"));
-    }
-    // `undefined` reads as a word 0 where only a loose equality reads it, as `null` does.
+    // `undefined` and `null` are words apart, which a loose equality reads as one (`register_emit::UNDEFINED_WORD`).
     let word = |kind: &Val| kind.is_pointer() || *kind == Val::Undefined;
     (equality && word(left) && word(right))
         .then_some(super::kinds::RANK_POINTER)
@@ -919,6 +912,8 @@ pub(super) fn narrowed(
         return Some(state);
     }
     let not_null = (unequal && !taken) || (equal && taken);
+    // A strict test against `null` leaves `undefined` on its not-null edge (`register_emit::UNDEFINED_WORD`).
+    let loose = operator == B::Equality as u32 || operator == B::Inequality as u32;
     let sides = [instruction.operand_b(), instruction.operand_c()];
     let kinds: Vec<Val> = sides
         .iter()
@@ -929,8 +924,9 @@ pub(super) fn narrowed(
             continue;
         }
         match (&kinds[at], not_null) {
-            (Val::Null | Val::Undefined, true) | (Val::Object(_), false) => return None,
-            (Val::Nullish(Some(class)), true) => {
+            (Val::Null, true) | (Val::Object(_), false) => return None,
+            (Val::Undefined, not_null) if not_null == loose => return None,
+            (Val::Nullish(Some(class)), true) if loose => {
                 state[usize::from(side.register_index()?)] = Val::Object(*class);
             }
             (Val::Ref(class), _) => {
