@@ -107,7 +107,6 @@ fn fold_call(
     else {
         return None;
     };
-    let code = region.instructions();
     let Between {
         call: j,
         reads,
@@ -115,28 +114,41 @@ fn fold_call(
         arithmetic,
     } = between;
     let at = region.header + j as u32;
-    let (plain, returning) = code[j].split_return();
+    let (plain, returning) = region.instructions()[j].split_return();
     let shape = CallShape {
         returning,
         ..CallShape::of(at, plain, CallForm::Plain)
     };
     is_read_call(region, &shape, j, callee, receiver).then_some(())?;
     moves_are_independent(&reads, &writes, callee, receiver).then_some(())?;
-    let row = Decoded {
-        holder: Some(holder),
-        cell,
-        ..row_of(native, &shape)?
-    };
-    let completion = shape.returning.then(|| Decoded {
-        a: Some(Source::Register(shape.result)),
-        ..Decoded::step(Step::Return, None)
-    });
+    let row = native_call_row(native, (holder, cell), &shape)?;
     Some(Fold {
         read: pc,
-        call: region.header + j as u32,
+        call: at,
         row,
-        completion,
+        completion: completion_of(&shape),
         arithmetic,
+    })
+}
+
+/// The call row of the native `native` read from `holder` through `cell`, taking the arguments of `shape`.
+fn native_call_row(
+    native: quench_runtime::tier_surface::Native,
+    (holder, cell): (u32, Option<quench_runtime::vm::global_facts::StableCell>),
+    shape: &CallShape,
+) -> Option<Decoded> {
+    Some(Decoded {
+        holder: Some(holder),
+        cell,
+        ..row_of(native, shape)?
+    })
+}
+
+/// The return step that completes a folded call `shape` whose result is returned.
+fn completion_of(shape: &CallShape) -> Option<Decoded> {
+    shape.returning.then(|| Decoded {
+        a: Some(Source::Register(shape.result)),
+        ..Decoded::step(Step::Return, None)
     })
 }
 

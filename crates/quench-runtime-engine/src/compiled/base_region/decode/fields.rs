@@ -97,14 +97,15 @@ fn cached_read(
     {
         return Decoded {
             holder_arms: Some(arms),
-            ..Decoded::heap(Heap::IcGetHolder, Some(dst), Some(Source::Register(object)), None)
+            ..Decoded::heap(
+                Heap::IcGetHolder,
+                Some(dst),
+                Some(Source::Register(object)),
+                None,
+            )
         };
     }
     let heap = read_heap(object, second, folded.is_some());
-    let hole = entry_offset(first)
-        | second.map_or(0, |second| {
-            entry_offset(second) << numeric::site_bits::CHAIN_SECOND_AT
-        });
     let row = Decoded::heap(heap, Some(dst), object.map(Source::Register), None);
     match folded {
         Some((folded, value)) => Decoded {
@@ -112,21 +113,34 @@ fn cached_read(
             folded: Some(folded),
             ..row
         },
-        None => {
-            let load = (heap == Heap::Site)
-                .then(|| own_flat_load(known, first))
-                .flatten();
-            Decoded {
-                hole,
-                slot: second
-                    .is_none()
-                    .then(|| own_slot_type(known, first))
-                    .flatten(),
-                ic: load.map(ic_hole),
-                typed: load.and_then(typed_slot),
-                ..row
-            }
-        }
+        None => loaded_read(known, (first, second), heap, row),
+    }
+}
+
+/// The read of the unfolded slot chain `first` (then `second`) as a `heap` row: its hole, its own slot type, and
+/// the inline cache and typed load of a site read.
+fn loaded_read(
+    known: Known,
+    (first, second): (u16, Option<u16>),
+    heap: Heap,
+    row: Decoded,
+) -> Decoded {
+    let hole = entry_offset(first)
+        | second.map_or(0, |second| {
+            entry_offset(second) << numeric::site_bits::CHAIN_SECOND_AT
+        });
+    let load = (heap == Heap::Site)
+        .then(|| own_flat_load(known, first))
+        .flatten();
+    Decoded {
+        hole,
+        slot: second
+            .is_none()
+            .then(|| own_slot_type(known, first))
+            .flatten(),
+        ic: load.map(ic_hole),
+        typed: load.and_then(typed_slot),
+        ..row
     }
 }
 
