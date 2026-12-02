@@ -341,12 +341,24 @@ fn planned_calls(
             None => call(region, at(k), sites, instruction),
         });
     }
+    inlined_method_calls(region, sites, &reads, &mut calls);
+    (calls, reads)
+}
+
+/// The calls of the instructions no planned call took, which the inlined method calls (`calls::method_call_inlined`)
+/// plan, except the native field reads that fold into a call.
+fn inlined_method_calls(
+    region: &LoopRegion,
+    sites: &mut Sites,
+    reads: &[u32],
+    calls: &mut [Option<Vec<What>>],
+) {
+    let at = |k: usize| region.header + k as u32;
     for (k, instruction) in region.instructions().iter().enumerate() {
         if calls[k].is_none() && !reads.contains(&at(k)) {
             calls[k] = calls::method_call_inlined(region, at(k), sites, *instruction);
         }
     }
-    (calls, reads)
 }
 
 /// Every caller instruction as its parts: its row, or its call's site, and a returning call's
