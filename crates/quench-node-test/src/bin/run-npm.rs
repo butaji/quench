@@ -1,7 +1,7 @@
 //! Differential observations of pinned, published npm packages.
 use quench_node_test::case_process::{CaseObservation, observe_command};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf, process::Command, time::Duration};
+use std::{fs, path::{Path, PathBuf}, process::Command, time::Duration};
 
 #[derive(Deserialize)]
 struct Inventory {
@@ -111,6 +111,75 @@ fn complete_success(observation: &CaseObservation, marker: &[u8]) -> bool {
         && observation.stderr.is_empty()
 }
 
+fn observe_package(
+    executable: &PathBuf,
+    suite: &Path,
+    surface: bool,
+    package_name: &str,
+    timeout_seconds: u64,
+) -> Result<(CaseObservation, Option<serde_json::Value>), String> {
+    let working = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut command = Command::new(executable);
+    command
+        .arg(suite.join(if surface { "surface.mjs" } else { "scenario.mjs" }))
+        .arg(package_name)
+        .current_dir(working.path())
+        .env("NO_COLOR", "1")
+        .env_remove("FORCE_COLOR")
+        .env_remove("DEBUG");
+    let observation = observe_command(command, Duration::from_secs(timeout_seconds))?;
+    let checks_path = working.path().join("function-checks.json");
+    let checks = if checks_path.exists() {
+        Some(
+            serde_json::from_slice(&fs::read(checks_path).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?,
+        )
+    } else {
+        None
+    };
+    Ok((observation, checks))
+}
+
+fn package_verdict(
+    surface: bool,
+    package: &Package,
+    node: &CaseObservation,
+    quench: &CaseObservation,
+    node_function_checks: &Option<serde_json::Value>,
+    quench_function_checks: &Option<serde_json::Value>,
+) -> &'static str {
+    let marker = format!("npm-behavior-ok:{}\n", package.name);
+    if surface {
+        let valid = |o: &CaseObservation| {
+            o.exit_code == Some(0)
+                && o.signal.is_none()
+                && !o.timed_out
+                && o.stderr.is_empty()
+                && serde_json::from_slice::<serde_json::Value>(&o.stdout)
+                    .is_ok_and(|v| v["package"].as_str() == Some(package.name.as_str()))
+        };
+        if !valid(node) {
+            "oracle-failed"
+        } else if !valid(quench) || node.stdout != quench.stdout {
+            "surface-diff"
+        } else {
+            "surface-match-unqualified"
+        }
+    } else if String::from_utf8_lossy(&node.stderr).contains("No behavioral scenario for ") {
+        "uncovered-scenario"
+    } else if !complete_success(node, marker.as_bytes()) {
+        "oracle-failed"
+    } else if !complete_success(quench, marker.as_bytes()) {
+        "quench-failed"
+    } else if node_function_checks != quench_function_checks {
+        "function-check-diff"
+    } else if package.types_only {
+        "declarations-pass"
+    } else {
+        "behavior-pass"
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [node, quench, output, timeout, rest @ ..] = args.as_slice() else {
@@ -215,23 +284,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err(format!("installed version mismatch: {}", package.name).into());
         }
         let record = {
-            let observe = |executable: &PathBuf| -> Result<(CaseObservation, Option<serde_json::Value>), String> {
-                let working = tempfile::tempdir().map_err(|e| e.to_string())?;
-                let mut command = Command::new(executable);
-                command
-                    .arg(suite.join(if surface { "surface.mjs" } else { "scenario.mjs" }))
-                    .arg(&package.name)
-                    .current_dir(working.path())
-                    .env("NO_COLOR", "1")
-                    .env_remove("FORCE_COLOR")
-                    .env_remove("DEBUG");
-                let observation = observe_command(command, Duration::from_secs(timeout_seconds))?;
-                let checks_path = working.path().join("function-checks.json");
-                let checks = if checks_path.exists() {
-                    Some(serde_json::from_slice(&fs::read(checks_path).map_err(|e| e.to_string())?)
-                        .map_err(|e| e.to_string())?)
-                } else { None };
-                Ok((observation, checks))
+            let observe = |executable: &PathBuf| {
+                observe_package(executable, &suite, surface, &package.name, timeout_seconds)
             };
             let (node, node_function_checks) = observe(&report.node_executable)?;
             let (quench, quench_function_checks) = observe(&report.quench_executable)?;
@@ -239,37 +293,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some(bun) => Some(observe(bun)?.0),
                 None => None,
             };
-            let marker = format!("npm-behavior-ok:{}\n", package.name);
-            let verdict = if surface {
-                let valid = |o: &CaseObservation| {
-                    o.exit_code == Some(0)
-                        && o.signal.is_none()
-                        && !o.timed_out
-                        && o.stderr.is_empty()
-                        && serde_json::from_slice::<serde_json::Value>(&o.stdout)
-                            .is_ok_and(|v| v["package"].as_str() == Some(package.name.as_str()))
-                };
-                if !valid(&node) {
-                    "oracle-failed"
-                } else if !valid(&quench) || node.stdout != quench.stdout {
-                    "surface-diff"
-                } else {
-                    "surface-match-unqualified"
-                }
-            } else if String::from_utf8_lossy(&node.stderr).contains("No behavioral scenario for ")
-            {
-                "uncovered-scenario"
-            } else if !complete_success(&node, marker.as_bytes()) {
-                "oracle-failed"
-            } else if !complete_success(&quench, marker.as_bytes()) {
-                "quench-failed"
-            } else if node_function_checks != quench_function_checks {
-                "function-check-diff"
-            } else if package.types_only {
-                "declarations-pass"
-            } else {
-                "behavior-pass"
-            };
+            let verdict = package_verdict(
+                surface,
+                &package,
+                &node,
+                &quench,
+                &node_function_checks,
+                &quench_function_checks,
+            );
             Record {
                 package,
                 verdict,
