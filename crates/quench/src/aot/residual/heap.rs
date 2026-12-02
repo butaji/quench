@@ -27,6 +27,12 @@ pub(super) struct Facts {
     /// Each class's methods, stored on its prototype: atom and closure, joined over every store
     /// (two closures for one atom join to `Top`, which no call reads).
     pub(super) methods: Vec<Vec<(u32, Val)>>,
+    /// Each class's prototype where the program replaced it (`C.prototype = v`), by class, joined over every such
+    /// store: an object of another class, whose class's prototype chain is the next link
+    /// (`inheritsFrom`'s `new Inheriter()`), or another class's prototype, which it then is (an alias). `Unset` keeps
+    /// the prototype the constructor was made with, whose next link is `Object.prototype`. The entry past every class
+    /// is `Object.prototype`'s, whose methods are those the program stores there (`object_prototype`).
+    pub(super) protos: Vec<Val>,
     /// Each class's fields its prototype holds `null` for (`C.prototype.f = null`): a field of the class whose
     /// every object starts with `null` there, which its construction writes, until its own store shadows it.
     pub(super) defaults: Vec<Vec<u32>>,
@@ -72,7 +78,8 @@ impl Facts {
             parents: vec![None; functions],
             env: vec![Vec::new(); functions],
             classes: vec![Vec::new(); classes],
-            methods: vec![Vec::new(); classes],
+            methods: vec![Vec::new(); classes + 1],
+            protos: vec![Val::Unset; classes + 1],
             defaults: vec![Vec::new(); classes],
             arrays: Vec::new(),
             statics: vec![Vec::new(); functions + super::ops::INTRINSICS.len() + 1],
@@ -170,13 +177,60 @@ impl Facts {
         }
     }
 
-    /// The closure method `atom` of `class` is, where its prototype holds one.
+    /// The closure method `atom` of `class` is, where its prototype chain holds one: its prototype's own methods, then
+    /// each next link's (`protos`), ending at `Object.prototype`'s.
     pub(super) fn method(&self, class: u32, atom: u32) -> Option<&Val> {
-        self.methods
-            .get(class as usize)?
-            .iter()
-            .find(|(method, _)| *method == atom)
-            .map(|(_, kind)| kind)
+        let mut at = class;
+        // Each link is another class's prototype; a chain is at most every class long.
+        for _ in 0..self.methods.len() {
+            at = self.prototype(at);
+            if let Some((_, kind)) = self
+                .methods
+                .get(at as usize)?
+                .iter()
+                .find(|(method, _)| *method == atom)
+            {
+                return Some(kind);
+            }
+            at = match self.protos.get(at as usize)? {
+                _ if at == self.object_prototype() => return None,
+                Val::Object(next) => *next,
+                _ => self.object_prototype(),
+            };
+        }
+        None
+    }
+
+    /// The class whose prototype `class`'s prototype is: its own, or the one its replacement aliases.
+    pub(super) fn prototype(&self, class: u32) -> u32 {
+        let mut at = class;
+        for _ in 0..self.protos.len() {
+            match self.protos.get(at as usize) {
+                Some(Val::Prototype(alias)) if *alias != at => at = *alias,
+                _ => break,
+            }
+        }
+        at
+    }
+
+    /// The index of `Object.prototype` among the prototypes (`Val::Prototype`), past every class's.
+    pub(super) fn object_prototype(&self) -> u32 {
+        self.methods.len() as u32 - 1
+    }
+
+    /// Joins a replacement of `class`'s prototype (`C.prototype = value`): an object, or another class's prototype.
+    fn store_prototype(&mut self, class: u32, value: &Val) -> Result<(), String> {
+        let Some(proto) = self.protos.get_mut(class as usize) else {
+            return Err("a prototype of no class".into());
+        };
+        let joined = proto.join(value);
+        match joined {
+            Val::Unset | Val::Object(_) | Val::Prototype(_) => {
+                *proto = joined;
+                Ok(())
+            }
+            other => Err(format!("a prototype replaced by {other:?}")),
+        }
     }
 
     /// Makes each environment of `scopes` a shared record.
@@ -679,7 +733,7 @@ pub(super) fn store_field(
             super::union::store_field(facts, &classes, instruction.atom_index(), &value)
         }
         Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => {
-            facts.store_method(class, instruction.atom_index(), &value)
+            facts.store_method(facts.prototype(class), instruction.atom_index(), &value)
         }
         // A prototype's `null` is the field's start in every object of the class (`Facts::defaults`).
         Val::Prototype(class) if value == Val::Null => {
@@ -691,10 +745,11 @@ pub(super) fn store_field(
                 }
             }
         }
-        Val::Closure(_)
+        // A replaced prototype: the next link of its class's chain (`Facts::protos`).
+        Val::Closure(class)
             if cx.program.atoms.get(instruction.atom_index() as usize) == Some("prototype") =>
         {
-            return Err("a store of a closure's prototype".into());
+            facts.store_prototype(class, &value)?
         }
         target @ (Val::Closure(_) | Val::Math | Val::Constructor(_)) => {
             if let Some(record) = facts.record(&target) {
@@ -1052,6 +1107,20 @@ fn pushing(
                 {
                     push = true;
                 }
+                // An object stored where it outlives the activation (an environment a capture writes, a closure's or
+                // an intrinsic's own field) is arena memory a release would free under it.
+                let stored = state
+                    .get(usize::from(instruction.register_a()))
+                    .is_some_and(|value| value.is_pointer() || value.held_bytes());
+                if stored
+                    && (instruction.op().traits().has(Traits::CAPTURE_STORE)
+                        || (instruction.op().field_store().is_some()
+                            && written_object(*instruction)
+                                .and_then(|object| state.get(usize::from(object)))
+                                .is_some_and(|target| facts.record(target).is_some())))
+                {
+                    push = true;
+                }
                 if instruction.op().control_flow_layout()
                     != quench_runtime::bytecode::ControlFlowLayout::Call
                 {
@@ -1061,7 +1130,21 @@ fn pushing(
                     // A push's values and a Number method's text are arena memory that outlives the call.
                     Some(Val::Push(_) | Val::Join(_) | Val::NumberMethod(_)) => push = true,
                     Some(Val::Closure(function) | Val::Bound(function)) => callees.push(*function),
-                    Some(Val::Method(_)) => any = true,
+                    // A union's method calls its receiver's class's closure, each a callee
+                    // (`union::targets`); a receiver the build cannot name may call anything.
+                    Some(Val::Method(atom)) => {
+                        match state.get(usize::from(instruction.register_c())) {
+                            Some(Val::Union(classes, _)) => {
+                                for class in classes.iter() {
+                                    match facts.method(*class, *atom) {
+                                        Some(Val::Closure(function)) => callees.push(*function),
+                                        _ => any = true,
+                                    }
+                                }
+                            }
+                            _ => any = true,
+                        }
+                    }
                     _ => {}
                 }
             }

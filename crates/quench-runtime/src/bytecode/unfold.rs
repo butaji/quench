@@ -81,8 +81,18 @@ pub fn parameter_homes(function: &Function) -> Vec<(u16, Register)> {
 /// a binding every store fills with that one constant, a fact the caller proved of the closed program (Ershov: a
 /// Static read is the row's constant). `None` for any other instruction.
 pub fn constant_capture(instruction: WideInstruction, constant: u32) -> Option<WideInstruction> {
-    (instruction.op().traits().has(super::Traits::CAPTURE_LOAD) && instruction.result_flags() == 0).then(|| {
-        WideInstruction::new(Op::LoadConst, instruction.result_register(), 0, 0, constant)
+    (instruction.op().traits().has(super::Traits::CAPTURE_LOAD) && instruction.result_flags() == 0)
+        .then(|| WideInstruction::new(Op::LoadConst, instruction.result_register(), 0, 0, constant))
+}
+
+/// `instruction`, a closure's making, as the making of a closure of `function`: the same closure of a copy of its
+/// function (a maker specialized to one site makes its own copy of each closure it makes). `None` for any other
+/// instruction.
+pub fn closure_of(instruction: WideInstruction, function: u32) -> Option<WideInstruction> {
+    (instruction.op().immediate_role() == ImmediateRole::ClosureFunctionIndex).then(|| {
+        let mut copy = instruction;
+        copy.set_imm(function);
+        copy
     })
 }
 
