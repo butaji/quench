@@ -157,32 +157,52 @@ impl BoundCalls {
             .callees
             .borrow_mut()
             .embed_heap_identity(direct.callee);
-        held.push(Box::new(direct));
-        // The box's contents do not move when the vector grows, so the descriptor address stays valid.
-        let direct: &DirectCallee = &**held.last()?;
-        let validity = (direct.cell
-            + quench_runtime::staged::call::ENTRY_CELL.validity_offset as usize)
-            as *const u64;
+        let direct = push_direct(&mut held, direct)?;
         let descriptor = std::ptr::from_ref(direct) as u64;
         // SAFETY: the record is the image's, read in place by code on this thread, none of which runs
         // while the VM binds; the cell is the callee's live entry cell (`DirectCallee::cell`).
-        unsafe {
-            *record = CallRecord {
-                callee: unbound_callee(),
-                cell: direct.cell as u64,
-                expected: validity.read(),
-                call: direct.call as u64,
-                caller_base: direct.caller_base as u64,
-                packed: ((*record).packed & !FUNCTION_WORD) | u64::from(direct.target.function),
-                captures: direct.capture_word(),
-                global_this: direct.sloppy.map_or(0, quench_runtime::Value::to_bits),
-                descriptor,
-                env: direct.target.context_words().0,
-                capture: direct.target.context_words().1,
-                ..*record
-            };
-            (*record).callee = identity;
-        }
+        unsafe { write_record(record, direct, descriptor, identity) };
         Some(())
+    }
+}
+
+/// Holds `direct` in a site's descriptors, and returns it where it now lives: the box's contents do not move
+/// when the vector grows, so the descriptor address stays valid.
+fn push_direct(held: &mut Vec<Box<DirectCallee>>, direct: DirectCallee) -> Option<&DirectCallee> {
+    held.push(Box::new(direct));
+    Some(&**held.last()?)
+}
+
+/// Writes the bound call record of `direct` into `record`: the callee's cell, entry validity, call and frame words,
+/// its descriptor and the identity last, which admits the rows.
+///
+/// # Safety
+///
+/// `record` must be the image's record, not read by any code while this runs, and `direct.cell` must be the callee's
+/// live entry cell.
+unsafe fn write_record(
+    record: *mut CallRecord,
+    direct: &DirectCallee,
+    descriptor: u64,
+    identity: u64,
+) {
+    let validity = (direct.cell + quench_runtime::staged::call::ENTRY_CELL.validity_offset as usize)
+        as *const u64;
+    unsafe {
+        *record = CallRecord {
+            callee: unbound_callee(),
+            cell: direct.cell as u64,
+            expected: validity.read(),
+            call: direct.call as u64,
+            caller_base: direct.caller_base as u64,
+            packed: ((*record).packed & !FUNCTION_WORD) | u64::from(direct.target.function),
+            captures: direct.capture_word(),
+            global_this: direct.sloppy.map_or(0, quench_runtime::Value::to_bits),
+            descriptor,
+            env: direct.target.context_words().0,
+            capture: direct.target.context_words().1,
+            ..*record
+        };
+        (*record).callee = identity;
     }
 }
