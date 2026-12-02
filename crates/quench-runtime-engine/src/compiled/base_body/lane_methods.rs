@@ -305,6 +305,32 @@ impl Vm {
         self.base_unit_or_outcome_compiled(program, function, parameters, caller)
     }
 
+    /// The admission facts of the Base-tier unit of `body`, whose instructions are `code`.
+    #[cfg(feature = "jit")]
+    fn base_unit_facts(
+        &self,
+        body: &quench_runtime::bytecode::Function,
+        code: &[quench_runtime::bytecode::WideInstruction],
+        parameters: &[Value],
+        caller: &crate::dispatch_fast::LaneView,
+    ) -> super::admission::UnitFacts {
+        super::admission::UnitFacts {
+            covers: super::base_region::covers(code),
+            amortizes: super::body_may_amortize(
+                self.programs.tiers(),
+                body,
+                crate::compiled::admission::Tier::Base,
+            ),
+            called_by_bodies: caller.called_by_bodies(),
+            indexes_typed: indexes_typed_parameter(code, |register| {
+                parameters
+                    .get(usize::from(register))
+                    .is_some_and(|value| self.is_typed_array(*value))
+            }),
+            ..Default::default()
+        }
+    }
+
     #[cfg(feature = "jit")]
     // HAND-WRITTEN [branches per tier]
     // Why: branches on the Base tier admission facts to compile or decline the lane body, outside the tier model.
@@ -320,21 +346,7 @@ impl Vm {
             return Err(LaneBodyOutcome::Declined);
         };
         let code: Vec<_> = body.instructions().collect();
-        let facts = super::admission::UnitFacts {
-            covers: super::base_region::covers(&code),
-            amortizes: super::body_may_amortize(
-                self.programs.tiers(),
-                body,
-                crate::compiled::admission::Tier::Base,
-            ),
-            called_by_bodies: caller.called_by_bodies(),
-            indexes_typed: indexes_typed_parameter(&code, |register| {
-                parameters
-                    .get(usize::from(register))
-                    .is_some_and(|value| self.is_typed_array(*value))
-            }),
-            ..Default::default()
-        };
+        let facts = self.base_unit_facts(body, &code, parameters, caller);
         match super::admission::specialize(super::admission::UnitRequest {
             kind: super::admission::UnitKind::Base,
             facts,
