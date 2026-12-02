@@ -119,7 +119,13 @@ fn specialized_source(source: &str, name: &str) -> Result<quench_runtime::Residu
     ]
     .concat();
     quench_runtime::Engine::specialize(&wrapped, name)
-        .map_err(|diagnostics| format!("{} diagnostics", diagnostics.len()))
+        .map_err(|diagnostics| {
+            diagnostics
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
 }
 
 /// Runs the script `entry` in this process as its residual program (`memory::run`): its exit

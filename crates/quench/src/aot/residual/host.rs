@@ -257,6 +257,15 @@ mod system {
     static BASE: AtomicUsize = AtomicUsize::new(0);
     static RESERVED: AtomicUsize = AtomicUsize::new(0);
 
+    /// Reads up to `length` bytes from `fd` into `bytes` with one `read(2)`: the count, 0 at end of input.
+    ///
+    /// # Safety
+    /// `bytes` must address `length` writable bytes.
+    pub(super) unsafe fn read(fd: i32, bytes: *mut u8, length: usize) -> isize {
+        // SAFETY: the caller's contract.
+        unsafe { libc::read(fd, bytes.cast(), length) }
+    }
+
     /// The image's argument count: its own path, then the guest's arguments.
     pub(super) fn argument_count() -> usize {
         1 + super::ARGUMENTS.get().map_or(0, Vec::len)
