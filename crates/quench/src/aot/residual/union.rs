@@ -7,7 +7,7 @@
 //! (`tagged`); the rest keep their layout.
 use super::heap::{FIELD_BYTES, Facts};
 use super::kinds::{Analysis, Context, FunctionKinds, Val, register};
-use quench_runtime::bytecode::{FieldBase, FieldLookup, Op, WideInstruction};
+use quench_runtime::bytecode::{FieldBase, FieldLookup, Op, Register, WideInstruction};
 use std::rc::Rc;
 
 /// The join of objects of classes `a` and `b`: one class's object, or their union.
@@ -51,6 +51,8 @@ pub(super) fn load_field(facts: &Facts, classes: &[u32], atom: u32) -> Result<Va
                 .map_or(kind.clone(), |(_, field)| kind.join(field))
         })),
         (all, 0) if all == classes.len() => Ok(Val::Method(atom)),
+        // A chain a later store links (`Facts::protos`) may give the rest the method: nothing until the stores settle.
+        (_, 0) if !facts.settled => Ok(Val::Unset),
         _ => Err(format!(
             "a field of a union that {methods} of its {} classes hold as a method and {fields} as a field (atom {atom})",
             classes.len()
@@ -114,13 +116,39 @@ fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom
         if read.written_registers().any(|written| written == callee) {
             return read.op() == Op::GetField
                 && matches!(read.field_lookup(), Some(FieldLookup::Atom { atom: read_atom, base, .. })
-                if read_atom == atom && base != FieldBase::THIS && base.register_index() == Some(receiver));
+                if read_atom == atom && base != FieldBase::THIS && base.register_index().is_some_and(|base| {
+                    base == receiver || copies(code, &entered, at, base, receiver)
+                }));
         }
         let mut only_on = true;
         quench_runtime::bytecode::for_each_instruction_successor(at, read, |next| {
             only_on &= next == at + 1
         });
         if !only_on || read.written_registers().any(|written| written == receiver) {
+            return false;
+        }
+    }
+    false
+}
+
+/// Whether registers `a` and `b` hold one value at `pc`: the straight run before it copies one into the other (a
+/// register copy), and nothing in the run writes either after the copy.
+fn copies(code: &[WideInstruction], entered: &[bool], pc: usize, a: Register, b: Register) -> bool {
+    let mut at = pc;
+    while at > 0 && !entered[at] {
+        at -= 1;
+        let step = code[at];
+        // A register copy (the catalog's register-copy column) of one into the other.
+        if step.op().copies_register() {
+            let copy = (step.result_register(), step.register_b());
+            if copy == (a, b) || copy == (b, a) {
+                return true;
+            }
+        }
+        if step
+            .written_registers()
+            .any(|written| written == a || written == b)
+        {
             return false;
         }
     }

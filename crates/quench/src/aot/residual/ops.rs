@@ -759,7 +759,7 @@ pub(super) fn bounded(
     let high_range =
         IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound));
     let length = match operand(cx, &state, high) {
-        Ok(Val::Length(site)) if strict => Some(site),
+        Ok(Val::Length(site)) if strict && !cx.facts.popped.contains(&site) => Some(site),
         _ => None,
     };
     for (side, range, length) in [(low, low_range, length), (high, high_range, None)] {
@@ -984,6 +984,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Bound(_)
         | Val::Closures(_, false)
         | Val::Push(_)
+        | Val::Pop(_)
         | Val::Join(_)
         | Val::Log
         | Val::MathFunction(_)
@@ -1233,6 +1234,19 @@ pub(super) fn call(
             Ok(Val::Int(
                 IntRange::bounds(1, IntRange::FULL.max).unwrap_or(IntRange::FULL),
             ))
+        }
+        // A pop removes a growing array's last value, a pointer, and answers it, or `undefined` where none is left.
+        Val::Pop(site) => {
+            if !out.facts.popped.contains(&site) {
+                out.facts.popped.push(site);
+            }
+            match cx.facts.grown(site) {
+                None => Ok(Val::Unset),
+                Some(values) if values.is_pointer() && !values.string() => {
+                    Ok(values.join(&Val::Undefined))
+                }
+                Some(values) => Err(format!("a pop of values of {values:?}")),
+            }
         }
         // A join of an array of strings with a Static separator (`,` where none is passed): one string.
         Val::Join(site) => {

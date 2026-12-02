@@ -46,6 +46,9 @@ pub(super) struct Facts {
     /// its words are a record of its length, its values' address and their capacity (`GROWN_*`), the values a word
     /// each, which the push edge grows.
     pub(super) grown: Vec<((u32, u32), Val)>,
+    /// Each growing array a `pop` shrinks, by its site: its length may fall, so no comparison bounds an index below
+    /// it for a later read (`ops::bounded`), and a read tests its key against the length word.
+    pub(super) popped: Vec<(u32, u32)>,
     /// Each array literal an indexed store (`SetIndex`) writes after its definitions, by its site: its elements
     /// are joined over those stores too, so no read keeps one in a variable (`Emitter::element_key`).
     pub(super) stored: Vec<(u32, u32)>,
@@ -85,6 +88,7 @@ impl Facts {
             statics: vec![Vec::new(); functions + super::ops::INTRINSICS.len() + 1],
             grown: Vec::new(),
             stored: Vec::new(),
+            popped: Vec::new(),
             sized: Vec::new(),
             boxed: vec![false; functions],
             entry,
@@ -808,6 +812,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         Val::Array(function, pc) => match cx.program.atoms.get(atom as usize) {
             Some("length") => Ok(Val::Length((*function, *pc))),
             Some("push") => Ok(Val::Push((*function, *pc))),
+            Some("pop") => Ok(Val::Pop((*function, *pc))),
             Some("join") => Ok(Val::Join((*function, *pc))),
             name => Err(format!("the field {name:?} of an array")),
         },

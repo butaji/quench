@@ -7,12 +7,12 @@ use super::kinds::{Analysis, FunctionKinds, Val};
 use quench_layers::engine::closed_code::frontend::{
     FunctionBuilder, FunctionBuilderContext, Variable,
 };
-use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
+use quench_layers::engine::closed_code::ir::{self, AbiParam, TargetIsa, types};
 use quench_layers::engine::{
-    emit_native_module_with_sites, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
+    NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction, emit_native_module_with_sites,
 };
-use quench_runtime::vm::jit_backend::NativeTarget;
 use quench_runtime::ResidualProgram;
+use quench_runtime::vm::jit_backend::NativeTarget;
 use std::collections::BTreeMap;
 
 /// The ABI types an edge row takes: `P` a pointer.
@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 27] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 28] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -55,6 +55,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 27] = [
     ("quench_line_number", &[T::F64], &[]),
     ("quench_text_number", &[T::F64], &[]),
     ("quench_text_string", &[], &[T::P]),
+    ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -92,6 +93,8 @@ pub(super) enum Edge {
     TextNumber,
     /// Ends the text as a string value (`kinds::Val::Str`).
     TextString,
+    /// Removes a growing array's last value (`Array.prototype.pop`).
+    ArrayPop,
 }
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
@@ -165,7 +168,9 @@ impl Module<'_> {
         let abi = |value: &Val| -> Result<Vec<T>, String> {
             match value {
                 value if value.held_bytes() => Ok(vec![T::P, T::P]),
-                Val::Concat(_) | Val::Top | Val::Method(_) => Err(format!("function {index} passes {value:?}")),
+                Val::Concat(_) | Val::Top | Val::Method(_) => {
+                    Err(format!("function {index} passes {value:?}"))
+                }
                 value if value.is_pointer() => Ok(vec![T::P]),
                 Val::Boolean => Ok(vec![T::I8]),
                 value => Ok(value
