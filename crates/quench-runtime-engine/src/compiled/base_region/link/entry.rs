@@ -147,8 +147,14 @@ pub(crate) fn entry_rows(
 /// The entry rows of the body's Number webs: the pinned int32 and double webs the entry holds, and the frame slots
 /// (`number_guard`), and the entered webs the entry reads as guarded.
 fn number_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, String> {
-    let orig = |web: Register| layout.homes.orig[usize::from(web)];
-    let slot = |web: Register| u64::from(orig(web)) * SLOT;
+    let mut rows = pin_rows(layout, entered)?;
+    rows.extend(slot_rows(layout, entered)?);
+    rows.extend(memory_rows(layout, entered, at)?);
+    Ok(rows)
+}
+
+/// The guards of the entered pinned integer and float homes, in pin order.
+fn pin_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, String> {
     let mut rows = Vec::new();
     for (pin, web) in layout
         .homes
@@ -159,8 +165,8 @@ fn number_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<Entr
         rows.push(number_guard(
             Kind::Guard,
             Place::Pin(*pin as u8),
-            slot(*web),
-            orig(*web),
+            home_slot(layout, *web),
+            layout.homes.orig[usize::from(*web)],
         )?);
     }
     for (pin, web) in layout
@@ -172,27 +178,51 @@ fn number_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<Entr
         rows.push(number_guard(
             Kind::Guard,
             Place::PinF(*pin as u8),
-            slot(*web),
-            orig(*web),
+            home_slot(layout, *web),
+            layout.homes.orig[usize::from(*web)],
         )?);
     }
+    Ok(rows)
+}
+
+/// The guards, or tag initialisers for the unentered ones, of the body's integer slot homes.
+fn slot_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, String> {
+    let mut rows = Vec::new();
     for web in &layout.homes.slots {
         let live = entered.contains(&usize::from(*web));
         rows.push(number_guard(
             if live { Kind::Guard } else { Kind::TagInit },
             Place::MemInt,
-            slot(*web),
-            orig(*web),
+            home_slot(layout, *web),
+            layout.homes.orig[usize::from(*web)],
         )?);
     }
+    Ok(rows)
+}
+
+/// The guards of the entered memory homes that the body's entry reads check at `at`.
+fn memory_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, String> {
+    let mut rows = Vec::new();
     for web in entered.iter().map(|web| *web as Register) {
         if layout.homes.place(web) == Place::Mem
-            && layout.entry_reads.guards(at, usize::from(orig(web)))
+            && layout
+                .entry_reads
+                .guards(at, usize::from(layout.homes.orig[usize::from(web)]))
         {
-            rows.push(number_guard(Kind::Guard, Place::Mem, slot(web), orig(web))?);
+            rows.push(number_guard(
+                Kind::Guard,
+                Place::Mem,
+                home_slot(layout, web),
+                layout.homes.orig[usize::from(web)],
+            )?);
         }
     }
     Ok(rows)
+}
+
+/// The slot of the home of the register `web`, in the entry's numbering.
+fn home_slot(layout: &Layout, web: Register) -> u64 {
+    u64::from(layout.homes.orig[usize::from(web)]) * SLOT
 }
 
 /// The entry rows of the body's objects: the declared guards, the prototypes and shapes it checks, its stores word, and the
