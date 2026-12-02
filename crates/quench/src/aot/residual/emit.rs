@@ -1000,6 +1000,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::Pop(array) => self.pop(pc, state, array, receiver, site.result),
             Val::Join(site) => self.join(state, site, receiver, window),
             Val::MathFunction(native) => self.math_call(state, native, window),
+            Val::Builtin(_) => self.builtin_call(pc, state, site.result, window),
             Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
             // `charCodeAt` of a Static text at a Static index: the code unit the analysis folded (`ops::call`).
             Val::CharCodeAt => match self.after(pc)?.get(usize::from(site.result)) {
@@ -1051,6 +1052,27 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let bytes = self.edge_call(edge, &[value, digits, length_at])[0];
         let length = code::slot_word(self.b, pointer, length_at);
         Ok(Held::Bytes(bytes, length))
+    }
+
+    /// A call of a builtin (`builtins::call`): the folded int32 its result holds, or the argument's own Int, which
+    /// the call answers unchanged (`parseInt` of an integer).
+    fn builtin_call(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        result: impl Into<usize>,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        match self.after(pc)?.get(result.into()) {
+            Some(Val::Int(value)) if value.min == value.max => {
+                Ok(Held::Number(code::constant(self.b, types::I32, value.min), RANK_INT32))
+            }
+            Some(Val::Int(_)) => {
+                let argument = kinds::register(state, window.base)?;
+                Ok(self.read(usize::from(window.base), &argument))
+            }
+            kind => Err(format!("a builtin's result of {kind:?}")),
+        }
     }
 
     /// A call of `Math` function `native` (`ops::math_edge`): its edge row of the window's Numbers as binary64s,

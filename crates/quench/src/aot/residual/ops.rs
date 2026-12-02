@@ -1,5 +1,6 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
+use super::builtins;
 use super::kinds::{
     Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
@@ -545,7 +546,7 @@ pub(super) fn host_name(name: &str) -> Option<Val> {
         "process" => Some(Val::Process),
         "console" => Some(Val::Console),
         "Math" => Some(Val::Math),
-        name => intrinsic(name).map(Val::Constructor),
+        name => intrinsic(name).map(Val::Constructor).or_else(|| builtins::global(name)),
     }
 }
 
@@ -1044,6 +1045,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Join(_)
         | Val::Log
         | Val::MathFunction(_)
+        | Val::Builtin(_)
         | Val::NumberMethod(_)
         | Val::CharCodeAt
         | Val::Invoke(_)
@@ -1263,6 +1265,8 @@ pub(super) fn call(
             }
             (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
         },
+        // A builtin of the global object answers from its argument kinds (`builtins::call`).
+        Val::Builtin(native) => builtins::call(native, &arguments),
         // A function of `Math` reads the Numbers of its arguments (`to_number`) and answers one.
         Val::MathFunction(_) => {
             for argument in &arguments {

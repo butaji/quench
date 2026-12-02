@@ -30,6 +30,8 @@ pub(super) enum Val {
     /// The function `Native` of the intrinsic `Math`, one no store replaced: an edge row of Numbers
     /// (`ops::math_edge`), a Static value the build holds whole.
     MathFunction(Native),
+    /// A builtin of the global object (`builtins::global`), answered from its argument kinds (`builtins::call`).
+    Builtin(Native),
     /// An intrinsic constructor a global name binds (`ops::INTRINSICS`), a binding the closed program never writes
     /// (as `Math`'s).
     Constructor(Intrinsic),
@@ -351,6 +353,7 @@ impl Val {
                 | Self::Math
                 | Self::Constructor(_)
                 | Self::MathFunction(_)
+                | Self::Builtin(_)
                 | Self::NumberMethod(_)
                 | Self::CharCodeAt
                 | Self::Console
@@ -380,6 +383,7 @@ impl Val {
             | Self::Math
             | Self::Constructor(_)
             | Self::MathFunction(_)
+                | Self::Builtin(_)
             | Self::NumberMethod(_)
             | Self::CharCodeAt
             | Self::Date
@@ -763,6 +767,7 @@ pub(super) fn called(
         | Val::Pop(_)
         | Val::Join(_)
         | Val::MathFunction(_)
+        | Val::Builtin(_)
         | Val::NumberMethod(_)
         | Val::CharCodeAt
         | Val::Constructor(_) => Some(Vec::new()),

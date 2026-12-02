@@ -22,6 +22,8 @@ mod lower;
 #[path = "residual/memory.rs"]
 mod memory;
 mod object_emit;
+#[path = "residual/builtins.rs"]
+mod builtins;
 #[path = "residual/ops.rs"]
 mod ops;
 #[path = "residual/print.rs"]

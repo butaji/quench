@@ -287,6 +287,15 @@ pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts
         groups.push(group);
     }
     for group in groups {
+        // An empty literal no store reaches grows as a union member: its record is the growing layout, holding no value.
+        for site in &group {
+            let empty = facts.grown(*site).is_none()
+                && facts.element(*site, 0).is_none()
+                && !facts.sized.iter().any(|(at, _)| at == site);
+            if empty {
+                facts.push(*site, &Val::Unset);
+            }
+        }
         if group.iter().any(|site| facts.grown(*site).is_none()) {
             continue;
         }

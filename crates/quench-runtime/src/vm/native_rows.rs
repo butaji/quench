@@ -347,6 +347,14 @@ pub(super) const STRING_METHODS: &[(&str, Native, f64)] = &STRING_PROTOTYPE_ROWS
 /// `Math`'s functions, in installation order.
 pub(super) const MATH_FUNCTIONS: &[(&str, Native)] = &MATH_ROWS;
 
+/// The native of the row that installs `name` on `holder`, if one does.
+pub fn holder_native(holder: Holder, name: &str) -> Option<Native> {
+    NATIVE_ROWS
+        .into_iter()
+        .find(|row| row.holder == holder && row.name == name)
+        .map(|row| row.native)
+}
+
 /// `Math`'s functions as their rows state them: name, native, and the Numbers a call reads (the row's `length`).
 /// The residual derives its edge rows and their arity from this, so each fact is stated once, in its row.
 pub fn math_function_rows() -> impl Iterator<Item = (&'static str, Native, u8)> {

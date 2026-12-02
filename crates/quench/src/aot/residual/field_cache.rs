@@ -59,7 +59,9 @@ impl FieldCache {
             .filter(|pc| states[*pc].is_some())
             .filter_map(|pc| {
                 let (atom, this_store) = stored(pc)?;
-                let kind = states[pc].as_deref()?.get(usize::from(code[pc].register_a()))?;
+                let kind = states[pc]
+                    .as_deref()?
+                    .get(usize::from(code[pc].register_a()))?;
                 (this_store && pointer(kind)).then_some(atom)
             })
             .collect();
@@ -69,7 +71,9 @@ impl FieldCache {
         let makes: Vec<Option<usize>> = (0..n)
             .map(|pc| {
                 let (atom, this_store) = stored(pc).filter(|_| states[pc].is_some())?;
-                let kind = states[pc].as_deref()?.get(usize::from(code[pc].register_a()))?;
+                let kind = states[pc]
+                    .as_deref()?
+                    .get(usize::from(code[pc].register_a()))?;
                 (this_store && pointer(kind)).then(|| index(atom)).flatten()
             })
             .collect();
@@ -144,7 +148,8 @@ impl FieldCache {
 
     /// Whether `this.atom` is available on entry to `pc`: its variable holds the stored pointer on every path to it.
     pub(super) fn available(&self, pc: usize, atom: u32) -> bool {
-        self.key(atom).is_some_and(|key| self.avail[pc].contains(key))
+        self.key(atom)
+            .is_some_and(|key| self.avail[pc].contains(key))
     }
 
     /// Whether a call the emitter makes at `pc` is one the table kills at (every call must be, or the function fails).
