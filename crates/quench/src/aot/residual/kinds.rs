@@ -713,7 +713,9 @@ pub(super) fn unbound(atom: u32) -> bool {
 /// Whether `instruction` reads a name no binding holds outside `typeof`: it raises that name's ReferenceError, and
 /// nothing runs past it.
 pub(super) fn raises_unbound(instruction: WideInstruction) -> bool {
-    instruction.op().is_throwing_name_load() && unbound(instruction.atom_index())
+    // The throwing name reads are the rows that decode under a proof of the name (`Operation::decode_load_name`).
+    quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()).is_some()
+        && unbound(instruction.atom_index())
 }
 
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
