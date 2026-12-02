@@ -71,6 +71,63 @@ pub fn aliased(
     builder.ins().select(is_alias, canonical, word)
 }
 
+/// An int32 `key` against an array of `length` words: the index it reads at (`key` where it lies in `0..length`, else
+/// 0, so the load stays in the array) and whether it lies there, the tag a read selects its element or `undefined` by.
+pub fn bounded_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: i64) -> (ir::Value, ir::Value) {
+    let within = builder.ins().icmp_imm_u(IntCC::UnsignedLessThan, key, length);
+    let zero = builder.ins().iconst(ir::types::I32, 0);
+    (builder.ins().select(within, key, zero), within)
+}
+
+/// Goes to `absent` where the pointer `word` is `null` (0) or `undefined` (`UNDEFINED_WORD`), else to `present`.
+pub fn branch_on_nullish(builder: &mut FunctionBuilder<'_>, word: ir::Value, present: ir::Block, absent: ir::Block) {
+    let nullish = builder.ins().icmp_imm_u(IntCC::UnsignedLessThanOrEqual, word, UNDEFINED_WORD);
+    builder.ins().brif(nullish, absent, &[], present, &[]);
+}
+
+/// The value of `table` at the word `index` (in its bounds), selected without a branch.
+pub fn chosen(builder: &mut FunctionBuilder<'_>, index: ir::Value, table: &[ir::Value]) -> ir::Value {
+    let (first, rest) = table.split_first().expect("a table with a value");
+    rest.iter().enumerate().fold(*first, |chosen, (at, value)| {
+        let here = builder.ins().icmp_imm_s(IntCC::Equal, index, at as i64 + 1);
+        builder.ins().select(here, *value, chosen)
+    })
+}
+
+/// `value` where `test` is not zero, else `otherwise`.
+pub fn nonzero_or(builder: &mut FunctionBuilder<'_>, test: ir::Value, value: ir::Value, otherwise: ir::Value) -> ir::Value {
+    builder.ins().select(test, value, otherwise)
+}
+
+/// A Number `key` against an array of `length` words: the index it reads at and whether it names an element there,
+/// an integer (its int32 truncation converts back to it, so -0 names element 0 and NaN none) in `0..length`.
+pub fn bounded_number_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: i64) -> (ir::Value, ir::Value) {
+    let truncated = builder.ins().fcvt_to_sint_sat(ir::types::I32, key);
+    let back = builder.ins().fcvt_from_sint(ir::types::F64, truncated);
+    let integral = builder.ins().fcmp(cranelift_codegen::ir::condcodes::FloatCC::Equal, back, key);
+    let (index, within) = bounded_index(builder, truncated, length);
+    let present = builder.ins().band(integral, within);
+    let zero = builder.ins().iconst(ir::types::I32, 0);
+    (builder.ins().select(present, index, zero), present)
+}
+
+/// Goes to `below` where the int32 `index` is less than the int32 `bound` (signed), else to `past`.
+pub fn branch_below(
+    builder: &mut FunctionBuilder<'_>,
+    index: ir::Value,
+    bound: ir::Value,
+    below: ir::Block,
+    past: ir::Block,
+) {
+    let is_below = builder.ins().icmp(IntCC::SignedLessThan, index, bound);
+    builder.ins().brif(is_below, below, &[], past, &[]);
+}
+
+/// The int32 `value` plus one.
+pub fn incremented(builder: &mut FunctionBuilder<'_>, value: ir::Value) -> ir::Value {
+    builder.ins().iadd_imm_s(value, 1)
+}
+
 pub fn sign_extended(builder: &mut FunctionBuilder<'_>, int32: ir::Value) -> ir::Value {
     builder.ins().sextend(ir::types::I64, int32)
 }

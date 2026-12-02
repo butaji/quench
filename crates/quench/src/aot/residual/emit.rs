@@ -14,6 +14,7 @@ use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
     ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction,
 };
+use quench_runtime::staged::sealed;
 use quench_runtime::staged::{
     Arguments, Callee, Domain, Invocation, NumberOperation, Operation, Overflow, Receiver,
 };
@@ -197,6 +198,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.at = pc;
         let state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
+        if let Some(handler) = self.handler(pc) {
+            self.own_fault(pc, &state, instruction, handler)?;
+        }
         if let Some(only) = self.decided(pc, instruction) {
             self.provenance.folded += 1;
             return self.jump(pc, only);
@@ -245,6 +249,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (Some(_), _) => return Err("a numeric return of a non-number".into()),
             (None, Held::Boolean(value)) => Some(value),
             (None, Held::Pointer(value)) if self.kinds.returns.is_pointer() => Some(value),
+            (None, Held::Bytes(bytes, length)) if self.kinds.returns.held_bytes() => {
+                code::ret(self.b, &[bytes, length]);
+                return Ok(());
+            }
             (None, _) => None,
         };
         code::ret(self.b, &value.into_iter().collect::<Vec<_>>());
@@ -339,7 +347,79 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 .ok_or("a thrown value past the frame")? = Val::Failure;
             self.write(slot, &Val::Failure, Held::Pointer(error));
         }
+        // A function that shares its locals keeps them in its record, where its local rows read them (`slot_plan`).
+        if let Some(quench_runtime::bytecode::ThrownValueSlot::Local(local)) = handler.slot {
+            let facts = &self.module.analysis.facts;
+            if facts.boxed.get(self.index as usize) == Some(&true) {
+                let kind = facts
+                    .env
+                    .get(self.index as usize)
+                    .and_then(|locals| locals.get(usize::from(local)))
+                    .cloned()
+                    .unwrap_or(Val::Unset);
+                if !kind.whole() {
+                    let place =
+                        super::object_emit::place((1 + usize::from(local)) * super::heap::FIELD_BYTES, &kind)?;
+                    let record = self.record_of(self.index);
+                    quench_layers::engine::closed::field_write(self.b, record, place, error);
+                }
+            }
+        }
         self.enter(&caught, handler.target as usize)
+    }
+
+    /// The null object a field read or write at `pc` faults on, where its own function catches: the unwinder passes
+    /// this frame for a fault (`unwind::from_fault`), so the object is tested and a `null` or `undefined` one goes to
+    /// `handler` with the TypeError the signal edge would throw (`unwind::NULL_READ`).
+    fn own_fault(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+        handler: quench_runtime::bytecode::Handler,
+    ) -> Result<(), String> {
+        let (slot, kind) = match kinds::faulting_object(&self.context(), state, instruction) {
+            None => return Ok(()),
+            Some((Some(slot), kind)) => (slot, kind),
+            Some((None, _)) => return Err("a field of a `this` that may be null, where its function catches".into()),
+        };
+        let Held::Pointer(object) = self.read(slot, &kind) else {
+            return Err(format!("a field of {kind:?} that holds no pointer"));
+        };
+        let (present, absent) = (self.b.create_block(), self.b.create_block());
+        code::branch_on_nullish(self.b, object, present, absent);
+        self.b.switch_to_block(absent);
+        let pointer = self.module.pointer;
+        // The engine's message (`object_get::species_diagnostics`, `object_assignment`): the object's `null` or
+        // `undefined` by its word, and the field's name.
+        let (verb, gerund, atom) = match instruction.field_lookup() {
+            Some(quench_runtime::bytecode::FieldLookup::Atom { atom, .. }) => ("read", "reading", atom),
+            _ => ("set", "setting", instruction.atom_index()),
+        };
+        let name = self.module.program.atoms.get(atom as usize).unwrap_or_default();
+        let [null, undefined] = ["null", "undefined"].map(|kind| {
+            format!("Cannot {verb} properties of {kind} ({gerund} '{name}')").into_bytes()
+        });
+        let lengths = [null.len(), undefined.len()].map(|length| code::constant(self.b, pointer, length as i64));
+        let messages = [null, undefined].map(|message| self.data.address(self.b, message, pointer));
+        let bytes = code::chosen(self.b, object, &messages);
+        let length = code::chosen(self.b, object, &lengths);
+        let record = self.allocate(pc, super::host::unwind::ERROR_WORDS * super::heap::FIELD_BYTES);
+        let class = code::constant(self.b, pointer, super::host::unwind::TYPE_ERROR as i64);
+        for (word, value) in [class, bytes, length].into_iter().enumerate() {
+            quench_layers::engine::closed::field_write(
+                self.b,
+                record,
+                sealed::Place::word(
+                    word,
+                    sealed::Held::Word,
+                ),
+                value,
+            );
+        }
+        self.catch(pc, handler, record)?;
+        self.b.switch_to_block(present);
+        Ok(())
     }
 
     /// Throws what `register` holds at `pc`: to the handler that protects it in this function, else through the
@@ -645,8 +725,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (0u8, instruction.operand_b()),
             (1u8, instruction.operand_c()),
         ] {
-            let (held, _) = self.operand(state, operand)?;
-            self.capture(pc as u32, side, held);
+            let (held, kind) = self.operand(state, operand)?;
+            self.capture(pc as u32, side, held, &kind);
         }
         let placeholder = code::constant(self.b, self.module.pointer, 0);
         Ok(Some(ClosedPlans {
@@ -720,7 +800,46 @@ impl<'a, 'f> Emitter<'a, 'f> {
         .map(|(operation, _)| operation)
     }
 
-    pub(super) fn capture(&mut self, pc: u32, side: u8, held: Held) {
+    /// `Error.prototype.toString` of the error record `error` (`unwind::ERROR_WORDS`): its class's name, then `": "`
+    /// and its message where it has one, built by the text rows into arena bytes.
+    pub(super) fn error_text(&mut self, error: ir::Value) -> Held {
+        let pointer = self.module.pointer;
+        let word = |at| sealed::Place::word(at, sealed::Held::Word);
+        let [class, message, length] =
+            [0, 1, 2].map(|at| quench_layers::engine::closed::field_read(self.b, error, word(at)));
+        let names = super::host::unwind::ERROR_NAMES;
+        let name_bytes: Vec<ir::Value> = names
+            .iter()
+            .map(|name| self.data.address(self.b, name.as_bytes().to_vec(), pointer))
+            .collect();
+        let name_lengths: Vec<ir::Value> = names
+            .iter()
+            .map(|name| code::constant(self.b, pointer, name.len() as i64))
+            .collect();
+        let (name, name_length) = (
+            code::chosen(self.b, class, &name_bytes),
+            code::chosen(self.b, class, &name_lengths),
+        );
+        let separator = self.data.address(self.b, b": ".to_vec(), pointer);
+        let none = code::constant(self.b, pointer, 0);
+        let two = code::constant(self.b, pointer, 2);
+        let separator_length = code::nonzero_or(self.b, length, two, none);
+        self.edge_call(Edge::TextBegin, &[]);
+        self.edge_call(Edge::TextBytes, &[name, name_length]);
+        self.edge_call(Edge::TextBytes, &[separator, separator_length]);
+        self.edge_call(Edge::TextBytes, &[message, length]);
+        let length_at = self.length_slot();
+        let bytes = self.edge_call(Edge::TextEnd, &[length_at])[0];
+        Held::Bytes(bytes, code::slot_word(self.b, pointer, length_at))
+    }
+
+    /// Captures `held`, of kind `kind`, as the piece `side` of the concatenation at `pc`: an error as its text
+    /// (`error_text`).
+    pub(super) fn capture(&mut self, pc: u32, side: u8, held: Held, kind: &Val) {
+        let held = match (held, kind) {
+            (Held::Pointer(error), Val::Failure) => self.error_text(error),
+            (held, _) => held,
+        };
         match held {
             Held::Number(value, rank) => {
                 let var = self.vars.get(self.b, Key::Piece(pc, side, rank));
@@ -786,6 +905,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::Closures(functions, false) => self.call_closures(state, instruction, &functions),
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
             Val::Push(site) => self.push(state, site, receiver, window),
+            Val::Join(site) => self.join(state, site, receiver, window),
             Val::MathFunction(index) => self.math_call(state, index, window),
             Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
             // `charCodeAt` of a Static text at a Static index: the code unit the analysis folded (`ops::call`).
@@ -801,7 +921,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 if window.count > 0 {
                     let kind = kinds::register(state, window.base)?;
                     let held = self.read(usize::from(window.base), &kind);
-                    self.capture(pc as u32, 0, held);
+                    self.capture(pc as u32, 0, held, &kind);
                 }
                 Ok(Held::Known)
             }
@@ -916,11 +1036,67 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (Held::Number(value, from), Some(rank)) => {
                 (Edge::ArrayPushNumber, self.widen(value, from, rank))
             }
-            (Held::Pointer(value), None) => (Edge::ArrayPush, value),
+            // A string: its string value's word (`print::string`).
+            (held, None) if values == Val::Str => (Edge::ArrayPush, super::print::string(self, held, &kind)?),
+            (Held::Pointer(value), None) if values.is_pointer() => (Edge::ArrayPush, value),
             _ => return Err(format!("a push of {kind:?} to values of {values:?}")),
         };
         let length = self.edge_call(edge, &[array, word])[0];
         Ok(Held::Number(length, kinds::RANK_INT32))
+    }
+
+    /// `array.join(separator)` of a growing array of strings (`ops::call`): each string value's bytes, the
+    /// separator's before every one past the first, written by the text rows into one string value (`Val::Str`).
+    fn join(
+        &mut self,
+        state: &[Val],
+        site: (u32, u32),
+        receiver: u16,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        let pointer = self.module.pointer;
+        let separator = match window.count {
+            0 => ",".to_string(),
+            _ => match kinds::register(state, window.base)? {
+                Val::Text(text) => text.to_string(),
+                other => return Err(format!("a join with {other:?}")),
+            },
+        };
+        if self.module.analysis.facts.grown(site) != Some(&Val::Str) {
+            return Err("a join of an array of no strings".into());
+        }
+        let Held::Pointer(array) = self.read(usize::from(receiver), &kinds::register(state, receiver)?) else {
+            return Err("a join of no array".into());
+        };
+        let word = |at| sealed::Place::word(at, sealed::Held::Word);
+        let length = quench_layers::engine::closed::field_read(
+            self.b,
+            array,
+            sealed::Place::word(super::heap::GROWN_LENGTH, sealed::Held::Int32),
+        );
+        let values = quench_layers::engine::closed::field_read(self.b, array, word(super::heap::GROWN_VALUES));
+        let separator_bytes = self.data.address(self.b, separator.as_bytes().to_vec(), pointer);
+        let separator_length = code::constant(self.b, pointer, separator.len() as i64);
+        let none = code::constant(self.b, pointer, 0);
+        self.edge_call(Edge::TextBegin, &[]);
+        let (head, body, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let index = self.b.append_block_param(head, types::I32);
+        let zero = code::constant(self.b, types::I32, 0);
+        code::jump(self.b, head, &[zero]);
+        self.b.switch_to_block(head);
+        code::branch_below(self.b, index, length, body, done);
+        self.b.switch_to_block(body);
+        let between = code::nonzero_or(self.b, index, separator_length, none);
+        self.edge_call(Edge::TextBytes, &[separator_bytes, between]);
+        let at = quench_layers::engine::closed::element(self.b, values, index);
+        let string = quench_layers::engine::closed::field_read(self.b, at, word(0));
+        let count = quench_layers::engine::closed::field_read(self.b, string, word(0));
+        let bytes = code::string_bytes(self.b, string);
+        self.edge_call(Edge::TextBytes, &[bytes, count]);
+        let next = code::incremented(self.b, index);
+        code::jump(self.b, head, &[next]);
+        self.b.switch_to_block(done);
+        Ok(Held::Pointer(self.edge_call(Edge::TextString, &[])[0]))
     }
 
     pub(super) fn piece(&mut self, key: Key) -> ir::Value {

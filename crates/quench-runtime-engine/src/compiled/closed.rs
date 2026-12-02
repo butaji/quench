@@ -35,6 +35,11 @@ pub enum Rep {
 pub trait Homes {
     /// The representation `register` holds before the step.
     fn fact(&self, register: Register) -> Rep;
+    /// The type `register`'s value is proven to have where its representation does not name it (an object's
+    /// address, a string the build holds whole), `None` where nothing finer than the representation is known.
+    fn proven_type(&self, _register: Register) -> Option<quench_runtime::typed_ir::Type> {
+        None
+    }
     /// `operand`'s value and representation (a register's, or a constant's), `None` where no word holds it.
     fn read(
         &mut self,
@@ -398,7 +403,8 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         match self.homes.fact(register) {
             Rep::Int32 => Some(quench_runtime::typed_ir::Type::INT32),
             Rep::Float64 => Some(quench_runtime::typed_ir::Type::NUMBER),
-            Rep::Word | Rep::Byte | Rep::Static => None,
+            Rep::Word | Rep::Static => self.homes.proven_type(register),
+            Rep::Byte => None,
         }
     }
     fn read(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {

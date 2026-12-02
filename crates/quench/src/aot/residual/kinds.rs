@@ -97,6 +97,9 @@ pub(super) enum Val {
     /// `push` of the array literal at (function, pc), a Static method: its call appends to the array, whose words
     /// then grow (`heap::Facts::grown`).
     Push((u32, u32)),
+    /// `join` of the array literal at (function, pc), a Static method: its call writes the array's strings, the
+    /// separator between them, as one string (`Emitter::join`).
+    Join((u32, u32)),
     /// A closure of function `f` whose maker keeps its environment in a record (`heap::Facts::bound`): a pointer
     /// to that record, which its calls pass and its captures read through.
     Bound(u32),
@@ -326,6 +329,7 @@ impl Val {
                 | Self::Log
                 | Self::Argv
                 | Self::Push(_)
+                | Self::Join(_)
                 | Self::Bool(_)
         )
     }
@@ -589,34 +593,38 @@ impl Analysis {
 /// Whether `instruction` may raise in the kinds `state`: a named field read or write of an object that may be
 /// `null`, whose fault is the TypeError (`heap::NULL_FAULT_BYTES`).
 fn raising(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
-    let maybe_null = |kind: &Val| {
-        matches!(
-            kind,
-            Val::Ref(_) | Val::Nullish(_) | Val::Null | Val::Closures(_, true)
-        )
-    };
+    faulting_object(cx, state, instruction).is_some()
+}
+
+/// The object a field read or write of `instruction` faults on where it may be null: its frame slot (`None` for
+/// `this`) and kind.
+pub(super) fn faulting_object(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+) -> Option<(Option<usize>, Val)> {
+    let maybe_null =
+        |kind: &Val| matches!(kind, Val::Ref(_) | Val::Nullish(_) | Val::Null | Val::Closures(_, true));
     let op = instruction.op();
-    if op.immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup {
-        if let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) =
-            instruction.field_lookup()
-        {
-            let kind = match (base.register_index(), base.local_index()) {
-                (Some(register), _) => state.get(usize::from(register)),
-                (None, Some(slot)) => state.get(cx.registers + usize::from(slot)),
-                (None, None) => Some(cx.this),
-            };
-            return kind.is_some_and(maybe_null);
-        }
-        return false;
-    }
-    if op.traits().has(Traits::OWN_FIELD_WRITE) {
-        let kind = match super::heap::written_object(instruction) {
-            Some(object) => state.get(usize::from(object)),
-            None => Some(cx.this),
+    let slot = if op.immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup {
+        let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) = instruction.field_lookup() else {
+            return None;
         };
-        return kind.is_some_and(maybe_null);
-    }
-    false
+        match (base.register_index(), base.local_index()) {
+            (Some(register), _) => Some(usize::from(register)),
+            (None, Some(slot)) => Some(cx.registers + usize::from(slot)),
+            (None, None) => None,
+        }
+    } else if op.traits().has(Traits::OWN_FIELD_WRITE) {
+        super::heap::written_object(instruction).map(usize::from)
+    } else {
+        return None;
+    };
+    let kind = match slot {
+        Some(slot) => state.get(slot)?,
+        None => cx.this,
+    };
+    maybe_null(kind).then(|| (slot, kind.clone()))
 }
 
 /// The functions a call or construction at `pc` may run, as the callee register's kind names them (none for a
@@ -638,6 +646,7 @@ pub(super) fn called(
             .map(|targets| targets.into_iter().map(|(_, function)| function).collect()),
         Val::Log
         | Val::Push(_)
+        | Val::Join(_)
         | Val::MathFunction(_)
         | Val::NumberMethod(_)
         | Val::CharCodeAt
@@ -767,6 +776,11 @@ fn analyze_bodies(
         }
         changed |= out.facts != facts;
         facts = out.facts;
+        // The first fixpoint has joined every store: the rounds go on with absent fields read as `undefined`.
+        if !changed && !facts.settled {
+            facts.settled = true;
+            continue;
+        }
         if !changed {
             super::heap::mark_regions(&bodies, &mut functions, &facts);
             let tagged = super::union::tagged(&functions, &facts);
@@ -1311,14 +1325,9 @@ fn raised(
             other => Err(format!("a throw of {other:?}")),
         };
     }
+    // A fault in a function that catches it goes to its handler by an explicit test (`Emitter::own_fault`); any
+    // other leaves for its caller's handlers (`unwind::from_fault`).
     if raising(cx, state, instruction) {
-        // The fault is this frame's own, which the unwinder passes for its caller's handlers (`unwind::from_fault`).
-        let function = cx.program.function(cx.bodies.origin(cx.function));
-        if handler(function, pc).is_some() {
-            return Err(
-                "a field of an object that may be null, read where its own function catches".into(),
-            );
-        }
         return Ok(Some(Val::Failure));
     }
     match called(cx, state, pc, instruction) {

@@ -607,14 +607,30 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
                     .element((function, pc), index)
                     .cloned()
                     .unwrap_or(Val::Unset)),
-                None => super::union::masked_element(cx, (function, pc), masked(range)?),
+                None if masked_within(cx, (function, pc), range) => {
+                    super::union::masked_element(cx, (function, pc), masked(range)?)
+                }
+                // A key no fact bounds into the literal reads one of its elements where it lies inside, and
+                // `undefined` past it (`Emitter::unbounded_element_plan` tests it against the length).
+                None => Ok(cx.facts.values((function, pc)).join(&Val::Undefined)),
             }
+        }
+        // A Number key names an element where it is an integer inside the literal, else no element: `undefined`
+        // (`Emitter::unbounded_element_plan` tests both).
+        (Val::Array(function, pc), Val::Number) if cx.facts.grown((function, pc)).is_none() => {
+            Ok(cx.facts.values((function, pc)).join(&Val::Undefined))
         }
         (Val::Array(..), Val::Unset) => Ok(Val::Unset),
         // A base no round has solved yet (a field a construction this round has not published) reads nothing so far.
         (Val::Unset, _) => Ok(Val::Unset),
         (base, index) => Err(format!("an element of {base:?} at {index:?}")),
     }
+}
+
+/// Whether a key in `range` masked into a power of two stays inside the literal at `site` (`union::masked_element`).
+pub(super) fn masked_within(cx: &Context<'_>, site: (u32, u32), range: IntRange) -> bool {
+    let length = super::heap::literal_length(cx.bodies, cx.facts, site).unwrap_or(0);
+    masked(range).is_ok_and(|mask| (mask as usize) < length)
 }
 
 /// The index a register operand holds where the build fixes it: the register's only writer in
@@ -935,6 +951,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Bound(_)
         | Val::Closures(_, false)
         | Val::Push(_)
+        | Val::Join(_)
         | Val::Log
         | Val::MathFunction(_)
         | Val::NumberMethod(_)
@@ -1012,6 +1029,13 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
                 kind: value,
             }]
         }
+        // An error's ToString (`Error.prototype.toString`): its text, built where the concatenation captures it
+        // (`Emitter::error_text`).
+        Val::Failure => vec![Piece::Value {
+            pc: pc as u32,
+            side,
+            kind: Val::Bytes,
+        }],
         other => return Err(format!("a string of {other:?}")),
     })
 }
@@ -1141,6 +1165,11 @@ pub(super) fn call(
             if cx.facts.element(site, 0).is_some() {
                 return Err("a push to an array literal with elements".into());
             }
+            // A string is pushed as its string value's word (`Val::Str`, `Emitter::push`).
+            let value = match value {
+                value if value.string() || value.held_bytes() => &Val::Str,
+                value => value,
+            };
             if value.rank().is_none() && !value.is_pointer() && *value != Val::Unset {
                 return Err(format!("a push of {value:?}"));
             }
@@ -1148,6 +1177,19 @@ pub(super) fn call(
             Ok(Val::Int(
                 IntRange::bounds(1, IntRange::FULL.max).unwrap_or(IntRange::FULL),
             ))
+        }
+        // A join of an array of strings with a Static separator (`,` where none is passed): one string.
+        Val::Join(site) => {
+            match arguments.as_slice() {
+                [] | [Val::Text(_)] => {}
+                other => return Err(format!("a join with {other:?}")),
+            }
+            match cx.facts.grown(site) {
+                Some(Val::Str) => Ok(Val::Str),
+                // No push joined yet this round (a later round's may): nothing so far.
+                Some(Val::Unset) | None => Ok(Val::Unset),
+                other => Err(format!("a join of an array of {other:?}")),
+            }
         }
         Val::Unset => Ok(Val::Unset),
         callee => Err(format!("a call of {callee:?}")),
