@@ -1030,6 +1030,7 @@ fn enter(
             splits.push(split);
         }
     }
+    if std::env::var("DBG_PARAMS").is_ok() { eprintln!("DBG enter callee={callee} old={:?} arg={:?} new={:?}", known.params, arguments, params); }
     let this = known.this.join(&this);
     let changed = params != known.params || this != known.this;
     (known.params, known.this) = (params, this);
