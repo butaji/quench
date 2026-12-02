@@ -84,6 +84,10 @@ pub(super) enum Val {
     /// An array literal built at (function, pc): a pointer to its fixed count of words
     /// (`heap::Facts::arrays`).
     Array(u32, u32),
+    /// Growing arrays of two or more sites (sorted) that reach one place: a pointer to one of their records. Their
+    /// records share one layout (`heap::GROWN_WORDS`), and their values are one join, which `union::link_arrays` keeps
+    /// the same at every member, so an element read or store through the union is one place of one representation.
+    Arrays(Rc<[(u32, u32)]>),
     /// The int32 residue (modulo 2^32) of an integer in this range (within `IntRange::EXACT`, so its
     /// binary64 is exact): an integer operation whose every use applies ToInt32 (`aot_facts::truncated`),
     /// computed wrapping. No other instruction reads it.
@@ -324,6 +328,7 @@ impl Val {
                 | Self::Ref(_)
                 | Self::Nullish(_)
                 | Self::Array(..)
+                | Self::Arrays(_)
                 | Self::Union(..)
                 | Self::Bound(_)
                 | Self::Closures(..)
@@ -418,6 +423,15 @@ impl Val {
     }
 
     /// The classes a non-null object kind may be of.
+    /// The sites of the growing or literal arrays a kind may be.
+    pub(super) fn array_sites(&self) -> Option<Vec<(u32, u32)>> {
+        match self {
+            Self::Array(function, pc) => Some(vec![(*function, *pc)]),
+            Self::Arrays(sites) => Some(sites.to_vec()),
+            _ => None,
+        }
+    }
+
     pub(super) fn objects(&self) -> Option<&[u32]> {
         match self {
             Self::Object(class) => Some(std::slice::from_ref(class)),
@@ -501,6 +515,16 @@ impl Val {
             }
             (left, right) if left.closures().is_some() && right.closures().is_some() => {
                 closures(left, right)
+            }
+            (left, right) if left.array_sites().is_some() && right.array_sites().is_some() => {
+                let mut sites = left.array_sites().unwrap_or_default();
+                sites.extend(right.array_sites().unwrap_or_default());
+                sites.sort_unstable();
+                sites.dedup();
+                match sites.as_slice() {
+                    [site] => Self::Array(site.0, site.1),
+                    _ => Self::Arrays(Rc::from(sites)),
+                }
             }
             // Concatenations of one shape stay one, their captures joined; strings that differ otherwise, or one the
             // build does not hold whole, are one word, its pointer.
@@ -926,6 +950,7 @@ fn analyze_bodies(
         for call in out.calls {
             changed |= enter(&mut functions, call, (program, &bodies), splits)?;
         }
+        super::union::link_arrays(&functions, &mut out.facts);
         changed |= out.facts != facts;
         facts = out.facts;
         // The first fixpoint has joined every store: the rounds go on with absent fields read as `undefined`.

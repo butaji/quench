@@ -6,7 +6,7 @@
 //! stored pointer on every path that reaches the read (the must-analysis guarantees it).
 use super::kinds::Val;
 use quench_runtime::bitset::BitSet;
-use quench_runtime::bytecode::{ControlFlowLayout, FieldBase, FieldLookup, Traits, WideInstruction};
+use quench_runtime::bytecode::{ControlFlowLayout, FieldLookup, Traits, WideInstruction};
 
 /// The table of one function: its forwarded fields (`keys`, by atom) and the available set on entry to each pc.
 pub(super) struct FieldCache {
@@ -14,7 +14,7 @@ pub(super) struct FieldCache {
     active: bool,
     keys: Vec<u32>,
     /// The key a store at pc makes available, if it stores an object pointer to `this`.
-    gen: Vec<Option<usize>>,
+    makes: Vec<Option<usize>>,
     /// Whether the instruction at pc is a call, which kills every key (the emitter checks the call sites it emits).
     calls: Vec<bool>,
     /// The keys available on entry to each pc (`BitSet` over `keys`); empty where the table is off.
@@ -34,28 +34,27 @@ impl FieldCache {
         let empty = || Self {
             active: false,
             keys: Vec::new(),
-            gen: vec![None; n],
+            makes: vec![None; n],
             calls: vec![false; n],
             avail: vec![BitSet::new(0); n],
         };
         let branches_by_table = code
             .iter()
             .any(|i| i.op().control_flow_layout() == ControlFlowLayout::BranchTable);
-        if std::env::var("DBG_FC").is_ok() { eprintln!("DBGFC0 n={} catches={} table={} this={}", n, catches, branches_by_table, this_object); }
         if catches || branches_by_table || !this_object {
             return empty();
         }
         let stored = |pc: usize| -> Option<(u32, bool)> {
             let instruction = code[pc];
-            let FieldLookup::Atom { atom, base, .. } = instruction.field_lookup()? else {
+            let FieldLookup::Atom { atom, .. } = instruction.field_lookup()? else {
                 return None;
             };
             let traits = instruction.op().traits();
-            let this_store = traits.has(Traits::THIS_FIELD_STORE) && base == FieldBase::THIS;
+            // A `this` store names its object by its op (its base is unused).
+            let this_store = traits.has(Traits::THIS_FIELD_STORE);
             (traits.has(Traits::THIS_FIELD_STORE) || traits.has(Traits::NAMED_FIELD_WRITE))
                 .then_some((atom, this_store))
         };
-        if std::env::var("DBG_FC").is_ok() { for pc in 0..n { if let Some((atom,ts)) = stored(pc) { eprintln!("DBGST pc={} op={:?} atom={} this_store={} kind={:?}", pc, code[pc].op(), atom, ts, states[pc].as_deref().and_then(|s| s.get(usize::from(code[pc].register_a()))).cloned()); } } }
         let mut keys: Vec<u32> = (0..n)
             .filter(|pc| states[*pc].is_some())
             .filter_map(|pc| {
@@ -67,7 +66,7 @@ impl FieldCache {
         keys.sort_unstable();
         keys.dedup();
         let index = |atom: u32| keys.binary_search(&atom).ok();
-        let gen: Vec<Option<usize>> = (0..n)
+        let makes: Vec<Option<usize>> = (0..n)
             .map(|pc| {
                 let (atom, this_store) = stored(pc).filter(|_| states[pc].is_some())?;
                 let kind = states[pc].as_deref()?.get(usize::from(code[pc].register_a()))?;
@@ -90,7 +89,7 @@ impl FieldCache {
             if let Some(key) = kills[pc] {
                 out.remove(key);
             }
-            if let Some(key) = gen[pc] {
+            if let Some(key) = makes[pc] {
                 out.insert(key);
             }
             out
@@ -124,11 +123,10 @@ impl FieldCache {
                 }
             }
         }
-        if std::env::var("DBG_FC").is_ok() { eprintln!("DBGFC n={} keys={:?} gens={:?} calls={} this={}", n, keys, gen.iter().enumerate().filter_map(|(p,g)| g.map(|k| (p,k))).collect::<Vec<_>>(), calls.iter().filter(|c| **c).count(), this_object); }
         Self {
             active: !keys.is_empty(),
             keys,
-            gen,
+            makes,
             calls,
             avail,
         }
@@ -140,8 +138,8 @@ impl FieldCache {
     }
 
     /// The field a store at `pc` makes available (its atom), if it does.
-    pub(super) fn gen(&self, pc: usize) -> Option<u32> {
-        self.gen[pc].map(|key| self.keys[key])
+    pub(super) fn makes(&self, pc: usize) -> Option<u32> {
+        self.makes[pc].map(|key| self.keys[key])
     }
 
     /// Whether `this.atom` is available on entry to `pc`: its variable holds the stored pointer on every path to it.
@@ -161,7 +159,7 @@ fn pointer(kind: &Val) -> bool {
 }
 
 /// The successors of the instruction at `pc` that the emitter continues to (none where it returns).
-fn successors(code: &[WideInstruction], pc: usize) -> Vec<usize> {
+pub(super) fn successors(code: &[WideInstruction], pc: usize) -> Vec<usize> {
     let (instruction, returning) = code[pc].split_return();
     if returning {
         return Vec::new();

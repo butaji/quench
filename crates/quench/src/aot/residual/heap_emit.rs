@@ -434,6 +434,13 @@ impl Emitter<'_, '_> {
         };
         // An array's `length`: a growing array's record holds it; a fixed literal's is its count, Static. A field of
         // another object that holds a length it read is an ordinary field.
+        // A union of growing arrays' length: the length word of the record it holds (`heap::field`).
+        if let (Val::Int(_), Val::Arrays(_)) = (&result, &kind) {
+            return Ok(FieldAt::Sealed(sealed::Place::word(
+                super::heap::GROWN_LENGTH,
+                sealed::Held::Int32,
+            )));
+        }
         if let (Val::Length(site), Val::Array(..)) = (&result, &kind) {
             let site = *site;
             if self.module.analysis.facts.grown(site).is_some() {

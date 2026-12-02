@@ -369,6 +369,19 @@ pub(super) fn value(
     })
 }
 
+/// An element of a union of growing arrays: the join of their values, or `undefined`, at an int32 or Number key (its
+/// records' length words test it, as `Emitter::unbounded_element_plan`). No bound a comparison proved for one member
+/// holds for the others, so no key is taken as bounded.
+fn union_element(cx: &Context<'_>, sites: &[(u32, u32)], key: Val) -> Result<Val, String> {
+    match key {
+        Val::Unset => Ok(Val::Unset),
+        Val::Int(_) | Val::Number => {
+            Ok(super::union::union_values(cx.facts, sites)?.join(&Val::Undefined))
+        }
+        other => Err(format!("an element of a union of arrays at {other:?}")),
+    }
+}
+
 /// The value of a local, which the frame holds past its registers.
 fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
     let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
@@ -634,6 +647,9 @@ fn element(
     instruction: WideInstruction,
 ) -> Result<Val, String> {
     let base = operand(cx, state, instruction.operand_b())?;
+    if let Val::Arrays(sites) = &base {
+        return union_element(cx, sites, operand(cx, state, instruction.operand_c())?);
+    }
     // An index the relations bound below the literal's length reads one of its values, as a `Below` index does.
     let bounded = match (&base, instruction.operand_c().register_index()) {
         (Val::Array(function, pc), Some(key)) => {
@@ -1036,6 +1052,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         kind if kind.class().is_some() || kind.objects().is_some() => "object",
         Val::Null
         | Val::Array(..)
+        | Val::Arrays(_)
         | Val::Prototype(_)
         | Val::Process
         | Val::Math

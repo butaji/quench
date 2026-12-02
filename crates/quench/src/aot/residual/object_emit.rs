@@ -400,11 +400,19 @@ impl Emitter<'_, '_> {
         if instruction.op().stores_element() {
             return self.element_store_plan(at, state, instruction);
         }
-        let Ok(Val::Array(function, pc)) =
-            kinds::operand(&self.context(), state, instruction.operand_b())
-        else {
-            return self.argument_plan(at, state, instruction);
+        let (site, shared) = match kinds::operand(&self.context(), state, instruction.operand_b()) {
+            Ok(Val::Array(function, pc)) => ((function, pc), false),
+            Ok(Val::Arrays(sites)) => (super::union::union_site(&self.module.analysis.facts, &sites)?, true),
+            _ => return self.argument_plan(at, state, instruction),
         };
+        let (function, pc) = site;
+        if shared {
+            let key = kinds::operand(&self.context(), state, instruction.operand_c())?;
+            return match key {
+                Val::Int(_) | Val::Number => self.unbounded_element_plan(at, state, instruction, site, &key),
+                other => Err(format!("an element of a union of arrays at {other:?}")),
+            };
+        }
         // An index the relations of this point bound below the literal's length (`trails::in_bounds`).
         let bounded = instruction.operand_c().register_index().is_some_and(|key| {
             trails::in_bounds(state, &self.kinds.relations[at], key, (function, pc))
@@ -615,16 +623,17 @@ impl Emitter<'_, '_> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<ClosedPlans, String> {
-        let Val::Array(function, pc) = kinds::register(state, instruction.register_b())? else {
-            return Err("an element store into no array literal".into());
+        let (site, shared) = match kinds::register(state, instruction.register_b())? {
+            Val::Array(function, pc) => ((function, pc), false),
+            Val::Arrays(sites) => (super::union::union_site(&self.module.analysis.facts, &sites)?, true),
+            _ => return Err("an element store into no array literal".into()),
         };
-        let site = (function, pc);
         let element = self.module.analysis.facts.values(site);
         let grown = self.module.analysis.facts.grown(site).is_some();
         // A growing array's store at a key no comparison bounded below its length: its edge makes room first.
         let key = kinds::register(state, instruction.register_c())?;
         let key_register = instruction.register_c();
-        if grown && !trails::in_bounds(state, &self.kinds.relations[at], key_register, site) {
+        if grown && (shared || !trails::in_bounds(state, &self.kinds.relations[at], key_register, site)) {
             let array = kinds::register(state, instruction.register_b())?;
             let Held::Pointer(array) = self.read(usize::from(instruction.register_b()), &array)
             else {

@@ -6,6 +6,7 @@
 use super::kinds::{Call, Context, FunctionKinds, Intrinsic, Val, operand, register};
 use super::trails::{self, LeTable};
 use oxc_ast::ast::BinaryOperator as B;
+use quench_runtime::typed_ir::IntRange;
 use quench_runtime::bytecode::{ConstructArguments, Op, Traits, WideInstruction};
 
 /// The bytes of an object field: a word, whatever its kind (the sealed record rows' own).
@@ -275,6 +276,13 @@ impl Facts {
             .iter()
             .find(|(at, _)| *at == site)
             .map(|(_, kind)| kind)
+    }
+
+    /// Sets the kind of every value the growing array at `site` holds (`union::link_arrays`).
+    pub(super) fn set_grown(&mut self, site: (u32, u32), kind: &Val) {
+        if let Some((_, value)) = self.grown.iter_mut().find(|(at, _)| *at == site) {
+            *value = kind.clone();
+        }
     }
 
     /// The kind of every value of the array literal at `site`: those a push grows it by, or its elements joined.
@@ -820,6 +828,15 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
                 )
             })
         }
+        // A union of growing arrays' length is any member's record's length word, an int32 at least 0 (no bound of one
+        // member's length holds for another's, so it is not a `Length`).
+        Val::Arrays(sites) => match cx.program.atoms.get(atom as usize) {
+            Some("length") => {
+                super::union::union_site(cx.facts, sites)?;
+                Ok(Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL)))
+            }
+            name => Err(format!("the field {name:?} of a union of arrays")),
+        },
         // An array literal's length, and its `push`, a Static method of the array.
         Val::Array(function, pc) => match cx.program.atoms.get(atom as usize) {
             Some("length") => Ok(Val::Length((*function, *pc))),
@@ -883,8 +900,9 @@ pub(super) fn store_element(
     if matches!(value, Val::Method(_)) {
         return Err("an element store of a union's method".into());
     }
-    let site = match register(state, instruction.register_b())? {
-        Val::Array(function, pc) => (function, pc),
+    let (site, shared) = match register(state, instruction.register_b())? {
+        Val::Array(function, pc) => ((function, pc), false),
+        Val::Arrays(sites) => (super::union::union_site(facts, &sites)?, true),
         // A base no round has solved yet stores nothing so far.
         Val::Unset => return Ok(()),
         other => return Err(format!("an element store into {other:?}")),
@@ -897,7 +915,7 @@ pub(super) fn store_element(
         let key = instruction.register_c();
         let past = match register(state, key)? {
             Val::Unset => return Ok(()),
-            _ if trails::in_bounds(state, rels, key, site) => false,
+            _ if !shared && trails::in_bounds(state, rels, key, site) => false,
             Val::Int(range) if range.min >= 0 => true,
             other => {
                 return Err(format!(
