@@ -66,6 +66,9 @@ impl Lowering<'_, '_> {
 }
 
 /// Whether an instruction only moves, loads, does nothing or jumps, and so keeps every construction ready.
+// HAND-WRITTEN [Meaning Jump; Meaning LoadConst; Meaning Move; Meaning Nop]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn passes_through(instruction: WideInstruction) -> bool {
     use quench_runtime::staged::meaning::{Meaning, means};
     [

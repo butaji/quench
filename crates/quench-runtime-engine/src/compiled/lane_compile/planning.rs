@@ -266,6 +266,9 @@ impl Vm {
     /// more memory than a body may take is planned again inlining less.
     #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
+    // HAND-WRITTEN [branches per tier]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn compile_lane_method(
         &mut self,
         program: &ResidualProgram,

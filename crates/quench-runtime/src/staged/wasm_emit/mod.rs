@@ -165,6 +165,9 @@ pub(crate) fn has_immediate_jump(comparison: I32BinaryOperator) -> bool {
 }
 
 /// Whether `instruction` is the i32 `eqz` unary operator.
+// HAND-WRITTEN [list WasmI32Unary]
+// Why: tests the opcode and unary tag by hand to recognize an i32 eqz instruction
+// Delete by: a decode of the staged row with Operation decode should return the unary operator, so this tag test is not written here
 pub(crate) fn is_i32_equal_zero(instruction: WideInstruction) -> bool {
     instruction.op() == Op::WasmI32Unary
         && I32UnaryOperator::from_tag(instruction.imm()) == Some(I32UnaryOperator::EqualZero)

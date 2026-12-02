@@ -27,6 +27,9 @@ pub(crate) fn stored(
 /// The root a receiver the loop writes reads as, and the register holding it there: the
 /// capture it holds (`captured`), or the register it is copied from right before the callee's
 /// read when the loop never writes that one (`p.m()` with `p` held outside the loop).
+// HAND-WRITTEN [Operation Move; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn rerooted(
     caller: &[WideInstruction],
     read: usize,
@@ -58,6 +61,9 @@ pub(crate) fn rerooted(
 /// The registers whose every definition in `instructions` reads one depth-0 capture slot,
 /// none live at the header: each holds that slot's value at every read, rooted at the slot
 /// (`FieldReceiver::Capture`). A region stores no capture, so the value is its entry's.
+// HAND-WRITTEN [Operation LoadCapture; Operation StoreCapture; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn captured(
     instructions: &[WideInstruction],
     header_live: RegisterSet,

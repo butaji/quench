@@ -119,12 +119,71 @@ impl Lowering<'_, '_> {
         state.proofs.homed.insert(usize::from(result));
     }
 
+    /// The callee register's word, read once: the steps write nothing before a test runs.
+    fn callee_word(&mut self, register: Register) -> ir::Value {
+        self.raw_load(
+            Lane::I64,
+            regions::frame(),
+            self.values.registers_base,
+            register_offset(register),
+        )
+    }
+
+    /// The call-out values every step of a call chain shares: the stop block, the leave site, the context
+    /// and the registers base.
+    fn call_out_values(&mut self) -> (ir::Block, Leave, ir::Value, ir::Value) {
+        (
+            self.call_out_stop(),
+            self.leave_site(),
+            self.values.context,
+            self.values.registers_base,
+        )
+    }
+
+    /// One call step of `site` at `record`: a direct call to `callee`, or the VM's call alone where `callee` is
+    /// `None`. The step's miss is a cold block of its own, which its VM call fills (`CallFrame::call_helper`).
+    fn call_step(
+        &mut self,
+        state: &mut State,
+        site: quench_runtime::staged::Invocation,
+        callee: Option<DirectSite<'_>>,
+        (record, completed, missed, raised): (u32, ir::Block, ir::Block, ir::Block),
+        (stop, leave, context, registers): (ir::Block, Leave, ir::Value, ir::Value),
+    ) {
+        use quench_runtime::staged::{CallOperation, Operation};
+        let miss = cold_block(&mut self.builder);
+        let call = CallSite {
+            callee,
+            record,
+            context,
+            registers,
+            completed,
+            returned: None,
+            missed,
+            raised,
+            stop,
+            leave,
+            initializing: None,
+        };
+        self.step_with(
+            state,
+            frame::Edges::ValueGuarded { miss },
+            Operation::Call(CallOperation::Site(site)),
+            StepWith {
+                site: Some(Site::Call(call)),
+                ..StepWith::default()
+            },
+        );
+    }
     /// A call of a register callee that one of `callees` may be (several direct candidates of the
     /// site): a chain of tests on the callee register, each leading to its candidate's direct call,
     /// and the last to a call by the VM alone. A test's candidate is the one its step guards again,
     /// which holds. Each step gets its own miss block, which its VM call fills (`CallFrame::call_helper`
     /// appends the call to the block it is given, so blocks are not shared). The steps share `completed`,
     /// `missed` and `raised`, and the chain ends at `completed`.
+    // HAND-WRITTEN [Operation Call]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn polymorphic_call(
         &mut self,
         state: &mut State,
@@ -134,20 +193,8 @@ impl Lowering<'_, '_> {
         callees: &[&DirectCallee],
         (completed, missed, raised): (ir::Block, ir::Block, ir::Block),
     ) {
-        use quench_runtime::staged::{CallOperation, Operation};
-        let (stop, leave, context, registers) = (
-            self.call_out_stop(),
-            self.leave_site(),
-            self.values.context,
-            self.values.registers_base,
-        );
-        // The callee register is read once: the steps write nothing before a test runs.
-        let word = self.raw_load(
-            Lane::I64,
-            regions::frame(),
-            self.values.registers_base,
-            register_offset(register),
-        );
+        let values = self.call_out_values();
+        let word = self.callee_word(register);
         let tests: Vec<ir::Block> = callees
             .iter()
             .map(|_| self.builder.create_block())
@@ -156,60 +203,43 @@ impl Lowering<'_, '_> {
         self.goto(tests[0], &[]);
         for (index, &callee) in callees.iter().enumerate() {
             self.builder.switch_to_block(tests[index]);
-            let arm = self.builder.create_block();
             let next = tests.get(index + 1).copied().unwrap_or(fallback);
-            let matched =
-                self.raw_compare_imm(Relation::Equal, word, callee.callee.to_bits() as i64);
-            self.branch_if(matched, (arm, &[]), (next, &[]));
-            self.builder.switch_to_block(arm);
-            let miss = cold_block(&mut self.builder);
-            let call = CallSite {
-                callee: Some(DirectSite::Owned(callee)),
-                record,
-                context,
-                registers,
-                completed,
-                returned: None,
-                missed,
-                raised,
-                stop,
-                leave,
-                initializing: None,
-            };
-            self.step_with(
-                state,
-                frame::Edges::ValueGuarded { miss },
-                Operation::Call(CallOperation::Site(site)),
-                StepWith {
-                    site: Some(Site::Call(call)),
-                    ..StepWith::default()
-                },
-            );
+            let targets = (record, completed, missed, raised);
+            self.polymorphic_test(state, site, targets, values, word, callee, next);
         }
         // No candidate's identity: the VM's call alone, as a site with no direct entry makes it.
         self.builder.switch_to_block(fallback);
-        let miss = cold_block(&mut self.builder);
-        let call = CallSite {
-            callee: None,
-            record,
-            context,
-            registers,
-            completed,
-            returned: None,
-            missed,
-            raised,
-            stop,
-            leave,
-            initializing: None,
-        };
-        self.step_with(
+        self.call_step(
             state,
-            frame::Edges::ValueGuarded { miss },
-            Operation::Call(CallOperation::Site(site)),
-            StepWith {
-                site: Some(Site::Call(call)),
-                ..StepWith::default()
-            },
+            site,
+            None,
+            (record, completed, missed, raised),
+            values,
+        );
+    }
+
+    /// One test of a polymorphic call's chain: the callee `word` against `callee`'s identity, which leads to
+    /// `callee`'s direct call, and otherwise to `next`.
+    fn polymorphic_test(
+        &mut self,
+        state: &mut State,
+        site: quench_runtime::staged::Invocation,
+        targets: (u32, ir::Block, ir::Block, ir::Block),
+        values: (ir::Block, Leave, ir::Value, ir::Value),
+        word: ir::Value,
+        callee: &DirectCallee,
+        next: ir::Block,
+    ) {
+        let arm = self.builder.create_block();
+        let matched = self.raw_compare_imm(Relation::Equal, word, callee.callee.to_bits() as i64);
+        self.branch_if(matched, (arm, &[]), (next, &[]));
+        self.builder.switch_to_block(arm);
+        self.call_step(
+            state,
+            site,
+            Some(DirectSite::Owned(callee)),
+            targets,
+            values,
         );
     }
 
@@ -218,6 +248,9 @@ impl Lowering<'_, '_> {
     /// the identity each arm's record holds, each leading to that arm's direct call, and the last to the VM's call,
     /// which binds the record of the function it reaches (`rebind_ahead_call`). As `polymorphic_call`, with identities
     /// read from the records rather than known when the body compiles. The last arm's guard is the last test.
+    // HAND-WRITTEN [Operation Call]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn closed_set_call(
         &mut self,
         state: &mut State,
@@ -227,98 +260,86 @@ impl Lowering<'_, '_> {
         arms: &[ProvenCall],
         (completed, missed, raised): (ir::Block, ir::Block, ir::Block),
     ) {
-        use quench_runtime::staged::{CallOperation, Operation};
-        let (stop, leave, context, registers) = (
-            self.call_out_stop(),
-            self.leave_site(),
-            self.values.context,
-            self.values.registers_base,
-        );
-        let word = self.raw_load(
-            Lane::I64,
-            regions::frame(),
-            self.values.registers_base,
-            register_offset(register),
-        );
+        let values = self.call_out_values();
+        let word = self.callee_word(register);
         // A record is bound by the VM's call, which runs between this body's runs and inside its calls out: read it at each test.
         let record_flags = regions::flags(quench_runtime::staged::Region::EntryCell.mutable());
         if quench_runtime::trace::Channel::AotLanes.on() {
-            eprintln!(
-                "aot-lanes: function {} closed-set call at record {record}: arms {:?}",
-                self.inputs.function_id,
-                arms.iter().map(|arm| arm.function).collect::<Vec<_>>()
-            );
+            self.trace_closed_set(record, arms);
         }
         let Some((&last, tested)) = arms.split_last() else {
             return;
         };
+        let targets = (completed, missed, raised);
         for &arm in tested {
-            let at =
-                crate::symbol_words::symbol_address(&mut self.builder, arm.record.0, arm.record.1);
-            let identity = self.raw_load(
-                Lane::I64,
-                record_flags,
-                at,
-                std::mem::offset_of!(quench_bjit::call_record::CallRecord, callee) as i32,
-            );
-            let matched = self.raw_compare(Relation::Equal, word, identity);
-            let (taken, next) = (self.builder.create_block(), self.builder.create_block());
-            self.branch_if(matched, (taken, &[]), (next, &[]));
-            self.builder.switch_to_block(taken);
-            let miss = cold_block(&mut self.builder);
-            let call = CallSite {
-                callee: Some(DirectSite::Proven(arm)),
-                record,
-                context,
-                registers,
-                completed,
-                returned: None,
-                missed,
-                raised,
-                stop,
-                leave,
-                initializing: None,
-            };
-            self.step_with(
+            self.closed_set_test(
                 state,
-                frame::Edges::ValueGuarded { miss },
-                Operation::Call(CallOperation::Site(site)),
-                StepWith {
-                    site: Some(Site::Call(call)),
-                    ..StepWith::default()
-                },
+                site,
+                record,
+                (word, record_flags),
+                arm,
+                targets,
+                values,
             );
-            self.builder.switch_to_block(next);
         }
         // The last arm's own identity guard is the chain's last test: its miss is the VM's call, which binds the record
         // of whichever function of the set it reaches (`rebind_ahead_call`), as a one-target call's miss does.
-        let miss = cold_block(&mut self.builder);
-        let call = CallSite {
-            callee: Some(DirectSite::Proven(last)),
-            record,
-            context,
-            registers,
-            completed,
-            returned: None,
-            missed,
-            raised,
-            stop,
-            leave,
-            initializing: None,
-        };
-        self.step_with(
+        self.call_step(
             state,
-            frame::Edges::ValueGuarded { miss },
-            Operation::Call(CallOperation::Site(site)),
-            StepWith {
-                site: Some(Site::Call(call)),
-                ..StepWith::default()
-            },
+            site,
+            Some(DirectSite::Proven(last)),
+            (record, completed, missed, raised),
+            values,
+        );
+    }
+
+    /// One test of a closed-set call's chain: the callee `word` against `arm`'s identity, which leads to `arm`'s call
+    /// (`Some(DirectSite::Proven(arm))`), and otherwise to the next test.
+    fn closed_set_test(
+        &mut self,
+        state: &mut State,
+        site: quench_runtime::staged::Invocation,
+        record: u32,
+        (word, record_flags): (ir::Value, ir::MemFlagsData),
+        arm: ProvenCall,
+        (completed, missed, raised): (ir::Block, ir::Block, ir::Block),
+        values: (ir::Block, Leave, ir::Value, ir::Value),
+    ) {
+        let at = crate::symbol_words::symbol_address(&mut self.builder, arm.record.0, arm.record.1);
+        let identity = self.raw_load(
+            Lane::I64,
+            record_flags,
+            at,
+            std::mem::offset_of!(quench_bjit::call_record::CallRecord, callee) as i32,
+        );
+        let matched = self.raw_compare(Relation::Equal, word, identity);
+        let (taken, next) = (self.builder.create_block(), self.builder.create_block());
+        self.branch_if(matched, (taken, &[]), (next, &[]));
+        self.builder.switch_to_block(taken);
+        self.call_step(
+            state,
+            site,
+            Some(DirectSite::Proven(arm)),
+            (record, completed, missed, raised),
+            values,
+        );
+        self.builder.switch_to_block(next);
+    }
+
+    /// Prints the arms of a closed-set call at `record`, when the `AotLanes` trace channel is on.
+    fn trace_closed_set(&self, record: u32, arms: &[ProvenCall]) {
+        eprintln!(
+            "aot-lanes: function {} closed-set call at record {record}: arms {:?}",
+            self.inputs.function_id,
+            arms.iter().map(|arm| arm.function).collect::<Vec<_>>()
         );
     }
 
     /// The activation completes with `register`, by the staged return (`Frame::ret`) at the
     /// record that completes it (`LaneExit::Returned`). Never falls through.
+    // HAND-WRITTEN [Operation Return]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn return_register(
         &mut self,
         state: &mut State,
@@ -493,6 +514,9 @@ impl Lowering<'_, '_> {
 
     /// The receiver register of the first read of the loop `(header, back)`, where it closes by a jump over no call
     /// marker and starts with a plain named read.
+    // HAND-WRITTEN [Operation GetField; Operation Jump; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn latch_receiver(
         &self,
         instructions: &[WideInstruction],
@@ -557,16 +581,32 @@ impl Lowering<'_, '_> {
         };
         // Alternative markers add edges beyond the bytecode Nop transfer.
         // Keep their canonical lowering until this analysis models those edges.
-        if self
-            .inputs
+        if self.alternative_in_span(header, back) {
+            return;
+        }
+        self.refine_int32(initial, instructions, boundaries, (header, back), own_shape);
+        self.refine_numbers(initial, instructions, boundaries, (header, back), own_shape);
+    }
+
+    /// Whether an alternative marker lies in `header..=back`.
+    fn alternative_in_span(&self, header: usize, back: usize) -> bool {
+        self.inputs
             .unit
             .markers
             .iter()
             .zip(&self.inputs.unit.frames)
             .any(|(pc, frame)| (header..=back).contains(pc) && frame.alternative.is_some())
-        {
-            return;
-        }
+    }
+
+    /// Refines the loop's facts with its int32 candidates, when they hold across the loop.
+    fn refine_int32(
+        &mut self,
+        initial: &mut [Type],
+        instructions: &[WideInstruction],
+        boundaries: &BitSet,
+        (header, back): (usize, usize),
+        own_shape: &dyn Fn(usize) -> Option<(Register, u32)>,
+    ) {
         let candidates = self.int32_candidates(initial, instructions, boundaries, (header, back));
         if let Some(facts) = super::super::facts::inductive_int32(
             initial,
@@ -583,6 +623,17 @@ impl Lowering<'_, '_> {
         ) {
             self.analysis.facts = facts;
         }
+    }
+
+    /// Refines the loop's facts with its number candidates, when they hold across the loop.
+    fn refine_numbers(
+        &mut self,
+        initial: &mut [Type],
+        instructions: &[WideInstruction],
+        boundaries: &BitSet,
+        (header, back): (usize, usize),
+        own_shape: &dyn Fn(usize) -> Option<(Register, u32)>,
+    ) {
         let numbers = self.number_candidates(initial, instructions, boundaries, (header, back));
         if !numbers.is_empty()
             && let Some(facts) = super::super::facts::inductive(
@@ -756,7 +807,7 @@ impl Lowering<'_, '_> {
         {
             return true;
         }
-        let Some(mut register) = operand.register_index() else {
+        let Some(register) = operand.register_index() else {
             return false;
         };
         if self
@@ -775,6 +826,12 @@ impl Lowering<'_, '_> {
         {
             return true;
         }
+        self.int32_through_copies(pc, register, boundaries)
+    }
+
+    /// Whether `register`, read at `pc`, is a copy of a hoisted int32 read: the walk back through the copies
+    /// before `pc` ends at the instruction that defines the hoisted register.
+    fn int32_through_copies(&self, pc: usize, mut register: Register, boundaries: &BitSet) -> bool {
         for at in (0..pc).rev() {
             if boundaries.contains(at + 1) || self.inputs.unit.markers.contains(&at) {
                 return false;
@@ -810,6 +867,9 @@ impl Lowering<'_, '_> {
     /// A capture may choose the same checked integer view as a bitwise use, or
     /// as the already-proved integer on the other side of a Number relation.
     /// This selects an entry guard; it does not prove the capture's type.
+    // HAND-WRITTEN [Operation Move]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn capture_int32_use(&self, pc: usize, boundaries: &BitSet) -> bool {
         let mut aliases: BitSet = BitSet::with_capacity(usize::from(self.inputs.unit.registers));
         aliases.insert(usize::from(
@@ -877,6 +937,9 @@ impl Lowering<'_, '_> {
     /// Whether an enclosing loop's entry hoisted the capture read at `pc` already (its body holds
     /// this loop's, so the read is invariant there too): reading it again at each entry here would
     /// be a helper call inside the outer loop, spilling every value live across it.
+    // HAND-WRITTEN [Operation LoadCapture]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn hoisted_by_enclosing_loop(&self, pc: usize, owner: Option<Register>) -> bool {
         owner.is_none()
             && matches!(

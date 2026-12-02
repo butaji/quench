@@ -44,6 +44,9 @@ impl Lowering<'_, '_> {
 
 /// The operator of an instruction an int32 operand can decide: a compare-and-jump's, or a numeric
 /// binary's (`None` for any other).
+// HAND-WRITTEN [Meaning NumericBinary; Operation CompareJump; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn int32_operator(instruction: WideInstruction) -> Option<u32> {
     match () {
         _ if matches!(

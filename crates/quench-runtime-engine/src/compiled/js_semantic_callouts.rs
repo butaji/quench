@@ -94,6 +94,9 @@ pub(super) unsafe fn js_semantic_callout<const SINGLE_OPERATION: bool, const OPC
 /// `js_semantic_callout`'s body, with the operation its opcode resolved (`None` for the dynamic entry).
 #[cfg(feature = "native-execution")]
 #[inline(never)]
+// HAND-WRITTEN [Operation LoadCapture; Operation SetField]
+// Why: resolves the LoadCapture and SetField operations by hand inside the callout before running the native code.
+// Delete by: the callout should run the staged decode of its row, with the operation supplied by the row rather than matched here.
 pub unsafe fn js_semantic_callout_with<const SINGLE_OPERATION: bool>(
     operation: Option<StaticJsOperation>,
     context: *mut CallContext,

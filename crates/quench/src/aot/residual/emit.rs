@@ -191,6 +191,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .or_default() += 1;
     }
 
+    // HAND-WRITTEN [op JumpBinaryFalse; dispatches per opcode or row]
+    // Why: chooses folded, row or fallback emission by hand for each instruction, instead of asking the row.
+    // Delete by: the emit projection of the staged row, through the emit driver (compiled/emit_machine), should choose the path.
     fn instruction(&mut self, pc: usize) -> Result<(), String> {
         self.at = pc;
         let state = self.state(pc)?;
@@ -283,7 +286,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
             // A closure, or `null`, joined into a closure set takes the set's word; `undefined` joined into an object kind its own.
             if (matches!(want, Val::Closures(..))
                 || matches!((have, want), (Val::Undefined, Val::Nullish(_)))
-                || (matches!(want, Val::Optional(..)) && absent(have)))
+                || (matches!(want, Val::Optional(..)) && absent(have))
+                || matches!((have, want), (Val::Bool(_), Val::Boolean))
+                || (*want == Val::Str && have.string()))
                 && have != want
             {
                 let held = self.read(slot, have);
@@ -455,11 +460,27 @@ impl<'a, 'f> Emitter<'a, 'f> {
         // `undefined` an object kind joins is its word (`register_emit::UNDEFINED_WORD`, `Val::Nullish`).
         if matches!((have, want), (Val::Undefined, Val::Nullish(_))) {
             let word = super::register_emit::UNDEFINED_WORD;
-            return Ok(Held::Pointer(code::constant(self.b, self.module.pointer, word)));
+            return Ok(Held::Pointer(code::constant(
+                self.b,
+                self.module.pointer,
+                word,
+            )));
         }
         // `undefined` or `null` an int32 kind joins is NaN (`Val::Optional`).
         if matches!(want, Val::Optional(..)) && absent(have) {
             return Ok(Held::Number(code::number(self.b, f64::NAN), RANK_NUMBER));
+        }
+        // A boolean the build knows, joined with others, is its byte.
+        if let (Val::Bool(value), Val::Boolean) = (have, want) {
+            return Ok(Held::Boolean(code::constant(
+                self.b,
+                types::I8,
+                i64::from(*value),
+            )));
+        }
+        // A string joined with others is its string value.
+        if *want == Val::Str && have.string() {
+            return super::print::string(self, held, have).map(Held::Pointer);
         }
         if !matches!(want, Val::Closures(..)) {
             return Ok(held);
@@ -578,6 +599,19 @@ impl<'a, 'f> Emitter<'a, 'f> {
     ) -> Result<ClosedPlans, String> {
         if let Some(part) = self.part_plan(state, instruction)? {
             return Ok(part);
+        }
+        // `!x` the build does not know: the truthiness row over the operand's byte or word (`ops::unary`).
+        if instruction.op().immediate_role() == ImmediateRole::UnaryOperator
+            && instruction.unary_operator() == oxc_ast::ast::UnaryOperator::LogicalNot as u32
+            && self
+                .after(pc)?
+                .get(usize::from(instruction.result_register()))
+                == Some(&Val::Boolean)
+        {
+            return Ok(ClosedPlans {
+                generic: true,
+                ..ClosedPlans::default()
+            });
         }
         let Some(decoded) = Operation::<u64, ()>::number_of(instruction) else {
             return Ok(ClosedPlans::default());
@@ -874,6 +908,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::Join(site) => self.join(state, site, receiver, window),
             Val::MathFunction(index) => self.math_call(state, index, window),
             Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
+            // `charCodeAt` of a Static text at a Static index: the code unit the analysis folded (`ops::call`).
+            Val::CharCodeAt => match self.after(pc)?.get(usize::from(site.result)) {
+                Some(Val::Int(unit)) if unit.min == unit.max => Ok(Held::Number(
+                    code::constant(self.b, types::I32, i64::from(unit.min)),
+                    RANK_INT32,
+                )),
+                kind => Err(format!("a charCodeAt of {kind:?}")),
+            },
             // `String(value)`: the value captured as its text's one part (`ops::call`).
             Val::Constructor(kinds::Intrinsic::String) => {
                 if window.count > 0 {
@@ -994,34 +1036,17 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (Held::Number(value, from), Some(rank)) => {
                 (Edge::ArrayPushNumber, self.widen(value, from, rank))
             }
+            // A string: its string value's word (`print::string`).
+            (held, None) if values == Val::Str => (Edge::ArrayPush, super::print::string(self, held, &kind)?),
             (Held::Pointer(value), None) if values.is_pointer() => (Edge::ArrayPush, value),
-            // A string: its text built into arena bytes, and a record of their address and length pushed.
-            (_, None) if values == Val::Bytes => {
-                let pointer = self.module.pointer;
-                self.edge_call(Edge::TextBegin, &[]);
-                super::print::print(self, super::print::Sink::Text, usize::from(window.base), &kind)?;
-                let length_at = self.length_slot();
-                let bytes = self.edge_call(Edge::TextEnd, &[length_at])[0];
-                let length = code::slot_word(self.b, pointer, length_at);
-                let record = self.allocate(self.at, STRING_WORDS * super::heap::FIELD_BYTES);
-                for (word, value) in [bytes, length].into_iter().enumerate() {
-                    quench_layers::engine::closed::field_write(
-                        self.b,
-                        record,
-                        sealed::Place::word(word, sealed::Held::Word),
-                        value,
-                    );
-                }
-                (Edge::ArrayPush, record)
-            }
             _ => return Err(format!("a push of {kind:?} to values of {values:?}")),
         };
         let length = self.edge_call(edge, &[array, word])[0];
         Ok(Held::Number(length, kinds::RANK_INT32))
     }
 
-    /// `array.join(separator)` of a growing array of strings (`ops::call`): each string's bytes, the separator's
-    /// before every one past the first, written by the text rows into one string's arena bytes.
+    /// `array.join(separator)` of a growing array of strings (`ops::call`): each string value's bytes, the
+    /// separator's before every one past the first, written by the text rows into one string value (`Val::Str`).
     fn join(
         &mut self,
         state: &[Val],
@@ -1037,7 +1062,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 other => return Err(format!("a join with {other:?}")),
             },
         };
-        if self.module.analysis.facts.grown(site) != Some(&Val::Bytes) {
+        if self.module.analysis.facts.grown(site) != Some(&Val::Str) {
             return Err("a join of an array of no strings".into());
         }
         let Held::Pointer(array) = self.read(usize::from(receiver), &kinds::register(state, receiver)?) else {
@@ -1065,14 +1090,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.edge_call(Edge::TextBytes, &[separator_bytes, between]);
         let at = quench_layers::engine::closed::element(self.b, values, index);
         let string = quench_layers::engine::closed::field_read(self.b, at, word(0));
-        let [bytes, count] = [0, 1].map(|at| quench_layers::engine::closed::field_read(self.b, string, word(at)));
+        let count = quench_layers::engine::closed::field_read(self.b, string, word(0));
+        let bytes = code::string_bytes(self.b, string);
         self.edge_call(Edge::TextBytes, &[bytes, count]);
         let next = code::incremented(self.b, index);
         code::jump(self.b, head, &[next]);
         self.b.switch_to_block(done);
-        let length_at = self.length_slot();
-        let bytes = self.edge_call(Edge::TextEnd, &[length_at])[0];
-        Ok(Held::Bytes(bytes, code::slot_word(self.b, pointer, length_at)))
+        Ok(Held::Pointer(self.edge_call(Edge::TextString, &[])[0]))
     }
 
     pub(super) fn piece(&mut self, key: Key) -> ir::Value {
@@ -1080,9 +1104,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.b.use_var(var)
     }
 }
-
-/// The words of a string an array holds: its bytes' address and their length (`Emitter::push`).
-const STRING_WORDS: usize = 2;
 
 /// Which instructions start a block: the first, and each a jump reaches other than by falling
 /// through from an instruction that only falls through.

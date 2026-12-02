@@ -150,6 +150,9 @@ fn body_work(loops: &Loops, span: u64, ir: usize) -> u64 {
 }
 
 /// `body_required_taken` at the costs of `tiers`; under `tier-stress` none.
+// HAND-WRITTEN [branches per tier]
+// Why: branches on the admits-all flag and the base tier run to decide a body's taken cost by hand.
+// Delete by: route through tier_model::pick so the tier choice comes from the tier model, not local branches.
 pub(crate) fn body_taken(tiers: &Tiers, span: u64, ir: usize, unplanned: bool) -> u64 {
     if tiers.admits_all {
         return 0;
@@ -211,6 +214,9 @@ pub(crate) fn ultra_ahead_of_base(
 /// construction, so the default never costs more than b-jit: the loop takes u-jit only once its
 /// native iterations reach the point where the u-jit compile is repaid over the stencil region
 /// (`promotion_taken`), counted in compiled code, not guessed from the interpreter's jumps.
+// HAND-WRITTEN [branches per tier]
+// Why: branches per tier by testing the base stencil regions and the tier list before the promotion test.
+// Delete by: route through tier_model::pick so the base region decision comes from the tier model.
 pub(crate) fn base_region(tiers: &Tiers, span: u64, native: u64) -> bool {
     use crate::compiled::admission::{
         Tier, stencil_regions as base_regions, tier_runs as tiers_allowed,

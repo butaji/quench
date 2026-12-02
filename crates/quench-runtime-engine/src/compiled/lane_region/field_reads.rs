@@ -43,6 +43,9 @@ fn held_slot_type(
 }
 
 /// The slot type every load of `instruction`'s plain field read observed, where they agree.
+// HAND-WRITTEN [Operation GetField; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn agreed_slot_type(
     program: &ResidualProgram,
     fields: &FieldSites,
@@ -100,6 +103,9 @@ impl Lowering<'_, '_> {
 
     /// Whether a reached instruction reads or stores a named field: only then does the body
     /// look at the receiver's record and the property arena at entry.
+    // HAND-WRITTEN [Meaning NamedFieldAccess]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn accesses_fields(&self, instructions: &[WideInstruction]) -> bool {
         instructions.iter().enumerate().any(|(pc, instruction)| {
             self.analysis.facts.reached(pc)

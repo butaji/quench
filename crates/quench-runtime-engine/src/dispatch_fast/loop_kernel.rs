@@ -83,6 +83,9 @@ fn pass(shape: &Shape) -> Option<recur::Recurrence> {
 /// the backedge; a register the masks do not cover stays.
 /// `false` where a register the body writes under a branch only (`Shape::guarded`) may be live
 /// past the loop, or no masks say: such a loop has no kernel.
+// HAND-WRITTEN [Meaning CompareJump]
+// Why: scans for CompareJump meanings by hand to find loop exits and prune dead temps from the kernel shape.
+// Delete by: a loop exit query on the staged row (staged/control.rs) should give the exits, replacing this scan.
 fn drop_dead_temps(
     shape: &mut Shape,
     decoded: &[WideInstruction],
@@ -122,6 +125,9 @@ fn drop_dead_temps(
 /// A register scalar of `shape` that every definition in the function loads with a non-number
 /// constant (`a === "abc"` in the body): the kernel runs on numbers, so every entry would decline,
 /// and an installed kernel costs the view its int kinds and proven loop step (`int_kinds`).
+// HAND-WRITTEN [Meaning LoadConst]
+// Why: tests each LoadConst record for a non-number constant by hand to reject the register as a scalar.
+// Delete by: a number-kind fact minted at publish should mark the constant, and the staged LoadConst row answers the question.
 fn never_number_scalar(
     shape: &Shape,
     decoded: &[WideInstruction],
@@ -271,6 +277,9 @@ fn register(kernel: &LoopKernel) -> Option<u16> {
 /// Gives each loop that has a kernel its kernel record (`loop_kernel_head`) on the loop's test
 /// record. Runs after every other pass: the kernel keeps the record's final handler and
 /// leaves the record's operand to it.
+// HAND-WRITTEN [Operation Jump]
+// Why: matches the Jump Operation by hand to find each loop's backedge before installing its kernel record.
+// Delete by: a backedge fact minted at publish should name each loop, so a staged Jump row query replaces this decode.
 pub(crate) fn install_loop_kernels(
     decoded: &[WideInstruction],
     constants: &[Value],

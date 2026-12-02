@@ -261,6 +261,9 @@ impl Emitter {
     /// `continuation`. An exit-only operation and a nested field lookup keep the operands the lowering reads in place
     /// (`lane_kept`).
     #[allow(clippy::too_many_arguments)]
+    // HAND-WRITTEN [op Return]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn emit_inlined(
         &mut self,
         instruction: WideInstruction,
@@ -319,6 +322,9 @@ fn origin_of(frame: Option<usize>, pc: u32) -> Origin {
 /// an exit-only operation (`inlinable`), whose registers rename for the analyses as the lowering leaves at it and
 /// recovery runs the callee's own instruction, a construction, and a nested field lookup, whose site keeps its base
 /// (`site_field_read`) so only its result renames; none for an instruction that returns its result but such a lookup.
+// HAND-WRITTEN [Operation LoadName; lane handler]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn lane_kept(
     instruction: WideInstruction,
     register: &dyn Fn(Register) -> Register,

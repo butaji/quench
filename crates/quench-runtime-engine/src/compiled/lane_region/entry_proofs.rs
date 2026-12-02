@@ -146,6 +146,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Admits the invariant receivers and callees of the unit's inlined calls at entry.
+    // HAND-WRITTEN [Operation Move; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn admit_entry_calls(
         &mut self,
         instructions: &[WideInstruction],
@@ -352,6 +355,9 @@ impl Lowering<'_, '_> {
         match () {
             _ if matches!(
                 crate::compiled::performed(instruction),
+                // HAND-WRITTEN [Operation GetField]
+                // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+                // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
                 Some(quench_runtime::staged::Operation::GetField { .. })
             ) =>
             {
@@ -359,6 +365,9 @@ impl Lowering<'_, '_> {
             }
             _ if matches!(
                 crate::compiled::decoded(instruction),
+                // HAND-WRITTEN [Operation SetField]
+                // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+                // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
                 Some(quench_runtime::staged::Operation::SetField { .. })
             ) =>
             {
@@ -371,6 +380,9 @@ impl Lowering<'_, '_> {
 
     /// The type the run stores through the field cache `site` of `instruction` at `pc`: the stored register's type, or
     /// `ANY` through an inlined `this` write's sink, else none.
+    // HAND-WRITTEN [Operation SetField]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn site_write_domain(
         &self,
         pc: usize,
@@ -453,6 +465,9 @@ impl Lowering<'_, '_> {
 
     /// The atoms of the field stores a unit makes: its `SetField`s, and the sinks of its
     /// `GetField`s on the current receiver, in instruction order.
+    // HAND-WRITTEN [Operation GetField; Operation SetField; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn stored_field_atoms(&self, instructions: &[WideInstruction]) -> Vec<Atom> {
         instructions
             .iter()
@@ -509,6 +524,9 @@ impl Lowering<'_, '_> {
 
     /// The register (or `unit.registers` for `this`) whose object the field access at `pc` reads or
     /// writes, where `instruction` is one.
+    // HAND-WRITTEN [Operation GetField; Operation SetField; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn field_owner(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
         let count = usize::from(self.inputs.unit.registers);
         match () {

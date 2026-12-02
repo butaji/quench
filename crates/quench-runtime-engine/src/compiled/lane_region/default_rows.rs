@@ -8,6 +8,9 @@ use crate::ext_traits::*;
 impl Lowering<'_, '_> {
     /// An instruction no specialized arm made: a Number row by its staged definition (`number_row`), any
     /// other a leave at its record. Whether control falls through.
+    // HAND-WRITTEN [Operation Return; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(crate) fn unlowered(
         &mut self,
         state: &mut State,
@@ -39,6 +42,9 @@ impl Lowering<'_, '_> {
 
     /// The staged Number row of `instruction` (`~x` decodes to `BitwiseNot`) where no arm above made it: its
     /// own definition on the emit stage, over registers the unit holds, leaving at the record where it misses.
+    // HAND-WRITTEN [Operation Number]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn number_row(
         &self,
         instruction: WideInstruction,

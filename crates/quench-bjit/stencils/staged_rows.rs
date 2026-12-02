@@ -43,6 +43,9 @@ fn number<const KIND: u8>(frame: &mut Places, operation: NumberOperation, _: Kin
 
 /// The Number relation a value-form relation row of code `kind` computes: the staged relation's own variant, the one
 /// table the operator rows define (`vm/operations/number_rows.rs`).
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: maps a relation kind byte to its NumberRelation by hand, choosing the comparison each relation stencil runs.
+// Delete by: the staged relation row carries its NumberRelation, so a row query in staged/numeric.rs reads it and this byte map goes.
 const fn value_relation_of(kind: u8) -> NumberRelation {
     match kind {
         STAGED_RELVAL_LT => NumberRelation::LessThan,
@@ -59,6 +62,9 @@ const fn value_relation_of(kind: u8) -> NumberRelation {
 /// divisor's NaN, a negative dividend's `-0`) and for a double: the binary64 remainder is libm's
 /// `fmod`, a call a stencil cannot hold, so the VM's step takes the row then.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: builds the Remainder number operation by hand with its operands and int32 domain instead of reading them off the row.
+// Delete by: decode the Remainder row from the instruction and let its staged step run it; the stencil should only instantiate that row.
 pub(crate) fn remainder_row<const D: u8, const A: u8, const B: u8>(mut frame: Places) -> Out {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
     let remainder = NumberOperation::Remainder {
@@ -80,6 +86,9 @@ pub(crate) fn remainder_row<const D: u8, const A: u8, const B: u8>(mut frame: Pl
 /// A relation as a value (`Binary` of `<`, `<=`, `>`, `>=`, `==`, `!=`): its Boolean into the destination
 /// (`NumberOperation::RelationValue`). The destination is a frame slot (a Boolean is no int word).
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: builds the RelationValue number operation per relation and domain by hand, picking the comparison for its stencil.
+// Delete by: a relation query on the staged RelationValue row (staged/numeric.rs) answers the domain and relation, replacing this closure.
 pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B: u8>(
     mut frame: Places,
 ) -> Out {
@@ -120,6 +129,9 @@ pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B:
 /// `~` of the operand into the destination as an int32 (`NumberOperation::BitwiseNot`); a Number that is no
 /// int32 leaves.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: builds the BitwiseNot number operation over the left operand by hand, fixing its domain at the stencil.
+// Delete by: decode the BitwiseNot row from the instruction so the staged number row owns the operand and domain choice.
 pub(crate) fn bitwise_not_row(mut frame: Places) -> Out {
     let done = number(
         &mut frame,
@@ -132,9 +144,15 @@ pub(crate) fn bitwise_not_row(mut frame: Places) -> Out {
     finish(frame, done)
 }
 
+// HAND-WRITTEN [Operation InitializeLocal]
+// Why: names the InitializeLocal operation by hand to write the deleted marker into a local slot for its stencil.
+// Delete by: decode the InitializeLocal row from the instruction instead of constructing it, so the staged row owns the slot write.
 /// `InitializeTdz` of local slot `hole 1` (`Operation::InitializeLocal`): the slot takes the deleted marker. The
 /// row reads no operand place, so it is instantiated over `(MEM, MEM, MEM)` only.
 #[inline(always)]
+// HAND-WRITTEN [Operation InitializeLocal]
+// Why: runs the local slot write by hand through a fixed zero hole concrete stage, bypassing the row's own staged step.
+// Delete by: the staged step of the InitializeLocal row should drive the write, with this stencil reduced to instantiating it over memory holes.
 pub(crate) fn initialize_local_row(mut frame: Places) -> Out {
     let slot = hole::<HOLE_A>() as u16;
     let done = matches!(
@@ -148,9 +166,15 @@ pub(crate) fn initialize_local_row(mut frame: Places) -> Out {
     finish(frame, done)
 }
 
+// HAND-WRITTEN [Operation RequireObjectCoercible]
+// Why: names the RequireObjectCoercible operation to test for null or undefined by hand, picking continue or leave.
+// Delete by: a nullish query on the staged RequireObjectCoercible row (staged/) answers the test, not this stencil.
 /// `RequireObjectCoercible` of the operand (`Operation::RequireObjectCoercible`): continues where the operand is
 /// neither `null` nor `undefined` (it writes nothing); a nullish operand leaves for the helper step, which raises.
 #[inline(always)]
+// HAND-WRITTEN [Operation RequireObjectCoercible]
+// Why: passes the operand register into the value helper by hand, so the stencil decides the nullish leave itself.
+// Delete by: the staged row should own the nullish exit; the stencil keeps only the continue path through its finish call.
 pub(crate) fn coercible_row(mut frame: Places) -> Out {
     let done = matches!(
         step_value_of::<{ op_kind::REQUIRE_OBJECT_COERCIBLE }, _, _>(
@@ -163,9 +187,15 @@ pub(crate) fn coercible_row(mut frame: Places) -> Out {
     finish(frame, done)
 }
 
+// HAND-WRITTEN [Operation Void]
+// Why: names the Void operation to write undefined into the destination by hand for the stencil.
+// Delete by: decode the Void row from the instruction; the undefined constant should come from the staged row through Places.
 /// `void` of anything into the destination (`Operation::Void`, `undefined` as the constant). The destination is a
 /// frame slot (`undefined` is no int word). Needs `Places::constant` to answer the constant (places.rs).
 #[inline(always)]
+// HAND-WRITTEN [Operation Void]
+// Why: runs the generic step on a fixed zero hole concrete stage and tests for a value, bypassing the row's staged step.
+// Delete by: the staged step of the Void row should own this, with the stencil reduced to instantiating the row over its holes.
 pub(crate) fn void_row(mut frame: Places) -> Out {
     let done = matches!(
         step_generic_of::<{ op_kind::VOID }, _, _>(
@@ -178,10 +208,16 @@ pub(crate) fn void_row(mut frame: Places) -> Out {
     finish(frame, done)
 }
 
+// HAND-WRITTEN [Operation Equality]
+// Why: builds the Equality operation by hand with its strict and negated flags, deciding which operand pairs stay on the stencil.
+// Delete by: an operand pair fact minted at decode replaces the flag and pair choice here, and the staged Equality row owns the rest.
 /// The value-form equality of the two operands (`Operation::Equality`), negated where `NEGATED`: the Boolean where the
 /// two words decide it (`generic::decide`); any other pair (a string, a BigInt, an object) leaves for the VM.
 /// The destination is a frame slot.
 #[inline(always)]
+// HAND-WRITTEN [Operation Equality]
+// Why: chooses the register operands and runs the generic equality step by hand for each STRICT and NEGATED variant.
+// Delete by: decode the Equality row from the instruction so this stencil only instantiates the row for each variant.
 pub(crate) fn equality_row<const STRICT: bool, const NEGATED: bool>(mut frame: Places) -> Out {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
     let done = matches!(
@@ -203,6 +239,9 @@ pub(crate) fn equality_row<const STRICT: bool, const NEGATED: bool>(mut frame: P
 
 /// The staged row of code `KIND` over the places `D`, `A`, `B`.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: dispatches each stencil kind to its hand-written row by a const if-chain on the kind byte, choosing the row per opcode.
+// Delete by: the stage dispatch in staged/stage.rs should pick the row from the staged row itself, not from this kind byte chain.
 pub(crate) fn run<const KIND: u8, const D: u8, const A: u8, const B: u8>(s: S) -> Out {
     if const { KIND == STAGED_REMAINDER } {
         remainder_row::<D, A, B>(Places::new::<D, A, B>(s))

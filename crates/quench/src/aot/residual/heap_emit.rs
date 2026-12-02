@@ -501,7 +501,11 @@ impl Emitter<'_, '_> {
         let value = kinds::register(state, instruction.register_a())?;
         let holds = match (value.held_rank(), field.held_rank()) {
             (Some(from), Some(to)) => from <= to,
-            (None, None) => value.is_pointer() && field.is_pointer(),
+            (None, None) => {
+                (value.is_pointer() && field.is_pointer())
+                    || (matches!(value, Val::Boolean | Val::Bool(_)) && field == Val::Boolean)
+                    || (value.string() && field == Val::Str)
+            }
             // `undefined` or `null` in an int32-or-absent field is its NaN (`absent_store`).
             _ => super::emit::absent(&value) && matches!(field, Val::Optional(..)),
         };
@@ -511,18 +515,20 @@ impl Emitter<'_, '_> {
         Ok(StoreAt::Sealed(place))
     }
 
-    /// The register a named store writes `undefined` or `null` from into an int32-or-absent field (`Val::Optional`),
-    /// and NaN, the word the field holds it as: the store's row reads that word for the register (`Homes::read`).
-    pub(super) fn absent_store(
+    /// The register a named store writes from into a field that holds its value in another form, and that form's
+    /// word and representation: `undefined` or `null` in an int32-or-absent field (`Val::Optional`) is NaN, a string
+    /// in a field of strings (`Val::Str`) its string value. The store's row reads that word for the register
+    /// (`Homes::read`).
+    pub(super) fn converted_store(
         &mut self,
         state: &[Val],
         instruction: WideInstruction,
-    ) -> Result<Option<(usize, ir::Value)>, String> {
+    ) -> Result<Option<(usize, ir::Value, Rep)>, String> {
         if !instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
             return Ok(None);
         }
         let value = kinds::register(state, instruction.register_a())?;
-        if !super::emit::absent(&value) {
+        if !super::emit::absent(&value) && !(value.string() && value != Val::Str) {
             return Ok(None);
         }
         let target = match super::heap::written_object(instruction) {
@@ -533,9 +539,20 @@ impl Emitter<'_, '_> {
             return Ok(None);
         }
         let (_, field) = self.field_of(&target, instruction.atom_index())?;
-        Ok(matches!(field, Val::Optional(..)).then(|| {
-            (usize::from(instruction.register_a()), code::number(self.b, f64::NAN))
-        }))
+        let register = instruction.register_a();
+        Ok(match field {
+            Val::Optional(..) => Some((
+                usize::from(register),
+                code::number(self.b, f64::NAN),
+                Rep::Float64,
+            )),
+            Val::Str => {
+                let held = self.read(usize::from(register), &value);
+                let string = super::print::string(self, held, &value)?;
+                Some((usize::from(register), string, Rep::Word))
+            }
+            _ => None,
+        })
     }
 
     /// A construction of a known function: an object of its class from the arena, which the
@@ -572,7 +589,12 @@ impl Emitter<'_, '_> {
             .into_iter()
             .flatten()
             .filter_map(|atom| facts.field(class, *atom))
-            .map(|(index, kind)| (self.module.analysis.field_offset(class, index), kind.clone()))
+            .map(|(index, kind)| {
+                (
+                    self.module.analysis.field_offset(class, index),
+                    kind.clone(),
+                )
+            })
             .collect::<Vec<_>>();
         for (offset, kind) in defaults {
             let null = code::constant(self.b, self.module.pointer, 0);
@@ -704,7 +726,9 @@ impl Emitter<'_, '_> {
             patchable: false,
         });
         // A call whose callee raises nothing (`kinds::FunctionKinds::throws`) needs no handler record.
-        let handler = self.handler(self.at).filter(|_| callee.throws != Val::Unset);
+        let handler = self
+            .handler(self.at)
+            .filter(|_| callee.throws != Val::Unset);
         let result = match handler {
             Some(handler) => self.protected_call(callee_ref, &arguments, handler)?,
             None => code::call(self.b, callee_ref, &arguments),

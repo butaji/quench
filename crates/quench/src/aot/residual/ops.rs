@@ -73,8 +73,13 @@ pub(super) fn number(
             right,
             ..
         } => {
-            let (dividend, divisor) = (range(kinds.0, constants[0])?, range(kinds.1, constants[1])?);
-            (dividend.min >= 0 && divisor.min >= 1 && dividend.fits_int32() && divisor.fits_int32()).then_some(())?;
+            let (dividend, divisor) =
+                (range(kinds.0, constants[0])?, range(kinds.1, constants[1])?);
+            (dividend.min >= 0
+                && divisor.min >= 1
+                && dividend.fits_int32()
+                && divisor.fits_int32())
+            .then_some(())?;
             let kind = Val::Int(IntRange::bounds(0, dividend.max.min(divisor.max - 1))?);
             Some((
                 NumberOperation::Remainder {
@@ -138,7 +143,10 @@ fn folded_bitwise(
         // ToInt32 of an integer is its low 32 bits.
         (range.min == range.max).then_some(range.min as u32 as i32)
     };
-    let value = operation.fold(static_int32(left, constants[0])?, static_int32(right, constants[1])?);
+    let value = operation.fold(
+        static_int32(left, constants[0])?,
+        static_int32(right, constants[1])?,
+    );
     match operation {
         NumberBitwise::ShiftRightUnsigned => (value >= 0).then_some(i64::from(value)),
         _ => Some(i64::from(value)),
@@ -235,8 +243,17 @@ pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val)
             && !matches!(other, Val::Date | Val::Optional(_, true))
             && numeric(B::Subtraction as u32, other).rank().is_some()
     };
-    let as_number = |kind: Val, other: &Val| if adds(&kind, other) { Val::Number } else { kind };
-    (as_number(left.clone(), &right), as_number(right.clone(), &left))
+    let as_number = |kind: Val, other: &Val| {
+        if adds(&kind, other) {
+            Val::Number
+        } else {
+            kind
+        }
+    };
+    (
+        as_number(left.clone(), &right),
+        as_number(right.clone(), &left),
+    )
 }
 
 /// The constant number `operand` names, if it is one.
@@ -253,6 +270,9 @@ pub(super) fn constant_number(cx: &Context<'_>, operand: Operand) -> Option<f64>
 }
 
 /// The value `instruction` at `pc` defines in its result register.
+// HAND-WRITTEN [op Binary; op IncDec; op LoadConst; op LoadThis; op Move; op Unary; dispatches per opcode or row]
+// Why: matches each value opcode by hand to pick its residual form, deciding the value meaning here.
+// Delete by: a residual emit projection per row, through the emit driver in compiled/emit_machine, should replace this match.
 pub(super) fn value(
     cx: &Context<'_>,
     pc: usize,
@@ -339,6 +359,9 @@ fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Resul
 
 /// The value of a read of the host: a global name, a field of a host object, or an element of
 /// `process.argv`.
+// HAND-WRITTEN [op GetField; op GetIndex; dispatches per opcode or row]
+// Why: matches LoadName, GetField, LoadCapture and GetIndex by hand to route host reads in the residual.
+// Delete by: each staged row should answer its own host read; a reads query on the staged row in staged/effects.rs replaces the match.
 fn host_value(
     cx: &Context<'_>,
     state: &[Val],
@@ -540,6 +563,7 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         (base, Some(name)) if base.rank().is_some() && number_method(name).is_some() => {
             number_method(name).map_or(Val::Unset, |index| Val::NumberMethod(index as u8))
         }
+        (Val::Text(_), Some("charCodeAt")) => Val::CharCodeAt,
         (base, name) => return Err(format!("the field {name:?} of {base:?}")),
     })
 }
@@ -561,7 +585,10 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
         (Val::Array(function, pc), Val::Optional(range, _))
             if cx.facts.grown((function, pc)).is_none() =>
         {
-            Ok(super::union::masked_element(cx, (function, pc), masked(range)?)?.join(&Val::Undefined))
+            Ok(
+                super::union::masked_element(cx, (function, pc), masked(range)?)?
+                    .join(&Val::Undefined),
+            )
         }
         // An index below the array's length reads one of its values: the join of their kinds.
         (Val::Array(function, pc), Val::Below(site, _)) if site == (function, pc) => {
@@ -609,6 +636,9 @@ pub(super) fn masked_within(cx: &Context<'_>, site: (u32, u32), range: IntRange)
 /// The index a register operand holds where the build fixes it: the register's only writer in
 /// the function is a constant load of a whole number (its kind, an int32 where it is read, rules
 /// out the paths that skip the load), so an element read at it needs no bounds test.
+// HAND-WRITTEN [op LoadConst]
+// Why: finds the LoadConst writer of a register by hand to recover a static index.
+// Delete by: a writes query on the staged row (staged/effects.rs) should answer the writer, not a scan of instructions here.
 pub(super) fn static_index(cx: &Context<'_>, operand: Operand) -> Option<usize> {
     let register = operand.register_index()?;
     let mut writers = cx
@@ -651,6 +681,9 @@ pub(super) fn masked(range: IntRange) -> Result<u32, String> {
 /// most one below the high side's largest, and the high side at least one above the low side's least. A low side
 /// at least 0 and below an array's length is an index in its bounds (`Val::Below`). Int32 operands only, so no
 /// NaN makes both branches fail.
+// HAND-WRITTEN [op JumpBinaryFalse]
+// Why: matches the JumpBinaryFalse comparison operator by hand to bound the int32 ranges on each branch.
+// Delete by: an edge fact minted at publish for the compare bounds, or a staged compare row query, replaces this operator match.
 pub(super) fn bounded(
     cx: &Context<'_>,
     state: &[Val],
@@ -671,21 +704,27 @@ pub(super) fn bounded(
         _ => return state,
     };
     // Where the comparison fails, its complement holds: `!(low < high)` is `high <= low`.
-    let (low, high, strict) = if taken { (high, low, !strict) } else { (low, high, strict) };
+    let (low, high, strict) = if taken {
+        (high, low, !strict)
+    } else {
+        (low, high, strict)
+    };
     // An int32 or `undefined` where the relation holds: `undefined` (NaN) fails every relation, so it is the int32.
     let int32 = |state: &[Val], side| match operand(cx, state, side).ok()? {
         Val::Optional(range, false) if !taken => Some(range),
-        kind if kind.rank() == Some(RANK_INT32) => {
-            kind.range().and_then(|range| range.intersect(IntRange::FULL))
-        }
+        kind if kind.rank() == Some(RANK_INT32) => kind
+            .range()
+            .and_then(|range| range.intersect(IntRange::FULL)),
         _ => None,
     };
     let (Some(below), Some(above)) = (int32(&state, low), int32(&state, high)) else {
         return state;
     };
     let gap = i64::from(strict);
-    let low_range = IntRange::bounds(i64::MIN, above.max - gap).and_then(|bound| below.intersect(bound));
-    let high_range = IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound));
+    let low_range =
+        IntRange::bounds(i64::MIN, above.max - gap).and_then(|bound| below.intersect(bound));
+    let high_range =
+        IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound));
     let length = match operand(cx, &state, high) {
         Ok(Val::Length(site)) if strict => Some(site),
         _ => None,
@@ -741,7 +780,10 @@ pub(super) fn register_copies(cx: &Context<'_>, pc: usize, register: u16) -> Vec
         let instruction = code[at];
         let copy = instruction.op().copies_register();
         let later = &code[at + 1..pc];
-        if instruction.written_registers().any(|written| written == register) {
+        if instruction
+            .written_registers()
+            .any(|written| written == register)
+        {
             // A copy into the register: its source holds the value too, where neither is written since.
             let from = instruction.register_b();
             if copy && from != register && !writes(later, from) && !writes(later, register) {
@@ -797,8 +839,7 @@ pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option
             if let Some(atom) = super::heap::this_atom(instruction) {
                 let home = super::heap::this_home(cx, atom)?;
                 let rewritten = code[at + 1..pc].iter().any(|later| {
-                    super::heap::this_atom(*later) == Some(atom)
-                        || later.op().makes_script_call()
+                    super::heap::this_atom(*later) == Some(atom) || later.op().makes_script_call()
                 });
                 return (!rewritten).then_some(home);
             }
@@ -874,6 +915,16 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
         {
             Ok(value)
         }
+        // `!x` of a kind that decides its truthiness is a boolean the build knows; of a boolean or an object that may
+        // be null, the byte its truthiness row tests (`register_frame::logical_not`).
+        (value, op) if op == U::LogicalNot as u32 && value.truth().is_some() => {
+            Ok(Val::Bool(!value.truth().unwrap_or_default()))
+        }
+        (value, op)
+            if op == U::LogicalNot as u32 && (value == Val::Boolean || value.is_pointer()) =>
+        {
+            Ok(Val::Boolean)
+        }
         (Val::Argument, op) if op == U::UnaryPlus as u32 => Ok(Val::Number),
         (value, op) if op == U::UnaryPlus as u32 && value.rank().is_some() => Ok(value),
         (value, op) if op == U::UnaryNegation as u32 && value.rank().is_some() => Ok(Val::Number),
@@ -895,7 +946,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
     Some(match kind {
         Val::Undefined => "undefined",
         Val::Boolean | Val::Bool(_) => "boolean",
-        Val::Text(_) | Val::Concat(_) | Val::Argument | Val::Bytes => "string",
+        Val::Text(_) | Val::Concat(_) | Val::Argument | Val::Bytes | Val::Str => "string",
         Val::Closure(_)
         | Val::Bound(_)
         | Val::Closures(_, false)
@@ -904,6 +955,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Log
         | Val::MathFunction(_)
         | Val::NumberMethod(_)
+        | Val::CharCodeAt
         | Val::Constructor(_) => "function",
         kind if kind.rank().is_some() => "number",
         kind if kind.class().is_some() || kind.objects().is_some() => "object",
@@ -1076,6 +1128,27 @@ pub(super) fn call(
             Some(Val::Unset) => Ok(Val::Unset),
             Some(value) => Ok(Val::Concat(pieces_of(pc, 0, value.clone())?.into())),
         },
+        // `text.charCodeAt(index)` of a text and an index the build holds: the code unit there, Static.
+        Val::CharCodeAt => match (
+            register(state, instruction.register_c())?,
+            arguments.first(),
+        ) {
+            (Val::Unset, _) | (_, Some(Val::Unset)) => Ok(Val::Unset),
+            (Val::Text(text), index) => {
+                let index = match index {
+                    None => Some(0),
+                    Some(Val::Int(range)) if range.min == range.max => {
+                        usize::try_from(range.min).ok()
+                    }
+                    _ => None,
+                };
+                let unit = index
+                    .and_then(|index| text.encode_utf16().nth(index))
+                    .ok_or_else(|| format!("charCodeAt of {text:?} at {:?}", arguments.first()))?;
+                Ok(Val::Int(IntRange::singleton(i32::from(unit))))
+            }
+            (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
+        },
         // A function of `Math` reads the Numbers of its arguments (`to_number`) and answers one.
         Val::MathFunction(_) => {
             for argument in &arguments {
@@ -1092,13 +1165,12 @@ pub(super) fn call(
             if cx.facts.element(site, 0).is_some() {
                 return Err("a push to an array literal with elements".into());
             }
-            // A string is pushed as the address of its bytes' record (`Emitter::push`).
+            // A string is pushed as its string value's word (`Val::Str`, `Emitter::push`).
             let value = match value {
-                Val::Text(_) | Val::Concat(_) => &Val::Bytes,
-                value if value.held_bytes() => &Val::Bytes,
+                value if value.string() || value.held_bytes() => &Val::Str,
                 value => value,
             };
-            if value.rank().is_none() && !value.is_pointer() && *value != Val::Unset && *value != Val::Bytes {
+            if value.rank().is_none() && !value.is_pointer() && *value != Val::Unset {
                 return Err(format!("a push of {value:?}"));
             }
             out.facts.push(site, value);
@@ -1113,7 +1185,7 @@ pub(super) fn call(
                 other => return Err(format!("a join with {other:?}")),
             }
             match cx.facts.grown(site) {
-                Some(Val::Bytes) => Ok(Val::Bytes),
+                Some(Val::Str) => Ok(Val::Str),
                 // No push joined yet this round (a later round's may): nothing so far.
                 Some(Val::Unset) | None => Ok(Val::Unset),
                 other => Err(format!("a join of an array of {other:?}")),
@@ -1142,6 +1214,7 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
         | Val::Below(..)
         | Val::Argument
         | Val::Bytes
+        | Val::Str
         | Val::Number
         | Val::Undefined
         | Val::Unset => Ok(()),

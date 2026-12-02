@@ -41,6 +41,9 @@ pub(crate) struct StringVariables {
 
 /// The registers a strict equality at `instruction` compares: both operands of a strict `===` or `!==`
 /// jump or value row, where they are registers (`equality`).
+// HAND-WRITTEN [Operation CompareJump; Operation Equality]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn strict_compared(instruction: &WideInstruction) -> Vec<Register> {
     match crate::compiled::performed(instruction) {
         Some(Operation::CompareJump {

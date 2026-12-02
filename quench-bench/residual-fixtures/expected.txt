@@ -33,4 +33,7 @@ hole_null.js 10|0|=node|aot
 uncaught.js 10|1|TypeError: value 6 over 5|aot
 prototype_defaults.js 10|0|=node|aot
 number_text.js 10|0|=node|aot
+char_codes.js 10|0|=node|aot
+booleans.js 10|0|=node|aot
+strings.js 10|0|=node|aot
 join.js 10|0|=node|aot

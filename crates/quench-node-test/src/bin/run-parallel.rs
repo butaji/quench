@@ -13,8 +13,7 @@
 //!   cargo run -p quench-node-test --bin run-parallel -- --profile framework-core
 //!   cargo run -p quench-node-test --bin run-parallel -- --triage [--filter NAME]
 
-use std::collections::HashMap;
-use std::io::{BufWriter, Read, Write};
+use std::io::BufWriter;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,6 +24,11 @@ use quench_node_test::case_process::{
     DEFAULT_CASE_TIMEOUT_SECS, RunResult, cleanup_adopted_children, observe_parallel_case,
     worker_entry,
 };
+
+#[path = "run-parallel/checkpoint.rs"]
+mod checkpoint;
+
+use checkpoint::{load_checkpoint, write_checkpoint_record};
 
 const PARALLEL_DIR: &str = "tests/node/test/parallel";
 
@@ -292,22 +296,90 @@ fn run_all(
         .enumerate()
         .filter_map(|(index, observation)| observation.is_none().then_some(index))
         .collect::<Vec<_>>();
-    let mut checkpoint_writer = match checkpoint_path {
-        Some(path) => match std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-        {
-            Ok(file) => Some(BufWriter::new(file)),
-            Err(error) => {
-                eprintln!("error: cannot open checkpoint {path}: {error}");
-                return ExitCode::from(2);
-            }
-        },
-        None => None,
+    let mut checkpoint_writer = match open_checkpoint_writer(checkpoint_path) {
+        Ok(writer) => writer,
+        Err(code) => return code,
     };
-    let mut checkpoint_error = None;
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("run-parallel"));
+    let checkpoint_error = observe_pending_fixtures(
+        &entries,
+        &pending_indices,
+        jobs,
+        timeout_secs,
+        &exe,
+        &mut observations,
+        &mut checkpoint_writer,
+        inventory_hash,
+    );
+    cleanup_adopted_children();
+    if let Some(error) = checkpoint_error {
+        eprintln!("error: cannot write checkpoint: {error}");
+        return ExitCode::from(2);
+    }
+    let mut counts = [0usize; RunResult::COUNT];
+    let mut results = Vec::with_capacity(entries.len());
+    for (path, observation) in entries.iter().zip(observations) {
+        let observation =
+            observation.unwrap_or_else(|| Err("fixture worker did not return a result".into()));
+        let result = observation
+            .as_ref()
+            .map(|record| record.outcome())
+            .unwrap_or(RunResult::Unclassified);
+        counts[result as usize] += 1;
+        results.push((path, observation));
+    }
+    let [passed, skipped, failed, timeout, crash, unclassified] = counts;
+    println!(
+        "all: pass={passed} skip={skipped} fail={failed} timeout={timeout} crash={crash} unclassified={unclassified} total={} inventory_hash={inventory_hash:016x}",
+        entries.len()
+    );
+    if let Some(path) = results_path {
+        if let Err(error) = write_results(
+            path,
+            &results,
+            inventory_hash,
+            timeout_secs,
+            jobs,
+            &runtime_commit,
+            &tests_node_commit,
+        ) {
+            eprintln!("error: cannot write {path}: {error}");
+            return ExitCode::from(2);
+        }
+    }
+    gate_exit(passed + skipped, entries.len())
+}
+
+fn open_checkpoint_writer(
+    path: Option<&String>,
+) -> Result<Option<BufWriter<std::fs::File>>, ExitCode> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    match std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        Ok(file) => Ok(Some(BufWriter::new(file))),
+        Err(error) => {
+            eprintln!("error: cannot open checkpoint {path}: {error}");
+            Err(ExitCode::from(2))
+        }
+    }
+}
+
+fn observe_pending_fixtures(
+    entries: &[PathBuf],
+    pending_indices: &[usize],
+    jobs: usize,
+    timeout_secs: u64,
+    exe: &PathBuf,
+    observations: &mut [Option<Result<quench_node_test::case_process::CaseObservation, String>>],
+    checkpoint_writer: &mut Option<BufWriter<std::fs::File>>,
+    inventory_hash: u64,
+) -> Option<String> {
+    let mut checkpoint_error = None;
     let next_entry = AtomicUsize::new(0);
     let (sender, receiver) = mpsc::channel();
     std::thread::scope(|scope| {
@@ -349,128 +421,7 @@ fn run_all(
             observations[index] = Some(observation);
         }
     });
-    cleanup_adopted_children();
-    if let Some(error) = checkpoint_error {
-        eprintln!("error: cannot write checkpoint: {error}");
-        return ExitCode::from(2);
-    }
-    let mut counts = [0usize; RunResult::COUNT];
-    let mut results = Vec::with_capacity(entries.len());
-    for (path, observation) in entries.iter().zip(observations) {
-        let observation =
-            observation.unwrap_or_else(|| Err("fixture worker did not return a result".into()));
-        let result = observation
-            .as_ref()
-            .map(|record| record.outcome())
-            .unwrap_or(RunResult::Unclassified);
-        counts[result as usize] += 1;
-        results.push((path, observation));
-    }
-    let [passed, skipped, failed, timeout, crash, unclassified] = counts;
-    println!(
-        "all: pass={passed} skip={skipped} fail={failed} timeout={timeout} crash={crash} unclassified={unclassified} total={} inventory_hash={inventory_hash:016x}",
-        entries.len()
-    );
-    if let Some(path) = results_path {
-        if let Err(error) = write_results(
-            path,
-            &results,
-            inventory_hash,
-            timeout_secs,
-            jobs,
-            &runtime_commit,
-            &tests_node_commit,
-        ) {
-            eprintln!("error: cannot write {path}: {error}");
-            return ExitCode::from(2);
-        }
-    }
-    gate_exit(passed + skipped, entries.len())
-}
-
-fn write_checkpoint_record(
-    writer: &mut BufWriter<std::fs::File>,
-    inventory_hash: u64,
-    fixture: &PathBuf,
-    observation: &Result<quench_node_test::case_process::CaseObservation, String>,
-) -> std::io::Result<()> {
-    let record = serde_json::json!({
-        "inventory_hash": format!("{inventory_hash:016x}"),
-        "fixture": fixture,
-        "observation": observation,
-    });
-    serde_json::to_writer(&mut *writer, &record).map_err(std::io::Error::other)?;
-    writer.write_all(b"\n")?;
-    writer.flush()
-}
-
-fn load_checkpoint(
-    path: &str,
-    inventory_hash: u64,
-    entries: &[PathBuf],
-) -> Result<
-    Vec<(
-        usize,
-        Result<quench_node_test::case_process::CaseObservation, String>,
-    )>,
-    String,
-> {
-    let mut file = match std::fs::File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error.to_string()),
-    };
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)
-        .map_err(|error| error.to_string())?;
-    let complete_len = bytes
-        .iter()
-        .rposition(|byte| *byte == b'\n')
-        .map_or(0, |index| index + 1);
-    let index_by_path = entries
-        .iter()
-        .enumerate()
-        .map(|(index, path)| (path.to_string_lossy().into_owned(), index))
-        .collect::<HashMap<_, _>>();
-    let expected_hash = format!("{inventory_hash:016x}");
-    let mut restored = HashMap::new();
-    for (line_index, line) in bytes[..complete_len]
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-        .enumerate()
-    {
-        let line = std::str::from_utf8(line)
-            .map_err(|error| format!("checkpoint line {}: {error}", line_index + 1))?;
-        let record: serde_json::Value = serde_json::from_str(line)
-            .map_err(|error| format!("checkpoint line {}: {error}", line_index + 1))?;
-        if record
-            .get("inventory_hash")
-            .and_then(serde_json::Value::as_str)
-            != Some(expected_hash.as_str())
-        {
-            return Err(format!(
-                "inventory hash mismatch on line {}",
-                line_index + 1
-            ));
-        }
-        let fixture = record
-            .get("fixture")
-            .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| format!("missing fixture on line {}", line_index + 1))?;
-        let Some(&index) = index_by_path.get(fixture) else {
-            continue;
-        };
-        let observation: Result<quench_node_test::case_process::CaseObservation, String> =
-            serde_json::from_value(
-                record
-                    .get("observation")
-                    .cloned()
-                    .ok_or_else(|| format!("missing observation on line {}", line_index + 1))?,
-            )
-            .map_err(|error| format!("checkpoint line {}: {error}", line_index + 1))?;
-        restored.insert(index, observation);
-    }
-    Ok(restored.into_iter().collect())
+    checkpoint_error
 }
 
 fn gate_exit(passed: usize, total: usize) -> ExitCode {

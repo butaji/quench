@@ -215,6 +215,9 @@ impl Vm {
     /// a generator's plain `yield`, or an async function's observation-free `await`
     /// (`stop_awaits_in_lane`). `None` leaves the instruction to the general loop.
     #[inline(always)]
+    // HAND-WRITTEN [Operation Return; dispatches per opcode or row]
+    // Why: dispatches the Return row by an Operation match to read the frame's return, awaits and yields by hand.
+    // Delete by: the staged Return row answers its completion; a row query on the decoded instruction replaces this match.
     pub(super) fn stop_outcome_in_lane(
         &mut self,
         p: &ResidualProgram,

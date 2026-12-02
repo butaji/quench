@@ -78,6 +78,9 @@ impl Lowering<'_, '_> {
 
     /// The access an instruction makes of a caller's local slot: a read of its result, a store of its
     /// value, or the opening of its binding.
+    // HAND-WRITTEN [Meaning InitializeTdz; Meaning LoadLocal; Meaning StoreLocal; Meaning StoreVarBinding]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn slot_access(&self, instruction: WideInstruction) -> Option<Access> {
         let function = self
             .inputs
@@ -126,6 +129,9 @@ impl Lowering<'_, '_> {
     /// The store of `instruction` to a slot of `function`, over registers the unit holds. A function's Annex B store to its
     /// `var` binding (`StoreVarBinding`) is a store to the slot (`Function::window_reads_locals`); only a program's root
     /// stores through the global object.
+    // HAND-WRITTEN [Meaning StoreVarBinding]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn store_access(&self, function: &Function, instruction: WideInstruction) -> Option<Access> {
         let held = |register: Register| (register < self.inputs.unit.registers).then_some(register);
         let source = held(instruction.register_a())?;

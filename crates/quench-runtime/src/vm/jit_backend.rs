@@ -140,6 +140,9 @@ pub fn signature_ref(
 }
 
 /// The address of symbol `(namespace, key)` as a 64-bit value built at `cursor`.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: builds a symbol address value with Cranelift instructions by hand, picking the namespace and key words itself.
+// Delete by: an emit projection of the row, run through the emit driver in compiled/emit_machine, should build this value instead.
 pub fn symbol_in(
     cursor: &mut cranelift_codegen::cursor::FuncCursor<'_>,
     namespace: u32,
@@ -433,6 +436,9 @@ mod tests {
     use cranelift_codegen::ir::{self, AbiParam, InstBuilder, types};
     use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 
+    // HAND-WRITTEN [emits machine code by hand]
+    // Why: hand-builds a whole Cranelift function signature and body for the import test, not from a row's emit projection.
+    // Delete by: route this test through the emit driver in compiled/emit_machine so the function comes from a staged row's Emit projection.
     fn function(isa: &TargetIsa, calls_import: bool) -> ir::Function {
         let mut signature = ir::Signature::new(isa.default_call_conv());
         signature.returns.push(AbiParam::new(types::I32));

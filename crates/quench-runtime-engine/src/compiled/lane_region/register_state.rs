@@ -385,6 +385,9 @@ pub(super) enum ReceiverRecovery {
 }
 
 impl ReceiverRecovery {
+    // HAND-WRITTEN [Operation GetField; Operation LoadThis; dispatches per opcode or row]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn for_body(body: &quench_runtime::bytecode::Function) -> Self {
         if body.instructions().all(|instruction| {
             !instruction.writes_current_this()
@@ -451,6 +454,9 @@ pub(crate) struct LoweredLane {
 /// facts' observed reads: each candidate's summary joins the result, and a candidate without one
 /// types none. A returning call (its result is its activation's) and a construction are not typed: the
 /// first completes the body with a value its completion does not check, and a construction's result is its receiver.
+// HAND-WRITTEN [Operation Call]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn call_results(
     direct: &DirectSites,
     instructions: &[WideInstruction],
@@ -517,6 +523,9 @@ pub(super) struct BinaryKinds {
 
 impl BinaryKinds {
     /// The kinds of the binary `instruction`.
+    // HAND-WRITTEN [Meaning NumericBinary]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     pub(super) fn of(instruction: WideInstruction) -> Self {
         let operator = instruction.binary_operator();
         // `%` is the shared Number remainder; the opcode's denotation is the catalog's, so the

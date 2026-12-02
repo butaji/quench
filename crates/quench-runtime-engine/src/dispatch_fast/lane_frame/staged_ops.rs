@@ -40,6 +40,9 @@ fn staged_load_capture_walked(
 /// The `LoadCapture` row of `destination`, capture `(depth, slot)` and `root` over the running
 /// function's own slots and `reads`.
 #[inline(always)]
+// HAND-WRITTEN [Operation LoadCapture]
+// Why: reads a captured slot by hand at a given depth and slot, naming the LoadCapture operation itself.
+// Delete by: decode the LoadCapture row from the instruction and let the staged row read the capture, so this helper goes.
 fn load_capture_with(
     cx: *mut LaneContext,
     r: Registers,

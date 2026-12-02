@@ -1285,6 +1285,9 @@ pub(super) fn get_field<S: Stage, F: PropertyFrame<S>>(
 /// The property operations of `step`: the word each produces, or `Unresolved` where the
 /// frame holds no plan or callout for it.
 #[inline(always)]
+// HAND-WRITTEN [Operation FieldAdd; Operation FieldGetHost; Operation GetField; Operation IndexGetHost; Operation SetField; Operation StoreField]
+// Why: matches six property operation kinds by hand, deciding each one's stage handling inside the property module.
+// Delete by: each row should carry its own stage step in staged/property.rs, so this kind match becomes a row query.
 pub(super) fn property_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

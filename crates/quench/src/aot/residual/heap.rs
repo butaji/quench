@@ -378,9 +378,14 @@ pub(super) fn called_out(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts)
     let Some(class) = this_class(cx) else {
         return;
     };
-    for (at, atom) in this_fields(cx.bodies.code(cx.function)).into_iter().enumerate() {
+    for (at, atom) in this_fields(cx.bodies.code(cx.function))
+        .into_iter()
+        .enumerate()
+    {
         if let Some(home) = state.get_mut(field_homes(cx) + 2 * at) {
-            *home = facts.field(class, atom).map_or(Val::Unset, |(_, kind)| kind.clone());
+            *home = facts
+                .field(class, atom)
+                .map_or(Val::Unset, |(_, kind)| kind.clone());
         }
     }
 }
@@ -452,7 +457,9 @@ pub(super) fn entry_fields(facts: &Facts, this: &Val, code: &[WideInstruction]) 
     this_fields(code)
         .into_iter()
         .flat_map(|atom| {
-            let kind = facts.field(*class, atom).map_or(Val::Unset, |(_, kind)| kind.clone());
+            let kind = facts
+                .field(*class, atom)
+                .map_or(Val::Unset, |(_, kind)| kind.clone());
             [kind, Val::Unset]
         })
         .collect()
@@ -464,7 +471,10 @@ pub(super) fn publish(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts) {
         return;
     };
     let start = field_homes(cx);
-    for (at, atom) in this_fields(cx.bodies.code(cx.function)).into_iter().enumerate() {
+    for (at, atom) in this_fields(cx.bodies.code(cx.function))
+        .into_iter()
+        .enumerate()
+    {
         let home = start + 2 * at;
         if state.get(home + 1) == Some(&Val::Bool(true)) {
             facts.store_field(class, atom, &state[home]);
@@ -803,14 +813,21 @@ pub(super) fn store_element(
         return Err("an element store into an array literal a push grows".into());
     }
     // This round's facts: a `new Array(n)` the same round constructs is already sized there.
-    let length = literal_length(cx.bodies, facts, site).ok_or("an element store into no literal")?;
+    let length =
+        literal_length(cx.bodies, facts, site).ok_or("an element store into no literal")?;
     let (low, high) = match register(state, instruction.register_c())? {
         Val::Unset => return Ok(()),
-        Val::Below(at, range) if at == site => (range.min.max(0) as usize, length.saturating_sub(1)),
+        Val::Below(at, range) if at == site => {
+            (range.min.max(0) as usize, length.saturating_sub(1))
+        }
         Val::Int(range) if range.min >= 0 && (range.max as i64) < length as i64 => {
             (range.min as usize, range.max as usize)
         }
-        other => return Err(format!("an element store at {other:?}, not bounded into its literal")),
+        other => {
+            return Err(format!(
+                "an element store at {other:?}, not bounded into its literal"
+            ))
+        }
     };
     if !facts.stored.contains(&site) {
         facts.stored.push(site);
@@ -842,7 +859,9 @@ pub(super) fn literal_length(
         return Some(*length);
     }
     let built = bodies.code(site.0).get(site.1 as usize)?;
-    if built.op().immediate_layout() == quench_runtime::bytecode::ImmediateLayout::ConstructCountAndFlags {
+    if built.op().immediate_layout()
+        == quench_runtime::bytecode::ImmediateLayout::ConstructCountAndFlags
+    {
         return Some(0);
     }
     match quench_runtime::staged::Allocation::decode(*built, &[])? {
@@ -880,6 +899,9 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
 /// object on the branch where it is not null, and to null on the other; `None` where the test
 /// already decides that the branch is never taken (a null on its not-null branch, an object on
 /// its null branch).
+// HAND-WRITTEN [op JumpBinaryFalse]
+// Why: matches the JumpBinaryFalse opcode and reads its operator to narrow the state on a comparison.
+// Delete by: a compare-jump narrowing on the staged row (staged/compare.rs) should supply the operator facts, with no opcode test here.
 pub(super) fn narrowed(
     cx: &Context<'_>,
     state: &[Val],
@@ -959,6 +981,9 @@ pub(super) fn narrowed(
 /// Marks each function that owns the objects it and its callees allocate: one that constructs,
 /// whose parameters, `this` and return carry no object, so nothing it allocates is reachable
 /// once it returns.
+// HAND-WRITTEN [op Construct]
+// Why: scans for the Construct opcode to mark a function region, deciding the region shape by hand.
+// Delete by: a constructs query on the staged row (staged/call_construct.rs) should answer, and the region mark follows from it.
 pub(super) fn mark_regions(
     bodies: &super::bodies::Bodies,
     functions: &mut [Option<FunctionKinds>],

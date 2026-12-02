@@ -19,6 +19,9 @@ pub(super) fn operand(
 
 /// Static evaluation uses the interpreter's Number denotations. Unknown operands
 /// remain dynamic; no guest conversion or effect is executed by the compiler.
+// HAND-WRITTEN [Operation LoadLocalChecked; Operation LoadLocalPlain; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn scalar(
     program: &ResidualProgram,
     values: &mut [Option<Value>],
@@ -53,6 +56,9 @@ pub(super) fn scalar(
 }
 
 /// The value a numeric record of the static tier computes from `values`, or `None` where it stays dynamic.
+// HAND-WRITTEN [Operation Move; Operation Number; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn scalar_value(
     program: &ResidualProgram,
     values: &mut [Option<Value>],
@@ -128,6 +134,9 @@ pub(super) fn scalar_value(
     }
 }
 
+// HAND-WRITTEN [Operation Move; Operation Number; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(super) fn scalar_body(_program: &ResidualProgram, instruction: WideInstruction) -> bool {
     instruction.result_flags() == 0
         && instruction.numeric_local_target().is_none()

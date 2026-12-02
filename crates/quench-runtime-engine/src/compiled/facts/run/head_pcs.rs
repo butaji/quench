@@ -2,6 +2,9 @@ use super::*;
 
 /// The PCs a row may be held at: the entry, the leaders, every jump's target and conditional
 /// fallthrough, and every handler an exception edge enters.
+// HAND-WRITTEN [Meaning CompareJump]
+// Why: tests the CompareJump meaning on each instruction to mark its jump target a head, instead of the control flow layout.
+// Delete by: the control flow layout of the staged row covers CompareJump (staged/meaning.rs), so this meaning test is dropped.
 pub(super) fn heads(text: &Text<'_>) -> Vec<usize> {
     let length = text.instructions.len();
     let mut heads: quench_runtime::dataflow::BitSet = text.leaders.clone();

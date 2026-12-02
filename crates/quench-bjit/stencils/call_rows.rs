@@ -72,6 +72,9 @@ unsafe extern "C" {
 #[cfg(all(fixed_rows, target_arch = "x86_64"))]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: moves the pinned status and word registers into x0 and x1 by hand in naked assembly for the AArch64 leave
+// Delete by: emit the leave as a row's Emit projection through the emit driver so these register moves are not hand-written
 pub unsafe extern "C" fn leave_status() {
     core::arch::naked_asm!("mov rax, r15", "mov edx, r14d", "ret")
 }
@@ -81,6 +84,9 @@ pub unsafe extern "C" fn leave_status() {
 #[cfg(all(fixed_rows, target_arch = "aarch64"))]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: moves the pinned status and word registers into x0 and x1 by hand in naked assembly for the AArch64 leave
+// Delete by: emit the leave as a row's Emit projection through the emit driver so these register moves are not hand-written
 pub unsafe extern "C" fn leave_status() {
     core::arch::naked_asm!("mov x0, x23", "mov w1, w22", "ret")
 }
@@ -107,6 +113,9 @@ unsafe extern "C" {
 
 /// `dead` with a (status, word) for `leave_status` in the first two pinned ints.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: builds the leave state by hand, placing the status and word in the first two pinned ints
+// Delete by: the staged leave row should return its status and word in the state it produces, replacing this constructor
 fn leaving(s: &S, status: u32, word: u64) -> S {
     S {
         p: [status as usize, word as usize, 0, 0],
@@ -117,6 +126,9 @@ fn leaving(s: &S, status: u32, word: u64) -> S {
 /// The caller's own end by the exception a callee raised (`Vm::lane_raised`): the record that raised it is
 /// in the payload for the lane to unwind from (`LANE_BODY_THREW`).
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: records the raised pc by hand and leaves with the Threw status, deciding the exception path itself
+// Delete by: the protocol row for a raised exception should own this record and leave, reached through its staged step
 unsafe fn raising(s: &S, payload: usize, pc: u64) -> S {
     protocol::record_raised_pc(&mut StencilStage::from_hole(0), payload as u64, pc);
     leaving(s, LaneStatus::Threw as u32, 0)
@@ -277,6 +289,9 @@ macro_rules! direct_row {
 /// The unconditional leave: every register is passed to the exit as it came.
 #[cfg(fixed_rows)]
 #[unsafe(no_mangle)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: rebuilds the frame state from pinned and float registers and matches each Out arm to pick the exit state
+// Delete by: the staged exit row should return the exit state directly, so this per-arm match and rebuild can go
 pub unsafe extern "rust-preserve-none" fn exit_here(
     frame: usize,
     ctx: usize,
@@ -308,6 +323,9 @@ pub unsafe extern "rust-preserve-none" fn exit_here(
 /// the proof (an int word, a Number) was made by the spill, so it is not made again. Backend glue:
 /// the planner's spill slots, which no protocol row names.
 #[inline(always)]
+// HAND-WRITTEN [fn:stencil_hand]
+// Why: reloads a pinned register from the spill slot and re-tests its int word to decide how the proof is read
+// Delete by: an edge fact minted at the spill should carry the proof, so this reload reads it without an int test
 unsafe fn reload<const P: u8>(s: S) -> S {
     let mut s = s;
     let mut stage = StencilStage::from_hole(0);

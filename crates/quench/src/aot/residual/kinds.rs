@@ -45,6 +45,9 @@ pub(super) enum Val {
     /// Method `NUMBER_METHODS[i]` of `Number.prototype`, read from a Number, a Static value: its call formats the
     /// receiver through an edge row (`ops::NUMBER_METHODS`).
     NumberMethod(u8),
+    /// `charCodeAt` read from a string, a Static method of `String.prototype` (no program writes the intrinsic
+    /// prototype): its call of a text the build holds at an index it holds is the code unit, Static (`ops::call`).
+    CharCodeAt,
     /// A string built of texts and values captured where it was built.
     Concat(Rc<[Piece]>),
     Null,
@@ -106,6 +109,10 @@ pub(super) enum Val {
     Closures(Rc<[u32]>, bool),
     /// A boolean the build knows: a test its operand's kind decides (`typeof` of a value the build holds whole).
     Bool(bool),
+    /// A string the build does not hold whole (paths that disagree on which text it is): a pointer to its length word,
+    /// then its bytes (`closed_code::string_bytes`). A text the build holds conforms to it as its constant in the
+    /// image's data; a value it builds, as the text the support object's text rows write (`Edge::TextString`).
+    Str,
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -277,6 +284,15 @@ impl Val {
         }
     }
 
+    /// Whether it is a string that is never `undefined` (an argument may be): one a join with another holds as its
+    /// pointer (`Str`).
+    pub(super) fn string(&self) -> bool {
+        matches!(
+            self,
+            Self::Text(_) | Self::Concat(_) | Self::Bytes | Self::Str
+        )
+    }
+
     /// Whether the code holds it as a pointer: an object, or `null`.
     pub(super) fn is_pointer(&self) -> bool {
         matches!(
@@ -290,6 +306,7 @@ impl Val {
                 | Self::Bound(_)
                 | Self::Closures(..)
                 | Self::Failure
+                | Self::Str
         )
     }
 
@@ -307,6 +324,7 @@ impl Val {
                 | Self::Constructor(_)
                 | Self::MathFunction(_)
                 | Self::NumberMethod(_)
+                | Self::CharCodeAt
                 | Self::Console
                 | Self::Log
                 | Self::Argv
@@ -333,6 +351,7 @@ impl Val {
             | Self::Constructor(_)
             | Self::MathFunction(_)
             | Self::NumberMethod(_)
+            | Self::CharCodeAt
             | Self::Date
             | Self::Failure
             | Self::Console
@@ -412,7 +431,9 @@ impl Val {
                 optional(left, right, widen).unwrap_or(Self::Top)
             }
             // `undefined` joined into `null` or an object kind is a word 0 too, read only where it reads as `null` does.
-            (left, right) if left.nullish() && right.nullish() && (left.undefined() || right.undefined()) => {
+            (left, right)
+                if left.nullish() && right.nullish() && (left.undefined() || right.undefined()) =>
+            {
                 match (left.class(), right.class()) {
                     (Some(a), Some(b)) if a != b => Self::Top,
                     (a, b) => Self::Nullish(a.or(b)),
@@ -432,7 +453,17 @@ impl Val {
             (left, right) if left.closures().is_some() && right.closures().is_some() => {
                 closures(left, right)
             }
-            (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => concat(a, b),
+            // Concatenations of one shape stay one, their captures joined; strings that differ otherwise, or one the
+            // build does not hold whole, are one word, its pointer.
+            (left, right) if left.string() && right.string() => match (left, right) {
+                (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => match concat(a, b) {
+                    Self::Top => Self::Str,
+                    joined => joined,
+                },
+                _ => Self::Str,
+            },
+            // Booleans the build knows on different paths, or one it does not: a byte, 0 or 1.
+            (Self::Bool(_) | Self::Boolean, Self::Bool(_) | Self::Boolean) => Self::Boolean,
             // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
             (Self::Below(site, a), Self::Below(other, b)) if site == other => {
                 let indices = IntRange::bounds(0, IntRange::FULL.max - 1).unwrap_or(IntRange::FULL);
@@ -618,6 +649,7 @@ pub(super) fn called(
         | Val::Join(_)
         | Val::MathFunction(_)
         | Val::NumberMethod(_)
+        | Val::CharCodeAt
         | Val::Constructor(_) => Some(Vec::new()),
         _ => None,
     }
@@ -818,6 +850,9 @@ fn enter(
 
 /// The function a CommonJS wrapper's program makes and returns as its module body
 /// (`host::shared_vm::commonjs::WRAPPER_PREFIX`).
+// HAND-WRITTEN [op LoadConst; op MakeClosure; op Return; dispatches per opcode or row]
+// Why: matches the MakeClosure, LoadConst and Return opcodes to check a program is one module body.
+// Delete by: a module-body fact minted at publish (an edge fact) replaces this shape check.
 fn module_body(program: &ResidualProgram) -> Result<u32, String> {
     let code: Vec<WideInstruction> = program.function(0).instructions().collect();
     match code.as_slice() {
@@ -992,8 +1027,16 @@ fn solve(
                 }
             }
         }
-        let returned = transfer(&cx, pc, code[pc], &mut state, out)
-            .map_err(|reason| format!("{reason} (function {index} pc {pc})"))?;
+        let returned = transfer(&cx, pc, code[pc], &mut state, out).map_err(|reason| {
+            let name = function
+                .name
+                .and_then(|atom| cx.program.atoms.get(atom as usize))
+                .map_or("<anonymous>", |name| name.as_ref());
+            format!(
+                "{reason} (function {index} {name} pc {pc} {:?})",
+                code[pc].op()
+            )
+        })?;
         // Whatever leaves the activation by a return, a value's or a store's that returns, publishes its stores.
         if returned.is_some() || code[pc].split_return().1 {
             super::heap::publish(&cx, &mut state, &mut out.facts);
@@ -1073,6 +1116,7 @@ pub(super) fn constant(program: &ResidualProgram, index: usize) -> Val {
         Some(Constant::String(text)) => Val::Text(text.clone()),
         Some(Constant::Undefined) => Val::Undefined,
         Some(Constant::Null) => Val::Null,
+        Some(Constant::Boolean(value)) => Val::Bool(*value),
         _ => Val::Top,
     }
 }
@@ -1089,6 +1133,9 @@ pub(super) fn is_int32(number: f64) -> bool {
 
 /// Applies `instruction` at `pc` to `state`: the value it returns from the function, or `None`
 /// where control goes on.
+// HAND-WRITTEN [op Call; op Construct; op DefineArrayElement; op Jump; op JumpBinaryFalse; op MakeClosure; op Return; dispatches per opcode or row]
+// Why: dispatches per opcode to move residual state across the Call, Construct, Jump and other rows.
+// Delete by: a transfer query on the staged row (staged/effects.rs) should drive the state, and the per-kind arms go.
 pub(super) fn transfer(
     cx: &Context<'_>,
     pc: usize,

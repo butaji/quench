@@ -201,6 +201,25 @@ pub unsafe extern "C" fn quench_text_end(length: *mut usize) -> *const u8 {
     }
 }
 
+/// Bytes of a string's length word, before its bytes (`closed_code::STRING_LENGTH_BYTES`).
+const STRING_LENGTH_BYTES: usize = 8;
+
+/// Ends the text as a string value: an arena copy of its length word then its bytes (`kinds::Val::Str`).
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_text_string() -> *const u8 {
+    // SAFETY: the run's one thread owns the text, whose `written` bytes are at `at`; the copy has room for them past
+    // its length word.
+    unsafe {
+        let (at, written, _) = TEXT;
+        let string = super::arena::quench_arena_allocate(STRING_LENGTH_BYTES + written);
+        string.cast::<usize>().write_unaligned(written);
+        if written > 0 {
+            core::ptr::copy_nonoverlapping(at, string.add(STRING_LENGTH_BYTES), written);
+        }
+        string
+    }
+}
+
 /// The time value `new Date()` holds: the time now in whole milliseconds since the epoch.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_time_value() -> f64 {
@@ -305,7 +324,11 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
 /// exponent `n` (the value is `0.s * 10^n`): its byte count in `out`.
 fn lay_out(precise: &[u8], out: &mut [u8; NUMBER_TEXT_BYTES]) -> usize {
     let negative = precise.first() == Some(&b'-');
-    let body = if negative { precise.get(1..).unwrap_or_default() } else { precise };
+    let body = if negative {
+        precise.get(1..).unwrap_or_default()
+    } else {
+        precise
+    };
     let (mantissa, exponent) = match body.iter().position(|byte| *byte == b'e') {
         Some(at) => (body.get(..at).unwrap_or_default(), body.get(at + 1..)),
         None => (body, None),
@@ -338,7 +361,12 @@ fn lay_out(precise: &[u8], out: &mut [u8; NUMBER_TEXT_BYTES]) -> usize {
         });
         n = sign.wrapping_mul(value).wrapping_add(1);
     }
-    let lead = digits.get(..count).unwrap_or_default().iter().take_while(|digit| **digit == b'0').count();
+    let lead = digits
+        .get(..count)
+        .unwrap_or_default()
+        .iter()
+        .take_while(|digit| **digit == b'0')
+        .count();
     n = n.wrapping_sub(lead as i32);
     let mut s = digits.get(lead..count).unwrap_or_default();
     while let [rest @ .., b'0'] = s {
@@ -369,7 +397,10 @@ fn lay_out(precise: &[u8], out: &mut [u8; NUMBER_TEXT_BYTES]) -> usize {
         (n..0).for_each(|_| put(b"0"));
         put(s);
     } else {
-        let (first, rest) = (s.get(..1).unwrap_or_default(), s.get(1..).unwrap_or_default());
+        let (first, rest) = (
+            s.get(..1).unwrap_or_default(),
+            s.get(1..).unwrap_or_default(),
+        );
         put(first);
         if !rest.is_empty() {
             put(b".");

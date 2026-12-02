@@ -417,6 +417,9 @@ fn splice(
 }
 
 /// The callee and site of a call at which a small leaf closure unfolds.
+// HAND-WRITTEN [op Call; dispatches per opcode or row]
+// Why: matches the Call operation and its flags to build a call site for leaf inlining, deciding the site by hand.
+// Delete by: decode the Call row with Operation decode, and let a staged row answer its inlining site.
 fn call_site(
     program: &ResidualProgram,
     analysis: &Analysis,
@@ -454,6 +457,9 @@ fn call_site(
 /// window) of at most `UNFOLD_BYTECODES`, other than the
 /// program's entry and `function` itself, whose `this`, where it reads it, is the receiver object (a sloppy callee binds
 /// a primitive or `undefined` receiver otherwise; an arrow's is lexical).
+// HAND-WRITTEN [op Call; op LoadCapture; op LoadThis; op SetFieldStrict; op SetThisField; op SetThisFieldStrict; dispatches per opcode or row]
+// Why: matches the callee body operations for this reads and unfolding, deciding by hand whether a call is a leaf.
+// Delete by: a reads query on the staged row (staged/effects.rs) for this reads and an inlinable check replace these matches.
 fn leaf(program: &ResidualProgram, analysis: &Analysis, function: u32, callee: u32, receiver: &Val) -> bool {
     let code = analysis.bodies.code(callee);
     let op_unfolds = |op: Op| {

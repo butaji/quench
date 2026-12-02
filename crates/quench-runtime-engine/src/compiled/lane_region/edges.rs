@@ -54,6 +54,9 @@ fn forward_edges(
 
 /// The edges a latch's repeated loop-header test adds: a latch whose loop's header is a test repeats it
 /// (`rotated_bodies`), so the test's exit past the latch is one more edge into its target, from before it.
+// HAND-WRITTEN [Meaning ConditionalJump]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn add_repeated_test_edges(instructions: &[WideInstruction], edges: &mut [Option<usize>]) {
     for (latch, header) in quench_runtime::bytecode::back_edges_of(instructions.iter().copied()) {
         let Some(&test) = instructions.get(header) else {
@@ -79,6 +82,9 @@ fn add_repeated_test_edges(instructions: &[WideInstruction], edges: &mut [Option
 /// The first body PC of each loop whose header test a backedge repeats (`Lowering::
 /// instruction` rotates it): the repeated test enters it from the latch, an edge
 /// `forward_edges` does not see.
+// HAND-WRITTEN [Meaning ConditionalJump]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn rotated_bodies(instructions: &[WideInstruction]) -> quench_runtime::dataflow::BitSet {
     let mut bodies = quench_runtime::dataflow::BitSet::with_capacity(instructions.len() + 1);
     for (_, header) in quench_runtime::bytecode::back_edges_of(instructions.iter().copied()) {

@@ -30,6 +30,9 @@ pub(crate) fn inlinable(instruction: WideInstruction, scope: InlineScope) -> boo
 }
 
 /// Whether the lane body runs `instruction` of an inlined callee (`inlinable`, `InlineScope::Lane`).
+// HAND-WRITTEN [lane handler]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn lane_inlinable(instruction: WideInstruction) -> bool {
     let plain =
         instruction.result_flags() == 0 || super::super::osr_loop::inlined_returning(instruction);
@@ -57,6 +60,9 @@ fn lane_inlinable(instruction: WideInstruction) -> bool {
 
 /// Whether `instruction` is inlinable where it is a scalar, element, `this`, capture, field or unary
 /// operation, given whether it is `plain`; `None` for the other instructions.
+// HAND-WRITTEN [Operation LoadCapture; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn inlinable_pure(instruction: WideInstruction, plain: bool) -> Option<bool> {
     Some(match () {
         _ if instruction.op().traits().has(
@@ -82,6 +88,9 @@ fn inlinable_pure(instruction: WideInstruction, plain: bool) -> Option<bool> {
 
 /// Whether `instruction` is an inlinable field or unary operation, given whether it is `plain`
 /// (see `inlinable_pure`); `None` for the other instructions.
+// HAND-WRITTEN [Operation GetField; Operation SetField; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn inlinable_access(instruction: WideInstruction, plain: bool) -> Option<bool> {
     Some(match () {
         // A nested lookup's chain names its base by the function's registers; the lowering
@@ -135,6 +144,9 @@ pub(crate) fn restartable(
 
 /// Whether the instruction at `pc` of an inlinable pure leaf may restart a miss: an element write, a call or a field
 /// store bars it, as the effects a restart would replay.
+// HAND-WRITTEN [Operation CompareJump; Operation IncDecLocal; Operation Jump; Operation JumpIf; Operation Number; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn restartable_at(pc: usize, instruction: &WideInstruction) -> bool {
     if replays_effects(instruction) {
         return false;
@@ -173,6 +185,9 @@ fn restartable_at(pc: usize, instruction: &WideInstruction) -> bool {
 }
 
 /// Whether the instruction is one a restart would replay: an element write, a call or a field store.
+// HAND-WRITTEN [Operation ElementWrite; Operation SetField; dispatches per opcode or row]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn replays_effects(instruction: &WideInstruction) -> bool {
     matches!(
         crate::compiled::decoded_completed(instruction),

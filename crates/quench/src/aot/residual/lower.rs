@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 26] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 27] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -54,6 +54,7 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 26] = [
     ("quench_text_end", &[T::P], &[T::P]),
     ("quench_line_number", &[T::F64], &[]),
     ("quench_text_number", &[T::F64], &[]),
+    ("quench_text_string", &[], &[T::P]),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -89,6 +90,8 @@ pub(super) enum Edge {
     /// `Number::toString` of a binary64, appended to the line or the message.
     LineNumber,
     TextNumber,
+    /// Ends the text as a string value (`kinds::Val::Str`).
+    TextString,
 }
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).

@@ -336,10 +336,9 @@ impl<H: Homes> ClosedFrame<'_, H> {
             return Some((stage.constant(0), Rep::Static));
         }
         let (record, place, _) = self.slot_record(stage)?;
-        Some((
-            staged::sealed::read(stage, record, place),
-            held_rep(place.held),
-        ))
+        let word = staged::sealed::read(stage, record, place);
+        let rep = held_rep(place.held);
+        Some((byte_of(stage.builder, word, rep), rep))
     }
     /// Writes `value` to the planned environment slot, widened where its place holds a binary64.
     fn slot_write(&mut self, stage: &mut Emit<'_, '_>, value: ir::Value) -> Option<()> {
@@ -368,6 +367,9 @@ impl<H: Homes> ClosedFrame<'_, H> {
 
 /// A constant's word and representation by its value alone: an int32 (not -0) as `i32`, any other
 /// number as `f64`, `null` as the word 0; anything else is Static, no word.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: chooses how a constant becomes a machine word by hand, matching number and string values for the emitter.
+// Delete by: a constant projection on the staged row, run through compiled/emit_machine, should give the word; this match goes.
 fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir::Value, Rep) {
     match value.as_number() {
         Some(number)
@@ -884,12 +886,24 @@ pub fn number(
     }
 }
 
+/// `word` in the representation `rep` names: a boolean a field's byte load widened to a word is its byte again
+/// (the condition a comparison defines, `Rep::Byte`).
+fn byte_of(builder: &mut FunctionBuilder<'_>, word: ir::Value, rep: Rep) -> ir::Value {
+    if rep == Rep::Byte && builder.func.dfg.value_type(word) != ir::types::I8 {
+        return builder
+            .ins()
+            .icmp_imm_u(ir::condcodes::IntCC::NotEqual, word, 0);
+    }
+    word
+}
+
 /// The representation a sealed word is held in.
 fn held_rep(held: staged::sealed::Held) -> Rep {
     match held {
         staged::sealed::Held::Int32 => Rep::Int32,
         staged::sealed::Held::Float64 => Rep::Float64,
         staged::sealed::Held::Word => Rep::Word,
+        staged::sealed::Held::Byte => Rep::Byte,
     }
 }
 
@@ -922,7 +936,11 @@ pub fn step(
         Some(Decoder::Call) => plans.call,
         Some(Decoder::Generic) => plans.generic || plans.number.is_some(),
         Some(Decoder::Value) => {
-            plans.number.is_some() || plans.this || plans.slot.is_some() || plans.host.is_some()
+            plans.number.is_some()
+                || plans.this
+                || plans.slot.is_some()
+                || plans.host.is_some()
+                || plans.generic
         }
         Some(Decoder::Names | Decoder::Local) => {
             plans.environment || plans.store.is_some() || plans.slot.is_some()
@@ -975,6 +993,7 @@ pub fn step(
     match step {
         staged::Step::Value(word) => {
             if let Some((word, rep)) = plans.defined(word) {
+                let word = byte_of(builder, word, rep);
                 homes.write(builder, instruction.result_register(), word, rep)
             }
             Ok(Some(Stepped::Value))
@@ -987,6 +1006,9 @@ pub fn step(
 /// Branches to `taken` where `condition` holds, else to `on` (a `Flow::Branch` the caller realizes). A
 /// condition that is a word's test for zero (`Stage::not`, a row's negation) branches on the word itself
 /// with the targets swapped, so the code keeps the polarity of the word's own test.
+// HAND-WRITTEN [emits machine code by hand]
+// Why: builds the conditional branch by hand, testing for a zero comparison word before choosing the jump form.
+// Delete by: the staged row's emit projection through compiled/emit_machine should emit the branch, so this zero test goes.
 pub fn branch(
     builder: &mut FunctionBuilder<'_>,
     condition: ir::Value,

@@ -31,6 +31,9 @@ pub(super) fn push_unbound_call_site(
 /// the image's loader keeps (`AotImage::calls`), unbound until the VM's call of the site binds it (`rebind_ahead_call`),
 /// from which the lane's direct call reads its callee's words (`ProvenCall`). A call the unit inlines takes none.
 #[cfg(feature = "jit")]
+// HAND-WRITTEN [Meaning Call; Meaning MethodCall; lane handler; dispatches per opcode or row]
+// Why: tests the Call and MethodCall meanings to collect call sites for the lane, deciding which rows are calls by hand.
+// Delete by: a call query on the staged row (staged/call.rs) lists the sites, so this loop over meanings is dropped.
 pub(super) fn lane_call_sites(
     unit: &lane_unit::Unit,
     function: u32,

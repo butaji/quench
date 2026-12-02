@@ -29,22 +29,32 @@ fn wasm_operation_roles(instruction: WideInstruction, operation: WasmOperation) 
         WasmOperation::Unary { .. }
         | WasmOperation::FloatUnary { .. }
         | WasmOperation::Convert { .. } => {
-            if operand_wide {
-                uses.push(b);
-            }
+            uses = wide_operand_uses(operand_wide, &[b]);
         }
         WasmOperation::FloatBinary { .. } => {
-            if operand_wide {
-                uses.extend([b, instruction.c()]);
-            }
+            uses = wide_operand_uses(operand_wide, &[b, instruction.c()]);
         }
         _ => return None,
     }
-    return (!uses.is_empty() || !definitions.is_empty()).then_some(Roles::Wide {
+    wide_roles(uses, definitions)
+}
+
+/// The registers `registers` an operation reads wide, when its operand is wide; none otherwise.
+fn wide_operand_uses(operand_wide: bool, registers: &[u16]) -> Vec<u16> {
+    if operand_wide {
+        registers.to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
+/// The wide roles reading `uses` and defining `definitions`, or `None` when it touches no register.
+fn wide_roles(uses: Vec<u16>, definitions: Vec<u16>) -> Option<Roles> {
+    (!uses.is_empty() || !definitions.is_empty()).then_some(Roles::Wide {
         uses,
         definitions,
         neutral_uses: vec![],
-    });
+    })
 }
 
 /// The roles of a NaN-agnostic float operator: its operands are read neutrally and define `definitions`.

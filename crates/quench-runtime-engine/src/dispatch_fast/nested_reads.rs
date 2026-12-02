@@ -72,6 +72,9 @@ pub(super) fn field_site_tier_in_lane(
 /// # Safety
 /// `cx` is the running lane's context and `i` the nested record at `ip`.
 #[inline(always)]
+// HAND-WRITTEN [lane handler]
+// Why: picks the hinted first step, then the second step or the polymorphic path, deciding the nested read by hand.
+// Delete by: a reads query on the staged row (staged/effects.rs) for nested field steps replaces this sequence.
 pub(super) unsafe fn lane_nested_value(
     cx: *mut LaneContext,
     r: Registers,
@@ -99,6 +102,9 @@ pub(super) unsafe fn lane_nested_value(
 /// # Safety
 /// `cx` is the running lane's context and `i` a nested record of it naming `site`.
 #[inline(always)]
+// HAND-WRITTEN [lane handler]
+// Why: chooses the base register or fixed this and probes the field hint, deciding the first step by hand.
+// Delete by: an edge fact minted at publish for the base of each field site replaces the base choice here.
 pub(super) unsafe fn lane_nested_hinted_first(
     cx: *mut LaneContext,
     r: Registers,
@@ -118,6 +124,9 @@ pub(super) unsafe fn lane_nested_hinted_first(
 /// reads nodes of many shapes behind one receiver's field. The first step is not read again.
 /// Out of line, so the hinted probe keeps its registers; `None` for a `length` step or a miss.
 #[inline(never)]
+// HAND-WRITTEN [lane handler]
+// Why: matches the second field site and skips the length atom to pick the second step by hand.
+// Delete by: the second step of a nested read should be its own staged fusion row, so this atom test goes away.
 pub(super) fn lane_nested_second_value(
     vm: &mut Vm,
     code: &ResidualProgram,

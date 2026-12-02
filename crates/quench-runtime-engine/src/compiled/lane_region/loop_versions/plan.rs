@@ -76,6 +76,9 @@ struct Counted {
 }
 
 /// The array and index registers of an element access.
+// HAND-WRITTEN [Operation ElementRead; Operation ElementWrite]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 fn access_registers(access: WideInstruction) -> Option<(Register, Register)> {
     if matches!(
         crate::compiled::performed(access),
@@ -96,6 +99,9 @@ fn access_registers(access: WideInstruction) -> Option<(Register, Register)> {
 }
 
 /// The Number arithmetic `instruction` is, where it is a plain binary one.
+// HAND-WRITTEN [Meaning NumericBinary]
+// Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+// Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
 pub(crate) fn arithmetic_of(instruction: WideInstruction) -> Option<NumberArithmetic> {
     (quench_runtime::staged::meaning::means(
         instruction,
@@ -379,6 +385,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Whether `instruction` is `counter++`.
+    // HAND-WRITTEN [Operation Number]
+    // Why: the u-jit lane lowering decides this instruction's meaning itself instead of projecting its staged row.
+    // Delete by: deleting the u-jit lane family whole; the residual (Emit over staged rows) and the b-jit stencils already cover every mode.
     fn steps_by_one(&self, instruction: WideInstruction, counter: Register) -> bool {
         use quench_runtime::staged::{DecodeContext, NumberOperation, Operation};
         instruction.result_flags() == 0
