@@ -250,43 +250,17 @@ fn unary_row(
 /// The staged row (`staged_rows.rs`) of a `Binary` that no numeric row takes: `%`, and a relation or an equality as its
 /// value. `kind_of` names none of them for a value form, so they reach the lowering (`steps::fast_arm`).
 pub(crate) fn staged_binary(operator: u32) -> Option<u8> {
+    use numeric::row_names as rows;
     [
-        (
-            BinaryOperator::Remainder,
-            numeric::row_names::STAGED_REMAINDER,
-        ),
-        (
-            BinaryOperator::LessThan,
-            numeric::row_names::STAGED_RELVAL_LT,
-        ),
-        (
-            BinaryOperator::LessEqualThan,
-            numeric::row_names::STAGED_RELVAL_LE,
-        ),
-        (
-            BinaryOperator::GreaterThan,
-            numeric::row_names::STAGED_RELVAL_GT,
-        ),
-        (
-            BinaryOperator::GreaterEqualThan,
-            numeric::row_names::STAGED_RELVAL_GE,
-        ),
-        (
-            BinaryOperator::Equality,
-            numeric::row_names::STAGED_LOOSE_EQ,
-        ),
-        (
-            BinaryOperator::Inequality,
-            numeric::row_names::STAGED_LOOSE_NE,
-        ),
-        (
-            BinaryOperator::StrictEquality,
-            numeric::row_names::STAGED_STRICT_EQ,
-        ),
-        (
-            BinaryOperator::StrictInequality,
-            numeric::row_names::STAGED_STRICT_NE,
-        ),
+        (BinaryOperator::Remainder, rows::STAGED_REMAINDER),
+        (BinaryOperator::LessThan, rows::STAGED_RELVAL_LT),
+        (BinaryOperator::LessEqualThan, rows::STAGED_RELVAL_LE),
+        (BinaryOperator::GreaterThan, rows::STAGED_RELVAL_GT),
+        (BinaryOperator::GreaterEqualThan, rows::STAGED_RELVAL_GE),
+        (BinaryOperator::Equality, rows::STAGED_LOOSE_EQ),
+        (BinaryOperator::Inequality, rows::STAGED_LOOSE_NE),
+        (BinaryOperator::StrictEquality, rows::STAGED_STRICT_EQ),
+        (BinaryOperator::StrictInequality, rows::STAGED_STRICT_NE),
     ]
     .into_iter()
     .find(|(candidate, _)| *candidate as u32 == operator)
