@@ -148,23 +148,31 @@ pub(super) fn untracked_flow(
         // An instruction the analysis does not model continues with the registers it
         // writes unknown, and with no object shape kept unless it cannot change one: the
         // code after it is typed whether the lowering runs it natively or leaves at it.
-        ControlFlowLayout::Fallthrough => forget_shapes(
-            types,
-            !(matches!(
-                operation,
-                Some(Operation::GetField { .. } | Operation::SetField { .. })
-            )) && !(Operation::<u64, ()>::is_nop(instruction)
-                // merge: HEAD keeps an element read of a frame local's base (`ElementReadOperand`) too.
-                || matches!(operation, Some(Operation::LoadThis { .. } | Operation::LoadCapture { .. }
-                    | Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }
-                    | Operation::ElementWrite { .. }))),
-        ),
+        ControlFlowLayout::Fallthrough => {
+            forget_shapes(types, fallthrough_forgets_shapes(instruction, operation))
+        }
         ControlFlowLayout::Jump | ControlFlowLayout::ConditionalJump => {
             Flow::To(instruction.jump_target() as usize)
         }
         ControlFlowLayout::BranchTable => Flow::Table,
         _ => Flow::Leaves,
     }
+}
+
+/// Whether a fallthrough instruction the analysis does not model may change an object's shape: a field read or write
+/// does not, nor does a nop, a `this` or capture load, or an element access of a frame local's base.
+fn fallthrough_forgets_shapes(
+    instruction: WideInstruction,
+    operation: Option<&Operation<u64, ()>>,
+) -> bool {
+    !(matches!(
+        operation,
+        Some(Operation::GetField { .. } | Operation::SetField { .. })
+    )) && !(Operation::<u64, ()>::is_nop(instruction)
+        // merge: HEAD keeps an element read of a frame local's base (`ElementReadOperand`) too.
+        || matches!(operation, Some(Operation::LoadThis { .. } | Operation::LoadCapture { .. }
+            | Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }
+            | Operation::ElementWrite { .. })))
 }
 
 /// Continues the analysis past an instruction that may change an object's shape (`forget`): no
