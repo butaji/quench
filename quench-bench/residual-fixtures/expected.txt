@@ -21,5 +21,6 @@ wrap_counter.js 10|0|wrap_counter 25|aot
 module_classes.js 3|0|module_classes 3|aot
 number_format.js 10|0|=node|aot
 intrinsics.js 10|0|=node|aot
-field_counter.js 10|0|field_counter 932|aot
-holes.js 10|0|holes 242 4|aot
+field_counter.js 10|0|field_counter 38|aot
+holes.js 10|0|holes 240|aot
+optional.js 10|0|optional 9|aot

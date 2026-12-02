@@ -57,6 +57,13 @@ pub(super) enum Val {
     /// field (whose fault is the same TypeError), truthiness, a loose test against `null`, a copy; a strict
     /// comparison, `typeof` or a print declines.
     Nullish(Option<u32>),
+    /// An int32 in this range, or `undefined` (a hole of `new Array(n)` an int store fills), or also `null` where the
+    /// flag says so: a binary64, NaN for `undefined` and `null` (no NaN is an int32, so NaN names them and only them).
+    /// An operator that reads `undefined` as NaN (an arithmetic or relational one, `ops::numeric`) reads it as the
+    /// Number it holds where it cannot be `null`, and a relation that holds proves it the int32
+    /// (`ops::bounded`); any operator that tells `undefined` from `null` or from NaN (an equality, `typeof`, a
+    /// print, `+`) declines.
+    Optional(IntRange, bool),
     /// A class's prototype (`C.prototype`), known whole: what its fields hold are the class's
     /// methods, Static facts of the closed program (`heap::Facts::methods`).
     Prototype(u32),
@@ -226,7 +233,7 @@ impl Val {
     /// binary64). Where the value's JS type matters (an operator, a join, a string piece) `rank` is the one read.
     pub(super) fn held_rank(&self) -> Option<u8> {
         match self {
-            Self::Date => Some(RANK_NUMBER),
+            Self::Date | Self::Optional(..) => Some(RANK_NUMBER),
             kind => kind.rank(),
         }
     }
@@ -362,6 +369,9 @@ impl Val {
         match (self, other) {
             (Self::Unset, value) | (value, Self::Unset) => value.clone(),
             (left, right) if left == right => left.clone(),
+            (left, right) if optional(left, right).is_some() => {
+                optional(left, right).unwrap_or(Self::Top)
+            }
             // `undefined` joined into `null` or an object kind is a word 0 too, read only where it reads as `null` does.
             (left, right) if left.nullish() && right.nullish() && (left.undefined() || right.undefined()) => {
                 match (left.class(), right.class()) {
@@ -401,6 +411,29 @@ impl Val {
             },
         }
     }
+}
+
+/// The join of an int32 kind and `undefined` or `null` (or an `Optional`): an `Optional` of the widened range,
+/// `null` among its values where either may be `null`; `None` where neither side may be absent or one is no int32.
+fn optional(left: &Val, right: &Val) -> Option<Val> {
+    // A part's int32 range (none for an absent value), whether it may be absent, and whether it may be `null`.
+    let part = |kind: &Val| match kind {
+        Val::Int(_) | Val::Below(..) | Val::Length(_) => Some((kind.range(), false, false)),
+        Val::Optional(range, null) => Some((Some(*range), true, *null)),
+        Val::Undefined => Some((None, true, false)),
+        Val::Null | Val::Nullish(None) => Some((None, true, true)),
+        _ => None,
+    };
+    let ((a, a_absent, a_null), (b, b_absent, b_null)) = (part(left)?, part(right)?);
+    if !a_absent && !b_absent {
+        return None;
+    }
+    let range = match (a, b) {
+        (Some(a), Some(b)) => widened(a, b).intersect(IntRange::FULL)?,
+        (Some(range), None) | (None, Some(range)) => range,
+        (None, None) => return None,
+    };
+    Some(Val::Optional(range, a_null || b_null))
 }
 
 /// The most functions a closure set holds: its word's tag has three bits (`closed_code::CLOSURE_TAG_MASK`), 0 for none.

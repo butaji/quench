@@ -38,6 +38,11 @@ pub fn widen(builder: &mut FunctionBuilder<'_>, int32: ir::Value) -> ir::Value {
     builder.ins().fcvt_from_sint(ir::types::F64, int32)
 }
 
+/// A binary64 a fact proves an int32 (a relation held of an int32 or `undefined`, which NaN fails) as that int32.
+pub fn narrow(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value {
+    builder.ins().fcvt_to_sint_sat(ir::types::I32, number)
+}
+
 /// An int32 as the 64-bit integer an edge row's ABI takes.
 pub fn sign_extended(builder: &mut FunctionBuilder<'_>, int32: ir::Value) -> ir::Value {
     builder.ins().sextend(ir::types::I64, int32)

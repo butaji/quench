@@ -253,7 +253,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
             );
         for (slot, (have, want)) in after.iter().zip(&target).enumerate().take(frame) {
             // A closure, or `null`, joined into a closure set takes the set's word; `undefined` joined into an object kind its 0.
-            if (matches!(want, Val::Closures(..)) || matches!((have, want), (Val::Undefined, Val::Nullish(_))))
+            if (matches!(want, Val::Closures(..))
+                || matches!((have, want), (Val::Undefined, Val::Nullish(_)))
+                || (matches!(want, Val::Optional(..)) && absent(have)))
                 && have != want
             {
                 let held = self.read(slot, have);
@@ -302,6 +304,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         // `undefined` an object kind joins is its word 0, as `null` is (`Val::Nullish`).
         if matches!((have, want), (Val::Undefined, Val::Nullish(_))) {
             return Ok(Held::Pointer(code::constant(self.b, self.module.pointer, 0)));
+        }
+        // `undefined` or `null` an int32 kind joins is NaN (`Val::Optional`).
+        if matches!(want, Val::Optional(..)) && absent(have) {
+            return Ok(Held::Number(code::number(self.b, f64::NAN), RANK_NUMBER));
         }
         if !matches!(want, Val::Closures(..)) {
             return Ok(held);
@@ -797,4 +803,9 @@ fn leaders(code: &[WideInstruction]) -> Vec<bool> {
         }
     }
     leaders
+}
+
+/// Whether `kind` is `undefined` or `null` alone, which an `Optional` holds as NaN.
+fn absent(kind: &Val) -> bool {
+    matches!(kind, Val::Undefined | Val::Null | Val::Nullish(None))
 }

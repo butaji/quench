@@ -129,6 +129,9 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
     if left.is_pointer() || right.is_pointer() {
         return super::heap::pointer_comparison(operator, left, right);
     }
+    if *left == Val::Undefined || *right == Val::Undefined {
+        return super::heap::pointer_comparison(operator, left, right);
+    }
     let (left, right) = (&numeric(operator, left), &numeric(operator, right));
     let rank = left
         .rank()
@@ -165,6 +168,10 @@ pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
     ];
     match kind {
         Val::Date if !by_identity.iter().any(|op| *op as u32 == operator) => Val::Number,
+        // An int32 or `undefined` (NaN) as an operator that reads `undefined` as NaN reads it (`Val::Optional`).
+        Val::Optional(_, false) if !by_identity.iter().any(|op| *op as u32 == operator) => {
+            Val::Number
+        }
         kind => kind.clone(),
     }
 }
@@ -480,6 +487,8 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
             }
         }
         (Val::Array(..), Val::Unset) => Ok(Val::Unset),
+        // A base no round has solved yet (a field a construction this round has not published) reads nothing so far.
+        (Val::Unset, _) => Ok(Val::Unset),
         (base, index) => Err(format!("an element of {base:?} at {index:?}")),
     }
 }
@@ -550,12 +559,13 @@ pub(super) fn bounded(
     };
     // Where the comparison fails, its complement holds: `!(low < high)` is `high <= low`.
     let (low, high, strict) = if taken { (high, low, !strict) } else { (low, high, strict) };
-    let int32 = |state: &[Val], side| {
-        operand(cx, state, side)
-            .ok()
-            .filter(|kind| kind.rank() == Some(RANK_INT32))
-            .and_then(|kind| kind.range())
-            .and_then(|range| range.intersect(IntRange::FULL))
+    // An int32 or `undefined` where the relation holds: `undefined` (NaN) fails every relation, so it is the int32.
+    let int32 = |state: &[Val], side| match operand(cx, state, side).ok()? {
+        Val::Optional(range, false) if !taken => Some(range),
+        kind if kind.rank() == Some(RANK_INT32) => {
+            kind.range().and_then(|range| range.intersect(IntRange::FULL))
+        }
+        _ => None,
     };
     let (Some(below), Some(above)) = (int32(&state, low), int32(&state, high)) else {
         return state;
@@ -573,7 +583,7 @@ pub(super) fn bounded(
         };
         let kind = match (operand(cx, &state, side).ok(), length) {
             (_, Some(site)) if range.min >= 0 => Val::Below(site, range),
-            (Some(Val::Int(_)), _) => Val::Int(range),
+            (Some(Val::Int(_) | Val::Optional(..)), _) => Val::Int(range),
             (Some(Val::Below(site, _)), _) => Val::Below(site, range),
             _ => continue,
         };

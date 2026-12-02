@@ -36,12 +36,13 @@ pub(super) fn held_of(value: ir::Value, rep: Rep) -> Held {
     }
 }
 
-/// `value` of rank `from` as rank `to` (never narrower).
+/// `value` of rank `from` as rank `to`: wider, or an int32 a binary64 holds where a relation proved it one
+/// (`Val::Optional`).
 pub(super) fn widen(b: &mut FunctionBuilder<'_>, value: ir::Value, from: u8, to: u8) -> ir::Value {
-    if from == to {
-        value
-    } else {
-        code::widen(b, value)
+    match from.cmp(&to) {
+        std::cmp::Ordering::Equal => value,
+        std::cmp::Ordering::Less => code::widen(b, value),
+        std::cmp::Ordering::Greater => code::narrow(b, value),
     }
 }
 
@@ -146,7 +147,8 @@ impl Homes for Registers<'_> {
             return Some((record, Rep::Word));
         }
         let kind = self.before.get(slot)?;
-        if *kind == Val::Null {
+        // `null`'s word is 0, and `undefined`'s where a loose equality reads it (`heap::pointer_comparison`).
+        if matches!(kind, Val::Null | Val::Undefined) {
             return Some((code::constant(builder, self.pointer, 0), Rep::Word));
         }
         let (value, rep) = rep_of(read_slot(builder, self.vars, slot, kind));

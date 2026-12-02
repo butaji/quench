@@ -824,11 +824,13 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
     let strict = [B::StrictEquality, B::StrictInequality]
         .iter()
         .any(|op| *op as u32 == operator);
-    let nullish = |kind: &Val| matches!(kind, Val::Nullish(_));
+    let nullish = |kind: &Val| matches!(kind, Val::Nullish(_) | Val::Undefined);
     if strict && (nullish(left) || nullish(right)) {
         return Err(format!("a strict comparison of {left:?} and {right:?}"));
     }
-    (equality && left.is_pointer() && right.is_pointer())
+    // `undefined` reads as a word 0 where only a loose equality reads it, as `null` does.
+    let word = |kind: &Val| kind.is_pointer() || *kind == Val::Undefined;
+    (equality && word(left) && word(right))
         .then_some(super::kinds::RANK_POINTER)
         .ok_or_else(|| format!("comparison operator {operator} of {left:?} and {right:?}"))
 }
@@ -893,7 +895,7 @@ pub(super) fn narrowed(
             continue;
         }
         match (&kinds[at], not_null) {
-            (Val::Null, true) | (Val::Object(_), false) => return None,
+            (Val::Null | Val::Undefined, true) | (Val::Object(_), false) => return None,
             (Val::Nullish(Some(class)), true) => {
                 state[usize::from(side.register_index()?)] = Val::Object(*class);
             }

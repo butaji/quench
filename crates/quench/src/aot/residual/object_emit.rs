@@ -101,7 +101,8 @@ impl Emitter<'_, '_> {
     }
 
     /// The array `new Array(n)` at `pc` builds: `n` words (`heap::literal_length`), each hole `undefined` as its
-    /// elements' kind holds it (a pointer's 0, `Val::Nullish`); elements no store fills hold no word.
+    /// elements' kind holds it (a pointer's 0, `Val::Nullish`; an int32's NaN, `Val::Optional`); elements no store
+    /// fills hold no word.
     pub(super) fn holes(&mut self, pc: usize) -> Result<ir::Value, String> {
         let site = (self.index, pc as u32);
         let analysis = &self.module.analysis;
@@ -110,9 +111,14 @@ impl Emitter<'_, '_> {
         // Every word in the kind of all elements, which an indexed read or store takes (`Facts::values`).
         let element = analysis.facts.values(site);
         let allocated = self.array_at(pc, length);
+        // `new Array()` has no hole: an empty literal, which the push edge grows where it is pushed.
+        if length == 0 {
+            return Ok(allocated);
+        }
         let hole = match &element {
             kind if kind.whole() || *kind == Val::Unset => return Ok(allocated),
             kind if kind.is_pointer() => code::constant(self.b, self.module.pointer, 0),
+            Val::Optional(..) => code::number(self.b, f64::NAN),
             kind => return Err(format!("a hole of an array of {kind:?}")),
         };
         for index in 0..length {

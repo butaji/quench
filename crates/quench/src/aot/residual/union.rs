@@ -175,6 +175,10 @@ pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
             || (part.whole() && part == whole)
             // A hole of `new Array(n)` among objects is their word 0 (`Emitter::holes`).
             || (*part == Val::Undefined && matches!(whole, Val::Nullish(_)))
+            // Among int32s or `undefined`, each is the binary64 the store widened it to, a hole NaN (`Val::Optional`).
+            || (matches!(whole, Val::Optional(..))
+                && (part.rank() == Some(super::kinds::RANK_INT32)
+                    || matches!(part, Val::Undefined | Val::Optional(..))))
     })
 }
 
