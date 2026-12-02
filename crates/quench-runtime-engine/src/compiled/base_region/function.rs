@@ -594,7 +594,13 @@ fn assemble(
         reached: &reached,
     };
     let proof = analyse(&ctx, rows, (&prototypes, &shapes))?;
-    let proven_args = argument_proofs(function, &spec.known.program.constants, &proof, &span);
+    let proven_args = argument_proofs(
+        function,
+        &spec.known.program.constants,
+        (&proof.homes, &proof.webs),
+        &proof.facts.numbers,
+        &span,
+    );
     let identities = captured_identities(&sites, region);
     let chain_holders = std::cell::RefCell::new(Vec::new());
     let builtins = sites.callees.builtins();
@@ -696,20 +702,14 @@ struct Placed {
 fn argument_proofs<'a>(
     function: &'a Function,
     constants: &'a [quench_runtime::bytecode::Constant],
-    proof: &Analysed,
+    (homes, webs): (&Homes, &Webs),
+    numbers: &[Register],
     span: &Span,
 ) -> super::call_args::ProvenArgs<'a> {
     // The entry guards hold the pinned int32 and double webs live at the header (`entry_rows`, which every entry runs), so
     // the argument proof starts from them as well as from the declared Numbers.
-    let (pinned_ints, pinned_doubles) =
-        super::call_args::entry_pins(&proof.homes, &proof.webs, span);
-    let seeded: Vec<Register> = proof
-        .facts
-        .numbers
-        .iter()
-        .copied()
-        .chain(pinned_doubles)
-        .collect();
+    let (pinned_ints, pinned_doubles) = super::call_args::entry_pins(homes, webs, span);
+    let seeded: Vec<Register> = numbers.iter().copied().chain(pinned_doubles).collect();
     super::call_args::ProvenArgs::new(function, constants, seeded, pinned_ints)
 }
 
