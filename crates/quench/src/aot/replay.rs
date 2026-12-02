@@ -16,7 +16,7 @@ use quench_layers::engine::{
     emit_native_module_for,
 };
 use quench_runtime::vm::jit_backend::NativeTarget;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// The support object, compiled for the target this compiler runs on.
 pub(super) const SUPPORT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/replay_support.o"));
@@ -229,7 +229,9 @@ fn ask(
 #[derive(Default)]
 pub(super) struct Data {
     pub(super) records: Vec<NativeData>,
-    index: HashMap<Vec<u8>, u32>,
+    /// Ordered, not hashed: a hashed map's probe count follows the process's random seed, which moved the
+    /// residual compile by a few Ir from run to run and flipped the gate's tier order.
+    index: BTreeMap<Vec<u8>, u32>,
     /// The writable record of each key the entry names (`cell`), each once: a dense id (a function index).
     cells: Vec<Option<u32>>,
     /// The record the image's site table fills (`sites`), once its functions are compiled.
