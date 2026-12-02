@@ -3,6 +3,7 @@
 use super::kinds::{
     Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
+use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::{
@@ -290,6 +291,7 @@ pub(super) fn value(
     pc: usize,
     instruction: WideInstruction,
     state: &[Val],
+    rels: &LeTable,
 ) -> Result<Val, String> {
     // A read of a local slot, a frame's or its environment's (the catalog's slot-load columns).
     if instruction.op().traits().has(Traits::FRAME_LOCAL_LOAD)
@@ -359,7 +361,7 @@ pub(super) fn value(
         Op::IncDec => inc_dec(state, instruction)?,
         Op::Binary => binary(cx, pc, instruction, state)?,
         Op::LoadThis => cx.this.clone(),
-        _ => host_value(cx, state, instruction)?,
+        _ => host_value(cx, state, rels, instruction)?,
     })
 }
 
@@ -392,12 +394,13 @@ fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Resul
 fn host_value(
     cx: &Context<'_>,
     state: &[Val],
+    rels: &LeTable,
     instruction: WideInstruction,
 ) -> Result<Val, String> {
     match instruction.op() {
         _ if instruction.op().loads_name() => load_name(cx, instruction),
         Op::GetField => field(cx, instruction, state),
-        Op::GetIndex => element(cx, state, instruction),
+        Op::GetIndex => element(cx, state, rels, instruction),
         op => Err(format!("the instruction {op:?}")),
     }
 }
@@ -615,11 +618,22 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
 }
 
 /// The element of `process.argv` a numeric index reads.
-fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
-    match (
-        operand(cx, state, instruction.operand_b())?,
-        operand(cx, state, instruction.operand_c())?,
-    ) {
+fn element(
+    cx: &Context<'_>,
+    state: &[Val],
+    rels: &LeTable,
+    instruction: WideInstruction,
+) -> Result<Val, String> {
+    let base = operand(cx, state, instruction.operand_b())?;
+    // An index the relations bound below the literal's length reads one of its values, as a `Below` index does.
+    let bounded = match (&base, instruction.operand_c().register_index()) {
+        (Val::Array(function, pc), Some(key)) => {
+            trails::in_bounds(state, rels, key, (*function, *pc))
+        }
+        _ => false,
+    };
+    match (base, operand(cx, state, instruction.operand_c())?) {
+        (Val::Array(function, pc), _) if bounded => Ok(cx.facts.values((function, pc))),
         (Val::Argv, index) if index.rank().is_some() => Ok(Val::Argument),
         // At an index the build fixes, the element there; at one a range bounds, the join of those it may read.
         // A growing array's index must be one a comparison bounded below its length (`Val::Below`).

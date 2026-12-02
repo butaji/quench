@@ -178,7 +178,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let mut state = self.state(pc)?;
         let mut scratch = self.scratch.borrow_mut();
         scratch.calls.clear();
-        kinds::transfer(&self.context(), pc, self.code[pc], &mut state, &mut scratch)?;
+        kinds::transfer(
+            &self.context(),
+            pc,
+            self.code[pc],
+            &mut state,
+            &self.kinds.relations[pc],
+            &mut scratch,
+        )?;
         Ok(state)
     }
 

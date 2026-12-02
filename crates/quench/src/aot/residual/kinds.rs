@@ -3,6 +3,7 @@
 //! dynamic edge value (an argument's bytes). Solved forward per function, then across
 //! functions until call sites and returns agree. An instruction outside the forms below
 //! makes the program not residual, and the compile keeps its engine image.
+use super::trails::{self, LeTable};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::typed_ir::IntRange;
@@ -583,6 +584,8 @@ pub(super) struct FunctionKinds {
     /// own catches (`Val::Failure`), else `Unset`.
     pub(super) throws: Val,
     pub(super) states: Vec<Option<Vec<Val>>>,
+    /// The relations between int registers that hold at each pc, beside its `states` (`trails::LeTable`).
+    pub(super) relations: Vec<LeTable>,
     /// Whether the objects it allocates die when it returns (`heap::owns_region`).
     pub(super) region: bool,
 }
@@ -595,6 +598,7 @@ impl FunctionKinds {
             returns: Val::Unset,
             throws: Val::Unset,
             states: Vec::new(),
+            relations: Vec::new(),
             region: false,
         }
     }
@@ -1082,6 +1086,8 @@ fn solve(
         }
     }
     let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
+    let mut tables = vec![LeTable::default(); code.len()];
+    let mut heads = trails::Heads::new(code, trails::indexed_keys(&cx, code));
     let mut returns = Val::Unset;
     let mut throws = Val::Unset;
     let mut work = Worklist::starting(code.len());
@@ -1123,8 +1129,10 @@ fn solve(
                         Some(old) => old.iter().zip(&caught).map(|(a, b)| a.join(b)).collect(),
                         None => caught,
                     };
-                    if states[target].as_ref() != Some(&merged) {
+                    // A handler is entered from any point its range raises at, so it holds no relation.
+                    if states[target].as_ref() != Some(&merged) || !tables[target].is_empty() {
                         states[target] = Some(merged);
+                        tables[target] = LeTable::default();
                         work.push(target);
                     }
                 }
@@ -1140,7 +1148,14 @@ fn solve(
         if raises_unbound(code[pc]) {
             continue;
         }
-        let returned = transfer(&cx, pc, code[pc], &mut state, out).map_err(|reason| {
+        let mut rels = tables[pc].clone();
+        // Only a point that holds rows settles them, so only it keeps the state it started from.
+        let before = if rels.is_empty() {
+            Vec::new()
+        } else {
+            state.clone()
+        };
+        let returned = transfer(&cx, pc, code[pc], &mut state, &rels, out).map_err(|reason| {
             let name = function
                 .name
                 .and_then(|atom| cx.program.atoms.get(atom as usize))
@@ -1150,13 +1165,19 @@ fn solve(
                 code[pc].op()
             )
         })?;
+        trails::settle(&cx, pc, code[pc], (&before, &state), &mut rels);
         // Whatever leaves the activation by a return, a value's or a store's that returns, publishes its stores.
         if returned.is_some() || code[pc].split_return().1 {
             super::heap::publish(&cx, &mut state, &mut out.facts);
         }
         match returned {
             Some(value) => returns = returns.join(&value),
-            None => propagate(&cx, &mut work, &mut states, (pc, code[pc]), &state)?,
+            None => propagate(
+                &cx,
+                (&mut work, &mut states, &mut tables, &mut heads),
+                (pc, code[pc]),
+                (&state, &rels),
+            )?,
         }
     }
     Ok(FunctionKinds {
@@ -1165,6 +1186,7 @@ fn solve(
         returns,
         throws,
         states,
+        relations: tables,
         region: false,
     })
 }
@@ -1173,10 +1195,9 @@ fn solve(
 /// every successor whose kinds changed.
 fn propagate(
     cx: &Context<'_>,
-    work: &mut Worklist,
-    states: &mut [Option<Vec<Val>>],
+    (work, states, tables, heads): Points<'_>,
     (pc, instruction): (usize, WideInstruction),
-    state: &[Val],
+    (state, rels): (&[Val], &LeTable),
 ) -> Result<(), String> {
     let mut targets = Vec::new();
     quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |next| {
@@ -1188,18 +1209,41 @@ fn propagate(
             continue;
         };
         let state = &super::ops::bounded(cx, state, (pc, instruction), next != pc + 1);
+        let state = &*trails::narrowed(state, rels);
         // Only a back edge widens (a loop's head); a forward one keeps the hull, so a comparison's narrowing holds.
-        let merged = match states.get(next).ok_or("a jump past the function")? {
-            Some(old) if next <= pc => old.iter().zip(state).map(|(a, b)| a.join(b)).collect(),
-            Some(old) => old.iter().zip(state).map(|(a, b)| a.hull(b)).collect(),
-            None => state.to_vec(),
-        };
-        if states[next].as_ref() != Some(&merged) {
+        let previous = states.get(next).ok_or("a jump past the function")?;
+        let table = heads.arriving(
+            rels,
+            state,
+            (pc, next),
+            previous.as_ref().map(|_| &tables[next]),
+        );
+        let merged = merged(previous.as_deref(), state, next <= pc);
+        if states[next].as_ref() != Some(&merged) || tables[next] != table {
             states[next] = Some(merged);
+            tables[next] = table;
             work.push(next);
         }
     }
     Ok(())
+}
+
+/// What a solve keeps per point: the worklist, each pc's register values and relations, and the loop heads.
+type Points<'a> = (
+    &'a mut Worklist,
+    &'a mut [Option<Vec<Val>>],
+    &'a mut [LeTable],
+    &'a trails::Heads,
+);
+
+/// The values a point holds once `state` arrives at it, holding `old` before: a back edge (`back`) widens, a forward one
+/// keeps the hull.
+fn merged(old: Option<&[Val]>, state: &[Val], back: bool) -> Vec<Val> {
+    match old {
+        Some(old) if back => old.iter().zip(state).map(|(a, b)| a.join(b)).collect(),
+        Some(old) => old.iter().zip(state).map(|(a, b)| a.hull(b)).collect(),
+        None => state.to_vec(),
+    }
 }
 
 /// The value of `operand` in `state`.
@@ -1254,6 +1298,7 @@ pub(super) fn transfer(
     pc: usize,
     instruction: WideInstruction,
     state: &mut [Val],
+    rels: &LeTable,
     out: &mut Out,
 ) -> Result<Option<Val>, String> {
     let (instruction, returning) = instruction.split_return();
@@ -1340,7 +1385,7 @@ pub(super) fn transfer(
         }
         // An indexed store (the catalog's element-store column).
         _ if instruction.op().stores_element() => {
-            super::heap::store_element(cx, state, instruction, &mut out.facts)?;
+            super::heap::store_element(cx, state, rels, instruction, &mut out.facts)?;
             return Ok(None);
         }
         Op::Call => {
@@ -1363,7 +1408,7 @@ pub(super) fn transfer(
             super::heap::define_literal(cx, pc, state, instruction, &mut out.facts)?
         }
         _ => {
-            let value = super::ops::value(cx, pc, instruction, state)?;
+            let value = super::ops::value(cx, pc, instruction, state, rels)?;
             match super::heap::this_atom(instruction) {
                 Some(atom) => super::heap::forwarded(cx, state, atom, value),
                 None => value,

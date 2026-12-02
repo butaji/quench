@@ -7,6 +7,7 @@ use super::heap::{FIELD_BYTES, GROWN_VALUES, GROWN_WORDS};
 use super::kinds::{self, RANK_INT32, RANK_NUMBER, Val};
 use super::lower::{Edge, Key};
 use super::ops;
+use super::trails;
 use quench_layers::engine::closed::{self, ClosedPlans, ElementAt, ElementWrite, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Constant, RegisterWindow, WideInstruction};
@@ -78,7 +79,12 @@ impl Emitter<'_, '_> {
     /// The constant array `MakeConstArray` builds at `pc`: its words, each element written as the program constant
     /// it holds (`heap::define_constants` joined their kinds into the site's elements). The row then defines the
     /// value as the word `allocate_value` takes.
-    fn constant_array(&mut self, pc: usize, constant: u32, count: u16) -> Result<ir::Value, String> {
+    fn constant_array(
+        &mut self,
+        pc: usize,
+        constant: u32,
+        count: u16,
+    ) -> Result<ir::Value, String> {
         let site = (self.index, pc as u32);
         let allocated = self.array_at(pc, usize::from(count));
         for index in 0..usize::from(count) {
@@ -108,11 +114,9 @@ impl Emitter<'_, '_> {
             Some(Constant::Number(number)) => {
                 Held::Number(code::number(self.b, *number), RANK_NUMBER)
             }
-            Some(Constant::Boolean(value)) => Held::Boolean(code::constant(
-                self.b,
-                ir::types::I8,
-                i64::from(*value),
-            )),
+            Some(Constant::Boolean(value)) => {
+                Held::Boolean(code::constant(self.b, ir::types::I8, i64::from(*value)))
+            }
             Some(Constant::Null) => Held::Pointer(code::constant(self.b, pointer, 0)),
             _ => return Err(format!("a constant array of constant {index}")),
         })
@@ -365,13 +369,17 @@ impl Emitter<'_, '_> {
         instruction: WideInstruction,
     ) -> Result<ClosedPlans, String> {
         if instruction.op().stores_element() {
-            return self.element_store_plan(state, instruction);
+            return self.element_store_plan(at, state, instruction);
         }
         let Ok(Val::Array(function, pc)) =
             kinds::operand(&self.context(), state, instruction.operand_b())
         else {
             return self.argument_plan(at, state, instruction);
         };
+        // An index the relations of this point bound below the literal's length (`trails::in_bounds`).
+        let bounded = instruction.operand_c().register_index().is_some_and(|key| {
+            trails::in_bounds(state, &self.kinds.relations[at], key, (function, pc))
+        });
         // A key that is an int32 in the literal's bounds or absent reads its element or `undefined` (`Val::Optional`).
         if let Ok(key @ Val::Optional(range, _)) =
             kinds::operand(&self.context(), state, instruction.operand_c())
@@ -383,18 +391,16 @@ impl Emitter<'_, '_> {
             Ok(key @ Val::Number) => {
                 return self.unbounded_element_plan(at, state, instruction, (function, pc), &key);
             }
-            Ok(key @ Val::Int(_)) if self.module.analysis.facts.grown((function, pc)).is_some() => {
+            Ok(key @ Val::Int(_))
+                if !bounded && self.module.analysis.facts.grown((function, pc)).is_some() =>
+            {
                 return self.unbounded_element_plan(at, state, instruction, (function, pc), &key);
             }
             _ => {}
         }
         // An index a comparison bounded below the array's length reads one of its values, with no test: a fixed
         // literal's words, or a growing array's values through its record.
-        let below = match kinds::operand(&self.context(), state, instruction.operand_c()) {
-            Ok(Val::Below(site, _)) => site == (function, pc),
-            _ => false,
-        };
-        if below {
+        if bounded {
             let site = (function, pc);
             let element = place(0, &self.module.analysis.facts.values(site))?;
             let at = match self.module.analysis.facts.grown(site) {
@@ -576,6 +582,7 @@ impl Emitter<'_, '_> {
     /// elements hold binary64s and it is an int32.
     fn element_store_plan(
         &mut self,
+        at: usize,
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<ClosedPlans, String> {
@@ -587,7 +594,8 @@ impl Emitter<'_, '_> {
         let grown = self.module.analysis.facts.grown(site).is_some();
         // A growing array's store at a key no comparison bounded below its length: its edge makes room first.
         let key = kinds::register(state, instruction.register_c())?;
-        if grown && !matches!(key, Val::Below(at, _) if at == site) {
+        let key_register = instruction.register_c();
+        if grown && !trails::in_bounds(state, &self.kinds.relations[at], key_register, site) {
             let array = kinds::register(state, instruction.register_b())?;
             let Held::Pointer(array) = self.read(usize::from(instruction.register_b()), &array)
             else {

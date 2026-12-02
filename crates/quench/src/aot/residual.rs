@@ -25,10 +25,11 @@ mod ops;
 #[path = "residual/print.rs"]
 mod print;
 mod register_emit;
+mod trails;
 mod union;
 mod union_emit;
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::path::Path;
 
 /// Whether this compiler's support object reads its arguments without a C library.

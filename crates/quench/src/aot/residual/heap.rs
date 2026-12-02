@@ -4,6 +4,7 @@
 //! kind joined over every store to it. A function that hands no object to its caller owns the
 //! objects it allocates, which die when it returns (`mark_regions`).
 use super::kinds::{Call, Context, FunctionKinds, Intrinsic, Val, operand, register};
+use super::trails::{self, LeTable};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::{ConstructArguments, Op, Traits, WideInstruction};
 
@@ -863,6 +864,7 @@ pub(super) fn define_element(
 pub(super) fn store_element(
     cx: &Context<'_>,
     state: &[Val],
+    rels: &LeTable,
     instruction: WideInstruction,
     facts: &mut Facts,
 ) -> Result<(), String> {
@@ -881,9 +883,10 @@ pub(super) fn store_element(
     // grows the array with holes (`Edge::ArrayReserve`), each `undefined`.
     let empty = facts.element(site, 0).is_none() && !facts.sized.iter().any(|(at, _)| *at == site);
     if facts.grown(site).is_some() || empty {
-        let past = match register(state, instruction.register_c())? {
+        let key = instruction.register_c();
+        let past = match register(state, key)? {
             Val::Unset => return Ok(()),
-            Val::Below(at, _) if at == site => false,
+            _ if trails::in_bounds(state, rels, key, site) => false,
             Val::Int(range) if range.min >= 0 => true,
             other => {
                 return Err(format!(
@@ -912,9 +915,11 @@ pub(super) fn store_element(
     // This round's facts: a `new Array(n)` the same round constructs is already sized there.
     let length =
         literal_length(cx.bodies, facts, site).ok_or("an element store into no literal")?;
-    let (low, high) = match register(state, instruction.register_c())? {
+    let key = instruction.register_c();
+    let (low, high) = match register(state, key)? {
         Val::Unset => return Ok(()),
-        Val::Below(at, range) if at == site => {
+        kind if trails::in_bounds(state, rels, key, site) => {
+            let range = kind.range().ok_or("a bounded index of no range")?;
             (range.min.max(0) as usize, length.saturating_sub(1))
         }
         Val::Int(range) if range.min >= 0 && (range.max as i64) < length as i64 => {
@@ -997,7 +1002,9 @@ pub(super) fn literal_length(
     }
     match quench_runtime::staged::Allocation::decode(*built, &[])? {
         (_, quench_runtime::staged::Allocation::Array { length, .. }) => Some(length as usize),
-        (_, quench_runtime::staged::Allocation::ConstArray { count, .. }) => Some(usize::from(count)),
+        (_, quench_runtime::staged::Allocation::ConstArray { count, .. }) => {
+            Some(usize::from(count))
+        }
         _ => None,
     }
 }
