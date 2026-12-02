@@ -75,6 +75,7 @@ pub(crate) fn is_fast(row: &Decoded) -> bool {
 // Delete by: the staged row's own step should name its helper, so a meaning query replaces these tests.
 fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper> {
     use crate::compiled::LaneHelper;
+    use quench_runtime::staged;
     let plain = instruction.without_return();
     if plain.op().steps_on_owner() {
         return Some(LaneHelper::OwnerStep);
@@ -87,18 +88,18 @@ fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper>
         return None;
     }
     // A closure captures its owner's binding environment, a frame's or an activation's (`base_body::closure_step`).
-    if quench_runtime::staged::makes_closure(plain.op()) {
+    if staged::makes_closure(plain.op()) {
         return Some(LaneHelper::ClosureStep);
     }
     // An array literal's element define (`base_body::define_element_step`).
     if matches!(
-        quench_runtime::staged::Operation::<(), ()>::decode_literal(instruction, ()),
-        Some(quench_runtime::staged::Operation::DefineElement { .. })
+        staged::Operation::<(), ()>::decode_literal(instruction, ()),
+        Some(staged::Operation::DefineElement { .. })
     ) {
         return Some(LaneHelper::DefineElementStep);
     }
     // An allocation the lane's allocator makes (`base_body::allocation_step`).
-    if quench_runtime::staged::Allocation::decode(instruction, &[]).is_some() {
+    if staged::Allocation::decode(instruction, &[]).is_some() {
         return Some(LaneHelper::AllocationStep);
     }
     // Any other step the staged row makes as a call-out (`staged::CallOut`, not a decision a jump reads) is the VM's call-out
@@ -106,11 +107,8 @@ fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper>
     if call_out_step(instruction, plain) {
         return Some(LaneHelper::CallOutStep);
     }
-    (quench_runtime::staged::meaning::means(
-        instruction,
-        quench_runtime::staged::meaning::Meaning::LoadConst,
-    ))
-    .then_some(LaneHelper::ConstantStep)
+    (staged::meaning::means(instruction, staged::meaning::Meaning::LoadConst))
+        .then_some(LaneHelper::ConstantStep)
 }
 
 /// Whether the operands of `plain` are a value step's: a unary step always, else its operands are registers or constants.
