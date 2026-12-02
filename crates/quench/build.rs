@@ -268,8 +268,17 @@ fn build_replay_support() {
     println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/number_format.rs");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    let status = compile_replay_support(&out);
+    assert!(
+        status.success(),
+        "the strict image support failed to compile"
+    );
+}
+
+/// The `rustc` run that compiles the support object to `out/replay_support.o` for this target.
+fn compile_replay_support(out: &Path) -> std::process::ExitStatus {
     let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let status = std::process::Command::new(rustc)
+    std::process::Command::new(rustc)
         .args([
             "--edition",
             "2024",
@@ -292,9 +301,8 @@ fn build_replay_support() {
             "codegen-units=1",
             "-C",
             "debuginfo=0",
-            "-C",
-            "relocation-model=pic",
         ])
+        .args(["-C", support_relocation_model()])
         .arg("--target")
         .arg(env::var("TARGET").expect("Cargo sets TARGET"))
         .arg("-o")
@@ -303,26 +311,47 @@ fn build_replay_support() {
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("RUSTFLAGS")
         .status()
-        .expect("run rustc for the strict image support");
-    assert!(
-        status.success(),
-        "the strict image support failed to compile"
-    );
+        .expect("run rustc for the strict image support")
+}
+
+/// Whether the support is the whole run time of a strict image (`src/aot/replay_support.rs`):
+/// the x86_64 and aarch64 Linux targets, which link the image static and C-library free.
+fn bare_target() -> bool {
+    env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux")
+        && env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "x86_64" || arch == "aarch64")
+}
+
+/// The support object's relocation model: a bare image is non-PIE, so its code and data
+/// need no GOT or PIC pointer tables (`.got` and `.data.rel.ro` shrink, replay_support,
+/// x86_64, 2026-12-02: image 27.5 -> 27.1 KB).
+fn support_relocation_model() -> &'static str {
+    if bare_target() {
+        "relocation-model=static"
+    } else {
+        "relocation-model=pic"
+    }
 }
 
 /// The `cc` options of a strict image link, without the sections no call reaches; `aot::strict`
 /// adds the strip flag unless `QUENCH_KEEP_SYMBOLS` keeps the symbol table,
 /// and at a fixed address, which leaves the loader nothing to relocate (peak RSS 1384 -> 1256
 /// KB for `console.log(1)`, x86_64, 2026-11-29). Where the support is the whole run time
-/// (`src/aot/replay_support.rs`), the image is static and links no C library: no loader runs
+/// (`bare_target`), the image is static and links no C library: no loader runs
 /// (start-up 0.85 -> 0.2 ms, peak RSS 1384 -> 648 KB, against the C twin's dynamic glibc).
+/// Its RELRO segment is dropped (no dynamic relocation remains for it to protect), which pads
+/// the file to a page boundary where RELRO would pad it past the code, and its build id note
+/// is left out: 30.1 -> 27.1 KB with the static support (x86_64, 2026-12-02).
 /// `aot::strict` passes the same.
 fn strict_link_options() -> &'static [&'static str] {
-    let bare = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux")
-        && env::var("CARGO_CFG_TARGET_ARCH")
-            .is_ok_and(|arch| arch == "x86_64" || arch == "aarch64");
-    if bare {
-        &["-Wl,--gc-sections", "-no-pie", "-static", "-nostdlib"]
+    if bare_target() {
+        &[
+            "-Wl,--gc-sections",
+            "-no-pie",
+            "-static",
+            "-nostdlib",
+            "-Wl,-z,norelro",
+            "-Wl,--build-id=none",
+        ]
     } else {
         &["-Wl,--gc-sections", "-no-pie"]
     }

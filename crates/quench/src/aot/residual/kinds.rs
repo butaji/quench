@@ -6,6 +6,7 @@
 use super::trails::{self, LeTable};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use std::rc::Rc;
 
@@ -26,9 +27,9 @@ pub(super) enum Val {
     /// outside its forms), so the edge proves it once, at init. The fields the program stores on it are its own
     /// (`heap::Facts::statics`, as a closure's).
     Math,
-    /// Function `MATH_FUNCTIONS[i]` of the intrinsic `Math`, one no store replaced: an edge row of Numbers
-    /// (`ops::MATH_FUNCTIONS`), a Static value the build holds whole.
-    MathFunction(u8),
+    /// The function `Native` of the intrinsic `Math`, one no store replaced: an edge row of Numbers
+    /// (`ops::math_edge`), a Static value the build holds whole.
+    MathFunction(Native),
     /// An intrinsic constructor a global name binds (`ops::INTRINSICS`), a binding the closed program never writes
     /// (as `Math`'s).
     Constructor(Intrinsic),
@@ -834,14 +835,22 @@ pub(super) fn analyze(program: &mut ResidualProgram) -> Result<Analysis, String>
         }
     };
     // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
-    let first = match super::bodies::Bodies::folded(program, &first) {
+    let mut solved = match super::bodies::Bodies::folded(program, &first) {
         Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
         None => first,
     };
-    match super::bodies::Bodies::unfolded(program, &first) {
-        Some(bodies) => Ok(analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)),
-        None => Ok(first),
+    // Each round unfolds the calls the last solution names, then solves the spliced bodies: a call a callee made
+    // unfolds in the next round (`tier_policy::RESIDUAL_UNFOLD_ROUNDS`).
+    for _ in 0..quench_runtime::vm::tier_policy::RESIDUAL_UNFOLD_ROUNDS {
+        let Some(bodies) = super::bodies::Bodies::unfolded(program, &solved) else {
+            break;
+        };
+        match analyze_bodies(program, bodies, &mut Vec::new()) {
+            Ok(next) => solved = next,
+            Err(_) => break,
+        }
     }
+    Ok(solved)
 }
 
 /// The kinds of `program` with its functions' instructions `bodies`.

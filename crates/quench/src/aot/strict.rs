@@ -313,7 +313,13 @@ pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(
     fs::write(&entry, object).map_err(|error| format!("{}: {error}", entry.display()))?;
     fs::write(&support, super::replay::SUPPORT)
         .map_err(|error| format!("{}: {error}", support.display()))?;
-    // The linker `cc` runs, as this compiler's build recorded it, while its files are there.
+    run_linker(&entry, &support, output)?;
+    strip_section_headers(output)
+}
+
+/// Links `entry` and `support` at `output`: with the linker `cc` ran at build time, while its
+/// files are there, else with `cc` itself.
+fn run_linker(entry: &Path, support: &Path, output: &Path) -> Result<(), String> {
     if let Some((linker, arguments)) = STRICT_LINK.linker.filter(|(linker, arguments)| {
         std::iter::once(linker)
             .chain(arguments.iter())
@@ -324,7 +330,7 @@ pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(
             if *argument == STRICT_LINK.output {
                 link.arg(output);
             } else if *argument == STRICT_LINK.input {
-                link.arg(&entry).arg(&support);
+                link.arg(entry).arg(support);
             } else {
                 link.arg(argument);
             }
@@ -337,11 +343,24 @@ pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(
     let mut cc = Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()));
     cc.arg("-o")
         .arg(output)
-        .arg(&entry)
-        .arg(&support)
+        .arg(entry)
+        .arg(support)
         .args(STRICT_LINK.options)
         .args(strip_flag());
     quench_runtime::native_link::checked_output(&mut cc, "strict image link")?;
+    Ok(())
+}
+
+/// Drops the section table of a stripped bare image: the loader maps it from the program headers
+/// alone, and the table with its names is 1 KB of the file (x86_64, 2026-12-02: 27.1 -> 26.1 KB).
+/// A kept symbol table keeps its sections, which `nm` and `size` read.
+fn strip_section_headers(output: &Path) -> Result<(), String> {
+    if !super::residual::BARE || strip_flag().is_none() {
+        return Ok(());
+    }
+    let mut objcopy = Command::new("objcopy");
+    objcopy.arg("--strip-section-headers").arg(output);
+    quench_runtime::native_link::checked_output(&mut objcopy, "strict image section headers")?;
     Ok(())
 }
 
