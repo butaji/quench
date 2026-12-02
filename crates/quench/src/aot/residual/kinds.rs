@@ -1234,9 +1234,6 @@ fn solve(
         } else {
             state.clone()
         };
-        if std::env::var("DBG_STATES").is_ok() {
-            eprintln!("DBGP fn={index} pc={pc} op={:?} rels={:?} regs={:?}", code[pc].op(), format!("{rels:?}"), state.iter().enumerate().filter(|(_, k)| **k != Val::Unset && **k != Val::Undefined).map(|(i, k)| format!("{i}:{k:?}")).collect::<Vec<_>>().join(" "));
-        }
         let returned = transfer(&cx, pc, code[pc], &mut state, &rels, out).map_err(|reason| {
             let name = function
                 .name

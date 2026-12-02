@@ -195,6 +195,11 @@ fn copy(cx: &Context<'_>, instruction: WideInstruction) -> Option<(u16, u16)> {
             usize::from(instruction.result_register()),
             local_register(cx, instruction),
         )
+    } else if instruction.op() == Op::Move {
+        (
+            usize::from(instruction.result_register()),
+            usize::from(instruction.register_b()),
+        )
     } else {
         return None;
     };

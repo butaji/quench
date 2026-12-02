@@ -947,6 +947,15 @@ pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option
             });
             return (!rewritten).then_some(cx.registers + slot);
         }
+        // A register copy of a local holds the local's value: the local is the index's (`trails::copy` carries its rows).
+        if instruction.op() == Op::Move && instruction.result_register() == register {
+            let source = instruction.register_b();
+            return if usize::from(source) >= cx.registers {
+                Some(usize::from(source))
+            } else {
+                loaded_local(cx, at, source)
+            };
+        }
         if instruction.result_register() == register
             || instruction.op().control_flow_layout()
                 != quench_runtime::bytecode::ControlFlowLayout::Fallthrough
