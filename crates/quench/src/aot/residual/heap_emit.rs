@@ -604,6 +604,14 @@ impl Emitter<'_, '_> {
                 let time = self.edge_call(Edge::TimeValue, &[])[0];
                 return Ok(Held::Number(time, kinds::RANK_NUMBER));
             }
+            // `new Array(n)` of an n known only at run time: a growing array of n holes (`heap::construct`).
+            Val::Constructor(Intrinsic::Array)
+                if window.count == 1
+                    && self.module.analysis.facts.grown((self.index, pc as u32)).is_some() =>
+            {
+                let length = self.read(usize::from(window.base), &kinds::register(state, window.base)?);
+                return self.ranged_holes(pc, length).map(Held::Pointer);
+            }
             // `new Array()` and `new Object()`: the literals `[]` and `{}` of this site (`heap::construct`).
             Val::Constructor(Intrinsic::Array) => return self.holes(pc).map(Held::Pointer),
             Val::Constructor(Intrinsic::Object) => return Ok(Held::Pointer(self.object_at(pc)?)),

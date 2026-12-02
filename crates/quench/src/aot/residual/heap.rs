@@ -563,6 +563,26 @@ pub(super) fn forwarded(cx: &Context<'_>, state: &mut [Val], atom: u32, heap: Va
     }
 }
 
+/// Records the `length` holes of `new Array(length)` at `site`, each `undefined` until a store fills it
+/// (`Facts::sized`, `Facts::arrays`).
+fn sized_holes(facts: &mut Facts, site: (u32, u32), length: usize) -> Result<(), String> {
+    if !facts.sized.contains(&(site, length)) {
+        facts.sized.push((site, length));
+    }
+    let elements = match facts.arrays.iter_mut().find(|(at, _)| *at == site) {
+        Some((_, elements)) => elements,
+        None => {
+            facts.arrays.push((site, Vec::new()));
+            &mut facts.arrays.last_mut().ok_or("no array")?.1
+        }
+    };
+    elements.resize(length.max(elements.len()), Val::Unset);
+    for element in elements.iter_mut() {
+        *element = element.join(&Val::Undefined);
+    }
+    Ok(())
+}
+
 /// The object a construction of a known closure builds; the construction calls the closure
 /// with the object as its `this`.
 pub(super) fn construct(
@@ -587,24 +607,15 @@ pub(super) fn construct(
         // fills it: a fixed count of words, as `[,,]`'s.
         Val::Constructor(Intrinsic::Array) if window.count == 1 => {
             let site = (cx.function, pc as u32);
-            let length = match register(state, window.base)? {
-                Val::Int(range) if range.min == range.max && range.min >= 0 => range.min as usize,
+            match register(state, window.base)? {
+                Val::Int(range) if range.min == range.max && range.min >= 0 => {
+                    sized_holes(facts, site, range.min as usize)?;
+                }
+                // An n the build bounds but does not know: a growing array of n holes, whose record takes n at run
+                // time (`heap_emit::construct`).
+                Val::Int(range) if range.min >= 0 => facts.push(site, &Val::Undefined),
                 Val::Unset => return Ok(Val::Unset),
                 other => return Err(format!("new Array of {other:?}")),
-            };
-            if !facts.sized.contains(&(site, length)) {
-                facts.sized.push((site, length));
-            }
-            let elements = match facts.arrays.iter_mut().find(|(at, _)| *at == site) {
-                Some((_, elements)) => elements,
-                None => {
-                    facts.arrays.push((site, Vec::new()));
-                    &mut facts.arrays.last_mut().ok_or("no array")?.1
-                }
-            };
-            elements.resize(length.max(elements.len()), Val::Unset);
-            for element in elements.iter_mut() {
-                *element = element.join(&Val::Undefined);
             }
             return Ok(Val::Array(site.0, site.1));
         }
@@ -898,7 +909,7 @@ pub(super) fn store_element(
             value if value.string() || value.held_bytes() => Val::Str,
             value => value,
         };
-        if past && !(value.is_pointer() || value == Val::Unset) {
+        if past && !(value.is_pointer() || value == Val::Unset || value.range().is_some()) {
             return Err(format!("a store of {value:?} past a growing array's end"));
         }
         if value.rank().is_none() && !value.is_pointer() && value != Val::Unset {
