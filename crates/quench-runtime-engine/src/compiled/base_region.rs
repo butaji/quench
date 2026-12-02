@@ -50,7 +50,6 @@ pub(crate) use function::inlined_exit_key;
 pub(crate) mod globals;
 pub(crate) mod link;
 pub(crate) mod locals;
-pub(crate) use locals::env_owned;
 pub(crate) mod numbers;
 pub(crate) mod plan;
 pub(crate) mod proofs;

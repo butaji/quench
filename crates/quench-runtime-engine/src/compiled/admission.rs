@@ -6,15 +6,12 @@ mod refusals;
 pub(crate) use refusals::*;
 
 use super::lane_unit::CalleeBinding;
-use super::tier_model::{Observed, Pick};
-use super::tier_policy::Tiers;
-use crate::dispatch_fast::LaneView;
+use super::tier_model::Pick;
 use crate::dispatch_fast::lane_body_stats::{Miss, miss};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Function, ResidualProgram};
 use quench_runtime::vm::Vm;
-use quench_runtime::vm::jit_backend::CompileLevel;
 
 /// Why a compile or a callee's admission is refused. Each variant is one refusal site, counted
 /// by `record` and named in `refusal_report`. The OSR region reasons (`RegionRejection`) share
@@ -121,8 +118,6 @@ pub(crate) struct UnitFacts {
     pub(crate) called_by_bodies: bool,
     /// The body indexes a parameter that is a typed array (`indexes_typed_parameter`).
     pub(crate) indexes_typed: bool,
-    /// The Cranelift function tiers run in this VM (`Vm::tier_may_run`), for `UnitKind::Entry`.
-    pub(crate) cranelift_allowed: bool,
     /// The runtime compiles Wasm modules whole at their first entry (`wasm_modules_compile_at_first_entry`).
     pub(crate) wasm_first_entry: bool,
     /// The program is a Wasm program (`ProgramKind::Wasm`), for `UnitKind::WasmModule`.
@@ -157,8 +152,7 @@ pub(crate) struct UnitFacts {
 fn may_compile(kind: UnitKind) -> bool {
     match kind {
         UnitKind::Body => {
-            quench_runtime::jit_mode::tiers_allowed(quench_runtime::jit_mode::Tier::CRANELIFT)
-                || quench_runtime::jit_mode::base_only()
+            quench_runtime::jit_mode::tiers_allowed(&[quench_runtime::jit_mode::Tier::Base])
         }
         UnitKind::Region(policy) => quench_runtime::vm::tier_policy::by_policy(policy).loop_tier,
         UnitKind::Ahead(function) => {
@@ -278,10 +272,8 @@ pub(crate) fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
             !facts.indexes_typed
         }
         UnitKind::WasmEager => facts.wasm_first_entry,
-        UnitKind::Claim => {
-            (facts.cranelift_allowed || facts.base_lane_allowed) && !facts.wasm_program
-        }
-        UnitKind::Entry => facts.cranelift_allowed,
+        UnitKind::Claim => facts.base_lane_allowed && !facts.wasm_program,
+        UnitKind::Entry => false,
         UnitKind::WasmModule => facts.wasm_program && facts.root_ok,
         // Phase A: the compile bound, then the pick, then the looped iterations.
         UnitKind::LanePlan => {
@@ -366,27 +358,8 @@ pub(crate) fn tier_runs(tiers: &[Tier]) -> bool {
     quench_runtime::jit_mode::tiers_allowed(tiers)
 }
 
-/// Whether the stencil tier runs beneath the u-jit (the default mode): a body the u-jit gives up on
-/// falls back to it (`LaneBodyHistory::base_fallback`).
-#[inline]
-// HAND-WRITTEN [branches per tier]
-// Why: branches on the tier list by hand to decide whether the stencil tier runs below or alone.
-// Delete by: route through tier_model::pick instead of these tier list checks.
-pub(crate) fn stencil_below() -> bool {
-    tier_runs(&[Tier::Base]) && tier_runs(&[Tier::Ultra])
-}
 
-/// Whether the stencil tier is the only tier (`--b-jit`).
-#[inline]
-pub(crate) fn stencil_only() -> bool {
-    quench_runtime::jit_mode::base_only()
-}
 
-/// Whether loop regions take the stencil tier in place of Cranelift (`jit_mode::base_regions`).
-#[inline]
-pub(crate) fn stencil_regions() -> bool {
-    quench_runtime::jit_mode::base_regions()
-}
 
 /// How a function's interpreter records specialize (`dispatch_fast::derive_lane_view`): the
 /// interpreter's own projection of the function, decided here as every compiled unit is.
@@ -492,37 +465,6 @@ pub(crate) fn admit_callee(
     }
 }
 
-/// The compile level of `function`'s u-jit body, admitted at `entries` with `ir` planned
-/// instructions: `Quick` where the entries to come gain more from its cheaper compile than they
-/// lose to its slower code (`tier_model::compiles_quick`), else `Optimized`.
-// HAND-WRITTEN [branches per tier]
-// Why: picks the quick or optimized compile level by hand from observed sizes and loop work.
-// Delete by: route through tier_model::pick; this direct compile branch should become the pick's answer.
-pub(crate) fn compile_level(
-    tiers: &Tiers,
-    program: &ResidualProgram,
-    function: u32,
-    entries: u32,
-    ir: usize,
-    caller: &LaneView,
-) -> CompileLevel {
-    let length = program
-        .function_get(function as usize)
-        .map_or(0, |body| body.code.len()) as u64;
-    let observed = Observed {
-        length,
-        loop_work: caller.loop_work(),
-        entries,
-        region_runs: caller.region_runs(),
-        ir,
-        recursive: false,
-    };
-    if super::tier_model::compiles_quick(tiers, &observed, true) {
-        CompileLevel::Quick
-    } else {
-        CompileLevel::Optimized
-    }
-}
 
 impl From<super::osr_loop::RegionRejection> for Refusal {
     fn from(reason: super::osr_loop::RegionRejection) -> Self {
@@ -539,4 +481,11 @@ impl From<super::osr_loop::RegionRejection> for Refusal {
             R::ArrayRedefined => Self::ArrayRedefined,
         }
     }
+}
+
+/// Whether the process runs `--b-jit`, where a Wasm module is stitched from stencils, not compiled
+/// whole by the Wasm tier's Cranelift specializer.
+#[inline]
+pub(crate) fn wasm_stencils_only() -> bool {
+    quench_runtime::JitMode::process() == quench_runtime::JitMode::BaseOnly
 }

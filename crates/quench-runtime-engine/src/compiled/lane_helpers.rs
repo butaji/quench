@@ -225,26 +225,6 @@ thread_local! {
     static NAMING_SYMBOLS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// A lowering whose code names its helpers by symbol: the slow paths it calls become helper symbols
-/// (`slow_path_symbol`), and one that has no helper fails it (`folded`).
-pub(crate) struct NamingSymbols(Option<bool>);
-
-impl NamingSymbols {
-    pub(crate) fn enter(helpers: LaneHelpers) -> Self {
-        Self(NAMING_SYMBOLS.with(|naming| naming.replace(helpers.names_symbols().then_some(false))))
-    }
-    /// Whether the lowering folded a slow path's process address.
-    pub(crate) fn folded(&self) -> bool {
-        NAMING_SYMBOLS.with(|naming| naming.get() == Some(true))
-    }
-}
-
-impl Drop for NamingSymbols {
-    fn drop(&mut self) {
-        NAMING_SYMBOLS.with(|naming| naming.set(self.0));
-    }
-}
-
 /// The helper symbol a body naming its helpers by symbol calls slow path `address` by, or `None` where it
 /// takes the address itself (a live body, or a slow path no helper names, which fails the lowering).
 pub(crate) fn slow_path_symbol(func: &mut ir::Function, address: usize) -> Option<ir::GlobalValue> {
@@ -263,7 +243,6 @@ pub(crate) fn slow_path_symbol(func: &mut ir::Function, address: usize) -> Optio
         ))
     })
 }
-pub(crate) const NATIVE_ATOM_TABLE_OFFSET: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LaneHelpers {
@@ -280,100 +259,7 @@ pub(crate) fn process_lane_helpers() -> LaneHelpers {
     LaneHelpers::Process(LaneHelper::addresses())
 }
 
-impl LaneHelpers {
-    /// Whether this is a frameless Number region, which has no VM helper capability.
-    pub(super) fn is_numeric(self) -> bool {
-        matches!(self, Self::Numeric)
-    }
-
-    /// Whether helper addresses are symbols a loader resolves, not addresses of this process.
-    pub(crate) fn links(self) -> bool {
-        !matches!(self, Self::Process(_))
-    }
-
-    /// The word of program atom `atom`: its id now for a live lowering; for a linking one the
-    /// symbol of an ahead image, or the object's atom table entry (`NATIVE_ATOM_TABLE_OFFSET`
-    /// symbols after its narrow table) the loader's namespace check proves to hold the id.
-    pub(crate) fn atom_word(self, builder: &mut FunctionBuilder<'_>, atom: u32) -> ir::Value {
-        match self {
-            Self::Process(_) => object_slots::emit(builder).constant(u64::from(atom)),
-            Self::Numeric => lane_region::atom_symbol(builder, atom),
-            // An ahead image's atom is a word beside its code (`Symbol::Atom`), which the loader
-            // fills with the running VM's id: an image's atom numbers are its build's, not this
-            // VM's, and an `adrp` can reach a word but not an immediate.
-            Self::Ahead => {
-                use quench_runtime::staged::machine::{Lane, Unary};
-                let base = lane_region::atom_symbol(builder, atom);
-                let mut stage = object_slots::emit(builder);
-                let word = stage.raw_load(Lane::I32, invariant(), base, 0);
-                stage.raw_unary(Unary::ZeroExtend(Lane::I64), word)
-            }
-            Self::Linked(_, narrow) | Self::Bound(_, narrow) => {
-                use quench_runtime::staged::machine::{Lane, Unary};
-                let table = linked_data_symbol(builder, narrow + NATIVE_ATOM_TABLE_OFFSET);
-                let mut stage = object_slots::emit(builder);
-                let base = stage.symbol_address(table);
-                let word = stage.raw_load(
-                    Lane::I32,
-                    invariant(),
-                    base,
-                    (atom as usize * std::mem::size_of::<u32>()) as i32,
-                );
-                stage.raw_unary(Unary::ZeroExtend(Lane::I64), word)
-            }
-        }
-    }
-
-    /// `helper` as a call target: its symbol, or the table's entry (a symbol per use in live lane
-    /// bodies costs raytrace compile Ir +17.5%, run-only +0.6%).
-    pub(super) fn target(
-        self,
-        builder: &mut FunctionBuilder<'_>,
-        helper: LaneHelper,
-    ) -> quench_runtime::staged::machine::CallTarget<ir::Value> {
-        if self.names_symbols() {
-            let symbol = quench_runtime::vm::jit_backend::declare_symbol(
-                builder.func,
-                RelocKind::Helper as u32,
-                helper as u32,
-            );
-            return object_slots::emit(builder).symbol_target(helper, symbol);
-        }
-        let mut stage = object_slots::emit(builder);
-        match self.table_address(helper) {
-            HelperAddress::Embedded => stage.slow_path_target(helper),
-            HelperAddress::Loaded { table, offset } => {
-                stage.entry_target(helper, invariant(), table, offset)
-            }
-        }
-    }
-
-    /// Whether helpers are symbols a loader resolves, not table entries.
-    pub(crate) fn names_symbols(self) -> bool {
-        matches!(self, Self::Numeric | Self::Ahead)
-    }
-
-    /// Where the address of `helper` in this process's table is: embedded, or loaded from the bound one.
-    pub(super) fn table_address(self, helper: LaneHelper) -> HelperAddress {
-        match self {
-            Self::Numeric => unreachable!("a frameless Number region names its helper by symbol"),
-            Self::Ahead => unreachable!("an ahead region names its helper by symbol"),
-            Self::Process(_) => HelperAddress::Embedded,
-            Self::Bound(table, _) => HelperAddress::Loaded {
-                table,
-                offset: (helper as usize * std::mem::size_of::<usize>()) as i32,
-            },
-            Self::Linked(..) => unreachable!("linked helpers bind at region entry"),
-        }
-    }
-}
-
-/// Where a helper's address is: a constant, or an entry of the table a region bound.
-#[derive(Clone, Copy)]
-pub(super) enum HelperAddress {
-    Embedded,
-    Loaded { table: ir::Value, offset: i32 },
-}
+impl LaneHelpers {}
 
 /// Immutable host-specific helper addresses, resolved by the running image.
 /// The table and every code pointer have process lifetime; obtaining it has no effects.

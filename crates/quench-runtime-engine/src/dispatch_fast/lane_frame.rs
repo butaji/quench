@@ -135,17 +135,6 @@ struct CaptureStores {
 }
 
 impl CaptureStores {
-    /// The stores of the running lane's `cx` (`store_to_capture`).
-    #[inline(always)]
-    fn of(cx: *mut LaneContext) -> Self {
-        Self {
-            context: cx.cast(),
-            store: |context, depth, slot, value| {
-                store_to_capture(context.cast::<LaneContext>(), depth, slot, value)
-            },
-        }
-    }
-
     /// The running function's own initialized slot written directly through its dense slots
     /// (`store_own_capture`), over the register file `r`; any other store is the row's miss
     /// (`row_miss`: the lane's walking store).

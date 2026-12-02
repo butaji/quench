@@ -33,23 +33,3 @@ pub(crate) fn settle(vm: &mut Vm, dispatch: &mut JsStepDispatch, step: JsNativeS
         }
     }
 }
-
-/// The step a run that ended with `status` and `word` made, where `settle` made the status: a
-/// completion or an exception; `None` for any other status.
-pub(crate) fn unsettle(
-    vm: &mut Vm,
-    dispatch: &JsStepDispatch,
-    (status, word): (u32, u64),
-) -> Option<JsNativeStep> {
-    let pc = dispatch.head.returned_pc;
-    let result = match status {
-        LANE_BODY_RETURNED => Ok(StepResult::Return(Value::from_bits(word))),
-        LANE_BODY_THREW => Err(vm.lane_completion.take_raised()?),
-        _ => return None,
-    };
-    Some(JsNativeStep {
-        instruction_pc: pc,
-        next_pc: pc + 1,
-        result,
-    })
-}

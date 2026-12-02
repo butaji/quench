@@ -80,7 +80,7 @@ fn subscribed(
 ) -> Rc<PublishedCode<()>> {
     let code = Rc::new(PublishedCode::new(()));
     let reader: Rc<dyn DependentCode> = code.clone();
-    let stable = super::super::lane_region::StableFacts {
+    let stable = super::super::region_facts::StableFacts {
         chains: Box::new([chain]),
         ..Default::default()
     };

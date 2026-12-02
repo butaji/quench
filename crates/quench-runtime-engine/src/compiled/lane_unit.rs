@@ -98,25 +98,6 @@ pub(crate) struct Unit {
 }
 
 impl Unit {
-    /// `frame` and the frames around it, outermost first: the activations a leave inside it
-    /// makes.
-    pub(crate) fn chain(&self, frame: usize) -> Vec<usize> {
-        let mut chain = vec![frame];
-        while let Some(parent) = self.frames[*chain.last().expect("a chain has a frame")].parent {
-            chain.push(parent);
-        }
-        chain.reverse();
-        chain
-    }
-
-    /// Maximum simultaneous inlined activations, derived from the parent graph.
-    pub(crate) fn recovery_depth(&self) -> usize {
-        (0..self.frames.len())
-            .map(|index| self.chain(index).len())
-            .max()
-            .unwrap_or(0)
-    }
-
     /// Project the original functions' recovery liveness onto unit registers. A suspended
     /// frame retains both its call inputs and continuation state, and so do the frames
     /// around it; callee facts include implicit observations such as legacy f.arguments.
@@ -543,7 +524,7 @@ fn lowerable(code: &[WideInstruction]) -> bool {
 
 #[path = "lane_unit/emit.rs"]
 mod emit;
-pub(crate) use emit::{unit, with_budget, with_trips};
+pub(crate) use emit::unit;
 
 #[cfg(test)]
 #[path = "lane_unit/tests.rs"]

@@ -8,7 +8,7 @@
 //! aliasing `arguments` object proves none: the analysis does not model the states those reach.
 
 use super::super::facts::{self, Text};
-use super::super::lane_region::{leaders, writes};
+use super::super::region_facts::{leaders, writes};
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;

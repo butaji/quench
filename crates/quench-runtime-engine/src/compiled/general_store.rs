@@ -4,18 +4,10 @@
 //! representations only widen (`ValueArena::note_slot_value`), and rewriting or invalidating
 //! the entry clears the class, so the proof holds until then. Any other store takes the
 //! helper (`field_set_in_lane`), which records the proof.
-use super::object_slots::emit;
-use super::{JsStepDispatch, Vm, emit_js_payload_word};
-use crate::compiled::regions;
+use super::Vm;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::FunctionBuilder;
 use quench_runtime::Value;
-use quench_runtime::bytecode::Atom;
-use quench_runtime::staged::machine::{
-    Binary, Lane, MachineAccess, MachineFlow, MachineScalar, Relation,
-};
 use quench_runtime::typed_ir::SlotType;
 
 /// The proof's place above the slot in its entry's slot word, whose low half the slot fills.
@@ -62,43 +54,4 @@ pub(crate) fn record_store_class(vm: &mut Vm, site: u16, value: Value) {
         *word = recorded;
         vm.note_field_cache_write(index);
     }
-}
-
-/// Whether no method cache names `atom` (`Vm::method_caches_may_name`), from the payload's
-/// atom bits; an atom past them is unnamed.
-pub(crate) fn emit_atom_unnamed(
-    builder: &mut FunctionBuilder<'_>,
-    payload: ir::Value,
-    atom: Atom,
-) -> ir::Value {
-    let word_index = atom / u64::BITS;
-    let words = emit_js_payload_word(
-        builder,
-        payload,
-        std::mem::offset_of!(JsStepDispatch, head.method_cache_atoms),
-    );
-    let words_len = emit_js_payload_word(
-        builder,
-        payload,
-        std::mem::offset_of!(JsStepDispatch, head.method_cache_atom_words),
-    );
-    let covered =
-        emit(builder).raw_compare_imm(Relation::UnsignedGreater, words_len, i64::from(word_index));
-    let (present, join) = (builder.create_block(), builder.create_block());
-    let free = builder.append_block_param(join, types::I8);
-    let one = emit(builder).raw_const(Lane::I8, 1);
-    emit(builder).branch_if(covered, (present, &[]), (join, &[one]));
-    builder.switch_to_block(present);
-    let word = emit(builder).raw_load(
-        Lane::I64,
-        regions::heap_meta(),
-        words,
-        i32::try_from(word_index as usize * size_of::<u64>()).expect("atom word offset fits i32"),
-    );
-    let named =
-        emit(builder).raw_binary_imm(Binary::And, word, (1_u64 << (atom % u64::BITS)) as i64);
-    let unnamed = emit(builder).raw_compare_imm(Relation::Equal, named, 0);
-    emit(builder).goto(join, &[unnamed]);
-    builder.switch_to_block(join);
-    free
 }

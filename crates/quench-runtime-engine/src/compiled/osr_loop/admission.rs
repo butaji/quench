@@ -277,7 +277,7 @@ pub(crate) fn admit_region(
 ) -> Result<LoopRegion, RegionAnalysisFailure> {
     // A loop whose every iteration leaves (at a call, a throw) is still a region where the stencil tier runs:
     // BaseJIT lowers each instruction (`base_region::steps`), and Cranelift never compiles the loop (`stencil_only`).
-    let leaves = (!crate::compiled::admission::stencil_only())
+    let leaves = false
         .then(|| {
             iteration::iterates_natively(&instructions, header, method_calls, native_call).err()
         })
