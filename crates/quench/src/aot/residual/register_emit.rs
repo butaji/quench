@@ -456,29 +456,14 @@ impl Emitter<'_, '_> {
         let next = *self.code.get(pc + 1)?;
         let at = match next.op() {
             Op::Jump => next.jump_target() as usize,
-            // A fallthrough is fused only into a join another reachable edge enters: the join keeps that edge, so its
-            // phi pass has a predecessor (`remove_constant_phis` rejects a join that loses its only one).
-            _ if self.enters_elsewhere(pc + 1, pc) => pc + 1,
+            // A fallthrough is not fused: the join it falls into can lose its only predecessor (Cranelift's phi pass
+            // then rejects it, `remove_constant_phis`).
             _ => return None,
         };
         let branch = *self.code.get(at)?;
         let conditional = matches!(branch.op(), Op::JumpFalse | Op::JumpTrue)
             && branch.register_a() == result;
         (conditional && self.handler(at).is_none()).then_some(at)
-    }
-
-    /// Whether a reached instruction other than `from` jumps to `to`, so `to` keeps a predecessor when `from` falls
-    /// through to it.
-    fn enters_elsewhere(&self, to: usize, from: usize) -> bool {
-        self.code.iter().enumerate().any(|(pc, instruction)| {
-            let mut enters = false;
-            if pc != from && self.kinds.states[pc].is_some() {
-                quench_runtime::bytecode::for_each_instruction_successor(pc, *instruction, |next| {
-                    enters |= next == to;
-                });
-            }
-            enters
-        })
     }
 
     /// Returns what `register` holds in the kinds `state`.

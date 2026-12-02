@@ -298,10 +298,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// Goes to the instruction at `to` with the kinds `after`, widening what `to`'s kinds widen.
     fn enter(&mut self, after: &[Val], to: usize) -> Result<(), String> {
         self.convert(after, to)?;
-        // A leader is entered through its block; any other instruction goes on in the current one.
-        if let Some(block) = self.blocks[to] {
-            code::jump(self.b, block, &[]);
-        }
         Ok(())
     }
 
@@ -355,6 +351,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 let value = self.widen(value, have_rank, want_rank);
                 self.write(slot, want, Held::Number(value, want_rank));
             }
+        }
+        // An instruction that only its predecessor reaches goes on in the same block.
+        if let Some(block) = self.blocks[to] {
+            code::jump(self.b, block, &[]);
         }
         Ok(())
     }
