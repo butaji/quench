@@ -3,6 +3,7 @@
 //! widening its target's kinds ask for (an int32 that joins a Number).
 use super::kinds::{self, Context, FunctionKinds, RANK_INT32, RANK_NUMBER, Val};
 use super::lower::{EDGES, Edge, Key, Module, Variables};
+use super::builtins;
 use super::ops;
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, Rep};
@@ -297,6 +298,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// Goes to the instruction at `to` with the kinds `after`, widening what `to`'s kinds widen.
     fn enter(&mut self, after: &[Val], to: usize) -> Result<(), String> {
         self.convert(after, to)?;
+        // A leader is entered through its block; any other instruction goes on in the current one.
+        if let Some(block) = self.blocks[to] {
+            code::jump(self.b, block, &[]);
+        }
         Ok(())
     }
 
@@ -350,10 +355,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 let value = self.widen(value, have_rank, want_rank);
                 self.write(slot, want, Held::Number(value, want_rank));
             }
-        }
-        // An instruction that only its predecessor reaches goes on in the same block.
-        if let Some(block) = self.blocks[to] {
-            code::jump(self.b, block, &[]);
         }
         Ok(())
     }
@@ -1008,7 +1009,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::Pop(array) => self.pop(pc, state, array, receiver, site.result),
             Val::Join(site) => self.join(state, site, receiver, window),
             Val::MathFunction(native) => self.math_call(state, native, window),
-            Val::Builtin(_) => self.builtin_call(pc, state, site.result, window),
+            Val::Builtin(native) => match builtins::math_row(native) {
+                Some(call) => self.math_row_call(state, call, window),
+                None => self.builtin_call(pc, state, site.result, window),
+            },
             Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
             // `charCodeAt` of a Static text at a Static index: the code unit the analysis folded (`ops::call`).
             Val::CharCodeAt => match self.after(pc)?.get(usize::from(site.result)) {
@@ -1060,6 +1064,32 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let bytes = self.edge_call(edge, &[value, digits, length_at])[0];
         let length = code::slot_word(self.b, pointer, length_at);
         Ok(Held::Bytes(bytes, length))
+    }
+
+    /// A call of a Math row (`builtins::math_row`): its Number operands (an Int's, widened), the row emitted by
+    /// `closed_math::math_row` over the Emit stage, its result a Number.
+    fn math_row_call(
+        &mut self,
+        state: &[Val],
+        call: quench_runtime::staged::call_native::MathCall,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        let mut operands = Vec::with_capacity(usize::from(window.count));
+        for at in 0..window.count {
+            let register = window.base + at;
+            let kind = kinds::register(state, register)?;
+            match self.read(usize::from(register), &kind) {
+                Held::Number(value, rank) => operands.push(self.widen(value, rank, RANK_NUMBER)),
+                _ => return Err(format!("a Math row of {kind:?}")),
+            }
+        }
+        let row = quench_layers::engine::closed_math::math_row(self.b, call, &operands);
+        match row {
+            Some((quench_runtime::staged::numeric::Domain::Float64, word)) => {
+                Ok(Held::Number(word, RANK_NUMBER))
+            }
+            _ => Err("a Math row the staged rows do not cover".into()),
+        }
     }
 
     /// A call of a builtin (`builtins::call`): the folded int32 its result holds, or the argument's own Int, which
