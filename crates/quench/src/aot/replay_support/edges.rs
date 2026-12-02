@@ -5,6 +5,10 @@
 use super::number_text::DECIMAL_BASE;
 use super::readline_rules;
 
+/// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
+const BYTE_LINE_FEED: u8 = b'\n';
+const BYTE_CARRIAGE_RETURN: u8 = b'\r';
+
 /// The longest executable path `process.argv[0]` holds.
 const PATH_BYTES: usize = 4096;
 /// The bytes a line holds before it is written in parts.
@@ -85,12 +89,7 @@ pub unsafe extern "C" fn quench_input_line_end(
 ) -> i32 {
     // SAFETY: the caller's contract.
     let bytes = unsafe { core::slice::from_raw_parts(buffer, length) };
-    let found = readline_rules::line_ending(
-        bytes,
-        from,
-        readline_rules::BYTE_LINE_FEED,
-        readline_rules::BYTE_CARRIAGE_RETURN,
-    );
+    let found = readline_rules::line_ending(bytes, from, BYTE_LINE_FEED, BYTE_CARRIAGE_RETURN);
     let Some((line_end, line_next)) = found else {
         return 0;
     };
