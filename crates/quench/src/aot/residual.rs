@@ -67,8 +67,8 @@ fn program_object(entry: &Path) -> Result<(Vec<u8>, emit::Provenance), String> {
     if !BARE {
         return Err("no bare support object on this target".into());
     }
-    let program = specialized(entry)?;
-    let analysis = kinds::analyze(&program)?;
+    let mut program = specialized(entry)?;
+    let analysis = kinds::analyze(&mut program)?;
     let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
     lower::object(
         &program,

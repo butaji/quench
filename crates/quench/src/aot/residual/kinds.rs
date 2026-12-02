@@ -636,7 +636,7 @@ std::thread_local! {
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`bodies::Bodies::unfolded`), where that solution holds.
 
-pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
+pub(super) fn analyze(program: &mut ResidualProgram) -> Result<Analysis, String> {
     let mut thresholds: Vec<i64> = program
         .constants
         .iter()
@@ -664,6 +664,11 @@ pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
                 clones.extend(splits);
             }
         }
+    };
+    // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
+    let first = match super::bodies::Bodies::folded(program, &first) {
+        Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
+        None => first,
     };
     match super::bodies::Bodies::unfolded(program, &first) {
         Some(bodies) => Ok(analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)),
