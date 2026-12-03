@@ -386,6 +386,37 @@ impl Emitter<'_, '_> {
         .then_some(Key::Element(site.1, index, rank))
     }
 
+    /// An element at a key a comparison bounded, of a fixed literal or a growing array's values (`through`): at the
+    /// key's own index, or past the register the key is a constant from (`offset_key`), its words folded into the read.
+    fn indexed_at(
+        &self,
+        at: usize,
+        instruction: WideInstruction,
+        element: sealed::Place,
+        through: Option<ir::Value>,
+    ) -> ElementAt {
+        let Some((key, constant)) = instruction
+            .operand_c()
+            .register_index()
+            .and_then(|key| self.offset_key(at, key))
+        else {
+            return Self::at_key(element, through);
+        };
+        let words = i32::try_from(FIELD_BYTES).unwrap_or(i32::MAX);
+        match constant.checked_mul(words).and_then(|bytes| element.offset.checked_add(bytes)) {
+            Some(offset) => ElementAt::Offset { element: sealed::Place { offset, ..element }, key, through },
+            None => Self::at_key(element, through),
+        }
+    }
+
+    /// The element at the read's own key: of a growing array's values (`through`), else of the literal's words.
+    fn at_key(element: sealed::Place, through: Option<ir::Value>) -> ElementAt {
+        match through {
+            Some(values) => ElementAt::Through { values, element },
+            None => ElementAt::Indexed(element),
+        }
+    }
+
     /// The variable the element an indexed read of the literal at `site` names stays in (`element_key`), where the
     /// build fixes the index (`ops::static_index`); `None` where it does not, or the element has no variable.
     fn held_element(&mut self, instruction: WideInstruction, site: (u32, u32)) -> Result<Option<ElementAt>, String> {
@@ -494,9 +525,10 @@ impl Emitter<'_, '_> {
             let at = match self.module.analysis.facts.grown(site) {
                 Some(_) => {
                     let array = usize::from(instruction.operand_b().register_index().ok_or("an array of no register")?);
-                    ElementAt::Through { values: self.grown_values(array), element }
+                    let values = self.grown_values(array);
+                    self.indexed_at(at, instruction, element, Some(values))
                 }
-                None => ElementAt::Indexed(element),
+                None => self.indexed_at(at, instruction, element, None),
             };
             return Ok(ClosedPlans {
                 element_read: Some(at),
@@ -529,7 +561,7 @@ impl Emitter<'_, '_> {
             let element =
                 super::union::masked_element(&self.context(), (function, pc), ops::masked(range)?)?;
             return Ok(ClosedPlans {
-                element_read: Some(ElementAt::Indexed(place(0, &element)?)),
+                element_read: Some(self.indexed_at(at, instruction, place(0, &element)?, None)),
                 ..ClosedPlans::default()
             });
         };

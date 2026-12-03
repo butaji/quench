@@ -134,6 +134,14 @@ pub enum StoreAt {
 pub enum ElementAt {
     Sealed(staged::sealed::Place),
     Indexed(staged::sealed::Place),
+    /// The element at the index another register holds, at `element` past it: a key that is that register plus a
+    /// constant (`element`'s offset its words), whose read shares the register's scaled address.
+    Offset {
+        element: staged::sealed::Place,
+        key: Register,
+        /// A growing array's values' address (`Through`), else the literal's own words.
+        through: Option<ir::Value>,
+    },
     /// The element at the index of a growing array, whose record holds its values' address at `values`: the
     /// element at that index of those values, at `element`.
     Through {
@@ -323,6 +331,7 @@ impl ClosedPlans {
             Some(
                 ElementAt::Sealed(place)
                 | ElementAt::Indexed(place)
+                | ElementAt::Offset { element: place, .. }
                 | ElementAt::Through { element: place, .. }
                 | ElementAt::Stepped { element: place, .. }
                 | ElementAt::Optional { element: place, .. },
@@ -372,6 +381,21 @@ struct ClosedFrame<'h, H: Homes> {
 }
 
 impl<H: Homes> ClosedFrame<'_, H> {
+    /// The element of the words at `array` at the int32 `key`, read at `place` past that element's address.
+    fn keyed_read(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        array: ir::Value,
+        key: Operand,
+        place: staged::sealed::Place,
+    ) -> Option<ir::Value> {
+        let (index, Rep::Int32) = self.operand(stage, key)? else {
+            return None;
+        };
+        let address = staged::sealed::element(stage, array, index);
+        Some(staged::sealed::read(stage, address, place))
+    }
+
     /// `operand`'s word and representation: a register's from its home, a constant's by its value.
     fn operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<(ir::Value, Rep)> {
         if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant) {
@@ -825,11 +849,14 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             }
             ElementAt::Indexed(place) => {
                 let array = self.word(stage, base);
-                let (index, Rep::Int32) = self.operand(stage, key)? else {
-                    return None;
+                self.keyed_read(stage, array, key, place)
+            }
+            ElementAt::Offset { element, key, through } => {
+                let array = match through {
+                    Some(values) => values,
+                    None => self.word(stage, base),
                 };
-                let address = staged::sealed::element(stage, array, index);
-                Some(staged::sealed::read(stage, address, place))
+                self.keyed_read(stage, array, Operand::register(key), element)
             }
             ElementAt::Stepped { step, element } => {
                 let (index, Rep::Int32) = self.operand(stage, Operand::register(step.index))? else {
@@ -848,13 +875,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 let array = self.word(stage, base);
                 Some(optional_element(stage, array, (element, index), (present, absent), through))
             }
-            ElementAt::Through { values, element } => {
-                let (index, Rep::Int32) = self.operand(stage, key)? else {
-                    return None;
-                };
-                let address = staged::sealed::element(stage, values, index);
-                Some(staged::sealed::read(stage, address, element))
-            }
+            ElementAt::Through { values, element } => self.keyed_read(stage, values, key, element),
         }
     }
     /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
