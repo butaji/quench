@@ -262,6 +262,16 @@ pub fn data_address(
     builder.ins().symbol_value(pointer, symbol)
 }
 
+/// A count a word holds that its fact proves below 2^31 (a line's length), as its int32.
+pub fn count(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
+    builder.ins().ireduce(ir::types::I32, word)
+}
+
+/// Whether `word` is 0, as a boolean byte (an iterator result's `done`, its line's address null past the last).
+pub fn is_null(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
+    builder.ins().icmp_imm_u(IntCC::Equal, word, 0)
+}
+
 /// Dispatches on the class word `word` of a sealed class set: to each case's block where the word is its
 /// class, else to `last` (the set is exact, so the last class needs no test).
 pub fn dispatch(

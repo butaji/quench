@@ -229,6 +229,12 @@ pub struct ClosedPlans {
     /// The row is a branch table whose selector the caller holds as an int32 (a dense `switch`'s, `IntCaseIndex`):
     /// it ends in `Flow::Table`.
     pub table: bool,
+    /// An `await` resumes at once with the value it awaits, which the caller proved settled with nothing else
+    /// pending (`Operation::resumed`): the row is the value's move.
+    pub resumes: bool,
+    /// The running loop's iterator closes on its own path, which the caller proved holds no abrupt exit: the cleanup
+    /// entry is the caller's Static fact, and `IteratorCleanupPush` and `IteratorCleanupPop` emit nothing.
+    pub cleanup: bool,
 }
 
 impl staged::property::PlanSource for ClosedPlans {
@@ -498,6 +504,18 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// A closed function's throw completes the frame with the value, which the caller raises (`Flow::Raise`).
     fn raise(&mut self, _stage: &mut Emit<'_, '_>, source: Register) -> Option<Flow> {
         Some(Flow::Raise(source))
+    }
+    /// A loop whose iterator closes on its own path keeps its cleanup entry as the caller's fact (`ClosedPlans::cleanup`).
+    fn iterator_push(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _iterator: Register,
+        _done: Register,
+    ) -> Option<()> {
+        self.plans.cleanup.then_some(())
+    }
+    fn iterator_pop(&mut self, _stage: &mut Emit<'_, '_>) -> Option<()> {
+        self.plans.cleanup.then_some(())
     }
     /// An array literal is the word the caller placed it at (`ClosedPlans::allocated`).
     fn allocate_value(
@@ -1037,7 +1055,7 @@ pub fn step(
                 || plans.generic
         }
         Some(Decoder::Names | Decoder::Local) => {
-            plans.environment || plans.store.is_some() || plans.slot.is_some()
+            plans.environment || plans.store.is_some() || plans.slot.is_some() || plans.cleanup
         }
         Some(Decoder::Proved) => plans.unbound.is_some(),
         Some(Decoder::WasmJump) => plans.table,
@@ -1071,6 +1089,7 @@ pub fn step(
             .initialized(plans.initialized)
             .defined(&plans)
             .decided(plans.truth)
+            .resumed(plans.resumes)
     }) else {
         return Ok(None);
     };
@@ -1206,6 +1225,15 @@ pub fn field_write(
     value: ir::Value,
 ) {
     staged::sealed::write(&mut stage(builder), record, place, value)
+}
+
+/// The wide code unit at the non-negative int32 `index` of the units at `units` (`staged::code_units::wide_unit`).
+pub fn wide_unit(
+    builder: &mut FunctionBuilder<'_>,
+    units: ir::Value,
+    index: ir::Value,
+) -> ir::Value {
+    staged::code_units::wide_unit(&mut stage(builder), units, index)
 }
 
 /// The address of the word at the non-negative int32 `index` of the words at `base` (`staged::sealed::element`).

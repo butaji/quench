@@ -35,6 +35,19 @@ mod readline_rules;
 mod edges;
 #[path = "replay_support/number_string.rs"]
 mod number_string;
+/// Standard input's lines, which only a residual image reads (`aot::residual`, bare targets alone).
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "replay_support/input.rs"]
+mod input;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "replay_support/utf8.rs"]
+mod utf8;
 
 #[path = "replay_support/number_text.rs"]
 mod number_text;

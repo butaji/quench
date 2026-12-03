@@ -10,7 +10,7 @@ const ALIGNMENT: usize = 8;
 
 /// The exit status of a run the system gives no more memory: Node's on a failed allocation,
 /// which aborts (128 + SIGABRT).
-const OUT_OF_MEMORY: i32 = 134;
+pub(super) const OUT_OF_MEMORY: i32 = 134;
 
 /// The next free byte and the end of the arena's memory.
 static mut TOP: usize = 0;

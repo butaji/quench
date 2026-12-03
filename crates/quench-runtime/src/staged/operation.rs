@@ -1303,6 +1303,24 @@ impl<W, P> Operation<W, P> {
         }
     }
 
+    /// The operation under the frame's proof `resumes` that an `await` resumes at once with the value it awaits
+    /// (rule 1, fact elimination): a value already settled, with no other job or source pending to run first, so
+    /// the suspension is the move of that value into the register the activation resumes into.
+    #[cfg(not(stencil_build))]
+    pub fn resumed(self, resumes: bool) -> Self {
+        match self {
+            Self::Suspend {
+                kind: super::Suspension::Await,
+                destination,
+                value,
+            } if resumes => Self::Move {
+                destination,
+                source: value,
+            },
+            other => other,
+        }
+    }
+
     /// The operation as a root read where it is a `LoadCapture` (`root`), else unchanged: a row whose
     /// record a walk settled on a root binding decodes its read so (`FLAG_ROOT`).
     pub fn rooted(self) -> Self {
