@@ -32,6 +32,9 @@ pub(super) struct Counter {
     pub(super) adjust: i64,
     /// The pc of the comparison that tests the counter: the head itself, or past the captured loads the head runs first.
     pub(super) test: usize,
+    /// Whether the body writes a register the head's loads write before the test: the fast copy's back edges, which enter
+    /// past those loads, then rerun them (`loop_copy`), as the captures they read hold over the span (`uncaptured`).
+    pub(super) reload: bool,
 }
 
 /// The value a counter's bound holds: a register the loop never writes, or a constant.
@@ -264,10 +267,7 @@ fn counter(
     if loaded_by_head(code, (head, test), register) || !in_order((head, latch), test, code) {
         return None;
     }
-    // The head's captured loads run once, at the guard: a capture they read must hold over the span.
-    if test > head && !uncaptured((head, latch), code) {
-        return None;
-    }
+    let reload = head_loads(cx, code, (head, test, latch))?;
     let state = states.get(test)?.as_deref()?;
     state.get(usize::from(register))?.range()?;
     let bound = bound_of(cx, code, state, test)?;
@@ -276,7 +276,27 @@ fn counter(
         bound,
         adjust,
         test,
+        reload,
     })
+}
+
+/// Whether the fast copy reruns the head's captured loads at its back edges (`Counter::reload`); `None` where the loads
+/// cannot run once at the guard. A capture they read must hold over the span (`uncaptured`). A body that writes a
+/// register they load makes the copy rerun them, at back edges that must be plain jumps (a conditional one could read
+/// the register the loads write).
+fn head_loads(
+    cx: &Context<'_>,
+    code: &[WideInstruction],
+    (head, test, latch): (usize, usize, usize),
+) -> Option<bool> {
+    if test == head {
+        return Some(false);
+    }
+    if !uncaptured((head, latch), code) {
+        return None;
+    }
+    let reload = !head_loads_held(cx, code, (head, test, latch));
+    (!reload || back_edges_jump(code, (head, latch))).then_some(reload)
 }
 
 /// What a comparison's operator makes of its bound: `<` holds the counter below it (-1), `<=` at most it (0).
@@ -313,6 +333,33 @@ fn in_order((head, latch): (usize, usize), test: usize, code: &[WideInstruction]
         loop_forms::successors(pc, code[pc])
             .iter()
             .all(|&next| !(head + 1..=test).contains(&next) || (next == pc + 1 && pc < test))
+    })
+}
+
+/// Whether the registers the head's loads write before `test` keep their values over the rest of the span: the fast copy's
+/// back edge enters past those loads (`loop_copy::Copy::fast_at`), so where the body writes one of them the copy reruns
+/// the loads (`Counter::reload`).
+fn head_loads_held(cx: &Context<'_>, code: &[WideInstruction], (head, test, latch): (usize, usize, usize)) -> bool {
+    let loads = &code[head..test];
+    let loaded: Vec<usize> = loads.iter().map(|load| usize::from(load.result_register())).collect();
+    (test..=latch).all(|pc| {
+        loads.iter().any(|load| same_load(*load, code[pc]))
+            || super::trails::named_writes(cx, code[pc]).iter().all(|written| !loaded.contains(written))
+    })
+}
+
+/// Whether `other` is the head's captured load `load` again: the same capture into the same register, which writes the
+/// value the head loaded, as no store in the span writes a capture (`uncaptured`).
+fn same_load(load: WideInstruction, other: WideInstruction) -> bool {
+    other.op() == load.op() && other.result_register() == load.result_register() && other.imm() == load.imm()
+}
+
+/// Whether every back edge of the span (an instruction that may continue at the head) is a plain jump, which reads no
+/// register.
+fn back_edges_jump(code: &[WideInstruction], (head, latch): (usize, usize)) -> bool {
+    (head..=latch).all(|pc| {
+        !loop_forms::successors(pc, code[pc]).contains(&head)
+            || code[pc].op().control_flow_layout() == ControlFlowLayout::Jump
     })
 }
 

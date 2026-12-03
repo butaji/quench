@@ -313,9 +313,11 @@ impl Emitter<'_, '_> {
                 let generic = instruction.op().control_flow_layout()
                     == ControlFlowLayout::ConditionalJump
                     || (number.is_none() && self.compares(state, instruction));
+                let truncated = self.truncating(state, instruction);
                 return Ok(ClosedPlans {
                     generic,
                     number,
+                    truncated,
                     ..ClosedPlans::default()
                 });
             }

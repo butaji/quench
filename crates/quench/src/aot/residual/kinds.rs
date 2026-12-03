@@ -20,11 +20,13 @@ pub(super) enum Val {
     /// mask's `0..=k`, a sum or product no overflow reaches, an int32 a branch proved below another.
     Int(IntRange),
     Number,
-    /// A binary64 Number in the closed interval `[low, high]` of finite values, in the total order (`-0` below `+0`),
-    /// and whether `-0` is one of its members (the flag). It is a Number at run time, the same word; the bounds and the
-    /// flag only decide what a rounding answers (`builtins::rounding`). Made by `/` of an int32 range by a nonzero
-    /// constant: `-0` is a quotient only of `0` by a negative divisor.
-    Real(f64, f64, bool),
+    /// A binary64 Number in the closed interval `[low, high]`, in the total order (`-0` below `+0`), whether `-0` is one
+    /// of its members (the third flag), and whether NaN is one too (the fourth). An endpoint may be infinite: a
+    /// comparison's refinement of an unbounded Number keeps the other bound. It is a Number at run time, the same word;
+    /// the bounds and the flags decide what a rounding or a ToInt32 answers (`builtins`, `reals`). Made by `/` of an
+    /// int32 range by a nonzero constant (`-0` a quotient only of `0` by a negative divisor), by a constant, and by a
+    /// comparison's edge (`reals::narrow`).
+    Real(f64, f64, bool, bool),
     /// A binary64 Number that is an integer in this range, within `IntRange::EXACT` (so every integer of it is exact):
     /// the sum, difference or product of integers whose exact result stays there (`ops::number`), an index past int32.
     /// Integral already, its element read tests the key by one conversion and the length's unsigned compare
@@ -330,7 +332,7 @@ impl Val {
     /// A Number known to lie in `low..=high` (`Val::Real`), with `-0` among its members where `negative_zero` says;
     /// the caller orders the bounds (`total_min`, `total_max`).
     pub(super) fn real(low: f64, high: f64, negative_zero: bool) -> Self {
-        Self::Real(low, high, negative_zero)
+        Self::Real(low, high, negative_zero, false)
     }
 
     /// Whether it is a Number or `undefined` (an `Optional` or a `NumberOptional`, which a growing array's holes join):
@@ -625,14 +627,9 @@ impl Val {
                 integer_hull(left, right, widen).unwrap_or(Self::Top)
             }
             // Intervals join as their hull: a Number bounded by both (an int32 bounds as its own value).
-            (Self::Real(a, b, z), Self::Real(c, d, y)) => {
-                Self::real(total_min(*a, *c), total_max(*b, *d), *z || *y)
+            (left, right) if super::reals::hull(left, right).is_some() => {
+                super::reals::hull(left, right).unwrap_or(Self::Top)
             }
-            (Self::Real(a, b, z), Self::Int(r)) | (Self::Int(r), Self::Real(a, b, z)) => Self::real(
-                total_min(*a, r.min as f64),
-                total_max(*b, r.max as f64),
-                *z,
-            ),
             (left, right) => match (left.objects(), right.objects(), left.rank(), right.rank()) {
                 (Some(a), Some(b), ..) => super::union::union(a, b),
                 (_, _, Some(a), Some(b)) => Self::of_rank(a.max(b)),
@@ -1499,7 +1496,8 @@ pub(super) fn operand(cx: &Context<'_>, state: &[Val], operand: Operand) -> Resu
 pub(super) fn constant(program: &ResidualProgram, index: usize) -> Val {
     match program.constants.get(index) {
         Some(Constant::Number(number)) if is_int32(*number) => integer(*number),
-        Some(Constant::Number(_)) => Val::Number,
+        Some(Constant::Number(number)) if number.is_nan() => Val::Number,
+        Some(Constant::Number(number)) => Val::real(*number, *number, *number == 0.0 && number.is_sign_negative()),
         Some(Constant::String(text)) => Val::Text(text.clone()),
         Some(Constant::Undefined) => Val::Undefined,
         Some(Constant::Null) => Val::Null,

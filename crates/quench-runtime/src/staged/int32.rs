@@ -40,6 +40,13 @@ pub fn modular_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::W
     machine.raw_unary(Unary::Narrow(Lane::I32), signed)
 }
 
+/// ToInt32 of a binary64 `number` the caller proved within int32's range (`reals::int32_range` of the residual, where
+/// NaN is 0): its truncation, the saturating conversion, which for such a number is the ToInt32 word with no range or
+/// exactness test.
+pub fn truncated_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::Word {
+    machine.raw_unary(Unary::ToSignedSaturating(Lane::I32), number)
+}
+
 /// ToInt32 of the binary64 `number`, which leaves nowhere, as a branch rather than a select: the candidate
 /// `truncate_int32` gives where `number` lies inside the exact range, else `modular_int32`. The two meet at a
 /// parameter of the join, so the modular computation runs only for the magnitudes that need it.
