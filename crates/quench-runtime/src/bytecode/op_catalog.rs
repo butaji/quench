@@ -611,6 +611,9 @@ impl Traits {
     pub(crate) const READS_VALUES: Self = Self(0, 1 << 19);
     /// A Wasm op that defines no register: a write, a fill, a copy or an initialization.
     pub(crate) const DEFINES_NOTHING: Self = Self(0, 1 << 20);
+    /// An op whose receiver is the frame's `this`, not a register: a field store or a method call on `this`.
+    /// Tagged: `SetThisField`, `SetThisFieldStrict`, `CallThisMethod`.
+    pub const THIS_RECEIVER: Self = Self(0, 1 << 21);
 
     #[inline(always)]
     pub const fn has(self, other: Self) -> bool {

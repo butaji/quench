@@ -556,7 +556,6 @@ pub(crate) mod closure_targets;
 use closure_targets::target_entry;
 pub(crate) mod window_records;
 use window_records::{WindowRecord, window_local_handler, window_record};
-pub(crate) mod lane_generations;  // AUDIT(TOD-2539 #53) open work order (do it, then delete this comment; never delete it unfixed): Dead module: delete lane_generations.rs and this declaration with its allow attribute.
 pub(crate) mod lane_stack_growth;
 pub(crate) mod native_frames;
 use quench_runtime::vm::lane_activations::LaneActivations;

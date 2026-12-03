@@ -53,17 +53,8 @@ use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 use tier_policy::Tiers;
 
-/// The staged operation a record decodes to, with no constants or sites resolved: what a
-/// tier's analysis asks of a record instead of naming its opcode (`Operation::decode`).
-#[inline]
-pub(crate) fn decoded(
-    instruction: impl std::borrow::Borrow<quench_runtime::bytecode::WideInstruction>,
-) -> Option<quench_runtime::staged::Operation<(), ()>> {
-    quench_runtime::staged::Operation::decode(
-        *instruction.borrow(),
-        quench_runtime::staged::DecodeContext::EMPTY,
-    )
-}
+/// The staged decode of a record, from the staged meaning module (which also answers `performed`).
+pub(crate) use quench_runtime::staged::meaning::decoded;
 
 /// The staged operation a record makes apart from how its result completes the frame (its result
 /// flags), with no constants or sites resolved (`Operation::decode_completed`): what a tier that
@@ -79,32 +70,6 @@ pub(crate) fn decoded_completed(
     .map(|(operation, _)| operation)
 }
 
-/// The staged operation a record performs, whatever completion its result flags ask (a result
-/// that also returns from the frame or writes `this`): what an analysis asks of a record when the
-/// question is the operation, not how the frame completes. `decoded` declines a flagged record,
-/// whose row a tier makes through its completion.
-#[inline]
-pub(crate) fn performed(
-    instruction: impl std::borrow::Borrow<quench_runtime::bytecode::WideInstruction>,
-) -> Option<quench_runtime::staged::Operation<(), ()>> {
-    let instruction = *instruction.borrow();
-    let plain = if instruction
-        .op()
-        .field_layout(quench_runtime::bytecode::InstructionField::A)
-        == quench_runtime::bytecode::FieldLayout::ResultRegister
-    {
-        quench_runtime::bytecode::WideInstruction::new(
-            instruction.op(),
-            instruction.a() & quench_runtime::bytecode::REGISTER_MASK,
-            instruction.b(),
-            instruction.c(),
-            instruction.imm(),
-        )
-    } else {
-        instruction
-    };
-    decoded(plain)
-}
 /// What an instruction means to the compiled tiers, classified from the shared decode (`staged/meaning_compiled.rs`).
 #[path = "compiled/meaning_compiled.rs"]
 pub(crate) mod meaning_compiled;
