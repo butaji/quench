@@ -767,6 +767,7 @@ fn element_or_absent(
     let element = load(stage);
     stage.goto(join, &[element]);
     stage.builder.switch_to_block(missing);
+    stage.builder.set_cold_block(missing);
     stage.builder.seal_block(missing);
     let hole = absent.materialize(stage.builder);
     stage.goto(join, &[hole]);

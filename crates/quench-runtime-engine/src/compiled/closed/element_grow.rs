@@ -53,6 +53,7 @@ pub(super) fn store_past_length<H: Homes>(
     write_element(stage, elements, index, place, word);
     closed_code::jump(stage.builder, settled, &[]);
     stage.builder.switch_to_block(past);
+    stage.builder.set_cold_block(past);
     homes.grow(stage.builder, grow);
     let elements = homes.grown_values(stage.builder, grow.register);
     write_element(stage, elements, index, place, word);
