@@ -11,7 +11,7 @@ while IFS='|' read -r run status line kind; do
   file=${run%% *}; args=${run#* }; modes='--no-jit --b-jit --u-jit default'
   # An "engine" fixture is one the residual compiler declines: its AOT build is the engine image, not measured here.
   if [ "$kind" = aot ]; then modes="$modes aot"
-    "$Q" compile "$D/$file" -o "$W/${file%.js}" --report "$W/${file%.js}.json" >/dev/null 2>&1 || { echo "FAIL $file: compile"; fail=1; continue; }
+    "$Q" compile --profile experiment "$D/$file" -o "$W/${file%.js}" --report "$W/${file%.js}.json" >/dev/null 2>&1 || { echo "FAIL $file: compile"; fail=1; continue; }
     # An "aot" fixture is one the residual compiler keeps: an image of another mode (the engine's, a replay) is a decline.
     grep -q '"execution_mode": "residual"' "$W/${file%.js}.json" || { echo "FAIL $file: compiled as $(grep -o '"execution_mode": "[a-z_-]*"' "$W/${file%.js}.json"), not the residual"; fail=1; }; fi
   for m in $modes; do

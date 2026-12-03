@@ -116,6 +116,9 @@ def fresh_copy(image):
     return copy
 
 
+# The cargo profile quench compile builds support with: the measured binary's own (experiment); the default
+# (release) starts a fat-LTO build this host's memory cannot hold.
+COMPILE_PROFILE = "experiment"
 PURE_REPLAY = "replay"
 def compile_image(q, program, image, env, allow_fallback):
     """Compiles `program` with `q` into `image`: (compiled, compile seconds, residual instructions, reason).
@@ -123,7 +126,7 @@ def compile_image(q, program, image, env, allow_fallback):
     otherwise it is the refusal or the engine fallback's decline reason, cut to REASON_CHARS.
     allow_fallback adds --engine-fallback, so a program that is not pure still builds an engine image."""
     report_path = image + ".report.json"
-    command = [q, "compile", program, "-o", image, "--report", report_path]
+    command = [q, "compile", program, "-o", image, "--report", report_path, "--profile", COMPILE_PROFILE]
     if allow_fallback:
         command.append("--engine-fallback")
     began = time.perf_counter()
