@@ -579,8 +579,25 @@ impl Vm {
         if !body.is_class_constructor || body.source_span.map(|span| span.start) != Some(class) {
             return None;
         }
-        let members = code
-            .iter()
+        Some(ClassProto {
+            register,
+            shape,
+            link: link.bits(),
+            holder: data.exact_shape(),
+            members: self.folded_members(code, register, shape, prototype),
+        })
+    }
+
+    /// The prototype's own data values of the names `code` reads of `register` that the instance's exact `shape` does not
+    /// hold, each with its value's bits.
+    fn folded_members(
+        &self,
+        code: &[WideInstruction],
+        register: Register,
+        shape: u32,
+        prototype: Value,
+    ) -> Vec<(Atom, u64)> {
+        code.iter()
             .filter_map(|instruction| match instruction.field_lookup()? {
                 FieldLookup::Atom { atom, base, .. } if base.register_index() == Some(register) => {
                     Some(atom)
@@ -589,13 +606,6 @@ impl Vm {
             })
             .filter(|atom| self.shape_slot(shape, *atom).is_none())
             .filter_map(|atom| Some((atom, self.own_data_bits(prototype, atom)?)))
-            .collect();
-        Some(ClassProto {
-            register,
-            shape,
-            link: link.bits(),
-            holder: data.exact_shape(),
-            members,
-        })
+            .collect()
     }
 }
