@@ -4,21 +4,21 @@
 //! code units as readline's StringDecoder does (`utf8`), and finds the next line by readline's own rule
 //! (`readline_rules`). A line is borrowed from the unit buffer until the next step, which may move
 //! it; the residual program proves no line outlives its step.
-use super::{readline_rules, utf8::Utf8};
+use super::{arena::OUT_OF_MEMORY, readline_rules, utf8::Utf8};
 
 /// The standard input's descriptor.
 const STANDARD_INPUT: i32 = 0;
 /// The bytes one `read` asks for: a pipe's whole buffer.
-const CHUNK_BYTES: usize = 1 << 16;
+const READ_BYTES: usize = 1 << 16;
 /// The units a chunk decodes to beyond one per byte: a sequence the last chunk cut, which this
 /// chunk's first byte completes or breaks (`Utf8::decode`).
 const CUT_UNITS: usize = 1;
 /// The units the buffer reserves at most, and at least where the system refuses more: address
 /// space the kernel backs as it is touched, so the resident units are the longest line's.
 const MOST_UNITS: usize = 1 << 31;
-const LEAST_UNITS: usize = CHUNK_BYTES * 2;
-/// The exit status where a line outgrows the reservation: Node's on a failed allocation.
-const OUT_OF_MEMORY: i32 = 134;
+const LEAST_UNITS: usize = READ_BYTES * 2;
+/// The factor a refused reservation shrinks by.
+const HALVED: usize = 2;
 const LINE_FEED: u16 = b'\n' as u16;
 const CARRIAGE_RETURN: u16 = b'\r' as u16;
 
@@ -50,7 +50,7 @@ static mut INPUT: Input = Input {
     decoder: Utf8::START,
     ended: false,
 };
-static mut BYTES: [u8; CHUNK_BYTES] = [0; CHUNK_BYTES];
+static mut BYTES: [u8; READ_BYTES] = [0; READ_BYTES];
 
 /// The next line of standard input (`Line`): readline's next `line` event.
 #[unsafe(no_mangle)]
@@ -91,9 +91,12 @@ impl Input {
     /// unit past it until the input ends (`crlfDelay: Infinity`: `\r\n` across chunks is one ending).
     fn line(&mut self) -> Option<Line> {
         let units = self.pending();
-        let Some((end, next)) =
-            readline_rules::line_ending(units, past_text(units, self.scanned), LINE_FEED, CARRIAGE_RETURN)
-        else {
+        let Some((end, next)) = readline_rules::line_ending(
+            units,
+            past_text(units, self.scanned),
+            LINE_FEED,
+            CARRIAGE_RETURN,
+        ) else {
             self.scanned = self.length;
             return None;
         };
@@ -126,8 +129,8 @@ impl Input {
         self.compact();
         // SAFETY: the run's one thread owns the byte buffer.
         let bytes = unsafe { &mut *core::ptr::addr_of_mut!(BYTES) };
-        // SAFETY: the buffer holds `CHUNK_BYTES` writable bytes.
-        let read = unsafe { super::system::read(STANDARD_INPUT, bytes.as_mut_ptr(), CHUNK_BYTES) };
+        // SAFETY: the buffer holds `READ_BYTES` writable bytes.
+        let read = unsafe { super::system::read(STANDARD_INPUT, bytes.as_mut_ptr(), READ_BYTES) };
         // SAFETY: `compact` left room for a chunk's units past `length`.
         let out = unsafe { self.units.add(self.length) };
         if read <= 0 {
@@ -161,7 +164,7 @@ impl Input {
         };
         (self.length, self.scanned) = (self.length - self.start, self.scanned - self.start);
         self.start = 0;
-        if self.length + CHUNK_BYTES + CUT_UNITS > self.capacity {
+        if self.length + READ_BYTES + CUT_UNITS > self.capacity {
             super::system::exit(OUT_OF_MEMORY);
         }
     }
@@ -177,7 +180,10 @@ const LANE_BITS: u32 = u16::BITS;
 /// word's end: the units before it hold no line ending, which `readline_rules` then finds from
 /// there. A word at a time, each lane tested against both units at once.
 fn past_text(units: &[u16], from: usize) -> usize {
-    let (feeds, returns) = (LANE_LOW * u64::from(LINE_FEED), LANE_LOW * u64::from(CARRIAGE_RETURN));
+    let (feeds, returns) = (
+        LANE_LOW * u64::from(LINE_FEED),
+        LANE_LOW * u64::from(CARRIAGE_RETURN),
+    );
     let mut at = from;
     while at + WORD_UNITS <= units.len() {
         // SAFETY: a whole word lies inside the units.
@@ -206,7 +212,7 @@ fn reserve() -> (*mut u16, usize) {
         if !base.is_null() {
             return (base.cast(), units);
         }
-        units /= 2;
+        units /= HALVED;
     }
     super::system::exit(OUT_OF_MEMORY)
 }

@@ -16,6 +16,8 @@ const HIGH_SURROGATE: u32 = 0xD800;
 const LOW_SURROGATE: u32 = 0xDC00;
 const SURROGATE_BITS: u32 = 10;
 const SURROGATE_MASK: u32 = (1 << SURROGATE_BITS) - 1;
+/// The units of a surrogate pair.
+const PAIR_UNITS: usize = 2;
 
 /// The decoder's state: the continuation bytes the sequence still needs, the code point's bits so
 /// far, and the bounds the next byte must fall in.
@@ -44,7 +46,13 @@ impl Utf8 {
         while read < bytes.len() {
             if self.needed == 0 {
                 // SAFETY: bytes `read..` are the slice's; the caller's room holds a unit per byte.
-                let run = unsafe { widen_ascii(bytes.as_ptr().add(read), bytes.len() - read, out.add(written)) };
+                let run = unsafe {
+                    widen_ascii(
+                        bytes.as_ptr().add(read),
+                        bytes.len() - read,
+                        out.add(written),
+                    )
+                };
                 (read, written) = (read + run, written + run);
             }
             if let Some(&byte) = bytes.get(read) {
@@ -89,23 +97,103 @@ impl Utf8 {
         }
     }
 
-    /// Starts the sequence `byte` leads, with the bounds its second byte must fall in (no
-    /// overlong form, surrogate or point past U+10FFFF); false where `byte` leads none.
+    /// Starts the sequence `byte` leads (`LEADS`); false where `byte` leads none.
     fn lead(&mut self, byte: u8) -> bool {
-        let (needed, bits, lower, upper) = match byte {
-            0xC2..=0xDF => (1, 0x1F, CONTINUATION_LOWER, CONTINUATION_UPPER),
-            0xE0 => (2, 0x0F, 0xA0, CONTINUATION_UPPER),
-            0xED => (2, 0x0F, CONTINUATION_LOWER, 0x9F),
-            0xE1..=0xEF => (2, 0x0F, CONTINUATION_LOWER, CONTINUATION_UPPER),
-            0xF0 => (3, 0x07, 0x90, CONTINUATION_UPPER),
-            0xF4 => (3, 0x07, CONTINUATION_LOWER, 0x8F),
-            0xF1..=0xF3 => (3, 0x07, CONTINUATION_LOWER, CONTINUATION_UPPER),
-            _ => return false,
+        let Some(lead) = LEADS
+            .iter()
+            .find(|lead| (lead.first..=lead.last).contains(&byte))
+        else {
+            return false;
         };
-        *self = Self { needed, point: u32::from(byte & bits), lower, upper };
+        *self = Self {
+            needed: lead.needed,
+            point: u32::from(byte & lead.bits),
+            lower: lead.lower,
+            upper: lead.upper,
+        };
         true
     }
 }
+
+/// The lead bytes `first..=last` of a sequence: the continuation bytes it needs, the bits of the
+/// lead its code point keeps, and the bounds of its second byte (no overlong form, surrogate or
+/// point past U+10FFFF).
+struct Lead {
+    first: u8,
+    last: u8,
+    needed: u8,
+    bits: u8,
+    lower: u8,
+    upper: u8,
+}
+
+/// The Encoding Standard's UTF-8 lead bytes.
+const LEADS: [Lead; 8] = [
+    Lead {
+        first: 0xC2,
+        last: 0xDF,
+        needed: 1,
+        bits: 0x1F,
+        lower: CONTINUATION_LOWER,
+        upper: CONTINUATION_UPPER,
+    },
+    Lead {
+        first: 0xE0,
+        last: 0xE0,
+        needed: 2,
+        bits: 0x0F,
+        lower: 0xA0,
+        upper: CONTINUATION_UPPER,
+    },
+    Lead {
+        first: 0xE1,
+        last: 0xEC,
+        needed: 2,
+        bits: 0x0F,
+        lower: CONTINUATION_LOWER,
+        upper: CONTINUATION_UPPER,
+    },
+    Lead {
+        first: 0xED,
+        last: 0xED,
+        needed: 2,
+        bits: 0x0F,
+        lower: CONTINUATION_LOWER,
+        upper: 0x9F,
+    },
+    Lead {
+        first: 0xEE,
+        last: 0xEF,
+        needed: 2,
+        bits: 0x0F,
+        lower: CONTINUATION_LOWER,
+        upper: CONTINUATION_UPPER,
+    },
+    Lead {
+        first: 0xF0,
+        last: 0xF0,
+        needed: 3,
+        bits: 0x07,
+        lower: 0x90,
+        upper: CONTINUATION_UPPER,
+    },
+    Lead {
+        first: 0xF1,
+        last: 0xF3,
+        needed: 3,
+        bits: 0x07,
+        lower: CONTINUATION_LOWER,
+        upper: CONTINUATION_UPPER,
+    },
+    Lead {
+        first: 0xF4,
+        last: 0xF4,
+        needed: 3,
+        bits: 0x07,
+        lower: CONTINUATION_LOWER,
+        upper: 0x8F,
+    },
+];
 
 /// The bytes of a word the ASCII run tests at once, and the bit that marks a byte not ASCII.
 const WORD_BYTES: usize = core::mem::size_of::<u64>();
@@ -113,7 +201,6 @@ const HIGH_BITS: u64 = u64::from_ne_bytes([CONTINUATION_LOWER; WORD_BYTES]);
 /// The masks that spread a word's four low bytes into four 16-bit lanes.
 const LANES_16: u64 = 0x0000_FFFF_0000_FFFF;
 const LANES_8: u64 = 0x00FF_00FF_00FF_00FF;
-const BYTE_BITS: u32 = u8::BITS;
 
 /// Widens the ASCII bytes that `length` bytes from `from` begin with into units from `out`, a
 /// word at a time, and returns their count.
@@ -127,7 +214,7 @@ unsafe fn widen_ascii(from: *const u8, length: usize, out: *mut u16) -> usize {
         let word = u64::from_le(unsafe { from.add(at).cast::<u64>().read_unaligned() });
         let high = word & HIGH_BITS;
         if high != 0 {
-            let run = (high.trailing_zeros() / BYTE_BITS) as usize;
+            let run = (high.trailing_zeros() / u8::BITS) as usize;
             // SAFETY: the run's bytes are inside the word, and the room is the caller's.
             return at + unsafe { widen_bytes(from.add(at), run, out.add(at)) };
         }
@@ -135,7 +222,9 @@ unsafe fn widen_ascii(from: *const u8, length: usize, out: *mut u16) -> usize {
         unsafe {
             let units = out.add(at).cast::<u64>();
             units.write_unaligned(spread(word).to_le());
-            units.add(1).write_unaligned(spread(word >> (WORD_BYTES as u32 / 2 * BYTE_BITS)).to_le());
+            units
+                .add(1)
+                .write_unaligned(spread(word >> u32::BITS).to_le());
         }
         at += WORD_BYTES;
     }
@@ -146,8 +235,8 @@ unsafe fn widen_ascii(from: *const u8, length: usize, out: *mut u16) -> usize {
 /// The four low bytes of `word` as four 16-bit lanes, low byte first.
 fn spread(word: u64) -> u64 {
     let half = word & u64::from(u32::MAX);
-    let lanes = (half | (half << (2 * BYTE_BITS))) & LANES_16;
-    (lanes | (lanes << BYTE_BITS)) & LANES_8
+    let lanes = (half | (half << u16::BITS)) & LANES_16;
+    (lanes | (lanes << u8::BITS)) & LANES_8
 }
 
 /// Widens the ASCII bytes the `length` bytes from `from` begin with, a byte at a time.
@@ -187,5 +276,5 @@ unsafe fn put_point(out: *mut u16, point: u32) -> usize {
         *out = (HIGH_SURROGATE | (offset >> SURROGATE_BITS)) as u16;
         *out.add(1) = (LOW_SURROGATE | (offset & SURROGATE_MASK)) as u16;
     }
-    2
+    PAIR_UNITS
 }
