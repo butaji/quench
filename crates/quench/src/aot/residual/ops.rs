@@ -182,6 +182,20 @@ fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val>
 
 /// The comparison codes a residual jump keeps: the relations and the equalities, which on
 /// Numbers agree whether strict or loose.
+/// The answer of an equality the kinds decide without any value: `null` against a Number that is an int or a binary64
+/// (never `undefined`, nor an `Optional` that may hold it). Null equals only `null` and `undefined`, so `==` and `===`
+/// are false and their negations true; the relations convert `null` to 0 and are left to their own rows.
+pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Option<bool> {
+    let number = |kind: &Val| matches!(kind, Val::Number | Val::Int(_));
+    let null_number = matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other));
+    if !null_number {
+        return None;
+    }
+    let equal = [B::Equality, B::StrictEquality].iter().any(|op| *op as u32 == operator);
+    let unequal = [B::Inequality, B::StrictInequality].iter().any(|op| *op as u32 == operator);
+    (equal || unequal).then_some(unequal)
+}
+
 pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, String> {
     if *left == Val::Unset || *right == Val::Unset {
         return Ok(0);

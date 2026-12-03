@@ -1481,11 +1481,14 @@ pub(super) fn transfer(
             };
         }
         Op::JumpBinaryFalse => {
-            super::ops::comparison(
-                instruction.binary_operator_field(),
-                &operand(cx, state, instruction.operand_b())?,
-                &operand(cx, state, instruction.operand_c())?,
-            )?;
+            let operator = instruction.binary_operator_field();
+            let (left, right) = (
+                operand(cx, state, instruction.operand_b())?,
+                operand(cx, state, instruction.operand_c())?,
+            );
+            if super::ops::decided_comparison(operator, &left, &right).is_none() {
+                super::ops::comparison(operator, &left, &right)?;
+            }
             return Ok(None);
         }
         Op::DefineArrayElement => {

@@ -647,6 +647,8 @@ pub(super) fn construct(
                 .map(Val::Object)
                 .ok_or_else(|| "an object construction at no site".into());
         }
+        // A constructor no round has solved yet: its object follows in a later round.
+        Val::Unset => return Ok(Val::Unset),
         callee => return Err(format!("a construction of {callee:?}")),
     };
     let arguments = (0..window.count)
@@ -1113,6 +1115,12 @@ pub(super) fn narrowed(
         return Some(state);
     }
     let operator = instruction.binary_operator_field();
+    let kind_of = |side| operand(cx, &state, side).unwrap_or(Val::Top);
+    let (left, right) = (kind_of(instruction.operand_b()), kind_of(instruction.operand_c()));
+    // A comparison the kinds decide takes its one edge: the jump is taken where the comparison is false.
+    if let Some(holds) = super::ops::decided_comparison(operator, &left, &right) {
+        return (holds != taken).then_some(state);
+    }
     let unequal = operator == B::Inequality as u32 || operator == B::StrictInequality as u32;
     let equal = operator == B::Equality as u32 || operator == B::StrictEquality as u32;
     if !unequal && !equal {

@@ -516,6 +516,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
         if instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump {
             return None;
         }
+        // A comparison the kinds decide takes the edge it names: the jump is taken where it is false. Reachability
+        // cannot tell, since a target the body also reaches is reached whichever edge the comparison takes.
+        if instruction.op() == Op::JumpBinaryFalse {
+            if let Some(holds) = self.decided_comparison(pc, instruction) {
+                return Some(if holds { pc + 1 } else { instruction.jump_target() as usize });
+            }
+        }
         let reached = |to: usize| self.kinds.states.get(to).is_some_and(Option::is_some);
         let (on, taken) = (pc + 1, instruction.jump_target() as usize);
         match (reached(on), reached(taken)) {
@@ -774,6 +781,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
             float: !int,
             ..ClosedPlans::default()
         })
+    }
+
+    /// The answer of the comparison a jump at `pc` makes, where its operands' kinds decide it (`ops::decided_comparison`).
+    fn decided_comparison(&self, pc: usize, instruction: WideInstruction) -> Option<bool> {
+        let cx = self.context();
+        let state = self.kinds.states.get(pc)?.as_ref()?;
+        let left = kinds::operand(&cx, state, instruction.operand_b()).ok()?;
+        let right = kinds::operand(&cx, state, instruction.operand_c()).ok()?;
+        ops::decided_comparison(instruction.binary_operator_field(), &left, &right)
     }
 
     /// Whether a binary operator compares two values its kinds hold as numbers or addresses (`ops::comparison`).

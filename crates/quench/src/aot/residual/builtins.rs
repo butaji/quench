@@ -53,6 +53,10 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     if !count.contains(&arguments.len()) {
         return Err(format!("a Math row of {} arguments", arguments.len()));
     }
+    // An operand no round has solved yet: the call's result follows in a later round (as `ops::binary`'s).
+    if arguments.contains(&Val::Unset) {
+        return Ok(Val::Unset);
+    }
     for argument in arguments {
         match argument {
             Val::Number | Val::Int(_) => {}
