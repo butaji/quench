@@ -15,6 +15,7 @@ use quench_runtime::bytecode::{
     WideInstruction, RETURN_REGISTER,
 };
 use quench_runtime::compile::aot_facts::truncated;
+use quench_runtime::staged::meaning;
 use quench_runtime::staged::{Allocation, InlineEmpty, Operation};
 
 /// The instructions and register count of every function.
@@ -521,13 +522,7 @@ fn unfold_planned(
     };
     let mut done = unfold::unfold(body, planned.site).ok()?;
     if planned.returning {
-        done.code.push(WideInstruction::new(
-            Op::Return,
-            planned.site.result,
-            0,
-            0,
-            0,
-        ));
+        done.code.push(meaning::return_instruction(planned.site.result));
     }
     Some(done)
 }

@@ -7,8 +7,9 @@ use super::kinds::{self, Context, Val};
 use super::loop_forms::{self, Body, Form, Forms};
 use oxc_ast::ast::BinaryOperator;
 use quench_runtime::bytecode::{
-    ControlFlowLayout, Function, Op, Traits, ValueStep, WideInstruction,
+    ControlFlowLayout, Function, Traits, ValueStep, WideInstruction,
 };
+use quench_runtime::staged::meaning;
 
 /// The summary of each loop, by its head pc (`None` elsewhere, and where a loop has none).
 pub(super) type Table = Vec<Option<Summary>>;
@@ -252,7 +253,7 @@ fn counter(
     states: &[Option<Vec<Val>>],
     (head, latch): (usize, usize),
 ) -> Option<Counter> {
-    let test = (head..=latch).find(|&pc| code[pc].op() != Op::LoadCapture)?;
+    let test = (head..=latch).find(|&pc| !meaning::is_load_capture(code[pc]))?;
     let instruction = code[test];
     let exit = usize::try_from(instruction.jump_target()).ok()?;
     let exits_past_latch = test < latch && exit > latch;

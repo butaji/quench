@@ -6,8 +6,12 @@
 //! opcodes: the semantics own the mapping from records to meanings, every tier reads it.
 
 use super::frame_arm::{FrameArm, frame_arm};
-use super::{DecodeContext, NumberOperation, Operation};
-use crate::bytecode::{Class, FieldLayout, InstructionField, Op, REGISTER_MASK, WideInstruction};
+use super::protocol_values::ValueStep;
+use super::{DecodeContext, NumberOperation, Operation, Protocol, Suspension};
+use crate::bytecode::{
+    Class, FieldLayout, InstructionField, Op, REGISTER_MASK, Register, Traits, WideInstruction,
+};
+use crate::vm::operations::NumberArithmetic;
 
 /// A family of staged operations. One record can mean more than one (a compare-jump is also a
 /// conditional jump), so a tier asks `means(instruction, meaning)` for each it cares about.
@@ -302,6 +306,11 @@ pub fn is_return(instruction: WideInstruction) -> bool {
     }
 }
 
+/// The record of a return of `register` (`Return`), built with the same operands a return record carries.
+pub fn return_instruction(register: Register) -> WideInstruction {
+    WideInstruction::new(Op::Return, register, 0, 0, 0)
+}
+
 /// A record a stitched inline admits: a register move, a conversion to a number, a constant load,
 /// a binary or unary operation, an increment or decrement, a jump, a return or a capture read.
 pub fn stitchable(instruction: WideInstruction) -> bool {
@@ -349,4 +358,129 @@ pub fn is_numeric_unary(instruction: WideInstruction) -> bool {
         instruction,
         Meaning::NumericUnary,
     )
+}
+
+/// A call through its forms (`Call`), not a construction: `Construct` decodes to the same call
+/// operation, so the record's class narrows it.
+pub fn is_call(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::Call(_)) => means(instruction, Meaning::Call),
+        _ => false,
+    }
+}
+
+/// A construction (`Construct`), plain or `super(...)`.
+pub fn is_construct(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::Call(_) | Operation::SuperCall { .. }) => means(instruction, Meaning::Construct),
+        _ => false,
+    }
+}
+
+/// A plain call or construction record of any form, decoded or not, read from the catalog's `PLAIN_CALL` and
+/// `CONSTRUCTION` rows. Unlike `is_call` and `is_construct`, it includes the eval-flag forms those exclude.
+pub fn is_call_record(instruction: WideInstruction) -> bool {
+    let traits = instruction.op().traits();
+    traits.has(Traits::PLAIN_CALL) || traits.has(Traits::CONSTRUCTION)
+}
+
+/// An element read `base[key]` (`GetIndex`), over a register base or a frame-local base.
+pub fn is_get_index(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }) => true,
+        _ => false,
+    }
+}
+
+/// A read of a local binding whole, checked for initialization (`LoadLocal`).
+pub fn is_load_local(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::LoadLocalChecked { .. }) => true,
+        _ => false,
+    }
+}
+
+/// A check that a register is not `null` or `undefined` before destructuring (`RequireObjectCoercible`).
+pub fn is_require_object_coercible(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::RequireObjectCoercible { .. }) => true,
+        _ => false,
+    }
+}
+
+/// The async iterator of a value (`GetAsyncIterator`).
+pub fn is_get_async_iterator(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::Protocol {
+            step: Protocol::Value(ValueStep::GetAsyncIterator),
+            ..
+        }) => true,
+        _ => false,
+    }
+}
+
+/// A Number addition (`NumericAdd`): the Number `+` the record's operator field names.
+pub fn is_numeric_add(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::Number(NumberOperation::Arithmetic {
+            operation: NumberArithmetic::Add,
+            ..
+        })) => means(instruction, Meaning::NumericArithmetic),
+        _ => false,
+    }
+}
+
+/// A Number multiplication (`NumericMultiply`): the Number `*` the record's operator field names.
+pub fn is_numeric_multiply(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::Number(NumberOperation::Arithmetic {
+            operation: NumberArithmetic::Multiply,
+            ..
+        })) => means(instruction, Meaning::NumericArithmetic),
+        _ => false,
+    }
+}
+
+/// A suspension of the activation (`Operation::Suspend`: `await`, `yield`, `yield*`). No opcode is
+/// named `Suspend`; the three suspension opcodes decode to this operation.
+pub fn is_suspend(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::Suspend { .. }) => true,
+        _ => false,
+    }
+}
+
+/// An `await` (`Suspend` of `Suspension::Await`), which resumes with the result of the value in its register B.
+pub fn is_await(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::Suspend {
+            kind: Suspension::Await,
+            ..
+        }) => true,
+        _ => false,
+    }
+}
+
+/// Pushes an iterator's cleanup record (`IteratorCleanupPush`).
+pub fn is_iterator_cleanup_push(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::IteratorCleanupPush { .. }) => true,
+        _ => false,
+    }
+}
+
+/// Pops the innermost iterator cleanup record (`IteratorCleanupPop`).
+pub fn is_iterator_cleanup_pop(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::IteratorCleanupPop) => true,
+        _ => false,
+    }
+}
+
+/// An iteration result checked to be an object (`RequireIteratorResult`).
+pub fn is_require_iterator_result(instruction: WideInstruction) -> bool {
+    match performed(instruction) {
+        Some(Operation::RequireIteratorResult { .. }) => true,
+        _ => false,
+    }
 }

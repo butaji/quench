@@ -20,7 +20,8 @@ use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, ModuleImportName, WideInstruction,
 };
-use quench_runtime::staged::{Operation, Suspension};
+use quench_runtime::staged::meaning;
+use quench_runtime::staged::Operation;
 use quench_runtime::typed_ir::IntRange;
 
 /// The exports of Node's built-in modules the residual gives a meaning (`Val::Export`): module, then export.
@@ -121,25 +122,26 @@ pub(super) fn transfer(
     state: &[Val],
 ) -> Result<Option<Option<Val>>, String> {
     let kind = |register| kinds::register(state, register);
-    Ok(match Operation::<u64, ()>::of(instruction) {
-        Some(Operation::Suspend {
-            kind: Suspension::Await,
-            value,
-            ..
-        }) => Some(Some(match kind(value)? {
+    if meaning::is_require_iterator_result(instruction) {
+        let register = instruction.register_b();
+        return Ok(matches!(kind(register)?, Val::LineStep | Val::Unset).then_some(None));
+    }
+    if meaning::is_iterator_cleanup_push(instruction) {
+        let iterator = instruction.register_a();
+        return Ok(matches!(kind(iterator)?, Val::LineIterator | Val::Unset).then_some(None));
+    }
+    if meaning::is_iterator_cleanup_pop(instruction) {
+        return Ok(Some(None));
+    }
+    if meaning::is_await(instruction) {
+        let value = instruction.register_b();
+        return Ok(Some(Some(match kind(value)? {
             Val::LinePromise => Val::LineStep,
             Val::Unset => Val::Unset,
             other => return Err(format!("an await of {other:?}")),
-        })),
-        Some(Operation::RequireIteratorResult { register }) => {
-            matches!(kind(register)?, Val::LineStep | Val::Unset).then_some(None)
-        }
-        Some(Operation::IteratorCleanupPush { iterator, .. }) => {
-            matches!(kind(iterator)?, Val::LineIterator | Val::Unset).then_some(None)
-        }
-        Some(Operation::IteratorCleanupPop) => Some(None),
-        _ => None,
-    })
+        })));
+    }
+    Ok(None)
 }
 
 /// Forgets every borrow of the current line the frame holds where `instruction` calls `next`: the step may move the
@@ -290,23 +292,17 @@ fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
 
 /// Whether the instruction is an await of a step, which resumes with the step's result (`ClosedPlans::resumes`).
 pub(super) fn resumes(state: &[Val], instruction: WideInstruction) -> bool {
-    match Operation::<u64, ()>::of(instruction) {
-        Some(Operation::Suspend {
-            kind: Suspension::Await,
-            value,
-            ..
-        }) => state.get(usize::from(value)) == Some(&Val::LinePromise),
-        _ => false,
+    if !meaning::is_await(instruction) {
+        return false;
     }
+    let value = instruction.register_b();
+    state.get(usize::from(value)) == Some(&Val::LinePromise)
 }
 
 /// Whether the instruction is a loop's cleanup entry for an iterator, which the residual's frame keeps none of: no
 /// abrupt exit of the loop runs (`unrouted`) (`ClosedPlans::cleanup`).
 pub(super) fn cleans(instruction: WideInstruction) -> bool {
-    matches!(
-        Operation::<u64, ()>::of(instruction),
-        Some(Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop)
-    )
+    meaning::is_iterator_cleanup_push(instruction) || meaning::is_iterator_cleanup_pop(instruction)
 }
 
 impl Emitter<'_, '_> {

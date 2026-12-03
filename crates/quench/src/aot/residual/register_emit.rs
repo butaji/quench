@@ -7,14 +7,14 @@ use super::kinds::{self, RANK_INT32, RANK_NUMBER, Val};
 use super::ops;
 use super::heap::{GROWN_LENGTH, GROWN_VALUES};
 use super::lower::{Key, Variables};
-use quench_runtime::staged::sealed;
+use quench_runtime::staged::{meaning, sealed};
 use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
 use quench_layers::engine::closed_code::{
     self as code,
     frontend::{FunctionBuilder, Variable},
     ir,
 };
-use quench_runtime::bytecode::{Constant, Op, Operand, Register, WideInstruction};
+use quench_runtime::bytecode::{Constant, Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
 
 /// `undefined`'s word among objects (`Val::Nullish`, an array's hole); a loose read (`loosely`) takes it as `null`'s.
@@ -572,7 +572,7 @@ impl Emitter<'_, '_> {
                 ));
             }
         }
-        if self.code[pc + 1].op() == Op::Jump && self.blocks[pc + 1].is_none() {
+        if meaning::is_jump(self.code[pc + 1]) && self.blocks[pc + 1].is_none() {
             self.skipped = Some(pc + 1);
         }
         Ok(())
@@ -582,15 +582,17 @@ impl Emitter<'_, '_> {
     /// no handler protects it.
     fn fused(&self, pc: usize, result: Register) -> Option<usize> {
         let next = *self.code.get(pc + 1)?;
-        let at = match next.op() {
-            Op::Jump => next.jump_target() as usize,
+        let at = if meaning::is_jump(next) {
+            next.jump_target() as usize
+        } else if self.enters_elsewhere(pc + 1, pc) {
             // A fallthrough is fused only into a join another reachable edge enters: the join keeps that edge, so its
             // phi pass has a predecessor (`remove_constant_phis` rejects a join that loses its only one).
-            _ if self.enters_elsewhere(pc + 1, pc) => pc + 1,
-            _ => return None,
+            pc + 1
+        } else {
+            return None;
         };
         let branch = *self.code.get(at)?;
-        let conditional = matches!(branch.op(), Op::JumpFalse | Op::JumpTrue)
+        let conditional = (meaning::is_jump_false(branch) || meaning::is_jump_true(branch))
             && branch.register_a() == result;
         (conditional && self.handler(at).is_none() && !self.is_copy_head(at)).then_some(at)
     }

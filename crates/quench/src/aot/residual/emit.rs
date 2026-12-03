@@ -16,6 +16,7 @@ use quench_runtime::bytecode::{
     ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction,
 };
 use quench_runtime::tier_surface::Native;
+use quench_runtime::staged::meaning;
 use quench_runtime::staged::sealed;
 use quench_runtime::staged::{
     Arguments, Callee, Domain, Invocation, NumberOperation, Operation, Overflow, Receiver,
@@ -228,7 +229,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .or_default() += 1;
     }
 
-    // HAND-WRITTEN [op JumpBinaryFalse; dispatches per opcode or row]
+    // HAND-WRITTEN [dispatches per opcode or row]
     // Why: chooses folded, row or fallback emission by hand for each instruction, instead of asking the row.
     // Delete by: the emit projection of the staged row, through the emit driver (compiled/emit_machine), should choose the path.
     pub(super) fn instruction(&mut self, pc: usize) -> Result<(), String> {
@@ -248,12 +249,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
             return Ok(());
         }
         let emitted = self.b.func.dfg.num_insts();
-        let value = match instruction.op() {
-            Op::JumpBinaryFalse => return Err("a comparison its row leaves".into()),
-            _ => self
-                .value(instruction)
-                .map_err(|reason| format!("{reason} (function {} pc {pc})", self.index))?,
-        };
+        if meaning::is_jump_binary_false(instruction) {
+            return Err("a comparison its row leaves".into());
+        }
+        let value = self
+            .value(instruction)
+            .map_err(|reason| format!("{reason} (function {} pc {pc})", self.index))?;
         // A value the build knows whole (a closure, a host name, a string) emits nothing: a Static fold.
         match (value, self.b.func.dfg.num_insts() == emitted) {
             (Held::Known, true) => self.provenance.folded += 1,
@@ -512,7 +513,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// residual row computes what the static input determines).
     pub(super) fn decided(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
         // A guard of a value proved present never fails: it folds to nothing (`kinds::transfer` declines any other).
-        if instruction.op() == Op::RequireObjectCoercible {
+        if meaning::is_require_object_coercible(instruction) {
             let operand = self
                 .kinds
                 .states
@@ -528,7 +529,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         // A comparison the kinds decide takes the edge it names: the jump is taken where it is false. Reachability
         // cannot tell, since a target the body also reaches is reached whichever edge the comparison takes.
-        if instruction.op() == Op::JumpBinaryFalse {
+        if meaning::is_jump_binary_false(instruction) {
             if let Some(holds) = self.decided_comparison(pc, instruction) {
                 return Some(if holds { pc + 1 } else { instruction.jump_target() as usize });
             }

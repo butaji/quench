@@ -6,7 +6,8 @@
 //! graph, and whether it reads `this`. Whether a call returns its value is the splicer's, not the decision's.
 use super::kinds::{Analysis, Val};
 use quench_runtime::bitset::BitSet;
-use quench_runtime::bytecode::{FieldBase, FieldLookup, Op, ResidualProgram, Traits, WideInstruction};
+use quench_runtime::bytecode::{FieldBase, FieldLookup, ResidualProgram, Traits, WideInstruction};
+use quench_runtime::staged::meaning;
 use quench_runtime::vm::tier_policy;
 
 /// The longest callee inlined, in bytecodes: the accessors and predicates whose call costs more than their work. The
@@ -68,7 +69,7 @@ pub(super) fn inlines(facts: &CalleeFacts, site: &SiteFact) -> bool {
 
 /// The closure `instruction` calls where its state names one closure (`Val::Closure`), a call the decision can see.
 pub(super) fn closure_callee(instruction: WideInstruction, state: &[Val]) -> Option<u32> {
-    if instruction.op() != Op::Call {
+    if !meaning::is_call(instruction) {
         return None;
     }
     match state.get(usize::from(instruction.register_b()))? {

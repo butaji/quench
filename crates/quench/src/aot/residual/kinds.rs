@@ -1633,7 +1633,7 @@ pub(super) fn transfer(
     }
     // RequireObjectCoercible guards its operand and writes no result (its result register is a real register, 0):
     // an operand proved present folds away (`Emitter::decided`); any other may be `null` or `undefined`, which declines.
-    if instruction.op() == Op::RequireObjectCoercible {
+    if quench_runtime::staged::meaning::is_require_object_coercible(instruction) {
         return match register(state, instruction.register_b())? {
             Val::Unset => Ok(None),
             kind if present(&kind) => Ok(None),
@@ -1668,7 +1668,7 @@ pub(super) fn transfer(
                 other => Err(format!("a branch table on {other:?}")),
             };
         }
-        Op::JumpBinaryFalse => {
+        _ if quench_runtime::staged::meaning::is_jump_binary_false(instruction) => {
             let operator = instruction.binary_operator_field();
             let (left, right) = (
                 operand(cx, state, instruction.operand_b())?,

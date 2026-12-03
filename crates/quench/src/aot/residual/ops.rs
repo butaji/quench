@@ -459,7 +459,12 @@ pub(super) fn value(
         )?,
         Op::IncDec => inc_dec(state, instruction)?,
         // The specialized numeric rows (`NumericAdd`, `NumericMultiply`) are `Binary` of their operator.
-        Op::Binary | Op::NumericAdd | Op::NumericMultiply => binary(cx, pc, instruction, state)?,
+        Op::Binary => binary(cx, pc, instruction, state)?,
+        _ if quench_runtime::staged::meaning::is_numeric_add(instruction)
+            || quench_runtime::staged::meaning::is_numeric_multiply(instruction) =>
+        {
+            binary(cx, pc, instruction, state)?
+        }
         Op::LoadThis => cx.this.clone(),
         _ => host_value(cx, state, rels, instruction)?,
     })
@@ -515,10 +520,9 @@ fn host_value(
         _ if instruction.op().loads_name() => load_name(cx, instruction),
         Op::GetField => field(cx, instruction, state),
         Op::GetIndex => element(cx, state, rels, instruction),
-        Op::GetAsyncIterator => super::stdin_lines::async_iterator(&register(
-            state,
-            instruction.register_b(),
-        )?),
+        _ if quench_runtime::staged::meaning::is_get_async_iterator(instruction) => {
+            super::stdin_lines::async_iterator(&register(state, instruction.register_b())?)
+        }
         op => Err(format!("the instruction {op:?}")),
     }
 }
@@ -893,7 +897,7 @@ pub(super) fn bounded(
     (pc, instruction): (usize, WideInstruction),
     taken: bool,
 ) -> Vec<Val> {
-    if instruction.op() != Op::JumpBinaryFalse {
+    if !quench_runtime::staged::meaning::is_jump_binary_false(instruction) {
         return state.to_vec();
     }
     let state = super::reals::narrow(cx, state, (pc, instruction), taken);

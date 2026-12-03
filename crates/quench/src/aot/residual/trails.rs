@@ -6,7 +6,8 @@
 //! that is `Below` the array's length (`in_bounds`).
 use super::kinds::{Context, Val};
 use super::ops::loaded_local;
-use quench_runtime::bytecode::{Op, Traits, WideInstruction};
+use quench_runtime::bytecode::{Traits, WideInstruction};
+use quench_runtime::staged::meaning;
 use quench_runtime::typed_ir::IntRange;
 
 /// The largest `c` of a row that keeps `x` below `y`'s bound: `x <= y + c` with `c` at most 0.
@@ -160,7 +161,7 @@ pub(super) fn self_step(
     instruction: WideInstruction,
     written: usize,
 ) -> Option<i32> {
-    if instruction.op() != Op::IncDec || usize::from(instruction.result_register()) != written {
+    if !meaning::is_inc_dec(instruction) || usize::from(instruction.result_register()) != written {
         return None;
     }
     let source = instruction.register_b();
@@ -215,12 +216,12 @@ pub(super) fn copy(cx: &Context<'_>, instruction: WideInstruction) -> Option<(u1
             local_register(cx, instruction),
             usize::from(instruction.register_a()),
         )
-    } else if instruction.op() == Op::LoadLocal {
+    } else if meaning::is_load_local(instruction) {
         (
             usize::from(instruction.result_register()),
             local_register(cx, instruction),
         )
-    } else if matches!(instruction.op(), Op::Move | Op::ToNumeric) {
+    } else if meaning::is_move(instruction) || meaning::is_to_numeric(instruction) {
         // A number's ToNumeric is the number itself: an int's copy, as its `Move` (the key of `a[i++]` is one).
         (
             usize::from(instruction.result_register()),
@@ -246,7 +247,7 @@ pub(super) fn settle(
     if rels.is_empty() {
         return;
     }
-    if matches!(instruction.op(), Op::Call | Op::Construct) {
+    if meaning::is_call_record(instruction) {
         rels.0.clear();
         return;
     }
@@ -271,7 +272,7 @@ pub(super) fn settle(
 
 /// The `(dst, src, step)` of an `IncDec` that writes `src` plus or minus `STEP` to another register `dst`.
 pub(super) fn increment(instruction: WideInstruction) -> Option<(u16, u16, i32)> {
-    if instruction.op() != Op::IncDec {
+    if !meaning::is_inc_dec(instruction) {
         return None;
     }
     let (dst, src) = (instruction.result_register(), instruction.register_b());
@@ -359,7 +360,8 @@ fn copy_source(cx: &Context<'_>, pc: usize, key: u16) -> Option<usize> {
         .enumerate()
         .rev()
         .find(|(_, instruction)| instruction.result_register() == key)?;
-    matches!(def.op(), Op::Move | Op::IncDec | Op::ToNumeric).then(|| usize::from(def.register_b()))
+    let copies = meaning::is_move(*def) || meaning::is_inc_dec(*def) || meaning::is_to_numeric(*def);
+    copies.then(|| usize::from(def.register_b()))
 }
 
 /// The registers the function indexes an array with: each array access's key register, and the local it was loaded from
@@ -371,7 +373,7 @@ pub(super) fn indexed_keys(cx: &Context<'_>, code: &[WideInstruction]) -> Vec<us
         .filter_map(|(pc, instruction)| {
             let key = if instruction.op().stores_element() {
                 instruction.register_c()
-            } else if instruction.op() == Op::GetIndex {
+            } else if meaning::is_get_index(*instruction) {
                 instruction.operand_c().register_index()?
             } else {
                 return None;
