@@ -388,6 +388,20 @@ unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, length: usize) -> *mut
     to
 }
 
+/// A copy whose ranges may overlap: back to front where the target lies past the source.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn memmove(to: *mut u8, from: *const u8, length: usize) -> *mut u8 {
+    if to.cast_const() <= from {
+        // SAFETY: the caller's contract; front to back reads each byte before it is written.
+        return unsafe { memcpy(to, from, length) };
+    }
+    for at in (0..length).rev() {
+        // SAFETY: the caller's contract.
+        unsafe { *to.add(at) = *from.add(at) };
+    }
+    to
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn memset(to: *mut u8, byte: i32, length: usize) -> *mut u8 {
     for at in 0..length {

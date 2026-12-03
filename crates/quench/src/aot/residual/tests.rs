@@ -57,3 +57,39 @@ fn residual_readline_lines_need_stdin_alone() {
     let reason = super::program_object(&fixture("readline.ts"), false).unwrap_err();
     assert!(reason.contains("async"), "{reason}");
 }
+
+/// The input row's decoder (`replay_support/utf8.rs`), which the support object links.
+#[path = "../replay_support/utf8.rs"]
+mod utf8;
+
+/// The decoder's units for `bytes` read in two chunks split at `cut`.
+fn decoded(bytes: &[u8], cut: usize) -> Vec<u16> {
+    let mut decoder = utf8::Utf8::START;
+    let mut units = vec![0; bytes.len() + 2];
+    let (first, second) = bytes.split_at(cut);
+    // SAFETY: each chunk's units fit `units` past those before it (`Utf8::decode`'s room).
+    let mut length = unsafe { decoder.decode(first, units.as_mut_ptr()) };
+    length += unsafe { decoder.decode(second, units.as_mut_ptr().add(length)) };
+    units.truncate(length);
+    units.extend(decoder.end());
+    units
+}
+
+/// Read in any two chunks, the input decodes as one UTF-8 text does: one U+FFFD per maximal
+/// invalid subpart (Rust's lossy decoding follows the same rule as StringDecoder).
+#[test]
+fn residual_input_decodes_utf8_across_chunks() {
+    let inputs: &[&[u8]] = &[
+        b"plain ascii\n",
+        "caf\u{e9} \u{20ac} \u{1f600}\r\n".as_bytes(),
+        b"\xC0\xAF \xE0\x80\xAF \xED\xA0\x80 \xF4\x90\x80\x80",
+        b"\xE2\x82 cut \xF0\x9F\x98",
+        b"\xFF\xFE\x80\xBF\xC2",
+    ];
+    for bytes in inputs {
+        let expected: Vec<u16> = String::from_utf8_lossy(bytes).encode_utf16().collect();
+        for cut in 0..=bytes.len() {
+            assert_eq!(decoded(bytes, cut), expected, "{bytes:?} cut at {cut}");
+        }
+    }
+}

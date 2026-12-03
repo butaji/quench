@@ -1,18 +1,18 @@
 //! Standard input's lines for a residual program (`residual::stdin_lines`): readline's
 //! `createInterface({ input: process.stdin, crlfDelay: Infinity })` iterated. A step reads the
 //! input a chunk at a time with one `read` each, decodes each chunk once from UTF-8 into UTF-16
-//! code units as readline's StringDecoder does (one U+FFFD per maximal invalid subpart, a sequence
-//! cut by the chunk's end carried to the next), and finds the next line by readline's own rule
+//! code units as readline's StringDecoder does (`utf8`), and finds the next line by readline's own rule
 //! (`readline_rules`). A line is borrowed from the unit buffer until the next step, which may move
 //! it; the residual program proves no line outlives its step.
-use super::readline_rules;
+use super::{readline_rules, utf8::Utf8};
 
 /// The standard input's descriptor.
 const STANDARD_INPUT: i32 = 0;
 /// The bytes one `read` asks for: a pipe's whole buffer.
 const CHUNK_BYTES: usize = 1 << 16;
-/// The bytes of a sequence a chunk's end may cut, which the next chunk completes.
-const MOST_CARRIED: usize = 3;
+/// The units a chunk decodes to beyond one per byte: a sequence the last chunk cut, which this
+/// chunk's first byte completes or breaks (`Utf8::decode`).
+const CUT_UNITS: usize = 1;
 /// The units the buffer reserves at most, and at least where the system refuses more: address
 /// space the kernel backs as it is touched, so the resident units are the longest line's.
 const MOST_UNITS: usize = 1 << 31;
@@ -30,15 +30,14 @@ pub struct Line {
 }
 
 /// The decoded input not yet stepped past: units `start..length` of `units`, of which those before
-/// `scanned` hold no line ending; the bytes a chunk's end cut, and whether the input has ended.
+/// `scanned` hold no line ending; the decoder's state, and whether the input has ended.
 struct Input {
     units: *mut u16,
     capacity: usize,
     start: usize,
     scanned: usize,
     length: usize,
-    carry: [u8; MOST_CARRIED],
-    carried: usize,
+    decoder: Utf8,
     ended: bool,
 }
 
@@ -48,11 +47,10 @@ static mut INPUT: Input = Input {
     start: 0,
     scanned: 0,
     length: 0,
-    carry: [0; MOST_CARRIED],
-    carried: 0,
+    decoder: Utf8::START,
     ended: false,
 };
-static mut BYTES: [u8; MOST_CARRIED + CHUNK_BYTES] = [0; MOST_CARRIED + CHUNK_BYTES];
+static mut BYTES: [u8; CHUNK_BYTES] = [0; CHUNK_BYTES];
 
 /// The next line of standard input (`Line`): readline's next `line` event.
 #[unsafe(no_mangle)]
@@ -99,7 +97,7 @@ impl Input {
             self.scanned = self.length;
             return None;
         };
-        if next == units.len() && units[end] == CARRIAGE_RETURN && !self.ended {
+        if next == units.len() && units.get(end) == Some(&CARRIAGE_RETURN) && !self.ended {
             self.scanned = end;
             return None;
         }
@@ -123,30 +121,29 @@ impl Input {
     }
 
     /// Moves the pending units to the buffer's front, then decodes the input's next chunk after
-    /// them, or ends the input (a cut sequence there is one U+FFFD, as StringDecoder's `end`).
+    /// them, or ends the input.
     fn refill(&mut self) {
         self.compact();
         // SAFETY: the run's one thread owns the byte buffer.
         let bytes = unsafe { &mut *core::ptr::addr_of_mut!(BYTES) };
-        bytes[..self.carried].copy_from_slice(&self.carry[..self.carried]);
-        // SAFETY: `CHUNK_BYTES` writable bytes follow the carried ones.
-        let read = unsafe {
-            super::system::read(
-                STANDARD_INPUT,
-                bytes.as_mut_ptr().add(self.carried),
-                CHUNK_BYTES,
-            )
-        };
+        // SAFETY: the buffer holds `CHUNK_BYTES` writable bytes.
+        let read = unsafe { super::system::read(STANDARD_INPUT, bytes.as_mut_ptr(), CHUNK_BYTES) };
+        // SAFETY: `compact` left room for a chunk's units past `length`.
+        let out = unsafe { self.units.add(self.length) };
         if read <= 0 {
             self.ended = true;
-            if self.carried > 0 {
-                self.push(&[char::REPLACEMENT_CHARACTER as u16]);
+            if let Some(unit) = self.decoder.end() {
+                // SAFETY: as above.
+                unsafe { *out = unit };
+                self.length += 1;
             }
             return;
         }
-        let filled = self.carried + read as usize;
-        self.carried = 0;
-        self.decode(&bytes[..filled]);
+        // SAFETY: `read` bytes of the buffer are the chunk's; `out` has room for its units.
+        self.length += unsafe {
+            let chunk = core::slice::from_raw_parts(bytes.as_ptr(), read as usize);
+            self.decoder.decode(chunk, out)
+        };
     }
 
     /// Moves units `start..length` to the front, reserving the buffer at the first refill.
@@ -164,68 +161,9 @@ impl Input {
         };
         (self.length, self.scanned) = (self.length - self.start, self.scanned - self.start);
         self.start = 0;
-        if self.length + MOST_CARRIED + CHUNK_BYTES > self.capacity {
+        if self.length + CHUNK_BYTES + CUT_UNITS > self.capacity {
             super::system::exit(OUT_OF_MEMORY);
         }
-    }
-
-    /// Appends the units of `bytes`: each valid run's, each invalid subpart's U+FFFD, and carries a
-    /// sequence the bytes' end cuts.
-    fn decode(&mut self, mut bytes: &[u8]) {
-        loop {
-            let (valid, rest) = match core::str::from_utf8(bytes) {
-                Ok(text) => (text, None),
-                Err(error) => (
-                    // SAFETY: `valid_up_to` bytes are valid UTF-8.
-                    unsafe { core::str::from_utf8_unchecked(&bytes[..error.valid_up_to()]) },
-                    Some((error.valid_up_to(), error.error_len())),
-                ),
-            };
-            self.push_text(valid);
-            match rest {
-                None => return,
-                Some((at, Some(invalid))) => {
-                    self.push(&[char::REPLACEMENT_CHARACTER as u16]);
-                    bytes = &bytes[at + invalid..];
-                }
-                Some((at, None)) => {
-                    self.carried = bytes.len() - at;
-                    self.carry[..self.carried].copy_from_slice(&bytes[at..]);
-                    return;
-                }
-            }
-        }
-    }
-
-    /// Appends `text`'s UTF-16 units: an ASCII text's bytes widened, any other's encoded.
-    fn push_text(&mut self, text: &str) {
-        // SAFETY: `compact` left room for a chunk's units past `length`; a text has at most one
-        // unit per byte.
-        let out = unsafe {
-            core::slice::from_raw_parts_mut(self.units.add(self.length), text.len())
-        };
-        let written = match text.is_ascii() {
-            true => {
-                for (unit, byte) in out.iter_mut().zip(text.as_bytes()) {
-                    *unit = u16::from(*byte);
-                }
-                text.len()
-            }
-            false => out
-                .iter_mut()
-                .zip(text.encode_utf16())
-                .map(|(unit, encoded)| *unit = encoded)
-                .count(),
-        };
-        self.length += written;
-    }
-
-    fn push(&mut self, units: &[u16]) {
-        // SAFETY: `compact` left room for a chunk's units past `length`.
-        unsafe {
-            core::ptr::copy_nonoverlapping(units.as_ptr(), self.units.add(self.length), units.len())
-        };
-        self.length += units.len();
     }
 }
 

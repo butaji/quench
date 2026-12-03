@@ -42,6 +42,12 @@ mod input;
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
+#[path = "replay_support/utf8.rs"]
+mod utf8;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[path = "../modules/readline_rules.rs"]
 mod readline_rules;
 
