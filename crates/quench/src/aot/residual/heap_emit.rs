@@ -768,7 +768,7 @@ impl Emitter<'_, '_> {
 
     /// An error record of class word `class` (`unwind::ERROR_NAMES`) and the message of `length` bytes at `bytes`,
     /// allocated at `pc`.
-    fn error_record(
+    pub(super) fn error_record(
         &mut self,
         pc: usize,
         class: usize,

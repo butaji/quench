@@ -7,6 +7,7 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
 use super::lower::rank_type;
+use super::union::Target;
 use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::{
     self as code,
@@ -30,7 +31,7 @@ impl Emitter<'_, '_> {
     }
 
     /// A call of method `atom` of the union the receiver register holds: one direct call per class,
-    /// picked by its class word, each with the receiver as `this`.
+    /// picked by its class word, each with the receiver as `this`; a class with no method throws (`throw_not_function`).
     pub(super) fn dispatch(
         &mut self,
         pc: usize,
@@ -44,9 +45,12 @@ impl Emitter<'_, '_> {
         let Held::Pointer(object) = self.read(usize::from(receiver), &kind) else {
             return Err("a union in no pointer".into());
         };
-        let returns = targets.iter().fold(Val::Unset, |kind, (_, function)| {
-            kind.join(&self.returns_of(*function))
-        });
+        let returns = targets
+            .iter()
+            .fold(Val::Unset, |kind, target| match target {
+                Target::Call(_, function) => kind.join(&self.returns_of(*function)),
+                Target::Throws(_) => kind,
+            });
         let merge = self.merge(&returns);
         let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
         let window = instruction.call_window();
@@ -55,17 +59,53 @@ impl Emitter<'_, '_> {
             .ok_or("a union's method with no class")?;
         let arms: Vec<(u32, ir::Block)> = tested
             .iter()
-            .map(|(class, _)| (*class, self.b.create_block()))
+            .map(|target| (target.class(), self.b.create_block()))
             .collect();
         let last_arm = self.b.create_block();
         code::dispatch(self.b, word, &arms, last_arm);
-        for ((_, function), (_, arm)) in tested.iter().zip(&arms) {
-            self.b.switch_to_block(*arm);
-            self.arm(state, *function, object, window, &returns, merge)?;
-        }
-        self.b.switch_to_block(last_arm);
-        self.arm(state, last.1, object, window, &returns, merge)?;
+        let blocks = arms.iter().map(|(_, arm)| *arm).chain([last_arm]);
+        let targets = tested.iter().chain([last]).zip(blocks);
+        self.target_arms(pc, state, targets, (object, window), (&returns, merge))?;
         Ok(self.merged(merge, &returns))
+    }
+
+    /// Emits each target's arm of a method call at `pc`, in its block: a call of its closure, or the throw of a class
+    /// with no method.
+    fn target_arms<'t>(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        targets: impl Iterator<Item = (&'t Target, ir::Block)>,
+        (object, window): (ir::Value, RegisterWindow),
+        (returns, merge): (&Val, ir::Block),
+    ) -> Result<(), String> {
+        for (target, block) in targets {
+            self.b.switch_to_block(block);
+            match target {
+                Target::Call(_, function) => {
+                    self.arm(state, *function, object, window, returns, merge)?
+                }
+                Target::Throws(_) => self.throw_not_function(pc)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Throws the TypeError of calling the `undefined` the read of the method at `pc` gives a class with no method: the
+    /// call site's text (`call_printer::not_function_message`) as the engine names it, at the call's program site.
+    fn throw_not_function(&mut self, pc: usize) -> Result<(), String> {
+        let (function, site) = self.module.analysis.bodies.site(self.index, pc);
+        let message = quench_runtime::vm::call_printer::function_sites::not_function_message(
+            self.module.program,
+            function,
+            site,
+        )
+        .ok_or("a call whose callee its source does not name")?;
+        let pointer = self.module.pointer;
+        let length = code::constant(self.b, pointer, message.len() as i64);
+        let bytes = self.data.address(self.b, message.into_bytes(), pointer);
+        let record = self.error_record(pc, super::host::unwind::TYPE_ERROR, bytes, length);
+        self.throw(pc, record)
     }
 
     /// A call of the closure set the callee register holds: one direct call per function, picked by the tag of
@@ -92,19 +132,12 @@ impl Emitter<'_, '_> {
         let returns = functions.iter().fold(Val::Unset, |kind, function| {
             kind.join(&self.returns_of(*function))
         });
-        let (tag, record) = code::untagged(self.b, word);
+        let (tag, record) = self.decoded(word, functions)?;
         let merge = self.merge(&returns);
         let (last, tested) = functions
             .split_last()
             .ok_or("a closure set of no function")?;
-        let mut arms = Vec::new();
-        for function in tested {
-            let tag = self.module.analysis.closure_tag(*function)?;
-            arms.push((
-                u32::try_from(tag).unwrap_or_default(),
-                self.b.create_block(),
-            ));
-        }
+        let arms = self.closure_arms(tested)?;
         let last_arm = self.b.create_block();
         code::dispatch(self.b, tag, &arms, last_arm);
         let window = instruction.call_window();
@@ -121,6 +154,32 @@ impl Emitter<'_, '_> {
             self.join_arm(held, &self.returns_of(*function), &returns, merge)?;
         }
         Ok(self.merged(merge, &returns))
+    }
+
+    /// The tag and the record of a closure set's `word` of `functions`: a set past the tag bits holds no record (its
+    /// members are unbound), so its word is the tag.
+    fn decoded(
+        &mut self,
+        word: ir::Value,
+        functions: &[u32],
+    ) -> Result<(ir::Value, ir::Value), String> {
+        if self.module.analysis.whole_words(functions)? {
+            return Ok((word, word));
+        }
+        Ok(code::untagged(self.b, word))
+    }
+
+    /// One dispatch arm per function but the last: its tag, and the block the arm runs in.
+    fn closure_arms(&mut self, tested: &[u32]) -> Result<Vec<(u32, ir::Block)>, String> {
+        let mut arms = Vec::new();
+        for function in tested {
+            let tag = self.module.analysis.closure_tag(*function)?;
+            arms.push((
+                u32::try_from(tag).unwrap_or_default(),
+                self.b.create_block(),
+            ));
+        }
+        Ok(arms)
     }
 
     /// What `function` returns.

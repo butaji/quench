@@ -5,6 +5,20 @@ use oxc_ast_visit::Visit;
 use oxc_parser::{ParseOptions, Parser};
 use oxc_span::SourceType;
 
+/// The TypeError message of calling the callee of the call at `pc` of `function` when it is not a function, as the call
+/// paths name it (`non_callable_call_site_message`): the callee's text the frozen call sites give, then " is not a
+/// function". `None` where the program's text names no such callee.
+pub fn not_function_message(
+    program: &crate::bytecode::ResidualProgram,
+    function: u32,
+    pc: u32,
+) -> Option<String> {
+    let offset = program.source_offset(function, pc)?;
+    let source = program.source.as_ref()?;
+    let span = program.functions[function as usize].header().source_span;
+    call_site_callee(source, span, (offset, false)).map(|callee| callee + " is not a function")
+}
+
 /// The callee text of the call at `site` of a function whose text is `span`. Before the
 /// source's call sites are frozen, a dynamic build reads them from the function's text alone
 /// (`function_call_sites`), so an error a load raises and catches costs its function, not

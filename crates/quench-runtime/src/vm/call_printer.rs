@@ -16,7 +16,7 @@ use crate::bytecode::{ResidualProgram, WideInstruction};
 use crate::heap::Cell;
 use crate::value::Value;
 use std::collections::BTreeMap;
-mod function_sites;
+pub mod function_sites;
 #[cfg(feature = "source")]
 pub(crate) use function_sites::unfrozen_call_sites;
 

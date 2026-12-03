@@ -451,7 +451,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let (present, absent) = (self.b.create_block(), self.b.create_block());
         code::branch_on_nullish(self.b, object, present, absent);
         self.b.switch_to_block(absent);
-        let pointer = self.module.pointer;
         // The engine's message (`object_get::species_diagnostics`, `object_assignment`): the object's `null` or
         // `undefined` by its word, and the field's name.
         let (verb, gerund, atom) = match instruction.field_lookup() {
@@ -469,36 +468,30 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let [null, undefined] = ["null", "undefined"].map(|kind| {
             format!("Cannot {verb} properties of {kind} ({gerund} '{name}')").into_bytes()
         });
+        let pointer = self.module.pointer;
         let lengths = [null.len(), undefined.len()]
             .map(|length| code::constant(self.b, pointer, length as i64));
         let messages = [null, undefined].map(|message| self.data.address(self.b, message, pointer));
         let bytes = code::chosen(self.b, object, &messages);
         let length = code::chosen(self.b, object, &lengths);
-        let record = self.allocate(
-            pc,
-            super::host::unwind::ERROR_WORDS * super::heap::FIELD_BYTES,
-        );
-        let class = code::constant(self.b, pointer, super::host::unwind::TYPE_ERROR as i64);
-        for (word, value) in [class, bytes, length].into_iter().enumerate() {
-            quench_layers::engine::closed::field_write(
-                self.b,
-                record,
-                sealed::Place::word(word, sealed::Held::Word),
-                value,
-            );
-        }
+        let record = self.error_record(pc, super::host::unwind::TYPE_ERROR, bytes, length);
         self.catch(pc, handler, record)?;
         self.b.switch_to_block(present);
         Ok(())
     }
 
-    /// Throws what `register` holds at `pc`: to the handler that protects it in this function, else through the
-    /// throw edge, which resumes at a caller's handler (`unwind::quench_throw`) and never returns here.
+    /// Throws what `register` holds at `pc` (`throw`).
     pub(super) fn raise(&mut self, pc: usize, state: &[Val], register: u16) -> Result<(), String> {
         let kind = kinds::register(state, register)?;
         let Held::Pointer(error) = self.read(usize::from(register), &kind) else {
             return Err(format!("a throw of {kind:?}"));
         };
+        self.throw(pc, error)
+    }
+
+    /// Throws the error record `error` at `pc`: to the handler that protects it in this function, else through the throw
+    /// edge, which resumes at a caller's handler (`unwind::quench_throw`) and never returns here.
+    pub(super) fn throw(&mut self, pc: usize, error: ir::Value) -> Result<(), String> {
         if let Some(handler) = self.handler(pc) {
             return self.catch(pc, handler, error);
         }
