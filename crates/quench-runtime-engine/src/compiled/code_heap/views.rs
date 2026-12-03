@@ -119,6 +119,22 @@ impl Views {
         })
     }
 
+    /// Sizes the descriptor `fd` to `bytes` and maps it over the `write` mapping; whether both succeeded.
+    unsafe fn map_over(fd: libc::c_int, write: *mut libc::c_void, bytes: usize) -> bool {
+        // SAFETY: the descriptor is the caller's, and `write` is a mapping of `bytes` the caller owns.
+        unsafe {
+            libc::ftruncate(fd, bytes as libc::off_t) == 0
+                && libc::mmap(
+                    write,
+                    bytes,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_SHARED | libc::MAP_FIXED | libc::MAP_NORESERVE,
+                    fd,
+                    0,
+                ) == write
+        }
+    }
+
     /// Replaces the anonymous writable mapping at `write` with a memfd-backed one and maps the
     /// same file a second time for execution. `MAP_FAILED` on any failure.
     ///
@@ -136,16 +152,7 @@ impl Views {
             if fd < 0 {
                 return libc::MAP_FAILED;
             }
-            let alias = if libc::ftruncate(fd, bytes as libc::off_t) == 0
-                && libc::mmap(
-                    write,
-                    bytes,
-                    libc::PROT_READ | libc::PROT_WRITE,
-                    libc::MAP_SHARED | libc::MAP_FIXED | libc::MAP_NORESERVE,
-                    fd,
-                    0,
-                ) == write
-            {
+            let alias = if Self::map_over(fd, write, bytes) {
                 libc::mmap(
                     near.unwrap_or(std::ptr::null_mut()),
                     bytes,
