@@ -1343,9 +1343,16 @@ fn solve(
     };
     let mut entry = vec![Val::Undefined; registers + usize::from(function.locals)];
     // Past the locals, what each capture last read or wrote (`heap::capture_home`): nothing known at entry.
-    entry.resize(entry.len() + super::heap::captures(code).len(), Val::Top);
+    entry.resize(
+        entry.len() + cx.bodies.captures(cx.function).len(),
+        Val::Top,
+    );
     // Past the captures, what each field of `this` holds and whether this activation stored it (`heap::this_home`).
-    entry.extend(super::heap::entry_fields(facts, &current.this, code));
+    entry.extend(super::heap::entry_fields(
+        facts,
+        &current.this,
+        cx.bodies.this_fields(cx.function),
+    ));
     for (slot, param) in entry.iter_mut().zip(params) {
         *slot = param.clone();
     }
@@ -1399,13 +1406,13 @@ fn solve(
                             .ok_or("a thrown value past the frame")? = thrown;
                     }
                     let target = handler.target as usize;
-                    let merged = match states.get(target).ok_or("a handler past the function")? {
-                        Some(old) => old.iter().zip(&caught).map(|(a, b)| a.join(b)).collect(),
-                        None => caught,
-                    };
+                    let changed = join_into(
+                        states.get_mut(target).ok_or("a handler past the function")?,
+                        &caught,
+                        Val::join,
+                    );
                     // A handler is entered from any point its range raises at, so it holds no relation.
-                    if states[target].as_ref() != Some(&merged) || !tables[target].is_empty() {
-                        states[target] = Some(merged);
+                    if changed || !tables[target].is_empty() {
                         tables[target] = LeTable::default();
                         work.push(target);
                     }
@@ -1484,13 +1491,14 @@ fn propagate(
         targets.push(next)
     });
     for next in targets {
-        let Some(state) = &super::heap::narrowed(cx, state, (pc, instruction), next != pc + 1)
+        let Some(narrowed) = super::heap::narrowed(cx, state, (pc, instruction), next != pc + 1)
         else {
             continue;
         };
-        let state = &super::ops::bounded(cx, state, (pc, instruction), next != pc + 1);
-        let state = &*trails::narrowed(state, rels);
+        let bounded = super::ops::bounded(cx, &narrowed, (pc, instruction), next != pc + 1);
+        let state = &*trails::narrowed(&bounded, rels);
         // Only a back edge widens (a loop's head); a forward one keeps the hull, so a comparison's narrowing holds.
+        let combine: fn(&Val, &Val) -> Val = if next <= pc { Val::join } else { Val::hull };
         let previous = states.get(next).ok_or("a jump past the function")?;
         let table = heads.arriving(
             rels,
@@ -1498,9 +1506,8 @@ fn propagate(
             (pc, next),
             previous.as_ref().map(|_| &tables[next]),
         );
-        let merged = merged(previous.as_deref(), state, next <= pc);
-        if states[next].as_ref() != Some(&merged) || tables[next] != table {
-            states[next] = Some(merged);
+        let changed = join_into(&mut states[next], state, combine);
+        if changed || tables[next] != table {
             tables[next] = table;
             work.push(next);
         }
@@ -1516,14 +1523,26 @@ type Points<'a> = (
     &'a trails::Heads,
 );
 
-/// The values a point holds once `state` arrives at it, holding `old` before: a back edge (`back`) widens, a forward one
-/// keeps the hull.
-fn merged(old: Option<&[Val]>, state: &[Val], back: bool) -> Vec<Val> {
-    match old {
-        Some(old) if back => old.iter().zip(state).map(|(a, b)| a.join(b)).collect(),
-        Some(old) => old.iter().zip(state).map(|(a, b)| a.hull(b)).collect(),
-        None => state.to_vec(),
+/// Joins `state` into the values a point holds (`slot`) in place, each register by `combine` (`Val::join` widens a
+/// back edge, `Val::hull` keeps a forward one). An empty point takes `state`. Returns whether the point changed.
+fn join_into(slot: &mut Option<Vec<Val>>, state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
+    let Some(old) = slot else {
+        *slot = Some(state.to_vec());
+        return true;
+    };
+    let mut changed = false;
+    for (kept, incoming) in old.iter_mut().zip(state) {
+        // Both joins are idempotent: a register that arrives as it is kept stays.
+        if kept == incoming {
+            continue;
+        }
+        let joined = combine(kept, incoming);
+        if joined != *kept {
+            *kept = joined;
+            changed = true;
+        }
     }
+    changed
 }
 
 /// The value of `operand` in `state`.

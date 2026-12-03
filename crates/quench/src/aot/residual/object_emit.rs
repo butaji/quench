@@ -386,6 +386,26 @@ impl Emitter<'_, '_> {
         .then_some(Key::Element(site.1, index, rank))
     }
 
+    /// The variable the element an indexed read of the literal at `site` names stays in (`element_key`), where the
+    /// build fixes the index (`ops::static_index`); `None` where it does not, or the element has no variable.
+    fn held_element(&mut self, instruction: WideInstruction, site: (u32, u32)) -> Result<Option<ElementAt>, String> {
+        let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
+            return Ok(None);
+        };
+        let Ok((_, element)) = self.element_at(site, index) else {
+            return Ok(None);
+        };
+        let Some(key) = self.element_key(site, index, &element) else {
+            return Ok(None);
+        };
+        let var = self.vars.get(self.b, key);
+        let rep = super::register_emit::rep_of(match element.held_rank() {
+            Some(rank) => Held::Number(self.b.use_var(var), rank),
+            None => Held::Pointer(self.b.use_var(var)),
+        });
+        Ok(Some(ElementAt::Known(rep.0.ok_or("an element of no word")?, rep.1)))
+    }
+
     /// Whether no path from the instruction at `pc` comes back to it.
     fn built_once(&self, pc: usize) -> bool {
         let code = self.module.analysis.bodies.code(self.index);
@@ -460,6 +480,12 @@ impl Emitter<'_, '_> {
         if let Some(plan) = self.stepped_plan(at, (function, pc))? {
             return Ok(plan);
         }
+        // A fixed literal's element at an index the build fixes stays in its variable, guarded or not.
+        if self.module.analysis.facts.grown((function, pc)).is_none() {
+            if let Some(at) = self.held_element(instruction, (function, pc))? {
+                return Ok(ClosedPlans { element_read: Some(at), ..ClosedPlans::default() });
+            }
+        }
         // An index a comparison bounded below the array's length reads one of its values, with no test: a fixed
         // literal's words, or a growing array's values through its record.
         if bounded {
@@ -477,6 +503,19 @@ impl Emitter<'_, '_> {
                 ..ClosedPlans::default()
             });
         }
+        self.fixed_or_masked_plan(at, state, instruction, (function, pc))
+    }
+
+    /// The plan of a read of the literal at `(function, pc)` at a key no comparison bounds: at an index the build fixes,
+    /// its element's variable or sealed word; at a key masked into the literal, the union of the elements it reaches;
+    /// else a tested read (`unbounded_element_plan`).
+    fn fixed_or_masked_plan(
+        &mut self,
+        at: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+        (function, pc): (u32, u32),
+    ) -> Result<ClosedPlans, String> {
         let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
             // A key whose range is masked into the literal reads the union of the elements it reaches.
             let Ok(key @ Val::Int(range)) =
@@ -494,17 +533,12 @@ impl Emitter<'_, '_> {
                 ..ClosedPlans::default()
             });
         };
-        let (offset, element) = self.element_at((function, pc), index)?;
-        let at = match self.element_key((function, pc), index, &element) {
-            Some(key) => {
-                let var = self.vars.get(self.b, key);
-                let rep = super::register_emit::rep_of(match element.held_rank() {
-                    Some(rank) => Held::Number(self.b.use_var(var), rank),
-                    None => Held::Pointer(self.b.use_var(var)),
-                });
-                ElementAt::Known(rep.0.ok_or("an element of no word")?, rep.1)
+        let at = match self.held_element(instruction, (function, pc))? {
+            Some(at) => at,
+            None => {
+                let (offset, element) = self.element_at((function, pc), index)?;
+                ElementAt::Sealed(place(offset, &element)?)
             }
-            None => ElementAt::Sealed(place(offset, &element)?),
         };
         Ok(ClosedPlans {
             element_read: Some(at),

@@ -6,6 +6,7 @@
 use super::kinds::{Call, Context, FunctionKinds, Intrinsic, Val, operand, register};
 use super::trails::{self, LeTable};
 use oxc_ast::ast::BinaryOperator as B;
+use std::borrow::Cow;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::bytecode::{ConstructArguments, Op, Traits, WideInstruction};
 
@@ -356,8 +357,7 @@ pub(super) fn captures(code: &[WideInstruction]) -> Vec<(u16, u16)> {
 /// this activation (`Val::Top` where a call since may have written it): a read forwards it, so what a comparison
 /// proved of the value read (an index below a length) holds at the next read of the same capture.
 pub(super) fn capture_home(cx: &Context<'_>, instruction: WideInstruction) -> Option<usize> {
-    let code = cx.bodies.code(cx.function);
-    let at = captures(code).iter().position(|capture| {
+    let at = cx.bodies.captures(cx.function).iter().position(|capture| {
         *capture == (instruction.capture_depth(), instruction.capture_slot())
     })?;
     Some(cx.registers + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals) + at)
@@ -445,13 +445,10 @@ pub(super) fn called_out(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts)
     let Some(class) = this_class(cx) else {
         return;
     };
-    for (at, atom) in this_fields(cx.bodies.code(cx.function))
-        .into_iter()
-        .enumerate()
-    {
+    for (at, atom) in cx.bodies.this_fields(cx.function).iter().enumerate() {
         if let Some(home) = state.get_mut(field_homes(cx) + 2 * at) {
             *home = facts
-                .field(class, atom)
+                .field(class, *atom)
                 .map_or(Val::Unset, |(_, kind)| kind.clone());
         }
     }
@@ -496,10 +493,9 @@ fn this_class(cx: &Context<'_>) -> Option<u32> {
 
 /// The first home past the captures' (`capture_home`).
 fn field_homes(cx: &Context<'_>) -> usize {
-    let code = cx.bodies.code(cx.function);
     cx.registers
         + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals)
-        + captures(code).len()
+        + cx.bodies.captures(cx.function).len()
 }
 
 /// The home where the analysis keeps what field `atom` of `this` holds in this activation: at entry and after a call,
@@ -510,22 +506,24 @@ fn field_homes(cx: &Context<'_>) -> usize {
 /// bound before the wrap) is no value of the heap's.
 pub(super) fn this_home(cx: &Context<'_>, atom: u32) -> Option<usize> {
     this_class(cx)?;
-    let at = this_fields(cx.bodies.code(cx.function))
+    let at = cx
+        .bodies
+        .this_fields(cx.function)
         .iter()
         .position(|field| *field == atom)?;
     Some(field_homes(cx) + 2 * at)
 }
 
 /// The homes of `this`'s fields a function's entry starts with: each field's kind in the heap, not yet stored.
-pub(super) fn entry_fields(facts: &Facts, this: &Val, code: &[WideInstruction]) -> Vec<Val> {
+pub(super) fn entry_fields(facts: &Facts, this: &Val, fields: &[u32]) -> Vec<Val> {
     let Val::Object(class) = this else {
         return Vec::new();
     };
-    this_fields(code)
-        .into_iter()
+    fields
+        .iter()
         .flat_map(|atom| {
             let kind = facts
-                .field(*class, atom)
+                .field(*class, *atom)
                 .map_or(Val::Unset, |(_, kind)| kind.clone());
             [kind, Val::Unset]
         })
@@ -538,13 +536,10 @@ pub(super) fn publish(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts) {
         return;
     };
     let start = field_homes(cx);
-    for (at, atom) in this_fields(cx.bodies.code(cx.function))
-        .into_iter()
-        .enumerate()
-    {
+    for (at, atom) in cx.bodies.this_fields(cx.function).iter().enumerate() {
         let home = start + 2 * at;
         if state.get(home + 1) == Some(&Val::Bool(true)) {
-            facts.store_field(class, atom, &state[home]);
+            facts.store_field(class, *atom, &state[home]);
             state[home + 1] = Val::Unset;
         }
     }
@@ -1076,64 +1071,91 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
 // HAND-WRITTEN [op JumpBinaryFalse]
 // Why: matches the JumpBinaryFalse opcode and reads its operator to narrow the state on a comparison.
 // Delete by: a compare-jump narrowing on the staged row (staged/compare.rs) should supply the operator facts, with no opcode test here.
-pub(super) fn narrowed(
+pub(super) fn narrowed<'s>(
     cx: &Context<'_>,
-    state: &[Val],
+    state: &'s [Val],
     (pc, instruction): (usize, WideInstruction),
     taken: bool,
-) -> Option<Vec<Val>> {
+) -> Option<Cow<'s, [Val]>> {
+    if instruction.op().traits().has(Traits::TRUTHINESS_JUMP) {
+        return truthiness_narrowed(cx, state, (pc, instruction), taken);
+    }
+    if instruction.op() != Op::JumpBinaryFalse {
+        return Some(Cow::Borrowed(state));
+    }
+    comparison_narrowed(cx, state, instruction, taken)
+}
+
+/// `state` on the edge `taken` of a truthiness branch the register's kind does not decide: a maybe-null word is an
+/// address where it is truthy and `null` where not, so each edge narrows it (`Val::truth`).
+fn truthiness_narrowed<'s>(
+    cx: &Context<'_>,
+    state: &'s [Val],
+    (pc, instruction): (usize, WideInstruction),
+    taken: bool,
+) -> Option<Cow<'s, [Val]>> {
     // A truthiness branch the register's kind decides follows its one edge (`Val::truth`).
     let traits = instruction.op().traits();
-    if traits.has(Traits::TRUTHINESS_JUMP) {
-        let kind = register(state, instruction.register_a()).ok();
-        return match kind.as_ref().and_then(Val::truth) {
-            Some(truth) if (truth == traits.has(Traits::JUMPS_ON_TRUE)) != taken => None,
-            Some(_) => Some(state.to_vec()),
-            // A maybe-null word is an address where it is truthy and `null` where not: each edge narrows it.
-            None => {
-                let mut state = state.to_vec();
-                let truthy = traits.has(Traits::JUMPS_ON_TRUE) == taken;
-                let slot = usize::from(instruction.register_a());
-                let narrow = match (kind, truthy) {
-                    (Some(Val::Ref(_) | Val::Closures(_, true)), false) => Val::Null,
-                    (Some(Val::Ref(class) | Val::Nullish(Some(class))), true) => Val::Object(class),
-                    (Some(Val::Closures(functions, true)), true) => Val::Closures(functions, false),
-                    (Some(kind), _) => kind,
-                    (None, _) => return Some(state),
-                };
-                // The local or capture the register was read from holds the same value (`ops::loaded_local`).
-                if let Some(home) = super::ops::loaded_local(cx, pc, instruction.register_a()) {
-                    state[home] = narrow.clone();
-                }
-                state[slot] = narrow;
-                Some(state)
-            }
-        };
+    let kind = register(state, instruction.register_a()).ok();
+    let Some(truth) = kind.as_ref().and_then(Val::truth) else {
+        return Some(maybe_null_narrowed(cx, state, (pc, instruction), taken, kind));
+    };
+    if (truth == traits.has(Traits::JUMPS_ON_TRUE)) != taken {
+        return None;
     }
-    let mut state = state.to_vec();
-    if instruction.op() != Op::JumpBinaryFalse {
-        return Some(state);
-    }
+    Some(Cow::Borrowed(state))
+}
+
+/// `state` on an edge `taken` where the truthiness of a maybe-null register (`kind`) is unknown: the register, and the
+/// local it was loaded from (`ops::loaded_local`), take the kind of their truthy or `null` edge.
+fn maybe_null_narrowed<'s>(
+    cx: &Context<'_>,
+    state: &'s [Val],
+    (pc, instruction): (usize, WideInstruction),
+    taken: bool,
+    kind: Option<Val>,
+) -> Cow<'s, [Val]> {
+    let truthy = instruction.op().traits().has(Traits::JUMPS_ON_TRUE) == taken;
+    let narrow = match (kind, truthy) {
+        (Some(Val::Ref(_) | Val::Closures(_, true)), false) => Val::Null,
+        (Some(Val::Ref(class) | Val::Nullish(Some(class))), true) => Val::Object(class),
+        (Some(Val::Closures(functions, true)), true) => Val::Closures(functions, false),
+        (Some(kind), _) => kind,
+        (None, _) => return Cow::Borrowed(state),
+    };
+    let state = match super::ops::loaded_local(cx, pc, instruction.register_a()) {
+        Some(home) => with_kind(Cow::Borrowed(state), home, narrow.clone()),
+        None => Cow::Borrowed(state),
+    };
+    with_kind(state, usize::from(instruction.register_a()), narrow)
+}
+
+/// `state` on the edge `taken` of a comparison jump: `None` where the test decides that edge is never taken, else the
+/// operands narrowed to the kinds that edge leaves them (a maybe-null object against null).
+fn comparison_narrowed<'s>(
+    cx: &Context<'_>,
+    state: &'s [Val],
+    instruction: WideInstruction,
+    taken: bool,
+) -> Option<Cow<'s, [Val]>> {
     let operator = instruction.binary_operator_field();
-    let kind_of = |side| operand(cx, &state, side).unwrap_or(Val::Top);
+    let kind_of = |side| operand(cx, state, side).unwrap_or(Val::Top);
     let (left, right) = (kind_of(instruction.operand_b()), kind_of(instruction.operand_c()));
     // A comparison the kinds decide takes its one edge: the jump is taken where the comparison is false.
     if let Some(holds) = super::ops::decided_comparison(operator, &left, &right) {
-        return (holds != taken).then_some(state);
+        return (holds != taken).then_some(Cow::Borrowed(state));
     }
     let unequal = operator == B::Inequality as u32 || operator == B::StrictInequality as u32;
     let equal = operator == B::Equality as u32 || operator == B::StrictEquality as u32;
     if !unequal && !equal {
-        return Some(state);
+        return Some(Cow::Borrowed(state));
     }
     let not_null = (unequal && !taken) || (equal && taken);
     // A strict test against `null` leaves `undefined` on its not-null edge (`register_emit::UNDEFINED_WORD`).
     let loose = operator == B::Equality as u32 || operator == B::Inequality as u32;
     let sides = [instruction.operand_b(), instruction.operand_c()];
-    let kinds: Vec<Val> = sides
-        .iter()
-        .map(|side| operand(cx, &state, *side).unwrap_or(Val::Top))
-        .collect();
+    let kinds = [left, right];
+    let mut state = Cow::Borrowed(state);
     for (at, side) in sides.iter().enumerate() {
         if kinds[1 - at] != Val::Null {
             continue;
@@ -1142,20 +1164,26 @@ pub(super) fn narrowed(
             (Val::Null, true) | (Val::Object(_), false) => return None,
             (Val::Undefined, not_null) if not_null == loose => return None,
             (Val::Nullish(Some(class)), true) if loose => {
-                state[usize::from(side.register_index()?)] = Val::Object(*class);
+                state = with_kind(state, usize::from(side.register_index()?), Val::Object(*class));
             }
             (Val::Ref(class), _) => {
-                let register = usize::from(side.register_index()?);
-                state[register] = if not_null {
-                    Val::Object(*class)
-                } else {
-                    Val::Null
-                };
+                let kind = if not_null { Val::Object(*class) } else { Val::Null };
+                state = with_kind(state, usize::from(side.register_index()?), kind);
             }
             _ => {}
         }
     }
     Some(state)
+}
+
+/// `state` with `slot` holding `kind`: borrowed where it already does, else an owned copy that holds it.
+fn with_kind<'s>(state: Cow<'s, [Val]>, slot: usize, kind: Val) -> Cow<'s, [Val]> {
+    if state[slot] == kind {
+        return state;
+    }
+    let mut owned = state.into_owned();
+    owned[slot] = kind;
+    Cow::Owned(owned)
 }
 
 /// Marks each function that owns the objects it and its callees allocate: one that constructs,

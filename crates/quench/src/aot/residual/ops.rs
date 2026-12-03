@@ -1,6 +1,8 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
 use super::builtins;
+use std::borrow::Cow;
+use std::sync::LazyLock;
 use super::kinds::{
     Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
@@ -534,11 +536,19 @@ const MATH_EDGES: [(Native, super::lower::Edge); 2] = [
     (Native::MathPow, super::lower::Edge::MathPow),
 ];
 
+/// The rows of the intrinsic `Math` (`math_function_rows`), read once: a lookup by name or native scans them.
+static MATH_ROWS: LazyLock<Vec<(&'static str, Native, u8)>> =
+    LazyLock::new(|| math_function_rows().collect());
+
 /// The edge row `Math` function `native` calls, and how many Numbers it reads.
 pub(super) fn math_edge(native: Native) -> Option<(super::lower::Edge, usize)> {
-    let (_, edge) = MATH_EDGES.iter().find(|(function, _)| *function == native)?;
-    let (.., reads) = math_function_rows().find(|(_, function, _)| *function == native)?;
-    Some((*edge, usize::from(reads)))
+    let (_, edge) = MATH_EDGES
+        .iter()
+        .find(|(function, _)| *function == native)?;
+    let (.., reads) = MATH_ROWS
+        .iter()
+        .find(|(_, function, _)| *function == native)?;
+    Some((*edge, usize::from(*reads)))
 }
 
 /// The value properties of the intrinsic `Math` (non-writable, non-configurable): Numbers the build holds.
@@ -576,7 +586,7 @@ pub(super) fn math_intrinsic(name: &str) -> Option<Val> {
     if MATH_CONSTANTS.iter().any(|(constant, _)| *constant == name) {
         return Some(Val::Number);
     }
-    let (_, native, _) = math_function_rows().find(|(function, ..)| *function == name)?;
+    let &(_, native, _) = MATH_ROWS.iter().find(|(function, ..)| *function == name)?;
     if math_edge(native).is_some() {
         return Some(Val::MathFunction(native));
     }
@@ -891,20 +901,20 @@ pub(super) fn masked(range: IntRange) -> Result<u32, String> {
 // HAND-WRITTEN [op JumpBinaryFalse]
 // Why: matches the JumpBinaryFalse comparison operator by hand to bound the int32 ranges on each branch.
 // Delete by: an edge fact minted at publish for the compare bounds, or a staged compare row query, replaces this operator match.
-pub(super) fn bounded(
+pub(super) fn bounded<'s>(
     cx: &Context<'_>,
-    state: &[Val],
+    state: &'s [Val],
     (pc, instruction): (usize, WideInstruction),
     taken: bool,
-) -> Vec<Val> {
+) -> Cow<'s, [Val]> {
     if !quench_runtime::staged::meaning::is_jump_binary_false(instruction) {
-        return state.to_vec();
+        return Cow::Borrowed(state);
     }
     let state = super::reals::narrow(cx, state, (pc, instruction), taken);
-    match relation(instruction, taken) {
+    Cow::Owned(match relation(instruction, taken) {
         Some(relation) => narrow_int32(cx, state, pc, relation, taken),
         None => state,
-    }
+    })
 }
 
 /// The relation a comparison jump's branch holds, `low < high` (or `<=` where not `strict`) between its two operands:
@@ -1007,15 +1017,7 @@ pub(super) fn set_narrowed(
 /// neither register written again before the comparison.
 pub(super) fn register_copies(cx: &Context<'_>, pc: usize, register: u16) -> Vec<u16> {
     let code = cx.bodies.code(cx.function);
-    let lands = |at: usize| {
-        code.iter().enumerate().any(|(from, instruction)| {
-            let mut hit = false;
-            quench_runtime::bytecode::for_each_instruction_successor(from, *instruction, |to| {
-                hit |= to == at && from + 1 != at;
-            });
-            hit
-        })
-    };
+    let lands = |at: usize| cx.bodies.lands(cx.function, at);
     let writes = |range: &[WideInstruction], r: u16| {
         range
             .iter()
@@ -1055,15 +1057,7 @@ pub(super) fn register_copies(cx: &Context<'_>, pc: usize, register: u16) -> Vec
 /// the local's value, so what it proves of the register it proves of the local.
 pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option<usize> {
     let code = cx.bodies.code(cx.function);
-    let lands = |at: usize| {
-        code.iter().enumerate().any(|(from, instruction)| {
-            let mut hit = false;
-            quench_runtime::bytecode::for_each_instruction_successor(from, *instruction, |to| {
-                hit |= to == at && from + 1 != at;
-            });
-            hit
-        })
-    };
+    let lands = |at: usize| cx.bodies.lands(cx.function, at);
     let mut at = pc;
     while at > 0 {
         if lands(at) {
