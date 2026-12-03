@@ -9,7 +9,25 @@ use super::heap::{Facts, FIELD_BYTES};
 use super::kinds::{register, Analysis, Context, FunctionKinds, Val};
 use quench_runtime::bytecode::{FieldBase, FieldLookup, Register, WideInstruction};
 use quench_runtime::staged::meaning_residual::is_get_field_opcode;
+use quench_runtime::vm::native_rows::object_prototype_has;
 use std::rc::Rc;
+
+/// What a method call on a union does for one receiver class: calls the class's closure (`Call`), or throws the
+/// TypeError of calling the `undefined` its read gives a class with no method (`Throws`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Target {
+    Call(u32, u32),
+    Throws(u32),
+}
+
+impl Target {
+    /// The class the target is for.
+    pub(super) fn class(&self) -> u32 {
+        match self {
+            Self::Call(class, _) | Self::Throws(class) => *class,
+        }
+    }
+}
 
 /// The join of objects of classes `a` and `b`: one class's object, or their union.
 pub(super) fn union(a: &[u32], b: &[u32]) -> Val {
@@ -34,9 +52,16 @@ pub(super) fn nullable(a: &[u32], b: &[u32], absent: bool) -> Val {
 }
 
 /// The kind of field `atom` of an object of one of `classes`: their method's closure, picked at
-/// the call (`Val::Method`), where every class's prototype holds it and no field shadows it;
-/// else the join of the field's kinds (`field_place` fixes it at one place at the emit).
-pub(super) fn load_field(facts: &Facts, classes: &[u32], atom: u32) -> Result<Val, String> {
+/// the call (`Val::Method`), where a class holds it on its prototype chain and no field shadows it;
+/// a class with neither method nor field reads `undefined`, and its call throws (`targets`), unless
+/// `Object.prototype` holds the name `name`. Else the join of the field's kinds (`field_place`
+/// fixes it at one place at the emit).
+pub(super) fn load_field(
+    facts: &Facts,
+    classes: &[u32],
+    atom: u32,
+    name: Option<&str>,
+) -> Result<Val, String> {
     let methods = classes
         .iter()
         .filter(|class| facts.method(**class, atom).is_some())
@@ -45,20 +70,40 @@ pub(super) fn load_field(facts: &Facts, classes: &[u32], atom: u32) -> Result<Va
         .iter()
         .filter(|class| facts.field(**class, atom).is_some())
         .count();
+    let builtin = name.is_some_and(object_prototype_has);
     match (methods, fields) {
-        (0, _) => Ok(classes.iter().fold(Val::Unset, |kind, class| {
-            facts
-                .field(*class, atom)
-                .map_or(kind.clone(), |(_, field)| kind.join(field))
-        })),
+        (0, _) => Ok(own_fields(facts, classes, atom)),
         (all, 0) if all == classes.len() => Ok(Val::Method(atom)),
         // A chain a later store links (`Facts::protos`) may give the rest the method: nothing until the stores settle.
         (_, 0) if !facts.settled => Ok(Val::Unset),
+        (_, 0)
+            if !builtin
+                && classes
+                    .iter()
+                    .all(|class| no_field_on_chain(facts, *class, atom)) =>
+        {
+            Ok(Val::Method(atom))
+        }
         _ => Err(format!(
             "a field of a union that {methods} of its {} classes hold as a method and {fields} as a field (atom {atom})",
             classes.len()
         )),
     }
+}
+
+/// The join of the kinds of the fields `atom` the classes hold, each class's own (`Facts::field`).
+fn own_fields(facts: &Facts, classes: &[u32], atom: u32) -> Val {
+    classes.iter().fold(Val::Unset, |kind, class| {
+        facts
+            .field(*class, atom)
+            .map_or(kind.clone(), |(_, field)| kind.join(field))
+    })
+}
+
+/// Whether `class` reads `atom` as a method or as no field on its chain: a class with no method (`targets`' `Throws`)
+/// must hold no field of it, which would shadow or be the read.
+fn no_field_on_chain(facts: &Facts, class: u32, atom: u32) -> bool {
+    facts.method(class, atom).is_some() || !facts.inherits_field(class, atom)
 }
 
 /// Joins a field store's `value` into field `atom` of each of `classes`, and each class's kind of the field into the
@@ -74,16 +119,17 @@ pub(super) fn store_field(facts: &mut Facts, classes: &[u32], atom: u32, value: 
     }
 }
 
-/// The class and closure each receiver class of a `Method(atom)` call at `pc` calls: the
-/// receiver must be the object the method was read from (a receiver of another class would call
-/// another closure), so the read and the call must share a straight run (`read_by_call`).
+/// What a `Method(atom)` call at `pc` does per receiver class: calls the class's closure, or, for a class with no
+/// method, throws the TypeError of calling `undefined` (`Throws`). The receiver must be the object the method was read
+/// from (a receiver of another class would call another closure), so the read and the call must share a straight run
+/// (`read_by_call`).
 pub(super) fn targets(
     cx: &Context<'_>,
     state: &[Val],
     pc: usize,
     instruction: WideInstruction,
     atom: u32,
-) -> Result<Vec<(u32, u32)>, String> {
+) -> Result<Vec<Target>, String> {
     let receiver = instruction.register_c();
     if !read_by_call(cx.bodies.code(cx.function), pc, instruction, atom) {
         return Err("a method of a union called on another receiver".into());
@@ -96,10 +142,52 @@ pub(super) fn targets(
     classes
         .iter()
         .map(|class| match cx.facts.method(*class, atom) {
-            Some(Val::Closure(function)) => Ok((*class, *function)),
+            Some(Val::Closure(function)) => Ok(Target::Call(*class, *function)),
+            None => Ok(Target::Throws(*class)),
             _ => Err("a union's method that is no one closure".into()),
         })
         .collect()
+}
+
+/// The closures the `Call` targets run.
+pub(super) fn callees(targets: &[Target]) -> Vec<u32> {
+    targets
+        .iter()
+        .filter_map(|target| match target {
+            Target::Call(_, function) => Some(*function),
+            Target::Throws(_) => None,
+        })
+        .collect()
+}
+
+/// What the throws of `functions` join: each function's `throws` (`FunctionKinds::throws`).
+pub(super) fn thrown_by(cx: &Context<'_>, functions: &[u32]) -> Val {
+    functions.iter().fold(Val::Unset, |thrown, function| {
+        let throws = cx
+            .functions
+            .get(*function as usize)
+            .and_then(Option::as_ref)
+            .map_or(Val::Unset, |kinds| kinds.throws.clone());
+        thrown.join(&throws)
+    })
+}
+
+/// Whether the call at `pc` is a method call on a union with a class that has no method, which throws
+/// (`union::Target::Throws`).
+pub(super) fn not_callable(
+    cx: &Context<'_>,
+    state: &[Val],
+    pc: usize,
+    instruction: WideInstruction,
+) -> bool {
+    let Some(Val::Method(atom)) = state.get(usize::from(instruction.register_b())) else {
+        return false;
+    };
+    targets(cx, state, pc, instruction, *atom).is_ok_and(|targets| {
+        targets
+            .iter()
+            .any(|target| matches!(target, Target::Throws(_)))
+    })
 }
 
 /// Whether the straight run of instructions before the call at `pc` reads method `atom` of the
@@ -169,7 +257,7 @@ fn jump_targets(code: &[WideInstruction]) -> Vec<bool> {
 }
 
 /// The value a `Method(atom)` call defines: the join of what its closures return; each closure
-/// is called with its class's object as `this`.
+/// is called with its class's object as `this`. A class with no method throws instead (`targets`).
 pub(super) fn call(
     cx: &Context<'_>,
     state: &[Val],
@@ -180,7 +268,10 @@ pub(super) fn call(
     calls: &mut Vec<super::kinds::Call>,
 ) -> Result<Val, String> {
     let mut returns = Val::Unset;
-    for (class, function) in targets(cx, state, pc, instruction, atom)? {
+    for target in targets(cx, state, pc, instruction, atom)? {
+        let Target::Call(class, function) = target else {
+            continue;
+        };
         let this = if super::ops::reads_this(cx, function) {
             Val::Object(class)
         } else {

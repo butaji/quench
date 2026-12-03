@@ -799,18 +799,28 @@ pub(super) struct Analysis {
     pub(super) facts: super::heap::Facts,
     /// The classes whose objects carry their class word (`union::tagged`).
     pub(super) tagged: Vec<u32>,
-    /// The functions any closure set holds (`Val::Closures`), sorted: a member's tag is its index here plus 1, one
-    /// tag per function across every set, so a set's word is the same word in every set that holds it.
-    pub(super) closure_tags: Vec<u32>,
+    /// The tag of each function any closure set holds (`Val::Closures`), by function (`closure_tags`): one tag per
+    /// function across every set, so a set's word is the same word in every set that holds it.
+    pub(super) closure_tags: Vec<(u32, u32)>,
 }
 
 impl Analysis {
     /// The tag of `function` in a closure set's word (`Val::Closures`).
     pub(super) fn closure_tag(&self, function: u32) -> Result<i64, String> {
         self.closure_tags
-            .binary_search(&function)
-            .map(|at| at as i64 + 1)
+            .binary_search_by_key(&function, |(member, _)| *member)
+            .map(|at| i64::from(self.closure_tags[at].1))
             .map_err(|_| format!("function {function} in no closure set"))
+    }
+
+    /// Whether a set of `functions` holds each member's word whole: a member's tag past the record's tag bits, so the
+    /// set's word is the tag, not a record with the tag in its bits (`closure_tags`).
+    pub(super) fn whole_words(&self, functions: &[u32]) -> Result<bool, String> {
+        let mut whole = false;
+        for function in functions {
+            whole |= self.closure_tag(*function)? > TAG_LIMIT;
+        }
+        Ok(whole)
     }
 }
 
@@ -879,7 +889,7 @@ pub(super) fn called(
         Val::Closures(functions, _) => Some(functions.to_vec()),
         Val::Method(atom) => super::union::targets(cx, state, pc, instruction, *atom)
             .ok()
-            .map(|targets| targets.into_iter().map(|(_, function)| function).collect()),
+            .map(|targets| super::union::callees(&targets)),
         Val::Log
         | Val::Push(_)
         | Val::Pop(_)
@@ -897,16 +907,15 @@ pub(super) fn called(
     }
 }
 
-/// The functions any closure set of `functions`' kinds or the heap's holds (`Analysis::closure_tags`); an error past
-/// the tags a word's low bits hold.
-fn closure_tags(
-    functions: &[Option<FunctionKinds>],
-    facts: &super::heap::Facts,
-) -> Result<Vec<u32>, String> {
-    let mut tags: Vec<u32> = Vec::new();
+/// The highest tag a record's low bits hold (`closed_code::CLOSURE_TAG_MASK`): a bound closure's tag is in them.
+const TAG_LIMIT: i64 = quench_layers::engine::closed_code::CLOSURE_TAG_MASK;
+
+/// The members of each closure set `functions`' kinds or the heap's holds.
+fn closure_sets(functions: &[Option<FunctionKinds>], facts: &super::heap::Facts) -> Vec<Vec<u32>> {
+    let mut sets: Vec<Vec<u32>> = Vec::new();
     let mut add = |kind: &Val| {
         if let Val::Closures(members, _) = kind {
-            tags.extend(members.iter().copied());
+            sets.push(members.to_vec());
         }
     };
     for known in functions.iter().flatten() {
@@ -916,12 +925,61 @@ fn closure_tags(
         known.states.iter().flatten().flatten().for_each(&mut add);
     }
     facts.each_kind(&mut add);
+    sets
+}
+
+/// The functions any closure set of `functions`' kinds or the heap's holds, with their tags (`Analysis::closure_tags`).
+/// While they fit the tag bits a tag is the function's index plus 1, as it always was (`tag_order`).
+fn closure_tags(
+    functions: &[Option<FunctionKinds>],
+    facts: &super::heap::Facts,
+) -> Result<Vec<(u32, u32)>, String> {
+    let sets = closure_sets(functions, facts);
+    let mut members: Vec<u32> = sets.iter().flatten().copied().collect();
+    members.sort_unstable();
+    members.dedup();
+    let order = tag_order(members, &sets, facts)?;
+    let mut tags: Vec<(u32, u32)> = order
+        .into_iter()
+        .enumerate()
+        .map(|(at, function)| (function, at as u32 + 1))
+        .collect();
     tags.sort_unstable();
-    tags.dedup();
-    if tags.len() > MOST_CLOSURES {
-        return Err(format!("{} functions in closure sets", tags.len()));
-    }
     Ok(tags)
+}
+
+/// The functions in tag order (`closure_tags`). Past the tag bits, the functions a bound one shares a set with take the
+/// first tags, as do the bound ones (a record's bits carry them, and a set decodes its members' tags by those bits);
+/// the rest follow, whose words are their tags whole, in sets of no bound one.
+fn tag_order(
+    members: Vec<u32>,
+    sets: &[Vec<u32>],
+    facts: &super::heap::Facts,
+) -> Result<Vec<u32>, String> {
+    if members.len() as i64 <= TAG_LIMIT {
+        return Ok(members);
+    }
+    let mut near: Vec<u32> = members
+        .iter()
+        .copied()
+        .filter(|function| facts.bound(*function))
+        .collect();
+    for set in sets
+        .iter()
+        .filter(|set| set.iter().any(|f| facts.bound(*f)))
+    {
+        near.extend(set.iter().copied());
+    }
+    near.sort_unstable();
+    near.dedup();
+    if near.len() as i64 > TAG_LIMIT {
+        return Err(format!(
+            "{} bound closures and their set partners past the tag bits",
+            near.len()
+        ));
+    }
+    let far = members.iter().filter(|f| near.binary_search(f).is_err());
+    Ok(near.iter().chain(far).copied().collect())
 }
 
 /// The most specialized copies of callees (`bodies::Specialized`) a program takes.
@@ -1920,14 +1978,13 @@ fn raised(
         None => Ok(Some(Val::Failure)),
         Some(functions) => {
             super::stdin_lines::admitted(cx, state, pc, instruction, &functions)?;
-            let thrown = functions.iter().fold(Val::Unset, |thrown, function| {
-                let throws = cx
-                    .functions
-                    .get(*function as usize)
-                    .and_then(Option::as_ref)
-                    .map_or(Val::Unset, |kinds| kinds.throws.clone());
-                thrown.join(&throws)
-            });
+            let thrown = super::union::thrown_by(cx, &functions);
+            // A union's class with no method: the call throws the TypeError of calling `undefined`.
+            let thrown = if super::union::not_callable(cx, state, pc, instruction) {
+                thrown.join(&Val::Failure)
+            } else {
+                thrown
+            };
             Ok((thrown != Val::Unset).then_some(thrown))
         }
     }

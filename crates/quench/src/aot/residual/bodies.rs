@@ -22,6 +22,9 @@ use quench_runtime::staged::{Allocation, InlineEmpty, Operation};
 #[derive(Clone)]
 pub(super) struct Bodies {
     code: Vec<Vec<WideInstruction>>,
+    /// Per function and instruction, the program function and pc the instruction is (`site`): a copy's and an unfolded
+    /// callee's instructions keep their program's, so a call names its source.
+    sites: Vec<Vec<ProgramPc>>,
     registers: Vec<u16>,
     /// Per function and instruction, whether every use of its integer value truncates (`aot_facts::truncated`).
     truncated: Vec<Vec<bool>>,
@@ -47,6 +50,9 @@ pub(super) struct Bodies {
     exposes_calls: bool,
 }
 
+/// The program function and instruction (pc) an instruction of a residual function's code is.
+pub(super) type ProgramPc = (u32, u32);
+
 /// A call site whose arguments' kinds differ from the callee's other calls' (`kinds::Out::splits`): the callee
 /// runs there as a copy of its own, specialized to the site's kinds (Futamura: one residual per Static input),
 /// rather than one function whose parameters join to no kind.
@@ -62,27 +68,21 @@ impl Bodies {
     /// copy makes (a class a maker builds is the maker's own: each copy makes its own, `copied`).
     pub(super) fn of(program: &ResidualProgram, clones: &[Specialized]) -> Self {
         let own = program.function_count();
-        let sites: Vec<FieldSite> = program.field_sites.iter().copied().collect();
-        let body = |index: u32| {
-            let code: Vec<WideInstruction> =
-                program.function(index as usize).instructions().collect();
-            let code = match nested_reads(&code, &sites) {
-                Some(split) => relocate(&code, &split),
-                None => code,
-            };
-            threaded(code)
-        };
+        let field_sites: Vec<FieldSite> = program.field_sites.iter().copied().collect();
+        let body = |index: u32| body_of(program, &field_sites, index);
         let mut origin: Vec<u32> = (0..own as u32)
             .chain(clones.iter().map(|clone| clone.callee))
             .collect();
-        let mut code: Vec<Vec<WideInstruction>> = origin.iter().map(|index| body(*index)).collect();
+        let (mut code, mut sites): (Vec<Vec<WideInstruction>>, Vec<Vec<ProgramPc>>) =
+            origin.iter().map(|index| body(*index)).unzip();
         let mut at = own;
         while at < code.len() {
             copied(&mut code[at], &mut origin);
             code.resize_with(origin.len(), Vec::new);
+            sites.resize_with(origin.len(), Vec::new);
             for copy in at + 1..origin.len() {
                 if code[copy].is_empty() {
-                    code[copy] = body(origin[copy]);
+                    (code[copy], sites[copy]) = body(origin[copy]);
                 }
             }
             at += 1;
@@ -90,6 +90,7 @@ impl Bodies {
         let functions = origin.iter().map(|index| *index as usize);
         Self {
             origin: origin.clone(),
+            sites,
             clones: clones.to_vec(),
             own,
             exposes_calls: false,
@@ -145,6 +146,11 @@ impl Bodies {
 
     pub(super) fn code(&self, function: u32) -> &[WideInstruction] {
         &self.code[function as usize]
+    }
+
+    /// The program function and pc of the instruction at `pc` of `function`'s code.
+    pub(super) fn site(&self, function: u32, pc: usize) -> ProgramPc {
+        self.sites[function as usize][pc]
     }
 
     /// The captures `function`'s code reads or writes, as (depth, slot), each once, in order (`heap::captures`).
@@ -257,10 +263,13 @@ impl Bodies {
             if bodies.clones.iter().any(|clone| clone.caller == function) {
                 continue;
             }
-            if let Some((code, registers, exposes)) = splice(program, analysis, &facts, function) {
+            if let Some((code, sites, registers, exposes)) =
+                splice(program, analysis, &facts, function)
+            {
                 bodies.truncated[function as usize] = truncated(&code);
                 bodies.index[function as usize] = Index::of(&code);
                 bodies.code[function as usize] = code;
+                bodies.sites[function as usize] = sites;
                 bodies.registers[function as usize] = registers;
                 bodies.exposes_calls |= exposes;
                 any = true;
@@ -464,14 +473,14 @@ fn splice(
     analysis: &Analysis,
     facts: &CalleeFacts,
     function: u32,
-) -> Option<(Vec<WideInstruction>, u16, bool)> {
+) -> Option<(Vec<WideInstruction>, Vec<ProgramPc>, u16, bool)> {
     let kinds = analysis.functions.get(function as usize)?.as_ref()?;
     if !spliceable(program, analysis, function) {
         return None;
     }
     let code = analysis.bodies.code(function);
     let mut top = analysis.bodies.registers(function) as u16;
-    let mut unfolded: Vec<Option<Vec<WideInstruction>>> = vec![None; code.len()];
+    let mut unfolded: Vec<Option<(Vec<WideInstruction>, Vec<ProgramPc>)>> = vec![None; code.len()];
     let mut exposes = false;
     for (pc, instruction) in code.iter().enumerate() {
         let Some(state) = kinds.states.get(pc).and_then(Option::as_ref) else {
@@ -482,14 +491,67 @@ fn splice(
         };
         if let Some(done) = unfold_planned(program, analysis, &planned) {
             top += done.registers;
-            unfolded[pc] = Some(done.code);
+            let call = analysis.bodies.site(function, pc);
+            let sites = unfolded_sites(analysis, &planned, &done, call);
+            unfolded[pc] = Some((done.code, sites));
             exposes |= makes_call(analysis.bodies.code(planned.callee));
         }
     }
-    unfolded
+    unfolded.iter().any(Option::is_some).then(|| {
+        let sites = &analysis.bodies.sites[function as usize];
+        let (code, sites) = relocate(code, sites, &unfolded);
+        (code, sites, top, exposes)
+    })
+}
+
+/// The sites of an unfolding's instructions: each the callee's instruction it is (`Unfolded::origin`), a parameter copy
+/// the call's own site (it runs before the callee and calls nothing), and the returning instruction the call's.
+fn unfolded_sites(
+    analysis: &Analysis,
+    planned: &Planned,
+    done: &Unfolded,
+    call: ProgramPc,
+) -> Vec<ProgramPc> {
+    let mut sites: Vec<ProgramPc> = done
+        .origin
         .iter()
-        .any(Option::is_some)
-        .then(|| (relocate(code, &unfolded), top, exposes))
+        .map(|origin| origin.map_or(call, |pc| analysis.bodies.site(planned.callee, pc as usize)))
+        .collect();
+    sites.resize(done.code.len(), call);
+    sites
+}
+
+/// The instructions and sites of program function `index`: its nested reads split (`nested_reads`), then threaded.
+fn body_of(
+    program: &ResidualProgram,
+    field_sites: &[FieldSite],
+    index: u32,
+) -> (Vec<WideInstruction>, Vec<ProgramPc>) {
+    let code: Vec<WideInstruction> = program.function(index as usize).instructions().collect();
+    let sites: Vec<ProgramPc> = (0..code.len()).map(|pc| (index, pc as u32)).collect();
+    let (code, sites) = match nested_reads(&code, field_sites) {
+        Some(split) => relocate(&code, &sites, &nested_pieces(index, split)),
+        None => (code, sites),
+    };
+    (threaded(code), sites)
+}
+
+/// The pieces of each nested read `split` names (`nested_reads`) of the function `index`'s code, each piece at the
+/// read's own site.
+fn nested_pieces(
+    index: u32,
+    split: Vec<Option<Vec<WideInstruction>>>,
+) -> Vec<Option<(Vec<WideInstruction>, Vec<ProgramPc>)>> {
+    split
+        .into_iter()
+        .enumerate()
+        .map(|(pc, pieces)| {
+            pieces.map(|pieces| {
+                let sites = vec![(index, pc as u32); pieces.len()];
+                (pieces, sites)
+            })
+        })
+        .collect()
 }
 
 /// Whether `function` may be spliced: it catches nothing (its handlers' ranges name its own pcs) and has no branch table.
@@ -574,23 +636,22 @@ fn unfold_planned(
     Some(done)
 }
 
-/// `code` with each instruction `unfolded` names replaced by its unfolding, every jump target moved to where its
-/// instruction now starts (an unfolding's local targets by where it starts).
-fn relocate(
-    code: &[WideInstruction],
-    unfolded: &[Option<Vec<WideInstruction>>],
-) -> Vec<WideInstruction> {
-    let mut starts = Vec::with_capacity(code.len() + 1);
+/// Where each instruction of a code starts once `unfolded` is spliced in (its length, where it is one), then the
+/// length of the whole.
+fn starts_of(unfolded: &[Option<(Vec<WideInstruction>, Vec<ProgramPc>)>]) -> Vec<u32> {
+    let mut starts = Vec::with_capacity(unfolded.len() + 1);
     let mut at = 0u32;
     for at_pc in unfolded {
         starts.push(at);
-        at += at_pc.as_ref().map_or(1, |done| done.len() as u32);
+        at += at_pc.as_ref().map_or(1, |(done, _)| done.len() as u32);
     }
     starts.push(at);
-    let retarget = |instruction: WideInstruction, target: &dyn Fn(u32) -> u32| match instruction
-        .op()
-        .immediate_role()
-    {
+    starts
+}
+
+/// `instruction` with its jump target (its immediate, where it is a jump) moved by `target`.
+fn retargeted(instruction: WideInstruction, target: &dyn Fn(u32) -> u32) -> WideInstruction {
+    match instruction.op().immediate_role() {
         ImmediateRole::JumpTarget => WideInstruction::new(
             instruction.op(),
             instruction.a(),
@@ -599,16 +660,34 @@ fn relocate(
             target(instruction.imm()),
         ),
         _ => instruction,
-    };
-    let mut out = Vec::with_capacity(at as usize);
+    }
+}
+
+/// `code` with each instruction `unfolded` names replaced by its unfolding, every jump target moved to where its
+/// instruction now starts (an unfolding's local targets by where it starts).
+fn relocate(
+    code: &[WideInstruction],
+    sites: &[ProgramPc],
+    unfolded: &[Option<(Vec<WideInstruction>, Vec<ProgramPc>)>],
+) -> (Vec<WideInstruction>, Vec<ProgramPc>) {
+    let starts = starts_of(unfolded);
+    let length = starts[code.len()] as usize;
+    let mut out = Vec::with_capacity(length);
+    let mut out_sites = Vec::with_capacity(length);
     for (pc, instruction) in code.iter().enumerate() {
         match &unfolded[pc] {
-            Some(done) => out.extend(
-                done.iter()
-                    .map(|inner| retarget(*inner, &|local| starts[pc] + local)),
-            ),
-            None => out.push(retarget(*instruction, &|target| starts[target as usize])),
+            Some((done, done_sites)) => {
+                out.extend(
+                    done.iter()
+                        .map(|inner| retargeted(*inner, &|local| starts[pc] + local)),
+                );
+                out_sites.extend_from_slice(done_sites);
+            }
+            None => {
+                out.push(retargeted(*instruction, &|target| starts[target as usize]));
+                out_sites.push(sites[pc]);
+            }
         }
     }
-    out
+    (out, out_sites)
 }

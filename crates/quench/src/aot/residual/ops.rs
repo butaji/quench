@@ -1272,10 +1272,11 @@ fn binary(
         return Ok(Val::Unset);
     }
     let (left, right) = numeric_pair(operator, &left, &right);
+    // A comparison of words `comparison` reads (numbers, or addresses and `undefined`) is a Boolean.
+    if comparison(operator, &left, &right).is_ok() {
+        return Ok(Val::Boolean);
+    }
     if left.rank().is_some() && right.rank().is_some() {
-        if comparison(operator, &left, &right).is_ok() {
-            return Ok(Val::Boolean);
-        }
         let constants = [
             constant_number(cx, instruction.operand_b()),
             constant_number(cx, instruction.operand_c()),

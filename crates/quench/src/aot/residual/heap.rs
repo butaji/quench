@@ -187,17 +187,28 @@ impl Facts {
     /// The closure method `atom` of `class` is, where its prototype chain holds one: its prototype's own methods, then
     /// each next link's (`protos`), ending at `Object.prototype`'s.
     pub(super) fn method(&self, class: u32, atom: u32) -> Option<&Val> {
-        let mut at = class;
-        // Each link is another class's prototype; a chain is at most every class long.
-        for _ in 0..self.methods.len() {
-            at = self.prototype(at);
-            if let Some((_, kind)) = self
-                .methods
+        self.find_link(class, |at| {
+            self.methods
                 .get(at as usize)?
                 .iter()
                 .find(|(method, _)| *method == atom)
-            {
-                return Some(kind);
+                .map(|(_, kind)| kind)
+        })
+    }
+
+    /// Whether a link of `class`'s prototype chain holds field `atom` (`field`), which an object of `class` reads.
+    pub(super) fn inherits_field(&self, class: u32, atom: u32) -> bool {
+        self.find_link(class, |at| self.field(at, atom)).is_some()
+    }
+
+    /// The first link of `class`'s prototype chain `find` answers for: each link is a prototype (`prototype`), then the
+    /// next link (`protos`), ending at `Object.prototype`'s. A chain is at most every class long.
+    fn find_link<T>(&self, class: u32, find: impl Fn(u32) -> Option<T>) -> Option<T> {
+        let mut at = class;
+        for _ in 0..self.methods.len() {
+            at = self.prototype(at);
+            if let Some(found) = find(at) {
+                return Some(found);
             }
             at = match self.protos.get(at as usize)? {
                 _ if at == self.object_prototype() => return None,
@@ -821,12 +832,13 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
             })
         }
         Val::Union(classes, _) => {
-            super::union::load_field(cx.facts, classes, atom).map_err(|reason| {
-                format!(
-                    "{reason} {:?} {classes:?}",
-                    cx.program.atoms.get(atom as usize)
-                )
-            })
+            super::union::load_field(cx.facts, classes, atom, cx.program.atoms.get(atom as usize))
+                .map_err(|reason| {
+                    format!(
+                        "{reason} {:?} {classes:?}",
+                        cx.program.atoms.get(atom as usize)
+                    )
+                })
         }
         // A union of growing arrays' length is any member's record's length word, an int32 at least 0 (no bound of one
         // member's length holds for another's, so it is not a `Length`).
@@ -1293,9 +1305,12 @@ fn pushing(
                     Some(Val::Method(atom)) => {
                         match state.get(usize::from(instruction.register_c())) {
                             Some(Val::Union(classes, _)) => {
-                                for class in classes.iter() {
-                                    match facts.method(*class, *atom) {
-                                        Some(Val::Closure(function)) => callees.push(*function),
+                                for method in classes
+                                    .iter()
+                                    .filter_map(|class| facts.method(*class, *atom))
+                                {
+                                    match method {
+                                        Val::Closure(function) => callees.push(*function),
                                         _ => any = true,
                                     }
                                 }
