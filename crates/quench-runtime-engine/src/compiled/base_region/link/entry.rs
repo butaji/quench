@@ -229,101 +229,66 @@ fn home_slot(layout: &Layout, web: Register) -> u64 {
 /// captured identities it tests.
 fn object_rows(layout: &Layout) -> Result<Vec<EntryRow>, String> {
     let mut rows = Vec::new();
-    let test = HeapRow {
-        heap: Heap::Declared,
-        dst: Place::Mem,
-        a: Place::Mem,
-        b: Place::Mem,
-        entry: false,
-    };
     for EntryGuard {
         register,
         languages,
     } in &layout.guards
     {
-        rows.push(EntryRow {
-            stencil: base_rows::stencil(test)?,
-            holes: padded_holes([u64::from(*register) * SLOT, u64::from(*languages), 0]),
-            declared: true,
-            number: None,
-            int32: None,
-            unbox: None,
-        });
+        rows.push(declared_row(
+            object_heap(Heap::Declared),
+            [u64::from(*register) * SLOT, u64::from(*languages), 0],
+        )?);
     }
-    let prototype = HeapRow {
-        heap: Heap::Prototype,
-        dst: Place::Mem,
-        a: Place::Mem,
-        b: Place::Mem,
-        entry: false,
-    };
     for proto in &layout.prototypes {
         let receiver =
             u64::from(proto.shape) | (u64::from(proto.link) << numeric::site_bits::HELD_LINK_AT);
-        rows.push(EntryRow {
-            stencil: base_rows::stencil(prototype)?,
-            holes: padded_holes([u64::from(proto.register) * SLOT, receiver, 0]),
-            declared: true,
-            number: None,
-            int32: None,
-            unbox: None,
-        });
+        rows.push(declared_row(
+            object_heap(Heap::Prototype),
+            [u64::from(proto.register) * SLOT, receiver, 0],
+        )?);
     }
     for proto in &layout.shapes {
-        let heap = if proto.flat {
-            Heap::ShapeFlat
-        } else {
-            Heap::Shape
-        };
-        let shape = HeapRow {
-            heap,
-            dst: Place::Mem,
-            a: Place::Mem,
-            b: Place::Mem,
-            entry: false,
-        };
-        rows.push(EntryRow {
-            stencil: base_rows::stencil(shape)?,
-            holes: padded_holes([u64::from(proto.register) * SLOT, u64::from(proto.shape), 0]),
-            declared: true,
-            number: None,
-            int32: None,
-            unbox: None,
-        });
+        rows.push(declared_row(
+            object_heap(shape_heap(proto.flat)),
+            [u64::from(proto.register) * SLOT, u64::from(proto.shape), 0],
+        )?);
     }
     if layout.stores {
-        let stores = HeapRow {
-            heap: Heap::Stores,
-            dst: Place::Mem,
-            a: Place::Mem,
-            b: Place::Mem,
-            entry: false,
-        };
-        rows.push(EntryRow {
-            stencil: base_rows::stencil(stores)?,
-            holes: padded_holes([0, 0, 0]),
-            declared: true,
-            number: None,
-            int32: None,
-            unbox: None,
-        });
+        rows.push(declared_row(object_heap(Heap::Stores), [0, 0, 0])?);
     }
-    let identity = HeapRow {
-        heap: Heap::CaptureIdentity,
+    for (slot, callee) in &layout.identities {
+        rows.push(declared_row(
+            object_heap(Heap::CaptureIdentity),
+            [u64::from(*slot), u64::from(*slot) * SLOT, *callee],
+        )?);
+    }
+    Ok(rows)
+}
+
+/// The heap of a shape's entry row: a flat shape's or any other.
+fn shape_heap(flat: bool) -> Heap {
+    if flat { Heap::ShapeFlat } else { Heap::Shape }
+}
+
+/// The heap row of an object's entry guard `heap`, over memory operands.
+fn object_heap(heap: Heap) -> HeapRow {
+    HeapRow {
+        heap,
         dst: Place::Mem,
         a: Place::Mem,
         b: Place::Mem,
         entry: false,
-    };
-    for (slot, callee) in &layout.identities {
-        rows.push(EntryRow {
-            stencil: base_rows::stencil(identity)?,
-            holes: padded_holes([u64::from(*slot), u64::from(*slot) * SLOT, *callee]),
-            declared: true,
-            number: None,
-            int32: None,
-            unbox: None,
-        });
     }
-    Ok(rows)
+}
+
+/// A declared entry row of the heap row `heap`, its holes `holes`.
+fn declared_row(heap: HeapRow, holes: [u64; 3]) -> Result<EntryRow, String> {
+    Ok(EntryRow {
+        stencil: base_rows::stencil(heap)?,
+        holes: padded_holes(holes),
+        declared: true,
+        number: None,
+        int32: None,
+        unbox: None,
+    })
 }
