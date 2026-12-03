@@ -1532,6 +1532,10 @@ fn join_into(slot: &mut Option<Vec<Val>>, state: &[Val], combine: fn(&Val, &Val)
     };
     let mut changed = false;
     for (kept, incoming) in old.iter_mut().zip(state) {
+        // Both joins are idempotent: a register that arrives as it is kept stays.
+        if kept == incoming {
+            continue;
+        }
         let joined = combine(kept, incoming);
         if joined != *kept {
             *kept = joined;

@@ -24,10 +24,8 @@ pub(super) struct Bodies {
     registers: Vec<u16>,
     /// Per function and instruction, whether every use of its integer value truncates (`aot_facts::truncated`).
     truncated: Vec<Vec<bool>>,
-    /// Per function, the captures its code reads or writes (`heap::captures`), kept with the code they come from.
-    captures: Vec<Vec<(u16, u16)>>,
-    /// Per function, the fields of `this` its code reads or writes by name (`heap::this_fields`), sorted.
-    this_fields: Vec<Vec<u32>>,
+    /// Per function, the facts of its code the analysis reads per instruction (`Index`), kept with the code.
+    index: Vec<Index>,
     /// Per function, the local slots initialized before every read (`bytecode::Initialized`), proven at the edge
     /// on its own instructions; an unfolding adds no local access (`unfold` declines a callee with locals), so
     /// the fact holds of its unfolded body too.
@@ -88,7 +86,6 @@ impl Bodies {
             }
             at += 1;
         }
-        let (captures, this_fields) = indexed(&code);
         let functions = origin.iter().map(|index| *index as usize);
         Self {
             origin: origin.clone(),
@@ -97,8 +94,7 @@ impl Bodies {
             exposes_calls: false,
             literals: literals(&code),
             truncated: code.iter().map(|code| truncated(code)).collect(),
-            captures,
-            this_fields,
+            index: code.iter().map(|code| Index::of(code)).collect(),
             initialized: functions
                 .clone()
                 .map(|index| {
@@ -152,12 +148,17 @@ impl Bodies {
 
     /// The captures `function`'s code reads or writes, as (depth, slot), each once, in order (`heap::captures`).
     pub(super) fn captures(&self, function: u32) -> &[(u16, u16)] {
-        &self.captures[function as usize]
+        &self.index[function as usize].captures
     }
 
     /// The fields of `this` `function`'s code reads or writes by name, sorted (`heap::this_fields`).
     pub(super) fn this_fields(&self, function: u32) -> &[u32] {
-        &self.this_fields[function as usize]
+        &self.index[function as usize].this_fields
+    }
+
+    /// Whether control lands on `pc` of `function` other than by falling through (`landed`).
+    pub(super) fn lands(&self, function: u32, pc: usize) -> bool {
+        self.index[function as usize].landed.contains(pc)
     }
 
     /// Whether every use of the integer value the instruction at `pc` of `function` defines applies ToInt32.
@@ -234,7 +235,7 @@ impl Bodies {
         }
         if any {
             bodies.truncated = bodies.code.iter().map(|code| truncated(code)).collect();
-            (bodies.captures, bodies.this_fields) = indexed(&bodies.code);
+            bodies.index = bodies.code.iter().map(|code| Index::of(code)).collect();
         }
         any.then_some(bodies)
     }
@@ -257,8 +258,7 @@ impl Bodies {
             }
             if let Some((code, registers, exposes)) = splice(program, analysis, &facts, function) {
                 bodies.truncated[function as usize] = truncated(&code);
-                bodies.captures[function as usize] = super::heap::captures(&code);
-                bodies.this_fields[function as usize] = super::heap::this_fields(&code);
+                bodies.index[function as usize] = Index::of(&code);
                 bodies.code[function as usize] = code;
                 bodies.registers[function as usize] = registers;
                 bodies.exposes_calls |= exposes;
@@ -270,11 +270,38 @@ impl Bodies {
     }
 }
 
-/// Each function's captures and `this` fields (`heap::captures`, `heap::this_fields`), of its `code`.
-fn indexed(code: &[Vec<WideInstruction>]) -> (Vec<Vec<(u16, u16)>>, Vec<Vec<u32>>) {
-    code.iter()
-        .map(|code| (super::heap::captures(code), super::heap::this_fields(code)))
-        .unzip()
+/// What one function's code states that the analysis reads per instruction: fixed once the code is, so computed once.
+#[derive(Clone)]
+struct Index {
+    /// The captures the code reads or writes (`heap::captures`).
+    captures: Vec<(u16, u16)>,
+    /// The fields of `this` the code reads or writes by name (`heap::this_fields`), sorted.
+    this_fields: Vec<u32>,
+    /// Per pc, whether control lands there other than by falling through (`landed`).
+    landed: quench_runtime::bitset::BitSet,
+}
+
+impl Index {
+    fn of(code: &[WideInstruction]) -> Self {
+        Self {
+            captures: super::heap::captures(code),
+            this_fields: super::heap::this_fields(code),
+            landed: landed(code),
+        }
+    }
+}
+
+/// Per pc of `code` (and the pc past its end), whether some edge other than a fall-through lands there.
+fn landed(code: &[WideInstruction]) -> quench_runtime::bitset::BitSet {
+    let mut landed = quench_runtime::bitset::BitSet::new(code.len() + 1);
+    for (from, instruction) in code.iter().enumerate() {
+        quench_runtime::bytecode::for_each_instruction_successor(from, *instruction, |to| {
+            if to != from + 1 {
+                landed.checked_insert(to);
+            }
+        });
+    }
+    landed
 }
 
 /// `code`, a copy's instructions, with each closure it makes made of a copy of that closure's function, appended to
@@ -350,16 +377,7 @@ fn threaded(mut code: Vec<WideInstruction>) -> Vec<WideInstruction> {
     let tests =
         |instruction: WideInstruction| instruction.op().traits().has(Traits::TRUTHINESS_JUMP);
     // Where control lands other than by falling through: a jump's register is its read only where none lands on it.
-    let mut landed = vec![false; code.len() + 1];
-    for (from, instruction) in code.iter().enumerate() {
-        quench_runtime::bytecode::for_each_instruction_successor(from, *instruction, |to| {
-            if to != from + 1 {
-                if let Some(mark) = landed.get_mut(to) {
-                    *mark = true;
-                }
-            }
-        });
-    }
+    let landed = landed(&code);
     let truthy = |jump: WideInstruction| jump.op().traits().has(Traits::JUMPS_ON_TRUE);
     // A jump landing on a test of its own register: the edge decides the test, so it goes where the test would.
     for pc in 0..code.len() {
@@ -383,7 +401,7 @@ fn threaded(mut code: Vec<WideInstruction>) -> Vec<WideInstruction> {
     for pc in 1..code.len() {
         let (jump, before) = (code[pc], code[pc - 1]);
         if !tests(jump)
-            || landed[pc]
+            || landed.contains(pc)
             || read(before).is_none()
             || before.result_register() != jump.register_a()
         {

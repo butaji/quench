@@ -1013,15 +1013,7 @@ pub(super) fn set_narrowed(
 /// neither register written again before the comparison.
 pub(super) fn register_copies(cx: &Context<'_>, pc: usize, register: u16) -> Vec<u16> {
     let code = cx.bodies.code(cx.function);
-    let lands = |at: usize| {
-        code.iter().enumerate().any(|(from, instruction)| {
-            let mut hit = false;
-            quench_runtime::bytecode::for_each_instruction_successor(from, *instruction, |to| {
-                hit |= to == at && from + 1 != at;
-            });
-            hit
-        })
-    };
+    let lands = |at: usize| cx.bodies.lands(cx.function, at);
     let writes = |range: &[WideInstruction], r: u16| {
         range
             .iter()
@@ -1061,15 +1053,7 @@ pub(super) fn register_copies(cx: &Context<'_>, pc: usize, register: u16) -> Vec
 /// the local's value, so what it proves of the register it proves of the local.
 pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option<usize> {
     let code = cx.bodies.code(cx.function);
-    let lands = |at: usize| {
-        code.iter().enumerate().any(|(from, instruction)| {
-            let mut hit = false;
-            quench_runtime::bytecode::for_each_instruction_successor(from, *instruction, |to| {
-                hit |= to == at && from + 1 != at;
-            });
-            hit
-        })
-    };
+    let lands = |at: usize| cx.bodies.lands(cx.function, at);
     let mut at = pc;
     while at > 0 {
         if lands(at) {
