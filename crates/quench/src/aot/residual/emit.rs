@@ -610,7 +610,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 let callee = self.b.import_function(ir::ExtFuncData {
                     name: ir::ExternalName::user(name),
                     signature,
-                    colocated: false,
+                    colocated: true,
                     patchable: false,
                 });
                 self.edges[index] = Some(callee);
