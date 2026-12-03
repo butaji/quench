@@ -107,11 +107,7 @@ pub(super) enum Edge {
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
-    if rank == super::kinds::RANK_INT32 {
-        types::I32
-    } else {
-        types::F64
-    }
+    [types::I32, types::I64, types::F64][usize::from(rank)]
 }
 
 /// What the module knows of every function while it lowers one: its declaration index and

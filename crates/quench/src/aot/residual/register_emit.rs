@@ -3,7 +3,7 @@
 //! Moves, constants, jumps and returns are the staged rows run over these homes (`closed::step`); the
 //! residual keeps only where each register lives and realizes the control a row ends in.
 use super::emit::{Emitter, Held};
-use super::kinds::{self, RANK_INT32, RANK_NUMBER, Val};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::ops;
 use super::heap::{GROWN_LENGTH, GROWN_VALUES};
 use super::lower::{Key, Variables};
@@ -75,6 +75,7 @@ pub(super) fn counter_offset(
 pub(super) fn rep_of(held: Held) -> (Option<ir::Value>, Rep) {
     match held {
         Held::Number(value, RANK_INT32) => (Some(value), Rep::Int32),
+        Held::Number(value, RANK_OPTIONAL) => (Some(value), Rep::Optional),
         Held::Number(value, _) => (Some(value), Rep::Float64),
         Held::Pointer(value) => (Some(value), Rep::Word),
         Held::Boolean(value) => (Some(value), Rep::Byte),
@@ -87,19 +88,26 @@ pub(super) fn held_of(value: ir::Value, rep: Rep) -> Held {
     match rep {
         Rep::Int32 => Held::Number(value, RANK_INT32),
         Rep::Float64 => Held::Number(value, RANK_NUMBER),
+        Rep::Optional => Held::Number(value, RANK_OPTIONAL),
         Rep::Word => Held::Pointer(value),
         Rep::Byte => Held::Boolean(value),
         Rep::Static => Held::Known,
     }
 }
 
-/// `value` of rank `from` as rank `to`: wider, or an int32 a binary64 holds where a relation proved it one
-/// (`Val::Optional`).
+/// `value` of rank `from` as rank `to`: wider, or narrower where a fact proved the narrower kind holds it (a relation
+/// held of an int32 or `undefined`, which an absent value fails). An int32 widens to an int32-or-absent word by
+/// sign extension, that word to a Number by its int32 or NaN (`closed_code::optional_number`); an absent word's low
+/// half, and a NaN's saturated int32, is 0.
 pub(super) fn widen(b: &mut FunctionBuilder<'_>, value: ir::Value, from: u8, to: u8) -> ir::Value {
-    match from.cmp(&to) {
-        std::cmp::Ordering::Equal => value,
-        std::cmp::Ordering::Less => code::widen(b, value),
-        std::cmp::Ordering::Greater => code::narrow(b, value),
+    match (from, to) {
+        (from, to) if from == to => value,
+        (RANK_INT32, RANK_OPTIONAL) => code::sign_extended(b, value),
+        (RANK_OPTIONAL, RANK_INT32) => code::truncated(b, value),
+        (RANK_OPTIONAL, _) => code::optional_number(b, value),
+        (_, RANK_OPTIONAL) => code::optional_of_number(b, value),
+        (RANK_INT32, _) => code::widen(b, value),
+        _ => code::narrow(b, value),
     }
 }
 
@@ -152,6 +160,10 @@ pub(super) fn write_slot(
                 let value = widen(b, value, from, rank);
                 def(b, vars, Key::Numeric(slot, rank), value);
             }
+        }
+        // An int32-or-absent field's or element's load is its word (`object_emit::place`).
+        (kind, Held::Pointer(value)) if kind.held_rank() == Some(RANK_OPTIONAL) => {
+            def(b, vars, Key::Numeric(slot, RANK_OPTIONAL), value);
         }
         (kind, Held::Pointer(value)) if kind.is_pointer() => {
             def(b, vars, Key::Pointer(slot), value);
@@ -230,6 +242,7 @@ impl Registers<'_> {
             Val::Boolean => Rep::Byte,
             kind => match kind.held_rank() {
                 Some(RANK_INT32) => Rep::Int32,
+                Some(RANK_OPTIONAL) => Rep::Optional,
                 Some(_) => Rep::Float64,
                 None => Rep::Static,
             },
