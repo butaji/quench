@@ -88,6 +88,7 @@ mod conditional_xor;
 mod context;
 mod countdown;
 mod loop_constants;
+mod loop_entry_split;
 mod loop_rotate;
 mod operand_reuse;
 mod poll_unswitch;
