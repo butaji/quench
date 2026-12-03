@@ -603,8 +603,10 @@ pub(super) fn construct(
     let ConstructArguments::Registers(window) = instruction.construct_arguments() else {
         return Err("a construction with spread arguments".into());
     };
-    let class = match register(state, instruction.register_b())? {
-        Val::Closure(class) | Val::Bound(class) => class,
+    // A plain closure's construction site can take a copy of its constructor, as its call site can (`ops::call`).
+    let (class, site) = match register(state, instruction.register_b())? {
+        Val::Closure(class) => (class, Some((cx.function, pc as u32))),
+        Val::Bound(class) => (class, None),
         // `new Date()`: a Date of the time the clock edge reads (`lower::Edge::TimeValue`).
         Val::Constructor(Intrinsic::Date) if window.count == 0 => return Ok(Val::Date),
         // `new Array()` and `new Object()` are the literals `[]` and `{}` of the construction's site.
@@ -650,7 +652,8 @@ pub(super) fn construct(
     let arguments = (0..window.count)
         .map(|at| register(state, window.base + at))
         .collect::<Result<Vec<_>, _>>()?;
-    calls.push((class, arguments, Val::Object(class), None));
+    let body = cx.bodies.callee(cx.function, pc, class);
+    calls.push((body, arguments, Val::Object(class), site));
     Ok(Val::Object(class))
 }
 
@@ -928,10 +931,10 @@ pub(super) fn store_element(
             value => value,
         };
         // A number past the end joins the holes it grows with, `undefined`: the values are then a `NumberOptional`.
-        if past && !(value.is_pointer() || value == Val::Unset || value.rank().is_some()) {
+        if past && !(value.is_pointer() || value == Val::Unset || value.numeric_or_undefined()) {
             return Err(format!("a store of {value:?} past a growing array's end"));
         }
-        if value.rank().is_none() && !value.is_pointer() && value != Val::Unset {
+        if !value.numeric_or_undefined() && !value.is_pointer() && value != Val::Unset {
             return Err(format!(
                 "an element store of {value:?} into a growing array"
             ));

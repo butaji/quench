@@ -867,8 +867,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
             return (kinds::operand(&cx, state, source).ok()?.rank() == Some(RANK_INT32))
                 .then_some(operation);
         }
-        if op.immediate_role() != ImmediateRole::BinaryOperator
-            || op.control_flow_layout() == ControlFlowLayout::ConditionalJump
+        // A `Binary` of an arithmetic operator, or its specialized form (`NumericAdd`, `NumericMultiply`), which the
+        // analysis types by the same `ops::number` (`ops::value`).
+        let arithmetic = matches!(
+            Operation::<u64, ()>::number_of(instruction),
+            Some(NumberOperation::Arithmetic { .. })
+        );
+        if !arithmetic
+            && (op.immediate_role() != ImmediateRole::BinaryOperator
+                || op.control_flow_layout() == ControlFlowLayout::ConditionalJump)
         {
             return None;
         }

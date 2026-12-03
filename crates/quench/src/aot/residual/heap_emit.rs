@@ -664,7 +664,8 @@ impl Emitter<'_, '_> {
             let place = super::object_emit::place(offset, &kind)?;
             quench_layers::engine::closed::field_write(self.b, object, place, null);
         }
-        self.call_function(state, class, record, Some(object), window)?;
+        let body = self.module.analysis.bodies.callee(self.index, pc, class);
+        self.call_function(state, body, record, Some(object), window)?;
         Ok(Held::Pointer(object))
     }
 

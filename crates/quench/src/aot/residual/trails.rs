@@ -102,6 +102,24 @@ impl LeTable {
         }
     }
 
+    /// Gives `dst`, which is `src` plus `step`, the rows of `src` shifted by it: `src <= y + c` gives `dst <= y + c + step`,
+    /// and `x <= src + c` gives `x <= dst + c - step`. Called after `dst`'s rows are dropped.
+    fn step_copy(&mut self, dst: u16, src: u16, step: i32) {
+        let rows: Vec<Le> = self
+            .0
+            .iter()
+            .filter(|row| row.x == src || row.y == src)
+            .copied()
+            .collect();
+        for row in rows {
+            if row.x == src {
+                self.add(dst, row.y, row.c + step);
+            } else {
+                self.add(row.x, dst, row.c - step);
+            }
+        }
+    }
+
     /// Gives `dst` what `src` holds: the rows of `src`, and the equality of the two.
     fn copy(&mut self, dst: u16, src: u16) {
         // A source no row names gives nothing: rows only start at a loop head, so the equality alone would carry none.
@@ -195,6 +213,11 @@ fn copy(cx: &Context<'_>, instruction: WideInstruction) -> Option<(u16, u16)> {
             usize::from(instruction.result_register()),
             local_register(cx, instruction),
         )
+    } else if instruction.op() == Op::Move {
+        (
+            usize::from(instruction.result_register()),
+            usize::from(instruction.register_b()),
+        )
     } else {
         return None;
     };
@@ -232,6 +255,23 @@ pub(super) fn settle(
         rels.forget(dst);
         rels.copy(dst, src);
     }
+    if let Some((dst, src, step)) = increment(instruction) {
+        rels.forget(dst);
+        rels.step_copy(dst, src, step);
+    }
+}
+
+/// The `(dst, src, step)` of an `IncDec` that writes `src` plus or minus `STEP` to another register `dst`.
+fn increment(instruction: WideInstruction) -> Option<(u16, u16, i32)> {
+    if instruction.op() != Op::IncDec {
+        return None;
+    }
+    let (dst, src) = (instruction.result_register(), instruction.register_b());
+    if dst == src {
+        return None;
+    }
+    let step = if instruction.boolean_flag()? { -STEP } else { STEP };
+    Some((dst, src, step))
 }
 
 /// The rows a loop head gets on entry: each indexed register `x` (`indexed`) that `entry` holds an int for gets a row
@@ -302,6 +342,18 @@ pub(super) fn in_bounds(state: &[Val], rels: &LeTable, key: u16, site: (u32, u32
     below(key) || (nonnegative && rels.bounds(key).any(|(y, c)| c <= BELOW_BY && below(y)))
 }
 
+/// The register a key was copied (or stepped) from by the `Move` or `IncDec` that last defined it before `pc` (whatever the register is: a
+/// temporary's copy of a local's register carries the local's rows, `copy`). Only seeds the loop head's rows.
+fn copy_source(cx: &Context<'_>, pc: usize, key: u16) -> Option<usize> {
+    let code = cx.bodies.code(cx.function);
+    let (_, def) = code[..pc]
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, instruction)| instruction.result_register() == key)?;
+    matches!(def.op(), Op::Move | Op::IncDec).then(|| usize::from(def.register_b()))
+}
+
 /// The registers the function indexes an array with: each array access's key register, and the local it was loaded from
 /// (`loaded_local`). Only these get rows at a loop head, so the rows stay sparse.
 pub(super) fn indexed_keys(cx: &Context<'_>, code: &[WideInstruction]) -> Vec<usize> {
@@ -319,6 +371,7 @@ pub(super) fn indexed_keys(cx: &Context<'_>, code: &[WideInstruction]) -> Vec<us
             Some(
                 loaded_local(cx, pc, key)
                     .into_iter()
+                    .chain(copy_source(cx, pc, key))
                     .chain([usize::from(key)]),
             )
         })

@@ -1022,7 +1022,8 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
         }
         (Val::Argument, op) if op == U::UnaryPlus as u32 => Ok(Val::Number),
         (value, op) if op == U::UnaryPlus as u32 && value.rank().is_some() => Ok(value),
-        (value, op) if op == U::UnaryNegation as u32 && value.rank().is_some() => Ok(Val::Number),
+        // `-undefined` is NaN, a Number, as `-` of an `undefined` element's NaN is (`NumberOptional`'s own read).
+        (value, op) if op == U::UnaryNegation as u32 && value.numeric_or_undefined() => Ok(Val::Number),
         // `~` of an int32 is an int32 (ToInt32 is the identity on it): `-x - 1` over its range.
         (value, op)
             if op == U::BitwiseNot as u32
