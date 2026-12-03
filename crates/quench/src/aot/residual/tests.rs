@@ -94,3 +94,72 @@ fn residual_input_decodes_utf8_across_chunks() {
         }
     }
 }
+
+/// The loop summaries (`loop_access::Table`) of the function named `name` in the fixture `file`, by head pc.
+fn loops_of(file: &str, name: &str) -> Vec<Option<super::loop_access::Summary>> {
+    let mut program = super::specialized(&fixture(file)).expect("the fixture specializes");
+    let analysis = super::kinds::analyze(&mut program, false).expect("the fixture analyzes");
+    let named = |index: usize| {
+        let function = program.function(analysis.bodies.origin(index as u32));
+        function
+            .name
+            .and_then(|atom| program.atoms.get(atom as usize))
+            .is_some_and(|text| text.as_ref() == name)
+    };
+    let index = (0..analysis.functions.len())
+        .find(|&index| named(index) && analysis.functions[index].is_some())
+        .unwrap_or_else(|| panic!("{file}: no function {name}"));
+    analysis.functions[index].as_ref().expect("analyzed").loops.clone()
+}
+
+/// The one summary a function's loops have, if it has exactly one.
+fn only_summary(loops: Vec<Option<super::loop_access::Summary>>) -> Option<super::loop_access::Summary> {
+    let mut summaries = loops.into_iter().flatten();
+    let found = summaries.next();
+    assert!(summaries.next().is_none(), "more than one loop has a summary");
+    found
+}
+
+/// navier's lin_solve: the innermost loop's counter `i` (register 14) runs to `width` (register 4), and its accesses are
+/// the row bases (`currentRow` 11, `lastRow` 10, `nextRow` 12) and their steps. The outer loops stay without a summary.
+#[test]
+fn loop_access_row_bases_are_forms_of_the_counter() {
+    use super::loop_access::{Access, Bound};
+    let summary = only_summary(loops_of("loop_row_bases.js", "lin_solve")).expect("the inner loop has a summary");
+    assert_eq!(summary.counter.register, 14);
+    assert_eq!(summary.counter.bound, Bound::Register(4));
+    assert_eq!(summary.counter.adjust, 0);
+    // (pc, array, base, stride, delta, store): x0[currentRow], x[currentRow + 1], x[lastRow + 1], x[nextRow + 1], and the
+    // store x[currentRow] (its key copied before the step).
+    let expected = [
+        (14, 1, 11, 1, 0, false),
+        (16, 0, 11, 1, 1, false),
+        (19, 0, 10, 1, 1, false),
+        (22, 0, 12, 1, 1, false),
+        (27, 0, 11, 1, 0, true),
+    ];
+    let accesses: Vec<(usize, u16, u16, i64, i64, bool)> = summary
+        .accesses
+        .iter()
+        .map(|&Access { pc, array, base, stride, delta, store }| (pc, array, base, stride, delta, store))
+        .collect();
+    assert_eq!(accesses, expected);
+    let guards: Vec<(u16, u16, i64, i64)> = summary.guards().iter().map(|g| (g.array, g.base, g.low, g.high)).collect();
+    assert_eq!(guards, [(1, 11, 0, 0), (0, 11, 0, 1), (0, 10, 1, 1), (0, 12, 1, 1)]);
+}
+
+/// A loop that appends (its store's key is the array's length) or pushes (a call) has no summary.
+#[test]
+fn loop_access_growing_loops_have_none() {
+    assert!(only_summary(loops_of("loop_grows.js", "append")).is_none());
+    assert!(only_summary(loops_of("loop_grows.js", "push")).is_none());
+}
+
+/// A store at the counter has a summary, and a loop that calls has none.
+#[test]
+fn loop_access_store_at_counter_and_calls() {
+    let fill = only_summary(loops_of("loop_guarded.js", "fill")).expect("the store at the counter has a summary");
+    assert_eq!(fill.accesses.len(), 1);
+    assert!(fill.accesses[0].store);
+    assert!(only_summary(loops_of("loop_guarded.js", "calls")).is_none());
+}

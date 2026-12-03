@@ -154,7 +154,7 @@ impl LeTable {
 
 /// The step `instruction` at `pc` gives `written` when it is `written++` (`+STEP`) or `written--` (`-STEP`): an `IncDec`
 /// that writes `written` from `written`'s own value, which is `written` itself or a load of it (`loaded_local`).
-fn self_step(
+pub(super) fn self_step(
     cx: &Context<'_>,
     pc: usize,
     instruction: WideInstruction,
@@ -176,7 +176,7 @@ fn self_step(
 }
 
 /// The local register a store or a definition of a local slot names (past the registers).
-fn local_register(cx: &Context<'_>, instruction: WideInstruction) -> usize {
+pub(super) fn local_register(cx: &Context<'_>, instruction: WideInstruction) -> usize {
     cx.registers + usize::from(quench_runtime::staged::window_slot(instruction.imm()))
 }
 
@@ -190,19 +190,26 @@ fn written(
     let mut written: Vec<usize> = (0..after.len())
         .filter(|&at| before[at] != after[at])
         .collect();
-    written.extend(instruction.written_registers().map(usize::from));
-    written.extend(instruction.numeric_local_target().map(usize::from));
-    let traits = instruction.op().traits();
-    if traits.has(Traits::STORES_LOCAL_SLOT) || traits.has(Traits::TDZ_INITIALIZE) {
-        written.push(local_register(cx, instruction));
-    }
+    written.extend(named_writes(cx, instruction));
     written.sort_unstable();
     written.dedup();
     written
 }
 
+/// The registers `instruction` names as written: its results, its numeric local target, and the local slot it stores
+/// or initializes.
+pub(super) fn named_writes(cx: &Context<'_>, instruction: WideInstruction) -> Vec<usize> {
+    let mut written: Vec<usize> = instruction.written_registers().map(usize::from).collect();
+    written.extend(instruction.numeric_local_target().map(usize::from));
+    let traits = instruction.op().traits();
+    if traits.has(Traits::STORES_LOCAL_SLOT) || traits.has(Traits::TDZ_INITIALIZE) {
+        written.push(local_register(cx, instruction));
+    }
+    written
+}
+
 /// The `(dst, src)` an instruction copies: a store of a register into a local, or a load of a local into a register.
-fn copy(cx: &Context<'_>, instruction: WideInstruction) -> Option<(u16, u16)> {
+pub(super) fn copy(cx: &Context<'_>, instruction: WideInstruction) -> Option<(u16, u16)> {
     let (dst, src) = if instruction.op().traits().has(Traits::STORES_LOCAL_SLOT) {
         (
             local_register(cx, instruction),
@@ -263,7 +270,7 @@ pub(super) fn settle(
 }
 
 /// The `(dst, src, step)` of an `IncDec` that writes `src` plus or minus `STEP` to another register `dst`.
-fn increment(instruction: WideInstruction) -> Option<(u16, u16, i32)> {
+pub(super) fn increment(instruction: WideInstruction) -> Option<(u16, u16, i32)> {
     if instruction.op() != Op::IncDec {
         return None;
     }
