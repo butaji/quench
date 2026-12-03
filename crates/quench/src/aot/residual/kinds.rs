@@ -1093,32 +1093,18 @@ fn analyze_bodies(
     let mut facts = super::heap::Facts::new(bodies.count(), bodies.classes(), entry);
     super::stdin_lines::link(program, entry, &mut facts);
     let mut reach = Reach::default();
+    let mut reuse = super::reuse::Reuse::default();
     for round in 0..MOST_ROUNDS {
         reach.observe(round, functions.iter().flatten().count());
+        reuse.observe(&facts, LATE_WIDENING.with(std::cell::Cell::get));
         let mut out = Out {
             calls: Vec::new(),
             facts: facts.clone(),
         };
         let prior = functions.clone();
-        for index in 0..functions.len() {
-            let Some(current) = functions[index].as_ref() else {
-                continue;
-            };
-            let solved = solve(
-                (program, &bodies),
-                index,
-                current,
-                &functions,
-                &facts,
-                &mut out,
-            )?;
-            functions[index] = Some(solved);
-        }
-        let called: Vec<u32> = out.calls.iter().map(|call| call.0).collect();
-        for call in out.calls {
-            enter(&mut functions, call, (program, &bodies), splits, round < EXACT_ARGUMENT_ROUNDS)?;
-        }
-        reset_uncalled(&mut functions, entry, &called);
+        solve_round((program, &bodies), &mut functions, &facts, &mut out, &mut reuse)?;
+        let calls = std::mem::take(&mut out.calls);
+        enter_calls((program, &bodies, entry), &mut functions, calls, (splits, round < EXACT_ARGUMENT_ROUNDS), &mut reuse)?;
         let mut changed = functions != prior;
         super::union::link_arrays(&functions, &mut out.facts);
         changed |= out.facts != facts;
@@ -1152,6 +1138,58 @@ fn analyze_bodies(
 struct Reach {
     functions: usize,
     since: usize,
+}
+
+/// Enters each of a round's `calls` (`enter`, with exact arguments where `exact`) and resets the functions none of
+/// them called (`reset_uncalled`), telling `reuse` of each signature that changed.
+fn enter_calls(
+    (program, bodies, entry): (&ResidualProgram, &super::bodies::Bodies, u32),
+    functions: &mut [Option<FunctionKinds>],
+    calls: Vec<Call>,
+    (splits, exact): (&mut Vec<super::bodies::Specialized>, bool),
+    reuse: &mut super::reuse::Reuse,
+) -> Result<(), String> {
+    let before = super::reuse::signatures(functions);
+    let called: Vec<u32> = calls.iter().map(|call| call.0).collect();
+    for call in calls {
+        enter(functions, call, (program, bodies), splits, exact)?;
+    }
+    reset_uncalled(functions, entry, &called);
+    let after = super::reuse::signatures(functions);
+    for (at, _) in before.iter().zip(&after).enumerate().filter(|(_, (a, b))| a != b) {
+        reuse.signature_changed(at);
+    }
+    Ok(())
+}
+
+/// Solves each reached function once, in order, over the round's `facts`: a function none of whose inputs changed
+/// since its last solve takes that solve's kinds and calls (`reuse::Reuse`).
+fn solve_round(
+    (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
+    functions: &mut [Option<FunctionKinds>],
+    facts: &super::heap::Facts,
+    out: &mut Out,
+    reuse: &mut super::reuse::Reuse,
+) -> Result<(), String> {
+    for index in 0..functions.len() {
+        let Some(current) = functions[index].as_ref() else {
+            continue;
+        };
+        if let Some(calls) = reuse.hit(index, current) {
+            out.calls.extend_from_slice(calls);
+            continue;
+        }
+        let first = out.calls.len();
+        let solved = solve((program, bodies), index, current, functions, facts, out)?;
+        // The solve read the signatures as they stood before its own: a change of its own is one it did not read.
+        let signed = (&solved.returns, &solved.throws) != (&current.returns, &current.throws);
+        reuse.keep(index, (facts, bodies.captures(index as u32)), &solved, out.calls[first..].to_vec());
+        if signed {
+            reuse.signature_changed(index);
+        }
+        functions[index] = Some(solved);
+    }
+    Ok(())
 }
 
 impl Reach {
