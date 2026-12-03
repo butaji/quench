@@ -88,14 +88,18 @@ fn program_object(entry: &Path, stdin_alone: bool) -> Result<(Vec<u8>, emit::Pro
     if !BARE {
         return Err("no bare support object on this target".into());
     }
-    let mut program = specialized(entry)?;
-    let analysis = kinds::analyze(&mut program, stdin_alone)?;
     let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
-    lower::object(
-        &program,
-        &analysis,
-        &path.display().to_string(),
-        &quench_runtime::vm::jit_backend::NativeTarget::default(),
+    kinds::lowered(
+        || specialized(entry),
+        stdin_alone,
+        |program, analysis| {
+            lower::object(
+                program,
+                analysis,
+                &path.display().to_string(),
+                &quench_runtime::vm::jit_backend::NativeTarget::default(),
+            )
+        },
     )
 }
 

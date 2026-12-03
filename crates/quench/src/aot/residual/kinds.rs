@@ -1052,10 +1052,12 @@ fn set_thresholds(program: &ResidualProgram) {
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`bodies::Bodies::unfolded`), where that solution holds. `stdin_alone` is the build-time proof
-/// that standard input is the program's sole pending source (`stdin_lines`).
+/// that standard input is the program's sole pending source (`stdin_lines`). `aligned` reorders the fields of
+/// unions' classes so they share places (`union::align_fields`).
 pub(super) fn analyze(
     program: &mut ResidualProgram,
     stdin_alone: bool,
+    aligned: bool,
 ) -> Result<Analysis, String> {
     super::stdin_lines::begin(stdin_alone);
     set_thresholds(program);
@@ -1108,10 +1110,33 @@ pub(super) fn analyze(
         Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
         None => first,
     };
-    let solved = unfold_rounds(program, solved);
+    let mut solved = unfold_rounds(program, solved);
+    if aligned {
+        super::union::align_fields(&mut solved.facts, &solved.functions);
+    }
     // The joins past the solve (the emitter's) stop at thresholds again.
     LATE_WIDENING.with(|cell| cell.set(false));
     Ok(solved)
+}
+
+/// `lower` of the analysis of the program `specialized` makes. Where the lowering declines a union whose classes keep
+/// a field at different places, the program is analyzed again with its layouts aligned (`analyze`'s `aligned`): a
+/// program that lowers as it is keeps its layout.
+pub(super) fn lowered<T>(
+    specialized: impl Fn() -> Result<ResidualProgram, String>,
+    stdin_alone: bool,
+    lower: impl Fn(&ResidualProgram, &Analysis) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut program = specialized()?;
+    let analysis = analyze(&mut program, stdin_alone, false)?;
+    match lower(&program, &analysis) {
+        Err(reason) if reason == super::union::SPLIT_FIELDS => {
+            let mut program = specialized()?;
+            let analysis = analyze(&mut program, stdin_alone, true)?;
+            lower(&program, &analysis)
+        }
+        built => built,
+    }
 }
 
 /// `solved`, with its calls unfolded and the spliced bodies solved again, round by round. Each round unfolds the calls

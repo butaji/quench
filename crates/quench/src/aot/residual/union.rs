@@ -441,6 +441,84 @@ pub(super) fn tagged(functions: &[Option<FunctionKinds>], facts: &Facts) -> Vec<
     classes
 }
 
+/// The decline of a union whose classes keep a field at different places (`Analysis::field_place`).
+pub(super) const SPLIT_FIELDS: &str = "a union's field at different places";
+
+/// Reorders the fields of the classes of each union the solved kinds hold, so a field all of a union's classes hold sits
+/// at one index in each (`field_place`): the shared fields, by atom, lead every class's list and the rest keep their
+/// order. A class keeps its size. Where the reorders leave a union misaligned (a class of two unions), the layout is kept.
+pub(super) fn align_fields(facts: &mut Facts, functions: &[Option<FunctionKinds>]) {
+    let mut unions: Vec<Vec<u32>> = held_kinds(functions, facts)
+        .filter_map(|kind| match kind {
+            Val::Union(classes, _) => Some(classes.to_vec()),
+            _ => None,
+        })
+        .collect();
+    unions.sort_unstable();
+    unions.dedup();
+    let misaligned: Vec<Vec<u32>> = unions
+        .iter()
+        .filter(|classes| !aligned(facts, classes))
+        .cloned()
+        .collect();
+    if misaligned.is_empty() {
+        return;
+    }
+    let before = facts.clone();
+    for classes in &misaligned {
+        let shared = shared_atoms(facts, classes);
+        for class in classes {
+            lead(facts, *class, &shared);
+        }
+    }
+    if unions.iter().any(|classes| !aligned(facts, classes)) {
+        *facts = before;
+    }
+}
+
+/// Whether every field the `classes` share sits at one index in each of them.
+fn aligned(facts: &Facts, classes: &[u32]) -> bool {
+    shared_atoms(facts, classes).iter().all(|atom| {
+        let indices: Vec<usize> = classes
+            .iter()
+            .filter_map(|class| facts.field(*class, *atom).map(|(at, _)| at))
+            .collect();
+        indices.windows(2).all(|pair| pair[0] == pair[1])
+    })
+}
+
+/// The atoms every one of the `classes` holds a field of, sorted.
+fn shared_atoms(facts: &Facts, classes: &[u32]) -> Vec<u32> {
+    let Some((first, rest)) = classes.split_first() else {
+        return Vec::new();
+    };
+    let mut atoms: Vec<u32> = facts
+        .classes
+        .get(*first as usize)
+        .into_iter()
+        .flatten()
+        .map(|(atom, _)| *atom)
+        .filter(|atom| {
+            rest.iter()
+                .all(|class| facts.field(*class, *atom).is_some())
+        })
+        .collect();
+    atoms.sort_unstable();
+    atoms
+}
+
+/// Moves the fields of `class` whose atoms are `shared` (sorted) to the front of its list, in atom order.
+fn lead(facts: &mut Facts, class: u32, shared: &[u32]) {
+    let Some(fields) = facts.classes.get_mut(class as usize) else {
+        return;
+    };
+    let (mut lead, rest): (Vec<(u32, Val)>, Vec<(u32, Val)>) = fields
+        .drain(..)
+        .partition(|(atom, _)| shared.binary_search(atom).is_ok());
+    lead.sort_unstable_by_key(|(atom, _)| *atom);
+    fields.extend(lead.into_iter().chain(rest));
+}
+
 impl Analysis {
     /// The words an object of `class` begins with before its fields: its class word, if tagged.
     fn header(&self, class: u32) -> usize {
@@ -483,6 +561,6 @@ impl Analysis {
         let one_place = places.iter().all(|(at, _)| *at == offset);
         (one_place && alike(&kinds, &kind))
             .then_some((offset, kind))
-            .ok_or_else(|| "a union's field at different places".into())
+            .ok_or_else(|| SPLIT_FIELDS.to_string())
     }
 }

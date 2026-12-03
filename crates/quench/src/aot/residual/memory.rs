@@ -89,13 +89,19 @@ fn release_compiler_pages() {
 fn build(source: &str, path: &str) -> Result<Mapping, String> {
     let module = crate::host::shared_vm::commonjs::source_kind(Path::new(path))?
         == quench_runtime::SourceKind::Module;
-    let mut program = super::specialized_source(source, path, module)?;
     // No build-time run proves standard input the sole pending source here (`strict::Outcome::Waits`).
-    let analysis = super::kinds::analyze(&mut program, false)?;
-    // The analysis's code pages are not run again: they leave before code generation's come in.
-    release_compiler_pages();
-    let isa = quench_runtime::vm::jit_backend::target_isa().ok_or("no ISA for this processor")?;
-    let (functions, records, sites, _) = lower::functions(&program, &analysis, path, &*isa)?;
+    let (functions, records, sites, isa) = super::kinds::lowered(
+        || super::specialized_source(source, path, module),
+        false,
+        |program, analysis| {
+            // The analysis's code pages are not run again: they leave before code generation's come in.
+            release_compiler_pages();
+            let isa =
+                quench_runtime::vm::jit_backend::target_isa().ok_or("no ISA for this processor")?;
+            let (functions, records, sites, _) = lower::functions(program, analysis, path, &*isa)?;
+            Ok((functions, records, sites, isa))
+        },
+    )?;
     link(functions, records, sites, &*isa)
 }
 

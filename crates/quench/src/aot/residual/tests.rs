@@ -98,7 +98,7 @@ fn residual_input_decodes_utf8_across_chunks() {
 /// The loop summaries (`loop_access::Table`) of the function named `name` in the fixture `file`, by head pc.
 fn loops_of(file: &str, name: &str) -> Vec<Option<super::loop_access::Summary>> {
     let mut program = super::specialized(&fixture(file)).expect("the fixture specializes");
-    let analysis = super::kinds::analyze(&mut program, false).expect("the fixture analyzes");
+    let analysis = super::kinds::analyze(&mut program, false, false).expect("the fixture analyzes");
     let named = |index: usize| {
         let function = program.function(analysis.bodies.origin(index as u32));
         function

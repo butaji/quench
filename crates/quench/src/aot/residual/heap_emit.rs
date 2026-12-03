@@ -845,6 +845,12 @@ impl Emitter<'_, '_> {
                 }
                 (Held::Pointer(value) | Held::Boolean(value), None) => arguments.push(value),
                 (Held::Bytes(bytes, length), None) => arguments.extend([bytes, length]),
+                // `undefined` (a missing argument) is the absent word of an int32-or-absent parameter (`optional_word`).
+                (Held::Known, Some(kinds::RANK_OPTIONAL)) => arguments.push(code::constant(
+                    self.b,
+                    ir::types::I64,
+                    code::ABSENT_INT32,
+                )),
                 _ => return Err(format!("a parameter of {param:?} passed another kind")),
             }
         }
