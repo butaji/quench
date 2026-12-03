@@ -928,10 +928,10 @@ pub(super) fn store_element(
             value => value,
         };
         // A number past the end joins the holes it grows with, `undefined`: the values are then a `NumberOptional`.
-        if past && !(value.is_pointer() || value == Val::Unset || value.rank().is_some()) {
+        if past && !(value.is_pointer() || value == Val::Unset || value.numeric_or_undefined()) {
             return Err(format!("a store of {value:?} past a growing array's end"));
         }
-        if value.rank().is_none() && !value.is_pointer() && value != Val::Unset {
+        if !value.numeric_or_undefined() && !value.is_pointer() && value != Val::Unset {
             return Err(format!(
                 "an element store of {value:?} into a growing array"
             ));

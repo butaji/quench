@@ -290,6 +290,12 @@ impl Val {
         }
     }
 
+    /// Whether it is a Number or `undefined` (an `Optional` or a `NumberOptional`, which a growing array's holes join):
+    /// what an element of an array may hold, numeric as `rank` reads it.
+    pub(super) fn numeric_or_undefined(&self) -> bool {
+        self.rank().is_some() || matches!(self, Self::Optional(..) | Self::NumberOptional(_))
+    }
+
     /// The rank of the word a value of this kind is held in: a numeric kind's own, and a Date's time value's (a
     /// binary64). Where the value's JS type matters (an operator, a join, a string piece) `rank` is the one read.
     pub(super) fn held_rank(&self) -> Option<u8> {
