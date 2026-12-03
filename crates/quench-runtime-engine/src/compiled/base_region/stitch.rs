@@ -128,6 +128,35 @@ pub(crate) fn stitch(
     let changed = parts.iter().any(|part| part.what.changes_globals());
     let starts = starts(region, &parts, changed);
     let leaves = outside(region, &parts, ending);
+    let rows = starts[starts.len() - 1] as usize;
+    let capacity = rows + leaves.len();
+    let mut stitched = Stitched {
+        rows: Vec::with_capacity(capacity),
+        origins: Vec::with_capacity(capacity),
+        live: live_of(&parts, registers),
+        frames: Vec::new(),
+        copies: Vec::new(),
+        facts: Vec::new(),
+        entries: entry_pairs(region, &starts, &folded_pcs(&parts)),
+    };
+    let row_of = |target: u32| row_at(region, &starts, &leaves, target);
+    let invalidation = invalidation.filter(|_| changed);
+    for part in parts {
+        place_part(
+            &mut stitched,
+            region,
+            part,
+            registers,
+            &row_of,
+            invalidation,
+        );
+    }
+    push_leaves(&mut stitched, region, leaves, registers);
+    stitched
+}
+
+/// The live register bound of a stitched body: its registers, or the furthest slot a site's frame reaches.
+fn live_of(parts: &[Part], registers: u16) -> Live {
     let tops = parts.iter().filter_map(|part| {
         if let What::Site(site) = &part.what {
             Some(site.top as usize)
@@ -135,29 +164,33 @@ pub(crate) fn stitch(
             None
         }
     });
-    let rows = starts[starts.len() - 1] as usize;
-    let capacity = rows + leaves.len();
-    // A folded read has no first row to resume at: its PC re-enters nowhere (the interpreter takes it).
-    let folded: Vec<u32> = parts
+    Live::new(tops.fold(usize::from(registers), usize::max))
+}
+
+/// The PCs of the folded reads: a folded read has no first row to resume at, so its PC re-enters nowhere (the interpreter
+/// takes it).
+fn folded_pcs(parts: &[Part]) -> Vec<u32> {
+    parts
         .iter()
         .filter(|part| matches!(part.what, What::Folded))
         .map(|part| part.pc)
-        .collect();
-    let mut stitched = Stitched {
-        rows: Vec::with_capacity(capacity),
-        origins: Vec::with_capacity(capacity),
-        live: Live::new(tops.fold(usize::from(registers), usize::max)),
-        frames: Vec::new(),
-        copies: Vec::new(),
-        facts: Vec::new(),
-        entries: (region.header..)
-            .zip(&starts)
-            .take(starts.len() - 1)
-            .filter(|(pc, _)| !folded.contains(pc))
-            .map(|(pc, row)| (pc, *row))
-            .collect(),
-    };
-    let row_of = |target: u32| match target
+        .collect()
+}
+
+/// Each PC of the region that has a first row, with that row, in PC order, leaving out the `folded` PCs.
+fn entry_pairs(region: &LoopRegion, starts: &[u32], folded: &[u32]) -> Vec<(u32, u32)> {
+    (region.header..)
+        .zip(starts)
+        .take(starts.len() - 1)
+        .filter(|(pc, _)| !folded.contains(pc))
+        .map(|(pc, row)| (pc, *row))
+        .collect()
+}
+
+/// The row a branch to `target` lands on: its region row, or the row of its leave outside the region.
+fn row_at(region: &LoopRegion, starts: &[u32], leaves: &[u32], target: u32) -> u32 {
+    let rows = starts[starts.len() - 1] as usize;
+    match target
         .checked_sub(region.header)
         .filter(|local| (*local as usize) < starts.len() - 1)
     {
@@ -169,41 +202,48 @@ pub(crate) fn stitch(
                     .position(|leave| *leave == target)
                     .expect("a leave row for each target outside")) as u32
         }
-    };
-    for part in parts {
-        match part.what {
-            What::Row(row) => {
-                let row = Decoded {
-                    target: row.target.map(row_of),
-                    ..row
-                };
-                stitched.push(
-                    row,
-                    Origin::Caller(part.pc),
-                    callers(region, part.pc, registers),
-                );
-            }
-            What::Resume(row, resume) => {
-                let row = Decoded {
-                    target: row.target.map(row_of),
-                    ..row
-                };
-                stitched.push(
-                    row,
-                    Origin::Caller(resume),
-                    callers(region, resume, registers),
-                );
-            }
-            What::Folded => {}
-            What::Site(site) => stitched.site(
-                region,
-                part.pc,
-                registers,
-                site,
-                invalidation.filter(|_| changed),
-            ),
-        }
     }
+}
+
+/// Places one part of a stitched body: its row with its branch target mapped by `row_of`, or its site.
+fn place_part(
+    stitched: &mut Stitched,
+    region: &LoopRegion,
+    part: Part,
+    registers: u16,
+    row_of: &impl Fn(u32) -> u32,
+    invalidation: Option<usize>,
+) {
+    match part.what {
+        What::Row(row) => {
+            let row = Decoded {
+                target: row.target.map(row_of),
+                ..row
+            };
+            stitched.push(
+                row,
+                Origin::Caller(part.pc),
+                callers(region, part.pc, registers),
+            );
+        }
+        What::Resume(row, resume) => {
+            let row = Decoded {
+                target: row.target.map(row_of),
+                ..row
+            };
+            stitched.push(
+                row,
+                Origin::Caller(resume),
+                callers(region, resume, registers),
+            );
+        }
+        What::Folded => {}
+        What::Site(site) => stitched.site(region, part.pc, registers, site, invalidation),
+    }
+}
+
+/// Pushes the region's leave rows (`outside`), each leaving to its PC.
+fn push_leaves(stitched: &mut Stitched, region: &LoopRegion, leaves: Vec<u32>, registers: u16) {
     for pc in leaves {
         stitched.push(
             Decoded::step(Step::Leave, None),
@@ -211,7 +251,6 @@ pub(crate) fn stitch(
             callers(region, pc, registers),
         );
     }
-    stitched
 }
 
 impl Stitched {
