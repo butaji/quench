@@ -28,8 +28,9 @@ const PRIMITIVES: &[(&str, Expect)] = &[
     ("lines_kept.ts", Expect::Declines("push")),
     // Nor may a frame read it past the next step, which moves the buffer.
     ("lines_held_across.ts", Expect::Declines("")),
-    // An async function's rejection is Node's unhandled one, which the residual does not raise.
-    ("lines_throw.ts", Expect::Declines("throw")),
+    // A throw out of the loop closes the lines' iterator on the way to the async function's
+    // rejection, an abrupt exit the row does not take.
+    ("lines_throw.ts", Expect::Declines("IteratorClose")),
 ];
 
 #[test]
