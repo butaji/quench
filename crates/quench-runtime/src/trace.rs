@@ -127,6 +127,8 @@ setting! {
         Jones = "jones",
         /// Each AOT image compile: how many functions got a lane body, and why each other did not.
         AotLanes = "aot-lanes",
+        /// Each residual loop's element-access summary (`loop_access`), or none: its counter, and its accesses by array.
+        AotLoops = "aot-loops",
     }
 }
 

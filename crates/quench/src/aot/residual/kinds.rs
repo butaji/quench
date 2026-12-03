@@ -716,6 +716,8 @@ pub(super) struct FunctionKinds {
     pub(super) relations: Vec<LeTable>,
     /// Whether the objects it allocates die when it returns (`heap::owns_region`).
     pub(super) region: bool,
+    /// Each loop's element-access summary, by head pc (`loop_access`).
+    pub(super) loops: super::loop_access::Table,
 }
 
 impl FunctionKinds {
@@ -728,6 +730,7 @@ impl FunctionKinds {
             states: Vec::new(),
             relations: Vec::new(),
             region: false,
+            loops: Vec::new(),
         }
     }
 }
@@ -1370,6 +1373,7 @@ fn solve(
         super::stdin_lines::unrouted(function, code, &states)
             .map_err(|reason| format!("{reason} (function {index})"))?;
     }
+    let loops = super::loop_access::summarize(&cx, function, code, &states);
     Ok(FunctionKinds {
         params: params.to_vec(),
         this: current.this.clone(),
@@ -1378,6 +1382,7 @@ fn solve(
         states,
         relations: tables,
         region: false,
+        loops,
     })
 }
 

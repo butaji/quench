@@ -18,6 +18,10 @@ mod host;
 mod inline;
 #[path = "residual/kinds.rs"]
 mod kinds;
+#[path = "residual/loop_access.rs"]
+mod loop_access;
+#[path = "residual/loop_forms.rs"]
+mod loop_forms;
 #[path = "residual/lower.rs"]
 mod lower;
 #[path = "residual/memory.rs"]
