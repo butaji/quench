@@ -140,8 +140,13 @@ pub(super) fn summarize(
     for (head, latch) in loops(code) {
         table[head] = summary(cx, function, code, states, (head, latch));
         if quench_runtime::trace::Channel::AotLoops.on() {
-            let summary = table[head].as_ref().map_or_else(|| "none".into(), Summary::trace);
-            eprintln!("QUENCH_TRACE aot-loops: function {} loop {head}..={latch}: {summary}", cx.function);
+            let summary = table[head]
+                .as_ref()
+                .map_or_else(|| "none".into(), Summary::trace);
+            eprintln!(
+                "QUENCH_TRACE aot-loops: function {} loop {head}..={latch}: {summary}",
+                cx.function
+            );
         }
     }
     table
@@ -188,7 +193,11 @@ fn summary(
         }
     }
     let accesses = accesses(code, states, &body, latch)?;
-    Some(Summary { latch, counter, accesses })
+    Some(Summary {
+        latch,
+        counter,
+        accesses,
+    })
 }
 
 /// Whether the span calls: a call may run any code, which may shrink an array a guard counts on.
@@ -203,14 +212,20 @@ fn loaded_by_head(code: &[WideInstruction], (head, test): (usize, usize), regist
 
 /// Whether the span `head..=latch` is entered only at its head: no instruction outside it jumps into it past the head,
 /// no instruction in it jumps before the head, and no handler resumes in it or at the head.
-fn enters_at_head(function: &Function, code: &[WideInstruction], (head, latch): (usize, usize)) -> bool {
+fn enters_at_head(
+    function: &Function,
+    code: &[WideInstruction],
+    (head, latch): (usize, usize),
+) -> bool {
     let span = head..=latch;
     let jumps_in = code.iter().enumerate().any(|(pc, instruction)| {
         let successors = loop_forms::successors(pc, *instruction);
         if span.contains(&pc) {
             successors.iter().any(|next| *next < head)
         } else {
-            successors.iter().any(|next| (head + 1..=latch).contains(next))
+            successors
+                .iter()
+                .any(|next| (head + 1..=latch).contains(next))
         }
     });
     let handled = function
@@ -245,9 +260,13 @@ fn counter(
     if loaded_by_head(code, (head, test), register) || !in_order((head, latch), test, code) {
         return None;
     }
+    // The head's captured loads run once, at the guard: a capture they read must hold over the span.
+    if test > head && !uncaptured((head, latch), code) {
+        return None;
+    }
     let state = states.get(test)?.as_deref()?;
     state.get(usize::from(register))?.range()?;
-    let bound = bound_of(cx, code, state, (head, latch), test)?;
+    let bound = bound_of(cx, code, state, test)?;
     Some(Counter {
         register,
         bound,
@@ -267,30 +286,29 @@ fn comparison_adjust(operator: u32) -> Option<i64> {
     }
 }
 
-/// The bound a test compares the counter with: a constant, or a register that holds an int at the test. A register the
-/// head loads is a captured bound, which must not be written in the span (`uncaptured`).
+/// The bound a test compares the counter with: a constant, or a register that holds an int at the test.
 fn bound_of(
     cx: &Context<'_>,
     code: &[WideInstruction],
     state: &[Val],
-    (head, latch): (usize, usize),
     test: usize,
 ) -> Option<Bound> {
     let operand = code[test].operand_c();
     let Some(bound) = operand.register_index() else {
-        return Some(Bound::Constant(singleton(&kinds::operand(cx, state, operand).ok()?)?));
+        return Some(Bound::Constant(singleton(
+            &kinds::operand(cx, state, operand).ok()?,
+        )?));
     };
     state.get(usize::from(bound))?.range()?;
-    let captured = loaded_by_head(code, (head, test), bound);
-    (!captured || uncaptured((head, latch), code)).then_some(Bound::Register(bound))
+    Some(Bound::Register(bound))
 }
 
 /// Whether the head's loads before `test` run in order: no instruction of the span jumps into them past their first.
 fn in_order((head, latch): (usize, usize), test: usize, code: &[WideInstruction]) -> bool {
     (head..=latch).all(|pc| {
-        loop_forms::successors(pc, code[pc]).iter().all(|&next| {
-            !(head + 1..=test).contains(&next) || (next == pc + 1 && pc < test)
-        })
+        loop_forms::successors(pc, code[pc])
+            .iter()
+            .all(|&next| !(head + 1..=test).contains(&next) || (next == pc + 1 && pc < test))
     })
 }
 
@@ -344,7 +362,10 @@ fn access(
     let state = states.get(pc)?.as_deref()?;
     let array = instruction.register_b();
     let key = instruction.operand_c().register_index()?;
-    if !matches!(state.get(usize::from(array)), Some(Val::Array(..) | Val::Arrays(_))) {
+    if !matches!(
+        state.get(usize::from(array)),
+        Some(Val::Array(..) | Val::Arrays(_))
+    ) {
         return None;
     }
     state.get(usize::from(key))?.range()?;

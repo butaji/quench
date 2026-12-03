@@ -4,8 +4,8 @@
 //! go to the same blocks, where the variables they define merge through SSA.
 use super::emit::Emitter;
 use super::loop_version::Version;
-use quench_layers::engine::closed_code::ir;
 use quench_layers::engine::closed_code::frontend::FunctionBuilder;
+use quench_layers::engine::closed_code::ir;
 
 /// A versioned loop as the emitter holds it: its version, its guard block, and the fast copy's block of each pc of its
 /// span (`pc - head`, where the checked copy has a block).
@@ -20,6 +20,21 @@ impl Copy {
     fn contains(&self, pc: usize) -> bool {
         (self.version.head..=self.version.latch).contains(&pc)
     }
+
+    /// The fast copy's block the edge to `pc` of the span enters. A back edge to the head enters past the head's captured
+    /// loads (`entry`): the guard ran them once, and the fast copy reads their values.
+    fn fast_at(&self, pc: usize) -> Option<ir::Block> {
+        if pc == self.version.head {
+            self.entry()
+        } else {
+            self.fast[pc - self.version.head]
+        }
+    }
+
+    /// The fast copy's first block past the head's captured loads, where the guard branches to it.
+    pub(super) fn entry(&self) -> Option<ir::Block> {
+        self.fast[self.version.counter.test - self.version.head]
+    }
 }
 
 /// The copies of the versions. A version whose head's loads (before its test) hold a block is dropped: the guard runs those
@@ -33,8 +48,11 @@ pub(super) fn build(
         .into_iter()
         .filter(|version| (version.head + 1..=version.counter.test).all(|pc| blocks[pc].is_none()))
         .map(|version| {
+            let test = version.counter.test;
             let fast = (version.head..=version.latch)
-                .map(|pc| blocks[pc].map(|_| b.create_block()))
+                .map(|pc| {
+                    (pc == test || (pc > test && blocks[pc].is_some())).then(|| b.create_block())
+                })
                 .collect();
             Copy {
                 guard: b.create_block(),
@@ -53,7 +71,7 @@ impl Emitter<'_, '_> {
         if let (Some(active), Some(from)) = (self.active, from) {
             let copy = &self.copies[active];
             if copy.contains(from) && copy.contains(to) {
-                return copy.fast[to - copy.version.head];
+                return copy.fast_at(to);
             }
         }
         let entered = self.copies.iter().find(|copy| copy.version.head == to);
@@ -81,11 +99,18 @@ impl Emitter<'_, '_> {
 
     /// Emits the fast copy of the copy `copy`'s span, then its guard.
     pub(super) fn emit_copy(&mut self, copy: usize) -> Result<(), String> {
-        let (head, latch) = (self.copies[copy].version.head, self.copies[copy].version.latch);
+        let (head, latch) = (
+            self.copies[copy].version.head,
+            self.copies[copy].version.latch,
+        );
         self.active = Some(copy);
         self.skipped = None;
+        let test = self.copies[copy].version.counter.test;
         for pc in head..=latch {
-            if self.kinds.states[pc].is_none() || self.skipped == Some(pc) {
+            if self.kinds.states[pc].is_none()
+                || self.skipped == Some(pc)
+                || (head..test).contains(&pc)
+            {
                 continue;
             }
             if let Some(block) = self.copies[copy].fast[pc - head] {

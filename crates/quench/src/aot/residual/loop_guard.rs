@@ -3,17 +3,22 @@
 //! base's values there, the bound's last value (`bound + adjust`), and the array's length. A guard holds over every
 //! iteration, so the fast copy needs no test per access; where one fails, the checked copy runs.
 use super::emit::{Emitter, Held};
+use super::heap;
 use super::kinds::{RANK_INT32, Val};
 use super::loop_access::Bound;
-use super::heap;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 
 impl Emitter<'_, '_> {
     /// Emits the guard of the copy `copy`: the head's loads, the test, and the branch to the fast or checked head.
     pub(super) fn emit_guard(&mut self, copy: usize) -> Result<(), String> {
         let guard = self.copies[copy].guard;
-        let (head, test) = (self.copies[copy].version.head, self.copies[copy].version.counter.test);
-        let fast = self.copies[copy].fast[0].ok_or("a loop head no fast block reaches")?;
+        let (head, test) = (
+            self.copies[copy].version.head,
+            self.copies[copy].version.counter.test,
+        );
+        let fast = self.copies[copy]
+            .entry()
+            .ok_or("a loop head no fast block reaches")?;
         let checked = self.blocks[head].ok_or("a loop head no block reaches")?;
         self.b.switch_to_block(guard);
         for pc in head..test {
