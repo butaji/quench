@@ -273,6 +273,7 @@ fn held_kinds<'a>(
 /// takes. A group with a member no `push` or `new Array(n)` grows is left as it is: a union of it declines where it is
 /// read (`union_site`).
 pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts) {
+    if facts.grown(( 1, 2)).is_some() { eprintln!("DBG link_arrays grown12={:?}", facts.grown((1, 2))); }
     let held = held_kinds(functions, facts).chain(facts.grown.iter().map(|(_, kind)| kind));
     let unions: Vec<Vec<(u32, u32)>> = held
         .filter_map(|kind| match kind {

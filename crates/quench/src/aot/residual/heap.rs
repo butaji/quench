@@ -264,6 +264,7 @@ impl Facts {
 
     /// Joins `value` into the values the array literal at `site` grows by.
     pub(super) fn push(&mut self, site: (u32, u32), value: &Val) {
+        if site == (1, 2) { eprintln!("DBG heap push {value:?} before={:?}", self.grown(site)); }
         match self.grown.iter_mut().find(|(at, _)| *at == site) {
             Some((_, kind)) => *kind = kind.join(value),
             None => self.grown.push((site, value.clone())),
@@ -280,6 +281,7 @@ impl Facts {
 
     /// Sets the kind of every value the growing array at `site` holds (`union::link_arrays`).
     pub(super) fn set_grown(&mut self, site: (u32, u32), kind: &Val) {
+        if site == (1, 2) { eprintln!("DBG set_grown {site:?} {kind:?} before={:?}", self.grown(site)); }
         if let Some((_, value)) = self.grown.iter_mut().find(|(at, _)| *at == site) {
             *value = kind.clone();
         }

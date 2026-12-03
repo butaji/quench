@@ -325,6 +325,13 @@ impl Emitter<'_, '_> {
             method_sites: &[],
         };
         let plans = self.plans(pc, state, instruction)?;
+        // A capture store into a slot every store fills with a whole value (`SlotAt::Known`, `heap_emit::slot_plan`)
+        // writes nothing at run time: its reads fold to that value, and the value is no word to hold.
+        if matches!(plans.slot, Some(closed::SlotAt::Known))
+            && instruction.op().traits().has(Traits::CAPTURE_STORE)
+        {
+            return self.jump(pc, pc + 1).map(|()| true);
+        }
         let record = self.statics(state, instruction)?;
         let converted = self.converted_store(state, instruction)?;
         let after = self.after(pc)?;
@@ -345,7 +352,8 @@ impl Emitter<'_, '_> {
             loose,
         };
         let stepped =
-            closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| {
+            closed::step(self.b, &mut homes, plans, instruction, context).map_err(|e| {
+                eprintln!("DBG residue fn={} pc={pc} op={:?} a={:?} b={:?} c={:?} err={e:?}", self.index, instruction.op(), state.get(usize::from(instruction.register_a())), state.get(usize::from(instruction.register_b())), state.get(usize::from(instruction.register_c())));
                 format!(
                     "a {} row that leaves residue on its facts (function {} pc {pc})",
                     quench_runtime::bytecode::Op::NAMES[instruction.op() as usize],
