@@ -24,6 +24,10 @@ pub(super) struct Bodies {
     registers: Vec<u16>,
     /// Per function and instruction, whether every use of its integer value truncates (`aot_facts::truncated`).
     truncated: Vec<Vec<bool>>,
+    /// Per function, the captures its code reads or writes (`heap::captures`), kept with the code they come from.
+    captures: Vec<Vec<(u16, u16)>>,
+    /// Per function, the fields of `this` its code reads or writes by name (`heap::this_fields`), sorted.
+    this_fields: Vec<Vec<u32>>,
     /// Per function, the local slots initialized before every read (`bytecode::Initialized`), proven at the edge
     /// on its own instructions; an unfolding adds no local access (`unfold` declines a callee with locals), so
     /// the fact holds of its unfolded body too.
@@ -84,6 +88,7 @@ impl Bodies {
             }
             at += 1;
         }
+        let (captures, this_fields) = indexed(&code);
         let functions = origin.iter().map(|index| *index as usize);
         Self {
             origin: origin.clone(),
@@ -92,6 +97,8 @@ impl Bodies {
             exposes_calls: false,
             literals: literals(&code),
             truncated: code.iter().map(|code| truncated(code)).collect(),
+            captures,
+            this_fields,
             initialized: functions
                 .clone()
                 .map(|index| {
@@ -141,6 +148,16 @@ impl Bodies {
 
     pub(super) fn code(&self, function: u32) -> &[WideInstruction] {
         &self.code[function as usize]
+    }
+
+    /// The captures `function`'s code reads or writes, as (depth, slot), each once, in order (`heap::captures`).
+    pub(super) fn captures(&self, function: u32) -> &[(u16, u16)] {
+        &self.captures[function as usize]
+    }
+
+    /// The fields of `this` `function`'s code reads or writes by name, sorted (`heap::this_fields`).
+    pub(super) fn this_fields(&self, function: u32) -> &[u32] {
+        &self.this_fields[function as usize]
     }
 
     /// Whether every use of the integer value the instruction at `pc` of `function` defines applies ToInt32.
@@ -217,6 +234,7 @@ impl Bodies {
         }
         if any {
             bodies.truncated = bodies.code.iter().map(|code| truncated(code)).collect();
+            (bodies.captures, bodies.this_fields) = indexed(&bodies.code);
         }
         any.then_some(bodies)
     }
@@ -239,6 +257,8 @@ impl Bodies {
             }
             if let Some((code, registers, exposes)) = splice(program, analysis, &facts, function) {
                 bodies.truncated[function as usize] = truncated(&code);
+                bodies.captures[function as usize] = super::heap::captures(&code);
+                bodies.this_fields[function as usize] = super::heap::this_fields(&code);
                 bodies.code[function as usize] = code;
                 bodies.registers[function as usize] = registers;
                 bodies.exposes_calls |= exposes;
@@ -248,6 +268,13 @@ impl Bodies {
         bodies.literals = literals(&bodies.code);
         any.then_some(bodies)
     }
+}
+
+/// Each function's captures and `this` fields (`heap::captures`, `heap::this_fields`), of its `code`.
+fn indexed(code: &[Vec<WideInstruction>]) -> (Vec<Vec<(u16, u16)>>, Vec<Vec<u32>>) {
+    code.iter()
+        .map(|code| (super::heap::captures(code), super::heap::this_fields(code)))
+        .unzip()
 }
 
 /// `code`, a copy's instructions, with each closure it makes made of a copy of that closure's function, appended to

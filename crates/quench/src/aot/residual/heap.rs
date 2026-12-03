@@ -357,8 +357,7 @@ pub(super) fn captures(code: &[WideInstruction]) -> Vec<(u16, u16)> {
 /// this activation (`Val::Top` where a call since may have written it): a read forwards it, so what a comparison
 /// proved of the value read (an index below a length) holds at the next read of the same capture.
 pub(super) fn capture_home(cx: &Context<'_>, instruction: WideInstruction) -> Option<usize> {
-    let code = cx.bodies.code(cx.function);
-    let at = captures(code).iter().position(|capture| {
+    let at = cx.bodies.captures(cx.function).iter().position(|capture| {
         *capture == (instruction.capture_depth(), instruction.capture_slot())
     })?;
     Some(cx.registers + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals) + at)
@@ -446,13 +445,10 @@ pub(super) fn called_out(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts)
     let Some(class) = this_class(cx) else {
         return;
     };
-    for (at, atom) in this_fields(cx.bodies.code(cx.function))
-        .into_iter()
-        .enumerate()
-    {
+    for (at, atom) in cx.bodies.this_fields(cx.function).iter().enumerate() {
         if let Some(home) = state.get_mut(field_homes(cx) + 2 * at) {
             *home = facts
-                .field(class, atom)
+                .field(class, *atom)
                 .map_or(Val::Unset, |(_, kind)| kind.clone());
         }
     }
@@ -497,10 +493,9 @@ fn this_class(cx: &Context<'_>) -> Option<u32> {
 
 /// The first home past the captures' (`capture_home`).
 fn field_homes(cx: &Context<'_>) -> usize {
-    let code = cx.bodies.code(cx.function);
     cx.registers
         + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals)
-        + captures(code).len()
+        + cx.bodies.captures(cx.function).len()
 }
 
 /// The home where the analysis keeps what field `atom` of `this` holds in this activation: at entry and after a call,
@@ -511,22 +506,24 @@ fn field_homes(cx: &Context<'_>) -> usize {
 /// bound before the wrap) is no value of the heap's.
 pub(super) fn this_home(cx: &Context<'_>, atom: u32) -> Option<usize> {
     this_class(cx)?;
-    let at = this_fields(cx.bodies.code(cx.function))
+    let at = cx
+        .bodies
+        .this_fields(cx.function)
         .iter()
         .position(|field| *field == atom)?;
     Some(field_homes(cx) + 2 * at)
 }
 
 /// The homes of `this`'s fields a function's entry starts with: each field's kind in the heap, not yet stored.
-pub(super) fn entry_fields(facts: &Facts, this: &Val, code: &[WideInstruction]) -> Vec<Val> {
+pub(super) fn entry_fields(facts: &Facts, this: &Val, fields: &[u32]) -> Vec<Val> {
     let Val::Object(class) = this else {
         return Vec::new();
     };
-    this_fields(code)
-        .into_iter()
+    fields
+        .iter()
         .flat_map(|atom| {
             let kind = facts
-                .field(*class, atom)
+                .field(*class, *atom)
                 .map_or(Val::Unset, |(_, kind)| kind.clone());
             [kind, Val::Unset]
         })
@@ -539,13 +536,10 @@ pub(super) fn publish(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts) {
         return;
     };
     let start = field_homes(cx);
-    for (at, atom) in this_fields(cx.bodies.code(cx.function))
-        .into_iter()
-        .enumerate()
-    {
+    for (at, atom) in cx.bodies.this_fields(cx.function).iter().enumerate() {
         let home = start + 2 * at;
         if state.get(home + 1) == Some(&Val::Bool(true)) {
-            facts.store_field(class, atom, &state[home]);
+            facts.store_field(class, *atom, &state[home]);
             state[home + 1] = Val::Unset;
         }
     }

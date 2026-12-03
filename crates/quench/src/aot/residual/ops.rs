@@ -2,6 +2,7 @@
 //! kinds, which the lowering emits by the same rules (`lower`).
 use super::builtins;
 use std::borrow::Cow;
+use std::sync::LazyLock;
 use super::kinds::{
     Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
@@ -531,11 +532,19 @@ const MATH_EDGES: [(Native, super::lower::Edge); 2] = [
     (Native::MathPow, super::lower::Edge::MathPow),
 ];
 
+/// The rows of the intrinsic `Math` (`math_function_rows`), read once: a lookup by name or native scans them.
+static MATH_ROWS: LazyLock<Vec<(&'static str, Native, u8)>> =
+    LazyLock::new(|| math_function_rows().collect());
+
 /// The edge row `Math` function `native` calls, and how many Numbers it reads.
 pub(super) fn math_edge(native: Native) -> Option<(super::lower::Edge, usize)> {
-    let (_, edge) = MATH_EDGES.iter().find(|(function, _)| *function == native)?;
-    let (.., reads) = math_function_rows().find(|(_, function, _)| *function == native)?;
-    Some((*edge, usize::from(reads)))
+    let (_, edge) = MATH_EDGES
+        .iter()
+        .find(|(function, _)| *function == native)?;
+    let (.., reads) = MATH_ROWS
+        .iter()
+        .find(|(_, function, _)| *function == native)?;
+    Some((*edge, usize::from(*reads)))
 }
 
 /// The value properties of the intrinsic `Math` (non-writable, non-configurable): Numbers the build holds.
@@ -573,7 +582,7 @@ pub(super) fn math_intrinsic(name: &str) -> Option<Val> {
     if MATH_CONSTANTS.iter().any(|(constant, _)| *constant == name) {
         return Some(Val::Number);
     }
-    let (_, native, _) = math_function_rows().find(|(function, ..)| *function == name)?;
+    let &(_, native, _) = MATH_ROWS.iter().find(|(function, ..)| *function == name)?;
     if math_edge(native).is_some() {
         return Some(Val::MathFunction(native));
     }

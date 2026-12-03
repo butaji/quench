@@ -1343,9 +1343,16 @@ fn solve(
     };
     let mut entry = vec![Val::Undefined; registers + usize::from(function.locals)];
     // Past the locals, what each capture last read or wrote (`heap::capture_home`): nothing known at entry.
-    entry.resize(entry.len() + super::heap::captures(code).len(), Val::Top);
+    entry.resize(
+        entry.len() + cx.bodies.captures(cx.function).len(),
+        Val::Top,
+    );
     // Past the captures, what each field of `this` holds and whether this activation stored it (`heap::this_home`).
-    entry.extend(super::heap::entry_fields(facts, &current.this, code));
+    entry.extend(super::heap::entry_fields(
+        facts,
+        &current.this,
+        cx.bodies.this_fields(cx.function),
+    ));
     for (slot, param) in entry.iter_mut().zip(params) {
         *slot = param.clone();
     }
