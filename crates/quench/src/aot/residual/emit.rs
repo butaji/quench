@@ -1249,6 +1249,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             },
         };
         if self.module.analysis.facts.grown(site) != Some(&Val::Str) {
+            eprintln!("DBG join site={site:?} grown={:?}", self.module.analysis.facts.grown(site));
             return Err("a join of an array of no strings".into());
         }
         let Held::Pointer(array) =

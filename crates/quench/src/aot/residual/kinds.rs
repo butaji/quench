@@ -926,6 +926,19 @@ fn unfold_rounds(program: &ResidualProgram, mut solved: Analysis) -> Analysis {
     solved
 }
 
+/// Unsets the parameters and `this` of each function but the entry that no call of the round targets: a call that a
+/// split moved to a copy no longer joins into it, so its join holds no stale kind. A function with calls keeps its
+/// joins (`enter`), which only grow.
+fn reset_uncalled(functions: &mut [Option<FunctionKinds>], entry: u32, called: &[u32]) {
+    for (index, slot) in functions.iter_mut().enumerate() {
+        let uncalled = index != entry as usize && !called.contains(&(index as u32));
+        if let (true, Some(known)) = (uncalled, slot.as_mut()) {
+            known.params = vec![Val::Unset; known.params.len()];
+            known.this = Val::Unset;
+        }
+    }
+}
+
 /// The kinds of `program` with its functions' instructions `bodies`.
 fn analyze_bodies(
     program: &ResidualProgram,
@@ -943,7 +956,7 @@ fn analyze_bodies(
             calls: Vec::new(),
             facts: facts.clone(),
         };
-        let mut changed = false;
+        let prior = functions.clone();
         for index in 0..functions.len() {
             let Some(current) = functions[index].clone() else {
                 continue;
@@ -956,12 +969,14 @@ fn analyze_bodies(
                 &facts,
                 &mut out,
             )?;
-            changed |= solved != current;
             functions[index] = Some(solved);
         }
+        let called: Vec<u32> = out.calls.iter().map(|call| call.0).collect();
         for call in out.calls {
-            changed |= enter(&mut functions, call, (program, &bodies), splits, round < EXACT_ARGUMENT_ROUNDS)?;
+            enter(&mut functions, call, (program, &bodies), splits, round < EXACT_ARGUMENT_ROUNDS)?;
         }
+        reset_uncalled(&mut functions, entry, &called);
+        let mut changed = functions != prior;
         super::union::link_arrays(&functions, &mut out.facts);
         changed |= out.facts != facts;
         facts = out.facts;

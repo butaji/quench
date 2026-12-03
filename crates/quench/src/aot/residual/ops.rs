@@ -1283,6 +1283,7 @@ pub(super) fn call(
         // A push appends one value the array's words hold (a number or a pointer) to an array literal of no
         // elements, and answers its new length.
         Val::Push(site) => {
+            eprintln!("DBG push site={site:?} args={arguments:?}");
             let [value] = arguments.as_slice() else {
                 return Err("a push of other than one value".into());
             };
