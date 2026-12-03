@@ -246,6 +246,7 @@ pub(crate) mod forced_miss {
 /// The closed-world projection: staged rows over an AOT image's Static facts.
 pub mod closed;
 pub mod closed_code;
+pub mod closed_math;
 pub(crate) mod object_slots;
 pub(crate) mod regions;
 pub(crate) use object_slots::NativeFieldLoad;

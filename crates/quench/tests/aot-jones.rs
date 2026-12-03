@@ -1,0 +1,133 @@
+//! The Typed-Jones gate of `quench compile`: a program that is not pure is refused by default,
+//! and `--engine-fallback` builds it as an engine image.
+use std::{fs, path::PathBuf, process::Command};
+
+/// A fresh directory for one test's files.
+fn directory(name: &str) -> PathBuf {
+    let directory = std::env::temp_dir().join(format!("quench-jones-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).unwrap();
+    directory
+}
+
+/// The report `compile` wrote to `path`.
+fn report(path: &PathBuf) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+/// A program the residual compiler declines: it calls the `JSON` global, which it does not lower.
+const DECLINED: &str = "console.log(JSON.parse(process.argv[2] || '1'));\n";
+
+#[test]
+fn declined_program_is_refused_without_output() {
+    let directory = directory("refused");
+    let entry = directory.join("entry.js");
+    let output = directory.join("program");
+    let report_path = directory.join("report.json");
+    fs::write(&entry, DECLINED).unwrap();
+    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&output)
+        .arg("--report")
+        .arg(&report_path)
+        .output()
+        .unwrap();
+    assert!(!compile.status.success());
+    let stderr = String::from_utf8_lossy(&compile.stderr);
+    assert!(stderr.contains("not Typed-Jones-pure"), "{stderr}");
+    assert!(stderr.contains("residual declined"), "{stderr}");
+    assert!(!output.exists());
+    let report = report(&report_path);
+    assert_eq!(report["status"], "refused");
+    assert!(
+        report["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.starts_with("residual declined: ")),
+        "{}",
+        report["reason"]
+    );
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn engine_fallback_builds_the_declined_program() {
+    let directory = directory("fallback");
+    let entry = directory.join("entry.js");
+    let output = directory.join("program");
+    let report_path = directory.join("report.json");
+    fs::write(&entry, DECLINED).unwrap();
+    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&output)
+        .arg("--report")
+        .arg(&report_path)
+        .args(["--engine-fallback", "--profile", "experiment"])
+        .output()
+        .unwrap();
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    assert!(output.exists());
+    let report = report(&report_path);
+    assert_eq!(report["status"], "compiled");
+    assert_eq!(report["execution_mode"], "native_only");
+    assert_eq!(report["engine_fallback"]["requested"], true);
+    assert!(
+        report["engine_fallback"]["declined"]
+            .as_str()
+            .is_some_and(|reason| reason.starts_with("residual declined: ")),
+        "{}",
+        report["engine_fallback"]
+    );
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn pure_richards_program_writes_its_image() {
+    let directory = directory("richards");
+    let entry = directory.join("richards.js");
+    let output = directory.join("richards");
+    let report_path = directory.join("report.json");
+    fs::write(&entry, richards_program()).unwrap();
+    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&output)
+        .arg("--report")
+        .arg(&report_path)
+        .output()
+        .unwrap();
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    assert!(output.exists());
+    let report = report(&report_path);
+    assert_eq!(report["status"], "compiled");
+    assert!(
+        matches!(report["execution_mode"].as_str(), Some("replay" | "residual")),
+        "{}",
+        report["execution_mode"]
+    );
+    fs::remove_dir_all(directory).unwrap();
+}
+
+/// The richards benchmark as one program: the suite's base, the benchmark, and the stock runner.
+fn richards_program() -> String {
+    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../quench-bench/js-engine-benchmark/v8-v7");
+    let runner = "var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(n+\": \"+s)},NotifyError:function(n,e){r.push(\"ERR \"+n+\" \"+e)},NotifyScore:function(s){r.push(\"Score \"+s)}});console.log(r.join(\"\\n\"));\n";
+    [
+        fs::read_to_string(format!("{suite}/base.js")).unwrap(),
+        fs::read_to_string(format!("{suite}/richards.js")).unwrap(),
+        runner.to_owned(),
+    ]
+    .concat()
+}

@@ -4,7 +4,9 @@
 //! kind joined over every store to it. A function that hands no object to its caller owns the
 //! objects it allocates, which die when it returns (`mark_regions`).
 use super::kinds::{Call, Context, FunctionKinds, Intrinsic, Val, operand, register};
+use super::trails::{self, LeTable};
 use oxc_ast::ast::BinaryOperator as B;
+use quench_runtime::typed_ir::IntRange;
 use quench_runtime::bytecode::{ConstructArguments, Op, Traits, WideInstruction};
 
 /// The bytes of an object field: a word, whatever its kind (the sealed record rows' own).
@@ -46,6 +48,9 @@ pub(super) struct Facts {
     /// its words are a record of its length, its values' address and their capacity (`GROWN_*`), the values a word
     /// each, which the push edge grows.
     pub(super) grown: Vec<((u32, u32), Val)>,
+    /// Each growing array a `pop` shrinks, by its site: its length may fall, so no comparison bounds an index below
+    /// it for a later read (`ops::bounded`), and a read tests its key against the length word.
+    pub(super) popped: Vec<(u32, u32)>,
     /// Each array literal an indexed store (`SetIndex`) writes after its definitions, by its site: its elements
     /// are joined over those stores too, so no read keeps one in a variable (`Emitter::element_key`).
     pub(super) stored: Vec<(u32, u32)>,
@@ -85,6 +90,7 @@ impl Facts {
             statics: vec![Vec::new(); functions + super::ops::INTRINSICS.len() + 1],
             grown: Vec::new(),
             stored: Vec::new(),
+            popped: Vec::new(),
             sized: Vec::new(),
             boxed: vec![false; functions],
             entry,
@@ -270,6 +276,13 @@ impl Facts {
             .iter()
             .find(|(at, _)| *at == site)
             .map(|(_, kind)| kind)
+    }
+
+    /// Sets the kind of every value the growing array at `site` holds (`union::link_arrays`).
+    pub(super) fn set_grown(&mut self, site: (u32, u32), kind: &Val) {
+        if let Some((_, value)) = self.grown.iter_mut().find(|(at, _)| *at == site) {
+            *value = kind.clone();
+        }
     }
 
     /// The kind of every value of the array literal at `site`: those a push grows it by, or its elements joined.
@@ -558,6 +571,26 @@ pub(super) fn forwarded(cx: &Context<'_>, state: &mut [Val], atom: u32, heap: Va
     }
 }
 
+/// Records the `length` holes of `new Array(length)` at `site`, each `undefined` until a store fills it
+/// (`Facts::sized`, `Facts::arrays`).
+fn sized_holes(facts: &mut Facts, site: (u32, u32), length: usize) -> Result<(), String> {
+    if !facts.sized.contains(&(site, length)) {
+        facts.sized.push((site, length));
+    }
+    let elements = match facts.arrays.iter_mut().find(|(at, _)| *at == site) {
+        Some((_, elements)) => elements,
+        None => {
+            facts.arrays.push((site, Vec::new()));
+            &mut facts.arrays.last_mut().ok_or("no array")?.1
+        }
+    };
+    elements.resize(length.max(elements.len()), Val::Unset);
+    for element in elements.iter_mut() {
+        *element = element.join(&Val::Undefined);
+    }
+    Ok(())
+}
+
 /// The object a construction of a known closure builds; the construction calls the closure
 /// with the object as its `this`.
 pub(super) fn construct(
@@ -570,8 +603,10 @@ pub(super) fn construct(
     let ConstructArguments::Registers(window) = instruction.construct_arguments() else {
         return Err("a construction with spread arguments".into());
     };
-    let class = match register(state, instruction.register_b())? {
-        Val::Closure(class) => class,
+    // A plain closure's construction site can take a copy of its constructor, as its call site can (`ops::call`).
+    let (class, site) = match register(state, instruction.register_b())? {
+        Val::Closure(class) => (class, Some((cx.function, pc as u32))),
+        Val::Bound(class) => (class, None),
         // `new Date()`: a Date of the time the clock edge reads (`lower::Edge::TimeValue`).
         Val::Constructor(Intrinsic::Date) if window.count == 0 => return Ok(Val::Date),
         // `new Array()` and `new Object()` are the literals `[]` and `{}` of the construction's site.
@@ -582,24 +617,15 @@ pub(super) fn construct(
         // fills it: a fixed count of words, as `[,,]`'s.
         Val::Constructor(Intrinsic::Array) if window.count == 1 => {
             let site = (cx.function, pc as u32);
-            let length = match register(state, window.base)? {
-                Val::Int(range) if range.min == range.max && range.min >= 0 => range.min as usize,
+            match register(state, window.base)? {
+                Val::Int(range) if range.min == range.max && range.min >= 0 => {
+                    sized_holes(facts, site, range.min as usize)?;
+                }
+                // An n the build bounds but does not know: a growing array of n holes, whose record takes n at run
+                // time (`heap_emit::construct`).
+                Val::Int(range) if range.min >= 0 => facts.push(site, &Val::Undefined),
                 Val::Unset => return Ok(Val::Unset),
                 other => return Err(format!("new Array of {other:?}")),
-            };
-            if !facts.sized.contains(&(site, length)) {
-                facts.sized.push((site, length));
-            }
-            let elements = match facts.arrays.iter_mut().find(|(at, _)| *at == site) {
-                Some((_, elements)) => elements,
-                None => {
-                    facts.arrays.push((site, Vec::new()));
-                    &mut facts.arrays.last_mut().ok_or("no array")?.1
-                }
-            };
-            elements.resize(length.max(elements.len()), Val::Unset);
-            for element in elements.iter_mut() {
-                *element = element.join(&Val::Undefined);
             }
             return Ok(Val::Array(site.0, site.1));
         }
@@ -621,12 +647,15 @@ pub(super) fn construct(
                 .map(Val::Object)
                 .ok_or_else(|| "an object construction at no site".into());
         }
+        // A constructor no round has solved yet: its object follows in a later round.
+        Val::Unset => return Ok(Val::Unset),
         callee => return Err(format!("a construction of {callee:?}")),
     };
     let arguments = (0..window.count)
         .map(|at| register(state, window.base + at))
         .collect::<Result<Vec<_>, _>>()?;
-    calls.push((class, arguments, Val::Object(class), None));
+    let body = cx.bodies.callee(cx.function, pc, class);
+    calls.push((body, arguments, Val::Object(class), site));
     Ok(Val::Object(class))
 }
 
@@ -804,10 +833,20 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
                 )
             })
         }
+        // A union of growing arrays' length is any member's record's length word, an int32 at least 0 (no bound of one
+        // member's length holds for another's, so it is not a `Length`).
+        Val::Arrays(sites) => match cx.program.atoms.get(atom as usize) {
+            Some("length") => {
+                super::union::union_site(cx.facts, sites)?;
+                Ok(Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL)))
+            }
+            name => Err(format!("the field {name:?} of a union of arrays")),
+        },
         // An array literal's length, and its `push`, a Static method of the array.
         Val::Array(function, pc) => match cx.program.atoms.get(atom as usize) {
             Some("length") => Ok(Val::Length((*function, *pc))),
             Some("push") => Ok(Val::Push((*function, *pc))),
+            Some("pop") => Ok(Val::Pop((*function, *pc))),
             Some("join") => Ok(Val::Join((*function, *pc))),
             name => Err(format!("the field {name:?} of an array")),
         },
@@ -858,6 +897,7 @@ pub(super) fn define_element(
 pub(super) fn store_element(
     cx: &Context<'_>,
     state: &[Val],
+    rels: &LeTable,
     instruction: WideInstruction,
     facts: &mut Facts,
 ) -> Result<(), String> {
@@ -865,21 +905,56 @@ pub(super) fn store_element(
     if matches!(value, Val::Method(_)) {
         return Err("an element store of a union's method".into());
     }
-    let site = match register(state, instruction.register_b())? {
-        Val::Array(function, pc) => (function, pc),
+    let (site, shared) = match register(state, instruction.register_b())? {
+        Val::Array(function, pc) => ((function, pc), false),
+        Val::Arrays(sites) => (super::union::union_site(facts, &sites)?, true),
         // A base no round has solved yet stores nothing so far.
         Val::Unset => return Ok(()),
         other => return Err(format!("an element store into {other:?}")),
     };
-    if facts.grown(site).is_some() {
-        return Err("an element store into an array literal a push grows".into());
+    // A store into a growing array (or a literal of no elements, which a store grows as a push does) joins its value
+    // into the array's values; at a key no comparison bounded below its length, it may land past the end, whose edge
+    // grows the array with holes (`Edge::ArrayReserve`), each `undefined`.
+    let empty = facts.element(site, 0).is_none() && !facts.sized.iter().any(|(at, _)| *at == site);
+    if facts.grown(site).is_some() || empty {
+        let key = instruction.register_c();
+        let past = match register(state, key)? {
+            Val::Unset => return Ok(()),
+            _ if !shared && trails::in_bounds(state, rels, key, site) => false,
+            Val::Int(range) if range.min >= 0 => true,
+            other => {
+                return Err(format!(
+                    "an element store into a growing array at {other:?}"
+                ));
+            }
+        };
+        let value = match value {
+            value if value.string() || value.held_bytes() => Val::Str,
+            value => value,
+        };
+        // A number past the end joins the holes it grows with, `undefined`: the values are then a `NumberOptional`.
+        if past && !(value.is_pointer() || value == Val::Unset || value.numeric_or_undefined()) {
+            return Err(format!("a store of {value:?} past a growing array's end"));
+        }
+        if !value.numeric_or_undefined() && !value.is_pointer() && value != Val::Unset {
+            return Err(format!(
+                "an element store of {value:?} into a growing array"
+            ));
+        }
+        facts.push(site, &value);
+        if past {
+            facts.push(site, &Val::Undefined);
+        }
+        return Ok(());
     }
     // This round's facts: a `new Array(n)` the same round constructs is already sized there.
     let length =
         literal_length(cx.bodies, facts, site).ok_or("an element store into no literal")?;
-    let (low, high) = match register(state, instruction.register_c())? {
+    let key = instruction.register_c();
+    let (low, high) = match register(state, key)? {
         Val::Unset => return Ok(()),
-        Val::Below(at, range) if at == site => {
+        kind if trails::in_bounds(state, rels, key, site) => {
+            let range = kind.range().ok_or("a bounded index of no range")?;
             (range.min.max(0) as usize, length.saturating_sub(1))
         }
         Val::Int(range) if range.min >= 0 && (range.max as i64) < length as i64 => {
@@ -910,6 +985,40 @@ pub(super) fn store_element(
     Ok(())
 }
 
+/// Joins the elements of the constant array `MakeConstArray` builds at `pc` into its site's elements: element `index`
+/// is the kind of program constant `constant + index` (`kinds::constant`), a boolean as its byte. A push-grown array
+/// keeps no literal's elements, as `define_element` refuses.
+pub(super) fn define_constants(
+    cx: &Context<'_>,
+    pc: usize,
+    (constant, count): (u32, u16),
+    facts: &mut Facts,
+) -> Result<(), String> {
+    let site = (cx.function, pc as u32);
+    if facts.grown(site).is_some() {
+        return Err("an element of an array literal a push grows".into());
+    }
+    let count = usize::from(count);
+    let elements = match facts.arrays.iter_mut().find(|(at, _)| *at == site) {
+        Some((_, elements)) => elements,
+        None => {
+            facts.arrays.push((site, Vec::new()));
+            &mut facts.arrays.last_mut().ok_or("no array")?.1
+        }
+    };
+    if elements.len() < count {
+        elements.resize(count, Val::Unset);
+    }
+    for (index, element) in elements.iter_mut().take(count).enumerate() {
+        let kind = match super::kinds::constant(cx.program, constant as usize + index) {
+            Val::Bool(_) => Val::Boolean,
+            kind => kind,
+        };
+        *element = element.join(&kind);
+    }
+    Ok(())
+}
+
 /// The count of words of the array literal or construction at `site`: a literal's elements, `new Array()`'s none,
 /// `new Array(n)`'s `n` holes (`Facts::sized`).
 pub(super) fn literal_length(
@@ -928,6 +1037,9 @@ pub(super) fn literal_length(
     }
     match quench_runtime::staged::Allocation::decode(*built, &[])? {
         (_, quench_runtime::staged::Allocation::Array { length, .. }) => Some(length as usize),
+        (_, quench_runtime::staged::Allocation::ConstArray { count, .. }) => {
+            Some(usize::from(count))
+        }
         _ => None,
     }
 }
@@ -1003,6 +1115,12 @@ pub(super) fn narrowed(
         return Some(state);
     }
     let operator = instruction.binary_operator_field();
+    let kind_of = |side| operand(cx, &state, side).unwrap_or(Val::Top);
+    let (left, right) = (kind_of(instruction.operand_b()), kind_of(instruction.operand_c()));
+    // A comparison the kinds decide takes its one edge: the jump is taken where the comparison is false.
+    if let Some(holds) = super::ops::decided_comparison(operator, &left, &right) {
+        return (holds != taken).then_some(state);
+    }
     let unequal = operator == B::Inequality as u32 || operator == B::StrictInequality as u32;
     let equal = operator == B::Equality as u32 || operator == B::StrictEquality as u32;
     if !unequal && !equal {

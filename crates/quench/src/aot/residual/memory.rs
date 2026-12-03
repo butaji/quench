@@ -75,8 +75,11 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
 
 /// The script `source` at `path` as its residual image, linked and sealed at `IMAGE_BASE`.
 fn build(source: &str, path: &str) -> Result<Mapping, String> {
-    let mut program = super::specialized_source(source, path)?;
-    let analysis = super::kinds::analyze(&mut program)?;
+    let module = crate::host::shared_vm::commonjs::source_kind(Path::new(path))?
+        == quench_runtime::SourceKind::Module;
+    let mut program = super::specialized_source(source, path, module)?;
+    // No build-time run proves standard input the sole pending source here (`strict::Outcome::Waits`).
+    let analysis = super::kinds::analyze(&mut program, false)?;
     let isa = quench_runtime::vm::jit_backend::target_isa().ok_or("no ISA for this processor")?;
     let (functions, records, sites, _) = lower::functions(&program, &analysis, path, &*isa)?;
     link(functions, records, sites, &*isa)

@@ -171,6 +171,23 @@ impl WideInstruction {
 macro_rules! layout_accessors {
     ($instruction:ty) => {
         impl $instruction {
+            pub(crate) fn effect(self) -> Effect {
+                let mut effect = self.op().effect();
+                if self.writes_current_this() {
+                    effect = effect.union(Effect::WRITES_HEAP);
+                }
+                if self.returns_from_frame() {
+                    effect = effect.union(Effect::CONTROL);
+                }
+                effect
+            }
+
+            /// Whether another program point could observe the instruction run: it writes the heap or may throw.
+            pub fn observable(self) -> bool {
+                let effect = self.effect();
+                effect.contains(Effect::WRITES_HEAP) || effect.contains(Effect::THROWS)
+            }
+
             pub fn field_value(self, field: InstructionField) -> u16 {
                 match field {
                     InstructionField::A => self.a(),
@@ -1152,17 +1169,6 @@ impl Instr {
         } else {
             packed as u32
         }
-    }
-
-    pub(crate) fn effect(self) -> Effect {
-        let mut effect = self.op().effect();
-        if self.writes_current_this() {
-            effect = effect.union(Effect::WRITES_HEAP);
-        }
-        if self.returns_from_frame() {
-            effect = effect.union(Effect::CONTROL);
-        }
-        effect
     }
 }
 

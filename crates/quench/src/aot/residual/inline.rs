@@ -1,0 +1,138 @@
+//! The inlining decision of the residual compiler (`bodies`): one table of the facts each function carries and a
+//! query over one call site's facts. The table is built once per round of the analysis from its solved kinds and
+//! bodies (structure of arrays, indexed by function); the query reads it per site and decides whether the call
+//! unfolds into its caller (`quench_runtime::bytecode::unfold`). The facts the analysis proved are the only inputs:
+//! a callee the call names (`Val::Closure`), its length, its catches, whether it lies on a cycle of the static call
+//! graph, and whether it reads `this`. Whether a call returns its value is the splicer's, not the decision's.
+use super::kinds::{Analysis, Val};
+use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::{FieldBase, FieldLookup, Op, ResidualProgram, Traits, WideInstruction};
+use quench_runtime::vm::tier_policy;
+
+/// The longest callee inlined, in bytecodes: the accessors and predicates whose call costs more than their work. The
+/// b-jit stitcher's bound (`Stitch::max_instructions`), the one value both tiers splice by.
+pub(super) const INLINE_MAX_BYTECODES: usize = tier_policy::STATIC_ROWS.stitch.max_instructions;
+
+/// The facts of every function a call site's decision reads, one column per fact.
+pub(super) struct CalleeFacts {
+    /// The body's length in bytecodes.
+    code_len: Vec<usize>,
+    /// Whether the callee catches nothing: its handlers' ranges name its own pcs, so its frame is its own.
+    handlers_empty: BitSet,
+    /// Whether the callee lies on a cycle of the static call graph, so unfolding it would not end.
+    recursive: BitSet,
+    /// Whether every instruction of the body unfolds (`unfolds`).
+    unfolds: BitSet,
+    /// Whether the body reads `this`, which the call's receiver must then be an object for.
+    reads_this: BitSet,
+}
+
+/// A call as the decision reads it: the closure it names (the one callee it can run) and whether its receiver is an
+/// object.
+pub(super) struct SiteFact {
+    pub(super) callee: u32,
+    pub(super) receiver_is_pointer: bool,
+}
+
+impl CalleeFacts {
+    /// The facts of `analysis`'s functions. The program's entry is never a callee: its frame is the program's own.
+    pub(super) fn of(program: &ResidualProgram, analysis: &Analysis) -> Self {
+        let count = analysis.bodies.count();
+        let graph = call_graph(analysis);
+        let code = |function: usize| analysis.bodies.code(function as u32);
+        Self {
+            code_len: (0..count).map(|function| code(function).len()).collect(),
+            handlers_empty: BitSet::from_fn(count, |function| {
+                let origin = analysis.bodies.origin(function as u32);
+                program.function(origin).handlers.is_empty()
+            }),
+            recursive: BitSet::from_fn(count, |function| on_cycle(&graph, function)),
+            unfolds: BitSet::from_fn(count, |function| {
+                function != analysis.entry as usize && unfolds(code(function))
+            }),
+            reads_this: BitSet::from_fn(count, |function| reads_this(code(function))),
+        }
+    }
+}
+
+/// Whether a call at a site unfolds into its caller: a callee it proves is one closure, which unfolds, catches nothing,
+/// is on no cycle, is short enough, and reads `this` only of an object receiver.
+pub(super) fn inlines(facts: &CalleeFacts, site: &SiteFact) -> bool {
+    let callee = site.callee as usize;
+    facts.unfolds.contains(callee)
+        && facts.handlers_empty.contains(callee)
+        && !facts.recursive.contains(callee)
+        && facts.code_len[callee] <= INLINE_MAX_BYTECODES
+        && (!facts.reads_this.contains(callee) || site.receiver_is_pointer)
+}
+
+/// The closure `instruction` calls where its state names one closure (`Val::Closure`), a call the decision can see.
+pub(super) fn closure_callee(instruction: WideInstruction, state: &[Val]) -> Option<u32> {
+    if instruction.op() != Op::Call {
+        return None;
+    }
+    match state.get(usize::from(instruction.register_b()))? {
+        Val::Closure(callee) => Some(*callee),
+        _ => None,
+    }
+}
+
+/// The static call graph of `analysis`: each function's callees among the reached calls that name one closure.
+fn call_graph(analysis: &Analysis) -> Vec<Vec<usize>> {
+    (0..analysis.bodies.count() as u32)
+        .map(|function| callees(analysis, function))
+        .collect()
+}
+
+fn callees(analysis: &Analysis, function: u32) -> Vec<usize> {
+    let Some(Some(kinds)) = analysis.functions.get(function as usize) else {
+        return Vec::new();
+    };
+    analysis
+        .bodies
+        .code(function)
+        .iter()
+        .zip(&kinds.states)
+        .filter_map(|(instruction, state)| {
+            closure_callee(*instruction, state.as_deref()?).map(|callee| callee as usize)
+        })
+        .collect()
+}
+
+/// Whether `start` reaches itself along `graph`.
+fn on_cycle(graph: &[Vec<usize>], start: usize) -> bool {
+    let mut seen = BitSet::new(graph.len());
+    let mut stack: Vec<usize> = graph[start].clone();
+    while let Some(next) = stack.pop() {
+        if next == start {
+            return true;
+        }
+        if seen.insert(next) {
+            stack.extend_from_slice(&graph[next]);
+        }
+    }
+    false
+}
+
+/// Whether every instruction of a body is one the unfolding renames: a `this` or named-field store (`this` and its
+/// stores, by their traits), and the inlinable ops other than a capture read (which needs the callee's environment).
+fn unfolds(code: &[WideInstruction]) -> bool {
+    code.iter().all(|instruction| {
+        let traits = instruction.op().traits();
+        traits.has(Traits::THIS_LEAF)
+            || traits.has(Traits::THIS_FIELD_STORE)
+            || traits.has(Traits::NAMED_FIELD_WRITE)
+            || traits.has(Traits::INLINABLE) && !traits.has(Traits::CAPTURE_LOAD)
+    })
+}
+
+/// Whether a body names `this`: a `this` read or `this` field store, or a field of the `this` base.
+fn reads_this(code: &[WideInstruction]) -> bool {
+    code.iter().any(|instruction| {
+        let traits = instruction.op().traits();
+        traits.has(Traits::THIS_LEAF) || traits.has(Traits::THIS_FIELD_STORE) || matches!(
+            instruction.field_lookup(),
+            Some(FieldLookup::Atom { base, .. }) if base == FieldBase::THIS
+        )
+    })
+}

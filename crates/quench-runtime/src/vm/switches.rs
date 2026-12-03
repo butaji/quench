@@ -73,6 +73,13 @@ pub(crate) fn profile_retain_bytecode() -> bool {
     *ON.get_or_init(|| named("QUENCH_PROFILE_RETAIN_BYTECODE"))
 }
 
+/// `QUENCH_KEEP_SYMBOLS`: an AOT image keeps its symbol table, unstripped by the strict link and by
+/// the staged image's offline symbol removal, so a profiler or debugger names the runtime's functions.
+pub fn keep_symbols() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| named("QUENCH_KEEP_SYMBOLS"))
+}
+
 /// `QUENCH_CLIF_CENSUS`: prints each lane lowering's CLIF per bytecode op (the CLIF-per-op budget).
 pub fn clif_census() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

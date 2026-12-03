@@ -236,6 +236,10 @@ pub(super) struct Data {
     cells: Vec<Option<u32>>,
     /// The record the image's site table fills (`sites`), once its functions are compiled.
     pub(super) sites: Option<u32>,
+    /// The global value of each record in the function `symbols_of` names (`symbol`): one per record and
+    /// function, so each use's address is the same instruction, which the optimizer merges.
+    symbols: Vec<Option<ir::GlobalValue>>,
+    symbols_of: Option<ir::UserFuncName>,
 }
 
 impl Data {
@@ -263,7 +267,7 @@ impl Data {
             });
             (records.len() - 1) as u32
         });
-        Self::symbol(builder, index, pointer)
+        self.symbol(builder, index, pointer)
     }
 
     /// The address of writable record `key` of `bytes` zero bytes (word-aligned), one record per key over the
@@ -290,7 +294,7 @@ impl Data {
             });
             (records.len() - 1) as u32
         });
-        Self::symbol(builder, index, pointer)
+        self.symbol(builder, index, pointer)
     }
 
     /// The address of the image's site table (`jit_backend::code_sites`), a record the link fills once every function
@@ -308,23 +312,39 @@ impl Data {
             });
             (records.len() - 1) as u32
         });
-        Self::symbol(builder, index, pointer)
+        self.symbol(builder, index, pointer)
     }
 
-    /// The address of data record `index` in the function `builder` emits.
-    fn symbol(builder: &mut FunctionBuilder<'_>, index: u32, pointer: ir::Type) -> ir::Value {
-        let name = builder
-            .func
-            .declare_imported_user_function(ir::UserExternalName::new(
-                NATIVE_DATA_NAMESPACE,
-                index,
-            ));
-        let symbol = builder.create_global_value(ir::GlobalValueData::Symbol {
-            name: ir::ExternalName::user(name),
-            offset: ir::Imm64::new(0),
-            colocated: true,
-            tls: false,
-        });
+    /// The address of data record `index` in the function `builder` emits. The record's global value
+    /// is declared once per function, so repeated uses name the same address.
+    fn symbol(&mut self, builder: &mut FunctionBuilder<'_>, index: u32, pointer: ir::Type) -> ir::Value {
+        if self.symbols_of.as_ref() != Some(&builder.func.name) {
+            self.symbols_of = Some(builder.func.name.clone());
+            self.symbols.clear();
+        }
+        let at = index as usize;
+        if self.symbols.len() <= at {
+            self.symbols.resize(at + 1, None);
+        }
+        let symbol = match self.symbols[at] {
+            Some(symbol) => symbol,
+            None => {
+                let name = builder
+                    .func
+                    .declare_imported_user_function(ir::UserExternalName::new(
+                        NATIVE_DATA_NAMESPACE,
+                        index,
+                    ));
+                let symbol = builder.create_global_value(ir::GlobalValueData::Symbol {
+                    name: ir::ExternalName::user(name),
+                    offset: ir::Imm64::new(0),
+                    colocated: true,
+                    tls: false,
+                });
+                self.symbols[at] = Some(symbol);
+                symbol
+            }
+        };
         code::data_address(builder, pointer, symbol)
     }
 }

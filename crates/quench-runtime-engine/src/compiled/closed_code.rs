@@ -58,23 +58,22 @@ pub fn present(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Valu
 /// tells them apart, and on the first page, so a field access through it faults as through `null`.
 pub const UNDEFINED_WORD: i64 = 1;
 
-/// `word`, with `alias` read as `canonical`: the one word a loose equality or a truthiness test reads both as.
-pub fn aliased(
-    builder: &mut FunctionBuilder<'_>,
-    word: ir::Value,
-    alias: i64,
-    canonical: i64,
-) -> ir::Value {
-    let ty = builder.func.dfg.value_type(word);
-    let is_alias = builder.ins().icmp_imm_s(IntCC::Equal, word, alias);
-    let canonical = builder.ins().iconst(ty, canonical);
-    builder.ins().select(is_alias, canonical, word)
+/// `word`, an object's address, `null`'s 0 or `undefined`'s `UNDEFINED_WORD`, with `undefined` read as `null`: the one
+/// word a loose equality or a truthiness test reads both as. An object's address is word aligned (its low bit is 0),
+/// so clearing the low bit keeps it and makes `undefined` `null`: one instruction, no compare.
+pub fn absent_as_null(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
+    builder.ins().band_imm_s(word, !UNDEFINED_WORD)
+}
+
+/// Whether the int32 `key` lies in `0..length` (words): the one comparison a read of an element tests.
+pub fn in_bounds(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: ir::Value) -> ir::Value {
+    builder.ins().icmp(IntCC::UnsignedLessThan, key, length)
 }
 
 /// An int32 `key` against an array of `length` words: the index it reads at (`key` where it lies in `0..length`, else
 /// 0, so the load stays in the array) and whether it lies there, the tag a read selects its element or `undefined` by.
 pub fn bounded_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: ir::Value) -> (ir::Value, ir::Value) {
-    let within = builder.ins().icmp(IntCC::UnsignedLessThan, key, length);
+    let within = in_bounds(builder, key, length);
     let zero = builder.ins().iconst(ir::types::I32, 0);
     (builder.ins().select(within, key, zero), within)
 }
@@ -99,16 +98,42 @@ pub fn nonzero_or(builder: &mut FunctionBuilder<'_>, test: ir::Value, value: ir:
     builder.ins().select(test, value, otherwise)
 }
 
-/// A Number `key` against an array of `length` words: the index it reads at and whether it names an element there,
-/// an integer (its int32 truncation converts back to it, so -0 names element 0 and NaN none) in `0..length`.
-pub fn bounded_number_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: ir::Value) -> (ir::Value, ir::Value) {
+/// A Number `key`'s int32 truncation, and whether it converts back to the key exactly (an integer: -0 names element 0,
+/// NaN none).
+fn integral_truncation(builder: &mut FunctionBuilder<'_>, key: ir::Value) -> (ir::Value, ir::Value) {
     let truncated = builder.ins().fcvt_to_sint_sat(ir::types::I32, key);
     let back = builder.ins().fcvt_from_sint(ir::types::F64, truncated);
-    let integral = builder.ins().fcmp(cranelift_codegen::ir::condcodes::FloatCC::Equal, back, key);
-    let (index, within) = bounded_index(builder, truncated, length);
-    let present = builder.ins().band(integral, within);
+    (truncated, builder.ins().fcmp(cranelift_codegen::ir::condcodes::FloatCC::Equal, back, key))
+}
+
+/// A Number `key` against an array of `length` words, unclamped: the int32 index it reads at (valid where `present`)
+/// and whether it names an element there, an integer in `0..length`.
+pub fn number_test(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: ir::Value) -> (ir::Value, ir::Value) {
+    let (truncated, integral) = integral_truncation(builder, key);
+    let within = in_bounds(builder, truncated, length);
+    (truncated, builder.ins().band(integral, within))
+}
+
+/// `number_test` with the index clamped to 0 where absent, so a fixed literal's load stays in the array.
+pub fn bounded_number_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: ir::Value) -> (ir::Value, ir::Value) {
+    let (truncated, integral) = integral_truncation(builder, key);
+    let within = in_bounds(builder, truncated, length);
     let zero = builder.ins().iconst(ir::types::I32, 0);
+    let index = builder.ins().select(within, truncated, zero);
+    let present = builder.ins().band(integral, within);
     (builder.ins().select(present, index, zero), present)
+}
+
+/// A Number `key` that is an integer within `IntRange::EXACT` (`Val::Integer`), against an array of `length` words: the int32
+/// index it reads at (`key` where it lies in `0..length`, else 0, valid where `present`) and whether it lies there. The
+/// conversion is the key's exact value (no NaN, no fraction), so one unsigned compare of the 64-bit value tests the bounds.
+pub fn integer_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: ir::Value) -> (ir::Value, ir::Value) {
+    let wide = builder.ins().fcvt_to_sint_sat(ir::types::I64, key);
+    let bound = builder.ins().uextend(ir::types::I64, length);
+    let within = builder.ins().icmp(IntCC::UnsignedLessThan, wide, bound);
+    let index = builder.ins().ireduce(ir::types::I32, wide);
+    let zero = builder.ins().iconst(ir::types::I32, 0);
+    (builder.ins().select(within, index, zero), within)
 }
 
 /// Goes to `below` where the int32 `index` is less than the int32 `bound` (signed), else to `past`.
@@ -132,10 +157,62 @@ pub fn sign_extended(builder: &mut FunctionBuilder<'_>, int32: ir::Value) -> ir:
     builder.ins().sextend(ir::types::I64, int32)
 }
 
+/// The int64 `value` plus `by`.
+pub fn offset(builder: &mut FunctionBuilder<'_>, value: ir::Value, by: i64) -> ir::Value {
+    builder.ins().iadd_imm_s(value, by)
+}
+
+/// The int64 `first` less `second`.
+pub fn difference(builder: &mut FunctionBuilder<'_>, first: ir::Value, second: ir::Value) -> ir::Value {
+    builder.ins().isub(first, second)
+}
+
+/// The int64 `value` times `by`.
+pub fn scaled(builder: &mut FunctionBuilder<'_>, value: ir::Value, by: i64) -> ir::Value {
+    builder.ins().imul_imm_s(value, by)
+}
+
+/// The int64 `first` plus `second`.
+pub fn sum(builder: &mut FunctionBuilder<'_>, first: ir::Value, second: ir::Value) -> ir::Value {
+    builder.ins().iadd(first, second)
+}
+
+/// The int32 low word of the int64 `wide`, which holds an int32 by its fact.
+pub fn truncated(builder: &mut FunctionBuilder<'_>, wide: ir::Value) -> ir::Value {
+    builder.ins().ireduce(ir::types::I32, wide)
+}
+
+/// The int64 tests `first` and `second` both hold (each is 0 or 1).
+pub fn conjoin(builder: &mut FunctionBuilder<'_>, first: ir::Value, second: ir::Value) -> ir::Value {
+    builder.ins().band(first, second)
+}
+
+/// Whether every key `base + low` and `base + reach + high` lies in `0..length` (int64 words, signed): the entry
+/// guard of an access whose key advances by `reach` over the loop's iterations (`reach` 0 where it does not).
+pub fn keys_within(
+    builder: &mut FunctionBuilder<'_>,
+    base: ir::Value,
+    reach: ir::Value,
+    (low, high): (i64, i64),
+    length: ir::Value,
+) -> ir::Value {
+    let first = builder.ins().iadd_imm_s(base, low);
+    let far = builder.ins().iadd(base, reach);
+    let far = builder.ins().iadd_imm_s(far, high);
+    let from_start = builder.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, first, 0);
+    let before_end = builder.ins().icmp(IntCC::SignedLessThan, far, length);
+    builder.ins().band(from_start, before_end)
+}
+
 /// Goes to `block` with `arguments`.
 pub fn jump(builder: &mut FunctionBuilder<'_>, block: ir::Block, arguments: &[ir::Value]) {
     let arguments: Vec<ir::BlockArg> = arguments.iter().copied().map(ir::BlockArg::Value).collect();
     builder.ins().jump(block, &arguments);
+}
+
+/// Goes to `then` where `test` is not zero, else to `otherwise`.
+pub fn branch(builder: &mut FunctionBuilder<'_>, test: ir::Value, then: ir::Block, otherwise: ir::Block) {
+    builder.ins().brif(test, then, &[], otherwise, &[]);
 }
 
 /// Returns `values` from the function.
@@ -242,6 +319,16 @@ pub fn data_address(
     symbol: ir::GlobalValue,
 ) -> ir::Value {
     builder.ins().symbol_value(pointer, symbol)
+}
+
+/// A count a word holds that its fact proves below 2^31 (a line's length), as its int32.
+pub fn count(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
+    builder.ins().ireduce(ir::types::I32, word)
+}
+
+/// Whether `word` is 0, as a boolean byte (an iterator result's `done`, its line's address null past the last).
+pub fn is_null(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> ir::Value {
+    builder.ins().icmp_imm_u(IntCC::Equal, word, 0)
 }
 
 /// Dispatches on the class word `word` of a sealed class set: to each case's block where the word is its

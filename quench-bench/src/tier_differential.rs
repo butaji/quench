@@ -146,7 +146,7 @@ fn run_mode(config: &Config, flag: Option<&str>, file: &Path) -> Outcome {
 fn run_aot(config: &Config, file: &Path) -> Option<Outcome> {
     let image = file.with_extension("aot");
     let mut compile = Command::new(&config.quench);
-    compile.arg("compile").arg(file).arg("-o").arg(&image);
+    compile.arg("compile").arg(file).arg("-o").arg(&image).arg("--engine-fallback");
     let built = run_command(compile, config.timeout);
     let outcome = (built.code == Some(0) && image.exists())
         .then(|| run_command(Command::new(&image), config.timeout));

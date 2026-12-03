@@ -3,6 +3,10 @@
 //! writes. Each is a function the image's lowering names by its
 //! symbol; the link keeps the rows it names and drops the rest.
 use super::number_text::DECIMAL_BASE;
+use super::readline_rules;
+/// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
+const BYTE_LINE_FEED: u8 = b'\n';
+const BYTE_CARRIAGE_RETURN: u8 = b'\r';
 
 /// The longest executable path `process.argv[0]` holds.
 const PATH_BYTES: usize = 4096;
@@ -52,6 +56,48 @@ pub unsafe extern "C" fn quench_argument(
     // SAFETY: the caller's contract.
     unsafe { *length = bytes.len() };
     bytes.as_ptr()
+}
+
+/// The standard input's descriptor.
+const STANDARD_INPUT: i32 = 0;
+
+/// Reads up to `capacity` bytes of standard input into `buffer` with one `read` call: the byte count,
+/// 0 at end of input, negative on error. The program scans the bytes for line endings (`readline_rules`).
+///
+/// # Safety
+/// `buffer` must address `capacity` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_input_read(buffer: *mut u8, capacity: usize) -> isize {
+    // SAFETY: the caller's contract.
+    unsafe { super::system::read(STANDARD_INPUT, buffer, capacity) }
+}
+
+/// The first line ending in the `length` bytes at `buffer` from index `from` (`readline_rules`): the
+/// index where that line's text ends, in `end`, and where the next line begins, in `next`; 1 when a
+/// line ending is found, 0 when none is.
+///
+/// # Safety
+/// `buffer` must address `length` readable bytes; `end` and `next` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_input_line_end(
+    buffer: *const u8,
+    length: usize,
+    from: usize,
+    end: *mut usize,
+    next: *mut usize,
+) -> i32 {
+    // SAFETY: the caller's contract.
+    let bytes = unsafe { core::slice::from_raw_parts(buffer, length) };
+    let found = readline_rules::line_ending(bytes, from, BYTE_LINE_FEED, BYTE_CARRIAGE_RETURN);
+    let Some((line_end, line_next)) = found else {
+        return 0;
+    };
+    // SAFETY: the caller's contract.
+    unsafe {
+        *end = line_end;
+        *next = line_next;
+    }
+    1
 }
 
 /// The Number of the `length` bytes at `text` (`+text`), NaN for null (`+undefined`).
@@ -111,7 +157,7 @@ pub extern "C" fn quench_line_integer(value: i64) {
 }
 
 /// Hands `put` the decimal digits of the integer `value`, as Number's `toString` writes an integer below 2^53.
-fn integer_digits(value: i64, put_digits: impl FnOnce(&[u8])) {
+pub(super) fn integer_digits(value: i64, put_digits: impl FnOnce(&[u8])) {
     let mut digits = [0u8; MAX_INTEGER_DIGITS];
     let mut at = MAX_INTEGER_DIGITS;
     let mut rest = value.unsigned_abs();
@@ -239,7 +285,6 @@ pub extern "C" fn quench_math_pow(base: f64, exponent: f64) -> f64 {
 }
 
 /// The longest shortest round-trip decimal of a binary64: 17 significant digits.
-const SHORTEST_DIGITS: usize = 17;
 
 /// `Number.prototype.toFixed(digits)` of `value` (`digits` in 0..=100, which the residual proved): the text in the
 /// arena, its length in `length`. A non-finite value or one of magnitude 1e21 or more writes `Number::toString`.
@@ -289,9 +334,8 @@ const PLAIN_EXPONENT_MAX: i32 = 21;
 /// The smallest exponent it writes as `0.` and zeros (step 8: `n` above -6).
 const PLAIN_EXPONENT_MIN: i32 = -6;
 
-/// `Number::toString(value)` (ECMA-262 6.1.6.1.20) in `text`: its byte count. The digits are the fewest whose correctly
-/// rounded decimal reads back as the value (`toPrecision`'s digits at that count, `number_format::precision`), laid
-/// out by the exponent's range: integer, fraction, `0.` and zeros, or exponential.
+/// `Number::toString(value)` (ECMA-262 6.1.6.1.20) in `text`: its byte count, the shortest digits (`number_string`)
+/// laid out by the exponent's range: integer, fraction, `0.` and zeros, or exponential.
 fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) -> usize {
     let words: &[u8] = match value {
         value if value.is_nan() => b"NaN",
@@ -299,13 +343,7 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
         value if value == f64::NEG_INFINITY => b"-Infinity",
         0.0 => b"0",
         value => {
-            let mut written = 0;
-            for digits in 1..=SHORTEST_DIGITS {
-                written = super::number_format::precision(value, digits, text);
-                if super::number_text::parse(text.get(..written).unwrap_or_default()) == value {
-                    break;
-                }
-            }
+            let written = super::number_string::shortest(value, text);
             let mut laid = [0u8; NUMBER_TEXT_BYTES];
             let count = lay_out(text.get(..written).unwrap_or_default(), &mut laid);
             if let (Some(head), Some(laid)) = (text.get_mut(..count), laid.get(..count)) {

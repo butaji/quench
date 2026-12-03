@@ -131,7 +131,7 @@ pub mod elements;
 pub mod typed_elements;
 pub mod typed_view;
 pub use element_frame::ElementFrame;
-pub(crate) mod code_units;
+pub mod code_units;
 pub mod entry;
 pub mod environment;
 /// The rows host operations declare (`Host::function_row`).
@@ -234,6 +234,8 @@ pub mod bump;
 mod guard;
 pub mod poll;
 mod steps;
+#[cfg(not(stencil_build))]
+pub mod int32;
 pub mod value;
 pub use apart::step_apart;
 mod control;

@@ -8,7 +8,9 @@ use crate::{MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, TIMESPEC_WORDS
 /// The kernel's call numbers and the registers it takes them in.
 #[cfg(target_arch = "x86_64")]
 mod call {
+    pub(super) const READ: usize = 0;
     pub(super) const WRITE: usize = 1;
+    pub(super) const MMAP: usize = 9;
     pub(super) const READLINKAT: usize = 267;
     pub(super) const BRK: usize = 12;
     pub(super) const IOCTL: usize = 16;
@@ -18,7 +20,9 @@ mod call {
 }
 #[cfg(target_arch = "aarch64")]
 mod call {
+    pub(super) const READ: usize = 63;
     pub(super) const WRITE: usize = 64;
+    pub(super) const MMAP: usize = 222;
     pub(super) const READLINKAT: usize = 78;
     pub(super) const BRK: usize = 214;
     pub(super) const IOCTL: usize = 29;
@@ -173,6 +177,41 @@ pub(super) fn exit(status: i32) -> ! {
     loop {}
 }
 
+/// `mmap`'s protection and flags for a private anonymous reservation the kernel backs as it is
+/// touched, and the descriptor such a mapping names.
+const PROT_READ: usize = 0x1;
+const PROT_WRITE: usize = 0x2;
+const MAP_PRIVATE: usize = 0x2;
+const MAP_ANONYMOUS: usize = 0x20;
+const MAP_NORESERVE: usize = 0x4000;
+const NO_DESCRIPTOR: isize = -1;
+/// The largest address `mmap` answers; above it lie the kernel's error codes.
+const LAST_ERROR: usize = 4095;
+
+/// Reserves `bytes` of private memory the kernel backs as it is touched: its address, null where
+/// the system refuses.
+pub(super) fn reserve(bytes: usize) -> *mut u8 {
+    let address: usize;
+    // SAFETY: a fresh private anonymous mapping, which nothing else addresses.
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        asm!("syscall", inlateout("rax") call::MMAP => address, in("rdi") 0usize, in("rsi") bytes,
+            in("rdx") PROT_READ | PROT_WRITE, in("r10") MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, in("r8") NO_DESCRIPTOR,
+            in("r9") 0usize, lateout("rcx") _, lateout("r11") _, options(nostack));
+    }
+    // SAFETY: a fresh private anonymous mapping, which nothing else addresses.
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        asm!("svc 0", in("x8") call::MMAP, inlateout("x0") 0usize => address, in("x1") bytes,
+            in("x2") PROT_READ | PROT_WRITE, in("x3") MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, in("x4") NO_DESCRIPTOR,
+            in("x5") 0usize, options(nostack));
+    }
+    match address > usize::MAX - LAST_ERROR {
+        true => core::ptr::null_mut(),
+        false => address as *mut u8,
+    }
+}
+
 /// Moves the program break to `end`, `0` asking where it is: the break then.
 pub(super) fn grow(end: usize) -> usize {
     // SAFETY: `brk` reads only the address, and maps or unmaps only the heap past the program's data.
@@ -268,6 +307,13 @@ pub(super) fn ignore_sigpipe() {
 }
 
 /// # Safety
+/// `bytes` must address `length` writable bytes.
+pub(super) unsafe fn read(fd: i32, bytes: *mut u8, length: usize) -> isize {
+    // SAFETY: the caller's contract.
+    unsafe { syscall(call::READ, fd as usize, bytes as usize, length, 0) }
+}
+
+/// # Safety
 /// `bytes` must address `length` readable bytes.
 pub(super) unsafe fn write(fd: i32, bytes: *const u8, length: usize) -> isize {
     // SAFETY: the caller's contract.
@@ -336,6 +382,20 @@ unsafe fn value_of(text: *const u8, name: &[u8]) -> Option<&'static [u8]> {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, length: usize) -> *mut u8 {
     for at in 0..length {
+        // SAFETY: the caller's contract.
+        unsafe { *to.add(at) = *from.add(at) };
+    }
+    to
+}
+
+/// A copy whose ranges may overlap: back to front where the target lies past the source.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn memmove(to: *mut u8, from: *const u8, length: usize) -> *mut u8 {
+    if to.cast_const() <= from {
+        // SAFETY: the caller's contract; front to back reads each byte before it is written.
+        return unsafe { memcpy(to, from, length) };
+    }
+    for at in (0..length).rev() {
         // SAFETY: the caller's contract.
         unsafe { *to.add(at) = *from.add(at) };
     }

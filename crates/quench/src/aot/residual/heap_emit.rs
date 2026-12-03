@@ -9,7 +9,7 @@ use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, SlotAt, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{
-    ControlFlowLayout, Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow, Traits,
+    ControlFlowLayout, Decoder, FieldBase, FieldLookup, ImmediateRole, Register, RegisterWindow, Traits,
     WideInstruction,
 };
 use quench_runtime::staged::sealed;
@@ -43,7 +43,7 @@ impl Emitter<'_, '_> {
                 (None, false) if *kind == Val::Boolean => {
                     Held::Boolean(next.next().ok_or("a parameter without its value")?)
                 }
-                (None, false) if kind.held_bytes() => Held::Bytes(
+                (None, false) if kind.held_pair() => Held::Bytes(
                     next.next().ok_or("a parameter without its bytes")?,
                     next.next().ok_or("a parameter without its length")?,
                 ),
@@ -51,20 +51,30 @@ impl Emitter<'_, '_> {
             };
             self.write(slot, kind, held);
         }
-        // A parameter no register homes is its local slot's (`kinds::unhomed`).
+        self.copy_unhomed();
+        Ok(())
+    }
+
+    /// Copies each parameter no register homes into its local slot (`kinds::unhomed`). Every value is read before
+    /// any local is written: a local slot can be another parameter's entry key (`registers` may be below the
+    /// parameter count).
+    fn copy_unhomed(&mut self) {
         let function = self
             .module
             .program
             .function(self.module.analysis.bodies.origin(self.index));
-        for argument in kinds::unhomed(function) {
-            let argument = usize::from(argument);
-            let Some(kind) = self.kinds.params.get(argument).cloned() else {
-                continue;
-            };
-            let held = self.read(argument, &kind);
+        let copies: Vec<(usize, Val, Held)> = kinds::unhomed(function)
+            .into_iter()
+            .filter_map(|argument| {
+                let argument = usize::from(argument);
+                let kind = self.kinds.params.get(argument).cloned()?;
+                let held = self.read(argument, &kind);
+                Some((argument, kind, held))
+            })
+            .collect();
+        for (argument, kind, held) in copies {
             self.write(self.registers + argument, &kind, held);
         }
-        Ok(())
     }
 
     /// The byte offset and kind of field `atom` of an object of kind `object` (one class, or a union whose classes
@@ -232,32 +242,10 @@ impl Emitter<'_, '_> {
         instruction: WideInstruction,
     ) -> Result<Option<SlotAt>, String> {
         let traits = instruction.op().traits();
-        let facts = &self.module.analysis.facts;
-        let (function, slot, links) =
-            if traits.has(Traits::CAPTURE_LOAD) || traits.has(Traits::CAPTURE_STORE) {
-                let scopes = super::heap::scopes(facts, self.index, instruction.capture_depth());
-                let Some(target) = scopes.last().copied() else {
-                    return Err("a capture of no known environment".into());
-                };
-                (
-                    target,
-                    usize::from(instruction.capture_slot()),
-                    instruction.capture_depth(),
-                )
-            } else if (traits.has(Traits::ENV_LOCAL_ACCESS) || traits.has(Traits::ENV_LOCAL_LOAD))
-                && facts.boxed.get(self.index as usize) == Some(&true)
-            {
-                let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
-                (self.index, slot, 0)
-            } else {
-                return Ok(None);
-            };
-        let kind = facts
-            .env
-            .get(function as usize)
-            .and_then(|locals| locals.get(slot))
-            .cloned()
-            .unwrap_or(Val::Unset);
+        let Some((function, slot, links)) = self.env_slot(instruction)? else {
+            return Ok(None);
+        };
+        let kind = self.env_kind(function, slot);
         if kind.whole() {
             return Ok(Some(SlotAt::Known));
         }
@@ -268,7 +256,7 @@ impl Emitter<'_, '_> {
                 == Some(kinds::RANK_INT32)
             && kind.held_rank() == Some(kinds::RANK_NUMBER);
         // The entry's record is static: its address, with no links to walk.
-        let (record, links) = match function == facts.entry {
+        let (record, links) = match function == self.module.analysis.facts.entry {
             true => (self.record_of(function), 0),
             false if links == 0 && function == self.index => (self.record_of(function), 0),
             false => {
@@ -304,6 +292,13 @@ impl Emitter<'_, '_> {
             Some(Decoder::Call) => {
                 return Ok(ClosedPlans {
                     call: true,
+                    ..ClosedPlans::default()
+                });
+            }
+            // A dense `switch`'s branch table over its int32 case slot (`kinds::transfer` proved it one).
+            Some(Decoder::WasmJump) => {
+                return Ok(ClosedPlans {
+                    table: true,
                     ..ClosedPlans::default()
                 });
             }
@@ -352,6 +347,13 @@ impl Emitter<'_, '_> {
             Some(Decoder::Names) if instruction.op().loads_name() => {
                 return Ok(ClosedPlans::default());
             }
+            // The async iterator of the interface's lines is the build's whole (`stdin_lines::async_iterator`).
+            Some(Decoder::Names)
+                if self.after(pc)?.get(usize::from(instruction.result_register()))
+                    == Some(&Val::LineIterator) =>
+            {
+                return Ok(ClosedPlans::default());
+            }
             Some(Decoder::Names | Decoder::Local) => {
                 let initialized = self.module.analysis.bodies.initialized(
                     self.index,
@@ -360,6 +362,14 @@ impl Emitter<'_, '_> {
                 return Ok(ClosedPlans {
                     environment: true,
                     initialized,
+                    cleanup: super::stdin_lines::cleans(instruction),
+                    ..ClosedPlans::default()
+                });
+            }
+            // An await of a step of standard input's lines resumes with its result (`stdin_lines`).
+            Some(Decoder::Flow) if super::stdin_lines::resumes(state, instruction) => {
+                return Ok(ClosedPlans {
+                    resumes: true,
                     ..ClosedPlans::default()
                 });
             }
@@ -405,21 +415,34 @@ impl Emitter<'_, '_> {
                 | Val::Prototype(_)
                 | Val::Method(_)
                 | Val::Push(_)
+                | Val::Pop(_)
                 | Val::Join(_)
         ) {
             return Ok(FieldAt::Known(None));
         }
-        let registers = self.registers;
-        let kind = match (base.register_index(), base.local_index()) {
-            (Some(register), _) => kinds::register(state, register)?,
-            (None, Some(slot)) => state
-                .get(registers + usize::from(slot))
-                .cloned()
-                .ok_or("a local past the frame")?,
-            (None, None) => self.kinds.this.clone(),
+        // A field of `this` a store made available is the stored pointer, with no load (`field_cache`).
+        if base == FieldBase::THIS && self.fields.available(pc, atom) {
+            let var = self.vars.get(self.b, Key::Field(atom));
+            let value = self.b.use_var(var);
+            return Ok(FieldAt::Known(Some((value, Rep::Word))));
+        }
+        let slot = super::stdin_lines::base_slot(instruction, self.registers);
+        let kind = match slot {
+            Some(slot) => state.get(slot).cloned().ok_or("a field base past the frame")?,
+            None => self.kinds.this.clone(),
         };
+        if let Some(at) = self.line_field(instruction, slot.unwrap_or_default(), &kind, &result)? {
+            return Ok(at);
+        }
         // An array's `length`: a growing array's record holds it; a fixed literal's is its count, Static. A field of
         // another object that holds a length it read is an ordinary field.
+        // A union of growing arrays' length: the length word of the record it holds (`heap::field`).
+        if let (Val::Int(_), Val::Arrays(_)) = (&result, &kind) {
+            return Ok(FieldAt::Sealed(sealed::Place::word(
+                super::heap::GROWN_LENGTH,
+                sealed::Held::Int32,
+            )));
+        }
         if let (Val::Length(site), Val::Array(..)) = (&result, &kind) {
             let site = *site;
             if self.module.analysis.facts.grown(site).is_some() {
@@ -532,7 +555,7 @@ impl Emitter<'_, '_> {
                     || (value.string() && field == Val::Str)
             }
             // `undefined` or `null` in an int32-or-absent field is its NaN (`absent_store`).
-            _ => super::emit::absent(&value) && matches!(field, Val::Optional(..)),
+            _ => super::emit::absent(&value) && matches!(field, Val::Optional(..) | Val::NumberOptional(_)),
         };
         if !holds {
             return Err(format!("a store of {value:?} to a field of {field:?}"));
@@ -566,7 +589,7 @@ impl Emitter<'_, '_> {
         let (_, field) = self.field_of(&target, instruction.atom_index())?;
         let register = instruction.register_a();
         Ok(match field {
-            Val::Optional(..) => Some((
+            Val::Optional(..) | Val::NumberOptional(_) => Some((
                 usize::from(register),
                 code::number(self.b, f64::NAN),
                 Rep::Float64,
@@ -586,15 +609,32 @@ impl Emitter<'_, '_> {
         &mut self,
         pc: usize,
         state: &[Val],
-        class: Register,
+        callee: Register,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let class = match kinds::register(state, class)? {
-            Val::Closure(class) => class,
+        let (class, record) = match kinds::register(state, callee)? {
+            Val::Closure(class) => (class, None),
+            // A bound closure's construction passes its maker's record, as its call does (`Emitter::called`).
+            Val::Bound(function) => {
+                let Held::Pointer(record) =
+                    self.read(usize::from(callee), &Val::Bound(function))
+                else {
+                    return Err("a bound construction of no record".into());
+                };
+                (function, Some(record))
+            }
             // `new Date()`: the time value the clock edge reads, which the Date holds whole (`Val::Date`).
             Val::Constructor(Intrinsic::Date) => {
                 let time = self.edge_call(Edge::TimeValue, &[])[0];
                 return Ok(Held::Number(time, kinds::RANK_NUMBER));
+            }
+            // `new Array(n)` of an n known only at run time: a growing array of n holes (`heap::construct`).
+            Val::Constructor(Intrinsic::Array)
+                if window.count == 1
+                    && self.module.analysis.facts.grown((self.index, pc as u32)).is_some() =>
+            {
+                let length = self.read(usize::from(window.base), &kinds::register(state, window.base)?);
+                return self.ranged_holes(pc, length).map(Held::Pointer);
             }
             // `new Array()` and `new Object()`: the literals `[]` and `{}` of this site (`heap::construct`).
             Val::Constructor(Intrinsic::Array) => return self.holes(pc).map(Held::Pointer),
@@ -626,7 +666,8 @@ impl Emitter<'_, '_> {
             let place = super::object_emit::place(offset, &kind)?;
             quench_layers::engine::closed::field_write(self.b, object, place, null);
         }
-        self.call_function(state, class, None, Some(object), window)?;
+        let body = self.module.analysis.bodies.callee(self.index, pc, class);
+        self.call_function(state, body, record, Some(object), window)?;
         Ok(Held::Pointer(object))
     }
 
@@ -725,6 +766,7 @@ impl Emitter<'_, '_> {
         this: Option<ir::Value>,
         window: RegisterWindow,
     ) -> Result<Held, String> {
+        self.note_call();
         let callee = self
             .module
             .analysis
@@ -750,7 +792,7 @@ impl Emitter<'_, '_> {
             if param.held_rank().is_none()
                 && !param.is_pointer()
                 && *param != Val::Boolean
-                && !param.held_bytes()
+                && !param.held_pair()
             {
                 continue;
             }
@@ -793,6 +835,7 @@ impl Emitter<'_, '_> {
             Some(handler) => self.protected_call(callee_ref, &arguments, handler)?,
             None => code::call(self.b, callee_ref, &arguments),
         };
+        self.reload_headers();
         if let [bytes, length] = result[..] {
             return Ok(Held::Bytes(bytes, length));
         }

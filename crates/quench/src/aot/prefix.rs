@@ -10,7 +10,8 @@
 //! the gate refuses before it runs, so a build never makes the program's effects; the process
 //! identity and environment (`process.argv`, `process.env`, ...), which stay lazy and are
 //! host operations too; and the clock, the local time zone and `Math.random`, which the
-//! runtime notes (`quench_runtime::clock::note_input`).
+//! runtime notes (`quench_runtime::clock::note_input`). The run ends at its first dynamic input,
+//! since nothing after it can change the outcome.
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,6 +63,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     choice: None,
     unasked: None,
     rest: None,
+    alone: false,
     held: (Vec::new(), Vec::new(), Vec::new()),
 });
 
@@ -75,8 +77,11 @@ struct State {
     /// With `Some`, the run answers a question it assumes no answer to with no, and notes it
     /// here in the order asked (`begin_spine`); with `None`, it ends there (`choice`).
     unasked: Option<Vec<Question>>,
-    /// The runtime as the run left it at its first wait for input (`reach_wait`).
-    rest: Option<Vec<u8>>,
+    /// The runtime as the run left it at its first wait for input, or why it cannot be saved
+    /// (`reach_wait`).
+    rest: Option<Result<Vec<u8>, String>>,
+    /// Whether standard input was the run's sole pending source at that wait (`reach_wait`).
+    alone: bool,
     /// The host operations the saved runtime holds (`reach_wait`).
     held: HeldOperations,
 }
@@ -160,9 +165,10 @@ pub(crate) type HeldOperations = (Vec<u32>, Vec<(Vec<String>, Vec<u32>)>, Vec<u1
 /// assumed, which a run per answer specializes; or the first other dynamic input it read.
 pub(crate) enum Residual {
     Effects(Vec<(i32, Vec<u8>)>),
-    /// The run's effects up to its first wait for input, the runtime there as a snapshot, and
-    /// the host operations its host functions run.
-    Waiting(Vec<(i32, Vec<u8>)>, Vec<u8>, HeldOperations),
+    /// The run's effects up to its first wait for input, the runtime there as a snapshot or why
+    /// it cannot be saved, the host operations its host functions run, and whether standard input
+    /// was its sole pending source there (no timer, immediate or other source).
+    Waiting(Vec<(i32, Vec<u8>)>, Result<Vec<u8>, String>, HeldOperations, bool),
     Question(Question),
     Dynamic(String),
 }
@@ -263,8 +269,9 @@ pub(crate) fn armed() -> bool {
 }
 
 /// The entry's own code starts: from here every host operation passes the gate, and the
-/// runtime notes the inputs it reads. The process identity and environment must still be
-/// unread: start-up that read them would have handed the entry this process's values.
+/// runtime notes the inputs it reads, ending the run at the first (`end_at`). The process
+/// identity and environment must still be unread: start-up that read them would have handed
+/// the entry this process's values.
 pub(crate) fn arm(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     if !active() {
         return Ok(());
@@ -282,10 +289,17 @@ pub(crate) fn arm(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
             refuse(format!("process.{name}.isTTY (read during start-up)"));
         }
     }
-    quench_runtime::clock::watch_inputs();
+    let interrupt = context.execution_interrupt_handle();
+    quench_runtime::clock::watch_inputs(end_at(interrupt.clone()));
     ARMED.store(true, Ordering::Relaxed);
-    bound(context.execution_interrupt_handle());
+    bound(interrupt);
     Ok(())
+}
+
+/// The callback that ends the run at `interrupt`: the first input decides the outcome
+/// (`finish`), so the run's later work could only be wasted.
+fn end_at(interrupt: quench_runtime::ExecutionInterrupt) -> impl Fn() + Send + Sync + 'static {
+    move || interrupt.request_termination()
 }
 
 /// The engine work (`quench_runtime::clock::now_work`, typical-host nanoseconds) a build-time
@@ -328,14 +342,16 @@ pub(crate) fn input_of(name: &str) -> String {
 }
 
 /// Notes the first dynamic input of the run: an input the runtime noted before it (the
-/// clock, `quench_runtime::clock::note_input`) came first.
+/// clock, `quench_runtime::clock::note_input`) came first. A run that reached its wait for input has ended there
+/// (`reach_wait`): what its unwinding runs past the wait reads no input of the program's.
 pub(crate) fn refuse(what: String) {
     let first = quench_runtime::clock::first_input().map_or(what, str::to_owned);
-    STATE
+    let mut state = STATE
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .refusal
-        .get_or_insert(first);
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if state.rest.is_none() {
+        state.refusal.get_or_insert(first);
+    }
 }
 
 /// The callback the gate runs in place of a refused operation: it ends the run, which a
@@ -388,7 +404,12 @@ pub(crate) fn finish() -> Residual {
     }
     let effects = std::mem::take(&mut state.effects);
     match state.rest.take() {
-        Some(rest) => Residual::Waiting(effects, rest, std::mem::take(&mut state.held)),
+        Some(rest) => Residual::Waiting(
+            effects,
+            rest,
+            std::mem::take(&mut state.held),
+            state.alone,
+        ),
         None => Residual::Effects(effects),
     }
 }
@@ -398,26 +419,25 @@ pub(crate) const REACHED_WAIT: &str = "build-time evaluation reached its first w
 
 /// The event loop is about to wait for input, with nothing running and no job pending: the
 /// run ends here, keeping the runtime as a snapshot (`Residual::Waiting`), which an image
-/// restores to wait for the same input.
+/// restores to wait for the same input. `alone` is whether stdin is the only work pending.
+/// A wait whose state cannot be saved is still recorded, without a snapshot: the reason is
+/// kept in its place, and the run ends with that error.
 pub(crate) fn reach_wait(
     runtime: &mut quench_runtime::Runtime<crate::NodeHost>,
     program: &quench_runtime::ResidualProgram,
+    alone: bool,
 ) -> String {
-    match runtime.snapshot_at_rest(program, |host, writer| host.write_snapshot(writer, true)) {
-        Ok(rest) => {
-            let mut state = STATE
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            state.rest = Some(rest);
-            let (operations, lazy) = runtime.held_host_operations();
-            state.held = (operations, lazy, runtime.held_opcodes());
-            REACHED_WAIT.to_owned()
-        }
-        Err(error) => {
-            refuse(format!(
-                "a wait for input whose state cannot be saved ({error})"
-            ));
-            error
-        }
-    }
+    let rest = runtime.snapshot_at_rest(program, |host, writer| host.write_snapshot(writer, true));
+    let outcome = match &rest {
+        Ok(_) => REACHED_WAIT.to_owned(),
+        Err(error) => error.clone(),
+    };
+    let (operations, lazy) = runtime.held_host_operations();
+    let mut state = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    state.rest = Some(rest);
+    state.alone = alone;
+    state.held = (operations, lazy, runtime.held_opcodes());
+    outcome
 }

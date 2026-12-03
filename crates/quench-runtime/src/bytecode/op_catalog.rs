@@ -485,7 +485,7 @@ impl Traits {
     /// A load or store of a captured slot. Tagged: `LoadCapture`, `StoreCapture`.
     pub(crate) const CAPTURE_ACCESS: Self = Self(1 << 62, 0);
     /// A store of register A to a `this` field, through a named field site. Tagged: `SetThisField`, `SetThisFieldStrict`.
-    pub(crate) const THIS_FIELD_STORE: Self = Self(1 << 63, 0);
+    pub const THIS_FIELD_STORE: Self = Self(1 << 63, 0);
     /// A store of register A into a frame or environment local slot its immediate names, not a plain one. Tagged: `StoreLocal`, `StoreEnvLocal`.
     pub(crate) const LOCAL_SLOT_STORE: Self = Self(1 << 65, 0);
     /// An op that reads or binds the implicit bindings an environment holds, by their form. Tagged: `ResolveName`,
@@ -518,7 +518,7 @@ impl Traits {
     /// The op that stores its register A into a named field of the object its register B holds (`obj.x = v`),
     /// with sloppy or strict semantics. `SetThisField` stores into `this`, so it is not one. Tagged: `SetField`,
     /// `SetFieldStrict`.
-    pub(crate) const NAMED_FIELD_WRITE: Self = Self(1 << 122, 0);
+    pub const NAMED_FIELD_WRITE: Self = Self(1 << 122, 0);
     /// An op that reads a frame slot into its result register: a local's binding or an arguments slot,
     /// the slot its `LocalSlot` immediate names. Tagged: `LoadLocal`, `ArgumentsLength`, `ArgumentGet`.
     pub(crate) const FRAME_SLOT_READ: Self = Self(1 << 123, 0);

@@ -18,6 +18,10 @@ use quench_runtime::staged::{
     self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation,
 };
 
+mod element_grow;
+pub use element_grow::ElementGrow;
+use element_grow::{store_past_length, write_element};
+
 /// The representation a closed register holds its value in, which its Static fact names: an int32 as
 /// `i32`, a binary64 as `f64`, an object's address (or 0 for `null`) as a word, a boolean as a byte; a
 /// value the build knows, or one no single word holds, is no register word at all (`Static`).
@@ -96,6 +100,11 @@ pub trait Homes {
     ) -> Option<()> {
         None
     }
+    /// Calls the growth edge of a growing array's store past its length (`ElementGrow`), which makes room for the key;
+    /// the caller reloads the headers the call may have moved.
+    fn grow(&mut self, builder: &mut FunctionBuilder<'_>, grow: ElementGrow);
+    /// The values word of the growing array in `register`, read where the store writes (after any `grow`).
+    fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, register: Register) -> ir::Value;
 }
 
 /// Where a field read of the running instruction is, by the closed program's layout facts: a sealed
@@ -126,22 +135,51 @@ pub enum ElementAt {
     /// The element at the index of a growing array, whose record holds its values' address at `values`: the
     /// element at that index of those values, at `element`.
     Through {
-        values: staged::sealed::Place,
+        values: ir::Value,
         element: staged::sealed::Place,
     },
     Known(ir::Value, Rep),
+    /// The element a covered access of a fast loop copy reads at its stepped address (`StepAt`), at `element`.
+    Stepped {
+        step: StepAt,
+        element: staged::sealed::Place,
+    },
     /// The element at a key that is an int32 in the literal's bounds or absent (`undefined` or `null`, which name no
     /// element, so the read is `undefined`): the word at `index` (the key's int32, 0 where it is absent, which every
-    /// literal of a word holds), and `absent`, the word the result holds for `undefined`, where `present` is false.
-    /// A growing array's (`through`, its record's place of its values' address) reads among those values, at the
-    /// array's own record where the key is absent, so no load leaves its words.
+    /// literal of a word holds; a growing array's unclamped, read only where `present` holds), and `absent`, the word
+    /// the result holds for `undefined`, where `present` is false. A growing array's (`through`, its record's place
+    /// of its values' address) reads among those values.
     Optional {
         element: staged::sealed::Place,
         index: ir::Value,
         present: ir::Value,
-        absent: ir::Value,
-        through: Option<staged::sealed::Place>,
+        absent: Absent,
+        through: Option<ir::Value>,
     },
+}
+
+/// The word a planned read holds where its key is absent: `undefined`'s word of a pointer type, or a Number's NaN. The
+/// plan names it; the read builds it on the path the key is absent on, so the in-range path holds no constant.
+#[derive(Debug, Clone, Copy)]
+pub enum Absent {
+    Word(ir::Type, i64),
+    Nan,
+}
+
+impl Absent {
+    fn ty(self) -> ir::Type {
+        match self {
+            Absent::Word(ty, _) => ty,
+            Absent::Nan => ir::types::F64,
+        }
+    }
+
+    fn materialize(self, builder: &mut FunctionBuilder<'_>) -> ir::Value {
+        match self {
+            Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
+            Absent::Nan => closed_code::number(builder, f64::NAN),
+        }
+    }
 }
 
 /// A slot of an environment record (`ClosedPlans::slot`): the record `links` parent links out from `record` (each
@@ -174,6 +212,22 @@ pub struct ElementWrite {
 pub struct ElementStore {
     pub place: staged::sealed::Place,
     pub widen: bool,
+    /// A growing array's store: the element at the key among the values its header holds in `through`, read after the
+    /// value is computed and after any growth.
+    pub through: Option<Register>,
+    /// The growth a key past the array's length needs, checked at the store after its value is computed.
+    pub grow: Option<ElementGrow>,
+    /// A covered store the fast copy addresses from its counter (`StepAt`): no key, no growth, no `through`.
+    pub step: Option<StepAt>,
+}
+
+/// A covered access the fast copy addresses from its loop counter: `address` is the array's elements advanced by the
+/// key's entry offset (in bytes), and the key is `address` plus the counter register `index`'s int32 scaled by the element
+/// size, so the access needs no key register of its own.
+#[derive(Debug, Clone, Copy)]
+pub struct StepAt {
+    pub address: ir::Value,
+    pub index: Register,
 }
 
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
@@ -223,6 +277,15 @@ pub struct ClosedPlans {
     /// The ReferenceError a read of a name no binding holds raises, which the caller built at the program's edge: the
     /// name is unbound (`GlobalBinding::Unbound`), and the row raises the error.
     pub unbound: Option<ir::Value>,
+    /// The row is a branch table whose selector the caller holds as an int32 (a dense `switch`'s, `IntCaseIndex`):
+    /// it ends in `Flow::Table`.
+    pub table: bool,
+    /// An `await` resumes at once with the value it awaits, which the caller proved settled with nothing else
+    /// pending (`Operation::resumed`): the row is the value's move.
+    pub resumes: bool,
+    /// The running loop's iterator closes on its own path, which the caller proved holds no abrupt exit: the cleanup
+    /// entry is the caller's Static fact, and `IteratorCleanupPush` and `IteratorCleanupPop` emit nothing.
+    pub cleanup: bool,
 }
 
 impl staged::property::PlanSource for ClosedPlans {
@@ -256,6 +319,7 @@ impl ClosedPlans {
                 ElementAt::Sealed(place)
                 | ElementAt::Indexed(place)
                 | ElementAt::Through { element: place, .. }
+                | ElementAt::Stepped { element: place, .. }
                 | ElementAt::Optional { element: place, .. },
             ) => {
                 return Some((word, held_rep(place.held)));
@@ -283,6 +347,9 @@ pub enum Flow {
     Return(Register),
     /// `Throw` of the value in the register, which the caller raises to its handler.
     Raise(Register),
+    /// A branch table (`WasmBranchTable`): the int32 selector picks one of the entries, the jump records after the
+    /// table, the last one for any selector past the cases (`table`, which the caller realizes).
+    Table(ir::Value, u32),
 }
 
 /// The register frame of a closed function (`staged::Frame` over `Emit`): its registers the caller's
@@ -368,6 +435,22 @@ impl<H: Homes> ClosedFrame<'_, H> {
                 stage.constant(0)
             }
         }
+    }
+
+    /// Stores `word` at the element of a stepped access: its address is `step`'s, at the int32 `step.index`.
+    fn stepped_store(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        step: StepAt,
+        place: staged::sealed::Place,
+        word: ir::Value,
+    ) -> Option<ir::Value> {
+        let (index, Rep::Int32) = self.operand(stage, Operand::register(step.index))? else {
+            return None;
+        };
+        let address = staged::sealed::element_signed(stage, step.address, index);
+        staged::sealed::write(stage, address, place, word);
+        Some(word)
     }
 }
 
@@ -472,6 +555,14 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     fn jump(&mut self, _stage: &mut Emit<'_, '_>) -> Flow {
         Flow::Jump
     }
+    fn branch_table(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        index: ir::Value,
+        entries: u32,
+    ) -> Option<Flow> {
+        Some(Flow::Table(index, entries))
+    }
     fn boolean(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Rep) {
         (condition, Rep::Byte)
     }
@@ -481,6 +572,18 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// A closed function's throw completes the frame with the value, which the caller raises (`Flow::Raise`).
     fn raise(&mut self, _stage: &mut Emit<'_, '_>, source: Register) -> Option<Flow> {
         Some(Flow::Raise(source))
+    }
+    /// A loop whose iterator closes on its own path keeps its cleanup entry as the caller's fact (`ClosedPlans::cleanup`).
+    fn iterator_push(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _iterator: Register,
+        _done: Register,
+    ) -> Option<()> {
+        self.plans.cleanup.then_some(())
+    }
+    fn iterator_pop(&mut self, _stage: &mut Emit<'_, '_>) -> Option<()> {
+        self.plans.cleanup.then_some(())
     }
     /// An array literal is the word the caller placed it at (`ClosedPlans::allocated`).
     fn allocate_value(
@@ -656,6 +759,54 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         Some(stage.constant(0))
     }
 }
+/// The element of a planned read at an int32 key that is in its bounds or absent. A fixed literal's word is read at
+/// the clamped `index` (0 where absent, so the load stays in the array) and selected; a growing array's is read in
+/// the branch `present` takes, so its load runs only on the in-range path.
+fn optional_element(
+    stage: &mut Emit<'_, '_>,
+    array: ir::Value,
+    (element, index): (staged::sealed::Place, ir::Value),
+    (present, absent): (ir::Value, Absent),
+    through: Option<ir::Value>,
+) -> ir::Value {
+    let Some(values) = through else {
+        let address = staged::sealed::element(stage, array, index);
+        let word = staged::sealed::read(stage, address, element);
+        let absent = absent.materialize(stage.builder);
+        return stage.select(present, word, absent);
+    };
+    element_or_absent(stage, present, absent, |stage| {
+        let address = staged::sealed::element(stage, values, index);
+        staged::sealed::read(stage, address, element)
+    })
+}
+/// The word a planned read takes where `present` holds, else `absent`: one branch on `present`, the element loaded
+/// on its own block and the hole built on another, the two words meeting at a parameter of the join.
+fn element_or_absent(
+    stage: &mut Emit<'_, '_>,
+    present: ir::Value,
+    absent: Absent,
+    load: impl FnOnce(&mut Emit<'_, '_>) -> ir::Value,
+) -> ir::Value {
+    let (loaded, missing, join) = (
+        stage.builder.create_block(),
+        stage.builder.create_block(),
+        stage.builder.create_block(),
+    );
+    let word = stage.builder.append_block_param(join, absent.ty());
+    stage.branch_if(present, (loaded, &[]), (missing, &[]));
+    stage.builder.switch_to_block(loaded);
+    stage.builder.seal_block(loaded);
+    let element = load(stage);
+    stage.goto(join, &[element]);
+    stage.builder.switch_to_block(missing);
+    stage.builder.seal_block(missing);
+    let hole = absent.materialize(stage.builder);
+    stage.goto(join, &[hole]);
+    stage.builder.switch_to_block(join);
+    stage.builder.seal_block(join);
+    word
+}
 impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// An element of a closed array literal is where its plan says (`ClosedPlans::element_read`): no view, no guard.
     fn planned_element(
@@ -678,6 +829,13 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 let address = staged::sealed::element(stage, array, index);
                 Some(staged::sealed::read(stage, address, place))
             }
+            ElementAt::Stepped { step, element } => {
+                let (index, Rep::Int32) = self.operand(stage, Operand::register(step.index))? else {
+                    return None;
+                };
+                let address = staged::sealed::element_signed(stage, step.address, index);
+                Some(staged::sealed::read(stage, address, element))
+            }
             ElementAt::Optional {
                 element,
                 index,
@@ -686,30 +844,20 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 through,
             } => {
                 let array = self.word(stage, base);
-                let address = match through {
-                    Some(values) => {
-                        let values = staged::sealed::read(stage, array, values);
-                        let address = staged::sealed::element(stage, values, index);
-                        stage.select(present, address, array)
-                    }
-                    None => staged::sealed::element(stage, array, index),
-                };
-                let word = staged::sealed::read(stage, address, element);
-                Some(stage.select(present, word, absent))
+                Some(optional_element(stage, array, (element, index), (present, absent), through))
             }
             ElementAt::Through { values, element } => {
-                let array = self.word(stage, base);
                 let (index, Rep::Int32) = self.operand(stage, key)? else {
                     return None;
                 };
-                let values = staged::sealed::read(stage, array, values);
                 let address = staged::sealed::element(stage, values, index);
                 Some(staged::sealed::read(stage, address, element))
             }
         }
     }
     /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
-    /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts).
+    /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts). A
+    /// growing array's store past its length makes room first (`store_past_length`).
     fn planned_element_store(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -719,17 +867,28 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<ir::Value> {
         let store = self.plans.element_store?;
         let array = self.word(stage, base);
-        let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
-            return None;
-        };
         let (word, _) = self.operand(stage, Operand::register(value))?;
         let word = if store.widen {
             stage.i32_to_f64(word)
         } else {
             word
         };
-        let address = staged::sealed::element(stage, array, index);
-        staged::sealed::write(stage, address, store.place, word);
+        if let Some(step) = store.step {
+            return self.stepped_store(stage, step, store.place, word);
+        }
+        let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
+            return None;
+        };
+        match store.grow {
+            Some(grow) => store_past_length(stage, self.homes, grow, index, store.place, word),
+            None => {
+                let elements = match store.through {
+                    Some(register) => self.homes.grown_values(stage.builder, register),
+                    None => array,
+                };
+                write_element(stage, elements, index, store.place, word);
+            }
+        }
         Some(word)
     }
 }
@@ -832,7 +991,7 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         }
     }
     /// ToInt32 of an operand by its Static fact: an int32 as itself, a binary64 by the total conversion
-    /// (`staged::value::to_int32_total`), which leaves nowhere.
+    /// (`staged::int32::int32_of_double`), which leaves nowhere.
     fn int32_operand(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -841,7 +1000,7 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<Int32<ir::Value>> {
         let word = match self.operand(stage, operand)? {
             (word, Rep::Int32) => word,
-            (word, Rep::Float64) => quench_runtime::staged::value::to_int32_total(stage, word),
+            (word, Rep::Float64) => quench_runtime::staged::int32::int32_of_double(stage, word),
             _ => return None,
         };
         Some(Int32::by_fact(word, IntFact::int32_home()))
@@ -984,9 +1143,10 @@ pub fn step(
                 || plans.generic
         }
         Some(Decoder::Names | Decoder::Local) => {
-            plans.environment || plans.store.is_some() || plans.slot.is_some()
+            plans.environment || plans.store.is_some() || plans.slot.is_some() || plans.cleanup
         }
         Some(Decoder::Proved) => plans.unbound.is_some(),
+        Some(Decoder::WasmJump) => plans.table,
         Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
         Some(Decoder::Element) => plans.element_read.is_some() || plans.element_store.is_some(),
         _ => false,
@@ -1017,6 +1177,7 @@ pub fn step(
             .initialized(plans.initialized)
             .defined(&plans)
             .decided(plans.truth)
+            .resumed(plans.resumes)
     }) else {
         return Ok(None);
     };
@@ -1071,6 +1232,24 @@ pub fn branch(
         return;
     }
     builder.ins().brif(condition, taken, &[], on, &[]);
+}
+
+/// Goes to `entries[index]`, or to the last entry for an index past them (a `Flow::Table` the caller realizes).
+// HAND-WRITTEN [emits machine code by hand]
+// Why: builds the jump table by hand from the blocks of the table's entries.
+// Delete by: the staged row's emit projection through compiled/emit_machine should emit the table, as `branch`.
+pub fn table(builder: &mut FunctionBuilder<'_>, index: ir::Value, entries: &[ir::Block]) {
+    let Some((last, cases)) = entries.split_last() else {
+        return;
+    };
+    let pool = &mut builder.func.dfg.value_lists;
+    let default = ir::BlockCall::new(*last, [], pool);
+    let cases: Vec<ir::BlockCall> = cases
+        .iter()
+        .map(|block| ir::BlockCall::new(*block, [], pool))
+        .collect();
+    let jump_table = builder.create_jump_table(ir::JumpTableData::new(default, &cases));
+    builder.ins().br_table(index, jump_table);
 }
 
 /// The word `condition` tests for zero (`icmp eq word, 0`), if it is such a test.
@@ -1134,6 +1313,15 @@ pub fn field_write(
     value: ir::Value,
 ) {
     staged::sealed::write(&mut stage(builder), record, place, value)
+}
+
+/// The wide code unit at the non-negative int32 `index` of the units at `units` (`staged::code_units::wide_unit`).
+pub fn wide_unit(
+    builder: &mut FunctionBuilder<'_>,
+    units: ir::Value,
+    index: ir::Value,
+) -> ir::Value {
+    staged::code_units::wide_unit(&mut stage(builder), units, index)
 }
 
 /// The address of the word at the non-negative int32 `index` of the words at `base` (`staged::sealed::element`).

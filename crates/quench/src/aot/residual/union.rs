@@ -7,7 +7,7 @@
 //! (`tagged`); the rest keep their layout.
 use super::heap::{FIELD_BYTES, Facts};
 use super::kinds::{Analysis, Context, FunctionKinds, Val, register};
-use quench_runtime::bytecode::{FieldBase, FieldLookup, Op, WideInstruction};
+use quench_runtime::bytecode::{FieldBase, FieldLookup, Op, Register, WideInstruction};
 use std::rc::Rc;
 
 /// The join of objects of classes `a` and `b`: one class's object, or their union.
@@ -51,6 +51,8 @@ pub(super) fn load_field(facts: &Facts, classes: &[u32], atom: u32) -> Result<Va
                 .map_or(kind.clone(), |(_, field)| kind.join(field))
         })),
         (all, 0) if all == classes.len() => Ok(Val::Method(atom)),
+        // A chain a later store links (`Facts::protos`) may give the rest the method: nothing until the stores settle.
+        (_, 0) if !facts.settled => Ok(Val::Unset),
         _ => Err(format!(
             "a field of a union that {methods} of its {} classes hold as a method and {fields} as a field (atom {atom})",
             classes.len()
@@ -114,13 +116,39 @@ fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom
         if read.written_registers().any(|written| written == callee) {
             return read.op() == Op::GetField
                 && matches!(read.field_lookup(), Some(FieldLookup::Atom { atom: read_atom, base, .. })
-                if read_atom == atom && base != FieldBase::THIS && base.register_index() == Some(receiver));
+                if read_atom == atom && base != FieldBase::THIS && base.register_index().is_some_and(|base| {
+                    base == receiver || copies(code, &entered, at, base, receiver)
+                }));
         }
         let mut only_on = true;
         quench_runtime::bytecode::for_each_instruction_successor(at, read, |next| {
             only_on &= next == at + 1
         });
         if !only_on || read.written_registers().any(|written| written == receiver) {
+            return false;
+        }
+    }
+    false
+}
+
+/// Whether registers `a` and `b` hold one value at `pc`: the straight run before it copies one into the other (a
+/// register copy), and nothing in the run writes either after the copy.
+fn copies(code: &[WideInstruction], entered: &[bool], pc: usize, a: Register, b: Register) -> bool {
+    let mut at = pc;
+    while at > 0 && !entered[at] {
+        at -= 1;
+        let step = code[at];
+        // A register copy (the catalog's register-copy column) of one into the other.
+        if step.op().copies_register() {
+            let copy = (step.result_register(), step.register_b());
+            if copy == (a, b) || copy == (b, a) {
+                return true;
+            }
+        }
+        if step
+            .written_registers()
+            .any(|written| written == a || written == b)
+        {
             return false;
         }
     }
@@ -199,16 +227,29 @@ pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
             || (part.whole() && part == whole)
             // A hole of `new Array(n)` among objects is their word 0 (`Emitter::holes`).
             || (*part == Val::Undefined && matches!(whole, Val::Nullish(_) | Val::Union(_, true)))
-            // Among int32s or `undefined`, each is the binary64 the store widened it to, a hole NaN (`Val::Optional`).
-            || (matches!(whole, Val::Optional(..))
-                && (part.rank() == Some(super::kinds::RANK_INT32)
-                    || matches!(part, Val::Undefined | Val::Optional(..))))
+            || holed(part, whole)
     })
 }
 
-/// The classes whose objects carry their class in their first word: those of every union the
-/// solved kinds hold, so a method call on the union reads it (sorted).
-pub(super) fn tagged(functions: &[Option<FunctionKinds>], facts: &Facts) -> Vec<u32> {
+/// Whether `part` is held as the hole-carrying `whole` is: an int32 or `undefined` of an `Optional`, a binary64 or
+/// `undefined` of a `NumberOptional`, each a binary64 with its hole NaN.
+fn holed(part: &Val, whole: &Val) -> bool {
+    match whole {
+        Val::Optional(..) => {
+            part.rank() == Some(super::kinds::RANK_INT32) || matches!(part, Val::Undefined | Val::Optional(..))
+        }
+        Val::NumberOptional(_) => {
+            part.rank().is_some() || matches!(part, Val::Undefined | Val::Optional(..) | Val::NumberOptional(_))
+        }
+        _ => false,
+    }
+}
+
+/// Every kind the solved functions and the facts hold, except the values the growing arrays hold (`Facts::grown`).
+fn held_kinds<'a>(
+    functions: &'a [Option<FunctionKinds>],
+    facts: &'a Facts,
+) -> impl Iterator<Item = &'a Val> + 'a {
     let kinds = functions.iter().flatten().flat_map(|kinds| {
         kinds
             .params
@@ -224,8 +265,80 @@ pub(super) fn tagged(functions: &[Option<FunctionKinds>], facts: &Facts) -> Vec<
         .map(|(_, kind)| kind)
         .chain(facts.arrays.iter().flat_map(|(_, elements)| elements))
         .chain(facts.env.iter().flatten());
-    let mut classes: Vec<u32> = kinds
-        .chain(held)
+    kinds.chain(held)
+}
+
+/// Links the growing arrays a union holds: the sites of every `Val::Arrays` the kinds hold form one group, whose
+/// members' values are their join, so each member's record holds the one representation a read through the union
+/// takes. A group with a member no `push` or `new Array(n)` grows is left as it is: a union of it declines where it is
+/// read (`union_site`).
+pub(super) fn link_arrays(functions: &[Option<FunctionKinds>], facts: &mut Facts) {
+    let held = held_kinds(functions, facts).chain(facts.grown.iter().map(|(_, kind)| kind));
+    let unions: Vec<Vec<(u32, u32)>> = held
+        .filter_map(|kind| match kind {
+            Val::Arrays(sites) => Some(sites.to_vec()),
+            _ => None,
+        })
+        .collect();
+    let mut groups: Vec<Vec<(u32, u32)>> = Vec::new();
+    for sites in unions {
+        let mut group = sites;
+        groups.retain(|other| {
+            let linked = other.iter().any(|site| group.contains(site));
+            if linked {
+                group.extend(other.iter().copied());
+            }
+            !linked
+        });
+        group.sort_unstable();
+        group.dedup();
+        groups.push(group);
+    }
+    for group in groups {
+        // An empty literal no store reaches grows as a union member: its record is the growing layout, holding no value.
+        for site in &group {
+            let empty = facts.grown(*site).is_none()
+                && facts.element(*site, 0).is_none()
+                && !facts.sized.iter().any(|(at, _)| at == site);
+            if empty {
+                facts.push(*site, &Val::Unset);
+            }
+        }
+        if group.iter().any(|site| facts.grown(*site).is_none()) {
+            continue;
+        }
+        let joined = group
+            .iter()
+            .filter_map(|site| facts.grown(*site).cloned())
+            .fold(Val::Unset, |joined, kind| joined.join(&kind));
+        for site in &group {
+            facts.set_grown(*site, &joined);
+        }
+    }
+}
+
+/// The site a union of growing arrays reads and stores through: its first member, whose values the group shares. A
+/// member that is no growing array declines (its records differ in layout).
+pub(super) fn union_site(facts: &Facts, sites: &[(u32, u32)]) -> Result<(u32, u32), String> {
+    match sites.first() {
+        Some(first) if sites.iter().all(|site| facts.grown(*site).is_some()) => Ok(*first),
+        _ => Err(format!("arrays of different layouts {sites:?}")),
+    }
+}
+
+/// The join of the values of every member of a union of growing arrays.
+pub(super) fn union_values(facts: &Facts, sites: &[(u32, u32)]) -> Result<Val, String> {
+    union_site(facts, sites)?;
+    Ok(sites
+        .iter()
+        .filter_map(|site| facts.grown(*site))
+        .fold(Val::Unset, |joined, kind| joined.join(kind)))
+}
+
+/// The classes whose objects carry their class in their first word: those of every union the
+/// solved kinds hold, so a method call on the union reads it (sorted).
+pub(super) fn tagged(functions: &[Option<FunctionKinds>], facts: &Facts) -> Vec<u32> {
+    let mut classes: Vec<u32> = held_kinds(functions, facts)
         .filter_map(|kind| match kind {
             Val::Union(classes, _) => Some(classes.iter().copied()),
             _ => None,

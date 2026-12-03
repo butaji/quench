@@ -370,6 +370,8 @@ pub mod api {
     pub use crate::compiled::closed;
     /// What the closed projection's driver may emit besides the rows (`compiled::closed_code`).
     pub use crate::compiled::closed_code;
+    /// The Math rows of the closed projection (`compiled::closed_math`).
+    pub use crate::compiled::closed_math;
     pub use crate::compiled::fault_handler::NativeFaultHandlerOps1;
     pub use crate::jit_routes::{
         LANE_ROW_GROUP, LaneRow, install_all_lane_rows, install_lane_rows, lane_rows,

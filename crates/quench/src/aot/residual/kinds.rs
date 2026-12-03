@@ -3,8 +3,10 @@
 //! dynamic edge value (an argument's bytes). Solved forward per function, then across
 //! functions until call sites and returns agree. An instruction outside the forms below
 //! makes the program not residual, and the compile keeps its engine image.
+use super::trails::{self, LeTable};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use std::rc::Rc;
 
@@ -18,6 +20,16 @@ pub(super) enum Val {
     /// mask's `0..=k`, a sum or product no overflow reaches, an int32 a branch proved below another.
     Int(IntRange),
     Number,
+    /// A binary64 Number in the closed interval `[low, high]` of finite values, in the total order (`-0` below `+0`),
+    /// and whether `-0` is one of its members (the flag). It is a Number at run time, the same word; the bounds and the
+    /// flag only decide what a rounding answers (`builtins::rounding`). Made by `/` of an int32 range by a nonzero
+    /// constant: `-0` is a quotient only of `0` by a negative divisor.
+    Real(f64, f64, bool),
+    /// A binary64 Number that is an integer in this range, within `IntRange::EXACT` (so every integer of it is exact):
+    /// the sum, difference or product of integers whose exact result stays there (`ops::number`), an index past int32.
+    /// Integral already, its element read tests the key by one conversion and the length's unsigned compare
+    /// (`closed_code::integer_index`), with no integrality test.
+    Integer(IntRange),
     Text(Rc<str>),
     Closure(u32),
     Process,
@@ -25,9 +37,11 @@ pub(super) enum Val {
     /// outside its forms), so the edge proves it once, at init. The fields the program stores on it are its own
     /// (`heap::Facts::statics`, as a closure's).
     Math,
-    /// Function `MATH_FUNCTIONS[i]` of the intrinsic `Math`, one no store replaced: an edge row of Numbers
-    /// (`ops::MATH_FUNCTIONS`), a Static value the build holds whole.
-    MathFunction(u8),
+    /// The function `Native` of the intrinsic `Math`, one no store replaced: an edge row of Numbers
+    /// (`ops::math_edge`), a Static value the build holds whole.
+    MathFunction(Native),
+    /// A builtin of the global object (`builtins::global`), answered from its argument kinds (`builtins::call`).
+    Builtin(Native),
     /// An intrinsic constructor a global name binds (`ops::INTRINSICS`), a binding the closed program never writes
     /// (as `Math`'s).
     Constructor(Intrinsic),
@@ -70,6 +84,10 @@ pub(super) enum Val {
     /// (`ops::bounded`); any operator that tells `undefined` from `null` or from NaN (an equality, `typeof`, a
     /// print, `+`) declines.
     Optional(IntRange, bool),
+    /// A binary64 Number, or `undefined` (a hole, NaN as `Optional`'s is), also `null` where the flag says so: what a
+    /// growing array's elements join where a Number is stored past its holes. Operators read it as `Optional` does
+    /// (`ops::numeric`); any that tells `undefined` from NaN or from `null` declines, as for `Optional`.
+    NumberOptional(bool),
     /// A class's prototype (`C.prototype`), known whole: what its fields hold are the class's
     /// methods, Static facts of the closed program (`heap::Facts::methods`).
     Prototype(u32),
@@ -78,6 +96,10 @@ pub(super) enum Val {
     /// An array literal built at (function, pc): a pointer to its fixed count of words
     /// (`heap::Facts::arrays`).
     Array(u32, u32),
+    /// Growing arrays of two or more sites (sorted) that reach one place: a pointer to one of their records. Their
+    /// records share one layout (`heap::GROWN_WORDS`), and their values are one join, which `union::link_arrays` keeps
+    /// the same at every member, so an element read or store through the union is one place of one representation.
+    Arrays(Rc<[(u32, u32)]>),
     /// The int32 residue (modulo 2^32) of an integer in this range (within `IntRange::EXACT`, so its
     /// binary64 is exact): an integer operation whose every use applies ToInt32 (`aot_facts::truncated`),
     /// computed wrapping. No other instruction reads it.
@@ -102,6 +124,9 @@ pub(super) enum Val {
     /// `push` of the array literal at (function, pc), a Static method: its call appends to the array, whose words
     /// then grow (`heap::Facts::grown`).
     Push((u32, u32)),
+    /// `pop` of the array literal at (function, pc), a Static method: its call removes the array's last value and
+    /// answers it, or `undefined` where it holds none (`heap::Facts::popped`).
+    Pop((u32, u32)),
     /// `join` of the array literal at (function, pc), a Static method: its call writes the array's strings, the
     /// separator between them, as one string (`Emitter::join`).
     Join((u32, u32)),
@@ -118,6 +143,23 @@ pub(super) enum Val {
     /// then its bytes (`closed_code::string_bytes`). A text the build holds conforms to it as its constant in the
     /// image's data; a value it builds, as the text the support object's text rows write (`Edge::TextString`).
     Str,
+    /// A Number a non-writable, non-configurable global names (`ops::FROZEN_NUMBERS`): `Infinity`, `NaN`.
+    Frozen(u8),
+    /// Export `stdin_lines::EXPORTS[i]` of a built-in module, which an import binding names.
+    Export(u8),
+    /// `process.stdin`.
+    Stdin,
+    /// The readline interface `createInterface` made over standard input (`stdin_lines`), its async iterator, and
+    /// that iterator's `next`: Static values of the closed program.
+    Lines,
+    LineIterator,
+    LineNext,
+    /// What a call of `next` answers (the promise of the next line), what awaiting that answers (the iterator
+    /// result), and that result's `value` (the line): each the line's UTF-16 units' address, null past the last
+    /// line, and their count. All three borrow the input until the next call of `next` (`stdin_lines::stepped`).
+    LinePromise,
+    LineStep,
+    Line,
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -270,16 +312,38 @@ impl Val {
     pub(super) fn rank(&self) -> Option<u8> {
         match self {
             Self::Int(_) | Self::Wrapped(_) | Self::Length(_) | Self::Below(..) => Some(RANK_INT32),
-            Self::Number => Some(RANK_NUMBER),
+            Self::Number | Self::Real(..) | Self::Integer(_) => Some(RANK_NUMBER),
             _ => None,
         }
+    }
+
+    /// The integers a kind holds as a value: an int32's range or an `Integer`'s (`None` for a kind that is no integer
+    /// value; a `Wrapped` residue is not one).
+    pub(super) fn integer(&self) -> Option<IntRange> {
+        match self {
+            Self::Integer(range) => Some(*range),
+            Self::Int(_) | Self::Below(..) | Self::Length(_) => self.range(),
+            _ => None,
+        }
+    }
+
+    /// A Number known to lie in `low..=high` (`Val::Real`), with `-0` among its members where `negative_zero` says;
+    /// the caller orders the bounds (`total_min`, `total_max`).
+    pub(super) fn real(low: f64, high: f64, negative_zero: bool) -> Self {
+        Self::Real(low, high, negative_zero)
+    }
+
+    /// Whether it is a Number or `undefined` (an `Optional` or a `NumberOptional`, which a growing array's holes join):
+    /// what an element of an array may hold, numeric as `rank` reads it.
+    pub(super) fn numeric_or_undefined(&self) -> bool {
+        self.rank().is_some() || matches!(self, Self::Optional(..) | Self::NumberOptional(_))
     }
 
     /// The rank of the word a value of this kind is held in: a numeric kind's own, and a Date's time value's (a
     /// binary64). Where the value's JS type matters (an operator, a join, a string piece) `rank` is the one read.
     pub(super) fn held_rank(&self) -> Option<u8> {
         match self {
-            Self::Date | Self::Optional(..) => Some(RANK_NUMBER),
+            Self::Date | Self::Optional(..) | Self::NumberOptional(_) => Some(RANK_NUMBER),
             kind => kind.rank(),
         }
     }
@@ -287,6 +351,21 @@ impl Val {
     /// Whether the image holds it as a string's bytes and length (`Held::Bytes`): an argument, or an edge row's text.
     pub(super) fn held_bytes(&self) -> bool {
         matches!(self, Self::Argument | Self::Bytes)
+    }
+
+    /// Whether the image holds it in two words (`Held::Bytes`): a string's bytes and length, or a line's units and
+    /// count (`Val::Line`).
+    pub(super) fn held_pair(&self) -> bool {
+        self.held_bytes() || matches!(self, Self::LinePromise | Self::LineStep | Self::Line)
+    }
+
+    /// Whether it borrows the input's current line (`stdin_lines::stepped`).
+    pub(super) fn borrowed(&self) -> bool {
+        match self {
+            Self::LinePromise | Self::LineStep | Self::Line => true,
+            Self::Length(site) | Self::Below(site, _) => *site == super::stdin_lines::LINE_SITE,
+            _ => false,
+        }
     }
 
     pub(super) fn of_rank(rank: u8) -> Self {
@@ -315,6 +394,7 @@ impl Val {
                 | Self::Ref(_)
                 | Self::Nullish(_)
                 | Self::Array(..)
+                | Self::Arrays(_)
                 | Self::Union(..)
                 | Self::Bound(_)
                 | Self::Closures(..)
@@ -337,14 +417,22 @@ impl Val {
                 | Self::Math
                 | Self::Constructor(_)
                 | Self::MathFunction(_)
+                | Self::Builtin(_)
                 | Self::NumberMethod(_)
                 | Self::CharCodeAt
                 | Self::Console
                 | Self::Log
                 | Self::Argv
                 | Self::Push(_)
+                | Self::Pop(_)
                 | Self::Join(_)
                 | Self::Bool(_)
+                | Self::Frozen(_)
+                | Self::Export(_)
+                | Self::Stdin
+                | Self::Lines
+                | Self::LineIterator
+                | Self::LineNext
         )
     }
 
@@ -365,6 +453,7 @@ impl Val {
             | Self::Math
             | Self::Constructor(_)
             | Self::MathFunction(_)
+                | Self::Builtin(_)
             | Self::NumberMethod(_)
             | Self::CharCodeAt
             | Self::Date
@@ -408,6 +497,15 @@ impl Val {
     }
 
     /// The classes a non-null object kind may be of.
+    /// The sites of the growing or literal arrays a kind may be.
+    pub(super) fn array_sites(&self) -> Option<Vec<(u32, u32)>> {
+        match self {
+            Self::Array(function, pc) => Some(vec![(*function, *pc)]),
+            Self::Arrays(sites) => Some(sites.to_vec()),
+            _ => None,
+        }
+    }
+
     pub(super) fn objects(&self) -> Option<&[u32]> {
         match self {
             Self::Object(class) => Some(std::slice::from_ref(class)),
@@ -459,6 +557,9 @@ impl Val {
             (left, right) if optional(left, right, widen).is_some() => {
                 optional(left, right, widen).unwrap_or(Self::Top)
             }
+            (left, right) if number_optional(left, right).is_some() => {
+                number_optional(left, right).unwrap_or(Self::Top)
+            }
             // `undefined` joined into `null` or an object kind is a word 0 too, read only where it reads as `null` does.
             (left, right)
                 if left.nullish() && right.nullish() && (left.undefined() || right.undefined()) =>
@@ -479,8 +580,25 @@ impl Val {
             (Self::Closure(a), Self::Bound(b)) | (Self::Bound(b), Self::Closure(a)) if a == b => {
                 Self::Bound(*a)
             }
+            // A method read of one class's object a round before its receiver joined into a union read the class's
+            // closure: the union's method (`Val::Method`) is above it, the closure the receiver's class picks.
+            (Self::Method(atom), other) | (other, Self::Method(atom))
+                if other.closures().is_some() =>
+            {
+                Self::Method(*atom)
+            }
             (left, right) if left.closures().is_some() && right.closures().is_some() => {
                 closures(left, right)
+            }
+            (left, right) if left.array_sites().is_some() && right.array_sites().is_some() => {
+                let mut sites = left.array_sites().unwrap_or_default();
+                sites.extend(right.array_sites().unwrap_or_default());
+                sites.sort_unstable();
+                sites.dedup();
+                match sites.as_slice() {
+                    [site] => Self::Array(site.0, site.1),
+                    _ => Self::Arrays(Rc::from(sites)),
+                }
             }
             // Concatenations of one shape stay one, their captures joined; strings that differ otherwise, or one the
             // build does not hold whole, are one word, its pointer.
@@ -503,6 +621,18 @@ impl Val {
             {
                 integers(left, right, widen)
             }
+            (left, right) if integer_hull(left, right, widen).is_some() => {
+                integer_hull(left, right, widen).unwrap_or(Self::Top)
+            }
+            // Intervals join as their hull: a Number bounded by both (an int32 bounds as its own value).
+            (Self::Real(a, b, z), Self::Real(c, d, y)) => {
+                Self::real(total_min(*a, *c), total_max(*b, *d), *z || *y)
+            }
+            (Self::Real(a, b, z), Self::Int(r)) | (Self::Int(r), Self::Real(a, b, z)) => Self::real(
+                total_min(*a, r.min as f64),
+                total_max(*b, r.max as f64),
+                *z,
+            ),
             (left, right) => match (left.objects(), right.objects(), left.rank(), right.rank()) {
                 (Some(a), Some(b), ..) => super::union::union(a, b),
                 (_, _, Some(a), Some(b)) => Self::of_rank(a.max(b)),
@@ -516,6 +646,28 @@ impl Val {
             },
         }
     }
+}
+
+/// The join of two integer values one of which is an `Integer`: their hull, widened as the int32 joins are, as an `Integer`
+/// while it stays within `IntRange::EXACT` (past it, a Number). `None` unless both are integers and one is an `Integer`.
+fn integer_hull(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
+    let integral = matches!(left, Val::Integer(_)) || matches!(right, Val::Integer(_));
+    let (a, b) = (left.integer()?, right.integer()?);
+    if !integral {
+        return None;
+    }
+    let hull = widen(a, b);
+    Some(if IntRange::EXACT.contains(hull) { Val::Integer(hull) } else { Val::Number })
+}
+
+/// The lesser of two binary64s in the total order, where `-0` is below `+0` (`f64::min` leaves the zeros' order open).
+pub(super) fn total_min(a: f64, b: f64) -> f64 {
+    if a.total_cmp(&b).is_gt() { b } else { a }
+}
+
+/// The greater of two binary64s in the total order (`total_min`).
+pub(super) fn total_max(a: f64, b: f64) -> f64 {
+    if a.total_cmp(&b).is_lt() { b } else { a }
 }
 
 /// The join of an int32 kind and `undefined` or `null` (or an `Optional`): an `Optional` of the widened range,
@@ -539,6 +691,29 @@ fn optional(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
         (None, None) => return None,
     };
     Some(Val::Optional(range, a_null || b_null))
+}
+
+/// The join of a binary64 Number (or an int32 kind) and `undefined` or `null`, one of which is absent where the other is a
+/// Number: a `NumberOptional`, `null` among its values where either may be. `None` where neither side may be absent,
+/// or both are int32s (`optional`'s).
+fn number_optional(left: &Val, right: &Val) -> Option<Val> {
+    // A part's whether it may be absent, and whether it may be `null`; `None` for a kind that is no Number.
+    let part = |kind: &Val| match kind {
+        Val::Number
+        | Val::Real(..)
+        | Val::Integer(_)
+        | Val::Int(_)
+        | Val::Below(..)
+        | Val::Length(_) => Some((false, false)),
+        Val::NumberOptional(null) | Val::Optional(_, null) => Some((true, *null)),
+        Val::Undefined => Some((true, false)),
+        Val::Null | Val::Nullish(None) => Some((true, true)),
+        _ => None,
+    };
+    let ((a_absent, a_null), (b_absent, b_null)) = (part(left)?, part(right)?);
+    let numeric = |kind: &Val| kind.rank() == Some(RANK_NUMBER) || matches!(kind, Val::NumberOptional(_));
+    ((a_absent || b_absent) && (numeric(left) || numeric(right)))
+        .then(|| Val::NumberOptional(a_null || b_null))
 }
 
 /// The most functions a closure set holds: its word's tag has three bits (`closed_code::CLOSURE_TAG_MASK`), 0 for none.
@@ -572,8 +747,12 @@ pub(super) struct FunctionKinds {
     /// own catches (`Val::Failure`), else `Unset`.
     pub(super) throws: Val,
     pub(super) states: Vec<Option<Vec<Val>>>,
+    /// The relations between int registers that hold at each pc, beside its `states` (`trails::LeTable`).
+    pub(super) relations: Vec<LeTable>,
     /// Whether the objects it allocates die when it returns (`heap::owns_region`).
     pub(super) region: bool,
+    /// Each loop's element-access summary, by head pc (`loop_access`).
+    pub(super) loops: super::loop_access::Table,
 }
 
 impl FunctionKinds {
@@ -584,7 +763,9 @@ impl FunctionKinds {
             returns: Val::Unset,
             throws: Val::Unset,
             states: Vec::new(),
+            relations: Vec::new(),
             region: false,
+            loops: Vec::new(),
         }
     }
 }
@@ -684,18 +865,26 @@ pub(super) fn called(
         return Some(Vec::new());
     }
     match state.get(usize::from(instruction.register_b()))? {
-        Val::Closure(function) | Val::Bound(function) => Some(vec![*function]),
+        Val::Closure(function) | Val::Bound(function) | Val::Invoke(function) => {
+            Some(vec![*function])
+        }
         Val::Closures(functions, _) => Some(functions.to_vec()),
         Val::Method(atom) => super::union::targets(cx, state, pc, instruction, *atom)
             .ok()
             .map(|targets| targets.into_iter().map(|(_, function)| function).collect()),
         Val::Log
         | Val::Push(_)
+        | Val::Pop(_)
         | Val::Join(_)
         | Val::MathFunction(_)
+        | Val::Builtin(_)
         | Val::NumberMethod(_)
         | Val::CharCodeAt
-        | Val::Constructor(_) => Some(Vec::new()),
+        | Val::Constructor(_)
+        | Val::Export(_)
+        | Val::LineNext => Some(Vec::new()),
+        // A callee no round has solved yet calls nothing so far, as its call answers nothing (`ops::call`).
+        Val::Unset => Some(Vec::new()),
         _ => None,
     }
 }
@@ -732,6 +921,9 @@ const MOST_COPIES: usize = 16;
 
 /// The most passes over the program's functions before the analysis gives up.
 const MOST_ROUNDS: usize = 64;
+/// The first rounds a parameter's kind joins its callers' arguments exactly (`IntRange::join`), so an argument the
+/// caller's solution has narrowed keeps that range; past them the join widens (`Val::join`), which ends the rounds.
+const EXACT_ARGUMENT_ROUNDS: usize = 4;
 
 std::thread_local! {
     /// The int32 constants of the program under analysis, sorted: the thresholds a widening bound stops at
@@ -757,9 +949,10 @@ pub(super) fn raises_unbound(instruction: WideInstruction) -> bool {
 
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
 /// over them with every call of a small leaf closure the first solution names unfolded
-/// (`bodies::Bodies::unfolded`), where that solution holds.
-
-pub(super) fn analyze(program: &mut ResidualProgram) -> Result<Analysis, String> {
+/// (`bodies::Bodies::unfolded`), where that solution holds. `stdin_alone` is the build-time proof
+/// that standard input is the program's sole pending source (`stdin_lines`).
+pub(super) fn analyze(program: &mut ResidualProgram, stdin_alone: bool) -> Result<Analysis, String> {
+    super::stdin_lines::begin(stdin_alone);
     let mut thresholds: Vec<i64> = program
         .constants
         .iter()
@@ -816,13 +1009,44 @@ pub(super) fn analyze(program: &mut ResidualProgram) -> Result<Analysis, String>
         }
     };
     // Capture reads of bindings that hold one constant fold to the constant, and the program is solved again.
-    let first = match super::bodies::Bodies::folded(program, &first) {
+    let solved = match super::bodies::Bodies::folded(program, &first) {
         Some(bodies) => analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
         None => first,
     };
-    match super::bodies::Bodies::unfolded(program, &first) {
-        Some(bodies) => Ok(analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)),
-        None => Ok(first),
+    Ok(unfold_rounds(program, solved))
+}
+
+/// `solved`, with its calls unfolded and the spliced bodies solved again, round by round. Each round unfolds the calls
+/// the last solution names; a round runs only where the round before spliced a callee that makes a call, the only
+/// way it names a call it did not name before (`tier_policy::RESIDUAL_UNFOLD_ROUNDS` bounds them).
+fn unfold_rounds(program: &ResidualProgram, mut solved: Analysis) -> Analysis {
+    let mut exposed = true;
+    for _ in 0..quench_runtime::vm::tier_policy::RESIDUAL_UNFOLD_ROUNDS {
+        if !exposed {
+            break;
+        }
+        let Some(bodies) = super::bodies::Bodies::unfolded(program, &solved) else {
+            break;
+        };
+        exposed = bodies.exposes_calls();
+        match analyze_bodies(program, bodies, &mut Vec::new()) {
+            Ok(next) => solved = next,
+            Err(_) => break,
+        }
+    }
+    solved
+}
+
+/// Unsets the parameters and `this` of each function but the entry that no call of the round targets: a call that a
+/// split moved to a copy no longer joins into it, so its join holds no stale kind. A function with calls keeps its
+/// joins (`enter`), which only grow.
+fn reset_uncalled(functions: &mut [Option<FunctionKinds>], entry: u32, called: &[u32]) {
+    for (index, slot) in functions.iter_mut().enumerate() {
+        let uncalled = index != entry as usize && !called.contains(&(index as u32));
+        if let (true, Some(known)) = (uncalled, slot.as_mut()) {
+            known.params = vec![Val::Unset; known.params.len()];
+            known.this = Val::Unset;
+        }
     }
 }
 
@@ -838,30 +1062,34 @@ fn analyze_bodies(
     *functions.get_mut(entry as usize).ok_or("no module body")? =
         Some(FunctionKinds::called(params, Val::Undefined));
     let mut facts = super::heap::Facts::new(bodies.count(), bodies.classes(), entry);
-    for _ in 0..MOST_ROUNDS {
+    super::stdin_lines::link(program, entry, &mut facts);
+    for round in 0..MOST_ROUNDS {
         let mut out = Out {
             calls: Vec::new(),
             facts: facts.clone(),
         };
-        let mut changed = false;
+        let prior = functions.clone();
         for index in 0..functions.len() {
-            let Some(current) = functions[index].clone() else {
+            let Some(current) = functions[index].as_ref() else {
                 continue;
             };
             let solved = solve(
                 (program, &bodies),
                 index,
-                &current,
+                current,
                 &functions,
                 &facts,
                 &mut out,
             )?;
-            changed |= solved != current;
             functions[index] = Some(solved);
         }
+        let called: Vec<u32> = out.calls.iter().map(|call| call.0).collect();
         for call in out.calls {
-            changed |= enter(&mut functions, call, (program, &bodies), splits)?;
+            enter(&mut functions, call, (program, &bodies), splits, round < EXACT_ARGUMENT_ROUNDS)?;
         }
+        reset_uncalled(&mut functions, entry, &called);
+        let mut changed = functions != prior;
+        super::union::link_arrays(&functions, &mut out.facts);
         changed |= out.facts != facts;
         facts = out.facts;
         // The first fixpoint has joined every store: the rounds go on with absent fields read as `undefined`.
@@ -870,6 +1098,7 @@ fn analyze_bodies(
             continue;
         }
         if !changed {
+            super::stdin_lines::confined(program, &bodies, &functions, &facts)?;
             super::heap::mark_regions(&bodies, &mut functions, &facts);
             let tagged = super::union::tagged(&functions, &facts);
             let closure_tags = closure_tags(&functions, &facts)?;
@@ -900,18 +1129,20 @@ fn enter(
     (callee, arguments, this, site): Call,
     (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
     splits: &mut Vec<super::bodies::Specialized>,
+    exact: bool,
 ) -> Result<bool, String> {
+    super::stdin_lines::passed(arguments.iter().chain([&this]))?;
     let slot = functions
         .get_mut(callee as usize)
         .ok_or("a call to no function")?;
     let known = slot.get_or_insert_with(|| FunctionKinds::called(Vec::new(), Val::Unset));
     let params: Vec<Val> = (0..arguments.len().max(known.params.len()))
         .map(|at| {
-            known
-                .params
-                .get(at)
-                .unwrap_or(&Val::Unset)
-                .join(arguments.get(at).unwrap_or(&Val::Undefined))
+            let (param, argument) = (
+                known.params.get(at).unwrap_or(&Val::Unset),
+                arguments.get(at).unwrap_or(&Val::Undefined),
+            );
+            if exact { param.hull(argument) } else { param.join(argument) }
         })
         .collect();
     // An argument that joins the parameter to no kind, where both are kinds, or a closure other than the one the
@@ -920,7 +1151,8 @@ fn enter(
     let differs = |joined: &Val, before: Option<&Val>, after: Option<&Val>| match (before, after) {
         (Some(Val::Closure(a)), Some(Val::Closure(b))) => a != b,
         (None | Some(Val::Unset | Val::Top), _) | (_, None | Some(Val::Unset | Val::Top)) => false,
-        _ => *joined == Val::Top,
+        // A join the old analysis left at `Top` (an array union is that join, of several sites) splits the callee.
+        _ => matches!(joined, Val::Top | Val::Arrays(_)),
     };
     let clashes = params
         .iter()
@@ -949,6 +1181,10 @@ fn enter(
 // Why: matches the MakeClosure, LoadConst and Return opcodes to check a program is one module body.
 // Delete by: a module-body fact minted at publish (an edge fact) replaces this shape check.
 fn module_body(program: &ResidualProgram) -> Result<u32, String> {
+    // An ES module's body is the program's own function.
+    if program.kind == quench_runtime::bytecode::ProgramKind::Module {
+        return Ok(0);
+    }
     let code: Vec<WideInstruction> = program.function(0).instructions().collect();
     match code.as_slice() {
         [make, rest @ ..]
@@ -1035,7 +1271,13 @@ fn solve(
         .handlers
         .iter()
         .any(|handler| handler.return_target.is_some());
-    if function.rest || function.is_async || function.is_generator || finally {
+    let resumable = super::stdin_lines::plain_async(function);
+    if function.is_async && !resumable {
+        return Err(format!(
+            "function {index} is async, and no build-time run proved standard input its sole pending source"
+        ));
+    }
+    if function.rest || function.is_generator || (finally && !resumable) {
         return Err(format!("function {index} is not a plain function"));
     }
     let code = bodies.code(index as u32);
@@ -1068,6 +1310,8 @@ fn solve(
         }
     }
     let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
+    let mut tables = vec![LeTable::default(); code.len()];
+    let mut heads = trails::Heads::new(code, trails::indexed_keys(&cx, code));
     let mut returns = Val::Unset;
     let mut throws = Val::Unset;
     let mut work = Worklist::starting(code.len());
@@ -1109,8 +1353,10 @@ fn solve(
                         Some(old) => old.iter().zip(&caught).map(|(a, b)| a.join(b)).collect(),
                         None => caught,
                     };
-                    if states[target].as_ref() != Some(&merged) {
+                    // A handler is entered from any point its range raises at, so it holds no relation.
+                    if states[target].as_ref() != Some(&merged) || !tables[target].is_empty() {
                         states[target] = Some(merged);
+                        tables[target] = LeTable::default();
                         work.push(target);
                     }
                 }
@@ -1126,7 +1372,14 @@ fn solve(
         if raises_unbound(code[pc]) {
             continue;
         }
-        let returned = transfer(&cx, pc, code[pc], &mut state, out).map_err(|reason| {
+        let mut rels = tables[pc].clone();
+        // Only a point that holds rows settles them, so only it keeps the state it started from.
+        let before = if rels.is_empty() {
+            Vec::new()
+        } else {
+            state.clone()
+        };
+        let returned = transfer(&cx, pc, code[pc], &mut state, &rels, out).map_err(|reason| {
             let name = function
                 .name
                 .and_then(|atom| cx.program.atoms.get(atom as usize))
@@ -1136,22 +1389,35 @@ fn solve(
                 code[pc].op()
             )
         })?;
+        trails::settle(&cx, pc, code[pc], (&before, &state), &mut rels);
         // Whatever leaves the activation by a return, a value's or a store's that returns, publishes its stores.
         if returned.is_some() || code[pc].split_return().1 {
             super::heap::publish(&cx, &mut state, &mut out.facts);
         }
         match returned {
             Some(value) => returns = returns.join(&value),
-            None => propagate(&cx, &mut work, &mut states, (pc, code[pc]), &state)?,
+            None => propagate(
+                &cx,
+                (&mut work, &mut states, &mut tables, &mut heads),
+                (pc, code[pc]),
+                (&state, &rels),
+            )?,
         }
     }
+    if resumable {
+        super::stdin_lines::unrouted(function, code, &states)
+            .map_err(|reason| format!("{reason} (function {index})"))?;
+    }
+    let loops = super::loop_access::summarize(&cx, function, code, &states);
     Ok(FunctionKinds {
         params: params.to_vec(),
         this: current.this.clone(),
         returns,
         throws,
         states,
+        relations: tables,
         region: false,
+        loops,
     })
 }
 
@@ -1159,10 +1425,9 @@ fn solve(
 /// every successor whose kinds changed.
 fn propagate(
     cx: &Context<'_>,
-    work: &mut Worklist,
-    states: &mut [Option<Vec<Val>>],
+    (work, states, tables, heads): Points<'_>,
     (pc, instruction): (usize, WideInstruction),
-    state: &[Val],
+    (state, rels): (&[Val], &LeTable),
 ) -> Result<(), String> {
     let mut targets = Vec::new();
     quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |next| {
@@ -1174,18 +1439,41 @@ fn propagate(
             continue;
         };
         let state = &super::ops::bounded(cx, state, (pc, instruction), next != pc + 1);
+        let state = &*trails::narrowed(state, rels);
         // Only a back edge widens (a loop's head); a forward one keeps the hull, so a comparison's narrowing holds.
-        let merged = match states.get(next).ok_or("a jump past the function")? {
-            Some(old) if next <= pc => old.iter().zip(state).map(|(a, b)| a.join(b)).collect(),
-            Some(old) => old.iter().zip(state).map(|(a, b)| a.hull(b)).collect(),
-            None => state.to_vec(),
-        };
-        if states[next].as_ref() != Some(&merged) {
+        let previous = states.get(next).ok_or("a jump past the function")?;
+        let table = heads.arriving(
+            rels,
+            state,
+            (pc, next),
+            previous.as_ref().map(|_| &tables[next]),
+        );
+        let merged = merged(previous.as_deref(), state, next <= pc);
+        if states[next].as_ref() != Some(&merged) || tables[next] != table {
             states[next] = Some(merged);
+            tables[next] = table;
             work.push(next);
         }
     }
     Ok(())
+}
+
+/// What a solve keeps per point: the worklist, each pc's register values and relations, and the loop heads.
+type Points<'a> = (
+    &'a mut Worklist,
+    &'a mut [Option<Vec<Val>>],
+    &'a mut [LeTable],
+    &'a trails::Heads,
+);
+
+/// The values a point holds once `state` arrives at it, holding `old` before: a back edge (`back`) widens, a forward one
+/// keeps the hull.
+fn merged(old: Option<&[Val]>, state: &[Val], back: bool) -> Vec<Val> {
+    match old {
+        Some(old) if back => old.iter().zip(state).map(|(a, b)| a.join(b)).collect(),
+        Some(old) => old.iter().zip(state).map(|(a, b)| a.hull(b)).collect(),
+        None => state.to_vec(),
+    }
 }
 
 /// The value of `operand` in `state`.
@@ -1240,6 +1528,7 @@ pub(super) fn transfer(
     pc: usize,
     instruction: WideInstruction,
     state: &mut [Val],
+    rels: &LeTable,
     out: &mut Out,
 ) -> Result<Option<Val>, String> {
     let (instruction, returning) = instruction.split_return();
@@ -1289,6 +1578,32 @@ pub(super) fn transfer(
             other => Err(format!("a branch on {other:?}")),
         };
     }
+    // A constant array's elements are its program constants' kinds, joined as its definitions are (`heap::define_constants`).
+    if let Some((_, quench_runtime::staged::Allocation::ConstArray { constant, count })) =
+        quench_runtime::staged::Allocation::decode(instruction, &[])
+    {
+        super::heap::define_constants(cx, pc, (constant, count), &mut out.facts)?;
+    }
+    // RequireObjectCoercible guards its operand and writes no result (its result register is a real register, 0):
+    // an operand proved present folds away (`Emitter::decided`); any other may be `null` or `undefined`, which declines.
+    if instruction.op() == Op::RequireObjectCoercible {
+        return match register(state, instruction.register_b())? {
+            Val::Unset => Ok(None),
+            kind if present(&kind) => Ok(None),
+            other => Err(format!("RequireObjectCoercible of {other:?}")),
+        };
+    }
+    // An iteration of standard input's lines (`stdin_lines::transfer`).
+    match super::stdin_lines::transfer(instruction, state)? {
+        Some(Some(value)) => {
+            *state
+                .get_mut(usize::from(instruction.result_register()))
+                .ok_or("a result past the frame")? = value;
+            return Ok(None);
+        }
+        Some(None) => return Ok(None),
+        None => {}
+    }
     let value = match instruction.op() {
         Op::Return => return Ok(Some(register(state, instruction.register_a())?)),
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
@@ -1296,12 +1611,25 @@ pub(super) fn transfer(
             return Ok(None);
         }
         Op::Jump => return Ok(None),
+        // A branch table (a dense `switch`) picks its entry by its int32 selector (`ops::value`'s case slot).
+        _ if instruction.op().control_flow_layout()
+            == quench_runtime::bytecode::ControlFlowLayout::BranchTable =>
+        {
+            return match register(state, instruction.register_a())? {
+                Val::Unset => Ok(None),
+                kind if kind.rank() == Some(RANK_INT32) => Ok(None),
+                other => Err(format!("a branch table on {other:?}")),
+            };
+        }
         Op::JumpBinaryFalse => {
-            super::ops::comparison(
-                instruction.binary_operator_field(),
-                &operand(cx, state, instruction.operand_b())?,
-                &operand(cx, state, instruction.operand_c())?,
-            )?;
+            let operator = instruction.binary_operator_field();
+            let (left, right) = (
+                operand(cx, state, instruction.operand_b())?,
+                operand(cx, state, instruction.operand_c())?,
+            );
+            if super::ops::decided_comparison(operator, &left, &right).is_none() {
+                super::ops::comparison(operator, &left, &right)?;
+            }
             return Ok(None);
         }
         Op::DefineArrayElement => {
@@ -1310,11 +1638,12 @@ pub(super) fn transfer(
         }
         // An indexed store (the catalog's element-store column).
         _ if instruction.op().stores_element() => {
-            super::heap::store_element(cx, state, instruction, &mut out.facts)?;
+            super::heap::store_element(cx, state, rels, instruction, &mut out.facts)?;
             return Ok(None);
         }
         Op::Call => {
             super::heap::called_out(cx, state, &mut out.facts);
+            super::stdin_lines::stepped(state, instruction);
             super::ops::call(cx, state, pc, instruction, out)?
         }
         Op::Construct => {
@@ -1333,7 +1662,7 @@ pub(super) fn transfer(
             super::heap::define_literal(cx, pc, state, instruction, &mut out.facts)?
         }
         _ => {
-            let value = super::ops::value(cx, pc, instruction, state)?;
+            let value = super::ops::value(cx, pc, instruction, state, rels)?;
             match super::heap::this_atom(instruction) {
                 Some(atom) => super::heap::forwarded(cx, state, atom, value),
                 None => value,
@@ -1384,6 +1713,34 @@ fn local(
         .get_mut(cx.registers + slot)
         .ok_or("a local past the frame")? = value;
     Ok(Some(()))
+}
+
+/// Whether a value of this kind is never `null` or `undefined`: an object, an array, a string, a closure, a boolean or
+/// a Number.
+pub(super) fn present(kind: &Val) -> bool {
+    matches!(
+        kind,
+        Val::Object(_)
+            | Val::Array(..)
+            | Val::Arrays(_)
+            | Val::Int(_)
+            | Val::Number
+            | Val::Real(..)
+            | Val::Integer(_)
+            | Val::Text(_)
+            | Val::Concat(_)
+            | Val::Str
+            | Val::Bytes
+            | Val::Closure(_)
+            | Val::Bound(_)
+            | Val::Bool(_)
+            | Val::Boolean
+            | Val::Date
+            | Val::Process
+            | Val::Math
+            | Val::Console
+            | Val::Log
+    )
 }
 
 /// The value of `register` in `state`, which must be defined.
@@ -1437,6 +1794,7 @@ fn raised(
     match called(cx, state, pc, instruction) {
         None => Ok(Some(Val::Failure)),
         Some(functions) => {
+            super::stdin_lines::admitted(cx, state, pc, instruction, &functions)?;
             let thrown = functions.iter().fold(Val::Unset, |thrown, function| {
                 let throws = cx
                     .functions

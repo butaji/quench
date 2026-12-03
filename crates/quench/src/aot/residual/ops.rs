@@ -1,14 +1,18 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
+use super::builtins;
 use super::kinds::{
     Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
+use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::{
     Allocation, Domain, NegativeZero, NumberOperation, Overflow, numeric,
 };
+use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
+use quench_runtime::vm::native_rows::math_function_rows;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 
 /// The staged Number operation a numeric `Binary` is (`staged::numeric::binary_operation`, the one
@@ -54,7 +58,7 @@ pub(super) fn number(
             };
             // Every integer of `IntRange::EXACT` is a binary64, so a truncated operation whose exact result stays
             // within it computes as the wrapping int32 one.
-            Some(match integer_range(operation, kinds, constants) {
+            Some(match integer_range(operation, kinds, constants, range) {
                 Some(range) if range.fits_int32() => (
                     integral(Domain::Int32, Overflow::Impossible, zero),
                     Val::Int(range),
@@ -63,7 +67,12 @@ pub(super) fn number(
                     integral(Domain::Int32, Overflow::Wrap, NegativeZero::Ignore),
                     Val::Wrapped(range),
                 ),
-                _ => (decoded, Val::Number),
+                _ => (
+                    decoded,
+                    exact_integer(operation, kinds, constants)
+                        .or_else(|| quotient(operation, (kinds.0, kinds.1), constants))
+                        .unwrap_or(Val::Number),
+                ),
             })
         }
         // `a % b` of a dividend in `0..` and a divisor in `1..`: an int32 below both, never `-0` nor NaN.
@@ -104,18 +113,61 @@ pub(super) fn number(
     }
 }
 
-/// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic).
+/// The Number a `/` of an int32 range by a nonzero constant is, as the interval it lies in (`Val::Real`): division by a
+/// constant is monotone and binary64 rounding is too, so the rounded endpoints bound every quotient. A divisor of
+/// nonzero divisor's sign decides whether `-0` is a quotient (`negative_zero`).
+fn quotient(operation: NumberArithmetic, (left, _): (&Val, &Val), constants: [Option<f64>; 2]) -> Option<Val> {
+    if operation != NumberArithmetic::Divide {
+        return None;
+    }
+    let dividend = range(left, constants[0])?;
+    let divisor = constants[1].filter(|divisor| divisor.is_finite() && *divisor != 0.0)?;
+    let (low, high) = (dividend.min as f64 / divisor, dividend.max as f64 / divisor);
+    // `-0` is the quotient of 0 by a negative divisor, and of no other integer; a positive divisor's endpoints are `+0`.
+    let negative_zero = divisor < 0.0 && dividend.min <= 0 && dividend.max >= 0;
+    let zero = |value: f64| if value == 0.0 && !negative_zero { 0.0 } else { value };
+    Some(Val::real(
+        super::kinds::total_min(zero(low), zero(high)),
+        super::kinds::total_max(zero(low), zero(high)),
+        negative_zero,
+    ))
+}
+
+/// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic), where `operand`
+/// reads each operand's integers.
 fn integer_range(
     operation: NumberArithmetic,
     (left, right): (&Val, &Val),
     constants: [Option<f64>; 2],
+    operand: fn(&Val, Option<f64>) -> Option<IntRange>,
 ) -> Option<IntRange> {
-    let (a, b) = (range(left, constants[0])?, range(right, constants[1])?);
+    let (a, b) = (operand(left, constants[0])?, operand(right, constants[1])?);
     match operation {
         NumberArithmetic::Add => a.add(b),
         NumberArithmetic::Subtract => a.subtract(b),
         NumberArithmetic::Multiply => a.multiply(b),
         _ => None,
+    }
+}
+
+/// The Number an integer `+`, `-` or `*` of integer operands (int32s or `Integer`s) is, as an `Integer`: `None` unless
+/// the exact result stays within `IntRange::EXACT`, where binary64 holds every integer exactly and the operation
+/// (`decoded`, binary64) computes it exactly.
+fn exact_integer(
+    operation: NumberArithmetic,
+    kinds: (&Val, &Val),
+    constants: [Option<f64>; 2],
+) -> Option<Val> {
+    let range = integer_range(operation, kinds, constants, integer_operand)?;
+    IntRange::EXACT.contains(range).then_some(Val::Integer(range))
+}
+
+/// The integers an operand may be where an `Integer` counts: its constant where it is a whole one, else its kind's
+/// `integer` range.
+fn integer_operand(kind: &Val, constant: Option<f64>) -> Option<IntRange> {
+    match constant {
+        Some(_) => range(kind, constant),
+        None => kind.integer(),
     }
 }
 
@@ -178,9 +230,46 @@ fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val>
 
 /// The comparison codes a residual jump keeps: the relations and the equalities, which on
 /// Numbers agree whether strict or loose.
+/// The answer of an equality the kinds decide without any value: `null` against a Number that is an int or a binary64
+/// (never `undefined`, nor an `Optional` that may hold it). Null equals only `null` and `undefined`, so `==` and `===`
+/// are false and their negations true; the relations convert `null` to 0 and are left to their own rows.
+pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Option<bool> {
+    let number = |kind: &Val| matches!(kind, Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_));
+    let null_number = matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other));
+    if !null_number {
+        return None;
+    }
+    let equal = [B::Equality, B::StrictEquality].iter().any(|op| *op as u32 == operator);
+    let unequal = [B::Inequality, B::StrictInequality].iter().any(|op| *op as u32 == operator);
+    (equal || unequal).then_some(unequal)
+}
+
+/// Whether a relation (`<`, `<=`, `>`, `>=`) compares `null` with a Number: ToNumber reads `null` as 0, so the
+/// relation is the Number one with `null` an int32 zero (`numeric_pair`, `register_emit`).
+pub(super) fn null_relation(operator: u32, left: &Val, right: &Val) -> bool {
+    let relational = [
+        B::LessThan,
+        B::LessEqualThan,
+        B::GreaterThan,
+        B::GreaterEqualThan,
+    ]
+    .iter()
+    .any(|op| *op as u32 == operator);
+    let number = |kind: &Val| matches!(kind, Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_));
+    relational && matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other))
+}
+
 pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, String> {
     if *left == Val::Unset || *right == Val::Unset {
         return Ok(0);
+    }
+    if null_relation(operator, left, right) {
+        let (left, right) = numeric_pair(operator, left, right);
+        return left
+            .rank()
+            .zip(right.rank())
+            .map(|(a, b)| a.max(b))
+            .ok_or_else(|| format!("a comparison of {left:?} and {right:?}"));
     }
     if left.is_pointer() || right.is_pointer() {
         return super::heap::pointer_comparison(operator, left, right);
@@ -225,7 +314,9 @@ pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
     match kind {
         Val::Date if !by_identity.iter().any(|op| *op as u32 == operator) => Val::Number,
         // An int32 or `undefined` (NaN) as an operator that reads `undefined` as NaN reads it (`Val::Optional`).
-        Val::Optional(_, false) if !by_identity.iter().any(|op| *op as u32 == operator) => {
+        Val::Optional(_, false) | Val::NumberOptional(false)
+            if !by_identity.iter().any(|op| *op as u32 == operator) =>
+        {
             Val::Number
         }
         kind => kind.clone(),
@@ -237,6 +328,12 @@ pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
 /// as they are and `+` adds (`undefined` NaN). An equality of an int32-or-absent and a Number is the binary64
 /// comparison too: `undefined` and `null` equal no Number, strictly or loosely, as their NaN equals none.
 pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val) {
+    // A relation's `null` is the int32 zero ToNumber reads it as (`null_relation`).
+    if null_relation(operator, left, right) {
+        let zero = Val::Int(IntRange::singleton(0));
+        let convert = |kind: &Val| if *kind == Val::Null { zero.clone() } else { kind.clone() };
+        return (convert(left), convert(right));
+    }
     let (left, right) = (numeric(operator, left), numeric(operator, right));
     let equalities = [
         B::StrictEquality,
@@ -246,13 +343,13 @@ pub(super) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val)
     ];
     let adds = |kind: &Val, other: &Val| {
         operator == B::Addition as u32
-            && matches!(kind, Val::Optional(_, false))
-            && !matches!(other, Val::Date | Val::Optional(_, true))
+            && matches!(kind, Val::Optional(_, false) | Val::NumberOptional(false))
+            && !matches!(other, Val::Date | Val::Optional(_, true) | Val::NumberOptional(true))
             && numeric(B::Subtraction as u32, other).rank().is_some()
     };
     let equals = |kind: &Val, other: &Val| {
         equalities.iter().any(|op| *op as u32 == operator)
-            && matches!(kind, Val::Optional(..))
+            && matches!(kind, Val::Optional(..) | Val::NumberOptional(_))
             && other.rank().is_some()
     };
     let as_number = |kind: Val, other: &Val| {
@@ -290,6 +387,7 @@ pub(super) fn value(
     pc: usize,
     instruction: WideInstruction,
     state: &[Val],
+    rels: &LeTable,
 ) -> Result<Val, String> {
     // A read of a local slot, a frame's or its environment's (the catalog's slot-load columns).
     if instruction.op().traits().has(Traits::FRAME_LOCAL_LOAD)
@@ -307,9 +405,24 @@ pub(super) fn value(
             other => Err(format!("ToNumeric of {other:?}")),
         };
     }
+    // The case slot of a dense `switch` (`IntCaseIndex`): an int32 discriminant's slot among the labels, or the
+    // no-match slot past them.
+    if let Some(NumberOperation::IntCase { source, count, .. }) =
+        quench_runtime::staged::Operation::<u64, ()>::number_of(instruction)
+    {
+        return match operand(cx, state, source)? {
+            Val::Unset => Ok(Val::Unset),
+            kind if kind.rank() == Some(RANK_INT32) => Ok(Val::Int(
+                IntRange::bounds(0, i64::from(count)).unwrap_or(IntRange::FULL),
+            )),
+            other => Err(format!("a switch on {other:?}")),
+        };
+    }
     // An array literal is its site's words; an empty object literal an object of its site's class (`Bodies::literals`).
     match Allocation::decode(instruction, &[]) {
-        Some((_, Allocation::Array { .. })) => return Ok(Val::Array(cx.function, pc as u32)),
+        Some((_, Allocation::Array { .. } | Allocation::ConstArray { .. })) => {
+            return Ok(Val::Array(cx.function, pc as u32));
+        }
         // A concatenation of a window of parts (`a + b + c` of strings): its pieces, each part's own (`pieces_of`).
         Some((_, Allocation::Concat { window })) => {
             let parts = (0..window.count)
@@ -342,10 +455,25 @@ pub(super) fn value(
             register(state, instruction.register_b())?,
         )?,
         Op::IncDec => inc_dec(state, instruction)?,
-        Op::Binary => binary(cx, pc, instruction, state)?,
+        // The specialized numeric rows (`NumericAdd`, `NumericMultiply`) are `Binary` of their operator.
+        Op::Binary | Op::NumericAdd | Op::NumericMultiply => binary(cx, pc, instruction, state)?,
         Op::LoadThis => cx.this.clone(),
-        _ => host_value(cx, state, instruction)?,
+        _ => host_value(cx, state, rels, instruction)?,
     })
+}
+
+/// An element of a union of growing arrays: the join of their values, or `undefined`, at an int32 or Number key (its
+/// records' length words test it, as `Emitter::unbounded_element_plan`). No bound a comparison proved for one member
+/// holds for the others, so no key is taken as bounded.
+fn union_element(cx: &Context<'_>, sites: &[(u32, u32)], key: Val) -> Result<Val, String> {
+    match key {
+        Val::Unset => Ok(Val::Unset),
+        Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_) => {
+            let values = super::union::union_values(cx.facts, sites)?;
+            Ok(values.join(&Val::Undefined))
+        }
+        other => Err(format!("an element of a union of arrays at {other:?}")),
+    }
 }
 
 /// The value of a local, which the frame holds past its registers.
@@ -377,22 +505,34 @@ fn local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Resul
 fn host_value(
     cx: &Context<'_>,
     state: &[Val],
+    rels: &LeTable,
     instruction: WideInstruction,
 ) -> Result<Val, String> {
     match instruction.op() {
         _ if instruction.op().loads_name() => load_name(cx, instruction),
         Op::GetField => field(cx, instruction, state),
-        Op::GetIndex => element(cx, state, instruction),
+        Op::GetIndex => element(cx, state, rels, instruction),
+        Op::GetAsyncIterator => super::stdin_lines::async_iterator(&register(
+            state,
+            instruction.register_b(),
+        )?),
         op => Err(format!("the instruction {op:?}")),
     }
 }
 
-/// The functions of the intrinsic `Math` a residual image calls as edge rows, by name: the row, and how many
-/// Numbers it reads (a missing one is NaN, as ToNumber makes `undefined`).
-pub(super) const MATH_FUNCTIONS: [(&str, super::lower::Edge, usize); 2] = [
-    ("log", super::lower::Edge::MathLog, 1),
-    ("pow", super::lower::Edge::MathPow, 2),
+/// The functions of the intrinsic `Math` a residual image calls as edge rows, by native. Their names and the Numbers
+/// a call reads (a missing one is NaN, as ToNumber makes `undefined`) are the rows' (`math_function_rows`).
+const MATH_EDGES: [(Native, super::lower::Edge); 2] = [
+    (Native::MathLog, super::lower::Edge::MathLog),
+    (Native::MathPow, super::lower::Edge::MathPow),
 ];
+
+/// The edge row `Math` function `native` calls, and how many Numbers it reads.
+pub(super) fn math_edge(native: Native) -> Option<(super::lower::Edge, usize)> {
+    let (_, edge) = MATH_EDGES.iter().find(|(function, _)| *function == native)?;
+    let (.., reads) = math_function_rows().find(|(_, function, _)| *function == native)?;
+    Some((*edge, usize::from(reads)))
+}
 
 /// The value properties of the intrinsic `Math` (non-writable, non-configurable): Numbers the build holds.
 pub(super) const MATH_CONSTANTS: [(&str, f64); 8] = [
@@ -429,10 +569,11 @@ pub(super) fn math_intrinsic(name: &str) -> Option<Val> {
     if MATH_CONSTANTS.iter().any(|(constant, _)| *constant == name) {
         return Some(Val::Number);
     }
-    MATH_FUNCTIONS
-        .iter()
-        .position(|(function, ..)| *function == name)
-        .map(|index| Val::MathFunction(index as u8))
+    let (_, native, _) = math_function_rows().find(|(function, ..)| *function == name)?;
+    if math_edge(native).is_some() {
+        return Some(Val::MathFunction(native));
+    }
+    builtins::math_row(native).map(|_| Val::Builtin(native))
 }
 
 /// The `valueOf` an object of `class` reads: its prototype's method (a Static closure of the closed program) where no
@@ -499,13 +640,21 @@ fn intrinsic(name: &str) -> Option<Intrinsic> {
         .map(|(_, intrinsic)| *intrinsic)
 }
 
-/// The host object a global name the residual holds reads.
+/// The Numbers the non-writable, non-configurable globals name (`Val::Frozen`).
+pub(super) const FROZEN_NUMBERS: [(&str, f64); 2] = [("Infinity", f64::INFINITY), ("NaN", f64::NAN)];
+
+/// The value a name the residual holds reads: an import binding's (`stdin_lines::import`), or a global host object's.
 pub(super) fn host_name(name: &str) -> Option<Val> {
     match name {
         "process" => Some(Val::Process),
         "console" => Some(Val::Console),
         "Math" => Some(Val::Math),
-        name => intrinsic(name).map(Val::Constructor),
+        name => FROZEN_NUMBERS
+            .iter()
+            .position(|(global, _)| *global == name)
+            .map(|at| Val::Frozen(at as u8))
+            .or_else(|| intrinsic(name).map(Val::Constructor))
+            .or_else(|| builtins::global(name)),
     }
 }
 
@@ -546,6 +695,9 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
     if base.is_pointer() || base == Val::Undefined {
         return super::heap::load_field(cx, &base, atom);
     }
+    if let Some(value) = super::stdin_lines::field(&base, cx.program.atoms.get(atom as usize))? {
+        return Ok(value);
+    }
     Ok(match (base, cx.program.atoms.get(atom as usize)) {
         // A closure's prototype: its own, or the class's whose prototype replaced it (`heap::Facts::prototype`).
         (Val::Closure(class), Some("prototype")) => Val::Prototype(cx.facts.prototype(class)),
@@ -561,6 +713,8 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
                 .cloned()
                 .unwrap_or(Val::Unset),
         },
+        // A method read off a prototype (`C.prototype.m`, a super call's method): the closure its chain holds, Static.
+        (Val::Prototype(class), _) => cx.facts.method(class, atom).cloned().unwrap_or(Val::Unset),
         // `Object.prototype`: the prototype past every class's, which holds the methods the program stores there.
         (Val::Constructor(Intrinsic::Object), Some("prototype")) => {
             Val::Prototype(cx.facts.object_prototype())
@@ -598,17 +752,31 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
 }
 
 /// The element of `process.argv` a numeric index reads.
-fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
-    match (
-        operand(cx, state, instruction.operand_b())?,
-        operand(cx, state, instruction.operand_c())?,
-    ) {
+fn element(
+    cx: &Context<'_>,
+    state: &[Val],
+    rels: &LeTable,
+    instruction: WideInstruction,
+) -> Result<Val, String> {
+    let base = operand(cx, state, instruction.operand_b())?;
+    if let Val::Arrays(sites) = &base {
+        return union_element(cx, sites, operand(cx, state, instruction.operand_c())?);
+    }
+    // An index the relations bound below the literal's length reads one of its values, as a `Below` index does.
+    let bounded = match (&base, instruction.operand_c().register_index()) {
+        (Val::Array(function, pc), Some(key)) => {
+            trails::in_bounds(state, rels, key, (*function, *pc))
+        }
+        _ => false,
+    };
+    match (base, operand(cx, state, instruction.operand_c())?) {
+        (Val::Array(function, pc), _) if bounded => Ok(cx.facts.values((function, pc))),
         (Val::Argv, index) if index.rank().is_some() => Ok(Val::Argument),
         // At an index the build fixes, the element there; at one a range bounds, the join of those it may read.
         // A growing array's index must be one a comparison bounded below its length (`Val::Below`).
         // A growing array at a key no comparison bounded below its length: one of its values where the key names
         // one, else `undefined` (`Emitter::unbounded_element_plan` tests it against the length word).
-        (Val::Array(function, pc), Val::Int(_) | Val::Number)
+        (Val::Array(function, pc), Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_))
             if cx.facts.grown((function, pc)).is_some() =>
         {
             Ok(cx.facts.values((function, pc)).join(&Val::Undefined))
@@ -650,7 +818,9 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
         }
         // A Number key names an element where it is an integer inside the literal, else no element: `undefined`
         // (`Emitter::unbounded_element_plan` tests both).
-        (Val::Array(function, pc), Val::Number) if cx.facts.grown((function, pc)).is_none() => {
+        (Val::Array(function, pc), Val::Number | Val::Real(..) | Val::Integer(_))
+            if cx.facts.grown((function, pc)).is_none() =>
+        {
             Ok(cx.facts.values((function, pc)).join(&Val::Undefined))
         }
         (Val::Array(..), Val::Unset) => Ok(Val::Unset),
@@ -759,7 +929,7 @@ pub(super) fn bounded(
     let high_range =
         IntRange::bounds(below.min + gap, i64::MAX).and_then(|bound| above.intersect(bound));
     let length = match operand(cx, &state, high) {
-        Ok(Val::Length(site)) if strict => Some(site),
+        Ok(Val::Length(site)) if strict && !cx.facts.popped.contains(&site) => Some(site),
         _ => None,
     };
     for (side, range, length) in [(low, low_range, length), (high, high_range, None)] {
@@ -915,7 +1085,7 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
                 Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
                 _ => Val::Number,
             },
-            (Val::Number, Some(_)) => Val::Number,
+            (Val::Number | Val::Real(..) | Val::Integer(_), Some(_)) => Val::Number,
             (Val::Unset, _) => Val::Unset,
             (other, _) => return Err(format!("an update of {other:?}")),
         },
@@ -960,7 +1130,8 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
         }
         (Val::Argument, op) if op == U::UnaryPlus as u32 => Ok(Val::Number),
         (value, op) if op == U::UnaryPlus as u32 && value.rank().is_some() => Ok(value),
-        (value, op) if op == U::UnaryNegation as u32 && value.rank().is_some() => Ok(Val::Number),
+        // `-undefined` is NaN, a Number, as `-` of an `undefined` element's NaN is (`NumberOptional`'s own read).
+        (value, op) if op == U::UnaryNegation as u32 && value.numeric_or_undefined() => Ok(Val::Number),
         // `~` of an int32 is an int32 (ToInt32 is the identity on it): `-x - 1` over its range.
         (value, op)
             if op == U::BitwiseNot as u32
@@ -984,9 +1155,11 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Bound(_)
         | Val::Closures(_, false)
         | Val::Push(_)
+        | Val::Pop(_)
         | Val::Join(_)
         | Val::Log
         | Val::MathFunction(_)
+        | Val::Builtin(_)
         | Val::NumberMethod(_)
         | Val::CharCodeAt
         | Val::Invoke(_)
@@ -995,6 +1168,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         kind if kind.class().is_some() || kind.objects().is_some() => "object",
         Val::Null
         | Val::Array(..)
+        | Val::Arrays(_)
         | Val::Prototype(_)
         | Val::Process
         | Val::Math
@@ -1053,6 +1227,8 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         Val::Undefined => vec![Piece::Text("undefined".into())],
         Val::Int(_)
         | Val::Number
+        | Val::Real(..)
+        | Val::Integer(_)
         | Val::Length(_)
         | Val::Below(..)
         | Val::Argument
@@ -1107,6 +1283,10 @@ pub(super) fn call(
                 Val::Undefined
             };
             out.calls.push((function, arguments, this, site));
+            // An async function's call answers its promise, which nothing here reads (`stdin_lines::admitted`).
+            if cx.program.function(cx.bodies.origin(function)).is_async {
+                return Ok(Val::Top);
+            }
             Ok(cx
                 .functions
                 .get(function as usize)
@@ -1203,8 +1383,14 @@ pub(super) fn call(
                     .ok_or_else(|| format!("charCodeAt of {text:?} at {:?}", arguments.first()))?;
                 Ok(Val::Int(IntRange::singleton(i32::from(unit))))
             }
+            // A line's unit at an index a comparison proved below its length (`stdin_lines::LINE_SITE`).
+            (Val::Line, Some(Val::Below(site, _))) if *site == super::stdin_lines::LINE_SITE => {
+                Ok(Val::Int(super::stdin_lines::UNITS))
+            }
             (receiver, _) => Err(format!("charCodeAt of {receiver:?}")),
         },
+        // A builtin of the global object answers from its argument kinds (`builtins::call`).
+        Val::Builtin(native) => builtins::call(native, &arguments),
         // A function of `Math` reads the Numbers of its arguments (`to_number`) and answers one.
         Val::MathFunction(_) => {
             for argument in &arguments {
@@ -1234,6 +1420,19 @@ pub(super) fn call(
                 IntRange::bounds(1, IntRange::FULL.max).unwrap_or(IntRange::FULL),
             ))
         }
+        // A pop removes a growing array's last value, a pointer, and answers it, or `undefined` where none is left.
+        Val::Pop(site) => {
+            if !out.facts.popped.contains(&site) {
+                out.facts.popped.push(site);
+            }
+            match cx.facts.grown(site) {
+                None => Ok(Val::Unset),
+                Some(values) if values.is_pointer() && !values.string() => {
+                    Ok(values.join(&Val::Undefined))
+                }
+                Some(values) => Err(format!("a pop of values of {values:?}")),
+            }
+        }
         // A join of an array of strings with a Static separator (`,` where none is passed): one string.
         Val::Join(site) => {
             match arguments.as_slice() {
@@ -1248,7 +1447,7 @@ pub(super) fn call(
             }
         }
         Val::Unset => Ok(Val::Unset),
-        callee => Err(format!("a call of {callee:?}")),
+        callee => super::stdin_lines::call(cx, &callee, &arguments),
     }
 }
 
@@ -1272,6 +1471,8 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
         | Val::Bytes
         | Val::Str
         | Val::Number
+        | Val::Real(..)
+        | Val::Integer(_)
         | Val::Undefined
         | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),

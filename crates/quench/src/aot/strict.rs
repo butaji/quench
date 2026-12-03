@@ -50,11 +50,7 @@ pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> 
                 question.key()
             ));
         }
-        (_, Residual::Waiting(effects, rest, _)) => {
-            let path = journal.with_extension("rest");
-            fs::write(&path, &rest).map_err(|error| format!("{}: {error}", path.display()))?;
-            json!({"status": "waiting", "effects": effects, "rest": path, "rest_bytes": rest.len()})
-        }
+        (_, Residual::Waiting(effects, rest, _, alone)) => waiting(journal, effects, rest, alone)?,
         (Err(error), _) => dynamic(format!("an uncaught error ({error})")),
         (Ok(crate::shared_run::SharedCompletion::PendingTopLevelAwait), _) => {
             dynamic("a top-level await that never settles".into())
@@ -68,6 +64,24 @@ pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> 
         }
     };
     write_journal(report, journal)
+}
+
+/// The journal report of a run that waits for input: its saved rest is written beside the
+/// journal, or, when the state could not be saved, the report names why.
+fn waiting(
+    journal: &Path,
+    effects: Vec<(i32, Vec<u8>)>,
+    rest: Result<Vec<u8>, String>,
+    alone: bool,
+) -> Result<Value, String> {
+    match rest {
+        Ok(rest) => {
+            let path = journal.with_extension("rest");
+            fs::write(&path, &rest).map_err(|error| format!("{}: {error}", path.display()))?;
+            Ok(json!({"status": "waiting", "effects": effects, "rest": path, "rest_bytes": rest.len(), "stdin_alone": alone}))
+        }
+        Err(why) => Ok(json!({"status": "waiting", "effects": effects, "rest": null, "unsaved": why, "stdin_alone": alone})),
+    }
 }
 
 /// The shared input and argv that run `entry` as the program, its path the first argument.
@@ -118,18 +132,19 @@ struct Variant {
     answers: Answers,
     /// Whether the run reached a wait for input instead of completing.
     waits: bool,
+    /// Whether standard input was the sole pending source at that wait (`prefix::reach_wait`).
+    alone: bool,
     effects: Vec<(i32, Vec<u8>)>,
     exit: i32,
 }
 
-/// What a strict compile made: a strict image; nothing, because the build-time run waits for
-/// input before reading any, which an image linked with support resumes (`Waits`, `aot::cli`);
-/// or nothing, because a build-time run read the named dynamic input, which strict images do
-/// not yet keep code for, and the compile links the program's support variant.
+/// What a strict compile made: a strict image; or nothing, because a build-time run waits for
+/// input or read a dynamic input, which no strict image keeps code for (`aot::jones` then tries
+/// the residual image).
 pub(super) enum Outcome {
     Image,
-    /// The answers each waiting run assumed, one run per set.
-    Waits(Vec<Answers>),
+    /// Whether standard input was every waiting run's sole pending source at its wait.
+    Waits(bool),
     Dynamic,
 }
 
@@ -154,12 +169,7 @@ pub(super) fn compile(
     if variants.iter().all(|variant| variant.waits) {
         report["strict"] = json!({"status": "waits_for_input", "runs": variants.iter().map(|variant|
             variant.answers.iter().map(|(question, answer)| (question.key(), *answer)).collect::<Vec<_>>()).collect::<Vec<_>>()});
-        return Ok(Outcome::Waits(
-            variants
-                .into_iter()
-                .map(|variant| variant.answers)
-                .collect(),
-        ));
+        return Ok(Outcome::Waits(variants.iter().all(|variant| variant.alone)));
     }
     if variants.iter().any(|variant| variant.waits) {
         report["strict"] = json!({"status": "dynamic_input", "input": WAITED_INPUT});
@@ -260,6 +270,7 @@ fn record_status(
             variants.push(Variant {
                 answers: assumed.clone(),
                 waits: false,
+                alone: false,
                 effects,
                 exit: left["exit"].as_i64().unwrap_or(0) as i32,
             });
@@ -269,6 +280,7 @@ fn record_status(
             variants.push(Variant {
                 answers: assumed.clone(),
                 waits: true,
+                alone: left["stdin_alone"].as_bool() == Some(true),
                 effects: Vec::new(),
                 exit: 0,
             });
@@ -307,13 +319,20 @@ fn link(variants: &[Variant], output: &Path, work: &Path) -> Result<(), String> 
 }
 
 /// Links `object`, whose entry is `main`, with the support object this compiler carries at
-/// `output`, stripped of symbols and of sections no call reaches.
+/// `output`, stripped of symbols unless `QUENCH_KEEP_SYMBOLS` keeps them, and without sections no call reaches.
 pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(), String> {
     let (entry, support) = (work.join("strict_image.o"), work.join("replay_support.o"));
     fs::write(&entry, object).map_err(|error| format!("{}: {error}", entry.display()))?;
     fs::write(&support, super::replay::SUPPORT)
         .map_err(|error| format!("{}: {error}", support.display()))?;
-    // The linker `cc` runs, as this compiler's build recorded it, while its files are there.
+    run_linker(&entry, &support, output)?;
+    strip_section_headers(output);
+    Ok(())
+}
+
+/// Links `entry` and `support` at `output`: with the linker `cc` ran at build time, while its
+/// files are there, else with `cc` itself.
+fn run_linker(entry: &Path, support: &Path, output: &Path) -> Result<(), String> {
     if let Some((linker, arguments)) = STRICT_LINK.linker.filter(|(linker, arguments)| {
         std::iter::once(linker)
             .chain(arguments.iter())
@@ -324,11 +343,12 @@ pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(
             if *argument == STRICT_LINK.output {
                 link.arg(output);
             } else if *argument == STRICT_LINK.input {
-                link.arg(&entry).arg(&support);
+                link.arg(entry).arg(support);
             } else {
                 link.arg(argument);
             }
         }
+        link.args(strip_flag());
         if quench_runtime::native_link::checked_output(&mut link, "strict image link").is_ok() {
             return Ok(());
         }
@@ -336,11 +356,35 @@ pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(
     let mut cc = Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()));
     cc.arg("-o")
         .arg(output)
-        .arg(&entry)
-        .arg(&support)
-        .args(STRICT_LINK.options);
+        .arg(entry)
+        .arg(support)
+        .args(STRICT_LINK.options)
+        .args(strip_flag());
     quench_runtime::native_link::checked_output(&mut cc, "strict image link")?;
     Ok(())
+}
+
+/// Drops the section table of a stripped bare image: the loader maps it from the program headers
+/// alone, and the table with its names is 1 KB of the file (x86_64, 2026-12-02: 27.1 -> 26.1 KB).
+/// A kept symbol table keeps its sections, which `nm` and `size` read. Only a size step: where
+/// `objcopy` is missing or predates `--strip-section-headers` (binutils 2.41), the linked image
+/// stays as it is.
+fn strip_section_headers(output: &Path) {
+    if !super::residual::BARE || strip_flag().is_none() {
+        return;
+    }
+    let mut objcopy = Command::new("objcopy");
+    objcopy.arg("--strip-section-headers").arg(output);
+    let _kept_whole =
+        quench_runtime::native_link::checked_output(&mut objcopy, "strict image section headers");
+}
+
+/// The linker flag that strips the image's symbol table, unless `QUENCH_KEEP_SYMBOLS` keeps it.
+const STRIP_SYMBOLS: &str = "-s";
+
+/// `STRIP_SYMBOLS` where the symbol table is not kept: the strict link is the only place the strip is decided.
+fn strip_flag() -> Option<&'static str> {
+    (!quench_runtime::vm::switches::keep_symbols()).then_some(STRIP_SYMBOLS)
 }
 
 /// How a strict image links, as this compiler's build found it (`build.rs`, `discover_strict_link`).

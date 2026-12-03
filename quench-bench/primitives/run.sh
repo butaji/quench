@@ -1,7 +1,7 @@
 #!/bin/bash
 # Per-primitive cost across engines: Quench modes and C under callgrind (Ir), and every engine
 # (Quench modes, C, Node, Bun) under a wall-clock/peak-RSS run.
-# Usage: run.sh QUENCH_BINARY [fixture...]     (fixture = name without .js; default: all seven)
+# Usage: run.sh QUENCH_BINARY [fixture...]     (fixture = name without .js; default: all of ALL)
 # Table 1, Ir per op: (Ir(N=6) - Ir(N=2)) / 4 / OPS_PER_ITER, callgrind as tools/tier-ir.sh.
 #   p0_hello has OPS_PER_ITER=0: its cell is total Ir at N=2 (startup) instead.
 #   FAIL: a compiled mode (b-jit, u-jit, default) has more Ir per op than no-jit.
@@ -15,7 +15,7 @@ DIR=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 1 ] || { echo "usage: $0 QUENCH_BINARY [fixture...]" >&2; exit 2; }
 Q=$(readlink -f "$1"); shift
 [ -x "$Q" ] || { echo "not executable: $Q" >&2; exit 2; }
-ALL="p0_hello p1_int_loop p2_struct_fields p3_mono_call p4_poly_dispatch p5_fixed_array p6_harness_io"
+ALL="p0_hello p1_int_loop p2_struct_fields p3_mono_call p4_poly_dispatch p5_fixed_array p6_harness_io p7_ordered_collection p8_proto_chain_call p9_int32_am3 p10_bignum_shift p11_float_vector p12_small_object_alloc p13_cons_list p14_closure_call p15_string_build p16_regexp_exec p17_splay_tree p18_f64_stencil"
 FIX=${*:-$ALL}
 ENG="C no-jit b-jit u-jit default aot"
 command -v node >/dev/null && ENG="$ENG node-jitless node"
@@ -51,9 +51,9 @@ for f in $FIX; do
   [ -f "$DIR/$f.js" ] && [ -f "$DIR/$f.c" ] || { echo "no fixture $f" >&2; exit 2; }
   # Build time is an AOT bar: `quench compile` vs `cc -O2` on the twin (wall, warm toolchains on both sides: the
   # symbol-keeping image, profiled for the Jones residue check, is built first and warms the runtime library).
-  QUENCH_KEEP_SYMBOLS=1 XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aotsym" > "$W/$f.aot.log" 2>&1 || echo "aot (symbols) compile failed: $f (see $W/$f.aot.log)" >&2
+  QUENCH_KEEP_SYMBOLS=1 XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aotsym" --engine-fallback --profile experiment > "$W/$f.aot.log" 2>&1 || echo "aot (symbols) compile failed: $f (see $W/$f.aot.log)" >&2
   "$W/rss-run" "$W/$f.cbuild" cc -O2 -fno-tree-vectorize -fno-unroll-loops -o "$W/$f.cbin" "$DIR/$f.c" -lm || exit 2
-  "$W/rss-run" "$W/$f.aotbuild" env XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aot" >> "$W/$f.aot.log" 2>&1
+  "$W/rss-run" "$W/$f.aotbuild" env XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aot" --engine-fallback --profile experiment >> "$W/$f.aot.log" 2>&1
   [ -x "$W/$f.aot" ] || echo "aot compile failed: $f (see $W/$f.aot.log)" >&2
 done
 

@@ -74,6 +74,7 @@ fn compile_auto_dynamic(
     use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
+        .arg("--engine-fallback")
         .arg(&entry)
         .arg("-o")
         .arg(&binary)
@@ -121,6 +122,7 @@ fn compile_base_field_reads(entry: &std::path::PathBuf, binary: &std::path::Path
     use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
+        .arg("--engine-fallback")
         .arg(&entry)
         .arg("-o")
         .arg(&binary)

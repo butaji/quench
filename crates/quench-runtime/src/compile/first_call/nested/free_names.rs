@@ -32,6 +32,13 @@ impl FreeNames {
         self.names.contains_key(start)
     }
 
+    /// Whether some function's subtree reads `name` from outside it.
+    pub(in crate::compile) fn reads(&self, name: &str) -> bool {
+        self.names
+            .values()
+            .any(|names| names.iter().any(|free| &**free == name))
+    }
+
     #[cfg(test)]
     pub(in crate::compile) fn iter(&self) -> impl Iterator<Item = (&u32, &Box<[Box<str>]>)> {
         self.names.iter()

@@ -7,13 +7,13 @@ use super::kinds::{Analysis, FunctionKinds, Val};
 use quench_layers::engine::closed_code::frontend::{
     FunctionBuilder, FunctionBuilderContext, Variable,
 };
-use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
+use quench_layers::engine::closed_code::ir::{self, AbiParam, TargetIsa, types};
 use quench_layers::engine::{
-    emit_native_module_with_sites, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
+    NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction, emit_native_module_with_sites,
 };
-use quench_runtime::vm::jit_backend::NativeTarget;
 use quench_runtime::ResidualProgram;
-use std::collections::BTreeMap;
+use quench_runtime::vm::jit_backend::NativeTarget;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The ABI types an edge row takes: `P` a pointer.
 #[derive(Clone, Copy)]
@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 27] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 32] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -55,6 +55,11 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 27] = [
     ("quench_line_number", &[T::F64], &[]),
     ("quench_text_number", &[T::F64], &[]),
     ("quench_text_string", &[], &[T::P]),
+    ("quench_array_pop", &[T::P, T::I64], &[T::I64]),
+    ("quench_array_reserve", &[T::P, T::I64, T::I64], &[]),
+    ("quench_input_line", &[], &[T::P, T::I64]),
+    ("quench_input_read", &[T::P, T::I64], &[T::I64]),
+    ("quench_input_line_end", &[T::P, T::I64, T::I64, T::P, T::P], &[T::I32]),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -92,6 +97,12 @@ pub(super) enum Edge {
     TextNumber,
     /// Ends the text as a string value (`kinds::Val::Str`).
     TextString,
+    /// Removes a growing array's last value (`Array.prototype.pop`).
+    ArrayPop,
+    /// Grows a growing array to hold a store at a key past its length (an indexed store's edge).
+    ArrayReserve,
+    /// Standard input's next line: its UTF-16 units' address (null past the last) and count (`input::quench_input_line`).
+    InputLine,
 }
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
@@ -164,8 +175,10 @@ impl Module<'_> {
         // A string's bytes pass as their address and length (`Held::Bytes`).
         let abi = |value: &Val| -> Result<Vec<T>, String> {
             match value {
-                value if value.held_bytes() => Ok(vec![T::P, T::P]),
-                Val::Concat(_) | Val::Top | Val::Method(_) => Err(format!("function {index} passes {value:?}")),
+                value if value.held_pair() => Ok(vec![T::P, T::P]),
+                Val::Concat(_) | Val::Top | Val::Method(_) => {
+                    Err(format!("function {index} passes {value:?}"))
+                }
                 value if value.is_pointer() => Ok(vec![T::P]),
                 Val::Boolean => Ok(vec![T::I8]),
                 value => Ok(value
@@ -295,13 +308,9 @@ pub(super) fn functions(
     let mut context = FunctionBuilderContext::new();
     let mut provenance = Provenance::default();
     for (index, kinds) in &reached {
-        let (declared, signature) = module.declaration(*index)?.clone();
-        let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, declared);
-        let mut function = ir::Function::with_name_signature(name, signature);
-        let mut builder = FunctionBuilder::new(&mut function, &mut context);
-        provenance +=
-            super::emit::Emitter::new(&module, &mut data, &mut builder, *index, kinds)?.run()?;
-        builder.finalize(module.frontend);
+        let (function, emitted) =
+            emit_function(&module, &mut data, &mut context, *index, kinds)?;
+        provenance += emitted;
         let symbol = if *index == analysis.entry {
             "main".to_owned()
         } else {
@@ -333,6 +342,8 @@ pub(super) enum Key {
     Pointer(usize),
     /// A constructor's or method's object.
     This,
+    /// The object pointer `this.F` holds as a field a store made available (`field_cache`), by atom.
+    Field(u32),
     /// A boolean in a frame slot.
     Boolean(usize),
     /// Element `index` of the array literal at `pc`, built once per entry of this function: the
@@ -344,6 +355,10 @@ pub(super) enum Key {
     Environment,
     /// The environment record a function keeps (`Facts::records`), allocated at its entry.
     Record,
+    /// A growing array's length word, held for the array in frame slot `usize` (`Variables::header`).
+    GrownLength(usize),
+    /// A growing array's values pointer, held for the array in frame slot `usize` (`Variables::header`).
+    GrownValues(usize),
 }
 
 /// The rank byte of a pointer element (`Key::Element`).
@@ -353,13 +368,29 @@ pub(super) const POINTER_ELEMENT: u8 = u8::MAX;
 pub(super) struct Variables {
     map: BTreeMap<Key, Variable>,
     pointer: ir::Type,
+    /// The growing arrays' sites (`Facts::grown`): an array of one of them holds its header in variables.
+    grown: BTreeSet<(u32, u32)>,
+    /// The registers the instruction being emitted reads at their stepped values (`loop_step::step_reads`).
+    pub(super) steps: Vec<super::loop_step::StepRead>,
 }
 
 impl Variables {
-    pub(super) fn new(pointer: ir::Type) -> Self {
+    pub(super) fn new(pointer: ir::Type, grown: BTreeSet<(u32, u32)>) -> Self {
         Self {
             map: BTreeMap::new(),
             pointer,
+            grown,
+            steps: Vec::new(),
+        }
+    }
+
+    /// Whether a register of `kind` holds a growing array (or a union of them, all growing): its header (length and
+    /// values pointer) is kept in variables, defined where the register is written and reloaded after a call.
+    pub(super) fn header(&self, kind: &Val) -> bool {
+        match kind {
+            Val::Array(function, pc) => self.grown.contains(&(*function, *pc)),
+            Val::Arrays(sites) => sites.iter().all(|site| self.grown.contains(site)),
+            _ => false,
         }
     }
 
@@ -371,12 +402,15 @@ impl Variables {
                 Key::Boolean(_) => types::I8,
                 Key::Element(_, _, rank) if rank != POINTER_ELEMENT => rank_type(rank),
                 Key::Element(..) => pointer,
+                Key::GrownLength(_) => types::I32,
+                Key::GrownValues(_) => pointer,
                 Key::Bytes(_)
                 | Key::Length(_)
                 | Key::PieceBytes(..)
                 | Key::PieceLength(..)
                 | Key::Pointer(_)
                 | Key::This
+                | Key::Field(_)
                 | Key::Mark
                 | Key::Environment
                 | Key::Record => pointer,
@@ -384,4 +418,41 @@ impl Variables {
             builder.declare_var(ty)
         })
     }
+}
+
+/// The function `index` as a Cranelift function, with its provenance. A call the field table cannot summarize (the
+/// emitter reports it) makes the function re-emitted without the table: every call then kills every cached field.
+fn emit_function(
+    module: &Module<'_>,
+    data: &mut crate::aot::replay::Data,
+    context: &mut FunctionBuilderContext,
+    index: u32,
+    kinds: &FunctionKinds,
+) -> Result<(ir::Function, Provenance), String> {
+    match emit_with(module, data, context, index, kinds, true) {
+        // The aborted attempt may leave its builder context dirty: the retry starts from a fresh one.
+        Err(_) => emit_with(module, data, &mut FunctionBuilderContext::new(), index, kinds, false),
+        emitted => emitted,
+    }
+}
+
+fn emit_with(
+    module: &Module<'_>,
+    data: &mut crate::aot::replay::Data,
+    context: &mut FunctionBuilderContext,
+    index: u32,
+    kinds: &FunctionKinds,
+    forwarding: bool,
+) -> Result<(ir::Function, Provenance), String> {
+    let (declared, signature) = module.declaration(index)?.clone();
+    let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, declared);
+    let mut function = ir::Function::with_name_signature(name, signature);
+    let mut builder = FunctionBuilder::new(&mut function, context);
+    let mut emitter = super::emit::Emitter::new(module, data, &mut builder, index, kinds)?;
+    if !forwarding {
+        emitter.fields = super::field_cache::FieldCache::off(emitter.code.len());
+    }
+    let provenance = emitter.run()?;
+    builder.finalize(module.frontend);
+    Ok((function, provenance))
 }

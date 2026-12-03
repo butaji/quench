@@ -228,7 +228,8 @@ fn poll_io(
     if crate::aot::prefix::armed()
         && crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().stdin)
     {
-        return Err(crate::aot::prefix::reach_wait(runtime, program));
+        let alone = !has_work_besides_stdin(shared_state);
+        return Err(crate::aot::prefix::reach_wait(runtime, program, alone));
     }
     let ran = crate::modules::process_stdin_shared_vm::poll(runtime)?;
     settle(runtime, ran)?;
@@ -331,7 +332,14 @@ fn wait_for_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) {
 pub(super) fn has_referenced_shared_work(
     shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
 ) -> bool {
-    has_polled_shared_work(shared_state)
+    crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().stdin)
+        || has_work_besides_stdin(shared_state)
+}
+
+/// Whether referenced work other than standard input is pending: a polled source, a timer or an
+/// immediate. A build-time run that waits with none proves stdin its sole source (`aot::prefix::reach_wait`).
+fn has_work_besides_stdin(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
+    has_polled_work_besides_stdin(shared_state)
         || shared_state.borrow().scheduler.has_refed_shared_timers()
         || shared_state
             .borrow()
@@ -342,6 +350,12 @@ pub(super) fn has_referenced_shared_work(
 /// Whether referenced work other than timers and immediates is pending: work the loop polls
 /// for at the subsystems' poll interval. Without it the loop sleeps until the next timer.
 fn has_polled_shared_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
+    crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().stdin)
+        || has_polled_work_besides_stdin(shared_state)
+}
+
+/// The polled sources other than standard input (`has_polled_shared_work`).
+fn has_polled_work_besides_stdin(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
     if crate::modules::dns_shared_vm::has_work(shared_state) {
         return true;
     }
@@ -349,7 +363,6 @@ fn has_polled_shared_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState
         || shared_state.borrow().udp.has_work()
         || shared_state.borrow().dns.has_work()
         || crate::modules::child_process_ipc_shared_vm::has_work(&shared_state.borrow())
-        || crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().stdin)
         || crate::modules::child_process_shared_vm::has_pending(shared_state)
         || crate::modules::net_shared_vm::has_work(&shared_state.borrow().tcp)
         || crate::modules::napi::has_work()

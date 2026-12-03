@@ -13,6 +13,7 @@ pub use assets::{
 };
 mod graph;
 mod host_operations;
+mod jones;
 pub(crate) mod image;
 pub use graph::{DependencyGraph, GraphRequirement};
 mod builtin_families;

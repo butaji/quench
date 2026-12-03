@@ -10,13 +10,14 @@ fn ambiguous_or_incomplete_compile_commands_are_rejected() {
         vec!["entry.js", "other.js", "-o", "a"],
         vec!["entry.js", "-o", "a", "--profile", "unknown"],
         vec!["entry.js", "-o", "a", "--static-source", "--dynamic-source"],
+        vec!["entry.js", "-o", "a", "--strict-aot"],
     ] {
         assert!(Options::parse(args.into_iter().map(str::to_owned).collect()).is_err());
     }
 }
 
 #[test]
-fn unresolved_graphs_do_not_execute_the_entry_or_replace_output() {
+fn unresolved_graphs_are_refused_before_execution_and_do_not_replace_output() {
     let directory = BuildDirectory::new(&std::env::temp_dir()).unwrap();
     let entry = directory.0.join("entry.cjs");
     let output = directory.0.join("program");
@@ -30,7 +31,7 @@ fn unresolved_graphs_do_not_execute_the_entry_or_replace_output() {
         report: Some(report.clone()),
         sdk_report: None,
         profile: "iteration".into(),
-        strict: false,
+        engine_fallback: false,
         support: SourceSupport::Static,
         target: NativeTarget::default(),
     });
@@ -38,7 +39,8 @@ fn unresolved_graphs_do_not_execute_the_entry_or_replace_output() {
     assert!(!effect.exists());
     assert_eq!(fs::read_to_string(output).unwrap(), "previous artifact");
     let report: Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-    assert_eq!(report["status"], "unsupported_requirements");
+    assert_eq!(report["status"], "refused");
+    assert_eq!(report["reason"], "unresolved requirement: dynamic_require");
     assert_eq!(report["requirements"][0]["kind"], "dynamic_require");
 }
 
@@ -61,7 +63,7 @@ fn report_and_output_aliases_cannot_replace_source_or_each_other() {
                 report,
                 sdk_report: None,
                 profile: "iteration".into(),
-                strict: false,
+                engine_fallback: false,
                 support: SourceSupport::Static,
                 target: NativeTarget::default(),
             })

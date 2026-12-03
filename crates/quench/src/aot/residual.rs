@@ -5,47 +5,65 @@
 //! with that support object alone (`strict::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
 mod bodies;
+mod capture_slots;
 #[path = "residual/emit.rs"]
 mod emit;
+mod field_cache;
 #[path = "residual/heap.rs"]
 mod heap;
 #[path = "residual/heap_emit.rs"]
 mod heap_emit;
 #[path = "residual/host.rs"]
 mod host;
+mod inline;
 #[path = "residual/kinds.rs"]
 mod kinds;
+#[path = "residual/loop_access.rs"]
+mod loop_access;
+#[path = "residual/loop_forms.rs"]
+mod loop_forms;
+mod loop_copy;
+mod loop_guard;
+mod loop_step;
+mod loop_version;
 #[path = "residual/lower.rs"]
 mod lower;
 #[path = "residual/memory.rs"]
 mod memory;
 mod object_emit;
+#[path = "residual/builtins.rs"]
+mod builtins;
 #[path = "residual/ops.rs"]
 mod ops;
 #[path = "residual/print.rs"]
 mod print;
 mod register_emit;
+mod stdin_lines;
+mod trails;
 mod union;
 mod union_emit;
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::path::Path;
 
 /// Whether this compiler's support object reads its arguments without a C library.
-const BARE: bool = cfg!(all(
+pub(super) const BARE: bool = cfg!(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ));
 
 /// Compiles the script `entry`, whose path the program sees as `process.argv[1]`, to a
-/// residual image at `output`: whether it did; `report` names why not.
+/// residual image at `output`: whether it did; `report` names why not. `stdin_alone` is the
+/// build-time run's proof that it waited with standard input its sole pending source
+/// (`strict::Outcome::Waits`), which a program that reads standard input's lines needs.
 pub(super) fn compile(
     entry: &Path,
     output: &Path,
     work: &Path,
+    stdin_alone: bool,
     report: &mut Value,
 ) -> Result<bool, String> {
-    match program_object(entry) {
+    match program_object(entry, stdin_alone) {
         Ok((object, provenance)) => {
             super::strict::link_object(&object, output, work)?;
             report["residual"] = json!({"status": "image",
@@ -63,12 +81,12 @@ pub(super) fn compile(
     }
 }
 
-fn program_object(entry: &Path) -> Result<(Vec<u8>, emit::Provenance), String> {
+fn program_object(entry: &Path, stdin_alone: bool) -> Result<(Vec<u8>, emit::Provenance), String> {
     if !BARE {
         return Err("no bare support object on this target".into());
     }
     let mut program = specialized(entry)?;
-    let analysis = kinds::analyze(&mut program)?;
+    let analysis = kinds::analyze(&mut program, stdin_alone)?;
     let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
     lower::object(
         &program,
@@ -102,23 +120,50 @@ fn unbound(names: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// The program of the script `entry`, wrapped as a CommonJS module is (`kinds::module_body`).
+/// The program of the script `entry`: an ES module as one, any other wrapped as a CommonJS module is
+/// (`kinds::module_body`), its goal the one the host loader gives it (`commonjs::source_kind`).
 fn specialized(entry: &Path) -> Result<quench_runtime::ResidualProgram, String> {
     let source =
         std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
-    specialized_source(&source, &entry.display().to_string())
+    let module = crate::host::shared_vm::commonjs::source_kind(entry)?
+        == quench_runtime::SourceKind::Module;
+    specialized_source(&source, &entry.display().to_string(), module)
 }
 
-/// `source`, the text of the script `name`, specialized as a CommonJS module.
-fn specialized_source(source: &str, name: &str) -> Result<quench_runtime::ResidualProgram, String> {
-    let wrapped = [
-        crate::host::shared_vm::commonjs::WRAPPER_PREFIX,
-        &source,
-        crate::host::shared_vm::commonjs::WRAPPER_SUFFIX,
-    ]
-    .concat();
-    quench_runtime::Engine::specialize(&wrapped, name)
-        .map_err(|diagnostics| format!("{} diagnostics", diagnostics.len()))
+/// `source`, the text of the script `name`, specialized as an ES module where `module` says so, else as a
+/// CommonJS module; as TypeScript where its extension names it.
+fn specialized_source(
+    source: &str,
+    name: &str,
+    module: bool,
+) -> Result<quench_runtime::ResidualProgram, String> {
+    use quench_runtime::Engine;
+    let typescript = Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .and_then(crate::host::shared_vm::typescript_files::TypeScriptFile::of_extension)
+        .is_some();
+    let wrapped = || {
+        [
+            crate::host::shared_vm::commonjs::WRAPPER_PREFIX,
+            source,
+            crate::host::shared_vm::commonjs::WRAPPER_SUFFIX,
+        ]
+        .concat()
+    };
+    let specialized = match (module, typescript) {
+        (true, true) => Engine::specialize_typescript_module(source, name),
+        (true, false) => Engine::specialize_module(source, name),
+        (false, true) => Engine::specialize_typescript(&wrapped(), name),
+        (false, false) => Engine::specialize(&wrapped(), name),
+    };
+    specialized.map_err(|diagnostics| {
+        diagnostics
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ")
+    })
 }
 
 /// Runs the script `entry` in this process as its residual program (`memory::run`): its exit
@@ -126,3 +171,6 @@ fn specialized_source(source: &str, name: &str) -> Result<quench_runtime::Residu
 pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     memory::run(entry, arguments)
 }
+
+#[cfg(test)]
+mod tests;

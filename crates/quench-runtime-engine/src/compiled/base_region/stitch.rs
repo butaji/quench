@@ -223,6 +223,24 @@ impl Stitched {
         self.live.push(live);
     }
 
+    /// The row an inlined site's proof holds at its entry: a guard's identity check, or the held fact it keeps
+    /// (`Proof::Held`) when the held address is known.
+    fn site_proof(&mut self, proof: Proof, held: Option<usize>) -> Option<Decoded> {
+        match proof {
+            Proof::Guard(callee, word) => Some(Decoded {
+                hole: word,
+                ..Decoded::heap(Heap::Identity, None, Some(Source::Register(callee)), None)
+            }),
+            Proof::Held(fact) => {
+                self.facts.push(fact);
+                held.map(|address| Decoded {
+                    hole: address as u64,
+                    ..Decoded::heap(Heap::Live, None, None, None)
+                })
+            }
+        }
+    }
+
     /// The rows of `site`, the call at `pc`: the callee's proof (a row, or the read of the
     /// invalidation word at `held` where a call before it may have changed a fact it folds), then its rows, which leave inside
     /// the callee at their instruction, except the copies of the arguments, which leave at the call.
@@ -240,20 +258,7 @@ impl Stitched {
         let frame = self.frames.len();
         self.frames.push(site.frame);
         self.copies.push(site.copies);
-        let proof = match site.proof {
-            Proof::Guard(callee, word) => Some(Decoded {
-                hole: word,
-                ..Decoded::heap(Heap::Identity, None, Some(Source::Register(callee)), None)
-            }),
-            Proof::Held(fact) => {
-                self.facts.push(fact);
-                held.map(|address| Decoded {
-                    hole: address as u64,
-                    ..Decoded::heap(Heap::Live, None, None, None)
-                })
-            }
-        };
-        if let Some(proof) = proof {
+        if let Some(proof) = self.site_proof(site.proof, held) {
             self.push(proof, Origin::Caller(pc), callers(region, pc, registers));
         }
         let (first, result) = (self.rows.len() as u32, site.shape.result);

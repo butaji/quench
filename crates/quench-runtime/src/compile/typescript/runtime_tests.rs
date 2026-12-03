@@ -415,3 +415,20 @@ fn decorators_without_a_static_key_still_need_a_runtime_meaning() {
         );
     }
 }
+
+#[test]
+fn an_import_read_only_inside_a_function_is_a_value_import() {
+    let source = r#"
+import { read } from "./side.mjs";
+import type { Shape } from "./shapes.mts";
+function main(): Shape { return read(); }
+main();
+"#;
+    let program = Engine::specialize_typescript_module(source, "nested-read.mts").unwrap();
+    let locals: Vec<_> = program
+        .module_imports()
+        .iter()
+        .map(|binding| binding.local.as_str())
+        .collect();
+    assert_eq!(locals, ["read"]);
+}

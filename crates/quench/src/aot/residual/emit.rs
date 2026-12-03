@@ -3,6 +3,7 @@
 //! widening its target's kinds ask for (an int32 that joins a Number).
 use super::kinds::{self, Context, FunctionKinds, RANK_INT32, RANK_NUMBER, Val};
 use super::lower::{EDGES, Edge, Key, Module, Variables};
+use super::builtins;
 use super::ops;
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, Rep};
@@ -14,6 +15,7 @@ use quench_layers::engine::closed_code::{
 use quench_runtime::bytecode::{
     ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction,
 };
+use quench_runtime::tier_surface::Native;
 use quench_runtime::staged::sealed;
 use quench_runtime::staged::{
     Arguments, Callee, Domain, Invocation, NumberOperation, Operation, Overflow, Receiver,
@@ -38,16 +40,25 @@ pub(super) struct Emitter<'a, 'f> {
     pub(super) b: &'a mut FunctionBuilder<'f>,
     pub(super) index: u32,
     pub(super) kinds: &'a FunctionKinds,
-    code: Vec<WideInstruction>,
+    pub(super) code: Vec<WideInstruction>,
     pub(super) registers: usize,
-    blocks: Vec<Option<ir::Block>>,
+    pub(super) blocks: Vec<Option<ir::Block>>,
+    /// The instruction a fused branch consumed (`register_emit::value_flow`): no predecessor reaches it, so it is not emitted.
+    pub(super) skipped: Option<usize>,
     pub(super) vars: Variables,
+    /// The fields of `this` a store makes available to the reads after it (`field_cache`).
+    pub(super) fields: super::field_cache::FieldCache,
+    /// Whether a call was emitted at a pc the field table does not kill at (`note_call`); the function then fails.
+    pub(super) call_unkilled: bool,
     edges: Vec<Option<ir::FuncRef>>,
     /// What `after` hands `kinds::transfer` to gather, which the lowering drops.
     scratch: std::cell::RefCell<kinds::Out>,
     /// The pc of the instruction being lowered: a call there is protected where a handler's range holds it.
     pub(super) at: usize,
     provenance: Provenance,
+    /// The loops emitted twice (`loop_copy`), and the copy whose fast span is being emitted.
+    pub(super) copies: Vec<super::loop_copy::Copy>,
+    pub(super) active: Option<usize>,
 }
 
 /// Where a residual's instructions came from (the pure-win certificate, measured on the output): lowered by
@@ -81,18 +92,22 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let bodies = &module.analysis.bodies;
         let code: Vec<WideInstruction> = bodies.code(index).to_vec();
         let mut leaders = leaders(&code);
+        let catches = !module.program.function(bodies.origin(index)).handlers.is_empty();
+        let this_object = matches!(kinds.this, Val::Object(_) | Val::Ref(_));
+        let fields = super::field_cache::FieldCache::of(&code, &kinds.states, this_object, catches);
         // A handler starts a block: the landing of each call its range protects jumps there.
         for handler in &module.program.function(bodies.origin(index)).handlers {
             if let Some(leader) = leaders.get_mut(handler.target as usize) {
                 *leader = true;
             }
         }
-        let blocks = kinds
+        let blocks: Vec<Option<ir::Block>> = kinds
             .states
             .iter()
             .zip(&leaders)
             .map(|(state, leader)| (state.is_some() && *leader).then(|| b.create_block()))
             .collect();
+        let copies = super::loop_copy::build(b, &blocks, super::loop_version::plan(module, kinds));
         Ok(Self {
             module,
             data,
@@ -102,7 +117,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
             code,
             registers: bodies.registers(index),
             blocks,
-            vars: Variables::new(module.pointer),
+            vars: Variables::new(
+                module.pointer,
+                module.analysis.facts.grown.iter().map(|(site, _)| *site).collect(),
+            ),
+            fields,
+            call_unkilled: false,
             edges: vec![None; EDGES.len()],
             scratch: std::cell::RefCell::new(kinds::Out {
                 calls: Vec::new(),
@@ -110,6 +130,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }),
             provenance: Provenance::default(),
             at: 0,
+            skipped: None,
+            copies,
+            active: None,
         })
     }
 
@@ -119,6 +142,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.b.append_block_params_for_function_params(entry);
         self.b.switch_to_block(entry);
         self.parameters(entry)?;
+        // Every forwarded field's variable is defined on entry, so no path reads it undefined.
+        for atom in self.fields.atoms().to_vec() {
+            let var = self.vars.get(self.b, Key::Field(atom));
+            let zero = code::constant(self.b, self.module.pointer, 0);
+            self.b.def_var(var, zero);
+        }
         if self.index == self.module.analysis.entry {
             self.edge_call(Edge::IgnoreSigpipe, &[]);
             // A program that catches registers its site table, which a throw reads for the handler (`unwind`).
@@ -133,27 +162,28 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.b.def_var(var, mark);
         }
         self.environment_record()?;
-        let first = self
-            .blocks
-            .first()
-            .copied()
-            .flatten()
-            .ok_or("an empty function")?;
+        let first = self.edge_block(None, 0).ok_or("an empty function")?;
         code::jump(self.b, first, &[]);
         for pc in 0..self.code.len() {
-            if self.kinds.states[pc].is_none() {
+            if self.kinds.states[pc].is_none() || self.skipped == Some(pc) {
                 continue;
             }
             if let Some(block) = self.blocks[pc] {
-                self.b.switch_to_block(block);
+                self.enter_block(block, pc);
             }
             self.instruction(pc)?;
+        }
+        for copy in 0..self.copies.len() {
+            self.emit_copy(copy)?;
+        }
+        if self.call_unkilled {
+            return Err(format!("function {} calls where its field table does not kill", self.index));
         }
         self.b.seal_all_blocks();
         Ok(self.provenance)
     }
 
-    fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
+    pub(super) fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
         self.kinds.states[pc]
             .clone()
             .ok_or_else(|| "an unreached instruction".into())
@@ -178,7 +208,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let mut state = self.state(pc)?;
         let mut scratch = self.scratch.borrow_mut();
         scratch.calls.clear();
-        kinds::transfer(&self.context(), pc, self.code[pc], &mut state, &mut scratch)?;
+        kinds::transfer(
+            &self.context(),
+            pc,
+            self.code[pc],
+            &mut state,
+            &self.kinds.relations[pc],
+            &mut scratch,
+        )?;
         Ok(state)
     }
 
@@ -194,8 +231,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
     // HAND-WRITTEN [op JumpBinaryFalse; dispatches per opcode or row]
     // Why: chooses folded, row or fallback emission by hand for each instruction, instead of asking the row.
     // Delete by: the emit projection of the staged row, through the emit driver (compiled/emit_machine), should choose the path.
-    fn instruction(&mut self, pc: usize) -> Result<(), String> {
+    pub(super) fn instruction(&mut self, pc: usize) -> Result<(), String> {
         self.at = pc;
+        self.vars.steps = self.step_reads(pc);
         let state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
         if let Some(handler) = self.handler(pc) {
@@ -249,7 +287,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (Some(_), _) => return Err("a numeric return of a non-number".into()),
             (None, Held::Boolean(value)) => Some(value),
             (None, Held::Pointer(value)) if self.kinds.returns.is_pointer() => Some(value),
-            (None, Held::Bytes(bytes, length)) if self.kinds.returns.held_bytes() => {
+            (None, Held::Bytes(bytes, length)) if self.kinds.returns.held_pair() => {
                 code::ret(self.b, &[bytes, length]);
                 return Ok(());
             }
@@ -262,11 +300,24 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// Goes from the instruction at `from` to `to`, widening what `to`'s kinds widen.
     pub(super) fn jump(&mut self, from: usize, to: usize) -> Result<(), String> {
         let after = self.after(from)?;
-        self.enter(&after, to)
+        self.enter(&after, Some(from), to)
     }
 
-    /// Goes to the instruction at `to` with the kinds `after`, widening what `to`'s kinds widen.
-    fn enter(&mut self, after: &[Val], to: usize) -> Result<(), String> {
+    /// Goes from `from` (`None` at the entry) to the instruction at `to` with the kinds `after`, widening what `to`'s kinds
+    /// widen. A leader is entered through its block (`edge_block`); any other instruction goes on in the current one.
+    fn enter(&mut self, after: &[Val], from: Option<usize>, to: usize) -> Result<(), String> {
+        let block = self.edge_block(from, to);
+        self.convert(after, to)?;
+        self.exit_steps(from, to)?;
+        if let Some(block) = block {
+            code::jump(self.b, block, &[]);
+        }
+        Ok(())
+    }
+
+    /// Writes the registers and locals of `after` as the kinds the instruction at `to` holds them (`enter` without the
+    /// jump), so a conditional at `to` may be emitted in place.
+    pub(super) fn convert(&mut self, after: &[Val], to: usize) -> Result<(), String> {
         let target = self
             .kinds
             .states
@@ -294,7 +345,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     (have, want),
                     (Val::Undefined, Val::Nullish(_) | Val::Union(_, true))
                 )
-                || (matches!(want, Val::Optional(..)) && absent(have))
+                || (matches!(want, Val::Optional(..) | Val::NumberOptional(_)) && absent(have))
                 || matches!((have, want), (Val::Bool(_), Val::Boolean))
                 || (*want == Val::Str && have.string()))
                 && have != want
@@ -314,10 +365,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 let value = self.widen(value, have_rank, want_rank);
                 self.write(slot, want, Held::Number(value, want_rank));
             }
-        }
-        // An instruction that only its predecessor reaches goes on in the same block.
-        if let Some(block) = self.blocks[to] {
-            code::jump(self.b, block, &[]);
         }
         Ok(())
     }
@@ -375,7 +422,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 }
             }
         }
-        self.enter(&caught, handler.target as usize)
+        self.enter(&caught, Some(pc), handler.target as usize)
     }
 
     /// The null object a field read or write at `pc` faults on, where its own function catches: the unwinder passes
@@ -464,8 +511,27 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// what the build knows (a Static input), so it folds to a jump and its operands are not read (Jones: no
     /// residual row computes what the static input determines).
     pub(super) fn decided(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
+        // A guard of a value proved present never fails: it folds to nothing (`kinds::transfer` declines any other).
+        if instruction.op() == Op::RequireObjectCoercible {
+            let operand = self
+                .kinds
+                .states
+                .get(pc)
+                .and_then(Option::as_ref)
+                .and_then(|state| state.get(usize::from(instruction.register_b())));
+            return operand
+                .filter(|kind| super::kinds::present(kind))
+                .map(|_| pc + 1);
+        }
         if instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump {
             return None;
+        }
+        // A comparison the kinds decide takes the edge it names: the jump is taken where it is false. Reachability
+        // cannot tell, since a target the body also reaches is reached whichever edge the comparison takes.
+        if instruction.op() == Op::JumpBinaryFalse {
+            if let Some(holds) = self.decided_comparison(pc, instruction) {
+                return Some(if holds { pc + 1 } else { instruction.jump_target() as usize });
+            }
         }
         let reached = |to: usize| self.kinds.states.get(to).is_some_and(Option::is_some);
         let (on, taken) = (pc + 1, instruction.jump_target() as usize);
@@ -492,7 +558,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             )));
         }
         // `undefined` or `null` an int32 kind joins is NaN (`Val::Optional`).
-        if matches!(want, Val::Optional(..)) && absent(have) {
+        if matches!(want, Val::Optional(..) | Val::NumberOptional(_)) && absent(have) {
             return Ok(Held::Number(code::number(self.b, f64::NAN), RANK_NUMBER));
         }
         // A boolean the build knows, joined with others, is its byte.
@@ -532,9 +598,28 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// Calls the edge row `edge` with `arguments`: its results.
+    /// Notes a call the emitter makes at the instruction being emitted: the field table must kill at it.
+    pub(super) fn note_call(&mut self) {
+        // An allocation (a closure, an array, an object literal) runs no guest code and writes only what it makes.
+        let allocates = quench_runtime::staged::Allocation::decode(self.code[self.at], &[]).is_some();
+        if !allocates && !self.fields.kills_at(self.at) {
+            self.call_unkilled = true;
+        }
+    }
+
+    /// Calls the edge row `edge` with `arguments`: its results, and the headers reload after the call.
     pub(super) fn edge_call(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
+        self.note_call();
+        let callee = self.edge_callee(edge);
+        let results = code::call(self.b, callee, arguments);
+        self.reload_headers();
+        results
+    }
+
+    /// The function reference of the edge row `edge`, imported into this function on first use.
+    pub(super) fn edge_callee(&mut self, edge: Edge) -> ir::FuncRef {
         let index = edge as usize;
-        let callee = match self.edges[index] {
+        match self.edges[index] {
             Some(callee) => callee,
             None => {
                 let (_, params, returns) = EDGES[index];
@@ -551,14 +636,53 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 let callee = self.b.import_function(ir::ExtFuncData {
                     name: ir::ExternalName::user(name),
                     signature,
-                    colocated: false,
+                    colocated: true,
                     patchable: false,
                 });
                 self.edges[index] = Some(callee);
                 callee
             }
-        };
-        code::call(self.b, callee, arguments)
+        }
+    }
+
+    /// Reloads the headers of the growing arrays the instruction at `self.at` finds in registers, after a call that may
+    /// have grown them (`register_emit::reload_headers`).
+    pub(super) fn reload_headers(&mut self) {
+        self.reload_headers_at(self.at);
+    }
+
+    /// Continues at `block`, the leader of the instruction at `pc`. A handler's block is entered only by a throwing
+    /// call, which may have grown the arrays a register holds, so it reloads their headers (`reload_headers_at`).
+    pub(super) fn enter_block(&mut self, block: ir::Block, pc: usize) {
+        self.b.switch_to_block(block);
+        let handler = self
+            .module
+            .program
+            .function(self.module.analysis.bodies.origin(self.index))
+            .handlers
+            .iter()
+            .any(|handler| handler.target as usize == pc);
+        if handler {
+            self.reload_headers_at(pc);
+        }
+    }
+
+    /// `reload_headers` for the instruction at `pc`: a handler's block reloads where its throwing calls may have grown.
+    pub(super) fn reload_headers_at(&mut self, pc: usize) {
+        let kinds = self.kinds;
+        if let Some(Some(state)) = kinds.states.get(pc) {
+            super::register_emit::reload_headers(self.b, &mut self.vars, state);
+        }
+    }
+
+    /// The length word of the growing array in frame slot `slot`, from its header.
+    pub(super) fn grown_length(&mut self, slot: usize) -> ir::Value {
+        super::register_emit::grown_length_of(self.b, &mut self.vars, slot)
+    }
+
+    /// The values pointer of the growing array in frame slot `slot`, from its header.
+    pub(super) fn grown_values(&mut self, slot: usize) -> ir::Value {
+        super::register_emit::grown_values_of(self.b, &mut self.vars, slot)
     }
 
     pub(super) fn read(&mut self, slot: usize, kind: &Val) -> Held {
@@ -592,7 +716,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     code::constant(self.b, types::I32, i64::from(number as i32)),
                     RANK_INT32,
                 ),
-                (Val::Number, Some(number)) => {
+                (Val::Number | Val::Real(..), Some(number)) => {
                     Held::Number(code::number(self.b, number), RANK_NUMBER)
                 }
                 (Val::Null, _) => self.null(),
@@ -717,6 +841,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
         })
     }
 
+    /// The answer of the comparison a jump at `pc` makes, where its operands' kinds decide it (`ops::decided_comparison`).
+    fn decided_comparison(&self, pc: usize, instruction: WideInstruction) -> Option<bool> {
+        let cx = self.context();
+        let state = self.kinds.states.get(pc)?.as_ref()?;
+        let left = kinds::operand(&cx, state, instruction.operand_b()).ok()?;
+        let right = kinds::operand(&cx, state, instruction.operand_c()).ok()?;
+        ops::decided_comparison(instruction.binary_operator_field(), &left, &right)
+    }
+
     /// Whether a binary operator compares two values its kinds hold as numbers or addresses (`ops::comparison`).
     pub(super) fn compares(&self, state: &[Val], instruction: WideInstruction) -> bool {
         let cx = self.context();
@@ -800,8 +933,23 @@ impl<'a, 'f> Emitter<'a, 'f> {
         instruction: WideInstruction,
     ) -> Option<NumberOperation> {
         let op = instruction.op();
-        if op.immediate_role() != ImmediateRole::BinaryOperator
-            || op.control_flow_layout() == ControlFlowLayout::ConditionalJump
+        // A dense `switch`'s case slot of an int32 discriminant: the int32 arm of the row.
+        if let Some(operation @ NumberOperation::IntCase { source, .. }) =
+            Operation::<u64, ()>::number_of(instruction)
+        {
+            let cx = self.context();
+            return (kinds::operand(&cx, state, source).ok()?.rank() == Some(RANK_INT32))
+                .then_some(operation);
+        }
+        // A `Binary` of an arithmetic operator, or its specialized form (`NumericAdd`, `NumericMultiply`), which the
+        // analysis types by the same `ops::number` (`ops::value`).
+        let arithmetic = matches!(
+            Operation::<u64, ()>::number_of(instruction),
+            Some(NumberOperation::Arithmetic { .. })
+        );
+        if !arithmetic
+            && (op.immediate_role() != ImmediateRole::BinaryOperator
+                || op.control_flow_layout() == ControlFlowLayout::ConditionalJump)
         {
             return None;
         }
@@ -939,9 +1087,18 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
             Val::Push(site) => self.push(state, site, receiver, window),
+            Val::Pop(array) => self.pop(pc, state, array, receiver, site.result),
             Val::Join(site) => self.join(state, site, receiver, window),
-            Val::MathFunction(index) => self.math_call(state, index, window),
+            Val::MathFunction(native) => self.math_call(state, native, window),
+            Val::Builtin(native) => match builtins::math_row(native) {
+                Some(call) => self.math_row_call(state, call, window),
+                None => self.builtin_call(pc, state, site.result, window),
+            },
             Val::NumberMethod(index) => self.number_method(state, index, receiver, window),
+            // `charCodeAt` of a line at an index below its length: its unit (`stdin_lines`).
+            Val::CharCodeAt if kinds::register(state, receiver)? == Val::Line && window.count > 0 => {
+                self.line_unit(state, receiver, window.base)
+            }
             // `charCodeAt` of a Static text at a Static index: the code unit the analysis folded (`ops::call`).
             Val::CharCodeAt => match self.after(pc)?.get(usize::from(site.result)) {
                 Some(Val::Int(unit)) if unit.min == unit.max => Ok(Held::Number(
@@ -959,6 +1116,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 }
                 Ok(Held::Known)
             }
+            // Standard input's next line; `createInterface`'s interface, a value the build holds whole (`stdin_lines`).
+            Val::LineNext => self.next_line(),
+            Val::Export(_) => Ok(Held::Known),
             callee => Err(format!("a call of {callee:?}")),
         }
     }
@@ -994,18 +1154,62 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(Held::Bytes(bytes, length))
     }
 
-    /// A call of `Math` function `index` (`ops::MATH_FUNCTIONS`): its edge row of the window's Numbers as binary64s,
+    /// A call of a Math row (`builtins::math_row`): its Number operands (an Int's, widened), the row emitted by
+    /// `closed_math::math_row` over the Emit stage, its result a Number.
+    fn math_row_call(
+        &mut self,
+        state: &[Val],
+        call: quench_runtime::staged::call_native::MathCall,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        let mut operands = Vec::with_capacity(usize::from(window.count));
+        for at in 0..window.count {
+            let register = window.base + at;
+            let kind = kinds::register(state, register)?;
+            match self.read(usize::from(register), &kind) {
+                Held::Number(value, rank) => operands.push(self.widen(value, rank, RANK_NUMBER)),
+                _ => return Err(format!("a Math row of {kind:?}")),
+            }
+        }
+        let row = quench_layers::engine::closed_math::math_row(self.b, call, &operands);
+        match row {
+            Some((quench_runtime::staged::numeric::Domain::Float64, word)) => {
+                Ok(Held::Number(word, RANK_NUMBER))
+            }
+            _ => Err("a Math row the staged rows do not cover".into()),
+        }
+    }
+
+    /// A call of a builtin (`builtins::call`): the folded int32 its result holds, or the argument's own Int, which
+    /// the call answers unchanged (`parseInt` of an integer).
+    fn builtin_call(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        result: impl Into<usize>,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        match self.after(pc)?.get(result.into()) {
+            Some(Val::Int(value)) if value.min == value.max => {
+                Ok(Held::Number(code::constant(self.b, types::I32, value.min), RANK_INT32))
+            }
+            Some(Val::Int(_)) => {
+                let argument = kinds::register(state, window.base)?;
+                Ok(self.read(usize::from(window.base), &argument))
+            }
+            kind => Err(format!("a builtin's result of {kind:?}")),
+        }
+    }
+
+    /// A call of `Math` function `native` (`ops::math_edge`): its edge row of the window's Numbers as binary64s,
     /// NaN for each it is not passed.
     fn math_call(
         &mut self,
         state: &[Val],
-        index: u8,
+        native: Native,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let (_, edge, reads) = ops::MATH_FUNCTIONS
-            .get(usize::from(index))
-            .copied()
-            .ok_or("a Math function past the table")?;
+        let (edge, reads) = ops::math_edge(native).ok_or("a Math function with no edge row")?;
         let mut numbers = Vec::with_capacity(reads);
         for at in 0..reads as u16 {
             numbers.push(match at < window.count {
@@ -1079,6 +1283,33 @@ impl<'a, 'f> Emitter<'a, 'f> {
         };
         let length = self.edge_call(edge, &[array, word])[0];
         Ok(Held::Number(length, kinds::RANK_INT32))
+    }
+
+    /// `array.pop()` of a growing array of pointers (`ops::call`): the pop edge removes its last word and answers it, or
+    /// the word the result's kind holds `undefined` as where the array is empty.
+    fn pop(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        site: (u32, u32),
+        receiver: u16,
+        result: u16,
+    ) -> Result<Held, String> {
+        let array = match self.read(usize::from(receiver), &kinds::register(state, receiver)?) {
+            Held::Pointer(array) => array,
+            _ => return Err("a pop of no array".into()),
+        };
+        if self.module.analysis.facts.grown(site).is_none() {
+            return Err("a pop of an array no push grows".into());
+        }
+        let absent = match self.after(pc)?.get(usize::from(result)) {
+            Some(Val::Union(_, true)) => super::register_emit::UNDEFINED_WORD,
+            Some(kind) if kind.is_pointer() => 0,
+            kind => return Err(format!("a pop answering {kind:?}")),
+        };
+        let absent = code::constant(self.b, types::I64, absent as i64);
+        let word = self.edge_call(Edge::ArrayPop, &[array, absent])[0];
+        Ok(Held::Pointer(word))
     }
 
     /// `array.join(separator)` of a growing array of strings (`ops::call`): each string value's bytes, the

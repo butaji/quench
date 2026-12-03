@@ -142,7 +142,7 @@ impl Emitter<'_, '_> {
         if let Some(ty) = param {
             self.b.append_block_param(merge, ty);
         }
-        if returns.held_bytes() {
+        if returns.held_pair() {
             self.b.append_block_param(merge, self.module.pointer);
             self.b.append_block_param(merge, self.module.pointer);
         }

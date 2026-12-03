@@ -20,7 +20,7 @@ const CHUNK_BASE: u32 = 1_000_000_000;
 /// Scratch length for rounded digits: one more than the largest kept count, for a carry.
 const ROUND_MAX: usize = FORMAT_BYTES;
 /// Largest digit count `precision` keeps.
-const MAX_PRECISION: usize = 100;
+pub(crate) const MAX_PRECISION: usize = 100;
 /// Radix of the decimal digits.
 const DECIMAL: u32 = 10;
 /// Most decimal digits of a u64.

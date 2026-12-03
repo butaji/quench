@@ -50,7 +50,7 @@ pub(super) fn remove_offline_symbols_unless_kept(
     staged: &Path,
     report: &mut Value,
 ) -> Result<(), String> {
-    if std::env::var_os("QUENCH_KEEP_SYMBOLS").is_none() {
+    if !quench_runtime::vm::switches::keep_symbols() {
         let payload = quench_runtime::native_link::remove_offline_symbols(staged)?;
         report["symbol_audit_stage"] = json!("before_symbol_removal");
         report["binary_bytes"] = json!(payload.binary_bytes);

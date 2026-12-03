@@ -43,3 +43,9 @@ unbound_uncaught.js 10|1|ReferenceError: report is not defined|aot
 grown_read.js 10|0|=node|aot
 nullable_union.js 10|0|=node|aot
 prototype_chain.js 10|0|=node|aot
+array_pop.js 10|0|=node|aot
+dense_switch.js 10|0|=node|aot
+grown_store.js 10|0|=node|aot
+super_method.js 10|0|=node|aot
+integral_keys.js 5|0|=node|aot
+loop_step.js 10|0|=node|aot

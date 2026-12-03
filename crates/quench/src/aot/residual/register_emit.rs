@@ -3,15 +3,18 @@
 //! Moves, constants, jumps and returns are the staged rows run over these homes (`closed::step`); the
 //! residual keeps only where each register lives and realizes the control a row ends in.
 use super::emit::{Emitter, Held};
-use super::kinds::{RANK_INT32, RANK_NUMBER, Val};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, Val};
+use super::ops;
+use super::heap::{GROWN_LENGTH, GROWN_VALUES};
 use super::lower::{Key, Variables};
+use quench_runtime::staged::sealed;
 use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
 use quench_layers::engine::closed_code::{
     self as code,
     frontend::{FunctionBuilder, Variable},
     ir,
 };
-use quench_runtime::bytecode::{Constant, Operand, Register, WideInstruction};
+use quench_runtime::bytecode::{Constant, Op, Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
 
 /// `undefined`'s word among objects (`Val::Nullish`, an array's hole); a loose read (`loosely`) takes it as `null`'s.
@@ -21,19 +24,51 @@ pub(super) use code::UNDEFINED_WORD;
 /// loose equality.
 fn loosely(instruction: WideInstruction) -> bool {
     use oxc_ast::ast::BinaryOperator as B;
-    use quench_runtime::bytecode::{FieldLayout, ImmediateRole, InstructionField, Traits};
+    use quench_runtime::bytecode::Traits;
+    instruction.op().traits().has(Traits::TRUTHINESS_JUMP)
+        || binary_operator_of(instruction).is_some_and(|operator| {
+            operator == B::Equality as u32 || operator == B::Inequality as u32
+        })
+}
+
+/// The binary operator `instruction` applies to its two operands (`operand_b`, `operand_c`), if it has one.
+fn binary_operator_of(instruction: WideInstruction) -> Option<u32> {
+    use quench_runtime::bytecode::{FieldLayout, ImmediateRole, InstructionField};
     let op = instruction.op();
-    let operator = if op.field_layout(InstructionField::A) == FieldLayout::BinaryOperator {
+    if op.field_layout(InstructionField::A) == FieldLayout::BinaryOperator {
         Some(instruction.binary_operator_field())
     } else if op.immediate_role() == ImmediateRole::BinaryOperator {
         Some(instruction.binary_operator())
     } else {
         None
-    };
-    op.traits().has(Traits::TRUTHINESS_JUMP)
-        || operator.is_some_and(|operator| {
-            operator == B::Equality as u32 || operator == B::Inequality as u32
-        })
+    }
+}
+
+/// The value of a register a fast copy reads at its stepped value (`loop_step::StepRead`): the counter's int32 plus the
+/// register's offset from it at this read. An int kind only, so the value is the register's int32 whole.
+fn stepped_read(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, kind: &Val) -> Option<Held> {
+    if !matches!(kind, Val::Int(_)) {
+        return None;
+    }
+    let step = *vars.steps.iter().find(|step| usize::from(step.slot) == slot)?;
+    Some(Held::Number(counter_offset(b, vars, step.counter, step.rel, step.adjust), RANK_INT32))
+}
+
+/// The int32 `counter` (read here) plus `rel` (an int64) plus `adjust`: the value of a stepped register (`loop_step`),
+/// which is int32 by its fact.
+pub(super) fn counter_offset(
+    b: &mut FunctionBuilder<'_>,
+    vars: &mut Variables,
+    counter: u16,
+    rel: ir::Value,
+    adjust: i64,
+) -> ir::Value {
+    let var = vars.get(b, Key::Numeric(usize::from(counter), RANK_INT32));
+    let counter = b.use_var(var);
+    let wide = code::sign_extended(b, counter);
+    let value = code::sum(b, wide, rel);
+    let value = code::offset(b, value, adjust);
+    code::truncated(b, value)
 }
 
 /// `held`'s word and the representation it is in.
@@ -75,12 +110,15 @@ pub(super) fn read_slot(
     slot: usize,
     kind: &Val,
 ) -> Held {
+    if let Some(held) = stepped_read(b, vars, slot, kind) {
+        return held;
+    }
     let mut use_key = |key| {
         let var = vars.get(b, key);
         b.use_var(var)
     };
     match kind {
-        kind if kind.held_bytes() => {
+        kind if kind.held_pair() => {
             Held::Bytes(use_key(Key::Bytes(slot)), use_key(Key::Length(slot)))
         }
         kind if kind.is_pointer() => Held::Pointer(use_key(Key::Pointer(slot))),
@@ -91,7 +129,8 @@ pub(super) fn read_slot(
     }
 }
 
-/// Defines register or local `slot` of kind `kind` as `held`, widened to the kind's rank.
+/// Defines register or local `slot` of kind `kind` as `held`, widened to the kind's rank. A growing array's header is
+/// defined with its pointer (`define_header`).
 pub(super) fn write_slot(
     b: &mut FunctionBuilder<'_>,
     vars: &mut Variables,
@@ -99,24 +138,62 @@ pub(super) fn write_slot(
     kind: &Val,
     held: Held,
 ) {
-    let mut def = |b: &mut FunctionBuilder<'_>, key, value| {
-        let var = vars.get(b, key);
-        b.def_var(var, value)
-    };
+    // A stepped register's value is its counter's form at each read (`stepped_read`), and at each exit (`exit_steps`).
+    if vars.steps.iter().any(|step| usize::from(step.slot) == slot) {
+        return;
+    }
     match (kind, held) {
-        (kind, Held::Bytes(bytes, length)) if kind.held_bytes() => {
-            def(b, Key::Bytes(slot), bytes);
-            def(b, Key::Length(slot), length);
+        (kind, Held::Bytes(bytes, length)) if kind.held_pair() => {
+            def(b, vars, Key::Bytes(slot), bytes);
+            def(b, vars, Key::Length(slot), length);
         }
         (kind, Held::Number(value, from)) => {
             if let Some(rank) = kind.held_rank() {
                 let value = widen(b, value, from, rank);
-                def(b, Key::Numeric(slot, rank), value);
+                def(b, vars, Key::Numeric(slot, rank), value);
             }
         }
-        (kind, Held::Pointer(value)) if kind.is_pointer() => def(b, Key::Pointer(slot), value),
-        (Val::Boolean, Held::Boolean(value)) => def(b, Key::Boolean(slot), value),
+        (kind, Held::Pointer(value)) if kind.is_pointer() => {
+            def(b, vars, Key::Pointer(slot), value);
+            if vars.header(kind) {
+                define_header(b, vars, slot, value);
+            }
+        }
+        (Val::Boolean, Held::Boolean(value)) => def(b, vars, Key::Boolean(slot), value),
         _ => {}
+    }
+}
+
+fn def(b: &mut FunctionBuilder<'_>, vars: &mut Variables, key: Key, value: ir::Value) {
+    let var = vars.get(b, key);
+    b.def_var(var, value)
+}
+
+/// Defines the header of the growing array `record` held in frame slot `slot`: its length word and values pointer.
+fn define_header(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, record: ir::Value) {
+    let length = closed::field_read(
+        b,
+        record,
+        sealed::Place::word(GROWN_LENGTH, sealed::Held::Int32),
+    );
+    let values = closed::field_read(
+        b,
+        record,
+        sealed::Place::word(GROWN_VALUES, sealed::Held::Word),
+    );
+    def(b, vars, Key::GrownLength(slot), length);
+    def(b, vars, Key::GrownValues(slot), values);
+}
+
+/// Reloads the header of every growing array `state` holds in a register: a call may have grown it. A register's
+/// pointer is read from its variable, which holds the array on every path to the call (its kind says so).
+pub(super) fn reload_headers(b: &mut FunctionBuilder<'_>, vars: &mut Variables, state: &[Val]) {
+    for (slot, kind) in state.iter().enumerate() {
+        if vars.header(kind) {
+            let var = vars.get(b, Key::Pointer(slot));
+            let record = b.use_var(var);
+            define_header(b, vars, slot, record);
+        }
     }
 }
 
@@ -134,18 +211,20 @@ struct Registers<'v> {
     /// The home (a register, or a local past them) holding a closure whose static record a field step reads or writes, and that record's
     /// address: the closure's word for the row (`Emitter::statics`).
     record: Option<(usize, ir::Value)>,
-    /// The register a store writes from into a field that holds its value in another form, and that form
-    /// (`Emitter::converted_store`).
+    /// The register a store writes from into a field or closure set that holds its value in another form, and that
+    /// form (`Emitter::converted_row`).
     converted: Option<(usize, ir::Value, Rep)>,
     /// Whether the step reads its operands loosely (`loosely`): `undefined`'s word reads as `null`'s.
     loose: bool,
+    /// Whether the step relates a `null` operand to a Number, which reads `null` as the int32 zero (`ops::null_relation`).
+    null_zero: bool,
 }
 
 impl Registers<'_> {
     /// The representation a register or local of kind `kind` holds its value in.
     fn fact_of(&self, kind: &Val) -> Rep {
         match kind {
-            kind if kind.held_bytes() => Rep::Static,
+            kind if kind.held_pair() => Rep::Static,
             Val::Null => Rep::Word,
             kind if kind.is_pointer() => Rep::Word,
             Val::Boolean => Rep::Byte,
@@ -191,6 +270,9 @@ impl Homes for Registers<'_> {
         let kind = self.before.get(slot)?;
         // `null`'s word is 0, `undefined`'s `UNDEFINED_WORD`, which a loose read takes as 0.
         match kind {
+            Val::Null if self.null_zero => {
+                return Some((code::constant(builder, ir::types::I32, 0), Rep::Int32));
+            }
             Val::Null => return Some((code::constant(builder, self.pointer, 0), Rep::Word)),
             Val::Undefined => {
                 let word = if self.loose { 0 } else { UNDEFINED_WORD };
@@ -208,7 +290,7 @@ impl Homes for Registers<'_> {
         let (value, rep) = rep_of(read_slot(builder, self.vars, slot, kind));
         let value = value?;
         if self.loose && matches!(kind, Val::Nullish(_) | Val::Union(_, true)) {
-            return Some((code::aliased(builder, value, UNDEFINED_WORD, 0), rep));
+            return Some((code::absent_as_null(builder, value), rep));
         }
         Some((value, rep))
     }
@@ -289,6 +371,28 @@ impl Homes for Registers<'_> {
         );
         Some(())
     }
+    /// The growth edge: its call makes room for the key among the array's words, then the headers it may have grown
+    /// reload, as after any edge call (`Emitter::edge_call`).
+    fn grow(&mut self, builder: &mut FunctionBuilder<'_>, grow: closed::ElementGrow) {
+        let key = code::sign_extended(builder, grow.key);
+        code::call(builder, grow.edge, &[grow.array, key, grow.absent]);
+        reload_headers(builder, self.vars, self.before);
+    }
+    fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, register: Register) -> ir::Value {
+        grown_values_of(builder, self.vars, usize::from(register))
+    }
+}
+
+/// The length word of the growing array in frame slot `slot`, from its header.
+pub(super) fn grown_length_of(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize) -> ir::Value {
+    let var = vars.get(b, Key::GrownLength(slot));
+    b.use_var(var)
+}
+
+/// The values pointer of the growing array in frame slot `slot`, from its header.
+pub(super) fn grown_values_of(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize) -> ir::Value {
+    let var = vars.get(b, Key::GrownValues(slot));
+    b.use_var(var)
 }
 
 impl Emitter<'_, '_> {
@@ -303,6 +407,7 @@ impl Emitter<'_, '_> {
     ) -> Result<bool, String> {
         let program = self.module.program;
         let loose = loosely(instruction);
+        let null_zero = self.null_zero(state, instruction);
         let constant_at = |index: usize| match program.constants.get(index)? {
             Constant::Number(number) => Some(quench_runtime::staged::Constant::untyped(
                 quench_runtime::Value::number(*number),
@@ -325,8 +430,15 @@ impl Emitter<'_, '_> {
             method_sites: &[],
         };
         let plans = self.plans(pc, state, instruction)?;
+        // A capture store into a slot every store fills with a whole value (`SlotAt::Known`, `heap_emit::slot_plan`)
+        // writes nothing at run time: its reads fold to that value, and the value is no word to hold.
+        if matches!(plans.slot, Some(closed::SlotAt::Known))
+            && instruction.op().traits().has(quench_runtime::bytecode::Traits::CAPTURE_STORE)
+        {
+            return self.jump(pc, pc + 1).map(|()| true);
+        }
         let record = self.statics(state, instruction)?;
-        let converted = self.converted_store(state, instruction)?;
+        let converted = self.converted_row(state, instruction)?;
         let after = self.after(pc)?;
         let this = self
             .kinds
@@ -343,6 +455,7 @@ impl Emitter<'_, '_> {
             record,
             converted,
             loose,
+            null_zero,
         };
         let stepped =
             closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| {
@@ -352,12 +465,24 @@ impl Emitter<'_, '_> {
                     self.index
                 )
             })?;
+        if let Some(atom) = self.fields.makes(pc) {
+            // The stored pointer is the field's word (`field_cache`): the variable the reads after it take.
+            let slot = usize::from(instruction.register_a());
+            let kind = state.get(slot).ok_or("a store past the frame")?.clone();
+            match (stepped.is_some(), self.read(slot, &kind)) {
+                (true, Held::Pointer(word)) => {
+                    let var = self.vars.get(self.b, Key::Field(atom));
+                    self.b.def_var(var, word);
+                }
+                _ => return Err(format!("a field store of function {} pc {pc} with no pointer word", self.index)),
+            }
+        }
         match stepped {
             None => Ok(false),
             Some(Stepped::Value) if returning => self
                 .returned(&after, instruction.result_register())
                 .map(|()| true),
-            Some(Stepped::Value) => self.jump(pc, pc + 1).map(|()| true),
+            Some(Stepped::Value) => self.value_flow(pc, instruction.result_register()).map(|()| true),
             Some(Stepped::Control(flow)) => self.flow(pc, state, instruction, flow).map(|()| true),
             Some(Stepped::Call(site)) => {
                 let held = self.called(pc, state, instruction, site)?;
@@ -374,6 +499,21 @@ impl Emitter<'_, '_> {
     }
 
     /// Realizes the control a row ended in at `pc`.
+    /// Whether `instruction` relates a `null` operand to a Number, which reads `null` as the int32 zero (`ops::null_relation`).
+    fn null_zero(&self, state: &[Val], instruction: WideInstruction) -> bool {
+        let Some(operator) = binary_operator_of(instruction) else {
+            return false;
+        };
+        let cx = self.context();
+        let (Ok(left), Ok(right)) = (
+            kinds::operand(&cx, state, instruction.operand_b()),
+            kinds::operand(&cx, state, instruction.operand_c()),
+        ) else {
+            return false;
+        };
+        ops::null_relation(operator, &left, &right)
+    }
+
     fn flow(
         &mut self,
         pc: usize,
@@ -389,6 +529,16 @@ impl Emitter<'_, '_> {
                 let after = self.after(pc)?;
                 self.raise(pc, &after, register)
             }
+            // The entries are the jump records after the table, the last the default.
+            Flow::Table(index, entries) => {
+                let blocks: Vec<_> = (0..entries).map(|_| self.b.create_block()).collect();
+                closed::table(self.b, index, &blocks);
+                for (entry, block) in blocks.into_iter().enumerate() {
+                    self.b.switch_to_block(block);
+                    self.jump(pc, pc + 1 + entry)?;
+                }
+                Ok(())
+            }
             Flow::Branch(condition) => {
                 let (on, taken) = (self.b.create_block(), self.b.create_block());
                 closed::branch(self.b, condition, taken, on);
@@ -398,6 +548,65 @@ impl Emitter<'_, '_> {
                 self.jump(pc, instruction.jump_target() as usize)
             }
         }
+    }
+
+    /// Realizes the jump after the value a row defined at `pc` into `result`. Where that jump leads to a conditional on
+    /// `result`, the conditional is emitted here, in the value's own block (`fused`): its test reads the value the row
+    /// produced, so a comparison branches without a boolean joined from its predecessors.
+    fn value_flow(&mut self, pc: usize, result: Register) -> Result<(), String> {
+        let Some(at) = self.fused(pc, result) else {
+            return self.jump(pc, pc + 1);
+        };
+        let after = self.after(pc)?;
+        self.convert(&after, at)?;
+        self.at = at;
+        let state = self.state(at)?;
+        let branch = self.code[at];
+        match self.decided(at, branch) {
+            Some(only) => self.jump(at, only)?,
+            None if self.step(at, &state, branch, false)? => {}
+            None => {
+                return Err(format!(
+                    "a conditional at {at} of function {} that no row runs",
+                    self.index
+                ));
+            }
+        }
+        if self.code[pc + 1].op() == Op::Jump && self.blocks[pc + 1].is_none() {
+            self.skipped = Some(pc + 1);
+        }
+        Ok(())
+    }
+
+    /// The conditional that runs next after `pc` (at its successor, or at a jump's target), when it tests `result` and
+    /// no handler protects it.
+    fn fused(&self, pc: usize, result: Register) -> Option<usize> {
+        let next = *self.code.get(pc + 1)?;
+        let at = match next.op() {
+            Op::Jump => next.jump_target() as usize,
+            // A fallthrough is fused only into a join another reachable edge enters: the join keeps that edge, so its
+            // phi pass has a predecessor (`remove_constant_phis` rejects a join that loses its only one).
+            _ if self.enters_elsewhere(pc + 1, pc) => pc + 1,
+            _ => return None,
+        };
+        let branch = *self.code.get(at)?;
+        let conditional = matches!(branch.op(), Op::JumpFalse | Op::JumpTrue)
+            && branch.register_a() == result;
+        (conditional && self.handler(at).is_none() && !self.is_copy_head(at)).then_some(at)
+    }
+
+    /// Whether a reached instruction other than `from` jumps to `to`, so `to` keeps a predecessor when `from` falls
+    /// through to it.
+    fn enters_elsewhere(&self, to: usize, from: usize) -> bool {
+        self.code.iter().enumerate().any(|(pc, instruction)| {
+            let mut enters = false;
+            if pc != from && self.kinds.states[pc].is_some() {
+                quench_runtime::bytecode::for_each_instruction_successor(pc, *instruction, |next| {
+                    enters |= next == to;
+                });
+            }
+            enters
+        })
     }
 
     /// Returns what `register` holds in the kinds `state`.
