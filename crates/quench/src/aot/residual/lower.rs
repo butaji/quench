@@ -13,7 +13,7 @@ use quench_layers::engine::{
 };
 use quench_runtime::ResidualProgram;
 use quench_runtime::vm::jit_backend::NativeTarget;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The ABI types an edge row takes: `P` a pointer.
 #[derive(Clone, Copy)]
@@ -355,6 +355,10 @@ pub(super) enum Key {
     Environment,
     /// The environment record a function keeps (`Facts::records`), allocated at its entry.
     Record,
+    /// A growing array's length word, held for the array in frame slot `usize` (`Variables::header`).
+    GrownLength(usize),
+    /// A growing array's values pointer, held for the array in frame slot `usize` (`Variables::header`).
+    GrownValues(usize),
 }
 
 /// The rank byte of a pointer element (`Key::Element`).
@@ -364,13 +368,26 @@ pub(super) const POINTER_ELEMENT: u8 = u8::MAX;
 pub(super) struct Variables {
     map: BTreeMap<Key, Variable>,
     pointer: ir::Type,
+    /// The growing arrays' sites (`Facts::grown`): an array of one of them holds its header in variables.
+    grown: BTreeSet<(u32, u32)>,
 }
 
 impl Variables {
-    pub(super) fn new(pointer: ir::Type) -> Self {
+    pub(super) fn new(pointer: ir::Type, grown: BTreeSet<(u32, u32)>) -> Self {
         Self {
             map: BTreeMap::new(),
             pointer,
+            grown,
+        }
+    }
+
+    /// Whether a register of `kind` holds a growing array (or a union of them, all growing): its header (length and
+    /// values pointer) is kept in variables, defined where the register is written and reloaded after a call.
+    pub(super) fn header(&self, kind: &Val) -> bool {
+        match kind {
+            Val::Array(function, pc) => self.grown.contains(&(*function, *pc)),
+            Val::Arrays(sites) => sites.iter().all(|site| self.grown.contains(site)),
+            _ => false,
         }
     }
 
@@ -382,6 +399,8 @@ impl Variables {
                 Key::Boolean(_) => types::I8,
                 Key::Element(_, _, rank) if rank != POINTER_ELEMENT => rank_type(rank),
                 Key::Element(..) => pointer,
+                Key::GrownLength(_) => types::I32,
+                Key::GrownValues(_) => pointer,
                 Key::Bytes(_)
                 | Key::Length(_)
                 | Key::PieceBytes(..)

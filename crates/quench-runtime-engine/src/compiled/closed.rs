@@ -126,7 +126,7 @@ pub enum ElementAt {
     /// The element at the index of a growing array, whose record holds its values' address at `values`: the
     /// element at that index of those values, at `element`.
     Through {
-        values: staged::sealed::Place,
+        values: ir::Value,
         element: staged::sealed::Place,
     },
     Known(ir::Value, Rep),
@@ -139,9 +139,33 @@ pub enum ElementAt {
         element: staged::sealed::Place,
         index: ir::Value,
         present: ir::Value,
-        absent: ir::Value,
-        through: Option<staged::sealed::Place>,
+        absent: Absent,
+        through: Option<ir::Value>,
     },
+}
+
+/// The word a planned read holds where its key is absent: `undefined`'s word of a pointer type, or a Number's NaN. The
+/// plan names it; the read builds it on the path the key is absent on, so the in-range path holds no constant.
+#[derive(Debug, Clone, Copy)]
+pub enum Absent {
+    Word(ir::Type, i64),
+    Nan,
+}
+
+impl Absent {
+    fn ty(self) -> ir::Type {
+        match self {
+            Absent::Word(ty, _) => ty,
+            Absent::Nan => ir::types::F64,
+        }
+    }
+
+    fn materialize(self, builder: &mut FunctionBuilder<'_>) -> ir::Value {
+        match self {
+            Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
+            Absent::Nan => closed_code::number(builder, f64::NAN),
+        }
+    }
 }
 
 /// A slot of an environment record (`ClosedPlans::slot`): the record `links` parent links out from `record` (each
@@ -174,9 +198,9 @@ pub struct ElementWrite {
 pub struct ElementStore {
     pub place: staged::sealed::Place,
     pub widen: bool,
-    /// A growing array's store (its record's place of its values' address): the element at the key among those
-    /// values, which the caller's edge made room for (a key past the array's length grows it).
-    pub through: Option<staged::sealed::Place>,
+    /// A growing array's store (its values' address, held by the caller): the element at the key among those values,
+    /// which the caller's edge made room for (a key past the array's length grows it).
+    pub through: Option<ir::Value>,
 }
 
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
@@ -698,36 +722,43 @@ fn optional_element(
     stage: &mut Emit<'_, '_>,
     array: ir::Value,
     (element, index): (staged::sealed::Place, ir::Value),
-    (present, absent): (ir::Value, ir::Value),
-    through: Option<staged::sealed::Place>,
+    (present, absent): (ir::Value, Absent),
+    through: Option<ir::Value>,
 ) -> ir::Value {
     let Some(values) = through else {
         let address = staged::sealed::element(stage, array, index);
         let word = staged::sealed::read(stage, address, element);
+        let absent = absent.materialize(stage.builder);
         return stage.select(present, word, absent);
     };
     element_or_absent(stage, present, absent, |stage| {
-        let values = staged::sealed::read(stage, array, values);
         let address = staged::sealed::element(stage, values, index);
         staged::sealed::read(stage, address, element)
     })
 }
 /// The word a planned read takes where `present` holds, else `absent`: one branch on `present`, the element loaded
-/// on its own block alone, and the two words meeting at a parameter of the join (no select over the loaded word).
+/// on its own block and the hole built on another, the two words meeting at a parameter of the join.
 fn element_or_absent(
     stage: &mut Emit<'_, '_>,
     present: ir::Value,
-    absent: ir::Value,
+    absent: Absent,
     load: impl FnOnce(&mut Emit<'_, '_>) -> ir::Value,
 ) -> ir::Value {
-    let (loaded, join) = (stage.builder.create_block(), stage.builder.create_block());
-    let ty = stage.builder.func.dfg.value_type(absent);
-    let word = stage.builder.append_block_param(join, ty);
-    stage.branch_if(present, (loaded, &[]), (join, &[absent]));
+    let (loaded, missing, join) = (
+        stage.builder.create_block(),
+        stage.builder.create_block(),
+        stage.builder.create_block(),
+    );
+    let word = stage.builder.append_block_param(join, absent.ty());
+    stage.branch_if(present, (loaded, &[]), (missing, &[]));
     stage.builder.switch_to_block(loaded);
     stage.builder.seal_block(loaded);
     let element = load(stage);
     stage.goto(join, &[element]);
+    stage.builder.switch_to_block(missing);
+    stage.builder.seal_block(missing);
+    let hole = absent.materialize(stage.builder);
+    stage.goto(join, &[hole]);
     stage.builder.switch_to_block(join);
     stage.builder.seal_block(join);
     word
@@ -765,11 +796,9 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 Some(optional_element(stage, array, (element, index), (present, absent), through))
             }
             ElementAt::Through { values, element } => {
-                let array = self.word(stage, base);
                 let (index, Rep::Int32) = self.operand(stage, key)? else {
                     return None;
                 };
-                let values = staged::sealed::read(stage, array, values);
                 let address = staged::sealed::element(stage, values, index);
                 Some(staged::sealed::read(stage, address, element))
             }
@@ -795,10 +824,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         } else {
             word
         };
-        let elements = match store.through {
-            Some(values) => staged::sealed::read(stage, array, values),
-            None => array,
-        };
+        let elements = store.through.unwrap_or(array);
         let address = staged::sealed::element(stage, elements, index);
         staged::sealed::write(stage, address, store.place, word);
         Some(word)

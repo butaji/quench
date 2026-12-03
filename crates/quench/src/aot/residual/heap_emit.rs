@@ -835,6 +835,7 @@ impl Emitter<'_, '_> {
             Some(handler) => self.protected_call(callee_ref, &arguments, handler)?,
             None => code::call(self.b, callee_ref, &arguments),
         };
+        self.reload_headers();
         if let [bytes, length] = result[..] {
             return Ok(Held::Bytes(bytes, length));
         }

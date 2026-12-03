@@ -113,7 +113,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
             code,
             registers: bodies.registers(index),
             blocks,
-            vars: Variables::new(module.pointer),
+            vars: Variables::new(
+                module.pointer,
+                module.analysis.facts.grown.iter().map(|(site, _)| *site).collect(),
+            ),
             fields,
             call_unkilled: false,
             edges: vec![None; EDGES.len()],
@@ -165,7 +168,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 continue;
             }
             if let Some(block) = self.blocks[pc] {
-                self.b.switch_to_block(block);
+                self.enter_block(block, pc);
             }
             self.instruction(pc)?;
         }
@@ -624,7 +627,51 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 callee
             }
         };
-        code::call(self.b, callee, arguments)
+        let results = code::call(self.b, callee, arguments);
+        self.reload_headers();
+        results
+    }
+
+    /// Reloads the headers of the growing arrays the instruction at `self.at` finds in registers, after a call that may
+    /// have grown them (`register_emit::reload_headers`).
+    pub(super) fn reload_headers(&mut self) {
+        self.reload_headers_at(self.at);
+    }
+
+    /// Continues at `block`, the leader of the instruction at `pc`. A handler's block is entered only by a throwing
+    /// call, which may have grown the arrays a register holds, so it reloads their headers (`reload_headers_at`).
+    fn enter_block(&mut self, block: ir::Block, pc: usize) {
+        self.b.switch_to_block(block);
+        let handler = self
+            .module
+            .program
+            .function(self.module.analysis.bodies.origin(self.index))
+            .handlers
+            .iter()
+            .any(|handler| handler.target as usize == pc);
+        if handler {
+            self.reload_headers_at(pc);
+        }
+    }
+
+    /// `reload_headers` for the instruction at `pc`: a handler's block reloads where its throwing calls may have grown.
+    pub(super) fn reload_headers_at(&mut self, pc: usize) {
+        let kinds = self.kinds;
+        if let Some(Some(state)) = kinds.states.get(pc) {
+            super::register_emit::reload_headers(self.b, &mut self.vars, state);
+        }
+    }
+
+    /// The length word of the growing array in frame slot `slot`, from its header.
+    pub(super) fn grown_length(&mut self, slot: usize) -> ir::Value {
+        let var = self.vars.get(self.b, Key::GrownLength(slot));
+        self.b.use_var(var)
+    }
+
+    /// The values pointer of the growing array in frame slot `slot`, from its header.
+    pub(super) fn grown_values(&mut self, slot: usize) -> ir::Value {
+        let var = self.vars.get(self.b, Key::GrownValues(slot));
+        self.b.use_var(var)
     }
 
     pub(super) fn read(&mut self, slot: usize, kind: &Val) -> Held {

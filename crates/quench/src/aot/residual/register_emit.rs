@@ -5,7 +5,9 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, RANK_INT32, RANK_NUMBER, Val};
 use super::ops;
+use super::heap::{GROWN_LENGTH, GROWN_VALUES};
 use super::lower::{Key, Variables};
+use quench_runtime::staged::sealed;
 use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
 use quench_layers::engine::closed_code::{
     self as code,
@@ -97,7 +99,8 @@ pub(super) fn read_slot(
     }
 }
 
-/// Defines register or local `slot` of kind `kind` as `held`, widened to the kind's rank.
+/// Defines register or local `slot` of kind `kind` as `held`, widened to the kind's rank. A growing array's header is
+/// defined with its pointer (`define_header`).
 pub(super) fn write_slot(
     b: &mut FunctionBuilder<'_>,
     vars: &mut Variables,
@@ -105,24 +108,58 @@ pub(super) fn write_slot(
     kind: &Val,
     held: Held,
 ) {
-    let mut def = |b: &mut FunctionBuilder<'_>, key, value| {
-        let var = vars.get(b, key);
-        b.def_var(var, value)
-    };
     match (kind, held) {
         (kind, Held::Bytes(bytes, length)) if kind.held_pair() => {
-            def(b, Key::Bytes(slot), bytes);
-            def(b, Key::Length(slot), length);
+            def(b, vars, Key::Bytes(slot), bytes);
+            def(b, vars, Key::Length(slot), length);
         }
         (kind, Held::Number(value, from)) => {
             if let Some(rank) = kind.held_rank() {
                 let value = widen(b, value, from, rank);
-                def(b, Key::Numeric(slot, rank), value);
+                def(b, vars, Key::Numeric(slot, rank), value);
             }
         }
-        (kind, Held::Pointer(value)) if kind.is_pointer() => def(b, Key::Pointer(slot), value),
-        (Val::Boolean, Held::Boolean(value)) => def(b, Key::Boolean(slot), value),
+        (kind, Held::Pointer(value)) if kind.is_pointer() => {
+            def(b, vars, Key::Pointer(slot), value);
+            if vars.header(kind) {
+                define_header(b, vars, slot, value);
+            }
+        }
+        (Val::Boolean, Held::Boolean(value)) => def(b, vars, Key::Boolean(slot), value),
         _ => {}
+    }
+}
+
+fn def(b: &mut FunctionBuilder<'_>, vars: &mut Variables, key: Key, value: ir::Value) {
+    let var = vars.get(b, key);
+    b.def_var(var, value)
+}
+
+/// Defines the header of the growing array `record` held in frame slot `slot`: its length word and values pointer.
+fn define_header(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, record: ir::Value) {
+    let length = closed::field_read(
+        b,
+        record,
+        sealed::Place::word(GROWN_LENGTH, sealed::Held::Int32),
+    );
+    let values = closed::field_read(
+        b,
+        record,
+        sealed::Place::word(GROWN_VALUES, sealed::Held::Word),
+    );
+    def(b, vars, Key::GrownLength(slot), length);
+    def(b, vars, Key::GrownValues(slot), values);
+}
+
+/// Reloads the header of every growing array `state` holds in a register: a call may have grown it. A register's
+/// pointer is read from its variable, which holds the array on every path to the call (its kind says so).
+pub(super) fn reload_headers(b: &mut FunctionBuilder<'_>, vars: &mut Variables, state: &[Val]) {
+    for (slot, kind) in state.iter().enumerate() {
+        if vars.header(kind) {
+            let var = vars.get(b, Key::Pointer(slot));
+            let record = b.use_var(var);
+            define_header(b, vars, slot, record);
+        }
     }
 }
 
