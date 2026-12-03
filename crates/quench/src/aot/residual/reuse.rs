@@ -1,0 +1,164 @@
+//! A function's solve as a table lookup across rounds (`kinds::analyze_bodies`): a solve is a pure function of what
+//! it reads, so where none of that changed since the function's last solve, its kinds and calls are that solve's.
+//!
+//! What a solve reads, each kept as an epoch that rises when it changes:
+//! - its parameters and `this`: past a solve only a call's entry and the reset of an uncalled function change a
+//!   function's kinds, and only those two (`kinds::enter`, `kinds::reset_uncalled`), so where they hold the kinds
+//!   are still the last solve's;
+//! - the signature (whether it is reached, what it returns and throws) of each function it calls, which its calls
+//!   read: the callees are those of the calls it saw;
+//! - the heap's facts other than the environments, the settled flag and late widening (`shared`);
+//! - its own environment, which its locals read where its closures share it, and the slot of each environment out
+//!   from it that one of its captures reads (`heap::scopes`).
+//!
+//! The facts a solve writes are joins, so a lookup that skips them rejoins nothing the heap does not hold already.
+use super::heap::Facts;
+use super::kinds::{Call, FunctionKinds, Val};
+
+/// One function's last solve: the parameters and `this` it read, the calls it saw, and the epochs of what it read.
+struct Solved {
+    entry: (Vec<Val>, Val),
+    calls: Vec<Call>,
+    signatures: Vec<(u32, u64)>,
+    shared: u64,
+    env: Vec<(Slot, u64)>,
+}
+
+/// An environment a solve reads: a function's, whole (`None`), or one slot of it.
+type Slot = (u32, Option<u16>);
+
+/// The last solve of each function and the epochs of what solves read.
+#[derive(Default)]
+pub(super) struct Reuse {
+    solved: Vec<Option<Solved>>,
+    signatures: Vec<u64>,
+    shared: u64,
+    env: Vec<u64>,
+    slots: Vec<Vec<u64>>,
+    seen: Option<(Facts, bool)>,
+}
+
+/// What a caller reads of a function: whether it is reached, what it returns and what it throws.
+type Signature = Option<(Val, Val)>;
+
+/// Each function's signature.
+pub(super) fn signatures(functions: &[Option<FunctionKinds>]) -> Vec<Signature> {
+    functions
+        .iter()
+        .map(|kinds| kinds.as_ref().map(|kinds| (kinds.returns.clone(), kinds.throws.clone())))
+        .collect()
+}
+
+impl Reuse {
+    /// Starts a round over `facts`, with late widening `late`: raises the epoch of each part that changed since
+    /// the last round.
+    pub(super) fn observe(&mut self, facts: &Facts, late: bool) {
+        if self.env.len() < facts.env.len() {
+            self.env.resize(facts.env.len(), 0);
+            self.slots.resize(facts.env.len(), Vec::new());
+        }
+        let mut now = facts.clone();
+        if let Some((mut seen, was_late)) = self.seen.take() {
+            for (at, locals) in now.env.iter().enumerate() {
+                let old = seen.env.get(at).map_or(&[][..], Vec::as_slice);
+                if old != locals.as_slice() {
+                    self.env[at] += 1;
+                    bump_slots(&mut self.slots[at], old, locals);
+                }
+            }
+            // Every fact but the environments: compared with both taken out, then the new ones put back.
+            seen.env.clear();
+            let env = std::mem::take(&mut now.env);
+            if was_late != late || seen != now {
+                self.shared += 1;
+            }
+            now.env = env;
+        }
+        self.seen = Some((now, late));
+    }
+
+    /// Records that the signature of `function` changed (`signatures`).
+    pub(super) fn signature_changed(&mut self, function: usize) {
+        if self.signatures.len() <= function {
+            self.signatures.resize(function + 1, 0);
+        }
+        self.signatures[function] += 1;
+    }
+
+    /// The epoch of the signature of `function`.
+    fn signature(&self, function: u32) -> u64 {
+        self.signatures.get(function as usize).copied().unwrap_or(0)
+    }
+
+    /// The last solve of `function`, where nothing it read changed since: its kinds hold `current`.
+    pub(super) fn hit(&self, function: usize, current: &FunctionKinds) -> Option<&[Call]> {
+        let solved = self.solved.get(function)?.as_ref()?;
+        let fresh = solved.signatures.iter().all(|(at, epoch)| self.signature(*at) == *epoch)
+            && solved.shared == self.shared
+            && solved.env.iter().all(|(slot, epoch)| self.epoch(*slot) == *epoch);
+        (fresh && (&solved.entry.0, &solved.entry.1) == (&current.params, &current.this)).then_some(solved.calls.as_slice())
+    }
+
+    /// The epoch of the environment `slot` names.
+    fn epoch(&self, (function, slot): Slot) -> u64 {
+        let at = function as usize;
+        match slot {
+            None => self.env.get(at).copied().unwrap_or(0),
+            Some(slot) => self.slots.get(at).and_then(|slots| slots.get(usize::from(slot))).copied().unwrap_or(0),
+        }
+    }
+
+    /// Keeps the solve of `function` over `facts`, whose code has `captures` (`heap::captures`): the parameters and
+    /// `this` of its `output` and the `calls` it saw.
+    pub(super) fn keep(
+        &mut self,
+        function: usize,
+        (facts, captures): (&Facts, &[(u16, u16)]),
+        output: &FunctionKinds,
+        calls: Vec<Call>,
+    ) {
+        if self.solved.len() <= function {
+            self.solved.resize_with(function + 1, || None);
+        }
+        let env = read_slots(facts, function as u32, captures)
+            .into_iter()
+            .map(|slot| (slot, self.epoch(slot)))
+            .collect();
+        let mut callees: Vec<u32> = calls.iter().map(|call| call.0).collect();
+        callees.sort_unstable();
+        callees.dedup();
+        let signatures = callees.into_iter().map(|at| (at, self.signature(at))).collect();
+        self.solved[function] = Some(Solved {
+            entry: (output.params.clone(), output.this.clone()),
+            calls,
+            signatures,
+            shared: self.shared,
+            env,
+        });
+    }
+}
+
+/// The environments a solve of `function` reads: its own, whole, and for each of its `captures` the slot of the
+/// frame `depth` out (`heap::scopes`, as `heap::capture` reads it).
+fn read_slots(facts: &Facts, function: u32, captures: &[(u16, u16)]) -> Vec<Slot> {
+    let mut slots = vec![(function, None)];
+    for (depth, slot) in captures {
+        if let Some(frame) = super::heap::scopes(facts, function, *depth).last() {
+            slots.push((*frame, Some(*slot)));
+        }
+    }
+    slots
+}
+
+/// Raises the epoch of each slot whose value differs between `old` and `new`, a slot past either's end included.
+fn bump_slots(epochs: &mut Vec<u64>, old: &[Val], new: &[Val]) {
+    let len = old.len().max(new.len());
+    if epochs.len() < len {
+        epochs.resize(len, 0);
+    }
+    for (at, epoch) in epochs.iter_mut().enumerate().take(len) {
+        if old.get(at) != new.get(at) {
+            *epoch += 1;
+        }
+    }
+}
