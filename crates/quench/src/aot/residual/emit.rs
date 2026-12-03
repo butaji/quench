@@ -977,7 +977,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// (`reals::truncates`), so its row needs no range test (`closed::ClosedPlans::truncated`).
     pub(super) fn truncating(&self, state: &[Val], instruction: WideInstruction) -> bool {
         let cx = self.context();
-        matches!(
+        std::env::var("QK_NOTRUNC").is_err() && matches!(
             Operation::<u64, ()>::number_of(instruction),
             Some(NumberOperation::Bitwise { .. })
         ) && [instruction.operand_b(), instruction.operand_c()]

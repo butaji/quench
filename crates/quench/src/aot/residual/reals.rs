@@ -9,8 +9,8 @@ use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 
 /// The open bounds a binary64's truncation is its ToInt32 within: a finite number strictly between them truncates to
 /// an int32 (`staged::int32`'s exact range), so its truncation needs no range or exactness test.
-const TRUNCATES_ABOVE: f64 = f64::from(i32::MAX) + 1.0;
-const TRUNCATES_BELOW: f64 = f64::from(i32::MIN) - 1.0;
+const TRUNCATES_ABOVE: f64 = i32::MAX as f64 + 1.0;
+const TRUNCATES_BELOW: f64 = i32::MIN as f64 - 1.0;
 
 /// The endpoints and the NaN flag of a numeric kind: an integer's range, an interval's bounds, or a Number, which is
 /// unbounded and may be NaN.
@@ -35,7 +35,7 @@ pub(super) fn narrow(
     taken: bool,
 ) -> Vec<Val> {
     let mut state = state.to_vec();
-    if instruction.op() != Op::JumpBinaryFalse {
+    if std::env::var("QK_NONARROW").is_ok() || instruction.op() != Op::JumpBinaryFalse {
         return state;
     }
     let Some((low, high, _)) = ops::relation(instruction, taken) else {
@@ -147,7 +147,7 @@ pub(super) fn bitwise_range(
     (left, right): (&Val, &Val),
     constants: [Option<f64>; 2],
 ) -> Option<Val> {
-    if operation != NumberBitwise::Or {
+    if operation != NumberBitwise::Or || std::env::var("QK_NOBITW").is_ok() {
         return None;
     }
     let other = match constants {
