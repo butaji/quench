@@ -593,11 +593,19 @@ impl Emitter<'_, '_> {
                 .register_index()
                 .ok_or("a key of no register")?,
         );
-        let (index, present) = match self.read(slot, key) {
-            Held::Number(number, super::kinds::RANK_INT32) => {
+        // A growing array's element is read in the branch the test takes, so its index stays unclamped there; a
+        // fixed literal's load clamps to 0 where absent, so it needs no branch.
+        let (index, present) = match (self.read(slot, key), grown) {
+            (Held::Number(number, super::kinds::RANK_INT32), true) => {
+                (number, code::in_bounds(self.b, number, length))
+            }
+            (Held::Number(number, super::kinds::RANK_INT32), false) => {
                 code::bounded_index(self.b, number, length)
             }
-            Held::Number(number, super::kinds::RANK_NUMBER) => {
+            (Held::Number(number, super::kinds::RANK_NUMBER), true) => {
+                code::number_test(self.b, number, length)
+            }
+            (Held::Number(number, super::kinds::RANK_NUMBER), false) => {
                 code::bounded_number_index(self.b, number, length)
             }
             _ => return Err("an element key of no number".into()),

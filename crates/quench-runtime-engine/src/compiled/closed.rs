@@ -132,9 +132,9 @@ pub enum ElementAt {
     Known(ir::Value, Rep),
     /// The element at a key that is an int32 in the literal's bounds or absent (`undefined` or `null`, which name no
     /// element, so the read is `undefined`): the word at `index` (the key's int32, 0 where it is absent, which every
-    /// literal of a word holds), and `absent`, the word the result holds for `undefined`, where `present` is false.
-    /// A growing array's (`through`, its record's place of its values' address) reads among those values, at the
-    /// array's own record where the key is absent, so no load leaves its words.
+    /// literal of a word holds; a growing array's unclamped, read only where `present` holds), and `absent`, the word
+    /// the result holds for `undefined`, where `present` is false. A growing array's (`through`, its record's place
+    /// of its values' address) reads among those values.
     Optional {
         element: staged::sealed::Place,
         index: ir::Value,
@@ -673,6 +673,47 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         Some(stage.constant(0))
     }
 }
+/// The element of a planned read at an int32 key that is in its bounds or absent. A fixed literal's word is read at
+/// the clamped `index` (0 where absent, so the load stays in the array) and selected; a growing array's is read in
+/// the branch `present` takes, so its load runs only on the in-range path.
+fn optional_element(
+    stage: &mut Emit<'_, '_>,
+    array: ir::Value,
+    (element, index): (staged::sealed::Place, ir::Value),
+    (present, absent): (ir::Value, ir::Value),
+    through: Option<staged::sealed::Place>,
+) -> ir::Value {
+    let Some(values) = through else {
+        let address = staged::sealed::element(stage, array, index);
+        let word = staged::sealed::read(stage, address, element);
+        return stage.select(present, word, absent);
+    };
+    element_or_absent(stage, present, absent, |stage| {
+        let values = staged::sealed::read(stage, array, values);
+        let address = staged::sealed::element(stage, values, index);
+        staged::sealed::read(stage, address, element)
+    })
+}
+/// The word a planned read takes where `present` holds, else `absent`: one branch on `present`, the element loaded
+/// on its own block alone, and the two words meeting at a parameter of the join (no select over the loaded word).
+fn element_or_absent(
+    stage: &mut Emit<'_, '_>,
+    present: ir::Value,
+    absent: ir::Value,
+    load: impl FnOnce(&mut Emit<'_, '_>) -> ir::Value,
+) -> ir::Value {
+    let (loaded, join) = (stage.builder.create_block(), stage.builder.create_block());
+    let ty = stage.builder.func.dfg.value_type(absent);
+    let word = stage.builder.append_block_param(join, ty);
+    stage.branch_if(present, (loaded, &[]), (join, &[absent]));
+    stage.builder.switch_to_block(loaded);
+    stage.builder.seal_block(loaded);
+    let element = load(stage);
+    stage.goto(join, &[element]);
+    stage.builder.switch_to_block(join);
+    stage.builder.seal_block(join);
+    word
+}
 impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// An element of a closed array literal is where its plan says (`ClosedPlans::element_read`): no view, no guard.
     fn planned_element(
@@ -703,16 +744,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 through,
             } => {
                 let array = self.word(stage, base);
-                let address = match through {
-                    Some(values) => {
-                        let values = staged::sealed::read(stage, array, values);
-                        let address = staged::sealed::element(stage, values, index);
-                        stage.select(present, address, array)
-                    }
-                    None => staged::sealed::element(stage, array, index),
-                };
-                let word = staged::sealed::read(stage, address, element);
-                Some(stage.select(present, word, absent))
+                Some(optional_element(stage, array, (element, index), (present, absent), through))
             }
             ElementAt::Through { values, element } => {
                 let array = self.word(stage, base);
