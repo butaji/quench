@@ -17,7 +17,7 @@ use lengths::Relations;
 use quench_runtime::bytecode::{
     Constant, ControlFlowLayout, Operand, OperandKind, Register, WideInstruction,
 };
-use quench_runtime::staged::{NumberOperation, Operation};
+use quench_runtime::staged::Operation;
 use quench_runtime::typed_ir::Type;
 use std::num::NonZeroUsize;
 

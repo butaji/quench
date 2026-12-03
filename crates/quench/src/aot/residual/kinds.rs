@@ -4,10 +4,16 @@
 //! functions until call sites and returns agree. An instruction outside the forms below
 //! makes the program not residual, and the compile keeps its engine image.
 use super::trails::{self, LeTable};
-use quench_runtime::ResidualProgram;
-use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, Traits, ValueStep, WideInstruction};
+use quench_runtime::bytecode::{
+    Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
+};
+use quench_runtime::staged::meaning_residual::{
+    is_call_opcode, is_construct_opcode, is_define_array_element_opcode, is_jump_opcode,
+    is_load_const_opcode, is_make_closure_opcode, is_return_opcode,
+};
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
+use quench_runtime::ResidualProgram;
 use std::rc::Rc;
 
 /// A register's value at one instruction, ordered by `join`.
@@ -962,10 +968,12 @@ fn compared_constants(program: &ResidualProgram) -> Vec<i64> {
         .filter(|instruction| instruction.op().value_step() == Some(ValueStep::CompareJump))
         .flat_map(|instruction| [instruction.operand_b(), instruction.operand_c()])
         .filter(|operand| operand.kind() == Some(OperandKind::Constant))
-        .filter_map(|operand| match program.constants.get(usize::from(operand.payload())) {
-            Some(Constant::Number(number)) if is_int32(*number) => Some(*number as i64),
-            _ => None,
-        })
+        .filter_map(
+            |operand| match program.constants.get(usize::from(operand.payload())) {
+                Some(Constant::Number(number)) if is_int32(*number) => Some(*number as i64),
+                _ => None,
+            },
+        )
         .collect()
 }
 
@@ -987,7 +995,10 @@ fn set_thresholds(program: &ResidualProgram) {
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`bodies::Bodies::unfolded`), where that solution holds. `stdin_alone` is the build-time proof
 /// that standard input is the program's sole pending source (`stdin_lines`).
-pub(super) fn analyze(program: &mut ResidualProgram, stdin_alone: bool) -> Result<Analysis, String> {
+pub(super) fn analyze(
+    program: &mut ResidualProgram,
+    stdin_alone: bool,
+) -> Result<Analysis, String> {
     super::stdin_lines::begin(stdin_alone);
     set_thresholds(program);
     // The names the program reads that the residual does not hold (`ops::host_name`): the engine's realm, asked once
@@ -1116,7 +1127,13 @@ fn analyze_bodies(
         }
         let called: Vec<u32> = out.calls.iter().map(|call| call.0).collect();
         for call in out.calls {
-            enter(&mut functions, call, (program, &bodies), splits, round < EXACT_ARGUMENT_ROUNDS)?;
+            enter(
+                &mut functions,
+                call,
+                (program, &bodies),
+                splits,
+                round < EXACT_ARGUMENT_ROUNDS,
+            )?;
         }
         reset_uncalled(&mut functions, entry, &called);
         let mut changed = functions != prior;
@@ -1227,7 +1244,7 @@ fn enter(
 
 /// The function a CommonJS wrapper's program makes and returns as its module body
 /// (`host::shared_vm::commonjs::WRAPPER_PREFIX`).
-// HAND-WRITTEN [op LoadConst; op MakeClosure; op Return; dispatches per opcode or row]
+// HAND-WRITTEN [dispatches per opcode or row]
 // Why: matches the MakeClosure, LoadConst and Return opcodes to check a program is one module body.
 // Delete by: a module-body fact minted at publish (an edge fact) replaces this shape check.
 fn module_body(program: &ResidualProgram) -> Result<u32, String> {
@@ -1238,10 +1255,10 @@ fn module_body(program: &ResidualProgram) -> Result<u32, String> {
     let code: Vec<WideInstruction> = program.function(0).instructions().collect();
     match code.as_slice() {
         [make, rest @ ..]
-            if make.op() == Op::MakeClosure  // AUDIT(TOD-2539 #71b) open work order (do it, then delete this comment; never delete it unfixed): Decode this MakeClosure test via Operation/Meaning (TOD-2514) instead of comparing the raw Op.
+            if is_make_closure_opcode(*make)
                 && rest
                     .iter()
-                    .all(|i| matches!(i.op(), Op::LoadConst | Op::Return)) =>
+                    .all(|i| is_load_const_opcode(*i) || is_return_opcode(*i)) =>
         {
             Ok(make.imm())
         }
@@ -1569,7 +1586,11 @@ pub(super) fn constant(program: &ResidualProgram, index: usize) -> Val {
     match program.constants.get(index) {
         Some(Constant::Number(number)) if is_int32(*number) => integer(*number),
         Some(Constant::Number(number)) if number.is_nan() => Val::Number,
-        Some(Constant::Number(number)) => Val::real(*number, *number, *number == 0.0 && number.is_sign_negative()),
+        Some(Constant::Number(number)) => Val::real(
+            *number,
+            *number,
+            *number == 0.0 && number.is_sign_negative(),
+        ),
         Some(Constant::String(text)) => Val::Text(text.clone()),
         Some(Constant::Undefined) => Val::Undefined,
         Some(Constant::Null) => Val::Null,
@@ -1590,7 +1611,7 @@ pub(super) fn is_int32(number: f64) -> bool {
 
 /// Applies `instruction` at `pc` to `state`: the value it returns from the function, or `None`
 /// where control goes on.
-// HAND-WRITTEN [op Call; op Construct; op DefineArrayElement; op Jump; op JumpBinaryFalse; op MakeClosure; op Return; dispatches per opcode or row]
+// HAND-WRITTEN [op JumpBinaryFalse; dispatches per opcode or row]
 // Why: dispatches per opcode to move residual state across the Call, Construct, Jump and other rows.
 // Delete by: a transfer query on the staged row (staged/effects.rs) should drive the state, and the per-kind arms go.
 pub(super) fn transfer(
@@ -1675,12 +1696,14 @@ pub(super) fn transfer(
         None => {}
     }
     let value = match instruction.op() {
-        Op::Return => return Ok(Some(register(state, instruction.register_a())?)),
+        _ if is_return_opcode(instruction) => {
+            return Ok(Some(register(state, instruction.register_a())?));
+        }
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
         _ if quench_runtime::staged::Operation::<u64, ()>::is_throw(instruction) => {
             return Ok(None);
         }
-        Op::Jump => return Ok(None),
+        _ if is_jump_opcode(instruction) => return Ok(None),
         // A branch table (a dense `switch`) picks its entry by its int32 selector (`ops::value`'s case slot).
         _ if instruction.op().control_flow_layout()
             == quench_runtime::bytecode::ControlFlowLayout::BranchTable =>
@@ -1702,7 +1725,7 @@ pub(super) fn transfer(
             }
             return Ok(None);
         }
-        Op::DefineArrayElement => {
+        _ if is_define_array_element_opcode(instruction) => {
             super::heap::define_element(state, instruction, &mut out.facts)?;
             return Ok(None);
         }
@@ -1711,17 +1734,17 @@ pub(super) fn transfer(
             super::heap::store_element(cx, state, rels, instruction, &mut out.facts)?;
             return Ok(None);
         }
-        Op::Call => {
+        _ if is_call_opcode(instruction) => {
             super::heap::called_out(cx, state, &mut out.facts);
             super::stdin_lines::stepped(state, instruction);
             super::ops::call(cx, state, pc, instruction, out)?
         }
-        Op::Construct => {
+        _ if is_construct_opcode(instruction) => {
             super::heap::called_out(cx, state, &mut out.facts);
             super::heap::construct(cx, pc, state, instruction, (&mut out.calls, &mut out.facts))?
         }
         // A closure of a function whose maker keeps a record holds the record's address (`Facts::bound`).
-        Op::MakeClosure => {
+        _ if is_make_closure_opcode(instruction) => {
             out.facts.parents[instruction.imm() as usize] = Some(cx.function);
             match cx.facts.records(cx.function) {
                 true => Val::Bound(instruction.imm()),

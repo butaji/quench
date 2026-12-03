@@ -9,7 +9,7 @@ use super::run::{Model, Point, TypedAccess};
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{FieldLookup, Operand, Register, ResidualProgram, WideInstruction};
 use quench_runtime::compile::liveness::RegisterSet;
-use quench_runtime::staged::{NumberOperation, Operation};
+use quench_runtime::staged::Operation;
 use quench_runtime::typed_ir::{IntRange, Type};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -391,15 +391,9 @@ impl Relations {
         if instruction.result_flags() != 0 {
             return None;
         }
-        match crate::compiled::decoded(instruction) {
-            Some(Operation::Number(NumberOperation::IncDec {
-                destination,
-                source,
-                decrement: true,
-                ..
-            })) if destination == source => Some(destination),
-            _ => None,
-        }
+        quench_runtime::staged::meaning_facts::decremented_in_place(
+            crate::compiled::decoded(instruction).as_ref(),
+        )
     }
 
     /// The relations after `instruction` at `pc`.
@@ -415,9 +409,8 @@ impl Relations {
         lookup: &dyn Fn(Operand) -> Option<IntRange>,
         numeric_store: bool,
     ) {
-        if matches!(
-            Operation::<u64, ()>::of(instruction),
-            Some(Operation::Move { .. })
+        if quench_runtime::staged::meaning_facts::is_move_operation(
+            Operation::<u64, ()>::of(instruction).as_ref(),
         ) && instruction.result_flags() == 0
         {
             self.copy(instruction.result_register(), instruction.register_b());
@@ -506,13 +499,19 @@ impl Point {
     // Why: matches an ElementWrite row by hand to check that its stored value is a number.
     // Delete by: an edge fact minted at the element write proves the number type, replacing this row match.
     pub(crate) fn numeric_store(&self, instruction: WideInstruction) -> bool {
-        matches!(Operation::<u64, ()>::of(instruction), Some(Operation::ElementWrite { value, .. })
-            if self.types.get(usize::from(value)).is_some_and(|ty| ty.is_subtype(Type::NUMBER)))
+        quench_runtime::staged::meaning_facts::element_write_value(
+            Operation::<u64, ()>::of(instruction).as_ref(),
+        )
+        .is_some_and(|value| {
+            self.types
+                .get(usize::from(value))
+                .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
+        })
     }
-
-
-
-
-
-
 }
+
+
+
+
+
+

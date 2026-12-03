@@ -6,9 +6,9 @@
 use super::kinds::{Call, Context, FunctionKinds, Intrinsic, Val, operand, register};
 use super::trails::{self, LeTable};
 use oxc_ast::ast::BinaryOperator as B;
-use std::borrow::Cow;
+use quench_runtime::bytecode::{ConstructArguments, Traits, WideInstruction};
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::bytecode::{ConstructArguments, Op, Traits, WideInstruction};
+use std::borrow::Cow;
 
 /// The bytes of an object field: a word, whatever its kind (the sealed record rows' own).
 pub(super) use quench_runtime::staged::sealed::FIELD_BYTES;
@@ -833,7 +833,9 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         Val::Arrays(sites) => match cx.program.atoms.get(atom as usize) {
             Some("length") => {
                 super::union::union_site(cx.facts, sites)?;
-                Ok(Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL)))
+                Ok(Val::Int(
+                    IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL),
+                ))
             }
             name => Err(format!("the field {name:?} of a union of arrays")),
         },
@@ -1068,7 +1070,6 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
 /// object on the branch where it is not null, and to null on the other; `None` where the test
 /// already decides that the branch is never taken (a null on its not-null branch, an object on
 /// its null branch).
-// HAND-WRITTEN [op JumpBinaryFalse]
 // Why: matches the JumpBinaryFalse opcode and reads its operator to narrow the state on a comparison.
 // Delete by: a compare-jump narrowing on the staged row (staged/compare.rs) should supply the operator facts, with no opcode test here.
 pub(super) fn narrowed<'s>(
@@ -1080,7 +1081,7 @@ pub(super) fn narrowed<'s>(
     if instruction.op().traits().has(Traits::TRUTHINESS_JUMP) {
         return truthiness_narrowed(cx, state, (pc, instruction), taken);
     }
-    if instruction.op() != Op::JumpBinaryFalse {
+    if !quench_runtime::staged::meaning_residual::is_jump_binary_false_opcode(instruction) {
         return Some(Cow::Borrowed(state));
     }
     comparison_narrowed(cx, state, instruction, taken)
@@ -1098,7 +1099,13 @@ fn truthiness_narrowed<'s>(
     let traits = instruction.op().traits();
     let kind = register(state, instruction.register_a()).ok();
     let Some(truth) = kind.as_ref().and_then(Val::truth) else {
-        return Some(maybe_null_narrowed(cx, state, (pc, instruction), taken, kind));
+        return Some(maybe_null_narrowed(
+            cx,
+            state,
+            (pc, instruction),
+            taken,
+            kind,
+        ));
     };
     if (truth == traits.has(Traits::JUMPS_ON_TRUE)) != taken {
         return None;
@@ -1140,7 +1147,10 @@ fn comparison_narrowed<'s>(
 ) -> Option<Cow<'s, [Val]>> {
     let operator = instruction.binary_operator_field();
     let kind_of = |side| operand(cx, state, side).unwrap_or(Val::Top);
-    let (left, right) = (kind_of(instruction.operand_b()), kind_of(instruction.operand_c()));
+    let (left, right) = (
+        kind_of(instruction.operand_b()),
+        kind_of(instruction.operand_c()),
+    );
     // A comparison the kinds decide takes its one edge: the jump is taken where the comparison is false.
     if let Some(holds) = super::ops::decided_comparison(operator, &left, &right) {
         return (holds != taken).then_some(Cow::Borrowed(state));
@@ -1164,7 +1174,11 @@ fn comparison_narrowed<'s>(
             (Val::Null, true) | (Val::Object(_), false) => return None,
             (Val::Undefined, not_null) if not_null == loose => return None,
             (Val::Nullish(Some(class)), true) if loose => {
-                state = with_kind(state, usize::from(side.register_index()?), Val::Object(*class));
+                state = with_kind(
+                    state,
+                    usize::from(side.register_index()?),
+                    Val::Object(*class),
+                );
             }
             (Val::Ref(class), _) => {
                 let kind = if not_null { Val::Object(*class) } else { Val::Null };
@@ -1189,7 +1203,6 @@ fn with_kind<'s>(state: Cow<'s, [Val]>, slot: usize, kind: Val) -> Cow<'s, [Val]
 /// Marks each function that owns the objects it and its callees allocate: one that constructs,
 /// whose parameters, `this` and return carry no object, so nothing it allocates is reachable
 /// once it returns.
-// HAND-WRITTEN [op Construct]
 // Why: scans for the Construct opcode to mark a function region, deciding the region shape by hand.
 // Delete by: a constructs query on the staged row (staged/call_construct.rs) should answer, and the region mark follows from it.
 pub(super) fn mark_regions(
@@ -1199,10 +1212,9 @@ pub(super) fn mark_regions(
 ) {
     for (index, kinds) in functions.iter_mut().enumerate() {
         let Some(kinds) = kinds else { continue };
-        let constructs = bodies
-            .code(index as u32)
-            .iter()
-            .any(|instruction| instruction.op() == Op::Construct);
+        let constructs = bodies.code(index as u32).iter().any(|instruction| {
+            quench_runtime::staged::meaning_residual::is_construct_opcode(*instruction)
+        });
         let carries = kinds
             .params
             .iter()

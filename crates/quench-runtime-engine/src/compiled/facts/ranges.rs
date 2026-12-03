@@ -7,7 +7,7 @@ use super::{operand_type, set};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Constant, Operand, WideInstruction};
-use quench_runtime::staged::{DecodeContext, NumberOperation, Operation};
+use quench_runtime::staged::{DecodeContext, Operation};
 use quench_runtime::typed_ir::{IntRange, Type};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -66,7 +66,10 @@ fn operation(
 /// The range of the remainder at `instruction` of int32 operands of known ranges, where it is an integer: a
 /// non-negative dividend by a positive divisor leaves an integer below the divisor and no larger than the
 /// dividend. Any other may be a negative zero (a negative dividend) or NaN (a zero divisor).
-pub(crate) fn remainder_range(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<IntRange> {
+pub(crate) fn remainder_range(
+    lookup: Lookup<'_>,
+    instruction: WideInstruction,
+) -> Option<IntRange> {
     if instruction.result_flags() != 0
         || instruction.binary_operator() != quench_runtime::vm::operations::REMAINDER
         || !super::super::meaning_compiled::is_numeric_binary(instruction)
@@ -105,9 +108,8 @@ pub(crate) fn exact(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<
     if instruction.result_flags() != 0 {
         return None;
     }
-    if matches!(
-        Operation::<u64, ()>::decode(instruction, DecodeContext::EMPTY),
-        Some(Operation::Number(NumberOperation::IncDec { .. }))
+    if quench_runtime::staged::meaning_facts::is_number_inc_dec_operation(
+        Operation::<u64, ()>::decode(instruction, DecodeContext::EMPTY).as_ref(),
     ) {
         return stepped(lookup, instruction);
     }
@@ -202,9 +204,9 @@ pub(crate) fn bitwise(
         }
         _ => IntRange::FULL,
     }
+
+
 }
-
-
 
 /// The relation an edge proves of its operands: `relation` where `truth`, else its negation.
 pub(crate) fn effective_relation(relation: NumberRelation, truth: bool) -> NumberRelation {
