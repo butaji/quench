@@ -31,6 +31,7 @@ mod lower;
 #[path = "residual/memory.rs"]
 mod memory;
 mod object_emit;
+mod offset_key;
 #[path = "residual/builtins.rs"]
 mod builtins;
 #[path = "residual/ops.rs"]
