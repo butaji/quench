@@ -22,9 +22,11 @@ use std::path::Path;
 
 /// The alignment of each function in the mapping.
 const FUNCTION_ALIGNMENT: usize = 16;
-/// Where every image is linked and mapped: far from the executable, its heap and the kernel's
-/// own placements, which start below the top of the address space.
-const IMAGE_BASE: usize = 0x2000_0000_0000;
+/// Where every image is linked and mapped. The edge rows are direct (rel32) calls into this
+/// non-PIE executable, which sits near `0x20_0000`, so the image must lie within 2 GiB of it.
+/// This address is clear of the executable and of its `brk` heap, which grows up from the
+/// executable's end. A mapping that cannot take this address falls back elsewhere and declines.
+const IMAGE_BASE: usize = 0x6000_0000;
 /// The bytes after an image's code and data: the offset of its writable records (`NativeData::writable`, a closed
 /// program's static storage), then the entry's offset.
 const TRAILER_BYTES: usize = 2 * std::mem::size_of::<u64>();

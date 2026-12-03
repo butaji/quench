@@ -18,6 +18,11 @@ mod readline_rules;
 mod number_format;
 #[path = "../replay_support/number_text.rs"]
 mod number_text;
+/// Standard input's lines (`residual::stdin_lines`), which the edge row `quench_input_line` returns.
+#[path = "../replay_support/input.rs"]
+mod input;
+#[path = "../replay_support/utf8.rs"]
+mod utf8;
 /// Where a throw resumes, as the support object resumes it.
 #[path = "unwind.rs"]
 #[allow(dead_code)]
@@ -40,7 +45,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 31] = [
+    let rows: [(&str, usize); 32] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -154,6 +159,10 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         (
             "quench_input_read",
             edges::quench_input_read as *const () as usize,
+        ),
+        (
+            "quench_input_line",
+            input::quench_input_line as *const () as usize,
         ),
         (
             "quench_input_line_end",
@@ -315,7 +324,7 @@ mod system {
     /// end then, which falls short of `end` past the reservation.
     pub(super) fn grow(end: usize) -> usize {
         let base = match BASE.load(Ordering::Relaxed) {
-            0 => reserve(),
+            0 => reserve_arena(),
             base => base,
         };
         match (base, end) {
@@ -326,27 +335,37 @@ mod system {
     }
 
     /// Reserves the arena's region: its base, `0` where the system gives none.
-    fn reserve() -> usize {
+    fn reserve_arena() -> usize {
         let mut size = RESERVED_BYTES;
         while size >= LEAST_RESERVED_BYTES {
-            // SAFETY: a fresh private anonymous mapping, which nothing else addresses.
-            let base = unsafe {
-                libc::mmap(
-                    std::ptr::null_mut(),
-                    size,
-                    libc::PROT_READ | libc::PROT_WRITE,
-                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
-                    -1,
-                    0,
-                )
-            };
-            if base != libc::MAP_FAILED {
+            let base = reserve(size) as usize;
+            if base != 0 {
                 RESERVED.store(size, Ordering::Relaxed);
-                BASE.store(base as usize, Ordering::Relaxed);
-                return base as usize;
+                BASE.store(base, Ordering::Relaxed);
+                return base;
             }
             size /= 2;
         }
         0
+    }
+
+    /// Reserves `bytes` of private memory the kernel backs as it is touched: its address, null where
+    /// the system refuses.
+    pub(super) fn reserve(bytes: usize) -> *mut u8 {
+        // SAFETY: a fresh private anonymous mapping, which nothing else addresses.
+        let base = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                bytes,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
+                -1,
+                0,
+            )
+        };
+        match base == libc::MAP_FAILED {
+            true => std::ptr::null_mut(),
+            false => base.cast(),
+        }
     }
 }
