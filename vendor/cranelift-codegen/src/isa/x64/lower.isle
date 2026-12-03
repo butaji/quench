@@ -2780,6 +2780,9 @@
 ;; second dies here takes them swapped, writing the dying one in place instead of copying the live one first.
 (rule 2 (lower (fadd $F32 x y)) (if-let false (lone_value x)) (if-let true (lone_value y)) (x64_addss y x))
 (rule 2 (lower (fadd $F64 x y)) (if-let false (lone_value x)) (if-let true (lone_value y)) (x64_addsd y x))
+;; ...unless the dying operand is a load the operation reads from memory in place.
+(rule 3 (lower (fadd $F32 x (sinkable_load_32 y))) (x64_addss x y))
+(rule 3 (lower (fadd $F64 x (sinkable_load_64 y))) (x64_addsd x y))
 
 ;; Rules for `fsub` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -2817,6 +2820,8 @@
 ;; Quench: as for `fadd`, the dying operand is the one written.
 (rule 2 (lower (fmul $F32 x y)) (if-let false (lone_value x)) (if-let true (lone_value y)) (x64_mulss y x))
 (rule 2 (lower (fmul $F64 x y)) (if-let false (lone_value x)) (if-let true (lone_value y)) (x64_mulsd y x))
+(rule 3 (lower (fmul $F32 x (sinkable_load_32 y))) (x64_mulss x y))
+(rule 3 (lower (fmul $F64 x (sinkable_load_64 y))) (x64_mulsd x y))
 
 ;; Rules for `fdiv` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

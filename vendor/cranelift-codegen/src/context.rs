@@ -448,6 +448,7 @@ impl Context {
             self.compute_loop_analysis();
         }
         crate::loop_constants::run(&mut self.func, &self.domtree, &self.loop_analysis);
+        crate::loop_entry_split::run(&mut self.func, &self.cfg, &self.loop_analysis);
         crate::operand_reuse::run(&mut self.func);
         self.verify_if(fisa)?;
 
