@@ -155,6 +155,13 @@
 (rule (simplify
        (imul ty k @ (iconst ty _) x))
       (imul ty x k))
+;; Quench: a commutative float operation takes its constant on the right too, where
+;; x64 reads it from the constant pool in the operation itself (`mulsd c(%rip)`)
+;; instead of materializing it in a register first.
+(rule (simplify (fadd ty k @ (f64const ty _) x)) (fadd ty x k))
+(rule (simplify (fmul ty k @ (f64const ty _) x)) (fmul ty x k))
+(rule (simplify (fadd ty k @ (f32const ty _) x)) (fadd ty x k))
+(rule (simplify (fmul ty k @ (f32const ty _) x)) (fmul ty x k))
 
 (rule (simplify
        (bor ty k @ (iconst ty _) x))
