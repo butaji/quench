@@ -124,6 +124,18 @@ pub fn bounded_number_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, l
     (builder.ins().select(present, index, zero), present)
 }
 
+/// A Number `key` that is an integer within `IntRange::EXACT` (`Val::Integer`), against an array of `length` words: the int32
+/// index it reads at (`key` where it lies in `0..length`, else 0, valid where `present`) and whether it lies there. The
+/// conversion is the key's exact value (no NaN, no fraction), so one unsigned compare of the 64-bit value tests the bounds.
+pub fn integer_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: ir::Value) -> (ir::Value, ir::Value) {
+    let wide = builder.ins().fcvt_to_sint_sat(ir::types::I64, key);
+    let bound = builder.ins().uextend(ir::types::I64, length);
+    let within = builder.ins().icmp(IntCC::UnsignedLessThan, wide, bound);
+    let index = builder.ins().ireduce(ir::types::I32, wide);
+    let zero = builder.ins().iconst(ir::types::I32, 0);
+    (builder.ins().select(within, index, zero), within)
+}
+
 /// Goes to `below` where the int32 `index` is less than the int32 `bound` (signed), else to `past`.
 pub fn branch_below(
     builder: &mut FunctionBuilder<'_>,

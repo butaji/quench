@@ -47,3 +47,4 @@ array_pop.js 10|0|=node|aot
 dense_switch.js 10|0|=node|aot
 grown_store.js 10|0|=node|aot
 super_method.js 10|0|=node|aot
+integral_keys.js 5|0|=node|aot

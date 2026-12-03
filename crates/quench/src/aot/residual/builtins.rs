@@ -61,7 +61,7 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     }
     for argument in arguments {
         match argument {
-            Val::Number | Val::Real(..) | Val::Int(_) => {}
+            Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_) => {}
             other => return Err(format!("a Math row of {other:?}")),
         }
     }

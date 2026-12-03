@@ -58,7 +58,7 @@ pub(super) fn number(
             };
             // Every integer of `IntRange::EXACT` is a binary64, so a truncated operation whose exact result stays
             // within it computes as the wrapping int32 one.
-            Some(match integer_range(operation, kinds, constants) {
+            Some(match integer_range(operation, kinds, constants, range) {
                 Some(range) if range.fits_int32() => (
                     integral(Domain::Int32, Overflow::Impossible, zero),
                     Val::Int(range),
@@ -67,7 +67,12 @@ pub(super) fn number(
                     integral(Domain::Int32, Overflow::Wrap, NegativeZero::Ignore),
                     Val::Wrapped(range),
                 ),
-                _ => (decoded, quotient(operation, (kinds.0, kinds.1), constants).unwrap_or(Val::Number)),
+                _ => (
+                    decoded,
+                    exact_integer(operation, kinds, constants)
+                        .or_else(|| quotient(operation, (kinds.0, kinds.1), constants))
+                        .unwrap_or(Val::Number),
+                ),
             })
         }
         // `a % b` of a dividend in `0..` and a divisor in `1..`: an int32 below both, never `-0` nor NaN.
@@ -128,18 +133,41 @@ fn quotient(operation: NumberArithmetic, (left, _): (&Val, &Val), constants: [Op
     ))
 }
 
-/// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic).
+/// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic), where `operand`
+/// reads each operand's integers.
 fn integer_range(
     operation: NumberArithmetic,
     (left, right): (&Val, &Val),
     constants: [Option<f64>; 2],
+    operand: fn(&Val, Option<f64>) -> Option<IntRange>,
 ) -> Option<IntRange> {
-    let (a, b) = (range(left, constants[0])?, range(right, constants[1])?);
+    let (a, b) = (operand(left, constants[0])?, operand(right, constants[1])?);
     match operation {
         NumberArithmetic::Add => a.add(b),
         NumberArithmetic::Subtract => a.subtract(b),
         NumberArithmetic::Multiply => a.multiply(b),
         _ => None,
+    }
+}
+
+/// The Number an integer `+`, `-` or `*` of integer operands (int32s or `Integer`s) is, as an `Integer`: `None` unless
+/// the exact result stays within `IntRange::EXACT`, where binary64 holds every integer exactly and the operation
+/// (`decoded`, binary64) computes it exactly.
+fn exact_integer(
+    operation: NumberArithmetic,
+    kinds: (&Val, &Val),
+    constants: [Option<f64>; 2],
+) -> Option<Val> {
+    let range = integer_range(operation, kinds, constants, integer_operand)?;
+    IntRange::EXACT.contains(range).then_some(Val::Integer(range))
+}
+
+/// The integers an operand may be where an `Integer` counts: its constant where it is a whole one, else its kind's
+/// `integer` range.
+fn integer_operand(kind: &Val, constant: Option<f64>) -> Option<IntRange> {
+    match constant {
+        Some(_) => range(kind, constant),
+        None => kind.integer(),
     }
 }
 
@@ -206,7 +234,7 @@ fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val>
 /// (never `undefined`, nor an `Optional` that may hold it). Null equals only `null` and `undefined`, so `==` and `===`
 /// are false and their negations true; the relations convert `null` to 0 and are left to their own rows.
 pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Option<bool> {
-    let number = |kind: &Val| matches!(kind, Val::Number | Val::Real(..) | Val::Int(_));
+    let number = |kind: &Val| matches!(kind, Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_));
     let null_number = matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other));
     if !null_number {
         return None;
@@ -227,7 +255,7 @@ pub(super) fn null_relation(operator: u32, left: &Val, right: &Val) -> bool {
     ]
     .iter()
     .any(|op| *op as u32 == operator);
-    let number = |kind: &Val| matches!(kind, Val::Number | Val::Real(..) | Val::Int(_));
+    let number = |kind: &Val| matches!(kind, Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_));
     relational && matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other))
 }
 
@@ -440,7 +468,7 @@ pub(super) fn value(
 fn union_element(cx: &Context<'_>, sites: &[(u32, u32)], key: Val) -> Result<Val, String> {
     match key {
         Val::Unset => Ok(Val::Unset),
-        Val::Int(_) | Val::Number | Val::Real(..) => {
+        Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_) => {
             let values = super::union::union_values(cx.facts, sites)?;
             Ok(values.join(&Val::Undefined))
         }
@@ -748,7 +776,7 @@ fn element(
         // A growing array's index must be one a comparison bounded below its length (`Val::Below`).
         // A growing array at a key no comparison bounded below its length: one of its values where the key names
         // one, else `undefined` (`Emitter::unbounded_element_plan` tests it against the length word).
-        (Val::Array(function, pc), Val::Int(_) | Val::Number | Val::Real(..))
+        (Val::Array(function, pc), Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_))
             if cx.facts.grown((function, pc)).is_some() =>
         {
             Ok(cx.facts.values((function, pc)).join(&Val::Undefined))
@@ -790,7 +818,9 @@ fn element(
         }
         // A Number key names an element where it is an integer inside the literal, else no element: `undefined`
         // (`Emitter::unbounded_element_plan` tests both).
-        (Val::Array(function, pc), Val::Number | Val::Real(..)) if cx.facts.grown((function, pc)).is_none() => {
+        (Val::Array(function, pc), Val::Number | Val::Real(..) | Val::Integer(_))
+            if cx.facts.grown((function, pc)).is_none() =>
+        {
             Ok(cx.facts.values((function, pc)).join(&Val::Undefined))
         }
         (Val::Array(..), Val::Unset) => Ok(Val::Unset),
@@ -1055,7 +1085,7 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
                 Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
                 _ => Val::Number,
             },
-            (Val::Number | Val::Real(..), Some(_)) => Val::Number,
+            (Val::Number | Val::Real(..) | Val::Integer(_), Some(_)) => Val::Number,
             (Val::Unset, _) => Val::Unset,
             (other, _) => return Err(format!("an update of {other:?}")),
         },
@@ -1198,6 +1228,7 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         Val::Int(_)
         | Val::Number
         | Val::Real(..)
+        | Val::Integer(_)
         | Val::Length(_)
         | Val::Below(..)
         | Val::Argument
@@ -1441,6 +1472,7 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
         | Val::Str
         | Val::Number
         | Val::Real(..)
+        | Val::Integer(_)
         | Val::Undefined
         | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),
