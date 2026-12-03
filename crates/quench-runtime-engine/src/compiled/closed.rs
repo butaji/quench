@@ -955,6 +955,23 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 }
 
 impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    /// An int32 register as itself; an int32-or-absent word (`closed_code::ABSENT_INT32`) as its low half, with the
+    /// test that it is present.
+    fn optional_int(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: Operand,
+    ) -> Option<(ir::Value, Option<ir::Value>)> {
+        match self.operand(stage, operand)? {
+            (word, Rep::Int32) => Some((word, None)),
+            (word, Rep::Optional) => {
+                let present = closed_code::optional_present(stage.builder, word);
+                Some((stage.builder.ins().ireduce(ir::types::I32, word), Some(present)))
+            }
+            _ => None,
+        }
+    }
+
     /// Two numbers compare in int32 where both are, else in binary64; two addresses (or `null`) or two
     /// booleans by their words: all by the operands' Static representations.
     fn static_operands(

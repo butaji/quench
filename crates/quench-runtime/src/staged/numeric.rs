@@ -156,6 +156,14 @@ pub trait NumericFrame<S: Stage>:
         None
     }
 
+    /// An operand the frame's facts hold as an int32, or as an int32 or absent (`undefined`, `null`): its int32,
+    /// and for the latter the test that it is present (an absent one reads as NaN, in the binary64 arm). `None`
+    /// where the frame holds it otherwise.
+    #[inline(always)]
+    fn optional_int(&mut self, _stage: &mut S, _operand: Operand) -> Option<(S::Word, Option<S::Cond>)> {
+        None
+    }
+
     /// Write `word`, of `fact`, to frame local slot `local` (a numeric local target); `false` where this
     /// frame keeps no locals of its own.
     #[inline(always)]
@@ -1604,7 +1612,7 @@ fn fast_int<S: NumericStage, F: NumericFrame<S>>(
                 .and_then(|register| frame.register_type(register))
                 .is_some_and(|ty| ty.is_int32());
             if !proven && frame.tagged_number_fact().is_none() {
-                return None;
+                return frame.optional_int(stage, operand);
             }
             let bits = frame.operand_word(stage, operand)?;
             let test = (!proven).then(|| super::value::is_int(stage, bits));
