@@ -923,6 +923,7 @@ pub(super) fn store_element(
             _ if !shared && trails::in_bounds(state, rels, key, site) => false,
             Val::Int(range) if range.min >= 0 => true,
             other => {
+                eprintln!("DBGSTORE key={key} base={:?} keyeq={:?}", register(state, instruction.register_b()), state.iter().enumerate().filter(|(_, v)| matches!(v, Val::Number|Val::Real(..))).map(|(i,_)| i).collect::<Vec<_>>());
                 return Err(format!(
                     "an element store into a growing array at {other:?}"
                 ));

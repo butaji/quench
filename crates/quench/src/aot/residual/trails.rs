@@ -280,6 +280,7 @@ fn increment(instruction: WideInstruction) -> Option<(u16, u16, i32)> {
 /// least, which holds at entry whatever the values are). A gap past int32 is no row. The body keeps the ones it
 /// re-derives (`FactTable::widen`): a `++` of `x` alone grows `c`, so only a counter stepping with `x` keeps its row.
 fn candidates(indexed: &[usize], entry: &[Val], rels: &mut LeTable) {
+    eprintln!("DBGCAND indexed={indexed:?} entry={:?}", entry.iter().take(12).collect::<Vec<_>>());
     for &x in indexed {
         let Some(Val::Int(bound)) = entry.get(x) else {
             continue;
