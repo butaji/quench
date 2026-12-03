@@ -213,7 +213,8 @@ fn copy(cx: &Context<'_>, instruction: WideInstruction) -> Option<(u16, u16)> {
             usize::from(instruction.result_register()),
             local_register(cx, instruction),
         )
-    } else if instruction.op() == Op::Move {
+    } else if matches!(instruction.op(), Op::Move | Op::ToNumeric) {
+        // A number's ToNumeric is the number itself: an int's copy, as its `Move` (the key of `a[i++]` is one).
         (
             usize::from(instruction.result_register()),
             usize::from(instruction.register_b()),
@@ -351,7 +352,7 @@ fn copy_source(cx: &Context<'_>, pc: usize, key: u16) -> Option<usize> {
         .enumerate()
         .rev()
         .find(|(_, instruction)| instruction.result_register() == key)?;
-    matches!(def.op(), Op::Move | Op::IncDec).then(|| usize::from(def.register_b()))
+    matches!(def.op(), Op::Move | Op::IncDec | Op::ToNumeric).then(|| usize::from(def.register_b()))
 }
 
 /// The registers the function indexes an array with: each array access's key register, and the local it was loaded from
