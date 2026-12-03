@@ -232,32 +232,10 @@ impl Emitter<'_, '_> {
         instruction: WideInstruction,
     ) -> Result<Option<SlotAt>, String> {
         let traits = instruction.op().traits();
-        let facts = &self.module.analysis.facts;
-        let (function, slot, links) =
-            if traits.has(Traits::CAPTURE_LOAD) || traits.has(Traits::CAPTURE_STORE) {
-                let scopes = super::heap::scopes(facts, self.index, instruction.capture_depth());
-                let Some(target) = scopes.last().copied() else {
-                    return Err("a capture of no known environment".into());
-                };
-                (
-                    target,
-                    usize::from(instruction.capture_slot()),
-                    instruction.capture_depth(),
-                )
-            } else if (traits.has(Traits::ENV_LOCAL_ACCESS) || traits.has(Traits::ENV_LOCAL_LOAD))
-                && facts.boxed.get(self.index as usize) == Some(&true)
-            {
-                let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
-                (self.index, slot, 0)
-            } else {
-                return Ok(None);
-            };
-        let kind = facts
-            .env
-            .get(function as usize)
-            .and_then(|locals| locals.get(slot))
-            .cloned()
-            .unwrap_or(Val::Unset);
+        let Some((function, slot, links)) = self.env_slot(instruction)? else {
+            return Ok(None);
+        };
+        let kind = self.env_kind(function, slot);
         if kind.whole() {
             return Ok(Some(SlotAt::Known));
         }
@@ -268,7 +246,7 @@ impl Emitter<'_, '_> {
                 == Some(kinds::RANK_INT32)
             && kind.held_rank() == Some(kinds::RANK_NUMBER);
         // The entry's record is static: its address, with no links to walk.
-        let (record, links) = match function == facts.entry {
+        let (record, links) = match function == self.module.analysis.facts.entry {
             true => (self.record_of(function), 0),
             false if links == 0 && function == self.index => (self.record_of(function), 0),
             false => {
@@ -282,6 +260,65 @@ impl Emitter<'_, '_> {
             place,
             widen,
         }))
+    }
+
+    /// The environment slot `instruction` reads or writes as (function, slot, links): a capture's target scope
+    /// and slot, or a shared record's own local. `None` for any other row.
+    fn env_slot(&self, instruction: WideInstruction) -> Result<Option<(u32, usize, u16)>, String> {
+        let traits = instruction.op().traits();
+        let facts = &self.module.analysis.facts;
+        if traits.has(Traits::CAPTURE_LOAD) || traits.has(Traits::CAPTURE_STORE) {
+            let scopes = super::heap::scopes(facts, self.index, instruction.capture_depth());
+            let Some(target) = scopes.last().copied() else {
+                return Err("a capture of no known environment".into());
+            };
+            Ok(Some((target, usize::from(instruction.capture_slot()), instruction.capture_depth())))
+        } else if (traits.has(Traits::ENV_LOCAL_ACCESS) || traits.has(Traits::ENV_LOCAL_LOAD))
+            && facts.boxed.get(self.index as usize) == Some(&true)
+        {
+            let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
+            Ok(Some((self.index, slot, 0)))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// The kind an environment slot holds (`heap::Facts::env`), `Unset` where no store has filled it.
+    fn env_kind(&self, function: u32, slot: usize) -> Val {
+        self.module
+            .analysis
+            .facts
+            .env
+            .get(function as usize)
+            .and_then(|locals| locals.get(slot))
+            .cloned()
+            .unwrap_or(Val::Unset)
+    }
+
+    /// The word a capture store writes into a closure-set slot (`Val::Closures`) for the closure or bound closure
+    /// or `null` its register holds: the set's tagged word (`Emitter::conform`), which the row reads for the
+    /// register (`Homes::read`). Any other value keeps its own word.
+    fn converted_capture(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<Option<(usize, ir::Value, Rep)>, String> {
+        let Some((function, slot, _)) = self.env_slot(instruction)? else {
+            return Ok(None);
+        };
+        let slot_kind = self.env_kind(function, slot);
+        let register = usize::from(instruction.register_a());
+        let value = kinds::register(state, instruction.register_a())?;
+        if !matches!(slot_kind, Val::Closures(..))
+            || !matches!(value, Val::Closure(_) | Val::Bound(_) | Val::Null)
+        {
+            return Ok(None);
+        }
+        let held = self.read(register, &value);
+        match self.conform(held, &value, &slot_kind)? {
+            Held::Pointer(word) => Ok(Some((register, word, Rep::Word))),
+            _ => Err(format!("a closure stored to a closure set of function {} held no word", self.index)),
+        }
     }
 
     /// The property plans of the instruction at `pc` (`closed::ClosedPlans`), read off the layout facts: a
@@ -570,6 +607,9 @@ impl Emitter<'_, '_> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<Option<(usize, ir::Value, Rep)>, String> {
+        if instruction.op().traits().has(Traits::CAPTURE_STORE) {
+            return self.converted_capture(state, instruction);
+        }
         if !instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
             return Ok(None);
         }
