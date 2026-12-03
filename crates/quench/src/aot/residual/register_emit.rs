@@ -325,6 +325,13 @@ impl Emitter<'_, '_> {
             method_sites: &[],
         };
         let plans = self.plans(pc, state, instruction)?;
+        // A capture store into a slot every store fills with a whole value (`SlotAt::Known`, `heap_emit::slot_plan`)
+        // writes nothing at run time: its reads fold to that value, and the value is no word to hold.
+        if matches!(plans.slot, Some(closed::SlotAt::Known))
+            && instruction.op().traits().has(quench_runtime::bytecode::Traits::CAPTURE_STORE)
+        {
+            return self.jump(pc, pc + 1).map(|()| true);
+        }
         let record = self.statics(state, instruction)?;
         let converted = self.converted_store(state, instruction)?;
         let after = self.after(pc)?;
