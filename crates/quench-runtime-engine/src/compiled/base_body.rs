@@ -335,7 +335,6 @@ pub(super) unsafe extern "C" fn value_step(
     status
 }
 
-
 fn widened(generic: &[LaneExit]) -> Vec<usize> {
     generic
         .iter()
@@ -374,67 +373,17 @@ pub(crate) fn image_body(program: &ResidualProgram, function: u32) -> Result<Ima
         .function_get(function as usize)
         .ok_or("no such function")?;
     let code: Vec<WideInstruction> = body.instructions().collect();
-    // A dense int `switch` lowers to a `WasmBranchTable`, which the base body plans as a compare tree
-    // (`Step::Switch`); every other Wasm opcode is the Wasm tiers'.
-    let planned = |instruction: &WideInstruction| {
-        quench_runtime::staged::meaning::means(
-            instruction,
-            quench_runtime::staged::meaning::Meaning::BranchTable,
-        ) || super::base_region::covers(std::slice::from_ref(instruction))
-    };
-    if let Some(wasm) = code.iter().find(|instruction| !planned(instruction)) {
-        return Err(format!(
-            "function {function}: the wasm instruction {:?} has no base row",
-            wasm.op()
-        ));
-    }
+    check_image_planned(&code, function)?;
     // The base body takes no proven call: its direct rows' image records are not wired (see
     // `image_calls`), and the lane body inlines the calls it proves itself. The base body is the
     // lane body's join target, which needs no call of its own.
     let callees = Callees::default();
     let (length, live) = (code.len(), program.shared_register_root_masks(function));
-    let reason = if length == 0 {
-        "an empty function"
-    } else {
-        "no liveness masks"
-    };
-    let region = LoopRegion::of_whole_function(code, &[], live).ok_or_else(|| {
-        format!("function {function} ({length} instructions) has no base span: {reason}")
-    })?;
-    // An image names no heap value by its address: its constant loads take the immediates alone (`undefined`, `null`, a
-    // boolean, a Number), and any other constant is the deleted marker, which no constant row takes (`value_row`).
-    let constants: Vec<Value> = program
-        .constants
-        .iter()
-        .map(|constant| super::facts::immediate(constant).unwrap_or(Value::DELETED))
-        .collect();
-    let known = Known {
-        program,
-        stitch: &super::tier_policy::STATIC_ROWS.stitch,
-        stores: None,
-        reads: None,
-        adds: None,
-        names: None,
-        invalidation: None,
-        constants: &constants,
-        typeof_names: &[],
-        instanceofs: None,
-        presences: None,
-        fields: None,
-        globals: None,
-        classes: &[],
-        shapes: &[],
-    };
-    let spec = BodySpec {
-        function,
-        registers: body.registers,
-        known,
-        realm: None,
-        widened: &[],
-        seen: &[],
-        kinds: &[],
-        typed: &[],
-    };
+    let region = LoopRegion::of_whole_function(code, &[], live)
+        .ok_or_else(|| no_base_span(function, length))?;
+    let constants = image_constants(program);
+    let known = image_facts(program, &constants);
+    let spec = image_spec(function, body.registers, known);
     // SAFETY: a proven callee names no entry cell (its record is the image's, `Callees::proven`).
     let built = unsafe { build_body(&region, &spec, &callees, LaneHelpers::Ahead) }?;
     let calls = image_calls(&built)?;
@@ -446,6 +395,81 @@ pub(crate) fn image_body(program: &ResidualProgram, function: u32) -> Result<Ima
         generic: built.generic,
         calls,
     })
+}
+
+/// Every instruction of an image is a base row's or the Wasm branch table's; any other is an error.
+fn check_image_planned(code: &[WideInstruction], function: u32) -> Result<(), String> {
+    // A dense int `switch` lowers to a `WasmBranchTable`, which the base body plans as a compare tree
+    // (`Step::Switch`); every other Wasm opcode is the Wasm tiers'.
+    let planned = |instruction: &WideInstruction| {
+        quench_runtime::staged::meaning::means(
+            instruction,
+            quench_runtime::staged::meaning::Meaning::BranchTable,
+        ) || super::base_region::covers(std::slice::from_ref(instruction))
+    };
+    match code.iter().find(|instruction| !planned(instruction)) {
+        Some(wasm) => Err(format!(
+            "function {function}: the wasm instruction {:?} has no base row",
+            wasm.op()
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The error of a function with no base span: an empty function, or one with no liveness masks.
+fn no_base_span(function: u32, length: usize) -> String {
+    let reason = if length == 0 {
+        "an empty function"
+    } else {
+        "no liveness masks"
+    };
+    format!("function {function} ({length} instructions) has no base span: {reason}")
+}
+
+/// The program's constants as an image's values: an image names no heap value by its address: its constant loads take
+/// the immediates alone (`undefined`, `null`, a boolean, a Number), and any other constant is the deleted marker, which
+/// no constant row takes (`value_row`).
+fn image_constants(program: &ResidualProgram) -> Vec<Value> {
+    program
+        .constants
+        .iter()
+        .map(|constant| super::facts::immediate(constant).unwrap_or(Value::DELETED))
+        .collect()
+}
+
+/// The known facts of an image body: its program, the static stitch rows and its constants, and nothing recorded.
+fn image_facts<'a>(program: &'a ResidualProgram, constants: &'a [Value]) -> Known<'a> {
+    Known {
+        program,
+        stitch: &super::tier_policy::STATIC_ROWS.stitch,
+        stores: None,
+        reads: None,
+        adds: None,
+        names: None,
+        invalidation: None,
+        constants,
+        typeof_names: &[],
+        instanceofs: None,
+        presences: None,
+        fields: None,
+        globals: None,
+        classes: &[],
+        shapes: &[],
+    }
+}
+
+/// The build spec of an image body of `function`, with `registers` and the facts `known`, and no realm.
+fn image_spec(function: u32, registers: u16, known: Known<'_>) -> BodySpec<'_> {
+    BodySpec {
+        function,
+        registers,
+        known,
+        realm: None,
+        widened: &[],
+        seen: &[],
+        kinds: &[],
+        typed: &[],
+    }
 }
 
 /// Each direct row's record with its site and callee: the rows' `Symbol::CallRecord`s in code order are
