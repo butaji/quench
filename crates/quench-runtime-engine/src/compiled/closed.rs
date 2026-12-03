@@ -96,6 +96,11 @@ pub trait Homes {
     ) -> Option<()> {
         None
     }
+    /// Calls the growth edge of a growing array's store past its length (`ElementGrow`), which makes room for the key;
+    /// the caller reloads the headers the call may have moved.
+    fn grow(&mut self, builder: &mut FunctionBuilder<'_>, grow: ElementGrow);
+    /// The values word of the growing array in `register`, read where the store writes (after any `grow`).
+    fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, register: Register) -> ir::Value;
 }
 
 /// Where a field read of the running instruction is, by the closed program's layout facts: a sealed
@@ -198,9 +203,22 @@ pub struct ElementWrite {
 pub struct ElementStore {
     pub place: staged::sealed::Place,
     pub widen: bool,
-    /// A growing array's store (its values' address, held by the caller): the element at the key among those values,
-    /// which the caller's edge made room for (a key past the array's length grows it).
-    pub through: Option<ir::Value>,
+    /// A growing array's store: the element at the key among the values its header holds in `through`, read after the
+    /// value is computed and after any growth.
+    pub through: Option<Register>,
+    /// The growth a key past the array's length needs, checked at the store after its value is computed.
+    pub grow: Option<ElementGrow>,
+}
+
+/// A growing array's store past its length: the growth edge `edge` makes room for the int32 `key` among the array's
+/// words, which `length` bounds (`key` in `0..length` stores in place). `absent` is the hole word the growth fills in.
+#[derive(Debug, Clone, Copy)]
+pub struct ElementGrow {
+    pub edge: ir::FuncRef,
+    pub array: ir::Value,
+    pub length: ir::Value,
+    pub key: ir::Value,
+    pub absent: ir::Value,
 }
 
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
@@ -805,7 +823,9 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         }
     }
     /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
-    /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts).
+    /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts). A
+    /// growing array's store makes room after its value is computed (`grow_past_length`), then writes among the values
+    /// its header holds.
     fn planned_element_store(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -824,7 +844,13 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         } else {
             word
         };
-        let elements = store.through.unwrap_or(array);
+        if let Some(grow) = store.grow {
+            grow_past_length(stage.builder, self.homes, grow);
+        }
+        let elements = match store.through {
+            Some(register) => self.homes.grown_values(stage.builder, register),
+            None => array,
+        };
         let address = staged::sealed::element(stage, elements, index);
         staged::sealed::write(stage, address, store.place, word);
         Some(word)
@@ -1151,6 +1177,18 @@ pub fn step(
         staged::Step::Control(flow) => Ok(Some(Stepped::Control(flow))),
         _ => Err(Residue),
     }
+}
+
+/// The growth check of a growing array's store: a key inside the length word stores in place, and a key past it calls
+/// the growth edge (`Homes::grow`), which makes room for it, before the store goes on in the settled block.
+fn grow_past_length(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, grow: ElementGrow) {
+    let within = closed_code::in_bounds(builder, grow.key, grow.length);
+    let (past, settled) = (builder.create_block(), builder.create_block());
+    branch(builder, within, settled, past);
+    builder.switch_to_block(past);
+    homes.grow(builder, grow);
+    closed_code::jump(builder, settled, &[]);
+    builder.switch_to_block(settled);
 }
 
 /// Branches to `taken` where `condition` holds, else to `on` (a `Flow::Branch` the caller realizes). A

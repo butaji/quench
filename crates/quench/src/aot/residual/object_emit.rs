@@ -620,10 +620,10 @@ impl Emitter<'_, '_> {
         };
         let element = self.module.analysis.facts.values(site);
         let grown = self.module.analysis.facts.grown(site).is_some();
-        // A growing array's store at a key no comparison bounded below its length: its edge makes room first.
+        // A growing array's store at a key no comparison bounded below its length: its edge makes room, at the store.
         let key = kinds::register(state, instruction.register_c())?;
         let key_register = instruction.register_c();
-        if grown && (shared || !trails::in_bounds(state, &self.kinds.relations[at], key_register, site)) {
+        let grow = if grown && (shared || !trails::in_bounds(state, &self.kinds.relations[at], key_register, site)) {
             let array = kinds::register(state, instruction.register_b())?;
             let Held::Pointer(array) = self.read(usize::from(instruction.register_b()), &array)
             else {
@@ -636,8 +636,17 @@ impl Emitter<'_, '_> {
             };
             let absent = self.hole_word(&element)?;
             let length = self.grown_length(usize::from(instruction.register_b()));
-            self.reserve_past_length(array, length, key, absent);
-        }
+            self.note_call();
+            Some(closed::ElementGrow {
+                edge: self.edge_callee(Edge::ArrayReserve),
+                array,
+                length,
+                key,
+                absent,
+            })
+        } else {
+            None
+        };
         let kind = kinds::register(state, instruction.register_a())?;
         let widen = match (kind.held_rank(), element.held_rank()) {
             (Some(from), Some(to)) => from != to,
@@ -652,7 +661,8 @@ impl Emitter<'_, '_> {
             element_store: Some(closed::ElementStore {
                 place: place(0, &element)?,
                 widen,
-                through: grown.then(|| self.grown_values(usize::from(instruction.register_b()))),
+                through: grown.then_some(instruction.register_b()),
+                grow,
             }),
             ..ClosedPlans::default()
         })
