@@ -43,7 +43,7 @@ impl Emitter<'_, '_> {
                 (None, false) if *kind == Val::Boolean => {
                     Held::Boolean(next.next().ok_or("a parameter without its value")?)
                 }
-                (None, false) if kind.held_bytes() => Held::Bytes(
+                (None, false) if kind.held_pair() => Held::Bytes(
                     next.next().ok_or("a parameter without its bytes")?,
                     next.next().ok_or("a parameter without its length")?,
                 ),
@@ -347,6 +347,13 @@ impl Emitter<'_, '_> {
             Some(Decoder::Names) if instruction.op().loads_name() => {
                 return Ok(ClosedPlans::default());
             }
+            // The async iterator of the interface's lines is the build's whole (`stdin_lines::async_iterator`).
+            Some(Decoder::Names)
+                if self.after(pc)?.get(usize::from(instruction.result_register()))
+                    == Some(&Val::LineIterator) =>
+            {
+                return Ok(ClosedPlans::default());
+            }
             Some(Decoder::Names | Decoder::Local) => {
                 let initialized = self.module.analysis.bodies.initialized(
                     self.index,
@@ -355,6 +362,14 @@ impl Emitter<'_, '_> {
                 return Ok(ClosedPlans {
                     environment: true,
                     initialized,
+                    cleanup: super::stdin_lines::cleans(instruction),
+                    ..ClosedPlans::default()
+                });
+            }
+            // An await of a step of standard input's lines resumes with its result (`stdin_lines`).
+            Some(Decoder::Flow) if super::stdin_lines::resumes(state, instruction) => {
+                return Ok(ClosedPlans {
+                    resumes: true,
                     ..ClosedPlans::default()
                 });
             }
@@ -411,15 +426,14 @@ impl Emitter<'_, '_> {
             let value = self.b.use_var(var);
             return Ok(FieldAt::Known(Some((value, Rep::Word))));
         }
-        let registers = self.registers;
-        let kind = match (base.register_index(), base.local_index()) {
-            (Some(register), _) => kinds::register(state, register)?,
-            (None, Some(slot)) => state
-                .get(registers + usize::from(slot))
-                .cloned()
-                .ok_or("a local past the frame")?,
-            (None, None) => self.kinds.this.clone(),
+        let slot = super::stdin_lines::base_slot(instruction, self.registers);
+        let kind = match slot {
+            Some(slot) => state.get(slot).cloned().ok_or("a field base past the frame")?,
+            None => self.kinds.this.clone(),
         };
+        if let Some(at) = self.line_field(instruction, slot.unwrap_or_default(), &kind, &result)? {
+            return Ok(at);
+        }
         // An array's `length`: a growing array's record holds it; a fixed literal's is its count, Static. A field of
         // another object that holds a length it read is an ordinary field.
         // A union of growing arrays' length: the length word of the record it holds (`heap::field`).
@@ -778,7 +792,7 @@ impl Emitter<'_, '_> {
             if param.held_rank().is_none()
                 && !param.is_pointer()
                 && *param != Val::Boolean
-                && !param.held_bytes()
+                && !param.held_pair()
             {
                 continue;
             }

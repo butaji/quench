@@ -50,11 +50,7 @@ pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> 
                 question.key()
             ));
         }
-        (_, Residual::Waiting(effects, rest, _)) => {
-            let path = journal.with_extension("rest");
-            fs::write(&path, &rest).map_err(|error| format!("{}: {error}", path.display()))?;
-            json!({"status": "waiting", "effects": effects, "rest": path, "rest_bytes": rest.len()})
-        }
+        (_, Residual::Waiting(effects, rest, _, alone)) => waiting(journal, effects, rest, alone)?,
         (Err(error), _) => dynamic(format!("an uncaught error ({error})")),
         (Ok(crate::shared_run::SharedCompletion::PendingTopLevelAwait), _) => {
             dynamic("a top-level await that never settles".into())
@@ -68,6 +64,24 @@ pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> 
         }
     };
     write_journal(report, journal)
+}
+
+/// The journal report of a run that waits for input: its saved rest is written beside the
+/// journal, or, when the state could not be saved, the report names why.
+fn waiting(
+    journal: &Path,
+    effects: Vec<(i32, Vec<u8>)>,
+    rest: Result<Vec<u8>, String>,
+    alone: bool,
+) -> Result<Value, String> {
+    match rest {
+        Ok(rest) => {
+            let path = journal.with_extension("rest");
+            fs::write(&path, &rest).map_err(|error| format!("{}: {error}", path.display()))?;
+            Ok(json!({"status": "waiting", "effects": effects, "rest": path, "rest_bytes": rest.len(), "stdin_alone": alone}))
+        }
+        Err(why) => Ok(json!({"status": "waiting", "effects": effects, "rest": null, "unsaved": why, "stdin_alone": alone})),
+    }
 }
 
 /// The shared input and argv that run `entry` as the program, its path the first argument.
@@ -118,6 +132,8 @@ struct Variant {
     answers: Answers,
     /// Whether the run reached a wait for input instead of completing.
     waits: bool,
+    /// Whether standard input was the sole pending source at that wait (`prefix::reach_wait`).
+    alone: bool,
     effects: Vec<(i32, Vec<u8>)>,
     exit: i32,
 }
@@ -127,7 +143,8 @@ struct Variant {
 /// the residual image).
 pub(super) enum Outcome {
     Image,
-    Waits,
+    /// Whether standard input was every waiting run's sole pending source at its wait.
+    Waits(bool),
     Dynamic,
 }
 
@@ -152,7 +169,7 @@ pub(super) fn compile(
     if variants.iter().all(|variant| variant.waits) {
         report["strict"] = json!({"status": "waits_for_input", "runs": variants.iter().map(|variant|
             variant.answers.iter().map(|(question, answer)| (question.key(), *answer)).collect::<Vec<_>>()).collect::<Vec<_>>()});
-        return Ok(Outcome::Waits);
+        return Ok(Outcome::Waits(variants.iter().all(|variant| variant.alone)));
     }
     if variants.iter().any(|variant| variant.waits) {
         report["strict"] = json!({"status": "dynamic_input", "input": WAITED_INPUT});
@@ -253,6 +270,7 @@ fn record_status(
             variants.push(Variant {
                 answers: assumed.clone(),
                 waits: false,
+                alone: false,
                 effects,
                 exit: left["exit"].as_i64().unwrap_or(0) as i32,
             });
@@ -262,6 +280,7 @@ fn record_status(
             variants.push(Variant {
                 answers: assumed.clone(),
                 waits: true,
+                alone: left["stdin_alone"].as_bool() == Some(true),
                 effects: Vec::new(),
                 exit: 0,
             });

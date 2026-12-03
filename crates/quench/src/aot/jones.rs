@@ -26,30 +26,36 @@ pub(super) fn decide(
     if let Some(requirement) = graph.requirements.first() {
         return Ok(Verdict::Refused(unresolved(requirement)));
     }
-    if let strict::Outcome::Image = strict::compile(entry, staged, work, report)? {
-        report["execution_mode"] = json!("replay");
-        report["support_variant"] = json!("strict");
-        return Ok(Verdict::Replay);
-    }
+    let stdin_alone = match strict::compile(entry, staged, work, report)? {
+        strict::Outcome::Image => {
+            report["execution_mode"] = json!("replay");
+            report["support_variant"] = json!("strict");
+            return Ok(Verdict::Replay);
+        }
+        strict::Outcome::Waits(alone) => alone,
+        strict::Outcome::Dynamic => false,
+    };
     if graph.files.len() != 1 {
         return Ok(Verdict::Refused(format!(
             "{} source files: a residual image compiles one entry file",
             graph.files.len()
         )));
     }
-    residual_verdict(entry, staged, work, report)
+    residual_verdict(entry, staged, work, stdin_alone, report)
 }
 
 /// The residual step of `decide`: the residual image if every opcode lowers, else the refusal.
 /// A panic in the residual compiler is a refusal too, so a compiler bug never aborts the compile.
+/// `stdin_alone`: every build-time run waited with standard input its sole pending source.
 fn residual_verdict(
     entry: &Path,
     staged: &Path,
     work: &Path,
+    stdin_alone: bool,
     report: &mut Value,
 ) -> Result<Verdict, String> {
     let attempt = std::panic::catch_unwind(AssertUnwindSafe(|| {
-        residual::compile(entry, staged, work, report)
+        residual::compile(entry, staged, work, stdin_alone, report)
     }));
     let compiled = match attempt {
         Ok(result) => result?,

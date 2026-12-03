@@ -451,7 +451,7 @@ fn checked_module_parse<'a>(
         });
     }
     let type_only_imports =
-        typescript::type_only_imports(&parsed.program, semantic.semantic.scoping());
+        typescript::type_only_imports(&parsed.program, semantic.semantic.scoping(), &|_| false);
     drop(semantic);
     Ok((parsed, type_only_imports))
 }

@@ -138,6 +138,23 @@ pub(super) enum Val {
     /// then its bytes (`closed_code::string_bytes`). A text the build holds conforms to it as its constant in the
     /// image's data; a value it builds, as the text the support object's text rows write (`Edge::TextString`).
     Str,
+    /// A Number a non-writable, non-configurable global names (`ops::FROZEN_NUMBERS`): `Infinity`, `NaN`.
+    Frozen(u8),
+    /// Export `stdin_lines::EXPORTS[i]` of a built-in module, which an import binding names.
+    Export(u8),
+    /// `process.stdin`.
+    Stdin,
+    /// The readline interface `createInterface` made over standard input (`stdin_lines`), its async iterator, and
+    /// that iterator's `next`: Static values of the closed program.
+    Lines,
+    LineIterator,
+    LineNext,
+    /// What a call of `next` answers (the promise of the next line), what awaiting that answers (the iterator
+    /// result), and that result's `value` (the line): each the line's UTF-16 units' address, null past the last
+    /// line, and their count. All three borrow the input until the next call of `next` (`stdin_lines::stepped`).
+    LinePromise,
+    LineStep,
+    Line,
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -321,6 +338,21 @@ impl Val {
         matches!(self, Self::Argument | Self::Bytes)
     }
 
+    /// Whether the image holds it in two words (`Held::Bytes`): a string's bytes and length, or a line's units and
+    /// count (`Val::Line`).
+    pub(super) fn held_pair(&self) -> bool {
+        self.held_bytes() || matches!(self, Self::LinePromise | Self::LineStep | Self::Line)
+    }
+
+    /// Whether it borrows the input's current line (`stdin_lines::stepped`).
+    pub(super) fn borrowed(&self) -> bool {
+        match self {
+            Self::LinePromise | Self::LineStep | Self::Line => true,
+            Self::Length(site) | Self::Below(site, _) => *site == super::stdin_lines::LINE_SITE,
+            _ => false,
+        }
+    }
+
     pub(super) fn of_rank(rank: u8) -> Self {
         if rank == RANK_INT32 {
             INT32
@@ -380,6 +412,12 @@ impl Val {
                 | Self::Pop(_)
                 | Self::Join(_)
                 | Self::Bool(_)
+                | Self::Frozen(_)
+                | Self::Export(_)
+                | Self::Stdin
+                | Self::Lines
+                | Self::LineIterator
+                | Self::LineNext
         )
     }
 
@@ -804,7 +842,11 @@ pub(super) fn called(
         | Val::Builtin(_)
         | Val::NumberMethod(_)
         | Val::CharCodeAt
-        | Val::Constructor(_) => Some(Vec::new()),
+        | Val::Constructor(_)
+        | Val::Export(_)
+        | Val::LineNext => Some(Vec::new()),
+        // A callee no round has solved yet calls nothing so far, as its call answers nothing (`ops::call`).
+        Val::Unset => Some(Vec::new()),
         _ => None,
     }
 }
@@ -869,9 +911,10 @@ pub(super) fn raises_unbound(instruction: WideInstruction) -> bool {
 
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
 /// over them with every call of a small leaf closure the first solution names unfolded
-/// (`bodies::Bodies::unfolded`), where that solution holds.
-
-pub(super) fn analyze(program: &mut ResidualProgram) -> Result<Analysis, String> {
+/// (`bodies::Bodies::unfolded`), where that solution holds. `stdin_alone` is the build-time proof
+/// that standard input is the program's sole pending source (`stdin_lines`).
+pub(super) fn analyze(program: &mut ResidualProgram, stdin_alone: bool) -> Result<Analysis, String> {
+    super::stdin_lines::begin(stdin_alone);
     let mut thresholds: Vec<i64> = program
         .constants
         .iter()
@@ -981,6 +1024,7 @@ fn analyze_bodies(
     *functions.get_mut(entry as usize).ok_or("no module body")? =
         Some(FunctionKinds::called(params, Val::Undefined));
     let mut facts = super::heap::Facts::new(bodies.count(), bodies.classes(), entry);
+    super::stdin_lines::link(program, entry, &mut facts);
     for round in 0..MOST_ROUNDS {
         let mut out = Out {
             calls: Vec::new(),
@@ -1016,6 +1060,7 @@ fn analyze_bodies(
             continue;
         }
         if !changed {
+            super::stdin_lines::confined(program, &bodies, &functions, &facts)?;
             super::heap::mark_regions(&bodies, &mut functions, &facts);
             let tagged = super::union::tagged(&functions, &facts);
             let closure_tags = closure_tags(&functions, &facts)?;
@@ -1048,6 +1093,7 @@ fn enter(
     splits: &mut Vec<super::bodies::Specialized>,
     exact: bool,
 ) -> Result<bool, String> {
+    super::stdin_lines::passed(arguments.iter().chain([&this]))?;
     let slot = functions
         .get_mut(callee as usize)
         .ok_or("a call to no function")?;
@@ -1097,6 +1143,10 @@ fn enter(
 // Why: matches the MakeClosure, LoadConst and Return opcodes to check a program is one module body.
 // Delete by: a module-body fact minted at publish (an edge fact) replaces this shape check.
 fn module_body(program: &ResidualProgram) -> Result<u32, String> {
+    // An ES module's body is the program's own function.
+    if program.kind == quench_runtime::bytecode::ProgramKind::Module {
+        return Ok(0);
+    }
     let code: Vec<WideInstruction> = program.function(0).instructions().collect();
     match code.as_slice() {
         [make, rest @ ..]
@@ -1183,7 +1233,13 @@ fn solve(
         .handlers
         .iter()
         .any(|handler| handler.return_target.is_some());
-    if function.rest || function.is_async || function.is_generator || finally {
+    let resumable = super::stdin_lines::plain_async(function);
+    if function.is_async && !resumable {
+        return Err(format!(
+            "function {index} is async, and no build-time run proved standard input its sole pending source"
+        ));
+    }
+    if function.rest || function.is_generator || (finally && !resumable) {
         return Err(format!("function {index} is not a plain function"));
     }
     let code = bodies.code(index as u32);
@@ -1309,6 +1365,10 @@ fn solve(
                 (&state, &rels),
             )?,
         }
+    }
+    if resumable {
+        super::stdin_lines::unrouted(function, code, &states)
+            .map_err(|reason| format!("{reason} (function {index})"))?;
     }
     Ok(FunctionKinds {
         params: params.to_vec(),
@@ -1493,6 +1553,17 @@ pub(super) fn transfer(
             other => Err(format!("RequireObjectCoercible of {other:?}")),
         };
     }
+    // An iteration of standard input's lines (`stdin_lines::transfer`).
+    match super::stdin_lines::transfer(instruction, state)? {
+        Some(Some(value)) => {
+            *state
+                .get_mut(usize::from(instruction.result_register()))
+                .ok_or("a result past the frame")? = value;
+            return Ok(None);
+        }
+        Some(None) => return Ok(None),
+        None => {}
+    }
     let value = match instruction.op() {
         Op::Return => return Ok(Some(register(state, instruction.register_a())?)),
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
@@ -1532,6 +1603,7 @@ pub(super) fn transfer(
         }
         Op::Call => {
             super::heap::called_out(cx, state, &mut out.facts);
+            super::stdin_lines::stepped(state, instruction);
             super::ops::call(cx, state, pc, instruction, out)?
         }
         Op::Construct => {
@@ -1681,6 +1753,7 @@ fn raised(
     match called(cx, state, pc, instruction) {
         None => Ok(Some(Val::Failure)),
         Some(functions) => {
+            super::stdin_lines::admitted(cx, state, pc, instruction, &functions)?;
             let thrown = functions.iter().fold(Val::Unset, |thrown, function| {
                 let throws = cx
                     .functions

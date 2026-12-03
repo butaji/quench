@@ -2,6 +2,7 @@
 //! builtins (`builtins::char_code_at`, `char_at_ascii`) and the b-jit's string rows (`heap_rows`) both run.
 
 use super::Stage;
+use super::machine::{Lane, MachineScalar, Unary};
 use super::region::Region;
 
 /// Bytes in a wide (16-bit) code unit.
@@ -23,4 +24,17 @@ pub(crate) fn code_unit<S: Stage>(
     } else {
         stage.load_u8(Region::HeapMeta.mutable(), address, 0)
     }
+}
+
+/// The wide code unit at the int32 `index` (non-negative and inside by its fact) of the units at `units`, as an
+/// int32: a borrowed line's unit, whose units are wide (`quench::aot`'s standard input lines).
+#[inline(always)]
+pub fn wide_unit<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+    stage: &mut S,
+    units: <S as Stage>::Word,
+    index: <S as Stage>::Word,
+) -> <S as Stage>::Word {
+    let index = stage.raw_unary(Unary::ZeroExtend(Lane::I64), index);
+    let unit = code_unit(stage, true, units, index);
+    stage.raw_unary(Unary::Narrow(Lane::I32), unit)
 }

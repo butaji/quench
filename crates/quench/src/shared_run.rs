@@ -521,6 +521,19 @@ fn file_entry_source(path: &Path, is_module: bool, typed_module: bool) -> Result
     }
 }
 
+/// The CLI compiles what it loads: the source and WebAssembly frontends, installed before
+/// anything reads source text, the entry's goal included (a `.ts` file's module syntax is
+/// the front end's answer, `commonjs::detect_source_kind_for_path`). A static image's support
+/// has no source frontend, and enables Wasm only where its program reaches it
+/// (`aot::image_driver`), so these routes stay out of its executable.
+fn enable_loading_frontends() {
+    #[cfg(feature = "source")]
+    {
+        crate::host::enable_dynamic_source();
+        crate::host::enable_wasm();
+    }
+}
+
 fn execute_shared_on_worker(
     input: SharedInput,
     argv: Vec<String>,
@@ -545,6 +558,7 @@ fn execute_shared_on_worker(
         SharedInput::Stdin { .. } => crate::host::node_host::InlineSource::Stdin,
         _ => crate::host::node_host::InlineSource::Eval,
     };
+    enable_loading_frontends();
     let (entry, eval_print) = entry_point(input, inline_source)?;
     let EntryPoint {
         source,
@@ -560,13 +574,6 @@ fn execute_shared_on_worker(
 
     let memory_policy = select_memory_policy();
     let new_host = |worker: Option<crate::modules::worker_shared_vm::WorkerContext>| -> Result<NodeHost, String> {
-        // The CLI compiles what it loads: the source and WebAssembly frontends. A static
-        // image's support has no source frontend, and enables Wasm only where its program
-        // reaches it (`aot::image_driver`), so these routes stay out of its executable.
-        #[cfg(feature = "source")]
-        crate::host::enable_dynamic_source();
-        #[cfg(feature = "source")]
-        crate::host::enable_wasm();
         let mut host = NodeHost::with_capabilities(argv.clone(), capabilities).with_exec_argv(exec_argv.clone())?;
         host.inline_source = inline_source;
         host.eval_builtin_globals = eval_builtin_globals;
@@ -1251,6 +1258,7 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
         },
     ) = (jit_mode, interactive, &input)
     {
+        enable_loading_frontends();
         if let (true, Some(status)) = (
             exec_argv.is_empty(),
             crate::aot::run_residual(path, argv.get(2..).unwrap_or_default()),

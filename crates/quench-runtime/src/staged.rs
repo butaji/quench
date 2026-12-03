@@ -131,7 +131,7 @@ pub mod elements;
 pub mod typed_elements;
 pub mod typed_view;
 pub use element_frame::ElementFrame;
-pub(crate) mod code_units;
+pub mod code_units;
 pub mod entry;
 pub mod environment;
 /// The rows host operations declare (`Host::function_row`).
