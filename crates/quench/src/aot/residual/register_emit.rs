@@ -351,6 +351,9 @@ impl Emitter<'_, '_> {
             converted,
             loose,
         };
+        let dbg_scopes = super::heap::scopes(&self.module.analysis.facts, self.index, instruction.capture_depth());
+        let dbg_target = dbg_scopes.last().copied();
+        eprintln!("DBG pc={pc} fn={} depth={} slot={} target={dbg_target:?} targetkind={:?} src={:?} srckind={:?} isKnown={}", self.index, instruction.capture_depth(), instruction.capture_slot(), dbg_target.and_then(|t| self.module.analysis.facts.env.get(t as usize)).and_then(|l| l.get(usize::from(instruction.capture_slot()))).cloned(), instruction.register_a(), state.get(usize::from(instruction.register_a())), plans.slot.map(|s| matches!(s, closed::SlotAt::Known)).unwrap_or(false));
         let stepped =
             closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| {
                 format!(
