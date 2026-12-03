@@ -4,11 +4,10 @@ function fill(n) {
     for (var i = 0; i < n; i++) a[i] = i * 2;
     return a;
 }
-// A loop with a call in its body: the callee may write what the loop reads, so the loop has no summary.
-function helper(v) { return v + 1; }
+// A call in the loop body (a builtin, not unfolded): the callee may write what the loop reads, so the loop has no summary.
 function calls(n) {
     var a = new Array(n);
-    for (var i = 0; i < n; i++) a[i] = helper(i);
+    for (var i = 0; i < n; i++) a[i] = Math.abs(i);
     return a;
 }
-console.log(fill(4)[3], calls(4)[3]);
+var filled = [fill(4), calls(4)];

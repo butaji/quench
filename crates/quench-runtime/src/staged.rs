@@ -234,6 +234,8 @@ pub mod bump;
 mod guard;
 pub mod poll;
 mod steps;
+#[cfg(not(stencil_build))]
+pub mod int32;
 pub mod value;
 pub use apart::step_apart;
 mod control;

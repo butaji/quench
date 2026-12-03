@@ -155,7 +155,7 @@ fn strides(
 }
 
 /// The forms after `instruction` at `pc`, given the forms `before` it.
-fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction, before: &Forms) -> Forms {
+pub(super) fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction, before: &Forms) -> Forms {
     if instruction.op().control_flow_layout() == ControlFlowLayout::Call {
         return vec![None; before.len()];
     }

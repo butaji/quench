@@ -406,17 +406,20 @@ impl Emitter<'_, '_> {
             _ => return self.argument_plan(at, state, instruction),
         };
         let (function, pc) = site;
-        if shared {
+        if shared && !self.guarded(at) {
             let key = kinds::operand(&self.context(), state, instruction.operand_c())?;
             return match key {
-                Val::Int(_) | Val::Number | Val::Real(..) => self.unbounded_element_plan(at, instruction, site, &key),
+                Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_) => {
+                    self.unbounded_element_plan(at, instruction, site, &key)
+                }
                 other => Err(format!("an element of a union of arrays at {other:?}")),
             };
         }
         // An index the relations of this point bound below the literal's length (`trails::in_bounds`).
-        let bounded = instruction.operand_c().register_index().is_some_and(|key| {
-            trails::in_bounds(state, &self.kinds.relations[at], key, (function, pc))
-        });
+        let bounded = self.guarded(at)
+            || instruction.operand_c().register_index().is_some_and(|key| {
+                trails::in_bounds(state, &self.kinds.relations[at], key, (function, pc))
+            });
         // A key that is an int32 in the literal's bounds or absent reads its element or `undefined` (`Val::Optional`).
         if let Ok(key @ Val::Optional(range, _)) =
             kinds::operand(&self.context(), state, instruction.operand_c())
@@ -425,7 +428,7 @@ impl Emitter<'_, '_> {
         }
         // A Number key, or a growing array's int32 key no comparison bounded, is tested (`ops::element`).
         match kinds::operand(&self.context(), state, instruction.operand_c()) {
-            Ok(key @ (Val::Number | Val::Real(..))) => {
+            Ok(key @ (Val::Number | Val::Real(..) | Val::Integer(_))) => {
                 return self.unbounded_element_plan(at, instruction, (function, pc), &key);
             }
             Ok(key @ Val::Int(_))
@@ -434,6 +437,10 @@ impl Emitter<'_, '_> {
                 return self.unbounded_element_plan(at, instruction, (function, pc), &key);
             }
             _ => {}
+        }
+        // A covered access the fast copy steps reads at its stepped address (`loop_step`).
+        if let Some(plan) = self.stepped_plan(at, (function, pc))? {
+            return Ok(plan);
         }
         // An index a comparison bounded below the array's length reads one of its values, with no test: a fixed
         // literal's words, or a growing array's values through its record.
@@ -575,9 +582,34 @@ impl Emitter<'_, '_> {
                 .register_index()
                 .ok_or("a key of no register")?,
         );
-        // A growing array's element is read in the branch the test takes, so its index stays unclamped there; a
-        // fixed literal's load clamps to 0 where absent, so it needs no branch.
-        let (index, present) = match (self.read(slot, key), grown) {
+        let (index, present) = self.key_index(slot, key, grown, length)?;
+        Ok(ClosedPlans {
+            element_read: Some(ElementAt::Optional {
+                element: place(0, &element)?,
+                index,
+                present,
+                absent,
+                through: grown.then(|| self.grown_values(array)),
+            }),
+            ..ClosedPlans::default()
+        })
+    }
+
+    /// The index a read of a growing array or a fixed literal takes at `key` (in frame slot `slot`) against `length`, and
+    /// whether it lies in the array. A growing array's element is read in the branch the test takes, so its index stays
+    /// unclamped there; a fixed literal's load clamps to 0 where absent, so it needs no branch. An `Integer` key is
+    /// integral already, so it takes no integrality test (`closed_code::integer_index`).
+    fn key_index(
+        &mut self,
+        slot: usize,
+        key: &Val,
+        grown: bool,
+        length: ir::Value,
+    ) -> Result<(ir::Value, ir::Value), String> {
+        Ok(match (self.read(slot, key), grown) {
+            (Held::Number(number, super::kinds::RANK_NUMBER), _) if matches!(key, Val::Integer(_)) => {
+                code::integer_index(self.b, number, length)
+            }
             (Held::Number(number, super::kinds::RANK_INT32), true) => {
                 (number, code::in_bounds(self.b, number, length))
             }
@@ -591,16 +623,6 @@ impl Emitter<'_, '_> {
                 code::bounded_number_index(self.b, number, length)
             }
             _ => return Err("an element key of no number".into()),
-        };
-        Ok(ClosedPlans {
-            element_read: Some(ElementAt::Optional {
-                element: place(0, &element)?,
-                index,
-                present,
-                absent,
-                through: grown.then(|| self.grown_values(array)),
-            }),
-            ..ClosedPlans::default()
         })
     }
 
@@ -641,6 +663,7 @@ impl Emitter<'_, '_> {
                 widen,
                 through: grown.then_some(instruction.register_b()),
                 grow,
+                step: self.step_at(at),
             }),
             ..ClosedPlans::default()
         })
@@ -657,7 +680,7 @@ impl Emitter<'_, '_> {
         (site, shared): ((u32, u32), bool),
         element: &Val,
     ) -> Result<Option<closed::ElementGrow>, String> {
-        if !shared && trails::in_bounds(state, &self.kinds.relations[at], instruction.register_c(), site) {
+        if self.guarded(at) || (!shared && trails::in_bounds(state, &self.kinds.relations[at], instruction.register_c(), site)) {
             return Ok(None);
         }
         let array = kinds::register(state, instruction.register_b())?;

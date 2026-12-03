@@ -20,11 +20,18 @@ pub(super) enum Val {
     /// mask's `0..=k`, a sum or product no overflow reaches, an int32 a branch proved below another.
     Int(IntRange),
     Number,
-    /// A binary64 Number in the closed interval `[low, high]` of finite values, in the total order (`-0` below `+0`),
-    /// and whether `-0` is one of its members (the flag). It is a Number at run time, the same word; the bounds and the
-    /// flag only decide what a rounding answers (`builtins::rounding`). Made by `/` of an int32 range by a nonzero
-    /// constant: `-0` is a quotient only of `0` by a negative divisor.
-    Real(f64, f64, bool),
+    /// A binary64 Number in the closed interval `[low, high]`, in the total order (`-0` below `+0`), whether `-0` is one
+    /// of its members (the third flag), and whether NaN is one too (the fourth). An endpoint may be infinite: a
+    /// comparison's refinement of an unbounded Number keeps the other bound. It is a Number at run time, the same word;
+    /// the bounds and the flags decide what a rounding or a ToInt32 answers (`builtins`, `reals`). Made by `/` of an
+    /// int32 range by a nonzero constant (`-0` a quotient only of `0` by a negative divisor), by a constant, and by a
+    /// comparison's edge (`reals::narrow`).
+    Real(f64, f64, bool, bool),
+    /// A binary64 Number that is an integer in this range, within `IntRange::EXACT` (so every integer of it is exact):
+    /// the sum, difference or product of integers whose exact result stays there (`ops::number`), an index past int32.
+    /// Integral already, its element read tests the key by one conversion and the length's unsigned compare
+    /// (`closed_code::integer_index`), with no integrality test.
+    Integer(IntRange),
     Text(Rc<str>),
     Closure(u32),
     Process,
@@ -307,7 +314,17 @@ impl Val {
     pub(super) fn rank(&self) -> Option<u8> {
         match self {
             Self::Int(_) | Self::Wrapped(_) | Self::Length(_) | Self::Below(..) => Some(RANK_INT32),
-            Self::Number | Self::Real(..) => Some(RANK_NUMBER),
+            Self::Number | Self::Real(..) | Self::Integer(_) => Some(RANK_NUMBER),
+            _ => None,
+        }
+    }
+
+    /// The integers a kind holds as a value: an int32's range or an `Integer`'s (`None` for a kind that is no integer
+    /// value; a `Wrapped` residue is not one).
+    pub(super) fn integer(&self) -> Option<IntRange> {
+        match self {
+            Self::Integer(range) => Some(*range),
+            Self::Int(_) | Self::Below(..) | Self::Length(_) => self.range(),
             _ => None,
         }
     }
@@ -315,7 +332,7 @@ impl Val {
     /// A Number known to lie in `low..=high` (`Val::Real`), with `-0` among its members where `negative_zero` says;
     /// the caller orders the bounds (`total_min`, `total_max`).
     pub(super) fn real(low: f64, high: f64, negative_zero: bool) -> Self {
-        Self::Real(low, high, negative_zero)
+        Self::Real(low, high, negative_zero, false)
     }
 
     /// Whether it is a Number or `undefined` (an `Optional` or a `NumberOptional`, which a growing array's holes join):
@@ -606,15 +623,24 @@ impl Val {
             {
                 integers(left, right, widen)
             }
-            // Intervals join as their hull: a Number bounded by both (an int32 bounds as its own value).
-            (Self::Real(a, b, z), Self::Real(c, d, y)) => {
-                Self::real(total_min(*a, *c), total_max(*b, *d), *z || *y)
+            (left, right) if integer_hull(left, right, widen).is_some() => {
+                integer_hull(left, right, widen).unwrap_or(Self::Top)
             }
-            (Self::Real(a, b, z), Self::Int(r)) | (Self::Int(r), Self::Real(a, b, z)) => Self::real(
-                total_min(*a, r.min as f64),
-                total_max(*b, r.max as f64),
-                *z,
+            // Intervals join as their hull: a Number bounded by both (an int32 bounds as its own value).
+            (Self::Real(a, b, z, n), Self::Real(c, d, y, m)) => Self::Real(
+                total_min(*a, *c),
+                total_max(*b, *d),
+                *z || *y,
+                *n || *m,
             ),
+            (Self::Real(a, b, z, n), Self::Int(r)) | (Self::Int(r), Self::Real(a, b, z, n)) => {
+                Self::Real(
+                    total_min(*a, r.min as f64),
+                    total_max(*b, r.max as f64),
+                    *z,
+                    *n,
+                )
+            }
             (left, right) => match (left.objects(), right.objects(), left.rank(), right.rank()) {
                 (Some(a), Some(b), ..) => super::union::union(a, b),
                 (_, _, Some(a), Some(b)) => Self::of_rank(a.max(b)),
@@ -628,6 +654,18 @@ impl Val {
             },
         }
     }
+}
+
+/// The join of two integer values one of which is an `Integer`: their hull, widened as the int32 joins are, as an `Integer`
+/// while it stays within `IntRange::EXACT` (past it, a Number). `None` unless both are integers and one is an `Integer`.
+fn integer_hull(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
+    let integral = matches!(left, Val::Integer(_)) || matches!(right, Val::Integer(_));
+    let (a, b) = (left.integer()?, right.integer()?);
+    if !integral {
+        return None;
+    }
+    let hull = widen(a, b);
+    Some(if IntRange::EXACT.contains(hull) { Val::Integer(hull) } else { Val::Number })
 }
 
 /// The lesser of two binary64s in the total order, where `-0` is below `+0` (`f64::min` leaves the zeros' order open).
@@ -669,7 +707,12 @@ fn optional(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
 fn number_optional(left: &Val, right: &Val) -> Option<Val> {
     // A part's whether it may be absent, and whether it may be `null`; `None` for a kind that is no Number.
     let part = |kind: &Val| match kind {
-        Val::Number | Val::Real(..) | Val::Int(_) | Val::Below(..) | Val::Length(_) => Some((false, false)),
+        Val::Number
+        | Val::Real(..)
+        | Val::Integer(_)
+        | Val::Int(_)
+        | Val::Below(..)
+        | Val::Length(_) => Some((false, false)),
         Val::NumberOptional(null) | Val::Optional(_, null) => Some((true, *null)),
         Val::Undefined => Some((true, false)),
         Val::Null | Val::Nullish(None) => Some((true, true)),
@@ -1374,6 +1417,11 @@ fn solve(
             .map_err(|reason| format!("{reason} (function {index})"))?;
     }
     let loops = super::loop_access::summarize(&cx, function, code, &states);
+    if std::env::var("QK_DUMP").is_ok_and(|n| function.name.and_then(|a| cx.program.atoms.get(a as usize)).is_some_and(|x: &str| x == n)) {
+        for (pc, st) in states.iter().enumerate() {
+            if let Some(st) = st { eprintln!("DUMP pc {pc} {:?} regs={:?}", code[pc].op(), st.iter().enumerate().filter(|(_, v)| !matches!(v, Val::Undefined | Val::Unset)).map(|(i, v)| format!("r{i}={v:?}")).collect::<Vec<_>>()); }
+        }
+    }
     Ok(FunctionKinds {
         params: params.to_vec(),
         this: current.this.clone(),
@@ -1464,7 +1512,8 @@ pub(super) fn operand(cx: &Context<'_>, state: &[Val], operand: Operand) -> Resu
 pub(super) fn constant(program: &ResidualProgram, index: usize) -> Val {
     match program.constants.get(index) {
         Some(Constant::Number(number)) if is_int32(*number) => integer(*number),
-        Some(Constant::Number(_)) => Val::Number,
+        Some(Constant::Number(number)) if number.is_nan() => Val::Number,
+        Some(Constant::Number(number)) => Val::Real(*number, *number, number.is_sign_negative() && *number == 0.0, false),
         Some(Constant::String(text)) => Val::Text(text.clone()),
         Some(Constant::Undefined) => Val::Undefined,
         Some(Constant::Null) => Val::Null,
@@ -1691,6 +1740,7 @@ pub(super) fn present(kind: &Val) -> bool {
             | Val::Int(_)
             | Val::Number
             | Val::Real(..)
+            | Val::Integer(_)
             | Val::Text(_)
             | Val::Concat(_)
             | Val::Str

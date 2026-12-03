@@ -22,6 +22,10 @@ mod kinds;
 mod loop_access;
 #[path = "residual/loop_forms.rs"]
 mod loop_forms;
+mod loop_copy;
+mod loop_guard;
+mod loop_step;
+mod loop_version;
 #[path = "residual/lower.rs"]
 mod lower;
 #[path = "residual/memory.rs"]
@@ -31,6 +35,7 @@ mod object_emit;
 mod builtins;
 #[path = "residual/ops.rs"]
 mod ops;
+mod reals;
 #[path = "residual/print.rs"]
 mod print;
 mod register_emit;

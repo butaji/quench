@@ -16,4 +16,3 @@ var n = 34;
 var x = new Array(n * n), x0 = new Array(n * n);
 for (var q = 0; q < n * n; q++) { x[q] = 0; x0[q] = 1; }
 lin_solve(x, x0, 0.1, 0.5, 32, 32, 34, 2);
-console.log(x[35]);

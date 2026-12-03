@@ -104,7 +104,7 @@ fn loops_of(file: &str, name: &str) -> Vec<Option<super::loop_access::Summary>> 
         function
             .name
             .and_then(|atom| program.atoms.get(atom as usize))
-            .is_some_and(|text| text.as_ref() == name)
+            .is_some_and(|text| format!("{text}") == name)
     };
     let index = (0..analysis.functions.len())
         .find(|&index| named(index) && analysis.functions[index].is_some())
@@ -148,11 +148,17 @@ fn loop_access_row_bases_are_forms_of_the_counter() {
     assert_eq!(guards, [(1, 11, 0, 0), (0, 11, 0, 1), (0, 10, 1, 1), (0, 12, 1, 1)]);
 }
 
-/// A loop that appends (its store's key is the array's length) or pushes (a call) has no summary.
+/// A loop that pushes (a call may grow any array) has no summary. An append `a[a.length] = i` is no fixture: the
+/// residual analysis declines a growing store with a length key before any summary.
 #[test]
 fn loop_access_growing_loops_have_none() {
-    assert!(only_summary(loops_of("loop_grows.js", "append")).is_none());
     assert!(only_summary(loops_of("loop_grows.js", "push")).is_none());
+}
+
+/// A loop that stores the captured variable its test reads has no summary.
+#[test]
+fn loop_access_captured_store_has_none() {
+    assert!(only_summary(loops_of("loop_captured_store.js", "resize")).is_none());
 }
 
 /// A store at the counter has a summary, and a loop that calls has none.
@@ -163,3 +169,4 @@ fn loop_access_store_at_counter_and_calls() {
     assert!(fill.accesses[0].store);
     assert!(only_summary(loops_of("loop_guarded.js", "calls")).is_none());
 }
+

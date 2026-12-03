@@ -4,20 +4,23 @@
 //! accesses they cover need no per-access check. A call may grow any array, and a store whose key is no such form may grow
 //! its own, so either makes the loop have no summary.
 use super::kinds::{self, Context, Val};
-use super::loop_forms::{self, Body, Form};
+use super::loop_forms::{self, Body, Form, Forms};
 use oxc_ast::ast::BinaryOperator;
 use quench_runtime::bytecode::{
-    ControlFlowLayout, Function, Traits, ValueStep, WideInstruction,
+    ControlFlowLayout, Function, Op, Traits, ValueStep, WideInstruction,
 };
 
 /// The summary of each loop, by its head pc (`None` elsewhere, and where a loop has none).
 pub(super) type Table = Vec<Option<Summary>>;
 
-/// A loop's counter and its element accesses.
+/// A loop's counter and its element accesses, and the forms of its registers before each pc of the span (`forms`, from
+/// the head: `forms[pc - head]`).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Summary {
+    pub(super) latch: usize,
     pub(super) counter: Counter,
     pub(super) accesses: Vec<Access>,
+    pub(super) forms: Vec<Option<Forms>>,
 }
 
 /// The counter a loop head tests: its body runs while `register < bound` (`adjust` -1) or `register <= bound` (`adjust` 0),
@@ -27,6 +30,8 @@ pub(super) struct Counter {
     pub(super) register: u16,
     pub(super) bound: Bound,
     pub(super) adjust: i64,
+    /// The pc of the comparison that tests the counter: the head itself, or past the captured loads the head runs first.
+    pub(super) test: usize,
 }
 
 /// The value a counter's bound holds: a register the loop never writes, or a constant.
@@ -98,27 +103,32 @@ impl Summary {
 
     /// The guards of the accesses: one per array and key base, over the deltas those accesses use.
     pub(super) fn guards(&self) -> Vec<Guard> {
-        let mut guards: Vec<Guard> = Vec::new();
-        for access in &self.accesses {
-            let found = guards
-                .iter_mut()
-                .find(|guard| (guard.array, guard.base) == (access.array, access.base));
-            match found {
-                Some(guard) => {
-                    guard.low = guard.low.min(access.delta);
-                    guard.high = guard.high.max(access.delta);
-                }
-                None => guards.push(Guard {
-                    array: access.array,
-                    base: access.base,
-                    stride: access.stride,
-                    low: access.delta,
-                    high: access.delta,
-                }),
-            }
-        }
-        guards
+        guards_of(&self.accesses)
     }
+}
+
+/// The guards of `accesses`: one per array and key base, over the deltas those accesses use.
+pub(super) fn guards_of(accesses: &[Access]) -> Vec<Guard> {
+    let mut guards: Vec<Guard> = Vec::new();
+    for access in accesses {
+        let found = guards
+            .iter_mut()
+            .find(|guard| (guard.array, guard.base) == (access.array, access.base));
+        match found {
+            Some(guard) => {
+                guard.low = guard.low.min(access.delta);
+                guard.high = guard.high.max(access.delta);
+            }
+            None => guards.push(Guard {
+                array: access.array,
+                base: access.base,
+                stride: access.stride,
+                low: access.delta,
+                high: access.delta,
+            }),
+        }
+    }
+    guards
 }
 
 /// The summary of every loop of the function `cx` is in: `code` its instructions, `states` its kinds before each.
@@ -132,8 +142,13 @@ pub(super) fn summarize(
     for (head, latch) in loops(code) {
         table[head] = summary(cx, function, code, states, (head, latch));
         if quench_runtime::trace::Channel::AotLoops.on() {
-            let summary = table[head].as_ref().map_or_else(|| "none".into(), Summary::trace);
-            eprintln!("QUENCH_TRACE aot-loops: function {} loop {head}..={latch}: {summary}", cx.function);
+            let summary = table[head]
+                .as_ref()
+                .map_or_else(|| "none".into(), Summary::trace);
+            eprintln!(
+                "QUENCH_TRACE aot-loops: function {} loop {head}..={latch}: {summary}",
+                cx.function
+            );
         }
     }
     table
@@ -164,7 +179,7 @@ fn summary(
     states: &[Option<Vec<Val>>],
     (head, latch): (usize, usize),
 ) -> Option<Summary> {
-    if !enters_at_head(function, code, (head, latch)) {
+    if !enters_at_head(function, code, (head, latch)) || calls((head, latch), code) {
         return None;
     }
     let counter = counter(cx, code, states, (head, latch))?;
@@ -173,25 +188,48 @@ fn summary(
     if body.stride_of(counter.register) != Some(1) {
         return None;
     }
+    // A bound the head loads is one value over the loop (`counter`), so it need not be unchanged in the body.
     if let Bound::Register(bound) = counter.bound {
-        if body.stride_of(bound) != Some(0) {
+        if !loaded_by_head(code, (head, counter.test), bound) && body.stride_of(bound) != Some(0) {
             return None;
         }
     }
     let accesses = accesses(code, states, &body, latch)?;
-    Some(Summary { counter, accesses })
+    let forms = (head..=latch).map(|pc| body.at(pc).cloned()).collect();
+    Some(Summary {
+        latch,
+        counter,
+        accesses,
+        forms,
+    })
+}
+
+/// Whether the span calls: a call may run any code, which may shrink an array a guard counts on.
+fn calls((head, latch): (usize, usize), code: &[WideInstruction]) -> bool {
+    (head..=latch).any(|pc| code[pc].op().control_flow_layout() == ControlFlowLayout::Call)
+}
+
+/// Whether the counter's test reads `register` from a load the head runs before it (`counter`).
+fn loaded_by_head(code: &[WideInstruction], (head, test): (usize, usize), register: u16) -> bool {
+    (head..test).any(|pc| code[pc].result_register() == register)
 }
 
 /// Whether the span `head..=latch` is entered only at its head: no instruction outside it jumps into it past the head,
 /// no instruction in it jumps before the head, and no handler resumes in it or at the head.
-fn enters_at_head(function: &Function, code: &[WideInstruction], (head, latch): (usize, usize)) -> bool {
+fn enters_at_head(
+    function: &Function,
+    code: &[WideInstruction],
+    (head, latch): (usize, usize),
+) -> bool {
     let span = head..=latch;
     let jumps_in = code.iter().enumerate().any(|(pc, instruction)| {
         let successors = loop_forms::successors(pc, *instruction);
         if span.contains(&pc) {
             successors.iter().any(|next| *next < head)
         } else {
-            successors.iter().any(|next| (head + 1..=latch).contains(next))
+            successors
+                .iter()
+                .any(|next| (head + 1..=latch).contains(next))
         }
     });
     let handled = function
@@ -201,44 +239,88 @@ fn enters_at_head(function: &Function, code: &[WideInstruction], (head, latch): 
     !jumps_in && !handled
 }
 
-/// The counter of the loop: its head is a comparison that falls out of the loop when false, with the counter on the left of
-/// `<` or `<=` and a bound on the right that holds an int at the head.
+/// The counter of the loop: its test is the head, or follows the captured loads the head runs first (a bound that is a
+/// captured variable). The test falls out of the loop when false, with the counter on the left of `<` or `<=` and a bound
+/// on the right that holds an int at the test. A captured bound is one value over the loop only where no store writes a
+/// capture or a local in the span (`uncaptured`); the head's loads run in order, with no jump into them.
 fn counter(
     cx: &Context<'_>,
     code: &[WideInstruction],
     states: &[Option<Vec<Val>>],
     (head, latch): (usize, usize),
 ) -> Option<Counter> {
-    let test = code[head];
-    let exit = usize::try_from(test.jump_target()).ok()?;
-    let falls_in = head < latch && exit > latch;
-    if !falls_in || test.op().value_step() != Some(ValueStep::CompareJump) {
+    let test = (head..=latch).find(|&pc| code[pc].op() != Op::LoadCapture)?;
+    let instruction = code[test];
+    let exit = usize::try_from(instruction.jump_target()).ok()?;
+    let exits_past_latch = test < latch && exit > latch;
+    if !exits_past_latch
+        || instruction.op().value_step() != Some(ValueStep::CompareJump)
+        || instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump
+    {
         return None;
     }
-    if test.op().control_flow_layout() != ControlFlowLayout::ConditionalJump {
+    let adjust = comparison_adjust(instruction.binary_operator_field())?;
+    let register = instruction.operand_b().register_index()?;
+    if loaded_by_head(code, (head, test), register) || !in_order((head, latch), test, code) {
         return None;
     }
-    let adjust = if test.binary_operator() == BinaryOperator::LessThan as u32 {
-        -1
-    } else if test.binary_operator() == BinaryOperator::LessEqualThan as u32 {
-        0
-    } else {
+    // The head's captured loads run once, at the guard: a capture they read must hold over the span.
+    if test > head && !uncaptured((head, latch), code) {
         return None;
-    };
-    let register = test.operand_b().register_index()?;
-    let state = states.get(head)?.as_deref()?;
+    }
+    let state = states.get(test)?.as_deref()?;
     state.get(usize::from(register))?.range()?;
-    let bound = match test.operand_c().register_index() {
-        Some(bound) => {
-            state.get(usize::from(bound))?.range()?;
-            Bound::Register(bound)
-        }
-        None => Bound::Constant(singleton(&kinds::operand(cx, state, test.operand_c()).ok()?)?),
-    };
+    let bound = bound_of(cx, code, state, test)?;
     Some(Counter {
         register,
         bound,
         adjust,
+        test,
+    })
+}
+
+/// What a comparison's operator makes of its bound: `<` holds the counter below it (-1), `<=` at most it (0).
+fn comparison_adjust(operator: u32) -> Option<i64> {
+    if operator == BinaryOperator::LessThan as u32 {
+        Some(-1)
+    } else if operator == BinaryOperator::LessEqualThan as u32 {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+/// The bound a test compares the counter with: a constant, or a register that holds an int at the test.
+fn bound_of(
+    cx: &Context<'_>,
+    code: &[WideInstruction],
+    state: &[Val],
+    test: usize,
+) -> Option<Bound> {
+    let operand = code[test].operand_c();
+    let Some(bound) = operand.register_index() else {
+        return Some(Bound::Constant(singleton(
+            &kinds::operand(cx, state, operand).ok()?,
+        )?));
+    };
+    state.get(usize::from(bound))?.range()?;
+    Some(Bound::Register(bound))
+}
+
+/// Whether the head's loads before `test` run in order: no instruction of the span jumps into them past their first.
+fn in_order((head, latch): (usize, usize), test: usize, code: &[WideInstruction]) -> bool {
+    (head..=latch).all(|pc| {
+        loop_forms::successors(pc, code[pc])
+            .iter()
+            .all(|&next| !(head + 1..=test).contains(&next) || (next == pc + 1 && pc < test))
+    })
+}
+
+/// Whether no instruction of the span stores a capture or a local, so a captured value it reads is the same throughout.
+fn uncaptured((head, latch): (usize, usize), code: &[WideInstruction]) -> bool {
+    (head..=latch).all(|pc| {
+        let traits = code[pc].op().traits();
+        !traits.has(Traits::CAPTURE_STORE) && !traits.has(Traits::STORES_LOCAL_SLOT)
     })
 }
 
@@ -284,7 +366,10 @@ fn access(
     let state = states.get(pc)?.as_deref()?;
     let array = instruction.register_b();
     let key = instruction.operand_c().register_index()?;
-    if !matches!(state.get(usize::from(array)), Some(Val::Array(..) | Val::Arrays(_))) {
+    if !matches!(
+        state.get(usize::from(array)),
+        Some(Val::Array(..) | Val::Arrays(_))
+    ) {
         return None;
     }
     state.get(usize::from(key))?.range()?;

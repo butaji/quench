@@ -61,7 +61,7 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     }
     for argument in arguments {
         match argument {
-            Val::Number | Val::Real(..) | Val::Int(_) => {}
+            Val::Number | Val::Real(..) | Val::Integer(_) | Val::Int(_) => {}
             other => return Err(format!("a Math row of {other:?}")),
         }
     }
@@ -81,7 +81,11 @@ fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
         (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Int(range)) => {
             return Some(Val::Int(*range));
         }
-        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Real(low, high, zero)) => {
+        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Real(low, high, zero, nan)) => {
+            // A NaN member rounds to NaN, and an infinite end has no integer to round to.
+            if *nan || !low.is_finite() || !high.is_finite() {
+                return None;
+            }
             (*low, *high, *zero)
         }
         _ => return None,

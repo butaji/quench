@@ -124,6 +124,18 @@ pub fn bounded_number_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, l
     (builder.ins().select(present, index, zero), present)
 }
 
+/// A Number `key` that is an integer within `IntRange::EXACT` (`Val::Integer`), against an array of `length` words: the int32
+/// index it reads at (`key` where it lies in `0..length`, else 0, valid where `present`) and whether it lies there. The
+/// conversion is the key's exact value (no NaN, no fraction), so one unsigned compare of the 64-bit value tests the bounds.
+pub fn integer_index(builder: &mut FunctionBuilder<'_>, key: ir::Value, length: ir::Value) -> (ir::Value, ir::Value) {
+    let wide = builder.ins().fcvt_to_sint_sat(ir::types::I64, key);
+    let bound = builder.ins().uextend(ir::types::I64, length);
+    let within = builder.ins().icmp(IntCC::UnsignedLessThan, wide, bound);
+    let index = builder.ins().ireduce(ir::types::I32, wide);
+    let zero = builder.ins().iconst(ir::types::I32, 0);
+    (builder.ins().select(within, index, zero), within)
+}
+
 /// Goes to `below` where the int32 `index` is less than the int32 `bound` (signed), else to `past`.
 pub fn branch_below(
     builder: &mut FunctionBuilder<'_>,
@@ -143,6 +155,53 @@ pub fn incremented(builder: &mut FunctionBuilder<'_>, value: ir::Value) -> ir::V
 
 pub fn sign_extended(builder: &mut FunctionBuilder<'_>, int32: ir::Value) -> ir::Value {
     builder.ins().sextend(ir::types::I64, int32)
+}
+
+/// The int64 `value` plus `by`.
+pub fn offset(builder: &mut FunctionBuilder<'_>, value: ir::Value, by: i64) -> ir::Value {
+    builder.ins().iadd_imm_s(value, by)
+}
+
+/// The int64 `first` less `second`.
+pub fn difference(builder: &mut FunctionBuilder<'_>, first: ir::Value, second: ir::Value) -> ir::Value {
+    builder.ins().isub(first, second)
+}
+
+/// The int64 `value` times `by`.
+pub fn scaled(builder: &mut FunctionBuilder<'_>, value: ir::Value, by: i64) -> ir::Value {
+    builder.ins().imul_imm_s(value, by)
+}
+
+/// The int64 `first` plus `second`.
+pub fn sum(builder: &mut FunctionBuilder<'_>, first: ir::Value, second: ir::Value) -> ir::Value {
+    builder.ins().iadd(first, second)
+}
+
+/// The int32 low word of the int64 `wide`, which holds an int32 by its fact.
+pub fn truncated(builder: &mut FunctionBuilder<'_>, wide: ir::Value) -> ir::Value {
+    builder.ins().ireduce(ir::types::I32, wide)
+}
+
+/// The int64 tests `first` and `second` both hold (each is 0 or 1).
+pub fn conjoin(builder: &mut FunctionBuilder<'_>, first: ir::Value, second: ir::Value) -> ir::Value {
+    builder.ins().band(first, second)
+}
+
+/// Whether every key `base + low` and `base + reach + high` lies in `0..length` (int64 words, signed): the entry
+/// guard of an access whose key advances by `reach` over the loop's iterations (`reach` 0 where it does not).
+pub fn keys_within(
+    builder: &mut FunctionBuilder<'_>,
+    base: ir::Value,
+    reach: ir::Value,
+    (low, high): (i64, i64),
+    length: ir::Value,
+) -> ir::Value {
+    let first = builder.ins().iadd_imm_s(base, low);
+    let far = builder.ins().iadd(base, reach);
+    let far = builder.ins().iadd_imm_s(far, high);
+    let from_start = builder.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, first, 0);
+    let before_end = builder.ins().icmp(IntCC::SignedLessThan, far, length);
+    builder.ins().band(from_start, before_end)
 }
 
 /// Goes to `block` with `arguments`.
