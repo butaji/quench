@@ -955,7 +955,7 @@
             <div class="tile">
                 <h2>AOT to a native binary</h2>
                 <!-- daily:aot -->
-                <p>A program that reads no input becomes a static executable with no engine and no C library that replays its build-time output (<code>console.log(1)</code>: 9,160 bytes); that is replay, not compiled code. Programs that read input compile to a residual image specialized over the whole program. On three primitive kernels its instruction counts reach <code>cc -O2</code> level, but these are not wins yet: AOT is 100% from rows (1 December 2026); other tiers and hot-path checks are pending. The target for every program is <b>under 1 MB and 1 ms to start</b>.</p>
+                <p>A program that reads no input becomes a static executable with no engine and no C library that replays its build-time output (<code>console.log(1)</code>: 9,160 bytes); that is replay, not compiled code. Programs that read input compile to a residual image specialized over the whole program, and <code>quench compile</code> now refuses any image that is not pure (no hand-written lowering). Two full V8 v7 benchmarks compile that way, with output matching Node: on 3 December 2026 richards ran at 0.91 to 0.94x the score of the same program in C (<code>cc -O2</code>) and navier-stokes at 0.84x, with lower peak memory than C (1.8 vs 2.9 MB). These are measurements, not wins: the JIT tiers and hot-path checks are not pure yet. The target for every program is <b>under 1 MB and 1 ms to start</b>.</p>
                 <!-- /daily:aot -->
                 <p class="fine"><a class="tlink" href="/compile-javascript-to-native-executable/">How Quench AOT works →</a></p>
             </div>
@@ -1084,13 +1084,13 @@
             <div class="tile">
                 <h2>Follow the build</h2>
                 <ul>
-                    <!-- daily:latest --><li><a class="tlink" href="/blog/progress-2026-12-01-aot-emits-only-staged-rows/">Daily progress, 1 December 2026: the AOT compiler can no longer emit a hand-written instruction</a></li><!-- /daily:latest -->
+                    <!-- daily:latest --><li><a class="tlink" href="/blog/progress-2026-12-03-v8-benchmarks-as-pure-aot-images/">Daily progress, 2 to 3 December 2026: two V8 v7 benchmarks compile to pure AOT images, measured against C</a></li><!-- /daily:latest -->
                     <li><a class="tlink" href="/blog/hello-world-in-4896-bytes/">Hello world in 4,896 bytes: AOT as the JIT run at build time</a></li>
                     <li><a class="tlink" href="/blog/chasing-a-sub-megabyte-readline-binary/">Chasing a sub-megabyte readline binary</a></li>
                     <li><a class="tlink" href="/blog/where-quench-stands/">Where Quench stands: JetStream 3 with the JIT off</a></li>
                     <li><a class="tlink" href="/blog/an-instruction-budget-for-every-operation/">3 × C + 6: an instruction budget for every operation</a></li>
                                         <li><a class="tlink" href="/benchmarks/">All benchmarks, dated, with weak spots</a></li>
-                    <li><a class="tlink" href="/blog/"><!-- daily:count -->All 28 posts<!-- /daily:count --></a> · <a class="tlink" href="/blog/feed.xml">feed</a></li>
+                    <li><a class="tlink" href="/blog/"><!-- daily:count -->All 29 posts<!-- /daily:count --></a> · <a class="tlink" href="/blog/feed.xml">feed</a></li>
                 </ul>
             </div>
         </section>
@@ -1200,7 +1200,7 @@
       "@type": "CreativeWork",
       "url": "https://github.com/butaji/quench#quick-start"
     },
-    "dateModified": "2026-12-01"
+    "dateModified": "2026-12-03"
   },
   {
     "@context": "https://schema.org",

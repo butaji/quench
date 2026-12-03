@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Progress, 2 to 3 December 2026: two V8 v7 benchmarks compile to pure AOT images, measured against C · Quench blog</title>
+<meta name="description" content="Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust, covering two days. richards and navier-stokes from V8 v7 now compile to residual AOT images with no hand-written lowering, and their output matches Node. Against the same programs in C, richards scores 0.91 to 0.94x and navier-stokes 0.84x. quench compile now refuses any image that is not pure." />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+<meta name="theme-color" content="#EF5102" />
+<link rel="canonical" href="https://quench.run/blog/progress-2026-12-03-v8-benchmarks-as-pure-aot-images/" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111716'/%3E%3Ctext x='8' y='46' font-family='Arial,sans-serif' font-weight='700' font-size='44' fill='%23EDEDED'%3EQ%3C/text%3E%3Ccircle cx='50' cy='42' r='6' fill='%23EF5102'/%3E%3C/svg%3E" />
+<link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
+<meta property="og:site_name" content="Quench" />
+<meta property="og:url" content="https://quench.run/blog/progress-2026-12-03-v8-benchmarks-as-pure-aot-images/" />
+<meta property="og:title" content="Progress, 2 to 3 December 2026: two V8 v7 benchmarks compile to pure AOT images, measured against C · Quench blog" />
+<meta property="og:description" content="Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust, covering two days. richards and navier-stokes from V8 v7 now compile to residual AOT images with no hand-written lowering, and their output matches Node. Against the same programs in C, richards scores 0.91 to 0.94x and navier-stokes 0.84x. quench compile now refuses any image that is not pure." />
+<meta property="og:image" content="https://quench.run/og.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta property="og:type" content="article" />
+<meta property="article:published_time" content="2026-12-03" />
+<link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
+<link rel="stylesheet" href="/blog/blog.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Progress, 2 to 3 December 2026: two V8 v7 benchmarks compile to pure AOT images, measured against C", "description": "Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust, covering two days. richards and navier-stokes from V8 v7 now compile to residual AOT images with no hand-written lowering, and their output matches Node. Against the same programs in C, richards scores 0.91 to 0.94x and navier-stokes 0.84x. quench compile now refuses any image that is not pure.", "datePublished": "2026-12-03", "dateModified": "2026-12-03", "url": "https://quench.run/blog/progress-2026-12-03-v8-benchmarks-as-pure-aot-images/", "image": "https://quench.run/og.png", "author": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}, "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}, "mainEntityOfPage": "https://quench.run/blog/progress-2026-12-03-v8-benchmarks-as-pure-aot-images/", "keywords": "compile JavaScript to native code, JavaScript AOT vs C, V8 v7 richards, navier-stokes benchmark, loop versioning, bounds check elimination, TypeScript runtime in Rust, Quench progress"}</script>
+</head>
+<body>
+<div class="wrap">
+<header class="topbar">
+<a class="brand" href="/" aria-label="Quench home">Quench<span>.</span></a>
+<nav class="badges" aria-label="Links">
+<a class="badge" href="/blog/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10.5L20 7.5V21H5V3zm2 2v14h11V8.5h-3.5V5H7zm2 6h7v1.6H9V11zm0 3.2h7v1.6H9v-1.6zM9 7.8h3.5v1.6H9V7.8z"/></svg>Blog</a>
+<a class="badge" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>GitHub</a>
+</nav>
+</header>
+<main>
+<article>
+<header class="frame hero">
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>DAILY PROGRESS</span><span>2-3 DEC 2026</span></div></div>
+<div class="tile title">
+<p class="mono meta"><a href="/blog/">blog</a> / <time datetime="2026-12-03">3 December 2026</time> · 4 min read · progress</p>
+<h1>Progress, 2 to 3 December 2026: two V8 v7 benchmarks compile to pure AOT images, measured against C</h1>
+<p class="lead">Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust, covering two days. richards and navier-stokes from V8 v7 now compile to residual AOT images with no hand-written lowering, and their output matches Node. Against the same programs in C, richards scores 0.91 to 0.94x and navier-stokes 0.84x. quench compile now refuses any image that is not pure.</p>
+</div>
+<div class="tile metal" aria-hidden="true"></div>
+</header>
+<div class="frame"><div class="tile prose">
+<p>This post covers two days, 1 December 09:13 UTC to 3 December 12:29 UTC: 53 commits on the main line. Yesterday's scheduled post did not run, so it is folded in here. Numbers are measured and name their commit. A result is called a win only when every tier is a pure projection of the staged rows, hot-path checks are 0, and the count is measured on the same binary; nothing below claims that.</p>
+<h2 id="real-benchmarks-not-just-kernels">Real benchmarks, not just kernels</h2>
+<p>Until now the residual AOT compiler was measured on small primitive kernels. Over these two days it took on two full V8 v7 benchmarks, richards and navier-stokes, and compiled both to <b>pure residual images</b>: every instruction comes from a staged row or a fold of a build-time fact, with no hand-written lowering. Both programs print exactly what Node prints (navier-stokes' 60-frame checksum is 61954.64812788208 in both).</p>
+<p>The comparison bar is the same program written in C and built with <code>cc -O2</code>, on one 4-core x86-64 machine:</p>
+<div class="table-scroll"><table><thead><tr><th>benchmark</th><th>AOT score vs C</th><th>instructions per run</th><th>peak RSS</th><th>commit</th></tr></thead><tbody><tr><td>richards</td><td>0.91 to 0.94x</td><td>483,718 (C 320,345)</td><td></td><td><code>639a1273fb</code></td></tr><tr><td>navier-stokes</td><td>0.84x (28.9K vs 34.6K)</td><td>1.86 B total, was 2.87 B</td><td>1.8 MB (C 2.9 MB)</td><td><code>7d999c7616</code>, <code>959534b508</code></td></tr></tbody></table></div>
+<figure class="fig"><div class="fig-scroll"><svg viewBox="0 0 720 154" width="720" height="154" role="img" aria-label="AOT score as a fraction of the C version (1.0 = equal, higher is better)" xmlns="http://www.w3.org/2000/svg"><title>AOT score as a fraction of the C version (1.0 = equal, higher is better)</title><text x="210" y="21" text-anchor="end" font-size="13" font-family="'JetBrains Mono',ui-monospace,monospace" fill="#1C1C1E">richards, 1 Dec</text><rect x="220" y="6" width="291.1" height="20" rx="4" fill="#A9A9A9"/><text x="519.1" y="21" font-size="13" font-family="'JetBrains Mono',ui-monospace,monospace" font-weight="700" fill="#1C1C1E">0.71x</text><text x="210" y="51" text-anchor="end" font-size="13" font-family="'JetBrains Mono',ui-monospace,monospace" fill="#1C1C1E">richards, 3 Dec</text><rect x="220" y="36" width="381.3" height="20" rx="4" fill="#EF5102"/><text x="609.3" y="51" font-size="13" font-family="'JetBrains Mono',ui-monospace,monospace" font-weight="700" fill="#1C1C1E">0.93x</text><text x="210" y="81" text-anchor="end" font-size="13" font-family="'JetBrains Mono',ui-monospace,monospace" fill="#1C1C1E">navier, before versioning</text><rect x="220" y="66" width="246.0" height="20" rx="4" fill="#A9A9A9"/><text x="474.0" y="81" font-size="13" font-family="'JetBrains Mono',ui-monospace,monospace" font-weight="700" fill="#1C1C1E">0.6x</text><text x="210" y="111" text-anchor="end" font-size="13" font-family="'JetBrains Mono',ui-monospace,monospace" fill="#1C1C1E">navier, 3 Dec</text><rect x="220" y="96" width="344.4" height="20" rx="4" fill="#EF5102"/><text x="572.4" y="111" font-size="13" font-family="'JetBrains Mono',ui-monospace,monospace" font-weight="700" fill="#1C1C1E">0.84x</text><line x1="630.0" y1="0" x2="630.0" y2="126" stroke="#EF5102" stroke-width="2" stroke-dasharray="5 4"/><text x="630.0" y="144" text-anchor="middle" font-size="12" font-family="'JetBrains Mono',ui-monospace,monospace" fill="#EF5102">C, cc -O2</text></svg></div><figcaption>Board runs on one machine; richards' latest is within host noise of 0.91 to 0.94x, shown as 0.93. The interpreter and JIT tiers are not part of this comparison.</figcaption></figure>
+<p>Neither is at C yet, and richards still runs about 1.5 times C's instructions. But these are whole benchmarks, not kernels, compiled without a line of hand-written code generation.</p>
+<h2 id="how-the-gap-closed">How the gap closed</h2>
+<p><b>richards, 0.71x to about 0.93x of C.</b> Calls in return position are inlined after asking the callee's facts. <code>this.field</code> values stay in a variable until a call or a store to that field could change them. A boolean that only feeds the next branch branches in place instead of being materialized. <code>Math.floor</code>, <code>abs</code>, <code>sqrt</code>, <code>min</code>, <code>max</code> and friends now run the engine's own unboxed math rows (37 edge cases, <code>-0</code>, <code>NaN</code> and infinities among them, match Node). The bare image shrank from 29.4 to 25.6 KB.</p>
+<p><b>navier-stokes, 0.60x to 0.84x of C.</b> The solver's inner loops index arrays in ways a per-access check cannot prove safe. <b>Loop versioning</b> fixes that the way a C compiler would: at loop entry one guard tests that every array access the loop makes stays in bounds, and branches to a fast copy with no bounds checks and no growth path, or to the unchanged checked copy. Total instructions fell 35%, and the inner solve from 42.6 to 25.8 instructions per cell (C is about 10). A growing-array fix made <code>new Array(n)</code> reserve once instead of doubling per element, so peak memory fell from 5.4 to 1.8 MB, below C's 2.9 MB.</p>
+<h2 id="pure-or-nothing">Pure or nothing</h2>
+<p><code>quench compile</code> now has a single gate. A program compiles to a whole-program replay image or to a pure residual image, or the compile fails with the reason (the residual compiler's decline text, or the hand-lowered opcodes it would have needed) and writes no file. The old engine image is still available, but only when asked for explicitly with <code>--engine-fallback</code>. A benchmark board gate marks any engine fallback as a failure.</p>
+<p>New measurement tools came with it: 19 primitive kernels (P0 to P18, including the algorithmic cores of crypto, raytrace and earley-boyer), each with a C twin, a map from each V8 v7 benchmark to its primitives, and a per-run breakdown of an AOT image's instructions against its C analogue by primitive.</p>
+<h2 id="measured">Measured</h2>
+<p>No new V8 v7 sweep across the interpreter and JIT tiers was published in these two days. The latest is still <code>c33c6c44e3</code>: with the JIT off, 1.37x the best of Node and Bun at 0.43x the memory; with the JITs on, 0.08x the score at 0.36x the memory. The target in every mode is 1.5x the score at 0.5x the memory. The tier-order list still has 26 entries.</p>
+<h2 id="next">Next</h2>
+<p>Bring the other six V8 v7 benchmarks into pure residual images, starting with the ones whose primitives already compile. Close richards' remaining 1.5x instruction gap to C. Carry the same facts back into the JIT tiers.</p>
+<p>Quench is open source under the MIT license: <a href="https://github.com/butaji/quench">github.com/butaji/quench</a>.</p>
+</div></div>
+</article>
+<nav class="frame cols-2" aria-label="More posts"><a class="tile navt" href="/blog/progress-2026-12-01-aot-emits-only-staged-rows/"><span class="mono">← earlier · 1 December 2026</span><b>Progress, 1 December 2026: the AOT compiler can no longer emit a hand-written instruction</b></a><a class="tile navt right" href="/blog/"><span class="mono">that is the latest →</span><b>All posts</b></a></nav>
+<section class="frame cols-3 cta-frame" aria-label="Get involved">
+<div class="tile orange"><h2>Try it</h2><p>Quench builds from source with Cargo and runs TypeScript, JavaScript and WebAssembly.</p><a class="btn" href="/#start">Build and run</a></div>
+<div class="tile"><h2>Work on it</h2><p>Interpreter, JIT, AOT, GC, Node APIs. Every claim on this blog has a measurement you can rerun.</p><a class="btn" href="/#contribute">Where to start</a></div>
+<div class="tile"><h2>Follow it</h2><p>New posts land here as the engine moves. Star the repository or subscribe to the feed.</p><a class="btn" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>Star on GitHub</a> <a class="btn ghost" href="/blog/feed.xml"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4a16 16 0 0116 16h-3A13 13 0 004 7V4zm0 6a10 10 0 0110 10h-3a7 7 0 00-7-7v-3zm2.2 6.6a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4z"/></svg>Feed</a></div>
+</section>
+</main>
+<footer class="foot">Quench · MIT licensed · <a href="/">home</a> · <a href="/blog/">blog</a> · <a href="/blog/feed.xml">feed</a> · <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></footer>
+</div>
+</body>
+</html>
