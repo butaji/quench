@@ -397,6 +397,21 @@ impl Emitter<'_, '_> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<ClosedPlans, String> {
+        // TEMP-TRACE
+        let plan = self.element_plan_inner(at, state, instruction)?;
+        if std::env::var("QK_TRACE").is_ok() {
+            let cx = self.context();
+            eprintln!("ELEM at={at} op={:?} b={:?} c={:?} read={:?}", instruction.op(), kinds::operand(&cx, state, instruction.operand_b()), kinds::operand(&cx, state, instruction.operand_c()), plan.element_read);
+        }
+        Ok(plan)
+    }
+
+    fn element_plan_inner(
+        &mut self,
+        at: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<ClosedPlans, String> {
         if instruction.op().stores_element() {
             return self.element_store_plan(at, state, instruction);
         }
