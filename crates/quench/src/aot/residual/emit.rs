@@ -233,6 +233,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     // Delete by: the emit projection of the staged row, through the emit driver (compiled/emit_machine), should choose the path.
     pub(super) fn instruction(&mut self, pc: usize) -> Result<(), String> {
         self.at = pc;
+        self.vars.steps = self.step_reads(pc);
         let state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
         if let Some(handler) = self.handler(pc) {
@@ -307,6 +308,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     fn enter(&mut self, after: &[Val], from: Option<usize>, to: usize) -> Result<(), String> {
         let block = self.edge_block(from, to);
         self.convert(after, to)?;
+        self.exit_steps(from, to)?;
         if let Some(block) = block {
             code::jump(self.b, block, &[]);
         }

@@ -1,7 +1,8 @@
 //! The guard of a versioned loop (`loop_copy`): the block every outside entry into the head reaches. It runs the head's
-//! captured loads in order, then tests each guard (`loop_access::guards_of`) from the entry values: the counter's and the
-//! base's values there, the bound's last value (`bound + adjust`), and the array's length. A guard holds over every
-//! iteration, so the fast copy needs no test per access; where one fails, the checked copy runs.
+//! captured loads in order (`emit_guard_loads`, before the fast copy), then tests each guard (`loop_access::guards_of`)
+//! from the entry values: the counter's and the base's values there, the bound's last value (`bound + adjust`), and the
+//! array's length. A guard holds over every iteration, so the fast copy needs no test per access; where one fails, the
+//! checked copy runs.
 use super::emit::{Emitter, Held};
 use super::heap;
 use super::kinds::{RANK_INT32, Val};
@@ -9,21 +10,27 @@ use super::loop_access::Bound;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 
 impl Emitter<'_, '_> {
-    /// Emits the guard of the copy `copy`: the head's loads, the test, and the branch to the fast or checked head.
-    pub(super) fn emit_guard(&mut self, copy: usize) -> Result<(), String> {
-        let guard = self.copies[copy].guard;
+    /// Emits the head's captured loads of the copy `copy`, in its guard block.
+    pub(super) fn emit_guard_loads(&mut self, copy: usize) -> Result<(), String> {
         let (head, test) = (
             self.copies[copy].version.head,
             self.copies[copy].version.counter.test,
         );
+        for pc in head..test {
+            self.instruction(pc)?;
+        }
+        Ok(())
+    }
+
+    /// Emits the test of the copy `copy`'s guard and the branch to the fast or checked head, in its guard block.
+    pub(super) fn emit_guard(&mut self, copy: usize) -> Result<(), String> {
+        let guard = self.copies[copy].guard;
+        let head = self.copies[copy].version.head;
         let fast = self.copies[copy]
             .entry()
             .ok_or("a loop head no fast block reaches")?;
         let checked = self.blocks[head].ok_or("a loop head no block reaches")?;
         self.b.switch_to_block(guard);
-        for pc in head..test {
-            self.instruction(pc)?;
-        }
         let holds = self.guard_holds(copy)?;
         code::branch(self.b, holds, fast, checked);
         Ok(())

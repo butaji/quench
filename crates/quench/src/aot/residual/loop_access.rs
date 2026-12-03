@@ -4,7 +4,7 @@
 //! accesses they cover need no per-access check. A call may grow any array, and a store whose key is no such form may grow
 //! its own, so either makes the loop have no summary.
 use super::kinds::{self, Context, Val};
-use super::loop_forms::{self, Body, Form};
+use super::loop_forms::{self, Body, Form, Forms};
 use oxc_ast::ast::BinaryOperator;
 use quench_runtime::bytecode::{
     ControlFlowLayout, Function, Op, Traits, ValueStep, WideInstruction,
@@ -13,12 +13,14 @@ use quench_runtime::bytecode::{
 /// The summary of each loop, by its head pc (`None` elsewhere, and where a loop has none).
 pub(super) type Table = Vec<Option<Summary>>;
 
-/// A loop's counter and its element accesses.
+/// A loop's counter and its element accesses, and the forms of its registers before each pc of the span (`forms`, from
+/// the head: `forms[pc - head]`).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Summary {
     pub(super) latch: usize,
     pub(super) counter: Counter,
     pub(super) accesses: Vec<Access>,
+    pub(super) forms: Vec<Option<Forms>>,
 }
 
 /// The counter a loop head tests: its body runs while `register < bound` (`adjust` -1) or `register <= bound` (`adjust` 0),
@@ -193,10 +195,12 @@ fn summary(
         }
     }
     let accesses = accesses(code, states, &body, latch)?;
+    let forms = (head..=latch).map(|pc| body.at(pc).cloned()).collect();
     Some(Summary {
         latch,
         counter,
         accesses,
+        forms,
     })
 }
 

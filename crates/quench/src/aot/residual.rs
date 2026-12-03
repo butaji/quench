@@ -24,6 +24,7 @@ mod loop_access;
 mod loop_forms;
 mod loop_copy;
 mod loop_guard;
+mod loop_step;
 mod loop_version;
 #[path = "residual/lower.rs"]
 mod lower;

@@ -139,6 +139,11 @@ pub enum ElementAt {
         element: staged::sealed::Place,
     },
     Known(ir::Value, Rep),
+    /// The element a covered access of a fast loop copy reads at its stepped address (`StepAt`), at `element`.
+    Stepped {
+        step: StepAt,
+        element: staged::sealed::Place,
+    },
     /// The element at a key that is an int32 in the literal's bounds or absent (`undefined` or `null`, which name no
     /// element, so the read is `undefined`): the word at `index` (the key's int32, 0 where it is absent, which every
     /// literal of a word holds; a growing array's unclamped, read only where `present` holds), and `absent`, the word
@@ -212,6 +217,17 @@ pub struct ElementStore {
     pub through: Option<Register>,
     /// The growth a key past the array's length needs, checked at the store after its value is computed.
     pub grow: Option<ElementGrow>,
+    /// A covered store the fast copy addresses from its counter (`StepAt`): no key, no growth, no `through`.
+    pub step: Option<StepAt>,
+}
+
+/// A covered access the fast copy addresses from its loop counter: `address` is the array's elements advanced by the
+/// key's entry offset (in bytes), and the key is `address` plus the counter register `index`'s int32 scaled by the element
+/// size, so the access needs no key register of its own.
+#[derive(Debug, Clone, Copy)]
+pub struct StepAt {
+    pub address: ir::Value,
+    pub index: Register,
 }
 
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
@@ -303,6 +319,7 @@ impl ClosedPlans {
                 ElementAt::Sealed(place)
                 | ElementAt::Indexed(place)
                 | ElementAt::Through { element: place, .. }
+                | ElementAt::Stepped { element: place, .. }
                 | ElementAt::Optional { element: place, .. },
             ) => {
                 return Some((word, held_rep(place.held)));
@@ -418,6 +435,22 @@ impl<H: Homes> ClosedFrame<'_, H> {
                 stage.constant(0)
             }
         }
+    }
+
+    /// Stores `word` at the element of a stepped access: its address is `step`'s, at the int32 `step.index`.
+    fn stepped_store(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        step: StepAt,
+        place: staged::sealed::Place,
+        word: ir::Value,
+    ) -> Option<ir::Value> {
+        let (index, Rep::Int32) = self.operand(stage, Operand::register(step.index))? else {
+            return None;
+        };
+        let address = staged::sealed::element_signed(stage, step.address, index);
+        staged::sealed::write(stage, address, place, word);
+        Some(word)
     }
 }
 
@@ -796,6 +829,13 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 let address = staged::sealed::element(stage, array, index);
                 Some(staged::sealed::read(stage, address, place))
             }
+            ElementAt::Stepped { step, element } => {
+                let (index, Rep::Int32) = self.operand(stage, Operand::register(step.index))? else {
+                    return None;
+                };
+                let address = staged::sealed::element_signed(stage, step.address, index);
+                Some(staged::sealed::read(stage, address, element))
+            }
             ElementAt::Optional {
                 element,
                 index,
@@ -827,14 +867,17 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<ir::Value> {
         let store = self.plans.element_store?;
         let array = self.word(stage, base);
-        let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
-            return None;
-        };
         let (word, _) = self.operand(stage, Operand::register(value))?;
         let word = if store.widen {
             stage.i32_to_f64(word)
         } else {
             word
+        };
+        if let Some(step) = store.step {
+            return self.stepped_store(stage, step, store.place, word);
+        }
+        let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
+            return None;
         };
         match store.grow {
             Some(grow) => store_past_length(stage, self.homes, grow, index, store.place, word),

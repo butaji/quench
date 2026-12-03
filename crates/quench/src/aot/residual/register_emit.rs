@@ -44,6 +44,33 @@ fn binary_operator_of(instruction: WideInstruction) -> Option<u32> {
     }
 }
 
+/// The value of a register a fast copy reads at its stepped value (`loop_step::StepRead`): the counter's int32 plus the
+/// register's offset from it at this read. An int kind only, so the value is the register's int32 whole.
+fn stepped_read(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, kind: &Val) -> Option<Held> {
+    if !matches!(kind, Val::Int(_)) {
+        return None;
+    }
+    let step = *vars.steps.iter().find(|step| usize::from(step.slot) == slot)?;
+    Some(Held::Number(counter_offset(b, vars, step.counter, step.rel, step.adjust), RANK_INT32))
+}
+
+/// The int32 `counter` (read here) plus `rel` (an int64) plus `adjust`: the value of a stepped register (`loop_step`),
+/// which is int32 by its fact.
+pub(super) fn counter_offset(
+    b: &mut FunctionBuilder<'_>,
+    vars: &mut Variables,
+    counter: u16,
+    rel: ir::Value,
+    adjust: i64,
+) -> ir::Value {
+    let var = vars.get(b, Key::Numeric(usize::from(counter), RANK_INT32));
+    let counter = b.use_var(var);
+    let wide = code::sign_extended(b, counter);
+    let value = code::sum(b, wide, rel);
+    let value = code::offset(b, value, adjust);
+    code::truncated(b, value)
+}
+
 /// `held`'s word and the representation it is in.
 pub(super) fn rep_of(held: Held) -> (Option<ir::Value>, Rep) {
     match held {
@@ -83,6 +110,9 @@ pub(super) fn read_slot(
     slot: usize,
     kind: &Val,
 ) -> Held {
+    if let Some(held) = stepped_read(b, vars, slot, kind) {
+        return held;
+    }
     let mut use_key = |key| {
         let var = vars.get(b, key);
         b.use_var(var)
@@ -108,6 +138,10 @@ pub(super) fn write_slot(
     kind: &Val,
     held: Held,
 ) {
+    // A stepped register's value is its counter's form at each read (`stepped_read`), and at each exit (`exit_steps`).
+    if vars.steps.iter().any(|step| usize::from(step.slot) == slot) {
+        return;
+    }
     match (kind, held) {
         (kind, Held::Bytes(bytes, length)) if kind.held_pair() => {
             def(b, vars, Key::Bytes(slot), bytes);

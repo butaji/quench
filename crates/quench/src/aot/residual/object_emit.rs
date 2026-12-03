@@ -438,6 +438,10 @@ impl Emitter<'_, '_> {
             }
             _ => {}
         }
+        // A covered access the fast copy steps reads at its stepped address (`loop_step`).
+        if let Some(plan) = self.stepped_plan(at, (function, pc))? {
+            return Ok(plan);
+        }
         // An index a comparison bounded below the array's length reads one of its values, with no test: a fixed
         // literal's words, or a growing array's values through its record.
         if bounded {
@@ -659,6 +663,7 @@ impl Emitter<'_, '_> {
                 widen,
                 through: grown.then_some(instruction.register_b()),
                 grow,
+                step: self.step_at(at),
             }),
             ..ClosedPlans::default()
         })

@@ -167,6 +167,21 @@ pub fn difference(builder: &mut FunctionBuilder<'_>, first: ir::Value, second: i
     builder.ins().isub(first, second)
 }
 
+/// The int64 `value` times `by`.
+pub fn scaled(builder: &mut FunctionBuilder<'_>, value: ir::Value, by: i64) -> ir::Value {
+    builder.ins().imul_imm_s(value, by)
+}
+
+/// The int64 `first` plus `second`.
+pub fn sum(builder: &mut FunctionBuilder<'_>, first: ir::Value, second: ir::Value) -> ir::Value {
+    builder.ins().iadd(first, second)
+}
+
+/// The int32 low word of the int64 `wide`, which holds an int32 by its fact.
+pub fn truncated(builder: &mut FunctionBuilder<'_>, wide: ir::Value) -> ir::Value {
+    builder.ins().ireduce(ir::types::I32, wide)
+}
+
 /// The int64 tests `first` and `second` both hold (each is 0 or 1).
 pub fn conjoin(builder: &mut FunctionBuilder<'_>, first: ir::Value, second: ir::Value) -> ir::Value {
     builder.ins().band(first, second)

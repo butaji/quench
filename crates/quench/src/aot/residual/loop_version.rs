@@ -5,6 +5,7 @@
 use super::heap;
 use super::kinds::{FunctionKinds, Val};
 use super::loop_access::{self, Access, Counter, Guard};
+use super::loop_forms;
 use super::lower::Module;
 
 /// A loop a guarded copy covers: its span, its counter, the guards its covered accesses need, and the pcs of those accesses.
@@ -16,6 +17,10 @@ pub(super) struct Version {
     pub(super) guards: Vec<Guard>,
     /// The pcs of the covered accesses, ascending.
     pub(super) covered: Vec<usize>,
+    /// The covered accesses themselves, in pc order (`loop_step` addresses the stepped ones).
+    pub(super) accesses: Vec<Access>,
+    /// The register forms before each pc of the span (`loop_access::Summary::forms`).
+    pub(super) forms: Vec<Option<loop_forms::Forms>>,
 }
 
 /// The versions of the function: one per loop with a summary that covers an access and holds no other summarized loop.
@@ -58,6 +63,8 @@ fn version(
         counter: summary.counter,
         guards: loop_access::guards_of(&covered),
         covered: covered.iter().map(|access| access.pc).collect(),
+        forms: summary.forms.clone(),
+        accesses: covered,
     })
 }
 

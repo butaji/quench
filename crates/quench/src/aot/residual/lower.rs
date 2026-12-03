@@ -370,6 +370,8 @@ pub(super) struct Variables {
     pointer: ir::Type,
     /// The growing arrays' sites (`Facts::grown`): an array of one of them holds its header in variables.
     grown: BTreeSet<(u32, u32)>,
+    /// The registers the instruction being emitted reads at their stepped values (`loop_step::step_reads`).
+    pub(super) steps: Vec<super::loop_step::StepRead>,
 }
 
 impl Variables {
@@ -378,6 +380,7 @@ impl Variables {
             map: BTreeMap::new(),
             pointer,
             grown,
+            steps: Vec::new(),
         }
     }
 

@@ -3,16 +3,18 @@
 //! loop's guard (`loop_guard`), which picks one copy once; a fast copy's back edge stays in it, and both copies' exits
 //! go to the same blocks, where the variables they define merge through SSA.
 use super::emit::Emitter;
+use super::loop_step::Steps;
 use super::loop_version::Version;
 use quench_layers::engine::closed_code::frontend::FunctionBuilder;
 use quench_layers::engine::closed_code::ir;
 
-/// A versioned loop as the emitter holds it: its version, its guard block, and the fast copy's block of each pc of its
-/// span (`pc - head`, where the checked copy has a block).
+/// A versioned loop as the emitter holds it: its version, its guard block, the fast copy's block of each pc of its
+/// span (`pc - head`, where the checked copy has a block), and its stepped addresses (`loop_step::emit_steps`).
 pub(super) struct Copy {
     pub(super) version: Version,
     pub(super) guard: ir::Block,
     pub(super) fast: Vec<Option<ir::Block>>,
+    pub(super) steps: Option<Steps>,
 }
 
 impl Copy {
@@ -58,6 +60,7 @@ pub(super) fn build(
                 guard: b.create_block(),
                 fast,
                 version,
+                steps: None,
             }
         })
         .collect()
@@ -97,12 +100,16 @@ impl Emitter<'_, '_> {
         })
     }
 
-    /// Emits the fast copy of the copy `copy`'s span, then its guard.
+    /// Emits the fast copy of the copy `copy`'s span, then its guard. The guard's head loads and stepped addresses come
+    /// first, since the fast copy reads them as values of the block it is entered from.
     pub(super) fn emit_copy(&mut self, copy: usize) -> Result<(), String> {
         let (head, latch) = (
             self.copies[copy].version.head,
             self.copies[copy].version.latch,
         );
+        self.b.switch_to_block(self.copies[copy].guard);
+        self.emit_guard_loads(copy)?;
+        self.emit_steps(copy)?;
         self.active = Some(copy);
         self.skipped = None;
         let test = self.copies[copy].version.counter.test;
@@ -119,6 +126,7 @@ impl Emitter<'_, '_> {
             self.instruction(pc)?;
         }
         self.active = None;
+        self.vars.steps.clear();
         self.emit_guard(copy)
     }
 }
