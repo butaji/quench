@@ -70,9 +70,19 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
             built.ok()?.entry()
         }
     };
+    release_compiler_pages();
     host::set_arguments(arguments);
     // SAFETY: `main` is a linked entry, `() -> i32` on this ISA's calling convention.
     Some(unsafe { std::mem::transmute::<usize, unsafe extern "C" fn() -> i32>(main)() })
+}
+
+/// Returns the compiler's freed heap and code pages before the image runs: the image never touches
+/// them again, so they leave the resident set before its data comes in. The image's edge rows
+/// refault the pages they use.
+fn release_compiler_pages() {
+    crate::host::resident_pages::release_at_collection(true);
+    quench_alloc::release_empty_pages();
+    quench_alloc::release_scratch();
 }
 
 /// The script `source` at `path` as its residual image, linked and sealed at `IMAGE_BASE`.
@@ -82,6 +92,8 @@ fn build(source: &str, path: &str) -> Result<Mapping, String> {
     let mut program = super::specialized_source(source, path, module)?;
     // No build-time run proves standard input the sole pending source here (`strict::Outcome::Waits`).
     let analysis = super::kinds::analyze(&mut program, false)?;
+    // The analysis's code pages are not run again: they leave before code generation's come in.
+    release_compiler_pages();
     let isa = quench_runtime::vm::jit_backend::target_isa().ok_or("no ISA for this processor")?;
     let (functions, records, sites, _) = lower::functions(&program, &analysis, path, &*isa)?;
     link(functions, records, sites, &*isa)
