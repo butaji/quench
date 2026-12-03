@@ -8,7 +8,7 @@ fn instruction(op: Op) -> WideInstruction {
 }
 
 /// The facts of a program that has recorded nothing: no add, no store in place, no fold.
-fn known(program: &ResidualProgram) -> Known<'_> {
+pub(crate) fn known(program: &ResidualProgram) -> Known<'_> {
     Known {
         program,
         stitch: &crate::compiled::tier_policy::STATIC_ROWS.stitch,

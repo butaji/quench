@@ -255,27 +255,10 @@ mod tests {
             "function f(n){let s=0;for(let i=0;i<n;i++){s=s+i;}return s;} f(4);",
             "f",
         );
-        let known = Known {
-            program: &program,
-            stitch: &crate::compiled::tier_policy::STATIC_ROWS.stitch,
-            stores: None,
-            reads: None,
-            adds: None,
-            names: None,
-            invalidation: None,
-            constants: &[],
-            typeof_names: &[],
-            instanceofs: None,
-            presences: None,
-            fields: None,
-            globals: None,
-            classes: &[],
-            shapes: &[],
-        };
         let spec = function::BodySpec {
             function: id as u32,
             registers: program.function(id).registers,
-            known,
+            known: crate::compiled::base_region::steps::tests::known(&program),
             realm: Some(RealmProof::default()),
             widened: &[],
             seen: &[],
@@ -294,7 +277,12 @@ mod tests {
             )
         }
         .expect("the loop has a row for each instruction");
-        let (code, table) = (&built.code, &built.resumes);
+        assert_stub_per_pc(&built.code, &built.resumes, &region);
+    }
+
+    /// The stubs of a built loop: one per PC of the region, in PC order, before the resume thunk at the code's end.
+    #[cfg(all(test, target_arch = "x86_64"))]
+    fn assert_stub_per_pc(code: &[u8], table: &ResumeTable, region: &LoopRegion) {
         assert!(
             table.pcs().first() == Some(&region.header)
                 && table.pcs().windows(2).all(|pair| pair[0] < pair[1])
