@@ -419,6 +419,7 @@ impl Heads {
         (pc, next): (usize, usize),
         previous: Option<&LeTable>,
     ) -> LeTable {
+        if (560..=590).contains(&next) && state.len() > 3 { eprintln!("DBGARR pc={pc} next={next} back={} s1={:?} s2={:?} s3={:?} s4={:?} s5={:?}", next<=pc, state.get(1), state.get(2), state.get(3), state.get(4), state.get(5)); }
         let mut arriving = rels.clone();
         if next > pc {
             if let Some(indexed) = self.of_head(next) {
