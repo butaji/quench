@@ -301,11 +301,17 @@ impl Stage for Emit<'_, '_> {
     /// interpreter's untyped words are (`int_case`: an int's double or the double a tagged word is).
     fn select(&mut self, cond: ir::Value, then: ir::Value, otherwise: ir::Value) -> ir::Value {
         let (then, otherwise) = match (self.raw_lane(then), self.raw_lane(otherwise)) {
+            // Two doubles choose by their bits: x86 lowers a float select to a branch, an integer one to a move.
+            (Lane::F64, Lane::F64) => (self.f64_to_bits(then), self.f64_to_bits(otherwise)),
             (Lane::F64, Lane::I64) => (then, self.f64_from_bits(otherwise)),
             (Lane::I64, Lane::F64) => (self.f64_from_bits(then), otherwise),
             _ => (then, otherwise),
         };
-        self.raw_select(cond, then, otherwise)
+        let chosen = self.raw_select(cond, then, otherwise);
+        if self.raw_lane(chosen) == Lane::I64 && self.raw_lane(then) == Lane::I64 && both_doubles {
+            return self.f64_from_bits(chosen);
+        }
+        chosen
     }
     fn store_u32(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
         self.raw_store(Lane::I32, regions::flags(at), (value, false), base, offset);
