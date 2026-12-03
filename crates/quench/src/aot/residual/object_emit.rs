@@ -620,24 +620,11 @@ impl Emitter<'_, '_> {
         };
         let element = self.module.analysis.facts.values(site);
         let grown = self.module.analysis.facts.grown(site).is_some();
-        // A growing array's store at a key no comparison bounded below its length: its edge makes room first.
-        let key = kinds::register(state, instruction.register_c())?;
-        let key_register = instruction.register_c();
-        if grown && (shared || !trails::in_bounds(state, &self.kinds.relations[at], key_register, site)) {
-            let array = kinds::register(state, instruction.register_b())?;
-            let Held::Pointer(array) = self.read(usize::from(instruction.register_b()), &array)
-            else {
-                return Err("an element store into no array".into());
-            };
-            let Held::Number(key, RANK_INT32) =
-                self.read(usize::from(instruction.register_c()), &key)
-            else {
-                return Err("an element store at no int32 key".into());
-            };
-            let absent = self.hole_word(&element)?;
-            let length = self.grown_length(usize::from(instruction.register_b()));
-            self.reserve_past_length(array, length, key, absent);
-        }
+        let grow = if grown {
+            self.element_grow(at, state, instruction, (site, shared), &element)?
+        } else {
+            None
+        };
         let kind = kinds::register(state, instruction.register_a())?;
         let widen = match (kind.held_rank(), element.held_rank()) {
             (Some(from), Some(to)) => from != to,
@@ -652,10 +639,46 @@ impl Emitter<'_, '_> {
             element_store: Some(closed::ElementStore {
                 place: place(0, &element)?,
                 widen,
-                through: grown.then(|| self.grown_values(usize::from(instruction.register_b()))),
+                through: grown.then_some(instruction.register_b()),
+                grow,
             }),
             ..ClosedPlans::default()
         })
+    }
+
+    /// The growth a store into a growing array (`site`, `shared` where its register holds several arrays) needs, where
+    /// no comparison bounded its key below the length: the growth edge and the operands it takes, which the store
+    /// checks at the write (`ElementGrow`), after its value is computed. `None` where a comparison bounded the key.
+    fn element_grow(
+        &mut self,
+        at: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+        (site, shared): ((u32, u32), bool),
+        element: &Val,
+    ) -> Result<Option<closed::ElementGrow>, String> {
+        if !shared && trails::in_bounds(state, &self.kinds.relations[at], instruction.register_c(), site) {
+            return Ok(None);
+        }
+        let array = kinds::register(state, instruction.register_b())?;
+        let Held::Pointer(array) = self.read(usize::from(instruction.register_b()), &array) else {
+            return Err("an element store into no array".into());
+        };
+        let key = kinds::register(state, instruction.register_c())?;
+        let Held::Number(key, RANK_INT32) = self.read(usize::from(instruction.register_c()), &key) else {
+            return Err("an element store at no int32 key".into());
+        };
+        let absent = self.hole_word(element)?;
+        let length = self.grown_length(usize::from(instruction.register_b()));
+        self.note_call();
+        Ok(Some(closed::ElementGrow {
+            edge: self.edge_callee(Edge::ArrayReserve),
+            register: instruction.register_b(),
+            array,
+            length,
+            key,
+            absent,
+        }))
     }
 
     /// The plan of an indexed read of `process.argv`: the host reads the argument at the edge into the

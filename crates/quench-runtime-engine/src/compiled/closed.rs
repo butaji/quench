@@ -18,6 +18,10 @@ use quench_runtime::staged::{
     self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation,
 };
 
+mod element_grow;
+pub use element_grow::ElementGrow;
+use element_grow::{store_past_length, write_element};
+
 /// The representation a closed register holds its value in, which its Static fact names: an int32 as
 /// `i32`, a binary64 as `f64`, an object's address (or 0 for `null`) as a word, a boolean as a byte; a
 /// value the build knows, or one no single word holds, is no register word at all (`Static`).
@@ -96,6 +100,11 @@ pub trait Homes {
     ) -> Option<()> {
         None
     }
+    /// Calls the growth edge of a growing array's store past its length (`ElementGrow`), which makes room for the key;
+    /// the caller reloads the headers the call may have moved.
+    fn grow(&mut self, builder: &mut FunctionBuilder<'_>, grow: ElementGrow);
+    /// The values word of the growing array in `register`, read where the store writes (after any `grow`).
+    fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, register: Register) -> ir::Value;
 }
 
 /// Where a field read of the running instruction is, by the closed program's layout facts: a sealed
@@ -198,9 +207,11 @@ pub struct ElementWrite {
 pub struct ElementStore {
     pub place: staged::sealed::Place,
     pub widen: bool,
-    /// A growing array's store (its values' address, held by the caller): the element at the key among those values,
-    /// which the caller's edge made room for (a key past the array's length grows it).
-    pub through: Option<ir::Value>,
+    /// A growing array's store: the element at the key among the values its header holds in `through`, read after the
+    /// value is computed and after any growth.
+    pub through: Option<Register>,
+    /// The growth a key past the array's length needs, checked at the store after its value is computed.
+    pub grow: Option<ElementGrow>,
 }
 
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
@@ -805,7 +816,8 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         }
     }
     /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
-    /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts).
+    /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts). A
+    /// growing array's store past its length makes room first (`store_past_length`).
     fn planned_element_store(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -824,9 +836,16 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         } else {
             word
         };
-        let elements = store.through.unwrap_or(array);
-        let address = staged::sealed::element(stage, elements, index);
-        staged::sealed::write(stage, address, store.place, word);
+        match store.grow {
+            Some(grow) => store_past_length(stage, self.homes, grow, index, store.place, word),
+            None => {
+                let elements = match store.through {
+                    Some(register) => self.homes.grown_values(stage.builder, register),
+                    None => array,
+                };
+                write_element(stage, elements, index, store.place, word);
+            }
+        }
         Some(word)
     }
 }

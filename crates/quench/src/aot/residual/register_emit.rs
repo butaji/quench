@@ -337,6 +337,28 @@ impl Homes for Registers<'_> {
         );
         Some(())
     }
+    /// The growth edge: its call makes room for the key among the array's words, then the headers it may have grown
+    /// reload, as after any edge call (`Emitter::edge_call`).
+    fn grow(&mut self, builder: &mut FunctionBuilder<'_>, grow: closed::ElementGrow) {
+        let key = code::sign_extended(builder, grow.key);
+        code::call(builder, grow.edge, &[grow.array, key, grow.absent]);
+        reload_headers(builder, self.vars, self.before);
+    }
+    fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, register: Register) -> ir::Value {
+        grown_values_of(builder, self.vars, usize::from(register))
+    }
+}
+
+/// The length word of the growing array in frame slot `slot`, from its header.
+pub(super) fn grown_length_of(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize) -> ir::Value {
+    let var = vars.get(b, Key::GrownLength(slot));
+    b.use_var(var)
+}
+
+/// The values pointer of the growing array in frame slot `slot`, from its header.
+pub(super) fn grown_values_of(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize) -> ir::Value {
+    let var = vars.get(b, Key::GrownValues(slot));
+    b.use_var(var)
 }
 
 impl Emitter<'_, '_> {

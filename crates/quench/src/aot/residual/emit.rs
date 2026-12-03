@@ -600,10 +600,19 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
     }
 
+    /// Calls the edge row `edge` with `arguments`: its results, and the headers reload after the call.
     pub(super) fn edge_call(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
         self.note_call();
+        let callee = self.edge_callee(edge);
+        let results = code::call(self.b, callee, arguments);
+        self.reload_headers();
+        results
+    }
+
+    /// The function reference of the edge row `edge`, imported into this function on first use.
+    pub(super) fn edge_callee(&mut self, edge: Edge) -> ir::FuncRef {
         let index = edge as usize;
-        let callee = match self.edges[index] {
+        match self.edges[index] {
             Some(callee) => callee,
             None => {
                 let (_, params, returns) = EDGES[index];
@@ -626,10 +635,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.edges[index] = Some(callee);
                 callee
             }
-        };
-        let results = code::call(self.b, callee, arguments);
-        self.reload_headers();
-        results
+        }
     }
 
     /// Reloads the headers of the growing arrays the instruction at `self.at` finds in registers, after a call that may
@@ -664,14 +670,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// The length word of the growing array in frame slot `slot`, from its header.
     pub(super) fn grown_length(&mut self, slot: usize) -> ir::Value {
-        let var = self.vars.get(self.b, Key::GrownLength(slot));
-        self.b.use_var(var)
+        super::register_emit::grown_length_of(self.b, &mut self.vars, slot)
     }
 
     /// The values pointer of the growing array in frame slot `slot`, from its header.
     pub(super) fn grown_values(&mut self, slot: usize) -> ir::Value {
-        let var = self.vars.get(self.b, Key::GrownValues(slot));
-        self.b.use_var(var)
+        super::register_emit::grown_values_of(self.b, &mut self.vars, slot)
     }
 
     pub(super) fn read(&mut self, slot: usize, kind: &Val) -> Held {
