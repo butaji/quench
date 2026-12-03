@@ -40,16 +40,18 @@ impl Utf8 {
     /// # Safety
     /// `out` has room for `bytes.len() + 1` units.
     pub(super) unsafe fn decode(&mut self, bytes: &[u8], out: *mut u16) -> usize {
-        let mut written = 0;
-        for &byte in bytes {
-            if self.needed == 0 && byte < CONTINUATION_LOWER {
-                // SAFETY: the caller's room; each byte writes at most one unit here.
-                unsafe { *out.add(written) = u16::from(byte) };
-                written += 1;
-                continue;
+        let (mut read, mut written) = (0, 0);
+        while read < bytes.len() {
+            if self.needed == 0 {
+                // SAFETY: bytes `read..` are the slice's; the caller's room holds a unit per byte.
+                let run = unsafe { widen_ascii(bytes.as_ptr().add(read), bytes.len() - read, out.add(written)) };
+                (read, written) = (read + run, written + run);
             }
-            // SAFETY: the caller's room, as above.
-            written += unsafe { self.step(byte, out.add(written)) };
+            if let Some(&byte) = bytes.get(read) {
+                // SAFETY: the caller's room, as above.
+                written += unsafe { self.step(byte, out.add(written)) };
+                read += 1;
+            }
         }
         written
     }
@@ -103,6 +105,66 @@ impl Utf8 {
         *self = Self { needed, point: u32::from(byte & bits), lower, upper };
         true
     }
+}
+
+/// The bytes of a word the ASCII run tests at once, and the bit that marks a byte not ASCII.
+const WORD_BYTES: usize = core::mem::size_of::<u64>();
+const HIGH_BITS: u64 = u64::from_ne_bytes([CONTINUATION_LOWER; WORD_BYTES]);
+/// The masks that spread a word's four low bytes into four 16-bit lanes.
+const LANES_16: u64 = 0x0000_FFFF_0000_FFFF;
+const LANES_8: u64 = 0x00FF_00FF_00FF_00FF;
+const BYTE_BITS: u32 = u8::BITS;
+
+/// Widens the ASCII bytes that `length` bytes from `from` begin with into units from `out`, a
+/// word at a time, and returns their count.
+///
+/// # Safety
+/// `from` holds `length` bytes, and `out` room for as many units.
+unsafe fn widen_ascii(from: *const u8, length: usize, out: *mut u16) -> usize {
+    let mut at = 0;
+    while at + WORD_BYTES <= length {
+        // SAFETY: a whole word lies inside the bytes.
+        let word = u64::from_le(unsafe { from.add(at).cast::<u64>().read_unaligned() });
+        let high = word & HIGH_BITS;
+        if high != 0 {
+            let run = (high.trailing_zeros() / BYTE_BITS) as usize;
+            // SAFETY: the run's bytes are inside the word, and the room is the caller's.
+            return at + unsafe { widen_bytes(from.add(at), run, out.add(at)) };
+        }
+        // SAFETY: the room holds the word's eight units.
+        unsafe {
+            let units = out.add(at).cast::<u64>();
+            units.write_unaligned(spread(word).to_le());
+            units.add(1).write_unaligned(spread(word >> (WORD_BYTES as u32 / 2 * BYTE_BITS)).to_le());
+        }
+        at += WORD_BYTES;
+    }
+    // SAFETY: the bytes past the last whole word, and the caller's room.
+    at + unsafe { widen_bytes(from.add(at), length - at, out.add(at)) }
+}
+
+/// The four low bytes of `word` as four 16-bit lanes, low byte first.
+fn spread(word: u64) -> u64 {
+    let half = word & u64::from(u32::MAX);
+    let lanes = (half | (half << (2 * BYTE_BITS))) & LANES_16;
+    (lanes | (lanes << BYTE_BITS)) & LANES_8
+}
+
+/// Widens the ASCII bytes the `length` bytes from `from` begin with, a byte at a time.
+///
+/// # Safety
+/// As `widen_ascii`.
+unsafe fn widen_bytes(from: *const u8, length: usize, out: *mut u16) -> usize {
+    for at in 0..length {
+        // SAFETY: the caller's bounds.
+        let byte = unsafe { *from.add(at) };
+        if byte >= CONTINUATION_LOWER {
+            return at;
+        }
+        // SAFETY: the caller's room.
+        unsafe { *out.add(at) = u16::from(byte) };
+    }
+    length
 }
 
 /// Writes `unit` at `out`: one unit.

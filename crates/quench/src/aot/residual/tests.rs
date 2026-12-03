@@ -85,6 +85,7 @@ fn residual_input_decodes_utf8_across_chunks() {
         b"\xC0\xAF \xE0\x80\xAF \xED\xA0\x80 \xF4\x90\x80\x80",
         b"\xE2\x82 cut \xF0\x9F\x98",
         b"\xFF\xFE\x80\xBF\xC2",
+        "a whole word of ascii, then \u{e9}, then words again\n\u{1f600}".as_bytes(),
     ];
     for bytes in inputs {
         let expected: Vec<u16> = String::from_utf8_lossy(bytes).encode_utf16().collect();

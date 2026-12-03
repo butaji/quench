@@ -92,7 +92,7 @@ impl Input {
     fn line(&mut self) -> Option<Line> {
         let units = self.pending();
         let Some((end, next)) =
-            readline_rules::line_ending(units, self.scanned, LINE_FEED, CARRIAGE_RETURN)
+            readline_rules::line_ending(units, past_text(units, self.scanned), LINE_FEED, CARRIAGE_RETURN)
         else {
             self.scanned = self.length;
             return None;
@@ -165,6 +165,36 @@ impl Input {
             super::system::exit(OUT_OF_MEMORY);
         }
     }
+}
+
+/// The units a word holds, and each lane's low and high bit.
+const WORD_UNITS: usize = core::mem::size_of::<u64>() / core::mem::size_of::<u16>();
+const LANE_LOW: u64 = 0x0001_0001_0001_0001;
+const LANE_HIGH: u64 = 0x8000_8000_8000_8000;
+const LANE_BITS: u32 = u16::BITS;
+
+/// The first unit at or after `from` that is a line feed or a carriage return, or the last whole
+/// word's end: the units before it hold no line ending, which `readline_rules` then finds from
+/// there. A word at a time, each lane tested against both units at once.
+fn past_text(units: &[u16], from: usize) -> usize {
+    let (feeds, returns) = (LANE_LOW * u64::from(LINE_FEED), LANE_LOW * u64::from(CARRIAGE_RETURN));
+    let mut at = from;
+    while at + WORD_UNITS <= units.len() {
+        // SAFETY: a whole word lies inside the units.
+        let word = u64::from_le(unsafe { units.as_ptr().add(at).cast::<u64>().read_unaligned() });
+        // A zero lane of `word ^ feeds` or `word ^ returns` is an ending; the lowest one is exact.
+        let endings = zero_lanes(word ^ feeds) | zero_lanes(word ^ returns);
+        if endings != 0 {
+            return at + (endings.trailing_zeros() / LANE_BITS) as usize;
+        }
+        at += WORD_UNITS;
+    }
+    at
+}
+
+/// The high bit of each zero lane of `word`, exact up to the lowest one.
+fn zero_lanes(word: u64) -> u64 {
+    word.wrapping_sub(LANE_LOW) & !word & LANE_HIGH
 }
 
 /// The unit buffer's reservation and its capacity in units, halved down to `LEAST_UNITS` where the
