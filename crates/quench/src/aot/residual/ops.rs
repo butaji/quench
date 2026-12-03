@@ -1,6 +1,7 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
 use super::builtins;
+use std::borrow::Cow;
 use super::kinds::{
     Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
@@ -887,20 +888,20 @@ pub(super) fn masked(range: IntRange) -> Result<u32, String> {
 // HAND-WRITTEN [op JumpBinaryFalse]
 // Why: matches the JumpBinaryFalse comparison operator by hand to bound the int32 ranges on each branch.
 // Delete by: an edge fact minted at publish for the compare bounds, or a staged compare row query, replaces this operator match.
-pub(super) fn bounded(
+pub(super) fn bounded<'s>(
     cx: &Context<'_>,
-    state: &[Val],
+    state: &'s [Val],
     (pc, instruction): (usize, WideInstruction),
     taken: bool,
-) -> Vec<Val> {
+) -> Cow<'s, [Val]> {
     if instruction.op() != Op::JumpBinaryFalse {
-        return state.to_vec();
+        return Cow::Borrowed(state);
     }
     let state = super::reals::narrow(cx, state, (pc, instruction), taken);
-    match relation(instruction, taken) {
+    Cow::Owned(match relation(instruction, taken) {
         Some(relation) => narrow_int32(cx, state, pc, relation, taken),
         None => state,
-    }
+    })
 }
 
 /// The relation a comparison jump's branch holds, `low < high` (or `<=` where not `strict`) between its two operands:
