@@ -546,21 +546,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// `held`, of kind `have`, as kind `want` holds it: a closure or `null` that a closure set joins is the set's
     /// word, its record address (0 for none) tagged with its function's (`Val::Closures`); any other as it is.
     pub(super) fn conform(&mut self, held: Held, have: &Val, want: &Val) -> Result<Held, String> {
-        // `undefined` an object kind joins is its word (`register_emit::UNDEFINED_WORD`, `Val::Nullish`).
-        if matches!(
-            (have, want),
-            (Val::Undefined, Val::Nullish(_) | Val::Union(_, true))
-        ) {
-            let word = super::register_emit::UNDEFINED_WORD;
-            return Ok(Held::Pointer(code::constant(
-                self.b,
-                self.module.pointer,
-                word,
-            )));
-        }
-        // `undefined` or `null` an int32 kind joins is NaN (`Val::Optional`).
-        if matches!(want, Val::Optional(..) | Val::NumberOptional(_)) && absent(have) {
-            return Ok(Held::Number(code::number(self.b, f64::NAN), RANK_NUMBER));
+        if let Some(absent) = self.conform_absent(have, want) {
+            return Ok(absent);
         }
         // A boolean the build knows, joined with others, is its byte.
         if let (Val::Bool(value), Val::Boolean) = (have, want) {
@@ -577,6 +564,39 @@ impl<'a, 'f> Emitter<'a, 'f> {
         if !matches!(want, Val::Closures(..)) {
             return Ok(held);
         }
+        self.conform_closures(held, have)
+    }
+
+    /// `undefined` or `null` as a kind that holds it absent: `undefined` an object kind joins is its word
+    /// (`register_emit::UNDEFINED_WORD`, `Val::Nullish`); one an int32 kind joins is its absent word (`Val::Optional`),
+    /// a Number kind's NaN. `None` for any other value.
+    fn conform_absent(&mut self, have: &Val, want: &Val) -> Option<Held> {
+        if matches!(
+            (have, want),
+            (Val::Undefined, Val::Nullish(_) | Val::Union(_, true))
+        ) {
+            let word = super::register_emit::UNDEFINED_WORD;
+            return Some(Held::Pointer(code::constant(
+                self.b,
+                self.module.pointer,
+                word,
+            )));
+        }
+        match want {
+            Val::Optional(..) if absent(have) => Some(Held::Number(
+                code::constant(self.b, types::I64, code::ABSENT_INT32),
+                super::kinds::RANK_OPTIONAL,
+            )),
+            Val::NumberOptional(_) if absent(have) => {
+                Some(Held::Number(code::number(self.b, f64::NAN), RANK_NUMBER))
+            }
+            _ => None,
+        }
+    }
+
+    /// `held`, of kind `have`, as a closure set holds it: its record address tagged with its function's, or the set's
+    /// word where `have` is a set already (`Val::Closures`).
+    fn conform_closures(&mut self, held: Held, have: &Val) -> Result<Held, String> {
         let pointer = self.module.pointer;
         Ok(match (have, held) {
             (Val::Closures(..), held) => held,
@@ -1278,26 +1298,32 @@ impl<'a, 'f> Emitter<'a, 'f> {
             _ => return Err("a push to no array".into()),
         };
         let kind = kinds::register(state, window.base)?;
-        // The value as its word: an int32 sign-extended, an address as it is; a binary64 by the edge that takes one.
-        let (edge, word) = match (
-            self.read(usize::from(window.base), &kind),
-            values.held_rank(),
-        ) {
+        let held = self.read(usize::from(window.base), &kind);
+        let (edge, word) = self.pushed_word(held, &kind, &values)?;
+        let length = self.edge_call(edge, &[array, word])[0];
+        Ok(Held::Number(length, kinds::RANK_INT32))
+    }
+
+    /// The word of a pushed value of kind `kind`, held as `held`, that an array of `values` takes, and the push edge
+    /// that takes it: an int32 sign-extended, an int32-or-absent its word, an address as it is, a string its string
+    /// value (`print::string`); a binary64 by the edge that takes one.
+    fn pushed_word(&mut self, held: Held, kind: &Val, values: &Val) -> Result<(Edge, ir::Value), String> {
+        Ok(match (held, values.held_rank()) {
             (Held::Number(value, from), Some(RANK_INT32)) if from == RANK_INT32 => {
                 (Edge::ArrayPush, code::sign_extended(self.b, value))
+            }
+            (Held::Number(value, from), Some(rank @ kinds::RANK_OPTIONAL)) => {
+                (Edge::ArrayPush, self.widen(value, from, rank))
             }
             (Held::Number(value, from), Some(rank)) => {
                 (Edge::ArrayPushNumber, self.widen(value, from, rank))
             }
-            // A string: its string value's word (`print::string`).
-            (held, None) if values == Val::Str => {
-                (Edge::ArrayPush, super::print::string(self, held, &kind)?)
+            (held, None) if *values == Val::Str => {
+                (Edge::ArrayPush, super::print::string(self, held, kind)?)
             }
             (Held::Pointer(value), None) if values.is_pointer() => (Edge::ArrayPush, value),
             _ => return Err(format!("a push of {kind:?} to values of {values:?}")),
-        };
-        let length = self.edge_call(edge, &[array, word])[0];
-        Ok(Held::Number(length, kinds::RANK_INT32))
+        })
     }
 
     /// `array.pop()` of a growing array of pointers (`ops::call`): the pop edge removes its last word and answers it, or
@@ -1420,7 +1446,8 @@ fn leaders(code: &[WideInstruction]) -> Vec<bool> {
     leaders
 }
 
-/// Whether `kind` is `undefined` or `null` alone, which an `Optional` holds as NaN.
+/// Whether `kind` is `undefined` or `null` alone, which an `Optional` holds as its absent word
+/// (`closed_code::ABSENT_INT32`), a `NumberOptional` as NaN.
 pub(super) fn absent(kind: &Val) -> bool {
     matches!(kind, Val::Undefined | Val::Null | Val::Nullish(None))
 }

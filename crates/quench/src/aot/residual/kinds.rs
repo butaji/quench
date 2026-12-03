@@ -192,6 +192,9 @@ pub(super) enum Piece {
 pub(super) const RANK_INT32: u8 = 0;
 /// Any int32.
 pub(super) const INT32: Val = Val::Int(IntRange::FULL);
+/// The rank of an int32-or-absent kind (`Val::Optional`): a word holding the int32 sign-extended, or
+/// `closed_code::ABSENT_INT32` for `undefined` and `null`.
+pub(super) const RANK_OPTIONAL: u8 = 1;
 /// The rank of a Number kind: the widest numeric kind, a binary64.
 pub(super) const RANK_NUMBER: u8 = 2;
 /// The rank a comparison of addresses compares at: past every numeric kind.
@@ -346,7 +349,8 @@ impl Val {
     /// binary64). Where the value's JS type matters (an operator, a join, a string piece) `rank` is the one read.
     pub(super) fn held_rank(&self) -> Option<u8> {
         match self {
-            Self::Date | Self::Optional(..) | Self::NumberOptional(_) => Some(RANK_NUMBER),
+            Self::Optional(..) => Some(RANK_OPTIONAL),
+            Self::Date | Self::NumberOptional(_) => Some(RANK_NUMBER),
             kind => kind.rank(),
         }
     }

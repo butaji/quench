@@ -251,25 +251,31 @@ impl Emitter<'_, '_> {
         }
         let place = super::object_emit::place((1 + slot) * super::heap::FIELD_BYTES, &kind)?;
         let stores = traits.has(Traits::CAPTURE_STORE) || traits.has(Traits::STORES_LOCAL_SLOT);
-        let widen = stores
-            && kinds::register(state, instruction.register_a())?.held_rank()
-                == Some(kinds::RANK_INT32)
-            && kind.held_rank() == Some(kinds::RANK_NUMBER);
-        // The entry's record is static: its address, with no links to walk.
-        let (record, links) = match function == self.module.analysis.facts.entry {
-            true => (self.record_of(function), 0),
-            false if links == 0 && function == self.index => (self.record_of(function), 0),
-            false => {
-                let var = self.vars.get(self.b, Key::Environment);
-                (self.b.use_var(var), links)
-            }
+        let stored = match stores {
+            true => kinds::register(state, instruction.register_a())?.held_rank(),
+            false => None,
         };
+        let widen = slot_widen(stored, kind.held_rank(), &kind)?;
+        let (record, links) = self.slot_record(function, links);
         Ok(Some(SlotAt::Sealed {
             record,
             links,
             place,
             widen,
         }))
+    }
+
+    /// The record an environment slot's row reads or writes through, and the links it walks from it: the entry's
+    /// record is static, with no links to walk; this function's own record stands where no link is walked.
+    fn slot_record(&mut self, function: u32, links: u16) -> (ir::Value, u16) {
+        match function == self.module.analysis.facts.entry {
+            true => (self.record_of(function), 0),
+            false if links == 0 && function == self.index => (self.record_of(function), 0),
+            false => {
+                let var = self.vars.get(self.b, Key::Environment);
+                (self.b.use_var(var), links)
+            }
+        }
     }
 
     /// The property plans of the instruction at `pc` (`closed::ClosedPlans`), read off the layout facts: a
@@ -556,7 +562,7 @@ impl Emitter<'_, '_> {
                     || (matches!(value, Val::Boolean | Val::Bool(_)) && field == Val::Boolean)
                     || (value.string() && field == Val::Str)
             }
-            // `undefined` or `null` in an int32-or-absent field is its NaN (`absent_store`).
+            // `undefined` or `null` in an int32-or-absent field is its absent word (`converted_store`).
             _ => super::emit::absent(&value) && matches!(field, Val::Optional(..) | Val::NumberOptional(_)),
         };
         if !holds {
@@ -566,7 +572,8 @@ impl Emitter<'_, '_> {
     }
 
     /// The register a named store writes from into a field that holds its value in another form, and that form's
-    /// word and representation: `undefined` or `null` in an int32-or-absent field (`Val::Optional`) is NaN, a string
+    /// word and representation: an int32, `undefined` or `null` in an int32-or-absent field (`Val::Optional`) is its
+    /// word (`closed_code::ABSENT_INT32` where absent), `undefined` or `null` in a `NumberOptional` field NaN, a string
     /// in a field of strings (`Val::Str`) its string value. The store's row reads that word for the register
     /// (`Homes::read`).
     pub(super) fn converted_store(
@@ -578,9 +585,36 @@ impl Emitter<'_, '_> {
             return Ok(None);
         }
         let value = kinds::register(state, instruction.register_a())?;
-        if !super::emit::absent(&value) && !(value.string() && value != Val::Str) {
+        let int32 = value.held_rank() == Some(kinds::RANK_INT32);
+        if !super::emit::absent(&value) && !(value.string() && value != Val::Str) && !int32 {
             return Ok(None);
         }
+        let Some(field) = self.converted_field(state, instruction, int32)? else {
+            return Ok(None);
+        };
+        let register = instruction.register_a();
+        let slot = usize::from(register);
+        Ok(match field {
+            Val::Optional(..) => Some((slot, self.optional_word(slot, &value), Rep::Optional)),
+            _ if int32 => None,
+            Val::NumberOptional(_) => Some((slot, code::number(self.b, f64::NAN), Rep::Float64)),
+            Val::Str => {
+                let held = self.read(slot, &value);
+                let string = super::print::string(self, held, &value)?;
+                Some((slot, string, Rep::Word))
+            }
+            _ => None,
+        })
+    }
+
+    /// The field a store of `instruction` writes into, where its object is a class or a union that holds it. An
+    /// int32 with no such field is no conversion (`None`), as is a target that holds no fields.
+    fn converted_field(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+        int32: bool,
+    ) -> Result<Option<Val>, String> {
         let target = match super::heap::written_object(instruction) {
             Some(register) => kinds::register(state, register)?,
             None => self.kinds.this.clone(),
@@ -588,21 +622,20 @@ impl Emitter<'_, '_> {
         if target.class().is_none() && !matches!(target, Val::Union(..)) {
             return Ok(None);
         }
-        let (_, field) = self.field_of(&target, instruction.atom_index())?;
-        let register = instruction.register_a();
-        Ok(match field {
-            Val::Optional(..) | Val::NumberOptional(_) => Some((
-                usize::from(register),
-                code::number(self.b, f64::NAN),
-                Rep::Float64,
-            )),
-            Val::Str => {
-                let held = self.read(usize::from(register), &value);
-                let string = super::print::string(self, held, &value)?;
-                Some((usize::from(register), string, Rep::Word))
-            }
-            _ => None,
-        })
+        match self.field_of(&target, instruction.atom_index()) {
+            Ok((_, field)) => Ok(Some(field)),
+            Err(_) if int32 => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The word an int32-or-absent field holds for the register's value at `slot`: an int32 sign-extended,
+    /// `undefined` and `null` as the absent word (`closed_code::ABSENT_INT32`).
+    fn optional_word(&mut self, slot: usize, value: &Val) -> ir::Value {
+        match self.read(slot, value) {
+            Held::Number(int32, kinds::RANK_INT32) => code::sign_extended(self.b, int32),
+            _ => code::constant(self.b, ir::types::I64, code::ABSENT_INT32),
+        }
     }
 
     /// A construction of a known function: an object of its class from the arena, which the
@@ -866,4 +899,17 @@ impl Emitter<'_, '_> {
         self.b.switch_to_block(normal);
         Ok(self.b.block_params(normal).to_vec())
     }
+}
+
+/// Whether a store of a value held at rank `stored` into an environment slot of `kind` widens it: an int32 widens to
+/// the slot's word (`closed::widened`), an int32-or-absent word is no binary64's and cannot be stored there.
+fn slot_widen(stored: Option<u8>, slot: Option<u8>, kind: &Val) -> Result<bool, String> {
+    Ok(match (stored, slot) {
+        (Some(from), Some(to)) if from == to => false,
+        (Some(kinds::RANK_INT32), Some(_)) => true,
+        (Some(kinds::RANK_OPTIONAL), Some(_)) => {
+            return Err(format!("an int32-or-absent value stored to a slot of {kind:?}"));
+        }
+        _ => false,
+    })
 }

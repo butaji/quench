@@ -4,7 +4,7 @@
 //! index the build fixes (`ops::static_index`) with no bounds test.
 use super::emit::{Emitter, Held};
 use super::heap::{FIELD_BYTES, GROWN_WORDS};
-use super::kinds::{self, RANK_INT32, RANK_NUMBER, Val};
+use super::kinds::{self, RANK_INT32, RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::{Edge, Key};
 use super::ops;
 use super::trails;
@@ -149,15 +149,16 @@ impl Emitter<'_, '_> {
 
     /// The array `new Array(n)` at `pc` builds: `n` words (`heap::literal_length`), each hole `undefined` as its
     /// elements' kind holds it (`register_emit::UNDEFINED_WORD` among objects, `Val::Nullish`; an int32's NaN,
-    /// `Val::Optional`); elements no store
+    /// `Val::NumberOptional`; an int32's absent word, `Val::Optional`); elements no store
     /// fills hold no word.
     /// The word a hole of a growing array of `element` holds, which `Edge::ArrayReserve` fills the holes it grows with:
-    /// `undefined` among objects (`register_emit::UNDEFINED_WORD`), the NaN an int32 or binary64 `undefined` is
-    /// (`Val::Optional`).
+    /// `undefined` among objects (`register_emit::UNDEFINED_WORD`), the absent word of an int32-or-absent
+    /// (`Val::Optional`, `closed_code::ABSENT_INT32`), the NaN of a binary64 `undefined` (`Val::NumberOptional`).
     fn hole_word(&mut self, element: &Val) -> Result<ir::Value, String> {
         let bits = match element {
             kind if kind.is_pointer() => super::register_emit::UNDEFINED_WORD,
-            Val::Optional(..) | Val::NumberOptional(_) => f64::NAN.to_bits() as i64,
+            Val::Optional(..) => code::ABSENT_INT32,
+            Val::NumberOptional(_) => f64::NAN.to_bits() as i64,
             kind => return Err(format!("a hole of a growing array of {kind:?}")),
         };
         Ok(code::constant(self.b, ir::types::I64, bits))
@@ -199,7 +200,8 @@ impl Emitter<'_, '_> {
                 self.module.pointer,
                 super::register_emit::UNDEFINED_WORD,
             ),
-            Val::Optional(..) | Val::NumberOptional(_) => code::number(self.b, f64::NAN),
+            Val::Optional(..) => code::constant(self.b, ir::types::I64, code::ABSENT_INT32),
+            Val::NumberOptional(_) => code::number(self.b, f64::NAN),
             kind => return Err(format!("a hole of an array of {kind:?}")),
         };
         for index in 0..length {
@@ -271,23 +273,7 @@ impl Emitter<'_, '_> {
                     .object_site_atoms(site)
                     .ok_or("an object literal of no shape")?;
                 for (atom, register) in atoms.iter().zip(values) {
-                    let (offset, field) = self.field_of(&Val::Object(class), *atom)?;
-                    if field.whole() {
-                        continue;
-                    }
-                    let place = place(offset, &field)?;
-                    let kind = kinds::register(state, register)?;
-                    let held = match kind {
-                        Val::Null => Held::Pointer(code::constant(self.b, self.module.pointer, 0)),
-                        _ => self.read(usize::from(register), &kind),
-                    };
-                    let held = self.conform(held, &kind, &field)?;
-                    let word = match (held, field.held_rank()) {
-                        (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
-                        (Held::Pointer(value), None) if field.is_pointer() => value,
-                        _ => return Err(format!("a literal's {kind:?} in a field of {field:?}")),
-                    };
-                    closed::field_write(self.b, allocated, place, word);
+                    self.literal_field(state, allocated, class, *atom, register)?;
                 }
                 return Ok(ClosedPlans {
                     allocated: Some(allocated),
@@ -336,7 +322,9 @@ impl Emitter<'_, '_> {
         let (offset, element) = self.element_at((function, at), instruction.imm() as usize)?;
         let kind = kinds::register(state, instruction.register_a())?;
         let widen = match (kind.held_rank(), element.held_rank()) {
-            (Some(from), Some(to)) => from != to,
+            (Some(from), Some(to)) if from == to => false,
+            // An int32 widens to the element's word (`closed::widened`).
+            (Some(RANK_INT32), Some(_)) => true,
             (None, None) if kind.is_pointer() && element.is_pointer() => false,
             _ => return Err(format!("an element of {kind:?} in an array of {element:?}")),
         };
@@ -351,6 +339,36 @@ impl Emitter<'_, '_> {
             }),
             ..ClosedPlans::default()
         })
+    }
+
+    /// Writes the value of an object literal's key `atom`, held in `register`, into its field of `class` in the
+    /// allocated object, as a store would write it. A field that holds its value whole takes no write.
+    fn literal_field(
+        &mut self,
+        state: &[Val],
+        allocated: ir::Value,
+        class: u32,
+        atom: u32,
+        register: u16,
+    ) -> Result<(), String> {
+        let (offset, field) = self.field_of(&Val::Object(class), atom)?;
+        if field.whole() {
+            return Ok(());
+        }
+        let place = place(offset, &field)?;
+        let kind = kinds::register(state, register)?;
+        let held = match kind {
+            Val::Null => Held::Pointer(code::constant(self.b, self.module.pointer, 0)),
+            _ => self.read(usize::from(register), &kind),
+        };
+        let held = self.conform(held, &kind, &field)?;
+        let word = match (held, field.held_rank()) {
+            (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
+            (Held::Pointer(value), None) if field.is_pointer() => value,
+            _ => return Err(format!("a literal's {kind:?} in a field of {field:?}")),
+        };
+        closed::field_write(self.b, allocated, place, word);
+        Ok(())
     }
 
     /// The variable an element of the array literal at `site` stays in, where this function builds
@@ -495,7 +513,7 @@ impl Emitter<'_, '_> {
     }
 
     /// The plan of an element read at a key that is an int32 or absent (`Val::Optional`): the key's int32 and its tag
-    /// (`closed_code::narrow`, `present`), and the word of `undefined` in the result's kind, which the read selects
+    /// (the word's low half, `closed_code::optional_present`), and the word of `undefined` in the result's kind, which the read selects
     /// where the key is absent.
     fn optional_element_plan(
         &mut self,
@@ -506,29 +524,19 @@ impl Emitter<'_, '_> {
     ) -> Result<ClosedPlans, String> {
         let element = super::union::masked_element(&self.context(), site, ops::masked(range)?)?;
         let result = self.after(at)?[usize::from(instruction.result_register())].clone();
-        let absent = match &result {
-            kind if kind.is_pointer() && element.is_pointer() => {
-                closed::Absent::Word(self.module.pointer, super::register_emit::UNDEFINED_WORD)
-            }
-            Val::Optional(..) | Val::NumberOptional(_) if element.held_rank() == Some(RANK_NUMBER) => {
-                closed::Absent::Nan
-            }
-            kind => {
-                return Err(format!(
-                    "an element of {element:?} read as {kind:?} at an absent key"
-                ));
-            }
-        };
+        let absent = self.absent_hole(&element, &result)?.ok_or_else(|| {
+            format!("an element of {element:?} read as {result:?} at an absent key")
+        })?;
         let slot = usize::from(
             instruction
                 .operand_c()
                 .register_index()
                 .ok_or("an absent key of no register")?,
         );
-        let Held::Number(number, _) = self.read(slot, key) else {
-            return Err("an absent key of no binary64".into());
+        let Held::Number(word, RANK_OPTIONAL) = self.read(slot, key) else {
+            return Err("an absent key of no int32-or-absent word".into());
         };
-        let (index, present) = (code::narrow(self.b, number), code::present(self.b, number));
+        let (index, present) = (code::truncated(self.b, word), code::optional_present(self.b, word));
         Ok(ClosedPlans {
             element_read: Some(ElementAt::Optional {
                 element: place(0, &element)?,
@@ -556,19 +564,9 @@ impl Emitter<'_, '_> {
         let fixed = super::heap::literal_length(&analysis.bodies, &analysis.facts, site);
         let element = analysis.facts.values(site);
         let result = self.after(at)?[usize::from(instruction.result_register())].clone();
-        let absent = match &result {
-            kind if kind.is_pointer() && element.is_pointer() => {
-                closed::Absent::Word(self.module.pointer, super::register_emit::UNDEFINED_WORD)
-            }
-            Val::Optional(..) | Val::NumberOptional(_) if element.held_rank() == Some(RANK_NUMBER) => {
-                closed::Absent::Nan
-            }
-            kind => {
-                return Err(format!(
-                    "an element of {element:?} read as {kind:?} past the literal"
-                ));
-            }
-        };
+        let absent = self.absent_hole(&element, &result)?.ok_or_else(|| {
+            format!("an element of {element:?} read as {result:?} past the literal")
+        })?;
         let array = usize::from(instruction.operand_b().register_index().ok_or("an array of no register")?);
         // A literal's length is its count, Static; a growing array's, its header's length word.
         let length = match (grown, fixed) {
@@ -592,6 +590,23 @@ impl Emitter<'_, '_> {
                 through: grown.then(|| self.grown_values(array)),
             }),
             ..ClosedPlans::default()
+        })
+    }
+
+    /// The hole a read past an element of `element` takes, as a result of kind `result` holds it (`closed::Absent`);
+    /// `None` where the result's kind holds no hole of that element.
+    fn absent_hole(&self, element: &Val, result: &Val) -> Result<Option<closed::Absent>, String> {
+        Ok(match result {
+            kind if kind.is_pointer() && element.is_pointer() => Some(closed::Absent::Word(
+                self.module.pointer,
+                super::register_emit::UNDEFINED_WORD,
+            )),
+            // An int32-or-absent element's hole is its absent word, a binary64's NaN: the result holds it as the
+            // element does.
+            Val::Optional(..) | Val::NumberOptional(_) if element.held_rank() == result.held_rank() => {
+                Some(absent_word(element)?)
+            }
+            _ => None,
         })
     }
 
@@ -648,15 +663,7 @@ impl Emitter<'_, '_> {
             None
         };
         let kind = kinds::register(state, instruction.register_a())?;
-        let widen = match (kind.held_rank(), element.held_rank()) {
-            (Some(from), Some(to)) => from != to,
-            (None, None) if kind.is_pointer() && element.is_pointer() => false,
-            _ => {
-                return Err(format!(
-                    "an element store of {kind:?} in an array of {element:?}"
-                ));
-            }
-        };
+        let widen = self.element_store_widen(&kind, &element)?;
         Ok(ClosedPlans {
             element_store: Some(closed::ElementStore {
                 place: place(0, &element)?,
@@ -666,6 +673,22 @@ impl Emitter<'_, '_> {
                 step: self.step_at(at),
             }),
             ..ClosedPlans::default()
+        })
+    }
+
+    /// Whether a store of a value of kind `kind` into an array of `element` widens it to the element's word: an int32
+    /// does (`closed::widened`), an int32-or-absent is its Number in a binary64 element (`Rep::Optional`).
+    fn element_store_widen(&self, kind: &Val, element: &Val) -> Result<bool, String> {
+        Ok(match (kind.held_rank(), element.held_rank()) {
+            (Some(from), Some(to)) if from == to => false,
+            (Some(RANK_INT32), Some(_)) => true,
+            (Some(RANK_OPTIONAL), Some(RANK_NUMBER)) => false,
+            (None, None) if kind.is_pointer() && element.is_pointer() => false,
+            _ => {
+                return Err(format!(
+                    "an element store of {kind:?} in an array of {element:?}"
+                ));
+            }
         })
     }
 
@@ -748,10 +771,22 @@ impl Emitter<'_, '_> {
     }
 }
 
+/// The word a hole of an array of numeric `element` holds, which a read past it takes: an int32-or-absent's absent word
+/// (`closed_code::ABSENT_INT32`), a binary64's NaN.
+fn absent_word(element: &Val) -> Result<closed::Absent, String> {
+    match element.held_rank() {
+        Some(RANK_OPTIONAL) => Ok(closed::Absent::Word(ir::types::I64, code::ABSENT_INT32)),
+        Some(RANK_NUMBER) => Ok(closed::Absent::Nan),
+        _ => Err(format!("a hole of an array of {element:?}")),
+    }
+}
+
 /// The place of a word of `kind` at byte `offset`: the representation its kind names.
 pub(super) fn place(offset: usize, kind: &Val) -> Result<sealed::Place, String> {
     let held = match kind.held_rank() {
         Some(kinds::RANK_INT32) => sealed::Held::Int32,
+        // An int32-or-absent value is a word: its int32 sign-extended, or `closed_code::ABSENT_INT32`.
+        Some(kinds::RANK_OPTIONAL) => sealed::Held::Word,
         Some(_) => sealed::Held::Float64,
         None if kind.is_pointer() => sealed::Held::Word,
         None if *kind == Val::Boolean => sealed::Held::Byte,
