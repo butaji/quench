@@ -973,6 +973,20 @@ impl<'a, 'f> Emitter<'a, 'f> {
         .map(|(operation, _)| operation)
     }
 
+    /// Whether the bitwise operator at `instruction` converts every binary64 operand by its truncation alone
+    /// (`reals::truncates`), so its row needs no range test (`closed::ClosedPlans::truncated`).
+    pub(super) fn truncating(&self, state: &[Val], instruction: WideInstruction) -> bool {
+        let cx = self.context();
+        matches!(
+            Operation::<u64, ()>::number_of(instruction),
+            Some(NumberOperation::Bitwise { .. })
+        ) && [instruction.operand_b(), instruction.operand_c()]
+            .into_iter()
+            .all(|operand| {
+                kinds::operand(&cx, state, operand).is_ok_and(|kind| super::reals::truncates(&kind))
+            })
+    }
+
     /// `Error.prototype.toString` of the error record `error` (`unwind::ERROR_WORDS`): its class's name, then `": "`
     /// and its message where it has one, built by the text rows into arena bytes.
     pub(super) fn error_text(&mut self, error: ir::Value) -> Held {

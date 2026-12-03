@@ -81,8 +81,8 @@ fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
         (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Int(range)) => {
             return Some(Val::Int(*range));
         }
-        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Real(low, high, zero)) => {
-            (*low, *high, *zero)
+        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Real(..)) => {
+            finite_interval(argument)?
         }
         _ => return None,
     };
@@ -104,6 +104,15 @@ fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
     };
     let range = IntRange::bounds(round(low) as i64, round(high) as i64)?;
     range.fits_int32().then_some(Val::Int(range))
+}
+
+/// The bounds and `-0` flag of an interval with no NaN member and finite ends: a NaN rounds to NaN, and an infinite end
+/// has no integer to round to.
+fn finite_interval(kind: &Val) -> Option<(f64, f64, bool)> {
+    match kind {
+        Val::Real(low, high, zero, false) if low.is_finite() && high.is_finite() => Some((*low, *high, *zero)),
+        _ => None,
+    }
 }
 
 /// `parseInt(value)`, or `parseInt(value, 10)`. An integer answers its own value: its ToString reads back as

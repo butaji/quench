@@ -4,6 +4,7 @@ use super::builtins;
 use super::kinds::{
     Context, INT32, Intrinsic, Piece, RANK_INT32, Val, constant, operand, register,
 };
+use super::reals;
 use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
@@ -71,6 +72,7 @@ pub(super) fn number(
                     decoded,
                     exact_integer(operation, kinds, constants)
                         .or_else(|| quotient(operation, (kinds.0, kinds.1), constants))
+                        .or_else(|| reals::scaled(operation, kinds, constants))
                         .unwrap_or(Val::Number),
                 ),
             })
@@ -105,7 +107,8 @@ pub(super) fn number(
         NumberOperation::Bitwise { operation, .. } => {
             let kind = match folded_bitwise(operation, kinds, constants) {
                 Some(value) => Val::Int(IntRange::singleton(value)),
-                None => bitwise(operation, constants)?,
+                None => reals::bitwise_range(operation, kinds, constants)
+                    .or_else(|| bitwise(operation, constants))?,
             };
             Some((decoded, kind))
         }
@@ -878,12 +881,9 @@ pub(super) fn masked(range: IntRange) -> Result<u32, String> {
     }
 }
 
-/// `state` on the branch of a comparison jump `taken` (the jump is taken where its comparison fails): each int32
-/// operand register narrowed by the relation that holds on that branch. `low < high` (or `<=`) holds where the
-/// comparison does, its complement `high <= low` (or `<`) where it fails; under `low < high` the low side is at
-/// most one below the high side's largest, and the high side at least one above the low side's least. A low side
-/// at least 0 and below an array's length is an index in its bounds (`Val::Below`). Int32 operands only, so no
-/// NaN makes both branches fail.
+/// `state` on the branch of a comparison jump `taken` (the jump is taken where its comparison fails): each Number
+/// operand narrowed by the interval the relation leaves it (`reals::narrow`), and each int32 operand narrowed by the
+/// relation that holds on that branch (`narrow_int32`).
 // HAND-WRITTEN [op JumpBinaryFalse]
 // Why: matches the JumpBinaryFalse comparison operator by hand to bound the int32 ranges on each branch.
 // Delete by: an edge fact minted at publish for the compare bounds, or a staged compare row query, replaces this operator match.
@@ -893,10 +893,20 @@ pub(super) fn bounded(
     (pc, instruction): (usize, WideInstruction),
     taken: bool,
 ) -> Vec<Val> {
-    let mut state = state.to_vec();
     if instruction.op() != Op::JumpBinaryFalse {
-        return state;
+        return state.to_vec();
     }
+    let state = super::reals::narrow(cx, state, (pc, instruction), taken);
+    match relation(instruction, taken) {
+        Some(relation) => narrow_int32(cx, state, pc, relation, taken),
+        None => state,
+    }
+}
+
+/// The relation a comparison jump's branch holds, `low < high` (or `<=` where not `strict`) between its two operands:
+/// the comparison's own where the branch is not `taken`, else its complement (`high <= low`, or `<`), where the
+/// comparison fails. `None` for an operator that is no relation.
+pub(super) fn relation(instruction: WideInstruction, taken: bool) -> Option<(Operand, Operand, bool)> {
     let operator = instruction.binary_operator_field();
     let (b, c) = (instruction.operand_b(), instruction.operand_c());
     let (low, high, strict) = match operator {
@@ -904,15 +914,27 @@ pub(super) fn bounded(
         op if op == B::GreaterThan as u32 => (c, b, true),
         op if op == B::LessEqualThan as u32 => (b, c, false),
         op if op == B::GreaterEqualThan as u32 => (c, b, false),
-        _ => return state,
+        _ => return None,
     };
     // Where the comparison fails, its complement holds: `!(low < high)` is `high <= low`.
-    let (low, high, strict) = if taken {
+    Some(if taken {
         (high, low, !strict)
     } else {
         (low, high, strict)
-    };
-    // An int32 or `undefined` where the relation holds: `undefined` (NaN) fails every relation, so it is the int32.
+    })
+}
+
+/// `state` with each int32 side of the relation `(low, high, strict)` narrowed to the range it leaves on the branch
+/// (`bounded`). An int32 or `undefined` where the relation holds: `undefined` (NaN) fails every relation, so it is the
+/// int32. A low side at least 0 and below an array's length is an index in its bounds (`Val::Below`). Int32 operands
+/// only, so no NaN makes both branches fail.
+fn narrow_int32(
+    cx: &Context<'_>,
+    mut state: Vec<Val>,
+    pc: usize,
+    (low, high, strict): (Operand, Operand, bool),
+    taken: bool,
+) -> Vec<Val> {
     let int32 = |state: &[Val], side| match operand(cx, state, side).ok()? {
         Val::Optional(range, false) if !taken => Some(range),
         kind if kind.rank() == Some(RANK_INT32) => kind
@@ -936,25 +958,44 @@ pub(super) fn bounded(
         let (Some(register), Some(range)) = (side.register_index(), range) else {
             continue;
         };
-        let kind = match (operand(cx, &state, side).ok(), length) {
-            (_, Some(site)) if range.min >= 0 => Val::Below(site, range),
-            (Some(Val::Int(_) | Val::Optional(..)), _) => Val::Int(range),
-            (Some(Val::Below(site, _)), _) => Val::Below(site, range),
-            _ => continue,
-        };
-        // The local the register was loaded from holds the same value until the comparison.
-        if let Some(local) = loaded_local(cx, pc, register) {
-            state[local] = kind.clone();
+        if let Some(kind) = narrowed_int32(operand(cx, &state, side).ok(), range, length) {
+            set_narrowed(cx, pc, &mut state, register, kind);
         }
-        // So does each register copied from it, or that it was copied from, with neither rewritten since.
-        for copy in register_copies(cx, pc, register) {
-            if let Some(slot) = state.get_mut(usize::from(copy)) {
-                *slot = kind.clone();
-            }
-        }
-        state[usize::from(register)] = kind;
     }
     state
+}
+
+/// The kind an int32 side of kind `kind` takes narrowed to `range`: an index below the array length `length` it is
+/// compared with, where it is at least 0, else an int32 (or an index of its own array) in the range.
+fn narrowed_int32(kind: Option<Val>, range: IntRange, length: Option<(u32, u32)>) -> Option<Val> {
+    Some(match (kind, length) {
+        (_, Some(site)) if range.min >= 0 => Val::Below(site, range),
+        (Some(Val::Int(_) | Val::Optional(..)), _) => Val::Int(range),
+        (Some(Val::Below(site, _)), _) => Val::Below(site, range),
+        _ => return None,
+    })
+}
+
+/// Narrows `register` to `kind` on a branch, and the local it was loaded from and each register copied from it or to
+/// it: they hold the same value until the comparison (`loaded_local`, `register_copies`).
+pub(super) fn set_narrowed(
+    cx: &Context<'_>,
+    pc: usize,
+    state: &mut [Val],
+    register: u16,
+    kind: Val,
+) {
+    // The local the register was loaded from holds the same value until the comparison.
+    if let Some(local) = loaded_local(cx, pc, register) {
+        state[local] = kind.clone();
+    }
+    // So does each register copied from it, or that it was copied from, with neither rewritten since.
+    for copy in register_copies(cx, pc, register) {
+        if let Some(slot) = state.get_mut(usize::from(copy)) {
+            *slot = kind.clone();
+        }
+    }
+    state[usize::from(register)] = kind;
 }
 
 /// The registers that hold `register`'s value at the comparison at `pc`: each a register copy (the catalog's

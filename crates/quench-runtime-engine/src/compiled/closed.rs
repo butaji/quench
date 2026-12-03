@@ -246,6 +246,9 @@ pub struct ClosedPlans {
     /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
     /// int32 operand reads decline, so the row takes its binary64 arm.
     pub float: bool,
+    /// Every binary64 operand of the bitwise operator is within int32's range (a truncation is its ToInt32, NaN as 0): its
+    /// ToInt32 is the truncation alone (`staged::int32::truncated_int32`), with no range or exactness test.
+    pub truncated: bool,
     /// The row's environment steps (`CallOut::LoadEnvLocal`, `StoreEnvLocal`) and frame-local rows are the
     /// caller's frame slots (`Homes::local_load`, `local_store`): a closed function's environment is
     /// scalar-replaced into its frame, as its own locals are.
@@ -1000,6 +1003,9 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<Int32<ir::Value>> {
         let word = match self.operand(stage, operand)? {
             (word, Rep::Int32) => word,
+            (word, Rep::Float64) if self.plans.truncated => {
+                quench_runtime::staged::int32::truncated_int32(stage, word)
+            }
             (word, Rep::Float64) => quench_runtime::staged::int32::int32_of_double(stage, word),
             _ => return None,
         };

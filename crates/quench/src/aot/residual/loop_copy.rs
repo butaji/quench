@@ -123,6 +123,11 @@ impl Emitter<'_, '_> {
             if let Some(block) = self.copies[copy].fast[pc - head] {
                 self.enter_block(block, pc);
             }
+            if self.copies[copy].version.counter.reload
+                && super::loop_forms::successors(pc, self.code[pc]).contains(&head)
+            {
+                self.emit_guard_loads(copy)?;
+            }
             self.instruction(pc)?;
         }
         self.active = None;

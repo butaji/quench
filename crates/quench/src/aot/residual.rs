@@ -35,6 +35,7 @@ mod object_emit;
 mod builtins;
 #[path = "residual/ops.rs"]
 mod ops;
+mod reals;
 #[path = "residual/print.rs"]
 mod print;
 mod register_emit;
