@@ -140,8 +140,8 @@ struct Registers<'v> {
     /// The home (a register, or a local past them) holding a closure whose static record a field step reads or writes, and that record's
     /// address: the closure's word for the row (`Emitter::statics`).
     record: Option<(usize, ir::Value)>,
-    /// The register a store writes from into a field that holds its value in another form, and that form
-    /// (`Emitter::converted_store`).
+    /// The register a store writes from into a field or closure set that holds its value in another form, and that
+    /// form (`Emitter::converted_row`).
     converted: Option<(usize, ir::Value, Rep)>,
     /// Whether the step reads its operands loosely (`loosely`): `undefined`'s word reads as `null`'s.
     loose: bool,
@@ -345,7 +345,7 @@ impl Emitter<'_, '_> {
             return self.jump(pc, pc + 1).map(|()| true);
         }
         let record = self.statics(state, instruction)?;
-        let converted = self.converted_store(state, instruction)?;
+        let converted = self.converted_row(state, instruction)?;
         let after = self.after(pc)?;
         let this = self
             .kinds

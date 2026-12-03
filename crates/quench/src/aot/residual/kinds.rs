@@ -20,6 +20,11 @@ pub(super) enum Val {
     /// mask's `0..=k`, a sum or product no overflow reaches, an int32 a branch proved below another.
     Int(IntRange),
     Number,
+    /// A binary64 Number in the closed interval `[low, high]` of finite values, in the total order (`-0` below `+0`),
+    /// and whether `-0` is one of its members (the flag). It is a Number at run time, the same word; the bounds and the
+    /// flag only decide what a rounding answers (`builtins::rounding`). Made by `/` of an int32 range by a nonzero
+    /// constant: `-0` is a quotient only of `0` by a negative divisor.
+    Real(f64, f64, bool),
     Text(Rc<str>),
     Closure(u32),
     Process,
@@ -285,9 +290,15 @@ impl Val {
     pub(super) fn rank(&self) -> Option<u8> {
         match self {
             Self::Int(_) | Self::Wrapped(_) | Self::Length(_) | Self::Below(..) => Some(RANK_INT32),
-            Self::Number => Some(RANK_NUMBER),
+            Self::Number | Self::Real(..) => Some(RANK_NUMBER),
             _ => None,
         }
+    }
+
+    /// A Number known to lie in `low..=high` (`Val::Real`), with `-0` among its members where `negative_zero` says;
+    /// the caller orders the bounds (`total_min`, `total_max`).
+    pub(super) fn real(low: f64, high: f64, negative_zero: bool) -> Self {
+        Self::Real(low, high, negative_zero)
     }
 
     /// Whether it is a Number or `undefined` (an `Optional` or a `NumberOptional`, which a growing array's holes join):
@@ -557,6 +568,15 @@ impl Val {
             {
                 integers(left, right, widen)
             }
+            // Intervals join as their hull: a Number bounded by both (an int32 bounds as its own value).
+            (Self::Real(a, b, z), Self::Real(c, d, y)) => {
+                Self::real(total_min(*a, *c), total_max(*b, *d), *z || *y)
+            }
+            (Self::Real(a, b, z), Self::Int(r)) | (Self::Int(r), Self::Real(a, b, z)) => Self::real(
+                total_min(*a, r.min as f64),
+                total_max(*b, r.max as f64),
+                *z,
+            ),
             (left, right) => match (left.objects(), right.objects(), left.rank(), right.rank()) {
                 (Some(a), Some(b), ..) => super::union::union(a, b),
                 (_, _, Some(a), Some(b)) => Self::of_rank(a.max(b)),
@@ -570,6 +590,16 @@ impl Val {
             },
         }
     }
+}
+
+/// The lesser of two binary64s in the total order, where `-0` is below `+0` (`f64::min` leaves the zeros' order open).
+pub(super) fn total_min(a: f64, b: f64) -> f64 {
+    if a.total_cmp(&b).is_gt() { b } else { a }
+}
+
+/// The greater of two binary64s in the total order (`total_min`).
+pub(super) fn total_max(a: f64, b: f64) -> f64 {
+    if a.total_cmp(&b).is_lt() { b } else { a }
 }
 
 /// The join of an int32 kind and `undefined` or `null` (or an `Optional`): an `Optional` of the widened range,
@@ -601,7 +631,7 @@ fn optional(left: &Val, right: &Val, widen: Widen) -> Option<Val> {
 fn number_optional(left: &Val, right: &Val) -> Option<Val> {
     // A part's whether it may be absent, and whether it may be `null`; `None` for a kind that is no Number.
     let part = |kind: &Val| match kind {
-        Val::Number | Val::Int(_) | Val::Below(..) | Val::Length(_) => Some((false, false)),
+        Val::Number | Val::Real(..) | Val::Int(_) | Val::Below(..) | Val::Length(_) => Some((false, false)),
         Val::NumberOptional(null) | Val::Optional(_, null) => Some((true, *null)),
         Val::Undefined => Some((true, false)),
         Val::Null | Val::Nullish(None) => Some((true, true)),
@@ -1583,6 +1613,7 @@ pub(super) fn present(kind: &Val) -> bool {
             | Val::Arrays(_)
             | Val::Int(_)
             | Val::Number
+            | Val::Real(..)
             | Val::Text(_)
             | Val::Concat(_)
             | Val::Str

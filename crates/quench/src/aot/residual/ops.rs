@@ -67,7 +67,7 @@ pub(super) fn number(
                     integral(Domain::Int32, Overflow::Wrap, NegativeZero::Ignore),
                     Val::Wrapped(range),
                 ),
-                _ => (decoded, Val::Number),
+                _ => (decoded, quotient(operation, (kinds.0, kinds.1), constants).unwrap_or(Val::Number)),
             })
         }
         // `a % b` of a dividend in `0..` and a divisor in `1..`: an int32 below both, never `-0` nor NaN.
@@ -106,6 +106,26 @@ pub(super) fn number(
         }
         _ => None,
     }
+}
+
+/// The Number a `/` of an int32 range by a nonzero constant is, as the interval it lies in (`Val::Real`): division by a
+/// constant is monotone and binary64 rounding is too, so the rounded endpoints bound every quotient. A divisor of
+/// nonzero divisor's sign decides whether `-0` is a quotient (`negative_zero`).
+fn quotient(operation: NumberArithmetic, (left, _): (&Val, &Val), constants: [Option<f64>; 2]) -> Option<Val> {
+    if operation != NumberArithmetic::Divide {
+        return None;
+    }
+    let dividend = range(left, constants[0])?;
+    let divisor = constants[1].filter(|divisor| divisor.is_finite() && *divisor != 0.0)?;
+    let (low, high) = (dividend.min as f64 / divisor, dividend.max as f64 / divisor);
+    // `-0` is the quotient of 0 by a negative divisor, and of no other integer; a positive divisor's endpoints are `+0`.
+    let negative_zero = divisor < 0.0 && dividend.min <= 0 && dividend.max >= 0;
+    let zero = |value: f64| if value == 0.0 && !negative_zero { 0.0 } else { value };
+    Some(Val::real(
+        super::kinds::total_min(zero(low), zero(high)),
+        super::kinds::total_max(zero(low), zero(high)),
+        negative_zero,
+    ))
 }
 
 /// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic).
@@ -186,7 +206,7 @@ fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val>
 /// (never `undefined`, nor an `Optional` that may hold it). Null equals only `null` and `undefined`, so `==` and `===`
 /// are false and their negations true; the relations convert `null` to 0 and are left to their own rows.
 pub(super) fn decided_comparison(operator: u32, left: &Val, right: &Val) -> Option<bool> {
-    let number = |kind: &Val| matches!(kind, Val::Number | Val::Int(_));
+    let number = |kind: &Val| matches!(kind, Val::Number | Val::Real(..) | Val::Int(_));
     let null_number = matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other));
     if !null_number {
         return None;
@@ -207,7 +227,7 @@ pub(super) fn null_relation(operator: u32, left: &Val, right: &Val) -> bool {
     ]
     .iter()
     .any(|op| *op as u32 == operator);
-    let number = |kind: &Val| matches!(kind, Val::Number | Val::Int(_));
+    let number = |kind: &Val| matches!(kind, Val::Number | Val::Real(..) | Val::Int(_));
     relational && matches!((left, right), (Val::Null, other) | (other, Val::Null) if number(other))
 }
 
@@ -420,7 +440,7 @@ pub(super) fn value(
 fn union_element(cx: &Context<'_>, sites: &[(u32, u32)], key: Val) -> Result<Val, String> {
     match key {
         Val::Unset => Ok(Val::Unset),
-        Val::Int(_) | Val::Number => {
+        Val::Int(_) | Val::Number | Val::Real(..) => {
             let values = super::union::union_values(cx.facts, sites)?;
             Ok(values.join(&Val::Undefined))
         }
@@ -713,7 +733,7 @@ fn element(
         // A growing array's index must be one a comparison bounded below its length (`Val::Below`).
         // A growing array at a key no comparison bounded below its length: one of its values where the key names
         // one, else `undefined` (`Emitter::unbounded_element_plan` tests it against the length word).
-        (Val::Array(function, pc), Val::Int(_) | Val::Number)
+        (Val::Array(function, pc), Val::Int(_) | Val::Number | Val::Real(..))
             if cx.facts.grown((function, pc)).is_some() =>
         {
             Ok(cx.facts.values((function, pc)).join(&Val::Undefined))
@@ -755,7 +775,7 @@ fn element(
         }
         // A Number key names an element where it is an integer inside the literal, else no element: `undefined`
         // (`Emitter::unbounded_element_plan` tests both).
-        (Val::Array(function, pc), Val::Number) if cx.facts.grown((function, pc)).is_none() => {
+        (Val::Array(function, pc), Val::Number | Val::Real(..)) if cx.facts.grown((function, pc)).is_none() => {
             Ok(cx.facts.values((function, pc)).join(&Val::Undefined))
         }
         (Val::Array(..), Val::Unset) => Ok(Val::Unset),
@@ -1020,7 +1040,7 @@ pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val
                 Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
                 _ => Val::Number,
             },
-            (Val::Number, Some(_)) => Val::Number,
+            (Val::Number | Val::Real(..), Some(_)) => Val::Number,
             (Val::Unset, _) => Val::Unset,
             (other, _) => return Err(format!("an update of {other:?}")),
         },
@@ -1162,6 +1182,7 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         Val::Undefined => vec![Piece::Text("undefined".into())],
         Val::Int(_)
         | Val::Number
+        | Val::Real(..)
         | Val::Length(_)
         | Val::Below(..)
         | Val::Argument
@@ -1396,6 +1417,7 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
         | Val::Bytes
         | Val::Str
         | Val::Number
+        | Val::Real(..)
         | Val::Undefined
         | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),

@@ -658,7 +658,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                     code::constant(self.b, types::I32, i64::from(number as i32)),
                     RANK_INT32,
                 ),
-                (Val::Number, Some(number)) => {
+                (Val::Number | Val::Real(..), Some(number)) => {
                     Held::Number(code::number(self.b, number), RANK_NUMBER)
                 }
                 (Val::Null, _) => self.null(),

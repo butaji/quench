@@ -409,7 +409,7 @@ impl Emitter<'_, '_> {
         if shared {
             let key = kinds::operand(&self.context(), state, instruction.operand_c())?;
             return match key {
-                Val::Int(_) | Val::Number => self.unbounded_element_plan(at, state, instruction, site, &key),
+                Val::Int(_) | Val::Number | Val::Real(..) => self.unbounded_element_plan(at, state, instruction, site, &key),
                 other => Err(format!("an element of a union of arrays at {other:?}")),
             };
         }
@@ -425,7 +425,7 @@ impl Emitter<'_, '_> {
         }
         // A Number key, or a growing array's int32 key no comparison bounded, is tested (`ops::element`).
         match kinds::operand(&self.context(), state, instruction.operand_c()) {
-            Ok(key @ Val::Number) => {
+            Ok(key @ (Val::Number | Val::Real(..))) => {
                 return self.unbounded_element_plan(at, state, instruction, (function, pc), &key);
             }
             Ok(key @ Val::Int(_))

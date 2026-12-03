@@ -4,6 +4,8 @@
 
 use super::kinds::Val;
 use quench_runtime::staged::call_native::MathCall;
+use quench_runtime::staged::math::FloatUnary;
+use std::cmp::Ordering;
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::native_rows::{Holder, holder_native};
@@ -59,11 +61,49 @@ fn math(call: MathCall, arguments: &[Val]) -> Result<Val, String> {
     }
     for argument in arguments {
         match argument {
-            Val::Number | Val::Int(_) => {}
+            Val::Number | Val::Real(..) | Val::Int(_) => {}
             other => return Err(format!("a Math row of {other:?}")),
         }
     }
-    Ok(Val::Number)
+    let rounded = match (call, arguments) {
+        (MathCall::Unary(operation), [argument]) => rounding(operation, argument),
+        _ => None,
+    };
+    Ok(rounded.unwrap_or(Val::Number))
+}
+
+/// The kind `Math.floor`, `Math.ceil` or `Math.trunc` of `argument` is, where it is an integer: an int32 is its own
+/// (exact), and a Number `Val::Real` in an interval maps to the int32 range its rounded endpoints bound. A `-0` answer
+/// is no int32, so a rounding that could give one (`ceil` and `trunc` of an interval reaching into `(-1, -0]`, `floor`
+/// of an interval holding `-0`) keeps the Number (`None`).
+fn rounding(operation: FloatUnary, argument: &Val) -> Option<Val> {
+    let (low, high, negative_zero) = match (operation, argument) {
+        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Int(range)) => {
+            return Some(Val::Int(*range));
+        }
+        (FloatUnary::Floor | FloatUnary::Ceil | FloatUnary::Trunc, Val::Real(low, high, zero)) => {
+            (*low, *high, *zero)
+        }
+        _ => return None,
+    };
+    // `ceil` and `trunc` answer `-0` for a member in `(-1, -0]`: an interval of `[+0, ..)` or `(.., -1]` has none,
+    // and `floor` answers `-0` only for a member `-0` itself.
+    let from_positive_zero = low.total_cmp(&0.0) != Ordering::Less && !negative_zero;
+    let at_most_minus_one = high.total_cmp(&-1.0) != Ordering::Greater;
+    let no_negative_zero = match operation {
+        FloatUnary::Floor => !negative_zero,
+        _ => from_positive_zero || at_most_minus_one,
+    };
+    if !no_negative_zero {
+        return None;
+    }
+    let round = match operation {
+        FloatUnary::Floor => f64::floor,
+        FloatUnary::Ceil => f64::ceil,
+        _ => f64::trunc,
+    };
+    let range = IntRange::bounds(round(low) as i64, round(high) as i64)?;
+    range.fits_int32().then_some(Val::Int(range))
 }
 
 /// `parseInt(value)`, or `parseInt(value, 10)`. An integer answers its own value: its ToString reads back as
